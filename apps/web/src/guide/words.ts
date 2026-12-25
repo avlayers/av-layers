@@ -17,17 +17,17 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
     [
       ['lift', 'spring-thermic', { from: 8.5, to: 20.5, up: 3000 }],
       ['shear', 'shear-no-lift', { from: 8.5, to: 20.5, up: 3000 }],
-      ['heap', 'cumulus-streets', { from: 8.5, to: 20.5, up: 3200 }],
+      ['cumulus', 'cumulus-streets', { from: 8.5, to: 20.5, up: 3200 }],
       ['spread', 'spread-out', { from: 8.5, to: 20.5, up: 3200 }]
     ]
   ],
   [
     'What limits them',
     [
-      ['lid', 'inversion-cap', { from: 7.5, to: 20.5, up: 2600 }],
+      ['inversion', 'inversion-cap', { from: 7.5, to: 20.5, up: 2600 }],
       ['cold', 'stable-winter', { from: 5.5, to: 14.5, up: 1500 }],
       ['deck', 'stratus-overcast', { from: 6.5, to: 20.5, up: 3000 }],
-      ['veil', 'high-cloud', { up: 3400 }],
+      ['high-cloud', 'high-cloud', { up: 3400 }],
       ['sink', 'high-pressure', { up: 3400 }],
       ['haze', 'haze', { up: 2600 }]
     ]
@@ -49,7 +49,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
       ['rain', 'annecy', { up: 3400 }],
       ['snow', 'snow-showers', { up: 2800 }],
       ['sleet', 'sleet', { up: 2400 }],
-      ['glaze', 'freezing-rain', { up: 2600 }],
+      ['freezing-rain', 'freezing-rain', { up: 2600 }],
       ['fog', 'fog-burnoff', { from: 5.5, to: 14.5, up: 1500 }],
       ['freeze', 'annecy', { up: 3400, key: 'fr' }],
       ['icing', 'coronet', { up: 3400 }]

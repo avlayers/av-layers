@@ -13,7 +13,7 @@ import { launchHour } from '../core/view.ts';
 const LAUNCHES_FROM = 0.16;
 export const launchesIn = (box: Box): readonly Spot[] =>
   S.map.k < LAUNCHES_FROM ? [] : (valueOf(feed().launches(box)) ?? []);
-const MOST = 260;
+const MAX = 260;
 /** Also launches this far outside the screen, so marks slide in at the edge, px. */
 const RIM = 10;
 
@@ -48,14 +48,14 @@ export function updateLaunches(stage: Stage): readonly Shown[] {
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
   const mine = [({ spot }: Shown) => first(spot.id === open?.id), ({ spot }: Shown) => first(saved.has(spot.id))];
   const order = isWaiting
-    ? by(...mine, ({ spot }) => places.get(spot.id) ?? MOST)
+    ? by(...mine, ({ spot }) => places.get(spot.id) ?? MAX)
     : by<Shown>(
         ...mine,
         ({ assessment }) => RANK[assessment.call.verdict],
         ({ assessment }) => Number(assessment.call.soft),
         ({ spot, assessment }) => -heightOf(assessment.call.verdict, assessment.facts, spot.alt)
       );
-  inView = shown.sort(order).slice(0, MOST);
+  inView = shown.sort(order).slice(0, MAX);
   if (!isWaiting) places = new Map(inView.map(({ spot }, i) => [spot.id, i]));
   return inView;
 }

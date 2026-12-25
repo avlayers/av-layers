@@ -40,7 +40,7 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   brief: ['open:elfer', 'show:brief'],
   offline: ['show:offline'],
   guide: ['show:guide'],
-  'guide thing': ['show:guide', 'guide-topic:lid'],
+  'guide topic': ['show:guide', 'guide-topic:inversion'],
   'guide days': ['show:guide', 'guide:days'],
   'guide day': ['show:guide', 'guide:days', 'guide-topic:day-annecy'],
   'guide map': ['show:guide', 'guide:map'],

@@ -1,5 +1,5 @@
 /** The briefing: one launch in words and large type, for a wall or a projector. */
-import { sayWhy, VERDICTS, type Spot } from '@av/pilot';
+import { reasonText, VERDICTS, type Spot } from '@av/pilot';
 import type { IconSize } from '@av/tokens';
 import { Icon, Mark, Svg } from '@av/ui';
 import { assess, stillLoading, type Assessment } from '../core/assessment.ts';
@@ -29,7 +29,7 @@ function BriefHead({ spot, assessment: { call } }: { readonly spot: Spot; readon
       <Mark kind={verdict} size="xl" soft={soft} inverse={!soft} />
       <div>
         <h1>{VERDICTS[verdict]}</h1>
-        <p>{sayWhy(call)}</p>
+        <p>{reasonText(call)}</p>
       </div>
       <div>
         <h2>

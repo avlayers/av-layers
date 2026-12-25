@@ -1,5 +1,5 @@
 /** A launch at one hour as a shared picture, with its day below. */
-import { sayWhy, VERDICTS, type Spot } from '@av/pilot';
+import { reasonText, VERDICTS, type Spot } from '@av/pilot';
 import { placed } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { capital, sayDay } from '../../core/bar.ts';
@@ -26,7 +26,7 @@ function dayArt(spot: Spot, t: number, y: number): string {
 export function launchShot(spot: Spot, t: number, hasDay = true): Shot {
   const now = assess(spot, t);
   const { verdict, soft, reason } = now.call;
-  const line = sayWhy(now.call);
+  const line = reasonText(now.call);
   const text = { verdict, soft, title: VERDICTS[verdict], line, place: spot.name, time: stamp(t) };
   const top = headHeight(text);
   const under = top + PICTURE_H;

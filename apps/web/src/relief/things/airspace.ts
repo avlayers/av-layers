@@ -1,7 +1,7 @@
 /** Airspace in the 3D view: walls that follow the ground, and floors above it. */
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
-import { band, FINE, quad, type Color, type Corners, type Kit } from '@av/map/relief';
-import { roomOver, type Pos } from '@av/pilot';
+import { band, FINE, quad, type Color, type Corners, type FrameContext } from '@av/map/relief';
+import { limitsOver, type Pos } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
@@ -23,13 +23,13 @@ interface Shown {
   readonly color: Color;
 }
 /** The lower and the upper end of a wall over a place. */
-function endsAt(at: Pos, zone: Airspace, { world }: Kit) {
+function endsAt(at: Pos, zone: Airspace, { world }: FrameContext) {
   const land = world.land(...at);
-  const [low, high] = roomOver(zone, land);
-  return { foot: world.at(...at, Math.max(low, land)), top: world.at(...at, Math.min(high, HIGHEST)) };
+  const [low, high] = limitsOver(zone, land);
+  return { foot: world.toPoint(...at, Math.max(low, land)), top: world.toPoint(...at, Math.min(high, HIGHEST)) };
 }
 /** One side of a zone in short pieces. */
-function wall(flat: Corners, edges: Corners, kit: Kit, { zone, color }: Shown, from: Pos, to: Pos): void {
+function wall(flat: Corners, edges: Corners, kit: FrameContext, { zone, color }: Shown, from: Pos, to: Pos): void {
   const { axes, zoom } = kit;
   const thin = zoom * THIN;
   const pieces = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / PIECE));
@@ -44,7 +44,7 @@ function wall(flat: Corners, edges: Corners, kit: Kit, { zone, color }: Shown, f
     band(edges, before.top, next.top, thin, color, EDGE, axes.z);
   });
 }
-function walls(flat: Corners, edges: Corners, kit: Kit, shown: Shown): void {
+function walls(flat: Corners, edges: Corners, kit: FrameContext, shown: Shown): void {
   const { world, axes, zoom } = kit;
   const [x, y] = world.middle;
   const isNear = (at: Pos): boolean => Math.abs(at[0] - x) <= FINE && Math.abs(at[1] - y) <= FINE;
@@ -57,7 +57,7 @@ function walls(flat: Corners, edges: Corners, kit: Kit, shown: Shown): void {
     });
 }
 /** The floor as triangles around the middle of the border. */
-function floors(flat: Corners, { world }: Kit, { zone, color }: Shown): void {
+function floors(flat: Corners, { world }: FrameContext, { zone, color }: Shown): void {
   const { metres, overGround } = zone.floor;
   if (overGround || metres <= FLOATS) return;
   for (const ring of zone.rings) {
@@ -65,11 +65,11 @@ function floors(flat: Corners, { world }: Kit, { zone, color }: Shown): void {
     const middle: Pos = [mean(0), mean(1)];
     ring.forEach((at, i) => {
       const next = ring[(i + 1) % ring.length]!;
-      for (const corner of [middle, at, next]) flat.push(...world.at(...corner, metres), ...color, AREA);
+      for (const corner of [middle, at, next]) flat.push(...world.toPoint(...corner, metres), ...color, AREA);
     });
   }
 }
-export function airspace({ flat }: Things, kit: Kit): void {
+export function airspace({ flat }: Things, kit: FrameContext): void {
   const zones = valueOf(feed().airspace(kit.world.box(FINE * 1.4))) ?? [];
   /* edges are drawn over all areas */
   const edges: Corners = [];

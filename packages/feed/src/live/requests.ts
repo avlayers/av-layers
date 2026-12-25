@@ -14,7 +14,7 @@ import { isNoResponse } from './network.ts';
 type Load<T> = (signal: AbortSignal, soFar: (value: T) => void, before: T | null) => Promise<T | Blank>;
 interface AskOptions<T> {
   /** Greatest number of cached answers of this kind. Visible ones are always kept. */
-  readonly most?: number;
+  readonly max?: number;
   /** Greatest number of simultaneous requests of this kind. */
   readonly atOnce?: number;
   /** Releases the resources of an answer when it is removed. */
@@ -51,11 +51,11 @@ const SHOWN_MS = 1500;
 const PASSED_MS = 60;
 /** Listeners are called once for all answers within this time, ms. */
 const FRAME_MS = 16;
-const MOST = 40;
+const MAX = 40;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 /** After this number of failed requests in a row the app is offline, whatever the browser says. */
-const MOST_LOST = 3;
+const MAX_LOST = 3;
 
 /** A programming error, as opposed to a failed request. */
 const isMistake = (error: unknown): boolean =>
@@ -89,12 +89,12 @@ export class RequestCache {
 
   /** False without a connection: the browser says so, or all requests fail. */
   get online(): boolean {
-    return (typeof navigator === 'undefined' || navigator.onLine !== false) && this.lost < MOST_LOST;
+    return (typeof navigator === 'undefined' || navigator.onLine !== false) && this.lost < MAX_LOST;
   }
   /** Reports the result of a request that is not in this cache. It was already repeated once, so one failure is enough. */
   report(error?: unknown): void {
     if (error === undefined) this.lost = 0;
-    else if (isNoResponse(error)) this.lost = MOST_LOST;
+    else if (isNoResponse(error)) this.lost = MAX_LOST;
     this.tell();
   }
 
@@ -118,7 +118,7 @@ export class RequestCache {
     const kind = this.kindOf(name, options.atOnce);
     const { entries } = kind;
     const held = entries.get(key);
-    if (!held) this.grown.set(kind, options.most ?? MOST);
+    if (!held) this.grown.set(kind, options.max ?? MAX);
     /* the reads of a rehearsal do not count, because its answers are not visible */
     const seen = this.noted ? (held?.seen ?? -Infinity) : now;
     if (!this.noted) this.last = now;
@@ -208,7 +208,7 @@ export class RequestCache {
   /** Only after a draw is it known which answers it has read. */
   private endDraw(): void {
     this.draw = null;
-    for (const [kind, most] of this.grown) this.makeRoom(kind.entries, most);
+    for (const [kind, max] of this.grown) this.makeRoom(kind.entries, max);
     this.grown.clear();
   }
   /** The questions of the last draws that can be asked again. They stay until the rehearsal is over. */
@@ -243,9 +243,9 @@ export class RequestCache {
     return this.kept.has(entry) || this.isShown(entry);
   }
   /** Cancels requests that nobody reads, and removes the oldest answers. */
-  private makeRoom(entries: Kind['entries'], most: number): void {
+  private makeRoom(entries: Kind['entries'], max: number): void {
     for (const [key, entry] of [...entries])
-      if (!this.isNeeded(entry) && (entry.running || entries.size > most)) this.letGo(entries, key);
+      if (!this.isNeeded(entry) && (entry.running || entries.size > max)) this.letGo(entries, key);
   }
   private letGo(entries: Kind['entries'], key: string): void {
     const { stop, reading, options } = entries.get(key)!;

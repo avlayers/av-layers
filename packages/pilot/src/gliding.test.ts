@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ground, KREUZJOCH, sea, square, zoneOn } from '../test/zones.ts';
 import type { Reason, Settled, Verdict } from './call/index.ts';
 import { distance, metresPerUnit, type Pos } from './geo.ts';
-import { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay } from './gliding.ts';
+import { arrivalVerdict, glideCall, glideInWind, glideMap, glideTo, zoneOnWay } from './gliding.ts';
 import { WINGS } from './limits.ts';
 import type { Relief } from './relief.ts';
 
@@ -17,13 +17,13 @@ describe('a glide over real distances', () => {
     const glide = glideTo(map, goal)!;
     const metres = distance(KREUZJOCH, goal);
     expect(glide.ok).toBe(true);
-    expect(glide.arrive).toBeCloseTo(1000 - metres / 8, -2);
-    expect(margin(glide, 50)).toBe('ok');
+    expect(glide.arrivalHeight).toBeCloseTo(1000 - metres / 8, -2);
+    expect(arrivalVerdict(glide, 50)).toBe('ok');
   });
   it('does not reach the goal against a strong wind', () => {
     const glide = glideTo(map, goal)!;
-    const again = glideAgain(map, glide, () => [-9.8, 0]);
-    expect(again.ok && again.arrive >= 50).toBe(false);
+    const again = glideInWind(map, glide, () => [-9.8, 0]);
+    expect(again.ok && again.arrivalHeight >= 50).toBe(false);
     const far = glideTo(map, [x + 400, y]);
     expect(glideCall(far, 50, null, FINE)).toMatchObject({ verdict: 'no', reason: 'too-low' });
   });
@@ -38,8 +38,8 @@ it('has the same range over land below sea level', () => {
   /* the Dead Sea is at −430 m */
   const over = (level: number) => {
     const own = glideMap({ at: () => level }, KREUZJOCH, level + 350, WINGS.std, () => [0, 0], 50)!;
-    const { ok, arrive } = glideTo(own, [x + 15, y])!;
-    return [own.reach.area, ok, Math.round(arrive)];
+    const { ok, arrivalHeight } = glideTo(own, [x + 15, y])!;
+    return [own.reach.area, ok, Math.round(arrivalHeight)];
   };
   expect(over(-430)).toEqual(over(600));
   expect(over(-430)[1]).toBe(true);
@@ -72,8 +72,8 @@ describe('the grid of a glide', () => {
     /* 30 m above a ridge at 2 km: half of the clearance of the search */
     const relief: Relief = { at: at => (Math.abs(at - x - 30) < 1 ? 1290 : 600) };
     const line = { ...glideTo(from(1600)!, goal)!, path: [KREUZJOCH, goal] };
-    const again = (isFound: boolean) => glideAgain({ ...map, relief }, { ...line, isFound }, () => [0.01, 0]);
-    expect([again(true).low!.height > 25, again(true).low!.height < 50]).toEqual([true, true]);
+    const again = (isFound: boolean) => glideInWind({ ...map, relief }, { ...line, isFound }, () => [0.01, 0]);
+    expect([again(true).lowest!.height > 25, again(true).lowest!.height < 50]).toEqual([true, true]);
     expect([again(true).ok, again(false).ok]).toEqual([true, false]);
   });
   it('reports the lowest point and the point of contact', () => {
@@ -81,15 +81,15 @@ describe('the grid of a glide', () => {
     const hill = (top: number): Relief => ({ at: (at, up) => (Math.hypot(at - x - 30, up - y) < 3 ? top : 600) });
     const east = (at: Pos | undefined): number => Math.round((at?.[0] ?? 0) - x);
     const over = glideTo(from(1600, hill(900))!, goal)!;
-    expect([over.ok, east(over.low?.at), over.low!.at[1]]).toEqual([true, 32, y]);
+    expect([over.ok, east(over.lowest?.at), over.lowest!.at[1]]).toEqual([true, 32, y]);
     const into = glideTo({ ...map, relief: hill(1400) }, goal)!;
-    expect([into.ok, east(into.hit?.at)]).toEqual([false, 27]);
+    expect([into.ok, east(into.contact?.at)]).toEqual([false, 27]);
   });
   it('can be flown again along the same path', () => {
     const wall: Relief = { at: (at, up) => (Math.abs(at - x - 20) < 4 && up > y - 12 ? 2500 : 600) };
     const round = glideTo(from(1600, wall)!, eastOf(40))!;
     expect([round.ok, round.path.length > 2]).toEqual([true, true]);
-    expect(glideAgain(from(1600, wall)!, round, calm).arrive).toBeCloseTo(round.arrive, 6);
+    expect(glideInWind(from(1600, wall)!, round, calm).arrivalHeight).toBeCloseTo(round.arrivalHeight, 6);
   });
 });
 
@@ -119,9 +119,12 @@ describe('leaving a launch', () => {
 describe('the call of a glide', () => {
   it('compares the arrival height with the least height at the goal', () => {
     const glide = glideTo(map, goal)!;
-    const left = (more: number) => margin({ ...glide, arrive: 50 + more }, 50);
+    const left = (more: number) => arrivalVerdict({ ...glide, arrivalHeight: 50 + more }, 50);
     expect([left(-1), left(0), left(99), left(100)]).toEqual(['no', 'care', 'care', 'ok']);
-    expect(glideCall({ ...glide, arrive: 60 }, 50, null, FINE)).toMatchObject({ verdict: 'care', reason: 'just' });
+    expect(glideCall({ ...glide, arrivalHeight: 60 }, 50, null, FINE)).toMatchObject({
+      verdict: 'care',
+      reason: 'just'
+    });
   });
   it('is never better than the call of the launch', () => {
     const glide = glideTo(map, goal);

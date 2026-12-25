@@ -34,8 +34,8 @@ function mainReason(launches: readonly LaunchBar[]): Reason | null {
   const counts = new Map<Reason, number>();
   for (const { bar, reason } of launches)
     if (bar.verdict !== 'ok' && reason) counts.set(reason, (counts.get(reason) ?? 0) + 1);
-  const most = Math.max(0, ...counts.values());
-  return [...counts].find(([, count]) => count === most)?.[0] ?? null;
+  const max = Math.max(0, ...counts.values());
+  return [...counts].find(([, count]) => count === max)?.[0] ?? null;
 }
 function regionBar(all: readonly LaunchBar[]): Bar {
   const launches = all.filter(({ bar }) => bar.verdict !== 'unknown');

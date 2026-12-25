@@ -20,7 +20,7 @@ function barAt(start: number): Bar {
   return barFrom(flown, tallFor(room), skyIn(flown.stretches[0]!.air?.hour ?? null));
 }
 
-const MOST_DAYS = 80;
+const MAX_DAYS = 80;
 const days = new Map<string, Bars>();
 /** The last bars of each day, shown until new ones are ready. */
 const shown = new Map<number, Bars>();
@@ -32,7 +32,7 @@ const keyOf = (day: number): string => {
 };
 function make(day: number): Bars {
   const bars = HOURS.map(hour => barAt(day * 24 + hour));
-  if (days.size > MOST_DAYS) days.clear();
+  if (days.size > MAX_DAYS) days.clear();
   days.set(keyOf(day), bars);
   shown.set(day, bars);
   return bars;

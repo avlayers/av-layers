@@ -1,5 +1,5 @@
 /** Wind as moving streaks, at the height selected on the map. */
-import { band, FINE, type Kit, type World } from '@av/map/relief';
+import { band, FINE, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
 import { S } from '../../core/state.ts';
@@ -13,7 +13,7 @@ const LIFE = 2.6;
 /** Height above the ground of the wind at launch height, m. */
 const LOW = 90;
 /** Length of a streak without wind, and for each km/h, km. */
-const LONG = { least: 0.35, perKmh: 0.034 };
+const LONG = { min: 0.35, perKmh: 0.034 };
 /** Speed of a streak in shares of the square per second, for each km/h. */
 const RUN = 0.0021;
 /** Least step of time, so streaks also age in a still picture, s. */
@@ -42,7 +42,7 @@ function heightOver(world: World): (at: Pos) => number | null {
     return tops?.at(...at) ?? ground + ('metres' in height ? height.metres : LOW);
   };
 }
-export function streaks(things: Things, kit: Kit): void {
+export function streaks(things: Things, kit: FrameContext): void {
   const windAt = S.map.wind ? windNow() : null;
   if (!windAt) return;
   const { world, axes, zoom, dt } = kit;
@@ -60,10 +60,10 @@ export function streaks(things: Things, kit: Kit): void {
       continue;
     }
     const speed = Math.hypot(...wind);
-    const long = (LONG.least + speed * KMH * LONG.perKmh) * strength(mote.age) * world.units;
+    const long = (LONG.min + speed * KMH * LONG.perKmh) * strength(mote.age) * world.units;
     const to: Pos = [at[0] + (wind[0] / (speed || 1)) * long, at[1] - (wind[1] / (speed || 1)) * long];
     const end = followsGround ? world.land(...to) + LOW : z;
-    band(things.flat, world.at(...at, z), world.at(...to, end), 0, HALO, 0.85, axes.z, zoom * 0.0021);
+    band(things.flat, world.toPoint(...at, z), world.toPoint(...to, end), 0, HALO, 0.85, axes.z, zoom * 0.0021);
     mote.x += wind[0] * KMH * dt * RUN;
     mote.y -= wind[1] * KMH * dt * RUN;
   }

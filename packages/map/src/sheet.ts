@@ -67,7 +67,7 @@ class DrawnLand implements Ground {
     const [x, y] = data.corner;
     this.wide = data.cols * data.cell;
     this.high = data.rows * data.cell;
-    this.range = { box: [x, y, x + this.wide, y + this.high], least: 0.3, most: 14, over: UNDER_BUTTONS };
+    this.range = { box: [x, y, x + this.wide, y + this.high], min: 0.3, max: 14, over: UNDER_BUTTONS };
     this.pen = this.el.getContext('2d', { alpha: false })!;
     this.lakes = path(data.lakes, true);
     this.rivers = path(data.rivers);

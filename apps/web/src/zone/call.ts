@@ -1,6 +1,16 @@
 /** The verdict of the airspace page: the air at the place, and whether its lift reaches into the zone. */
 import { mapReading, type Reading } from '@av/feed';
-import { binds, isClosed, latLon, meetsGround, NO_CALL, roomOver, settle, type Reason, type Settled } from '@av/pilot';
+import {
+  isClosed,
+  isRestrictive,
+  latLon,
+  limitsOver,
+  meetsGround,
+  NO_CALL,
+  settle,
+  type Reason,
+  type Settled
+} from '@av/pilot';
 import { read, rises, type Hour } from '@av/sky';
 import { airCallAt } from '../core/assessment.ts';
 import { barFrom, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
@@ -30,13 +40,13 @@ const NEAR = 100;
 /** OK if the lift stays below the zone, care if it reaches it or the zone starts at the ground, no if the zone is closed. */
 function zoneCall(cut: Cut, lift: Lift | null): Settled {
   const one = zoneIn(cut);
-  if (!one || !binds(one.zone)) return say('ok');
+  if (!one || !isRestrictive(one.zone)) return say('ok');
   const { zone, pieces } = one;
   if (isClosed(zone)) return say('no', 'airspace');
   const places = pieces.flat();
   if (places.some(({ ground }) => meetsGround(zone, ground))) return say('care', 'airspace');
   if (!lift) return NO_CALL;
-  const floor = Math.min(...places.map(({ ground }) => roomOver(zone, ground)[0]));
+  const floor = Math.min(...places.map(({ ground }) => limitsOver(zone, ground)[0]));
   return lift.top !== null && lift.top > floor - NEAR ? say('care', 'airspace') : say('ok');
 }
 /** The air is checked at this height above the ground, m. */

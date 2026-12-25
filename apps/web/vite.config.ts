@@ -3,16 +3,20 @@ import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 
-/** The oldest browsers it runs on: those of v1. */
-const FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
-/** What the first look needs besides the entry: the forecast, the reader of map tiles, the time zones. */
-const FIRST = /\/packages\/(?:feed\/src\/live\/(?:index|late)|client\/src\/client-timezone)\.ts$/;
-/** The map library comes after it (src/shell/firstlook.ts). */
-const LAND = /\/packages\/map\/src\/maplibre\.ts$/;
+/** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
+const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
+/** Modules that load right after the entry: the forecast, map tiles and time zones. */
+const FIRST_LOOK = [
+  'packages/feed/src/live/index.ts',
+  'packages/feed/src/live/tilereaders.ts',
+  'packages/client/src/client-timezone.ts'
+];
+/** The map library loads after them (src/shell/firstlook.ts). */
+const LAND = 'packages/map/src/maplibre.ts';
 const MAP_WORKER = /\/maplibre-gl-worker-[\w-]+\.js$/;
-/** The files both apps ship lie with v1 until the swap (docs/swap.md); a build of v2 leaves them out. */
+/** Files that both apps share. They are in v1 until the swap (docs/swap.md), so a build of v2 leaves them out. */
 const SHARED_FILES = fileURLToPath(new URL('../preview/public', import.meta.url));
-/** Hosts of the first look: heights under the launches, then the land. */
+/** Hosts of height tiles and of the map. */
 const HOSTS = ['https://tiles.mapterhorn.com', 'https://tiles.openfreemap.org'];
 
 const linkTo = (attrs: Readonly<Record<string, string | boolean>>) => ({
@@ -20,29 +24,30 @@ const linkTo = (attrs: Readonly<Record<string, string | boolean>>) => ({
   attrs: { crossorigin: true, ...attrs },
   injectTo: 'head' as const
 });
-/** The page names what the first look needs, so the browser fetches it while the entry is on its way. */
-function fetchEarly(api: string | undefined): Plugin {
+/** Preloads the modules of the first look, so the browser requests them together with the entry. */
+function preloadFirstLook(api: string | undefined): Plugin {
   return {
-    name: 'fetch-early',
+    name: 'preload-first-look',
     apply: 'build',
     transformIndexHtml: {
       order: 'post',
-      handler(_html, { bundle, chunk }) {
-        const chunks = new Map(
-          Object.values(bundle ?? {}).flatMap(item => (item.type === 'chunk' ? [[item.fileName, item] as const] : []))
-        );
-        const early = new Set<string>();
-        const visit = (file: string): void => {
-          if (early.has(file) || chunk?.imports.includes(file) || file === chunk?.fileName) return;
-          early.add(file);
-          chunks.get(file)?.imports.forEach(visit);
+      handler(_html, { bundle, chunk: entry }) {
+        const chunks = Object.values(bundle ?? {}).filter(item => item.type === 'chunk');
+        const files = new Set<string>();
+        const add = (file: string): void => {
+          if (files.has(file) || entry?.imports.includes(file) || file === entry?.fileName) return;
+          files.add(file);
+          chunks.find(({ fileName }) => fileName === file)?.imports.forEach(add);
         };
-        for (const [file, item] of chunks)
-          if (item.moduleIds.some(id => FIRST.test(id.replaceAll('\\', '/')))) visit(file);
+        for (const module of FIRST_LOOK) {
+          const chunk = chunks.find(({ moduleIds }) => moduleIds.some(id => id.replaceAll('\\', '/').endsWith(module)));
+          if (!chunk) throw new Error(`No chunk contains ${module}`);
+          add(chunk.fileName);
+        }
         const hosts = [...(api ? [new URL(api).origin] : []), ...HOSTS];
         return [
           ...hosts.map(href => linkTo({ rel: 'preconnect', href })),
-          ...[...early].map(file => linkTo({ rel: 'modulepreload', href: `/${file}` }))
+          ...[...files].map(file => linkTo({ rel: 'modulepreload', href: `/${file}` }))
         ];
       }
     }
@@ -52,13 +57,13 @@ function fetchEarly(api: string | undefined): Plugin {
 export default defineConfig(({ command, mode }) => ({
   plugins: [
     preact(),
-    fetchEarly(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
-    /* a few percent over what there is, so a fix fits and a new library does not */
+    preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
+    /* a few percent above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
       entry: 84_000,
       firstForecast: 500_000,
       lazy: 154_000,
-      firstForecastModules: new RegExp(`${FIRST.source}|${LAND.source}`),
+      firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 152_000 },
       css: { entry: 11_500, firstForecast: 11_500, lazy: 500 }
     })
@@ -70,8 +75,8 @@ export default defineConfig(({ command, mode }) => ({
     modulePreload: { polyfill: false },
     minify: 'terser',
     terserOptions: { ecma: 2020, safari10: false, compress: { passes: 3, inline: 1 } },
-    target: FLOOR,
-    cssTarget: FLOOR,
+    target: BROWSER_FLOOR,
+    cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     rollupOptions: {
       output: {

@@ -25,16 +25,16 @@ export function heightKey(): string {
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
 /** Requests each hour of a view once and keeps the last few answers. */
-function keeper<T>(most: number): (key: string, ask: () => Reading<T>) => Reading<T> {
+function keeper<T>(max: number): (key: string, ask: () => Reading<T>) => Reading<T> {
   const held = new Map<string, Reading<T>>();
   return (key, ask) => {
     const full = `${key}|${stamp()}|${viewBox().map(Math.round).join()}`;
     const known = held.get(full);
     if (known) return known;
-    const answer = ask();
-    if (held.size > most) held.clear();
-    held.set(full, answer);
-    return answer;
+    const reading = ask();
+    if (held.size > max) held.clear();
+    held.set(full, reading);
+    return reading;
   };
 }
 const winds = keeper<WindField>(12);

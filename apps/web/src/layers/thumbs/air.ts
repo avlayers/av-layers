@@ -64,14 +64,14 @@ const CLEAR = 55_000;
 const USUAL = 25_000;
 /** Farthest first: its opacity in haze, and how much clear air adds. */
 const RIDGES = [
-  { d: 'M0 22l9-7 8 4 11-11 10 9 8-5 14 9v19H0z', least: 0.18, more: 0.16 },
-  { d: 'M0 29l12-7 9 4 13-9 11 8 15-3v18H0z', least: 0.3, more: 0.34 },
-  { d: 'M0 36l14-6 12 4 14-6 20 7v5H0z', least: 0.6, more: 0.4 }
+  { d: 'M0 22l9-7 8 4 11-11 10 9 8-5 14 9v19H0z', min: 0.18, more: 0.16 },
+  { d: 'M0 29l12-7 9 4 13-9 11 8 15-3v18H0z', min: 0.3, more: 0.34 },
+  { d: 'M0 36l14-6 12 4 14-6 20 7v5H0z', min: 0.6, more: 0.4 }
 ] as const;
 export const sightThumb: Draw = ({ facts }) => {
   const sight = facts?.hour.sight ?? null;
   const clear = clamp((sight ?? USUAL) / CLEAR);
-  const ridges = RIDGES.map(({ d, least, more }) => path('thumb-ridge', d, { seen: least + more * clear }));
+  const ridges = RIDGES.map(({ d, min, more }) => path('thumb-ridge', d, { seen: min + more * clear }));
   const sun = circle('thumb-sun', 14, 7, 5.5, { seen: 0.35 + 0.65 * clear });
   return { art: sun + ridges.join(''), value: sight === null ? UNKNOWN : format().sight(sight) };
 };

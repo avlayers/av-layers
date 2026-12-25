@@ -1,6 +1,6 @@
 /** An hour as a bar: its verdict, its lift and its weather. For launches, glides, routes, airspace and all launches in view. */
 import type { Reading } from '@av/feed';
-import { closedDeck, inWords, longest, REASONS, type Facts, type Settled, type Verdict } from '@av/pilot';
+import { closedDeck, longest, REASONS, verdictText, type Facts, type Settled, type Verdict } from '@av/pilot';
 import { isStormy, isWet, read, rises, type Hour } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
@@ -62,7 +62,7 @@ export function barsOf(reading: Reading<Bars>): Bars {
   return reading.state === 'loading' ? SOON_BARS : NO_BARS;
 }
 
-export const sayBar = ({ verdict, name, soon }: Bar): string => (soon ? name : inWords(verdict, name));
+export const sayBar = ({ verdict, name, soon }: Bar): string => (soon ? name : verdictText(verdict, name));
 type Span = readonly [from: number, to: number];
 const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
 const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>

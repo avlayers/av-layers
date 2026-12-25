@@ -1,7 +1,7 @@
 /** The labels over the 3D view. They do not overlap each other or the buttons. */
 import type { ComponentChildren } from 'preact';
 import { Room, type Rect } from '@av/map';
-import type { Kit } from '@av/map/relief';
+import type { FrameContext } from '@av/map/relief';
 import type { Pos, Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { Svg } from '@av/ui';
@@ -29,15 +29,15 @@ const FOOT = 18;
 const PIN = 15;
 
 export class Sheet {
-  readonly kit: Kit;
+  readonly kit: FrameContext;
   readonly room: Room;
   readonly children: ComponentChildren[] = [];
-  constructor(kit: Kit, blocked: readonly Rect[]) {
+  constructor(kit: FrameContext, blocked: readonly Rect[]) {
     this.kit = kit;
     this.room = new Room(blocked);
   }
   at(at: Pos, z: number): Point | null {
-    const point = this.kit.screen(this.kit.world.at(...at, z));
+    const point = this.kit.toScreen(this.kit.world.toPoint(...at, z));
     return point && [point[0], point[1]];
   }
   label(id: string, [x, y]: Point, kind: string, content: ComponentChildren, style: LabelStyle = {}): void {
@@ -69,7 +69,7 @@ export class Sheet {
         class="mark-pin"
         data-act={act}
         data-kind={kind}
-        data-dim={kit.hidden(kit.world.at(...at, z)) ? '' : undefined}
+        data-dim={kit.isHidden(kit.world.toPoint(...at, z)) ? '' : undefined}
         aria-label={name}
         style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px` }}
       >

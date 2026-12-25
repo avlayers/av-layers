@@ -21,7 +21,7 @@ interface Line {
   readonly icon: IconName;
   readonly name: string;
   /** The scale covers at least this range. */
-  readonly least: number;
+  readonly min: number;
   readonly at: (t: number) => number | null;
   readonly say: (value: number) => string;
 }
@@ -30,7 +30,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
     id: 'temperature',
     icon: 'thermo',
     name: 'Temperature on launch',
-    least: 7,
+    min: 7,
     at(t) {
       const hour = hourAt(spot, t);
       if (!hour) return null;
@@ -42,15 +42,15 @@ const linesOf = (spot: Spot): readonly Line[] => [
     id: 'freezing',
     icon: 'snow',
     name: 'Freezing level',
-    least: 500,
-    at: t => (hourAt(spot, t) ? airOf(spot, t).freeze : null),
+    min: 500,
+    at: t => (hourAt(spot, t) ? airOf(spot, t).freezingLevel : null),
     say: z => heightText(z, spot)
   },
   {
     id: 'pressure',
     icon: 'iso',
     name: 'Pressure at sea level (QNH), hPa',
-    least: 4,
+    min: 4,
     at(t) {
       const { pressure = null, ground = 0 } = hourAt(spot, t) ?? {};
       return pressure === null ? null : air.atSeaLevel(pressure, ground);
@@ -63,7 +63,7 @@ export function throughTheDay(spot: Spot, w: number): string {
   const now = nowOn(w);
   const lines = linesOf(spot).map(line => ({ line, values: HOURS.map(hour => line.at(midnight + hour)) }));
   const row = ({ line, values }: (typeof lines)[number], n: number, hours: Hours): string => {
-    const { id, icon, name, least, say } = line;
+    const { id, icon, name, min, say } = line;
     const top = 3 + n * ROW;
     const middle = top + ROW / 2;
     const known = values.filter(value => value !== null);
@@ -71,7 +71,7 @@ export function throughTheDay(spot: Spot, w: number): string {
     if (!known.length)
       return start + blankAt(`through-${n}`, { x: GUTTER, y: top + 3, width: w - EDGE - GUTTER, height: ROW - 6 });
     const [lo, hi] = [Math.min(...known), Math.max(...known)];
-    const y = (value: number) => middle - ((value - (lo + hi) / 2) / Math.max(hi - lo, least)) * (ROW - 14);
+    const y = (value: number) => middle - ((value - (lo + hi) / 2) / Math.max(hi - lo, min)) * (ROW - 14);
     const here = values[now.i] ?? null;
     const look = { size: 'md', anchor: now.side > 0 ? undefined : 'end' } as const;
     const number = here === null ? '' : words('value', now.x + now.side * 9, middle + 5, say(here), look);

@@ -12,13 +12,13 @@ const END = 20;
 const UNDER_TOP = 120;
 const USED = 900;
 /** Least heights above the ground, m: at the end of a climb, at the start of one, and on the way. */
-const LEAST = { top: 150, glide: 220, line: 120 };
+const MIN = { top: 150, glide: 220, line: 120 };
 const GLIDE = 9;
 /** Between these heights a pilot climbs and glides on a stretch, m above the sea. */
 function bandOf({ ground, top }: Stretch): { readonly low: number; readonly high: number } {
   const floor = ground ?? 0;
-  const high = Math.max(floor + LEAST.top, (top ?? floor) - UNDER_TOP);
-  return { low: Math.max(floor + LEAST.glide, high - USED), high };
+  const high = Math.max(floor + MIN.top, (top ?? floor) - UNDER_TOP);
+  return { low: Math.max(floor + MIN.glide, high - USED), high };
 }
 /** The mean height on a stretch, m above the sea. */
 export function meanHeight(stretch: Stretch): number {
@@ -40,7 +40,7 @@ export function flownWay({ stretches, metres }: Flight): Way {
     }
     z -= step / GLIDE;
     isClimbing = z < low;
-    way.push([at + step, Math.max(z, (stretch.ground ?? 0) + LEAST.line)]);
+    way.push([at + step, Math.max(z, (stretch.ground ?? 0) + MIN.line)]);
   }
   way[way.length - 1] = [metres, groundAt(-1) + END];
   return way;

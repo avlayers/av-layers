@@ -16,7 +16,7 @@ import {
   type Size,
   type View
 } from './camera.ts';
-import { Fingers, type Drag, type Spot } from './fingers.ts';
+import { Gestures, type Drag, type Point } from './gestures.ts';
 import type { Name } from './names.ts';
 
 export interface Credit {
@@ -46,36 +46,37 @@ const SHEETS = ['colours', 'lines', 'flow', 'top'] as const;
 type Sheet = (typeof SHEETS)[number];
 /** Something on the map that can be dragged. */
 export type MapDrag = Drag<Pos>;
-interface MapHands {
+interface MapHandlers {
   /** A tap on the map. */
   tap(at: Pos): void;
   /** A tap on a mark, or Enter. */
-  press(mark: HTMLElement): void;
+  pressMark(mark: HTMLElement): void;
   /** A long press on the map. */
-  hold(at: Pos): void;
+  longPress(at: Pos): void;
   /** What a drag from here moves; null moves the map. */
-  take?(mark: HTMLElement | null, at: Pos): MapDrag | null;
+  startDrag?(mark: HTMLElement | null, at: Pos): MapDrag | null;
   /** Touch or mouse has taken over the map. */
   moved?(): void;
   /** The map is at rest. */
   settled?(): void;
+  /** Reduced motion: no throws and no cross-fades. */
+  isStill(): boolean;
 }
 
 /** The map is at rest after this long without a movement, ms. */
 const REST_MS = 90;
 /** A thrown map slows down over this time, ms. The least speed of a throw, and the speed at which it stops, px/ms. */
 const GLIDE_MS = 240;
-const THROWN = 0.25;
-const STOPPED = 0.02;
+const MIN_THROW = 0.25;
+const MIN_SPEED = 0.02;
 /** Longest frame of a glide, ms, so it continues where it was after a pause. */
 const FRAME_MS = 40;
 /** Zoom factor of a double tap. */
-const TWICE = 1.9;
+const DOUBLE_TAP_ZOOM = 1.9;
 /** Duration of a cross-fade, ms. */
-const MELT_MS = 300;
+const CROSS_FADE_MS = 300;
 /** Device pixels per CSS pixel, at most. Names need the most. */
-const SHARP = { top: 3, others: 2 };
-const calm = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const MAX_DENSITY = { top: 3, others: 2 };
 
 export class Stage {
   readonly el: HTMLElement;
@@ -92,13 +93,13 @@ export class Stage {
   private ground: Ground | null = null;
   private frame = 0;
   private glide = 0;
-  private resting: ReturnType<typeof setTimeout> | undefined;
+  private restTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly paint: (stage: Stage) => void;
-  private readonly hands: MapHands;
+  private readonly handlers: MapHandlers;
 
-  constructor(view: View, hands: MapHands, paint: (stage: Stage) => void) {
+  constructor(view: View, hands: MapHandlers, paint: (stage: Stage) => void) {
     this.view = view;
-    this.hands = hands;
+    this.handlers = hands;
     this.paint = paint;
     this.el = Object.assign(document.createElement('div'), { className: 'map-stage' });
     this.el.dataset['map'] = '';
@@ -111,29 +112,29 @@ export class Stage {
     }
     this.marks = Object.assign(document.createElement('div'), { className: 'map-marks' });
     this.el.append(this.marks);
-    new Fingers<Pos>(
+    new Gestures<Pos>(
       this.el,
       {
-        aim: at => this.back(...at),
-        begin: () => this.stop(),
+        placeAt: toScreen => this.toWorld(...toScreen),
+        touchStart: () => this.stop(),
         drag: (dx, dy) => {
-          this.steer();
+          this.takeOver();
           this.pan(dx, dy);
         },
         pinch: (by, [x, y], dx, dy) => {
-          this.steer();
+          this.takeOver();
           this.pan(dx, dy);
           this.zoom(by, x, y);
         },
         zoom: (by, at) => {
-          this.steer();
+          this.takeOver();
           this.zoom(by, ...(at ?? []));
         },
         tap: at => hands.tap(at),
-        press: mark => hands.press(mark),
-        twice: at => this.zoom(TWICE, ...at),
-        hold: at => hands.hold(at),
-        take: (mark, at) => hands.take?.(mark, at) ?? null,
+        pressMark: mark => hands.pressMark(mark),
+        doubleTap: at => this.zoom(DOUBLE_TAP_ZOOM, ...at),
+        longPress: at => hands.longPress(at),
+        startDrag: (mark, at) => hands.startDrag?.(mark, at) ?? null,
         release: velocity => this.release(velocity)
       },
       { marks: '[data-mark]' }
@@ -188,7 +189,7 @@ export class Stage {
   at(x: number, y: number): [number, number] {
     return toScreen(this.view, this.size, x, y);
   }
-  back(px: number, py: number): Pos {
+  toWorld(px: number, py: number): Pos {
     return toWorld(this.view, this.size, px, py);
   }
   bounds(margin = 0): [number, number, number, number] {
@@ -206,12 +207,12 @@ export class Stage {
       this.size = { ...this.size, w, h };
       for (const name of SHEETS) {
         const { canvas } = this.sheets[name];
-        const sharp = Math.min(density, name === 'top' ? SHARP.top : SHARP.others);
+        const sharp = Math.min(density, name === 'top' ? MAX_DENSITY.top : MAX_DENSITY.others);
         this.densities[name] = sharp;
         canvas.width = Math.round(w * sharp);
         canvas.height = Math.round(h * sharp);
       }
-      this.ground?.resize(w, h, Math.min(SHARP.others, density));
+      this.ground?.resize(w, h, Math.min(MAX_DENSITY.others, density));
     }
     this.redraw();
   }
@@ -236,18 +237,18 @@ export class Stage {
     this.paint(this);
   }
   /** Cross-fades a canvas from what it shows now to what it shows next. */
-  melt(name: Sheet): void {
-    if (calm() || !this.size.w) return;
+  crossFade(name: Sheet): void {
+    if (this.handlers.isStill() || !this.size.w) return;
     const { canvas } = this.sheets[name];
-    const ghost = canvas.cloneNode() as HTMLCanvasElement;
-    ghost.getContext('2d')!.drawImage(canvas, 0, 0);
-    canvas.after(ghost);
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: MELT_MS,
+    const copy = canvas.cloneNode() as HTMLCanvasElement;
+    copy.getContext('2d')!.drawImage(canvas, 0, 0);
+    canvas.after(copy);
+    copy.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: CROSS_FADE_MS,
       easing: 'ease-in-out',
       fill: 'forwards'
-    }).onfinish = () => ghost.remove();
-    setTimeout(() => ghost.remove(), MELT_MS + 200);
+    }).onfinish = () => copy.remove();
+    setTimeout(() => copy.remove(), CROSS_FADE_MS + 200);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
     zoomAt(this.view, this.size, this.range, px, py, factor);
@@ -268,23 +269,23 @@ export class Stage {
     this.redraw();
   }
   /** Stops all animations of the camera. */
-  private steer(): void {
+  private takeOver(): void {
     if (this.busy) return;
     this.busy = true;
-    this.hands.moved?.();
+    this.handlers.moved?.();
   }
-  private release([vx, vy]: Spot): void {
-    if (Math.hypot(vx, vy) > THROWN && !calm()) this.glideOn(vx, vy, performance.now());
+  private release([vx, vy]: Point): void {
+    if (Math.hypot(vx, vy) > MIN_THROW && !this.handlers.isStill()) this.continueGlide(vx, vy, performance.now());
     else this.rest();
   }
   /** A thrown map slows down. */
-  private glideOn(vx: number, vy: number, before: number): void {
+  private continueGlide(vx: number, vy: number, before: number): void {
     this.glide = requestAnimationFrame(now => {
       const ms = Math.min(FRAME_MS, now - before);
       const left = Math.exp(-ms / GLIDE_MS);
       this.pan(vx * ms, vy * ms);
-      if (Math.hypot(vx, vy) * left > STOPPED) {
-        this.glideOn(vx * left, vy * left, now);
+      if (Math.hypot(vx, vy) * left > MIN_SPEED) {
+        this.continueGlide(vx * left, vy * left, now);
         return;
       }
       this.glide = 0;
@@ -299,10 +300,10 @@ export class Stage {
     return wasGliding;
   }
   private rest(): void {
-    clearTimeout(this.resting);
-    this.resting = setTimeout(() => {
+    clearTimeout(this.restTimer);
+    this.restTimer = setTimeout(() => {
       this.busy = false;
-      this.hands.settled?.();
+      this.handlers.settled?.();
       this.redraw();
     }, REST_MS);
   }

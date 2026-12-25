@@ -3,7 +3,7 @@ import type { Hour, Risks } from '@av/sky';
 import { CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
-import { isFlyable, longest, RANK, REASONS, warns, type Verdict } from './index.ts';
+import { isFlyable, isWarning, longest, RANK, REASONS, type Verdict } from './index.ts';
 
 describe('the call', () => {
   it('is ok on a calm day at noon', () => {
@@ -43,8 +43,8 @@ describe('the call', () => {
     const around = (change: Parameters<typeof judge>[1] & object) => say(noon(), change);
     expect(around({ around: { ...CLEAR, landing: kmh(28) } })).toBe('care landing');
     expect(around({ around: { ...CLEAR, landing: kmh(45) } })).toBe('no landing-far');
-    expect(around({ around: { shut: { kind: 'ctl' } } })).toBe('care airspace');
-    expect(around({ around: { shut: { kind: 'nogo' } } })).toBe('no airspace');
+    expect(around({ around: { airspace: { kind: 'ctl' } } })).toBe('care airspace');
+    expect(around({ around: { airspace: { kind: 'nogo' } } })).toBe('no airspace');
   });
   it('is a no for a closed launch, and unsure if that is not known', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');
@@ -113,6 +113,6 @@ it('finds the longest run of hours, the first of two equal ones', () => {
 it('counts flyable hours and orders verdicts', () => {
   const verdicts = ['ok', 'care', 'no', 'unknown'] as const;
   expect(verdicts.filter(isFlyable)).toEqual(['ok', 'care']);
-  expect(verdicts.filter(warns)).toEqual(['care', 'no']);
+  expect(verdicts.filter(isWarning)).toEqual(['care', 'no']);
   expect(verdicts.toSorted((a, b) => RANK[a] - RANK[b])).toEqual(verdicts);
 });

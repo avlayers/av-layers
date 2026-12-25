@@ -12,7 +12,7 @@ export function bilinear(values: ArrayLike<number>, columns: number, rows: numbe
   return mix4(values[k]!, values[k + 1]!, values[k + columns]!, values[k + columns + 1]!, u - i, v - j);
 }
 /** 0 below a, 1 above b, soft in between. */
-export const soft = (a: number, b: number, v: number): number => {
+export const smoothstep = (a: number, b: number, v: number): number => {
   if (a === b) return v < a ? 0 : 1;
   const k = clamp((v - a) / (b - a));
   return k * k * (3 - 2 * k);
@@ -20,7 +20,7 @@ export const soft = (a: number, b: number, v: number): number => {
 /** The value `by` steps from the step nearest to `value`. */
 export const stepped = (value: number, step: number, by: number): number => (Math.round(value / step) + by) * step;
 /** Easing with a slow start and end. */
-export const inOut = (u: number): number => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
+export const easeInOut = (u: number): number => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 export const isNum = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);
 /** The number format of paths: one decimal, no trailing zero. */
 export const f = (v: number): string => {
@@ -31,7 +31,7 @@ export const f = (v: number): string => {
 export const KMH = 3.6;
 export const KNOTS = 1.943844;
 /** Smallest angle between two directions, degrees. */
-export const turn = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
+export const angleBetween = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 /** Radians in a degree. */
 export const RAD = Math.PI / 180;
 /** Wind from its components: speed and the direction it comes from, degrees. */
@@ -51,18 +51,18 @@ export const vector = ({
   Math.cos((from + 180) * RAD) * speed
 ];
 /** Pseudo-random number from 0 to 1, the same for the same seed. */
-export const steady = (seed: number): number => {
+export const seededRandom = (seed: number): number => {
   const s = Math.sin(seed * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
 };
 /** The item with the least value; the first of equals; null for an empty list. */
-export function leastBy<T>(items: readonly T[], valueOf: (item: T) => number): T | null {
+export function minBy<T>(items: readonly T[], valueOf: (item: T) => number): T | null {
   let best: T | null = null;
-  let least = Infinity;
+  let min = Infinity;
   for (const item of items) {
     const value = valueOf(item);
-    if (value >= least) continue;
-    least = value;
+    if (value >= min) continue;
+    min = value;
     best = item;
   }
   return best;
@@ -78,7 +78,7 @@ export const by =
     return 0;
   };
 /** Pseudo-random number from 0 to 1, the same for the same cell. */
-export function chance(column: number, row: number, salt: number): number {
+export function cellRandom(column: number, row: number, salt: number): number {
   let n = Math.imul(column, 374761393) + Math.imul(row, 668265263) + Math.imul(salt, 1274126177);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;

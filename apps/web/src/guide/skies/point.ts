@@ -1,11 +1,16 @@
 /** The first position of the marker on an example: at its topic. */
 import type { Day, Frame, Kind } from '@av/sky';
-import { clamp, leastBy } from '@av/sky/math';
+import { clamp, minBy } from '@av/sky/math';
 import { dayOf } from './library.ts';
 import { frameOf, type Paper } from './paint.ts';
 
 /** Topics that are a case of another kind. */
-const DRAWN_AS: Readonly<Partial<Record<string, Kind>>> = { cold: 'lid', spread: 'heap', tower: 'heap', dry: 'storm' };
+const DRAWN_AS: Readonly<Partial<Record<string, Kind>>> = {
+  cold: 'inversion',
+  spread: 'cumulus',
+  tower: 'cumulus',
+  dry: 'storm'
+};
 /** The marker is at this share of the time of a topic: earlier for those of the morning. */
 const EARLY: ReadonlySet<string> = new Set(['cold', 'fog']);
 const EARLY_AT = 0.4;
@@ -16,7 +21,7 @@ interface Point {
   readonly hour: number;
   readonly z: number;
 }
-type Thing = Day['things'][number];
+type Thing = Day['features'][number];
 const isIn = (hour: number, { from, to }: Frame): boolean => hour > from && hour < to;
 function pointIn({ kind, hours, lo, hi }: Thing, topic: string, frame: Frame): Point {
   const shown = hours.flatMap((hour, i) => (isIn(hour, frame) ? [i] : []));
@@ -27,16 +32,16 @@ function pointIn({ kind, hours, lo, hi }: Thing, topic: string, frame: Frame): P
     kind === 'lift' ? bottom + (top - bottom) * 0.6 : (Math.max(bottom, frame.lo) + Math.min(top, frame.hi)) / 2;
   return { hour: hours[i]!, z };
 }
-function pointFor({ things, airs }: Day, topic: string, frame: Frame): Point {
+function pointFor({ features, airs }: Day, topic: string, frame: Frame): Point {
   const kind = DRAWN_AS[topic] ?? topic;
-  const shown = things.filter(
+  const shown = features.filter(
     thing => thing.kind === kind && thing.lo[0]! < frame.hi && thing.hours.some(hour => isIn(hour, frame))
   );
-  const longest = leastBy(shown, ({ hours }) => -hours.length);
+  const longest = minBy(shown, ({ hours }) => -hours.length);
   if (longest) return pointIn(longest, topic, frame);
   const { from, to, lo, hi } = frame;
   const noon = airs[airs.length >> 1]!;
-  if (topic === 'freeze' && noon.freeze !== null) return { hour: noon.hour.hour, z: noon.freeze };
+  if (topic === 'freeze' && noon.freezingLevel !== null) return { hour: noon.hour.hour, z: noon.freezingLevel };
   return { hour: (from + to) / 2, z: lo + (hi - lo) * 0.55 };
 }
 /** `u` across and `v` down, from 0 to 1. */

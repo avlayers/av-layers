@@ -8,8 +8,8 @@ import type { Sheet } from './sheet.tsx';
 /** Names of the map have ranks: from this one on they are summits, below it towns with the largest first. */
 const SUMMIT = 4;
 /** Range of the distance of a summit, m, and number of names, in the view from launch and from outside. */
-const FROM_LAUNCH = { near: 900, far: 60_000, most: 11 };
-const FROM_OUTSIDE = { near: -1, far: 13_500, most: 9 };
+const FROM_LAUNCH = { near: 900, far: 60_000, max: 11 };
+const FROM_OUTSIDE = { near: -1, far: 13_500, max: 9 };
 /** Number of summits that are checked. */
 const TRIED = 60;
 /** Half the width of a letter, px. */
@@ -26,10 +26,10 @@ function weightFrom(eyeZ: number | null): (summit: Summit) => number {
   if (eyeZ === null) return ({ z, metres }) => (z - 1200) / (metres + 6000);
   return ({ z, metres }) => (z - eyeZ + 600) / (metres + 1500) + (z - 1800) / 9000;
 }
-function summits({ kit: { world, standing, eye } }: Sheet): readonly Summit[] {
-  const here = standing ? world.back(eye) : null;
+function summits({ kit: { world, isFromLaunch, eye } }: Sheet): readonly Summit[] {
+  const here = isFromLaunch ? world.fromPoint(eye) : null;
   const from: Pos = here ? [here[0], here[1]] : world.middle;
-  const { near, far } = standing ? FROM_LAUNCH : FROM_OUTSIDE;
+  const { near, far } = isFromLaunch ? FROM_LAUNCH : FROM_OUTSIDE;
   const weight = weightFrom(here && here[2]);
   return (mapStage()?.land?.names() ?? [])
     .filter(({ rank }) => rank >= SUMMIT)
@@ -43,21 +43,21 @@ function summits({ kit: { world, standing, eye } }: Sheet): readonly Summit[] {
 }
 function peaks(sheet: Sheet): void {
   const { kit, room } = sheet;
-  const { most } = kit.standing ? FROM_LAUNCH : FROM_OUTSIDE;
+  const { max } = kit.isFromLaunch ? FROM_LAUNCH : FROM_OUTSIDE;
   let count = 0;
   for (const { text, at, z } of summits(sheet)) {
-    if (count === most) return;
+    if (count === max) return;
     const point = sheet.at(at, z + 20);
     if (!point) continue;
     const [x, y] = point;
     const half = text.length * LETTER.peak + 4;
     const isIn = y >= 22 && y <= kit.h - 40;
-    if (!isIn || !room.free([x - half, y - 26, x + half, y - 6]) || kit.hidden(kit.world.at(...at, z + 20))) continue;
+    if (!isIn || !room.free([x - half, y - 26, x + half, y - 6]) || kit.isHidden(kit.world.toPoint(...at, z + 20))) continue;
     room.take([x - half, y - 26, x + half, y - 4]);
     const content = (
       <>
         {text}
-        {kit.standing && <small>{format().height(z)}</small>}
+        {kit.isFromLaunch && <small>{format().height(z)}</small>}
       </>
     );
     sheet.label(`peak${text}${at[0]}`, [x, y - 25], 'peak', content, { isMiddle: true });
@@ -74,7 +74,7 @@ function towns(sheet: Sheet): void {
     if (rank > smallest || !world.inside(...at)) continue;
     const z = world.land(...at) + 30;
     const point = sheet.at(at, z);
-    if (!point || kit.hidden(world.at(...at, z))) continue;
+    if (!point || kit.isHidden(world.toPoint(...at, z))) continue;
     const [x, y] = point;
     const half = text.length * LETTER.town + 4;
     if (room.claim([x - half, y - 9, x + half, y + 9]))
@@ -83,5 +83,5 @@ function towns(sheet: Sheet): void {
 }
 export function names(sheet: Sheet): void {
   peaks(sheet);
-  if (!sheet.kit.standing) towns(sheet);
+  if (!sheet.kit.isFromLaunch) towns(sheet);
 }

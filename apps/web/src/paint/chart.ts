@@ -1,5 +1,5 @@
 /** What the charts share: the scale of hours, the line of the current time, the icon of a row, and values beside the line. */
-import { checkOf, warns, type Call, type CheckId, type Verdict } from '@av/pilot';
+import { checkOf, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing, path, rect, words, type Data } from '@av/sky/svg';
@@ -29,7 +29,7 @@ export function nowOn(w: number): { readonly i: number; readonly x: number; read
 /** The failed verdict of some checks, for the colour of a row. */
 export function failed(call: Call, ids: readonly CheckId[]): 'care' | 'no' | null {
   const verdict = checkOf(call, ids);
-  return warns(verdict) ? verdict : null;
+  return isWarning(verdict) ? verdict : null;
 }
 
 /** The limit of the pilot across a chart. */
@@ -114,7 +114,7 @@ interface PillStyle {
 const ICON = 17;
 const plateOf = ({ verdict, small, tag, icon }: PillStyle): shapes.PlateLook => {
   const tagWide = tag ? 5 + shapes.widthOf(tag, 'xs') : 0;
-  return { verdict: warns(verdict) ? verdict : null, small, lead: icon ? ICON : tagWide };
+  return { verdict: isWarning(verdict) ? verdict : null, small, lead: icon ? ICON : tagWide };
 };
 export const pillWidth = (text: string, style: PillStyle = {}): number => shapes.plateWidth(text, plateOf(style));
 /** A value on a plate, right (1) or left (-1) of `x`. */

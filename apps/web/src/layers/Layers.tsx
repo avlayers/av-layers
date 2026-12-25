@@ -139,7 +139,7 @@ function Layers({ w }: { readonly w: number }) {
   const now = here();
   const open = S.map.bare ? 'call' : S.map.layer;
   return (
-    <div class="layers" data-scroll style={{ '--most': `${fullHeight()}px` }}>
+    <div class="layers" data-scroll style={{ '--max-height': `${fullHeight()}px` }}>
       <div class="layer-grid">
         {MAIN.map(id => (
           <LayerButton key={id} id={id} isOpen={open === id} now={now} />

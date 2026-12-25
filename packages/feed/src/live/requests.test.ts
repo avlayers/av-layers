@@ -205,14 +205,14 @@ describe('the cache', () => {
   it('removes the oldest answers and releases their memory', async () => {
     const drop = vi.fn();
     for (const key of ['1', '2', '3']) {
-      requests.ask('a', key, async () => key, { most: 2, drop });
+      requests.ask('a', key, async () => key, { max: 2, drop });
       await pass(2000);
     }
     expect(drop.mock.calls).toEqual([['1']]);
   });
   it('keeps all visible answers', async () => {
     const load = vi.fn(async () => 1);
-    const draw = () => Array.from({ length: 30 }, (_, i) => requests.ask('a', String(i), load, { most: 5 }));
+    const draw = () => Array.from({ length: 30 }, (_, i) => requests.ask('a', String(i), load, { max: 5 }));
     draw();
     await settle();
     expect(draw().every(({ state }) => state === 'ready')).toBe(true);
@@ -258,9 +258,9 @@ describe('a draw', () => {
     let now = 0;
     const slow = new RequestCache(() => now);
     const load = vi.fn(async () => 1);
-    slow.ask('hours', 'the list', load, { wait: 90, most: 1 });
+    slow.ask('hours', 'the list', load, { wait: 90, max: 1 });
     now += 2000;
-    slow.ask('hours', 'the map', load, { wait: 90, most: 1 });
+    slow.ask('hours', 'the map', load, { wait: 90, max: 1 });
     await pass(200);
     expect(load).toHaveBeenCalledTimes(2);
   });
@@ -275,7 +275,7 @@ describe('prefetching a newer run', () => {
   };
   /** A request that depends on the run and can be repeated. */
   const read = (key: string, load: (signal: AbortSignal) => Promise<unknown>): unknown =>
-    requests.ask('a', `${run} ${key}`, load, { most: 1, again: () => read(key, load) });
+    requests.ask('a', `${run} ${key}`, load, { max: 1, again: () => read(key, load) });
   it('ends when all visible answers have loaded, and changes nothing until then', async () => {
     read('seen', async () => 1);
     await pass(2000);

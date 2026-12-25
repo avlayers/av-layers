@@ -48,10 +48,10 @@ describe('lift', () => {
 
 describe('cumulus and layers', () => {
   const both = (lift: Partial<Hour['lift']>, low: number, layer: readonly [number, number]) => {
-    const { heap, decks } = read(
+    const { thermalCloud, decks } = read(
       hour(12, { lift: { ...LIFT, ...lift }, cover: { ...COVER, low }, levels: airWith([layer]) })
     );
-    return [heap?.kind ?? null, decks.length];
+    return [thermalCloud?.kind ?? null, decks.length];
   };
   it('are the cumulus if a broken layer is at their height', () => {
     expect(both({}, 0.7, [2150, 2400])).toEqual(['cumulus', 0]);
@@ -69,7 +69,8 @@ describe('cumulus and layers', () => {
 
 describe('other parts of the air', () => {
   const veil = (cover: Partial<Hour['cover']>, levels = airWith([], 5000)) =>
-    read(hour(12, { lift: NO_LIFT, cover: { all: null, low: null, mid: null, high: null, ...cover }, levels })).veil;
+    read(hour(12, { lift: NO_LIFT, cover: { all: null, low: null, mid: null, high: null, ...cover }, levels }))
+      .highCloud;
   it('high cloud from its field, unless the levels show it', () => {
     expect([veil({ high: 0.6 }), veil({ high: 1.2 })]).toEqual([0.6, 1]);
     expect([veil({ high: 0.6 }, airWith([[7000, 7600]])), veil({ high: 0.6 }, airWith([[7000, 7600]], 7500))]).toEqual([
@@ -93,12 +94,12 @@ describe('other parts of the air', () => {
     expect([base('cumulus'), base('spread'), base('none'), base(null)]).toEqual([700, 700, null, null]);
   });
   it('inversions up to 2,500 m above the mixed air', () => {
-    const lids = (height: number, lift: Partial<Hour['lift']> = LIFT) => {
+    const count = (height: number, lift: Partial<Hour['lift']> = LIFT) => {
       const levels = levelsAt([800, 14, 2], [height, 0, -10], [height + 100, 3, -12]);
-      return read(hour(12, { lift: { ...LIFT, ...lift }, levels })).lids.length;
+      return read(hour(12, { lift: { ...LIFT, ...lift }, levels })).inversions.length;
     };
-    expect([lids(4500), lids(4700)]).toEqual([1, 0]);
-    expect([lids(3600, NO_LIFT), lids(3800, NO_LIFT)]).toEqual([1, 0]);
+    expect([count(4500), count(4700)]).toEqual([1, 0]);
+    expect([count(3600, NO_LIFT), count(3800, NO_LIFT)]).toEqual([1, 0]);
   });
 });
 

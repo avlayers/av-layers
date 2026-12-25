@@ -12,12 +12,12 @@ import { DAYS, noonOf } from './time.ts';
 /** 1 better, −1 worse, 0 the same or not known. */
 export type Trend = -1 | 0 | 1;
 /** Least change that counts, in flyable hours. */
-const LEAST_CHANGE = 3;
+const MIN_CHANGE = 3;
 /** Delay of the first day, and between two days, ms. */
 const FIRST_MS = 420;
 const NEXT_MS = 14;
 /** Greatest number of cached trends. */
-const MOST = 200;
+const MAX = 200;
 
 interface Job {
   readonly key: string;
@@ -47,8 +47,8 @@ function work(): void {
   if (!job) return;
   const change = changeOn(job);
   if (change !== null) {
-    if (trends.size > MOST) trends.clear();
-    trends.set(job.key, Math.abs(change) < LEAST_CHANGE ? 0 : (Math.sign(change) as Trend));
+    if (trends.size > MAX) trends.clear();
+    trends.set(job.key, Math.abs(change) < MIN_CHANGE ? 0 : (Math.sign(change) as Trend));
     onChange();
   }
   if (jobs.length) setTimeout(work, NEXT_MS);

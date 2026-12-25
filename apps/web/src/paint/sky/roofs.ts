@@ -1,6 +1,6 @@
 /** Airspace in the sky of a day. Its chip is inside the zone, at the edge one would reach, and opens the cut through it. */
 import { valueOf, type Airspace } from '@av/feed';
-import { roomOver } from '@av/pilot';
+import { limitsOver } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
@@ -11,14 +11,14 @@ import { zoneWords } from '../zones.ts';
 import type { Paper } from './paper.ts';
 
 /** A zone has to reach at least this far above the lower edge and below the upper one, m. */
-const LEAST = { over: 80, under: 60 };
+const MIN = { over: 80, under: 60 };
 function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string {
-  const room = roomOver(zone, spot.alt);
+  const room = limitsOver(zone, spot.alt);
   const [low, high] = room;
-  if (low >= hi - LEAST.under || high <= lo + LEAST.over) return '';
+  if (low >= hi - MIN.under || high <= lo + MIN.over) return '';
   const { altitude } = format();
   /* from above for a zone on the ground, from below for every other one */
-  const isOnGround = low <= lo + LEAST.over;
+  const isOnGround = low <= lo + MIN.over;
   const top = Math.max(0, y(Math.min(high, hi)));
   const bottom = y(isOnGround ? lo : low);
   const edge = isOnGround ? top : bottom;

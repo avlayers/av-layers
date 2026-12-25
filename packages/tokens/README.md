@@ -1,18 +1,29 @@
 # `@av/tokens`
 
-Colours, sizes, motion, colour scales and icons of the web app, once.
+Colours, sizes, motion, colour scales and icons of the [web app](../../apps/web/README.md).
+
+```css
+color: var(--wm-ink);
+```
 
 ```ts
-import { light, scales } from '@av/tokens';
+import { mapStyle, scales } from '@av/tokens'; // canvas and WebGL
 import { icons } from '@av/tokens/icons';
 ```
 
-A stylesheet reads `var(--wm-ink)`, a painter reads `light.ink`. `pnpm tokens`
-writes [tokens.css](tokens.css) from [tokens.ts](src/tokens.ts); a test fails
-while the two differ, and while any text falls under a contrast of 4.5:1.
+`pnpm tokens` writes [tokens.css](tokens.css). A test fails if the file is out
+of date, or if text has a contrast below 4.5:1 on its surface.
 
-- [tokens.ts](src/tokens.ts): every colour in a light and a dark look, type,
-  spacing, layers and motion. `data-look` switches, for the page or one card in it.
-- [scales.ts](src/scales.ts): steps and colours of the map layers.
-- [icons.ts](src/icons.ts): every sign, 24 units square, one picture for one
-  meaning.
+- [theme.ts](src/theme.ts): colours by purpose, for the light and the dark look.
+  `data-look` switches the look of the page or of a part of it.
+- [sizes.ts](src/sizes.ts): type, spacing, radii, layers and motion.
+- [scales.ts](src/scales.ts): thresholds and colours of the map layers.
+- [map.ts](src/map.ts), [land.ts](src/land.ts): styles for the map and the 3D view.
+- [icons.ts](src/icons.ts): icons on a grid of 24 units.
+- [css.ts](src/css.ts): writes the stylesheet. `data-verdict` and `data-lift` set
+  the colours of an element from its call or its climb rate.
+
+## Add a colour
+
+Add a row to `theme.ts` with its value for both looks and run `pnpm tokens`.
+ESLint and stylelint reject colours, sizes and fonts outside of this package.

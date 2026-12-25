@@ -1,6 +1,6 @@
 /** The route from the side: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
-import { distance, warns, type Flight, type Pos, type Relief } from '@av/pilot';
+import { distance, isWarning, type Flight, type Pos, type Relief } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, drawing, gradient, path, placed, rect, words, type Stop } from '@av/sky/svg';
@@ -51,13 +51,13 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
   });
 }
 /** The picture reaches at least this high, and with high lift this far over it, but no higher than `most`, m. */
-const CEILING = { least: 3300, over: 420, most: 4400 };
+const CEILING = { min: 3300, over: 420, max: 4400 };
 const CELLAR = 90;
 function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: number, h: number): Paper {
   const { stretches, metres } = flight;
   const under = groundUnder(points, relief, metres);
-  const tops = stretches.map(({ top }) => Math.min((top ?? 0) + CEILING.over, CEILING.most));
-  const hi = Math.max(CEILING.least, ...tops);
+  const tops = stretches.map(({ top }) => Math.min((top ?? 0) + CEILING.over, CEILING.max));
+  const hi = Math.max(CEILING.min, ...tops);
   const lo = Math.min(...under.map(({ ground }) => ground)) - CELLAR;
   const wide = w - EDGE * 2;
   return {
@@ -112,7 +112,7 @@ function warnings({ flight: { stretches }, w, h, cell, x }: Paper): string {
   return stretches
     .map(({ verdict, metres }, i) => {
       const isStart = stretches[i - 1]?.verdict !== verdict;
-      if (!warns(verdict) || !isStart) return '';
+      if (!isWarning(verdict) || !isStart) return '';
       const beyond = stretches.findIndex((one, n) => n > i && one.verdict !== verdict);
       const end = beyond < 0 ? last : beyond - 1;
       const left = i ? x(metres) : 0;

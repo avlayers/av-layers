@@ -1,7 +1,7 @@
 /** Airspace from the side: the ground, the lift of the hour, every zone at its real heights, and a compass that turns the cut. */
-import { pointName, roomOver, type Bound } from '@av/pilot';
+import { limitsOver, pointName, type Bound } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { f, leastBy, vector } from '@av/sky/math';
+import { f, minBy, vector } from '@av/sky/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../core/format.ts';
@@ -23,16 +23,16 @@ interface Paper {
   y(z: number): number;
 }
 /** Least and greatest height of the picture, and free height above the zones and below the ground, m. */
-const LEAST = 3600;
-const MOST = 5000;
+const MIN = 3600;
+const MAX = 5000;
 const OVER = 350;
 const UNDER = 160;
 const NO_LIFT: Lift = { top: null, climb: 0 };
 function paperOf(cut: Cut, w: number, h: number): Paper {
   const ceilings = cut.zones.flatMap(({ zone, pieces }) =>
-    pieces.flat().map(({ ground }) => Math.min(roomOver(zone, ground)[1], MOST))
+    pieces.flat().map(({ ground }) => Math.min(limitsOver(zone, ground)[1], MAX))
   );
-  const hi = Math.max(LEAST, ...ceilings) + OVER;
+  const hi = Math.max(MIN, ...ceilings) + OVER;
   const lo = Math.min(...cut.points.map(({ ground }) => ground)) - UNDER;
   return {
     cut,
@@ -78,9 +78,9 @@ function openPiece(paper: Paper) {
   const { open } = paper;
   if (!open) return null;
   const { zone, pieces } = open;
-  const piece = leastBy(pieces, one => one[0]!.metres - one.at(-1)!.metres)!;
+  const piece = minBy(pieces, one => one[0]!.metres - one.at(-1)!.metres)!;
   const { ground } = middleOf(piece);
-  const [low, high] = roomOver(zone, ground);
+  const [low, high] = limitsOver(zone, ground);
   const isFloating = low > ground + FLOATS;
   return {
     band: bandOver(zone, piece, paper),

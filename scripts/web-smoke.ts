@@ -142,8 +142,8 @@ async function checkSideBySide(context: BrowserContext): Promise<Page> {
   return old.page;
 }
 /** v1 lets a new worker take over within three seconds of a reload; a slow machine needs more than one. Answers how many it took. */
-async function reloadUntil(page: Page, stands: string, most = 4): Promise<number> {
-  for (let reload = 1; reload <= most; reload++) {
+async function reloadUntil(page: Page, stands: string, max = 4): Promise<number> {
+  for (let reload = 1; reload <= max; reload++) {
     await page.reload();
     const isThere = await page
       .locator(stands)
@@ -154,7 +154,7 @@ async function reloadUntil(page: Page, stands: string, most = 4): Promise<number
       );
     if (isThere) return reload;
   }
-  throw new Error(`${stands} did not come within ${most} reloads`);
+  throw new Error(`${stands} did not come within ${max} reloads`);
 }
 /** A phone that has v1 with its worker takes the swap as one more update. */
 async function checkSwap(context: BrowserContext, page: Page): Promise<void> {

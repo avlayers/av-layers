@@ -18,7 +18,17 @@ import {
   thunder,
   unknownCloud
 } from './before.ts';
-import { backdrop, climbNumber, climbs, cumulus, cumulusNumber, lids, ridges, veil, wave } from './behind.ts';
+import {
+  backdrop,
+  climbNumber,
+  climbs,
+  cumulus,
+  cumulusNumber,
+  highCloud,
+  inversions,
+  ridges,
+  wave
+} from './behind.ts';
 import { rose } from './dial.ts';
 import { chimney, landing, launch, lee } from './ground.ts';
 import { sceneOf, type NowFrame, type Scene } from './scene.ts';
@@ -35,9 +45,9 @@ const compass = ({ frame: { sectors, guessed = false, bare }, wind }: Scene): st
 const LAYERS: readonly ((scene: Scene) => string)[] = [
   backdrop,
   ridges,
-  veil,
+  highCloud,
   wave,
-  lids,
+  inversions,
   cumulus,
   climbs,
   hill,

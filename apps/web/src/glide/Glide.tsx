@@ -1,5 +1,5 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
-import { distance, inWords, signed, type Glide as Line } from '@av/pilot';
+import { distance, signed, verdictText, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
@@ -27,9 +27,9 @@ function windWords({ line, wind }: GlideNow): { readonly value: string; readonly
   if (S.glide.still) return { value: '0', say: 'Still air. Tap for the forecast wind' };
   if (wind === null) return { value: '?', say: 'Wind not known, calculated for still air. Tap for still air' };
   if (!line) return { value: speed(wind), say: 'Wind at the start. Tap for still air' };
-  const { push } = line;
-  if (Math.abs(push) < NO_WIND) return { value: '0', say: 'No wind along the path. Tap for still air' };
-  return { value: signed(push, speed), say: `${push > 0 ? 'Tailwind' : 'Headwind'}. Tap for still air` };
+  const { tailwind } = line;
+  if (Math.abs(tailwind) < NO_WIND) return { value: '0', say: 'No wind along the path. Tap for still air' };
+  return { value: signed(tailwind, speed), say: `${tailwind > 0 ? 'Tailwind' : 'Headwind'}. Tap for still air` };
 }
 function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, say } = windWords(now);
@@ -89,7 +89,7 @@ function Glide({ w }: { readonly w: number }) {
   const name = (goal && fieldNear(goal)?.name) ?? '';
   return (
     <>
-      <Head {...judged(now)} title={name} words={name} say={inWords(now.verdict, whyOf(now))}>
+      <Head {...judged(now)} title={name} words={name} say={verdictText(now.verdict, whyOf(now))}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Convert to a route" />
         <IconButton act="show:share" icon="share" label="Share" />

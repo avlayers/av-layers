@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isCrossed, isUnder, meetsGround, roomOver } from './airspace.ts';
+import { isCrossed, isUnder, limitsOver, meetsGround } from './airspace.ts';
 import type { Pos } from './geo.ts';
 
 const square = (from: number, to: number): readonly Pos[] => [
@@ -32,12 +32,12 @@ it('is crossed by a line through a corner, and by one that stays inside', () => 
 });
 it('has limits relative to the ground of the place if they are published that way', () => {
   const [sea, ground] = [3000, 300].map((metres, i) => ({ metres, overGround: i === 1 }));
-  expect(roomOver({ floor: ground!, ceiling: sea! }, 1800)).toEqual([2100, 3000]);
-  expect(roomOver({ floor: ground!, ceiling: { metres: Infinity, overGround: false } }, 0)).toEqual([300, Infinity]);
+  expect(limitsOver({ floor: ground!, ceiling: sea! }, 1800)).toEqual([2100, 3000]);
+  expect(limitsOver({ floor: ground!, ceiling: { metres: Infinity, overGround: false } }, 0)).toEqual([300, Infinity]);
 });
 it('starts at the ground if its floor is at sea level, also below sea level', () => {
   const zone = { floor: { metres: 0, overGround: false }, ceiling: { metres: 900, overGround: false } };
-  expect([roomOver(zone, -390), roomOver(zone, 500)]).toEqual([
+  expect([limitsOver(zone, -390), limitsOver(zone, 500)]).toEqual([
     [-390, 900],
     [0, 900]
   ]);

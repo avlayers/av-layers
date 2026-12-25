@@ -1,6 +1,6 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
 import type { Hour, Level } from '@av/sky';
-import { KMH, soft } from '@av/sky/math';
+import { KMH, smoothstep } from '@av/sky/math';
 import { dayAt, hourOfDay } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
 
@@ -57,10 +57,11 @@ type Air = ReturnType<typeof airOver>;
 
 /** Mixed by thermals, cooled from the ground at night, warmer above an inversion. */
 function temperatures(weather: Weather, t: number, { ground, hour, day, isRising, top }: Air): (z: number) => number {
-  const { lid, night } = day;
+  const { inversion, night } = day;
   const calm = (z: number): number =>
-    weather.temperature(z, t) + (lid && z > ground + 300 ? lid[1] * soft(lid[0], lid[0] + 260, z) : 0);
-  const cooling = night * (1 - soft(7.4, 10.4, hour)) + night * 0.7 * soft(19, 21, hour);
+    weather.temperature(z, t) +
+    (inversion && z > ground + 300 ? inversion[1] * smoothstep(inversion[0], inversion[0] + 260, z) : 0);
+  const cooling = night * (1 - smoothstep(7.4, 10.4, hour)) + night * 0.7 * smoothstep(19, 21, hour);
   return z =>
     isRising && z < top ? calm(top) + DRY_LAPSE * (top - z) : calm(z) - cooling * Math.exp(-(z - ground) / 190);
 }
@@ -75,7 +76,7 @@ function dewPoints(air: Air, temp: (z: number) => number, mixedDew: number): (z:
     if (isStormy && z > base && z < STORM_TOP) return here - 0.1;
     if (layer && z < layer.base) return here - Math.max(1.7, (layer.base - z) / 120);
     if (z < Math.max(mixed, base)) return Math.min(here - 0.5, mixedDew - 0.0018 * (z - ground));
-    return here - 3 - day.dry * soft(mixed, mixed + 500, z);
+    return here - 3 - day.dry * smoothstep(mixed, mixed + 500, z);
   };
 }
 /** Rising and sinking layers, m/s. */
@@ -93,11 +94,11 @@ function motionOf({ ground, hour, day, base, isRising, isStormy, top }: Air): (z
 /** Heights of the levels. They are closer together at the edges of cloud layers and inversions. */
 function heightsOf({ ground, day, deck }: Air): readonly number[] {
   const edges = deck ? [deck.base - 30, deck.base + 5, deck.top - 5, deck.top + 30] : [];
-  const lid = day.lid ? [0, 130, 260].map(up => day.lid![0] + up) : [];
+  const inversion = day.inversion ? [0, 130, 260].map(up => day.inversion![0] + up) : [];
   return [
     ...ABOVE.map(up => ground + up),
     ...edges.filter(z => z > ground + 20),
-    ...lid.filter(z => z > ground + 300)
+    ...inversion.filter(z => z > ground + 300)
   ].sort((a, b) => a - b);
 }
 function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air): Hour['lift'] {

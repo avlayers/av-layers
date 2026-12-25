@@ -1,7 +1,7 @@
 /** Small still maps for cards and shared pictures: the land around a place or a line. */
 import { valueOf, whole } from '@av/feed';
 import { landPicture } from '@av/map';
-import { metresPerUnit, type Pos } from '@av/pilot';
+import { boxOf, metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, path, placed, rect } from '@av/sky/svg';
 import { feed } from '../core/feed.ts';
@@ -10,10 +10,10 @@ import { feed } from '../core/feed.ts';
 const CELL_PX = 2;
 /** Scale around a place, and the largest one around a line, px per unit. */
 const PLAIN_SCALE = 2.6;
-const MOST_SCALE = 3;
+const MAX_SCALE = 3;
 /** Free space around a line: both sides, and top and bottom, px. */
 const ROOM = [70, 56] as const;
-const MOST_PICTURES = 6;
+const MAX_PICTURES = 6;
 interface View {
   readonly middle: Pos;
   readonly w: number;
@@ -42,7 +42,7 @@ function landUrl(view: View): string | null {
   );
   const land = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, 'stone');
   const url = land.toDataURL('image/jpeg', 0.86);
-  if (pictures.size > MOST_PICTURES) pictures.clear();
+  if (pictures.size > MAX_PICTURES) pictures.clear();
   pictures.set(key, url);
   return url;
 }
@@ -75,14 +75,9 @@ export function miniMap(middle: Pos, w: number, h: number): string {
 }
 /** The land around a line, with the line. */
 export function miniLine(points: readonly Pos[], w: number, h: number): string {
-  const range = (axis: 0 | 1): readonly [least: number, most: number] => {
-    const values = points.map(at => at[axis]);
-    return [Math.min(...values), Math.max(...values)];
-  };
-  const [x0, x1] = range(0);
-  const [y0, y1] = range(1);
+  const [x0, y0, x1, y1] = boxOf(points);
   const [beside, above] = ROOM;
-  const scale = Math.min((w - beside) / (x1 - x0 || 1), (h - above) / (y1 - y0 || 1), MOST_SCALE);
+  const scale = Math.min((w - beside) / (x1 - x0 || 1), (h - above) / (y1 - y0 || 1), MAX_SCALE);
   const view: View = { middle: [(x0 + x1) / 2, (y0 + y1) / 2], w, h, scale };
   return landArt(view) + lineArt(view, points);
 }

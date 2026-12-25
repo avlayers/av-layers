@@ -1,6 +1,6 @@
 /** Creates a spot from a position and a name: its height, its direction, and its wind directions. */
-import { turn } from '@av/sky/math';
-import { saysClosed } from './bare.ts';
+import { angleBetween } from '@av/sky/math';
+import { isClosedByName } from './bare.ts';
 import type { Fit, Spot } from './facts.ts';
 import { metresPerUnit, xy, type LatLon, type Pos } from './geo.ts';
 import { range, slope, type Relief } from './relief.ts';
@@ -43,28 +43,28 @@ function fitFor(off: number): Fit {
   return off < 70 ? 1 : 0;
 }
 /** Sectors of a slope: directions straight at it are good, up to 70° beside it possible. */
-const guess = (faces: number): Fit[] => Array.from({ length: 8 }, (_, i) => fitFor(turn(i * 45, faces)));
+const guess = (faces: number): Fit[] => Array.from({ length: 8 }, (_, i) => fitFor(angleBetween(i * 45, faces)));
 
 /** Height and gradient at a place; null if the ground is not known. */
-interface Lie {
+interface Surface {
   readonly ground: number;
   readonly faces: number;
   readonly grade: number;
 }
-function lieOf(relief: Relief, at: Pos): Lie | null {
+function surfaceAt(relief: Relief, at: Pos): Surface | null {
   const ground = relief.at(...at);
-  const fall = slope(relief, at);
-  return ground === null || !fall ? null : { ground, ...fall };
+  const incline = slope(relief, at);
+  return ground === null || !incline ? null : { ground, ...incline };
 }
 /** Whether a place and its surroundings are flat; null if the ground is not known. */
-function isField(relief: Relief, at: Pos, { ground, grade }: Lie): boolean | null {
+function isField(relief: Relief, at: Pos, { ground, grade }: Surface): boolean | null {
   const around = range(relief, at, 900);
   return around && grade < FLAT_GRADE && Math.max(around.high - ground, ground - around.low) < FLAT_RISE;
 }
 type Winds = Pick<Spot, 'sectors' | 'guessed' | 'faces'>;
 const ANY_WIND: Winds = { sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };
 /** Listed wind directions. */
-function listedWinds({ sectors, guessed = false }: Listed, lie: Lie | null): Winds | null {
+function listedWinds({ sectors, guessed = false }: Listed, lie: Surface | null): Winds | null {
   if (!sectors?.some(fit => fit > 0)) return null;
   const isAny = sectors.every(fit => fit === 2);
   return { sectors, guessed, faces: isAny ? null : (facing(sectors) ?? lie?.faces ?? null) };
@@ -74,7 +74,7 @@ function listedWinds({ sectors, guessed = false }: Listed, lie: Lie | null): Win
 export function spotOn(relief: Relief | null, place: Listed): Spot | null {
   const { id, name, area, lat, lon, kind, page, closed = false, guessed = true } = place;
   const at = xy(lat, lon);
-  const lie = relief && lieOf(relief, at);
+  const lie = relief && surfaceAt(relief, at);
   const listed = listedWinds(place, lie);
   const alt = place.alt ?? (lie && Math.round(lie.ground / 5) * 5);
   if (alt === null || !(listed || lie)) return null;
@@ -92,7 +92,7 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
     at,
     flat,
     alt,
-    closed: saysClosed(name) || closed,
+    closed: isClosedByName(name) || closed,
     ...(page ? { page } : {}),
     ...(flat ? ANY_WIND : winds)
   };

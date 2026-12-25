@@ -37,7 +37,7 @@ function launchCall(at: Pos, t: number): Settled | null | undefined {
 
 /** A line as part of a cache key, rounded to 0.1 units (7 m). */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
-const MOST_FLIGHTS = 500;
+const MAX_FLIGHTS = 500;
 const flights = new Map<string, Flight>();
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number, speed = S.route.speed): Flight | null {
@@ -58,7 +58,7 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   };
   const options = { speed, overGround, limits: limitsNow(), launch, ...zonesOf(points) };
   const made = flyRoute(points, start, options, airAt);
-  if (flights.size > MOST_FLIGHTS) flights.clear();
+  if (flights.size > MAX_FLIGHTS) flights.clear();
   flights.set(key, made);
   return made;
 }

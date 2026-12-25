@@ -1,5 +1,5 @@
 /** Cloud above launch, rain and storms, and the climb rate. */
-import { checkOf, warns, type Check, type CheckId } from '@av/pilot';
+import { checkOf, isWarning, type Check, type CheckId } from '@av/pilot';
 import { isWet, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
@@ -28,19 +28,19 @@ function cloudsIn(assessment: Assessment, x: number, wide: number, yAt: (z: numb
   const { air } = assessment.facts ?? {};
   const { verdict, z } = cloudCheckOf(assessment) ?? {};
   if (!air) return '';
-  const { fog, layers, heap } = air;
-  const failed = warns(verdict) ? verdict : null;
+  const { fog, layers, thermalCloud } = air;
+  const failed = isWarning(verdict) ? verdict : null;
   const layer = (lo: number, hi: number, cover: number): string => {
     const top = yAt(hi);
     const box = { x: x - wide / 2, y: top, width: wide + 0.4, height: Math.max(3, yAt(lo) - top) };
     return rect('cloud-cover', box, { cover, verdict: z === lo || z === hi ? failed : null });
   };
-  const size = clamp((heap?.cover ?? 0) * 1.5);
-  const cumulus = heap ? shapes.cloud(x, yAt(heap.lo), 12 + 9 * size, 6 + 5 * size, { seed: x }) : '';
+  const size = clamp((thermalCloud?.cover ?? 0) * 1.5);
+  const cumulus = thermalCloud ? shapes.cloud(x, yAt(thermalCloud.lo), 12 + 9 * size, 6 + 5 * size, { seed: x }) : '';
   return (
     (fog === null ? '' : layer(-Infinity, fog, 1)) +
     layers.map(({ lo, hi, cover }) => layer(lo, hi, cover)).join('') +
-    group('check-cloud', cumulus, { verdict: z === heap?.lo ? failed : null })
+    group('check-cloud', cumulus, { verdict: z === thermalCloud?.lo ? failed : null })
   );
 }
 export function cloudRow(day: Day): Row {
@@ -69,13 +69,13 @@ export function cloudRow(day: Day): Row {
 }
 
 const WET: readonly CheckId[] = ['storm', 'rain'];
-const hasStorm = ({ call }: Assessment): boolean => warns(checkOf(call, ['storm']));
+const hasStorm = ({ call }: Assessment): boolean => isWarning(checkOf(call, ['storm']));
 function rainValue({ call, facts }: Assessment): Value {
   const rain = facts?.rain ?? null;
   const verdict = checkOf(call, WET);
-  if (warns(checkOf(call, ['storm']))) return { icon: 'storm', said: 'storm' };
+  if (isWarning(checkOf(call, ['storm']))) return { icon: 'storm', said: 'storm' };
   if (isWet(rain)) return { text: rain.toFixed(1) };
-  if (warns(verdict)) return { icon: 'rain', said: 'rain' };
+  if (isWarning(verdict)) return { icon: 'rain', said: 'rain' };
   return verdict === 'ok' ? PASSED : UNKNOWN;
 }
 export function rainRow(day: Day): Row {

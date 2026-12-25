@@ -93,8 +93,9 @@ function clouds({ air, frame, foot }: Sounding): string {
     const top = across(Math.min(deck.hi, hi + 200));
     return layer(top, across(deck.lo), { id: `${id}k${i}`, bump: 26, cover: deck.cover });
   });
-  const heap = air.heap && air.heap.lo < hi ? banks(air.heap, air.heap.cover, 3) : '';
-  const art = decks.join('') + heap + (air.fog === null ? '' : fog(across(air.fog), y(foot), `${id}g`));
+  const cumulus =
+    air.thermalCloud && air.thermalCloud.lo < hi ? banks(air.thermalCloud, air.thermalCloud.cover, 3) : '';
+  const art = decks.join('') + cumulus + (air.fog === null ? '' : fog(across(air.fog), y(foot), `${id}g`));
   return group('clouds', art);
 }
 
@@ -123,8 +124,8 @@ function isotherm({ frame, foot, x }: Sounding, temp: number): Isotherm | null {
 const isotherms = (sounding: Sounding): readonly Isotherm[] =>
   Array.from({ length: 12 }, (_, i) => isotherm(sounding, i * 10 - 60)).filter(one => one !== null);
 
-const lids = ({ air, frame, foot }: Sounding): string =>
-  air.lids
+const inversions = ({ air, frame, foot }: Sounding): string =>
+  air.inversions
     .map(({ lo, hi, strength, onGround }, i) => {
       const { id, x0, x1, y } = frame;
       if (lo > frame.hi) return '';
@@ -194,7 +195,7 @@ export function paintColumn(air: Air, launch: number, frame: ColumnFrame): Colum
   const art = [
     clouds(sounding),
     ...warmth.map(({ line }) => line),
-    lids(sounding),
+    inversions(sounding),
     thermal(sounding, x),
     curve('dew', sounding, ({ dew }) => dew),
     curve('temperature', sounding, ({ temp }) => temp),

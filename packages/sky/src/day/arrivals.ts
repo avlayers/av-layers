@@ -1,10 +1,10 @@
 /** New air at the ground: the wind changes, or the temperature falls more than the time of day explains. */
 import { at } from '../air.ts';
 import type { Hour } from '../hour.ts';
-import { clamp, isNum, polar, turn } from '../math.ts';
+import { angleBetween, clamp, isNum, polar } from '../math.ts';
 import { windAt, type Air } from '../read/index.ts';
 import { isStormy, RULES as R } from '../rules.ts';
-import type { Thing } from './model.ts';
+import type { Feature } from './model.ts';
 
 type Arrival = 'front' | 'outflow' | 'breeze';
 interface Wind {
@@ -16,7 +16,7 @@ interface Wind {
 const windOf = ({ u, v }: Hour): Wind | null => (isNum(u) && isNum(v) ? { u, v, ...polar(u, v) } : null);
 /** The wind has changed: another direction, or a jump in speed. */
 const isShift = (was: Wind, now: Wind): boolean =>
-  (turn(was.from, now.from) >= R.turn && Math.min(was.speed, now.speed) >= R.turnWind) ||
+  (angleBetween(was.from, now.from) >= R.turn && Math.min(was.speed, now.speed) >= R.turnWind) ||
   Math.hypot(now.u - was.u, now.v - was.v) >= R.turnJump;
 
 /** The new air ends where the wind has changed by less than this, m/s, or at this height above the ground, m. */
@@ -48,14 +48,14 @@ function isAloft(before: Hour, now: Hour): boolean {
   const [wasTemp, nowTemp] = [at(before.levels, 'temp', high), at(now.levels, 'temp', high)];
   const [was, is] = [windAt(before, high), windAt(now, high)];
   const isColder = isNum(wasTemp) && isNum(nowTemp) && wasTemp - nowTemp >= ALOFT.colder;
-  return isColder || (!!was && !!is && turn(was.from, is.from) >= ALOFT.turn && is.speed >= ALOFT.wind);
+  return isColder || (!!was && !!is && angleBetween(was.from, is.from) >= ALOFT.turn && is.speed >= ALOFT.wind);
 }
 /** The new air is still there while the wind has turned back by less than this and the air is this much colder than before, °C. */
 const STAYS = { turn: 45, colder: 2 };
 /** A front stays, the outflow of a storm does not. */
 function stays(before: Hour, wind: Wind, later: Hour): boolean {
   const then = windOf(later);
-  if (!then || turn(then.from, wind.from) >= STAYS.turn) return false;
+  if (!then || angleBetween(then.from, wind.from) >= STAYS.turn) return false;
   return !isNum(later.temp) || !isNum(before.temp) || later.temp < before.temp - STAYS.colder;
 }
 
@@ -76,17 +76,17 @@ function nameOf(change: Change): Arrival | null {
 }
 
 /** Greatest gap between two forecasts for a comparison, and least time between two arrivals of the same kind, h. */
-const APART = { most: 1.5, again: 4 };
+const APART = { max: 1.5, again: 4 };
 /** Drawn heights above the ground: at least this for a front, between the other two for other air, m. */
-const HEIGHT = { front: 1800, least: 250, most: 1100 };
+const HEIGHT = { front: 1800, min: 250, max: 1100 };
 
-export function arrivals(airs: readonly Air[]): Thing[] {
-  const found: Thing[] = [];
+export function arrivals(airs: readonly Air[]): Feature[] {
+  const found: Feature[] = [];
   for (let i = 1; i < airs.length; i++) {
     const before = airs[i - 1].hour;
     const now = airs[i].hour;
     const [was, is] = [windOf(before), windOf(now)];
-    if (!was || !is || now.hour - before.hour > APART.most || !isShift(was, is)) continue;
+    if (!was || !is || now.hour - before.hour > APART.max || !isShift(was, is)) continue;
     const top = depthOf(before, now);
     const cooler = coolingOf(airs[i - 2]?.hour, before, now, airs[i + 1]?.hour ?? now);
     const kind = nameOf({
@@ -96,7 +96,7 @@ export function arrivals(airs: readonly Air[]): Thing[] {
       stormy: airs.slice(Math.max(0, i - 2), i + 1).some(({ storm }) => isStormy(storm)),
       stays: stays(before, is, (airs[i + 3] ?? airs.at(-1)!).hour)
     });
-    if (!kind || found.some(thing => thing.kind === kind && now.hour - thing.hours[0] < APART.again)) continue;
+    if (!kind || found.some(feature => feature.kind === kind && now.hour - feature.hours[0] < APART.again)) continue;
     const wetter = isNum(now.dew) && isNum(before.dew) ? now.dew - before.dew : 0;
     found.push({
       kind,
@@ -105,10 +105,10 @@ export function arrivals(airs: readonly Air[]): Thing[] {
       hi: [
         kind === 'front'
           ? Math.max(top, now.ground + HEIGHT.front)
-          : clamp(top, now.ground + HEIGHT.least, now.ground + HEIGHT.most)
+          : clamp(top, now.ground + HEIGHT.min, now.ground + HEIGHT.max)
       ],
-      k: [is.speed],
-      fact: { was: was.from, now: is.from, wasSpeed: was.speed, speed: is.speed, cooler, wetter }
+      values: [is.speed],
+      facts: { was: was.from, now: is.from, wasSpeed: was.speed, speed: is.speed, cooler, wetter }
     });
   }
   return found;

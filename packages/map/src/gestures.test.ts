@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { Fingers, HOLD_MS, type Spot } from './fingers.ts';
+import { Gestures, HOLD_MS, type Point } from './gestures.ts';
 
-type Say = (type: string, at: Spot, id?: number) => void;
+type Say = (type: string, at: Point, id?: number) => void;
 interface Picture {
   /** A drag moves an object of the tool. */
   readonly takes?: boolean;
@@ -21,19 +21,19 @@ function picture({ takes = false, isMoving = false }: Picture = {}) {
     (...how: readonly unknown[]): void => {
       heard.push([what, ...how.map(one => (typeof one === 'number' ? Math.round(one * 100) / 100 : one))].join(' '));
     };
-  new Fingers<Spot>(
+  new Gestures<Point>(
     el,
     {
-      aim: at => (at[1] < 0 ? null : at),
-      begin: () => isMoving,
+      placeAt: at => (at[1] < 0 ? null : at),
+      touchStart: () => isMoving,
       drag: hear('drag'),
       pinch: (by, middle, dx, dy) => hear('pinch')(by, middle, dx, dy),
       zoom: by => hear('zoom')(by),
       tap: hear('tap'),
-      press: () => hear('press')(),
-      twice: hear('twice'),
-      hold: hear('hold'),
-      take: () => (takes ? { move: hear('take'), end: hear('leave') } : null),
+      pressMark: () => hear('press')(),
+      doubleTap: hear('twice'),
+      longPress: hear('hold'),
+      startDrag: () => (takes ? { move: hear('take'), end: hear('leave') } : null),
       release: hear('release')
     },
     { marks: '[data-mark]' }

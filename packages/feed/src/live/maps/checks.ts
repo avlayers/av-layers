@@ -18,7 +18,7 @@ export interface Checked extends Pick<Hour, 'risks' | 'sight' | 'stars'> {
 const RATED: readonly LayerId[] = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'];
 const ALONE: readonly LayerId[] = ['visibility', 'cloud-cover-mid'];
 /** Greatest number of cached hours, and delay before a request while the time is dragged, ms. */
-const MOST = 30;
+const MAX = 30;
 const WAIT = 90;
 /** Undefined while loading, null if it was not checked. */
 interface ChecksAt {
@@ -58,7 +58,7 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
     const sheet = sheets.get(about) ?? { id: ++made, cells: new Map(), since: {} };
     /* keeps the order of the last use */
     sheets.delete(about);
-    if (sheets.size >= MOST) sheets.delete(sheets.keys().next().value!);
+    if (sheets.size >= MAX) sheets.delete(sheets.keys().next().value!);
     sheets.set(about, sheet);
     return sheet;
   };
@@ -71,8 +71,8 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
     const { run, moment } = frame;
     const frames = [...new Set([moment.now.id, moment.next.id])];
     const { maxSampleValues } = run.build.manifest.descriptors;
-    const most = Math.floor(maxSampleValues / (layers.length * frames.length));
-    const many = Math.min(MAX_SAMPLE_POINTS, Math.max(1, most));
+    const max = Math.floor(maxSampleValues / (layers.length * frames.length));
+    const many = Math.min(MAX_SAMPLE_POINTS, Math.max(1, max));
     const found: Cells = new Map();
     const part = async (_: unknown, i: number): Promise<void> => {
       const asked = open.slice(i * many, (i + 1) * many);
@@ -111,7 +111,7 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
         sheet.since = {};
         return true;
       },
-      { most: MOST, wait: WAIT }
+      { max: MAX, wait: WAIT }
     );
     /* without an answer the marks are shown with a dashed edge */
     if (answer.state === 'blank') return { of: place => of(place) ?? null, since: answer };

@@ -1,6 +1,6 @@
 /** The terrain for the weather: heights, valley floors, and the edge of the Alps. Positions are in units from the north-west corner of the region. */
 import { latLon, type Relief } from '@av/pilot';
-import { clamp, mix, soft } from '@av/sky/math';
+import { clamp, mix, smoothstep } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 
 export const WIDTH = 1024;
@@ -15,7 +15,7 @@ const CELL_Y = HEIGHT / ROWS;
 
 export const latitude = (y: number): number => latLon([ORIGIN[0], ORIGIN[1] + y]).lat;
 /** 0 over the plain, 1 in the Alps. */
-export const alpine = (y: number): number => soft(47.8, 47.38, latitude(y));
+export const alpine = (y: number): number => smoothstep(47.8, 47.38, latitude(y));
 
 export interface Terrain {
   ground(x: number, y: number): number;

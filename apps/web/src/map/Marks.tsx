@@ -1,6 +1,6 @@
 /** Launches and other marks as buttons over the map, for touch, keyboard and screen readers. */
 import type { PlacedMark } from '@av/map';
-import { sayCall } from '@av/pilot';
+import { callText } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import type { Shown } from './launches.ts';
@@ -28,7 +28,7 @@ interface LaunchProps extends LaunchMark {
 }
 function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
   const { spot, assessment } = shown;
-  const { form, side, most } = placed;
+  const { form, side, max } = placed;
   const { call } = assessment;
   return (
     <button
@@ -39,14 +39,14 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
       data-side={side}
       tabIndex={isStop ? undefined : -1}
       aria-current={isOpen ? 'true' : undefined}
-      aria-label={`${spot.name}, ${sayCall(call)}${value ? `, ${value}` : ''}`}
+      aria-label={`${spot.name}, ${callText(call)}${value ? `, ${value}` : ''}`}
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
     >
       <i>
         <Mark kind={markOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />
         {form === 'value' && <b>{value}</b>}
       </i>
-      {side && <span style={most === undefined ? undefined : { '--most': px(most) }}>{spot.name}</span>}
+      {side && <span style={max === undefined ? undefined : { '--max-width': px(max) }}>{spot.name}</span>}
     </button>
   );
 }

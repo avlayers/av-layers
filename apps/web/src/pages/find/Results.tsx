@@ -1,6 +1,6 @@
 /** Search results. Nearby launches show their verdict for the current hour. */
 import { valueOf, type Found } from '@av/feed';
-import { distance, REASONS, WAITING, warns, xy, type Spot } from '@av/pilot';
+import { distance, isWarning, REASONS, WAITING, xy, type Spot } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark } from '@av/ui';
 import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
@@ -25,7 +25,7 @@ const NEARBY_M = 100_000;
 function Why({ assessment: { call, facts } }: { readonly assessment: Assessment }) {
   const { verdict, reason } = call;
   if (verdict === 'ok' && facts?.climb) return <Chevrons climb={facts.climb} />;
-  return warns(verdict) && reason ? <Icon id={REASONS[reason].icon} /> : null;
+  return isWarning(verdict) && reason ? <Icon id={REASONS[reason].icon} /> : null;
 }
 function LaunchLine({ item, assessment }: { readonly item: Found; readonly assessment: Assessment | null }) {
   const call = assessment?.call ?? WAITING;

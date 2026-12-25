@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { airWith, hour, levelsAt } from '../../test/make.ts';
 import type { Hour } from '../hour.ts';
-import type { Deck, Heap } from './model.ts';
-import { freezingHeight, groundOf, warmNose, wetOf } from './water.ts';
+import type { Deck, ThermalCloud } from './model.ts';
+import { freezingHeight, lowCloudsOf, precipitationOf, warmNoseOf } from './water.ts';
 
 const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
 const deckOf = (lo: number, hi: number, cover = 0.9, level: Deck['level'] = 'low'): Deck => ({
-  ...{ lo, hi, k: cover, cover },
-  ...{ ice: false, level, guess: false }
+  ...{ lo, hi, value: cover, cover },
+  ...{ ice: false, level, isEstimate: false }
 });
 
 describe('fog', () => {
   /** Ground at 500 m, air saturated up to a height, and a sky with this cover. */
   const morning = (top: number, low: number | null, decks: readonly Deck[] = [], more: Partial<Hour> = {}) =>
-    groundOf(
+    lowCloudsOf(
       hour(7, { ground: 500, cover: { all: low, low, mid: 0, high: 0 }, ...more }),
       airWith([[500, top]]),
       decks
@@ -59,13 +59,13 @@ describe('freezing level', () => {
 
 describe('warm layer above freezing ground', () => {
   const nose = (...temps: readonly [z: number, temp: number][]) =>
-    warmNose(levelsAt(...temps.map(([z, temp]) => [z, temp, temp] as const)), 600);
+    warmNoseOf(levelsAt(...temps.map(([z, temp]) => [z, temp, temp] as const)), 600);
   it('starts where falling snow melts', () => {
-    expect(nose([600, -2], [1000, -1], [1500, 2], [2000, 1], [2500, -3])).toEqual({ lo: 1500, hi: 2000, k: 2 });
+    expect(nose([600, -2], [1000, -1], [1500, 2], [2000, 1], [2500, -3])).toEqual({ lo: 1500, hi: 2000, value: 2 });
   });
   it('needs cold air near the ground and warm air close above it', () => {
     expect([nose([600, -0.4], [1500, 2]), nose([600, 1], [2100, -1], [2500, 2])]).toEqual([null, null]);
-    expect([nose([600, -2], [1500, 0.5]), nose([600, -2], [4101, 3]), nose([600, -2], [4100, 3])?.k]).toEqual([
+    expect([nose([600, -2], [1500, 0.5]), nose([600, -2], [4101, 3]), nose([600, -2], [4100, 3])?.value]).toEqual([
       null,
       null,
       3
@@ -74,11 +74,11 @@ describe('warm layer above freezing ground', () => {
 });
 
 describe('precipitation', () => {
-  const wet = (more: Partial<Hour>, found: Partial<Parameters<typeof wetOf>[2]> = {}) => {
+  const wet = (more: Partial<Hour>, found: Partial<Parameters<typeof precipitationOf>[2]> = {}) => {
     const now = hour(12, { rain: 1, lift: NO_LIFT, ...more });
-    return wetOf(now, now.levels, { decks: [], heap: null, nose: null, ...found });
+    return precipitationOf(now, now.levels, { decks: [], thermalCloud: null, warmNose: null, ...found });
   };
-  const NOSE = { lo: 1500, hi: 2000, k: 2 };
+  const NOSE = { lo: 1500, hi: 2000, value: 2 };
   it('starts above 0.1 mm/h', () => {
     expect([wet({ rain: 0.11 })?.rate, wet({ rain: 0.1 }), wet({ rain: null })]).toEqual([0.11, null, null]);
   });
@@ -95,8 +95,8 @@ describe('precipitation', () => {
     expect([kind(3, -4), kind(3, 3), wet({ temp: null })!.kind]).toEqual(['snow', 'rain', 'rain']);
   });
   it('is freezing rain on cold ground below a warm layer', () => {
-    const kind = (temp: number) => wet({ temp, dew: temp }, { nose: NOSE })!.kind;
-    expect([kind(-2), kind(0.5), kind(0.6), kind(3)]).toEqual(['glaze', 'glaze', 'sleet', 'rain']);
+    const kind = (temp: number) => wet({ temp, dew: temp }, { warmNose: NOSE })!.kind;
+    expect([kind(-2), kind(0.5), kind(0.6), kind(3)]).toEqual(['freezing-rain', 'freezing-rain', 'sleet', 'rain']);
   });
   it('melts at a wet-bulb temperature of 0.75 °C', () => {
     const levels = levelsAt([610, 9.25, 9.25], [1000, 6.25, 6.25], [2000, -3.75, -3.75]);
@@ -109,7 +109,7 @@ describe('precipitation', () => {
     expect(from({})).toBe(2100);
     expect(from({ decks: [deckOf(1800, 2400)] })).toBe(1800);
     expect(from({ decks: [deckOf(1200, 1300, 0.4), deckOf(1800, 2400), deckOf(7000, 8000, 1, 'high')] })).toBe(1800);
-    expect(from({ decks: [deckOf(1800, 2400)], heap: { lo: 1400 } as Heap })).toBe(1400);
+    expect(from({ decks: [deckOf(1800, 2400)], thermalCloud: { lo: 1400 } as ThermalCloud })).toBe(1400);
     expect([from({}, { base: 1700 }), from({ decks: [deckOf(620, 2400)] })]).toEqual([1700, 750]);
   });
 });

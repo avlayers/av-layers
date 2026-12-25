@@ -16,7 +16,7 @@ interface Cut {
 const FRONT = 62;
 const BACK = 40;
 /** Smooths the noise of the height grid. */
-function calm(line: Profile): [number, number][] {
+function smoothed(line: Profile): [number, number][] {
   return line.map(([metres], i) => {
     let weight = 0;
     let sum = 0;
@@ -32,7 +32,7 @@ function calm(line: Profile): [number, number][] {
   });
 }
 /** Moves the end of a line to the height of the launch. The correction fades out over nine points. */
-function meet(line: [number, number][], end: number, height: number): Profile {
+function alignEnd(line: [number, number][], end: number, height: number): Profile {
   const off = height - line[end]![1];
   return line.map(([metres, z], i) => [metres, z + off * Math.max(0, 1 - Math.abs(i - end) / 9)] as const);
 }
@@ -51,7 +51,7 @@ export function groundCut(relief: Relief, spot: Spot, landing: Pos | null): Cut 
     if (z > up[crest]![1] + 6) crest = i;
   });
   const behind = along(relief, spot.at, faces + 180, 0, Math.max(900, Math.min(3000, up[crest]![0] + 650)), BACK);
-  const front = calm(out.map(([metres, z]) => [-metres, z] as const).reverse());
-  const back = calm(behind.length < 8 ? up : behind);
-  return { front: meet(front, front.length - 1, spot.alt), back: meet(back, 0, spot.alt), reach };
+  const front = smoothed(out.map(([metres, z]) => [-metres, z] as const).reverse());
+  const back = smoothed(behind.length < 8 ? up : behind);
+  return { front: alignEnd(front, front.length - 1, spot.alt), back: alignEnd(back, 0, spot.alt), reach };
 }

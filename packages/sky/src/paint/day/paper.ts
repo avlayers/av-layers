@@ -1,5 +1,5 @@
 /** The sheet of one day. The host sets the frame, which maps hours and heights to px. */
-import type { Day, Kind, Thing } from '../../day/index.ts';
+import type { Day, Feature, Kind } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
@@ -23,7 +23,7 @@ export interface Frame {
 }
 export interface Paper extends Frame {
   readonly airs: readonly Air[];
-  readonly things: readonly Thing[];
+  readonly features: readonly Feature[];
   readonly place: Place;
   /** `detail` is `week`, or `full`. */
   readonly small: boolean;
@@ -36,13 +36,13 @@ export interface Paper extends Frame {
   readonly step: number;
   /** The centre of an hour, limited to the sheet. */
   at(hour: number): number;
-  /** Edges of a thing: half a step before its first hour and after its last one. */
-  start(thing: Thing): number;
-  end(thing: Thing): number;
-  /** Things of one kind that are on the sheet. */
-  all(kind: Kind): readonly Thing[];
-  /** A line of heights through the hours of a thing, extended to its edges. */
-  along(thing: Thing, heights: readonly number[]): Pt[];
+  /** Edges of a feature: half a step before its first hour and after its last one. */
+  start(feature: Feature): number;
+  end(feature: Feature): number;
+  /** Features of one kind that are on the sheet. */
+  all(kind: Kind): readonly Feature[];
+  /** A line of heights through the hours of a feature, extended to its edges. */
+  along(feature: Feature, heights: readonly number[]): Pt[];
 }
 
 /** The smallest step of a day, at most three hours. */
@@ -51,19 +51,19 @@ function stepOf(airs: Day['airs']): number {
   const known = steps.filter(step => step > 0);
   return known.length ? Math.min(3, ...known) : 1;
 }
-export function paperOf({ airs, things }: Day, place: Place, frame: Frame): Paper {
+export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Paper {
   const { x, y, from, to, detail } = frame;
   const step = stepOf(airs);
   const half = step / 2;
   const left = x(from);
   const right = x(to);
   const at = (hour: number) => clamp(x(hour), left, right);
-  const start = ({ hours }: Thing) => at(hours[0] - half);
-  const end = ({ hours }: Thing) => at(hours.at(-1)! + half);
+  const start = ({ hours }: Feature) => at(hours[0] - half);
+  const end = ({ hours }: Feature) => at(hours.at(-1)! + half);
   return {
     ...frame,
     airs,
-    things,
+    features,
     place,
     small: detail === 'week',
     big: detail === 'full',
@@ -76,10 +76,12 @@ export function paperOf({ airs, things }: Day, place: Place, frame: Frame): Pape
     start,
     end,
     all: kind =>
-      things.filter(thing => thing.kind === kind && thing.hours.at(-1)! + half > from && thing.hours[0] - half < to),
-    along: (thing, heights) => {
-      const line = thing.hours.map((hour, i): Pt => [at(hour), y(heights[i])]);
-      return [[start(thing), line[0][1]], ...line, [end(thing), line.at(-1)![1]]];
+      features.filter(
+        feature => feature.kind === kind && feature.hours.at(-1)! + half > from && feature.hours[0] - half < to
+      ),
+    along: (feature, heights) => {
+      const line = feature.hours.map((hour, i): Pt => [at(hour), y(heights[i])]);
+      return [[start(feature), line[0][1]], ...line, [end(feature), line.at(-1)![1]]];
     }
   };
 }

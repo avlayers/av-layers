@@ -23,7 +23,7 @@ export function peaks(
   samples: readonly Value[],
   high: boolean,
   apart: number,
-  most: number,
+  max: number,
   floor = -Infinity
 ): Value[] {
   const list = samples
@@ -35,7 +35,7 @@ export function peaks(
   if (!first || !last || Math.abs(first.v - last.v) < 1e-6) return []; /* a flat field has no highs and lows */
   const near = first.v + (last.v - first.v) * 0.3;
   for (const s of list) {
-    if (out.length >= most || (high ? s.v < near : s.v > near)) break;
+    if (out.length >= max || (high ? s.v < near : s.v > near)) break;
     if (out.every(o => Math.hypot(o.x - s.x, o.y - s.y) >= apart)) out.push(s);
   }
   return out;

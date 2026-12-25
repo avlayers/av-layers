@@ -2,7 +2,7 @@
 import { valueOf, type Field, type Reading } from '@av/feed';
 import { strokeOn, type Stage } from '@av/map';
 import { isWet, shapes } from '@av/sky';
-import { by, chance, clamp } from '@av/sky/math';
+import { by, cellRandom, clamp } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 
 const PUFF = 'M-25 0a8 8 0 0 1 3 -14a12 12 0 0 1 21 -7a11 11 0 0 1 20 7a8 8 0 0 1 3 14z';
@@ -42,13 +42,13 @@ interface Place {
 }
 /** Irregular places about `gap` px apart. */
 function* scatter(stage: Stage, gap: number): Generator<Place> {
-  const inside = (i: number, j: number, salt: number) => 0.5 + (2 * chance(i, j, salt) - 1) * LOOSE;
+  const inside = (i: number, j: number, salt: number) => 0.5 + (2 * cellRandom(i, j, salt) - 1) * LOOSE;
   for (const { i, j, x, y, step } of cells(stage, gap))
     yield {
       x: x + inside(i, j, 1) * step,
       y: y + inside(i, j, 2) * step,
-      one: chance(i, j, 3),
-      two: chance(i, j, 4)
+      one: cellRandom(i, j, 3),
+      two: cellRandom(i, j, 4)
     };
 }
 function drawAt(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, draw: () => void): void {
@@ -118,7 +118,7 @@ function stormSigns(stage: Stage, storm: Field): readonly StormSign[] {
   const found: StormSign[] = [];
   for (const { i, j, x, y } of cells(stage, SCAN)) {
     const level = storm.at(x, y) ?? 0;
-    if (level >= DRY) found.push({ at: stage.at(x, y), level, order: chance(i, j, 5) });
+    if (level >= DRY) found.push({ at: stage.at(x, y), level, order: cellRandom(i, j, 5) });
   }
   const kept: StormSign[] = [];
   const isFar = ([x, y]: StormSign['at']) => kept.every(({ at }) => Math.hypot(at[0] - x, at[1] - y) > STORM_GAP);

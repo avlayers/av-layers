@@ -1,7 +1,7 @@
 /** Finds places by id or by position. */
 import { mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
 import { distance, squareAround, type Pos, type Spot } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -23,7 +23,7 @@ export const isSaved = ({ id }: Spot): boolean => S.saved.some(one => one.id ===
 const TOUCH_PX = 23;
 export function launchNear([x, y]: Pos): Spot | null {
   const away = ({ at }: Spot): number => Math.hypot(at[0] - x, at[1] - y);
-  const nearest = leastBy(
+  const nearest = minBy(
     launchesInView().map(({ spot }) => spot),
     away
   );
@@ -37,6 +37,6 @@ const SAME_M = 2;
 export function launchAt(at: Pos): Reading<Spot | null> {
   const around = feed().launches(squareAround(at, AROUND));
   const away = (spot: Spot): number => distance(spot.at, at);
-  const nearest = leastBy(valueOf(around) ?? [], away);
+  const nearest = minBy(valueOf(around) ?? [], away);
   return nearest && away(nearest) < SAME_M ? ready(nearest) : mapReading(whole(around), () => null);
 }

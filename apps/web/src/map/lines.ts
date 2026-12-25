@@ -2,7 +2,7 @@
 import { bordersOf, valueOf, type Airspace, type LineId } from '@av/feed';
 import { edges, strokeOn, writeOn, type Room, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
@@ -81,7 +81,7 @@ export function drawPressure(
     c.beginPath();
     for (const at of line) c.lineTo(...at);
     c.stroke();
-    const spot = leastBy(line.filter(isFree), ([x]) => Math.abs(x - right * COLUMN));
+    const spot = minBy(line.filter(isFree), ([x]) => Math.abs(x - right * COLUMN));
     if (!spot || value === null) continue;
     const [x, y] = spot;
     room.take([x - halfW, y - halfH, x + halfW, y + halfH]);

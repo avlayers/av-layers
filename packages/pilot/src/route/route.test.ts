@@ -151,7 +151,7 @@ describe('flight along a route', () => {
   it('has the right component of the wind on every leg', () => {
     /* 20 km/h from the south-west, on legs to the north and to the east */
     const windy = over(noon({ from: 225, speed: 20 }));
-    const push = (way: string): number => oneWay(WAYS[way]!, windy).stretches[0]!.push;
+    const push = (way: string): number => oneWay(WAYS[way]!, windy).stretches[0]!.tailwind;
     const share = kmh(20) * Math.SQRT1_2;
     expect(push('east')).toBeCloseTo(share, 3);
     expect(push('north')).toBeCloseTo(share, 3);

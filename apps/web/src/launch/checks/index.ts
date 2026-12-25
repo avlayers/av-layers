@@ -1,6 +1,6 @@
 /** The checks chart: every reason behind the call, for each hour of the day, with the values of the current hour. */
 import { lackOf, valueOf, type Airspace, type Landing, type Reading } from '@av/feed';
-import { checkOf, roomOver, VERDICTS, type Spot } from '@av/pilot';
+import { checkOf, limitsOver, VERDICTS, type Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
 import { airspaceAt, zonesOver } from '../../core/airspace.ts';
@@ -24,7 +24,7 @@ const TO_LINE = 2.5;
 /** Airspace that starts at the ground. A tap shows it from the side. */
 function zoneRow({ w, spot }: Day, zone: Airspace): Row {
   const high = 23;
-  const heights = zoneWords(zone, roomOver(zone, spot.alt), true);
+  const heights = zoneWords(zone, limitsOver(zone, spot.alt), true);
   return {
     high,
     icon: 'air',

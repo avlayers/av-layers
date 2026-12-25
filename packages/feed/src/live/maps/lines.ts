@@ -60,19 +60,19 @@ function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
   const { stride, originX, originY, width: cols, height: rows } = mosaic;
   const geometry = geometryOf(grid);
   /* half of the greatest value on the scale of this layer */
-  const least = (0.49 * convergenceTopMps(gridSpacingM(grid))) / CONVERGENCE_SWATCH_TOP;
+  const min = (0.49 * convergenceTopMps(gridSpacingM(grid))) / CONVERGENCE_SWATCH_TOP;
   const v = Float64Array.from({ length: cols * rows }, (_, i) => fieldValue(mosaic, i) ?? 0);
   const place = ([i, j]: Dot): Pos[] => {
     const centre = (stride - 1) / 2;
     const point = geometry.gridToGeographic((originX + i) * stride + centre, (originY + j) * stride + centre);
     return point ? [xy(point.lat, point.lon)] : [];
   };
-  return crests({ cols, rows, v }, least)
+  return crests({ cols, rows, v }, min)
     .map(line => ({ value: null, points: line.flatMap(place) }))
     .filter(({ points }) => points.length > 1 && distance(points[0]!, points.at(-1)!) >= SHORTEST_M);
 }
 
-const ASKED = { kind: 'lines', most: 12 } as const;
+const ASKED = { kind: 'lines', max: 12 } as const;
 function pressureLines(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Lines> {
   const { frame, view } = mapView;
   if (!frame.run.build.manifest.layers.includes(PRESSURE)) return unserved('layer');

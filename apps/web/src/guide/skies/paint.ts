@@ -1,7 +1,7 @@
 /** Example skies as pictures, and the air at a place in one. */
 import { strainOver, type Limits } from '@av/pilot';
 import { paintDay, paintWind, type Air, type Frame, type Strain } from '@av/sky';
-import { clamp, leastBy } from '@av/sky/math';
+import { clamp, minBy } from '@av/sky/math';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { limitsKey, limitsNow } from '../../core/limits.ts';
@@ -71,7 +71,7 @@ function paint(id: string, paper: Paper): string {
     rect('thumb-ground', { y: frame.floor, width: w, height: h - frame.floor + 1 })
   );
 }
-const MOST = 160;
+const MAX = 160;
 const drawn = new Map<string, string>();
 /** The content of a drawing, `w` by `h` px. */
 export function paintSky(id: string, paper: Paper): string {
@@ -80,7 +80,7 @@ export function paintSky(id: string, paper: Paper): string {
   const cached = drawn.get(name);
   if (cached !== undefined) return cached;
   const art = paint(id, paper);
-  if (drawn.size > MOST) drawn.clear();
+  if (drawn.size > MAX) drawn.clear();
   drawn.set(name, art);
   return art;
 }
@@ -93,6 +93,6 @@ export function airAt(
 ): { readonly hour: number; readonly air: Air; readonly z: number } {
   const { from, to, lo, hi, floor } = frameOf(id, paper);
   const hour = clamp(from + u * (to - from), from, to);
-  const air = leastBy(dayOf(id).airs, one => Math.abs(one.hour.hour - hour))!;
+  const air = minBy(dayOf(id).airs, one => Math.abs(one.hour.hour - hour))!;
   return { hour, air, z: Math.max(lo, lo + ((floor - v * paper.h) / (floor - HEAD)) * (hi - lo)) };
 }

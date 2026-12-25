@@ -142,7 +142,7 @@ function onwards(
 ): number | null {
   const [x, y] = found.get(from)!.at;
   let best: number | null = null;
-  let most = 0.55;
+  let max = 0.55;
   for (const n of cellsAround(from, cols)) {
     const next = found.get(n);
     if (n === from || !next || !free(n)) continue;
@@ -150,8 +150,8 @@ function onwards(
     const far = Math.hypot(ex, ey);
     const parallel = Math.abs(next.along[0] * dx + next.along[1] * dy);
     const score = far < 0.05 ? 0 : ((ex * dx + ey * dy) / far) * (0.5 + parallel / 2);
-    if (score > most) {
-      most = score;
+    if (score > max) {
+      max = score;
       best = n;
     }
   }
@@ -163,14 +163,14 @@ const cellsAround = (n: number, cols: number): number[] =>
 /** Least number of cells of a line. */
 const SHORTEST = 4;
 /** Lines along the ridges of high values, highest first. */
-export function crests(lattice: Lattice, least: number): Dot[][] {
+export function crests(lattice: Lattice, min: number): Dot[][] {
   const { cols, rows, v } = lattice;
   const surface = blurred(lattice);
   const found = new Map<number, Crest>();
   for (let j = 2; j < rows - 2; j++)
     for (let i = 2; i < cols - 2; i++) {
       const n = j * cols + i;
-      const crest = Math.max(surface[n]!, v[n]!) >= least ? crestAt(surface, cols, i, j) : null;
+      const crest = Math.max(surface[n]!, v[n]!) >= min ? crestAt(surface, cols, i, j) : null;
       if (crest) found.set(n, crest);
     }
   const taken = new Set<number>();

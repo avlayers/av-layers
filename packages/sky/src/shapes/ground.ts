@@ -1,5 +1,5 @@
 /** The ground and what stands on it: fog, smoke, flag, windsock and launch. */
-import { clamp, f, KMH, steady } from '../math.ts';
+import { clamp, f, KMH, seededRandom } from '../math.ts';
 import { circle, gradient, path, placed, type Data } from '../svg.ts';
 import type { Pt } from './line.ts';
 
@@ -19,7 +19,7 @@ export function fog(top: readonly Pt[], foot: number, id: string): string {
   const heightAt = (i: number) => top[Math.min(top.length - 1, Math.round((i / count) * (top.length - 1)))][1];
   let d = `M${f(x0)} ${f(foot)}L${f(x0)} ${f(first)}`;
   for (let i = 0; i < count; i++)
-    d += `q${f(wide / 2)} ${f(-7 - 3 * steady(i))} ${f(wide)} ${f(heightAt(i + 1) - (i ? heightAt(i) : first))}`;
+    d += `q${f(wide / 2)} ${f(-7 - 3 * seededRandom(i))} ${f(wide)} ${f(heightAt(i + 1) - (i ? heightAt(i) : first))}`;
   const shading = gradient(id, [
     ['fog-top', 0],
     ['fog', 1]
@@ -28,21 +28,21 @@ export function fog(top: readonly Pt[], foot: number, id: string): string {
 }
 
 /** Smoke leaves a chimney with the wind, straight up, or flat below an inversion. */
-function plume(x: number, y: number, lid: number | null, blow: number): string {
+function plume(x: number, y: number, limit: number | null, blow: number): string {
   const strength = Math.min(1, Math.abs(blow));
   if (strength > 0.35) {
     const way = blow >= 0 ? 1 : -1;
     const lift = 1 - strength;
     return `M${f(x)} ${f(y)}c${f(way * 6)} -3 ${f(way * 12)} ${f(-2 - lift * 10)} ${f(way * 24)} ${f(-3 - lift * 12)}s${f(way * 14)} 1 ${f(way * 22)} -1`;
   }
-  if (lid === null) return `M${f(x)} ${f(y)}c-4 -5 5 -8 1 -14s4 -8 2 -13`;
-  const top = Math.max(lid + 3, y - 45);
+  if (limit === null) return `M${f(x)} ${f(y)}c-4 -5 5 -8 1 -14s4 -8 2 -13`;
+  const top = Math.max(limit + 3, y - 45);
   const middle = (y + top) / 2;
   return `M${f(x)} ${f(y)}C${f(x - 3)} ${f(middle)} ${f(x + 3)} ${f(middle)} ${f(x)} ${f(top + 4)}M${f(x - 26)} ${f(top + 1)}q13 -3 26 1.5q14 -5 32 -.5`;
 }
-/** A house with smoke. `lid` is the height of an inversion on the paper; `blow` is the wind from -1 to 1, positive to the right. */
-export function smoke(x: number, y: number, lid: number | null, blow: number): string {
-  const d = plume(x + 1.8, y - 15, lid, blow);
+/** A house with smoke. `limit` is the height of an inversion on the paper; `blow` is the wind from -1 to 1, positive to the right. */
+export function smoke(x: number, y: number, limit: number | null, blow: number): string {
+  const d = plume(x + 1.8, y - 15, limit, blow);
   return (
     path('smoke-haze', d) +
     path('smoke', d) +

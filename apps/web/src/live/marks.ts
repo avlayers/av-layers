@@ -10,12 +10,12 @@ interface Room {
   readonly wind: number;
   readonly gust?: number;
 }
-function held(seen: Observation, { wind, gust: most }: Room): Observation {
+function held(seen: Observation, { wind, gust: max }: Room): Observation {
   const { speed, gust } = seen;
   return {
     ...seen,
     speed: speed === null ? null : Math.min(speed, wind),
-    gust: gust === null || most === undefined ? null : Math.min(gust, most)
+    gust: gust === null || max === undefined ? null : Math.min(gust, max)
   };
 }
 /** Without its direction, which the compass shows. */

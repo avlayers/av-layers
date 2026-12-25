@@ -35,7 +35,7 @@ function heightOf(pressure: number, levels: readonly Served[]): number | null {
   const b = known[i]!;
   return a.z + ((b.z - a.z) * Math.log(a.p / pressure)) / Math.log(a.p / b.p);
 }
-const least = (...values: readonly (number | null)[]): number | null => {
+const min = (...values: readonly (number | null)[]): number | null => {
   const known = values.filter(v => v !== null);
   return known.length ? Math.min(...known) : null;
 };
@@ -94,7 +94,7 @@ function thermalsIn(frame: PointFrame, build: PinnedBuild, ground: number, read:
 /** The condensation level of thermals: the lowest one that the API calculates. */
 function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
   const spread = derived?.overdeveloped ? derived.mixedLayerLclM : null;
-  return least(derived?.effectiveCloudLimitM ?? null, read('surface-lcl-msl'), spread);
+  return min(derived?.effectiveCloudLimitM ?? null, read('surface-lcl-msl'), spread);
 }
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
 /** Thermals with their cumulus. */

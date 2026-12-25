@@ -1,6 +1,6 @@
 /** The measured wind of a day at a station, compared with its forecast. */
 import { valueOf } from '@av/feed';
-import { runsAt, windOver, type Blow, type Observation, type Spot, type Station } from '@av/pilot';
+import { medianDifference, windOver, type Observation, type Spot, type Station, type Wind } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
@@ -31,13 +31,15 @@ const isByDay = ({ t }: Timed): boolean => hourOf(t) >= FIRST_HOUR && hourOf(t) 
 /** Height of a station's mast, m. */
 const MAST_M = 15;
 /** The forecast at the station, so a difference is the error of the model there. */
-function saidAt(station: Station, t: number): Blow | null {
+function saidAt(station: Station, t: number): Wind | null {
   const hour = hourAt(station, t);
   return hour ? windOver(hour, (station.z ?? hour.ground) + MAST_M) : null;
 }
 /** Mean difference between measured and forecast wind, m/s. Positive: stronger than forecast. */
 export const ranAt = (station: Station, seen: readonly Timed[]): number | null =>
-  runsAt(seen.filter(isByDay).map(({ t, speed }) => ({ seen: speed, said: saidAt(station, t)?.speed ?? null })));
+  medianDifference(
+    seen.filter(isByDay).map(({ t, speed }) => ({ seen: speed, said: saidAt(station, t)?.speed ?? null }))
+  );
 
 const HIGH = 150;
 /** Height of the row of arrows, and free space below and above the wind, px. */
@@ -49,7 +51,7 @@ const ARROW = 0.74;
 const AT_HOUR = 0.2;
 interface Said {
   readonly hour: number;
-  readonly wind: Blow;
+  readonly wind: Wind;
   /** The same as the mean without a forecast of gusts. */
   readonly gust: number;
 }
@@ -71,7 +73,7 @@ function dotsArt(seen: readonly Known[], { at }: Hours, y: (speed: number) => nu
 }
 /** Wind directions, forecast ones paler. */
 function arrowsArt(said: readonly Said[], seen: readonly Known[], { at }: Hours): string {
-  const arrow = (hour: number, blow: Blow): string => shapes.arrow(at(hour), HIGH - 13, blow, ARROW);
+  const arrow = (hour: number, blow: Wind): string => shapes.arrow(at(hour), HIGH - 13, blow, ARROW);
   const forecast = said.map(({ hour, wind }) => arrow(hour, wind));
   const measured = HOURS.map(hour => {
     const reading = seen.find(({ t, from }) => from !== null && Math.abs(hourOf(t) - hour) < AT_HOUR);
@@ -87,8 +89,8 @@ export function debriefChart(spot: Spot, w: number, day: number, all: readonly T
     return [{ hour: HOURS[i]!, wind: facts.wind, gust: facts.gust ?? facts.wind.speed }];
   });
   const peaks = [...said, ...seen.map(({ speed, gust }) => ({ gust: gust ?? speed }))].map(({ gust }) => gust);
-  const most = Math.max(limit * 1.35, ...peaks) * 1.06;
-  const y = (speed: number): number => HIGH - FOOT - clamp(speed / most) * (HIGH - FOOT - HEAD);
+  const max = Math.max(limit * 1.35, ...peaks) * 1.06;
+  const y = (speed: number): number => HIGH - FOOT - clamp(speed / max) * (HIGH - FOOT - HEAD);
   const dots = seen.filter(isByDay).filter((_, i) => i % 2 === 0);
   const label = 'Measured wind and forecast';
   const legend = 'Band: forecast wind up to gusts. Dots: measured, with a line up to the gust. Dotted: your limit';

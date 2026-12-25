@@ -1,7 +1,7 @@
 /** The hill of the launch. It is as wide as the picture of the hour, and shrinks into the gutter for the day. */
-import type { Blow, Spot } from '@av/pilot';
+import type { Spot, Wind } from '@av/pilot';
 import { shapes, type NowGeo } from '@av/sky';
-import { mix, soft, turn } from '@av/sky/math';
+import { angleBetween, mix, smoothstep } from '@av/sky/math';
 import { placeOf } from '../place.ts';
 import { GUTTER } from '../sheet.ts';
 import type { Paper } from './paper.ts';
@@ -34,7 +34,7 @@ function outline({ spot, scale: { lo, flat }, y }: Paper): readonly Ground[] {
     ...back.slice(1).map(([metres, z], i) => {
       /* behind the launch it always falls to the floor, whatever the real ground does */
       const share = (i + 1) / (back.length - 1);
-      const height = mix(spot.alt + 30 * Math.sin(share * 9), lo, soft(0.1, 1, share));
+      const height = mix(spot.alt + 30 * Math.sin(share * 9), lo, smoothstep(0.1, 1, share));
       return { metres, z, inGutter: [GUTTER + share * BEHIND, y(height)] as const };
     })
   ];
@@ -58,10 +58,10 @@ export function hill(paper: Paper, morph: Morph | null = null): string {
 /** Wind that does not lift the sock, m/s. */
 const HANGS = 1.1;
 /** Wind onto the slope: the sock points to the hill. */
-const isUphill = (spot: Spot, wind: Blow | null): boolean =>
-  !wind || spot.faces === null || wind.speed < HANGS || turn(wind.from, spot.faces) <= 90;
+const isUphill = (spot: Spot, wind: Wind | null): boolean =>
+  !wind || spot.faces === null || wind.speed < HANGS || angleBetween(wind.from, spot.faces) <= 90;
 /** The launch with its windsock, and the flag of the landing. */
-export function hillSigns({ spot, scale, y }: Paper, wind: Blow | null): string {
+export function hillSigns({ spot, scale, y }: Paper, wind: Wind | null): string {
   if (scale.flat) return '';
   const at = y(spot.alt);
   const { landing } = placeOf(spot);

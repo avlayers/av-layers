@@ -12,13 +12,13 @@ const PACKS = 'av.packs';
 
 const revisionOf = (page: ParentNode): string | null =>
   page.querySelector('meta[name="build-deployment"]')?.getAttribute('content') || null;
-async function revisionServed(): Promise<string | null> {
-  const answer = await fetch(location.pathname, { cache: 'no-store' });
-  if (!answer.ok || answer.redirected) return null;
-  return revisionOf(new DOMParser().parseFromString(await answer.text(), 'text/html'));
+/** A deploy without v2 redirects to v1, which has a revision as well. */
+async function servedRevision(): Promise<string | null> {
+  const response = await fetch(location.pathname, { cache: 'no-store' });
+  return response.ok ? revisionOf(new DOMParser().parseFromString(await response.text(), 'text/html')) : null;
 }
 async function reloadIfOld(shown: string): Promise<void> {
-  const served = await revisionServed();
+  const served = await servedRevision();
   const last = Number(sessionStorage.getItem(RELOADED) ?? 0);
   if (!served || served === shown || Date.now() - last < AGAIN_MS) return;
   sessionStorage.setItem(RELOADED, String(Date.now()));
@@ -26,16 +26,16 @@ async function reloadIfOld(shown: string): Promise<void> {
 }
 export function reloadOnDeploy(): void {
   const shown = revisionOf(document);
-  let isAsking = false;
+  let isChecking = false;
   addEventListener('vite:preloadError', () => {
-    if (!shown || isAsking) return;
-    isAsking = true;
+    if (!shown || isChecking) return;
+    isChecking = true;
     reloadIfOld(shown)
       .catch(() => {
         /* offline: the next tap requests the file again */
       })
       .finally(() => {
-        isAsking = false;
+        isChecking = false;
       });
   });
 }
@@ -53,8 +53,8 @@ const mayDownload = (): boolean =>
 /** The site can turn all workers off. */
 async function isTurnedOff(): Promise<boolean> {
   try {
-    const answer = await fetch('/sw-off.json', { cache: 'no-store' });
-    return ((await answer.json()) as { readonly off?: unknown }).off === true;
+    const response = await fetch('/sw-off.json', { cache: 'no-store' });
+    return ((await response.json()) as { readonly off?: unknown }).off === true;
   } catch {
     return false;
   }

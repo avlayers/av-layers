@@ -40,15 +40,15 @@ const Others = () => (
   </>
 );
 function Zone({ w }: { readonly w: number }) {
-  const answer = cutNow();
-  if (answer.state !== 'ready')
+  const reading = cutNow();
+  if (reading.state !== 'ready')
     return (
       <>
         <Head tone="plain" title=" " />
-        <Nothing of={answer} />
+        <Nothing of={reading} />
       </>
     );
-  const cut = answer.value;
+  const cut = reading.value;
   const zone = zoneIn(cut)?.zone ?? null;
   const name = zone?.name ?? '';
   return (

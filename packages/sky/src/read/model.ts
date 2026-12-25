@@ -5,9 +5,9 @@ import type { Hour, Storm } from '../hour.ts';
 export interface Band {
   readonly lo: number;
   readonly hi: number;
-  readonly k: number;
+  readonly value: number;
 }
-export interface Lid extends Band {
+export interface Inversion extends Band {
   /** Increase in temperature, °C, and stability, 0.25 to 1. */
   readonly gain: number;
   readonly strength: number;
@@ -19,18 +19,18 @@ export interface Deck extends Band {
   readonly ice: boolean;
   readonly level: 'low' | 'mid' | 'high';
   /** The model has no cover for this height, so this is the total cover. */
-  readonly guess: boolean;
+  readonly isEstimate: boolean;
 }
-export interface Heap extends Band {
+export interface ThermalCloud extends Band {
   readonly cover: number;
   readonly kind: 'cumulus' | 'spread' | 'tower';
   readonly ice: boolean;
   /** Deep enough above strong lift to pull a glider in. */
-  readonly suck: boolean;
+  readonly cloudSuck: boolean;
 }
-export interface Wet {
+export interface Precipitation {
   readonly rate: number;
-  readonly kind: 'rain' | 'snow' | 'sleet' | 'glaze';
+  readonly kind: 'rain' | 'snow' | 'sleet' | 'freezing-rain';
   /** Height at which snow melts; null if it does not. */
   readonly melts: number | null;
   readonly from: number;
@@ -47,12 +47,12 @@ type Input = 'wind' | 'gust' | 'cloud' | 'rain' | 'storm' | 'levels' | 'lift';
 
 export interface Air {
   readonly hour: Hour;
-  readonly lids: readonly Lid[];
+  readonly inversions: readonly Inversion[];
   /** Cloud layers to draw, without the cumulus and the fog. */
   readonly decks: readonly Deck[];
   /** All cloud layers, for the cloud check. */
   readonly layers: readonly Deck[];
-  readonly heap: Heap | null;
+  readonly thermalCloud: ThermalCloud | null;
   /** Cumulus base of the forecast at any height; null for none. */
   readonly cumulus: number | null;
   /** Top of the fog, or null. */
@@ -60,12 +60,12 @@ export interface Air {
   /** Height bands with cloud in the forecast but without a level that shows its height. */
   readonly unplaced: readonly ('low' | 'mid')[];
   /** Cover of the high cloud above the levels of the model. */
-  readonly veil: number;
+  readonly highCloud: number;
   /** The greatest height with 0 °C, or the ground if it is below 0 °C at all heights. */
-  readonly freeze: number | null;
+  readonly freezingLevel: number | null;
   /** A warm layer above freezing ground, which causes freezing rain. */
-  readonly nose: Band | null;
-  readonly wet: Wet | null;
+  readonly warmNose: Band | null;
+  readonly precipitation: Precipitation | null;
   readonly storm: Storm | null;
   readonly wave: readonly Band[];
   readonly sink: readonly Band[];

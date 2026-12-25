@@ -1,10 +1,10 @@
 /** Colours of light and haze by the height of the sun. */
-import { mix, soft } from '@av/sky/math';
+import { mix, smoothstep } from '@av/sky/math';
 import { blend } from './camera.ts';
 import type { Vec3 } from './gl.ts';
 import type { Moment } from './scene.ts';
 
-export interface Mood {
+export interface Lighting {
   readonly sun: Vec3;
   readonly sky: Vec3;
   /** Haze, and the sky at the zenith. */
@@ -25,19 +25,19 @@ const WARM_AIR: Vec3 = [0.95, 0.8, 0.66];
 const GLOW: Vec3 = [1, 0.95, 0.8];
 const RED_GLOW: Vec3 = [1, 0.62, 0.3];
 
-export function moodOf({ sun: { height }, dull, night, deck }: Moment): Mood {
-  const day = soft(-6, 8, height);
-  const warm = 1 - soft(4, 26, height);
+export function lightingOf({ sun: { height }, overcast, night, deck }: Moment): Lighting {
+  const day = smoothstep(-6, 8, height);
+  const warm = 1 - smoothstep(4, 26, height);
   const dark = night ? 0.82 : 1;
   /* below a closed layer the shade comes from the layer, not from the grey of the sky */
-  const shine = deck ? 1 : 1 - dull * 0.85;
-  const grey = deck ? 0 : dull * 0.18;
+  const shine = deck ? 1 : 1 - overcast * 0.85;
+  const grey = deck ? 0 : overcast * 0.18;
   return {
-    sun: scaled(blend(WHITE_SUN, RED_SUN, warm), soft(-1, 5, height) * shine * dark),
-    sky: scaled(blend(NIGHT.sky, blend(CLEAR.sky, GREY.sky, dull), day), dark),
-    air: blend(NIGHT.air, blend(blend(CLEAR.air, WARM_AIR, warm * 0.55), GREY.air, dull), day),
-    high: blend(NIGHT.high, blend(CLEAR.high, GREY.high, dull), day),
-    glow: scaled(blend(GLOW, RED_GLOW, warm), (1 - dull) * soft(-3, 2, height)),
-    lit: Math.max(0.5, mix(0.62, 1.02, soft(0, 20, height)) - grey)
+    sun: scaled(blend(WHITE_SUN, RED_SUN, warm), smoothstep(-1, 5, height) * shine * dark),
+    sky: scaled(blend(NIGHT.sky, blend(CLEAR.sky, GREY.sky, overcast), day), dark),
+    air: blend(NIGHT.air, blend(blend(CLEAR.air, WARM_AIR, warm * 0.55), GREY.air, overcast), day),
+    high: blend(NIGHT.high, blend(CLEAR.high, GREY.high, overcast), day),
+    glow: scaled(blend(GLOW, RED_GLOW, warm), (1 - overcast) * smoothstep(-3, 2, height)),
+    lit: Math.max(0.5, mix(0.62, 1.02, smoothstep(0, 20, height)) - grey)
   };
 }

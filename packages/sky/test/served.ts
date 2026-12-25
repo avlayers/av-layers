@@ -57,7 +57,7 @@ const BEST = 4 * Math.cbrt(0.3125) * 0.75;
 const SINK = 1.2;
 const num = (v: N): number | null => (isNum(v) ? v : null);
 const share = (v: N): number | null => (isNum(v) ? clamp(v / 100) : null);
-const least = (...v: N[]): number | null => {
+const min = (...v: N[]): number | null => {
   const k = v.filter(isNum);
   return k.length ? Math.min(...k) : null;
 };
@@ -105,7 +105,7 @@ const usableTop = (h: ServedHour): number | null => num(h.mapLift.mslM) ?? num(h
 function liftOf(h: ServedHour, ground: number): Hour['lift'] {
   const star = num(h.thermalVelocityMps);
   const top = usableTop(h);
-  const lcl = least(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null);
+  const lcl = min(h.effectiveCloudLimitM, h.surfaceLclM, h.overdeveloped ? h.mixedLayerLclM : null);
   const base = lcl !== null && lcl > ground ? lcl : null;
   if (star === null) return { top, climb: null, base, cloudTop: null, clouds: null };
   const climb = Math.max(0, star * BEST - SINK);

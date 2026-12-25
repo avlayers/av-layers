@@ -1,12 +1,12 @@
 /** The open glide: calculates it with @av/pilot from the state, the ground and the forecast, and caches the result. */
 import { valueOf, type Airspace } from '@av/feed';
 import {
+  arrivalVerdict,
   distance,
   glideCall,
   glideMap,
   glideTo,
   latLon,
-  margin,
   NO_CALL,
   REASONS,
   settle,
@@ -21,7 +21,7 @@ import {
   type WindAt
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { leastBy, vector } from '@av/sky/math';
+import { minBy, vector } from '@av/sky/math';
 import { knownZones, type KnownZones } from '../core/airspace.ts';
 import { airCallAt, assess } from '../core/assessment.ts';
 import { dataVersion, feed } from '../core/feed.ts';
@@ -67,7 +67,7 @@ export const setDragged = (is: boolean): void => {
 };
 /** While the start or the time is dragged a coarser grid is used. */
 const isRough = (): boolean => isDragged || S.scrub;
-const MOST_MAPS = 30;
+const MAX_MAPS = 30;
 const maps = new Map<string, GlideMap>();
 /** Null while the ground is loading. */
 export function reachNow(): GlideMap | null {
@@ -85,7 +85,7 @@ export function reachNow(): GlideMap | null {
   const wind = windOn(start, S.t) ?? still;
   const made = relief && glideMap(relief, at, alt, S.wing, wind, goalHeight, rough);
   if (!made) return null;
-  if (maps.size > MOST_MAPS) maps.delete(maps.keys().next().value!);
+  if (maps.size > MAX_MAPS) maps.delete(maps.keys().next().value!);
   maps.set(key, made);
   return made;
 }
@@ -101,7 +101,7 @@ export function lineTo(map: GlideMap, goal: Pos): Glide | null {
   own.set(key, made);
   return made;
 }
-export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => margin(line, S.glide.goalHeight);
+export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => arrivalVerdict(line, S.glide.goalHeight);
 
 /** A place this close to the start is not a goal, m. */
 const AT_START_M = 100;
@@ -115,9 +115,9 @@ export function glideGoal(): Pos | null {
   if (!map) return null;
   const fields = (valueOf(fieldsAround()) ?? []).flatMap(({ at }) => {
     const line = lineTo(map, at);
-    return line?.ok ? [{ at, arrive: line.arrive }] : [];
+    return line?.ok ? [{ at, arrive: line.arrivalHeight }] : [];
   });
-  return leastBy(fields, ({ arrive }) => -arrive)?.at ?? null;
+  return minBy(fields, ({ arrive }) => -arrive)?.at ?? null;
 }
 
 /* ---- verdict ---- */

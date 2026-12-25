@@ -17,7 +17,7 @@ export {
   type LatLon,
   type Pos
 } from './geo.ts';
-export { binds, isClosed, isUnder, meetsGround, roomOver, type AirZone, type Bound } from './airspace.ts';
+export { isRestrictive, isClosed, isUnder, meetsGround, limitsOver, type AirZone, type Bound } from './airspace.ts';
 export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
@@ -46,7 +46,7 @@ export {
   isLifting,
   windOnLanding,
   windOver,
-  type Blow,
+  type Wind,
   type Facts,
   type Fit,
   type Spot
@@ -61,19 +61,19 @@ export {
   isFlyable,
   landingVerdict,
   longest,
-  MOST,
+  HARD_LIMITS,
   NO_CALL,
   rainCall,
   RANK,
   REASONS,
-  inWords,
-  sayCall,
-  sayWhy,
+  verdictText,
+  callText,
+  reasonText,
   settle,
   strainOver,
   VERDICTS,
   WAITING,
-  warns,
+  isWarning,
   windVerdict,
   type Call,
   type Check,
@@ -83,10 +83,19 @@ export {
   type Verdict
 } from './call/index.ts';
 export { fly, isReached, loss, pathTo, reach, type Ground, type Wing, type WindAt } from './glide.ts';
-export { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay, type Glide, type GlideMap } from './gliding.ts';
+export {
+  glideInWind,
+  glideCall,
+  glideMap,
+  glideTo,
+  arrivalVerdict,
+  zoneOnWay,
+  type Glide,
+  type GlideMap
+} from './gliding.ts';
 export { sunlight } from './sunlight.ts';
-export { freshness, runsAt, closeness, type Observation, type Station, type StationKind } from './live.ts';
+export { freshness, medianDifference, closeness, type Observation, type Station, type StationKind } from './live.ts';
 export { flyRoute, type Flight, type RouteAir } from './route/index.ts';
-export { apart, isSendable, straightened } from './line.ts';
+export { withoutRepeats, isSendable, simplified } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

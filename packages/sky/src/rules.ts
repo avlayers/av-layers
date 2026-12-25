@@ -10,8 +10,8 @@ export const RULES = {
   /** The same for thermals below a cumulus. (new) */
   climbCloud: 0.2,
   /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */
-  lidGain: 0.5,
-  lidStrong: 4,
+  inversionGain: 0.5,
+  inversionStrong: 4,
   /** Humidity from which a layer counts as cloud, and as saturated. (av) */
   cloudRh: 0.83,
   cloudFull: 0.95,

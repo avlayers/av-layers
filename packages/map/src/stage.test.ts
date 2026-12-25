@@ -13,10 +13,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 /** A map of 400 by 400 px, and a finger on it. */
-function openMap() {
-  const hands = { tap: vi.fn(), hold: vi.fn(), press: vi.fn(), moved: vi.fn(), settled: vi.fn() };
+function openMap({ isStill = false } = {}) {
+  const handlers = {
+    tap: vi.fn(),
+    longPress: vi.fn(),
+    pressMark: vi.fn(),
+    moved: vi.fn(),
+    settled: vi.fn(),
+    isStill: () => isStill
+  };
   const view = { x: 196_000, y: 131_000, k: 2 };
-  const stage = new Stage(view, hands, () => {});
+  const stage = new Stage(view, handlers, () => {});
   for (const side of ['clientWidth', 'clientHeight']) Object.defineProperty(stage.el, side, { value: 400 });
   stage.el.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
   document.body.replaceChildren(stage.el);
@@ -33,20 +40,20 @@ function openMap() {
     }
     finger('up', 200);
   };
-  return { hands, view, stage, finger, throwIt };
+  return { handlers, view, stage, finger, throwIt };
 }
 
 it('continues to move after a fast release, and comes to rest', () => {
-  const { hands, view, stage, throwIt } = openMap();
+  const { handlers, view, stage, throwIt } = openMap();
   throwIt();
   const thrown = view.x;
   vi.advanceTimersByTime(100);
   expect([view.x > thrown, stage.busy]).toEqual([true, true]);
   vi.advanceTimersByTime(3000);
-  expect([stage.busy, hands.settled.mock.calls.length]).toEqual([false, 1]);
+  expect([stage.busy, handlers.settled.mock.calls.length]).toEqual([false, 1]);
 });
 it('stops at a touch, which is then not a tap', () => {
-  const { hands, view, stage, finger, throwIt } = openMap();
+  const { handlers, view, stage, finger, throwIt } = openMap();
   throwIt();
   vi.advanceTimersByTime(100);
   finger('down', 150);
@@ -55,9 +62,16 @@ it('stops at a touch, which is then not a tap', () => {
   finger('up', 150);
   vi.advanceTimersByTime(600);
   expect([view.x, stage.busy]).toEqual([stopped, false]);
-  expect([hands.tap.mock.calls.length, hands.settled.mock.calls.length]).toEqual([0, 1]);
+  expect([handlers.tap.mock.calls.length, handlers.settled.mock.calls.length]).toEqual([0, 1]);
   finger('down', 150);
   finger('up', 150);
   vi.advanceTimersByTime(600);
-  expect(hands.tap).toHaveBeenCalledTimes(1);
+  expect(handlers.tap).toHaveBeenCalledTimes(1);
+});
+it('does not continue after a release with reduced motion', () => {
+  const { view, throwIt } = openMap({ isStill: true });
+  throwIt();
+  const released = view.x;
+  vi.advanceTimersByTime(1000);
+  expect(view.x).toBe(released);
 });

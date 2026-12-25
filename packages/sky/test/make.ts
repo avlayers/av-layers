@@ -73,8 +73,8 @@ const hours = (from: number, to: number, make: (h: number) => Hour, step = 1): H
   return o;
 };
 /** Columns of air with precipitation. */
-const WET: Readonly<Record<'glaze' | 'sleet' | 'snow', readonly Knot[]>> = {
-  glaze: [
+const WET: Readonly<Record<'freezing-rain' | 'sleet' | 'snow', readonly Knot[]>> = {
+  'freezing-rain': [
     [60, -2, -2.4],
     [500, -1.5, -1.6],
     [800, 3.5, 3.2],
@@ -100,7 +100,7 @@ const falling = (kind: keyof typeof WET, rate: number) => (h: number) =>
 
 /** name → [its purpose, its hours] */
 export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>> = {
-  'freezing-rain': ['Rain that freezes on the ground under a warm layer', hours(6, 20, falling('glaze', 1.2))],
+  'freezing-rain': ['Rain that freezes on the ground under a warm layer', hours(6, 20, falling('freezing-rain', 1.2))],
   sleet: ['Snow that does not quite melt', hours(6, 20, falling('sleet', 0.9))],
   'snow-showers': [
     'Snow to the ground from broken cloud',
@@ -136,7 +136,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
     )
   ],
   haze: [
-    'Milky air under a lid',
+    'Milky air below an inversion',
     hours(6, 20, h =>
       hour(h, {
         sight: 3500 + 300 * Math.abs(h - 13),

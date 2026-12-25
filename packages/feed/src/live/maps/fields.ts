@@ -78,7 +78,7 @@ function liftField(maps: MapSource, mapView: MapView, again: () => unknown): Rea
       const mosaic = await maps.lift(mapView, signal, hold);
       return mosaic ? asField(liftTops(mosaic, grid)) : blank('failed');
     },
-    most: 10,
+    max: 10,
     again
   });
 }
@@ -108,7 +108,7 @@ export function fieldAt(
       const mosaic = await maps.layer(layer, mapView, signal, hold);
       return mosaic ? asField(read(mosaic, grid, build)) : blank('failed');
     },
-    most: 36,
+    max: 36,
     again
   });
 }

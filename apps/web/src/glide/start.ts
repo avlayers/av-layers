@@ -1,7 +1,7 @@
 /** The start of a glide, and the landing fields around it. */
 import { known, mapReading, valueOf, type Landing, type Reading } from '@av/feed';
 import { boxAround, distance, isBare, latLon, spotOn, type Pos, type Relief, type Spot } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { landingAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
@@ -65,7 +65,7 @@ export const fieldsAround = (): Reading<readonly Landing[]> =>
   feed().landings(boxAround(glideStart()?.at ?? [S.map.x, S.map.y], SEARCH));
 export function fieldNear(at: Pos): Landing | null {
   const away = (field: Landing): number => distance(field.at, at);
-  const nearest = leastBy(valueOf(fieldsAround()) ?? [], away);
+  const nearest = minBy(valueOf(fieldsAround()) ?? [], away);
   return nearest && away(nearest) < FIELD ? nearest : null;
 }
 /** The landing of the launch. */

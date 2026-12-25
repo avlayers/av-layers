@@ -9,7 +9,7 @@ import type { Places } from './places.ts';
 import type { Weeks } from './weeks.ts';
 
 /** Greatest number of cached answers of each kind. */
-const MOST = 80;
+const MAX = 80;
 type Doors = Pick<Feed, 'launchHours' | 'hoursAt' | 'launchWeeks'>;
 interface Sources {
   readonly outside: Outside;
@@ -19,9 +19,9 @@ interface Sources {
 }
 
 export function createLaunchHours({ outside, maps, places, weeks }: Sources): Doors & { clear(): void } {
-  const inView = new Kept<ReadonlyMap<string, Hour | null>>(MOST);
-  const ofList = new Kept<readonly (Hour | null)[]>(MOST);
-  const weeksInView = new Kept<readonly { readonly spot: Spot; readonly week: Week }[]>(MOST);
+  const inView = new Kept<ReadonlyMap<string, Hour | null>>(MAX);
+  const ofList = new Kept<readonly (Hour | null)[]>(MAX);
+  const weeksInView = new Kept<readonly { readonly spot: Spot; readonly week: Week }[]>(MAX);
   const hourAt = (place: LatLon, ms: number, choice: Choice): Hour | null =>
     isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
   const { clock } = outside;

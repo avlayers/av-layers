@@ -1,7 +1,7 @@
 /** The checks for a pilot in the air, for the start of a glide and for every stretch of a route. */
 import { read, type Air, type Hour } from '@av/sky';
 import { isClosed, type AirZone } from '../airspace.ts';
-import { isDark, windOver, type Blow } from '../facts.ts';
+import { isDark, windOver, type Wind } from '../facts.ts';
 import type { LatLon } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
 import { cloudCheck } from './cloud.ts';
@@ -25,13 +25,13 @@ export const airOver = (hour: Hour, place: LatLon): AirAt => ({ air: read(hour),
 
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const OVER = { wind: kmh(8), gust: kmh(4) };
-function flyingWindCheck(wind: Blow | null, limits: Limits): Judgement {
+function flyingWindCheck(wind: Wind | null, limits: Limits): Judgement {
   if (!wind) return unknown('missing');
   if (wind.speed > limits.gust + OVER.gust) return no('wind-far');
   return wind.speed > limits.wind + OVER.wind ? care('wind') : FINE;
 }
 /** `z` is the height that has to be free of cloud, m above the sea. `wind` is the wind at flying height. */
-export function airChecks({ air, dark }: AirAt, z: number, wind: Blow | null, limits: Limits): readonly Judgement[] {
+export function airChecks({ air, dark }: AirAt, z: number, wind: Wind | null, limits: Limits): readonly Judgement[] {
   const { hour } = air;
   return [
     dark ? no('dark') : FINE,

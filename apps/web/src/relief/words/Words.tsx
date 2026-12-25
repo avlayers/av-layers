@@ -1,6 +1,6 @@
 /** All labels and marks over the 3D view. */
 import type { Rect } from '@av/map';
-import type { Kit, Puff } from '@av/map/relief';
+import type { FrameContext, Puff } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing } from '@av/sky/svg';
@@ -19,15 +19,15 @@ const WING = signAbove(wing(2));
 /** Closer clouds have no bolt: km in the view from launch, and shares of the distance to the subject. */
 const TOO_CLOSE = { standing: 3, outside: 1.12 };
 function bolts(sheet: Sheet, towers: readonly Puff[]): void {
-  const { screen, world, standing, zoom } = sheet.kit;
-  const least = standing ? TOO_CLOSE.standing : zoom * TOO_CLOSE.outside;
+  const { toScreen, world, isFromLaunch, zoom } = sheet.kit;
+  const min = isFromLaunch ? TOO_CLOSE.standing : zoom * TOO_CLOSE.outside;
   towers.forEach(({ at, z }, i) => {
-    const point = screen(world.at(...at, z - 250));
-    if (point && point[2] > least) sheet.label(`bolt${i}`, [point[0] - 23, point[1] - 30], 'sign', BOLT);
+    const point = toScreen(world.toPoint(...at, z - 250));
+    if (point && point[2] > min) sheet.label(`bolt${i}`, [point[0] - 23, point[1] - 30], 'sign', BOLT);
   });
 }
 interface WordsProps {
-  readonly kit: Kit;
+  readonly kit: FrameContext;
   /** Areas under buttons. */
   readonly blocked: readonly Rect[];
   readonly marks: readonly HeightMark[];

@@ -240,7 +240,7 @@ export function createHours(maps: MapSource, checks: Checks) {
       about: `${frame.name}|${isFine}`,
       view,
       load: (signal, hold) => loadReaders(maps, mapView, signal, hold),
-      most: 10,
+      max: 10,
       again
     });
     /* places outside of a view that is used in place of this one */

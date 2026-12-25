@@ -1,6 +1,6 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import type { MapDrag, Stage } from '@av/map';
-import { sayWhy, straightened, type Flight, type Pos } from '@av/pilot';
+import { reasonText, simplified, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -45,7 +45,7 @@ function draw(from: Pos): MapDrag {
     },
     () => {
       S.route.drawing = false;
-      return straightened(line, BUMP / S.map.k);
+      return simplified(line, BUMP / S.map.k);
     }
   );
 }
@@ -124,7 +124,7 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
       ...(shift ? { shift } : {}),
       art: markSvg(worst.verdict),
       act: 'route-page:legs',
-      name: sayWhy({ reason })
+      name: reasonText({ reason })
     }
   ];
 }

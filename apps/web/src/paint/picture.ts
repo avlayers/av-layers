@@ -1,5 +1,5 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
-import { roomOver, sayCall, warns, type Call, type Spot } from '@av/pilot';
+import { callText, isWarning, limitsOver, type Call, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, group, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
@@ -27,7 +27,7 @@ interface PictureStyle {
 function closedAirspace(spot: Spot, w: number, h: number): string {
   const zone = airspaceAt(spot);
   if (!zone) return '';
-  const room = roomOver(zone, spot.alt);
+  const room = limitsOver(zone, spot.alt);
   const text = zoneWords(zone, room, true, z => heightText(z, spot));
   const wide = shapes.widthOf(text, 'md') + 34;
   const [x, y] = [w / 2 - wide / 2, h - 29];
@@ -44,7 +44,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
 
 /** Checks that failed are marked in the picture. */
 const marksOf = ({ checks }: Call): NowFrame['marks'] =>
-  Object.fromEntries(checks.flatMap(({ id, verdict }) => (warns(verdict) ? [[id, verdict]] : [])));
+  Object.fromEntries(checks.flatMap(({ id, verdict }) => (isWarning(verdict) ? [[id, verdict]] : [])));
 function frameOf(spot: Spot, t: number, { call, facts }: Assessment, w: number, h: number): Omit<NowFrame, 'id'> {
   const landing = landingWind(spot, t);
   return {
@@ -73,6 +73,6 @@ export function pictureArt(spot: Spot, t: number, assessment: Assessment, style:
 }
 export function picture(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
   const { w = 390, h = PICTURE_H } = style;
-  const label = `${spot.name}: ${sayCall(assessment.call)}`;
+  const label = `${spot.name}: ${callText(assessment.call)}`;
   return drawing('picture', { width: w, height: h, label }, pictureArt(spot, t, assessment, style));
 }

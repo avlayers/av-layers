@@ -10,7 +10,7 @@ import type { RequestCache } from '../requests.ts';
 const SQUARES = 64;
 const SIDE = WORLD / SQUARES;
 /** Greatest number of squares of a view. */
-const MOST = 9;
+const MAX = 9;
 const KEPT = 24;
 /** One bit per square: whether it has launches. */
 const isFilled = (key: number): boolean => (SITE_SQUARES[key >> 5]! & (1 << (key & 31))) !== 0;
@@ -67,7 +67,7 @@ export const sitesFrom =
 function keysUnder([x0, y0, x1, y1]: Box): number[] | null {
   const [from, to] = [Math.floor(x0 / SIDE), Math.floor(x1 / SIDE)];
   const [top, low] = [Math.max(0, Math.floor(y0 / SIDE)), Math.min(SQUARES - 1, Math.floor(y1 / SIDE))];
-  if ((to - from + 1) * (low - top + 1) > MOST) return null;
+  if ((to - from + 1) * (low - top + 1) > MAX) return null;
   const keys: number[] = [];
   for (let x = from; x <= to; x++)
     for (let y = top; y <= low; y++) keys.push((((x % SQUARES) + SQUARES) % SQUARES) * SQUARES + y);
@@ -84,7 +84,7 @@ export function createSquares(requests: RequestCache, load: LoadSites) {
         const { pge, osm } = await load<Pick<SiteIndex, 'pge' | 'osm'>>(String(key), signal);
         return [pge, osm].flatMap(section => (validSection(section) ? rowsOf(section) : []));
       },
-      { most: KEPT }
+      { max: KEPT }
     );
   };
   /** The loaded launches in a view. */

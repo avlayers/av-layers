@@ -34,7 +34,7 @@ export function freshness(kind: StationKind, minutes: number | null): Fresh {
 }
 
 /** The median difference between measured wind and forecast, m/s; null with fewer than three pairs. */
-export function runsAt(
+export function medianDifference(
   pairs: readonly { readonly seen: number | null; readonly said: number | null }[]
 ): number | null {
   const off = pairs

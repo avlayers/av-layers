@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { joinFronts, reach } from './fronts.js';
+import { assetsOf, joinFronts } from './fronts.js';
 
 let root: string;
 let site: string;
@@ -124,6 +124,6 @@ describe('two front ends in one site', () => {
     expect(await read('index.html')).toMatch(/^v1/);
   });
   it('finds everything a page can load', async () => {
-    expect([...(await reach(site, 'index.html'))].sort()).toEqual(['assets/index-a1.js', 'assets/m-c3.js']);
+    expect([...(await assetsOf(site, 'index.html'))].sort()).toEqual(['assets/index-a1.js', 'assets/m-c3.js']);
   });
 });

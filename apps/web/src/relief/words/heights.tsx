@@ -1,5 +1,5 @@
 /** The numbers beside the mast and on the lift of the launches: heights first, then winds. */
-import type { Kit } from '@av/map/relief';
+import type { FrameContext } from '@av/map/relief';
 import { shapes } from '@av/sky';
 import { by } from '@av/sky/math';
 import { circle, drawing } from '@av/sky/svg';
@@ -65,10 +65,10 @@ function sign(sheet: Sheet, mark: HeightMark, kind: keyof typeof SIGNS, [x, y]: 
 }
 
 /** The side of the mast for the numbers: the one to which less wind blows. */
-function freeSide(marks: readonly HeightMark[], { screen }: Kit): Side {
+function freeSide(marks: readonly HeightMark[], { toScreen }: FrameContext): Side {
   const blows = marks.reduce((sum, { at, tip }) => {
-    const from = screen(at);
-    const to = tip && screen(tip);
+    const from = toScreen(at);
+    const to = tip && toScreen(tip);
     return from && to ? sum + to[0] - from[0] : sum;
   }, 0);
   return blows < 0 ? 1 : -1;
@@ -77,7 +77,7 @@ const ORDER: Readonly<Record<HeightMark['kind'], number>> = { top: 0, base: 1, f
 export function heights(sheet: Sheet, marks: readonly HeightMark[]): void {
   const side = freeSide(marks, sheet.kit);
   for (const mark of [...marks].sort(by(({ kind }) => ORDER[kind]))) {
-    const point = sheet.kit.screen(mark.at);
+    const point = sheet.kit.toScreen(mark.at);
     if (!point) continue;
     const at: Point = [point[0], point[1]];
     const { kind } = mark;

@@ -1,6 +1,6 @@
 /** A cut through the air along the wind over the start of the route, with its rotors and lens clouds. */
 import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
-import { bearing, latLon, step, windOver, type Blow, type Pos } from '@av/pilot';
+import { bearing, latLon, step, windOver, type Pos, type Wind } from '@av/pilot';
 import { fullHour } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
 import { hourAt, weekOf } from '../../core/forecast.ts';
@@ -16,7 +16,7 @@ export interface Wave {
 const LENGTH = 26_000;
 const STEER = 3200;
 /** Wind at the current hour. */
-export function windAt(at: Pos, z: number): Blow | null {
+export function windAt(at: Pos, z: number): Wind | null {
   const hour = hourAt(latLon(at), S.t);
   return hour ? windOver(hour, z) : null;
 }

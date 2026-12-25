@@ -40,7 +40,7 @@ const UNDER = 0.07;
 const BEHIND = 8;
 const AHEAD = 5;
 function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number): Paper {
-  const { steps, hit } = line;
+  const { steps, contact } = line;
   const first = steps[0]!;
   const end = steps.at(-1)!;
   const scale = (w - LEFT - RIGHT) / (line.metres || 1);
@@ -62,7 +62,7 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
   const lo = valley - (hi - end.ground) * UNDER;
   const y = (z: number): number => h - 6 - ((z - lo) / (hi - lo)) * (h - 16);
   const under = [...steps].reverse().map(({ metres, ground }) => ({ x: x(metres), z: ground }));
-  const flown = steps.filter(({ z, ground, metres }) => z > ground - 5 && (!hit || metres <= hit.metres));
+  const flown = steps.filter(({ z, ground, metres }) => z > ground - 5 && (!contact || metres <= contact.metres));
   return {
     line,
     start,
@@ -82,7 +82,7 @@ const plain = (metres: number): string => format().height(metres).replace(',', '
 /** The sky, with cumulus if the launch has them. */
 function skyArt({ start: { spot }, w, h }: Paper): string {
   const facts = spot && assess(spot, S.t).facts;
-  const isFair = facts?.air.heap && !isStormy(facts.storm) && !facts.deck;
+  const isFair = facts?.air.thermalCloud && !isStormy(facts.storm) && !facts.deck;
   const clouds = shapes.cloud(w * 0.12, 26, 31, 13, { seed: 2 }) + shapes.cloud(w * 0.3, 19, 21, 9, { seed: 5 });
   return skySheet(`glide-sky-${Math.round(w)}-${Math.round(h)}`, w, h) + (isFair ? clouds : '');
 }
@@ -138,29 +138,34 @@ type Tone = shapes.PlateLook['verdict'];
 const tag = (x: number, y: number, text: string, verdict: Tone): string =>
   shapes.plate(x - shapes.plateWidth(text, { size: 'lg' }) / 2, y, text, { size: 'lg', verdict });
 /** Where the path meets the ground before the goal. */
-const hitArt = ({ metres, at }: NonNullable<Glide['hit']>, { air, relief, x, y }: Paper): string =>
+const hitArt = ({ metres, at }: NonNullable<Glide['contact']>, { air, relief, x, y }: Paper): string =>
   markAt('no', x(metres), y(relief.at(...at) ?? air.at(-1)!.ground) - 2);
 /** The lowest place on the way has a number if it is lower than this above the ground, m. */
 const TIGHT = 260;
-function toneOfLow({ ok, arrive }: Glide, height: number): Tone {
+function toneOfLow({ ok, arrivalHeight }: Glide, height: number): Tone {
   const { goalHeight } = S.glide;
   /* high enough at the goal and still not possible: this place is the reason */
-  if (!ok && arrive >= goalHeight) return 'no';
+  if (!ok && arrivalHeight >= goalHeight) return 'no';
   return height < goalHeight ? 'care' : null;
 }
 function tightArt({ line, w, h, x, y }: Paper): string {
-  const { low, arrive, steps } = line;
-  if (!low || low.height >= arrive || low.height >= TIGHT) return '';
-  const near = steps.find(({ metres }) => metres >= low.metres)!;
-  const at = x(low.metres);
+  const { lowest, arrivalHeight, steps } = line;
+  if (!lowest || lowest.height >= arrivalHeight || lowest.height >= TIGHT) return '';
+  const near = steps.find(({ metres }) => metres >= lowest.metres)!;
+  const at = x(lowest.metres);
   const foot = y(near.ground);
-  const number = tag(clamp(at, 96, w - 74), Math.min(foot + 22, h - 8), plain(low.height), toneOfLow(line, low.height));
+  const number = tag(
+    clamp(at, 96, w - 74),
+    Math.min(foot + 22, h - 8),
+    plain(lowest.height),
+    toneOfLow(line, lowest.height)
+  );
   return path('height-line', `M${f(at)} ${f(y(near.z) + 3)}V${f(foot)}`) + number;
 }
 const flagArt = ({ end, y }: Paper): string => placed({ x: LEFT, y: y(end.ground), side: -1 }, shapes.flag(0, 0));
 /** The height above the goal. */
 function arriveArt({ line, end, y }: Paper): string {
-  const text = signed(line.arrive, plain);
+  const text = signed(line.arrivalHeight, plain);
   const x = Math.max(LEFT, shapes.plateWidth(text, { size: 'lg' }) / 2 + 4);
   return (
     path('arrival-line', `M${LEFT} ${f(y(end.z) + 3)}V${f(y(end.ground) - 18)}`) +
@@ -176,7 +181,7 @@ interface Land {
 export function glideProfile(line: Glide, { start, relief, zones }: Land, w: number, h: number): string {
   const paper = paperOf(line, start, relief, w, h);
   const { x, y } = paper;
-  const { hit } = line;
+  const { contact } = line;
   const parts = [
     skyArt(paper),
     airspaceAlong(line.steps, zones, { x, y, h }),
@@ -184,10 +189,10 @@ export function glideProfile(line: Glide, { start, relief, zones }: Land, w: num
     groundArt(paper),
     lineArt(paper),
     handleArt(paper),
-    hit ? '' : flagArt(paper),
+    contact ? '' : flagArt(paper),
     wingArt(paper),
-    ...(hit ? [hitArt(hit, paper)] : [tightArt(paper), arriveArt(paper)])
+    ...(contact ? [hitArt(contact, paper)] : [tightArt(paper), arriveArt(paper)])
   ];
-  const result = line.ok ? `arrives ${format().altitude(line.arrive)} above the ground` : 'too low';
+  const result = line.ok ? `arrives ${format().altitude(line.arrivalHeight)} above the ground` : 'too low';
   return drawing('cut', { width: w, height: h, label: `The glide from the side: ${result}` }, parts.join(''));
 }

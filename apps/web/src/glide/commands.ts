@@ -1,6 +1,6 @@
 /** Commands of the glide pane. */
 import { isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -20,7 +20,7 @@ function launchInMiddle(): Spot | null {
   const launches = launchesInView()
     .map(({ spot }) => spot)
     .filter(spot => !isBare(spot));
-  const nearest = leastBy(launches, away);
+  const nearest = minBy(launches, away);
   return nearest && away(nearest) < NEAR ? nearest : null;
 }
 function heightAt(spot: Spot | null): number {
@@ -40,7 +40,7 @@ function open(): void {
     back: isLaunch || pane === 'route' ? pane : null
   };
   openPane('glide');
-  S.frame = { points: () => edgeOf(reachNow()), pad: 26, most: 2.6 };
+  S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
 }
 
 /** Every so many cells of the reach are enough for its extent. */

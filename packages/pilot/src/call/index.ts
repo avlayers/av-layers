@@ -10,16 +10,16 @@ import { climbCheck, rainCheck, stormCheck } from './weather.ts';
 import { aloftCheck, gustCheck, landingCheck, leeCheck, shearCheck, windCheck } from './wind.ts';
 
 export { airCall, airOver } from './air.ts';
-export { isFlyable, RANK, settle, warns, type Settled, type Verdict } from './judge.ts';
+export { isFlyable, RANK, settle, isWarning, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall } from './weather.ts';
-export { landingVerdict, MOST, strainOver, windVerdict } from './wind.ts';
+export { landingVerdict, HARD_LIMITS, strainOver, windVerdict } from './wind.ts';
 
 export interface Around {
   /** Wind at the landing, m/s; undefined without a known landing. */
   readonly landing?: number | null;
   /** Airspace that starts at the ground at the launch; undefined if it is not known. */
-  readonly shut?: Pick<AirZone, 'kind'> | null;
+  readonly airspace?: Pick<AirZone, 'kind'> | null;
 }
 
 function siteCheck({ closed }: Spot): Judgement | null {
@@ -34,7 +34,7 @@ const CHECKS = {
   light: ({ dark }) => (dark ? no('dark') : null),
   storm: stormCheck,
   rain: rainCheck,
-  air: (_facts, _spot, _limits, { shut }) => zoneCheck(shut),
+  air: (_facts, _spot, _limits, { airspace }) => zoneCheck(airspace),
   cloud: ({ air }, { alt }, { gap }) => cloudCheck(air, alt, gap),
   gust: (facts, _, limits) => gustCheck(facts, limits),
   wind: windCheck,
@@ -80,12 +80,13 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
   unknown: 'Unknown'
 };
 /** A verdict in words, for screen readers and shared pictures: `Care, Gusts over limit`. */
-export const inWords = (verdict: Verdict, why = ''): string => `${VERDICTS[verdict]}${why ? `, ${why}` : ''}`;
-export const sayCall = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>): string =>
-  waiting ? 'Loading' : inWords(verdict, reason ? REASONS[reason].name : '');
+export const verdictText = (verdict: Verdict, why = ''): string => `${VERDICTS[verdict]}${why ? `, ${why}` : ''}`;
+export const callText = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>): string =>
+  waiting ? 'Loading' : verdictText(verdict, reason ? REASONS[reason].name : '');
 
 /** The reason of a verdict. */
-export const sayWhy = ({ reason }: Pick<Settled, 'reason'>): string => (reason ? REASONS[reason].name : 'No warnings');
+export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string =>
+  reason ? REASONS[reason].name : 'No warnings';
 
 /** The longest run of hours with one verdict; the earlier of two equal ones. */
 export function longest(

@@ -20,7 +20,7 @@ export interface Series {
   readonly frames: ReadonlyMap<string, PointFrame>;
 }
 /** Greatest number of cached series. */
-export const MOST_SERIES = 60;
+export const MAX_SERIES = 60;
 /** Simultaneous series. Each has up to 22 requests, and the client queues at most 64 behind 24. */
 const AT_ONCE = 3;
 
@@ -80,6 +80,6 @@ export const createSeries =
         if (isLeftOut([...series.frames.values()])) leaveOut(run, place);
         return series;
       },
-      { most: MOST_SERIES, atOnce: AT_ONCE, drop: ({ loader }) => loader.dispose(), again }
+      { max: MAX_SERIES, atOnce: AT_ONCE, drop: ({ loader }) => loader.dispose(), again }
     );
 export type SeriesOf = ReturnType<typeof createSeries>;

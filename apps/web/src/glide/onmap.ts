@@ -52,8 +52,8 @@ function fieldMark({ at, name }: Landing, i: number, map: GlideMap, goal: Pos | 
       kind: isGoal ? 'goal' : 'landing',
       art: iconSvg('flag', 'sm'),
       act: `glide-to:${at.join()}`,
-      ...(hasNumber ? { label: signed(line.arrive, plain) } : {}),
-      name: `${name}, ${line.ok ? `arrive ${altitude(line.arrive)} above ground` : 'out of reach'}`
+      ...(hasNumber ? { label: signed(line.arrivalHeight, plain) } : {}),
+      name: `${name}, ${line.ok ? `arrive ${altitude(line.arrivalHeight)} above ground` : 'out of reach'}`
     }
   ];
 }

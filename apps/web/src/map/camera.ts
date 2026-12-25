@@ -1,7 +1,7 @@
 /** Animated movements of the camera, one at a time. Touch on the map stops them. */
 import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { clamp, inOut, mix } from '@av/sky/math';
+import { clamp, easeInOut, mix } from '@av/sky/math';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
@@ -58,13 +58,13 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
       screen.redraw();
     },
     render,
-    inOut
+    easeInOut
   );
 }
 /** Shows all points above the pane at its next height. */
-function fitTo(points: readonly Pos[], { pad, most }: Pick<Frame, 'pad' | 'most'>): void {
+function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>): void {
   if (!points.length) return;
-  const to: View = fitView(points, settled(), screen.range, { pad, most });
+  const to: View = fitView(points, settled(), screen.range, { pad, max });
   const { x, y, k } = S.map;
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   flyTo([to.x, to.y], to.k, 460);

@@ -5,28 +5,15 @@
 import type { Kind } from './day/index.ts';
 import { RULES as R } from './rules.ts';
 
-export type Topic =
-  | Exclude<Kind, 'breeze' | 'outflow' | 'glaze'>
-  | 'breeze'
-  | 'outflow'
-  | 'glaze'
-  | 'spread'
-  | 'tower'
-  | 'dry'
-  | 'cold'
-  | 'freeze'
-  | 'limit'
-  | 'valley'
-  | 'missing'
-  | 'outlook';
-interface Word {
+export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'valley' | 'missing' | 'outlook';
+interface Explanation {
   readonly name: string;
   readonly see: string;
   readonly means: string;
   readonly how: string;
 }
 
-export const WORDS: Readonly<Record<Topic, Word>> = {
+export const WORDS: Readonly<Record<Topic, Explanation>> = {
   lift: {
     name: 'Thermals',
     see: 'A coloured hill. Its height is the top of the lift, its colour the climb rate, with one arrow for each m/s.',
@@ -39,11 +26,11 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     means: 'The wind changes so much with height that thermals are tilted and broken up. Cores are hard to find.',
     how: `The wind changes by more than ${R.shear} m/s over 1000 m within the lift.`
   },
-  lid: {
+  inversion: {
     name: 'Inversion',
     see: 'A brown line with a warm tint above it. A thicker line is a stronger inversion.',
     means: 'Warmer air above stops thermals, dust and smoke until the ground is warm enough to break it.',
-    how: `A layer that is at least ${R.lidGain} °C warmer at its top than at its base. The line has its full width from ${R.lidStrong} °C.`
+    how: `A layer that is at least ${R.inversionGain} °C warmer at its top than at its base. The line has its full width from ${R.inversionStrong} °C.`
   },
   cold: {
     name: 'Cold air in the valley',
@@ -57,7 +44,7 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     means: 'A closed layer limits the height and blocks the sun. A broken one lets some thermals through.',
     how: 'Air close to saturation at that height, and the cover the model gives for low, medium and high cloud.'
   },
-  heap: {
+  cumulus: {
     name: 'Cumulus',
     see: 'White clouds with a flat base.',
     means: 'The base is the upper limit for flying. Large cumulus can pull a glider in, so leave well before the base.',
@@ -105,7 +92,7 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     means: 'Between snow and rain. It snows a few hundred metres higher.',
     how: 'Wet-bulb temperature close to 0 °C at the ground.'
   },
-  glaze: {
+  'freezing-rain': {
     name: 'Freezing rain',
     see: 'Red streaks.',
     means: 'Rain that freezes on contact with the wing, the lines and the road.',
@@ -117,7 +104,7 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     means: 'The launch can be in the sun while the landing is in fog.',
     how: 'Air that is saturated from the ground to at least 90 m, or visibility below 1 km.'
   },
-  veil: {
+  'high-cloud': {
     name: 'High cloud',
     see: 'Thin streaks at the top.',
     means: 'Weaker sun and weaker thermals. Often the first sign of a front.',
@@ -196,9 +183,9 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     how: 'Only the 25 km global model covers these days, in steps of 3 hours. Its climb rates are 5 to 14 % too weak and peak about 1.5 hours late.'
   }
 };
-/** The topic of a thing in a picture. */
-export function topicOf(kind: Kind, fact: Readonly<Record<string, unknown>> = {}): Topic {
-  if (kind === 'storm' && fact.dry) return 'dry';
-  if (kind === 'heap' && (fact.kind === 'tower' || fact.kind === 'spread')) return fact.kind;
+/** The topic of a feature in a picture. */
+export function topicOf(kind: Kind, facts: Readonly<Record<string, unknown>> = {}): Topic {
+  if (kind === 'storm' && facts.dry) return 'dry';
+  if (kind === 'cumulus' && (facts.kind === 'tower' || facts.kind === 'spread')) return facts.kind;
   return kind;
 }

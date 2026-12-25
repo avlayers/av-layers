@@ -2,7 +2,7 @@
 import { FINE, type Puff, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { RULES, type Air } from '@av/sky';
-import { chance, clamp, soft } from '@av/sky/math';
+import { cellRandom, clamp, smoothstep } from '@av/sky/math';
 
 interface Sky {
   readonly air: Air | null;
@@ -32,7 +32,7 @@ function places({ middle: [x, y] }: World, gap: number): readonly Place[] {
   };
   return cells(y).flatMap(row =>
     cells(x).map((column): Place => {
-      const luck = (salt: number): number => chance(column, row, salt);
+      const luck = (salt: number): number => cellRandom(column, row, salt);
       const put = (cell: number, salt: number): number => (cell + 0.5 + (luck(salt) - 0.5) * LOOSE) * gap;
       return { at: [put(column, SALT.x), put(row, SALT.y)], luck };
     })
@@ -44,14 +44,14 @@ export const towersOver = (world: World, { stormAt, baseAt }: Sky): readonly Puf
     .map(({ at, luck }) => ({ at, z: baseAt(at), wide: 2.1 + 0.8 * luck(SALT.wide), kind: 4, strength: 1 }));
 
 export function puffsOver(world: World, { air, stormAt, baseAt }: Sky): readonly Puff[] {
-  const cover = air?.heap?.cover ?? 0;
+  const cover = air?.thermalCloud?.cover ?? 0;
   const isClosed = air?.decks.some(deck => deck.level !== 'high' && deck.cover > RULES.coverBroken) ?? false;
   if (cover <= RULES.coverMin || isClosed) return [];
   return places(world, 15).flatMap(({ at, luck }): readonly Puff[] => {
     const ground = world.ground(...at);
     if (ground === null || stormAt(at) >= TOWER) return [];
     /* more over high ground */
-    const isHigh = soft(-300, 500, ground - (air?.hour.ground ?? ground) - 700);
+    const isHigh = smoothstep(-300, 500, ground - (air?.hour.ground ?? ground) - 700);
     const strength = clamp((cover * (0.55 + 0.9 * isHigh) - luck(SALT.share) * (0.95 - 0.35 * isHigh)) * 3.4);
     if (strength < 0.15) return [];
     return [

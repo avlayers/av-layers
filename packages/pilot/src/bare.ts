@@ -4,7 +4,7 @@ import { xy, type LatLon } from './geo.ts';
 /** Launches with a name such as "(Closed)" or "(no PG)" are closed. */
 const CLOSED =
   /\b(?:closed|stengt for all flyving|no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
-export const saysClosed = (name: string): boolean => CLOSED.test(name);
+export const isClosedByName = (name: string): boolean => CLOSED.test(name);
 
 interface Named extends LatLon {
   readonly id: string;
@@ -26,7 +26,7 @@ export const bareSpot = ({ id, name, area, lat, lon, kind, page }: Named): Spot 
   guessed: true,
   flat: false,
   faces: null,
-  closed: saysClosed(name),
+  closed: isClosedByName(name),
   kind,
   ...(page ? { page } : {})
 });

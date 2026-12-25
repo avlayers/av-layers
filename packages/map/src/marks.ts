@@ -2,7 +2,7 @@
 import { edges, type Size } from './camera.ts';
 import { Room, type Rect } from './room.ts';
 
-export interface MarkWish {
+export interface MarkRequest {
   readonly id: string;
   readonly x: number;
   readonly y: number;
@@ -21,11 +21,11 @@ export interface PlacedMark {
   readonly form: 'full' | 'value' | 'dot';
   readonly side: 'left' | 'right' | 'below' | null;
   /** Width for the name of the open launch if it fits on neither side, px. */
-  readonly most?: number;
+  readonly max?: number;
 }
 interface MarkStyle {
   /** At small scales every mark is a dot. */
-  readonly far: boolean;
+  readonly isFar: boolean;
   /** Width of a text, px. */
   measure(text: string, kind: 'name' | 'value'): number;
 }
@@ -37,24 +37,24 @@ const VALUE = 14;
 const BESIDE = 20;
 const BESIDE_RING = 28;
 /** Distance of a name from the edges of the map, px. */
-const RIM = 2;
+const MARGIN = 2;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 /** `wishes`: most important first. */
 export function placeMarks(
-  wishes: readonly MarkWish[],
+  requests: readonly MarkRequest[],
   size: Size,
   room: Room,
-  { far, measure }: MarkStyle
+  { isFar, measure }: MarkStyle
 ): PlacedMark[] {
   const [edge, floor] = edges(size);
   type Place = Omit<PlacedMark, 'id' | 'x' | 'y'>;
-  const dot = ({ x, y }: MarkWish): Place | null => {
+  const dot = ({ x, y }: MarkRequest): Place | null => {
     if (!room.free(square(x, y, DOT))) return null;
     room.take(square(x, y, DOT + 2));
     return { form: 'dot', side: null };
   };
-  const value = (wish: MarkWish, words: string): Place | null => {
+  const value = (wish: MarkRequest, words: string): Place | null => {
     const { x, y } = wish;
     const half = (measure(words, 'value') + 32) / 2;
     const box: Rect = [x - half, y - VALUE, x + half, y + VALUE];
@@ -63,31 +63,31 @@ export function placeMarks(
     room.take(box);
     return { form: 'value', side: null };
   };
-  const full = (wish: MarkWish): Place | null => {
+  const full = (wish: MarkRequest): Place | null => {
     const { x, y, name, open, named } = wish;
-    if (!open && (far || !room.free(square(x, y, FULL)))) return dot(wish);
+    if (!open && (isFar || !room.free(square(x, y, FULL)))) return dot(wish);
     room.take(square(x, y, FULL));
     if (!named && !open) return { form: 'full', side: null };
     const side = placeLabel({ x, y, wide: measure(name, 'name') + 6, ring: open }, size, room);
     if (side || !open) return { form: 'full', side };
-    return { form: 'full', side: x > edge / 2 ? 'left' : 'right', most: Math.max(x, edge - x) - BESIDE_RING - 6 };
+    return { form: 'full', side: x > edge / 2 ? 'left' : 'right', max: Math.max(x, edge - x) - BESIDE_RING - 6 };
   };
-  const placed = wishes.flatMap((wish): (PlacedMark & { readonly wish: MarkWish })[] => {
+  const placed = requests.flatMap((wish): (PlacedMark & { readonly wish: MarkRequest })[] => {
     const place = wish.value === undefined ? full(wish) : value(wish, wish.value);
     return place ? [{ id: wish.id, x: wish.x, y: wish.y, ...place, wish }] : [];
   });
   /* names below a value come after all marks */
-  const fitsBelow = ({ x, y, name }: MarkWish): boolean => {
+  const fitsBelow = ({ x, y, name }: MarkRequest): boolean => {
     const half = (measure(name, 'name') + 6) / 2;
     const under: Rect = [x - half, y + VALUE, x + half, y + VALUE + 19];
-    return under[0] > RIM && under[2] < edge - RIM && under[3] < floor && room.claim(under);
+    return under[0] > MARGIN && under[2] < edge - MARGIN && under[3] < floor && room.claim(under);
   };
   return placed.map(({ wish, ...mark }) =>
     mark.form === 'value' && (wish.named || wish.open) && fitsBelow(wish) ? { ...mark, side: 'below' } : mark
   );
 }
 
-interface LabelWish {
+interface LabelRequest {
   readonly x: number;
   readonly y: number;
   readonly wide: number;
@@ -97,7 +97,7 @@ interface LabelWish {
 }
 /** The side of a point with room for its label, or null. */
 export function placeLabel(
-  { x, y, wide, ring = false, leftFirst = false }: LabelWish,
+  { x, y, wide, ring = false, leftFirst = false }: LabelRequest,
   size: Size,
   room: Room
 ): 'left' | 'right' | null {
@@ -107,7 +107,7 @@ export function placeLabel(
     right: [x + near, y - 10, x + far, y + 10],
     left: [x - far, y - 10, x - near, y + 10]
   } as const;
-  const isSeen = (box: Rect) => box[0] > RIM && box[2] < edges(size)[0] - RIM;
+  const isSeen = (box: Rect) => box[0] > MARGIN && box[2] < edges(size)[0] - MARGIN;
   const order = leftFirst ? (['left', 'right'] as const) : (['right', 'left'] as const);
   return order.find(side => isSeen(boxes[side]) && room.claim(boxes[side])) ?? null;
 }

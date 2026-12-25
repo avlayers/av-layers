@@ -21,7 +21,7 @@ function openDoor() {
       about,
       view: viewOf(box),
       load: (_signal, hold) => load(hold),
-      most: 10,
+      max: 10,
       again: () => ask(about, load, box)
     });
   return ask;

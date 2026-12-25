@@ -14,7 +14,7 @@ import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
 import { blockedBy } from './map/blocked.ts';
 import { keepFrame } from './map/camera.ts';
-import { syncMap, useGround } from './map/MapView.tsx';
+import { syncMap, setGround } from './map/MapView.tsx';
 import { setBlocked } from './map/scene.tsx';
 import { relief } from './parts/doors.tsx';
 import { settle } from './parts/pane/index.ts';
@@ -102,7 +102,7 @@ interface Host {
 }
 export function start({ root, feed, ground, begin, settled = Promise.resolve() }: Host): void {
   connect(feed);
-  useGround(ground);
+  setGround(ground);
   watchSize(root);
   S.t = firstHour(false);
   begin?.();

@@ -13,7 +13,7 @@ const HOUR_MS = 3_600_000;
 /** Size in MB per square unit and per km of a line, and the least of both. */
 const MB_SQUARE = 0.0005;
 const MB_KM = 0.62;
-const LEAST = { box: 4, line: 6 };
+const MIN = { box: 4, line: 6 };
 
 const square = (lat: number, lon: number, side: number): Extent => {
   const [x, y] = xy(lat, lon);
@@ -22,10 +22,10 @@ const square = (lat: number, lon: number, side: number): Extent => {
 function weigh(extent: Extent): number {
   if ('box' in extent) {
     const [x0, y0, x1, y1] = extent.box;
-    return Math.max(LEAST.box, Math.round((x1 - x0) * (y1 - y0) * MB_SQUARE)) * MB;
+    return Math.max(MIN.box, Math.round((x1 - x0) * (y1 - y0) * MB_SQUARE)) * MB;
   }
   const metres = extent.line.reduce((sum, at, i) => sum + (i ? distance(extent.line[i - 1]!, at) : 0), 0);
-  return Math.max(LEAST.line, Math.round((metres / 1000) * MB_KM)) * MB;
+  return Math.max(MIN.line, Math.round((metres / 1000) * MB_KM)) * MB;
 }
 
 /** `first` is midnight of the first day. `tell` is called after every change. */

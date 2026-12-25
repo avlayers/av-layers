@@ -1,5 +1,5 @@
 /** In front of the hill: cloud layers, fog, rain, storms, haze and the freezing level. */
-import { soft } from '../../math.ts';
+import { smoothstep } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
 import { bolt, fall, flake, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
@@ -82,23 +82,23 @@ export function fogNumber(scene: Scene): string {
 }
 
 export function thunder({ air, storm, frame: { w }, wind }: Scene): string {
-  if (storm) return stormCeiling(w) + bolt(w * (wind.onto ? 0.79 : 0.27), 50, 3.2);
+  if (storm) return stormCeiling(w) + bolt(w * (wind.isUphill ? 0.79 : 0.27), 50, 3.2);
   return air.storm === 1 ? bolt(w * 0.9, 24, 1.9, true) : '';
 }
-export function falling({ air: { wet }, storm, geo, frame: { w, h } }: Scene): string {
-  if (!wet && !storm) return '';
+export function falling({ air: { precipitation }, storm, geo, frame: { w, h } }: Scene): string {
+  if (!precipitation && !storm) return '';
   return fall(8, w + 10, 28, h - 4, {
-    kind: wet?.kind ?? 'rain',
-    rate: wet?.rate ?? 3,
-    melt: wet?.melts ? geo.y(wet.melts) : null,
+    kind: precipitation?.kind ?? 'rain',
+    rate: precipitation?.rate ?? 3,
+    melt: precipitation?.melts ? geo.y(precipitation.melts) : null,
     gap: 15
   });
 }
-export function freezing({ air: { freeze }, geo, place, frame: { w } }: Scene): string {
-  if (freeze === null || freeze >= geo.hi - 40) return '';
-  if (freeze <= (place.landing ?? place.launch) + 80) return flake(w - 13, 14, 6.5);
-  const y = geo.y(freeze);
+export function freezing({ air: { freezingLevel }, geo, place, frame: { w } }: Scene): string {
+  if (freezingLevel === null || freezingLevel >= geo.hi - 40) return '';
+  if (freezingLevel <= (place.landing ?? place.launch) + 80) return flake(w - 13, 14, 6.5);
+  const y = geo.y(freezingLevel);
   return path('freezing-level', `M0 ${Math.round(y)}H${w - 24}`) + flake(w - 13, y, 6.5);
 }
 export const haze = ({ air, dark, frame: { w, h } }: Scene): string =>
-  air.haze > 0.3 && !dark ? rect('haze-over', { width: w, height: h }, { thick: soft(0.3, 1, air.haze) }) : '';
+  air.haze > 0.3 && !dark ? rect('haze-over', { width: w, height: h }, { thick: smoothstep(0.3, 1, air.haze) }) : '';

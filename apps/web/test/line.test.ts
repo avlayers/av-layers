@@ -48,9 +48,9 @@ it('stores no step without a change', async () => {
 });
 it('limits the number of turnpoints and reports it', async () => {
   const at = (i: number): Pos => [195_800 + (i % 6) * 40, 128_700 + Math.floor(i / 6) * 40];
-  const most = Array.from({ length: 30 }, (_, i) => at(i).join());
-  await phone.walk([`route-set:${most.slice(0, 29).join(';')}`]);
-  await phone.go(`tap:${most[29]}`);
+  const max = Array.from({ length: 30 }, (_, i) => at(i).join());
+  await phone.walk([`route-set:${max.slice(0, 29).join(';')}`]);
+  await phone.go(`tap:${max[29]}`);
   expect([line().length, phone.said]).toEqual([30, []]);
   await phone.go(`tap:${at(30).join()}`);
   expect(line()).toHaveLength(30);

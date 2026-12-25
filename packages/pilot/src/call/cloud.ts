@@ -14,7 +14,7 @@ interface CloudJudgement extends Judgement {
   readonly z: number | null;
 }
 /** Within this distance below the base of a layer the pilot is in cloud, m. */
-const FRAYED = 25;
+const BASE_MARGIN = 25;
 
 /** All clouds that can be entered. Cumulus have no top here, because they can rise along the slope of a launch. */
 const cloudsIn = ({ layers, fog, cumulus }: Air): readonly Cloud[] => [
@@ -25,7 +25,8 @@ const cloudsIn = ({ layers, fog, cumulus }: Air): readonly Cloud[] => [
 function judge({ lo, hi, cover }: Cloud, z: number, gap: number): CloudJudgement {
   const isBroken = cover > RULES.coverBroken;
   if (z >= hi) return isBroken ? { ...care('over-cloud'), z: hi } : { ...FINE, z: null };
-  if (z > lo - FRAYED) return { ...(isBroken ? no('in-cloud') : care('in-cloud')), z: Number.isFinite(lo) ? lo : hi };
+  if (z > lo - BASE_MARGIN)
+    return { ...(isBroken ? no('in-cloud') : care('in-cloud')), z: Number.isFinite(lo) ? lo : hi };
   return { ...(lo - z < gap ? care('cloud-close') : FINE), z: lo };
 }
 /** Whether there can be cloud near this height with an unknown base. Null if the forecast has no cloud cover. */

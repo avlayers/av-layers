@@ -19,7 +19,7 @@ export interface NowGeo {
 function ceiling(place: Place, air: Air, tall: boolean): number {
   const crest = Math.max(...place.back.map(([, z]) => z));
   const deck = air.decks.find(({ cover, level }) => cover > 0.35 && level !== 'high');
-  const base = deck ? deck.lo : (air.heap?.lo ?? null);
+  const base = deck ? deck.lo : (air.thermalCloud?.lo ?? null);
   let hi = Math.max(crest + 90, place.launch + 380);
   if (base !== null && base < hi + (tall ? 2500 : 900)) hi = Math.max(hi, base + (tall ? 420 : 130));
   if (tall && air.lift) hi = Math.max(hi, air.lift.top + 260);

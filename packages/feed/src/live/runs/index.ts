@@ -19,7 +19,7 @@ function together(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]
 }
 
 /** Greatest number of places for which the models are cached. */
-const MOST_PLACES = 2000;
+const MAX_PLACES = 2000;
 /** The models for a place, finest first and outdated ones last, at the time the list was loaded. A phone can cache the list for hours. */
 function createModels() {
   const byList = new WeakMap<Listed, Map<string, readonly ModelId[]>>();
@@ -32,7 +32,7 @@ function createModels() {
     const models = rankCatalogModels({ models: listed.entries, lat, lon, nowMs: listed.at })
       .filter(({ tier }) => tier === 0)
       .map(({ model }) => model.model as ModelId);
-    if (places.size >= MOST_PLACES) places.clear();
+    if (places.size >= MAX_PLACES) places.clear();
     places.set(key, models);
     return models;
   };

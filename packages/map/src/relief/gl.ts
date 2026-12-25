@@ -2,7 +2,7 @@
 export type Vec3 = readonly [number, number, number];
 /** Column-major. */
 export type Mat4 = Float32Array;
-export const times = (a: Mat4, b: Mat4): Mat4 => {
+export const multiply = (a: Mat4, b: Mat4): Mat4 => {
   const out = new Float32Array(16);
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 4; j++) {
@@ -12,7 +12,7 @@ export const times = (a: Mat4, b: Mat4): Mat4 => {
     }
   return out;
 };
-export const lens = (tan: number, aspect: number, near: number, far: number): Mat4 =>
+export const perspective = (tan: number, aspect: number, near: number, far: number): Mat4 =>
   // prettier-ignore
   new Float32Array([
     1 / (tan * aspect), 0, 0, 0,
@@ -36,7 +36,7 @@ export function axes(yaw: number, pitch: number): Axes {
   const x: Vec3 = [cy, 0, -sy];
   return { x, y: [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]], z };
 }
-export const lookFrom = ({ x, y, z }: Axes, eye: Vec3): Mat4 =>
+export const viewMatrix = ({ x, y, z }: Axes, eye: Vec3): Mat4 =>
   // prettier-ignore
   new Float32Array([
     x[0], y[0], z[0], 0,
@@ -79,7 +79,7 @@ precision mediump float;
 #endif
 `;
 
-export interface Chip {
+export interface GlContext {
   readonly gl: WebGLRenderingContext;
   program(source: Source): Program;
   buffer(data?: Float32Array): WebGLBuffer;
@@ -145,7 +145,7 @@ function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: 
 }
 
 /** Null without WebGL. */
-export function startChip(canvas: HTMLCanvasElement): Chip | null {
+export function createGl(canvas: HTMLCanvasElement): GlContext | null {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
   if (!gl) return null;
   gl.getExtension('OES_standard_derivatives');

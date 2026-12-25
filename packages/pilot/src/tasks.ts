@@ -21,7 +21,7 @@ export function waypoints(
   const first = points[0];
   const last = points.at(-1);
   const loop = points.length > 2 && first!.lat === last!.lat && first!.lon === last!.lon;
-  const take = (name: string): string => {
+  const claim = (name: string): string => {
     const key = name.toLowerCase();
     if (!name || used.has(key)) return '';
     used.add(key);
@@ -30,7 +30,7 @@ export function waypoints(
   const own = points.map(({ name = '' }, i) =>
     loop && i === points.length - 1
       ? ''
-      : take(
+      : claim(
           name
             .replace(/[^\p{L}\p{N} .'-]/gu, '')
             .trim()
@@ -41,7 +41,7 @@ export function waypoints(
   const names = points.map((_, i) => {
     if (loop && i === points.length - 1) return '';
     let name = own[i]!;
-    for (let n = i + 1; !name; n++) name = take(`TP${String(n).padStart(2, '0')}`);
+    for (let n = i + 1; !name; n++) name = claim(`TP${String(n).padStart(2, '0')}`);
     return name;
   });
   return points.map(({ lat, lon, alt }, i) => ({

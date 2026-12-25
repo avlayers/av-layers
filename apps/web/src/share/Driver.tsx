@@ -1,7 +1,7 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { valueOf } from '@av/feed';
-import { boxAround, distance, latLon, lengthOf, NO_CALL, rainCall, REASONS, warns, type Pos } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { boxAround, distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
+import { minBy } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
@@ -26,7 +26,7 @@ interface End {
 }
 function nameOf(at: Pos): string {
   const fields = valueOf(feed().landings(boxAround(at, FIELD_M))) ?? [];
-  const field = leastBy(fields, one => distance(one.at, at));
+  const field = minBy(fields, one => distance(one.at, at));
   if (field && distance(field.at, at) < FIELD_M) return field.name;
   return valueOf(feed().spot(latLon(at)))?.name || nameAround(at);
 }
@@ -62,7 +62,7 @@ function weatherNote(at: Pos, t: number): Note | null {
     return { hour, call: air ? rainCall(air) : NO_CALL };
   });
   const isKnown = hours.every(({ call }) => !call.soft);
-  const wet = hours.find(({ call }) => warns(call.verdict));
+  const wet = hours.find(({ call }) => isWarning(call.verdict));
   if (!wet) return isKnown ? { icon: 'sun', text: 'Dry all day' } : null;
   const { icon, name } = REASONS[wet.call.reason!];
   const from = format().clock(wet.hour);

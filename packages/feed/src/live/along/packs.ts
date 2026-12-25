@@ -165,7 +165,7 @@ export interface Cells {
 }
 const NO_CELLS: Cells = { lack: null, answers: [], at: () => null };
 /** Greatest number of cached packs, and of simultaneous requests. */
-const MOST_PACKS = 48;
+const MAX_PACKS = 48;
 const AT_ONCE = 4;
 export function createPacks(api: Pick<ApiClient, 'routePack'>, requests: RequestCache) {
   const once = createPairCache();
@@ -179,7 +179,7 @@ export function createPacks(api: Pick<ApiClient, 'routePack'>, requests: Request
       for (const block of blocks) {
         const key = keyOf(block, day);
         const load = (signal: AbortSignal) => api.routePack(build, block, day, signal);
-        const options = { most: MOST_PACKS, atOnce: AT_ONCE, again };
+        const options = { max: MAX_PACKS, atOnce: AT_ONCE, again };
         packs.set(key, requests.ask('route-pack', `${build.manifest.buildId}|${key}`, load, options));
       }
     const answers = [...packs.values()];

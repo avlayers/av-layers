@@ -21,7 +21,7 @@ const WEEK_W = BIG.list - 8;
 /** Least height of a row, px. */
 const ROW_H = 58;
 /** With fewer saved launches than `below`, launches on the map fill the list up to `most`. */
-const FILL = { below: 6, most: 12 };
+const FILL = { below: 6, max: 12 };
 /** The launches on the map when it last rested. Each one in the list loads a week. */
 let onMap: readonly Spot[] = [];
 function shownLaunches(): readonly Spot[] {
@@ -29,7 +29,7 @@ function shownLaunches(): readonly Spot[] {
   if (all.size >= FILL.below) return [...all.values()];
   if (!mapStage()?.busy) onMap = launchesInView().map(({ spot }) => spot);
   for (const spot of onMap) all.set(spot.id, all.get(spot.id) ?? spot);
-  return [...all.values()].slice(0, Math.max(FILL.most, S.saved.length + 1));
+  return [...all.values()].slice(0, Math.max(FILL.max, S.saved.length + 1));
 }
 const Days = ({ day }: { readonly day: number }) => (
   <div class="wide-days">

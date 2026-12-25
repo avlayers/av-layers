@@ -1,5 +1,5 @@
 /** At full height the pages of a launch are one long page, and its tabs scroll to their sections. */
-import { inOut, mix } from '@av/sky/math';
+import { easeInOut, mix } from '@av/sky/math';
 import { render } from '../../core/frames.ts';
 import { animate } from '../../core/motion.ts';
 import { named } from '../../core/run.ts';
@@ -37,7 +37,7 @@ export function scrollTo(page: LaunchPage): void {
       story.scrollTop = mix(from, to, share);
     },
     undefined,
-    inOut
+    easeInOut
   );
 }
 /** Selects the tab of the current section. */

@@ -11,8 +11,8 @@ const BAR = 88;
 const HEAD = 50;
 const TABS = 44;
 /** Least height of a picture beside the map, and of the map above an open page, px. */
-const LEAST_PICTURE = 120;
-const LEAST_MAP = 160;
+const MIN_PICTURE = 120;
+const MIN_MAP = 160;
 /** Height of a pane at half height, as a share of the screen. */
 const HALF = 0.56;
 
@@ -47,11 +47,11 @@ export function fullHeight(): number {
 }
 /** Height of the picture of a day at the middle stop. */
 export function dayHeight(): number {
-  if (isLandscape()) return Math.max(LEAST_PICTURE, fullHeight() - HEAD - TABS);
+  if (isLandscape()) return Math.max(MIN_PICTURE, fullHeight() - HEAD - TABS);
   return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
 }
 /** Height of the picture of an hour. */
-export const pictureHeight = (): number => (isLandscape() ? Math.max(LEAST_PICTURE, fullHeight() - HEAD) : PICTURE_H);
+export const pictureHeight = (): number => (isLandscape() ? Math.max(MIN_PICTURE, fullHeight() - HEAD) : PICTURE_H);
 
 /** Height of the open page. Rows of a list are added up, because the list itself scrolls. */
 function contentHeight(): number {
@@ -81,12 +81,12 @@ export function stops(): readonly number[] {
   if (isLandscape()) return [0, paneWidth()];
   if (unrolls()) return launchStops();
   const content = contentHeight();
-  const most = Math.min(content, fullHeight());
+  const max = Math.min(content, fullHeight());
   /* the last part of some panes is hidden until the pane is pulled up */
   const later = findIn('[data-later]');
-  if (later) return [0, Math.min(most, content - later.offsetHeight), most];
+  if (later) return [0, Math.min(max, content - later.offsetHeight), max];
   const half = frame.h * HALF;
-  return paneView(S.pane)?.half && content > half + 40 ? [0, Math.round(half), most] : [0, most];
+  return paneView(S.pane)?.half && content > half + 40 ? [0, Math.round(half), max] : [0, max];
 }
 function stopNow(): number {
   if (!unrolls()) return S.tall ? 2 : 1;
@@ -105,4 +105,4 @@ export function rests(): Cover {
   return [goal() + barHeight(), 0];
 }
 /** Whether the map above an open page has room for only one button. */
-export const isTight = (): boolean => !isPaneBeside() && S.page !== null && frame.h - goal() - barHeight() < LEAST_MAP;
+export const isTight = (): boolean => !isPaneBeside() && S.page !== null && frame.h - goal() - barHeight() < MIN_MAP;

@@ -75,7 +75,7 @@ function gridOf(stage: Stage, wind: WindAt) {
   const u = new Float32Array(nx * ny);
   const v = new Float32Array(nx * ny);
   for (let n = 0; n < nx * ny; n++) {
-    const [east, north] = wind(...stage.back((n % nx) * CELL, Math.floor(n / nx) * CELL)) ?? [NaN, NaN];
+    const [east, north] = wind(...stage.toWorld((n % nx) * CELL, Math.floor(n / nx) * CELL)) ?? [NaN, NaN];
     u[n] = east;
     v[n] = -north;
   }

@@ -1,6 +1,7 @@
 # `@av/feed`
 
-Everything the web app asks of the outside, behind one interface.
+The data of the web app behind one interface: forecasts, map layers, launches,
+terrain, airspace and stations.
 
 ```ts
 import { createLiveFeed } from '@av/feed/live';
@@ -8,22 +9,26 @@ import { createLiveFeed } from '@av/feed/live';
 const feed = createLiveFeed({ api: 'http://localhost:8787' });
 feed.subscribe(draw);
 const week = feed.week(place, { model: null });
-if (week.state === 'ready') week.value.at(Date.now());   // the air at this moment
+if (week.state === 'ready') week.value.at(Date.now()); // the air at this moment
 ```
 
-A question returns at once with a [`Reading`](src/reading.ts): `ready` with a
-value, `loading`, or `blank` with a reason. Ask again after each `subscribe`
-call. The same question gives the same object until something new is known.
+Every method returns a [`Reading`](src/reading.ts) at once: `ready` with a
+value, `loading`, or `blank` with a reason. Call it again after each
+notification. It returns the same object until the data change.
 
-- [feed.ts](src/feed.ts): the questions. Heights are metres, speeds m/s, moments
-  epoch milliseconds; `clock` turns them into the hours of a place.
-- [gaps.ts](src/gaps.ts): what no server supplies yet. Serving one means
-  taking its door out of `UNSERVED` in [live](src/live/index.ts).
-- [live/asks.ts](src/live/asks.ts): loading, keeping, releasing, passing over.
-- [live/air.ts](src/live/air.ts): one served column as an `Hour`.
-  [live/maps](src/live/maps/index.ts): the tiles of a view as colours, winds,
-  lines and hours. Only these know the names of the server's layers.
-- [live/server.ts](src/live/server.ts): how much is asked for at once, and how
-  much is held.
-- [`@av/sample`](../sample/README.md) answers the same questions from an
-  invented week.
+- [feed.ts](src/feed.ts): the interface. Heights are in m, speeds in m/s, times
+  in epoch ms. `clock` converts them to the hours of a place.
+- [gaps.ts](src/gaps.ts): data that no server supplies yet.
+- [live/requests.ts](src/live/requests.ts): loads, caches, repeats and releases
+  requests.
+- [live/server.ts](src/live/server.ts): limits for parallel requests and memory.
+- [live/air.ts](src/live/air.ts): converts a profile of the API to an `Hour`.
+- [live/maps/](src/live/maps/index.ts): map layers, wind, contours and hours from
+  tiles. Only these files know the names of the layers in the API.
+- [`@av/sample`](../sample/README.md) implements the same interface with invented
+  data.
+
+## Serve a gap
+
+Replace its row in `UNSERVED` ([live/index.ts](src/live/index.ts)) and delete its
+text in `gaps.ts`. The screens need no change.

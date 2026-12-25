@@ -7,7 +7,7 @@ import { ACROSS, readIndex, readTile, SIDE, ZOOM, type Face, type Stock, type Ti
 /** The files of the batch job, the same as in v1. */
 export const RELEASE = 'ridge-v2-fa356a37-20261219T0000Z';
 /** Greatest number of tiles of a view. A large screen needs 35 for the area that a phone shows with 15. */
-const MOST_TILES = 36;
+const MAX_TILES = 36;
 const KEPT_TILES = 48;
 /** Side of a tile in world units, and pixels per unit. */
 const WIDE = WORLD / ACROSS;
@@ -31,7 +31,7 @@ export function createFaces({ requests, base, fetchImpl }: FacesOptions): (box: 
     requests.ask('ridges', '', async signal => readIndex(await load('manifest', signal)));
   const tile = (x: number, y: number): Reading<Tile> =>
     requests.ask('ridge-tile', `${x},${y}`, async signal => readTile(await load(`${ZOOM}/${x}/${y}`, signal), x, y), {
-      most: KEPT_TILES
+      max: KEPT_TILES
     });
   return ([west, north, east, south]) => {
     const catalogue = index();
@@ -39,7 +39,7 @@ export function createFaces({ requests, base, fetchImpl }: FacesOptions): (box: 
     const [x0, x1] = [Math.floor(west / WIDE), Math.floor(east / WIDE)];
     const [y0, y1] = [Math.max(0, Math.floor(north / WIDE)), Math.min(ACROSS - 1, Math.floor(south / WIDE))];
     const wide = x1 - x0 + 1;
-    if (wide * (y1 - y0 + 1) > MOST_TILES) return blank('outside');
+    if (wide * (y1 - y0 + 1) > MAX_TILES) return blank('outside');
     const answers: (Reading<Tile> | 'flat' | null)[] = [];
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {

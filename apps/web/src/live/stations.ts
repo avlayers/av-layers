@@ -51,7 +51,7 @@ const HEIGHT_COUNTS = 4.5;
 const UNKNOWN_UP = 400;
 const awayFrom = ({ metres, up }: Near): number => metres + Math.abs(up ?? UNKNOWN_UP) * HEIGHT_COUNTS;
 /** Stations near a place, most representative first. */
-export const nearest = (spot: Spot, most = 5): Reading<readonly Near[]> =>
+export const nearest = (spot: Spot, max = 5): Reading<readonly Near[]> =>
   mapReading(feed().stations(boxAround(spot.at, REACH)), all =>
     all
       .map((seen): Near => {
@@ -62,7 +62,7 @@ export const nearest = (spot: Spot, most = 5): Reading<readonly Near[]> =>
       })
       .filter(({ metres }) => metres < REACH)
       .sort(by(near => RANK[near.closeness], awayFrom))
-      .slice(0, most)
+      .slice(0, max)
   );
 /** The station at the launch, with a recent reading, while the current time is now. */
 export function stationAt(spot: Spot): (Near & { readonly now: { readonly speed: number } }) | null {

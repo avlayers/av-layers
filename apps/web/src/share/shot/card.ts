@@ -41,10 +41,9 @@ const ROOM = SHOT_W - 80;
 const LETTER = 0.5;
 /** A longer name does not fit beside the verdict, px. */
 const LONG_NAME = 110;
-const MOST_TITLE = 22;
+const MAX_TITLE = 22;
 const widthOf = (text: string): number => text.length * typeScale.md * LETTER;
-const cut = (text: string, most: number): string =>
-  text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text;
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 /** A long name has a line of its own. */
 export function headHeight({ line, place = '', time = '' }: HeadText): number {
   const beside = Math.max(widthOf(place), widthOf(time));
@@ -53,21 +52,21 @@ export function headHeight({ line, place = '', time = '' }: HeadText): number {
 export function head(content: HeadText): string {
   const { verdict, soft = false, title, line, place = '', time = '' } = content;
   const h = headHeight(content);
-  const most = Math.floor(ROOM / (typeScale.md * LETTER));
+  const max = Math.floor(ROOM / (typeScale.md * LETTER));
   const left = (y: number, text: string, size: TypeSize, strong: boolean): string =>
     words('shot-text', LEFT, y, text, { size, verdict, soft, strong });
   const right = (y: number, text: string, strong: boolean): string =>
     text && words('shot-text', SHOT_W - 12, y, text, { size: 'md', anchor: 'end', verdict, soft, strong });
   const where =
     h === HEAD_LONG
-      ? right(32, time, false) + left(73, cut(place, most), 'md', true)
+      ? right(32, time, false) + left(73, cut(place, max), 'md', true)
       : right(32, place, true) + right(53, time, false);
   const mark = placed({ x: 12, y: (h - MARK) / 2, scale: 0.5 }, markSvg(verdict, 'xl', { soft, inverse: !soft }));
   return (
     rect('shot-head', { width: SHOT_W, height: h }, { verdict, soft }) +
     mark +
-    left(32, cut(title, MOST_TITLE), '2xl', true) +
-    left(53, cut(line, most), 'md', false) +
+    left(32, cut(title, MAX_TITLE), '2xl', true) +
+    left(53, cut(line, max), 'md', false) +
     (place ? where : '')
   );
 }

@@ -6,19 +6,18 @@
  * the United States (only RRFS has it). The search has launches and the towns near them, but no summits and no small villages.
  */
 export const GAPS = {
-  'map-days': 'Map colours and wind after the last map hour (`mapEndHour` in models.json)',
+  'map-days': 'Map layers after the last map hour (`mapEndHour` in models.json)',
   'launch-weeks':
-    'The bar of all launches in view, for now it speaks for the one in the middle, and the arrow beside a day that turned (a small file of every launch per run)',
-  lifts: 'Lift stations near a launch (OpenStreetMap has them; the build does not keep them)',
-  landings:
-    'Landing fields (`scripts/sites.ts` keeps launches only). The marks of the map then need the wind there too',
-  'live-wind': 'Live wind where the Stations project has no agreement (Holfuy in Europe)',
-  'airspace-hours': 'When an airspace is active (the build drops activation times)',
+    'The calls of every launch for a week, one small file per run. Until then the time bar uses the central launch',
+  lifts: 'Lift stations near a launch. OpenStreetMap has them, but the build drops them',
+  landings: 'Landing fields and the wind there. `scripts/sites.ts` keeps launches only',
+  'live-wind': 'Measured wind where the Stations project has no agreement, such as Holfuy in Europe',
+  'airspace-hours': 'Activation times of airspace. The build drops them',
   sight: 'Visibility from models without it (ICON-EU, ICON, HRDPS)',
-  layer: 'A layer of the map that the chosen model does not have',
-  wave: 'Mountain wave where no model with a grid of 3.5 km or finer runs (the Alps have ICON-EU at 7 km)',
-  meeting: 'Lines where winds meet from grids wider than 12 km (GFS and other global models smear them out)',
-  areas: 'Areas kept for no signal (the old app has them in `features/packs`; that code moves into a package first)',
-  archive: 'Forecasts older than the retained runs'
+  layer: 'A map layer that the selected model does not have',
+  wave: 'Mountain wave where no model with a grid of 3.5 km or finer runs. In the Alps the finest is ICON-EU with 7 km',
+  meeting: 'Convergence lines from grids wider than 12 km, such as GFS',
+  areas: 'Offline areas. The code is in `features/packs` of v1 and has to move into a package first',
+  archive: 'Forecasts older than the stored runs'
 } as const;
 export type GapId = keyof typeof GAPS;

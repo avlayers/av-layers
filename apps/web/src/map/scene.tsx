@@ -122,7 +122,7 @@ function placeLaunches(
     ...(value === null ? {} : { value })
   }));
   const measure = (words: string, kind: 'name' | 'value') => textWidth(stage.sheet('top'), words, markFonts[kind]);
-  return placeMarks(wishes, size, room, { far: view.k <= DOTS_TO, measure }).map(placed => ({
+  return placeMarks(wishes, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => ({
     placed,
     ...marks.get(placed.id)!
   }));

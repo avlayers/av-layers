@@ -1,7 +1,7 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
 import type { LatLon, Spot } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, type Bars } from './bar.ts';
 import { hoursThere } from './clock.ts';
@@ -30,7 +30,7 @@ function nearest(): Spot | null {
   if (near?.spot && isMapMoving()) return near.spot;
   const launches = valueOf(feed().launches(viewBox())) ?? [];
   if (near?.of !== launches || near.x !== x || near.y !== y) {
-    const spot = leastBy(launches, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+    const spot = minBy(launches, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
     near = { of: launches, x, y, spot };
   }
   return near.spot;

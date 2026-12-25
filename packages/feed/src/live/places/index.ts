@@ -28,8 +28,8 @@ interface PlacesOptions {
 const COARSE = 110;
 const FINE = 30;
 const CLOSE = 60;
-const MOST_SPOTS = 4000;
-const MOST_LISTS = 40;
+const MAX_SPOTS = 4000;
+const MAX_LISTS = 40;
 
 /** The view, enlarged by the terrain that a single place needs around it. */
 function around([x0, y0, x1, y1]: Box): Box {
@@ -48,7 +48,7 @@ export function createPlaces({ requests, base, fetchImpl, relief }: PlacesOption
     const isFiner = !cached || (ground !== null && cell < cached.cell);
     const spot = isFiner ? spotOn(ground, row) : null;
     if (!spot) return cached?.spot ?? bareSpot(row);
-    if (spots.size > MOST_SPOTS) spots.clear();
+    if (spots.size > MAX_SPOTS) spots.clear();
     spots.set(row.id, { cell: ground ? cell : Infinity, spot });
     return spot;
   };
@@ -57,7 +57,7 @@ export function createPlaces({ requests, base, fetchImpl, relief }: PlacesOption
   const listOf = (all: readonly Spot[]): readonly Spot[] => {
     const key = all.map(spot => `${spot.id}:${isBare(spot) ? '' : spot.alt}`).join();
     const list = lists.get(key) ?? all;
-    if (lists.size > MOST_LISTS) lists.clear();
+    if (lists.size > MAX_LISTS) lists.clear();
     lists.set(key, list);
     return list;
   };

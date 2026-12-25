@@ -12,7 +12,7 @@ export {
   type View
 } from './camera.ts';
 export { paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
-export { HOLD_MS } from './fingers.ts';
+export { HOLD_MS } from './gestures.ts';
 export { Flow } from './flow.ts';
 export { placeLabel, placeMarks, type PlacedMark } from './marks.ts';
 export { writeNames, writePeak, type Name } from './names.ts';

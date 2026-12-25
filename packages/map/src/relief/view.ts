@@ -5,7 +5,7 @@
 import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import type { View } from '../camera.ts';
-import { Fingers, type Spot } from '../fingers.ts';
+import { Gestures, type Point } from '../gestures.ts';
 import {
   between,
   blend,
@@ -24,12 +24,12 @@ import {
   type Gaze,
   type Orbit,
   type Pose,
-  type Rider
+  type Chase
 } from './camera.ts';
-import { Flight, steady } from './flight.ts';
+import { Animation, linear } from './animation.ts';
 import { project, type Mat4, type Vec3 } from './gl.ts';
 import { Painter } from './painter.ts';
-import type { Kit, ReliefScene, Subject } from './scene.ts';
+import type { FrameContext, ReliefScene, Subject } from './scene.ts';
 import { FINE, WIDE, World } from './world.ts';
 
 interface ReliefHost {
@@ -38,7 +38,7 @@ interface ReliefHost {
   /** Heights of a box, about `cell` metres apart. The host asks for a new frame when they arrive. */
   relief(box: Box, cell: number): Relief | 'coming' | 'lost';
   /** The ground could not be loaded: there is no picture. */
-  lost(): void;
+  failed(): void;
   /** The view of the flat map, where the animation starts. */
   flat(): View;
   size(): { readonly w: number; readonly h: number };
@@ -46,46 +46,46 @@ interface ReliefHost {
   tap(at: Pos): void;
   isStill(): boolean;
   /** Whether the picture covers the flat map and takes its input. */
-  live(is: boolean): void;
+  setLive(is: boolean): void;
   /** After every frame, with the direction of north in it, degrees clockwise. */
   drawn(north: number): void;
 }
 /** Durations of the animations, ms. */
 const FLIGHT_MS = 620;
 const TILT_MS = 700;
-const CLOSER_MS = 420;
+const ZOOM_MS = 420;
 const NORTH_MS = 320;
 /** Metres between heights of the fine and of the wide ground. */
 const FINE_CELL = 110;
 const WIDE_CELL = 600;
 /** A smaller element has no size yet, px. */
-const LEAST_PX = 40;
+const MIN_PX = 40;
 
 export class ReliefView {
   readonly canvas = Object.assign(document.createElement('canvas'), { className: 'relief-canvas' });
   private readonly host: ReliefHost;
-  private readonly flight: Flight;
+  private readonly animation: Animation;
   private painter: Painter | null;
   private orbit: Orbit = { yaw: -0.5, pitch: 0.55, d: 13, x: 0, y: 1.4, z: 0 };
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
-  private rider: Rider | null = null;
+  private chase: Chase | null = null;
   /** Called at the end of a flight, however it ends. */
-  private afterRide: (() => void) | null = null;
+  private afterFlight: (() => void) | null = null;
   private world: World | null = null;
   private subject = '';
-  private standing = false;
+  private isFromLaunch = false;
   private el: HTMLElement | null = null;
   /** The first frame looks like the flat map, and so does the last one. */
-  private isComing = false;
-  private isLeaving = false;
+  private isOpening = false;
+  private isClosing = false;
   private frame = 0;
   private clock = 0;
 
   constructor(host: ReliefHost) {
     this.host = host;
-    this.flight = new Flight({
+    this.animation = new Animation({
       isStill: () => host.isStill(),
-      alive: () => this.el?.isConnected === true,
+      isOnPage: () => this.el?.isConnected === true,
       draw: () => this.draw()
     });
     this.painter = this.startPainter();
@@ -118,25 +118,25 @@ export class ReliefView {
   }
   /** Direction of the view, radians: behind a flight, from launch, or around the subject. */
   get yaw(): number {
-    if (this.rider) return -this.rider.head;
-    return this.standing ? this.gaze.yaw : this.orbit.yaw;
+    if (this.chase) return -this.chase.heading;
+    return this.isFromLaunch ? this.gaze.yaw : this.orbit.yaw;
   }
   /** The position of the flight that is followed. */
-  get riding(): Vec3 | null {
-    return this.rider?.now ?? null;
+  get flightPosition(): Vec3 | null {
+    return this.chase?.at ?? null;
   }
   private setLive(is: boolean): void {
     this.el?.toggleAttribute('data-live', is);
-    this.host.live(is);
+    this.host.setLive(is);
   }
 
   show(el: HTMLElement): void {
     if (this.el !== el) {
       this.el = el;
       this.world = null;
-      this.isComing = !this.host.isStill();
-      this.isLeaving = false;
-      this.fade(this.isComing ? 0 : 1);
+      this.isOpening = !this.host.isStill();
+      this.isClosing = false;
+      this.fade(this.isOpening ? 0 : 1);
       el.prepend(this.canvas);
       this.listen(el);
     }
@@ -150,9 +150,9 @@ export class ReliefView {
   }
   /** Returns to the flat map, which takes input again at once, then calls `done`. Returns the position of the subject. */
   leave(done: (middle: Pos | null) => void): void {
-    this.land();
+    this.stopAnimations();
     const { world, orbit } = this;
-    this.isLeaving = true;
+    this.isClosing = true;
     this.setLive(false);
     if (!world || !this.el?.isConnected || this.host.isStill()) {
       this.el = null;
@@ -169,10 +169,10 @@ export class ReliefView {
   north(): void {
     const from = this.yaw;
     const to = TURN * Math.round(from / TURN);
-    const { standing } = this;
-    this.flight.start(NORTH_MS, share => {
+    const { isFromLaunch } = this;
+    this.animation.start(NORTH_MS, share => {
       const yaw = mix(from, to, share);
-      if (standing) this.gaze = { ...this.gaze, yaw };
+      if (isFromLaunch) this.gaze = { ...this.gaze, yaw };
       else this.orbit = { ...this.orbit, yaw };
     });
   }
@@ -181,75 +181,75 @@ export class ReliefView {
     this.gaze = { yaw: yawTowards(degrees, this.orbit.yaw), pitch: 0.16, zoom: 1 };
   }
   /** Follows a line of positions and heights for `ms`, `back` km behind. Touch ends it. `done` is always called. */
-  ride(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
-    this.land();
+  followPath(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
+    this.stopAnimations();
     if (path.length < 3 || this.host.isStill()) {
       done();
       return;
     }
     const along = pathOf(path);
     const start = along(0);
-    this.rider = { now: start.at, head: start.course, back };
-    this.afterRide = done;
-    this.flight.start(
+    this.chase = { at: start.at, heading: start.course, distance: back };
+    this.afterFlight = done;
+    this.animation.start(
       ms,
       share => {
-        if (!this.rider) return;
+        if (!this.chase) return;
         const { at, course } = along(share);
-        this.rider = { now: at, head: steered(this.rider.head, course), back };
+        this.chase = { at: at, heading: steered(this.chase.heading, course), distance: back };
         step(share);
       },
-      () => this.stopRide(),
-      steady
+      () => this.stopFollowing(),
+      linear
     );
   }
-  stopRide(): void {
-    this.land();
+  stopFollowing(): void {
+    this.stopAnimations();
     this.redraw();
   }
 
   /* ---- input ---- */
   private listen(el: HTMLElement): void {
-    new Fingers<Pos>(
+    new Gestures<Pos>(
       el,
       {
-        aim: at => this.aimAt(at),
-        begin: () => {
-          const wasRiding = this.rider !== null;
-          if (!this.isLeaving) this.land();
+        placeAt: at => this.placeAt(at),
+        touchStart: () => {
+          const wasRiding = this.chase !== null;
+          if (!this.isClosing) this.stopAnimations();
           return wasRiding;
         },
-        drag: (dx, dy) => this.steer(gazeTurned(this.gaze, dx, dy), turned(this.orbit, dx, dy)),
+        drag: (dx, dy) => this.turnCamera(gazeTurned(this.gaze, dx, dy), turned(this.orbit, dx, dy)),
         pinch: (by, _, dx, dy) => {
-          const closer = zoomed(this.orbit, by);
+          const zoomTo = zoomed(this.orbit, by);
           const { h } = this.host.size();
-          this.steer(gazeZoomed(this.gaze, by), this.world ? panned(this.world, closer, dx, dy, h) : closer);
+          this.turnCamera(gazeZoomed(this.gaze, by), this.world ? panned(this.world, zoomTo, dx, dy, h) : zoomTo);
         },
-        zoom: by => this.steer(gazeZoomed(this.gaze, by), zoomed(this.orbit, by)),
+        zoom: by => this.turnCamera(gazeZoomed(this.gaze, by), zoomed(this.orbit, by)),
         tap: at => this.host.tap(at),
-        twice: at => this.closer(at),
+        doubleTap: at => this.closer(at),
         release: () => {}
       },
       { buttons: '[data-act]' }
     );
   }
   /** On launch the view turns, outside the camera moves. */
-  private steer(gaze: Gaze, orbit: Orbit): void {
-    if (this.isLeaving) return;
-    if (this.standing) this.gaze = gaze;
+  private turnCamera(gaze: Gaze, orbit: Orbit): void {
+    if (this.isClosing) return;
+    if (this.isFromLaunch) this.gaze = gaze;
     else this.orbit = orbit;
     this.redraw();
   }
   /** The place under a tap. None from launch, and none on the way back to the flat map. */
-  private aimAt([x, y]: Spot): Pos | null {
-    return this.standing || this.isLeaving ? null : this.under(x, y);
+  private placeAt([x, y]: Point): Pos | null {
+    return this.isFromLaunch || this.isClosing ? null : this.groundAt(x, y);
   }
-  private closer(spot: Spot): void {
+  private closer(spot: Point): void {
     const { world, orbit } = this;
-    const at = this.aimAt(spot);
+    const at = this.placeAt(spot);
     if (!world || !at) return;
-    const [x, y, z] = world.at(...at, world.land(...at));
-    this.glide(orbit, { ...orbit, x, y, z, d: Math.max(3.5, orbit.d * 0.55) }, CLOSER_MS);
+    const [x, y, z] = world.toPoint(...at, world.land(...at));
+    this.moveCamera(orbit, { ...orbit, x, y, z, d: Math.max(3.5, orbit.d * 0.55) }, ZOOM_MS);
   }
 
   /* ---- movement ---- */
@@ -257,22 +257,22 @@ export class ReliefView {
     this.canvas.style.setProperty('opacity', String(opacity));
   }
   /** Stops all animations. */
-  private land(): void {
-    this.flight.stop();
+  private stopAnimations(): void {
+    this.animation.stop();
     this.fade(1);
-    if (!this.rider) return;
-    this.rider = null;
-    this.afterRide?.();
+    if (!this.chase) return;
+    this.chase = null;
+    this.afterFlight?.();
   }
-  private glide(from: Orbit, to: Orbit, ms: number): void {
-    this.flight.start(ms, share => {
+  private moveCamera(from: Orbit, to: Orbit, ms: number): void {
+    this.animation.start(ms, share => {
       this.orbit = between(from, to, share);
     });
   }
   /** Between the flat map and the 3D view: the picture fades where the map takes over. */
   private tilt(from: Orbit, to: Orbit, way: 'up' | 'down', done: () => void): void {
     this.orbit = from;
-    this.flight.start(
+    this.animation.start(
       TILT_MS,
       share => {
         this.orbit = between(from, to, share);
@@ -282,7 +282,7 @@ export class ReliefView {
     );
   }
   private middleOf(world: World): Pos {
-    const [x, y] = world.back([this.orbit.x, 0, this.orbit.z]);
+    const [x, y] = world.fromPoint([this.orbit.x, 0, this.orbit.z]);
     return [x, y];
   }
   private flatOrbit(world: World, at?: Pos): Orbit {
@@ -298,12 +298,12 @@ export class ReliefView {
     return fine === 'coming' || wide === 'coming' ? 'coming' : [fine, wide];
   }
   /** The ground of the subject, null while it loads. */
-  private settle(): World | null {
+  private prepareWorld(): World | null {
     const subject = this.host.subject();
-    if (this.world && (subject.id === this.subject || this.isLeaving)) return this.updated(this.world);
-    if (!this.isComing) this.land();
+    if (this.world && (subject.id === this.subject || this.isClosing)) return this.updated(this.world);
+    if (!this.isOpening) this.stopAnimations();
     const ground = this.groundAround(subject.at);
-    if (ground === 'lost') this.host.lost();
+    if (ground === 'lost') this.host.failed();
     if (typeof ground === 'string') return null;
     const old = this.world;
     this.world = new World(subject.at, ...ground);
@@ -321,42 +321,42 @@ export class ReliefView {
   /** Moves the camera to a new subject. */
   private moveTo({ at, far, along, pitch, up = 0 }: Subject, world: World, old: World | null): void {
     const { orbit } = this;
-    const [x, y, z] = world.at(...at, world.land(...at));
+    const [x, y, z] = world.toPoint(...at, world.land(...at));
     const yaw = along === null ? orbit.yaw : yawTowards(along, orbit.yaw);
     const goal: Orbit = { yaw, pitch, d: far, x, y: y + up, z };
-    if (this.isComing) {
-      this.isComing = false;
+    if (this.isOpening) {
+      this.isOpening = false;
       this.tilt(this.flatOrbit(world), goal, 'up', () => this.fade(1));
     } else if (!old || this.host.isStill()) this.orbit = goal;
     else {
       /* continue from the current camera, in the coordinates of the new world */
-      const [east, , south] = world.at(...this.middleOf(old), 0);
+      const [east, , south] = world.toPoint(...this.middleOf(old), 0);
       this.orbit = { ...orbit, x: east, z: south };
-      this.glide(this.orbit, goal, FLIGHT_MS);
+      this.moveCamera(this.orbit, goal, FLIGHT_MS);
     }
   }
   /** Hidden by a ridge. */
-  private hides(world: World, eye: Vec3, point: Vec3): boolean {
+  private isHidden(world: World, eye: Vec3, point: Vec3): boolean {
     for (let i = 1; i < 26; i++) {
-      const [x, y, z] = world.back(blend(eye, point, i / 26));
+      const [x, y, z] = world.fromPoint(blend(eye, point, i / 26));
       const ground = world.ground(x, y);
       if (ground !== null && ground > z + 45) return true;
     }
     return false;
   }
   /** The ground at a position on the screen. */
-  under(px: number, py: number): Pos | null {
+  groundAt(px: number, py: number): Pos | null {
     const { world } = this;
     if (!world) return null;
     const scene = this.host.scene(world);
     const { w, h } = this.host.size();
-    const { axes, eye, tan } = poseOf(world, this.orbit, this.gaze, scene.stand, this.rider);
+    const { axes, eye, tan } = poseOf(world, this.orbit, this.gaze, scene.launchView, this.chase);
     const right = ((px / w) * 2 - 1) * tan * (w / h);
     const up = (1 - (py / h) * 2) * tan;
     const way = ([0, 1, 2] as const).map(i => axes.x[i] * right + axes.y[i] * up - axes.z[i]);
     const length = Math.hypot(...way);
     const out = (far: number): Vec3 =>
-      world.back([0, 1, 2].map(i => eye[i]! + (way[i]! / length) * far) as unknown as Vec3);
+      world.fromPoint([0, 1, 2].map(i => eye[i]! + (way[i]! / length) * far) as unknown as Vec3);
     for (let far = 0.15, last = 0; far < 60; last = far, far *= 1.02) {
       const [x, y, z] = out(far);
       const ground = world.ground(x, y);
@@ -368,7 +368,7 @@ export class ReliefView {
     }
     return null;
   }
-  private fit(w: number, h: number): void {
+  private resizeCanvas(w: number, h: number): void {
     const density = Math.min(2, devicePixelRatio || 1);
     const [width, height] = [Math.round(w * density), Math.round(h * density)];
     const { canvas } = this;
@@ -381,25 +381,25 @@ export class ReliefView {
   private draw(): void {
     const { painter } = this;
     const { w, h } = this.host.size();
-    if (!painter || w < LEAST_PX || h < LEAST_PX) return;
-    const world = this.settle();
+    if (!painter || w < MIN_PX || h < MIN_PX) return;
+    const world = this.prepareWorld();
     this.el?.toggleAttribute('data-waits', !world);
     if (!world) return;
     const scene = this.host.scene(world);
-    this.fit(w, h);
-    this.standing = scene.stand !== null;
-    const pose = poseOf(world, this.orbit, this.gaze, scene.stand, this.rider);
+    this.resizeCanvas(w, h);
+    this.isFromLaunch = scene.launchView !== null;
+    const pose = poseOf(world, this.orbit, this.gaze, scene.launchView, this.chase);
     const shared = painter.paint({ scene, world, pose, w, h });
-    const kit = this.kitFor(world, pose, shared.camera, w, h);
+    const kit = this.contextFor(world, pose, shared.camera, w, h);
     const { flat, free, moves } = scene.build(kit);
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
-    scene.words(kit);
-    this.setLive(!this.isLeaving);
+    scene.drawLabels(kit);
+    this.setLive(!this.isClosing);
     this.host.drawn(this.yaw * DEG);
     if (moves && !this.host.isStill()) this.redraw();
   }
-  private kitFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): Kit {
+  private contextFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): FrameContext {
     const now = performance.now();
     const dt = this.host.isStill() ? 0 : clamp((now - this.clock) / 1000, 0, 0.05);
     this.clock = now;
@@ -409,12 +409,12 @@ export class ReliefView {
       dt,
       w,
       h,
-      screen: point => {
+      toScreen: point => {
         const seen = project(camera, point);
         if (!seen || Math.abs(seen[0]) >= 1.05 || Math.abs(seen[1]) >= 1.05) return null;
         return [((seen[0] + 1) / 2) * w, ((1 - seen[1]) / 2) * h, seen[2]];
       },
-      hidden: point => this.hides(world, pose.eye, point)
+      isHidden: point => this.isHidden(world, pose.eye, point)
     };
   }
 }

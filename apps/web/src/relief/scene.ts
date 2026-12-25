@@ -29,7 +29,7 @@ interface View {
   /** Something covers the picture, so nothing moves in it. */
   readonly isCovered: boolean;
   /** Draws the labels. */
-  words: (kit: Parameters<ReliefScene['words']>[0], marks: readonly HeightMark[], weather: Weather) => void;
+  words: (kit: Parameters<ReliefScene['drawLabels']>[0], marks: readonly HeightMark[], weather: Weather) => void;
 }
 export function sceneNow(world: World, { yaw, isCovered, words }: View): ReliefScene {
   const t = shownT();
@@ -44,13 +44,13 @@ export function sceneNow(world: World, { yaw, isCovered, words }: View): ReliefS
     light: [weather],
     puffs: weather.puffs,
     moment: weather.moment,
-    stand: isStanding ? { at: site.at, z: Math.max(site.alt, world.land(...site.at)) } : null,
+    launchView: isStanding ? { at: site.at, z: Math.max(site.alt, world.land(...site.at)) } : null,
     paint: (box, size) => landUnder(world, box, size),
     build(kit) {
       const things = objects(kit, { t, weather, path: flightLine(), yaw });
       marks = things.marks;
       return { ...things, moves: things.moves && !isCovered };
     },
-    words: kit => words(kit, marks, weather)
+    drawLabels: kit => words(kit, marks, weather)
   };
 }

@@ -79,7 +79,7 @@
     white-space: nowrap;
   }
   .mark-pin > span[style] {
-    max-width: var(--most);
+    max-width: var(--max-width);
     margin: 0 -4px;
     padding: 0 4px;
     overflow: hidden;

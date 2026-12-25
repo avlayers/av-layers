@@ -35,7 +35,7 @@ const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
 
 /** Greatest number of cached assessments. */
-const MOST = 6000;
+const MAX = 6000;
 let version = -1;
 let byMoment = new Map<string, Assessment>();
 let byHour = new WeakMap<Hour, Map<string, Assessment>>();
@@ -59,7 +59,7 @@ export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Ass
   const landing = landingWindAtMs(spot, ms, choice);
   const around = { shut: airspaceAt(spot), ...(landing === undefined ? {} : { landing: landing?.speed ?? null }) };
   const made: Assessment = { facts: values, call: call(values, spot, limitsNow(), around) };
-  if (byMoment.size > MOST) byMoment.clear();
+  if (byMoment.size > MAX) byMoment.clear();
   byMoment.set(key, made);
   return made;
 }
@@ -75,7 +75,7 @@ export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessmen
   const cached = ofHour.get(key);
   if (cached) return cached;
   const values = facts(hour, spot);
-  const made: Assessment = { facts: values, call: call(values, spot, limitsNow(), { shut: airspaceAt(spot) }) };
+  const made: Assessment = { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceAt(spot) }) };
   byHour.set(hour, ofHour.set(key, made));
   return made;
 }

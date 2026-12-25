@@ -24,8 +24,8 @@ const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / 
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
 /** With its sign. The minus has the width of the plus. */
-export const signed = (value: number, say: (value: number) => string): string =>
-  `${value < 0 ? '−' : '+'}${say(Math.abs(value))}`;
+export const signed = (value: number, format: (value: number) => string): string =>
+  `${value < 0 ? '−' : '+'}${format(Math.abs(value))}`;
 const to = (value: number, step: number): number => Math.round(value / step) * step;
 
 export function formatter(units: Units) {

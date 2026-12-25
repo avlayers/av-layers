@@ -1,6 +1,6 @@
 /** Commands of the route pane. */
-import { apart, distance, isSendable, kmh, lengthOf, ROUTE_SPEEDS, type Pos } from '@av/pilot';
-import { clamp, leastBy, mix } from '@av/sky/math';
+import { distance, isSendable, kmh, lengthOf, ROUTE_SPEEDS, withoutRepeats, type Pos } from '@av/pilot';
+import { clamp, minBy, mix } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
@@ -15,11 +15,11 @@ import { flownWay, heightOn } from './way.ts';
 const AT_GLIDE = 1.5;
 
 /* ---- the line ---- */
-const MOST_UNDO = 30;
+const MAX_UNDO = 30;
 /** Stores the current route for undo. */
 export function remember(removed?: SavedRoute): void {
   const { points, name, past } = S.route;
-  S.route.past = [...past, { points, name, ...(removed ? { removed } : {}) }].slice(-MOST_UNDO);
+  S.route.past = [...past, { points, name, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
 }
 function undo(): void {
   const { past } = S.route;
@@ -31,7 +31,7 @@ function undo(): void {
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */
 function change(points: readonly Pos[], name = ''): void {
-  const line = apart(points);
+  const line = withoutRepeats(points);
   if (!isSendable(line)) {
     toastError('route', 'A route can have 30 turnpoints and 500 km');
     return;
@@ -42,7 +42,7 @@ function change(points: readonly Pos[], name = ''): void {
 }
 /** Shows a line while it is dragged. */
 export function pull(points: readonly Pos[]): void {
-  Object.assign(S.route, { points: apart(points), name: '' });
+  Object.assign(S.route, { points: withoutRepeats(points), name: '' });
 }
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
@@ -53,7 +53,7 @@ export const halfway = (from: Pos, to: Pos): Pos => [mix(from[0], to[0], 0.5), m
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
 function snapped(at: Pos): Pos {
-  const nearest = leastBy(launchesInView(), ({ spot }) => distance(spot.at, at))?.spot.at;
+  const nearest = minBy(launchesInView(), ({ spot }) => distance(spot.at, at))?.spot.at;
   return nearest && distance(nearest, at) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
 }
 export function addPoint(at: Pos): void {
@@ -63,7 +63,7 @@ export function addPoint(at: Pos): void {
 
 /* ---- the pane ---- */
 const framed = (points: readonly Pos[]): Frame | null =>
-  points.length ? { points: () => points, pad: 44, most: 7 } : null;
+  points.length ? { points: () => points, pad: 44, max: 7 } : null;
 function openRoute(): void {
   openPane('route');
   S.route.selected = null;

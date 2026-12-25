@@ -2,7 +2,7 @@
  * The hours of a day as hills: a hill where a launch can be flown, higher the higher the lift goes, and flat ground where it cannot. The time
  * bars, lists, model rows and shared pictures draw them.
  */
-import { warns } from '@av/pilot';
+import { isWarning } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
@@ -86,7 +86,7 @@ export function flats(bars: Bars, { x0, w, floor }: Row, inset = 1): string {
 
 /** Reasons that the sky above the hills shows already, from this level on. */
 const SHOWN: Readonly<Partial<Record<IconName, Bar['sky']>>> = { cloud: 1, rain: 2, storm: 3 };
-const signOf = ({ verdict, sign }: Bar): IconName | null => (warns(verdict) && sign !== 'moon' ? sign : null);
+const signOf = ({ verdict, sign }: Bar): IconName | null => (isWarning(verdict) && sign !== 'moon' ? sign : null);
 interface SignStyle {
   /** Px at the start and the end of the sky that text covers. Signs there are inside the hill, or left out. */
   readonly label?: number;

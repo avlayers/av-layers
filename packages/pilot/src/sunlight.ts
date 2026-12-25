@@ -2,7 +2,7 @@
  * Sunlight on the terrain at a moment, including the shadows of mountains. One pass over the grid from the sunny side, fast enough to run
  * while the time is dragged.
  */
-import { soft } from '@av/sky/math';
+import { smoothstep } from '@av/sky/math';
 import type { Ground } from './glide.ts';
 
 /** Full sun. */
@@ -51,7 +51,7 @@ export function sunlight(ground: Ground, sun: { readonly height: number; readonl
       const gx = gradeAt(ground, k, column, 1);
       const gy = gradeAt(ground, k, row, n);
       const facing = (-gx * east * flat - gy * south * flat + up) / Math.sqrt(1 + gx * gx + gy * gy);
-      out[k] = facing <= 0 ? 0 : Math.round(255 * Math.min(1, facing) * (1 - soft(0, 28, roof - z[k])));
+      out[k] = facing <= 0 ? 0 : Math.round(255 * Math.min(1, facing) * (1 - smoothstep(0, 28, roof - z[k])));
     }
     [near, here] = [here, near];
   }

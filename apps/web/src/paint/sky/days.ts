@@ -39,7 +39,7 @@ interface Painted {
 }
 /** Days painted at rest, cached for scrubbing. */
 const painted = new Map<string, Painted>();
-const MOST_PAINTED = 60;
+const MAX_PAINTED = 60;
 /** Everything the picture of a frame depends on. */
 const keyOf = ({ id, detail, x, y, from, to, lo, hi, valley }: Frame): string =>
   [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, JSON.stringify(limitsNow()), valley].join('|');
@@ -51,7 +51,7 @@ function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): str
   const held = painted.get(key);
   if (held?.air === air && held.place === place) return held.art;
   const art = paintDay(air, place, frame);
-  if (painted.size > MOST_PAINTED) painted.clear();
+  if (painted.size > MAX_PAINTED) painted.clear();
   painted.set(key, { air, place, art });
   return art;
 }

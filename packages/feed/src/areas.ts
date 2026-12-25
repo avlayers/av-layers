@@ -28,15 +28,15 @@ export interface Areas {
 /** Width saved on each side of a route, units: about 6 km. */
 export const BESIDE = 95;
 const beside = ([x, y]: Pos, line: readonly Pos[]): number => {
-  let least = Infinity;
+  let min = Infinity;
   for (let i = 1; i < line.length; i++) {
     const [ax, ay] = line[i - 1]!;
     const dx = line[i]![0] - ax;
     const dy = line[i]![1] - ay;
     const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-    least = Math.min(least, Math.hypot(ax + dx * u - x, ay + dy * u - y));
+    min = Math.min(min, Math.hypot(ax + dx * u - x, ay + dy * u - y));
   }
-  return least;
+  return min;
 };
 /** @internal */
 export const covers = (extent: Extent, at: Pos): boolean =>

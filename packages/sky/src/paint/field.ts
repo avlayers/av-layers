@@ -73,8 +73,8 @@ const horizon = ({ frame: { w }, foot, dark }: Field): string =>
   dark
     ? ''
     : path('horizon', `M0 ${foot}V${f(foot - 9)}c30-9 60-3 92-10s58-1 88 3 60-10 94-6 70-4 ${w - 274} 2V${foot}z`);
-const lids = ({ air, ground, roof, foot, y, frame: { id, w } }: Field): string =>
-  air.lids
+const inversions = ({ air, ground, roof, foot, y, frame: { id, w } }: Field): string =>
+  air.inversions
     .map(({ lo, hi, strength, onGround }, n) => {
       const height = (onGround ? hi : lo) - ground;
       if (height > roof || height < 20) return '';
@@ -99,9 +99,9 @@ function clouds({ air, storm, ground, y, frame }: Field): string {
     });
     return bare ? art : art + number;
   }
-  if (storm || !air.heap) return '';
+  if (storm || !air.thermalCloud) return '';
   const puffs = cloud(w * 0.24, 25, 42, 19, { seed: 1 }) + cloud(w * 0.6, 17, 30, 13, { seed: 2 });
-  const base = words('number', w * 0.24, 40, frame.height(air.heap.lo), { size: 'md', anchor: 'middle' });
+  const base = words('number', w * 0.24, 40, frame.height(air.thermalCloud.lo), { size: 'md', anchor: 'middle' });
   return bare ? puffs : puffs + base;
 }
 const zones = ({ place, y, ground, roof, frame: { w } }: Field): string =>
@@ -141,10 +141,10 @@ function windOver({ air, ground }: Field) {
 function chimney(field: Field): string {
   const { air, frame, dark, foot, y, ground } = field;
   if (frame.tow || dark || air.fog !== null) return '';
-  const held = air.lids.filter(({ onGround }) => onGround).map(({ hi }) => hi);
-  const lid = held.length ? y(Math.max(...held) - ground) : null;
+  const held = air.inversions.filter(({ onGround }) => onGround).map(({ hi }) => hi);
+  const limit = held.length ? y(Math.max(...held) - ground) : null;
   const wind = windOver(field);
-  return smoke(frame.w * 0.56, foot + 1, lid, wind ? (wind.side * wind.speed) / 6 : 0);
+  return smoke(frame.w * 0.56, foot + 1, limit, wind ? (wind.side * wind.speed) / 6 : 0);
 }
 function climbs({ air: { lift }, storm, frame, foot }: Field): string {
   if (!lift || storm) return '';
@@ -165,19 +165,19 @@ function fogs({ air, y, ground, frame: { id, w, h } }: Field): string {
   return fog(line, h + 2, `${id}f`);
 }
 const thunder = ({ storm, frame: { w } }: Field): string => (storm ? stormCeiling(w) + bolt(w * 0.32, 48, 3) : '');
-function falling({ air: { wet }, storm, foot, y, ground, frame: { w } }: Field): string {
-  if (!wet && !storm) return '';
+function falling({ air: { precipitation }, storm, foot, y, ground, frame: { w } }: Field): string {
+  if (!precipitation && !storm) return '';
   return fall(8, w + 10, 28, foot, {
-    kind: wet?.kind ?? 'rain',
-    rate: wet?.rate ?? 3,
-    melt: wet?.melts ? y(wet.melts - ground) : null,
+    kind: precipitation?.kind ?? 'rain',
+    rate: precipitation?.rate ?? 3,
+    melt: precipitation?.melts ? y(precipitation.melts - ground) : null,
     gap: 15
   });
 }
-function freezing({ air: { freeze }, ground, roof, y, frame: { w } }: Field): string {
-  if (freeze === null || freeze - ground >= roof) return '';
-  if (freeze <= ground + 60) return flake(w * 0.5, 14, 6.5);
-  const at = y(freeze - ground);
+function freezing({ air: { freezingLevel }, ground, roof, y, frame: { w } }: Field): string {
+  if (freezingLevel === null || freezingLevel - ground >= roof) return '';
+  if (freezingLevel <= ground + 60) return flake(w * 0.5, 14, 6.5);
+  const at = y(freezingLevel - ground);
   return path('freezing-level', `M44 ${f(at)}H${w - 74}`) + flake(52, at, 6);
 }
 /** Wind that changes along the tow line. */
@@ -207,7 +207,7 @@ function winds({ air, ground, y, frame, rungs: heights }: Field): string {
 const LAYERS: readonly ((field: Field) => string)[] = [
   backdrop,
   horizon,
-  lids,
+  inversions,
   clouds,
   zones,
   rungs,

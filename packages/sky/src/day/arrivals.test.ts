@@ -44,7 +44,7 @@ describe('arrival of new air', () => {
     const [front, ...more] = day(...WARM, cold, cold, cold, cold);
     expect([front!.kind, more]).toEqual(['front', []]);
     /* without the front the temperature would have increased by one degree */
-    expect(front!.fact).toMatchObject({ was: expect.closeTo(180), now: expect.closeTo(300), cooler: 6 });
+    expect(front!.facts).toMatchObject({ was: expect.closeTo(180), now: expect.closeTo(300), cooler: 6 });
     expect([front!.hours, front!.lo, front!.hi]).toEqual([[12.5], [GROUND], [GROUND + 2000]]);
   });
   it('is a sea or lake breeze if only the lowest air is new', () => {

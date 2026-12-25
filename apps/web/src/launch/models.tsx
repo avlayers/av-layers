@@ -1,8 +1,8 @@
 /** Comparison of the forecast models: a row of hours for each, and their lift and gusts in one chart each. */
 import { blank, ready, type Run } from '@av/feed';
-import { isLifting, warns, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { isLifting, isWarning, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { isStormy } from '@av/sky';
-import { clamp, f, mix, soft } from '@av/sky/math';
+import { clamp, f, mix, smoothstep } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { Blank, Svg } from '@av/ui';
 import { assessDay, type Assessment } from '../core/assessment.ts';
@@ -61,7 +61,7 @@ function liftChart(spot: Spot, w: number, told: readonly Told[]): string {
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
   /* weak lift is drawn lower, so a line has no steps */
   const topOf = ({ facts }: Assessment): number => {
-    const share = isStormy(facts?.storm) ? 0 : soft(0.2, 0.5, facts?.climb ?? 0);
+    const share = isStormy(facts?.storm) ? 0 : smoothstep(0.2, 0.5, facts?.climb ?? 0);
     return mix(lo, facts?.top ?? lo, share);
   };
   const lineOf = (assessments: readonly Assessment[], { at }: Hours): string =>
@@ -101,8 +101,8 @@ function gustChart(w: number, told: readonly Told[]): string {
   const what = hasGusts ? 'gust' : 'wind';
   const limit = S.limits[what];
   const speedOf = ({ facts }: Assessment): number | null => (hasGusts ? facts?.gust : facts?.wind?.speed) ?? null;
-  const most = Math.max(LEAST_MOST, limit * 1.3);
-  const y = (speed: number): number => GUSTS_H - 6 - clamp(speed / most) * (GUSTS_H - 14);
+  const max = Math.max(LEAST_MOST, limit * 1.3);
+  const y = (speed: number): number => GUSTS_H - 6 - clamp(speed / max) * (GUSTS_H - 14);
   const label = hasGusts ? 'Gusts in each forecast' : 'Wind on launch in each forecast, without gusts';
   const speeds = told.map(({ assessments }) => assessments.map(speedOf));
   const edge = (pick: (...values: number[]) => number) =>
@@ -123,7 +123,7 @@ function gustChart(w: number, told: readonly Told[]): string {
     const speed = speedOf(assessment);
     if (speed === null) return 'unknown';
     const verdict = hasGusts ? windVerdict(limitsNow(), 0, speed) : windVerdict(limitsNow(), speed);
-    return warns(verdict) ? verdict : 'ok';
+    return isWarning(verdict) ? verdict : 'ok';
   };
   return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, say, verdictOf) });
 }

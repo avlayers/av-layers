@@ -2,11 +2,11 @@
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clipShape, group, rect } from '../../svg.ts';
-import { sink, veil, wave } from './aloft.ts';
+import { highCloud, sink, wave } from './aloft.ts';
 import { arrivals } from './arrivals.ts';
 import { cumulus, decks, storms, towers } from './clouds.ts';
 import { gaps } from './gaps.ts';
-import { haze, lids } from './lids.ts';
+import { haze, inversions } from './inversions.ts';
 import { climbs, lift } from './lift.ts';
 import { light } from './light.ts';
 import { paperOf, type Frame, type Paper } from './paper.ts';
@@ -19,14 +19,14 @@ export { paintWind } from './wind.ts';
 /** From the back to the front. */
 const LAYERS: readonly ((paper: Paper) => string)[] = [
   light,
-  veil,
+  highCloud,
   wave,
   sink,
   lift,
   strong,
   valleyWind,
   haze,
-  lids,
+  inversions,
   climbs,
   arrivals,
   decks,

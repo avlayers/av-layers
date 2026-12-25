@@ -10,7 +10,7 @@ export type ReadHeights = (picture: Blob) => Promise<Int16Array | null>;
 export const TILE = 512;
 const COARSEST = 2;
 const FINEST = 12;
-const MOST_TILES = 20;
+const MAX_TILES = 20;
 const KEPT_TILES = 48;
 const KEPT_RELIEFS = 10;
 const SEA = new Int16Array(TILE * TILE);
@@ -42,7 +42,7 @@ export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
       x1: Math.floor((x1 + pixel) / size),
       y1: row(y1 + pixel)
     };
-    if (zoom <= COARSEST || (tiles.x1 - tiles.x0 + 1) * (tiles.y1 - tiles.y0 + 1) <= MOST_TILES) return tiles;
+    if (zoom <= COARSEST || (tiles.x1 - tiles.x0 + 1) * (tiles.y1 - tiles.y0 + 1) <= MAX_TILES) return tiles;
   }
 }
 
@@ -109,7 +109,7 @@ export function createGround(
   };
   /** A tile that does not exist is cut out of the next coarser one. */
   const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
-    const options = { most: KEPT_TILES, aside: true };
+    const options = { max: KEPT_TILES, aside: true };
     const own = requests.ask('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), options);
     if (valueOf(own) !== NONE) return own;
     if (z <= COARSEST) return ready(SEA);

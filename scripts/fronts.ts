@@ -1,9 +1,9 @@
 /**
- * Both front ends in one site (docs/swap.md). `FRONT` answers at the site's address, the other one beside it under its own name; links, what the
- * phone remembers, launches, airspace and icons are the same files for both. The word below is the swap. Setting it back undoes it.
+ * Joins v1 (apps/preview) and v2 (apps/web) into one site (docs/swap.md). `FRONT` is served at `/` and the other one at `/v1/` or `/v2/`. Launches,
+ * airspace, icons and `_headers` are shared.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,32 +14,32 @@ export const FRONT = 'v1' as Front;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = join(ROOT, 'apps/preview/dist');
 const WEB = join(ROOT, 'apps/web/dist');
-const has = (file: string): Promise<boolean> =>
+const exists = (file: string): Promise<boolean> =>
   readFile(file).then(
     () => true,
     () => false
   );
 
-/** Every file a page can come to. Their names are hashes, so a file loads what its text names. @internal */
-export async function reach(site: string, page: string): Promise<ReadonlySet<string>> {
-  const all = (await readdir(join(site, 'assets'))).filter(name => !name.endsWith('.map'));
-  const out = new Set<string>();
-  const open = [page];
-  for (let file = open.pop(); file !== undefined; file = open.pop()) {
+/** All files in `assets` that a page can load. Their names contain hashes, so a file loads those that its text contains. @internal */
+export async function assetsOf(site: string, page: string): Promise<ReadonlySet<string>> {
+  const names = (await readdir(join(site, 'assets'))).filter(name => !name.endsWith('.map'));
+  const found = new Set<string>();
+  const unread = [page];
+  for (let file = unread.pop(); file !== undefined; file = unread.pop()) {
     const text = await readFile(join(site, file), 'utf8');
-    for (const name of all)
-      if (!out.has(`assets/${name}`) && text.includes(name)) {
-        out.add(`assets/${name}`);
-        open.push(`assets/${name}`);
+    for (const name of names)
+      if (!found.has(`assets/${name}`) && text.includes(name)) {
+        found.add(`assets/${name}`);
+        unread.push(`assets/${name}`);
       }
   }
-  return out;
+  return found;
 }
 
-/** Installed from `/v2/`, v2 is an app of its own. The shared manifest opens whatever is at `/`. */
-const OWN_ICON = { id: '/v2/', name: 'Windmark v2', short_name: 'Windmark v2', start_url: '/v2/', scope: '/v2/' };
-/** The page of v2 for `/v2/`: with its own manifest, and with the address where v1 is. */
-function besideV1(page: string, front: Front): string {
+/** Installed from `/v2/`, v2 is a separate app. The shared manifest is for the app at `/`. */
+const V2_MANIFEST = { id: '/v2/', name: 'Windmark v2', short_name: 'Windmark v2', start_url: '/v2/', scope: '/v2/' };
+/** The page for `/v2/`, with its own manifest and the address of v1. */
+function pageForV2(page: string, front: Front): string {
   const swap = (from: string, to: string): void => {
     if (!page.includes(from)) throw new Error(`The page of v2 has no ${from}`);
     page = page.replace(from, to);
@@ -50,38 +50,37 @@ function besideV1(page: string, front: Front): string {
 }
 
 interface Joining {
-  /** Builds v2; what it throws only stops the site while v2 is in front. */
+  /** Builds v2. */
   readonly buildWeb: () => Promise<unknown>;
-  /** Writes the service worker for the page now in front. */
+  /** Writes the service worker for the pages at `/` and `/launches`. */
   readonly buildWorker?: (files: ReadonlySet<string>) => Promise<void>;
   readonly front?: Front;
   readonly site?: string;
   readonly web?: string;
 }
-/** Copies the hashed files of v2 beside those of v1. */
 async function copyAssets(web: string, site: string): Promise<void> {
   await mkdir(join(site, 'assets'), { recursive: true });
   for (const name of await readdir(join(web, 'assets'))) {
     const from = join(web, 'assets', name);
     const to = join(site, 'assets', name);
-    if ((await has(to)) && !(await readFile(to)).equals(await readFile(from)))
+    if ((await exists(to)) && !(await readFile(to)).equals(await readFile(from)))
       throw new Error(`Both front ends have a file ${name}`);
     await copyFile(from, to);
   }
 }
-/** v2 keeps this address after the swap, for links and icons from the time before it. */
+/** `/v2/` stays after the swap, for earlier links and installed apps. */
 async function writeV2(web: string, site: string, front: Front): Promise<void> {
-  const page = besideV1(await readFile(join(web, 'index.html'), 'utf8'), front);
+  const page = pageForV2(await readFile(join(web, 'index.html'), 'utf8'), front);
   const shared = JSON.parse(await readFile(join(site, 'manifest.webmanifest'), 'utf8')) as object;
   await mkdir(join(site, 'v2'), { recursive: true });
   await writeFile(join(site, 'v2/index.html'), page);
-  await writeFile(join(site, 'v2/manifest.webmanifest'), JSON.stringify({ ...shared, ...OWN_ICON }));
+  await writeFile(join(site, 'v2/manifest.webmanifest'), JSON.stringify({ ...shared, ...V2_MANIFEST }));
 }
-/** What is at `/v2/` in a deploy without v2: the way to v1, for whoever has a link or an icon. */
-const NO_V2 =
-  '<!doctype html><meta charset="utf-8"><title>Windmark</title><meta http-equiv="refresh" content="0;url=/"><a href="/">Windmark</a>\n';
+/** Sends links to an app that is not in this deploy to `/`. Cloudflare Pages keeps the query, so they open the same view. */
+const redirectToFront = (site: string, missing: Front): Promise<void> =>
+  appendFile(join(site, '_redirects'), `/${missing}/ / 302\n`);
 
-/** Puts v2 into the built site of v1, and answers whether it is there. With v1 in front not one byte of its files changes, whatever v2 does. */
+/** Adds v2 to the built site of v1. With v1 in front an error in v2 leaves v2 out, and the result is false. */
 export async function joinFronts({
   buildWeb,
   buildWorker = workerFor(SITE),
@@ -89,23 +88,24 @@ export async function joinFronts({
   site = SITE,
   web = WEB
 }: Joining): Promise<boolean> {
+  if (await exists(join(site, 'v1/index.html'))) throw new Error('v1 has moved already: build it again first');
+  if (front === 'v1') await redirectToFront(site, 'v1');
   try {
     await buildWeb();
     await copyAssets(web, site);
     await writeV2(web, site, front);
   } catch (error) {
     if (front === 'v2') throw error;
-    console.warn(`::warning title=This deploy has no v2::${(error as Error).message}`);
+    console.warn(`::warning title=Deploy without v2::${(error as Error).message}`);
     await rm(join(site, 'v2'), { recursive: true, force: true });
-    await mkdir(join(site, 'v2'), { recursive: true });
-    await writeFile(join(site, 'v2/index.html'), NO_V2);
+    await redirectToFront(site, 'v2');
     return false;
   }
   if (front === 'v1') return true;
   await mkdir(join(site, 'v1'), { recursive: true });
   await rename(join(site, 'index.html'), join(site, 'v1/index.html'));
   await copyFile(join(web, 'index.html'), join(site, 'index.html'));
-  await buildWorker(new Set([...(await reach(site, 'index.html')), ...(await reach(site, 'launches.html'))]));
+  await buildWorker(new Set([...(await assetsOf(site, 'index.html')), ...(await assetsOf(site, 'launches.html'))]));
   return true;
 }
 const workerFor =
@@ -119,17 +119,19 @@ const workerFor =
     );
   };
 
-/** `pnpm fronts [v1|v2]`: builds v2 and joins it to the v1 already built. A deploy runs it without a word; `pnpm build:site v2` shows the swap at home. */
+/** `pnpm fronts [v1|v2]`: builds v2 and joins it with the built v1. The default is `FRONT`; `pnpm build:site v2` tests the swap locally. */
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [front = FRONT] = process.argv.slice(2);
-  if (front !== 'v1' && front !== 'v2') throw new Error('Say v1 or v2');
+  if (front !== 'v1' && front !== 'v2') throw new Error('Usage: pnpm fronts [v1|v2]');
   const isJoined = await joinFronts({
     front,
     buildWeb: async () => {
       if (spawnSync('pnpm', ['--filter', '@av/web', 'build'], { cwd: ROOT, stdio: 'inherit' }).status)
-        throw new Error('v2 did not build');
+        throw new Error('The build of v2 failed');
     }
   });
   const other = front === 'v1' ? 'v2' : 'v1';
-  console.log(isJoined ? `${front} is at /, ${other} at /${other}/` : `${front} is at /, alone`);
+  console.log(isJoined ? `${front} at /, ${other} at /${other}/` : 'v1 at /, without v2');
+  // deploy.yml opens an issue for it.
+  if (!isJoined && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'v2_missing=true\n');
 }

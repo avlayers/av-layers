@@ -3,7 +3,7 @@ import type { LatLon } from '@av/pilot';
 import { clockAt, type Clock } from '../clock.ts';
 
 const MINUTE_MS = 60_000;
-const MOST_PLACES = 500;
+const MAX_PLACES = 500;
 type ZoneOf = (lat: number, lon: number) => string;
 
 export class Clocks {
@@ -32,7 +32,7 @@ export class Clocks {
     if (!this.zoneOf) return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const place = `${lat.toFixed(2)},${lon.toFixed(2)}`;
     const zone = this.zones.get(place) ?? this.zoneOf(lat, lon);
-    if (this.zones.size > MOST_PLACES) this.zones.clear();
+    if (this.zones.size > MAX_PLACES) this.zones.clear();
     this.zones.set(place, zone);
     return zone;
   }

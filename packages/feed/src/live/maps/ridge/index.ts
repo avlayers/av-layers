@@ -7,7 +7,7 @@ import {
   STABLE_STRONG,
   STABLE_UNKNOWN
 } from '@av/contracts/wind-data';
-import { isDark, latLon, MOST, type Box } from '@av/pilot';
+import { HARD_LIMITS, isDark, latLon, type Box } from '@av/pilot';
 import type { Choice, Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
 import { nativeGrid } from '../../cells.ts';
@@ -21,7 +21,7 @@ import type { Face } from './tile.ts';
 /** The slopes are calculated for the wind 50 m above the ground, interpolated on a logarithmic scale between 10 m and 100 m. */
 const AT_50M = Math.log(5) / Math.log(10);
 /** Least height of a hill with ridge lift, m. */
-const LEAST_RELIEF = 30;
+const MIN_RELIEF = 30;
 /** Updraft per m/s of wind. Below the first value it is noise. Above the second one the flow separates and the lift is not known. */
 const GENTLE = 0.18;
 const CLIFF = 0.85;
@@ -45,9 +45,9 @@ interface SlopeAir {
 /** Climb rate of a glider at a slope, m/s: 0 if there is no lift, null if it is not known. @internal */
 export function climbOn(face: Face, { wind, gust, stability }: SlopeAir): number | null {
   const speed = Math.hypot(...wind);
-  if (face.relief < LEAST_RELIEF || speed >= MOST.wind) return 0;
+  if (face.relief < MIN_RELIEF || speed >= HARD_LIMITS.wind) return 0;
   if (gust === null) return null;
-  if (gust >= MOST.gust || speed <= HELD_DOWN[stability]!) return 0;
+  if (gust >= HARD_LIMITS.gust || speed <= HELD_DOWN[stability]!) return 0;
   if (Math.hypot(face.east, face.north) > CLIFF) return null;
   const rise = wind[0] * face.east + wind[1] * face.north;
   return rise <= GENTLE * speed ? 0 : Math.max(0, rise * Math.exp(-face.steep) - SINK);
@@ -98,7 +98,7 @@ export function ridgeAt(
     about: frame.name,
     view,
     load: (signal, hold) => loadAir(maps, seen.value, signal, hold),
-    most: 6,
+    max: 6,
     again: () => ridgeAt(maps, facesOver, ms, box, choice)
   });
   if (faces.state !== 'ready' || air.state !== 'ready') return missing(faces, air)!;

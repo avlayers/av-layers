@@ -6,7 +6,7 @@ import { path } from '../svg.ts';
 /** Between the drops of a streak, px. */
 const PITCH = 11;
 interface Fall {
-  readonly kind: 'rain' | 'snow' | 'sleet' | 'glaze';
+  readonly kind: 'rain' | 'snow' | 'sleet' | 'freezing-rain';
   /** mm/h */
   readonly rate: number;
   /** Height on the paper where flakes turn to drops, or null. */
@@ -19,7 +19,7 @@ interface Fall {
 /** Above this height on the paper everything falls as flakes. */
 function snowLine({ kind, melt }: Fall): number {
   if (kind === 'snow') return Infinity;
-  return kind === 'glaze' ? -Infinity : (melt ?? -Infinity);
+  return kind === 'freezing-rain' ? -Infinity : (melt ?? -Infinity);
 }
 /** mm/h */
 const LIGHT = 0.5;
@@ -45,7 +45,7 @@ export function fall(x0: number, x1: number, y0: number, y1: number, look: Fall)
     }
   const on = look.dark ? 'dark' : null;
   const isHard = look.rate >= RULES.rainHard;
-  const rain = drops && path('rain', drops, { hard: isHard, freezing: look.kind === 'glaze', look: on });
+  const rain = drops && path('rain', drops, { hard: isHard, freezing: look.kind === 'freezing-rain', look: on });
   return rain + (flakes && path('snow', flakes, { look: on }));
 }
 

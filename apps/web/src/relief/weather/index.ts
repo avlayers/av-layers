@@ -20,7 +20,7 @@ export interface Weather {
   /** Thunderclouds with a bolt. */
   readonly bolts: readonly Puff[];
 }
-const MOST_BOLTS = 9;
+const MAX_BOLTS = 9;
 /** A field of the map over the area of the view, at a full hour. */
 export const fieldOver = (world: World, id: FieldId, t: number) =>
   valueOf(feed().field(id, msOf(wholeHour(t)), world.box(FINE), chosen()));
@@ -49,10 +49,10 @@ export function weatherFrom(world: World, t: number, sources: Sources, { hasLine
   const { hour = null, tops, bases, storms } = sources;
   const air = hour && read(hour);
   const liftTop = air?.lift?.top ?? 0;
-  const baseAt = (at: Pos): number | null => bases?.at(...at) ?? air?.heap?.lo ?? null;
+  const baseAt = (at: Pos): number | null => bases?.at(...at) ?? air?.thermalCloud?.lo ?? null;
   const heights: Moment['heights'] = (x, y) => {
     const base = baseAt([x, y]);
-    return [Math.min(tops?.at(x, y) ?? liftTop, base ?? Infinity), base ?? 0, air?.freeze ?? 0];
+    return [Math.min(tops?.at(x, y) ?? liftTop, base ?? Infinity), base ?? 0, air?.freezingLevel ?? 0];
   };
   const sky = {
     air,
@@ -66,6 +66,6 @@ export function weatherFrom(world: World, t: number, sources: Sources, { hasLine
     air,
     moment: momentOf({ place: latLon(world.middle), t, hour, air, heights, hasLines }),
     puffs: isShown ? [...towers, ...puffsOver(world, sky)] : [],
-    bolts: towers.slice(0, MOST_BOLTS)
+    bolts: towers.slice(0, MAX_BOLTS)
   };
 }

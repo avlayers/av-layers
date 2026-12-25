@@ -6,8 +6,8 @@ import { mapReading, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 import type { LoadSites } from './squares.ts';
 
-const MOST = 24;
-const MOST_TOWNS = 6;
+const MAX = 24;
+const MAX_TOWNS = 6;
 const foundFrom = (kind: Found['kind'], { name, region, lat, lon }: Site): Found => ({
   kind,
   name,
@@ -31,9 +31,9 @@ export function createFind(requests: RequestCache, load: LoadSites) {
           .map(({ site }) => site);
       const match = matchSites(sites, places, text, { priority: far });
       const launches = match ? match.ranked.flatMap(nearest) : nearest(sites);
-      const towns = match?.towns.slice(0, MOST_TOWNS) ?? [];
+      const towns = match?.towns.slice(0, MAX_TOWNS) ?? [];
       return [
-        ...launches.slice(0, MOST - towns.length).map(site => foundFrom('launch', site)),
+        ...launches.slice(0, MAX - towns.length).map(site => foundFrom('launch', site)),
         ...towns.map(({ place }) => foundFrom('town', place))
       ];
     });

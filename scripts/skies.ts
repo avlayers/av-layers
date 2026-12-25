@@ -15,7 +15,7 @@ export const SKIES = new URL('../apps/web/src/guide/skies/skies.json', import.me
 const HOUR_MS = 3_600_000;
 /** Rare cases have no place of their own; shorter ones are only for the tests. */
 const ANYWHERE = { lat: 47.2, lon: 11.4 };
-const LEAST_HOURS = 4;
+const MIN_HOURS = 4;
 
 type Example = Omit<Sky, 'at' | 'hours'> & { readonly hours: Parameters<typeof packHour>[0][] };
 function examples(): readonly Example[] {
@@ -26,7 +26,7 @@ function examples(): readonly Example[] {
     return { id, name: titles.get(id)!, real: real.has(id), ...place, hours: [...hours] };
   });
   const rare = Object.entries(EDGES)
-    .filter(([, [, hours]]) => hours.length >= LEAST_HOURS)
+    .filter(([, [, hours]]) => hours.length >= MIN_HOURS)
     .map(([id, [name, hours]]) => ({ id, name, real: false, ...ANYWHERE, hours: [...hours] }));
   return [...days, ...rare];
 }

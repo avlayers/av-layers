@@ -20,7 +20,7 @@ interface Day {
   readonly night: number;
   readonly dry: number;
   /** An inversion: its height, m, and the increase in temperature, °C. */
-  readonly lid: readonly [height: number, warmer: number] | null;
+  readonly inversion: readonly [height: number, warmer: number] | null;
   /** Lee waves and subsidence, m/s. */
   readonly wave: number;
   readonly sink: number;
@@ -28,7 +28,7 @@ interface Day {
   readonly cape: number;
   readonly sight: number;
 }
-const PLAIN = { lid: null, wave: 0, sink: 0 } as const;
+const PLAIN = { inversion: null, wave: 0, sink: 0 } as const;
 // prettier-ignore
 const DAYS: readonly Day[] = [
   /* yesterday: a day with a shower */
@@ -36,17 +36,17 @@ const DAYS: readonly Day[] = [
   /* low cloud in the morning, then thermals */
   { ...PLAIN, heat: 0.74, top: [2800, 1950], base: [2750, 2050], cumulus: 0.3, high: 0.15, valley: 1, warm: 19, night: 4, dry: 5, cape: 320, sight: 45 },
   /* foehn */
-  { heat: 0.32, top: [2300, 1700], base: [4300, 3900], cumulus: 0.12, high: 0.75, valley: 0.1, warm: 23, night: 1, dry: 14, lid: [2600, 1.2], wave: 1.7, sink: 0, cape: 260, sight: 65 },
+  { heat: 0.32, top: [2300, 1700], base: [4300, 3900], cumulus: 0.12, high: 0.75, valley: 0.1, warm: 23, night: 1, dry: 14, inversion: [2600, 1.2], wave: 1.7, sink: 0, cape: 260, sight: 65 },
   /* the best day */
-  { ...PLAIN, heat: 1, top: [3450, 2500], base: [3300, 2550], cumulus: 0.2, high: 0.1, valley: 1.08, warm: 22, night: 5, dry: 16, lid: [3700, 2.4], cape: 480, sight: 60 },
+  { ...PLAIN, heat: 1, top: [3450, 2500], base: [3300, 2550], cumulus: 0.2, high: 0.1, valley: 1.08, warm: 22, night: 5, dry: 16, inversion: [3700, 2.4], cape: 480, sight: 60 },
   /* good until the thunderstorms */
   { ...PLAIN, heat: 0.88, top: [3100, 2300], base: [2700, 2100], cumulus: 0.4, high: 0.45, valley: 0.85, warm: 23, night: 3, dry: 3, cape: 1850, sight: 34 },
   /* rain */
   { ...PLAIN, heat: 0.06, top: [1500, 1150], base: [1350, 1150], cumulus: 1, high: 1, valley: 0.05, warm: 11, night: 0, dry: 9, cape: 150, sight: 12 },
   /* wind behind the front, below an inversion */
-  { heat: 0.4, top: [2250, 1700], base: [2450, 1950], cumulus: 0.5, high: 0.35, valley: 0.45, warm: 15, night: 2, dry: 15, lid: [2450, 3.2], wave: 0, sink: 0.5, cape: 200, sight: 38 },
+  { heat: 0.4, top: [2250, 1700], base: [2450, 1950], cumulus: 0.5, high: 0.35, valley: 0.45, warm: 15, night: 2, dry: 15, inversion: [2450, 3.2], wave: 0, sink: 0.5, cape: 200, sight: 38 },
   /* calm */
-  { ...PLAIN, heat: 0.68, top: [2750, 2000], base: [2700, 2050], cumulus: 0.3, high: 0.2, valley: 0.85, warm: 18, night: 6, dry: 10, lid: [3100, 1.4], cape: 260, sight: 50 }
+  { ...PLAIN, heat: 0.68, top: [2750, 2000], base: [2700, 2050], cumulus: 0.3, high: 0.2, valley: 0.85, warm: 18, night: 6, dry: 10, inversion: [3100, 1.4], cape: 260, sight: 50 }
 ];
 export const dayAt = (t: number): Day => DAYS[clamp(dayOf(t) + 1, 0, DAYS.length - 1)]!;
 

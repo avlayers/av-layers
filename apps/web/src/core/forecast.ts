@@ -1,6 +1,6 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
 import { known, valueOf, type Choice, type Landing, type Reading, type Run, type Week } from '@av/feed';
-import { latLon, windOnLanding, type Blow, type LatLon, type Spot } from '@av/pilot';
+import { latLon, windOnLanding, type LatLon, type Spot, type Wind } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
@@ -21,10 +21,10 @@ export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run 
 
 export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
 /** Wind at the landing field of a launch; undefined without a known landing field. */
-export function landingWindAtMs(spot: Spot, ms: number, choice: Choice = chosen()): Blow | null | undefined {
+export function landingWindAtMs(spot: Spot, ms: number, choice: Choice = chosen()): Wind | null | undefined {
   const landing = valueOf(landingAt(spot));
   if (!landing) return undefined;
   const hour = hourAtMs(latLon(landing.at), ms, choice);
   return hour ? windOnLanding(hour, landing.alt) : null;
 }
-export const landingWind = (spot: Spot, t: number): Blow | null | undefined => landingWindAtMs(spot, fullHour(t));
+export const landingWind = (spot: Spot, t: number): Wind | null | undefined => landingWindAtMs(spot, fullHour(t));

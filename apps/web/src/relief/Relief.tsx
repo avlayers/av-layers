@@ -25,7 +25,7 @@ import { Words } from './words/Words.tsx';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */
 const UNDER = 14;
-const LEAST = 120;
+const MIN = 120;
 /** The view is made on first use. `labels` is the element for the labels. */
 let view: ReliefView | null = null;
 let labels: HTMLElement | null = null;
@@ -37,7 +37,7 @@ function sizeNow(): { readonly w: number; readonly h: number } {
   const map = labels?.parentElement;
   if (isWide()) return { w: map?.clientWidth ?? frame.w, h: map?.clientHeight ?? frame.h };
   const [below, beside] = covered();
-  return { w: frame.w - beside, h: Math.max(LEAST, frame.h - (S.tall ? barHeight() : below) + UNDER) };
+  return { w: frame.w - beside, h: Math.max(MIN, frame.h - (S.tall ? barHeight() : below) + UNDER) };
 }
 /** The marks of the map below the 3D view cannot be focused. */
 function coverMarks(is: boolean): void {
@@ -59,7 +59,7 @@ const makeView = (): ReliefView =>
         isCovered: S.full !== null || S.tall,
         words(kit, marks, { bolts }) {
           if (!labels) return;
-          const words = { kit, marks, blocked: blocked(), landing: landingNow(), rider: view?.riding ?? null };
+          const words = { kit, marks, blocked: blocked(), landing: landingNow(), rider: view?.flightPosition ?? null };
           renderInto(<Words {...words} towers={bolts} />, labels);
         }
       });
@@ -73,9 +73,9 @@ const makeView = (): ReliefView =>
       if (ground.state === 'ready') return ground.value;
       return ground.state === 'loading' ? 'coming' : 'lost';
     },
-    lost: () => giveUp('The 3D view did not load'),
+    failed: () => giveUp('The 3D view did not load'),
     tap: ([x, y]) => act(`here:${x},${y}`),
-    live: coverMarks,
+    setLive: coverMarks,
     drawn: north => turnNeedle?.(Math.round(north))
   });
 function Relief() {
@@ -152,13 +152,13 @@ function ride(): void {
   const start = S.t;
   const hours = routeHours();
   const { ms, km } = hours ? ROUTE_RIDE : GLIDE_RIDE;
-  view.ride(
+  view.followPath(
     line.map(({ at: [x, y], z }) => [x, y, z] as const),
     ms,
     km,
     share => {
       const t = start + hours * share;
-      if (S.t !== start) view?.stopRide();
+      if (S.t !== start) view?.stopFollowing();
       else if (hours && dayOf(t) === dayOf(start) && hourOf(t) <= LAST_HOUR) showTime(t);
     },
     () => showTime(null)
@@ -176,7 +176,7 @@ define({
     view?.face(landing ? bearing(spot.at, landing) : (spot.faces ?? 180));
   },
   north: () => view?.north(),
-  ride: () => (view?.riding ? view.stopRide() : ride()),
+  ride: () => (view?.flightPosition ? view.stopFollowing() : ride()),
   /** For a mark without a command. */
   none() {}
 });

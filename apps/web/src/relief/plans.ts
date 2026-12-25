@@ -31,8 +31,8 @@ const GRAZES = 20;
 function glideLine(): readonly FlightPoint[] {
   const line = glide()?.glideNow()?.line;
   if (!line) return [];
-  const { steps, hit } = line;
-  return steps.filter(({ z, ground, metres }) => z > ground - GRAZES && (!hit || metres <= hit.metres));
+  const { steps, contact } = line;
+  return steps.filter(({ z, ground, metres }) => z > ground - GRAZES && (!contact || metres <= contact.metres));
 }
 function routeLine(): readonly FlightPoint[] {
   const parts = route();

@@ -15,7 +15,7 @@ export function glideShot(): Shot | null {
   if (!now?.line) return null;
   const { line, start, map, zones, verdict, soft } = now;
   const { altitude, distance, wind, units } = format();
-  const title = line.ok && line.arrive >= 0 ? `Arrives ${altitude(line.arrive)} up` : 'Too low';
+  const title = line.ok && line.arrivalHeight >= 0 ? `Arrives ${altitude(line.arrivalHeight)} up` : 'Too low';
   const why = whyOf(now);
   const reason = why && why !== title ? `${why}. ` : '';
   const where = `${reason}${start.spot?.name || 'Glide'}, ${distance(line.metres)}, ${stamp(S.t)}`;

@@ -3,8 +3,8 @@ import { Limiter } from './limiter.ts';
 
 const STAY = new AbortController().signal;
 /** Logs the order in which loads start. */
-function queue(most: number) {
-  const turns = new Limiter(most);
+function queue(max: number) {
+  const turns = new Limiter(max);
   const got: string[] = [];
   const backs = new Map<string, () => void>();
   return {

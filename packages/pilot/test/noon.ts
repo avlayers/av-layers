@@ -11,7 +11,7 @@ export const GROUND = 1000;
 const HEIGHTS = [1100, 1300, 1500, 1700, 1900, 2100, 2450, 2800, 3300, 4000, 5000, 6000, 7000];
 export const QUIET: Risks = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false };
 /** No airspace unless a test adds some. */
-export const CLEAR: Around = { shut: null };
+export const CLEAR: Around = { airspace: null };
 
 export const slope = (change: Partial<Spot> = {}): Spot => ({
   id: 'x',

@@ -1,5 +1,5 @@
 /** Smooth random fields that are the same in every run, for clouds, showers and small differences between places. */
-import { chance, mix } from '@av/sky/math';
+import { cellRandom, mix } from '@av/sky/math';
 
 const eased = (share: number): number => share * share * (3 - 2 * share);
 const patch = (x: number, y: number, seed: number): number => {
@@ -8,8 +8,8 @@ const patch = (x: number, y: number, seed: number): number => {
   const u = eased(x - i);
   const v = eased(y - j);
   return mix(
-    mix(chance(i, j, seed), chance(i + 1, j, seed), u),
-    mix(chance(i, j + 1, seed), chance(i + 1, j + 1, seed), u),
+    mix(cellRandom(i, j, seed), cellRandom(i + 1, j, seed), u),
+    mix(cellRandom(i, j + 1, seed), cellRandom(i + 1, j + 1, seed), u),
     v
   );
 };

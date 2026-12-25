@@ -2,7 +2,7 @@
 import { solarPosition } from '@av/solar';
 import type { TypeSize } from '@av/tokens';
 import type { Place } from '../../hour.ts';
-import { clamp, turn } from '../../math.ts';
+import { angleBetween, clamp } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { isStormy, RULES } from '../../rules.ts';
 import { plate, plateWidth } from '../../shapes/index.ts';
@@ -45,12 +45,12 @@ interface LaunchWind {
   readonly own: { readonly speed: number; readonly from: number } | null;
   readonly speed: number;
   /** It blows onto the slope. */
-  readonly onto: boolean;
-  readonly said: string;
-  readonly gusts: string;
-  readonly wide: number;
+  readonly isUphill: boolean;
+  readonly speedText: string;
+  readonly gustText: string;
+  readonly width: number;
   /** Length of the arrow, px. */
-  readonly reach: number;
+  readonly arrowLength: number;
 }
 export interface Light {
   readonly storm: boolean;
@@ -92,29 +92,29 @@ function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFra
   const own = launchWind ?? (hour.u === null || hour.v === null ? null : windAt(hour, place.launch));
   const strength = own?.speed ?? 0;
   const given = launchWind ? launchWind.gust : hour.gust;
-  const said = speed(strength);
+  const speedText = speed(strength);
   const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
-  const gusts = given === null ? '?' : gustsOf(Math.max(given, strength));
+  const gustText = given === null ? '?' : gustsOf(Math.max(given, strength));
   return {
     own,
     speed: strength,
-    onto: own && place.faces !== null ? turn(own.from, place.faces) < 90 : true,
-    said,
-    gusts,
-    wide: plateWidth(said, { size: 'xl', small: gusts }),
-    reach: clamp(20 + strength * 3.6, 24, 48)
+    isUphill: own && place.faces !== null ? angleBetween(own.from, place.faces) < 90 : true,
+    speedText,
+    gustText,
+    width: plateWidth(speedText, { size: 'xl', small: gustText }),
+    arrowLength: clamp(20 + strength * 3.6, 24, 48)
   };
 }
 
 /** A cloud base this little above a launch hides it, m. */
 const FRAYED = 25;
 /** Layers that reach into the picture. Cumulus with their base below launch surround it like one. */
-function layersOf({ decks, cumulus, heap }: Air, { launch }: Place, geo: NowGeo): readonly Layer[] {
+function layersOf({ decks, cumulus, thermalCloud }: Air, { launch }: Place, geo: NowGeo): readonly Layer[] {
   const layers = decks.flatMap(({ lo, hi, cover, level }) =>
     level !== 'high' && hi > geo.lo ? [{ lo, hi, cover, level }] : []
   );
   if (cumulus === null || launch <= cumulus - FRAYED) return layers;
-  return [{ lo: cumulus, hi: Math.max(heap?.hi ?? 0, launch + 150), cover: 1, level: 'low' }, ...layers];
+  return [{ lo: cumulus, hi: Math.max(thermalCloud?.hi ?? 0, launch + 150), cover: 1, level: 'low' }, ...layers];
 }
 export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
   const geo = nowGeo(place, air, frame.w, frame.h);

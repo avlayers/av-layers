@@ -1,6 +1,6 @@
 /** The coloured head of a pane with the verdict, the name and the actions, and the head of a full page. */
 import type { ComponentChildren } from 'preact';
-import { REASONS, sayCall, VERDICTS, warns, type Settled } from '@av/pilot';
+import { callText, isWarning, REASONS, VERDICTS, type Settled } from '@av/pilot';
 import { rises } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
@@ -31,8 +31,8 @@ interface HeadProps {
 export const judged = (said: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'say'> => ({
   tone: markOf(said),
   soft: said.soft,
-  sign: warns(said.verdict) && said.reason ? REASONS[said.reason].icon : null,
-  say: sayCall(said)
+  sign: isWarning(said.verdict) && said.reason ? REASONS[said.reason].icon : null,
+  say: callText(said)
 });
 
 /** Narrower panes have room for fewer letters, px. */

@@ -1,17 +1,18 @@
 # `@av/ui`
 
-Buttons, marks, blank spots and the movement of a pane.
+Buttons, icons, marks and the movement of a pane.
 
 ```tsx
-import { Blank, Fab, Mark, Svg } from '@av/ui';
+import { Blank, Fab, Mark } from '@av/ui';
 
 <Fab act="layers" icon="layers" label="Layers" />
 <Mark kind="ok" soft />
-<Blank icon="flag" label="Landings are not served yet" />
+<Blank icon="flag" label="Landings not available" />
 ```
 
-- [controls.tsx](src/controls.tsx): components. `act` names a command of the
-  app, `label` is read aloud and shown to a finger that waits.
-- [signs.ts](src/signs.ts): the same signs as SVG text, for drawings.
-- [pane.ts](src/pane.ts): stops, stretch and spring of a sheet under a thumb.
-- [svg.tsx](src/svg.tsx): the one place that writes HTML.
+- [controls.tsx](src/controls.tsx): components. `act` is a command of the app.
+  `label` is for screen readers and appears after a long press.
+- [signs.ts](src/signs.ts): icons and marks as SVG text, for drawings.
+- [pane.ts](src/pane.ts): stops, resistance and spring of a pane.
+- [svg.tsx](src/svg.tsx): puts SVG text on the page. The only place that sets HTML.
+- [styles/](src/styles): the stylesheets of the components.

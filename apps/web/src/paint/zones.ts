@@ -1,6 +1,6 @@
 /** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
-import { binds, isUnder, roomOver, type Pos } from '@av/pilot';
+import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
 import { path, widthOf, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
@@ -8,7 +8,7 @@ import { format } from '../core/format.ts';
 /** Class and heights of a zone: `D 0–2,900` from the ground up, `D 2,900` for its floor. */
 export const zoneWords = (
   { cls }: Pick<Airspace, 'cls'>,
-  [low, high]: ReturnType<typeof roomOver>,
+  [low, high]: ReturnType<typeof limitsOver>,
   isOnGround: boolean,
   height = format().height
 ): string => (cls ? `${cls} ` : '') + (isOnGround ? `0–${height(high)}` : height(low));
@@ -55,7 +55,7 @@ interface Band {
 /** An edge given above the ground follows it, every other one is level. */
 export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band {
   const edge = (which: 0 | 1, places: Piece): readonly Point[] =>
-    places.map(({ metres, ground }) => [x(metres), clamp(y(roomOver(zone, ground)[which]), 0, h)]);
+    places.map(({ metres, ground }) => [x(metres), clamp(y(limitsOver(zone, ground)[which]), 0, h)]);
   const ends = [piece[0]!, piece.at(-1)!];
   const top = edge(1, zone.ceiling.overGround ? piece : ends);
   const low = edge(0, zone.floor.overGround ? piece : ends);
@@ -72,18 +72,18 @@ export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band
 }
 
 /** Smaller bands are not drawn, and lower ones have no text, px. */
-const LEAST = 3;
+const MIN = 3;
 const TEXT_HIGH = 17;
 /** The name of a zone above the middle of a piece, and its width, px. */
 function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
   const { ground } = middleOf(piece);
-  const room = roomOver(zone, ground);
+  const room = limitsOver(zone, ground);
   const text = zoneWords(zone, room, room[0] <= ground).replaceAll(',', '');
   return { text, wide: widthOf(text, 'xs') + 6 };
 }
 function band(zone: Airspace, piece: Piece, paper: Paper): string {
   const { d, left, wide, top, low } = bandOver(zone, piece, paper);
-  if (low - top < LEAST || wide < LEAST) return '';
+  if (low - top < MIN || wide < MIN) return '';
   const label = labelOver(zone, piece);
   const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
   const hasRoom = wide > label.wide && low - top > TEXT_HIGH;
@@ -95,6 +95,6 @@ function band(zone: Airspace, piece: Piece, paper: Paper): string {
 /** Airspace that matters along a line, at its real heights. */
 export const airspaceAlong = (line: readonly Along[], zones: readonly Airspace[], paper: Paper): string =>
   zones
-    .filter(binds)
+    .filter(isRestrictive)
     .flatMap(zone => piecesIn(zone, line).map(piece => band(zone, piece, paper)))
     .join('');

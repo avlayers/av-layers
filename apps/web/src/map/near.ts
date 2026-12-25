@@ -1,7 +1,7 @@
 /** Name of a place on the map: its summit, else the nearest village, else its coordinates. */
 import type { Name } from '@av/map';
 import { distance, latLon, type Pos } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { mapStage } from './MapView.tsx';
 
 const SUMMIT_M = 600;
@@ -10,7 +10,7 @@ const isSummit = ({ rank }: Name): boolean => rank >= 4;
 export function nameAround(at: Pos): string {
   const names = mapStage()?.land?.names() ?? [];
   const nearest = (list: readonly Name[], reach: number): string | null => {
-    const name = leastBy(list, one => distance(one.at, at));
+    const name = minBy(list, one => distance(one.at, at));
     return name && distance(name.at, at) < reach ? name.text : null;
   };
   const { lat, lon } = latLon(at);

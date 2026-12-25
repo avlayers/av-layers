@@ -97,8 +97,8 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
 function useDays(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const drawn = useRef<{ readonly from: readonly unknown[]; readonly art: string } | null>(null);
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
-    const answer = dayBars('main', first + i);
-    return { bars: barsOf(answer), isBlank: answer.state === 'blank', turn: trendOf('main', first + i) };
+    const reading = dayBars('main', first + i);
+    return { bars: barsOf(reading), isBlank: reading.state === 'blank', turn: trendOf('main', first + i) };
   });
   const minutes = Math.floor(nowT() * 12);
   const from = [w, first, open, minutes, S.units, ...days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn])];

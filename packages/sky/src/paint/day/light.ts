@@ -1,6 +1,6 @@
 /** Daylight: dawn, dusk and night, and the shade of thick cloud. */
 import { solarPosition } from '@av/solar';
-import { clamp, mix, soft } from '../../math.ts';
+import { clamp, mix, smoothstep } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
 import { isStormy } from '../../rules.ts';
 import { gradient, rect, type Stop } from '../../svg.ts';
@@ -14,14 +14,14 @@ function sunlight({ airs, place }: Paper): Shade {
   const midnight = airs[0].hour.at - airs[0].hour.hour * HOUR_MS;
   return hour => {
     const sun = solarPosition(place.lat, place.lon, midnight + hour * HOUR_MS).elevationDeg;
-    return sun < -3 ? ['nightfall', soft(-3, -14, sun)] : ['sunrise', 1 - soft(-3, 9, sun)];
+    return sun < -3 ? ['nightfall', smoothstep(-3, -14, sun)] : ['sunrise', 1 - smoothstep(-3, 9, sun)];
   };
 }
 /** How dark the sky of one hour is. */
-function gloomOf({ storm, decks, veil, wet }: Air): number {
+function gloomOf({ storm, decks, highCloud, precipitation }: Air): number {
   if (isStormy(storm)) return 0.55;
   const thickest = Math.max(0, ...decks.map(({ cover, lo, hi }) => cover * clamp((hi - lo) / 900, 0.25, 1)));
-  return clamp(0.42 * thickest + 0.14 * veil + (wet ? 0.15 : 0), 0, 0.5);
+  return clamp(0.42 * thickest + 0.14 * highCloud + (precipitation ? 0.15 : 0), 0, 0.5);
 }
 function gloom({ airs }: Paper): Shade {
   const known = airs.map(gloomOf);
@@ -29,7 +29,7 @@ function gloom({ airs }: Paper): Shade {
     let i = 0;
     while (i < airs.length - 2 && airs[i + 1].hour.hour < hour) i++;
     const next = Math.min(airs.length - 1, i + 1);
-    return ['gloom', mix(known[i], known[next], soft(airs[i].hour.hour, airs[next].hour.hour, hour))];
+    return ['gloom', mix(known[i], known[next], smoothstep(airs[i].hour.hour, airs[next].hour.hour, hour))];
   };
 }
 

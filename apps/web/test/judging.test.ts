@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest';
 import { blank, mapReading, valueOf } from '@av/feed';
 import { bareSpot } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { airCallAt, assess } from '../src/core/assessment.ts';
 import { dayBars, launchBars, representative } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
@@ -28,7 +28,7 @@ it('uses and names the central launch if no server has all launches', async () =
   connect(sampleFeed({ gaps: true }));
   await phone.walk([]);
   const { x, y } = S.map;
-  const { spot } = leastBy(launchesInView(), one => Math.hypot(one.spot.at[0] - x, one.spot.at[1] - y))!;
+  const { spot } = minBy(launchesInView(), one => Math.hypot(one.spot.at[0] - x, one.spot.at[1] - y))!;
   expect([representative()?.id, names()]).toEqual([spot.id, [spot.name]]);
   expect(dayBars('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
   connect(feed);

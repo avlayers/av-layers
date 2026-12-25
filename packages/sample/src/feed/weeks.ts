@@ -9,7 +9,7 @@ import { Kept } from './kept.ts';
 import { local, type Outside } from './outside.ts';
 import { isOutlook, modelOn, versionOf, type Runs } from './runs.ts';
 
-const MOST = 400;
+const MAX = 400;
 /** The sample has a value for every quarter of an hour. */
 export const slotOf = (t: number): number => Math.round(t * 4) / 4;
 
@@ -52,7 +52,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
       }
     };
   };
-  const kept = new Kept<Week>(MOST);
+  const kept = new Kept<Week>(MAX);
   return {
     at(place: LatLon, choice: Choice): Week {
       const { model, before = 0 } = choice;

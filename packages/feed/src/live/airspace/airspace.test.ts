@@ -1,7 +1,7 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { describe, expect, it, vi } from 'vitest';
-import { inRing, isUnder, roomOver, xy, type Box } from '@av/pilot';
+import { inRing, isUnder, limitsOver, xy, type Box } from '@av/pilot';
 import type { Airspace } from '../../feed.ts';
 import { blank, ready, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -93,7 +93,7 @@ describe('airspace from the tiles of the site', () => {
   it('supports holes, heights and missing data', async () => {
     const ring = (await read()).find(({ name }) => name === 'ring')!;
     expect([isUnder(ring, xy(47.35, 11.7)), isUnder(ring, xy(47.45, 11.7))]).toEqual([true, false]);
-    expect([ring.kind, ...roomOver(ring, 1200).map(Math.round)]).toEqual(['nogo', 1200, 1505]);
+    expect([ring.kind, ...limitsOver(ring, 1200).map(Math.round)]).toEqual(['nogo', 1200, 1505]);
     expect(ring.hours).toMatchObject({ state: 'blank', gap: 'airspace-hours' });
   });
   it('converts the classes of New Zealand', async () => {

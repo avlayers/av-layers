@@ -6,16 +6,16 @@ interface Waiting {
 }
 
 export class Limiter {
-  private readonly most: number;
+  private readonly max: number;
   private readonly waiting = new Set<Waiting>();
   private running = 0;
-  constructor(most: number) {
-    this.most = most;
+  constructor(max: number) {
+    this.max = max;
   }
 
   /** Waits for a slot. Resolves with the function that releases it. */
   async take(signal: AbortSignal, seen: Waiting['seen']): Promise<() => void> {
-    if (this.running >= this.most) await this.wait(signal, seen);
+    if (this.running >= this.max) await this.wait(signal, seen);
     else this.running++;
     let isHeld = true;
     return () => {

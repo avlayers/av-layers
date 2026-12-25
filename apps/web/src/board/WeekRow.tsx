@@ -1,5 +1,5 @@
 /** A launch in the list by week: its name with seven days below. */
-import { sayCall } from '@av/pilot';
+import { callText } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { sayDay, type Bars } from '../core/bar.ts';
@@ -59,7 +59,7 @@ export function WeekRow({ spot, assessment, w, open, bars }: WeekRowProps) {
   const { call } = assessment;
   return (
     <div class="board-week">
-      <button data-act={`open:${id}`} aria-label={`${name}, ${sayCall(call)}`}>
+      <button data-act={`open:${id}`} aria-label={`${name}, ${callText(call)}`}>
         <Mark kind={markOf(call)} size="sm" soft={call.soft} />
         <b>{name}</b>
         <Lift assessment={assessment} size="sm" />

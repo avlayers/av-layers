@@ -12,8 +12,8 @@ export const FIELD_N = 25;
 const FINE_N = 241;
 const WIDE_N = 128;
 /** Highest height in a byte texture, m. */
-const MOST_M = 5000;
-const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / MOST_M) * 255));
+const MAX_M = 5000;
+const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / MAX_M) * 255));
 
 const grid = (n: number, keep?: (column: number, row: number) => boolean): Uint16Array => {
   const out: number[] = [];
@@ -30,7 +30,7 @@ export interface Sun {
   readonly from: number;
 }
 /** Constant light from the north-west, so the shape is visible at noon. */
-const STEADY: Sun = { height: 48, from: 315 };
+const CONSTANT_SUN: Sun = { height: 48, from: 315 };
 
 interface Lit {
   readonly n: number;
@@ -55,10 +55,10 @@ export class World {
   }
 
   /** World position and metres above the sea to a point. */
-  at(x: number, y: number, z: number): Vec3 {
+  toPoint(x: number, y: number, z: number): Vec3 {
     return [(x - this.middle[0]) * this.unit, (z / 1000) * TALL, (y - this.middle[1]) * this.unit];
   }
-  back([x, y, z]: Vec3): Vec3 {
+  fromPoint([x, y, z]: Vec3): Vec3 {
     return [x / this.unit + this.middle[0], z / this.unit + this.middle[1], (y * 1000) / TALL];
   }
   /** Half the width of the fine square, km. */
@@ -90,7 +90,7 @@ export class World {
       for (let i = 0; i < n; i++, q += 5) {
         const x = x0 + (i / (n - 1)) * size;
         const y = y0 + (j / (n - 1)) * size;
-        out.set(this.at(x, y, height(x, y)), q);
+        out.set(this.toPoint(x, y, height(x, y)), q);
         out[q + 3] = i / (n - 1);
         out[q + 4] = j / (n - 1);
       }
@@ -133,7 +133,7 @@ export class World {
       this.land(x0 + (k % LIGHT_N) * step, y0 + Math.floor(k / LIGHT_N) * step)
     );
     const ground = { n: LIGHT_N, cell: step * this.unit * 1000, z };
-    const square = { ...ground, steady: sunlight(ground, STEADY) };
+    const square = { ...ground, steady: sunlight(ground, CONSTANT_SUN) };
     this.squares.set(size, square);
     return square;
   }

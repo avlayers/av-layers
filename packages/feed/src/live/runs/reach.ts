@@ -15,7 +15,7 @@ export const isLeftOut = (frames: readonly Pick<FrameSample, 'layers'>[]): boole
 
 /** A layer that every run has wherever it has data. */
 const EVERYWHERE: LayerId = 'usable-lift-msl';
-const MOST = 400;
+const MAX = 400;
 
 export function createReach(api: Pick<ApiClient, 'sample'>, requests: RequestCache) {
   /** Cells known to be excluded. The runs of a model share them. */
@@ -48,7 +48,7 @@ export function createReach(api: Pick<ApiClient, 'sample'>, requests: RequestCac
     /** Asks the server about an unknown cell. Until it answers, the cell counts as included. */
     hasForSure(run: LiveRun, place: LatLon): boolean {
       if (!has(run, place)) return false;
-      const answer = requests.ask('reach', keyOf(run, place)!, signal => load(run, place, signal), { most: MOST });
+      const answer = requests.ask('reach', keyOf(run, place)!, signal => load(run, place, signal), { max: MAX });
       return valueOf(answer) ?? true;
     }
   };

@@ -13,7 +13,7 @@ export const column = (hour: Hour): Level[] => [
 export const lapse = (a: Level, b: Level): number | null =>
   isNum(a.temp) && isNum(b.temp) && b.z > a.z ? ((b.temp - a.temp) / (b.z - a.z)) * 1000 : null;
 /** The dew point, limited to the temperature because of rounding. */
-export const damp = ({ temp, dew }: Level): { readonly temp: number; readonly dew: number } | null =>
+export const moistureOf = ({ temp, dew }: Level): { readonly temp: number; readonly dew: number } | null =>
   isNum(temp) && isNum(dew) ? { temp, dew: Math.min(temp, dew) } : null;
 
 /** Layers of levels for which `keep` returns a strength. Layers at most `join` apart are one. */
@@ -24,45 +24,45 @@ export function bands(
 ): Band[] {
   const out: Band[] = [];
   for (let i = 1; i < levels.length; i++) {
-    const k = keep(levels[i - 1], levels[i]);
-    if (k === null) continue;
+    const value = keep(levels[i - 1], levels[i]);
+    if (value === null) continue;
     const { z: lo } = levels[i - 1];
     const { z: hi } = levels[i];
     const last = out.at(-1);
-    if (last && lo - last.hi <= join) out[out.length - 1] = { lo: last.lo, hi, k: Math.max(last.k, k) };
-    else out.push({ lo, hi, k });
+    if (last && lo - last.hi <= join) out[out.length - 1] = { lo: last.lo, hi, value: Math.max(last.value, value) };
+    else out.push({ lo, hi, value });
   }
   return out;
 }
 /** Layers in which a value is at least `edge`, with their exact limits by bisection. */
-export function bandsOver(levels: readonly Level[], value: (z: number) => number | null, edge: number): Band[] {
+export function bandsOver(levels: readonly Level[], valueAt: (z: number) => number | null, edge: number): Band[] {
   const border = (outside: number, inside: number): number => {
     let [out, within] = [outside, inside];
     for (let i = 0; i < 10; i++) {
       const middle = (out + within) / 2;
-      if ((value(middle) ?? 0) >= edge) within = middle;
+      if ((valueAt(middle) ?? 0) >= edge) within = middle;
       else out = middle;
     }
     return within;
   };
   const found: Band[] = [];
   let lo: number | null = null;
-  let k = 0;
+  let greatest = 0;
   let last: number | null = null;
   for (const { z } of levels) {
-    const v = value(z);
-    if (v === null) continue;
-    if (v < edge) {
-      if (lo !== null && last !== null) found.push({ lo, hi: border(z, last), k });
+    const value = valueAt(z);
+    if (value === null) continue;
+    if (value < edge) {
+      if (lo !== null && last !== null) found.push({ lo, hi: border(z, last), value: greatest });
       lo = null;
-      k = 0;
+      greatest = 0;
     } else {
       lo ??= last === null ? z : border(last, z);
-      k = Math.max(k, v);
+      greatest = Math.max(greatest, value);
     }
     last = z;
   }
-  if (lo !== null && last !== null) found.push({ lo, hi: last, k });
+  if (lo !== null && last !== null) found.push({ lo, hi: last, value: greatest });
   return found;
 }
 

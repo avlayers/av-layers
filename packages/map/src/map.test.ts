@@ -16,12 +16,12 @@ import {
   type View
 } from './camera.ts';
 import { paintGrid, sampleGrid } from './colours.ts';
-import { placeLabel, placeMarks, type MarkWish } from './marks.ts';
+import { placeLabel, placeMarks, type MarkRequest } from './marks.ts';
 import { Room } from './room.ts';
 import { peaks, spread, type Value } from './values.ts';
 
 const phone: Size = { w: 390, h: 760, below: 180 };
-const alps: Range = { box: [195_000, 130_000, 197_000, 132_000], least: 0.05, most: 30 };
+const alps: Range = { box: [195_000, 130_000, 197_000, 132_000], min: 0.05, max: 30 };
 
 describe.each<[string, Size]>([
   ['over its lower part', phone],
@@ -73,7 +73,7 @@ describe.each<[string, Size]>([
 });
 
 describe('marks of launches', () => {
-  const wish = (id: string, x: number, y: number, more: Partial<MarkWish> = {}): MarkWish => ({
+  const wish = (id: string, x: number, y: number, more: Partial<MarkRequest> = {}): MarkRequest => ({
     id,
     x,
     y,
@@ -82,8 +82,8 @@ describe('marks of launches', () => {
     named: true,
     ...more
   });
-  const place = (wishes: MarkWish[], far = false, room = new Room()) =>
-    placeMarks(wishes, phone, room, { far, measure: text => text.length * 7 });
+  const place = (wishes: MarkRequest[], far = false, room = new Room()) =>
+    placeMarks(wishes, phone, room, { isFar: far, measure: text => text.length * 7 });
   it('are placed in order of priority, and get smaller where there is no space', () => {
     expect(
       place([wish('a', 100, 100), wish('b', 115, 104), wish('c', 101, 101)]).map(({ id, form }) => `${id} ${form}`)
@@ -98,7 +98,7 @@ describe('marks of launches', () => {
   });
   it('shorten a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
-    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({ side: 'left', most: 216 });
+    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({ side: 'left', max: 216 });
     expect(place([wish('a', 250, 100, { name })])[0]).toEqual({ id: 'a', x: 250, y: 100, form: 'full', side: null });
   });
   it('have the name on the side with space', () => {
@@ -215,8 +215,8 @@ it('returns heights of the terrain for the 3D view', async () => {
     z: Array.from({ length: 3600 }, (_, n) => 1000 + (n % 60) * 10)
   });
   const world = new World(middle, relief, relief);
-  const at = world.at(middle[0] + 100, middle[1] - 40, 1500);
-  const back = world.back(at);
+  const at = world.toPoint(middle[0] + 100, middle[1] - 40, 1500);
+  const back = world.fromPoint(at);
   expect(at[0]).toBeCloseTo(0.1 * metresPerUnit(middle[1]), 6);
   expect(at[2]).toBeLessThan(0);
   expect(back).toEqual([

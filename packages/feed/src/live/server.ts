@@ -8,7 +8,7 @@ import {
 } from '@av/client';
 
 const MB = 1024 * 1024;
-const MOST_REQUESTS = 24;
+const MAX_REQUESTS = 24;
 /** Requests and memory reserved for visible data. */
 const FREE_REQUESTS = 4;
 const FREE_BYTES = 24 * MB;
@@ -33,10 +33,10 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
   const requests = createForecastRequestScheduler({
     fetchImpl: outside,
     budget,
-    maxActive: MOST_REQUESTS,
-    maxInFlightBytes: MOST_REQUESTS * MB,
-    maxBackgroundActive: MOST_REQUESTS - FREE_REQUESTS,
-    maxBackgroundBytes: (MOST_REQUESTS - FREE_REQUESTS) * MB
+    maxActive: MAX_REQUESTS,
+    maxInFlightBytes: MAX_REQUESTS * MB,
+    maxBackgroundActive: MAX_REQUESTS - FREE_REQUESTS,
+    maxBackgroundBytes: (MAX_REQUESTS - FREE_REQUESTS) * MB
   });
   const { fetch: fetchImpl } = requests;
   const cache = new WindDataCache(WIND_CACHE.bytes, WIND_CACHE.entries, budget);

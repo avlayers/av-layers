@@ -2,10 +2,10 @@
 import { rises, RULES, type Strain } from '@av/sky';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
-import { against, care, FINE, no, strain, unchecked, unknown, worse, type Judgement, type Known } from './judge.ts';
+import { care, compare, FINE, no, strain, unchecked, unknown, worse, type Judgement, type Known } from './judge.ts';
 
 /** Wind and gusts that are a no for every pilot. */
-export const MOST = { wind: kmh(32), gust: kmh(42) };
+export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
 const MIN_WIND = kmh(5);
 const CROSS_WIND = kmh(10);
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
@@ -15,11 +15,11 @@ const GALE = kmh(50);
 /** A wind compared with the limits for launching. */
 export const windVerdict = (limits: Limits, speed: number, gust: number | null = null): Known =>
   worse(
-    against(speed, limits.wind, limits, MOST.wind),
-    gust === null ? 'ok' : against(gust, limits.gust, limits, MOST.gust)
+    compare(speed, limits.wind, limits, HARD_LIMITS.wind),
+    gust === null ? 'ok' : compare(gust, limits.gust, limits, HARD_LIMITS.gust)
   );
 /** A wind compared with the limit for landing. */
-export const landingVerdict = (limits: Limits, speed: number): Known => against(speed, limits.land, limits);
+export const landingVerdict = (limits: Limits, speed: number): Known => compare(speed, limits.land, limits);
 
 /** The limit for landing applies up to this far above the landing, and at least this far below launch, m. */
 const LANDING = { above: 300, below: 80 };
@@ -29,7 +29,7 @@ export const strainOver =
   (z, speed) =>
     landing !== null && z < landing + LANDING.above && z < launch - LANDING.below
       ? strain(speed, limits.land, limits)
-      : strain(speed, limits.wind, limits, MOST.wind);
+      : strain(speed, limits.wind, limits, HARD_LIMITS.wind);
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
@@ -41,7 +41,7 @@ function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
 export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
   const { wind } = facts;
   if (!wind) return unknown('missing');
-  const strong = against(wind.speed, limits.wind, limits, MOST.wind);
+  const strong = compare(wind.speed, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return no('wind-far');
   const behind = faces !== null && Math.cos(((wind.from - faces) * Math.PI) / 180) < -0.2;
   const wrong = direction(facts, behind);
@@ -53,7 +53,7 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
 }
 /** Unknown gusts are at least as strong as the wind. */
 export function gustCheck({ gust, wind }: Pick<Facts, 'gust' | 'wind'>, limits: Limits): Judgement {
-  const strong = against(gust ?? wind?.speed ?? 0, limits.gust, limits, MOST.gust);
+  const strong = compare(gust ?? wind?.speed ?? 0, limits.gust, limits, HARD_LIMITS.gust);
   if (strong !== 'ok') return strong === 'no' ? no('gust-far') : care('gust');
   return gust === null ? unchecked('gust-unchecked') : FINE;
 }

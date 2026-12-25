@@ -79,7 +79,7 @@ export function windAtHeight(
       if (high !== null) await source.loadHeight(high, signal, false, datum);
       return mixed(windReader(source, low, datum), high === null ? null : windReader(source, high, datum), share);
     },
-    most: 10,
+    max: 10,
     again: () => windAtHeight(maps, height, ms, box, choice)
   });
 }

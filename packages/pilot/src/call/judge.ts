@@ -1,12 +1,13 @@
 /** The verdict of a check, and of several checks together. */
 import { verdictOf } from '@av/sky';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import type { Limits } from '../limits.ts';
 import { REASONS, type Reason } from './reasons.ts';
 
 export type Verdict = 'ok' | 'care' | 'no' | 'unknown';
 export type Known = Exclude<Verdict, 'unknown'>;
-export const warns = (verdict: Verdict | undefined): verdict is 'care' | 'no' => verdict === 'care' || verdict === 'no';
+export const isWarning = (verdict: Verdict | undefined): verdict is 'care' | 'no' =>
+  verdict === 'care' || verdict === 'no';
 export const isFlyable = (verdict: Verdict): boolean => verdict === 'ok' || verdict === 'care';
 /** Best first. */
 export const RANK: Readonly<Record<Verdict, number>> = { ok: 0, care: 1, no: 2, unknown: 3 };
@@ -34,22 +35,22 @@ export interface Settled extends Judgement {
 /** A single check, or the verdict of a part of a flight. */
 type Part = Judgement & Partial<Settled>;
 const BLOCKING: ReadonlySet<Reason | null> = new Set([null, 'missing', 'unlisted'] satisfies (Blocking | null)[]);
-const isLost = ({ verdict, reason }: Part): boolean => verdict === 'unknown' && BLOCKING.has(reason);
+const isMissing = ({ verdict, reason }: Part): boolean => verdict === 'unknown' && BLOCKING.has(reason);
 const isOpen = ({ verdict, soft = false }: Part): boolean => soft || verdict === 'unknown';
 const ORDER = new Map(Object.keys(REASONS).map((reason, i) => [reason, i]));
 /** The part that decides: a no, then a missing forecast, then a care, then an open check. Equal ones are ordered as in REASONS. */
-export function deciding<P extends Part>(parts: readonly P[]): P | null {
+export function decisive<P extends Part>(parts: readonly P[]): P | null {
   const first = (counts: (part: P) => boolean): P | null =>
-    leastBy(parts.filter(counts), ({ reason }) => (reason && ORDER.get(reason)) ?? ORDER.size);
-  const isA = (verdict: Verdict) => (part: P) => part.verdict === verdict;
-  return first(isA('no')) ?? first(isLost) ?? first(isA('care')) ?? first(isOpen);
+    minBy(parts.filter(counts), ({ reason }) => (reason && ORDER.get(reason)) ?? ORDER.size);
+  const has = (verdict: Verdict) => (part: P) => part.verdict === verdict;
+  return first(has('no')) ?? first(isMissing) ?? first(has('care')) ?? first(isOpen);
 }
 /** The verdict of several parts. */
 export function settle(parts: readonly Part[], isRough = false): Settled {
-  const one = deciding(parts);
+  const one = decisive(parts);
   const reason = one?.reason ?? (isRough ? 'rough' : null);
   if (one?.verdict === 'no') return { verdict: 'no', reason, soft: false };
-  const isDecided = one !== null && (one.verdict === 'care' || isLost(one));
+  const isDecided = one !== null && (one.verdict === 'care' || isMissing(one));
   const isWaiting = isDecided && one.waiting;
   return {
     verdict: isDecided ? one.verdict : 'ok',
@@ -69,12 +70,12 @@ export const isOver = (value: number, limit: number, { steps }: Limits, what: ke
 /** Multiple of the limit from which a wind is a no. */
 const FAR_OVER = 1.35;
 /** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. `most` is a no for every pilot. */
-export function strain(speed: number, limit: number, { steps }: Limits, most = Infinity): number {
+export function strain(speed: number, limit: number, { steps }: Limits, max = Infinity): number {
   const step = (steps ?? STEPS).wind;
   const over = (Math.round(limit / step) + 0.5) * step;
-  const farOver = Math.max(over, Math.min(limit * FAR_OVER, most));
+  const farOver = Math.max(over, Math.min(limit * FAR_OVER, max));
   if (speed < over) return speed / over;
   return farOver === over ? 2 : 1 + (speed - over) / (farOver - over);
 }
-export const against = (speed: number, limit: number, limits: Limits, most?: number): Known =>
-  verdictOf(strain(speed, limit, limits, most));
+export const compare = (speed: number, limit: number, limits: Limits, max?: number): Known =>
+  verdictOf(strain(speed, limit, limits, max));

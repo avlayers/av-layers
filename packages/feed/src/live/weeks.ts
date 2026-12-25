@@ -8,7 +8,7 @@ import { hourFrom, type Frames } from './air.ts';
 import type { Moment } from './frames.ts';
 import { createPairCache } from './paircache.ts';
 import { runsWith, type LiveRun, type Runs } from './runs/index.ts';
-import { MOST_SERIES, type Series, type SeriesOf } from './series.ts';
+import { MAX_SERIES, type Series, type SeriesOf } from './series.ts';
 
 /** The series of all runs, in their order. */
 type Parts = ReadonlyMap<LiveRun, Reading<Series>>;
@@ -110,7 +110,7 @@ export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLo
     const cached = weeks.get(key);
     if (cached && isSame([...cached.parts.values()], [...parts.values()])) return ready(cached);
     const made = { parts, week: readingOf({ parts, lack, clock, hourOf }) };
-    if (weeks.size >= MOST_SERIES) weeks.clear();
+    if (weeks.size >= MAX_SERIES) weeks.clear();
     weeks.set(key, made);
     return ready(made);
   }

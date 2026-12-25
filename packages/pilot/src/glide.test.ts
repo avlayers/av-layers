@@ -62,10 +62,10 @@ test('arrives along a path at the height of the search', () => {
   const r = reach(FLAT, 600, WING, wind);
   const k = cell(2600, 1200);
   const f = fly(pathTo(r, k)!, 600, WING, () => 0, wind);
-  near(f.arrive, r.height[k], 12);
+  near(f.arrivalHeight, r.height[k], 12);
   near(f.metres, Math.hypot(2600, 1200), 30);
-  assert.equal(f.hit, null);
-  assert.ok(f.push > 0 && f.have > 8);
+  assert.equal(f.contact, null);
+  assert.ok(f.tailwind > 0 && f.wingRatio > 8);
   const still = fly(
     [
       [0, 0],
@@ -77,10 +77,10 @@ test('arrives along a path at the height of the search', () => {
     CALM,
     50
   );
-  near(still.need, 2400 / 450, 0.01);
-  near(still.have, 8, 0.01);
+  near(still.neededRatio, 2400 / 450, 0.01);
+  near(still.wingRatio, 8, 0.01);
   near(still.minutes, 4, 0.05);
-  near(still.arrive, 200, 0.5);
+  near(still.arrivalHeight, 200, 0.5);
 });
 test('can reach every cell in range, over any terrain and in any wind', () => {
   /* hills 500 m high and 1.9 km apart, a launch on one of them */
@@ -92,10 +92,10 @@ test('can reach every cell in range, over any terrain and in any wind', () => {
   for (let k = 0; k < r.height.length; k += 7) {
     const path = pathTo(r, k);
     if (!path) continue;
-    const { hit, clears, arrive } = fly(path, alt, WING, hills, wind);
+    const { contact, clears, arrivalHeight } = fly(path, alt, WING, hills, wind);
     const [east, north] = path.at(-1)!;
-    assert.deepEqual([hit, clears], [null, true], `${east}, ${north}`);
-    near(arrive + hills(east, north), r.height[k], 16);
+    assert.deepEqual([contact, clears], [null, true], `${east}, ${north}`);
+    near(arrivalHeight + hills(east, north), r.height[k], 16);
     count++;
   }
   assert.ok(count > 300, `${count}`);
@@ -111,8 +111,8 @@ test('reports the missing height and the point of contact', () => {
     () => 0,
     CALM
   );
-  assert.ok(f.arrive < -150);
-  assert.ok(f.hit && f.hit.m > 2300 && f.hit.m < 2700);
+  assert.ok(f.arrivalHeight < -150);
+  assert.ok(f.contact && f.contact.m > 2300 && f.contact.m < 2700);
 });
 /** Flat ground with one step in height, m east of the start, and a straight glide over it to the east. */
 const over = (from: number, to: number, high: number, { alt = 500, goal = 3000 } = {}) =>
@@ -130,17 +130,17 @@ test('passes a ridge at half of the least height, touches it, or is blocked', ()
   /* the wing is 302.6 m above it */
   const at = (high: number) => over(1510, 1650, high);
   assert.deepEqual([at(277).clears, at(278).clears], [true, false]);
-  assert.deepEqual([at(310).hit, at(311).hit === null], [null, false]);
-  const { low } = at(277);
-  near(low!.height, 25.6, 0.1);
-  near(low!.east, 1579, 1);
+  assert.deepEqual([at(310).contact, at(311).contact === null], [null, false]);
+  const { lowest } = at(277);
+  near(lowest!.height, 25.6, 0.1);
+  near(lowest!.east, 1579, 1);
 });
 test('may be low near the goal', () => {
   /* the last 500 m are the final glide, and the last 60 m the landing */
   assert.equal(over(2600, 2700, 170).clears, true);
   assert.equal(over(2400, 2480, 190).clears, false);
-  assert.notEqual(over(2600, 2700, 200).hit, null);
-  assert.equal(over(2945, 3100, 400).hit, null);
+  assert.notEqual(over(2600, 2700, 200).contact, null);
+  assert.equal(over(2945, 3100, 400).contact, null);
 });
 test('tolerates a launch slightly beside its position, but not behind a hill', () => {
   /* the height of the ground beside the launch, and the distance at which it falls away */
@@ -150,7 +150,7 @@ test('tolerates a launch slightly beside its position, but not behind a hill', (
       [0, 0],
       [2000, 0]
     ] as const;
-    return fly(path, 10, WING, east => (east < 70 ? 0 : beside(east)), CALM).hit;
+    return fly(path, 10, WING, east => (east < 70 ? 0 : beside(east)), CALM).contact;
   };
   assert.equal(leaving(15, 250), null);
   assert.notEqual(leaving(16, 250), null);
@@ -172,7 +172,7 @@ test('has the mean wind along the path', () => {
     () => 0,
     half
   );
-  near(flown.push, 2, 0.01);
+  near(flown.tailwind, 2, 0.01);
   /* the second half is flown at a ground speed of 14 m/s */
   near(flown.minutes, (1000 / 10 + 1000 / 14) / 60, 0.01);
 });

@@ -1,5 +1,5 @@
 /** The objects in the 3D view: wind and lift over a launch, airspace, the flight path, rain and wind streaks. */
-import type { Kit } from '@av/map/relief';
+import type { FrameContext } from '@av/map/relief';
 import { S } from '../../core/state.ts';
 import type { Weather } from '../weather/index.ts';
 import { airspace } from './airspace.ts';
@@ -22,7 +22,7 @@ interface Moment {
   /** Direction of the camera, radians. */
   readonly yaw: number;
 }
-export function objects(kit: Kit, { t, weather, path, yaw }: Moment): Things {
+export function objects(kit: FrameContext, { t, weather, path, yaw }: Moment): Things {
   const things: Things = { flat: [], free: [], marks: [], moves: false };
   const { pane, site, map } = S;
   rain(things, kit, weather);
@@ -30,7 +30,7 @@ export function objects(kit: Kit, { t, weather, path, yaw }: Moment): Things {
   streaks(things, kit);
   if (path.length > 1) flight(things, kit, path);
   if (pane === 'launch' && site) {
-    if (kit.standing) launchWind(things, kit, site, t, yaw);
+    if (kit.isFromLaunch) launchWind(things, kit, site, t, yaw);
     else mast(things, kit, site, t, weather);
   }
   if (!pane || pane === 'layers' || pane === 'board') stems(things, kit);

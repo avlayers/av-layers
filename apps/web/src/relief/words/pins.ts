@@ -1,5 +1,5 @@
 /** Marks with a command: launches with their verdict, turnpoints, and the landing. */
-import { sayCall, type Pos, type Spot } from '@av/pilot';
+import { callText, type Pos, type Spot } from '@av/pilot';
 import { drawing, words } from '@av/sky/svg';
 import type { MarkSize } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
@@ -35,7 +35,7 @@ function launch(sheet: Sheet, spot: Spot, { call }: Assessment, size: MarkSize):
     at: spot.at,
     z: footOf(sheet.kit, spot),
     art: markSvg(markOf(call), size, { soft: call.soft }),
-    name: `${spot.name}, ${sayCall(call)}`,
+    name: `${spot.name}, ${callText(call)}`,
     act: `pin:${spot.id}`
   });
 }
@@ -58,7 +58,7 @@ export function pins(sheet: Sheet, landing: Pos | null): void {
   if (pane === 'route') turnpoints(sheet);
   else if (isOpen) {
     /* in the view from launch the camera is at the mark */
-    if (!sheet.kit.standing) launch(sheet, site, assessNow(site), 'lg');
+    if (!sheet.kit.isFromLaunch) launch(sheet, site, assessNow(site), 'lg');
   } else launches(sheet);
   if (!landing) return;
   const z = sheet.kit.world.land(...landing);

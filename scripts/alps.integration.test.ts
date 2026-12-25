@@ -11,8 +11,8 @@ import {
   facts,
   isBare,
   latLon,
+  limitsOver,
   PILOTS,
-  roomOver,
   xy,
   type Box,
   type LatLon,
@@ -258,15 +258,15 @@ describe('the map', () => {
     expect(climbs.filter(climb => climb !== null).length).toBeGreaterThan(500);
     expect(climbs.filter(climb => climb).length).toBeGreaterThan(20);
     places.forEach(([x, y], i) => {
-      const most = 0.85 * Math.hypot(...(wind.at(x!, y!) ?? [0, 0]));
-      expect(climbs[i] ?? 0).toBeLessThan(Math.max(0.01, most));
+      const max = 0.85 * Math.hypot(...(wind.at(x!, y!) ?? [0, 0]));
+      expect(climbs[i] ?? 0).toBeLessThan(Math.max(0.01, max));
     });
   });
   it('draws airspace with its height', async () => {
     const zones = await known(() => feed.airspace(VIEW));
     expect(zones.length).toBeGreaterThan(0);
     for (const zone of zones) {
-      const [low, high] = roomOver(zone, 0);
+      const [low, high] = limitsOver(zone, 0);
       expect(high, zone.name).toBeGreaterThan(low);
     }
   });

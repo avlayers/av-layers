@@ -25,7 +25,7 @@ import { scaleOfZoom } from './zoom.ts';
 const PLAIN_ZOOM = 9;
 /** Longest name of a place, characters. */
 const LONGEST = 60;
-const MOST_LAT = 85;
+const MAX_LAT = 85;
 
 interface LinkedRoute {
   readonly points: readonly Pos[];
@@ -73,7 +73,7 @@ const numbersOf = (text: string | null, count: number): readonly number[] | null
 const placeOf = (text: string | null): LatLon | null => {
   const [lat, lon] = numbersOf(text, 2) ?? [];
   if (lat === undefined || lon === undefined) return null;
-  return Math.abs(lat) <= MOST_LAT && Math.abs(lon) <= 180 ? { lat, lon } : null;
+  return Math.abs(lat) <= MAX_LAT && Math.abs(lon) <= 180 ? { lat, lon } : null;
 };
 /** Range of valid times, epoch ms. */
 const FIRST_MS = Date.UTC(2020, 0);
@@ -86,7 +86,7 @@ const momentOf = (text: string | null): number | null => {
 function cameraIn(query: URLSearchParams): Linked['camera'] {
   const lat = numberOf(query.get('lat'));
   const lon = numberOf(query.get('lon'));
-  if (lat === null || lon === null || Math.abs(lat) > MOST_LAT) return null;
+  if (lat === null || lon === null || Math.abs(lat) > MAX_LAT) return null;
   return { at: xy(lat, lon), k: scaleOfZoom(numberOf(query.get('z')) ?? PLAIN_ZOOM) };
 }
 function modelIn(query: URLSearchParams): string | null {

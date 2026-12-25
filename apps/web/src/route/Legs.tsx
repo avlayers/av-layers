@@ -25,7 +25,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const { points } = S.route;
   const { distance: far, wind, climb: rate, clock } = format();
   const own = flown.stretches.filter(({ leg }) => leg === i);
-  const push = mean(own.map(one => (one.wind ? one.push : null)));
+  const push = mean(own.map(one => (one.wind ? one.tailwind : null)));
   const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
   const climbs = climb === null ? '?' : rate(climb);
   const worst = WORST.map(verdict => own.find(one => one.verdict === verdict)).find(Boolean);

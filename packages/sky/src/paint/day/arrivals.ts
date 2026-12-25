@@ -1,5 +1,5 @@
 /** Fronts, breezes and the outflow of storms. */
-import type { Thing } from '../../day/index.ts';
+import type { Feature } from '../../day/index.ts';
 import { clamp, f, mix } from '../../math.ts';
 import type { Pt } from '../../shapes/index.ts';
 import { gradient, path, type Data } from '../../svg.ts';
@@ -17,11 +17,11 @@ function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
   return [along(0), along(1)];
 }
 
-function arrival({ id, x, y, floor, hourWide, small }: Paper, thing: Thing): string {
-  const kind = thing.kind as Arrival;
+function arrival({ id, x, y, floor, hourWide, small }: Paper, feature: Feature): string {
+  const kind = feature.kind as Arrival;
   const is: Data = { arrival: kind };
-  const foot = x(thing.hours[0]);
-  const top = Math.max(-6, y(thing.hi[0]));
+  const foot = x(feature.hours[0]);
+  const top = Math.max(-6, y(feature.hi[0]));
   const run = clamp(hourWide * LEAN[kind], 6, 40);
   const head = foot + run;
   const edge: readonly Pt[] = [
@@ -60,4 +60,6 @@ function arrival({ id, x, y, floor, hourWide, small }: Paper, thing: Thing): str
   return body + path('arrival-teeth', Array.from({ length: count }, tooth).join(''), is);
 }
 export const arrivals = (paper: Paper): string =>
-  [...paper.all('front'), ...paper.all('breeze'), ...paper.all('outflow')].map(thing => arrival(paper, thing)).join('');
+  [...paper.all('front'), ...paper.all('breeze'), ...paper.all('outflow')]
+    .map(feature => arrival(paper, feature))
+    .join('');

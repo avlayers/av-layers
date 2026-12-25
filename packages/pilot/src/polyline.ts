@@ -1,6 +1,6 @@
 /** Encoded polylines (Google's algorithm) for links and XCTrack codes. */
 import { latLon, xy, type LatLon, type Pos } from './geo.ts';
-import { apart, isSendable, MOST_POINTS } from './line.ts';
+import { isSendable, MAX_POINTS, withoutRepeats } from './line.ts';
 
 const SCALE = 1e5;
 
@@ -51,7 +51,7 @@ function decodeNumbers(text: string): number[] | null {
 /** The points of a route link; null if it is not valid, has fewer than 2 or more than 30 points, or is longer than 500 km. */
 export function decodeLine(text: string): readonly Pos[] | null {
   const steps = decodeNumbers(text);
-  if (!steps || steps.length % 2 || steps.length < 4 || steps.length > MOST_POINTS * 2) return null;
+  if (!steps || steps.length % 2 || steps.length < 4 || steps.length > MAX_POINTS * 2) return null;
   const points: Pos[] = [];
   let lat = 0;
   let lon = 0;
@@ -61,7 +61,7 @@ export function decodeLine(text: string): readonly Pos[] | null {
     if (Math.abs(lat) > 90 * SCALE || Math.abs(lon) > 180 * SCALE) return null;
     points.push(xy(lat / SCALE, lon / SCALE));
   }
-  const line = apart(points);
+  const line = withoutRepeats(points);
   return line.length > 1 && isSendable(line) ? line : null;
 }
 export const encodePoints = (points: readonly Pos[]): string => encodeLine(points.map(latLon));

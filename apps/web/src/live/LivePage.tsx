@@ -4,7 +4,7 @@
  */
 import { signed, type Observation, type Spot } from '@av/pilot';
 import type { Fresh } from '@av/sky';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { Blank, Icon, Svg } from '@av/ui';
 import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
@@ -64,7 +64,7 @@ function Difference({ off }: { readonly off: number }) {
 
 /** The reading of a past day within an hour of the current time. */
 function measuredThen(past: readonly Timed[]): Timed | null {
-  const seen = leastBy(past, ({ t }) => Math.abs(t - S.t));
+  const seen = minBy(past, ({ t }) => Math.abs(t - S.t));
   return seen && Math.abs(seen.t - S.t) <= 1 ? seen : null;
 }
 /** A smaller difference in height from the launch is not shown, m. */

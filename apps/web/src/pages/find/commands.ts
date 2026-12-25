@@ -1,7 +1,7 @@
 /** Commands that go to a search result. */
 import { valueOf, type Found } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { feed } from '../../core/feed.ts';
 import { openPane, showMap } from '../../core/navigation.ts';
 import { define } from '../../core/run.ts';
@@ -32,7 +32,7 @@ function highestNear(at: Pos): Pos {
     at[0] + (i % side) - BESIDE,
     at[1] + Math.floor(i / side) - BESIDE
   ]);
-  return leastBy(around, place => -(relief?.at(...place) ?? -Infinity)) ?? at;
+  return minBy(around, place => -(relief?.at(...place) ?? -Infinity)) ?? at;
 }
 /** Scale of the map at a result, px per unit. */
 const CLOSE = { launch: 1.3, spot: 2, town: 1.5, summit: 1.6 };

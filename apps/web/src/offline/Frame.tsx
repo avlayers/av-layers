@@ -2,7 +2,7 @@
 import { valueOf, type Extent } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { squareAround } from '@av/pilot';
-import { clamp, leastBy } from '@av/sky/math';
+import { clamp, minBy } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 import { Fab, Icon, IconButton } from '@av/ui';
 import { clockNow, dayLabel } from '../core/clock.ts';
@@ -18,8 +18,8 @@ import type { PaneView } from '../parts/panes.ts';
 import { sizeText } from './size.ts';
 
 /** Side of the square, px: least, greatest, initial, and one step. */
-const LEAST = 130;
-const MOST = 350;
+const MIN = 130;
+const MAX = 350;
 const FIRST = 250;
 const STEP = 30;
 /** Free space beside the square, px. */
@@ -33,7 +33,7 @@ const extentNow = (): Extent => {
 function nameNow(): string {
   const { x, y } = S.map;
   const towns = (mapStage()?.land?.names() ?? []).filter(({ rank }) => rank < 3);
-  const town = leastBy(towns, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  const town = minBy(towns, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   return town?.text ?? dayLabel(dayOf(clockNow().now)).long;
 }
 function Frame() {
@@ -113,8 +113,8 @@ define({
     S.areaSize = FIRST;
   },
   'area-size'(by) {
-    const most = Math.min(MOST, (mapStage()?.size.w ?? MOST) - RIM);
-    S.areaSize = clamp(S.areaSize + Number(by) * STEP, LEAST, most);
+    const max = Math.min(MAX, (mapStage()?.size.w ?? MAX) - RIM);
+    S.areaSize = clamp(S.areaSize + Number(by) * STEP, MIN, max);
   },
   'area-keep'() {
     valueOf(feed().areas())?.keep(nameNow(), extentNow());

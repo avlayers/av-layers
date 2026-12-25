@@ -56,9 +56,9 @@ async function askSources(): Promise<void> {
   if (TILES === undefined || Date.now() < nextAt) return;
   nextAt = Infinity;
   try {
-    const answer = await fetch(`${HOST}/v1/satellite/meta`);
-    if (!answer.ok) throw new Error(`${answer.status}`);
-    sources = sourcesOf((await answer.json()) as Meta);
+    const response = await fetch(`${HOST}/v1/satellite/meta`);
+    if (!response.ok) throw new Error(`${response.status}`);
+    sources = sourcesOf((await response.json()) as Meta);
     render();
   } catch {
     nextAt = Date.now() + AGAIN_MS;

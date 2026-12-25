@@ -20,7 +20,7 @@ export interface Row {
   readonly spot: Spot;
   readonly assessment: Assessment;
 }
-const MOST = 24;
+const MAX = 24;
 /** The map without the pane, so the list does not change while the pane is pulled up. */
 function mapBox(): Box {
   const stage = mapStage();
@@ -41,7 +41,7 @@ export function rows(isMine: boolean): readonly Row[] {
         ({ assessment }) => -(assessment.facts?.hour.stars ?? 0)
       )
     )
-    .slice(0, MOST);
+    .slice(0, MAX);
   for (const { spot } of best) register(spot);
   return best;
 }

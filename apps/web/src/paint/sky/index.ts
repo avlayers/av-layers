@@ -4,7 +4,7 @@
  */
 import { REASONS, VERDICTS, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
-import { mix, soft } from '@av/sky/math';
+import { mix, smoothstep } from '@av/sky/math';
 import { clipShape, drawing, group, placed, rect } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';
@@ -41,21 +41,21 @@ const fade = (shown: number, art: string): string => group('shown', art, { shown
 function weather(paper: Paper, camera: Camera, zoom: number, isStill: boolean): string {
   const { w, h } = paper;
   const { isWeek, way } = camera;
-  const opened = soft(0.4, 1, zoom);
+  const opened = smoothstep(0.4, 1, zoom);
   const x = isWeek ? mix(GUTTER, 0, way) : mix(0, GUTTER - 1, opened);
   const width = isWeek ? w : w - mix(0, GUTTER - 1 + EDGE, opened);
   const clipped = group('', days(paper, camera, ID, isStill), { clip: `${ID}c` });
   return (
     skySheet(`${ID}b`, w, h) +
     clipShape(`${ID}c`, rect('', { x, width, height: h })) +
-    fade(isWeek ? 1 : soft(0.04, 0.42, zoom), clipped)
+    fade(isWeek ? 1 : smoothstep(0.04, 0.42, zoom), clipped)
   );
 }
 /** The picture of the hour fades while it opens into the day. */
 function fading({ spot, w, h }: Paper, t: number, zoom: number): string {
   if (zoom >= 0.5) return '';
   const art = pictureArt(spot, t, assess(spot, t), { w, h: PICTURE_H, id: `o${spot.id}` });
-  return fade(1 - soft(0, 0.3, zoom), placed({ y: h - PICTURE_H }, art));
+  return fade(1 - smoothstep(0, 0.3, zoom), placed({ y: h - PICTURE_H }, art));
 }
 
 export function sky(spot: Spot, { zoom, t, w, h: full, pan }: SkyView): string {
@@ -78,16 +78,16 @@ export function sky(spot: Spot, { zoom, t, w, h: full, pan }: SkyView): string {
   ];
   if (zoom > 0.3) {
     const from = isWeek ? 0 : GUTTER;
-    const seen = isWeek ? 1 - soft(1, 1.4, zoom) : 1;
+    const seen = isWeek ? 1 - smoothstep(1, 1.4, zoom) : 1;
     const lines = axis(paper, from, seen) + launchLine(paper, isWeek ? 0 : GUTTER + 2, !isWeek);
-    parts.push(fade(soft(0.35, 0.95, zoom), lines));
+    parts.push(fade(smoothstep(0.35, 0.95, zoom), lines));
   }
   if (!isWeek && zoom > 0.35) {
     const marks = pan ? slidingMarks(paper, hour) : dayMarks(paper, camera, ID, { t, day, hour, moment });
-    parts.push(fade(soft(0.4, 0.85, zoom), marks + hillSigns(paper, moment.wind)));
+    parts.push(fade(smoothstep(0.4, 0.85, zoom), marks + hillSigns(paper, moment.wind)));
   }
   if (isWeek) {
-    parts.push(fade(soft(1.4, 2, zoom), weekMarks(paper, camera, day)));
+    parts.push(fade(smoothstep(1.4, 2, zoom), weekMarks(paper, camera, day)));
     parts.push(weekLine(paper, camera.xOf(day)(hour)));
   }
   parts.push(fading(paper, whole, zoom));

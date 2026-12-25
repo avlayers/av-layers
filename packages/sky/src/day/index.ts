@@ -1,74 +1,83 @@
-/** Joins hours into things with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use these things. */
+/** Joins hours into features with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use them. */
 import type { Hour } from '../hour.ts';
 import { read, type Air, type Band } from '../read/index.ts';
 import { arrivals } from './arrivals.ts';
 import { follow, type Follow } from './follow.ts';
-import type { Day, Kind, Thing } from './model.ts';
+import type { Day, Feature, Kind } from './model.ts';
 
-export type { Day, Kind, Thing } from './model.ts';
+export type { Day, Feature, Kind } from './model.ts';
 
-type Rule = (airs: readonly Air[]) => Thing[];
+type Rule = (airs: readonly Air[]) => Feature[];
 const rule =
-  <B extends Band>(kind: Kind, how: Follow<B>): Rule =>
+  <B extends Band>(kind: Kind, options: Follow<B>): Rule =>
   airs =>
-    follow(airs, kind, how);
-/** There is only one of these at a time, at any distance. */
-const ANYWHERE = 9e9;
-const falling = (kind: 'rain' | 'sleet' | 'snow' | 'glaze'): Rule =>
+    follow(airs, kind, options);
+/** For features that exist only once at a time. */
+const ANY_DISTANCE = 9e9;
+const falling = (kind: 'rain' | 'sleet' | 'snow' | 'freezing-rain'): Rule =>
   rule(kind, {
-    bands: ({ wet, hour }) => (wet?.kind === kind ? [{ lo: hour.ground, hi: wet.from, k: wet.rate }] : []),
-    fact: (_, { wet }) => ({ melts: wet?.melts ?? 0 }),
-    reach: ANYWHERE
+    bands: ({ precipitation, hour }) =>
+      precipitation?.kind === kind ? [{ lo: hour.ground, hi: precipitation.from, value: precipitation.rate }] : [],
+    facts: (_, { precipitation }) => ({ melts: precipitation?.melts ?? 0 }),
+    reach: ANY_DISTANCE
   });
-const heaps = (isTower: boolean, reach: number): Rule =>
-  rule('heap', {
-    bands: ({ heap }) => (heap && (heap.kind === 'tower') === isTower ? [heap] : []),
-    fact: ({ kind, ice, suck }) => ({ kind, ice, suck }),
+const cumulus = (isTower: boolean, reach: number): Rule =>
+  rule('cumulus', {
+    bands: ({ thermalCloud: cloud }) => (cloud && (cloud.kind === 'tower') === isTower ? [cloud] : []),
+    facts: ({ kind, ice, cloudSuck }) => ({ kind, ice, cloudSuck }),
     reach
   });
 /** Least cover of high cloud and least density of haze, 0 to 1. */
-const THIN = { veil: 0.3, haze: 0.25 };
+const MIN = { highCloud: 0.3, haze: 0.25 };
 /** Assumed depth of high cloud and of haze without lift, and assumed base and least height of a storm without a cloud in the forecast, m. */
-const DEPTH = { veil: 2000, haze: 800, stormBase: 1500, storm: 6000 };
-/** The things that are followed through the day. */
+const DEPTH = { highCloud: 2000, haze: 800, stormBase: 1500, storm: 6000 };
+/** The features that are followed through the day. */
 const FOLLOWED: readonly Rule[] = [
-  rule('veil', {
-    bands: ({ veil, hour: { bands } }) =>
-      veil > THIN.veil ? [{ lo: bands.mid, hi: bands.mid + DEPTH.veil, k: veil }] : []
+  rule('high-cloud', {
+    bands: ({ highCloud, hour: { bands } }) =>
+      highCloud > MIN.highCloud ? [{ lo: bands.mid, hi: bands.mid + DEPTH.highCloud, value: highCloud }] : []
   }),
   rule('sink', { bands: ({ sink }) => sink, reach: 1500 }),
   rule('wave', { bands: ({ wave }) => wave, reach: 1500 }),
-  rule('lid', { bands: ({ lids }) => lids, fact: ({ strength }) => ({ strength }), reach: 180 }),
+  rule('inversion', {
+    bands: ({ inversions }) => inversions,
+    facts: ({ strength }) => ({ strength }),
+    reach: 180
+  }),
   rule('lift', {
-    bands: ({ lift, hour }) => (lift ? [{ ...lift, lo: hour.ground, hi: lift.top, k: lift.climb }] : []),
-    fact: ({ blue, torn }) => ({ blue, torn })
+    bands: ({ lift, hour }) => (lift ? [{ ...lift, lo: hour.ground, hi: lift.top, value: lift.climb }] : []),
+    facts: ({ blue, torn }) => ({ blue, torn })
   }),
   rule('shear', { bands: ({ shear }) => shear }),
-  rule('deck', { bands: ({ decks }) => decks, fact: ({ ice, level, guess }) => ({ ice, level, guess }), reach: 200 }),
-  heaps(false, 600),
-  heaps(true, ANYWHERE),
+  rule('deck', {
+    bands: ({ decks }) => decks,
+    facts: ({ ice, level, isEstimate }) => ({ ice, level, isEstimate }),
+    reach: 200
+  }),
+  cumulus(false, 600),
+  cumulus(true, ANY_DISTANCE),
   rule('icing', { bands: ({ icing }) => icing }),
   falling('rain'),
   falling('sleet'),
   falling('snow'),
-  falling('glaze'),
+  falling('freezing-rain'),
   rule('storm', {
-    bands({ storm, heap, wet, hour }) {
+    bands({ storm, thermalCloud: cloud, precipitation, hour }) {
       if (!storm) return [];
-      const lo = heap?.lo ?? wet?.from ?? hour.ground + DEPTH.stormBase;
-      return [{ lo, hi: Math.max(heap?.hi ?? 0, hour.ground + DEPTH.storm), k: storm }];
+      const lo = cloud?.lo ?? precipitation?.from ?? hour.ground + DEPTH.stormBase;
+      return [{ lo, hi: Math.max(cloud?.hi ?? 0, hour.ground + DEPTH.storm), value: storm }];
     },
-    fact: (_, { storm }) => ({ dry: storm === 1 }),
-    reach: ANYWHERE
+    facts: (_, { storm }) => ({ dry: storm === 1 }),
+    reach: ANY_DISTANCE
   }),
-  rule('fog', { bands: ({ fog, hour }) => (fog === null ? [] : [{ lo: hour.ground, hi: fog, k: 1 }]) }),
+  rule('fog', { bands: ({ fog, hour }) => (fog === null ? [] : [{ lo: hour.ground, hi: fog, value: 1 }]) }),
   rule('haze', {
     bands: ({ haze, hour, lift }) =>
-      haze > THIN.haze ? [{ lo: hour.ground, hi: lift?.top ?? hour.ground + DEPTH.haze, k: haze }] : []
+      haze > MIN.haze ? [{ lo: hour.ground, hi: lift?.top ?? hour.ground + DEPTH.haze, value: haze }] : []
   })
 ];
 
 export function readDay(hours: readonly Hour[]): Day {
   const airs = hours.map(read);
-  return { airs, things: [...FOLLOWED.flatMap(find => find(airs)), ...arrivals(airs)] };
+  return { airs, features: [...FOLLOWED.flatMap(find => find(airs)), ...arrivals(airs)] };
 }

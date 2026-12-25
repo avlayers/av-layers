@@ -1,5 +1,5 @@
 /** A launch in the list by day: its hours in a strip and, as an option, the wind at its landing below. */
-import { landingVerdict, REASONS, sayCall, type Spot } from '@av/pilot';
+import { callText, landingVerdict, REASONS, type Spot } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { NO_BAR, type Bar, type Bars } from '../core/bar.ts';
@@ -70,7 +70,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
     <button
       class="board-row"
       data-act={`open:${id}`}
-      aria-label={`${name}, ${sayCall(call)}`}
+      aria-label={`${name}, ${callText(call)}`}
       data-pair={hasLanding ? '' : undefined}
     >
       <Mark kind={markOf(call)} soft={call.soft} />

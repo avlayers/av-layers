@@ -10,8 +10,8 @@ let all: ReadonlyMap<string, Sky> = new Map();
 let state: Reading<readonly Sky[]> | null = null;
 async function load(): Promise<void> {
   try {
-    const answer = await fetch(file);
-    const list = (await answer.json()) as readonly Sky[];
+    const response = await fetch(file);
+    const list = (await response.json()) as readonly Sky[];
     all = new Map(list.map(sky => [sky.id, sky]));
     state = ready(list);
   } catch {

@@ -20,8 +20,8 @@ export function barsRow(day: Day, { limit, windOf, say, ...row }: BarsStyle): Ro
   const { assessments, here, w, hours } = day;
   const { high, ids } = row;
   const winds = assessments.map((assessment, i) => windOf(assessment, HOURS[i]!));
-  const most = Math.max(limit * 1.45, ...winds.map(wind => wind?.gust ?? 0));
-  const tall = (speed: number): number => (speed / most) * (high - 3);
+  const max = Math.max(limit * 1.45, ...winds.map(wind => wind?.gust ?? 0));
+  const tall = (speed: number): number => (speed / max) * (high - 3);
   const width = hours.wide - 4;
   return {
     ...row,

@@ -46,14 +46,14 @@ function windIn({ nx, ny, gap, u, v }: WindGrid, x: number, y: number): Wind | n
 }
 
 /** Square pixels for each trail, and the least and most trails. */
-const AREA = 780;
-const COUNT = { least: 60, most: 1800 };
+const AREA_PER_TRAIL = 780;
+const COUNT = { min: 60, max: 1800 };
 /** Frames a trail lasts, and how many more it can. */
-const LIFE = { least: 34, more: 60 };
+const LIFE = { min: 34, more: 60 };
 /** What is left of the trails after a frame. */
 const FADE = 0.94;
 /** Pixels in a frame: a least step, and more for each m/s. Calm air does not move. */
-const PACE = { least: 0.5, perMetre: 0.14 };
+const STEP = { min: 0.5, perMetre: 0.14 };
 const CALM = 0.4;
 /** Frames in a still picture. */
 const STILL_FRAMES = 46;
@@ -75,8 +75,8 @@ export class Flow {
     this.w = w;
     this.h = h;
     this.look = look;
-    const count = Math.round(clamp((w * h) / AREA, COUNT.least, COUNT.most));
-    this.trails = Array.from({ length: count }, () => ({ ...this.born(), age: this.random() * LIFE.more }));
+    const count = Math.round(clamp((w * h) / AREA_PER_TRAIL, COUNT.min, COUNT.max));
+    this.trails = Array.from({ length: count }, () => ({ ...this.newTrail(), age: this.random() * LIFE.more }));
   }
   setGrid(grid: WindGrid): void {
     this.grid = grid;
@@ -86,9 +86,9 @@ export class Flow {
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
   }
-  private born(): Trail {
+  private newTrail(): Trail {
     const [x, y] = [this.random() * this.w, this.random() * this.h];
-    return { x, y, age: 0, life: LIFE.least + this.random() * LIFE.more };
+    return { x, y, age: 0, life: LIFE.min + this.random() * LIFE.more };
   }
   /** After a move of the map. */
   shift(dx: number, dy: number): void {
@@ -98,18 +98,18 @@ export class Flow {
     }
   }
   /** Moves a trail on and draws the step. */
-  private carry(c: FlowPen, grid: WindGrid, trail: Trail): void {
+  private advance(c: FlowPen, grid: WindGrid, trail: Trail): void {
     const { x, y } = trail;
     const wind = trail.age++ > trail.life ? null : windIn(grid, x, y);
     if (!wind) {
-      Object.assign(trail, this.born());
+      Object.assign(trail, this.newTrail());
       return;
     }
     const speed = Math.hypot(...wind);
     if (speed < CALM) return;
-    const pace = (PACE.least + speed * PACE.perMetre) / speed;
-    trail.x += wind[0] * pace;
-    trail.y += wind[1] * pace;
+    const factor = (STEP.min + speed * STEP.perMetre) / speed;
+    trail.x += wind[0] * factor;
+    trail.y += wind[1] * factor;
     c.moveTo(x, y);
     c.lineTo(trail.x, trail.y);
   }
@@ -124,7 +124,7 @@ export class Flow {
     if (!grid) return;
     c.lineCap = 'round';
     c.beginPath();
-    for (const trail of this.trails) this.carry(c, grid, trail);
+    for (const trail of this.trails) this.advance(c, grid, trail);
     /* below what is there already, or the edge of each step would cut the trail into beads */
     c.globalCompositeOperation = 'destination-over';
     c.strokeStyle = look.edge;

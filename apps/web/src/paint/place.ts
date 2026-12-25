@@ -1,6 +1,6 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, groundCut, latLon, roomOver, strainOver, type Relief, type Spot } from '@av/pilot';
+import { boxAround, groundCut, latLon, limitsOver, strainOver, type Relief, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
 import { zonesOver } from '../core/airspace.ts';
 import { msOf } from '../core/clock.ts';
@@ -24,7 +24,7 @@ const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
     [900, alt]
   ]
 });
-const MOST_PLACES = 60;
+const MAX_PLACES = 60;
 const places = new Map<string, { readonly key: string; readonly relief: Relief | null; readonly value: Place }>();
 export function placeOf(spot: Spot): Place {
   const landing = valueOf(landingAt(spot));
@@ -32,7 +32,7 @@ export function placeOf(spot: Spot): Place {
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat } = spot;
   const airspace = zones.map(zone => {
-    const [from, to] = roomOver(zone, spot.alt);
+    const [from, to] = limitsOver(zone, spot.alt);
     return { name: zone.name, kind: zone.kind, from, to };
   });
   const key = [name, alt, faces, flat, landing?.name, landing?.alt, JSON.stringify(airspace)].join('|');
@@ -49,7 +49,7 @@ export function placeOf(spot: Spot): Place {
     ...(cut ?? level(alt)),
     airspace
   };
-  if (places.size > MOST_PLACES) places.clear();
+  if (places.size > MAX_PLACES) places.clear();
   places.set(spot.id, { key, relief, value });
   return value;
 }

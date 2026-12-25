@@ -58,8 +58,8 @@ export function unrolled(): { readonly zoom: number; readonly h: number } {
   const [, picture, middle, all] = launchStops();
   const open = clamp((height - picture) / (middle - picture));
   const above = clamp((height - middle) / Math.max(1, all - middle));
-  const most = Math.min(frame.h * TALLEST.share, TALLEST.px);
-  return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, most, above)) };
+  const max = Math.min(frame.h * TALLEST.share, TALLEST.px);
+  return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, max, above)) };
 }
 
 /** Writes the height to the page. */

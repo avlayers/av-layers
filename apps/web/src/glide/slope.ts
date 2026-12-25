@@ -11,7 +11,7 @@ const HIGH = 50;
 const LINE = HIGH / 2;
 const RIM = 20;
 /** The scale ends between these two ratios, a little above the greatest one on it. */
-const SCALE = { least: 12, most: 24, beyond: 1.15 };
+const SCALE = { min: 12, max: 24, beyond: 1.15 };
 /** Closer to the right edge than this, px, a number is on the left. */
 const NUMBER = 74;
 const ratio = (value: number): string => (value > 99 || !Number.isFinite(value) ? '–' : value.toFixed(1));
@@ -22,13 +22,13 @@ function numberAt(x: number, w: number, y: number, value: number, left: number, 
   return words('value', x + (isLeft ? -left : 15), y, ratio(value), look);
 }
 export function glideSlope(line: Glide, w: number): string {
-  const { need, have } = line;
-  const greatest = Math.max(S.wing.ratio, Number.isFinite(need) ? need : SCALE.most, have);
-  const scale = clamp(Math.ceil(greatest * SCALE.beyond), SCALE.least, SCALE.most);
+  const { neededRatio, wingRatio } = line;
+  const greatest = Math.max(S.wing.ratio, Number.isFinite(neededRatio) ? neededRatio : SCALE.max, wingRatio);
+  const scale = clamp(Math.ceil(greatest * SCALE.beyond), SCALE.min, SCALE.max);
   const x = (value: number): number => RIM + clamp(value / scale) * (w - 2 * RIM);
-  const flag = x(need);
-  const glider = x(have);
-  const isEnough = line.ok && have >= need;
+  const flag = x(neededRatio);
+  const glider = x(wingRatio);
+  const isEnough = line.ok && wingRatio >= neededRatio;
   const ticks = [0, 1].map(odd => {
     const marks = Array.from({ length: Math.floor((scale / 2 - odd) / 2) + 1 }, (_, i) => (2 * i + odd) * 2);
     return path('tick', marks.map(value => `M${f(x(value))} ${LINE - 4}v8`).join(''), { minor: odd === 1 });
@@ -40,9 +40,13 @@ export function glideSlope(line: Glide, w: number): string {
     ticks.join('') +
     /* the wing is above the line and the flag below it, so they never overlap */
     placed({ x: glider, y: LINE - 9 }, wing(1.05)) +
-    numberAt(glider, w, LINE - 8, have, 15) +
+    numberAt(glider, w, LINE - 8, wingRatio, 15) +
     shapes.flag(flag, LINE + 20) +
-    numberAt(flag, w, LINE + 21, need, 7, !isEnough);
-  const sheet = { width: w, height: HIGH, label: `Glide ratio needed ${ratio(need)}, available ${ratio(have)}` };
+    numberAt(flag, w, LINE + 21, neededRatio, 7, !isEnough);
+  const sheet = {
+    width: w,
+    height: HIGH,
+    label: `Glide ratio needed ${ratio(neededRatio)}, available ${ratio(wingRatio)}`
+  };
   return drawing('ratio', sheet, art, { hold: 'Flag: glide ratio needed. Wing: glide ratio in this wind' });
 }

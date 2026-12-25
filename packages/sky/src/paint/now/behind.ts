@@ -30,8 +30,8 @@ export function ridges({ frame: { w, h }, air, dark, grey }: Scene): string {
   const d = `M0 ${f(h * 0.62 + 12)}l${f(w * 0.09)} -13 ${f(w * 0.05)} 7 ${f(w * 0.08)} -17 ${f(w * 0.07)} 13 ${f(w * 0.09)} -9 ${f(w * 0.09)} 15 ${f(w * 0.12)} -19 ${f(w * 0.1)} 11 ${f(w * 0.1)} -14 ${f(w * 0.21)} 16V${h}H0z`;
   return path('far-ridges', d, { seen });
 }
-export const veil = ({ air, storm, frame: { w }, tall }: Scene): string =>
-  air.veil > 0.3 && !storm ? cirrus(w * 0.24, w, 5, tall ? 26 : 15, air.veil) : '';
+export const highCloud = ({ air, storm, frame: { w }, tall }: Scene): string =>
+  air.highCloud > 0.3 && !storm ? cirrus(w * 0.24, w, 5, tall ? 26 : 15, air.highCloud) : '';
 
 export function wave({ air, storm, geo, launchY, frame, tall }: Scene): string {
   const [band] = air.wave;
@@ -40,17 +40,17 @@ export function wave({ air, storm, geo, launchY, frame, tall }: Scene): string {
   const top = Math.max(6, geo.y(Math.min(band.hi, geo.hi)));
   const foot = Math.max(top + 26, Math.min(launchY - 34, geo.y(band.lo)));
   /* a small picture needs the room for the lee warning */
-  const lines = marks.lee === 'no' && !tall ? '' : waves(w * 0.3, w, top, foot, clamp(band.k / 2.5));
+  const lines = marks.lee === 'no' && !tall ? '' : waves(w * 0.3, w, top, foot, clamp(band.value / 2.5));
   return lines + lens(w * 0.8, top + 16, tall ? 62 : 48);
 }
 
-export function lids({ air, storm, geo, frame: { id, w, h }, tall }: Scene): string {
+export function inversions({ air, storm, geo, frame: { id, w, h }, tall }: Scene): string {
   if (storm) return '';
   const across = (y: number): readonly Pt[] => [
     [-4, y],
     [w + 4, y]
   ];
-  return air.lids
+  return air.inversions
     .filter(({ lo }) => lo < geo.hi)
     .map(({ lo, hi, strength, onGround }, n) => {
       const y = clamp(geo.y(onGround ? hi : lo), 9, h - 12);
@@ -69,41 +69,41 @@ const PUFFS = [
   [0.9, 0.6]
 ] as const;
 /** The base of the cumulus, px, or null if there are none to see. */
-function cumulusBase({ air: { heap }, storm, geo, launchY, tall }: Scene): number | null {
-  if (!heap || storm) return null;
-  const y = tall ? geo.y(heap.lo) : Math.max(geo.y(heap.lo), 15);
+function cumulusBase({ air: { thermalCloud }, storm, geo, launchY, tall }: Scene): number | null {
+  if (!thermalCloud || storm) return null;
+  const y = tall ? geo.y(thermalCloud.lo) : Math.max(geo.y(thermalCloud.lo), 15);
   return y < launchY + 40 ? y : null;
 }
 export function cumulus(scene: Scene): string {
   const { air, geo, frame, tall } = scene;
-  const { heap } = air;
+  const { thermalCloud } = air;
   const { w } = frame;
   const base = cumulusBase(scene);
-  if (!heap || base === null) return '';
-  const deep = clamp(base - geo.y(heap.hi), 0, tall ? 70 : base);
-  const grey = heap.kind !== 'cumulus' && heap.cover > 0.8;
-  const count = Math.round(clamp(heap.cover * 9, 1, 5));
+  if (!thermalCloud || base === null) return '';
+  const deep = clamp(base - geo.y(thermalCloud.hi), 0, tall ? 70 : base);
+  const grey = thermalCloud.kind !== 'cumulus' && thermalCloud.cover > 0.8;
+  const count = Math.round(clamp(thermalCloud.cover * 9, 1, 5));
   const puffs = PUFFS.slice(0, count).map(([at, size], seed) =>
     cloud(w * at, base, 52 * size * (tall ? 1.25 : 1), Math.max(24 * size, deep * size), { grey, seed })
   );
-  const pull = heap.suck && tall ? updraft(w * 0.8, base + 2, air.lift?.climb ?? 2) : '';
+  const pull = thermalCloud.cloudSuck && tall ? updraft(w * 0.8, base + 2, air.lift?.climb ?? 2) : '';
   return puffs.join('') + pull;
 }
 /** The base in numbers, where the sky is free: clear of the wind on launch and above the ground, or else on the slope. */
 export function cumulusNumber(scene: Scene): string {
   const { air, geo, launchY, layers, wind, frame } = scene;
-  const { heap } = air;
+  const { thermalCloud } = air;
   const { w, h, marks } = frame;
   const base = cumulusBase(scene);
-  if (!heap || base === null || frame.bare || marks.lee === 'no') return '';
-  if (layers.some(({ cover, lo }) => cover > 0.35 && lo <= heap.lo)) return '';
+  if (!thermalCloud || base === null || frame.bare || marks.lee === 'no') return '';
+  if (layers.some(({ cover, lo }) => cover > 0.35 && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
   const isBeside = (x: number) =>
-    wind.onto || x + 24 < geo.launchX + 8 || x - 24 > geo.launchX + 26 + wind.reach + wind.wide;
+    wind.isUphill || x + 24 < geo.launchX + 8 || x - 24 > geo.launchX + 26 + wind.arrowLength + wind.width;
   const isFree = (x: number) =>
     (isBeside(x) || Math.abs(y - (launchY - 14)) > 24) &&
     [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
-  const text = frame.height(heap.lo);
+  const text = frame.height(thermalCloud.lo);
   const x = [0.8, 0.92, 0.7].map(share => w * share).find(isFree);
   if (x !== undefined) return number(scene, x, y, text, { verdict: marks.cloud, anchor: 'middle', size: 'md' });
   const under = Math.max(y, geo.ground(w * 0.86) + 17);

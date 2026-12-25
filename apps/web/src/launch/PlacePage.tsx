@@ -149,9 +149,9 @@ function SourceFact({ spot }: { readonly spot: Spot }) {
 }
 
 function LiftTile({ spot }: { readonly spot: Spot }) {
-  const answer = feed().lift(spot);
-  if (answer.state === 'blank') return <Tile icon="gondola" label={null} name="Lift station" />;
-  const metres = valueOf(answer);
+  const reading = feed().lift(spot);
+  if (reading.state === 'blank') return <Tile icon="gondola" label={null} name="Lift station" />;
+  const metres = valueOf(reading);
   if (metres === null) return null;
   return <Tile icon="gondola" label={format().distance(metres)} name="Distance to the lift station" />;
 }
@@ -164,8 +164,8 @@ function StationTile({ spot }: { readonly spot: Spot }) {
 /** Decimals of copied coordinates. */
 const DECIMALS = 5;
 export function PlacePage({ spot }: { readonly spot: Spot }) {
-  const answer = landingAt(spot);
-  const way = wayDown(spot, valueOf(answer));
+  const reading = landingAt(spot);
+  const way = wayDown(spot, valueOf(reading));
   const { lat, lon, page, flat, guessed } = spot;
   return (
     <>
@@ -177,7 +177,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <dl>
           <Fact icon="sock" name="Launch height" value={format().altitude(spot.alt)} />
           <GroundFact spot={spot} />
-          {!flat && answer.state === 'blank' && <Fact icon="flag" name="Landing" value={null} />}
+          {!flat && reading.state === 'blank' && <Fact icon="flag" name="Landing" value={null} />}
           {way && <WayFacts way={way} />}
           <SunFact spot={spot} />
           <SourceFact spot={spot} />

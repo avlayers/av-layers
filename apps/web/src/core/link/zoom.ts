@@ -2,6 +2,6 @@
 import { scaleOf } from '@av/map';
 import { clamp } from '@av/sky/math';
 
-const LEAST = 3;
-const MOST = 17;
-export const scaleOfZoom = (zoom: number): number => scaleOf(clamp(zoom, LEAST, MOST));
+const MIN = 3;
+const MAX = 17;
+export const scaleOfZoom = (zoom: number): number => scaleOf(clamp(zoom, MIN, MAX));

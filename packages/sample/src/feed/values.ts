@@ -1,6 +1,6 @@
 /** The value of each layer at a place, in SI units. */
 import type { FieldId } from '@av/feed';
-import { metresPerUnit, MOST, toKmh } from '@av/pilot';
+import { HARD_LIMITS, metresPerUnit, toKmh } from '@av/pilot';
 import { clamp, KMH } from '@av/sky/math';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
@@ -46,7 +46,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
   },
   stars: (weather, x, y, t) => weather.stars(x, y, t),
   ridge(weather, x, y, t) {
-    const isGale = windSpeed(weather, x, y, OVER_SLOPE, t) >= toKmh(MOST.wind);
+    const isGale = windSpeed(weather, x, y, OVER_SLOPE, t) >= toKmh(HARD_LIMITS.wind);
     return isGale ? 0 : Math.max(0, upslope(weather, x, y, OVER_SLOPE, t) * SOARS);
   },
   vertical(weather, x, y, t) {
@@ -81,6 +81,6 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
 };
 /** Layers of heights in which a lower value means "none": no thermals or no cumulus, m. */
 export const HEIGHTS: ReadonlySet<FieldId> = new Set(['top', 'base']);
-export const LEAST_HEIGHT = 100;
+export const MIN_HEIGHT = 100;
 /** Layers that depend on slopes. */
 export const SLOPES: ReadonlySet<FieldId> = new Set(['ridge', 'vertical', 'climb']);

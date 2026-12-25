@@ -1,6 +1,6 @@
 /** A cut through the airspace over a place: the ground along a line, and the parts of the line in each zone. */
 import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
-import { boxAround, isUnder, roomOver, step, type Box, type Pos } from '@av/pilot';
+import { boxAround, isUnder, limitsOver, step, type Box, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { dataVersion, feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
@@ -52,7 +52,7 @@ export function cutNow(): Reading<Cut> {
     return { metres, at: place, ground: relief.value.at(...place) };
   });
   const points = groundAlong(line);
-  const floorOf = ({ zone: one, pieces }: Crossed): number => roomOver(one, middleOf(pieces[0]!).ground)[0];
+  const floorOf = ({ zone: one, pieces }: Crossed): number => limitsOver(one, middleOf(pieces[0]!).ground)[0];
   const zones = airspace.value
     .map((one): Crossed => ({ zone: one, pieces: piecesIn(one, points) }))
     .filter(({ pieces }) => pieces.length > 0)

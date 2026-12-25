@@ -4,27 +4,27 @@ import type { Hour, Level } from '../hour.ts';
 import { clamp, isNum } from '../math.ts';
 import { isStormy, RULES as R } from '../rules.ts';
 import { bands, lapse } from './column.ts';
-import type { Band, Deck, Heap, Lid } from './model.ts';
+import type { Band, Deck, Inversion, ThermalCloud } from './model.ts';
 
 /** Layers at most this far apart are one, m. */
-const JOIN = { lid: 150, wave: 300, shear: 200, icing: 100 };
+const JOIN = { inversion: 150, wave: 300, shear: 200, icing: 100 };
 /** An inversion that starts this close to the ground is on the ground, m. */
 const ON_GROUND = 40;
 /** Least strength, so every inversion is visible. */
-const WEAKEST = 0.25;
+const MIN_STRENGTH = 0.25;
 /** Layers in which the temperature increases with height, up to `ceiling`. */
-export const lidsOf = (levels: readonly Level[], ground: number, ceiling: number): Lid[] =>
+export const inversionsOf = (levels: readonly Level[], ground: number, ceiling: number): Inversion[] =>
   bands(
     levels,
     (below, above) => {
       const warming = lapse(below, above);
       return warming !== null && warming > 0 && below.z < ceiling ? warming : null;
     },
-    JOIN.lid
+    JOIN.inversion
   ).flatMap(band => {
     const gain = (at(levels, 'temp', band.hi) ?? 0) - (at(levels, 'temp', band.lo) ?? 0);
-    if (gain < R.lidGain) return [];
-    const strength = clamp(gain / R.lidStrong, WEAKEST, 1);
+    if (gain < R.inversionGain) return [];
+    const strength = clamp(gain / R.inversionStrong, MIN_STRENGTH, 1);
     return [{ ...band, gain, strength, onGround: band.lo - ground < ON_GROUND }];
   });
 
@@ -82,10 +82,10 @@ export const shearOf = ({ ground }: Hour, levels: readonly Level[], mixed: numbe
 /** Least cover of a layer for icing. */
 const ICE_COVER = 0.4;
 /** Clouds with supercooled water. */
-export function icingOf(levels: readonly Level[], decks: readonly Deck[], heap: Heap | null): Band[] {
+export function icingOf(levels: readonly Level[], decks: readonly Deck[], thermalCloud: ThermalCloud | null): Band[] {
   const within = ({ lo, hi }: Band, z: number) => z >= lo && z <= hi;
   const inCloud = (z: number) =>
-    decks.some(deck => deck.cover > ICE_COVER && within(deck, z)) || (heap !== null && within(heap, z));
+    decks.some(deck => deck.cover > ICE_COVER && within(deck, z)) || (thermalCloud !== null && within(thermalCloud, z));
   return bands(
     levels,
     (below, above) => {

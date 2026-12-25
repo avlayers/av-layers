@@ -14,7 +14,7 @@ interface Metric {
   readonly at: Field['at'];
   readonly say: (value: number) => string;
   /** Lower values get no number. */
-  readonly least: number;
+  readonly min: number;
   /** Also tag the lowest places. */
   readonly hasLows: boolean;
 }
@@ -22,12 +22,12 @@ function metricNow(): Metric | null {
   const layer = shownLayer();
   if (!layer) {
     const at = S.map.wind ? valueReader('speed') : null;
-    return at && { key: 'wind', at, say: value => format().wind(value), least: -1, hasLows: true };
+    return at && { key: 'wind', at, say: value => format().wind(value), min: -1, hasLows: true };
   }
   const { scale, say, step, below, tone, lows } = LAYERS[layer];
   const at = valueReader(layer);
-  const least = below || tone ? -Infinity : scale().steps[0]! * 0.5;
-  return at && { key: layer, at, say: say ?? step, least, hasLows: lows };
+  const min = below || tone ? -Infinity : scale().steps[0]! * 0.5;
+  return at && { key: layer, at, say: say ?? step, min, hasLows: lows };
 }
 
 /** Half the width of a number, px. */
@@ -40,7 +40,7 @@ export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: Ma
   c.textAlign = 'center';
   spread(stage.bounds(10), 1 / stage.view.k, GAP, (x, y) => {
     const value = metric.at(x, y);
-    if (value === null || !Number.isFinite(value) || value < metric.least) return;
+    if (value === null || !Number.isFinite(value) || value < metric.min) return;
     const words = metric.say(value);
     const half = halfOf(words);
     const [dx, dy] = behind(wind?.(x, y) ?? null, half);
@@ -76,7 +76,7 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
   const samples: Value[] = [];
   for (let py = 42; py < floor - 14; py += EVERY)
     for (let px = 16; px < right - 14; px += EVERY) {
-      const [x, y] = stage.back(px, py);
+      const [x, y] = stage.toWorld(px, py);
       const v = room.open([px, py, px + 1, py + 1]) ? at(x, y) : null;
       if (v !== null) samples.push({ x, y, v });
     }
@@ -91,7 +91,7 @@ function findPeaks(stage: Stage, metric: Metric, room: Room): void {
   const apart = APART / view.k;
   found = {
     key,
-    highs: peaks(samples, true, apart, HIGHS, metric.least),
+    highs: peaks(samples, true, apart, HIGHS, metric.min),
     lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
   };
 }

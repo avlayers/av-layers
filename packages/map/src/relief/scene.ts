@@ -17,10 +17,10 @@ export interface Subject {
 export interface Moment {
   readonly sun: Sun;
   /** 0 clear, 1 overcast. */
-  readonly dull: number;
+  readonly overcast: number;
   readonly night: boolean;
-  readonly wet: boolean;
-  readonly lid: { readonly at: number; readonly strength: number } | null;
+  readonly isRaining: boolean;
+  readonly inversion: { readonly at: number; readonly strength: number } | null;
   readonly deck: { readonly base: number; readonly top: number; readonly cover: number } | null;
   /** Base of a thunderstorm over the subject, m. */
   readonly storm: number | null;
@@ -36,21 +36,21 @@ export interface Puff {
   readonly kind: 0 | 1 | 2 | 3 | 4;
   readonly strength: number;
 }
-export interface Kit {
+export interface FrameContext {
   readonly world: World;
   readonly axes: Axes;
   readonly eye: Vec3;
   /** Distance to the subject, km. Lines get thicker with it. */
   readonly zoom: number;
-  readonly standing: boolean;
+  readonly isFromLaunch: boolean;
   /** Seconds since the last frame, 0 with reduced motion. */
   readonly dt: number;
   readonly w: number;
   readonly h: number;
   /** Position on the screen and distance; null outside of the picture. */
-  screen(point: Vec3): Vec3 | null;
+  toScreen(point: Vec3): Vec3 | null;
   /** Hidden by a ridge. */
-  hidden(point: Vec3): boolean;
+  isHidden(point: Vec3): boolean;
 }
 export interface ReliefScene {
   /** Keys of the picture of the land and of the light. They change with their content. */
@@ -62,9 +62,9 @@ export interface ReliefScene {
   readonly moment: Moment;
   readonly puffs: readonly Puff[];
   /** The camera on launch, or null for the view from outside. */
-  readonly stand: { readonly at: Pos; readonly z: number } | null;
+  readonly launchView: { readonly at: Pos; readonly z: number } | null;
   paint(box: Box, size: number): TexImageSource;
   /** Flat shapes, hidden by the land or drawn over it. `moves` asks for another frame. */
-  build(kit: Kit): { readonly flat: Corners; readonly free: Corners; readonly moves: boolean };
-  words(kit: Kit): void;
+  build(kit: FrameContext): { readonly flat: Corners; readonly free: Corners; readonly moves: boolean };
+  drawLabels(kit: FrameContext): void;
 }

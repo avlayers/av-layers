@@ -16,7 +16,7 @@ interface AirspaceOptions {
 /** Number of tiles around the world. */
 const ACROSS = 2 ** ZOOM;
 /** Greatest number of tiles of a view. The longest route fits. */
-const MOST_TILES = 16;
+const MAX_TILES = 16;
 const KEPT_TILES = 32;
 const KEPT_LISTS = 12;
 
@@ -71,7 +71,7 @@ export function createAirspace({ requests, base, release, fetchImpl }: AirspaceO
       'airspace',
       `${x},${y}`,
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
-      { most: KEPT_TILES }
+      { max: KEPT_TILES }
     );
   /* returns the same list for the same tiles, so drawings can compare it by identity */
   const lists = new Map<string, readonly Airspace[]>();
@@ -88,7 +88,7 @@ export function createAirspace({ requests, base, release, fetchImpl }: AirspaceO
     const known = filled();
     if (known.state !== 'ready') return known;
     const { x0, y0, x1, y1 } = tilesUnder(view);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MOST_TILES) return blank('outside');
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES) return blank('outside');
     const answers: Reading<readonly Part[]>[] = [];
     for (let x = x0; x <= x1; x++)
       for (let y = y0; y <= y1; y++) {

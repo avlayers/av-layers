@@ -86,12 +86,12 @@ describe('a glide', () => {
     for (const change of [{}, STORM, { from: 225, speed: 20 }, { gust: kmh(36) }]) {
       weather(change);
       await open();
-      const own = [said(), Math.round(glideNow()!.line!.arrive)];
+      const own = [said(), Math.round(glideNow()!.line!.arrivalHeight)];
       const link = writeLink(S, clockNow(), Date.now());
       await phone.walk([]);
       follow(readLink(link));
       await phone.settle();
-      expect([said(), Math.round(glideNow()!.line!.arrive)], link).toEqual(own);
+      expect([said(), Math.round(glideNow()!.line!.arrivalHeight)], link).toEqual(own);
     }
   });
   it('from a turnpoint starts at the height of the route there, also in its link', async () => {

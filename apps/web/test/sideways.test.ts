@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
@@ -17,7 +17,7 @@ it('keeps the open launch in the free part of the map', async () => {
   await phone.walk([]);
   expect(phone.root.querySelector('.app')!.hasAttribute('data-landscape')).toBe(true);
   expect(beside()).toBe(0);
-  const { spot: eastmost } = leastBy(launchesInView(), ({ spot }) => -spot.at[0])!;
+  const { spot: eastmost } = minBy(launchesInView(), ({ spot }) => -spot.at[0])!;
   await phone.go(`open:${eastmost.id}`, 'page:sky');
   await eventually(() => {
     expect(inSight(eastmost.at)).toBe(true);

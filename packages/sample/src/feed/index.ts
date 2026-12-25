@@ -25,8 +25,8 @@ const SAMPLE_NOW = Date.UTC(2026, 7, 13, 8, 6);
 /** Units between the forecasts along a line: about 2 km. */
 const ALONG = 28;
 /** Greatest number of cached versions of the weather, and of sections. */
-const MOST_TELLINGS = 8;
-const MOST_CUTS = 80;
+const MAX_TELLINGS = 8;
+const MAX_CUTS = 80;
 const onGrid = ([x, y]: Pos): Pos => [Math.round(x / ALONG) * ALONG, Math.round(y / ALONG) * ALONG];
 
 export interface SampleOptions extends Partial<Conditions> {
@@ -52,7 +52,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const { clock } = outside;
   const relief = reliefFrom(assets.heights);
   const terrain = terrainOf(relief);
-  const tellings = new Kept<Weather>(MOST_TELLINGS);
+  const tellings = new Kept<Weather>(MAX_TELLINGS);
   const weather = (version: Version): Weather =>
     tellings.of(version, () => new Weather(terrain, assets.valleys, version));
 
@@ -66,7 +66,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const places = createPlaces(outside, relief, assets.map);
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
   const stations = createStations(outside, () => weather(''));
-  const cuts = new Kept<readonly AirColumn[]>(MOST_CUTS);
+  const cuts = new Kept<readonly AirColumn[]>(MAX_CUTS);
   const forget = (): void => {
     weeks.clear();
     forgetHours();

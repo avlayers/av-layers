@@ -18,7 +18,7 @@ export const LAST_MAP = 2;
 const EVERY = 6;
 const NEWEST = 8;
 /** Number of earlier runs with other weather. */
-const MOST_BEFORE = 4;
+const MAX_BEFORE = 4;
 const HOUR_MS = 3_600_000;
 
 export const isOutlook = (day: number): boolean => day > MODELS['icon-eu'].reach;
@@ -29,7 +29,7 @@ export function modelOn(day: number, { model }: Choice): ModelId | null {
 }
 /** The version of the weather for a model and a choice. */
 export function versionOf(id: ModelId, { model, before = 0 }: Choice): Version {
-  if (before > 0) return `run${Math.min(MOST_BEFORE, before)}` as Version;
+  if (before > 0) return `run${Math.min(MAX_BEFORE, before)}` as Version;
   return model === 'gfs' && id === 'gfs' ? 'gfs' : '';
 }
 

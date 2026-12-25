@@ -1,9 +1,9 @@
 /** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
-import { clamp, mix, soft } from '@av/sky/math';
+import { clamp, mix, smoothstep } from '@av/sky/math';
 import { DEG, type Pose } from './camera.ts';
 import type { Corners } from './flat.ts';
-import { lens, lookFrom, startChip, times, type Chip, type Mat4, type Program, type Vec3 } from './gl.ts';
-import { moodOf, scaled, type Mood } from './mood.ts';
+import { perspective, viewMatrix, createGl, multiply, type GlContext, type Mat4, type Program, type Vec3 } from './gl.ts';
+import { lightingOf, scaled, type Lighting } from './lighting.ts';
 import type { Moment, Puff, ReliefScene } from './scene.ts';
 import { SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
@@ -62,16 +62,16 @@ const FLAT_SIZE = 7;
 const PUFF_SIZE = 6;
 
 /** Sight: unlimited from launch, except in cloud. */
-function sightOf(moment: Moment, { eye, standing, zoom }: Pose): number {
+function visibilityOf(moment: Moment, { eye, isFromLaunch, zoom }: Pose): number {
   const { deck } = moment;
-  if (!standing) return 34 + zoom * 0.7;
+  if (!isFromLaunch) return 34 + zoom * 0.7;
   const height = heightOf(eye);
   const inCloud = deck !== null && deck.cover > 0.6 && height > deck.base && height < deck.top + 60;
   return inCloud ? 1.1 : 46;
 }
 
 export class Painter {
-  private readonly chip: Chip;
+  private readonly chip: GlContext;
   private readonly programs: Readonly<Record<keyof typeof SHADERS, Program>>;
   private readonly fine: Land;
   private readonly wide: Land;
@@ -85,10 +85,10 @@ export class Painter {
 
   /** Null without WebGL. */
   static start(canvas: HTMLCanvasElement): Painter | null {
-    const chip = startChip(canvas);
+    const chip = createGl(canvas);
     return chip && new Painter(chip);
   }
-  private constructor(chip: Chip) {
+  private constructor(chip: GlContext) {
     this.chip = chip;
     this.programs = {
       ground: chip.program(SHADERS.ground),
@@ -125,13 +125,13 @@ export class Painter {
   paint(picture: Picture): Shared {
     const { scene, world, pose, w, h } = picture;
     this.prepare(scene, world);
-    const mood = moodOf(scene.moment);
+    const mood = lightingOf(scene.moment);
     const { gl } = this.chip;
     const shared: Shared = {
-      camera: times(lens(pose.tan, w / h, pose.standing ? 0.02 : 0.05, 130), lookFrom(pose.axes, pose.eye)),
+      camera: multiply(perspective(pose.tan, w / h, pose.isFromLaunch ? 0.02 : 0.05, 130), viewMatrix(pose.axes, pose.eye)),
       eye: pose.eye,
       air: mood.air,
-      far: sightOf(scene.moment, pose)
+      far: visibilityOf(scene.moment, pose)
     };
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
     gl.disable(gl.BLEND);
@@ -192,7 +192,7 @@ export class Painter {
       chip.cells(fine.heights, FIELD_N, FIELD_N, heights, true);
     });
   }
-  private sky({ scene, pose, w, h }: Picture, mood: Mood): void {
+  private sky({ scene, pose, w, h }: Picture, mood: Lighting): void {
     const { gl } = this.chip;
     const { sky } = this.programs;
     const above = scene.moment.sun.height / DEG;
@@ -212,18 +212,18 @@ export class Painter {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     sky.free();
   }
-  private ground({ photo, moment }: ReliefScene, shared: Shared, mood: Mood): void {
+  private ground({ photo, moment }: ReliefScene, shared: Shared, mood: Lighting): void {
     const { gl } = this.chip;
     const { ground } = this.programs;
-    const { lid, deck, wet, lines } = moment;
+    const { inversion, deck, isRaining, lines } = moment;
     ground.use();
     ground.set({
       ...shared,
       sunlight: photo ? scaled(mood.sun, 0.55) : mood.sun,
       skylight: photo ? scaled(mood.sky, 1.35) : mood.sky,
       tall: TALL,
-      wet: wet ? 0.5 : 0,
-      lid: lid ? [lid.at / 1000, lid.strength] : [0, 0],
+      wet: isRaining ? 0.5 : 0,
+      lid: inversion ? [inversion.at / 1000, inversion.strength] : [0, 0],
       roof: deck ? [deck.top / 1000, 1 - deck.cover * 0.9] : [0, 1],
       rings: lines
     });
@@ -241,7 +241,7 @@ export class Painter {
     ground.free();
   }
   /** Fog and closed layers across the valleys. */
-  private sheets({ scene, world, pose }: Picture, shared: Shared, { lit }: Mood): void {
+  private sheets({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
     const { gl } = this.chip;
     const { sheet } = this.programs;
     const { deck, storm } = scene.moment;
@@ -278,29 +278,29 @@ export class Painter {
         lay(base, shade, alpha * 0.82, rough);
       }
     }
-    if (storm !== null) lay(storm, [lit * 0.5, lit * 0.55, lit * 0.63], pose.standing ? 0.9 : 0.42, 0.55);
+    if (storm !== null) lay(storm, [lit * 0.5, lit * 0.55, lit * 0.63], pose.isFromLaunch ? 0.9 : 0.42, 0.55);
   }
   /** Single clouds at their base, distant ones first. */
-  private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Mood): void {
+  private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
     const { puffs, moment } = scene;
     if (!puffs.length) return;
-    const { eye, standing, zoom } = pose;
+    const { eye, isFromLaunch, zoom } = pose;
     const { gl } = this.chip;
     const { cloud } = this.programs;
-    const near = standing ? 0.8 : 1.6;
+    const near = isFromLaunch ? 0.8 : 1.6;
     /* no tower between the camera and the subject */
-    const nearTower = standing ? 3 : zoom * 1.12;
+    const nearTower = isFromLaunch ? 3 : zoom * 1.12;
     const lowest = Math.min(...puffs.map(({ z }) => z));
-    const isAbove = moment.storm === null && !standing && eye[1] > (lowest / 1000) * TALL + 1.2;
+    const isAbove = moment.storm === null && !isFromLaunch && eye[1] > (lowest / 1000) * TALL + 1.2;
     const corners = puffs
       .map(puff => {
-        const at = world.at(...puff.at, puff.z);
+        const at = world.toPoint(...puff.at, puff.z);
         return { puff, at, far: Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) };
       })
       .filter(({ puff, far }) => far > (puff.kind === TOWER ? nearTower : near))
       .sort((a, b) => b.far - a.far)
       .flatMap(({ puff, at, far }) =>
-        cornersOf(puff, at, pose.axes.x, puff.strength * (isAbove ? 0.62 : 0.94) * soft(near, near * 2.1, far))
+        cornersOf(puff, at, pose.axes.x, puff.strength * (isAbove ? 0.62 : 0.94) * smoothstep(near, near * 2.1, far))
       );
     cloud.use();
     cloud.set({ ...shared, picture: { texture: this.clouds, unit: 0 }, tone: [lit, lit, Math.min(1, lit * 1.04)] });

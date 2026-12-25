@@ -1,5 +1,5 @@
 /** The flight path, with an area down to the ground that shows its height. */
-import { band, quad, type Corners, type Kit } from '@av/map/relief';
+import { band, quad, type Corners, type FrameContext } from '@av/map/relief';
 import { objects3d } from '@av/tokens';
 import { HALO, shade, type Things } from './shared.ts';
 
@@ -11,9 +11,9 @@ export interface FlightPoint {
   readonly z: number;
   readonly ground: number;
 }
-export function flight({ flat }: Things, { world, axes, zoom }: Kit, path: readonly FlightPoint[]): void {
+export function flight({ flat }: Things, { world, axes, zoom }: FrameContext, path: readonly FlightPoint[]): void {
   const thick = zoom * 0.0045;
-  const points = path.map(({ at, z, ground }) => ({ air: world.at(...at, z), foot: world.at(...at, ground) }));
+  const points = path.map(({ at, z, ground }) => ({ air: world.toPoint(...at, z), foot: world.toPoint(...at, ground) }));
   /* the line is drawn over the area, and its halo below the whole line */
   const halo: Corners = [];
   const line: Corners = [];

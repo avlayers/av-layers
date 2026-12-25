@@ -18,15 +18,15 @@ describe('a pane during a drag', () => {
   it('overshoots slightly and comes to rest', () => {
     const spring = new Spring(100);
     spring.to = 360;
-    let most = 0;
+    let max = 0;
     let frames = 0;
     while (spring.step(1 / 60) && frames < 400) {
       frames++;
-      most = Math.max(most, spring.x);
+      max = Math.max(max, spring.x);
     }
     expect([spring.x, spring.v]).toEqual([360, 0]);
-    expect(most).toBeGreaterThan(360);
-    expect(most).toBeLessThan(380);
+    expect(max).toBeGreaterThan(360);
+    expect(max).toBeLessThan(380);
     expect(frames).toBeLessThan(60);
   });
   it('is stable after a long pause between two frames', () => {

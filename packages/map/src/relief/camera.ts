@@ -21,10 +21,10 @@ export interface Gaze {
   readonly zoom: number;
 }
 /** A flight to follow: its position, its direction in radians, and the distance of the camera behind it, km. */
-export interface Rider {
-  readonly now: Vec3;
-  readonly head: number;
-  readonly back: number;
+export interface Chase {
+  readonly at: Vec3;
+  readonly heading: number;
+  readonly distance: number;
 }
 export interface Pose {
   readonly axes: Axes;
@@ -33,17 +33,17 @@ export interface Pose {
   readonly tan: number;
   /** Distance to the subject, km. */
   readonly zoom: number;
-  readonly standing: boolean;
+  readonly isFromLaunch: boolean;
 }
 /** Half the height of the picture at distance 1, from outside and from launch. */
 const LENS = 0.447;
-const OPEN = 0.66;
-const NEAREST = 2.5;
-const FARTHEST = 40;
+const LAUNCH_LENS = 0.66;
+const MIN_DISTANCE = 2.5;
+const MAX_DISTANCE = 40;
 /** Height of the camera above launch, and its least distance from the ground, from outside and behind a flight, m. */
-const EYE = 26;
-const ROOM = 160;
-const ROOM_BEHIND = 90;
+const LAUNCH_EYE = 26;
+const CLEARANCE = 160;
+const CHASE_CLEARANCE = 90;
 export const TURN = Math.PI * 2;
 export const DEG = 180 / Math.PI;
 
@@ -69,27 +69,27 @@ export function yawTowards(degrees: number, now: number): number {
 /** A point `far` behind the subject, at least `room` metres above the ground. */
 function eyeBehind(world: World, [x, y, z]: Vec3, { z: back }: Axes, far: number, room: number): Vec3 {
   const eye: Vec3 = [x + back[0] * far, y + back[1] * far, z + back[2] * far];
-  const [east, south] = world.back(eye);
-  const lowest = world.at(east, south, world.land(east, south) + room)[1];
+  const [east, south] = world.fromPoint(eye);
+  const lowest = world.toPoint(east, south, world.land(east, south) + room)[1];
   return [eye[0], Math.max(eye[1], lowest), eye[2]];
 }
-export function poseOf(world: World, orbit: Orbit, gaze: Gaze, stand: ReliefScene['stand'], rider: Rider | null): Pose {
+export function poseOf(world: World, orbit: Orbit, gaze: Gaze, stand: ReliefScene['launchView'], rider: Chase | null): Pose {
   if (rider) {
-    const own = axes(-rider.head, 0.3);
-    const eye = eyeBehind(world, world.at(...rider.now), own, rider.back, ROOM_BEHIND);
-    return { axes: own, eye, tan: OPEN * 0.8, zoom: 1.4, standing: false };
+    const own = axes(-rider.heading, 0.3);
+    const eye = eyeBehind(world, world.toPoint(...rider.at), own, rider.distance, CHASE_CLEARANCE);
+    return { axes: own, eye, tan: LAUNCH_LENS * 0.8, zoom: 1.4, isFromLaunch: false };
   }
   if (stand) {
-    const eye = world.at(...stand.at, stand.z + EYE);
-    return { axes: axes(gaze.yaw, gaze.pitch), eye, tan: OPEN / gaze.zoom, zoom: 1.7, standing: true };
+    const eye = world.toPoint(...stand.at, stand.z + LAUNCH_EYE);
+    return { axes: axes(gaze.yaw, gaze.pitch), eye, tan: LAUNCH_LENS / gaze.zoom, zoom: 1.7, isFromLaunch: true };
   }
   const own = axes(orbit.yaw, orbit.pitch);
-  const eye = eyeBehind(world, [orbit.x, orbit.y, orbit.z], own, orbit.d, ROOM);
-  return { axes: own, eye, tan: LENS, zoom: orbit.d, standing: false };
+  const eye = eyeBehind(world, [orbit.x, orbit.y, orbit.z], own, orbit.d, CLEARANCE);
+  return { axes: own, eye, tan: LENS, zoom: orbit.d, isFromLaunch: false };
 }
 /** The camera with the view of the flat map: straight down on `at`, `k` px per unit. */
 export function flatOrbit(world: World, at: Pos, k: number, height: number, now: Orbit): Orbit {
-  const middle = world.at(...at, 0);
+  const middle = world.toPoint(...at, 0);
   return {
     yaw: TURN * Math.round(now.yaw / TURN),
     pitch: 1.5,
@@ -101,7 +101,7 @@ export function flatOrbit(world: World, at: Pos, k: number, height: number, now:
 }
 
 /* ---- input ---- */
-export const zoomed = (orbit: Orbit, by: number): Orbit => ({ ...orbit, d: clamp(orbit.d / by, NEAREST, FARTHEST) });
+export const zoomed = (orbit: Orbit, by: number): Orbit => ({ ...orbit, d: clamp(orbit.d / by, MIN_DISTANCE, MAX_DISTANCE) });
 export const turned = (orbit: Orbit, dx: number, dy: number): Orbit => ({
   ...orbit,
   yaw: orbit.yaw - dx * 0.006,
@@ -114,8 +114,8 @@ export function panned(world: World, orbit: Orbit, dx: number, dy: number, heigh
   const rim = world.half * 0.8;
   const moved = (i: 0 | 2, from: number) => clamp(from - (right[i] * dx + back[i] * dy * 1.4) * kilometres, -rim, rim);
   const [x, z] = [moved(0, orbit.x), moved(2, orbit.z)];
-  const [east, south] = world.back([x, 0, z]);
-  return { ...orbit, x, z, y: mix(orbit.y, world.at(east, south, world.land(east, south))[1], 0.2) };
+  const [east, south] = world.fromPoint([x, 0, z]);
+  return { ...orbit, x, z, y: mix(orbit.y, world.toPoint(east, south, world.land(east, south))[1], 0.2) };
 }
 export const gazeZoomed = (gaze: Gaze, by: number): Gaze => ({ ...gaze, zoom: clamp(gaze.zoom * by, 0.8, 4) });
 export const gazeTurned = (gaze: Gaze, dx: number, dy: number): Gaze => ({

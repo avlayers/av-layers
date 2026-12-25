@@ -12,21 +12,21 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { ORIGIN, pointsOf, type SampleMap } from '../ground.ts';
 import { LANDINGS, LAUNCHES, sectorsOf } from '../region.ts';
 import { Kept } from './kept.ts';
 import { isInside, local, type Outside } from './outside.ts';
 
 /** Greatest difference in height and distance between a launch and its landing, m. */
-const LEAST_DROP = 150;
+const MIN_DROP = 150;
 const LANDING_REACH = 9000;
 /** A place on the map gets the name of a summit or town within this distance, m. */
 const SUMMIT_REACH = 600;
 const TOWN_REACH = 6000;
 /** Greatest distance to a lift, m. */
 const LIFT_REACH = 1500;
-const MOST_FOUND = 24;
+const MAX_FOUND = 24;
 const RANK: Readonly<Record<Found['kind'], number>> = { launch: 0, town: 1, summit: 2, spot: 3 };
 
 interface Named {
@@ -39,7 +39,7 @@ export const inBox =
     x >= x0 && x <= x1 && y >= y0 && y <= y1;
 /** The nearest one of a list within `reach` metres. */
 const nearest = <T extends { readonly at: Pos }>(list: readonly T[], at: Pos, reach: number): T | null => {
-  const item = leastBy(list, one => distance(one.at, at));
+  const item = minBy(list, one => distance(one.at, at));
   return item && distance(item.at, at) < reach ? item : null;
 };
 const namesOf = (rows: readonly (readonly [x: number, y: number, name: string, ...rest: number[]])[]): Named[] =>
@@ -64,7 +64,7 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
     if (spot.flat) return null;
     const listed = landingOf.get(spot.id);
     if (listed !== undefined) return landings.find(({ id }) => id === listed) ?? null;
-    const below = landings.filter(({ alt }) => spot.alt - alt > LEAST_DROP);
+    const below = landings.filter(({ alt }) => spot.alt - alt > MIN_DROP);
     return nearest(below, spot.at, LANDING_REACH);
   };
   const views = new Kept<readonly Spot[]>(80);
@@ -96,7 +96,7 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
       if (outside.gaps) return unserved('lifts');
       const at = xy(place.lat, place.lon);
       const [x, y] = local(at);
-      const units = lifts.reduce((least, [a, b]) => Math.min(least, Math.hypot(a - x, b - y)), Infinity);
+      const units = lifts.reduce((min, [a, b]) => Math.min(min, Math.hypot(a - x, b - y)), Infinity);
       const metres = units * metresPerUnit(at[1]);
       return ready(metres < LIFT_REACH ? metres : null);
     },
@@ -123,7 +123,7 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
         ...(query ? named('town', towns) : []),
         ...(query && !outside.gaps ? named('summit', summits) : [])
       ];
-      return ready(found.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.far - b.far).slice(0, MOST_FOUND));
+      return ready(found.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.far - b.far).slice(0, MAX_FOUND));
     }
   };
 }

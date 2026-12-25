@@ -38,12 +38,12 @@ export const isCrossed = (zone: Pick<AirZone, 'rings'>, from: Pos, to: Pos): boo
   );
 
 /** Whether a zone restricts a pilot. Notices do not. */
-export const binds = ({ kind }: Pick<AirZone, 'kind'>): boolean => kind !== 'notice';
+export const isRestrictive = ({ kind }: Pick<AirZone, 'kind'>): boolean => kind !== 'notice';
 export const isClosed = ({ kind }: Pick<AirZone, 'kind'>): boolean => kind === 'nogo';
 
 const heightOf = ({ metres, overGround }: Bound, ground: number): number => (overGround ? metres + ground : metres);
 /** The limits of a zone over ground of a given height, m above the sea. A zone from sea level includes ground below the sea. */
-export function roomOver(
+export function limitsOver(
   { floor, ceiling }: Pick<AirZone, 'floor' | 'ceiling'>,
   ground: number
 ): readonly [low: number, high: number] {
@@ -54,6 +54,6 @@ export function roomOver(
 const AT_GROUND = 150;
 /** Whether a launch or a landing at a given height is inside the zone. */
 export function meetsGround(zone: Pick<AirZone, 'floor' | 'ceiling'>, ground: number): boolean {
-  const [low, high] = roomOver(zone, ground);
+  const [low, high] = limitsOver(zone, ground);
   return low <= ground + AT_GROUND && high > ground;
 }

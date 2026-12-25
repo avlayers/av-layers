@@ -20,22 +20,24 @@ describe('layers of a value', () => {
   const steps = levelsAt([1000, 0, 0], [1100, 0, 0], [1200, 0, 0], [1300, 0, 0], [1400, 0, 0]);
   const strengths = (...of: (number | null)[]) => bands(steps, below => of[(below.z - 1000) / 100] ?? null, 100);
   it('extend from level to level with the strength of their strongest part', () => {
-    expect(strengths(null, 2, 5)).toEqual([{ lo: 1100, hi: 1300, k: 5 }]);
+    expect(strengths(null, 2, 5)).toEqual([{ lo: 1100, hi: 1300, value: 5 }]);
     expect(strengths()).toEqual([]);
   });
   it('are joined across a small gap', () => {
-    expect(strengths(3, null, 2)).toEqual([{ lo: 1000, hi: 1300, k: 3 }]);
+    expect(strengths(3, null, 2)).toEqual([{ lo: 1000, hi: 1300, value: 3 }]);
     expect(strengths(3, null, null, 2)).toEqual([
-      { lo: 1000, hi: 1100, k: 3 },
-      { lo: 1300, hi: 1400, k: 2 }
+      { lo: 1000, hi: 1100, value: 3 },
+      { lo: 1300, hi: 1400, value: 2 }
     ]);
   });
   it('end exactly where the value crosses the threshold', () => {
     /* increases to 1 at 1,250 m and decreases again; unknown above 1,390 m */
     const hill = (z: number): number | null => (z > 1390 ? null : 1 - Math.abs(z - 1250) / 100);
-    expect(bandsOver(steps, hill, 0.2)).toEqual([{ lo: expect.closeTo(1170, 0), hi: expect.closeTo(1300, 0), k: 0.5 }]);
-    expect(bandsOver(steps, z => z / 1000, 1.25)).toEqual([{ lo: expect.closeTo(1250, 0), hi: 1400, k: 1.4 }]);
-    expect(bandsOver(steps, z => 2 - z / 1000, 0.75)).toEqual([{ lo: 1000, hi: expect.closeTo(1250, 0), k: 1 }]);
+    expect(bandsOver(steps, hill, 0.2)).toEqual([
+      { lo: expect.closeTo(1170, 0), hi: expect.closeTo(1300, 0), value: 0.5 }
+    ]);
+    expect(bandsOver(steps, z => z / 1000, 1.25)).toEqual([{ lo: expect.closeTo(1250, 0), hi: 1400, value: 1.4 }]);
+    expect(bandsOver(steps, z => 2 - z / 1000, 0.75)).toEqual([{ lo: 1000, hi: expect.closeTo(1250, 0), value: 1 }]);
     expect(bandsOver(steps, () => 0.1, 0.2)).toEqual([]);
   });
 });

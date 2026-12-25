@@ -41,7 +41,7 @@ interface Question<T> {
   readonly view: View;
   readonly load: (signal: AbortSignal, hold: Retain) => Promise<T | Blank>;
   /** Greatest number of cached answers. */
-  readonly most: number;
+  readonly max: number;
   /** Asks again under a newer run. The question then has another key. */
   readonly again: () => unknown;
 }
@@ -105,9 +105,9 @@ export function createMapSource({ api, requests, runs, clockOf, source }: MapSou
       return mapReading(frameAt(view.middle, ms, choice, true), frame => ({ view, frame }));
     },
     /** The answer for a view. While it is loading, the answer of a neighbouring view is used. */
-    ask<T>({ kind, about, view, load, most, again }: Question<T>): Reading<T> {
+    ask<T>({ kind, about, view, load, max, again }: Question<T>): Reading<T> {
       const loadAnswer = (signal: AbortSignal) => withRoom(requests, () => loadRetained(hold => load(signal, hold)));
-      const options = { most, wait: WAIT, again, drop: ({ free }: Retained<T>) => free() };
+      const options = { max, wait: WAIT, again, drop: ({ free }: Retained<T>) => free() };
       const own = requests.ask<Retained<T>>(kind, `${about}|${view.key}`, loadAnswer, options);
       const beside = own.state === 'ready' ? null : requests.like<Retained<T>>(kind, `${about}|`);
       return mapReading(beside ? ready(beside.value, own as Reading<never>) : own, ({ value }) => value);

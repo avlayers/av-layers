@@ -1,5 +1,5 @@
 /** Beside the time line: the wind by height on one side, the top of the lift on the other. */
-import { isLifting, type Blow } from '@av/pilot';
+import { isLifting, type Wind } from '@av/pilot';
 import { placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../../core/format.ts';
@@ -19,7 +19,7 @@ interface Line {
 const MARGIN = { top: 10, bottom: 11 };
 function winds(paper: Paper, { x, side, t, now }: Line): string {
   const { spot, scale, h, y } = paper;
-  const chip = (z: number, wind: Blow | null, gust: number | null = null): string => {
+  const chip = (z: number, wind: Wind | null, gust: number | null = null): string => {
     const at = y(z);
     return wind && at >= MARGIN.top && at <= h - MARGIN.bottom ? windChip(x, at, side, wind, gust) : '';
   };

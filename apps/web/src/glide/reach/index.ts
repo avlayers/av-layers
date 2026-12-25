@@ -35,11 +35,11 @@ function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D)
 }
 /** The lowest place on the way has a mark if it is lower than this above the ground, m. */
 const TIGHT = 200;
-function drawTight({ low, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
-  if (!ok || !low || low.height >= TIGHT) return;
+function drawTight({ lowest, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
+  if (!ok || !lowest || lowest.height >= TIGHT) return;
   c.beginPath();
-  c.arc(...stage.at(...low.at), 5, 0, 2 * Math.PI);
-  c.fillStyle = low.height < S.glide.goalHeight ? tight.below : tight.above;
+  c.arc(...stage.at(...lowest.at), 5, 0, 2 * Math.PI);
+  c.fillStyle = lowest.height < S.glide.goalHeight ? tight.below : tight.above;
   c.fill();
   c.lineWidth = tight.width;
   c.strokeStyle = tight.rim;

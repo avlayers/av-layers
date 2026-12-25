@@ -115,7 +115,7 @@ export interface Frame {
   /** Null while they are loading. */
   readonly points: () => readonly Pos[] | null;
   readonly pad: number;
-  readonly most: number;
+  readonly max: number;
 }
 export interface SavedRoute {
   readonly id: string;

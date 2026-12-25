@@ -42,13 +42,13 @@ const HIGH = 86;
 /** The scale reaches at least this wind, m/s. */
 const LEAST_MOST = 11;
 /** The time axis covers at least this many hours. */
-const LEAST_AGE = 12;
+const MIN_AGE = 12;
 function windChart(w: number, told: readonly Told[]): string {
   const points = told.flatMap(({ age, aloft }) => (age === null || aloft === null ? [] : [{ age, aloft }]));
-  const most = Math.max(LEAST_MOST, ...points.map(({ aloft }) => aloft)) * 1.15;
-  const oldest = Math.max(LEAST_AGE, ...points.map(({ age }) => age));
+  const max = Math.max(LEAST_MOST, ...points.map(({ aloft }) => aloft)) * 1.15;
+  const oldest = Math.max(MIN_AGE, ...points.map(({ age }) => age));
   const x = (age: number): number => w - EDGE - 26 - (age / oldest) * (w - GUTTER - EDGE - 60);
-  const y = (speed: number): number => HIGH - 22 - (speed / most) * (HIGH - 40);
+  const y = (speed: number): number => HIGH - 22 - (speed / max) * (HIGH - 40);
   const line = points.map(({ age, aloft }) => `${f(x(age))} ${f(y(aloft))}`).join('L');
   const dot = ({ age, aloft }: (typeof points)[number]): string => {
     const at = x(age);

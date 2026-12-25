@@ -1,5 +1,5 @@
 /** Clouds other than thunderclouds. */
-import { f, steady } from '../math.ts';
+import { f, seededRandom } from '../math.ts';
 import { gradient, path } from '../svg.ts';
 import { heightOn, type Pt } from './line.ts';
 
@@ -48,7 +48,7 @@ export function cloud(
 ): string {
   const w = Math.max(width, height / 1.1);
   const h = height;
-  const chance = steady(seed);
+  const chance = seededRandom(seed);
   const flip = chance > 0.5 ? -1 : 1;
   const lean = (chance - 0.5) * 0.1;
   const foot = Math.min(h * 0.34, w * 0.2);
@@ -78,7 +78,7 @@ export function flock(
     const at = Math.min(x, x1 - size * 0.3);
     const depth = base(at) - top(at);
     if (rows > 1 && depth < size * 0.3 && row) return '';
-    return cloud(at, base(at) - (depth * row) / rows, size * (0.86 + 0.28 * steady(i * 5 + row + seed)), height, {
+    return cloud(at, base(at) - (depth * row) / rows, size * (0.86 + 0.28 * seededRandom(i * 5 + row + seed)), height, {
       grey: cover > 0.55,
       seed: i + row * 3 + seed
     });
@@ -101,7 +101,7 @@ function bumps(line: readonly Pt[], up: number, size: number): string {
   for (let i = 0; i < count; i++) {
     const a = x0 + ((x1 - x0) * i) / count;
     const b = x0 + ((x1 - x0) * (i + 1)) / count;
-    const height = up * size * 0.52 * (0.75 + 0.5 * steady(i + x0 * 0.13));
+    const height = up * size * 0.52 * (0.75 + 0.5 * seededRandom(i + x0 * 0.13));
     const middle = (heightOn(line, a) + heightOn(line, b)) / 2;
     d += `Q${f((a + b) / 2)} ${f(middle - height)} ${f(b)} ${f(heightOn(line, b))}`;
   }
@@ -137,9 +137,9 @@ export function cirrus(x0: number, x1: number, y: number, height: number, cover:
   let d = '';
   const count = Math.max(2, Math.round(((x1 - x0) / 44) * (0.6 + cover)));
   for (let i = 0; i < count; i++) {
-    const x = x0 + ((i + 0.2 + 0.5 * steady(i + 3)) * (x1 - x0)) / count;
-    const at = y + height * (0.15 + 0.7 * steady(i * 3 + 1));
-    const long = 22 + 20 * steady(i + 9);
+    const x = x0 + ((i + 0.2 + 0.5 * seededRandom(i + 3)) * (x1 - x0)) / count;
+    const at = y + height * (0.15 + 0.7 * seededRandom(i * 3 + 1));
+    const long = 22 + 20 * seededRandom(i + 9);
     d += `M${f(x)} ${f(at)}q${f(long * 0.5)} ${f(-3 - 3 * cover)} ${f(long)} ${f(-1)}q5 0 6 -4M${f(x + 6)} ${f(at + 4.5)}q${f(long * 0.4)} -2 ${f(long * 0.7)} -.5`;
   }
   return path('cirrus', d, { cover }) + path('cirrus-edge', d, { cover });

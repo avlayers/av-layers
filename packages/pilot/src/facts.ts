@@ -1,6 +1,6 @@
 /** The values of one hour at one place that are compared with limits. Values that the forecast does not have are null. */
 import { isStormy, jump, read, rises, RULES, strongestWind, windAt, type Air, type Deck, type Hour } from '@av/sky';
-import { leastBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { octant, type LatLon, type Pos } from './geo.ts';
 import { kmh } from './limits.ts';
@@ -34,7 +34,7 @@ export interface Spot {
 }
 
 /** Speed in m/s, and the direction the wind comes from in degrees. */
-export interface Blow {
+export interface Wind {
   readonly speed: number;
   readonly from: number;
 }
@@ -43,11 +43,11 @@ export interface Facts {
   readonly hour: Hour;
   readonly air: Air;
   /** Wind at launch. */
-  readonly wind: Blow | null;
+  readonly wind: Wind | null;
   /** Gusts at the ground of the model. Null if they are weaker than the wind at launch, because they do not apply there. */
   readonly gust: number | null;
   /** The wind `RULES.aloft` above launch, and the strongest wind up to there, m/s. */
-  readonly aloft: Blow | null;
+  readonly aloft: Wind | null;
   readonly above: number | null;
   readonly fit: Fit | null;
   /** The wind above comes from behind the launch and is strong enough for a rotor. */
@@ -76,7 +76,7 @@ export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
   !solarPosition(lat, lon, at, TWILIGHT_DEG).isDaylight;
 /** The lowest closed cloud layer. */
 export const closedDeck = ({ decks }: Air): Deck | null =>
-  leastBy(
+  minBy(
     decks.filter(({ cover }) => cover > RULES.coverBroken),
     ({ lo }) => lo
   );
@@ -86,10 +86,10 @@ export const isLifting = <F extends Pick<Facts, 'climb' | 'storm'>>(air: F): air
   rises(air.climb) && !isStormy(air.storm);
 
 /** Wind at a height above the sea, m/s. */
-export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
+export const windOver = (hour: Hour, z: number): Wind | null => windAt(hour, z);
 /** Height above a landing field at which its wind is read, m. */
 const OVER_LANDING = 40;
-export const windOnLanding = (hour: Hour, ground: number): Blow | null => windOver(hour, ground + OVER_LANDING);
+export const windOnLanding = (hour: Hour, ground: number): Wind | null => windOver(hour, ground + OVER_LANDING);
 
 export function facts(hour: Hour, spot: Spot): Facts {
   const air = read(hour);

@@ -60,9 +60,9 @@ export class Pages {
   private pageFor(i: number, old: Page | undefined, tabW: number): Page {
     const { w } = this;
     const day = this.first + i;
-    const answer = dayBars(this.bar, day);
-    const bars = barsOf(answer);
-    const isBlank = answer.state === 'blank';
+    const reading = dayBars(this.bar, day);
+    const bars = barsOf(reading);
+    const isBlank = reading.state === 'blank';
     const now = day === 0 ? Math.floor(nowT() * NOW_STEPS) : 0;
     if (old?.w === w && old.day === day && old.isBlank === isBlank && old.now === now && same(old.bars, bars))
       return old;

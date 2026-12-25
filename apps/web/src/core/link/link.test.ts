@@ -155,8 +155,8 @@ describe('a link that is not valid', () => {
       startHeight: 3000,
       goalHeight: 1000
     });
-    const most = Object.entries(LIMIT_RANGES).map(([name, [, greatest]]) => [name, greatest]);
-    expect(readLink('?limits=300,300,300,50,9000').limits).toEqual(Object.fromEntries(most));
+    const max = Object.entries(LIMIT_RANGES).map(([name, [, greatest]]) => [name, greatest]);
+    expect(readLink('?limits=300,300,300,50,9000').limits).toEqual(Object.fromEntries(max));
     expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(shownHour(clock, ms) / 24))).toEqual([
       0, 6
     ]);

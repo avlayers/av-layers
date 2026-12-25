@@ -61,6 +61,6 @@ export function sectionBetween(
     'cut',
     `${name}|${points.map(({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`).join(';')}`,
     signal => load(signal, run.build),
-    { most: 12, wait: 120, again: () => sectionBetween(options, from, to, ms, choice) }
+    { max: 12, wait: 120, again: () => sectionBetween(options, from, to, ms, choice) }
   );
 }
