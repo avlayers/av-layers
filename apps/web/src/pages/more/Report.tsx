@@ -3,6 +3,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { assess } from '../../core/assessment.ts';
 import { clockNow } from '../../core/clock.ts';
+import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
@@ -18,7 +19,12 @@ const TOPICS: readonly { readonly icon: IconName; readonly name: string }[] = [
   { icon: 'pin', name: 'Launch' }
 ];
 function mailTo(about: string): string {
-  const fields = new URLSearchParams({ subject: `Windmark: ${about}`, body: `\n\n${location.href}` });
+  const run = S.site && runAt(S.site, S.t);
+  const forecast = run ? `${run.name}, ${new Date(run.cycle).toISOString()}` : 'No forecast';
+  const fields = new URLSearchParams({
+    subject: `Windmark: ${about}`,
+    body: ['', '', location.href, forecast, navigator.userAgent].join('\n')
+  });
   /* mail apps do not read a plus as a space */
   return `mailto:${CONTACT}?${fields.toString().replace(/\+/g, '%20')}`;
 }

@@ -6,7 +6,7 @@ import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
 import { placeOf } from '../core/time.ts';
-import { flats, hills, hourNumbers, signs, type Row } from './hills.ts';
+import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
 /** In a lower strip the weather is smaller, px. */
@@ -61,7 +61,7 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
     weather(bars, 0, hour, 0, row.floor) +
     flats(bars, { ...row, floor: row.floor - 0.5 }) +
     hills(bars, row) +
-    signs(bars, row, { label: letters + 2 }) +
+    signs(bars, row, { label: letters + 2, foot: NUMBERS }) +
     hourNumbers(bars, hour, row.floor - 4, 'xs', marked);
   return drawing('strip', { width: w, height: h }, art);
 }

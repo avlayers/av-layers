@@ -6,7 +6,7 @@ import type { Bars } from '../core/bar.ts';
 import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { dayOf, hourOf, placeOf } from '../core/time.ts';
-import { flats, hills, hourNumbers, signs, type Row } from '../paint/hills.ts';
+import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { FLOOR, HIGH, small, TAB_H, tall } from './measures.ts';
@@ -20,7 +20,7 @@ export function dayArt(bars: Bars, w: number, day: number, blank: string | null)
     : weather(bars, 0, hour, 0, FLOOR) +
       flats(bars, { ...row, floor: FLOOR + 0.5 }, 1.5) +
       hills(bars, row) +
-      signs(bars, { ...row, floor: FLOOR }) +
+      signs(bars, { ...row, floor: FLOOR }, { foot: NUMBERS }) +
       hourNumbers(bars, hour, FLOOR - 4, 'xs');
   const now = nowT();
   return hours + (day === dayOf(now) ? gone(placeOf(hourOf(now)) * hour, w) : '');

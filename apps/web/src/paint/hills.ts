@@ -91,9 +91,13 @@ interface SignStyle {
   /** Px at the start and the end of the sky that text covers. Signs there are inside the hill, or left out. */
   readonly label?: number;
   readonly tail?: number;
+  /** Px above the ground line that the numbers of the hours cover. */
+  readonly foot?: number;
 }
-/** One icon for each run of hours with the same reason. */
-export function signs(bars: Bars, row: Row, { label = 0, tail = 0 }: SignStyle = {}): string {
+/** `foot` of a row with numbers. */
+export const NUMBERS = 10;
+/** One icon for each run of hours with the same reason: above the hill, or inside a high one. */
+export function signs(bars: Bars, row: Row, { label = 0, tail = 0, foot = 0 }: SignStyle = {}): string {
   const { x0, w, floor, tall } = row;
   const size = iconSizes.xs;
   const end = x0 + bars.length * w - tail;
@@ -108,9 +112,10 @@ export function signs(bars: Bars, row: Row, { label = 0, tail = 0 }: SignStyle =
     const top = Math.max(...own.map(bar => (isHill(bar) ? tall(bar.height) : 0)));
     const at = (y: number, on: 'sky' | 'hill'): string =>
       group('sign', iconAt(icon, x, Math.max(1 + size / 2, y), 'xs', { verdict: first.verdict, on }), { x });
-    if (isUnderText && (isNo || top < size + 6)) return '';
+    const fitsInside = top >= size + foot + 6;
+    if (isUnderText && (isNo || !fitsInside)) return '';
     if (isNo) return at(floor - 16 - size / 2, 'sky');
-    if (!isUnderText && top + size + 3 < floor) return at(floor - top - size / 2 - 2, 'sky');
+    if (!isUnderText && (top + size + 3 < floor || !fitsInside)) return at(floor - top - size / 2 - 2, 'sky');
     return at(floor - top + size / 2 + 3, 'hill');
   };
   return runsOf(bars, bar => `${bar.verdict}${signOf(bar) ?? ''}`)

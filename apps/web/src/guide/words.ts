@@ -105,7 +105,7 @@ export const BLANK: Entry = ['Nothing to show here yet.', "There's no data for i
 export const BAR = {
   hill: [
     'The hours you can fly. The higher the bar, the higher the lift.',
-    'Green is inside your limits. Amber has a sign for what is over. A red line is a no.'
+    'Green is inside your limits. Amber has a sign for what is over. A red line is a no. With no launch open, it follows the map.'
   ],
   turned: [
     'This day looks better than it did in the last forecast.',

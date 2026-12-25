@@ -22,10 +22,13 @@ export function hoursOn(w: number): Hours {
   const wide = (w - GUTTER - EDGE) / dayHours().length;
   return { wide, at: hour => GUTTER + placeOf(hour) * wide, nth: i => GUTTER + (i + 0.5) * wide };
 }
-/** The hour at the time line: its index, its position, and the side with room for values. */
+/** Room for the values beside the time line, px. */
+const VALUES_W = 96;
+/** The hour at the time line: its index, its position, and the side for values. They cover the hours before it, if there is room. */
 export function nowOn(w: number): { readonly i: number; readonly x: number; readonly side: 1 | -1 } {
   const i = hourIndex(S.t);
-  return { i, x: hoursOn(w).nth(i), side: i > (dayHours().length - 1) / 2 ? -1 : 1 };
+  const x = hoursOn(w).nth(i);
+  return { i, x, side: x - GUTTER >= VALUES_W ? -1 : 1 };
 }
 
 /** The failed verdict of some checks, for the colour of a row. */
