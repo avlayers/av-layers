@@ -45,6 +45,8 @@ interface ReliefHost {
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
   calm(): boolean;
+  /** After every frame, with the direction of north in it, degrees clockwise from the top. */
+  drawn(north: number): void;
 }
 /** Times of the movements, ms. */
 const FLIGHT_MS = 620;
@@ -67,8 +69,6 @@ export class ReliefView {
   private rider: Rider | null = null;
   /** What happens when the ride ends, however it does. */
   private afterRide: (() => void) | null = null;
-  /** The finger that came down ended a ride: its tap means nothing else. */
-  private isCaught = false;
   private world: World | null = null;
   private subject = '';
   private standing = false;
@@ -87,14 +87,16 @@ export class ReliefView {
       draw: () => this.draw()
     });
     this.painter = this.startPainter();
-    /* a phone may take the graphics card away from a page that is not looked at, and give it back later */
+    /* browsers drop the context of a page in the background and restore it later; a canvas without one is white */
     this.canvas.addEventListener('webglcontextlost', event => {
       event.preventDefault();
       this.painter = null;
+      this.canvas.hidden = true;
       this.mark('live', false);
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       this.painter = this.startPainter();
+      this.canvas.hidden = false;
       this.redraw();
     });
   }
@@ -112,12 +114,9 @@ export class ReliefView {
   get works3d(): boolean {
     return this.painter !== null;
   }
-  /** Compass turn of the picture, degrees. */
-  get turn(): number {
-    return this.yaw * DEG;
-  }
-  /** The way the eye looks, radians: around the subject, or on launch. */
+  /** The way the eye looks, radians: behind a rider, on launch, or around the subject. */
   get yaw(): number {
+    if (this.rider) return -this.rider.head;
     return this.standing ? this.gaze.yaw : this.orbit.yaw;
   }
   /** Where the rider is while somebody is followed. */
@@ -132,11 +131,11 @@ export class ReliefView {
   show(el: HTMLElement): void {
     if (this.el !== el) {
       this.el = el;
-      this.subject = '';
+      this.world = null;
       this.isComing = !this.host.calm();
       this.isLeaving = false;
+      this.fade(this.isComing ? 0 : 1);
       el.prepend(this.canvas);
-      if (this.isComing) el.style.setProperty('opacity', '0');
       this.listen(el);
     }
     this.redraw();
@@ -214,9 +213,9 @@ export class ReliefView {
       {
         aim: at => this.aimAt(at),
         begin: () => {
-          if (this.isLeaving) return;
-          this.isCaught = this.rider !== null;
-          this.land();
+          const wasRiding = this.rider !== null;
+          if (!this.isLeaving) this.land();
+          return wasRiding;
         },
         drag: (dx, dy) => this.steer(gazeTurned(this.gaze, dx, dy), turned(this.orbit, dx, dy)),
         pinch: (by, _, dx, dy) => {
@@ -225,9 +224,7 @@ export class ReliefView {
           this.steer(gazeZoomed(this.gaze, by), this.world ? panned(this.world, closer, dx, dy, h) : closer);
         },
         zoom: by => this.steer(gazeZoomed(this.gaze, by), zoomed(this.orbit, by)),
-        tap: at => {
-          if (!this.isCaught) this.host.tap(at);
-        },
+        tap: at => this.host.tap(at),
         twice: at => this.closer(at),
         release: () => {}
       },
@@ -254,10 +251,13 @@ export class ReliefView {
   }
 
   /* ---- movement ---- */
+  private fade(opacity: number): void {
+    this.canvas.style.setProperty('opacity', String(opacity));
+  }
   /** Ends every movement where it is. */
   private land(): void {
     this.flight.stop();
-    this.el?.style.removeProperty('opacity');
+    this.fade(1);
     if (!this.rider) return;
     this.rider = null;
     this.afterRide?.();
@@ -274,7 +274,7 @@ export class ReliefView {
       TILT_MS,
       share => {
         this.orbit = between(from, to, share);
-        this.el?.style.setProperty('opacity', String(clamp((way === 'up' ? share : 1 - share) * 14)));
+        this.fade(clamp((way === 'up' ? share : 1 - share) * 14));
       },
       done
     );
@@ -289,32 +289,49 @@ export class ReliefView {
   }
 
   /* ---- the picture ---- */
-  /** Brings the ground and the camera to what the picture is about. null while the ground is missing. */
-  private settle({ id, at, far, along, pitch, up = 0 }: Subject): World | null {
-    if (this.world && id === this.subject) return this.world;
+  private groundAround(at: Pos): readonly [fine: Relief, wide: Relief] | 'coming' | 'lost' {
     const fine = this.host.relief(squareAround(at, FINE / 2), FINE_CELL);
     const wide = this.host.relief(squareAround(at, WIDE / 2), WIDE_CELL);
-    if (fine === 'lost' || wide === 'lost') this.host.lost();
-    if (typeof fine === 'string' || typeof wide === 'string') return null;
-    const old = this.subject ? this.world : null;
-    const world = new World(at, fine, wide);
-    const [x, y, z] = world.at(...at, world.land(...at));
+    if (fine === 'lost' || wide === 'lost') return 'lost';
+    return fine === 'coming' || wide === 'coming' ? 'coming' : [fine, wide];
+  }
+  /** The ground of the subject, null while it loads. */
+  private settle(): World | null {
+    const subject = this.host.subject();
+    if (this.world && (subject.id === this.subject || this.isLeaving)) return this.updated(this.world);
+    if (!this.isComing) this.land();
+    const ground = this.groundAround(subject.at);
+    if (ground === 'lost') this.host.lost();
+    if (typeof ground === 'string') return null;
+    const old = this.world;
+    this.world = new World(subject.at, ...ground);
+    this.subject = subject.id;
+    this.moveTo(subject, this.world, old);
+    return this.world;
+  }
+  /** Tiles that failed may have loaded since: the same place with the ground of now. */
+  private updated(world: World): World {
+    const ground = this.groundAround(world.middle);
+    if (typeof ground === 'string' || world.isMadeOf(...ground)) return world;
+    this.world = new World(world.middle, ...ground);
+    return this.world;
+  }
+  /** Moves the camera to a new subject. */
+  private moveTo({ at, far, along, pitch, up = 0 }: Subject, world: World, old: World | null): void {
     const { orbit } = this;
+    const [x, y, z] = world.at(...at, world.land(...at));
     const yaw = along === null ? orbit.yaw : yawTowards(along, orbit.yaw);
     const goal: Orbit = { yaw, pitch, d: far, x, y: y + up, z };
-    this.world = world;
-    this.subject = id;
     if (this.isComing) {
       this.isComing = false;
-      this.tilt(this.flatOrbit(world), goal, 'up', () => this.el?.style.removeProperty('opacity'));
+      this.tilt(this.flatOrbit(world), goal, 'up', () => this.fade(1));
     } else if (!old || this.host.calm()) this.orbit = goal;
     else {
-      /* same mountains, other corner: carry the old view over into the new middle and glide on from there */
+      /* continue from where the camera was, in the coordinates of the new world */
       const [east, , south] = world.at(...this.middleOf(old), 0);
       this.orbit = { ...orbit, x: east, z: south };
       this.glide(this.orbit, goal, FLIGHT_MS);
     }
-    return world;
   }
   /** Out of sight behind a ridge? */
   private hides(world: World, eye: Vec3, point: Vec3): boolean {
@@ -363,7 +380,7 @@ export class ReliefView {
     const { painter } = this;
     const { w, h } = this.host.size();
     if (!painter || w < LEAST_PX || h < LEAST_PX) return;
-    const world = this.settle(this.host.subject());
+    const world = this.settle();
     this.mark('waits', !world);
     if (!world) return;
     const scene = this.host.scene(world);
@@ -377,6 +394,7 @@ export class ReliefView {
     painter.flat(free, shared, true);
     scene.words(kit);
     this.mark('live', !this.isLeaving);
+    this.host.drawn(this.yaw * DEG);
     if (moves && !this.host.calm()) this.redraw();
   }
   private kitFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): Kit {

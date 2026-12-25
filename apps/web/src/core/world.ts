@@ -136,7 +136,7 @@ export const nowT = (): number => clockNow().now;
 export const msOf = (t: number): number => clockNow().ms(t);
 export const dayLabel = (day: number) => dayName(clockNow().date(day));
 /** `Thu 13` */
-export function dayText(ms: number): string {
+function dayText(ms: number): string {
   const { short, number } = dayLabel(dayOf(clockNow().t(ms)));
   return `${short} ${number}`;
 }

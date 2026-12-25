@@ -1,22 +1,30 @@
-/** A finger on an element, by the way it goes. */
-export function finger(on: Element, id = 1) {
-  const send = (type: string, [clientX, clientY]: readonly [number, number]): void => {
-    on.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX, clientY, bubbles: true }));
-  };
-  let at: readonly [number, number] = [0, 0];
+/** Pointer events for tests. */
+export function pointer(
+  on: Element,
+  type: string,
+  clientX: number,
+  clientY: number,
+  init: PointerEventInit = {}
+): void {
+  on.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX, clientY, bubbles: true, ...init }));
+}
+/** One finger on an element, with the click a browser sends after it. */
+export function finger(on: Element, pointerId = 1) {
+  let at: readonly [x: number, y: number] = [0, 0];
+  const send = (type: string): void => pointer(on, type, ...at, { pointerId });
   const hand = {
     down(x: number, y: number) {
       at = [x, y];
-      send('pointerdown', at);
+      send('pointerdown');
       return hand;
     },
     to(x: number, y: number) {
       at = [x, y];
-      send('pointermove', at);
+      send('pointermove');
       return hand;
     },
     up() {
-      send('pointerup', at);
+      send('pointerup');
       on.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     }
   };

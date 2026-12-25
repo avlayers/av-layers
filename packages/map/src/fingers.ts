@@ -11,8 +11,8 @@ export interface Drag<T> {
 interface Hands<T> {
   /** What a place in the picture stands for, or null where a tap means nothing. */
   aim(at: Spot): T | null;
-  /** A finger came down: what still moves by itself stops. */
-  begin(): void;
+  /** A finger came down. Returns true if that stopped a movement; the finger can then drag, but its tap is ignored. */
+  begin(): boolean;
   /** One finger moves the picture. */
   drag(dx: number, dy: number): void;
   /** Two fingers: `by` times larger around their middle, which moved by `dx` and `dy`. */
@@ -38,7 +38,8 @@ interface FingerOptions {
   readonly buttons?: string;
 }
 
-const HOLD_MS = 520;
+/** A finger that rests this long is a long press, ms. */
+export const HOLD_MS = 450;
 /** Within this distance of where it came down a finger is still, px. */
 const STILL_PX = 6;
 /** A second tap this soon and this close makes one of two. */
@@ -81,6 +82,10 @@ export class Fingers<T> {
   /** What the first finger came down on, and what it takes along. */
   private mark: HTMLElement | null = null;
   private isButton = false;
+  /** The finger stopped a movement when it came down. */
+  private isCatch = false;
+  /** A long press: lifting the finger is no tap. */
+  private isHeld = false;
   private carried: Drag<T> | null = null;
   private holding: ReturnType<typeof setTimeout> | undefined;
   /** A tap that waits for a second one. */
@@ -114,11 +119,13 @@ export class Fingers<T> {
   private down(event: PointerEvent): void {
     const isCarrying = this.touches.size > 0 && this.mode === 'carry' && !this.isStill;
     if (event.button > 0 || isCarrying) return;
-    this.hands.begin();
+    const hasStopped = this.hands.begin();
     const at = this.placeOf(event);
     this.touches.set(event.pointerId, at);
-    if (this.touches.size === 1) this.begin(event, at);
-    else this.pinch();
+    if (this.touches.size === 1) {
+      this.isCatch = hasStopped;
+      this.begin(event, at);
+    } else this.pinch();
     if (!this.isButton) this.capture(event.pointerId);
   }
   private capture(id: number): void {
@@ -131,6 +138,7 @@ export class Fingers<T> {
   private begin(event: PointerEvent, at: Spot): void {
     const now = performance.now();
     this.isStill = true;
+    this.isHeld = false;
     this.start = at;
     this.trail = [{ t: now, at }];
     this.mark = this.closest(event, this.options.marks);
@@ -143,20 +151,21 @@ export class Fingers<T> {
       return;
     }
     this.mode = 'picture';
-    if (!this.isButton) this.reach(at);
+    if (!this.isButton && !this.isCatch) this.reach(at);
   }
-  /** Takes what is there, or starts to wait. */
+  /** Takes what is under the finger and waits for a long press. On a mark that shows its name, on bare ground it calls `hold`. */
   private reach(at: Spot): void {
     const { hands, mark } = this;
     const target = hands.take || hands.hold ? hands.aim(at) : null;
     if (target === null) return;
     this.carried = hands.take?.(mark, target) ?? null;
     if (this.carried) this.mode = 'carry';
-    else if (hands.hold && !mark)
-      this.holding = setTimeout(() => {
-        this.mode = 'held';
-        hands.hold!(target);
-      }, HOLD_MS);
+    this.holding = setTimeout(() => {
+      this.isHeld = true;
+      if (mark || this.carried || !hands.hold) return;
+      this.mode = 'held';
+      hands.hold(target);
+    }, HOLD_MS);
   }
   /** The first two fingers have the picture from here on. */
   private pinch(): void {
@@ -219,7 +228,7 @@ export class Fingers<T> {
     else if (others === 1) {
       this.mode = 'picture';
       this.trail = [];
-    } else if (!this.isStill) this.finish();
+    } else if (!this.isStill || this.isCatch) this.finish();
     else if (event.type === 'pointerup') this.touched(at);
   }
   private finish(): void {
@@ -229,7 +238,7 @@ export class Fingers<T> {
   /** The finger never moved. */
   private touched(at: Spot): void {
     const { mode, mark, hands } = this;
-    if (mode === 'held' || this.isButton) return;
+    if (this.isHeld || this.isButton) return;
     if (mode === 'thumb') hands.twice(at);
     else if (mark) hands.press?.(mark);
     else this.tap(at);

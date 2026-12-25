@@ -1,6 +1,7 @@
 /** The map: camera, ground, sheets and marks. Knows nothing about forecasts, launches or what the host shows. */
 export { edges, fitView, scaleOf, zoomOf, toScreen, WHOLE_WORLD, type Range, type Size, type View } from './camera.ts';
 export { paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
+export { HOLD_MS } from './fingers.ts';
 export { Flow } from './flow.ts';
 export { placeLabel, placeMarks, type PlacedMark } from './marks.ts';
 export { textWidth, writeNames, writeNumber, writePeak, type Name } from './names.ts';

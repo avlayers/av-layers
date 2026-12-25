@@ -1,8 +1,8 @@
 /** A finger that waits on a sign reads its name. */
+import { HOLD_MS } from '@av/map';
 import { sayOf } from '../../core/touch.ts';
 import { hideTip, showTip } from './tip.ts';
 
-const HOLD_MS = 420;
 /** The name stays a moment after the finger left, ms. */
 const STAYS_MS = 900;
 /** The name of a place in a drawing stands this far above the finger, px. */

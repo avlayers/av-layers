@@ -283,12 +283,20 @@ export class Stage {
       const ms = Math.min(FRAME_MS, now - before);
       const left = Math.exp(-ms / GLIDE_MS);
       this.pan(vx * ms, vy * ms);
-      if (Math.hypot(vx, vy) * left > STOPPED) this.glideOn(vx * left, vy * left, now);
-      else this.rest();
+      if (Math.hypot(vx, vy) * left > STOPPED) {
+        this.glideOn(vx * left, vy * left, now);
+        return;
+      }
+      this.glide = 0;
+      this.rest();
     });
   }
-  private stop(): void {
+  /** Returns whether the map was still moving. */
+  private stop(): boolean {
+    const wasGliding = this.glide !== 0;
     cancelAnimationFrame(this.glide);
+    this.glide = 0;
+    return wasGliding;
   }
   private rest(): void {
     clearTimeout(this.resting);

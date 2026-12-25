@@ -3,7 +3,7 @@
  * ridges, what is above the fog, how airspace hangs over the valley, the line you fly. The eye button puts you on launch.
  */
 import { render as renderInto } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Rect } from '@av/map';
 import { ReliefView } from '@av/map/relief';
 import { bearing } from '@av/pilot';
@@ -30,6 +30,8 @@ const LEAST = 120;
 /** The one view, made on the first use, and the sheet for words over it. */
 let view: ReliefView | null = null;
 let sheet: HTMLElement | null = null;
+/** Turns the needle of the compass, while it is on the page. */
+let turnNeedle: ((degrees: number) => void) | null = null;
 const redraw = (): void => view?.redraw();
 
 function sizeNow(): { readonly w: number; readonly h: number } {
@@ -68,19 +70,26 @@ const makeView = (): ReliefView =>
       return ground.state === 'loading' ? 'coming' : 'lost';
     },
     lost: () => giveUp('The mountains did not load'),
-    tap: ([x, y]) => act(`here:${x},${y}`)
+    tap: ([x, y]) => act(`here:${x},${y}`),
+    drawn: north => turnNeedle?.(Math.round(north))
   });
 function Relief() {
   const box = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLDivElement>(null);
   useEffect(() => {
     view ??= makeView();
-    sheet = words.current;
+    const own = words.current!;
+    sheet = own;
     onCover(redraw);
     onResize(redraw);
     if (view.works3d) view.show(box.current!);
     else giveUp('This phone cannot draw the mountains');
-    return onBeat(redraw);
+    const stop = onBeat(redraw);
+    return () => {
+      stop();
+      sheet = null;
+      renderInto(null, own);
+    };
   }, []);
   useEffect(redraw);
   return (
@@ -90,13 +99,18 @@ function Relief() {
     </div>
   );
 }
-/** The needle turns with the picture. */
 function Compass() {
-  const turn = Math.round(view?.turn ?? 0);
+  const [north, setNorth] = useState(0);
+  useEffect(() => {
+    turnNeedle = setNorth;
+    return () => {
+      turnNeedle = null;
+    };
+  }, []);
   return (
     <button class="fab" data-act="north" aria-label="Turn north up">
       <Svg
-        of={`<svg width="26" height="26" viewBox="0 0 24 24"><g transform="rotate(${turn} 12 12)"><path d="M12 2.500l4.500 9.500h-9z" fill="var(--wm-no)"/><path d="M12 21.500L7.500 12h9z" fill="currentColor" fill-opacity=".45"/></g></svg>`}
+        of={`<svg width="26" height="26" viewBox="0 0 24 24"><g transform="rotate(${north} 12 12)"><path d="M12 2.500l4.500 9.500h-9z" fill="var(--wm-no)"/><path d="M12 21.500L7.500 12h9z" fill="currentColor" fill-opacity=".45"/></g></svg>`}
       />
     </button>
   );

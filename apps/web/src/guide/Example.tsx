@@ -89,6 +89,7 @@ const probeAt = (id: string, u: number, v: number): void => {
   S.guide = { ...S.guide, probe: { id, u: clamp(u), v: clamp(v) } };
 };
 slider('probe', {
+  sideways: true,
   move({ x, y, arg }) {
     probeAt(arg, x, y);
     render();

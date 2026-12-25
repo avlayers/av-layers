@@ -50,6 +50,10 @@ export class World {
     this.wideRelief = wide;
   }
 
+  isMadeOf(fine: Relief, wide: Relief): boolean {
+    return fine === this.fineRelief && wide === this.wideRelief;
+  }
+
   /** World position and metres above the sea, as a point. */
   at(x: number, y: number, z: number): Vec3 {
     return [(x - this.middle[0]) * this.unit, (z / 1000) * TALL, (y - this.middle[1]) * this.unit];

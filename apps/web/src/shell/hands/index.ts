@@ -12,39 +12,43 @@ import { letNameFade, moveName, stopWaiting, tookName, waitForName } from './nam
 import { OnPane } from './onpane.ts';
 import { Slide } from './slide.ts';
 
-/** A click this soon after a drag belongs to it, ms. */
-const AFTER_DRAG_MS = 60;
 let gesture: Gesture | null = null;
-let dragged = -Infinity;
+/** The last gesture was a drag. The click that follows it is ignored, however late a slow phone sends it. */
+let wasDrag = false;
 
 /** The signs left of a chart are buttons and names, not hours. */
 function isOnSigns({ clientX }: PointerEvent, slide: HTMLElement): boolean {
   const signs = Number(slide.dataset['gutter'] ?? 0);
   return signs > 0 && clientX - slide.getBoundingClientRect().left < signs - 3;
 }
-/** What slides under a finger. A button inside something that slides is a button first; the days are both. */
+/** The slider under a finger. A button on it takes the touch, unless the slider ignores taps. */
 function slideAt(event: PointerEvent): HTMLElement | null {
   const at = event.target as Element;
   const slide = at.closest<HTMLElement>('[data-slide]');
-  if (!slide || !sliderOf(slide) || isOnSigns(event, slide)) return null;
+  const [slider] = (slide && sliderOf(slide)) ?? [];
+  if (!slide || !slider || isOnSigns(event, slide)) return null;
   const button = at.closest('[data-act]');
-  return button && button !== slide && slide.contains(button) ? null : slide;
+  const isOnButton = button !== null && button !== slide && slide.contains(button);
+  return isOnButton && !slider.pullOnly ? null : slide;
 }
 function finish(event: PointerEvent | null): void {
   const last = gesture;
   gesture = null;
   if (!last) return;
   last.end(event);
-  if (last.isDrag) dragged = performance.now();
+  wasDrag = last.isDrag;
 }
 function down(event: PointerEvent): void {
   if (event.button > 0) return;
   finish(null);
+  wasDrag = false;
   waitForName(event);
   const slide = slideAt(event);
-  const isPane = !isWide() && (event.target as Element).closest('[data-pane]') !== null;
-  if (isPane && (!slide || sliderOf(slide)![0].sideways)) gesture = new OnPane(event, slide);
-  else if (slide) gesture = Slide.start(slide, event);
+  const isOnPane = !isWide() && (event.target as Element).closest('[data-pane]') !== null;
+  /* up and down a finger scrolls or moves the pane */
+  const needsDirection = isOnPane || event.pointerType !== 'mouse';
+  if (slide && !(needsDirection && sliderOf(slide)![0].sideways)) gesture = Slide.start(slide, event);
+  else if (slide || isOnPane) gesture = new OnPane(event, slide);
 }
 function move(event: PointerEvent): void {
   moveName(event);
@@ -63,7 +67,7 @@ function click(event: MouseEvent): void {
     event.preventDefault();
     return;
   }
-  if (isFinger && performance.now() - dragged < AFTER_DRAG_MS) return;
+  if (isFinger && wasDrag) return;
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
   if (!text || !isCommand(text)) return;

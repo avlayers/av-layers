@@ -1,42 +1,45 @@
-/** One finger that pulls something along. */
+/** A finger, or the mouse, on a slider. */
+import { S } from '../../core/state.ts';
 import { sliderOf, type Slider, type Touch } from '../../core/touch.ts';
 import type { Gesture } from './gesture.ts';
-import { forgetName } from './names.ts';
+import { forgetName, isNameShown } from './names.ts';
 
-/** Less than this is a tap, px. */
-const MOVED = 4;
+/** A tap may slip this far, px. */
+const SLOP = 10;
 export class Slide implements Gesture {
   readonly id: number;
   isDrag: boolean;
   private el: HTMLElement;
-  private readonly is: Slider;
+  private readonly slider: Slider;
   private readonly arg: string;
   private readonly from: PointerEvent;
   private last: PointerEvent;
+  /** The time at touch-down. */
+  private readonly t = S.t;
 
-  /** `from` is where the finger came down, when it first had to show its direction. null for something without a meaning. */
+  /** `from` is the touch-down, if the finger moved before the slider took over. null if the element has no slider. */
   static start(el: HTMLElement, event: PointerEvent, from = event): Slide | null {
     const found = sliderOf(el);
     return found && new Slide(el, found, event, from);
   }
-  private constructor(el: HTMLElement, [is, arg]: readonly [Slider, string], event: PointerEvent, from: PointerEvent) {
+  private constructor(el: HTMLElement, found: readonly [Slider, string], event: PointerEvent, from: PointerEvent) {
+    [this.slider, this.arg] = found;
     this.id = event.pointerId;
     this.el = el;
-    this.is = is;
-    this.arg = arg;
     this.from = from;
     this.last = event;
     this.isDrag = from !== event;
     this.capture();
-    is.start?.(this.touch(from));
-    if (this.isDrag) is.move(this.touch(event));
+    if (this.slider.start) this.slider.start(this.touch(from));
+    else this.slider.move(this.touch(from));
+    if (this.isDrag) this.slider.move(this.touch(event));
   }
   private capture(): void {
     if (this.el.hasPointerCapture?.(this.id) !== false) return;
     try {
       this.el.setPointerCapture(this.id);
     } catch {
-      /* the finger left already */
+      /* the pointer is already gone */
     }
   }
   private touch({ clientX, clientY }: PointerEvent): Touch {
@@ -53,23 +56,28 @@ export class Slide implements Gesture {
       clientY
     };
   }
-  /** A draw may have replaced the element under the finger. */
-  private follow(): void {
-    if (this.el.isConnected) return;
-    this.el = document.querySelector<HTMLElement>(`[data-slide="${this.el.dataset['slide']}"]`) ?? this.el;
+  /** Finds the element again if a draw replaced it. false if it is gone. */
+  private follow(): boolean {
+    if (this.el.isConnected) return true;
+    const again = document.querySelector<HTMLElement>(`[data-slide="${this.el.dataset['slide']}"]`);
+    if (again) this.el = again;
+    return again !== null;
   }
   move(event: PointerEvent): Gesture {
-    this.follow();
+    if (!this.follow()) return this;
     this.last = event;
     const touch = this.touch(event);
-    if (!this.isDrag && Math.hypot(touch.dx, touch.dy) > MOVED) {
+    if (!this.isDrag && Math.hypot(touch.dx, touch.dy) > SLOP) {
       this.isDrag = true;
       forgetName();
     }
-    this.is.move(touch);
+    this.slider.move(touch);
     return this;
   }
   end(event: PointerEvent | null): void {
-    this.is.end?.(this.touch(event ?? this.last), !this.isDrag && event?.type === 'pointerup');
+    /* Android cancels the touch when it becomes a back swipe */
+    if (event?.type === 'pointercancel') S.t = this.t;
+    const isTap = event?.type === 'pointerup' && !this.isDrag && !isNameShown();
+    this.slider.end?.(this.touch(event ?? this.last), isTap);
   }
 }
