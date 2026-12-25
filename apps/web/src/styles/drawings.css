@@ -189,7 +189,7 @@
   }
   .far-ahead {
     fill: var(--wm-sky-low);
-    fill-opacity: calc(0.14 + 0.08 * var(--ahead));
+    fill-opacity: calc(0.05 * var(--ahead));
   }
   .open-day {
     stroke: var(--wm-ink);
@@ -718,7 +718,7 @@
     fill: var(--wm-map);
   }
   .thumb-contours {
-    stroke: var(--wm-bar);
+    stroke: var(--wm-map-line);
     stroke-width: 1.5;
   }
   .thumb-road {

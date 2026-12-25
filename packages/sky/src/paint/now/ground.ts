@@ -71,7 +71,7 @@ export function launch(scene: Scene): string {
   const x = geo.launchX;
   const hasNumbers = !frame.bare && frame.marks.lee !== 'no';
   const blowing = wind.own && !inCloud ? { speed: wind.speed, side: wind.onto ? (1 as const) : (-1 as const) } : null;
-  const sock = windsock(x, launchY, blowing, 1, { hidden: inCloud });
+  const sock = windsock(x, launchY, blowing, { data: { hidden: inCloud } });
   const dot = launchDot(x, launchY);
   if (!wind.own) {
     const unknown = hasNumbers ? number(scene, x - 14, launchY - 12, '?', { anchor: 'end', size: 'xl' }) : '';

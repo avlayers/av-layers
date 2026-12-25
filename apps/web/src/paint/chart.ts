@@ -76,6 +76,32 @@ export function hourScale(w: number): string {
   return drawing('chart', sheet, HOURS.map(number).join(''), { slide: `chart:${w}` });
 }
 
+/* ---- lines ---- */
+type Values = readonly (number | null)[];
+/** Neighbouring hours with a value, as indices. */
+function runsOf(values: Values): readonly (readonly number[])[] {
+  const runs: number[][] = [];
+  values.forEach((value, i) => {
+    if (value === null) return;
+    if ((values[i - 1] ?? null) === null) runs.push([]);
+    runs.at(-1)!.push(i);
+  });
+  return runs;
+}
+const pointsOf = (run: readonly number[], values: Values, { at }: Hours, y: (value: number) => number) =>
+  run.map((i): shapes.Pt => [at(HOURS[i]!), y(values[i]!)]);
+/** A line through one value per hour. It has gaps where hours are missing. */
+export const hourLine = (values: Values, hours: Hours, y: (value: number) => number): string =>
+  runsOf(values)
+    .map(run => shapes.polyline(pointsOf(run, values, hours, y)))
+    .join('');
+/** The area between two of these lines, with missing values at the same hours. */
+export const hourBand = (low: Values, high: Values, hours: Hours, y: (value: number) => number): string =>
+  runsOf(low)
+    .map(run => [...pointsOf(run, high, hours, y), ...pointsOf(run, low, hours, y).reverse()])
+    .map(edge => `${shapes.polyline(edge)}Z`)
+    .join('');
+
 /* ---- values beside the time line ---- */
 interface PillStyle {
   readonly verdict?: Verdict | undefined;

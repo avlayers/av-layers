@@ -13,7 +13,7 @@ import { format } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS, noonOf } from '../core/time.ts';
-import { chart, limitLine, nowOn, pill, pillWidth, rowIcon, type Hours } from '../paint/chart.ts';
+import { chart, hourBand, hourLine, limitLine, nowOn, pill, pillWidth, rowIcon, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
 import { HourRow } from '../parts/HourRow.tsx';
@@ -104,29 +104,17 @@ function gustChart(w: number, told: readonly Told[]): string {
   const most = Math.max(LEAST_MOST, limit * 1.3);
   const y = (speed: number): number => GUSTS_H - 6 - clamp(speed / most) * (GUSTS_H - 14);
   const label = hasGusts ? 'Gusts in each forecast' : 'Wind on launch in each forecast, without gusts';
-  const draw = ({ at }: Hours): string => {
-    const points = (value: (i: number) => number | null): readonly string[] =>
-      HOURS.flatMap((hour, i) => {
-        const speed = value(i);
-        return speed === null ? [] : [`${f(at(hour))} ${f(y(speed))}`];
-      });
-    const edge = (pick: (...values: number[]) => number) =>
-      points(i => {
-        const speeds = told.map(({ assessments }) => speedOf(assessments[i]!)).filter(speed => speed !== null);
-        return speeds.length ? pick(...speeds) : null;
-      });
-    const band = [...edge(Math.max), ...[...edge(Math.min)].reverse()].join('L');
-    const line = (one: Told, n: number): string => {
-      const d = points(i => speedOf(one.assessments[i]!)).join('L');
-      return d && path('model-line', `M${d}`, lookOf(one, n));
-    };
-    return (
-      rowIcon('sock', 0, GUSTS_H, `${label}. Dotted: your limit`) +
-      (band && path('model-range', `M${band}Z`)) +
-      limitLine(y(limit), w) +
-      told.map(line).join('')
-    );
-  };
+  const speeds = told.map(({ assessments }) => assessments.map(speedOf));
+  const edge = (pick: (...values: number[]) => number) =>
+    HOURS.map((_, i) => {
+      const known = speeds.map(ofModel => ofModel[i]!).filter(speed => speed !== null);
+      return known.length ? pick(...known) : null;
+    });
+  const draw = (hours: Hours): string =>
+    rowIcon('sock', 0, GUSTS_H, `${label}. Dotted: your limit`) +
+    path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
+    limitLine(y(limit), w) +
+    told.map((one, n) => path('model-line', hourLine(speeds[n]!, hours, y), lookOf(one, n))).join('');
   const say = (assessment: Assessment): string => {
     const speed = speedOf(assessment);
     return speed === null ? '?' : format().wind(speed);

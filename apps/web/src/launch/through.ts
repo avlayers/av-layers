@@ -1,7 +1,6 @@
 /** Temperature on launch, freezing level and pressure through the day, each with its own scale. */
 import type { Spot } from '@av/pilot';
 import { air, airAt } from '@av/sky';
-import { f } from '@av/sky/math';
 import { path, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
@@ -9,7 +8,7 @@ import { hourAt } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
-import { chart, nowOn, rowIcon, type Hours } from '../paint/chart.ts';
+import { chart, hourLine, nowOn, rowIcon, type Hours } from '../paint/chart.ts';
 import { airOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 
@@ -59,16 +58,6 @@ const linesOf = (spot: Spot): readonly Line[] => [
     say: pressure => String(Math.round(pressure))
   }
 ];
-/** A line with gaps where hours are missing. */
-function pathOf(values: readonly (number | null)[], { at }: Hours, y: (value: number) => number): string {
-  return values
-    .map((value, i) => {
-      if (value === null) return '';
-      const isAfterGap = (values[i - 1] ?? null) === null;
-      return `${isAfterGap ? 'M' : 'L'}${f(at(HOURS[i]!))} ${f(y(value))}`;
-    })
-    .join('');
-}
 export function throughTheDay(spot: Spot, w: number): string {
   const midnight = dayOf(S.t) * 24;
   const now = nowOn(w);
@@ -86,7 +75,7 @@ export function throughTheDay(spot: Spot, w: number): string {
     const here = values[now.i] ?? null;
     const look = { size: 'md', anchor: now.side > 0 ? undefined : 'end' } as const;
     const number = here === null ? '' : words('value', now.x + now.side * 9, middle + 5, say(here), look);
-    return start + path('day-line', pathOf(values, hours, y), { of: id }) + number;
+    return start + path('day-line', hourLine(values, hours, y), { of: id }) + number;
   };
   const values = lines.map(({ line: { name, say }, values: all }) => {
     const here = all[now.i] ?? null;

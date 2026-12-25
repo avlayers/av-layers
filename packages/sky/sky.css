@@ -50,8 +50,7 @@
   .number {
     font-weight: var(--wm-weight-strong);
     paint-order: stroke;
-    stroke: var(--wm-sky-low);
-    stroke-opacity: 0.7;
+    stroke: var(--wm-halo);
     stroke-width: 3.5;
   }
   .number[data-on] {
@@ -64,8 +63,7 @@
   .axis-number {
     fill: var(--wm-ink-soft);
     paint-order: stroke;
-    stroke: var(--wm-sky-low);
-    stroke-opacity: 0.85;
+    stroke: var(--wm-halo);
     stroke-width: 3.5;
   }
   .plate {
@@ -295,6 +293,9 @@
     stroke: var(--wm-rain);
     stroke-width: 1.6;
   }
+  .rain[data-look='dark'] {
+    stroke: var(--wm-rain-pale);
+  }
   .rain[data-hard] {
     stroke-width: 2;
   }
@@ -361,7 +362,7 @@
 
   /* ---- lift, wave, sinking air ---- */
   .lift {
-    stop-color: var(--lift);
+    stop-color: color-mix(in srgb, var(--lift-next) calc(var(--blend) * 1%), var(--lift));
   }
   .lift-hill {
     fill-opacity: 0.93;
@@ -468,6 +469,9 @@
   .barb-foot {
     fill: var(--wind, var(--wm-ink));
   }
+  :where(.halo) ~ :is(.wind-arrow, .barb, .barb-foot) {
+    --wind: var(--wm-outline);
+  }
   :is(.wind-arrow, .wind-calm, .barb, .barb-foot) {
     &[data-verdict] {
       --wind: var(--verdict-edge);
@@ -499,7 +503,7 @@
     stroke-width: 1.7;
   }
   .valley-wind {
-    fill: var(--verdict-tint);
+    fill: color-mix(in srgb, var(--verdict) 35%, var(--wm-on-strong));
     fill-opacity: 0.85;
   }
   .hatch {

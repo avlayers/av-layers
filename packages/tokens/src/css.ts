@@ -22,7 +22,7 @@ const changing = (look: Readonly<Record<string, string>>): Values =>
     Object.entries(look).filter(([name]) => dark[name as keyof typeof dark] !== light[name as keyof typeof light])
   );
 const wm = (name: string): string => `var(--wm-${name})`;
-/** Everything that carries `data-verdict` takes its colours from here. */
+/** The colours of elements with `data-verdict`. */
 const verdict = (name: 'ok' | 'care' | 'no'): string =>
   block(
     `[data-verdict='${name}']`,
@@ -48,9 +48,17 @@ const unknown = block(
   },
   '--'
 );
-/** And everything that carries `data-lift`, the step of a climb rate. */
+/** The colours of elements with `data-lift`, the step of a climb rate. */
 const lift = LIFT_STEPS.map(step =>
-  block(`[data-lift='${step}']`, { lift: wm(`lift-${step}`), 'lift-text': wm(`lift-text-${step}`) }, '--')
+  block(
+    `[data-lift='${step}']`,
+    {
+      lift: wm(`lift-${step}`),
+      'lift-next': wm(`lift-${Math.min(step + 1, LIFT_STEPS.length)}`),
+      'lift-text': wm(`lift-text-${step}`)
+    },
+    '--'
+  )
 );
 
 /**

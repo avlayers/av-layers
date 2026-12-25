@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 /** Missing hours and winds of a forecast are not shown as isStill, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
+import { valueOf } from '@av/feed';
 import type { Hour } from '@av/sky';
 import { sayDay } from '../src/core/bar.ts';
 import { launchBars } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
+import { regionBars } from '../src/core/region.ts';
 import { S } from '../src/core/state.ts';
 import { checksChart } from '../src/launch/checks/index.ts';
 import { launchShot } from '../src/share/shot/index.ts';
@@ -100,6 +102,13 @@ describe('words about hours that were not checked', () => {
     expect(await said({ rough: true })).toEqual([`${day}, unsure`, `${picture}, rough forecast`]);
     expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, `${picture}, storms unchecked`]);
   });
+});
+
+it('a region is unsure while every flyable launch is, also with others out of limits', async () => {
+  await phone.walk([]);
+  const flyable = valueOf(regionBars(6))!.filter(({ verdict }) => verdict === 'ok' || verdict === 'care');
+  expect(flyable.length).toBeGreaterThan(5);
+  expect(flyable.every(({ soft }) => soft)).toBe(true);
 });
 
 it('the checks mark the hours without data', async () => {

@@ -55,22 +55,31 @@ export function smoke(x: number, y: number, lid: number | null, blow: number): s
 export const flag = (x: number, y: number, data: Data = {}): string =>
   path('flag', `M${f(x)} ${f(y)}v-16l10.5 3.3-10.5 4.2`, data);
 
-/** Height of the pole of a windsock, px. */
-const POLE = 34;
-interface Sock {
+interface SockWind {
   /** m/s */
   readonly speed: number;
   /** 1 blows to the right, -1 to the left. */
   readonly side: 1 | -1;
 }
-/** A windsock on its pole. It hangs when calm; `null` leaves the pole bare. */
-export function windsock(x: number, y: number, wind: Sock | null, size = 1, data: Data = {}): string {
-  const pole = path('pole', `M0 0v${-POLE}`, data);
-  if (!wind) return placed({ x, y, scale: size }, pole);
+interface SockStyle {
+  readonly scale?: number;
+  /** Height of the pole at scale 1, px. */
+  readonly pole?: number;
+  readonly data?: Data;
+}
+/** A windsock on its pole. It hangs down in calm air. Without a known wind there is only the pole. */
+export function windsock(
+  x: number,
+  y: number,
+  wind: SockWind | null,
+  { scale = 1, pole = 34, data = {} }: SockStyle = {}
+): string {
+  const post = path('pole', `M0 0v${-pole}`, data);
+  if (!wind) return placed({ x, y, scale }, post);
   const droop = 82 - 74 * clamp((wind.speed * KMH - 4) / 22);
   const cloth = path('sock', 'M1.5 -4.5l19 2.3v4.4l-19 2.3z') + path('sock-stripes', 'M8 -3.7v7.4M14 -3v6');
-  const flying = placed({ y: 2 - POLE, side: wind.side, turn: droop }, cloth);
-  return placed({ x, y, scale: size }, pole + flying);
+  const flying = placed({ y: 2 - pole, side: wind.side, turn: droop }, cloth);
+  return placed({ x, y, scale }, post + flying);
 }
 /** The dot that marks a launch. */
 export const launchDot = (x: number, y: number, r = 5): string => circle('launch-dot', x, y, r);

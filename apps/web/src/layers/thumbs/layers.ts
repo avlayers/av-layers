@@ -53,7 +53,6 @@ export function layerThumb(id: PickedLayer, assessment: Assessment, spot: Spot):
   const number = value && words('thumb-value', 57, 37.5, value, { size: 'xs', anchor: 'end' });
   const inside = skySheet(`thumb-${id}`, WIDE, HIGH) + art + number;
   return drawing('scene layer-thumb', { width: WIDE, height: HIGH }, inside, {
-    light: lightOf(assessment),
-    look: 'light'
+    light: lightOf(assessment)
   });
 }

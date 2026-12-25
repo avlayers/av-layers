@@ -4,7 +4,7 @@ import { distance, warns, type Flight, type Pos, type Relief } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, drawing, gradient, path, placed, rect, words, type Stop } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
+import { liftBlend } from '@av/tokens';
 import { markAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
 import { skySheet } from '../paint/sheet.ts';
@@ -85,7 +85,7 @@ function liftArt({ flight: { stretches }, w, h, lo, hi, cell, x, y }: Paper, own
   const ridge = shapes.through(points);
   const stops = stretches.map(({ air }, i): Stop => {
     const share = (i + 0.5) / stretches.length;
-    return ['lift', share, { lift: liftStep(air?.hour.lift.climb ?? 0) }];
+    return ['lift', share, liftBlend(air?.hour.lift.climb ?? 0)];
   });
   return (
     skySheet(`route-sky-${own}`, w, h) +
@@ -145,7 +145,7 @@ function endsArt({ flight: { stretches }, under, w, y }: Paper): string {
   const start = y(under[0]!.ground);
   const { wind } = stretches[0]!;
   return (
-    shapes.windsock(EDGE, start, wind && { speed: wind.speed, side: 1 }, SOCK) +
+    shapes.windsock(EDGE, start, wind && { speed: wind.speed, side: 1 }, { scale: SOCK }) +
     shapes.launchDot(EDGE, start, 4.2) +
     placed({ x: w - EDGE, y: y(under.at(-1)!.ground), side: -1 }, shapes.flag(0, 0))
   );

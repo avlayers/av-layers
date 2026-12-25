@@ -18,7 +18,7 @@ const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
 
 export const scales = {
   /** Climb rate of a glider, m/s. */
-  climb: { steps: [0.5, 1.2, 2, 2.8, 3.4], colors: LIFT },
+  climb: { steps: [0.5, 1.5, 2.5, 3.5, 5], colors: LIFT },
   /** Top of lift, m above sea level. */
   top: { steps: [1600, 2100, 2600, 3000, 3400], colors: LIFT },
   /** Soaring rating, stars. */
@@ -53,6 +53,16 @@ export function stepOf({ steps }: Scale, value: number): number {
 }
 /** The step of a climb rate, `1` to `5`, for `data-lift`. */
 export const liftStep = (climb: number): string => String(Math.max(1, stepOf(scales.climb, climb)));
+/** The climb rate in the middle of each step, m/s. */
+const MIDDLES = [1, 2, 3, 4.25, 6] as const;
+/** The colour of a climb rate in a gradient: a step, and the share of the next step in percent. */
+export function liftBlend(climb: number): { readonly lift: string; readonly blend: number } {
+  const next = MIDDLES.findIndex(middle => climb < middle);
+  if (next < 0) return { lift: String(MIDDLES.length), blend: 0 };
+  if (next === 0) return { lift: '1', blend: 0 };
+  const [from, to] = [MIDDLES[next - 1]!, MIDDLES[next]!];
+  return { lift: String(next), blend: Math.round((100 * (climb - from)) / (to - from)) };
+}
 export const liftColor = (climb: number): string => LIFT[Number(liftStep(climb)) - 1]!;
 
 /** `#rrggbb` as three bytes, for canvases and shaders. */

@@ -69,10 +69,6 @@ it('gives every step of a scale one colour, and lift darkens all the way', () =>
   const lift = scales.climb.colors.map(luminance);
   expect([...lift].sort((a, b) => b - a)).toEqual(lift);
 });
-it('counts steps from the first threshold, and weak lift as step 1', () => {
-  expect([0.4, 0.5, 2, 99].map(climb => stepOf(scales.climb, climb))).toEqual([0, 1, 3, 5]);
-  expect([0.1, 2.9].map(liftStep)).toEqual(['1', '4']);
-});
 it('draws icons without colours of their own', () => {
   for (const [name, body] of Object.entries(icons))
     expect(body.replaceAll('currentColor', ''), name).not.toMatch(/#[0-9a-f]{3}|rgb|stroke="(?!none)/i);

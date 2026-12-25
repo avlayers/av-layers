@@ -67,7 +67,7 @@ export function hillSigns({ spot, scale, y }: Paper, wind: Blow | null): string 
   const { landing } = placeOf(spot);
   const blowing = wind && { speed: wind.speed, side: isUphill(spot, wind) ? (1 as const) : (-1 as const) };
   return (
-    shapes.windsock(GUTTER, at, blowing, 0.8) +
+    shapes.windsock(GUTTER, at, blowing, { scale: 0.8 }) +
     shapes.launchDot(GUTTER, at, 4.5) +
     (landing === null ? '' : shapes.flag(9, y(landing) + 1))
   );

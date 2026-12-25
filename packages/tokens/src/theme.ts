@@ -90,7 +90,8 @@ const scene = {
   'ridge-far': both('#7e9cb8'),
   bar: ['#9db0c4', '#4a6382'],
   'bar-strong': ['#4a6484', '#a9c0da'],
-  map: ['#e3e7df', '#22303c']
+  map: ['#e6ebdf', '#22303c'],
+  'map-line': ['#9db3a2', '#4f6a72']
 } as const satisfies Record<string, Pair>;
 
 /** Clouds, what falls out of them, and the air between. */
@@ -105,7 +106,9 @@ const weather = {
   'storm-top': both('#66788d'),
   'storm-edge': both('#1e2833'),
   lightning: both('#ffd54a'),
-  rain: ['#2f7ec0', '#c6d8ea'],
+  rain: both('#2f7ec0'),
+  /** In front of storm clouds and at night. */
+  'rain-pale': both('#c6d8ea'),
   ice: ['#2b6cb0', '#cfe3f5'],
   fog: both('#dce5ed'),
   haze: both('#c9c2b4'),

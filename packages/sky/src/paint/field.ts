@@ -156,7 +156,7 @@ function climbs({ air: { lift }, storm, frame, foot }: Field): string {
 }
 function sock(field: Field): string {
   const wind = windOver(field);
-  return wind ? windsock(76, field.foot, wind, 0.9) : '';
+  return wind ? windsock(76, field.foot, wind, { scale: 0.9 }) : '';
 }
 function fogs({ air, y, ground, frame: { id, w, h } }: Field): string {
   if (air.fog === null) return '';

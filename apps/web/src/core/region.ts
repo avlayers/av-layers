@@ -50,7 +50,8 @@ function regionBar(all: readonly LaunchBar[]): Bar {
   const reason = verdict === 'ok' ? null : mainReason(launches);
   return {
     verdict,
-    soft: launches.every(({ bar }) => bar.soft),
+    /* a launch out of limits is never soft, and says nothing about the others */
+    soft: verdict !== 'no' && launches.every(({ bar }) => bar.soft || bar.verdict === 'no'),
     height: verdict === 'no' ? 0 : clamp(lift('ok') + 0.5 * lift('care'), 0.16, 1),
     sky: regionSky(share),
     sign: reason ? REASONS[reason].icon : null,

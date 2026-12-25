@@ -103,7 +103,7 @@ function lineArt({ start: { spot }, air, first, w, x, y }: Paper): string {
   const wind = spot && assess(spot, S.t).facts?.wind;
   const d = shapes.polyline(air.map(({ metres, z }): shapes.Pt => [x(metres), y(z)]));
   return (
-    (wind ? shapes.windsock(w - RIGHT, y(first.ground), { speed: wind.speed, side: 1 }, SOCK) : '') +
+    (wind ? shapes.windsock(w - RIGHT, y(first.ground), { speed: wind.speed, side: 1 }, { scale: SOCK }) : '') +
     path('flight-line halo', d) +
     path('flight-line', d) +
     shapes.launchDot(w - RIGHT, y(first.z))

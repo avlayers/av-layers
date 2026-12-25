@@ -100,7 +100,8 @@ function Relief() {
   useEffect(redraw);
   return (
     <div class="relief" ref={box}>
-      <div class="map-marks" ref={words} />
+      {/* the sky behind the labels is light in both looks */}
+      <div class="map-marks" data-look="light" ref={words} />
       <Loading label="Loading the 3D view" />
     </div>
   );

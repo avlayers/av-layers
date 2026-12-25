@@ -1,5 +1,5 @@
-/** Lift as a hill: its height is the top of the climbs, its colour and its arrows are their strength. */
-import { liftStep } from '@av/tokens';
+/** Lift as a hill: the height is the top of the lift, the colour and the arrows are the climb rate. */
+import { liftBlend } from '@av/tokens';
 import type { Thing } from '../../day/index.ts';
 import { f, mix, soft } from '../../math.ts';
 import { rises } from '../../rules.ts';
@@ -8,7 +8,7 @@ import { gradient, path, type Stop } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 function hill({ id, y, at, start, end, floor, hi, small, big }: Paper, thing: Thing): string {
-  /* weak lift stays low, so a hill only stands where there is something to climb */
+  /* the hill is lower for weak lift */
   const tops = thing.hours.map((hour, i): Pt => [
     at(hour),
     y(mix(thing.lo[i], thing.hi[i], soft(0.15, 0.7, thing.k[i])))
@@ -24,7 +24,7 @@ export function lift(paper: Paper): string {
   if (!things.length) return '';
   const stops = airs.map(({ hour }): Stop => {
     const share = (at(hour.hour) - left) / (right - left || 1);
-    return ['lift', share, { lift: liftStep(hour.lift.climb ?? 0) }];
+    return ['lift', share, liftBlend(hour.lift.climb ?? 0)];
   });
   return gradient(`${id}l`, stops, { x1: left, x2: right }) + things.map(thing => hill(paper, thing)).join('');
 }

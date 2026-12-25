@@ -3,7 +3,7 @@ import { checkOf, warns, type Check, type CheckId } from '@av/pilot';
 import { isWet, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
+import { liftBlend } from '@av/tokens';
 import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
 import { format, heightText } from '../../core/format.ts';
@@ -131,7 +131,7 @@ export function climbRow(day: Day): Row {
         hours.at(HOURS[i]!),
         ground - (climb < WEAKEST ? 0 : clamp(climb / STRONGEST)) * high
       ]);
-      const stops = climbs.map((climb, i): Stop => ['lift', (i + 0.5) / HOURS.length, { lift: liftStep(climb) }]);
+      const stops = climbs.map((climb, i): Stop => ['lift', (i + 0.5) / HOURS.length, liftBlend(climb)]);
       const hill = `${shapes.through(points)}V${f(ground)}H${f(points[0]![0])}Z`;
       return (
         gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +
