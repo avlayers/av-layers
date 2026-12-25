@@ -63,7 +63,7 @@ export function Brief() {
       </div>
       <p class="brief-says">{capital(sayDay(launchBars(spot, dayOf(S.t))))}</p>
       <div class="brief-bar">
-        <TimeBar hours="launch" />
+        <TimeBar bar="launch" />
       </div>
     </div>
   );

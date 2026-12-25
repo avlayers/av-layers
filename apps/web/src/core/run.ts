@@ -28,6 +28,12 @@ export function positionIn(text: string): Pos | null {
   const [x = NaN, y = NaN, ...more] = text.split(',').map(Number);
   return Number.isFinite(x) && Number.isFinite(y) && !more.length ? [x, y] : null;
 }
+/** The one of `ids` a command names. Any other text is a mistake in the markup, and stops before it changes anything. */
+export function named<T extends string>(ids: readonly T[], text: string): T {
+  const id = ids.find(one => one === text);
+  if (id === undefined) throw new Error(`Nothing is called ${text}`);
+  return id;
+}
 export const isCommand = (text: string): boolean => {
   const [name] = split(text);
   return commands.has(name) || absent.has(name);

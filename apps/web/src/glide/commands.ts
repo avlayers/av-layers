@@ -2,7 +2,6 @@
 import { isBare, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import { openPane } from '../core/cover.ts';
-import { render } from '../core/frames.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -41,32 +40,20 @@ function open(): void {
     back: isLaunch || pane === 'route' ? pane : null
   };
   openPane('glide');
-  frameReach();
+  S.frame = { points: () => edgeOf(reachNow()), pad: 26, most: 2.6 };
 }
 
 /** Every so many cells of the reach is enough to know how far it goes. */
 const EVERY = 7;
-const LOOK_AGAIN_MS = 300;
-function edgeOf({ at, side, cell, reach: { height, ground } }: GlideMap): readonly Pos[] {
+function edgeOf(map: GlideMap | null): readonly Pos[] | null {
+  if (!map) return null;
+  const { at, side, cell, reach } = map;
+  const { height, ground } = reach;
   const { n } = ground;
   const seen: Pos[] = [];
   for (let k = 0; k < height.length; k += EVERY)
     if (height[k]! > 0) seen.push([at[0] + ((k % n) - side) * cell, at[1] + (Math.floor(k / n) - side) * cell]);
   return seen;
-}
-/** The whole reach in view, once it is known. */
-function frameReach(): void {
-  const map = reachNow();
-  if (map) {
-    const points = edgeOf(map);
-    if (points.length) S.frame = { points, pad: 26, most: 2.6 };
-    return;
-  }
-  setTimeout(() => {
-    if (S.pane !== 'glide' || S.frame || !reachNow()) return;
-    frameReach();
-    render();
-  }, LOOK_AGAIN_MS);
 }
 
 /** A route without a goal goes this far north, units. */

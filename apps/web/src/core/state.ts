@@ -18,24 +18,28 @@ export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 
 /** Pages of a launch, in the order of their names. */
 export const LAUNCH_PAGES = ['sky', 'why', 'sound', 'models', 'runs', 'live', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
-export type RoutePage = 'legs' | 'group' | 'wave' | 'send' | 'saved';
+export const ROUTE_PAGES = ['legs', 'group', 'wave', 'send', 'saved'] as const;
+export type RoutePage = (typeof ROUTE_PAGES)[number];
 /** Pages that cover everything. */
-export type FullPage =
-  | 'find'
-  | 'you'
-  | 'share'
-  | 'driver'
-  | 'guest'
-  | 'brief'
-  | 'offline'
-  | 'guide'
-  | 'keys'
-  | 'sources'
-  | 'report'
-  | 'privacy'
-  | 'robot'
-  | 'install';
-export type GuidePage = 'sky' | 'days' | 'map' | 'nums' | 'trust' | 'hands';
+export const FULL_PAGES = [
+  'find',
+  'you',
+  'share',
+  'driver',
+  'guest',
+  'brief',
+  'offline',
+  'guide',
+  'keys',
+  'sources',
+  'report',
+  'privacy',
+  'robot',
+  'install'
+] as const;
+export type FullPage = (typeof FULL_PAGES)[number];
+export const GUIDE_PAGES = ['sky', 'days', 'map', 'nums', 'trust', 'hands'] as const;
+export type GuidePage = (typeof GUIDE_PAGES)[number];
 export type LayerId = 'call' | 'speed' | FieldId;
 /** Looks of the map, in the order one key turns through them. */
 export const THEMES = ['stone', 'slate', 'chart', 'classic', 'sat'] as const;
@@ -104,9 +108,10 @@ interface RouteStep {
   /** A kept route that was removed. */
   readonly removed?: SavedRoute;
 }
-/** Points to keep in view, pixels free around them, and the closest the map may come. */
+/** What to keep in view: its points, pixels free around them, and the closest the map may come. */
 export interface Frame {
-  readonly points: readonly Pos[];
+  /** null while they are not known yet. */
+  readonly points: () => readonly Pos[] | null;
   readonly pad: number;
   readonly most: number;
 }
@@ -283,3 +288,6 @@ export function reset(change: Partial<State> = {}): void {
   Object.assign(S, rest, change, { map: Object.assign(map, first, change.map) });
 }
 export const isDark = (): boolean => S.theme === 'slate';
+/** The open page of the launch, null while its first one or another pane is open. */
+export const launchPage = ({ pane, page }: State): LaunchPage | null =>
+  (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;

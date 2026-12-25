@@ -3,6 +3,7 @@ import { solarPosition } from '@av/solar';
 import { INK } from '../../ink.ts';
 import { clamp, f, mix, soft } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
+import { isStormy } from '../../rules.ts';
 import type { Paper } from './paper.ts';
 
 const HOUR_MS = 3_600_000;
@@ -19,7 +20,7 @@ function sunlight({ airs, place }: Paper): Tone {
 }
 /** How dark the sky of one hour is. */
 function shadeOf({ storm, decks, veil, wet }: Air): number {
-  if ((storm ?? 0) >= 2) return 0.55;
+  if (isStormy(storm)) return 0.55;
   const thickest = Math.max(0, ...decks.map(({ cover, lo, hi }) => cover * clamp((hi - lo) / 900, 0.25, 1)));
   return clamp(0.42 * thickest + 0.14 * veil + (wet ? 0.15 : 0), 0, 0.5);
 }

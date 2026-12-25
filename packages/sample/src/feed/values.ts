@@ -1,19 +1,19 @@
 /** What each layer of the map says at a place, in SI units. */
 import type { FieldId } from '@av/feed';
+import { metresPerUnit } from '@av/pilot';
 import { clamp, KMH } from '@av/sky/math';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
 
-/** Metres in a unit at the middle of the region, and units to each side for the slope. */
-const UNIT_M = 73;
+/** Units to each side for the slope. */
 const REACH = 3;
 /** Cloud that covers more than this is a layer with a base. */
 const CLOSED = 0.35;
 
 /** Metres up for a metre to the east and to the south. */
 function slopeAt(weather: Weather, x: number, y: number): readonly [east: number, south: number] {
-  const across = UNIT_M * REACH * 2;
+  const across = metresPerUnit(y) * REACH * 2;
   return [
     (weather.ground(x + REACH, y) - weather.ground(x - REACH, y)) / across,
     (weather.ground(x, y + REACH) - weather.ground(x, y - REACH)) / across

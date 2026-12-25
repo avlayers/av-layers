@@ -36,8 +36,8 @@ export interface Ground {
   picture?(box: readonly [number, number, number, number], size: number): HTMLCanvasElement;
   /** Towns and summits around the view. */
   names(): readonly Name[];
-  /** Told when more of the land arrived. */
-  onChange(listener: () => void): void;
+  /** Land that comes in pieces tells when there is more of it. */
+  onChange?(listener: () => void): void;
   destroy(): void;
 }
 
@@ -71,6 +71,8 @@ const STOPPED = 0.02;
 const FRAME_MS = 40;
 /** Growth for two taps. */
 const TWICE = 1.9;
+/** One picture melts into the next in this time, ms. */
+const MELT_MS = 300;
 /** Pixels on the screen for one on a sheet, at most. Names need to be the sharpest. */
 const SHARP = { top: 3, others: 2 };
 const calm = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -147,7 +149,7 @@ export class Stage {
     this.ground?.destroy();
     this.ground = ground;
     this.el.prepend(ground.el);
-    ground.onChange(() => this.redraw());
+    ground.onChange?.(() => this.redraw());
     this.size = { ...this.size, w: 0, h: 0 };
     this.measure();
   }
@@ -234,18 +236,18 @@ export class Stage {
     this.paint(this);
   }
   /** Lets a sheet melt from what it shows now into what it shows next. */
-  melt(name: Sheet, ms = 300): void {
+  melt(name: Sheet): void {
     if (calm() || !this.size.w) return;
     const { canvas } = this.sheets[name];
     const ghost = canvas.cloneNode() as HTMLCanvasElement;
     ghost.getContext('2d')!.drawImage(canvas, 0, 0);
     canvas.after(ghost);
     ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: ms,
+      duration: MELT_MS,
       easing: 'ease-in-out',
       fill: 'forwards'
     }).onfinish = () => ghost.remove();
-    setTimeout(() => ghost.remove(), ms + 200);
+    setTimeout(() => ghost.remove(), MELT_MS + 200);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
     zoomAt(this.view, this.size, this.range, px, py, factor);

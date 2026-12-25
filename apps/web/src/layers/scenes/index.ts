@@ -1,5 +1,6 @@
 /** Twelve small scenes for the picker, each drawn from the hour on the bar, with the number of its layer in the corner. */
 import type { Spot } from '@av/pilot';
+import { isStormy } from '@av/sky';
 import type { LayerId } from '../../core/state.ts';
 import type { Look } from '../../core/world.ts';
 import { baseScene, capeScene, coverScene, gustScene, sightScene, speedScene } from './air.ts';
@@ -32,7 +33,7 @@ type Sky = readonly [top: string, low: string];
 const DAWN = 7;
 const DUSK = 19;
 function skyOf({ facts }: Look): Sky {
-  if ((facts?.storm ?? 0) >= 2) return ['#5e6d7f', '#a9b6c4'];
+  if (isStormy(facts?.storm)) return ['#5e6d7f', '#a9b6c4'];
   const hour = facts?.hour.hour ?? 12;
   if (hour < DAWN) return ['#f6cfa8', '#f8e9d8'];
   return hour > DUSK ? ['#8fa0c4', '#f0c7a6'] : ['var(--wm-sky-top)', 'var(--wm-sky-low)'];

@@ -2,6 +2,7 @@
 import type { Thing } from '../../day/index.ts';
 import { INK } from '../../ink.ts';
 import { clamp, mix } from '../../math.ts';
+import { RULES } from '../../rules.ts';
 import { fall, flake, fog, through, type Pt } from '../../shapes/index.ts';
 import type { Paper } from './paper.ts';
 
@@ -9,7 +10,8 @@ const FALLING = ['rain', 'sleet', 'snow', 'glaze'] as const;
 export function falling({ all, things, start, end, y, floor, small }: Paper): string {
   const stormy = ({ hours }: Thing) =>
     things.some(
-      ({ kind, k, hours: own }) => kind === 'storm' && k.some(v => v >= 2) && own.some(h => hours.includes(h))
+      ({ kind, k, hours: own }) =>
+        kind === 'storm' && k.some(level => level >= RULES.storm) && own.some(h => hours.includes(h))
     );
   return FALLING.flatMap(kind =>
     all(kind).map(thing => {

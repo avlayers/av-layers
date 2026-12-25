@@ -1,5 +1,5 @@
 /** The app on an invented week in a real region: no server, no tiles. For screenshots, tests in a browser and the offline demo. Never part of the live app. */
-import { createSheet, type SheetData } from '@av/map';
+import { createSheet } from '@av/map';
 import { xy } from '@av/pilot';
 import {
   createSampleFeed,
@@ -41,12 +41,8 @@ async function loadSample(): Promise<SampleAssets> {
   const [grey, map, valleys] = await Promise.all([greyOf(groundUrl), json(mapUrl), json(valleyUrl)]);
   return { heights: heightsFrom(grey), map: map as SampleMap, valleys: valleys as SampleValleys };
 }
-/** Runs the app on the sample. `pictures` adds finer relief where the host has some. Scripts that drive it find what they need under `windmark`. @public (demo.html) */
-export async function startDemo(
-  root: HTMLElement,
-  options: Omit<SampleOptions, 'assets'> = {},
-  pictures?: SheetData['pictures']
-): Promise<SampleFeed> {
+/** Runs the app on the sample. Scripts that drive it find what they need under `windmark`. @public (demo.html) */
+export async function startDemo(root: HTMLElement, options: Omit<SampleOptions, 'assets'> = {}): Promise<SampleFeed> {
   const assets = await loadSample();
   const feed = createSampleFeed({ assets, ...options });
   S.routes = ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([lat, lon]) => xy(lat, lon)) }));
@@ -54,7 +50,7 @@ export async function startDemo(
     root,
     feed,
     ground: async look => {
-      const sheet = createSheet({ ...sampleLand(assets), ...(pictures ? { pictures } : {}) });
+      const sheet = createSheet(sampleLand(assets));
       sheet.look(look);
       return sheet;
     }

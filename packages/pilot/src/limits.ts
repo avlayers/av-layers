@@ -30,6 +30,7 @@ export const PILOTS = {
   xc: { wind: kmh(28), gust: kmh(38), land: kmh(30), climb: 5, gap: 100 }
 } as const satisfies Record<string, Limits>;
 export type PilotId = keyof typeof PILOTS;
+export const PILOT_IDS = Object.keys(PILOTS) as readonly PilotId[];
 
 export const WINGS = {
   school: { ratio: 7.5, speed: kmh(35), sink: 0 },
@@ -39,3 +40,4 @@ export const WINGS = {
   hang: { ratio: 13, speed: kmh(48), sink: 0 }
 } as const satisfies Record<string, Wing>;
 export type WingId = keyof typeof WINGS;
+export const WING_IDS = Object.keys(WINGS) as readonly WingId[];

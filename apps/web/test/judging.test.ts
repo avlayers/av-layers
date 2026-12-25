@@ -38,7 +38,8 @@ it('judges a glide with nowhere to land by its launch, and from anywhere else no
   expect(hoursOf('main', 0)).toEqual({ state: 'ready', value: bars });
   expect(new Set(bars.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
   for (const [i, { verdict }] of bars.entries()) {
-    await phone.go(`hour:${FIRST_HOUR + i}`);
+    S.t = FIRST_HOUR + i;
+    await phone.settle();
     expect(tone(), `at ${FIRST_HOUR + i}`).toBe(verdict);
   }
   expect(root.querySelector('[data-act=glide-wind] b')?.textContent).not.toBe('0');

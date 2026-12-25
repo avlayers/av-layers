@@ -77,25 +77,24 @@ export function arrow(
   y: number,
   east: number,
   north: number,
-  ink: MarkInk,
-  size = 1
+  ink: MarkInk
 ): void {
   const speed = Math.hypot(east, north);
-  const long = clamp(7 + speed * 2.23, 8, 30) * size;
-  const head = clamp(long * 0.36, 4.5, 8.5) * Math.max(1, size);
+  const long = clamp(7 + speed * 2.23, 8, 30);
+  const head = clamp(long * 0.36, 4.5, 8.5);
   c.save();
   c.translate(x, y);
   if (speed < 0.55) {
-    twice(c, 1.7 * size, 3.4 * size, ink, () => {
+    twice(c, 1.7, 3.4, ink, () => {
       c.beginPath();
-      c.arc(0, 0, 3 * size, 0, 7);
+      c.arc(0, 0, 3, 0, 7);
       c.stroke();
     });
     c.restore();
     return;
   }
   c.rotate(Math.atan2(-north, east));
-  twice(c, 2.1 * size, 4.6 * size, ink, () => {
+  twice(c, 2.1, 4.6, ink, () => {
     c.beginPath();
     c.moveTo(-long / 2, 0);
     c.lineTo(long / 2, 0);

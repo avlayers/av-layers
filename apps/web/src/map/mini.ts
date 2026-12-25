@@ -73,8 +73,8 @@ function lineArt(view: View, line: readonly Pos[]): string {
 
 /** SVG of `w` by `h`: the land around a place, and the same with a flag on it. */
 export const miniLand = (middle: Pos, w: number, h: number, scale: number): string => landArt({ middle, w, h, scale });
-export function miniMap(middle: Pos, w: number, h: number, scale = PLAIN_SCALE): string {
-  const view = { middle, w, h, scale };
+export function miniMap(middle: Pos, w: number, h: number): string {
+  const view = { middle, w, h, scale: PLAIN_SCALE };
   return landArt(view) + flagArt(view);
 }
 /** The same around a whole line. */

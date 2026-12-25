@@ -62,10 +62,7 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
   );
 }
 /** Shows all points above a pane of the height it is going to. */
-function fitTo(
-  points: readonly Pos[],
-  { pad = 40, most = 7 }: { readonly pad?: number; readonly most?: number } = {}
-): void {
+function fitTo(points: readonly Pos[], { pad, most }: Pick<Frame, 'pad' | 'most'>): void {
   if (!points.length) return;
   const to: View = fitView(points, settled(), screen.range, { pad, most });
   const { x, y, k } = S.map;
@@ -86,6 +83,8 @@ export function keepFrame(): void {
     return;
   }
   if (kept?.frame === now && Math.abs(kept.goal - to) < 2 && kept.w === frame.w) return;
+  const points = now.points();
+  if (!points) return;
   kept = { frame: now, goal: to, w: frame.w };
-  fitTo(now.points, now);
+  fitTo(points, now);
 }

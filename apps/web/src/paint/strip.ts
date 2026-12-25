@@ -52,21 +52,23 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
       (at === undefined ? '' : `<path d="M${f(mark)} 0V${f(h)}" stroke="${light.time}" stroke-width="2.200"/>`)
   );
 }
+/** Letters of the hours, px. */
+const LETTERS = 12.5;
 /** A day with its hours written on it, for shared pictures, the briefing and the page for guests. */
-export function numbered(bars: Bars, w: number, h: number, marked?: number, size = 12.5): string {
+export function numbered(bars: Bars, w: number, h: number, marked?: number): string {
   const hour = w / COUNT;
   const row: Row = {
     x0: 0,
     w: hour,
     floor: h - 1,
-    tall: height => size + 6 + clamp(liftIn(height)) * (h - size - 10)
+    tall: height => LETTERS + 6 + clamp(liftIn(height)) * (h - LETTERS - 10)
   };
   const inside =
     weather(bars, 0, hour, 0, row.floor, false) +
     flats(bars, { ...row, floor: row.floor - 0.5 }, 3) +
     hills(bars, row) +
-    signs(bars, row, { label: size + 1 }) +
-    hourNumbers(bars, hour, row.floor - 4, size, marked);
+    signs(bars, row, { label: LETTERS + 1 }) +
+    hourNumbers(bars, hour, row.floor - 4, LETTERS, marked);
   return `<svg viewBox="0 0 ${f(w)} ${f(h)}" width="100%" height="${f(h)}" preserveAspectRatio="none" aria-hidden="true">${inside}</svg>`;
 }
 interface BlankStyle {

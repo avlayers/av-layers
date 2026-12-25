@@ -160,8 +160,10 @@ function onwards(
 const cellsAround = (n: number, cols: number): number[] =>
   [-cols, 0, cols].flatMap(row => [n + row - 1, n + row, n + row + 1]);
 
-/** Lines along the ridges of high values, the highest first. Lines of fewer than `shortest` cells are specks. */
-export function crests(lattice: Lattice, least: number, shortest = 4): Dot[][] {
+/** Lines of fewer cells than this are specks. */
+const SHORTEST = 4;
+/** Lines along the ridges of high values, the highest first. */
+export function crests(lattice: Lattice, least: number): Dot[][] {
   const { cols, rows, v } = lattice;
   const surface = blurred(lattice);
   const found = new Map<number, Crest>();
@@ -197,7 +199,7 @@ export function crests(lattice: Lattice, least: number, shortest = 4): Dot[][] {
   };
   const isLine = (line: readonly Dot[]): boolean => {
     const [first, last] = [line[0]!, line.at(-1)!];
-    return line.length >= shortest && Math.hypot(last[0] - first[0], last[1] - first[1]) >= shortest - 1.5;
+    return line.length >= SHORTEST && Math.hypot(last[0] - first[0], last[1] - first[1]) >= SHORTEST - 1.5;
   };
   return [...found]
     .sort(([, a], [, b]) => b.height - a.height)

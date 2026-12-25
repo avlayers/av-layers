@@ -93,11 +93,10 @@ function backdrop({ frame: { id, w, h }, foot, night, storm, dark }: Field): str
 }
 const lids = ({ air, ground, roof, foot, y, frame: { id, w } }: Field): string =>
   air.lids
-    .map(({ lo, hi, gain, onGround }, n) => {
+    .map(({ lo, hi, strength, onGround }, n) => {
       const height = (onGround ? hi : lo) - ground;
       if (height > roof || height < 20) return '';
       const at = y(height);
-      const strength = clamp(gain / 4, 0.25, 1);
       return `<defs><linearGradient id="${id}q${n}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${onGround ? INK.coldPool : INK.smoke}" stop-opacity="${f(0.2 + 0.3 * strength)}"/><stop offset="1" stop-color="${INK.coldPool}" stop-opacity="${onGround ? 0.14 : 0}"/></linearGradient></defs><rect y="${f(at)}" width="${w}" height="${f(onGround ? foot - at : 24)}" fill="url(#${id}q${n})"/><path d="M0 ${f(at)}H${w}" stroke="${INK.lid}" stroke-width="${f(1.6 + 1.8 * strength)}"/>`;
     })
     .join('');

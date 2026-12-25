@@ -1,6 +1,6 @@
 /** Settings: those of the pilot, which every window shares, and what the map of this window shows. */
 import type { WindHeight } from '@av/feed';
-import { kmh, PILOTS, type Limits, type PilotId, type Wing } from '@av/pilot';
+import { kmh, PILOT_IDS, PILOTS, type Limits, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
 import { OVERLAYS, S, THEMES, type State } from '../state.ts';
 import { each, flag, oneOf, within, type Reader } from './fits.ts';
@@ -67,7 +67,7 @@ export const SETTINGS: readonly Entry[] = [
     write: () => JSON.stringify(own(pilotNow())),
     read(text) {
       const fields = fieldsIn(text);
-      S.pilot = oneOf(Object.keys(PILOTS) as PilotId[])(fields['pilot'], S.pilot);
+      S.pilot = oneOf(PILOT_IDS)(fields['pilot'], S.pilot);
       S.limits = limits(fields['limits'], PILOTS[S.pilot]);
       Object.assign(S, pilotReader(fields, S));
     }

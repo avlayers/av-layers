@@ -4,7 +4,7 @@ import type { Place } from '../../hour.ts';
 import { INK } from '../../ink.ts';
 import { clamp, f, turn } from '../../math.ts';
 import { windAt, type Air, type Deck } from '../../read/index.ts';
-import { RULES } from '../../rules.ts';
+import { isStormy, RULES } from '../../rules.ts';
 import type { Limits } from '../../strain.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
@@ -66,7 +66,7 @@ export interface Light {
 export function lightOf({ storm: thunder, hour }: Air, { lat, lon }: Place): Light {
   const sun = solarPosition(lat, lon, hour.at).elevationDeg;
   const night = sun < -5;
-  const storm = (thunder ?? 0) >= 2;
+  const storm = isStormy(thunder);
   const dark = night || storm;
   return {
     night,

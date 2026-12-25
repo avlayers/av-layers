@@ -1,5 +1,5 @@
 /** Wind on launch, above it, over the ridge, along a tow line and on the landing field. */
-import { RULES } from '@av/sky';
+import { rises, RULES } from '@av/sky';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
 import { against, care, FINE, no, unknown, worse, type Judgement, type Known } from './judge.ts';
@@ -26,8 +26,7 @@ function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
   if (!wind || fit === null) return 'ok';
   if (wind.speed >= CROSS_WIND) return (['no', 'care', 'ok'] as const)[fit];
   /* thermals draw air up the slope, so a light wind from behind only counts while nothing rises */
-  const rises = climb !== null && climb >= RULES.climbMin;
-  return behind && fit === 0 && wind.speed >= MIN_WIND && !rises ? 'care' : 'ok';
+  return behind && fit === 0 && wind.speed >= MIN_WIND && !rises(climb) ? 'care' : 'ok';
 }
 /** Speed and direction of the wind on launch. */
 export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {

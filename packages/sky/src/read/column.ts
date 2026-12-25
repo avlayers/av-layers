@@ -86,10 +86,12 @@ export function strongestWind(hour: Hour, from: number, to: number): number | nu
   const speeds = [...ends, ...between];
   return speeds.length ? Math.max(...speeds) : null;
 }
-/** How much the wind changes over a field between two heights, m/s: what a tow line has to cross. */
-export function jump(hour: Hour, ground: number, low = 50, high = 300): number | null {
-  const a = windAt(hour, ground + low);
-  const b = windAt(hour, ground + high);
+/** Heights over the ground between which a tow line does its work, m. */
+const TOW = { low: 50, high: 300 };
+/** How much the wind changes over a field, m/s: what a tow line has to cross. */
+export function jump(hour: Hour, ground: number): number | null {
+  const a = windAt(hour, ground + TOW.low);
+  const b = windAt(hour, ground + TOW.high);
   return a && b ? Math.hypot(b.u - a.u, b.v - a.v) : null;
 }
 /** Temperature, dew point and humidity at a height. */

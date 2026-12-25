@@ -57,8 +57,8 @@ export const rule = (y: number, w: number): string =>
 export const named = (y: number, h: number, name: string, act = ''): string =>
   `<rect x="0" y="${f(y)}" width="${GUTTER - 5}" height="${f(h)}" fill="#fff" fill-opacity="0" data-hold="${name}"${act ? ` data-act="${act}" class="tap"` : ''}/>`;
 /** The sign left of a row. Hold it to read what the row is. */
-export const sign = (icon: IconName, y: number, h: number, name: string, verdict?: Verdict, act = ''): string =>
-  iconAt(icon, 11, y + h / 2 - 11, 22, (verdict && SIGNS[verdict]) ?? INK, 2.1) + named(y, h, name, act);
+export const sign = (icon: IconName, y: number, h: number, name: string, verdict?: Verdict): string =>
+  iconAt(icon, 11, y + h / 2 - 11, 22, (verdict && SIGNS[verdict]) ?? INK, 2.1) + named(y, h, name);
 
 interface ChartStyle {
   /** Lies on top of the orange line. */

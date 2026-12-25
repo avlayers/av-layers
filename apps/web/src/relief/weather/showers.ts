@@ -1,6 +1,7 @@
 /** Where it rains. */
 import { FINE, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
+import { isStormy } from '@av/sky';
 import { chance } from '@av/sky/math';
 import { fieldOver, type Weather } from './index.ts';
 
@@ -20,7 +21,7 @@ const FROM = 1500;
 const LEAST = 500;
 const SALT = { x: 8, y: 9, share: 10 };
 export function showers(world: World, { hour, air, t }: Weather): readonly Shower[] {
-  if ((hour?.rain ?? 0) < DRY && (hour?.storm ?? 0) < 2) return [];
+  if ((hour?.rain ?? 0) < DRY && !isStormy(hour?.storm)) return [];
   const [west, north] = world.box(FINE);
   const rain = fieldOver(world, 'rain', t);
   const lowest = Math.min(...(air?.decks ?? []).map(({ lo }) => lo));

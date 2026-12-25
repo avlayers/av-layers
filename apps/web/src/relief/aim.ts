@@ -1,6 +1,6 @@
 /** What the picture is about, and from where it is first seen. */
 import type { Subject } from '@av/map/relief';
-import { bearing, boxOf, distance } from '@av/pilot';
+import { bearing, boxOf, distance, metresPerUnit } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -11,8 +11,7 @@ type Aim = Omit<Subject, 'id'>;
 const ROUTE_KM = 25;
 const GLIDE_KM = { least: 7.5, most: 20 };
 const MAP_KM = { least: 8, most: 24 };
-/** A unit of the map, km, and the share of the map that fills the picture. */
-const UNIT_KM = 0.073;
+/** The share of the map that fills the picture. */
 const SHARE = 0.9;
 const middle = (a: number, b: number): number => mix(a, b, 0.5);
 
@@ -38,7 +37,7 @@ function aimNow(): Aim {
   /* a launch is seen from in front of its slope */
   if (pane === 'launch' && site)
     return { at: site.at, far: 9.5, along: site.faces === null ? 0 : site.faces + 152, pitch: 0.42, up: 0.35 };
-  const wide = (frame.w / map.k) * UNIT_KM * SHARE;
+  const wide = ((frame.w / map.k) * metresPerUnit(map.y) * SHARE) / 1000;
   return { at: [map.x, map.y], far: clamp(wide, MAP_KM.least, MAP_KM.most), along: null, pitch: 0.55 };
 }
 /** Another place, another line, or a glide whose ends are known now. */

@@ -1,5 +1,5 @@
 /** A small piece of land drawn on a canvas from heights and lines: no tiles, no network, no WebGL. For the sample region, tests and the offline demo. */
-import type { Pos } from '@av/pilot';
+import { metresPerUnit, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { toScreen, type Size, type View } from './camera.ts';
 import { INKS, type Inks } from './inks.ts';
@@ -9,7 +9,7 @@ import type { Credit, Ground, GroundLook } from './stage.ts';
 
 /** Lines as differences in tenths of a unit from the corner of the land. */
 type Lines = readonly (readonly number[])[];
-export interface SheetData {
+interface SheetData {
   readonly corner: Pos;
   /** Units per height, and how many there are. */
   readonly cell: number;
@@ -23,15 +23,6 @@ export interface SheetData {
   readonly roads: { readonly main: Lines; readonly middle: Lines; readonly small: Lines };
   readonly names: readonly Name[];
   readonly credits: readonly Credit[];
-  /** Finer pictures of the relief, where somebody has them: a base and tiles of `size` units. */
-  readonly pictures?: Readonly<
-    Partial<
-      Record<
-        'relief' | 'photo',
-        { readonly base: string; readonly size: number; tile(column: number, row: number): string }
-      >
-    >
-  >;
 }
 
 /** Tenths of a unit, one step after the other. */
@@ -49,13 +40,8 @@ function path(lines: Lines, close = false): Path2D {
   return out;
 }
 type Pen = CanvasRenderingContext2D;
-type Pictures = NonNullable<NonNullable<SheetData['pictures']>['relief']>;
-/** Zooms from which finer pictures, rivers, roads, small roads and lifts are drawn, pixels for each unit. */
-const FROM = { pictures: 1.15, rivers: 0.55, roads: 0.5, small: 1.5, lifts: 1.9 };
-/** Metres in one unit of the sample region. */
-const UNIT_M = 73.4;
-/** Pixels across one of the finer pictures. */
-const PICTURE_PX = 1024;
+/** Zooms from which rivers, roads, small roads and lifts are drawn, pixels for each unit. */
+const FROM = { rivers: 0.55, roads: 0.5, small: 1.5, lifts: 1.9 };
 
 class DrawnLand implements Ground {
   readonly el = document.createElement('canvas');
@@ -71,8 +57,6 @@ class DrawnLand implements Ground {
   private readonly lifts: Path2D;
   private readonly roads: readonly { readonly path: Path2D; width(k: number): number; readonly from: number }[];
   private readonly reliefs = new Map<GroundLook, HTMLCanvasElement>();
-  private readonly pictures = new Map<string, HTMLImageElement>();
-  private readonly listeners = new Set<() => void>();
   private ground: GroundLook = 'stone';
   private density = 1;
 
@@ -106,12 +90,8 @@ class DrawnLand implements Ground {
   names(): readonly Name[] {
     return this.data.names;
   }
-  onChange(listener: () => void): void {
-    this.listeners.add(listener);
-  }
   destroy(): void {
     this.el.remove();
-    this.listeners.clear();
   }
   draw(view: View, size: Size): void {
     this.paint(this.pen, view, size, this.density);
@@ -133,39 +113,8 @@ class DrawnLand implements Ground {
     c.imageSmoothingQuality = 'high';
     /* from here on in units of the land */
     c.setTransform(density * k, 0, 0, density * k, density * left, density * top);
-    this.paintRelief(c, [-left / k, -top / k, (size.w - left) / k, (size.h - top) / k], k * density, k);
+    c.drawImage(this.relief(this.ground), 0, 0, this.wide, this.high);
     this.paintLines(c, ink, k);
-  }
-  private paintRelief(c: Pen, seen: readonly [number, number, number, number], sharpness: number, k: number): void {
-    const { pictures } = this.data;
-    const finer = this.ground === 'sat' ? pictures?.photo : pictures?.relief;
-    const base = finer && this.load(finer.base);
-    c.drawImage(base || this.relief(this.ground), 0, 0, this.wide, this.high);
-    if (!finer) return;
-    if (sharpness > FROM.pictures) this.paintPictures(c, finer, seen, k);
-    if (this.ground === 'sat' || this.ground === 'stone') return;
-    /* the finer relief is in the colours of one look; the others tint it */
-    c.globalCompositeOperation = 'multiply';
-    if (this.ground === 'slate') {
-      c.fillStyle = '#2f4560';
-      c.fillRect(0, 0, this.wide, this.high);
-    } else c.drawImage(this.relief(this.ground), 0, 0, this.wide, this.high);
-    c.globalCompositeOperation = 'source-over';
-  }
-  private paintPictures(
-    c: Pen,
-    { size, tile }: Pictures,
-    [x0, y0, x1, y1]: readonly [number, number, number, number],
-    k: number
-  ): void {
-    const overlap = 0.6 / k;
-    for (let j = Math.max(0, Math.floor(y0 / size)); j * size < Math.min(this.high, y1); j++)
-      for (let i = Math.max(0, Math.floor(x0 / size)); i * size < Math.min(this.wide, x1); i++) {
-        const image = this.load(tile(i, j));
-        if (!image) continue;
-        const [w, h] = [image.naturalWidth, image.naturalHeight].map(px => (px * size) / PICTURE_PX + overlap);
-        c.drawImage(image, i * size, j * size, w!, h!);
-      }
   }
   private paintLines(c: Pen, ink: Inks, k: number): void {
     const stroke = (line: Path2D, color: string, width: number) => {
@@ -193,24 +142,13 @@ class DrawnLand implements Ground {
     c.setLineDash([]);
   }
   private relief(look: GroundLook): HTMLCanvasElement {
-    const { cols, rows, cell, heights } = this.data;
+    const { corner, cols, rows, cell, heights } = this.data;
     const held = this.reliefs.get(look);
     if (held) return held;
-    const made = landPicture({ cols, rows, metres: UNIT_M * cell, at: (i, j) => heights[j * cols + i]! }, look);
+    const metres = metresPerUnit(corner[1] + this.high / 2) * cell;
+    const made = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, look);
     this.reliefs.set(look, made);
     return made;
-  }
-  /** A picture once it is here. */
-  private load(url: string): HTMLImageElement | null {
-    const held = this.pictures.get(url);
-    if (held) return held.complete && held.naturalWidth ? held : null;
-    const image = new Image();
-    this.pictures.set(url, image);
-    image.onload = () => {
-      for (const listener of this.listeners) listener();
-    };
-    image.src = url;
-    return null;
   }
 }
 /** Land drawn from files instead of tiles, for the sample and for tests. @internal */

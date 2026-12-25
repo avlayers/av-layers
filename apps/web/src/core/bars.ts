@@ -124,8 +124,9 @@ const paneDays = (): Days | null => {
   return owner && owner.has() ? owner.days : null;
 };
 /** The bar follows the open pane, or stays with the open launch. */
-export type Hours = 'main' | 'launch';
-export const hoursOf = (what: Hours, day: number): Reading<Bars> =>
+export const BAR_IDS = ['main', 'launch'] as const;
+export type BarId = (typeof BAR_IDS)[number];
+export const hoursOf = (what: BarId, day: number): Reading<Bars> =>
   (what === 'launch' ? siteDays : (paneDays() ?? mapBars))(day);
 /** The launch that speaks on the bar right now, so the map can say its name. */
 export const speaker = (): Spot | null =>

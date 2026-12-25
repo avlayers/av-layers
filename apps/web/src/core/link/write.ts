@@ -3,7 +3,7 @@ import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { isWide } from '../size.ts';
-import { OVERLAYS, type LaunchPage, type Overlay, type State } from '../state.ts';
+import { launchPage, OVERLAYS, type Overlay, type State } from '../state.ts';
 import { callLayer, callPage, callWindStyle, OVERLAY_NAMES } from './names.ts';
 
 /** Names and values in the order they are written. What is undefined is left out. */
@@ -59,10 +59,12 @@ function glideParts(state: State): Parts | null {
   );
 }
 /** A big screen shows a launch beside every pane that is not about something else. */
-function placeParts({ pane, page, site, tall }: State): Parts {
+function placeParts(state: State): Parts {
+  const { pane, site, tall } = state;
   if (!site || (pane !== 'launch' && !isWide())) return {};
+  const page = launchPage(state);
   return {
-    view: page ? (callPage(page as LaunchPage) ?? undefined) : undefined,
+    view: (page && callPage(page)) ?? undefined,
     page: page ?? undefined,
     full: flag(page !== null && tall),
     name: site.kind === 'pin' && site.name ? site.name : undefined,

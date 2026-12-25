@@ -4,12 +4,14 @@
 export const stretch = (over: number, room: number): number =>
   over <= 0 ? 0 : room * (1 - 1 / ((over * 0.6) / room + 1));
 
+/** How far a sheet stretches past its stops, px. */
+const ROOM = 90;
 /** Height for a finger, between the lowest and the highest stop, with stretch outside. */
-export function follow(height: number, stops: readonly number[], room = 90): number {
+export function follow(height: number, stops: readonly number[]): number {
   const lowest = stops[0];
   const highest = stops.at(-1)!;
-  if (height > highest) return highest + stretch(height - highest, room);
-  return height < lowest ? lowest - stretch(lowest - height, room) : height;
+  if (height > highest) return highest + stretch(height - highest, ROOM);
+  return height < lowest ? lowest - stretch(lowest - height, ROOM) : height;
 }
 
 /** Speeds of a release, px/s: from a flick, and from a hard throw. */

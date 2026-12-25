@@ -10,12 +10,11 @@ import {
   waypoints,
   xctrackCode,
   xctrackLink,
-  type TaskFormat,
   type Waypoint
 } from '@av/pilot';
 import { light } from '@av/tokens';
 import { Icon, Svg } from '@av/ui';
-import { act, define, tell } from '../core/run.ts';
+import { act, define, named, tell } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { feed } from '../core/world.ts';
 import { reliefOf } from './flight.ts';
@@ -84,7 +83,7 @@ export function Send() {
 const SAVED_MS = 10_000;
 define({
   'route-file'(format) {
-    const { name, type, text } = taskFile(format as TaskFormat, turnpoints());
+    const { name, type, text } = taskFile(named(TASK_FORMATS, format), turnpoints());
     const url = URL.createObjectURL(new Blob([text], { type }));
     Object.assign(document.createElement('a'), { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), SAVED_MS);

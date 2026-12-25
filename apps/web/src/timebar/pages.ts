@@ -1,7 +1,7 @@
 /** The days as pictures: drawn once, kept until their hours change. The open one grows from its old shape into the new one. */
 import { mix } from '@av/sky/math';
 import { barsOf, NO_BAR, NO_BARS, type Bar, type Bars } from '../core/bar.ts';
-import { hoursOf, type Hours } from '../core/bars.ts';
+import { hoursOf, type BarId } from '../core/bars.ts';
 import { beat } from '../core/frames.ts';
 import { animate, calm } from '../core/motion.ts';
 import { DAYS } from '../core/time.ts';
@@ -32,15 +32,15 @@ const sameBar = (a: Bar, b: Bar): boolean =>
 const same = (a: Bars, b: Bars): boolean => a === b || a.every((bar, i) => sameBar(bar, b[i]!));
 
 export class Pages {
-  private readonly name: Hours;
+  private readonly bar: BarId;
   private readonly pages: Page[] = [];
   /** Number of the open page. */
   private open = 0;
   private first = 0;
   private w = 0;
   private growth: { readonly from: Bars; readonly to: Bars; share: number } | null = null;
-  constructor(name: Hours) {
-    this.name = name;
+  constructor(bar: BarId) {
+    this.bar = bar;
   }
 
   /** Draws what changed. `first` is the day of the first page, `w` the width of a day and `tabW` that of its tab. */
@@ -60,19 +60,19 @@ export class Pages {
   private pageFor(i: number, old: Page | undefined, tabW: number): Page {
     const { w } = this;
     const day = this.first + i;
-    const answer = hoursOf(this.name, day);
+    const answer = hoursOf(this.bar, day);
     const bars = barsOf(answer);
     const isBlank = answer.state === 'blank';
     const now = day === 0 ? Math.floor(nowT() * NOW_STEPS) : 0;
     if (old?.w === w && old.day === day && old.isBlank === isBlank && old.now === now && same(old.bars, bars))
       return old;
-    const blank = isBlank ? `hours-${this.name}-${i}` : null;
+    const blank = isBlank ? `hours-${this.bar}-${i}` : null;
     return { day, bars, isBlank, w, now, hours: dayArt(bars, w, day, blank), tab: tabArt(bars, tabW, blank) };
   }
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };
     this.growth = growth;
-    animate(`grow-${this.name}`, GROW_MS, share => {
+    animate(`grow-${this.bar}`, GROW_MS, share => {
       growth.share = share;
       if (share === 1 && this.growth === growth) this.growth = null;
       beat();

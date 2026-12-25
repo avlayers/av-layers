@@ -1,7 +1,7 @@
 /** Did a day turn since the forecast before? Worked out in quiet moments, a day at a time. */
 import type { Spot } from '@av/pilot';
 import type { Bar } from './bar.ts';
-import { launchBars, type Hours } from './bars.ts';
+import { launchBars, type BarId } from './bars.ts';
 import { S } from './state.ts';
 import { DAYS, noonOf } from './time.ts';
 import { chosen, limitsKey, runAt } from './world.ts';
@@ -50,7 +50,7 @@ function work(): void {
   if (jobs.length) setTimeout(work, BETWEEN_MS);
 }
 /** Only for one launch: for a whole view no server has it. */
-export function turned(what: Hours, day: number): Turn {
+export function turned(what: BarId, day: number): Turn {
   const spot = S.site;
   if (!spot || (what === 'main' && S.pane !== 'launch') || day < 0 || day >= DAYS) return 0;
   const run = runAt(spot, noonOf(day));

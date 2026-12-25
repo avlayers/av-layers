@@ -17,7 +17,8 @@ forecast lacks. The painters draw `null` as absent and never as zero.
 - [read](src/read/index.ts): what one hour of air holds.
   [day](src/day/index.ts): what a day of them does.
   [probe.ts](src/probe.ts): the air at one height.
-- [rules.ts](src/rules.ts): every threshold, once.
+- [rules.ts](src/rules.ts): what counts as lift, cloud, fog or a storm, each
+  threshold once.
 - [shapes](src/shapes/index.ts), [words.ts](src/words.ts): one sign and one
   name for each thing.
 - [paint/now](src/paint/now/index.ts), [paint/day](src/paint/day/index.ts): an

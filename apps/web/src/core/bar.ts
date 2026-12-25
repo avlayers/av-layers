@@ -1,7 +1,7 @@
 /** One hour of anything a pilot can plan, as a bar: a launch, a glide, a route, an airspace, or all launches in view. */
 import type { Reading } from '@av/feed';
 import { inWords, longest, REASONS, type Call, type Facts, type Verdict } from '@av/pilot';
-import { RULES } from '@av/sky';
+import { isStormy, rises } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { FIRST_HOUR, HOURS } from './time.ts';
@@ -37,13 +37,13 @@ export const liftIn = (height: number): number => (height - GLIDE_DOWN) / (1 - G
 export function heightOf(verdict: Verdict, known: Pick<Facts, 'climb' | 'top'> | null, alt: number): number {
   if (verdict === 'no' || verdict === 'unknown') return 0;
   const { climb = null, top = null } = known ?? {};
-  return climb === null || top === null || climb < RULES.climbMin ? GLIDE_DOWN : tallFor(top - alt);
+  return top === null || !rises(climb) ? GLIDE_DOWN : tallFor(top - alt);
 }
 /** Rain that shows, mm/h. */
 const WET = 0.3;
 /** Rain or a storm, out of whatever knows about them. */
 export function wetOf(air: Pick<Facts, 'storm' | 'rain'> | null): 0 | 2 | 3 {
-  if ((air?.storm ?? 0) >= 2) return 3;
+  if (isStormy(air?.storm)) return 3;
   return (air?.rain ?? 0) > WET ? 2 : 0;
 }
 export const skyOf = (known: Pick<Facts, 'storm' | 'rain' | 'deck'> | null): Bar['sky'] =>

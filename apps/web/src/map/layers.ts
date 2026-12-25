@@ -1,6 +1,6 @@
 /** What can colour the map: name, colours, and how each number is read. One row per layer; the picker, the key, the map and the marks all use it. */
 import type { Spot } from '@av/pilot';
-import { RULES } from '@av/sky';
+import { rises } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
 import { S, type LayerId } from '../core/state.ts';
 import { heightText, U, type Look } from '../core/world.ts';
@@ -48,8 +48,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.top,
     unit: () => U().units.height,
     step: v => U().height(v),
-    at: ({ facts }, spot) =>
-      facts && known(facts.top, v => ((facts.climb ?? 0) < RULES.climbMin ? '–' : heightText(v, spot)))
+    at: ({ facts }, spot) => facts && known(facts.top, v => (rises(facts.climb) ? heightText(v, spot) : '–'))
   },
   base: {
     short: 'Base',

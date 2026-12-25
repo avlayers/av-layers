@@ -123,10 +123,9 @@ const isotherms = (sounding: Sounding): string =>
 /** Lids: the same brown line and warm glow as in the day. */
 const lids = ({ air, frame, foot }: Sounding): string =>
   air.lids
-    .map(({ lo, hi, gain, onGround }, i) => {
+    .map(({ lo, hi, strength, onGround }, i) => {
       const { id, x0, x1, y } = frame;
       if (lo > frame.hi) return '';
-      const strength = clamp(gain / 4, 0.25, 1);
       const base = y(Math.max(lo, foot));
       const top = Math.min(y(Math.min(hi, frame.hi)), base - 6);
       return `<defs><linearGradient id="${id}l${i}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${INK.lidFill}" stop-opacity=".05"/><stop offset="1" stop-color="${INK.lidFill}" stop-opacity="${f(0.35 + 0.4 * strength)}"/></linearGradient></defs><rect x="${f(x0)}" y="${f(top)}" width="${f(x1 - x0)}" height="${f(base - top)}" fill="url(#${id}l${i})"/><path d="M${f(x0)} ${f(onGround ? top : base)}H${f(x1)}" stroke="${INK.lid}" stroke-width="${f(1.6 + 1.6 * strength)}" stroke-linecap="round"/>`;

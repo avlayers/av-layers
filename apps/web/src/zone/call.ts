@@ -1,7 +1,7 @@
 /** Does the lift of an hour reach into the airspace? And the same question for every hour on the bar. */
 import { mapReading, type Reading } from '@av/feed';
 import { binds, closedDeck, isClosed, latLon, meetsGround, roomOver, type Verdict } from '@av/pilot';
-import { read, RULES, type Hour } from '@av/sky';
+import { read, rises, type Hour } from '@av/sky';
 import { NO_BAR, skyOf, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { ownHours } from '../core/bars.ts';
 import { S } from '../core/state.ts';
@@ -20,7 +20,7 @@ export function liftAt(t: number): Lift | null {
   const hour = hourHere(t);
   const { climb = null, top = null } = hour?.lift ?? {};
   if (!hour || climb === null) return null;
-  if (climb < RULES.climbMin) return { top: null, climb };
+  if (!rises(climb)) return { top: null, climb };
   return top === null ? null : { top: read(hour).lift?.top ?? null, climb };
 }
 /** Lift this near below a zone carries into it, m. */

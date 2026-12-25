@@ -2,7 +2,7 @@
 import type { Thing } from '../../day/index.ts';
 import { INK } from '../../ink.ts';
 import { f, mix, soft } from '../../math.ts';
-import { RULES as R } from '../../rules.ts';
+import { rises } from '../../rules.ts';
 import { ladder, LINE, through, type Pt } from '../../shapes/index.ts';
 import { liftTone } from '../../tones.ts';
 import type { Paper } from './paper.ts';
@@ -46,7 +46,7 @@ export function climbs({ airs, all, big, x, y, hourWide, left, right, floor }: P
     const at = x(thing.hours[i]);
     const top = Math.max(16, y(thing.hi[i]) + 19);
     const rungs = Math.min(Math.max(1, Math.round(climb)), Math.floor((floor - top) / RUNG.step) + 1);
-    if (climb < R.climbMin || rungs < 1 || at < left + 8 || at > right - 8) return '';
+    if (!rises(climb) || rungs < 1 || at < left + 8 || at > right - 8) return '';
     const torn = airs.find(({ hour }) => hour.hour === thing.hours[i])?.lift?.torn;
     return `<path d="${ladder(at, top, rungs, RUNG, torn)}" ${LINE} stroke="${climb > 2.6 ? INK.white : INK.liftLine}" stroke-width="2.6"${torn ? ' stroke-dasharray="4 4.5"' : ''}/>`;
   };

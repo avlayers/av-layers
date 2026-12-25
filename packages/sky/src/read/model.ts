@@ -8,9 +8,9 @@ export interface Band {
   readonly k: number;
 }
 export interface Lid extends Band {
-  /** °C warmer at the top than at the bottom. */
+  /** °C warmer at the top than at the bottom, and how well it holds, 0.25 to 1. */
   readonly gain: number;
-  readonly strong: boolean;
+  readonly strength: number;
   readonly onGround: boolean;
 }
 export interface Deck extends Band {
@@ -31,7 +31,6 @@ export interface Heap extends Band {
 export interface Wet {
   readonly rate: number;
   readonly kind: 'rain' | 'snow' | 'sleet' | 'glaze';
-  readonly heavy: boolean;
   /** Height where falling snow turns to rain; null if it does not. */
   readonly melts: number | null;
   readonly from: number;

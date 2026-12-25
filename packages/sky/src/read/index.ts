@@ -5,7 +5,7 @@
 import { cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
-import { RULES as R } from '../rules.ts';
+import { rises, RULES as R } from '../rules.ts';
 import { decksOf, heapOf } from './clouds.ts';
 import { column, damp } from './column.ts';
 import type { Air, Band, Deck, Heap } from './model.ts';
@@ -13,43 +13,55 @@ import { icingOf, lidsOf, shearOf, waveAndSink } from './motion.ts';
 import { freezingHeight, groundOf, warmNose, wetOf } from './water.ts';
 
 export { airAt, jump, strongestWind, windAt } from './column.ts';
-export type { Air, Band, Deck } from './model.ts';
+export type { Air, Band, Deck, Lid } from './model.ts';
 
+/** A layer swallows cumulus when it begins no farther above their base than this and reaches this far above it, m. */
+const SWALLOWS = { lo: 250, hi: 300 };
 /** Cumulus that spread into a closed layer are that layer. */
 const swallowed = (heap: Heap, decks: readonly Deck[]): boolean =>
   heap.kind !== 'tower' &&
-  decks.some(({ cover, lo, hi }) => cover >= R.coverFull && lo <= heap.lo + 250 && hi > heap.lo + 300);
+  decks.some(({ cover, lo, hi }) => cover >= R.coverFull && lo <= heap.lo + SWALLOWS.lo && hi > heap.lo + SWALLOWS.hi);
+/** Free air that keeps a layer and the cumulus apart, m. */
+const FREE = 100;
 /** A broken layer at the height of the cumulus is the cumulus, and everything within a tower is the tower. */
 const apart = (heap: Heap, { lo, hi, cover }: Deck): boolean =>
-  hi < heap.lo - 100 ||
-  lo > heap.hi + (heap.kind === 'tower' ? 0 : 100) ||
+  hi < heap.lo - FREE ||
+  lo > heap.hi + (heap.kind === 'tower' ? 0 : FREE) ||
   (heap.kind !== 'tower' && cover >= R.coverFull);
 
+/** The levels show high cloud themselves once they reach this far into it, m. */
+const REACH = 1000;
+/** Without a field of its own high cloud is the whole cover, from this share on, under less low cloud than this, and over air drier than this. */
+const VEIL = { all: 0.35, low: 0.25, humidity: 0.78 };
 /** High cloud above the levels the model gives us. */
 function veilOf({ ground, bands, cover }: Hour, levels: readonly Level[], decks: readonly Deck[]): number {
   const reach = levels.at(-1)?.z ?? ground;
-  if (decks.some(({ level }) => level === 'high') && reach > bands.mid + 1000) return 0;
+  if (decks.some(({ level }) => level === 'high') && reach > bands.mid + REACH) return 0;
   if (cover.high !== null) return clamp(cover.high);
   /* without a high-cloud field: call it high cloud only when nothing below is damp enough to hide it */
   const hidden = levels.some(level => {
     const air = level.z < bands.mid ? damp(level) : null;
-    return air !== null && cloudRh(air.temp, air.dew) >= 0.78;
+    return air !== null && cloudRh(air.temp, air.dew) >= VEIL.humidity;
   });
   const all = cover.all ?? 0;
-  return all >= 0.35 && (cover.low ?? 1) < 0.25 && !hidden ? clamp(all) : 0;
+  return all >= VEIL.all && (cover.low ?? 1) < VEIL.low && !hidden ? clamp(all) : 0;
 }
 
+/** A layer closer to the ground than this does not end the lift, m: it is fog, or gone by the time there is lift. */
+const LOW_LAYER = 150;
+/** Shear tears lift where it is this many times the least shear, or runs through this share of the lift. */
+const TEARS = { times: 1.6, share: 0.45 };
 /** Lift you can use. Nobody climbs into a closed layer, so it ends under one. */
 function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[], clouds: boolean): Air['lift'] {
   const { ground, storm, lift } = hour;
   const { top, climb } = lift;
-  if (top === null || climb === null || climb < R.climbMin || (storm ?? 0) >= 3) return null;
-  const lids = decks.filter(({ cover, lo }) => cover >= R.coverBroken && lo > ground + 150).map(({ lo }) => lo);
+  if (top === null || !rises(climb) || (storm ?? 0) >= R.stormOver) return null;
+  const lids = decks.filter(({ cover, lo }) => cover >= R.coverBroken && lo > ground + LOW_LAYER).map(({ lo }) => lo);
   return {
     top: Math.min(top, ...lids),
     climb,
     blue: !clouds,
-    torn: shear.some(({ lo, hi, k }) => k >= R.shear * 1.6 || hi - lo > 0.45 * (top - ground))
+    torn: shear.some(({ lo, hi, k }) => k >= R.shear * TEARS.times || hi - lo > TEARS.share * (top - ground))
   };
 }
 
@@ -66,11 +78,13 @@ function missingFrom({ u, v, gust, cover, rain, storm, levels, lift }: Hour): Ai
   return new Set((Object.keys(absent) as (keyof typeof absent)[]).filter(input => absent[input]));
 }
 
+/** Lids are looked for up to this far above the mixed air, taken as at least this deep, m. */
+const LIDS = { over: 2500, mixed: 600 };
 /** Everything one hour of air has to say. */
 export function read(hour: Hour): Air {
   const { ground, lift, sight, storm } = hour;
   const levels = column(hour);
-  const mixed = lift.top !== null && (lift.climb ?? 0) >= R.climbMin ? lift.top : ground;
+  const mixed = lift.top !== null && rises(lift.climb) ? lift.top : ground;
   const { fog, layers, decks: all } = groundOf(hour, levels, decksOf(hour, levels, mixed));
   const thermal = heapOf(hour, levels, all);
   const heap = thermal && swallowed(thermal, all) ? null : thermal;
@@ -79,7 +93,7 @@ export function read(hour: Hour): Air {
   const shear = shearOf(hour, levels, mixed);
   return {
     hour,
-    lids: lidsOf(levels, ground, Math.max(mixed, ground + 600) + 2500),
+    lids: lidsOf(levels, ground, Math.max(mixed, ground + LIDS.mixed) + LIDS.over),
     decks,
     layers,
     heap,

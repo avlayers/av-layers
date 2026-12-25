@@ -2,6 +2,7 @@
 import { INK } from '../../ink.ts';
 import { clamp, f, KMH } from '../../math.ts';
 import { windAt } from '../../read/index.ts';
+import { RULES } from '../../rules.ts';
 import { LINE, smoke } from '../../shapes/index.ts';
 import { sock } from './dial.ts';
 import { label, type Scene } from './scene.ts';
@@ -99,7 +100,7 @@ export function lee(scene: Scene): string {
   const top = Math.max(14, Math.min(crest, launchY) - 40);
   const bend = geo.launchX + 78;
   const fall = `<path d="M${w + 4} ${f(top)}C${f(w - 40)} ${f(top - 4)} ${f(bend + 24)} ${f(top - 2)} ${f(bend)} ${f((top + y) / 2 - 4)}S${f(x + 16)} ${f(y - 9)} ${f(x)} ${f(y)}M${f(x + 3)} ${f(y - 15)}L${f(x)} ${f(y)}l15 1" stroke="${INK.noText}" stroke-width="4.6" ${LINE}/>`;
-  const above = windAt(air.hour, place.launch + 750);
+  const above = windAt(air.hour, place.launch + RULES.aloft);
   if (!above || frame.bare) return fall;
   return fall + label(scene, w - 14, top + 24, frame.speed(above.speed), { mark: 'no', anchor: 'end', size: 16 });
 }

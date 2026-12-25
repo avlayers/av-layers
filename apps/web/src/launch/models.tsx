@@ -1,7 +1,7 @@
 /** Do the forecasts agree? One row of hours for each, and their lift and their gusts laid over each other. */
 import { blank, ready, type Run } from '@av/feed';
-import type { Spot } from '@av/pilot';
-import { RULES } from '@av/sky';
+import { isLifting, type Spot } from '@av/pilot';
+import { isStormy } from '@av/sky';
 import { clamp, f, mix, soft } from '@av/sky/math';
 import { Blank, Svg } from '@av/ui';
 import { launchBars } from '../core/bars.ts';
@@ -66,14 +66,12 @@ function numbers(
 
 const LIFT_H = 118;
 const GROUND_H = 4;
-/** There is lift: a climb that carries, and no storm. */
-const isLifting = ({ facts }: Look): boolean => (facts?.climb ?? 0) >= RULES.climbMin && (facts?.storm ?? 0) < 2;
 function liftChart(spot: Spot, w: number, told: readonly Told[]): string {
   const { lo, hi } = scaleOf(spot);
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
   /* weak lift grows out of the ground, so the hills have no edges */
   const topOf = ({ facts }: Look): number => {
-    const share = (facts?.storm ?? 0) >= 2 ? 0 : soft(0.2, 0.5, facts?.climb ?? 0);
+    const share = isStormy(facts?.storm) ? 0 : soft(0.2, 0.5, facts?.climb ?? 0);
     return mix(lo, facts?.top ?? lo, share);
   };
   const lineOf = (looks: readonly Look[], { at }: Hours): string =>
@@ -87,7 +85,7 @@ function liftChart(spot: Spot, w: number, told: readonly Told[]): string {
   const say = (look: Look): string => {
     const { facts } = look;
     if (!facts) return '?';
-    return isLifting(look) && facts.top !== null ? U().height(facts.top) : '0';
+    return isLifting(facts) && facts.top !== null ? U().height(facts.top) : '0';
   };
   const wide = w - GUTTER - EDGE;
   const draw = (hours: Hours): string => {

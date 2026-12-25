@@ -1,7 +1,7 @@
 /** Wind over the open place: a mast with an arrow at every height, or on launch one big arrow in front of you. */
 import { arrow, band, WHITE, type Kit, type Vec3 } from '@av/map/relief';
 import { windVerdict, type Blow, type Spot } from '@av/pilot';
-import { liftTone, RULES } from '@av/sky';
+import { liftTone, rises } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { limitsNow } from '../../core/world.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
@@ -39,7 +39,7 @@ export function mast({ flat, marks }: Things, kit: Kit, spot: Spot, t: number, {
   const back = axes.z;
   const { climb, top: liftTop, base } = momentOf(spot, t);
   const foot = footOf(kit, spot);
-  const lifts = climb >= RULES.climbMin;
+  const lifts = rises(climb);
   const top = Math.max(foot + LEAST, lifts ? liftTop + OVER_LIFT : 0);
   const put = (z: number): Vec3 => world.at(...spot.at, z);
   band(flat, put(foot), put(top), zoom * 0.0042, WHITE, 0.95, back);

@@ -4,9 +4,9 @@
  */
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
-import { define } from '../core/run.ts';
+import { define, named } from '../core/run.ts';
 import { paneWidth } from '../core/size.ts';
-import { S, type LaunchPage } from '../core/state.ts';
+import { LAUNCH_PAGES, S } from '../core/state.ts';
 import { awaited, feed } from '../core/world.ts';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Head } from '../parts/Head.tsx';
@@ -104,7 +104,7 @@ const Low = () => (
 define({
   /** Opens a page of the launch; without a name goes back to the picture of the hour. The open page, tapped again, shows all of them. */
   page(name) {
-    const page = name ? (name as LaunchPage) : null;
+    const page = name ? named(LAUNCH_PAGES, name) : null;
     const isOpen = S.pane === 'launch';
     if (isOpen && page && S.page === page && !S.tall) {
       S.tall = true;

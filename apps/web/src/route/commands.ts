@@ -2,8 +2,8 @@
 import { apart, distance, isSendable, kmh, lengthOf, type Pos } from '@av/pilot';
 import { clamp, leastBy, mix } from '@av/sky/math';
 import { openPane } from '../core/cover.ts';
-import { act, define, positionIn, sorry, tell } from '../core/run.ts';
-import { S, type Frame, type RoutePage, type SavedRoute } from '../core/state.ts';
+import { act, define, named, positionIn, sorry, tell } from '../core/run.ts';
+import { ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -65,7 +65,8 @@ export function addPoint(at: Pos): void {
 }
 
 /* ---- the pane ---- */
-const framed = (points: readonly Pos[]): Frame | null => (points.length ? { points, pad: 44, most: 7 } : null);
+const framed = (points: readonly Pos[]): Frame | null =>
+  points.length ? { points: () => points, pad: 44, most: 7 } : null;
 function openRoute(): void {
   openPane('route');
   S.route.selected = null;
@@ -94,7 +95,7 @@ function picked(): { readonly index: number; readonly at: Pos } | null {
 define({
   route: openRoute,
   'route-page'(id) {
-    S.page = !id || S.page === id ? null : (id as RoutePage);
+    S.page = !id || S.page === id ? null : named(ROUTE_PAGES, id);
     if (id) S.route.selected = null;
   },
   'route-set': line => setRoute(pointsIn(line)),

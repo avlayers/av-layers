@@ -1,6 +1,6 @@
 /** Beside the line of time: the wind by height on one side, the wing at the top of the lift on the other. */
-import type { Blow } from '@av/pilot';
-import { liftInk, RULES } from '@av/sky';
+import { isLifting, type Blow } from '@av/pilot';
+import { liftInk } from '@av/sky';
 import { f } from '@av/sky/math';
 import { isDark } from '../../core/state.ts';
 import { heightText, U } from '../../core/world.ts';
@@ -35,8 +35,8 @@ function winds(paper: Paper, { x, side, t, now }: Line): string {
 /** The base of the cloud gets a number of its own where it is this far below the top, px. */
 const OWN_BASE = 31;
 function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
-  const { climb, top, base, storm } = now;
-  if (climb < RULES.climbMin || storm >= 2) return '';
+  if (!isLifting(now)) return '';
+  const { climb, top, base } = now;
   const at = y(top);
   const style = { align: side > 0 ? 'end' : 'start', halo: SKY_LOW } as const;
   const strong = { size: 15.5, weight: 800, color: liftInk(climb, isDark()) };

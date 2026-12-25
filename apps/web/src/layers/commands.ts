@@ -2,8 +2,8 @@
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { openPane } from '../core/cover.ts';
-import { act, define } from '../core/run.ts';
-import { S, THEMES, type LayerId, type Overlay, type Theme } from '../core/state.ts';
+import { act, define, named } from '../core/run.ts';
+import { OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
 import { feed, isNow, middle } from '../core/world.ts';
 import { MAIN, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
@@ -40,7 +40,7 @@ define({
     S.tall = false;
     S.models = false;
   },
-  layer: id => show(id as LayerId),
+  layer: id => show(named(MAIN, id)),
   'next-layer'(by) {
     const colours = MAIN.filter(id => id !== 'call');
     /* a plain map starts at an end of the row */
@@ -50,7 +50,7 @@ define({
   'last-layer': () => show(S.map.layer === 'call' ? before : 'call'),
   over(id) {
     const { map } = S;
-    const key = id as Overlay;
+    const key = named(OVERLAYS, id);
     map[key] = !map[key];
     if (key === 'airspace' && !map.airspace && S.pane === 'zone') act('close');
     /* a measurement only exists for now */
@@ -73,7 +73,7 @@ define({
   fade: by => fadeTo(S.map.fade + Number(by)),
   theme(id) {
     const isStep = id === '+' || id === '-';
-    S.theme = isStep ? next(THEMES, S.theme, id === '+' ? 1 : -1) : (id as Theme);
+    S.theme = isStep ? next(THEMES, S.theme, id === '+' ? 1 : -1) : named(THEMES, id);
   },
   models() {
     S.models = !S.models;

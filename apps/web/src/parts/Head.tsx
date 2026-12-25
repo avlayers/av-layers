@@ -1,7 +1,7 @@
 /** The coloured line on top of a pane: the call, the name, and what you can do with it. And the head of a page that covers everything. */
 import type { ComponentChildren } from 'preact';
 import { VERDICTS } from '@av/pilot';
-import { liftInk, RULES } from '@av/sky';
+import { liftInk, rises } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { paneWidth } from '../core/size.ts';
@@ -51,7 +51,7 @@ export function Head({ tone, soft = false, title, words = '', climb, sign, child
         {title}
         {sub && <small>{sub}</small>}
       </h1>
-      {climb != null && climb >= RULES.climbMin ? (
+      {rises(climb) ? (
         <Chevrons climb={climb} size={22} color={isPale ? liftInk(climb, isDark()) : 'currentColor'} />
       ) : (
         sign && <Icon id={sign} size={25} weight={2.2} />

@@ -23,8 +23,8 @@ export function toMap(): void {
   Object.assign(S, S.sent.own);
   S.sent = null;
 }
-/** A pane as it starts: low, without the page or the week of the one before, and with nothing over the map. */
+/** A pane as it starts: low, without the page, the week or the view of the one before, and with nothing over the map. */
 export function openPane(pane: Pane): void {
   toMap();
-  Object.assign(S, { pane, page: null, week: false, tall: false });
+  Object.assign(S, { pane, page: null, week: false, tall: false, frame: null });
 }

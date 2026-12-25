@@ -1,20 +1,15 @@
 /** Whose limits: one of four kinds of pilots, and each number changed by hand. */
-import { kmh, PILOTS, type Limits, type PilotId } from '@av/pilot';
+import { kmh, PILOT_IDS, PILOTS, type Limits } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Stepper } from '@av/ui';
-import { define } from '../../core/run.ts';
+import { define, named } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { forget, U } from '../../core/world.ts';
+import { KINDS } from '../../parts/pilots.ts';
 
 /** In a metre. */
 const FEET = 3.28084;
-const KINDS: readonly { readonly id: PilotId; readonly icon: IconName; readonly name: string }[] = [
-  { id: 'student', icon: 'learn', name: 'Student' },
-  { id: 'tandem', icon: 'tandem', name: 'Tandem' },
-  { id: 'local', icon: 'you', name: 'Local' },
-  { id: 'xc', icon: 'xc', name: 'XC' }
-];
 interface Limit {
   readonly key: Exclude<keyof Limits, 'steps'>;
   readonly icon: IconName;
@@ -55,10 +50,10 @@ const LIMITS: readonly Limit[] = [
 ];
 export const Kinds = () => (
   <div class="who">
-    {KINDS.map(({ id, icon, name }) => (
+    {PILOT_IDS.map(id => (
       <button key={id} aria-pressed={S.pilot === id} data-act={`pilot:${id}`}>
-        <Icon id={icon} size={28} weight={2} />
-        {name}
+        <Icon id={KINDS[id].icon} size={28} weight={2} />
+        {KINDS[id].name}
       </button>
     ))}
   </div>
@@ -80,15 +75,14 @@ function setLimits(limits: Limits): void {
 }
 define({
   pilot(id) {
-    if (!Object.hasOwn(PILOTS, id)) return;
-    S.pilot = id as PilotId;
-    setLimits({ ...PILOTS[id as PilotId] });
+    S.pilot = named(PILOT_IDS, id);
+    setLimits({ ...PILOTS[S.pilot] });
   },
   /** `wind,1`: one step up. */
   limit(text) {
-    const [name, by] = text.split(',');
+    const [name = '', by] = text.split(',');
     const limit = LIMITS.find(({ key }) => key === name);
-    if (!limit) return;
+    if (!limit) throw new Error(`No limit is called ${name}`);
     const { key, least, most } = limit;
     const step = limit.step();
     const steps = Math.round(S.limits[key] / step) + Number(by);

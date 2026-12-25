@@ -5,10 +5,10 @@
 import { clamp, f } from '@av/sky/math';
 import { Icon, Svg } from '@av/ui';
 import { sayBar, sayDay } from '../core/bar.ts';
-import type { Hours } from '../core/bars.ts';
+import { BAR_IDS, type BarId } from '../core/bars.ts';
 import { firstOnBar, holdDays, hoursOn, setDay, stopPlay, toward } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
-import { act } from '../core/run.ts';
+import { act, named } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
@@ -20,8 +20,8 @@ import { COUNT, HIGH, NIGHT, placeOf } from './measures.ts';
 import { Rail } from './rail.ts';
 
 /** The bar under the pane and the one on a page of its own each keep their place. */
-const rails: Readonly<Record<Hours, Rail>> = { main: new Rail('main'), launch: new Rail('launch') };
-const railOf = ({ arg }: Touch): Rail => rails[arg as Hours];
+const rails: Readonly<Record<BarId, Rail>> = { main: new Rail('main'), launch: new Rail('launch') };
+const railOf = ({ arg }: Touch): Rail => rails[named(BAR_IDS, arg)];
 
 slider('bar', {
   sideways: true,
@@ -100,11 +100,11 @@ function HoursOfDays({ rail }: RailProps) {
     </div>
   );
 }
-function DayTab({ rail, hours, i }: RailProps & { readonly hours: Hours; readonly i: number }) {
+function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
   const day = firstOnBar() + i;
   const { short, long, number } = dayLabel(day);
-  const turn = turned(hours, day);
+  const turn = turned(rail.id, day);
   const change = turn && (turn > 0 ? '. Better than in the forecast before' : '. Worse than in the forecast before');
   return (
     <button
@@ -122,24 +122,24 @@ function DayTab({ rail, hours, i }: RailProps & { readonly hours: Hours; readonl
     </button>
   );
 }
-function Days({ rail, hours }: RailProps & { readonly hours: Hours }) {
-  const { off, mark, tabW } = rail;
+function Days({ rail }: RailProps) {
+  const { id, off, mark, tabW } = rail;
   const first = firstOnBar();
   const left = off * tabW;
   const dot = left + 3.5 + (placeOf(mark) * (tabW - 7)) / COUNT;
   return (
-    <div class="days" data-slide={`days:${hours}`} role="tablist" aria-label="Day">
+    <div class="days" data-slide={`days:${id}`} role="tablist" aria-label="Day">
       <i class="open" style={{ '--x': `${f(left)}px`, '--w': `${f(tabW)}px` }} />
       {PAGES.map(i => (
-        <DayTab key={first + i} rail={rail} hours={hours} i={i} />
+        <DayTab key={first + i} rail={rail} i={i} />
       ))}
       <i class="dot" style={{ '--x': `${f(dot)}px` }} />
     </div>
   );
 }
-export function TimeBar({ hours = 'main' }: { readonly hours?: Hours }) {
+export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
   const [ref, w] = useWidth<HTMLDivElement>(frame.w);
-  const rail = rails[hours];
+  const rail = rails[bar];
   useBeat();
   rail.update(w);
   const { bubble } = rail;
@@ -150,7 +150,7 @@ export function TimeBar({ hours = 'main' }: { readonly hours?: Hours }) {
       </button>
       <div
         class="hours"
-        data-slide={`bar:${hours}`}
+        data-slide={`bar:${bar}`}
         role="slider"
         tabIndex={0}
         aria-label="Hour"
@@ -165,7 +165,7 @@ export function TimeBar({ hours = 'main' }: { readonly hours?: Hours }) {
           <Svg of={rail.marker()} />
         </span>
       </div>
-      <Days rail={rail} hours={hours} />
+      <Days rail={rail} />
       {bubble && (
         <div class="bubble" aria-hidden="true" style={{ '--x': `${f(clamp(bubble.x, 64, w - 64))}px` }}>
           <b>{bubble.words}</b>

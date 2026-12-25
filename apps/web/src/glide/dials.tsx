@@ -4,12 +4,13 @@ import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { render } from '../core/frames.ts';
-import { define } from '../core/run.ts';
+import { define, named } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { U } from '../core/world.ts';
 
-type DialId = 'ratio' | 'speed' | 'sink' | 'extra' | 'spare';
+const DIAL_IDS = ['ratio', 'speed', 'sink', 'extra', 'spare'] as const;
+type DialId = (typeof DIAL_IDS)[number];
 interface Dial {
   readonly icon: IconName;
   readonly name: string;
@@ -115,7 +116,7 @@ function DialView({ id }: { readonly id: DialId }) {
 }
 export const Dials = () => (
   <>
-    {(Object.keys(DIALS) as DialId[]).map(id => (
+    {DIAL_IDS.map(id => (
       <DialView key={id} id={id} />
     ))}
   </>
@@ -128,14 +129,14 @@ let turned = 0;
 slider('dial', {
   sideways: true,
   pullOnly: true,
-  step: (by, id) => DIALS[id as DialId].turn(by),
+  step: (by, id) => DIALS[named(DIAL_IDS, id)].turn(by),
   start() {
     turned = 0;
   },
   move({ dx, arg }) {
     const steps = Math.trunc(dx / STEP_PX);
     if (steps === turned) return;
-    DIALS[arg as DialId].turn(steps - turned);
+    DIALS[named(DIAL_IDS, arg)].turn(steps - turned);
     turned = steps;
     render();
   }
@@ -158,7 +159,7 @@ slider('glide-start', {
 });
 define({
   dial(text) {
-    const [id, steps] = text.split(',');
-    DIALS[id as DialId]?.turn(Number(steps));
+    const [id = '', steps] = text.split(',');
+    DIALS[named(DIAL_IDS, id)].turn(Number(steps));
   }
 });

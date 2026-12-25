@@ -55,9 +55,8 @@ export function lids({ air, storm, geo, frame: { id, w, h }, tall }: Scene): str
   if (storm) return '';
   return air.lids
     .filter(({ lo }) => lo < geo.hi)
-    .map(({ lo, hi, gain, onGround }, n) => {
+    .map(({ lo, hi, strength, onGround }, n) => {
       const y = clamp(geo.y(onGround ? hi : lo), 9, h - 12);
-      const strength = clamp(gain / 4, 0.25, 1);
       const held = onGround ? INK.coldPool : INK.smoke;
       const below = tall ? 34 : 20;
       return `<defs><linearGradient id="${id}q${n}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${held}" stop-opacity="${f(0.2 + 0.3 * strength)}"/><stop offset="1" stop-color="${held}" stop-opacity="${onGround ? 0.12 : 0}"/></linearGradient><linearGradient id="${id}g${n}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${INK.lidFill}" stop-opacity="0"/><stop offset="1" stop-color="${INK.lidFill}" stop-opacity="${f(0.4 + 0.4 * strength)}"/></linearGradient></defs><rect y="${f(y)}" width="${w}" height="${f(onGround ? h - y + 4 : below)}" fill="url(#${id}q${n})"/><rect y="${f(y - 12)}" width="${w}" height="12" fill="url(#${id}g${n})"/><path d="M0 ${f(y)}H${w}" stroke="${INK.lid}" stroke-width="${f(1.6 + 1.8 * strength)}"/>`;

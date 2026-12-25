@@ -2,7 +2,8 @@
 import { inOut, mix } from '@av/sky/math';
 import { render } from '../../core/frames.ts';
 import { animate } from '../../core/motion.ts';
-import { S, type LaunchPage } from '../../core/state.ts';
+import { named } from '../../core/run.ts';
+import { LAUNCH_PAGES, S, type LaunchPage } from '../../core/state.ts';
 import { isMoving } from './motion.ts';
 import { findIn } from './stops.ts';
 
@@ -38,6 +39,6 @@ export function onStoryScroll(): void {
   const parts = [...story.querySelectorAll<HTMLElement>('[data-section]')];
   const read = parts.findLast(part => part.offsetTop <= line)?.dataset['section'] ?? 'sky';
   if (read === S.page) return;
-  S.page = read as LaunchPage;
+  S.page = named(LAUNCH_PAGES, read);
   render();
 }

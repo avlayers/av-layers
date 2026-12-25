@@ -71,7 +71,7 @@ export function cloudRow(day: Day): Row {
 const WET: readonly CheckId[] = ['storm', 'rain'];
 /** Less rain than this is none, mm/h. */
 const DRY = 0.15;
-const isStormy = ({ call }: Look): boolean => warns(checkOf(call, ['storm']));
+const hasStorm = ({ call }: Look): boolean => warns(checkOf(call, ['storm']));
 export function rainRow(day: Day): Row {
   const { looks, here, hours } = day;
   const high = 22;
@@ -82,13 +82,13 @@ export function rainRow(day: Day): Row {
   /* a storm that may come has a hollow bolt; one that is there hangs in the sky of the row */
   const hour = (look: Look, i: number, y: number): string => {
     const x = hours.at(HOURS[i]!);
-    if (isStormy(look) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
+    if (hasStorm(look) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
     return wet[i]!.sky ? '' : dot(x, y);
   };
   const number = (y: number): string => {
     const rain = here.facts?.rain ?? null;
     const own = verdictOf(day, WET);
-    if (isStormy(here)) return numberOf(day, y, WET, '', { icon: 'storm' });
+    if (hasStorm(here)) return numberOf(day, y, WET, '', { icon: 'storm' });
     if (rain !== null && rain > DRY) return numberOf(day, y, WET, rain.toFixed(1));
     if (own === 'ok') return numberOf(day, y, WET, '', { icon: 'check' });
     return warns(own) ? numberOf(day, y, WET, '', { icon: 'rain' }) : numberOf(day, y, WET, '?');

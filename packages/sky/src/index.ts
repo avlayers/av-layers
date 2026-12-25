@@ -10,8 +10,8 @@ export { nowGeo, paintNow, rose, sock, type NowFrame, type NowGeo } from './pain
 export { paintField } from './paint/field.ts';
 export { paintColumn } from './paint/column.ts';
 export { streamer, type Fresh, type Measured } from './paint/live.ts';
-export { probe } from './probe.ts';
-export { RULES } from './rules.ts';
+export { lidAt, probe } from './probe.ts';
+export { isStormy, rises, RULES } from './rules.ts';
 export type { Limits } from './strain.ts';
 export { topicOf, WORDS, type Topic } from './words.ts';
 export { liftInk, liftTone } from './tones.ts';

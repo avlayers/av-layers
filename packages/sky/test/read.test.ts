@@ -1,8 +1,8 @@
-import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { read, readDay, windAt, probe, topicOf, WORDS, type Kind } from '../src/index.ts';
-import { readServed } from './served.ts';
+import { test } from 'vitest';
+import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../src/index.ts';
 import { EDGES, hour } from './make.ts';
+import { readServed } from './served.ts';
 import { EXAMPLES, raw } from './skies.ts';
 
 const dayOf = (id: string) => {
@@ -27,7 +27,7 @@ test('missing values stay missing: never zero, never a guess', () => {
   assert.ok(read(EDGES['no-levels'][1][5]).missing.has('levels'));
 });
 test('each example day is read as what it was made to be', () => {
-  assert.ok(has(dayOf('inversion-cap'), 'lid', f => (f.gain as number) > 3));
+  assert.ok(has(dayOf('inversion-cap'), 'lid', f => (f.strength as number) > 0.75));
   assert.ok(!has(dayOf('blue-day'), 'heap'));
   assert.ok(has(dayOf('cumulus-streets'), 'heap', f => f.kind === 'cumulus'));
   for (const id of ['overdevelopment', 'cu-under-deck', 'humid-popcorn', 'cold-front'])
@@ -97,4 +97,22 @@ test('everything that can be drawn has a name and an explanation', () => {
       const w = WORDS[topicOf(t.kind, t.fact)];
       assert.ok(w && w.name && w.see && w.means && w.how, t.kind);
     }
+});
+test('of two inversions in one hour each keeps its own strength', () => {
+  /* 0.7° warmer at 1600 m than at 1500 m, and 5° warmer at 3150 m than at 3000 m */
+  const air = [
+    [660, 21, 9],
+    [1500, 13, 5],
+    [1600, 13.7, 3],
+    [3000, 2.5, -8],
+    [3150, 7.5, -15],
+    [5500, -10, -30]
+  ];
+  const levels = air.map(([z, temp, dew]) => ({ z, temp, dew, u: 2, v: 1, up: 0 }));
+  const hours = [10, 11, 12].map(at => hour(at, { levels }));
+  const lids = readDay(hours).things.filter(({ kind }) => kind === 'lid');
+  assert.deepEqual(
+    lids.map(({ fact }) => fact.strength),
+    [0.25, 1]
+  );
 });

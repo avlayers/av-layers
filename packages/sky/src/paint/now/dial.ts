@@ -4,9 +4,9 @@ import { clamp, f, KMH } from '../../math.ts';
 import { LINE } from '../../shapes/index.ts';
 
 /** Windsock: hangs when calm, stands out in wind. */
-export function sock(x: number, y: number, speed: number, dir: 1 | -1, size = 1, live = false): string {
+export function sock(x: number, y: number, speed: number, dir: 1 | -1, size = 1): string {
   const droop = 82 - 74 * clamp((speed * KMH - 4) / 22);
-  return `<g transform="translate(${f(x)} ${f(y)}) scale(${f(dir * size)} ${f(size)}) rotate(${f(droop)})"><path d="M1.5 -4.5l19 2.3v4.4l-19 2.3z" fill="${live ? INK.ink : INK.time}"/><path d="M8 -3.7v7.4M14 -3v6" stroke="${INK.white}" stroke-width="2"/></g>`;
+  return `<g transform="translate(${f(x)} ${f(y)}) scale(${f(dir * size)} ${f(size)}) rotate(${f(droop)})"><path d="M1.5 -4.5l19 2.3v4.4l-19 2.3z" fill="${INK.time}"/><path d="M8 -3.7v7.4M14 -3v6" stroke="${INK.white}" stroke-width="2"/></g>`;
 }
 
 const DEGREES = 57.29578;

@@ -90,22 +90,13 @@ export const Button = ({
   label,
   tone,
   wide,
-  disabled,
   children
 }: Act & {
   readonly tone?: 'strong' | 'plan';
   readonly wide?: boolean;
-  readonly disabled?: boolean;
   readonly children: ComponentChildren;
 }) => (
-  <button
-    class="button"
-    data-act={act}
-    aria-label={label}
-    data-tone={tone}
-    data-wide={wide ? '' : undefined}
-    disabled={disabled}
-  >
+  <button class="button" data-act={act} aria-label={label} data-tone={tone} data-wide={wide ? '' : undefined}>
     {children}
   </button>
 );

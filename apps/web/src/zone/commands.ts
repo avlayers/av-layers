@@ -1,18 +1,12 @@
 /** Opening a cut, turning it, and going from zone to zone. */
 import { valueOf } from '@av/feed';
-import type { Pos } from '@av/pilot';
 import { openPane } from '../core/cover.ts';
 import { render } from '../core/frames.ts';
-import { define, positionIn } from '../core/run.ts';
+import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 
-function open(at: Pos, id = ''): void {
-  S.zone = { at, azimuth: S.zone?.azimuth ?? 0, id };
-  openPane('zone');
-  S.relief = false;
-}
 const pick = (id: string): void => {
   if (S.zone) S.zone = { ...S.zone, id };
 };
@@ -20,12 +14,10 @@ define({
   /** The cut through a zone over the open place, from a chip in its picture. */
   zone(id) {
     if (!S.site) return;
-    open(S.site.at, id);
+    S.zone = { at: S.site.at, azimuth: S.zone?.azimuth ?? 0, id };
+    openPane('zone');
+    S.relief = false;
     S.map.airspace = true;
-  },
-  'zone-at'(text) {
-    const at = positionIn(text);
-    if (at) open(at);
   },
   'zone-pick': pick,
   'zone-next'(by) {

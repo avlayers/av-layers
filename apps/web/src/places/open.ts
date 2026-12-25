@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { isBare, xy, type LatLon, type Spot } from '@av/pilot';
 import { toMap } from '../core/cover.ts';
 import { isWide } from '../core/size.ts';
-import { S, type LaunchPage } from '../core/state.ts';
+import { launchPage, S, type LaunchPage } from '../core/state.ts';
 import { feed } from '../core/world.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -15,8 +15,6 @@ import { endNaming } from './naming.ts';
 const CLOSE = 1.3;
 const FAR = 0.6;
 
-/** The page that is open, to stay on it from launch to launch. */
-const openPage = (): LaunchPage | null => (S.pane === 'launch' ? (S.page as LaunchPage | null) : null);
 /** What belongs to the place before does not follow to the next one. */
 function letGo(): void {
   endNaming();
@@ -26,7 +24,8 @@ function letGo(): void {
   S.frame = null;
   S.stand = false;
 }
-export function openSpot(spot: Spot, page: LaunchPage | null = openPage()): void {
+/** Stays on the open page from launch to launch. */
+export function openSpot(spot: Spot, page: LaunchPage | null = launchPage(S)): void {
   if (isBare(spot)) {
     letGo();
     want(spot, spot.name, page);

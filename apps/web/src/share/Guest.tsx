@@ -28,7 +28,7 @@ function Picture({ spot }: { readonly spot: Spot }) {
     <div class="shot">
       <Svg of={launchShot(spot, S.t, false).svg} data-look="light" />
       <div class="shot-bar" style={{ '--w': `${SHOT_W}px` }}>
-        <TimeBar hours="launch" />
+        <TimeBar bar="launch" />
       </div>
     </div>
   );

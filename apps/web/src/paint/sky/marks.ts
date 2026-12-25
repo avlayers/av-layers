@@ -1,6 +1,6 @@
 /** What stands on the weather. Over a day: its wind, the line of time and airspace. Over the week: for each day the wind and the best top. */
 import { isFlyable, windVerdict, type Blow, type Spot, type Verdict } from '@av/pilot';
-import { liftInk, paintWind, RULES, shapes } from '@av/sky';
+import { liftInk, paintWind, rises, RULES, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { isDark, S } from '../../core/state.ts';
@@ -66,7 +66,7 @@ function bestOf(spot: Spot, day: number): Best | null {
     const { call, facts } = look(spot, day * 24 + hour);
     if (!isFlyable(call.verdict) || !facts || facts.top === null) continue;
     const { top, climb } = facts;
-    if (climb !== null && climb >= RULES.climbMin && top > (best?.top ?? 0)) best = { hour, top, climb };
+    if (rises(climb) && top > (best?.top ?? 0)) best = { hour, top, climb };
   }
   return best;
 }
@@ -76,11 +76,10 @@ const DIGIT = 3.7;
 /** One day of the week: the wind on launch and high above it, and the best top with its height. */
 function dayInWeek({ spot, scale, y }: Paper, x: (hour: number) => number, day: number): string {
   const high = Math.min(scale.hi - 330, spot.alt + 1100);
-  /* wind on launch is read 30 m above the ground */
   const heights = scale.flat
     ? [{ mark: spot.alt + 300, read: spot.alt + 300 }]
     : [
-        { mark: spot.alt, read: spot.alt + 30 },
+        { mark: spot.alt, read: spot.alt + RULES.overLaunch },
         { mark: high, read: high }
       ];
   const winds = heights.map(({ mark, read }) => {

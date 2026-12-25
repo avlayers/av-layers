@@ -1,8 +1,7 @@
 /** What the light and the slopes of the 3D view show of the air at one moment. */
 import type { Moment } from '@av/map/relief';
 import type { LatLon } from '@av/pilot';
-import { RULES, type Air, type Hour } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { isStormy, RULES, type Air, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
 import { isDark } from '../../core/state.ts';
 import { msOf } from '../../core/world.ts';
@@ -17,7 +16,6 @@ const FREEZES = 3500;
 const WET = 0.3;
 type Deck = Air['decks'][number];
 
-export const isStormy = (air: Air | null): boolean => (air?.storm ?? 0) >= 2;
 const thickest = ({ decks }: Air): Deck | null =>
   decks
     .filter(({ cover, level }) => cover > THIN && level !== 'high')
@@ -25,15 +23,15 @@ const thickest = ({ decks }: Air): Deck | null =>
 /** 0 a clear sky, 1 a grey one. */
 function dullness(air: Air, deck: Deck | null): number {
   const { heap, veil } = air;
-  return Math.max((deck?.cover ?? 0) * 0.85, isStormy(air) ? 0.85 : 0, veil * 0.35, (heap?.cover ?? 0) * 0.2);
+  return Math.max((deck?.cover ?? 0) * 0.85, isStormy(air.storm) ? 0.85 : 0, veil * 0.35, (heap?.cover ?? 0) * 0.2);
 }
 function lidOf({ lids }: Air): Moment['lid'] {
   const lid = lids.find(({ hi }) => hi < LOW_LID);
-  return lid ? { at: lid.onGround ? lid.hi : lid.lo, strength: clamp(lid.gain / 5, 0.25, 0.9) } : null;
+  return lid ? { at: lid.onGround ? lid.hi : lid.lo, strength: lid.strength } : null;
 }
 function linesOf(air: Air, deck: Deck | null): Moment['lines'] {
-  const { lift, heap, freeze } = air;
-  const lifts = lift !== null && lift.climb >= RULES.climbMin && !isStormy(air);
+  const { lift, heap, freeze, storm } = air;
+  const lifts = lift !== null && !isStormy(storm);
   const showsBase = heap !== null && (deck?.cover ?? 0) <= RULES.coverBroken;
   return [lifts ? 1 : 0, showsBase ? 0.8 : 0, freeze !== null && freeze < FREEZES ? 0.85 : 0];
 }
@@ -69,7 +67,7 @@ export function momentOf({ place, t, hour, air, heights, hasLines }: Scene): Mom
     wet: (hour?.rain ?? 0) > WET,
     lid: lidOf(air),
     deck: deck && { base: deck.lo, top: deck.hi, cover: deck.cover },
-    storm: isStormy(air) ? (heap?.lo ?? lift?.top ?? 0) : null,
+    storm: isStormy(air.storm) ? (heap?.lo ?? lift?.top ?? 0) : null,
     lines: hasLines ? linesOf(air, deck) : NOTHING.lines
   };
 }

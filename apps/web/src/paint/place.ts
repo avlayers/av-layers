@@ -1,10 +1,10 @@
 /** The ground and the air a picture is drawn from, kept while a place stays open. */
-import { valueOf, type Choice } from '@av/feed';
+import { valueOf } from '@av/feed';
 import { boxAround, groundCut, latLon, MOST, roomOver, type Relief, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Limits, type Place } from '@av/sky';
 import { S } from '../core/state.ts';
 import { hourOf, HOURS, noonOf } from '../core/time.ts';
-import { chosen, feed, hourAt, landingAt, msOf, weekOf, zonesOver } from '../core/world.ts';
+import { feed, hourAt, landingAt, msOf, weekOf, zonesOver } from '../core/world.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m, and how fine, m. */
@@ -84,8 +84,8 @@ export const dayHeld = (spot: Spot, day: number): boolean => !!hourAt(spot, noon
 
 const airs = new WeakMap<Hour, Air>();
 /** What the air does in one hour; an hour without a forecast reads as all gaps. */
-export function airOf(spot: Spot, t: number, choice: Choice = chosen()): Air {
-  const hour = hourAt(spot, t, choice) ?? missing(spot, t);
+export function airOf(spot: Spot, t: number): Air {
+  const hour = hourAt(spot, t) ?? missing(spot, t);
   const held = airs.get(hour);
   if (held) return held;
   const made = read(hour);
@@ -95,13 +95,13 @@ export function airOf(spot: Spot, t: number, choice: Choice = chosen()): Air {
 
 /** Days as read out of one week of one place; a new week starts over. */
 let days: { readonly week: unknown; readonly read: Map<string, Day> } = { week: null, read: new Map() };
-export function dayOf(spot: Spot, day: number, choice: Choice = chosen()): Day {
-  const week = valueOf(weekOf(spot, choice));
+export function dayOf(spot: Spot, day: number): Day {
+  const week = valueOf(weekOf(spot));
   if (days.week !== week) days = { week, read: new Map() };
-  const key = [spot.id, day, choice.model, choice.before ?? 0].join('|');
+  const key = [spot.id, day].join('|');
   const held = days.read.get(key);
   if (held) return held;
-  const made = readDay(HOURS.map(hour => hourAt(spot, day * 24 + hour, choice) ?? missing(spot, day * 24 + hour)));
+  const made = readDay(HOURS.map(hour => hourAt(spot, day * 24 + hour) ?? missing(spot, day * 24 + hour)));
   days.read.set(key, made);
   return made;
 }

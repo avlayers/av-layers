@@ -91,7 +91,7 @@ export function hourAt(
     return blows ? [{ z: land + height, temp: null, dew: null, u: blows[0], v: blows[1], up: null }] : [];
   });
   /* a launch lower than the lowest wind gets a level of its own */
-  const standing = (alt ?? Infinity) + 30;
+  const standing = (alt ?? Infinity) + RULES.overLaunch;
   const [low, next] = levels;
   const under = !flat && low && next && standing < low.z ? windDown(standing, low, next, ten) : null;
   const ground = under ? Math.min(land, standing - UNDER) : land;

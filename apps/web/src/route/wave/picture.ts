@@ -38,10 +38,11 @@ function tone(rise: number): string {
   return `rgba(${color.join()},${clamp(place * 0.95).toFixed(2)})`;
 }
 
+/** Height of the picture, px. */
+const H = 236;
 interface Paper {
   readonly wave: Wave;
   readonly wide: number;
-  readonly h: number;
   x(metres: number): number;
   y(z: number): number;
 }
@@ -62,8 +63,8 @@ function riseAt({ z, rise }: AirColumn, height: number): number | null {
   return mix(low, high, clamp((height - z[i - 1]!) / (z[i]! - z[i - 1]! || 1)));
 }
 /** Small tiles, each as wide as its column, softened into one picture. */
-function airArt({ wave: { columns }, wide, h, x }: Paper): string {
-  const tall = (h - 4) / ROWS;
+function airArt({ wave: { columns }, wide, x }: Paper): string {
+  const tall = (H - 4) / ROWS;
   const middle = (i: number): number => (x(columns[i - 1]!.metres) + x(columns[i]!.metres)) / 2;
   const tiles = columns.flatMap((column, i) => {
     const left = i ? middle(i) : GUTTER;
@@ -74,7 +75,7 @@ function airArt({ wave: { columns }, wide, h, x }: Paper): string {
       return `<rect x="${f(left - 0.3)}" y="${f(row * tall)}" width="${f(right - left + 0.6)}" height="${f(tall + 0.6)}" fill="${tone(rise)}"/>`;
     });
   });
-  const box = `x="${GUTTER}" width="${wide}" height="${h}"`;
+  const box = `x="${GUTTER}" width="${wide}" height="${H}"`;
   return (
     `<defs><filter id="wave-soft" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${f(wide / columns.length)} 3"/></filter></defs>` +
     `<rect ${box} fill="var(--wm-sky-low)"/><g filter="url(#wave-soft)"><rect ${box} fill="none"/>${tiles.join('')}</g>`
@@ -87,9 +88,9 @@ const lensArt = ({ wave, x, y }: Paper): string =>
         `<path d="M${f(x(metres) - 25)} ${f(y(z))}c10-9 38-9 50 0-12 5-38 5-50 0z" fill="#fff" stroke="#64748a" stroke-width="1.300"/>`
     )
     .join('');
-function groundArt({ wave, h, x, y }: Paper): string {
+function groundArt({ wave, x, y }: Paper): string {
   const line = wave.columns.map(({ metres, ground }) => `L${f(x(metres))} ${f(y(ground ?? LOW))}`);
-  return `<path d="M${GUTTER} ${h}${line.join('')}V${h}Z" fill="var(--wm-ground)" stroke="#2f4a40" stroke-width="1.300" stroke-opacity=".55"/>`;
+  return `<path d="M${GUTTER} ${H}${line.join('')}V${H}Z" fill="var(--wm-ground)" stroke="#2f4a40" stroke-width="1.300" stroke-opacity=".55"/>`;
 }
 const rotorArt = ({ wave, x, y }: Paper): string =>
   rotorsIn(wave.columns)
@@ -113,16 +114,15 @@ const windArt = ({ wave: { at }, y }: Paper): string =>
     return wind ? windChip(GUTTER, y(z), 1, { speed: wind.speed, from: 270 }) : '';
   }).join('');
 
-export function wavePicture(wave: Wave, w: number, h = 236): string {
+export function wavePicture(wave: Wave, w: number): string {
   const wide = w - GUTTER - EDGE;
   const length = wave.columns.at(-1)!.metres;
   const paper: Paper = {
     wave,
     wide,
-    h,
     x: metres => GUTTER + (metres / length) * wide,
-    y: z => h - ((z - LOW) / (HIGH - LOW)) * (h - 4)
+    y: z => H - ((z - LOW) / (HIGH - LOW)) * (H - 4)
   };
   const parts = [airArt, lensArt, groundArt, rotorArt, heightArt, windArt].map(paint => paint(paper));
-  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Mountain wave along the wind from ${pointName(wave.from)}">${parts.join('')}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${H}" width="${w}" height="${H}" role="img" aria-label="Mountain wave along the wind from ${pointName(wave.from)}">${parts.join('')}</svg>`;
 }

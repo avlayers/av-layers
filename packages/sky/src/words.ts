@@ -44,7 +44,7 @@ export const WORDS: Readonly<Record<Topic, Word>> = {
     see: 'A brown line with a warm glow above it. The thicker the line, the stronger the lid.',
     means:
       'Warmer air on top stops climbs, dust and smoke. Lift ends here until the ground is warm enough to break it.',
-    how: `A layer at least ${R.lidGain} °C warmer at its top than at its bottom. From ${R.lidStrong} °C on it counts as strong.`
+    how: `A layer at least ${R.lidGain} °C warmer at its top than at its bottom. From ${R.lidStrong} °C on the line is as thick as it gets.`
   },
   cold: {
     name: 'Cold air in the valley',

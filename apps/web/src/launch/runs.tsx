@@ -1,6 +1,7 @@
 /** Did the forecast for this day keep changing? The runs before the newest, laid beside it. */
 import { ready, unserved, type Run } from '@av/feed';
 import type { Spot } from '@av/pilot';
+import { RULES } from '@av/sky';
 import { f } from '@av/sky/math';
 import { blankAt, Icon, Svg } from '@av/ui';
 import { launchBars } from '../core/bars.ts';
@@ -34,8 +35,7 @@ function runsOf(spot: Spot, day: number): readonly Told[] {
 }
 
 const HIGH = 86;
-/** Height above launch of that wind, m, and the least the chart shows, m/s. */
-const ALOFT_M = 750;
+/** The chart shows at least this much wind, m/s. */
 const LEAST_MOST = 11;
 /** The oldest run stands at the left, and at least this many hours fit, h. */
 const LEAST_AGE = 12;
@@ -52,7 +52,7 @@ function windChart(w: number, told: readonly Told[]): string {
     text(x(age), y(aloft) - 10, format.wind(aloft), { align: 'middle', size: 14, weight: 760, color: INK }) +
     text(x(age), HIGH - 5, age ? `−${age}` : '0', { align: 'middle', color: SOFT });
   const draw = (): string =>
-    sign('wind', 0, HIGH - 6, `Wind ${format.rise(ALOFT_M)} above launch, in each run`) +
+    sign('wind', 0, HIGH - 6, `Wind ${format.rise(RULES.aloft)} above launch, in each run`) +
     (points.length > 1 ? `<path d="M${line}" fill="none" stroke="${BAR_STRONG}" stroke-width="2.600"/>` : '') +
     (points.length ? '' : blankAt('runs-wind', GUTTER, 6, w - GUTTER - EDGE, HIGH - 12)) +
     points.map(dot).join('');

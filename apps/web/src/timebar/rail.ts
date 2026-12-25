@@ -2,7 +2,7 @@
 import { clamp, mix } from '@av/sky/math';
 import { markSvg } from '@av/ui';
 import { bestOf, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
-import type { Hours } from '../core/bars.ts';
+import type { BarId } from '../core/bars.ts';
 import { firstOnBar, shownHour, toward } from '../core/clockwork.ts';
 import { beat, nextFrame, render } from '../core/frames.ts';
 import { animate, calm, halt } from '../core/motion.ts';
@@ -62,10 +62,12 @@ export class Rail {
   private lean = 0;
   private before = 12;
   private drag: Drag | null = null;
+  readonly id: BarId;
   private readonly pan: string;
-  constructor(name: Hours) {
-    this.pages = new Pages(name);
-    this.pan = `pan-${name}`;
+  constructor(id: BarId) {
+    this.id = id;
+    this.pages = new Pages(id);
+    this.pan = `pan-${id}`;
   }
 
   /** Number of the open page. */

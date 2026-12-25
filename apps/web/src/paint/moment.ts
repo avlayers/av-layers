@@ -1,6 +1,6 @@
 /** The air between two hours, so the wing moves smoothly under a finger on the clock. Pictures of weather stay on whole hours. */
 import { facts, windOver, type Blow, type Spot } from '@av/pilot';
-import type { Storm } from '@av/sky';
+import { RULES, type Storm } from '@av/sky';
 import { mix, polar, vector } from '@av/sky/math';
 import { hourAt } from '../core/world.ts';
 
@@ -52,7 +52,7 @@ export function momentOf(spot: Spot, t: number): Moment {
     return air ? facts(air, spot) : null;
   });
   return {
-    wind: windBetween(spot, spot.alt + 30, t),
+    wind: windBetween(spot, spot.alt + RULES.overLaunch, t),
     gust: blend(known, ({ gust }) => gust),
     climb: blend(known, ({ climb }) => climb) ?? 0,
     top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,

@@ -132,7 +132,6 @@ export const setDay = (day: number): void => {
 };
 define({
   play: () => (S.play ? stopPlay() : startPlay()),
-  hour: at => setHour(Number(at)),
   later: by => hoursOn(Number(by)),
   day(day) {
     setDay(Number(day));

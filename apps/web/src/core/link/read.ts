@@ -1,6 +1,6 @@
 /** What a link asks for. Whatever is missing or makes no sense is null, and stays as the pilot has it. */
 import type { WindHeight } from '@av/feed';
-import { decodeLine, kmh, PILOTS, xy, type LatLon, type Limits, type PilotId, type Pos, type Wing } from '@av/pilot';
+import { decodeLine, kmh, PILOT_IDS, xy, type LatLon, type Limits, type PilotId, type Pos, type Wing } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
 import { layerCalled, OVERLAY_NAMES, pageCalled, themeCalled, windStyleCalled } from './names.ts';
@@ -140,10 +140,7 @@ function limitsIn(query: URLSearchParams): Limits | null {
   const isSane = [wind, gust, land, climb].every(value => value > 0) && gap >= 0;
   return isSane ? { wind: kmh(wind), gust: kmh(gust), land: kmh(land), climb, gap } : null;
 }
-function pilotIn(query: URLSearchParams): PilotId | null {
-  const by = query.get('by') ?? '';
-  return Object.hasOwn(PILOTS, by) ? (by as PilotId) : null;
-}
+const pilotIn = (query: URLSearchParams): PilotId | null => PILOT_IDS.find(id => id === query.get('by')) ?? null;
 
 export function readLink(search: string): Linked {
   const query = new URLSearchParams(search);

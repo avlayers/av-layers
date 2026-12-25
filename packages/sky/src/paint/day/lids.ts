@@ -1,7 +1,7 @@
 /** What the air is held under, and the haze it holds. */
 import type { Thing } from '../../day/index.ts';
 import { INK } from '../../ink.ts';
-import { clamp, f } from '../../math.ts';
+import { f } from '../../math.ts';
 import { smooth, through, type Pt } from '../../shapes/index.ts';
 import type { Paper } from './paper.ts';
 
@@ -37,7 +37,7 @@ const fade = ({ id, from, to, ink, opacity: [first, last] }: Fade): string =>
 /** A line that stops the air: warm glow above it, cold and hazy air below it. */
 function lid({ id, y, hi, floor, small, along }: Paper, thing: Thing, n: number): string {
   if (thing.lo.every(z => z > hi)) return '';
-  const strength = clamp(Number(thing.fact.gain ?? 1) / 4, 0.25, 1);
+  const strength = Number(thing.fact.strength);
   const grounded = thing.lo.every(z => y(z) > floor - 6);
   const edge = along(thing, grounded ? thing.hi : thing.lo);
   const above = grounded

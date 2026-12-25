@@ -2,10 +2,10 @@
 import { valueOf, type Field, type FieldId } from '@av/feed';
 import { FINE, type Moment, type Puff, type World } from '@av/map/relief';
 import { latLon, type Pos } from '@av/pilot';
-import { read, type Air, type Hour } from '@av/sky';
+import { isStormy, read, type Air, type Hour } from '@av/sky';
 import { wholeHour } from '../../core/time.ts';
 import { chosen, feed, hourAt, msOf } from '../../core/world.ts';
-import { isStormy, momentOf } from './moment.ts';
+import { momentOf } from './moment.ts';
 import { puffsOver, towersOver } from './puffs.ts';
 
 export interface Weather {
@@ -57,7 +57,7 @@ export function weatherFrom(world: World, t: number, sources: Sources, { hasLine
     stormAt: (at: Pos) => storms?.at(...at) ?? air?.storm ?? 0,
     baseAt: (at: Pos) => baseAt(at) ?? liftTop
   };
-  const towers = isStormy(air) ? towersOver(world, sky) : [];
+  const towers = isStormy(air?.storm) ? towersOver(world, sky) : [];
   return {
     t,
     hour,

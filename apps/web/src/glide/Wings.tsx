@@ -1,8 +1,8 @@
 /** Five kinds of wings: one tap sets glide, speed and sink. */
-import { WINGS, type WingId } from '@av/pilot';
+import { WING_IDS, WINGS, type WingId } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
-import { define } from '../core/run.ts';
+import { define, named } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { U } from '../core/world.ts';
 
@@ -23,7 +23,7 @@ function isSet(id: WingId): boolean {
 }
 export const Wings = () => (
   <div class="wings" data-later>
-    {(Object.keys(SIGNS) as WingId[]).map(id => {
+    {WING_IDS.map(id => {
       const { icon, name } = SIGNS[id];
       const { ratio, speed } = WINGS[id];
       return (
@@ -42,6 +42,6 @@ export const Wings = () => (
 );
 define({
   wing(id) {
-    if (Object.hasOwn(WINGS, id)) S.wing = { ...WINGS[id as WingId] };
+    S.wing = { ...WINGS[named(WING_IDS, id)] };
   }
 });

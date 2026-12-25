@@ -24,13 +24,10 @@ function gradeAt({ z, n, cell }: Ground, k: number, at: number, stride: number):
 }
 
 /** 0 in shadow, 255 facing the sun. `sun`: height above the horizon and the direction it stands in, degrees. */
-export function sunlight(
-  ground: Ground,
-  sun: { readonly height: number; readonly from: number },
-  out = new Uint8Array(ground.n * ground.n)
-): Uint8Array {
+export function sunlight(ground: Ground, sun: { readonly height: number; readonly from: number }): Uint8Array {
   const { n, cell, z } = ground;
-  if (sun.height <= 0) return out.fill(0);
+  const out = new Uint8Array(n * n);
+  if (sun.height <= 0) return out;
   const east = Math.sin(sun.from * RAD);
   const south = -Math.cos(sun.from * RAD);
   const up = Math.sin(sun.height * RAD);

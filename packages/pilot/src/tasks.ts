@@ -7,8 +7,8 @@ export interface Waypoint extends LatLon {
   /** Ground, m above the sea, or null. */
   readonly alt: number | null;
 }
-export type TaskFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
-export const TASK_FORMATS: readonly TaskFormat[] = ['xctsk', 'cup', 'gpx', 'kml'];
+export const TASK_FORMATS = ['xctsk', 'cup', 'gpx', 'kml'] as const;
+type TaskFormat = (typeof TASK_FORMATS)[number];
 /** Cylinder round every turnpoint, m: what the planning sites use. */
 const RADIUS = 400;
 const NAME_LETTERS = 12;

@@ -1,6 +1,7 @@
 /** What falls out of clouds. */
 import { INK } from '../ink.ts';
 import { f } from '../math.ts';
+import { RULES } from '../rules.ts';
 import { LINE } from './line.ts';
 
 /** From one drop of a streak to the next. */
@@ -20,9 +21,11 @@ function snowLine({ kind, melt }: Fall): number {
   if (kind === 'snow') return Infinity;
   return kind === 'glaze' ? -Infinity : (melt ?? -Infinity);
 }
+/** Rain lighter than this stands farther apart, mm/h. */
+const LIGHT = 0.5;
 function gapFor(rate: number): number {
-  if (rate >= 2.5) return 0.72;
-  return rate < 0.5 ? 1.35 : 1;
+  if (rate >= RULES.rainHard) return 0.72;
+  return rate < LIGHT ? 1.35 : 1;
 }
 const star = (x: number, y: number, r: number): string =>
   `M${f(x - r)} ${f(y)}h${f(2 * r)}M${f(x - r / 2)} ${f(y - r * 0.87)}l${f(r)} ${f(r * 1.74)}M${f(x + r / 2)} ${f(y - r * 0.87)}l${f(-r)} ${f(r * 1.74)}`;
@@ -43,7 +46,7 @@ export function fall(x0: number, x1: number, y0: number, y1: number, look: Fall)
       else if (even) flakes += star(at + ((j * 5) % 3) - 1, y, 2.3);
     }
   const rain = drops
-    ? `<path d="${drops}" ${LINE} stroke="${ice ?? (look.light ? INK.rainNight : INK.rain)}" stroke-width="${look.rate >= 2.5 ? 2 : 1.6}"/>`
+    ? `<path d="${drops}" ${LINE} stroke="${ice ?? (look.light ? INK.rainNight : INK.rain)}" stroke-width="${look.rate >= RULES.rainHard ? 2 : 1.6}"/>`
     : '';
   return flakes
     ? `${rain}<path d="${flakes}" ${LINE} stroke="${look.light ? INK.white : INK.ice}" stroke-width="1.05"/>`

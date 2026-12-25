@@ -1,14 +1,12 @@
 /** The land as a picture for the ground in 3D, with the colours of the layer or of the reach on it. */
 import { landPicture } from '@av/map';
 import type { World } from '@av/map/relief';
-import type { Box } from '@av/pilot';
+import { metresPerUnit, type Box } from '@av/pilot';
 import { isDark, S } from '../core/state.ts';
 import { drawnColours } from '../map/colours.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { reachOver } from './plans.ts';
 
-/** Metres in a unit, near enough for shading. */
-const UNIT_M = 73;
 /** The ground of the map as a picture, where it can be asked for one; the sample can. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;
 export const hasPhoto = (): boolean => S.theme === 'sat' && mapStage()?.land?.picture !== undefined;
@@ -22,7 +20,7 @@ function painted(world: World, [x0, y0, x1]: Box, size: number): HTMLCanvasEleme
   const ground = {
     cols: side,
     rows: side,
-    metres: cell * UNIT_M,
+    metres: cell * metresPerUnit(y0),
     at: (i: number, j: number) => heights[j * side + i]!
   };
   const land = landPicture(ground, S.theme === 'sat' ? 'stone' : S.theme);

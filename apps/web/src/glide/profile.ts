@@ -1,7 +1,7 @@
 /** The glide from the side: the real ground, the line you fly, what is left at the end, where it gets tight. */
 import type { Airspace } from '@av/feed';
 import { bearing, signed, step, type Glide, type Pos, type Relief, type Verdict } from '@av/pilot';
-import { shapes, sock } from '@av/sky';
+import { isStormy, shapes, sock } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { markSvg } from '@av/ui';
@@ -85,7 +85,7 @@ const plain = (metres: number): string => U().height(metres).replace(',', '');
 function skyArt({ start: { spot }, w, h }: Paper): string {
   const facts = spot && look(spot, S.t).facts;
   const id = `glide-sky-${Math.round(w)}-${Math.round(h)}`;
-  const isFair = facts?.air.heap && (facts.storm ?? 0) < 2 && !facts.deck;
+  const isFair = facts?.air.heap && !isStormy(facts.storm) && !facts.deck;
   const heaps = shapes.cloud(w * 0.12, 26, 31, 13, { seed: 2 }) + shapes.cloud(w * 0.3, 19, 21, 9, { seed: 5 });
   return `<defs>${skyGradient(id)}</defs><rect width="${w}" height="${h}" fill="url(#${id})"/>${isFair ? heaps : ''}`;
 }

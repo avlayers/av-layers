@@ -25,13 +25,17 @@ function merged(old: Facts, more: Facts): Facts {
   return out;
 }
 
-export interface Follow {
-  readonly bands: (air: Air) => readonly Band[];
-  readonly fact?: (band: Band, air: Air) => Facts;
+export interface Follow<B extends Band> {
+  readonly bands: (air: Air) => readonly B[];
+  readonly fact?: (band: B, air: Air) => Facts;
   /** Two bands are the same thing if they overlap or lie no further apart than this, m. */
   readonly reach?: number;
 }
-export function follow(airs: readonly Air[], kind: Kind, { bands, fact = () => ({}), reach = 250 }: Follow): Thing[] {
+export function follow<B extends Band>(
+  airs: readonly Air[],
+  kind: Kind,
+  { bands, fact = () => ({}), reach = 250 }: Follow<B>
+): Thing[] {
   const done: Thing[] = [];
   let open: readonly Open[] = [];
   airs.forEach((air, i) => {
