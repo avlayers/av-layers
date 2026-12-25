@@ -66,7 +66,7 @@ export interface Hour {
   };
   /** Tops of the low and middle bands, m above sea level. */
   readonly bands: { readonly low: number; readonly mid: number };
-  /** Thermals: top a glider can use, strength (net climb), cloud base, cloud top, and what the clouds do. */
+  /** Thermals: top a glider can use (with cumulus their base at most), strength (net climb), cloud base, cloud top, and what the clouds do. */
   readonly lift: {
     readonly top: number | null;
     readonly climb: number | null;

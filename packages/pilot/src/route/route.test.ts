@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { read, type Hour } from '@av/sky';
+import { read, windAt, type Hour } from '@av/sky';
 import { blow, noon, QUIET } from '../../test/noon.ts';
 import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { AirZone } from '../airspace.ts';
@@ -72,6 +72,102 @@ describe('what stands in the way', () => {
     const closed = over(noon({ speed: 0, wet: [[1700, 2100]], cover }));
     expect(fly(closed).stretches[0]!.top).toBeLessThan(1800);
     expect(say(closed)).toBe('care low-top');
+  });
+});
+
+describe('where a rule begins', () => {
+  const room = (metres: number): RouteAir => over(lift(GROUND + metres, 2));
+  const climb = (rate: number): RouteAir => over(lift(2800, rate));
+  /** Wind from the north at every height, km/h: against the way back. */
+  const wind = (speed: number): RouteAir =>
+    over({ ...noon(), levels: noon().levels.map(one => ({ ...one, ...blow(0, speed) })) });
+  it.each<readonly [string, RouteAir, RouteAir, string, string]>([
+    ['height to climb in', room(500), room(499), 'ok', 'care low-top'],
+    ['hardly any height', room(150), room(149), 'care low-top', 'no low-top'],
+    ['climbs that hardly carry', climb(0.5), climb(0.49), 'ok', 'care no-lift'],
+    ['climbs that do not carry', climb(0.25), climb(0.24), 'care no-lift', 'no no-lift'],
+    ['wind over the limit for launch', wind(32.9), wind(33.1), 'care headwind', 'care wind'],
+    ['wind over the limit for gusts', wind(35.9), wind(36.1), 'care wind', 'no wind']
+  ])('%s', (_name, before, after, still, then) => {
+    expect([say(before), say(after)]).toEqual([still, then]);
+  });
+  it('cloud as low as where wings turn back to lift', () => {
+    const under = (base: number): string =>
+      say(over(noon({ speed: 0, lift: { ...lift(GROUND + base, 2).lift, base: GROUND + base, clouds: 'cumulus' } })));
+    expect([under(225), under(224)]).toEqual(['care low-top', 'no cloud']);
+  });
+  it('wind against the line', () => {
+    const [x, y] = KREUZJOCH;
+    const against = (speed: number): string | null =>
+      flyRoute([[x, y + 60], KREUZJOCH], 11, options, () => wind(speed)).reason;
+    expect([against(12.9), against(13.1)]).toEqual([null, 'headwind']);
+  });
+  it('airspace that leaves too little height to work in', () => {
+    const [low, high] = [GROUND + 200, 2900 - 100];
+    const left = (metres: number): string =>
+      say(over(lift(2900, 2)), {
+        zones: [zoneOn(square(NEDER, 20), { floor: sea(low + metres), ceiling: sea(high) })]
+      });
+    expect([left(320), left(319)]).toEqual(['ok', 'care airspace']);
+  });
+});
+
+describe('how a route is flown', () => {
+  const [x, y] = KREUZJOCH;
+  const WAYS: Readonly<Record<string, Pos>> = {
+    east: [x + 60, y],
+    west: [x - 60, y],
+    north: [x, y - 60],
+    south: [x, y + 60]
+  };
+  const oneWay = (to: Pos, air: RouteAir = FINE) => flyRoute([KREUZJOCH, to], 11, options, () => air);
+  it('has the wind in the back where it blows to', () => {
+    /* 20 km/h from the south-west: to the north and to the east */
+    const windy = over(noon({ from: 225, speed: 20 }));
+    const push = (way: string): number => oneWay(WAYS[way]!, windy).stretches[0]!.push;
+    const share = kmh(20) * Math.SQRT1_2;
+    expect(push('east')).toBeCloseTo(share, 3);
+    expect(push('north')).toBeCloseTo(share, 3);
+    expect(push('west')).toBeCloseTo(-share, 3);
+    expect(push('south')).toBeCloseTo(-share, 3);
+  });
+  it('reads that wind where wings fly: under the top of the lift, and well over the ground', () => {
+    const hour = noon();
+    const levels = hour.levels.map(level => ({ ...level, ...blow(225, level.z / 100) }));
+    const at = (top: number): number => {
+      const [stretch] = oneWay(WAYS['east']!, over({ ...hour, levels, lift: { ...hour.lift, top } })).stretches;
+      return Math.hypot(...stretch!.wind!);
+    };
+    expect(at(2500)).toBeCloseTo(windAt({ ...hour, levels }, 2500 - 350)!.speed, 6);
+    expect(at(GROUND + 300)).toBeCloseTo(windAt({ ...hour, levels }, GROUND + 250)!.speed, 6);
+  });
+  it('covers the whole line in even pieces, one after the other', () => {
+    const { stretches, metres } = oneWay(WAYS['east']!);
+    expect(stretches[0]!.from).toEqual(KREUZJOCH);
+    expect(stretches.at(-1)!.to[0]).toBeCloseTo(x + 60, 6);
+    for (const [i, next] of stretches.slice(1).entries()) {
+      const before = stretches[i]!;
+      expect(next.from[0]).toBeCloseTo(before.to[0], 6);
+      expect(next.metres).toBeCloseTo(((i + 1) * metres) / stretches.length, 3);
+      expect(next.t).toBeGreaterThan(before.t);
+      expect((before.from[0] + before.to[0]) / 2).toBeCloseTo(before.middle[0], 6);
+    }
+    /* none longer than what one hour of weather stands for */
+    expect(metres / stretches.length).toBeLessThanOrEqual(900);
+  });
+  it('loses time in weak climbs, and gains a little in strong ones', () => {
+    const minutes = (climb: number): number => oneWay(WAYS['east']!, over(lift(2800, climb))).minutes;
+    expect(minutes(1) / minutes(2.25)).toBeCloseTo(1 / 0.75, 3);
+    expect(minutes(2.25) / minutes(3)).toBeCloseTo(1.15, 3);
+    expect(minutes(5)).toBeCloseTo(minutes(3), 6);
+  });
+  it('needs no lift for the glide in to the landing', () => {
+    const { stretches } = oneWay(WAYS['east']!);
+    const without = (last: number) =>
+      flyRoute([KREUZJOCH, WAYS['east']!], 11, options, ([at]) =>
+        at > stretches.at(-last)!.from[0] ? over(lift(null, 0)) : FINE
+      );
+    expect([without(2).verdict, without(3).verdict]).toEqual(['ok', 'no']);
   });
 });
 

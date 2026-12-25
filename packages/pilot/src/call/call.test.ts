@@ -3,7 +3,7 @@ import type { Hour, Risks } from '@av/sky';
 import { CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
-import { longest, REASONS } from './index.ts';
+import { isFlyable, longest, RANK, REASONS, warns, type Verdict } from './index.ts';
 
 describe('the call', () => {
   it('is yes on a quiet noon', () => {
@@ -97,11 +97,20 @@ it('ends the day with the light at the place', () => {
   const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).dark;
   expect([evening(17), evening(19)]).toEqual([false, true]);
 });
-it('finds the longest run of hours', () => {
+it('finds the longest run of hours, the first of two', () => {
   const verdicts = { o: 'ok', c: 'care', n: 'no' } as const;
-  const day = [...'nnoocoooon'].map(
-    (letter, i) => [6 + i, { verdict: verdicts[letter as keyof typeof verdicts] }] as const
-  );
-  expect(longest(day, 'ok')).toEqual([11, 14]);
-  expect(longest(day, 'unknown')).toBeNull();
+  const longestOf = (letters: string, of: Verdict = 'ok') =>
+    longest(
+      [...letters].map((letter, i) => [6 + i, { verdict: verdicts[letter as keyof typeof verdicts] }] as const),
+      of
+    );
+  expect(longestOf('nnoocoooon')).toEqual([11, 14]);
+  expect(longestOf('ooonoocoo')).toEqual([6, 8]);
+  expect(longestOf('nnooco', 'unknown')).toBeNull();
+});
+it('counts the hours somebody can fly, and knows what is worse', () => {
+  const verdicts = ['ok', 'care', 'no', 'unknown'] as const;
+  expect(verdicts.filter(isFlyable)).toEqual(['ok', 'care']);
+  expect(verdicts.filter(warns)).toEqual(['care', 'no']);
+  expect(verdicts.toSorted((a, b) => RANK[a] - RANK[b])).toEqual(verdicts);
 });
