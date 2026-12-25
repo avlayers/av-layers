@@ -1,4 +1,4 @@
-/** The app on an invented week in a real region: no server, no tiles. For screenshots, tests in a browser and the offline demo. Never part of the live app. */
+/** The app with the sample week, without a server. For the demo, screenshots and tests in a browser. The deployed app does not contain it. */
 import { createSheet } from '@av/map';
 import { xy } from '@av/pilot';
 import {
@@ -41,7 +41,7 @@ async function loadSample(): Promise<SampleAssets> {
   const [grey, map, valleys] = await Promise.all([greyOf(groundUrl), json(mapUrl), json(valleyUrl)]);
   return { heights: heightsFrom(grey), map: map as SampleMap, valleys: valleys as SampleValleys };
 }
-/** Runs the app on the sample. Scripts that drive it find what they need under `windmark`. @public (demo.html) */
+/** Starts the app with the sample. Scripts control it through the global `windmark`. @public (demo.html) */
 export async function startDemo(root: HTMLElement, options: Omit<SampleOptions, 'assets'> = {}): Promise<SampleFeed> {
   const assets = await loadSample();
   const feed = createSampleFeed({ assets, ...options });

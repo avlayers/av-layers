@@ -1,4 +1,4 @@
-/** Where things are in the picture of one hour. The day view starts from it when it opens. */
+/** Positions in the picture of one hour. The day view starts from it when it opens. */
 import { valleyOf, type Place } from '../../hour.ts';
 import type { Air } from '../../read/index.ts';
 import { heightOn, type Pt } from '../../shapes/index.ts';

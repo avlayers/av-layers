@@ -34,7 +34,7 @@ import { FINE, WIDE, World } from './world.ts';
 interface ReliefHost {
   subject(): Subject;
   scene(world: World): ReliefScene;
-  /** Heights of a box, about `cell` metres apart. The host asks for a new frame when they arrive. */
+  /** Heights of a box, about `cell` metres apart. The host requests a new frame when they arrive. */
   relief(box: Box, cell: number): Relief | 'coming' | 'lost';
   /** The ground could not be loaded: there is no picture. */
   failed(): void;

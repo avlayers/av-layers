@@ -45,7 +45,7 @@ export function createReach(api: Pick<ApiClient, 'sample'>, requests: RequestCac
   return {
     has,
     leaveOut,
-    /** Asks the server about an unknown cell. Until it answers, the cell counts as included. */
+    /** Requests an unknown cell from the server. Until the answer arrives, the cell counts as included. */
     hasForSure(run: LiveRun, place: LatLon): boolean {
       if (!has(run, place)) return false;
       const answer = requests.read('reach', keyOf(run, place)!, signal => load(run, place, signal), { max: MAX });

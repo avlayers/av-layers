@@ -28,7 +28,7 @@ export const inversionsOf = (levels: readonly Level[], ground: number, ceiling: 
     return [{ ...band, gain, strength, onGround: band.lo - ground < ON_GROUND }];
   });
 
-/** Air with this lapse rate mixes by itself, °C per km. */
+/** Air with this lapse rate mixes without wind, °C per km. */
 const DRY_LAPSE = -9.8;
 /** Waves start this far above the mixed air, m. */
 const OVER_MIXED = 20;

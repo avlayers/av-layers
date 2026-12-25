@@ -59,7 +59,7 @@ define({
     if (launch) openSpot(launch);
     else requestPlace(latLon(at));
   },
-  /** A wind station opens its launch, or else the place it stands at. */
+  /** A wind station opens its launch, or else its place. */
   station(id) {
     const seen = (valueOf(feed().stations(viewBox())) ?? []).find(({ station }) => station.id === id);
     if (!seen) return;

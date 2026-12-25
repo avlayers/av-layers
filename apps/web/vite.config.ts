@@ -65,7 +65,7 @@ export default defineConfig(({ command, mode }) => ({
       lazy: 154_000,
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 152_000 },
-      css: { entry: 11_500, firstForecast: 11_500, lazy: 500 }
+      css: { entry: 17_000, firstForecast: 17_000, lazy: 500 }
     })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],

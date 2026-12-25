@@ -1,4 +1,4 @@
-/* A rule of a later layer wins, whatever its selector. */
+/* A rule in a later layer wins over any selector in an earlier one. */
 @layer tokens, base, drawing, ui, app;
 @import '@av/tokens/tokens.css';
 @import './base.css';

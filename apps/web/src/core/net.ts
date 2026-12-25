@@ -1,4 +1,4 @@
-/** The network connection, as far as the browser tells. */
+/** The network connection, where the browser reports it. */
 interface Connection {
   readonly type?: string;
   readonly saveData?: boolean;

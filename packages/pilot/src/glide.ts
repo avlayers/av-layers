@@ -239,7 +239,7 @@ const GROUND_ERROR = 8;
 /** Distance from the goal at which low heights are normal, and at which contact is a landing, m. */
 const FINAL_GLIDE = 500;
 const LANDING = 60;
-/** Share of the least height that is enough on a path of the search, which knows the cells but not the ground between them. */
+/** Share of the least height that is enough on a path of the search, which has only the heights of the cells. */
 const PATH_SHARE = 0.5;
 /** Checks the steps of a path. */
 function obstaclesOn(steps: readonly Step[], goal: Corner, isFound: boolean): Obstacles {

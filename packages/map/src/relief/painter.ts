@@ -319,7 +319,7 @@ export class Painter {
     cloud.free();
   }
 }
-/** A cloud that faces the camera and stands on its base. */
+/** A cloud that faces the camera, with its base at its place. */
 function cornersOf({ kind, wide }: Puff, [x, y, z]: Vec3, right: Vec3, alpha: number): number[] {
   const [left, foot, end, top] = SPRITES[kind]!;
   const half = wide * 0.62;

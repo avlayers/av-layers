@@ -1,4 +1,4 @@
-/** The ground and what stands on it: fog, smoke, flag, windsock and launch. */
+/** The ground, fog, smoke, flag, windsock and launch. */
 import { clamp, f, KMH, seededRandom } from '../math.ts';
 import { circle, gradient, path, placed, type Data } from '../svg.ts';
 import type { Pt } from './line.ts';

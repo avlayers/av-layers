@@ -51,7 +51,7 @@ let nextAt = 0;
 const AGAIN_MS = 60_000;
 const sourcesOf = ({ sources: all = [], attribution = '' }: Meta): readonly Source[] =>
   all.length ? all : [{ attribution }];
-/** Asks the tile server once, and again after a minute if it did not answer. */
+/** Requests the metadata once, and again after a minute if that failed. */
 async function askSources(): Promise<void> {
   if (TILES === undefined || Date.now() < nextAt) return;
   nextAt = Infinity;

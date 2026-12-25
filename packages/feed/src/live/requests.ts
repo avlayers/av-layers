@@ -54,7 +54,7 @@ const FRAME_MS = 16;
 const MAX = 40;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
-/** After this number of failed requests in a row the app is offline, whatever the browser says. */
+/** The app counts as offline after this number of failed requests in a row. */
 const MAX_LOST = 3;
 
 /** A programming error, as opposed to a failed request. */
@@ -87,7 +87,7 @@ export class RequestCache {
     this.clock = clock;
   }
 
-  /** False without a connection: the browser says so, or all requests fail. */
+  /** False while the browser reports no connection, or while all requests fail. */
   get online(): boolean {
     return (typeof navigator === 'undefined' || navigator.onLine !== false) && this.lostInARow < MAX_LOST;
   }
@@ -243,7 +243,7 @@ export class RequestCache {
   private isNeeded(entry: Entry): boolean {
     return this.pinned.has(entry) || this.isVisible(entry);
   }
-  /** Cancels requests that nobody reads, and removes the oldest answers. */
+  /** Cancels requests without a reader, and removes the oldest answers. */
   private trim(entries: Kind['entries'], max: number): void {
     for (const [key, entry] of [...entries])
       if (!this.isNeeded(entry) && (entry.running || entries.size > max)) this.remove(entries, key);

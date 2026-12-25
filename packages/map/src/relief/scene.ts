@@ -64,7 +64,7 @@ export interface ReliefScene {
   /** The camera on launch, or null for the view from outside. */
   readonly launchView: { readonly at: Pos; readonly z: number } | null;
   paint(box: Box, size: number): TexImageSource;
-  /** Flat shapes, hidden by the land or drawn over it. `moves` asks for another frame. */
+  /** Flat shapes, hidden by the land or drawn over it. `moves` requests another frame. */
   build(context: FrameContext): { readonly flat: Corners; readonly free: Corners; readonly moves: boolean };
   drawLabels(context: FrameContext): void;
 }

@@ -21,7 +21,7 @@ const ESCAPES = [
 ] as const;
 export const escapeText = (text: string): string =>
   /[&<>"]/.test(text) ? ESCAPES.reduce((safe, [sign, name]) => safe.replaceAll(sign, name), text) : text;
-/** The text an escaped one stands for. */
+/** The original of an escaped text. */
 export const plainText = (safe: string): string =>
   ESCAPES.reduceRight((text, [sign, name]) => text.replaceAll(name, sign), safe);
 
@@ -119,15 +119,15 @@ export function gradient(id: string, stops: readonly Stop[], line?: Line): strin
   return `<defs><linearGradient id="${id}"${units} x1="${f(x1)}" x2="${f(x2)}" y1="${f(y1)}" y2="${f(y2)}">${colours.join('')}</linearGradient></defs>`;
 }
 
-/** Slanted lines in the area that names them as its `fill`. */
+/** A pattern of slanted lines. An element uses it with its id as `fill`. */
 export function hatching(id: string, gap: number, turn: number, data: Data = {}): string {
   const line = path('hatch', `M0 0V${gap}`, data);
   return `<defs><pattern id="${id}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(${turn})">${line}</pattern></defs>`;
 }
-/** Blurs whatever names it as its `filter`, by px across and down. */
+/** A blur by px across and down. An element uses it with its id as `filter`. */
 export const blur = (id: string, x: number, y: number): string =>
   `<defs><filter id="${id}" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${f(x)} ${f(y)}"/></filter></defs>`;
-/** A shape that cuts off whatever names it as its `clip`. */
+/** A clip shape. An element uses it with its id as `clip`. */
 export const clipShape = (id: string, shape: string): string => `<defs><clipPath id="${id}">${shape}</clipPath></defs>`;
 
 interface Sheet extends Box {

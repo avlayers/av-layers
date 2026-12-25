@@ -31,9 +31,9 @@ function nearest(): Spot | null {
     near = minBy(valueOf(feed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   return near;
 }
-/** The launch that stands for the view: in the wide layout the open one, else the nearest to the centre of the map. */
+/** The launch whose hours are those of the view: in the wide layout the open one, else the nearest to the centre of the map. */
 const mainLaunch = (): Spot | null => (isWide() ? S.site : nearest());
-/** The bars of all launches in view, or of the main one if the feed cannot serve all. */
+/** The bars of all launches in view, or of one of them if the feed cannot serve all. */
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   const all = regionBars(day, choice);
   if (all.state !== 'blank') return all;

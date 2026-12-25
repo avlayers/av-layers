@@ -51,7 +51,7 @@ function regionBar(all: readonly LaunchBar[]): Bar {
   const reason = verdict === 'ok' ? null : mainReason(launches);
   return {
     verdict,
-    /* a launch out of limits is never soft, and says nothing about the others */
+    /* a launch out of limits is never soft, so it does not count here */
     soft: verdict !== 'no' && launches.every(({ bar }) => bar.soft || bar.verdict === 'no'),
     height: verdict === 'no' ? 0 : clamp(lift('ok') + 0.5 * lift('care'), 0.16, 1),
     sky: regionSky(share),

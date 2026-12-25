@@ -32,7 +32,7 @@ function outline({ spot, scale: { lo, flat }, y }: Paper): readonly Ground[] {
   return [
     ...front.map(([metres, z]) => ({ metres, z, inGutter: [GUTTER + (metres / deep) * GUTTER, y(z)] as const })),
     ...back.slice(1).map(([metres, z], i) => {
-      /* behind the launch it always falls to the floor, whatever the real ground does */
+      /* behind the launch the drawn ground always falls to the floor */
       const share = (i + 1) / (back.length - 1);
       const height = mix(spot.alt + 30 * Math.sin(share * 9), lo, smoothstep(0.1, 1, share));
       return { metres, z, inGutter: [GUTTER + share * BEHIND, y(height)] as const };

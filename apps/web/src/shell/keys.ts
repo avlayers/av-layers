@@ -57,7 +57,7 @@ define({
     S.page ??= 'sky';
   },
   zoom: steps => mapStage()?.zoom(ZOOM ** Number(steps)),
-  /** Closes whatever is on top. */
+  /** Closes the topmost part. */
   back() {
     if (S.naming) return act('named');
     if (S.full) return act('shut');

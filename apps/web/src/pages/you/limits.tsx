@@ -1,4 +1,4 @@
-/** The limits: a pilot type, and each value on its own. */
+/** The limits: a pilot type, and each value. */
 import { LIMIT_RANGES, PILOT_IDS, PILOTS, type Limits } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
