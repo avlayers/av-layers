@@ -1,5 +1,6 @@
 /** Which frames of a run stand for a moment. */
 import type { PinnedBuild } from '@av/client';
+import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 
 interface Frame {
@@ -9,12 +10,18 @@ interface Frame {
   /** There are maps of it. */
   readonly shown: boolean;
 }
-/** One frame for both while a run goes hour by hour. */
-export interface Moment {
+/** What is known for the two frames around a moment. Mostly they are the same one. */
+export interface Pair<T> {
   /** The air as it is: the nearest frame, the later one of two that are equally far. */
-  readonly now: Frame;
+  readonly now: T;
   /** What falls and gusts in the time up to a frame: the first one that is not before the moment. */
-  readonly next: Frame;
+  readonly next: T;
+}
+export type Moment = Pair<Frame>;
+/** The one of the two that a layer is read from. */
+export function sideOf<T>(layer: LayerId, { now, next }: Pair<T>, { manifest }: PinnedBuild): T {
+  const support = manifest.descriptors.layers[layer]?.timeSupport;
+  return support === 'interval-mean' || support === 'interval-maximum' ? next : now;
 }
 /** The longest step of a forecast. In a longer gap nothing is known, ms. */
 const LONGEST_MS = 6 * 3_600_000;

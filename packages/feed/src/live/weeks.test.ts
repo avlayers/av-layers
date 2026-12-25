@@ -8,7 +8,8 @@ import { blank, valueOf } from '../reading.ts';
 import { airAlong } from './along.ts';
 import { Asks } from './asks.ts';
 import { momentIn } from './frames.ts';
-import { createRuns, runFrom } from './runs.ts';
+import { createRuns } from './runs/index.ts';
+import { runFrom } from './runs/run.ts';
 import { createSeries } from './series.ts';
 import { createWeeks } from './weeks.ts';
 
@@ -21,7 +22,7 @@ const BEST: Choice = { model: null };
 function weeksOver(api: ApiClient, clockOf = () => VIENNA, now = () => NOW) {
   const asks = new Asks();
   const runs = createRuns(api, asks, now);
-  const series = createSeries(api, asks);
+  const series = createSeries(api, asks, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
   const along = (line: readonly Pos[], choice = BEST) => airAlong(weeks, runs, line, choice);
   return { asks, runs, series, weeks, along };
@@ -191,7 +192,10 @@ function slowServer(builds: PinnedBuild[]) {
       });
     });
   const api = {
-    catalog: async () => [{ ...modelRow('gfs', 25_000), latestBuildId: newest().manifest.buildId }],
+    catalog: async () => {
+      const { buildId, cycle } = newest().manifest;
+      return [{ ...modelRow('gfs', 25_000), latestBuildId: buildId, cycle }];
+    },
     latest: async () => newest(),
     isWithdrawn: () => false,
     pointSeries: (build: PinnedBuild) => ({

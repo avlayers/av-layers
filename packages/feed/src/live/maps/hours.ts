@@ -12,16 +12,18 @@ import {
   PRECIP_STORM_MASK,
   PRECIP_STORM_SHIFT
 } from '@av/contracts/wind-data';
-import type { Box, LatLon } from '@av/pilot';
+import type { Box } from '@av/pilot';
 import { RULES, type Hour, type Level, type Storm } from '@av/sky';
-import type { Choice, Standing } from '../../feed.ts';
+import type { Standing } from '../../feed.ts';
 import { blank, lackOf, mapReading, type Blank, type Reading } from '../../reading.ts';
-import { climbOf } from '../air.ts';
+import { usable } from '../air.ts';
+import { fineGrid, nativeGrid } from '../cells.ts';
 import { createOnce } from '../once.ts';
-import type { RisksAt, Risky } from '../risks.ts';
+import { viewOf } from '../view.ts';
+import type { Checked, Checks } from './checks.ts';
 import type { Door, Look, Shot } from './door.ts';
 import type { Hold } from './hold.ts';
-import { bits, changed, fineGrid, liftTops, nativeGrid, NOTHING, numbers, type Reader } from './tiles.ts';
+import { bits, changed, liftTops, noneIn, NOTHING, numbers, type Reader } from './tiles.ts';
 import { windReader, type WindReader } from './winds.ts';
 
 /** The hour at any place of a view: null outside the forecast, undefined while part of it is on its way. */
@@ -66,8 +68,11 @@ export interface Readers {
   readonly storm: Reader;
   readonly cover: Reader;
   readonly lowCover: Reader;
-  readonly climb: Reader;
+  /** Of the thermals, m/s. */
+  readonly velocity: Reader;
   readonly top: Reader;
+  /** The model says that nothing carries. */
+  readonly isNone: (lat: number, lon: number) => boolean;
   readonly base: Reader;
   /** The kind of cumulus, as the server numbers them. */
   readonly tier: Reader;
@@ -80,7 +85,7 @@ function cloudsOf(tier: number | null): Hour['lift']['clouds'] {
 /** @internal */
 export function hourAt(
   read: Readers,
-  { at, hour }: Pick<Shot, 'at' | 'hour'>,
+  { at, hour }: Pick<Hour, 'at' | 'hour'>,
   { lat, lon, alt, flat }: Standing
 ): Hour | null {
   const land = read.ground(lat, lon);
@@ -98,9 +103,15 @@ export function hourAt(
   if (under) levels.unshift({ ...low!, z: standing, u: under.wind[0], v: under.wind[1] });
   const top = read.top(lat, lon);
   const lcl = read.base(lat, lon);
-  const base = lcl !== null && lcl > ground ? lcl : null;
+  const base = lcl === null ? null : Math.max(lcl, ground);
   const clouds = cloudsOf(read.tier(lat, lon));
-  const capped = top !== null && base !== null && clouds !== null && clouds !== 'none';
+  const lift = usable({
+    velocity: read.velocity(lat, lon),
+    top,
+    depth: top === null ? null : top - land,
+    isNone: read.isNone(lat, lon),
+    base: clouds === null || clouds === 'none' ? null : base
+  });
   const lowCover = read.lowCover(lat, lon);
   /* the tiles say how much low cloud there is, not where: more of it than cumulus make may hang around a launch */
   const isHidden = base !== null && (lowCover ?? 0) > RULES.coverBroken;
@@ -122,10 +133,14 @@ export function hourAt(
     sight: null,
     cover: { all: read.cover(lat, lon), low: lowCover, mid: null, high: null },
     bands: { low: ground + 2000, mid: ground + 6000 },
-    lift: { top: capped ? Math.min(top, base) : top, climb: read.climb(lat, lon), base, cloudTop: null, clouds },
+    lift: { ...lift, base, cloudTop: null, clouds },
     levels
   };
 }
+
+/** What the tiles do not hold comes from the checks; nothing where nobody checked. */
+const withChecks = (hour: Hour, checked: Checked | null): Hour =>
+  checked ? { ...hour, risks: checked.risks, sight: checked.sight, cover: { ...hour.cover, mid: checked.mid } } : hour;
 
 /** The tiles of a view as they were loaded, and the view's own key. */
 interface Loaded {
@@ -138,7 +153,7 @@ async function loadReaders(door: Door, look: Look, signal: AbortSignal, hold: Ho
   const [native, fine] = [nativeGrid(build)!, fineGrid(build)!];
   const source = door.wind(hold);
   const loadWinds = async (): Promise<boolean> => {
-    const request = { build, frame: shot.frame, bounds: view.bounds, height: 'surface' as const, signal };
+    const request = { build, frame: shot.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
     if ((await source.load(request)) !== 'ready') return false;
     await Promise.all([source.loadHeights(STACK, signal), source.warmTerrain(signal)]);
     return true;
@@ -169,60 +184,64 @@ async function loadReaders(door: Door, look: Look, signal: AbortSignal, hold: Ho
       storm: rain ? bits(rain, native, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) : NOTHING,
       cover: share(cover),
       lowCover: share(lowCover),
-      climb: changed(read(thermal), climbOf),
+      velocity: read(thermal),
       top: tops ? liftTops(tops, fine) : NOTHING,
+      isNone: tops ? noneIn(tops, tops.mslFlags, fine) : () => false,
       base: read(cloud),
       tier: cloud ? bits(cloud, native, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT) : NOTHING
     }
   };
 }
 
-export function createHours(door: Door, risks: Risky) {
+/** What is asked: the hour at `places` of a box, out of one run. */
+interface HoursQuestion {
+  readonly box: Box;
+  readonly shot: Shot;
+  readonly places: readonly Standing[];
+  /** Out of the finest tiles, however wide the box is. */
+  readonly isFine: boolean;
+  /** Asks the same once more: under a newer run it is another question. */
+  readonly again: () => unknown;
+}
+export function createHours(door: Door, checks: Checks) {
   /* the same hour for the same tiles and checks, so a mark keeps its judgement between two draws */
   const once = createOnce();
-  const readerOf = ({ read }: Loaded, shot: Shot, risksAt: RisksAt['of']): HourAt => {
+  const readerOf = ({ read }: Loaded, of: ReturnType<Checks>['of']) => {
     const made = new Map<string, Hour | null | undefined>();
-    const make = (place: Standing): Hour | null | undefined => {
-      const hour = hourAt(read, shot, place);
+    const make = (place: Standing, ms: number): Hour | null | undefined => {
+      const hour = hourAt(read, { at: ms, hour: door.hourOf(place, ms) }, place);
       if (!hour) return null;
-      const own = risksAt(place);
-      return own === undefined ? undefined : { ...hour, risks: own };
+      const checked = of(place);
+      return checked === undefined ? undefined : withChecks(hour, checked);
     };
-    return place => {
-      const key = `${place.lat},${place.lon},${place.alt},${place.flat}`;
-      if (!made.has(key)) made.set(key, make(place));
+    return (place: Standing, ms: number): Hour | null | undefined => {
+      const key = `${ms},${place.lat},${place.lon},${place.alt},${place.flat}`;
+      if (!made.has(key)) made.set(key, make(place, ms));
       return made.get(key);
     };
   };
-  /** `whose` place decides which run is read, and asks for the finest tiles. */
-  const hoursIn = (
-    box: Box,
-    ms: number,
-    choice: Choice,
-    places: readonly Standing[],
-    whose?: LatLon
-  ): Reading<HourAt> => {
-    const seen = door.look(box, ms, choice, whose);
-    if (seen.state !== 'ready') return seen;
-    const { shot, view } = seen.value;
+  return ({ box, shot, places, isFine, again }: HoursQuestion): Reading<HourAt> => {
     const { build } = shot.run;
     if (!nativeGrid(build) || !fineGrid(build)) return blank('failed');
-    const look = { shot, view: whose ? { ...view, metresPerPixel: 1 } : view };
-    const checks = risks(build, shot.frame, places);
+    const view = viewOf(box);
+    const look = { shot, view: isFine ? { ...view, metresPerPixel: 1 } : view };
+    const { of, since } = checks(shot, places);
     const answer = door.ask<Loaded>({
       kind: 'hours',
-      about: `${shot.name}|${whose !== undefined}`,
+      about: `${shot.name}|${isFine}`,
       view,
       load: (signal, hold) => loadReaders(door, look, signal, hold),
       most: 10,
-      again: () => hoursIn(box, ms, choice, places, whose)
+      again
     });
     /* what lies outside of a view that stands in for this one */
     const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;
     return mapReading(answer, loaded => {
-      const at = once(loaded, checks.since, () => readerOf(loaded, shot, checks.of));
-      return loaded.key === view.key ? at : place => at(place) ?? beyond;
+      const at = once(loaded, since, () => readerOf(loaded, of));
+      return place => {
+        const hour = at(place, shot.at);
+        return hour === null && loaded.key !== view.key ? beyond : hour;
+      };
     });
   };
-  return hoursIn;
 }

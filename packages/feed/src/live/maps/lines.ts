@@ -5,9 +5,10 @@ import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopM
 import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
+import { geometryOf, nativeGrid } from '../cells.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { Door, Look } from './door.ts';
-import { fieldValue, geometryOf, nativeGrid } from './tiles.ts';
+import { fieldValue } from './tiles.ts';
 
 /** Pressure is asked for at this many points each way; a smooth field needs no more. */
 const POINTS = 8;
@@ -23,7 +24,12 @@ async function pressures(door: Door, { shot }: Look, at: (dot: Dot) => Pos, sign
     const { lat, lon } = latLon(at([n % POINTS, Math.floor(n / POINTS)]));
     return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
   });
-  const answer = await door.api.samples(shot.run.build, { points, frames: [shot.frame], layers: [PRESSURE], signal });
+  const answer = await door.api.samples(shot.run.build, {
+    points,
+    frames: [shot.moment.now.id],
+    layers: [PRESSURE],
+    signal
+  });
   const v = answer.points.map(({ sample }) => {
     const cell = sample.frames[0]?.layers[PRESSURE];
     return cell?.status === 'valid' ? (cell.value ?? NaN) : NaN;

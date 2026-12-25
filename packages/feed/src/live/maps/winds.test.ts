@@ -17,15 +17,14 @@ const [X, Y] = [195_400, 129_400];
 const CHOICE = { model: null };
 
 describe('the wind on the map', () => {
-  /* grows by a metre a second every 100 m, and turns to the north on the way */
-  const { door } = doorTo({
-    wind(height, datum) {
-      if (height === 'lift') return [9, 9];
-      if (height === 'surface') return [1, 0];
-      return datum === 'msl' ? [height / 1000, 0] : [height / 100, -height / 200];
-    }
-  });
+  /** Grows by a metre a second every 100 m, and turns to the north on the way. */
+  const slanted = (height: number | 'surface' | 'lift', datum: string): Wind => {
+    if (height === 'lift') return [9, 9];
+    if (height === 'surface') return [1, 0];
+    return datum === 'msl' ? [height / 1000, 0] : [height / 100, -height / 200];
+  };
   const at = async (height: WindHeight): Promise<Wind | null | undefined> => {
+    const { door } = doorTo({ wind: slanted });
     const answer = await answerOf(() => windAtHeight(door, height, 0, BOX, CHOICE));
     return valueOf(answer)?.at(X, Y);
   };

@@ -1,10 +1,12 @@
 /** A served hour becomes an `Hour` of @av/sky. The only place that knows what the forecast server calls things. Pure: same frame in, same hour out. */
-import { assessHour, pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
+import { pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, type LayerId } from '@av/contracts/layers';
+import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import type { Hour, Level } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
-import { risksOf } from './risks.ts';
+import { sideOf, type Pair } from './frames.ts';
+import { checksIn } from './risks.ts';
 
 /** Best updraft of the Lenschow profile for each m/s of thermal velocity. */
 const BEST = 4 * Math.cbrt(0.3125) * 0.75;
@@ -39,11 +41,7 @@ const least = (...values: readonly (number | null)[]): number | null => {
 };
 const share = (percent: number | null): number | null => (percent === null ? null : clamp(percent / 100));
 
-/** The two frames that stand for a moment (frames.ts); mostly they are the same one. */
-export interface Frames {
-  readonly now: PointFrame;
-  readonly next: PointFrame;
-}
+export type Frames = Pair<PointFrame>;
 interface When {
   /** Epoch ms, and the hour of the day there. */
   readonly at: number;
@@ -52,28 +50,46 @@ interface When {
   readonly rough: boolean;
 }
 type ReadLayer = (layer: LayerId) => number | null;
-/** Rain and gusts that stand for the time up to a frame come from the next one, everything else from the nearest. */
 const readerOf =
-  ({ now, next }: Frames, { manifest }: PinnedBuild): ReadLayer =>
+  (frames: Frames, build: PinnedBuild): ReadLayer =>
   layer => {
-    const support = manifest.descriptors.layers[layer]?.timeSupport;
-    const { layers } = support === 'interval-mean' || support === 'interval-maximum' ? next : now;
-    const cell = layers[layer];
+    const cell = sideOf(layer, frames, build).layers[layer];
     return cell?.status === 'valid' ? cell.value : null;
   };
 
-/** The top a glider can use: the map's own number, or the same sum worked out here where the map has no say. */
-function usableTop(frame: PointFrame, build: PinnedBuild, terrainM: number, read: ReadLayer): number | null {
-  const { mslM, msl } = pointMapLift(frame, build);
-  if (mslM !== null) return mslM;
-  if (msl?.status && msl.status !== 'unavailable') return null;
+/** How thermals are served. */
+interface Thermals {
+  /** m/s; null where nobody knows. */
+  readonly velocity: number | null;
+  /** Where a glider stops climbing in clear air, m above the sea and above the ground. */
+  readonly top: number | null;
+  readonly depth: number | null;
+  /** The model says that nothing carries. */
+  readonly isNone: boolean;
+  /** Base of the clouds on them, m above the sea; null without clouds. */
+  readonly base: number | null;
+}
+/** What a glider has of them: they end for it at the base of their own cloud. */
+export function usable({ velocity, top, depth, isNone, base }: Thermals): Pick<Hour['lift'], 'top' | 'climb'> {
+  if (isNone) return { top: null, climb: 0 };
+  return {
+    top: top === null || base === null ? top : Math.min(top, base),
+    climb: velocity === null ? null : (cappedPeakNetClimbMps(velocity, top, depth, base) ?? 0)
+  };
+}
+/** Thermals in clear air: the map's own top, or the same sum worked out here where the map has no say. */
+function thermalsIn(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Omit<Thermals, 'base'> {
+  const { msl, mslM, aglM } = pointMapLift(frame, build);
+  const velocity = read('thermal-velocity');
   const air = {
-    terrainM,
+    terrainM: ground,
     thermalTopM: read('thermal-top-msl'),
-    thermalVelocityMps: read('thermal-velocity'),
+    thermalVelocityMps: velocity,
     effectiveCloudLimitM: frame.derived?.effectiveCloudLimitM ?? null
   };
-  return usableLiftTopM(air, SINK_RATE_MPS, true);
+  const top = mslM ?? usableLiftTopM(air, SINK_RATE_MPS, true);
+  const depth = aglM ?? (top === null ? null : top - ground);
+  return { velocity, top, depth, isNone: msl?.status === 'no-usable-lift' };
 }
 /** Where thermals condense: the lowest of what the server works out. */
 function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
@@ -82,22 +98,24 @@ function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
 }
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
 /** Thermals and the clouds on them. */
-function liftFrom(frame: PointFrame, ground: number, top: number | null, read: ReadLayer): Hour['lift'] {
+function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
   const { overdeveloped, cloudCapped, cuPotentialM } = frame.derived ?? NO_CLOUDS;
-  const velocity = read('thermal-velocity');
+  const thermals = thermalsIn(frame, build, ground, read);
+  const { velocity, top } = thermals;
   const lcl = condensation(frame, read);
-  const base = lcl !== null && lcl > ground ? lcl : null;
-  if (velocity === null) return { top, climb: null, base, cloudTop: null, clouds: null };
-  const climb = climbOf(velocity);
+  /* on the ground a cloud is fog */
+  const base = lcl === null ? null : Math.max(lcl, ground);
   const mixed = read('thermal-top-msl');
   const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
-  const isCloudy = overdeveloped || cloudCapped || reach >= (lcl ?? 0) - ALMOST_M;
-  if (lcl === null || velocity <= 0 || !isCloudy) return { top, climb, base, cloudTop: null, clouds: 'none' };
+  const isCloudy = overdeveloped || cloudCapped || (base !== null && reach >= base - ALMOST_M);
+  if (base === null || !velocity || !isCloudy) {
+    const clouds = velocity === null ? null : 'none';
+    return { ...usable({ ...thermals, base: null }), base, cloudTop: null, clouds };
+  }
   return {
-    top: top === null || base === null ? top : Math.min(top, base),
-    climb,
+    ...usable({ ...thermals, base }),
     base,
-    cloudTop: Math.max(mixed ?? lcl, lcl + Math.max(0, cuPotentialM ?? 0)),
+    cloudTop: Math.max(mixed ?? base, base + Math.max(0, cuPotentialM ?? 0)),
     clouds: overdeveloped ? 'spread' : 'cumulus'
   };
 }
@@ -121,22 +139,14 @@ export function capeFactor({ manifest }: PinnedBuild): number {
   return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
 }
 
-/** Storms and showers stand for the time up to the next frame; strong wind, low cloud and what may grow for the nearest one. */
-function checksIn({ now, next }: Frames, build: PinnedBuild): Pick<Hour, 'storm' | 'risks'> {
-  const coming = assessHour(next, build);
-  const { stormLevel } = coming;
-  const risks = risksOf(coming);
-  const here = now === next ? risks : risksOf(assessHour(now, build));
-  return {
-    storm: stormLevel.kind === 'level' ? stormLevel.level : null,
-    risks: here && risks && { ...here, storm: risks.storm, showers: risks.showers }
-  };
-}
-/** null where the server has no ground for the place: outside its grid. */
+/** The model's own ground, m above the sea; null where it leaves the place out. */
+const groundIn = (frame: PointFrame, build: PinnedBuild): number | null =>
+  frame.profile?.modelTerrainM ?? pointMapLift(frame, build).terrainM;
+/** null where the model leaves the place out. */
 export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour | null {
   const { now } = frames;
   const { profile } = now;
-  const ground = profile?.modelTerrainM ?? pointMapLift(now, build).terrainM;
+  const ground = groundIn(now, build);
   if (ground === null) return null;
   const read = readerOf(frames, build);
   const levels = profile?.status === 'valid' ? profile.levels : [];
@@ -162,7 +172,7 @@ export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour |
       high: share(read('cloud-cover-high'))
     },
     bands: bandsFrom(build, ground, pressure, levels),
-    lift: liftFrom(now, ground, usableTop(now, build, ground, read), read),
+    lift: liftFrom(now, build, ground, read),
     levels: levelsFrom(levels, ground)
   };
 }

@@ -2,14 +2,13 @@
 import type { Box, LatLon } from '@av/pilot';
 import type { Choice, Field, FieldId, LineId, Lines, WindField, WindHeight } from '../../feed.ts';
 import type { Reading } from '../../reading.ts';
-import { createRisks } from '../risks.ts';
+import { createChecks } from './checks.ts';
 import { createDoor, type DoorOptions } from './door.ts';
 import { fieldAt } from './fields.ts';
 import { createHours } from './hours.ts';
 import { linesAt } from './lines.ts';
 import { createFaces } from './ridge/faces.ts';
 import { ridgeAt } from './ridge/index.ts';
-import { cellOf } from './tiles.ts';
 import { windAtHeight } from './winds.ts';
 
 interface MapOptions extends DoorOptions {
@@ -18,7 +17,7 @@ interface MapOptions extends DoorOptions {
 }
 export function createMaps({ fetchFile, ...options }: MapOptions) {
   const door = createDoor(options);
-  const { asks, source } = options;
+  const { api, asks, runs, source } = options;
   const facesOver = createFaces({ asks, base: source.baseUrl, fetchImpl: fetchFile });
   return {
     shotAt: (place: LatLon, ms: number, choice: Choice) => door.shotAt(place, ms, choice),
@@ -27,7 +26,7 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
     wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
       windAtHeight(door, height, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(door, id, ms, box, choice),
-    hours: createHours(door, createRisks(options.api, asks, cellOf)),
+    hours: createHours(door, createChecks(api, asks, runs.leaveOut)),
     dispose: () => door.dispose()
   };
 }

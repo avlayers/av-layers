@@ -14,19 +14,18 @@ import { hourOfDay, type Clock } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
 import { blank, mapReading, ready, unserved, type Blank, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
-import { momentIn } from '../frames.ts';
-import { wholeDayFirst, type LiveRun, type Runs } from '../runs.ts';
+import { sideOf, type Moment } from '../frames.ts';
+import { speakersAt, type LiveRun, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
 import { holding, type Held, type Hold } from './hold.ts';
 
-/** The frame of a run that stands for a moment. Maps are drawn hour by hour, so one frame says it all. */
+/** A run at a moment. */
 export interface Shot {
   readonly run: LiveRun;
-  readonly frame: string;
-  /** The moment, epoch ms, and the hour of the day there. */
+  readonly moment: Moment;
+  /** Epoch ms. */
   readonly at: number;
-  readonly hour: number;
-  /** Run and frame in one word. */
+  /** Run and frames in one word. */
   readonly name: string;
 }
 export interface Look {
@@ -84,34 +83,26 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
   const fields = new FieldMapSource(source);
   const lifts = new LiftMapSource(source);
   /** The finest run that has maps for a moment, those that hold the whole day first. */
-  function shotAt(place: LatLon, ms: number, choice: Choice): Reading<Shot> {
-    const chain = runs.chain(place, choice);
+  function shotAt(place: LatLon, ms: number, choice: Choice, isSure = false): Reading<Shot> {
+    const chain = runs.chain(place, choice, isSure);
     if (chain.state !== 'ready') return chain;
-    const clock = clockOf(place);
-    const found = [...chain.value].sort(wholeDayFirst(ms, clock)).flatMap(run => {
-      const moment = momentIn(run.build, ms);
-      return moment ? [{ run, frame: moment.now }] : [];
-    });
-    if (!found.length) return blank('outside');
-    const first = found.find(({ frame }) => frame.shown);
+    const speakers = speakersAt(chain.value, ms, clockOf(place));
+    if (!speakers.length) return blank('outside');
+    const first = speakers.find(({ moment: { now, next } }) => now.shown && next.shown);
     if (!first) return unserved('map-days');
-    const { run, frame } = first;
-    return ready({
-      run,
-      frame: frame.id,
-      at: ms,
-      hour: hourOfDay(clock, ms),
-      name: `${run.build.manifest.buildId}|${frame.id}`
-    });
+    const { run, moment } = first;
+    const name = `${run.build.manifest.buildId}|${moment.now.id}|${moment.next.id}`;
+    return ready({ run, moment, at: ms, name });
   }
   return {
     api,
     shotAt,
-    /** The view a box asks for and the frame behind it. `whose` place decides which run is read, the middle by default. */
-    look(box: Box, ms: number, choice: Choice, whose?: LatLon): Reading<Look> {
+    /** The hour of the day at a place. */
+    hourOf: (place: LatLon, ms: number): number => hourOfDay(clockOf(place), ms),
+    /** The view a box asks for, and the run behind its middle. */
+    look(box: Box, ms: number, choice: Choice): Reading<Look> {
       const view = viewOf(box);
-      const shot = shotAt(whose ?? view.middle, ms, choice);
-      return shot.state === 'ready' ? ready({ view, shot: shot.value }) : shot;
+      return mapReading(shotAt(view.middle, ms, choice, true), shot => ({ view, shot }));
     },
     /** The answer for a view. Until it is here the one for a view beside it stands in. */
     ask<T>({ kind, about, view, load, most, again }: Question<T>): Reading<T> {
@@ -126,7 +117,7 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
       const { build } = shot.run;
       if (!build.manifest.layers.includes(layer)) return null;
       const { bounds, metresPerPixel } = view;
-      const { frame } = shot;
+      const frame = sideOf(layer, shot.moment, build).id;
       const mosaic = await fields.load({ build, frame, layer, bounds, metresPerPixel, priority: 'foreground', signal });
       if (mosaic === 'unavailable') return null;
       hold(() => mosaic.release());
@@ -135,10 +126,9 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
     /** Tops of lift in a view, or null when the run has none. */
     async lift({ shot, view }: Look, signal: AbortSignal, hold: Hold): Promise<LiftMosaic | null> {
       const { bounds, metresPerPixel } = view;
-      const { frame, run } = shot;
       const mosaic = await lifts.load({
-        build: run.build,
-        frame,
+        build: shot.run.build,
+        frame: shot.moment.now.id,
         bounds,
         metresPerPixel,
         priority: 'foreground',

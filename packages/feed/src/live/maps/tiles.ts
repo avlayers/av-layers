@@ -1,33 +1,14 @@
 /** Map tiles as numbers at a place. */
-import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox, type PinnedBuild } from '@av/client';
-import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
+import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@av/client';
+import type { Grid } from '@av/contracts/geometry';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts/layers';
 import { decodeLift } from '@av/contracts/wind-data';
-import type { LatLon } from '@av/pilot';
 import { mix } from '@av/sky/math';
+import { geometryOf } from '../cells.ts';
 
 export { fieldValue };
 export type Reader = (lat: number, lon: number) => number | null;
 export const NOTHING: Reader = () => null;
-
-const gridOf = ({ manifest }: PinnedBuild, kind: 'native' | 'fine'): Grid | undefined =>
-  manifest.surfaces.find(surface => surface.kind === kind)?.grid;
-/** The model's own grid, and the finer one of the ground that lift is worked out on. */
-export const nativeGrid = (build: PinnedBuild): Grid | undefined => gridOf(build, 'native');
-export const fineGrid = (build: PinnedBuild): Grid | undefined => gridOf(build, 'fine');
-
-const geometries = new WeakMap<Grid, GridGeometry>();
-export function geometryOf(grid: Grid): GridGeometry {
-  const made = geometries.get(grid) ?? prepareGridGeometry(grid);
-  geometries.set(grid, made);
-  return made;
-}
-/** The name of the cell a place lies in, or null outside the grid. */
-export function cellOf(build: PinnedBuild, { lat, lon }: LatLon): string | null {
-  const grid = nativeGrid(build);
-  const point = grid && geometryOf(grid).geographicToGrid(lat, lon);
-  return point ? `${Math.round(point.x)},${Math.round(point.y)}` : null;
-}
 
 /** Reads a tile of numbers, between its nodes when `blend`. Beside a node without a value the nearest one speaks alone. */
 function between(box: MosaicBox, grid: Grid, valueAt: (index: number) => number | null, blend: boolean): Reader {
@@ -63,6 +44,11 @@ export const numbers = (mosaic: FieldMosaic, grid: Grid): Reader =>
 /** What the spare bits of a layer say. */
 export const bits = (mosaic: FieldMosaic, grid: Grid, mask: number, shift: number): Reader =>
   between(mosaic, grid, i => (isValid(mosaic.flags[i]!) ? (mosaic.flags[i]! & mask) >> shift : null), false);
+/** Whether a cell has a number because there is nothing to have: no lift that carries, or no stars for all the hazards. */
+export function noneIn(box: MosaicBox, flags: Uint8Array, grid: Grid): (lat: number, lon: number) => boolean {
+  const status = between(box, grid, i => flags[i]! & STATUS_MASK, false);
+  return (lat, lon) => status(lat, lon) === STATUS_NO_LIFT;
+}
 export const liftTops = (mosaic: LiftMosaic, grid: Grid): Reader =>
   between(mosaic, grid, i => (isValid(mosaic.mslFlags[i]!) ? decodeLift(mosaic.msl[i]!) : null), true);
 /** The same reader in other units. */

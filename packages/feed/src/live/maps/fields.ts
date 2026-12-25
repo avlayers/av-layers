@@ -7,15 +7,15 @@ import {
   CLOUD_TIER_MASK,
   CLOUD_TIER_SHIFT,
   PRECIP_STORM_MASK,
-  PRECIP_STORM_SHIFT,
-  STAR_HAZARD_SHIFT
+  PRECIP_STORM_SHIFT
 } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
 import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { capeFactor, climbOf } from '../air.ts';
+import { fineGrid, nativeGrid } from '../cells.ts';
 import type { Door, Look } from './door.ts';
-import { bits, changed, fineGrid, liftTops, nativeGrid, numbers, type Reader } from './tiles.ts';
+import { bits, changed, liftTops, noneIn, numbers, type Reader } from './tiles.ts';
 
 /** Which served layer a colour is made of, and how its numbers become ours. */
 interface Recipe {
@@ -23,9 +23,6 @@ interface Recipe {
   readonly read: (mosaic: FieldMosaic, grid: Grid, build: PinnedBuild) => Reader;
 }
 const share: Recipe['read'] = (mosaic, grid) => changed(numbers(mosaic, grid), percent => percent / 100);
-/** In a cell where at least half of the hour's hazards forbid flying, of 15 parts, there are no stars. */
-const HAZARDS = 15;
-const FORBIDDEN = 8;
 
 const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
   climb: { layer: 'thermal-velocity', read: (mosaic, grid) => changed(numbers(mosaic, grid), climbOf) },
@@ -33,8 +30,8 @@ const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
     layer: 'star-rating',
     read: (mosaic, grid) => {
       const stars = numbers(mosaic, grid);
-      const hazard = bits(mosaic, grid, HAZARDS << STAR_HAZARD_SHIFT, STAR_HAZARD_SHIFT);
-      return (lat, lon) => ((hazard(lat, lon) ?? 0) >= FORBIDDEN ? 0 : stars(lat, lon));
+      const isForbidden = noneIn(mosaic, mosaic.flags, grid);
+      return (lat, lon) => (isForbidden(lat, lon) ? 0 : stars(lat, lon));
     }
   },
   vertical: { layer: 'bl-w', read: numbers },

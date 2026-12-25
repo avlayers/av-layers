@@ -68,7 +68,7 @@ export function windAtHeight(door: Door, height: WindHeight, ms: number, box: Bo
     load: async (signal, hold) => {
       const source = door.wind(hold);
       const { build } = shot.run;
-      const request = { build, frame: shot.frame, bounds: view.bounds, height: low, reference: datum, signal };
+      const request = { build, frame: shot.moment.now.id, bounds: view.bounds, height: low, reference: datum, signal };
       if ((await source.load(request)) !== 'ready') return blank('failed');
       if (high !== null) await source.loadHeight(high, signal, false, datum);
       return mixed(windReader(source, low, datum), high === null ? null : windReader(source, high, datum), share);

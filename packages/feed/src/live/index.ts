@@ -9,10 +9,11 @@ import { Clocks } from './clocks.ts';
 import { cutBetween } from './cut.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
 import { createLaunchHours } from './launches.ts';
+import { overLine } from './line.ts';
 import type { Maps } from './maps/index.ts';
 import { createPlaces } from './places/index.ts';
 import { createRenewal } from './renewal.ts';
-import { createRuns } from './runs.ts';
+import { createRuns } from './runs/index.ts';
 import { createSeries } from './series.ts';
 import { connectServer } from './server.ts';
 import { unlessStalled } from './stall.ts';
@@ -60,10 +61,11 @@ export function createLiveFeed({
   airspace: release = '',
   ground = mapterhorn,
   readHeights = readPicture,
-  fetch: outside = globalThis.fetch.bind(globalThis),
+  fetch: fetchImpl = globalThis.fetch.bind(globalThis),
   now = Date.now,
   memory = 4
 }: LiveOptions): LiveFeed {
+  const outside = overLine(fetchImpl);
   const server = connectServer({ baseUrl: base, fetchImpl: outside, now, memory });
   const { api } = server;
   const asks = new Asks();
@@ -72,7 +74,7 @@ export function createLiveFeed({
   const clockOf = clocks.at.bind(clocks);
   const fetchFile = unlessStalled(outside);
   const relief = createGround(asks, ground, readHeights, fetchFile);
-  const series = createSeries(api, asks);
+  const series = createSeries(api, asks, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
   const places = createPlaces({ asks, base: files, fetchImpl: fetchFile, relief });
 
@@ -92,9 +94,15 @@ export function createLiveFeed({
   });
 
   const launches = createLaunchHours(places, () => maps);
+  const renewal = createRenewal({ now, renew: runs.renew, report: error => asks.report(error) });
   return {
     subscribe: listener => asks.subscribe(listener),
-    retry: () => asks.retry(),
+    retry() {
+      /* tiles that failed are not asked for again for a while, whoever wants them */
+      server.tiles.cache.clearFailures();
+      asks.retry();
+      renewal.look();
+    },
     get online() {
       return asks.online;
     },
@@ -118,7 +126,7 @@ export function createLiveFeed({
 
     ...UNSERVED,
     zoned,
-    renew: createRenewal({ now, renew: runs.renew, report: error => asks.report(error) }),
+    renew: renewal.lookInTime,
     dispose() {
       maps?.dispose();
       server.dispose();

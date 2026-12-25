@@ -6,7 +6,7 @@ import { STATUS_VALID } from '@av/contracts/layers';
 import { Asks } from '../src/live/asks.ts';
 import { createDoor, type Door, type Look } from '../src/live/maps/door.ts';
 import type { Wind } from '../src/live/maps/winds.ts';
-import type { Runs } from '../src/live/runs.ts';
+import type { Runs } from '../src/live/runs/index.ts';
 import { viewOf } from '../src/live/view.ts';
 import { ready, type Reading } from '../src/reading.ts';
 
@@ -22,7 +22,7 @@ const GRID = {
   earthRadiusM: 6_371_229,
   wrapLongitude: false
 } as const;
-const BUILD = { manifest: { surfaces: [{ kind: 'native', grid: GRID }] } };
+const BUILD = { manifest: { surfaces: [{ kind: 'native', grid: GRID }], descriptors: { layers: {} } } };
 /** A layer that says the same everywhere, with what its spare bits say. */
 export function evenly(value: number, spare = 0): FieldMosaic {
   const { width, height } = GRID;
@@ -73,7 +73,13 @@ export function doorTo({ wind = () => null, layers = {}, state = 'ready', at = 0
     hold(() => held.back++);
     return thing;
   };
-  const shot = { name: 'noon', frame: 'f012', at, hour: 12, run: { build: BUILD } } as unknown as Look['shot'];
+  const noon = { id: 'f012', at, shown: true };
+  const shot = {
+    name: 'noon',
+    moment: { now: noon, next: noon },
+    at,
+    run: { build: BUILD }
+  } as unknown as Look['shot'];
   const own: Door = {
     ...door,
     look: box => ready({ view: viewOf(box), shot }),

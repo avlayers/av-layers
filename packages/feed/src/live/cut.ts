@@ -5,7 +5,7 @@ import type { AirColumn, Choice } from '../feed.ts';
 import { LOADING, unserved, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
 import type { Maps } from './maps/index.ts';
-import type { Runs } from './runs.ts';
+import type { Runs } from './runs/index.ts';
 
 type Transect = typeof import('@av/client/transect');
 type Column = Awaited<ReturnType<Transect['fetchTransect']>>['columns'][number];
@@ -50,11 +50,11 @@ export function cutBetween(
   if (!run || distance(from, to) < SHORTEST_M) return unserved('wave');
   const shot = maps?.shotAt(place, ms, { ...choice, model: run.model }) ?? LOADING;
   if (shot.state !== 'ready') return shot;
-  const { frame, name } = shot.value;
+  const { moment, name } = shot.value;
   const points = [place, latLon(to)];
   const load = async (signal: AbortSignal, build: PinnedBuild): Promise<readonly AirColumn[]> => {
     const { fetchTransect } = await import('@av/client/transect');
-    const { columns } = await fetchTransect(server, build, { points, frame, columns: COLUMNS, signal });
+    const { columns } = await fetchTransect(server, build, { points, frame: moment.now.id, columns: COLUMNS, signal });
     return columns.map(columnFrom);
   };
   return asks.ask(

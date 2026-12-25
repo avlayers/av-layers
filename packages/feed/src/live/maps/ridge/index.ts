@@ -10,9 +10,10 @@ import {
 import { isDark, latLon, MOST, type Box } from '@av/pilot';
 import type { Choice, Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
+import { nativeGrid } from '../../cells.ts';
 import type { Door, Look } from '../door.ts';
 import type { Hold } from '../hold.ts';
-import { bits, nativeGrid, NOTHING, numbers } from '../tiles.ts';
+import { bits, NOTHING, numbers } from '../tiles.ts';
 import { between, LAUNCH_AGL, windReader, type Wind } from '../winds.ts';
 import type { FaceAt } from './faces.ts';
 import type { Face } from './tile.ts';
@@ -58,7 +59,7 @@ async function loadAir(door: Door, look: Look, signal: AbortSignal, hold: Hold):
   const { build } = shot.run;
   const source = door.wind(hold);
   const loadWinds = async (): Promise<boolean> => {
-    const request = { build, frame: shot.frame, bounds: view.bounds, height: 'surface' as const, signal };
+    const request = { build, frame: shot.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
     if ((await source.load(request)) !== 'ready') return false;
     await source.loadHeights([LAUNCH_AGL], signal);
     return true;

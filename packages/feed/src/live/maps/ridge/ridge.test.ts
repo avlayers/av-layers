@@ -61,44 +61,37 @@ function facesFrom(files: Files) {
 }
 
 describe('the land over a view', () => {
-  const settle = () => new Promise(done => setTimeout(done, 40));
+  /** Asks until nothing of a view is on its way any more. */
+  const settled = ({ facesOver }: ReturnType<typeof facesFrom>, box: Box): Promise<Reading<FaceAt>> =>
+    vi.waitFor(() => {
+      const answer = facesOver(box);
+      expect(lackOf(answer)?.state).not.toBe('loading');
+      return answer;
+    });
   it('is read at every place, and asked for once', async () => {
-    const { facesOver, fetchImpl } = facesFrom(FILES);
-    expect(facesOver(BOX)).toBe(LOADING);
-    await settle();
-    expect(facesOver(BOX)).toBe(LOADING);
-    await settle();
-    const at = valueOf(facesOver(BOX))!;
+    const land = facesFrom(FILES);
+    expect(land.facesOver(BOX)).toBe(LOADING);
+    const at = valueOf(await settled(land, BOX))!;
     const place = (share: number) => at((X + share) * WIDE, (Y + 0.5) * WIDE);
     expect([place(0.49), place(0.51), place(1.5)]).toEqual([
       { east: 0.5, north: 0, relief: 414, steep: 51 / 255 },
       { east: -0.25, north: 0, relief: 414, steep: 51 / 255 },
       'flat'
     ]);
-    expect([place(-0.1), fetchImpl.mock.calls.length]).toEqual([null, 2]);
+    expect([place(-0.1), land.fetchImpl.mock.calls.length]).toEqual([null, 2]);
   });
   it('has a hole where a tile did not come, and where nobody looked', async () => {
-    const { facesOver } = facesFrom({ manifest: INDEX });
-    facesOver(BOX);
-    await settle();
-    facesOver(BOX);
-    await settle();
-    const answer = facesOver(BOX);
+    const land = facesFrom({ manifest: INDEX });
+    const answer = await settled(land, BOX);
     const place = (x: number, y: number) => valueOf(answer)!(x * WIDE, y * WIDE);
     expect([place(X + 0.5, Y + 0.5), place(X + 1.5, Y + 0.5), lackOf(answer)]).toEqual([null, 'flat', blank('failed')]);
     const polar: Box = [X * WIDE, 40.2 * WIDE, (X + 0.5) * WIDE, 40.8 * WIDE];
-    expect(valueOf(facesOver(polar))!((X + 0.2) * WIDE, 40.5 * WIDE)).toBeNull();
+    expect(valueOf(land.facesOver(polar))!((X + 0.2) * WIDE, 40.5 * WIDE)).toBeNull();
   });
   it('is not told for a view that is too wide, nor from an API without the files', async () => {
-    const { facesOver } = facesFrom(FILES);
     const wide: Box = [X * WIDE, Y * WIDE, (X + 6) * WIDE, (Y + 6) * WIDE];
-    facesOver(wide);
-    await settle();
-    expect(facesOver(wide)).toEqual(blank('outside'));
-    const none = facesFrom({});
-    none.facesOver(BOX);
-    await settle();
-    expect(none.facesOver(BOX)).toEqual(blank('failed'));
+    expect(await settled(facesFrom(FILES), wide)).toEqual(blank('outside'));
+    expect(await settled(facesFrom({}), BOX)).toEqual(blank('failed'));
   });
 });
 

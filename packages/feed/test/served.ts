@@ -1,5 +1,6 @@
 /** Runs and frames as the forecast API serves them, with only what the feed reads. */
 import type { PinnedBuild, PointFrame } from '@av/client';
+import type { Grid } from '@av/contracts/geometry';
 import { DEFAULT_PRODUCT } from '@av/contracts/models';
 
 export const HOUR = 3_600_000;
@@ -9,6 +10,12 @@ export const PLACE = { lat: 47.1, lon: 11.3 };
 /** Frames for the first hours of a run. */
 export const firstHours = (count: number): readonly number[] => Array.from({ length: count }, (_, i) => i + 1);
 
+/** One cell for each quarter of a degree, all around the world. */
+const WORLD_GRID: Grid = {
+  ...{ kind: 'regular-latlon', lon0: -180, lat0: 90, dx: 0.25, dy: -0.25 },
+  ...{ width: 1440, height: 721, earthRadiusM: 6_371_229, wrapLongitude: true }
+};
+
 interface Run {
   readonly model: string;
   readonly id: string;
@@ -16,13 +23,14 @@ interface Run {
   /** Hours after the cycle that have a frame, and how many of them are on the map. */
   readonly hours: readonly number[];
   readonly shown?: number;
+  readonly grid?: Grid;
 }
 /** What stands for the time up to a frame, and not for its moment. */
 const INTERVALS = {
   'precip-rate': { timeSupport: 'interval-mean' },
   'wind-gust-10m': { timeSupport: 'interval-maximum' }
 };
-export const buildOf = ({ model, id, cycle, hours, shown = hours.length }: Run): PinnedBuild => {
+export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = WORLD_GRID }: Run): PinnedBuild => {
   const time = (h: number): string => new Date(cycle + h * HOUR).toISOString();
   return {
     expiresAtMs: NOW + 48 * HOUR,
@@ -41,7 +49,7 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length }: Run):
         intervalStart: time(hours[i - 1] ?? h - 1),
         intervalEnd: time(h)
       })),
-      surfaces: [{ kind: 'native', profiles: {} }],
+      surfaces: [{ kind: 'native', grid, profiles: {} }],
       descriptors: { layers: INTERVALS, bounds: [-180, -90, 180, 90] }
     }
   } as unknown as PinnedBuild;

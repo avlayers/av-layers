@@ -5,17 +5,15 @@ import { hourOfDay, type Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { hourFrom, type Frames } from './air.ts';
-import { momentIn, type Moment } from './frames.ts';
+import type { Moment } from './frames.ts';
 import { createOnce } from './once.ts';
-import { wholeDayFirst, type LiveRun, type Runs } from './runs.ts';
+import { speakersAt, type LiveRun, type Runs } from './runs/index.ts';
 import { MOST_SERIES, type Series, type SeriesOf } from './series.ts';
 
-interface Part {
-  readonly run: LiveRun;
-  readonly series: Reading<Series>;
-}
+/** The series of every run of a chain, in its order. */
+type Parts = ReadonlyMap<LiveRun, Reading<Series>>;
 interface Held {
-  readonly parts: readonly Part[];
+  readonly parts: Parts;
   readonly week: Reading<Week>;
 }
 type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Clock) => Hour | null;
@@ -40,7 +38,7 @@ interface Answer {
 }
 /** What a week is read from. */
 interface Sources {
-  readonly parts: readonly Part[];
+  readonly parts: Parts;
   /** What other runs over the place wait for. */
   readonly lack: Reading<never> | null;
   readonly clock: Clock;
@@ -48,10 +46,8 @@ interface Sources {
 }
 /** The hour from the finest run that has it, those that hold the whole day first. Undefined while it is on its way, or while another run is. */
 function findHour({ parts, lack, clock, hourOf }: Sources, ms: number): Answer | null | undefined {
-  const order = wholeDayFirst(ms, clock);
-  for (const { run, series } of [...parts].sort((a, b) => order(a.run, b.run))) {
-    const moment = series.state === 'blank' ? null : momentIn(run.build, ms);
-    if (!moment) continue;
+  for (const { run, moment } of speakersAt([...parts.keys()], ms, clock)) {
+    const series = parts.get(run)!;
     const got = valueOf(series);
     const now = got?.frames.get(moment.now.id);
     const next = got?.frames.get(moment.next.id);
@@ -76,36 +72,39 @@ function weekOf(sources: Sources): Week {
     run(ms) {
       const answer = find(ms);
       if (answer !== undefined) return answer && answer.run;
-      return sources.parts.find(({ run, series }) => series.state !== 'blank' && run.end >= ms)?.run ?? null;
+      return [...sources.parts].find(([run, series]) => series.state !== 'blank' && run.end >= ms)?.[0] ?? null;
     }
   };
 }
 function readingOf(sources: Sources): Reading<Week> {
-  const lacks = [...sources.parts.map(({ series }) => lackOf(series)), sources.lack];
-  if (sources.parts.some(({ series }) => series.state === 'ready')) return ready(weekOf(sources), worstLack(lacks));
+  const answers = [...sources.parts.values()];
+  const lacks = [...answers.map(lackOf), sources.lack];
+  if (answers.some(({ state }) => state === 'ready')) return ready(weekOf(sources), worstLack(lacks));
   return lacks.find(lack => lack?.state === 'loading') ?? worstLack(lacks)!;
 }
 
-const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
+const isSame = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a.length === b.length && a.every((one, i) => one === b[i]);
+/** To about a metre, as launches are listed: the areas a phone holds have their forecasts under these very numbers. */
+const round5 = (v: number): number => Math.round(v * 1e5) / 1e5;
 export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLon) => Clock) {
   const hourOf = createHourOf();
   const weeks = new Map<string, Held>();
   /** `first` is the moment on the screen, which comes before all others. */
   function weekAt(asked: LatLon, choice: Choice, first?: number): Reading<Held> {
-    const place = { lat: round4(asked.lat), lon: round4(asked.lon) };
+    const place = { lat: round5(asked.lat), lon: round5(asked.lon) };
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     if (!chain.value.length) return blank('outside');
     const clock = clockOf(place);
     const again = (): unknown => weekAt(asked, choice, first);
-    const parts = chain.value.map((run): Part => ({ run, series: series(run, place, first ?? null, again) }));
+    const parts: Parts = new Map(chain.value.map(run => [run, series(run, place, first ?? null, again)]));
     /* the same week for the same answers, so a drawing can tell that nothing changed */
     const lack = lackOf(chain);
     const builds = chain.value.map(({ build }) => build.manifest.buildId);
     const key = [place.lat, place.lon, ...builds, clock.zone, clock.date(0), lack?.state].join('|');
     const held = weeks.get(key);
-    if (held?.parts.length === parts.length && held.parts.every((part, i) => part.series === parts[i]!.series))
-      return ready(held);
+    if (held && isSame([...held.parts.values()], [...parts.values()])) return ready(held);
     const made = { parts, week: readingOf({ parts, lack, clock, hourOf }) };
     if (weeks.size >= MOST_SERIES) weeks.clear();
     weeks.set(key, made);

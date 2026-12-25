@@ -13,6 +13,7 @@ import { start } from '../src/app.ts';
 import { render } from '../src/core/frames.ts';
 import { act, beforeDraw } from '../src/core/run.ts';
 import { reset, S, type Message } from '../src/core/state.ts';
+import { stopFlight } from '../src/map/camera.ts';
 import { warmUp } from '../src/parts/panes.ts';
 import { exorcise } from '../src/shell/ghosts.ts';
 import { faults } from './faults.ts';
@@ -128,6 +129,8 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
       }
     },
     async walk(acts) {
+      /* the map may still be on its way from the walk before */
+      stopFlight();
       reset({ t: NOON, routes: KEPT });
       said.length = 0;
       await phone.settle();

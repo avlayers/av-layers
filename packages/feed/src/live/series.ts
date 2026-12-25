@@ -11,7 +11,9 @@ import type { LatLon } from '@av/pilot';
 import type { Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
 import { momentIn } from './frames.ts';
-import type { LiveRun } from './runs.ts';
+import type { Runs } from './runs/index.ts';
+import { isLeftOut } from './runs/reach.ts';
+import type { LiveRun } from './runs/run.ts';
 
 export interface Series {
   readonly loader: PointSeriesLoader;
@@ -68,12 +70,16 @@ async function load(
 
 /** `again` asks for the same place in the run that is the newest by then. */
 export const createSeries =
-  (api: ApiClient, asks: Asks) =>
+  (api: ApiClient, asks: Asks, leaveOut: Runs['leaveOut']) =>
   (run: LiveRun, place: LatLon, first: number | null, again: () => unknown): Reading<Series> =>
     asks.ask<Series>(
       'series',
       `${run.build.manifest.buildId}|${place.lat},${place.lon}`,
-      (signal, soFar, before) => load(api, { build: run.build, place, first }, signal, soFar, before),
+      async (signal, soFar, before) => {
+        const series = await load(api, { build: run.build, place, first }, signal, soFar, before);
+        if (isLeftOut([...series.frames.values()])) leaveOut(run, place);
+        return series;
+      },
       { most: MOST_SERIES, atOnce: AT_ONCE, drop: ({ loader }) => loader.dispose(), again }
     );
 export type SeriesOf = ReturnType<typeof createSeries>;

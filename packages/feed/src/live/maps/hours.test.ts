@@ -4,6 +4,7 @@ import { call, facts, PILOTS, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/sky';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
 import type { Standing } from '../../feed.ts';
+import { climbOf } from '../air.ts';
 import { hourAt, windDown, type Readers } from './hours.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
@@ -36,8 +37,9 @@ describe('an hour out of the tiles', () => {
     storm: () => 1,
     cover: () => 0.4,
     lowCover: () => 0.3,
-    climb: () => 1.6,
+    velocity: () => 1.4,
     top: () => 2900,
+    isNone: () => false,
     base: () => 2700,
     tier: () => CLOUD_CUMULUS
   };
@@ -61,7 +63,7 @@ describe('an hour out of the tiles', () => {
       },
       ...{ risks: null, cape: null, sight: null, cover: { all: 0.4, low: 0.3, mid: null, high: null } },
       bands: { low: 3500, mid: 7500 },
-      lift: { top: 2700, climb: 1.6, base: 2700, cloudTop: null, clouds: 'cumulus' },
+      lift: { top: 2700, climb: climbOf(1.4), base: 2700, cloudTop: null, clouds: 'cumulus' },
       levels: [level(1600, 6), level(1750, 7.5), level(2000, 10)]
     });
   });
@@ -91,11 +93,16 @@ describe('an hour out of the tiles', () => {
     expect([lift({ tier: () => 0 }).top, lift({ tier: () => null }).top, lift({ top: () => 2600 }).top]).toEqual([
       2900, 2900, 2600
     ]);
-    expect([lift({ base: () => 1500 }), lift({ base: () => null }), lift({ top: () => null })]).toMatchObject([
-      { base: null, top: 2900 },
+    expect([lift({ base: () => null }), lift({ top: () => null })]).toMatchObject([
       { base: null, top: 2900 },
       { base: 2700, top: null }
     ]);
+    /* a cloud on the ground is fog, and nobody climbs in it */
+    expect(lift({ base: () => 1500 })).toMatchObject({ base: 1500, top: 1500, climb: 0 });
+  });
+  it('has no lift where the model says that none carries, whatever the thermals are', () => {
+    expect(read({ isNone: () => true })!.lift).toMatchObject({ top: null, climb: 0 });
+    expect(read({ velocity: () => null })!.lift).toMatchObject({ top: 2700, climb: null });
   });
   it('is rough under more low cloud than cumulus make: it may hang at the launch', () => {
     const isRough = (low: number | null, base: number | null = 2700) =>
@@ -120,8 +127,9 @@ function tilesOf(hour: Hour): Readers {
     storm: () => hour.storm,
     cover: () => hour.cover.all,
     lowCover: () => hour.cover.low,
-    climb: () => hour.lift.climb,
+    velocity: () => 1.4,
     top: () => hour.lift.top,
+    isNone: () => false,
     base: () => hour.lift.base,
     tier: () => (hour.lift.clouds === 'cumulus' ? CLOUD_CUMULUS : 0)
   };

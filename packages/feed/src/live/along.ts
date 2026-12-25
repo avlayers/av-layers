@@ -3,7 +3,7 @@ import { distance, latLon, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import type { Along, Choice } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
-import type { Runs } from './runs.ts';
+import type { Runs } from './runs/index.ts';
 import type { Weeks } from './weeks.ts';
 
 /** One place for each cell of the finest grid, but never more than this. */
