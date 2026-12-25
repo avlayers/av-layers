@@ -83,7 +83,7 @@ export {
   type Settled,
   type Verdict
 } from './call/index.ts';
-export { fly, isReached, loss, pathTo, reach, type Ground, type Wing, type WindAt } from './glide.ts';
+export { isReached, reach, type Ground, type Wing, type WindAt } from './glide.ts';
 export {
   glideInWind,
   glideCall,

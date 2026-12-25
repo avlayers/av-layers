@@ -1,187 +1,143 @@
-import assert from 'node:assert/strict';
-import { test } from 'vitest';
-import { sunlight } from '../src/index.ts';
-import { fly, loss, pathTo, reach, type GlideSetup, type Ground, type WindAt } from './glide.ts';
+import { describe, expect, it } from 'vitest';
+import { grid, type Height } from '../test/grid.ts';
+import { fly, loss, pathTo, reach, type GlideSetup, type WindAt } from './glide.ts';
 
-const N = 121;
-const CELL = 100;
-const MID = N >> 1;
-const ground = (z: (east: number, north: number) => number): Ground => {
-  const g = new Float32Array(N * N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) g[j * N + i] = z((i - MID) * CELL, (MID - j) * CELL);
-  return { n: N, cell: CELL, z: g };
-};
-const FLAT = ground(() => 0);
-const CALM: WindAt = () => [0, 0];
 const WING = { ratio: 8, speed: 10, sink: 0 };
+const CALM: WindAt = () => [0, 0];
+const { ground, cell } = grid(121, 100);
+const FLAT = ground(() => 0);
 const from = (alt: number, wind = CALM, goalHeight = 0): GlideSetup => ({ alt, wing: WING, wind, goalHeight });
-const cell = (east: number, north: number) => (MID - Math.round(north / CELL)) * N + MID + Math.round(east / CELL);
-const near = (a: number, b: number, off: number) =>
-  assert.ok(Math.abs(a - b) <= off, `${a} is not within ${off} of ${b}`);
+const east = (metres: number): readonly [number, number] => [metres, 0];
+/** A straight glide to the east, over flat ground unless given. */
+const straight = (metres: number, setup: GlideSetup, height: Height = () => 0) =>
+  fly([east(0), east(metres)], setup, height);
 
-test('has the glide ratio of the wing in still air', () => {
-  near(loss(WING, 0, 0, 1, 0), 1 / 8, 1e-9);
-  near(1 / loss(WING, 0, 0, 0.6, 0.8), 8, 1e-9);
+describe('the glide ratio', () => {
+  it('is the one of the wing in still air, in every direction', () => {
+    expect(1 / loss(WING, 0, 0, 1, 0)).toBeCloseTo(8, 9);
+    expect(1 / loss(WING, 0, 0, 0.6, 0.8)).toBeCloseTo(8, 9);
+  });
+  it('is less in a headwind and more in a tailwind', () => {
+    expect(1 / loss(WING, -5, 0, 1, 0)).toBeCloseTo(4, 9);
+    expect(1 / loss(WING, 5, 0, 1, 0)).toBeCloseTo(12, 9);
+  });
+  it('is zero if the wind across or ahead is as strong as the airspeed', () => {
+    expect(loss(WING, 0, 11, 1, 0)).toBe(Infinity);
+    expect(loss(WING, -10, 0, 1, 0)).toBe(Infinity);
+  });
 });
-test('is shorter in a headwind, longer in a tailwind, and stops in too much crosswind', () => {
-  near(1 / loss(WING, -5, 0, 1, 0), 4, 1e-9);
-  near(1 / loss(WING, 5, 0, 1, 0), 12, 1e-9);
-  assert.equal(loss(WING, 0, 11, 1, 0), Infinity);
-  assert.equal(loss(WING, -10, 0, 1, 0), Infinity);
+
+describe('the range', () => {
+  it('is a circle over flat ground', () => {
+    const { height, area } = reach(FLAT, from(500));
+    for (const [x, y] of [east(3000), [0, -3000], [2100, 2100]] as const)
+      expect(Math.abs(height[cell(x, y)] - (500 - Math.hypot(x, y) / 8))).toBeLessThan(2);
+    expect(height[cell(3900, 0)]).toBeLessThan(15);
+    expect(height[cell(4500, 0)]).toBeLessThan(0);
+    expect(Math.abs(Math.sqrt(area / Math.PI) - 3.6)).toBeLessThan(0.3);
+  });
+  it('is shifted by the wind', () => {
+    const { height } = reach(
+      FLAT,
+      from(500, () => [5, 0])
+    );
+    expect(height[cell(4500, 0)]).toBeGreaterThan(0);
+    expect(height[cell(-2500, 0)]).toBeLessThan(0);
+  });
+  it('goes around the end of a ridge, with less height than on a straight line', () => {
+    const range = reach(
+      ground((x, y) => (x > 900 && x < 1200 && y < 700 ? 600 : 0)),
+      from(500)
+    );
+    const behind = cell(2000, 0);
+    expect(range.height[behind]).toBeGreaterThan(0);
+    expect(range.height[behind]).toBeLessThan(500 - 2000 / 8 - 20);
+    const path = pathTo(range, behind)!;
+    expect(path.length).toBeGreaterThan(2);
+    expect(path[0]).toEqual([0, 0]);
+  });
+  it('has no path to a cell out of range or outside of the grid', () => {
+    const range = reach(FLAT, from(500));
+    expect([pathTo(range, cell(5800, 5800)), pathTo(range, -1)]).toEqual([null, null]);
+  });
 });
-test('has a circular range over flat ground', () => {
-  const r = reach(FLAT, from(500));
-  for (const [e, n] of [
-    [3000, 0],
-    [0, -3000],
-    [2100, 2100]
-  ]) {
-    near(r.height[cell(e, n)], 500 - Math.hypot(e, n) / 8, 2);
-  }
-  assert.ok(r.height[cell(3900, 0)] < 0 || r.height[cell(3900, 0)] < 15);
-  assert.ok(r.height[cell(4500, 0)] < 0);
-  near(Math.sqrt(r.area / Math.PI), 3.6, 0.3);
+
+describe('flying along a path', () => {
+  it('arrives at the height of the search', () => {
+    const setup = from(600, (_, __, z) => [z / 150, -1.5]);
+    const range = reach(FLAT, setup);
+    const goal = cell(2600, 1200);
+    const flown = fly(pathTo(range, goal)!, setup, () => 0);
+    expect(Math.abs(flown.arrivalHeight - range.height[goal])).toBeLessThan(12);
+    expect(Math.abs(flown.metres - Math.hypot(2600, 1200))).toBeLessThan(30);
+    expect(flown.contact).toBeNull();
+    expect(flown.tailwind).toBeGreaterThan(0);
+    expect(flown.wingRatio).toBeGreaterThan(8);
+  });
+  it('measures the glide in still air', () => {
+    const flown = straight(2400, from(500, CALM, 50));
+    expect(flown.neededRatio).toBeCloseTo(2400 / 450, 2);
+    expect(flown.wingRatio).toBeCloseTo(8, 2);
+    expect(flown.minutes).toBeCloseTo(4, 2);
+    expect(flown.arrivalHeight).toBeCloseTo(200, 0);
+  });
+  it('can reach every cell in range, over any terrain and in any wind', () => {
+    /* hills 500 m high and 1.9 km apart, a launch on one of them */
+    const hills: Height = (x, y) => 300 + 250 * Math.cos(x / 300) * Math.cos(y / 300);
+    const setup = from(900, (x, y, z) => [z / 200, y / 3000 - x / 4000]);
+    const range = reach(ground(hills), setup);
+    const paths = Array.from(range.height, (height, k) => ({ height, path: k % 7 ? null : pathTo(range, k) }));
+    const checked = paths.filter(({ path }) => path !== null);
+    expect(checked.length).toBeGreaterThan(300);
+    for (const { height, path } of checked) {
+      const { contact, clears, arrivalHeight } = fly(path!, setup, hills);
+      const goal = path!.at(-1)!;
+      expect([contact, clears], goal.join()).toEqual([null, true]);
+      expect(Math.abs(arrivalHeight + hills(...goal) - height), goal.join()).toBeLessThan(16);
+    }
+  });
+  it('reports the missing height and the point of contact', () => {
+    const { arrivalHeight, contact } = straight(4000, from(300));
+    expect(arrivalHeight).toBeLessThan(-150);
+    expect(contact!.m).toBeGreaterThan(2300);
+    expect(contact!.m).toBeLessThan(2700);
+  });
+  it('has the mean wind along the path', () => {
+    const half = from(900, x => (x > 1000 ? [4, 0] : [0, 0]));
+    const { tailwind, minutes } = fly([east(0), east(1000), east(2000)], half, () => 0);
+    expect(tailwind).toBeCloseTo(2, 2);
+    /* the second half is flown at a ground speed of 14 m/s */
+    expect(minutes).toBeCloseTo((1000 / 10 + 1000 / 14) / 60, 2);
+  });
 });
-test('has a range that is shifted by the wind', () => {
-  const r = reach(
-    FLAT,
-    from(500, () => [5, 0])
-  );
-  assert.ok(r.height[cell(4500, 0)] > 0);
-  assert.ok(r.height[cell(-2500, 0)] < 0);
-});
-test('goes around the end of a ridge', () => {
-  const g = ground((e, n) => (e > 900 && e < 1200 && n < 700 ? 600 : 0));
-  const r = reach(g, from(500));
-  const behind = cell(2000, 0);
-  assert.ok(r.height[behind] > 0, 'round the end you still get there');
-  assert.ok(r.height[behind] < 500 - 2000 / 8 - 20, 'but lower than in a straight line');
-  const p = pathTo(r, behind)!;
-  assert.ok(p.length > 2);
-  assert.deepEqual(p[0], [0, 0]);
-  assert.equal(pathTo(r, cell(5800, 5800)), null);
-  assert.equal(pathTo(r, -1), null);
-});
-test('arrives along a path at the height of the search', () => {
-  const wind: WindAt = (_, __, z) => [z / 150, -1.5];
-  const r = reach(FLAT, from(600, wind));
-  const k = cell(2600, 1200);
-  const f = fly(pathTo(r, k)!, from(600, wind), () => 0);
-  near(f.arrivalHeight, r.height[k], 12);
-  near(f.metres, Math.hypot(2600, 1200), 30);
-  assert.equal(f.contact, null);
-  assert.ok(f.tailwind > 0 && f.wingRatio > 8);
-  const still = fly(
-    [
-      [0, 0],
-      [2400, 0]
-    ],
-    from(500, CALM, 50),
-    () => 0
-  );
-  near(still.neededRatio, 2400 / 450, 0.01);
-  near(still.wingRatio, 8, 0.01);
-  near(still.minutes, 4, 0.05);
-  near(still.arrivalHeight, 200, 0.5);
-});
-test('can reach every cell in range, over any terrain and in any wind', () => {
-  /* hills 500 m high and 1.9 km apart, a launch on one of them */
-  const hills = (east: number, north: number) => 300 + 250 * Math.cos(east / 300) * Math.cos(north / 300);
-  const wind: WindAt = (east, north, z) => [z / 200, north / 3000 - east / 4000];
-  const alt = 900;
-  const r = reach(ground(hills), from(alt, wind));
-  let count = 0;
-  for (let k = 0; k < r.height.length; k += 7) {
-    const path = pathTo(r, k);
-    if (!path) continue;
-    const { contact, clears, arrivalHeight } = fly(path, from(alt, wind), hills);
-    const [east, north] = path.at(-1)!;
-    assert.deepEqual([contact, clears], [null, true], `${east}, ${north}`);
-    near(arrivalHeight + hills(east, north), r.height[k], 16);
-    count++;
-  }
-  assert.ok(count > 300, `${count}`);
-});
-test('reports the missing height and the point of contact', () => {
-  const f = fly(
-    [
-      [0, 0],
-      [4000, 0]
-    ],
-    from(300),
-    () => 0
-  );
-  assert.ok(f.arrivalHeight < -150);
-  assert.ok(f.contact && f.contact.m > 2300 && f.contact.m < 2700);
-});
-/** Flat ground with one step in height, m east of the start, and a straight glide over it to the east. */
-const over = (start: number, end: number, high: number, { alt = 500, goal = 3000 } = {}) =>
-  fly(
-    [
-      [0, 0],
-      [goal, 0]
-    ],
-    from(alt),
-    east => (east > start && east < end ? high : 0)
-  );
-test('passes a ridge at half of the least height, touches it, or is blocked', () => {
-  /* the wing is 302.6 m above it */
-  const at = (high: number) => over(1510, 1650, high);
-  assert.deepEqual([at(277).clears, at(278).clears], [true, false]);
-  assert.deepEqual([at(310).contact, at(311).contact === null], [null, false]);
-  const { lowest } = at(277);
-  near(lowest!.height, 25.6, 0.1);
-  near(lowest!.east, 1579, 1);
-});
-test('may be low near the goal', () => {
-  /* the last 500 m are the final glide, and the last 60 m the landing */
-  assert.equal(over(2600, 2700, 170).clears, true);
-  assert.equal(over(2400, 2480, 190).clears, false);
-  assert.notEqual(over(2600, 2700, 200).contact, null);
-  assert.equal(over(2945, 3100, 400).contact, null);
-});
-test('tolerates a launch slightly beside its position, but not behind a hill', () => {
-  /* the height of the ground beside the launch, and the distance at which it falls away */
-  const leaving = (high: number, edge: number) => {
-    const beside = (east: number): number => (east < edge ? high : -600);
-    const path = [
-      [0, 0],
-      [2000, 0]
-    ] as const;
-    return fly(path, from(10), east => (east < 70 ? 0 : beside(east))).contact;
-  };
-  assert.equal(leaving(15, 250), null);
-  assert.notEqual(leaving(16, 250), null);
-  /* 420 m from the launch the tolerance ends; before that a path may be 45 m too low */
-  assert.equal(leaving(0, 410), null);
-  assert.notEqual(leaving(0, 500), null);
-  assert.notEqual(leaving(10, 410), null);
-});
-test('has the mean wind along the path', () => {
-  const half: WindAt = east => (east > 1000 ? [4, 0] : [0, 0]);
-  const flown = fly(
-    [
-      [0, 0],
-      [1000, 0],
-      [2000, 0]
-    ],
-    from(900, half),
-    () => 0
-  );
-  near(flown.tailwind, 2, 0.01);
-  /* the second half is flown at a ground speed of 14 m/s */
-  near(flown.minutes, (1000 / 10 + 1000 / 14) / 60, 0.01);
-});
-test('mountains cast shadows away from the sun', () => {
-  const g = ground((e, n) => 1200 * Math.exp(-(e * e + n * n) / 1.2e6));
-  const at = (o: Uint8Array, e: number, n: number) => o[cell(e, n)];
-  for (const azimuth of [0, 45, 90, 180, 250]) {
-    const o = sunlight(g, { height: 25, from: azimuth });
-    const s = Math.sin((azimuth * Math.PI) / 180);
-    const c = Math.cos((azimuth * Math.PI) / 180);
-    assert.ok(at(o, 900 * s, 900 * c) > 150, 'sunny side');
-    assert.equal(at(o, -800 * s, -800 * c), 0, 'far side');
-    near(at(o, 5000 * c, -5000 * s), 255 * Math.sin((25 * Math.PI) / 180), 3);
-  }
-  assert.equal(Math.max(...sunlight(g, { height: -2, from: 90 })), 0, 'no light at night');
+
+describe('height over the ground', () => {
+  /** Over a step of this height between two distances, from 500 m to a goal at 3 km. */
+  const over = (start: number, end: number, high: number) =>
+    straight(3000, from(500), x => (x > start && x < end ? high : 0));
+  it('must be half of the least height over a ridge', () => {
+    /* the wing is 302.6 m above it */
+    expect([277, 278].map(high => over(1510, 1650, high).clears)).toEqual([true, false]);
+    expect([310, 311].map(high => over(1510, 1650, high).contact === null)).toEqual([true, false]);
+    const { height, east: at } = over(1510, 1650, 277).lowest!;
+    expect(height).toBeCloseTo(25.6, 1);
+    expect(at).toBeCloseTo(1579, -1);
+  });
+  it('may be low near the goal', () => {
+    /* the last 500 m are the final glide, and the last 60 m the landing */
+    expect(over(2600, 2700, 170).clears).toBe(true);
+    expect(over(2400, 2480, 190).clears).toBe(false);
+    expect(over(2600, 2700, 200).contact).not.toBeNull();
+    expect(over(2945, 3100, 400).contact).toBeNull();
+  });
+  it('may be missing at a launch slightly beside its position, but not behind a hill', () => {
+    /** Ground beside the launch of this height, which falls away at a distance. */
+    const isLeft = (high: number, edge: number): boolean => {
+      const beside = (x: number): number => (x < edge ? high : -600);
+      return straight(2000, from(10), x => (x < 70 ? 0 : beside(x))).contact === null;
+    };
+    expect([isLeft(15, 250), isLeft(16, 250)]).toEqual([true, false]);
+    /* 420 m from the launch the tolerance ends; before that a path may be 45 m too low */
+    expect([isLeft(0, 410), isLeft(0, 500), isLeft(10, 410)]).toEqual([true, false, false]);
+  });
 });

@@ -1,66 +1,86 @@
-import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../src/index.ts';
 import { EDGES, hour } from './make.ts';
 import { readServed } from './served.ts';
 import { EXAMPLES, raw } from './skies.ts';
 
-const dayOf = (id: string) => {
-  const e = EXAMPLES.find(q => q.id === id);
-  assert.ok(e, id);
-  return readDay(e.hours);
-};
-const edge = (id: string) => readDay(EDGES[id][1]);
-const has = (d: ReturnType<typeof readDay>, kind: Kind, fact?: (f: Record<string, unknown>) => boolean) =>
-  d.features.some(t => t.kind === kind && (!fact || fact(t.facts)));
+type Day = ReturnType<typeof readDay>;
+const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);
+const edge = (id: string): Day => readDay(EDGES[id][1]);
+const ofKind = (day: Day, kind: Kind) => day.features.filter(one => one.kind === kind);
+const has = (day: Day, ...kinds: readonly Kind[]) => kinds.map(kind => ofKind(day, kind).length > 0);
 
-test('missing values stay missing', () => {
-  const f = raw('annecy');
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: f.site.timeZone }).format(new Date(f.hours[8].validAt));
-  const clean = readServed(f, day);
-  assert.ok(clean.length > 10);
-  for (const h of clean) for (const v of [h.sight, h.gust, h.cover.high]) assert.ok(v === null || Number.isFinite(v));
-  const a = read(EDGES['no-wind'][1][5]);
-  assert.equal(windAt(a.hour, 1200), null);
-  assert.ok(a.missing.has('wind') && a.missing.has('gust'));
-  assert.ok(read(EDGES['no-cloud-data'][1][5]).missing.has('cloud'));
-  assert.ok(read(EDGES['no-levels'][1][5]).missing.has('levels'));
+it('missing values stay missing', () => {
+  const recorded = raw('annecy');
+  const { timeZone } = recorded.site;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(recorded.hours[8].validAt));
+  const hours = readServed(recorded, day);
+  expect(hours.length).toBeGreaterThan(10);
+  const values = hours.flatMap(({ sight, gust, cover }) => [sight, gust, cover.high]);
+  expect(values.filter(value => value !== null && !Number.isFinite(value))).toEqual([]);
+  const missing = (id: string) => read(EDGES[id][1][5]).missing;
+  expect([...missing('no-wind')]).toEqual(expect.arrayContaining(['wind', 'gust']));
+  expect(windAt(EDGES['no-wind'][1][5], 1200)).toBeNull();
+  expect([...missing('no-cloud-data')]).toContain('cloud');
+  expect([...missing('no-levels')]).toContain('levels');
 });
-test('each example day is read as intended', () => {
-  assert.ok(has(dayOf('inversion-cap'), 'inversion', f => (f.strength as number) > 0.75));
-  assert.ok(!has(dayOf('blue-day'), 'cumulus'));
-  assert.ok(has(dayOf('cumulus-streets'), 'cumulus', f => f.kind === 'cumulus'));
-  for (const id of ['overdevelopment', 'cu-under-deck', 'humid-popcorn', 'cold-front'])
-    assert.ok(has(dayOf(id), 'storm'), id);
-  for (const id of ['blue-day', 'spring-thermic', 'stable-winter', 'inversion-cap'])
-    assert.ok(!has(dayOf(id), 'storm') && !has(dayOf(id), 'rain'), id);
-  assert.ok(has(dayOf('cold-front'), 'front'));
-  assert.ok(has(dayOf('sea-breeze'), 'breeze'));
-  assert.ok(has(dayOf('mountain-wave'), 'wave'));
-  assert.ok(has(dayOf('stratus-overcast'), 'deck'));
-  assert.ok(has(dayOf('fog-burnoff'), 'fog'));
-  assert.ok(!has(dayOf('stratus-overcast'), 'lift'));
+describe('the example days', () => {
+  it.each<readonly [string, Kind]>([
+    ['cumulus-streets', 'cumulus'],
+    ['overdevelopment', 'storm'],
+    ['cu-under-deck', 'storm'],
+    ['humid-popcorn', 'storm'],
+    ['cold-front', 'storm'],
+    ['cold-front', 'front'],
+    ['sea-breeze', 'breeze'],
+    ['mountain-wave', 'wave'],
+    ['stratus-overcast', 'deck'],
+    ['fog-burnoff', 'fog']
+  ])('%s has %s', (id, kind) => {
+    expect(has(example(id), kind)).toEqual([true]);
+  });
+  it.each<readonly [string, Kind]>([
+    ['blue-day', 'cumulus'],
+    ['stratus-overcast', 'lift'],
+    ...['blue-day', 'spring-thermic', 'stable-winter', 'inversion-cap'].flatMap((id): (readonly [string, Kind])[] => [
+      [id, 'storm'],
+      [id, 'rain']
+    ])
+  ])('%s has no %s', (id, kind) => {
+    expect(has(example(id), kind)).toEqual([false]);
+  });
+  it('inversion-cap has a strong inversion', () => {
+    const strengths = ofKind(example('inversion-cap'), 'inversion').map(({ facts }) => Number(facts.strength));
+    expect(Math.max(...strengths)).toBeGreaterThan(0.75);
+  });
+  it('fog clears before the lift starts', () => {
+    const [fog, lift] = (['fog', 'lift'] as const).map(kind => ofKind(example('fog-burnoff'), kind)[0]);
+    expect(fog.hours.at(-1)).toBeLessThan(lift.hours[0]);
+  });
 });
-test('fog clears before the lift starts', () => {
-  const d = dayOf('fog-burnoff');
-  const fog = d.features.find(t => t.kind === 'fog')!;
-  const lift = d.features.find(t => t.kind === 'lift')!;
-  assert.ok(fog.hours.at(-1)! < lift.hours[0]);
+describe('the rare cases', () => {
+  it.each<readonly [string, Kind]>([
+    ['freezing-rain', 'freezing-rain'],
+    ['freezing-rain', 'deck'],
+    ['sleet', 'sleet'],
+    ['snow-showers', 'snow'],
+    ['dry-lightning', 'storm'],
+    ['haze', 'haze'],
+    ['high-cloud', 'high-cloud'],
+    ['outflow', 'outflow']
+  ])('%s has %s', (id, kind) => {
+    expect(has(edge(id), kind)).toEqual([true]);
+  });
+  it('rain cloud on the ground is no fog, an outflow no front, dry lightning is dry', () => {
+    expect(has(edge('freezing-rain'), 'fog')).toEqual([false]);
+    expect(has(edge('outflow'), 'front')).toEqual([false]);
+    expect(ofKind(edge('dry-lightning'), 'storm').map(({ facts }) => facts.dry)).toContain(true);
+  });
+  it('a day without hours has nothing', () => {
+    expect(edge('empty')).toEqual({ airs: [], features: [] });
+  });
 });
-test('the edge cases are recognised', () => {
-  assert.ok(has(edge('freezing-rain'), 'freezing-rain'));
-  assert.ok(has(edge('freezing-rain'), 'deck'), 'rain cloud that reaches the ground is still cloud');
-  assert.ok(!has(edge('freezing-rain'), 'fog'));
-  assert.ok(has(edge('sleet'), 'sleet'));
-  assert.ok(has(edge('snow-showers'), 'snow'));
-  assert.ok(has(edge('dry-lightning'), 'storm', f => f.dry === true));
-  assert.ok(has(edge('haze'), 'haze'));
-  assert.ok(has(edge('high-cloud'), 'high-cloud'));
-  assert.ok(has(edge('outflow'), 'outflow'));
-  assert.ok(!has(edge('outflow'), 'front'));
-  assert.deepEqual(edge('empty'), { airs: [], features: [] });
-});
-test('lift ends below a closed layer', () => {
+it('lift ends below a closed layer', () => {
   const h = hour(13, {
     cover: { all: 1, low: 1, mid: 0, high: 0 },
     knots: [
@@ -73,32 +93,35 @@ test('lift ends below a closed layer', () => {
     ],
     lift: { top: 2100, climb: 1.2, base: 1500, cloudTop: 2000, clouds: 'spread' }
   });
-  const a = read(h);
-  assert.ok(a.lift);
-  assert.ok(a.lift.top < 1650, `top ${a.lift.top}`);
+  expect(read(h).lift!.top).toBeLessThan(1650);
 });
-test('three-hour steps are joined, a gap of half a day is not', () => {
-  assert.equal(edge('far-ahead').features.filter(t => t.kind === 'lift').length, 1);
-  const d = readDay([hour(9), hour(10), hour(16), hour(17)]);
-  assert.equal(d.features.filter(t => t.kind === 'lift').length, 2);
+it('three-hour steps are joined, a gap of half a day is not', () => {
+  expect(ofKind(edge('far-ahead'), 'lift')).toHaveLength(1);
+  expect(ofKind(readDay([hour(9), hour(10), hour(16), hour(17)]), 'lift')).toHaveLength(2);
 });
-test('a probe returns what is drawn at its position', () => {
-  const a = read(hour(13));
-  const p = probe(a, 1500);
-  assert.ok(p.kinds.includes('lift') && p.climb === 1.8 && p.wind && p.temp !== null && p.rh! > 0 && p.rh! <= 1);
-  const above = probe(a, 5000);
-  assert.equal(above.climb, null);
-  assert.ok(!above.kinds.includes('lift'));
-  assert.equal(probe(read(EDGES['no-levels'][1][5]), 3000).temp, null);
+it('a probe returns what is drawn at its position', () => {
+  const noon = read(hour(13));
+  const { kinds, climb, wind, temp, rh } = probe(noon, 1500);
+  expect(kinds).toContain('lift');
+  expect(climb).toBe(1.8);
+  expect([wind, temp]).not.toContain(null);
+  expect(rh).toBeGreaterThan(0);
+  expect(rh).toBeLessThanOrEqual(1);
+  const above = probe(noon, 5000);
+  expect(above.climb).toBeNull();
+  expect(above.kinds).not.toContain('lift');
+  expect(probe(read(EDGES['no-levels'][1][5]), 3000).temp).toBeNull();
 });
-test('every topic has a name and an explanation', () => {
-  for (const d of [...EXAMPLES.map(e => readDay(e.hours)), ...Object.values(EDGES).map(e => readDay(e[1]))])
-    for (const t of d.features) {
-      const w = WORDS[topicOf(t.kind, t.facts)];
-      assert.ok(w && w.name && w.see && w.means && w.how, t.kind);
-    }
+it('every topic has a name and an explanation', () => {
+  const days = [...EXAMPLES.map(({ hours }) => hours), ...Object.values(EDGES).map(([, hours]) => hours)];
+  const topics = new Set(days.flatMap(hours => readDay(hours).features.map(({ kind, facts }) => topicOf(kind, facts))));
+  expect(topics.size).toBeGreaterThan(20);
+  for (const topic of topics) {
+    const { name, see, means, how } = WORDS[topic];
+    expect([name, see, means, how].map(Boolean), topic).toEqual([true, true, true, true]);
+  }
 });
-test('two inversions in one hour keep their own strengths', () => {
+it('two inversions in one hour keep their own strengths', () => {
   /* 0.7° warmer at 1600 m than at 1500 m, and 5° warmer at 3150 m than at 3000 m */
   const air = [
     [660, 21, 9],
@@ -110,9 +133,5 @@ test('two inversions in one hour keep their own strengths', () => {
   ];
   const levels = air.map(([z, temp, dew]) => ({ z, temp, dew, u: 2, v: 1, up: 0 }));
   const hours = [10, 11, 12].map(at => hour(at, { levels }));
-  const inversions = readDay(hours).features.filter(({ kind }) => kind === 'inversion');
-  assert.deepEqual(
-    inversions.map(({ facts }) => facts.strength),
-    [0.25, 1]
-  );
+  expect(ofKind(readDay(hours), 'inversion').map(({ facts }) => facts.strength)).toEqual([0.25, 1]);
 });

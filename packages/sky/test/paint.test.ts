@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { expect, it } from 'vitest';
 import {
   paintColumn,
   paintDay,
@@ -23,22 +22,23 @@ const STYLING = /[\s"](fill|stroke|color|opacity|font-[a-z]+|stroke-[a-z]+)="(?!
 const PAIRED = /<(\/?)(g|defs|svg|text|clipPath|linearGradient|pattern)[ >]/g;
 const sound = (svg: string, what: string) => {
   const hole = svg.search(HOLE);
-  assert.ok(hole < 0, `${what}: ${svg.slice(Math.max(0, hole - 60), hole + 40)}`);
-  assert.doesNotMatch(svg, STYLING, what);
+  expect(hole, `${what}: ${svg.slice(Math.max(0, hole - 60), hole + 40)}`).toBeLessThan(0);
+  expect(svg, what).not.toMatch(STYLING);
   const open = new Map<string, number>();
   for (const [, close, tag] of svg.matchAll(PAIRED)) open.set(tag, (open.get(tag) ?? 0) + (close ? -1 : 1));
-  for (const [tag, count] of open) assert.equal(count, 0, `${what}: <${tag}> is not closed`);
+  for (const [tag, count] of open) expect(count, `${what}: <${tag}> is not closed`).toBe(0);
 };
 const ids = (svg: string, what: string) => {
   const own = new Set([...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
-  for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(own.has(id), `${what}: nothing is called ${id}`);
+  for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g))
+    expect(own.has(id), `${what}: nothing is called ${id}`).toBe(true);
 };
 const all: [string, readonly Hour[]][] = [
   ...EXAMPLES.map((e): [string, readonly Hour[]] => [e.id, e.hours]),
   ...Object.entries(EDGES).map(([id, e]): [string, readonly Hour[]] => [id, e[1]])
 ];
 
-test('every day can be drawn at every size with valid numbers', () => {
+it('every day can be drawn at every size with valid numbers', () => {
   for (const [id, hours] of all) {
     const ground = hours[0]?.ground ?? 600;
     const day = readDay(hours);
@@ -76,7 +76,7 @@ test('every day can be drawn at every size with valid numbers', () => {
     }
   }
 });
-test('every hour can be drawn as a picture, a field and a sounding', () => {
+it('every hour can be drawn as a picture, a field and a sounding', () => {
   for (const [id, hours] of all)
     for (const h of hours) {
       const air = read(h);
@@ -111,10 +111,12 @@ test('every hour can be drawn as a picture, a field and a sounding', () => {
       });
       sound(c.art, what);
       ids(c.art, what);
-      if (c.thermal !== null) assert.ok(c.thermal >= 44 && c.thermal <= 330);
+      if (c.thermal === null) continue;
+      expect(c.thermal).toBeGreaterThanOrEqual(44);
+      expect(c.thermal).toBeLessThanOrEqual(330);
     }
 });
-test('smoke and the windsock over a field point downwind', () => {
+it('smoke and the windsock over a field point downwind', () => {
   const sides = (u: number) => {
     const knots = [
       [60, 21, 9, u],
@@ -126,15 +128,12 @@ test('smoke and the windsock over a field point downwind', () => {
     const [sock] = /<g[^>]*><path class="sock"/.exec(svg)!;
     return [Math.sign(Number(smoke)), sock.includes('scale(-1') ? -1 : 1];
   };
-  assert.deepEqual(
-    [sides(6), sides(-6)],
-    [
-      [1, 1],
-      [-1, -1]
-    ]
-  );
+  expect([sides(6), sides(-6)]).toEqual([
+    [1, 1],
+    [-1, -1]
+  ]);
 });
-test('rain has the right width on a day with one forecast for its first two hours', () => {
+it('rain has the right width on a day with one forecast for its first two hours', () => {
   const frame = { x: (t: number) => t * 20, y: (z: number) => 270 - z / 20, from: 5, to: 21, lo: 600, hi: 4000 };
   const paint = (hours: readonly Hour[]) =>
     paintDay(readDay(hours), hill(600), { ...frame, id: 'x', floor: 270, detail: 'full', strain }).length;
@@ -142,10 +141,10 @@ test('rain has the right width on a day with one forecast for its first two hour
     hours.map(hour => (hour.hour === wet ? { ...hour, rain: 4 } : hour));
   const [, day] = EDGES['far-ahead'];
   const rain = (hours: readonly Hour[]) => paint(wetAt(hours, 15)) - paint(hours);
-  assert.ok(rain(day) > 0);
-  assert.equal(rain([day[0], ...day]), rain(day));
+  expect(rain(day)).toBeGreaterThan(0);
+  expect(rain([day[0], ...day])).toBe(rain(day));
 });
-test('missing sky is hatched', () => {
+it('missing sky is hatched', () => {
   const day = readDay(EDGES['levels-from-noon'][1]);
   const svg = paintDay(day, hill(600), {
     id: 'x',
@@ -159,9 +158,9 @@ test('missing sky is hatched', () => {
     detail: 'full',
     strain
   });
-  assert.match(svg, /url\(#xh\)/);
+  expect(svg).toMatch(/url\(#xh\)/);
 });
-test('measured wind can be calm, without gusts and without a direction', () => {
+it('measured wind can be calm, without gusts and without a direction', () => {
   for (const r of [
     { speed: 0, gust: 0, from: null },
     { speed: 4, gust: null, from: 200 },

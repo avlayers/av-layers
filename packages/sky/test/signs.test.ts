@@ -1,11 +1,10 @@
-import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { expect, it } from 'vitest';
 import { typeScale, type TypeSize } from '@av/tokens';
 import { jump, paintNow, read, RULES, shapes, type Zone } from '../src/index.ts';
 import { hill, hour } from './make.ts';
 
 /* ---- tow line ---- */
-test('reports a change in wind above calm ground, but not in steady wind', () => {
+it('reports a change in wind above calm ground, but not in steady wind', () => {
   const calm = hour(8, {
     knots: [
       [60, 12, 6, 1, 0],
@@ -14,25 +13,25 @@ test('reports a change in wind above calm ground, but not in steady wind', () =>
       [1500, 4, -2, 10, 0]
     ]
   });
-  const j = jump(calm, calm.ground);
-  assert.ok(j !== null && j > RULES.towJump, `jump ${j}`);
-  const flat = jump(hour(13), hour(13).ground);
-  assert.ok(flat !== null && flat < RULES.towJump, `steady day ${flat}`);
-  assert.equal(jump(hour(8, { levels: [], u: null, v: null }), 600), null, 'no wind, no claim');
+  const steady = hour(13);
+  expect(jump(calm, calm.ground)).toBeGreaterThan(RULES.towJump);
+  expect(jump(steady, steady.ground)).toBeLessThan(RULES.towJump);
+  expect(jump(hour(8, { levels: [], u: null, v: null }), 600)).toBeNull();
 });
 
 /* ---- airspace ---- */
-test('airspace shows its floor, or its ceiling if it starts at the ground', () => {
+it('airspace shows its floor, or its ceiling if it starts at the ground', () => {
   const y = (z: number) => 300 - z / 10;
   const zone = (from: number, to: number, kind: Zone['kind'] = 'ctl'): Zone[] => [{ name: 'Test', from, to, kind }];
-  assert.match(shapes.airspace(zone(1500, 3000), y, 390, 600, 2600), /M0 150(\.0)?H390/, 'floor at 1500 m');
-  assert.match(shapes.airspace(zone(0, 1200), y, 390, 600, 2600), /M0 180(\.0)?H390/, 'ceiling at 1200 m');
-  assert.equal(shapes.airspace(zone(4000, 5000), y, 390, 600, 2600), '', 'out of the picture, not drawn');
-  assert.equal(shapes.airspace(undefined, y, 390, 600, 2600), '');
+  const drawn = (zones: Zone[] | undefined) => shapes.airspace(zones, y, 390, 600, 2600);
+  expect(drawn(zone(1500, 3000))).toMatch(/M0 150(\.0)?H390/);
+  expect(drawn(zone(0, 1200))).toMatch(/M0 180(\.0)?H390/);
+  /* above the picture, and none */
+  expect([drawn(zone(4000, 5000)), drawn(undefined)]).toEqual(['', '']);
 });
 
 /* ---- numbers ---- */
-test('all numbers are inside of the launch picture, in metres and feet', () => {
+it('all numbers are inside of the launch picture, in metres and feet', () => {
   const place = hill(600);
   for (const h of [8, 11, 13, 16])
     for (const height of [
@@ -54,9 +53,9 @@ test('all numbers are inside of the launch picture, in metres and feet', () => {
         const wide = words.length * typeScale[size as TypeSize] * 0.56;
         const share = tag.includes('data-anchor="middle"') ? 0.5 : 0;
         const left = Number(at) - wide * share;
-        assert.ok(
-          left >= -1 && left + wide <= W + 1,
-          `"${words}" from ${left.toFixed(0)} to ${(left + wide).toFixed(0)}`
+        expect(left, `"${words}" from ${left.toFixed(0)} to ${(left + wide).toFixed(0)}`).toBeGreaterThanOrEqual(-1);
+        expect(left + wide, `"${words}" from ${left.toFixed(0)} to ${(left + wide).toFixed(0)}`).toBeLessThanOrEqual(
+          W + 1
         );
       }
     }

@@ -4,16 +4,16 @@ import type { Vec3 } from './gl.ts';
 
 export type Corners = number[];
 export type Color = Vec3;
-export interface Ink {
+interface Ink {
   readonly color: Color;
   readonly opacity: number;
 }
 /** The widths at the start and at the end of a line are shares of the distance to the camera. */
-export interface LineInk extends Ink {
+interface LineInk extends Ink {
   readonly width: number;
   readonly end?: number;
 }
-export interface ArrowInk {
+interface ArrowInk {
   readonly color: Color;
   readonly halo: Color;
 }
