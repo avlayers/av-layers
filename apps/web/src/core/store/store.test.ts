@@ -214,19 +214,24 @@ describe('stored data that are not valid', () => {
     expect(S.map).toMatchObject({ layer: 'call', opacity: 1, mark: 'arrow', wind: false, airspace: true });
   });
   it('a full or blocked storage is reported and causes no error', () => {
+    const { store, own } = phoneWith();
+    let isFull = true;
     const full: Store = {
-      getItem: () => null,
-      setItem() {
-        throw new Error('full');
-      },
-      removeItem() {}
+      ...store,
+      setItem(key, text) {
+        if (isFull) throw new Error('full');
+        store.setItem(key, text);
+      }
     };
-    for (const store of [full, null]) {
-      open(store);
+    for (const blocked of [null, full]) {
+      open(blocked);
       S.map.x += 100;
-      expect(save(store)).toBe(true);
+      expect(save(blocked)).toBe(true);
       S.saved = [pin('Mine')];
-      expect([save(store), save(store)]).toEqual([false, true]);
+      expect([save(blocked), save(blocked)]).toEqual([false, false]);
     }
+    /* stored once there is room again */
+    isFull = false;
+    expect([save(full), own.get(PLACES)]).toEqual([true, expect.stringContaining('Mine')]);
   });
 });

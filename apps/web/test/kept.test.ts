@@ -5,6 +5,7 @@ import { LOADING, type Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
+import type { Store } from '../src/core/store/index.ts';
 import { sky } from '../src/paint/sky/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, eventually, NOON, openPhone, quietly } from './phone.ts';
@@ -46,7 +47,15 @@ it('requests only a few places for the 3D view', async () => {
   expect(places.size).toBeLessThan(8);
 });
 describe('the storage of the device', () => {
-  const store = localStorage;
+  let isFull = false;
+  const store: Store = {
+    getItem: key => localStorage.getItem(key),
+    setItem(key, text) {
+      if (isFull) throw new Error('full');
+      localStorage.setItem(key, text);
+    },
+    removeItem: key => localStorage.removeItem(key)
+  };
   const PLACES = 'av.places.v1';
   beforeAll(() => writeBack(root, store));
   beforeEach(async () => {
@@ -62,5 +71,25 @@ describe('the storage of the device', () => {
     dispatchEvent(new Event('storage'));
     await phone.settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
+  });
+  it('reports every time that it becomes full, and stores the changes once there is room', async () => {
+    const saveWhileFull = async (id: string): Promise<readonly string[]> => {
+      isFull = true;
+      await phone.walk([`open:${id}`, 'save']);
+      await new Promise(done => {
+        setTimeout(done, 400);
+      });
+      await phone.settle();
+      isFull = false;
+      return phone.said.map(({ words }) => words);
+    };
+    const LOST = ['Saved', 'This device does not store any data'];
+    expect(await saveWhileFull('elfer')).toEqual(LOST);
+    expect(store.getItem(PLACES)).not.toContain('47.0986');
+    await phone.go('later:1');
+    await eventually(() => {
+      expect(store.getItem(PLACES)).toContain('47.0986');
+    });
+    expect(await saveWhileFull('kreuzjoch')).toEqual(LOST);
   });
 });

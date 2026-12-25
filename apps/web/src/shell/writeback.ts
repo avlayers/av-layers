@@ -15,7 +15,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     waiting = undefined;
     const isStored = save(store);
     if (!isStored && !hasFailed) toastError('save', 'This device does not store any data');
-    hasFailed ||= !isStored;
+    hasFailed = !isStored;
     /* the address of a shared link stays as it is */
     if (S.full !== 'guest') history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
   };

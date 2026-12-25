@@ -1,14 +1,15 @@
-import { beforeDraw } from '../src/core/run.ts';
 // @vitest-environment happy-dom
 /** Slow connections, and an app that stays open for hours. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
 import { dayBars, viewBars } from '../src/core/bars.ts';
-import { dayLabel, msOf, nowT, tick } from '../src/core/clock.ts';
+import { clockNow, dayLabel, msOf, nowT, tick } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { format } from '../src/core/format.ts';
+import { render } from '../src/core/frames.ts';
 import { readLink } from '../src/core/link/index.ts';
+import { beforeDraw } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { hourOf, HOURS } from '../src/core/time.ts';
 import { nextHour } from '../src/map/ahead.ts';
@@ -211,6 +212,35 @@ describe('an app that stays open', () => {
     await run(NIGHT, NIGHT + 11 * HOUR, 18);
     expect([S.t, dayLabel(0).number]).toEqual([18, 14]);
   });
+  const oneDraw = (): Promise<void> =>
+    new Promise(done => {
+      render();
+      requestAnimationFrame(() => setTimeout(done, 0));
+    });
+  /** Names and texts on the screen. */
+  const texts = (): readonly string[] =>
+    [...root.querySelectorAll('*')].map(
+      el => el.getAttribute('aria-label') ?? (el.children.length ? '' : (el.textContent ?? ''))
+    );
+  it.each([
+    { screen: 'the map', acts: [] },
+    { screen: 'a launch', acts: ['open:elfer'] },
+    { screen: 'the list', acts: ['board'] },
+    { screen: 'a route', acts: ['route', 'route-load:stubai'] }
+  ])('$screen has the right days in the first draw after midnight', async ({ acts }) => {
+    let clock: Clock = clockAt('Europe/Vienna', NIGHT);
+    change({ clock: () => clock });
+    await phone.walk(acts);
+    S.t = 24 + NOON;
+    await phone.settle();
+    clock = clockAt('Europe/Vienna', NIGHT + HOUR);
+    tick();
+    await oneDraw();
+    const first = texts();
+    await phone.settle();
+    const later = new Set(texts());
+    expect(first.filter(text => !later.has(text))).toEqual([]);
+  });
   it('keeps the exact start of a route at midnight', async () => {
     await run(NIGHT, NIGHT + HOUR, 24 + 11.25, () => phone.go('route', 'route-load:stubai'));
     expect(S.t).toBe(11.25);
@@ -262,6 +292,33 @@ describe('a link to a place in another time zone', () => {
   });
 });
 
-it('finds the next hour, also after the last one of a day', () => {
-  expect([nextHour(13, 1), nextHour(20, 1), nextHour(30, -1), nextHour(10.25, 1)]).toEqual([14, 30, 20, 11]);
+describe('the next hour of the map', () => {
+  /** The hours that the map requests at noon. */
+  const requested = async (launchHours: Feed['launchHours'] = feed.launchHours.bind(feed)): Promise<Set<number>> => {
+    const hours = new Set<number>();
+    await phone.walk([]);
+    change({
+      launchHours(view, ms, choice) {
+        hours.add(clockNow().t(ms));
+        return launchHours(view, ms, choice);
+      }
+    });
+    await phone.settle();
+    return hours;
+  };
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'connection');
+  });
+  it('is the last one of the day before, or the first one of the day after', () => {
+    expect([nextHour(13, 1), nextHour(20, 1), nextHour(30, -1), nextHour(10.25, 1)]).toEqual([14, 30, 20, 11]);
+  });
+  it('is requested once the current one is complete', async () => {
+    expect(await requested()).toEqual(new Set([NOON, NOON + 1]));
+    expect(await requested(() => LOADING)).toEqual(new Set([NOON]));
+  });
+  it('is not requested after a failure, nor with data saver', async () => {
+    expect(await requested(() => blank('offline'))).toEqual(new Set([NOON]));
+    Object.assign(navigator, { connection: { saveData: true } });
+    expect(await requested()).toEqual(new Set([NOON]));
+  });
 });

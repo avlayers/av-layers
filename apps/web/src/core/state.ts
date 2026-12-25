@@ -232,6 +232,28 @@ export const NEW_GLIDE: GlideState = {
   still: false,
   wing: null
 };
+const NEW_MAP: State['map'] = {
+  x: 195_960,
+  y: 129_300,
+  k: 0.92,
+  layer: 'call',
+  hidesLayer: false,
+  opacity: 1,
+  wind: false,
+  height: LOWEST_WIND,
+  flow: true,
+  marks: false,
+  mark: 'barb',
+  numbers: false,
+  peaks: false,
+  launches: true,
+  live: false,
+  airspace: false,
+  rain: true,
+  cloud: false,
+  meeting: false,
+  pressure: false
+};
 const initial = (): State => ({
   t: 12,
   scrub: false,
@@ -290,28 +312,7 @@ const initial = (): State => ({
   model: null,
   saved: [],
   me: null,
-  map: {
-    x: 195_960,
-    y: 129_300,
-    k: 0.92,
-    layer: 'call',
-    hidesLayer: false,
-    opacity: 1,
-    wind: false,
-    height: LOWEST_WIND,
-    flow: true,
-    marks: false,
-    mark: 'barb',
-    numbers: false,
-    peaks: false,
-    launches: true,
-    live: false,
-    airspace: false,
-    rain: true,
-    cloud: false,
-    meeting: false,
-    pressure: false
-  }
+  map: { ...NEW_MAP }
 });
 
 export const S: State = initial();
@@ -321,11 +322,10 @@ export const assign = <T extends object>(target: T, values: Partial<T>): void =>
 };
 /** Puts everything back to how a first visit starts, then applies `change`. @internal */
 export function reset(change: Partial<State> = {}): void {
-  const { map } = S;
-  const { map: first, ...rest } = initial();
   /* the map on the page reads this object, so it is not replaced */
-  assign(map, { ...first, ...change.map });
-  assign(S, { ...rest, ...change, map });
+  const { map } = S;
+  assign(map, { ...NEW_MAP, ...change.map });
+  assign(S, { ...initial(), ...change, map });
 }
 export const isDark = (): boolean => S.theme === 'slate';
 /** Whether the land on the map is dark. */

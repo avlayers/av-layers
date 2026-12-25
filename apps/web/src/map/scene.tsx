@@ -128,7 +128,9 @@ export function paint(stage: Stage): void {
   const room = new Room(blocked);
   const added = placeExtras(stage, room, tool?.marks?.() ?? []);
   const inView = updateLaunches(stage);
-  if (S.map.launches) lookAhead(inView.some(({ assessment }) => assessment.call.waiting));
+  const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
+  /* after a failure no mark has a forecast */
+  if (S.map.launches) lookAhead(!isWaiting && inView.some(({ assessment }) => assessment.facts));
   const open = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
   const pins = launches.map(({ placed }) => placed);

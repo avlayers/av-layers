@@ -7,6 +7,7 @@ import { firstHour } from './core/first.ts';
 import { beat, setDraw } from './core/frames.ts';
 import './core/install.ts';
 import { connect } from './core/feed.ts';
+import { isSavingData } from './core/net.ts';
 import { defineLazy, runBeforeDraw } from './core/run.ts';
 import { watchSize } from './core/size.ts';
 import { S } from './core/state.ts';
@@ -115,5 +116,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   listenKeys(root);
   listenFocus(root);
   listenBack();
-  void settled.then(() => whenIdle(() => void warmUp()));
+  void settled.then(() => {
+    if (!isSavingData()) whenIdle(() => void warmUp());
+  });
 }

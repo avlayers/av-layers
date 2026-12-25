@@ -16,11 +16,11 @@ export function nextHour(t: number, step: Step): number {
 }
 let before = NaN;
 let step: Step = 1;
-/** Runs in every frame of the map. `waits`: the current hour is still loading. */
-export function lookAhead(waits: boolean): void {
+/** Runs in every frame of the map. `isLoaded`: the marks of the current hour are complete. */
+export function lookAhead(isLoaded: boolean): void {
   if (S.t !== before) {
     step = S.t < before ? -1 : 1;
     before = S.t;
   }
-  if (!waits && !isSavingData()) feed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
+  if (isLoaded && !isSavingData()) feed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
 }

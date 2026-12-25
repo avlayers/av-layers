@@ -69,14 +69,14 @@ export const borrowSettings = (change: () => void): void =>
   borrow(() => ({ ...settingsNow(), ...routesNow() }), change);
 
 let isStopped = false;
-/** Writes the changes of this window. Returns false if user data could not be stored. */
+/** Writes the changes of this window, also those that could not be stored before. Returns false if user data could not be stored. */
 export function save(store: Store | null): boolean {
   if (isStopped) return true;
   const changed = ENTRIES.filter(isChanged);
   const results = changed.map(entry => {
     const own = entry.write();
     const isWritten = write(store, entry.key, own);
-    synced.set(entry.key, { stored: isWritten ? own : read(store, entry.key), own });
+    if (isWritten) synced.set(entry.key, { stored: own, own });
     return isWritten || !entry.isUserData;
   });
   return results.every(Boolean);

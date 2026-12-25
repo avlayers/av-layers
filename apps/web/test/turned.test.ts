@@ -45,3 +45,9 @@ it('shows an upward trend only for hours gained that both runs have', async () =
   expect(await see((hour, t) => (t < 24 ? null : hour))).toEqual(none);
   expect(await see((hour, t) => (t < 24 ? undefined : hour))).toEqual(none);
 });
+it('requests no earlier runs with data saver', async () => {
+  await phone.walk([]);
+  Object.assign(navigator, { connection: { saveData: true } });
+  expect(await see((hour, t) => (t < 24 ? stormy(hour) : hour))).toEqual(Array(7).fill(undefined));
+  Reflect.deleteProperty(navigator, 'connection');
+});
