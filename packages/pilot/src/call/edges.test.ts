@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { read, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
 import { blow, CLEAR, field, noon, say, slope } from '../../test/noon.ts';
-import { facts, isDark, isLifting } from '../facts.ts';
+import { facts, isDark, isLifting, windOnLanding } from '../facts.ts';
 import { kmh, PILOT_IDS, PILOTS } from '../limits.ts';
 import type { Around } from './index.ts';
 
@@ -94,6 +94,7 @@ describe('values of an hour at a launch', () => {
     const hour = noon();
     const steep = { ...hour, levels: hour.levels.map(level => ({ ...level, ...blow(45, level.z / 100) })) };
     expect(facts(steep, slope()).wind).toEqual(windAt(steep, ALT + 30));
+    expect(windOnLanding(steep, 1200)).toEqual(windAt(steep, 1240));
   });
   it('have a wind direction that suits every open slope', () => {
     const open = slope({ sectors: Array.from({ length: 8 }, () => 2 as const) });

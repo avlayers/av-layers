@@ -30,8 +30,9 @@ describe('the glide ratio', () => {
 describe('the range', () => {
   it('is a circle over flat ground', () => {
     const { height, area } = reach(FLAT, from(500));
-    for (const [x, y] of [east(3000), [0, -3000], [2100, 2100]] as const)
-      expect(Math.abs(height[cell(x, y)] - (500 - Math.hypot(x, y) / 8))).toBeLessThan(2);
+    const way = [-1, 0, 1].flatMap(x => [-1, 0, 1].map(y => [x * 2100, y * 2100] as const));
+    for (const [x, y] of way)
+      expect(Math.abs(height[cell(x, y)] - (500 - Math.hypot(x, y) / 8)), `${x},${y}`).toBeLessThan(2);
     expect(height[cell(3900, 0)]).toBeLessThan(15);
     expect(height[cell(4500, 0)]).toBeLessThan(0);
     expect(Math.abs(Math.sqrt(area / Math.PI) - 3.6)).toBeLessThan(0.3);
@@ -108,6 +109,12 @@ describe('flying along a path', () => {
     expect(tailwind).toBeCloseTo(2, 2);
     /* the second half is flown at a ground speed of 14 m/s */
     expect(minutes).toBeCloseTo((1000 / 10 + 1000 / 14) / 60, 2);
+    const eastWind = from(900, () => [4, 0]);
+    expect(fly([east(0), east(630), [630, 2100]], eastWind, () => 0).tailwind).toBeCloseTo((4 * 630) / 2730, 2);
+  });
+  it('takes the same time with extra sink, and loses more height', () => {
+    const { minutes, arrivalHeight } = straight(2400, { ...from(900), wing: { ...WING, sink: 0.5 } });
+    expect([minutes, arrivalHeight]).toEqual([expect.closeTo(4, 2), expect.closeTo(900 - 300 - 120, 0)]);
   });
 });
 

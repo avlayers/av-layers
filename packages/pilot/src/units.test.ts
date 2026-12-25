@@ -42,6 +42,9 @@ describe('numbers in the units of the pilot', () => {
       '42 km',
       '2.6 mi'
     ]);
+    /* one decimal below 10 km and 10 miles */
+    expect([940, 960, 9940, 9960].map(metric.distance)).toEqual(['940 m', '1.0 km', '9.9 km', '10 km']);
+    expect([15_900, 20_000].map(imperial.distance)).toEqual(['9.9 mi', '12 mi']);
     expect([metric.duration(42), metric.duration(125)]).toEqual(['42 min', '2 h 05']);
   });
   it('write temperatures in both scales, and differences with their sign', () => {
@@ -56,7 +59,7 @@ describe('numbers in the units of the pilot', () => {
     expect([signed(0.2, metric.wind), signed(-0.1, metric.wind)]).toEqual(['+1', '0']);
   });
   it('round long visibilities more', () => {
-    expect([800, 7400, 38_000].map(metric.sight)).toEqual(['0.8', '7', '40']);
+    expect([800, 7400, 12_600, 38_000].map(metric.sight)).toEqual(['0.8', '7', '15', '40']);
     expect(imperial.sight(38_000)).toBe('25');
   });
   it('have areas in square kilometres or square miles', () => {

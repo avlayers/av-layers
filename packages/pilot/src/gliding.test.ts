@@ -3,7 +3,7 @@ import { ground, KREUZJOCH, sea, square, zoneOn } from '../test/zones.ts';
 import type { Reason, Settled, Verdict } from './call/index.ts';
 import { distance, metresPerUnit, type Pos } from './geo.ts';
 import type { GlideSetup } from './glide.ts';
-import { arrivalVerdict, glideCall, glideInWind, glideMap, glideTo, zoneOnWay } from './gliding.ts';
+import { arrivalVerdict, flownSteps, glideCall, glideInWind, glideMap, glideTo, zoneOnWay } from './gliding.ts';
 import { kmh, PILOTS, WINGS } from './limits.ts';
 import type { Relief } from './relief.ts';
 
@@ -34,6 +34,36 @@ describe('a glide over real distances', () => {
     const far = glideTo(map, [x + 400, y]);
     expect(callOf(far)).toMatchObject({ verdict: 'no', reason: 'too-low' });
   });
+});
+
+it('ends at its goal in every direction, also with larger cells and in other wind', () => {
+  const round = [-1, 0, 1].flatMap(east => [-1, 0, 1].map(south => [east, south] as const)).filter(([a, b]) => a || b);
+  for (const [alt, far] of [
+    [1600, 55],
+    [3000, 160]
+  ] as const) {
+    const own = glideMap(plain, KREUZJOCH, setup(alt, 50))!;
+    for (const [east, south] of round) {
+      const to: Pos = [x + east * far, y + south * far];
+      const glide = glideTo(own, to)!;
+      const again = glideInWind(own, glide, () => [0.1, 0]);
+      const height = alt - 600 - distance(KREUZJOCH, to) / 8;
+      expect(Math.abs(glide.arrivalHeight - height), `${east},${south} from ${alt} m`).toBeLessThan(25);
+      for (const { path, steps, arrivalHeight } of [glide, again]) {
+        expect(distance(path[0]!, KREUZJOCH) + distance(path.at(-1)!, to)).toBeLessThan(1);
+        expect(distance(steps.at(-1)!.at, to)).toBeLessThan(1);
+        expect(Math.abs(arrivalHeight - height)).toBeLessThan(40);
+      }
+    }
+  }
+});
+it('is drawn up to the ground that it meets', () => {
+  const far = glideTo(map, [x + 160, y])!;
+  const drawn = (grazes: number) => flownSteps(far, grazes).at(-1)!;
+  const { z, ground: below, metres } = drawn(0);
+  expect([far.contact !== null, z - below > 0, z - below < 25]).toEqual([true, true, true]);
+  expect(drawn(30).metres).toBeGreaterThan(metres);
+  expect(drawn(500).metres).toBe(far.contact!.metres);
 });
 
 it('has no path to its own start', () => {

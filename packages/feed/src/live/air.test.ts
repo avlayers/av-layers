@@ -9,6 +9,7 @@ import {
   STAR_CHECK_WIND_LOW,
   STAR_FLAG_STORM,
   STAR_FLAG_UNSTABLE,
+  STAR_RATING_PARAMETERS,
   starReasonCode,
   type StarFactor
 } from '@av/soaring';
@@ -61,6 +62,7 @@ describe('an hour from the API', () => {
     });
     expect(hour.lift.climb).toBeCloseTo(climbOf(1.8), 9);
     expect(climbOf(1.8)).toBeCloseTo(2.44, 1);
+    expect([climbOf(0), climbOf(0.5)]).toEqual([0, 0]);
     /* −1 Pa/s is about 10 cm/s upwards */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
   });
@@ -73,6 +75,20 @@ describe('an hour from the API', () => {
     const hour = hourOf(frameOf('f1', none))!;
     expect([hour.gust, hour.sight, hour.cape]).toEqual([null, null, null]);
     expect(hourOf(frameOf('f1', {}, { profile: undefined }))).toBeNull();
+  });
+  it('has no levels below the ground of the model', () => {
+    const { profile } = frameOf('f1');
+    const [level] = profile!.levels;
+    const levels = [990, 996, 1200].map(heightM => ({ ...level!, heightM }));
+    const hour = hourOf(frameOf('f1', {}, { profile: { ...profile, levels } }))!;
+    expect(hour.levels.map(({ z }) => z)).toEqual([996, 1200]);
+  });
+  it('has the storm energy of its parcel, on the scale of the rating', () => {
+    const definition = { kind: 'cape', parcel: 'mixed-layer' };
+    const layers = { ...build.manifest.descriptors.layers, 'cape-jkg': { definition } };
+    const mixed = { ...build, manifest: { ...build.manifest, descriptors: { layers } } } as unknown as PinnedBuild;
+    expect(hourOf(frameOf('f1'), mixed)!.cape).toBe(100 * STAR_RATING_PARAMETERS.mixedLayerCapeFactor);
+    expect(hourOf(frameOf('f1'))!.cape).toBe(100);
   });
   it('has the cloud heights of its model, or usual ones', () => {
     const bandsOf = (model: string, ground: number, pressure?: number) => {
