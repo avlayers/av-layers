@@ -6,7 +6,7 @@ import { feed } from '../../core/feed.ts';
 import { openPane, showMap } from '../../core/navigation.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
-import { flyTo } from '../../map/camera.ts';
+import { flyTo, lookAt } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
 import { requestPlace } from '../../places/open.ts';
 
@@ -60,7 +60,7 @@ define({
   'go-town'(text) {
     openPane('board');
     S.board = 'view';
-    flyTo(goalIn(text).at, CLOSE.town);
+    lookAt(goalIn(text).at, CLOSE.town);
   },
   'go-summit'(text) {
     const { at, name } = goalIn(text);

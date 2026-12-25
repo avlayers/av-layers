@@ -100,6 +100,10 @@ export class ReliefView {
   get flightPosition(): Vec3 | null {
     return this.rig.flightPosition;
   }
+  /** The place it looks at from outside; null without a picture. */
+  get middle(): Pos | null {
+    return this.world && this.rig.middleIn(this.world);
+  }
   private setLive(is: boolean): void {
     this.el?.toggleAttribute('data-live', is);
     this.host.setLive(is);
@@ -126,8 +130,7 @@ export class ReliefView {
   /** Returns to the flat map, which takes input again at once, then calls `done`. Returns the position of the subject. */
   leave(done: (middle: Pos | null) => void): void {
     this.rig.stop();
-    const { world } = this;
-    const middle = world && this.rig.middleIn(world);
+    const { world, middle } = this;
     this.isClosing = true;
     this.setLive(false);
     const end = (): void => {
@@ -154,6 +157,13 @@ export class ReliefView {
   stopFollowing(): void {
     this.rig.stop();
   }
+  /** Turns like a finger that moves by this distance, px. */
+  turn(dx: number, dy: number): void {
+    this.move(() => this.rig.turn(dx, dy));
+  }
+  zoom(by: number): void {
+    this.move(() => this.rig.zoom(by));
+  }
 
   /* ---- input ---- */
   private listen(el: HTMLElement): void {
@@ -166,13 +176,13 @@ export class ReliefView {
           if (!this.isClosing) this.rig.stop();
           return wasFlying;
         },
-        drag: (dx, dy) => this.move(() => this.rig.turn(dx, dy)),
+        drag: (dx, dy) => this.turn(dx, dy),
         pinch: (by, _, dx, dy) =>
           this.move(() => {
             this.rig.zoom(by);
             if (this.world) this.rig.pan(this.world, dx, dy);
           }),
-        zoom: by => this.move(() => this.rig.zoom(by)),
+        zoom: by => this.zoom(by),
         tap: at => this.host.tap(at),
         doubleTap: spot => {
           const { world } = this;
@@ -186,6 +196,7 @@ export class ReliefView {
   }
   private move(change: () => void): void {
     if (this.isClosing) return;
+    this.rig.stop();
     change();
     this.redraw();
   }

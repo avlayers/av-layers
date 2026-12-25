@@ -33,7 +33,8 @@ function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly 
   showMap();
   /* only a route can start between two full hours */
   const t = pane === 'route' || paneHistory.includes('route') ? S.t : nearestHour(S.t);
-  assign(S, { pane, page, paneHistory, t, week: false, tall: false, models: false, frame: null, requested: null });
+  const closed = { week: false, tall: false, models: false, frame: null, requested: null, looksAt: null };
+  assign(S, { pane, page, paneHistory, t, ...closed });
 }
 /** Opens a pane in its initial state, or none. */
 export function openPane(pane: Pane | null, { page = null, over = false }: Opening = {}): void {

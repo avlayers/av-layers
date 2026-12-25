@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /** The 3D view: flights, missing terrain, and closing. */
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
+import { distance, xy, type Pos } from '@av/pilot';
 import { shownT } from '../src/core/clockwork.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
@@ -54,16 +55,6 @@ it('ends the flight when the route is closed', async () => {
   });
   await phone.go('close');
   expect([S.pane, shownT()]).toEqual([null, t]);
-});
-it('turns the compass with the picture', async () => {
-  await open('open:elfer');
-  const needle = (): number =>
-    Number(/rotate\((-?\d+)/.exec(root.querySelector('[data-act=north] g')!.getAttribute('transform')!)![1]);
-  const before = needle();
-  finger(relief()!).down(100, 300).to(200, 300).up();
-  await eventually(() => {
-    expect(needle() - before).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
-  });
 });
 it('disables the marks of the flat map below the 3D view', async () => {
   await open('open:elfer');
@@ -119,4 +110,67 @@ it('leaves the map in place if it closes before the first frame', async () => {
   await closed();
   expect([S.map.x, S.map.y]).toEqual([x, y]);
   connect(phone.feed);
+});
+/** Opens the 3D view at a launch, without the flights of the camera. */
+async function openStill(): Promise<void> {
+  await phone.walk(['open:elfer']);
+  S.still = true;
+  await phone.go('relief');
+  expect(isLive()).toBe(true);
+  relief()!.getBoundingClientRect = () => new DOMRect(0, 0, 390, 500);
+}
+it('turns the compass with the picture', async () => {
+  await openStill();
+  const needle = (): number =>
+    Number(/rotate\((-?\d+)/.exec(root.querySelector('[data-act=north] g')!.getAttribute('transform')!)![1]);
+  const before = needle();
+  finger(relief()!).down(100, 300).to(200, 300).up();
+  await phone.settle();
+  expect(needle() - before).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
+});
+describe('commands that move the map', () => {
+  const INNSBRUCK = xy(47.26, 11.39);
+  const press = async (key: string, shiftKey = false): Promise<void> => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }));
+    await phone.settle();
+  };
+  it.each([
+    ['my position', 'near', 'launch'],
+    ['a town from the search', 'go-town:47.26,11.39,Innsbruck', 'board']
+  ])('show %s in the 3D view', async (_name, act, pane) => {
+    await openStill();
+    S.me = { at: INNSBRUCK, ms: Date.now() };
+    await phone.go(act);
+    expect([S.pane, S.relief]).toEqual([pane, true]);
+    /* the map keeps the place that the view looked at */
+    S.map.x += 100;
+    await phone.go('relief');
+    await closed();
+    expect(distance([S.map.x, S.map.y], INNSBRUCK)).toBeLessThan(200);
+  });
+  it('are keys that zoom and turn it, and that open the place in the middle', async () => {
+    await openStill();
+    const { k } = S.map;
+    /** Distance of each launch from the middle of the picture, px. */
+    const asides = (): ReadonlyMap<string, number> =>
+      new Map(
+        [...root.querySelectorAll<HTMLElement>('.relief .mark-pin')].map(pin => [
+          pin.getAttribute('aria-label')!,
+          Math.abs(Number.parseFloat(pin.style.getPropertyValue('--x')) - 195)
+        ])
+      );
+    const turned = (): string => root.querySelector('[data-act=north] g')!.getAttribute('transform')!;
+    const [far, north] = [asides(), turned()];
+    await press('+');
+    const nearer = [...asides()].filter(([name]) => (far.get(name) ?? 0) > 20);
+    expect(nearer.length).toBeGreaterThan(0);
+    expect(nearer.every(([name, aside]) => aside > far.get(name)!)).toBe(true);
+    expect(S.map.k).toBe(k);
+    await press('ArrowRight', true);
+    expect(turned()).not.toBe(north);
+    const { site } = S;
+    await phone.go('close');
+    await press('f');
+    expect(S.site?.id).toBe(site!.id);
+  });
 });

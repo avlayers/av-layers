@@ -41,20 +41,28 @@ const beforeLaunch = ({ at, faces }: Spot): Aim => ({
   pitch: 0.42,
   up: 0.35
 });
-function overMap(): Aim {
-  const { x, y, k } = S.map;
-  const wide = ((frame.w / k) * metresPerUnit(y) * SHARE) / 1000;
-  return { at: [x, y], far: clamp(wide, MAP_KM.min, MAP_KM.max), along: null, pitch: 0.55 };
+function overMap(at: Pos): Aim {
+  const wide = ((frame.w / S.map.k) * metresPerUnit(at[1]) * SHARE) / 1000;
+  return { at, far: clamp(wide, MAP_KM.min, MAP_KM.max), along: null, pitch: 0.55 };
 }
 function aimAt({ kind, spot, points }: OpenView): Aim {
   if (kind === 'route' && points.length > 1) return overRoute(points);
   if (kind === 'glide' && points.length) return besideGlide(points);
-  return kind === 'launch' && spot ? beforeLaunch(spot) : overMap();
+  return kind === 'launch' && spot ? beforeLaunch(spot) : overMap([S.map.x, S.map.y]);
 }
 /** A route with another turnpoint is a new subject, a glide to another goal is not. */
 const idOf = ({ kind, spot, points }: OpenView): string =>
   [kind, spot?.id ?? '', kind === 'glide' ? points.length > 0 : points.length].join('|');
+/** The last subject. The camera stays there when a pane closes. */
+let last: Subject | null = null;
+/** Without an open pane the next view starts over the map. */
+export const startOverMap = (): void => {
+  last = null;
+};
 export function subjectNow(): Subject {
+  const { looksAt } = S;
   const open = openView();
-  return { id: idOf(open), ...aimAt(open) };
+  if (looksAt) last = { id: looksAt.join(), ...overMap(looksAt) };
+  else if (!last || open.kind !== 'map') last = { id: idOf(open), ...aimAt(open) };
+  return last;
 }

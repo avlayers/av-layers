@@ -40,6 +40,26 @@ afterEach(() => {
   connect(feed);
 });
 
+it('moves with keys, and F opens the place in the middle, or adds it to a route', async () => {
+  const press = async (key: string, shiftKey = false): Promise<void> => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }));
+    await phone.settle();
+  };
+  await phone.walk([]);
+  /* close enough that the edge of the land does not hold the map */
+  S.map.k = 4;
+  await phone.settle();
+  const { x, y } = S.map;
+  await press('ArrowRight', true);
+  await press('ArrowDown', true);
+  expect([S.map.x - x, S.map.y - y]).toEqual([30, 30]);
+  await press('f');
+  expect(S.pane).toBe('launch');
+  await phone.walk(['route']);
+  await press('f');
+  expect([S.pane, S.route.points.length]).toEqual(['route', 1]);
+});
+
 describe('wind', () => {
   const MARKS = { wind: true, marks: true, flow: false, launches: false, rain: false } as const;
   const WINDS: readonly Wind[] = [

@@ -12,12 +12,12 @@ import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, toastError } from '../core/run.ts';
 import { frame, isWide, onResize } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { assign, S } from '../core/state.ts';
 import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
 import { blockedBy } from '../map/blocked.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { barHeight, covered, onCover } from '../parts/pane/index.ts';
-import { subjectNow } from './aim.ts';
+import { startOverMap, subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { Labels } from './labels/Labels.tsx';
 import { landingOf, openView } from './open.ts';
@@ -75,7 +75,7 @@ const makeView = (): ReliefView =>
       return ground.state === 'loading' ? 'coming' : 'lost';
     },
     failed: () => giveUp('The 3D view did not load'),
-    tap: ([x, y]) => act(`here:${x},${y}`),
+    tap: at => act(`tap:${at.join()}`),
     setLive: coverMarks,
     drawn: north => turnNeedle?.(Math.round(north))
   });
@@ -130,6 +130,7 @@ function Compass() {
 export const reliefParts = { Relief, Compass };
 
 function enter(): void {
+  startOverMap();
   S.relief = true;
   S.tall = false;
 }
@@ -137,9 +138,9 @@ function enter(): void {
 function leave(): void {
   S.fromLaunch = false;
   view?.leave(middle => {
-    S.relief = false;
     const { kind } = openView();
-    if (middle && kind !== 'route' && kind !== 'glide') [S.map.x, S.map.y] = middle;
+    if (middle && (S.looksAt || (kind !== 'route' && kind !== 'glide'))) [S.map.x, S.map.y] = middle;
+    assign(S, { relief: false, looksAt: null });
     render();
   });
 }
@@ -150,7 +151,7 @@ const GLIDE_RIDE = { ms: 11_000, km: 0.95 };
 function ride(): void {
   const { path: line, hours } = openView();
   if (!view || !line.length) return;
-  const start = S.t;
+  const { t: start, pane } = S;
   const { ms, km } = hours ? ROUTE_RIDE : GLIDE_RIDE;
   view.followPath(
     line.map(({ at: [x, y], z }) => [x, y, z] as const),
@@ -158,7 +159,7 @@ function ride(): void {
     km,
     share => {
       const t = start + hours * share;
-      if (S.t !== start) view?.stopFollowing();
+      if (S.t !== start || S.pane !== pane) view?.stopFollowing();
       else if (hours && dayOf(t) === dayOf(start) && hourOf(t) <= LAST_HOUR) showTime(t);
     },
     () => showTime(null)
@@ -176,6 +177,17 @@ define({
     view?.face(landing ? bearing(spot.at, landing) : (spot.faces ?? 180));
   },
   north: () => view?.north(),
+  'relief-zoom': by => view?.zoom(Number(by)),
+  /** Turns the view like a finger that moves by `dx,dy` px. */
+  'relief-turn'(text) {
+    const [dx = 0, dy = 0] = text.split(',').map(Number);
+    view?.turn(dx, dy);
+  },
+  /** A tap on the place in the middle. */
+  'relief-tap'() {
+    const middle = view?.middle;
+    if (middle) act(`tap:${middle.join()}`);
+  },
   ride: () => (view?.flightPosition ? view.stopFollowing() : ride()),
   /** For a mark without a command. */
   none() {}

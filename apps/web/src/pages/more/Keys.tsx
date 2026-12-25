@@ -33,6 +33,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['[', ']'], does: 'Map style' },
   { keys: ['M'], does: 'Forecast model' },
   { keys: ['+', '−'], does: 'Zoom' },
+  { keys: ['Shift ←', 'Shift →', 'Shift ↑', 'Shift ↓'], does: 'Move the map' },
   { keys: ['U'], does: 'Metres or feet' },
   { keys: ['?'], does: 'This list' }
 ];

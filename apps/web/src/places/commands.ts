@@ -6,7 +6,7 @@ import { closePane } from '../core/navigation.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
 import { openPlace, S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
-import { flyTo, inSight } from '../map/camera.ts';
+import { flyTo, inSight, lookAt } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { isSaved, launchNear, spotById } from './known.ts';
 import { locate } from './locate.ts';
@@ -19,8 +19,8 @@ const POSITION_SCALE = 1.6;
 const STATION_M = 1300;
 const STATION_UP_M = 260;
 
-const flyToPosition = (): void => {
-  if (S.me) flyTo(S.me.at, Math.max(S.map.k, POSITION_SCALE));
+const showPosition = (): void => {
+  if (S.me) lookAt(S.me.at, Math.max(S.map.k, POSITION_SCALE));
 };
 function save(spot: Spot): void {
   if (isSaved(spot)) {
@@ -102,8 +102,8 @@ define({
 
   /** Moves the map to the last known position, then to the current one. */
   near() {
-    flyToPosition();
-    locate(flyToPosition);
+    showPosition();
+    locate(showPosition);
   },
   retry: () => feed().retry(),
   copy

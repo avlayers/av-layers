@@ -62,7 +62,10 @@ defineLazy(['glide'], () => import('./glide/Glide.tsx'));
 defineLazy(['route', 'route-set', 'route-load'], () => import('./route/Route.tsx'));
 defineLazy(['zone'], () => import('./zone/Zone.tsx'));
 defineLazy(['frame'], () => import('./offline/Frame.tsx'));
-defineLazy(['relief', 'stand', 'north', 'ride'], () => import('./relief/Relief.tsx'));
+defineLazy(
+  ['relief', 'stand', 'north', 'ride', 'relief-zoom', 'relief-turn', 'relief-tap'],
+  () => import('./relief/Relief.tsx')
+);
 defineLazy(['big'], () => import('./shell/wide/Wide.tsx'));
 defineLazy(['units', 'words'], () => import('./pages/you/You.tsx'));
 

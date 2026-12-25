@@ -174,6 +174,8 @@ export interface State {
   /** The 3D view, and in it the view from launch. */
   relief: boolean;
   fromLaunch: boolean;
+  /** Where a command has moved the 3D view, away from what is open. */
+  looksAt: Pos | null;
   naming: boolean;
   board: 'mine' | 'view';
   sideBySide: boolean;
@@ -238,6 +240,7 @@ const initial = (): State => ({
   areaSize: 250,
   relief: false,
   fromLaunch: false,
+  looksAt: null,
   naming: false,
   board: 'mine',
   sideBySide: false,

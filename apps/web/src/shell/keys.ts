@@ -7,7 +7,9 @@ import { sliderOf } from '../core/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { paneView } from '../parts/panes.ts';
 
+/** Zoom and movement of the map with one key, the movement in px. */
 const ZOOM = 1.35;
+const STRIDE = 120;
 /** The command of a key, or a function that returns it. */
 const KEYS: Readonly<Record<string, string | (() => string)>> = {
   ArrowRight: 'later:1',
@@ -16,7 +18,7 @@ const KEYS: Readonly<Record<string, string | (() => string)>> = {
   PageUp: 'day-by:-1',
   n: 'now',
   '/': 'show:find',
-  f: () => `here:${S.map.x},${S.map.y}`,
+  f: () => (S.relief ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
   b: 'board',
   g: 'glide',
   x: 'route',
@@ -43,6 +45,10 @@ const KEYS: Readonly<Record<string, string | (() => string)>> = {
   '+': 'zoom:1',
   '=': 'zoom:1',
   '-': 'zoom:-1',
+  'Shift ArrowRight': `drag:${-STRIDE},0`,
+  'Shift ArrowLeft': `drag:${STRIDE},0`,
+  'Shift ArrowUp': `drag:0,${STRIDE}`,
+  'Shift ArrowDown': `drag:0,${-STRIDE}`,
   '?': () => (S.full ? 'shut' : `show:${isWide() ? 'keys' : 'guide'}`)
 };
 define({
@@ -56,7 +62,17 @@ define({
     S.tall = !S.tall;
     S.page ??= 'sky';
   },
-  zoom: steps => mapStage()?.zoom(ZOOM ** Number(steps)),
+  zoom(steps) {
+    const by = ZOOM ** Number(steps);
+    if (S.relief) act(`relief-zoom:${by}`);
+    else mapStage()?.zoom(by);
+  },
+  /** Moves the map, or turns the 3D view. */
+  drag(text) {
+    const [dx = 0, dy = 0] = text.split(',').map(Number);
+    if (S.relief) act(`relief-turn:${text}`);
+    else mapStage()?.drag(dx, dy);
+  },
   /** Closes the topmost part. */
   back() {
     if (S.naming) return act('named');
@@ -124,12 +140,14 @@ function onDrawing(key: string, focus: Element): Action {
 }
 /** Only `?` works on a full page. Letters can be turned off in the settings. */
 const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.hasNoLetterKeys);
-/** The Latin letter of a key on a Cyrillic or Greek keyboard. */
-const latin = ({ key, code }: KeyboardEvent): string =>
-  key.length === 1 && key > '\u036f' && code.startsWith('Key') ? code.slice(3).toLowerCase() : key;
+/** The key as in `KEYS`: the Latin letter on a Cyrillic or Greek keyboard, and `Shift` before an arrow. */
+function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
+  if (key.length === 1 && key > '\u036f' && code.startsWith('Key')) return code.slice(3).toLowerCase();
+  return shiftKey && key.startsWith('Arrow') ? `Shift ${key}` : key;
+}
 function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const { repeat, altKey, metaKey, ctrlKey } = event;
-  const key = latin(event);
+  const key = nameOf(event);
   const target = event.target as Element;
   if (target.matches('input,textarea')) return whileTyping(event);
   if (metaKey || ctrlKey) {

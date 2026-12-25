@@ -38,7 +38,8 @@ export function inSight([x, y]: Pos): boolean {
 export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
   const view = S.map;
   const from = { x: view.x, y: view.y, k: view.k };
-  if (isStill()) {
+  /* the 3D view covers the map and has a camera of its own */
+  if (isStill() || S.relief) {
     stopAnimation('camera');
     Object.assign(view, { x, y, k });
     screen.redraw();
@@ -60,6 +61,11 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
     render,
     easeInOut
   );
+}
+/** Moves the map to a place that is not open, and the 3D view as well. */
+export function lookAt(at: Pos, k: number): void {
+  if (S.relief) S.looksAt = at;
+  flyTo(at, k);
 }
 /** Shows all points above the pane at its next height. */
 function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>): void {

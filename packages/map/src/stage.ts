@@ -249,6 +249,11 @@ export class Stage {
     this.rest();
     this.redraw();
   }
+  /** Moves the map like a finger that moves by this distance, px. */
+  drag(dx: number, dy: number): void {
+    this.pan(dx, dy);
+    this.rest();
+  }
   destroy(): void {
     this.ground?.destroy();
     this.stop();

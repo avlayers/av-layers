@@ -62,6 +62,19 @@ function focusOnField(root: HTMLElement): boolean {
 /** The open pane and its place. */
 const paneNow = (): string => (S.pane === null ? '' : `${S.pane}|${S.site?.id ?? ''}`);
 
+/** Without a page: into a pane that opens, back to the opener of one that closes, or to an element that the draw has replaced. */
+function focusInPane(root: HTMLElement, before: Target, lastPane: string): void {
+  const hadNone = before.el === document.body;
+  /* in the wide layout the lists stay beside the pane and keep the focus */
+  if (pane && pane !== lastPane && (hadNone || !isWide())) {
+    focusOn(paneStart(root));
+    return;
+  }
+  /* a browser also takes the focus from an element that is moved to another place in its list */
+  if (!hadNone && document.activeElement === before.el) return;
+  if (lastPane && !pane) focusOn(findAgain(root, paneOpener));
+  else if (!hadNone) focusOn(findAgain(root, before) ?? paneStart(root));
+}
 /** Call it before a draw, and its result after the draw. */
 export function followFocus(root: HTMLElement): () => void {
   const before = targetOf(document.activeElement ?? document.body);
@@ -72,19 +85,10 @@ export function followFocus(root: HTMLElement): () => void {
     setInert(root.firstElementChild!);
     if (page && !lastPage) pageOpener = before;
     if (pane && !lastPane) paneOpener = before;
-    const hadNone = before.el === document.body;
-    /* a draw can also move the element to another place in its list */
-    const isLost = hadNone || document.activeElement !== before.el;
-
     if (focusOnField(root)) return;
     if (page && page !== lastPage) focusOnPage(page);
-    else if (page) return;
-    else if (lastPage) focusOn(findAgain(root, pageOpener) ?? paneStart(root));
-    /* in the wide layout the lists stay beside the pane and keep the focus */
-    else if (pane && pane !== lastPane && (hadNone || !isWide())) focusOn(paneStart(root));
-    else if (!isLost) return;
-    else if (lastPane && !pane) focusOn(findAgain(root, paneOpener));
-    else if (!hadNone) focusOn(findAgain(root, before) ?? paneStart(root));
+    else if (!page && lastPage) focusOn(findAgain(root, pageOpener) ?? paneStart(root));
+    else if (!page) focusInPane(root, before, lastPane);
   };
 }
 /** Focus on a control below the edge of the pane raises the pane. The browser would scroll its head away. */
