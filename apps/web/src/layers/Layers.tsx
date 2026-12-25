@@ -4,9 +4,8 @@ import { forecastAt } from '../core/bars.ts';
 import { render } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S, type Theme } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
 import { slider } from '../core/touch.ts';
-import { feed, isNow, middle, runOn, viewBox } from '../core/world.ts';
+import { feed, isNow, middle, runAt, viewBox } from '../core/world.ts';
 import { fieldAt, layerReading, windReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
 import { fullHeight } from '../parts/pane/index.ts';
@@ -130,7 +129,7 @@ const THEMES: readonly { readonly id: Theme; readonly color: string; readonly na
   { id: 'sat', color: '#45563a', name: 'Satellite' }
 ];
 function ModelChip() {
-  const run = runOn(dayOf(S.t), forecastAt() ?? middle());
+  const run = runAt(forecastAt() ?? middle(), S.t);
   const words = run ? `${run.name}, ${run.gridKm} km` : 'none here';
   return (
     <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model: ${words}`}>

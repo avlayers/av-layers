@@ -1,56 +1,62 @@
-/** Which frame of a run stands for a moment. */
+/** Which frames of a run stand for a moment. */
 import type { PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 
-const HOUR_MS = 3_600_000;
-/** Longest step of a forecast, hours. */
-const LONGEST = 6;
+interface Frame {
+  readonly id: string;
+  /** Epoch ms. */
+  readonly at: number;
+  /** There are maps of it. */
+  readonly shown: boolean;
+}
+/** One frame for both while a run goes hour by hour. */
+export interface Moment {
+  /** The air as it is: the nearest frame, the later one of two that are equally far. */
+  readonly now: Frame;
+  /** What falls and gusts in the time up to a frame: the first one that is not before the moment. */
+  readonly next: Frame;
+}
+/** The longest step of a forecast. In a longer gap nothing is known, ms. */
+const LONGEST_MS = 6 * 3_600_000;
+
 interface Schedule {
-  readonly ids: readonly string[];
-  readonly times: readonly number[];
-  readonly shown: ReadonlySet<string>;
+  readonly frames: readonly Frame[];
+  /** When the time of the first frame begins. */
+  readonly from: number;
 }
 const schedules = new WeakMap<PinnedBuild, Schedule>();
 function scheduleOf(build: PinnedBuild): Schedule {
   const held = schedules.get(build);
   if (held) return held;
-  const { frames } = build.manifest;
+  const { manifest } = build;
+  const shown = new Set(renderedFrames(manifest).map(({ id }) => id));
   const schedule = {
-    ids: frames.map(({ id }) => id),
-    times: frames.map(({ validTime }) => Date.parse(validTime)),
-    shown: new Set(renderedFrames(build.manifest).map(({ id }) => id))
+    frames: manifest.frames.map(({ id, validTime }) => ({ id, at: Date.parse(validTime), shown: shown.has(id) })),
+    from: Date.parse(manifest.frames[0]?.intervalStart ?? '')
   };
   schedules.set(build, schedule);
   return schedule;
 }
-
-export interface Frame {
-  readonly id: string;
-  readonly at: number;
-  /** Hours it stands for. */
-  readonly span: number;
-  /** There are maps of it. */
-  readonly shown: boolean;
-}
-/** Position of the nearest of rising times. */
-function nearest(times: readonly number[], ms: number): number {
+/** Position of the first of rising frames that is not before a moment. */
+function firstFrom(frames: readonly Frame[], ms: number): number {
   let low = 0;
-  let high = times.length - 1;
+  let high = frames.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (times[middle]! < ms) low = middle + 1;
+    if (frames[middle]!.at < ms) low = middle + 1;
     else high = middle;
   }
-  return low > 0 && ms - times[low - 1]! <= times[low]! - ms ? low - 1 : low;
+  return low;
 }
-/** The nearest frame, no further away than half its own step. */
-export function frameAt(build: PinnedBuild, ms: number): Frame | null {
-  const { ids, times, shown } = scheduleOf(build);
-  if (!times.length) return null;
-  const i = nearest(times, ms);
-  const at = times[i]!;
-  const steps = [at - (times[i - 1] ?? -Infinity), (times[i + 1] ?? Infinity) - at].filter(Number.isFinite);
-  const span = Math.max(1, Math.round(Math.min(...steps, LONGEST * HOUR_MS) / HOUR_MS));
-  if (Math.abs(at - ms) > (span * HOUR_MS) / 2) return null;
-  return { id: ids[i]!, at, span, shown: shown.has(ids[i]!) };
+/** null before the run, after its end, and where it has a hole. */
+export function momentIn(build: PinnedBuild, ms: number): Moment | null {
+  const { frames, from } = scheduleOf(build);
+  const i = firstFrom(frames, ms);
+  const next = frames[i];
+  const before = frames[i - 1];
+  if (!next) return null;
+  if (next.at === ms) return { now: next, next };
+  if (!before) return ms > from ? { now: next, next } : null;
+  if (next.at - before.at > LONGEST_MS) return null;
+  return { now: ms - before.at < next.at - ms ? before : next, next };
 }

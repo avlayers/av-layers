@@ -27,28 +27,33 @@ import { windReader, type WindReader } from './winds.ts';
 /** The hour at any place of a view: null outside the forecast, undefined while part of it is on its way. */
 type HourAt = (place: Standing) => Hour | null | undefined;
 
-/** Heights of the wind that make the air at a launch, metres above the model's ground. */
+/** Heights of the wind that make the air at a launch, metres above the real ground around it. */
 const STACK = [100, 250, 500, 1000, 1500, 2000, 3000] as const;
-/** The model's ground lies so far below a launch on a slope, m. */
+/** The ground of the tiles lies so far below a launch on a slope, m. */
 const UNDER = 25;
 /** A slope wind is worked out no further down than this many times the lowest served layer. */
 const DEEPEST = -3;
+/** Winds this much apart in direction are one wind, as a cosine. */
+const ONE_WAY = 0.8;
 
+type Wind = readonly [east: number, north: number];
 /**
- * Wind over a slope that starts below the lowest served height. The model's own ground there is a smoothed valley floor far under the real one, so
- * its calm 10 m wind says nothing about the slope: the change with height just above goes on downwards instead, until the 10 m wind is reached.
+ * Wind over a slope that starts below the lowest served height: the change with height just above goes on downwards. The 10 m wind stands on
+ * the model's own ground, a smoothed valley floor far under the real slope. Blowing the same way, and harder, it reaches up to here. Another
+ * way, there are two winds over each other, and which of them blows here is a guess.
  */
 export function windDown(
   z: number,
   low: Level,
   next: Level,
-  ten: readonly [number, number]
-): readonly [number, number] {
+  ten: Wind
+): { readonly wind: Wind; readonly rough: boolean } {
   const share = Math.max(DEEPEST, (z - low.z) / (next.z - low.z));
-  const u = low.u! + (next.u! - low.u!) * share;
-  const v = low.v! + (next.v! - low.v!) * share;
-  const turned = u * low.u! + v * low.v! <= 0;
-  return turned || Math.hypot(u, v) < Math.hypot(...ten) ? ten : [u, v];
+  const wind: Wind = [low.u! + (next.u! - low.u!) * share, low.v! + (next.v! - low.v!) * share];
+  const [here, there] = [Math.hypot(...wind), Math.hypot(...ten)];
+  if (here >= there) return { wind, rough: false };
+  const isOneWay = wind[0] * ten[0] + wind[1] * ten[1] >= ONE_WAY * here * there;
+  return isOneWay ? { wind: ten, rough: false } : { wind, rough: true };
 }
 
 /** Everything the tiles say about a place. */
@@ -72,7 +77,7 @@ function cloudsOf(tier: number | null): Hour['lift']['clouds'] {
   if (tier < CLOUD_CUMULUS) return 'none';
   return tier === CLOUD_SPREADS ? 'spread' : 'cumulus';
 }
-function hourAt(read: Readers, { at, hour, span }: Shot, { lat, lon, alt, flat }: Standing): Hour | null {
+function hourAt(read: Readers, { at, hour }: Shot, { lat, lon, alt, flat }: Standing): Hour | null {
   const land = read.ground(lat, lon);
   const ten = read.ten(lat, lon);
   if (land === null || !ten) return null;
@@ -83,12 +88,9 @@ function hourAt(read: Readers, { at, hour, span }: Shot, { lat, lon, alt, flat }
   /* a launch lower than the lowest wind gets a level of its own */
   const standing = (alt ?? Infinity) + 30;
   const [low, next] = levels;
-  const under = !flat && low && next && standing < low.z;
+  const under = !flat && low && next && standing < low.z ? windDown(standing, low, next, ten) : null;
   const ground = under ? Math.min(land, standing - UNDER) : land;
-  if (under) {
-    const [u, v] = windDown(standing, low, next, ten);
-    levels.unshift({ ...low, z: standing, u, v });
-  }
+  if (under) levels.unshift({ ...low!, z: standing, u: under.wind[0], v: under.wind[1] });
   const top = read.top(lat, lon);
   const lcl = read.base(lat, lon);
   const base = lcl !== null && lcl > ground ? lcl : null;
@@ -97,8 +99,7 @@ function hourAt(read: Readers, { at, hour, span }: Shot, { lat, lon, alt, flat }
   return {
     at,
     hour,
-    span,
-    outlook: false,
+    rough: under !== null && under.rough,
     ground,
     pressure: null,
     temp: null,
@@ -194,8 +195,9 @@ export function createHours(door: Door, risks: Risky) {
     const made = new Map<string, Hour | null | undefined>();
     const make = (place: Standing): Hour | null | undefined => {
       const hour = hourAt(read, shot, place);
-      const own = hour && risksAt(place);
-      return hour && own !== undefined ? { ...hour, risks: own } : hour && undefined;
+      if (!hour) return null;
+      const own = risksAt(place);
+      return own === undefined ? undefined : { ...hour, risks: own };
     };
     return place => {
       const key = `${place.lat},${place.lon},${place.alt},${place.flat}`;
@@ -204,8 +206,8 @@ export function createHours(door: Door, risks: Risky) {
     };
   };
   /** `whose` place decides which run is read, and asks for the finest tiles. */
-  return (box: Box, t: number, choice: Choice, places: readonly Standing[], whose?: LatLon): Reading<HourAt> => {
-    const seen = door.look(box, t, choice, whose);
+  return (box: Box, ms: number, choice: Choice, places: readonly Standing[], whose?: LatLon): Reading<HourAt> => {
+    const seen = door.look(box, ms, choice, whose);
     if (seen.state !== 'ready') return seen;
     const { shot, view } = seen.value;
     const { build } = shot.run;

@@ -21,12 +21,12 @@ export interface Run {
   readonly late: boolean;
 }
 
-/** One place through every day its runs cover. */
+/** One place through every day its runs cover. Moments are epoch ms, here and in every other door. */
 export interface Week {
-  /** The hour that stands for `t`: null where no run has one, undefined while it is on its way. */
-  at(t: number): Hour | null | undefined;
-  /** Whose forecast a day is: the finest run that reaches it. */
-  run(day: number): Run | null;
+  /** The air at a moment: null where no run has it, undefined while it is on its way. */
+  at(ms: number): Hour | null | undefined;
+  /** The run it comes from, or will come from: the finest one that has it. */
+  run(ms: number): Run | null;
 }
 
 /** Which forecast to read: the best one for the place, or one model; `before` counts runs back from the newest. */
@@ -130,17 +130,17 @@ export interface Feed {
   clock(place: LatLon): Clock;
   /** Runs over a place, finest grid first. */
   runs(place: LatLon): Reading<readonly Run[]>;
-  /** `first` is the hour that loads before all others. */
+  /** `first` is the moment that loads before all others. */
   week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
   along(points: readonly Pos[], choice: Choice): Reading<Along>;
-  /** One hour along a straight line. Only grids of 3.5 km or finer can hold a mountain wave. */
-  cut(from: Pos, to: Pos, t: number, choice: Choice): Reading<readonly AirColumn[]>;
+  /** One moment along a straight line. Only grids of 3.5 km or finer can hold a mountain wave. */
+  cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;
 
   launches(view: Box): Reading<readonly Spot[]>;
-  /** The hour `t` at the launches in view, by id, as far as the maps tell: what the marks on the map are made of. A launch that is missing is still on its way. */
-  launchHours(view: Box, t: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>>;
+  /** The air at the launches in view, by id, as far as the maps tell: what the marks on the map are made of. A launch that is missing is still on its way. */
+  launchHours(view: Box, ms: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>>;
   /** The same for a list of places that need not lie together, in their order. */
-  hoursAt(places: readonly Standing[], t: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
+  hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
   /** A place the pilot picked, with the ground it stands on. */
   spot(place: LatLon, name?: string): Reading<Spot>;
   landing(spot: Spot): Reading<Landing | null>;
@@ -154,9 +154,9 @@ export interface Feed {
 
   /** Heights over a box, about `cell` metres apart. */
   relief(view: Box, cell: number): Reading<Relief>;
-  field(id: FieldId, t: number, view: Box, choice: Choice): Reading<Field>;
-  wind(height: WindHeight, t: number, view: Box, choice: Choice): Reading<WindField>;
-  lines(id: 'pressure' | 'meeting', t: number, view: Box, choice: Choice): Reading<Lines>;
+  field(id: FieldId, ms: number, view: Box, choice: Choice): Reading<Field>;
+  wind(height: WindHeight, ms: number, view: Box, choice: Choice): Reading<WindField>;
+  lines(id: 'pressure' | 'meeting', ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
 
   /** What is kept on the phone. */

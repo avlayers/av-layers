@@ -9,6 +9,8 @@ export const firstDay = (open: number): number => Math.min(0, open);
 export const weekDays = (open: number): readonly number[] => Array.from({ length: DAYS }, (_, i) => firstDay(open) + i);
 
 export const dayOf = (t: number): number => Math.floor(t / 24);
+/** The middle of a day in the air: the hour that speaks for all of it. */
+export const noonOf = (day: number): number => day * 24 + 13;
 export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
 export const heldToDay = (hour: number): number => Math.max(FIRST_HOUR, Math.min(LAST_HOUR, hour));
 /** The hour a moment between two belongs to. */

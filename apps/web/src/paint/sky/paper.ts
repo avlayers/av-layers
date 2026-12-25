@@ -2,7 +2,8 @@
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { DAYS } from '../../core/time.ts';
-import { hourAt, placeOf } from '../place.ts';
+import { hourAt } from '../../core/world.ts';
+import { placeOf } from '../place.ts';
 
 /** Left free under the lowest height and over the highest, px. */
 const FOOT = 9;

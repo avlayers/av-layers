@@ -22,25 +22,26 @@ export function createLaunchHours({ outside, maps, places, weeks }: Sources): Do
   const inView = new Kept<ReadonlyMap<string, Hour | null>>(MOST);
   const ofList = new Kept<readonly (Hour | null)[]>(MOST);
   const weeksInView = new Kept<readonly { readonly spot: Spot; readonly week: Week }[]>(MOST);
-  const hourAt = (place: LatLon, t: number, choice: Choice): Hour | null =>
-    isInside(place) ? (weeks.at(place, choice).at(t) ?? null) : null;
+  const hourAt = (place: LatLon, ms: number, choice: Choice): Hour | null =>
+    isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
+  const { clock } = outside;
   const launchesIn = (view: Box) => {
     const spots = places.inView(view);
     return { spots, ids: spots.map(({ id }) => id).join() };
   };
   return {
-    launchHours: (view, t, choice) =>
-      mapReading(maps.over(t, choice), () => {
+    launchHours: (view, ms, choice) =>
+      mapReading(maps.over(clock.t(ms), choice), () => {
         const { spots, ids } = launchesIn(view);
         const { model, before = 0 } = choice;
-        const key = [t, model, before, ids].join('|');
-        return inView.of(key, () => new Map(spots.map(spot => [spot.id, hourAt(spot, t, choice)])));
+        const key = [ms, model, before, ids].join('|');
+        return inView.of(key, () => new Map(spots.map(spot => [spot.id, hourAt(spot, ms, choice)])));
       }),
-    hoursAt: (list, t, choice) =>
-      mapReading(maps.over(t, choice), () => {
+    hoursAt: (list, ms, choice) =>
+      mapReading(maps.over(clock.t(ms), choice), () => {
         const { model, before = 0 } = choice;
-        const key = [t, model, before, ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
-        return ofList.of(key, () => list.map(place => hourAt(place, t, choice)));
+        const key = [ms, model, before, ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
+        return ofList.of(key, () => list.map(place => hourAt(place, ms, choice)));
       }),
     launchWeeks(view, choice) {
       if (outside.gaps) return unserved('launch-weeks');

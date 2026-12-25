@@ -18,15 +18,14 @@ import { EXAMPLES } from './skies.ts';
 const limits = { wind: 7, gust: 11, land: 6 };
 const W = 380;
 const H = 280;
+const HOLE = /NaN|undefined|Infinity|null|\[object/;
+const PAIRED = /<(\/?)(g|defs|svg|text|clipPath|linearGradient|pattern)[ >]/g;
 const sound = (svg: string, what: string) => {
-  const bad = svg.match(/.{0,60}(NaN|undefined|Infinity|null|\[object).{0,30}/);
-  assert.ok(!bad, `${what}: ${bad?.[0]}`);
-  for (const tag of ['g', 'defs', 'svg', 'text', 'clipPath', 'linearGradient', 'pattern'])
-    assert.equal(
-      (svg.match(new RegExp(`<${tag}[ >]`, 'g')) ?? []).length,
-      (svg.match(new RegExp(`</${tag}>`, 'g')) ?? []).length,
-      `${what}: <${tag}> is not closed`
-    );
+  const hole = svg.search(HOLE);
+  assert.ok(hole < 0, `${what}: ${svg.slice(Math.max(0, hole - 60), hole + 40)}`);
+  const open = new Map<string, number>();
+  for (const [, close, tag] of svg.matchAll(PAIRED)) open.set(tag, (open.get(tag) ?? 0) + (close ? -1 : 1));
+  for (const [tag, count] of open) assert.equal(count, 0, `${what}: <${tag}> is not closed`);
 };
 const ids = (svg: string, what: string) => {
   const own = new Set([...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
@@ -112,6 +111,17 @@ test('every hour can be painted as a place, a field and a sounding', () => {
       ids(c.art, what);
       if (c.bubble !== null) assert.ok(c.bubble >= 44 && c.bubble <= 330);
     }
+});
+test('rain has its width on a day whose first two hours are one forecast', () => {
+  const frame = { x: (t: number) => t * 20, y: (z: number) => 270 - z / 20, from: 5, to: 21, lo: 600, hi: 4000 };
+  const paint = (hours: readonly Hour[]) =>
+    paintDay(readDay(hours), hill(600), { ...frame, id: 'x', floor: 270, detail: 2, limits }).length;
+  const wetAt = (hours: readonly Hour[], wet: number) =>
+    hours.map(hour => (hour.hour === wet ? { ...hour, rain: 4 } : hour));
+  const [, day] = EDGES['far-ahead'];
+  const rain = (hours: readonly Hour[]) => paint(wetAt(hours, 15)) - paint(hours);
+  assert.ok(rain(day) > 0);
+  assert.equal(rain([day[0], ...day]), rain(day));
 });
 test('a missing sky is hatched and never looks clear', () => {
   const day = readDay(EDGES['levels-from-noon'][1]);

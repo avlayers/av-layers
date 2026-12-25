@@ -46,9 +46,15 @@ export interface Paper extends Frame {
   along(thing: Thing, heights: readonly number[]): Pt[];
 }
 
+/** The smallest step of a day, no more than three hours. */
+function stepOf(airs: Day['airs']): number {
+  const steps = airs.slice(1).map(({ hour }, i) => hour.hour - airs[i].hour.hour);
+  const known = steps.filter(step => step > 0);
+  return known.length ? Math.min(3, ...known) : 1;
+}
 export function paperOf({ airs, things }: Day, place: Place, frame: Frame): Paper {
   const { x, y, from, to, detail } = frame;
-  const step = airs.length > 1 ? Math.min(3, airs[1].hour.hour - airs[0].hour.hour) : 1;
+  const step = stepOf(airs);
   const half = step / 2;
   const left = x(from);
   const right = x(to);

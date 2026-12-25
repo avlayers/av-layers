@@ -97,14 +97,25 @@ export const tick = (): void => {
   if (clock) clock.fresh = false;
 };
 export const nowT = (): number => clockNow().now;
+/** An hour on the screen as the moment the feed knows it by, epoch ms. */
+export const msOf = (t: number): number => clockNow().ms(t);
 export const dayLabel = (day: number) => dayName(clockNow().date(day));
 /** Today, at the hour on the screen or within an hour of it. */
 export const isNow = (): boolean => dayOf(S.t) === dayOf(nowT()) && Math.abs(S.t - nowT()) < 0.9;
 
 /* ---- one place ---- */
 export const chosen = (): Choice => ({ model: S.model });
-export const weekOf = (place: LatLon, choice: Choice = chosen()): Reading<Week> => feed().week(place, choice, S.t);
-export const runOn = (day: number, place: LatLon): Run | null => valueOf(weekOf(place))?.run(day) ?? null;
+/** The forecast of a place. The hour on the screen loads first. */
+export const weekOf = (place: LatLon, choice: Choice = chosen()): Reading<Week> =>
+  feed().week(place, choice, msOf(S.t));
+/** The air over a place at an hour: null where no forecast has it, undefined while it is on its way. */
+export function hourAt(place: LatLon, t: number, choice: Choice = chosen()): Hour | null | undefined {
+  const week = known(weekOf(place, choice));
+  return week && week.at(msOf(t));
+}
+/** The run behind that hour. */
+export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run | null =>
+  valueOf(weekOf(place, choice))?.run(msOf(t)) ?? null;
 
 export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
 /** Height over a landing field at which its wind is read, m. */
@@ -113,7 +124,7 @@ const OVER_LANDING_M = 40;
 export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): Blow | null | undefined {
   const landing = valueOf(landingAt(spot));
   if (!landing) return undefined;
-  const hour = valueOf(weekOf(latLon(landing.at), choice))?.at(t);
+  const hour = hourAt(latLon(landing.at), t, choice);
   return hour ? windOver(hour, landing.alt + OVER_LANDING_M) : null;
 }
 /** Airspace over a place. */
@@ -159,8 +170,7 @@ export function look(spot: Spot, t: number, choice: Choice = chosen()): Look {
   const key = [spot.id, t, choice.model, choice.before ?? 0, limitsKey()].join('|');
   const held = looks.get(key);
   if (held) return held;
-  const week = known(weekOf(spot, choice));
-  const hour = week && week.at(t);
+  const hour = hourAt(spot, t, choice);
   if (!hour) return hour === undefined ? COMING : NOTHING;
   const air = facts(hour, spot);
   const landing = landingWind(spot, t, choice);
@@ -197,7 +207,7 @@ export function awaited(spot: Spot, whole: boolean): Reading<Week> | null {
   if (week.state !== 'ready') return week;
   const midnight = dayOf(S.t) * 24;
   const hours = whole ? HOURS.map(hour => midnight + hour) : [S.t];
-  return hours.some(t => week.value.at(t) === undefined) ? LOADING : null;
+  return hours.some(t => hourAt(spot, t) === undefined) ? LOADING : null;
 }
 
 /* ---- the map ---- */
@@ -215,7 +225,8 @@ export function launchHour(spot: Spot, t: number): Hour | null | undefined {
   const view = viewBox();
   const hour = Math.round(t);
   const key = [...view, hour, S.model, version].join('|');
-  if (inView?.key !== key || !inView.hours) inView = { key, hours: known(feed().launchHours(view, hour, chosen())) };
+  if (inView?.key !== key || !inView.hours)
+    inView = { key, hours: known(feed().launchHours(view, msOf(hour), chosen())) };
   return inView.hours && inView.hours.get(spot.id);
 }
 

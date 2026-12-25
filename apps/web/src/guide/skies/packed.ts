@@ -25,8 +25,7 @@ const open = <T extends Scales>(row: Row, scales: T) =>
 interface PackedHour {
   readonly hour: number;
   readonly ground: number;
-  readonly span: number;
-  readonly outlook: boolean;
+  readonly rough: boolean;
   readonly storm: Hour['storm'];
   readonly clouds: Hour['lift']['clouds'];
   readonly air: Row;
@@ -40,13 +39,12 @@ interface PackedHour {
 /** Higher levels are never drawn, m over the ground. */
 const HIGHEST = 9000;
 export function packHour(of: Hour): PackedHour {
-  const { hour, ground, span, outlook, storm, bands, cover, lift, levels } = of;
+  const { hour, ground, rough, storm, bands, cover, lift, levels } = of;
   const over = (z: number): number => Math.round(z - ground);
   return {
     hour,
     ground: Math.round(ground),
-    span,
-    outlook,
+    rough,
     storm,
     clouds: lift.clouds,
     air: pack(of, AIR),
@@ -59,12 +57,11 @@ export function packHour(of: Hour): PackedHour {
 const HOUR_MS = 3_600_000;
 /** `midnight` is that of the day, epoch ms. */
 export function openHour(packed: PackedHour, midnight: number): Hour {
-  const { hour, ground, span, outlook, storm, clouds, air, cover, bands, lift, levels } = packed;
+  const { hour, ground, rough, storm, clouds, air, cover, bands, lift, levels } = packed;
   return {
     at: midnight + hour * HOUR_MS,
     hour,
-    span,
-    outlook,
+    rough,
     ground,
     storm,
     risks: null,

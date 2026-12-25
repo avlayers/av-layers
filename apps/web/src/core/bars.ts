@@ -6,7 +6,7 @@ import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { isWide } from './size.ts';
 import { S, type Pane } from './state.ts';
 import { HOURS } from './time.ts';
-import { chosen, dayLooks, feed, middle, shutAt, viewBox, weekOf } from './world.ts';
+import { chosen, dayLooks, feed, middle, msOf, shutAt, viewBox, weekOf } from './world.ts';
 
 /** From this day on only the global model reaches. */
 export const OUTLOOK = 3;
@@ -69,7 +69,7 @@ export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars
     const held = shared.days.get(day);
     if (held) return held;
     const judge = ({ spot, week }: (typeof weeks)[number], hour: number): Judged => {
-      const air = week.at(day * 24 + hour);
+      const air = week.at(msOf(day * 24 + hour));
       const known = air ? facts(air, spot) : null;
       const said: Call | null = known && call(known, spot, S.limits, { shut: shutAt(spot) });
       return { bar: said ? barOf(said, known, spot.alt) : NO_BAR, reason: said?.reason ?? null };

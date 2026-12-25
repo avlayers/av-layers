@@ -4,7 +4,7 @@ import { distance, REASONS, squareAround, WAITING, warns, xy, type Spot } from '
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark } from '@av/ui';
 import { S } from '../../core/state.ts';
-import { chosen, feed, judge, kindOf, U, type Look } from '../../core/world.ts';
+import { chosen, feed, judge, kindOf, msOf, U, type Look } from '../../core/world.ts';
 import { goTo } from './commands.ts';
 
 const SIGNS: Readonly<Record<Exclude<Found['kind'], 'launch'>, IconName>> = {
@@ -56,7 +56,7 @@ function PlaceLine({ item, kind }: { readonly item: Found; readonly kind: keyof 
 export function Results({ found }: { readonly found: readonly Found[] }) {
   const launches = found.filter(({ kind }) => kind === 'launch').map(item => ({ item, spot: launchOf(item) }));
   const places = launches.map(({ item, spot }) => spot ?? item.place);
-  const hours = known(feed().hoursAt(places, Math.round(S.t), chosen()));
+  const hours = known(feed().hoursAt(places, msOf(Math.round(S.t)), chosen()));
   return (
     <>
       {found.map(item => {

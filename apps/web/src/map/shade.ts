@@ -2,7 +2,7 @@
 import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
 import type { Stage } from '@av/map';
 import { S } from '../core/state.ts';
-import { clockNow, feed } from '../core/world.ts';
+import { feed, msOf } from '../core/world.ts';
 
 /** Drawn at half size: its edges are soft anyway. */
 const SCALE = 0.5;
@@ -30,7 +30,7 @@ export function drawShade(stage: Stage, c: CanvasRenderingContext2D, isDark: boo
   if (!areas) return;
   sheet ??= document.createElement('canvas');
   const { w, h } = stage.size;
-  const ms = clockNow().ms(S.t);
+  const ms = msOf(S.t);
   const shade = sheet.getContext('2d')!;
   /* a new size also clears the sheet */
   sheet.width = Math.ceil(w * SCALE);

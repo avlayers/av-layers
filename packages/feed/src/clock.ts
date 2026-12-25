@@ -2,7 +2,7 @@ import { aheadOf } from './zone.ts';
 
 /**
  * Time at a place. `t` counts hours from the local midnight that began today: 26.5 is half past two tomorrow, −3 is nine last night.
- * Screens work in `t`; only this file knows about zones and the days a clock is put forward or back.
+ * Screens work in `t`, the feed in epoch ms; only this file knows about zones and the days a clock is put forward or back.
  */
 export interface Clock {
   readonly zone: string;
@@ -40,6 +40,9 @@ export function clockAt(zone: string, nowMs: number): Clock {
     date: day => new Date(first + day * DAY_MS).toISOString().slice(0, 10)
   };
 }
+
+/** The hour of the day at a moment. */
+export const hourOfDay = (clock: Clock, ms: number): number => ((clock.t(ms) % 24) + 24) % 24;
 
 const names = (length: 'short' | 'long') => new Intl.DateTimeFormat('en-GB', { weekday: length, timeZone: 'UTC' });
 const SHORT = names('short');

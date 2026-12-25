@@ -8,7 +8,7 @@ import { Icon, Svg } from '@av/ui';
 import { wetOf } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, HOURS } from '../core/time.ts';
-import { feed, feedVersion, landingAt, U, weekOf } from '../core/world.ts';
+import { feed, feedVersion, hourAt, landingAt, U } from '../core/world.ts';
 import { miniMap } from '../map/mini.ts';
 import { nameAround } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
@@ -59,11 +59,10 @@ const BEFORE = 3;
 const AFTER = 1.5;
 /** Rain or a storm at the landing, in the words of somebody who does not fly; null where the forecast leaves that open. */
 function weatherNote({ at, t }: End): Note | null {
-  const week = valueOf(weekOf(latLon(at)));
   const midnight = dayOf(t) * 24;
   const hours = HOURS.filter(hour => midnight + hour >= t - BEFORE).map(hour => ({
     hour,
-    air: week?.at(midnight + hour) ?? null
+    air: hourAt(latLon(at), midnight + hour) ?? null
   }));
   const wet = hours.find(({ air }) => wetOf(air) > 0);
   if (!wet) return hours.every(({ air }) => air && air.rain !== null) ? { icon: 'sun', words: 'Dry all day' } : null;

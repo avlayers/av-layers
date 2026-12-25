@@ -1,8 +1,8 @@
 /** The air cut open along the wind through the start of the route, and what turns over or clouds in it. */
-import { blank, mapReading, valueOf, type AirColumn, type Reading } from '@av/feed';
+import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
 import { bearing, latLon, step, windOver, type Blow, type Pos } from '@av/pilot';
 import { S } from '../../core/state.ts';
-import { chosen, feed, weekOf } from '../../core/world.ts';
+import { chosen, feed, hourAt, msOf, weekOf } from '../../core/world.ts';
 
 export interface Wave {
   readonly at: Pos;
@@ -15,7 +15,7 @@ const LENGTH = 26_000;
 const STEER = 3200;
 /** Wind of the hour on the screen. */
 export function windAt(at: Pos, z: number): Blow | null {
-  const hour = valueOf(weekOf(latLon(at)))?.at(S.t);
+  const hour = hourAt(latLon(at), S.t);
   return hour ? windOver(hour, z) : null;
 }
 export function waveThrough(at: Pos): Reading<Wave> {
@@ -25,7 +25,11 @@ export function waveThrough(at: Pos): Reading<Wave> {
   if (!wind) return blank('outside');
   const start = step(at, wind.from, LENGTH / 2);
   const end = step(at, wind.from + 180, LENGTH / 2);
-  return mapReading(feed().cut(start, end, S.t, chosen()), columns => ({ at, from: bearing(at, start), columns }));
+  return mapReading(feed().cut(start, end, msOf(S.t), chosen()), columns => ({
+    at,
+    from: bearing(at, start),
+    columns
+  }));
 }
 
 /** A place in the cut: metres from its start, and height. */

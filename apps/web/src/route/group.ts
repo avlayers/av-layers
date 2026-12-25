@@ -7,7 +7,7 @@ import { iconSvg } from '@av/ui';
 import { NO_BAR, wetOf, type Bar } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
-import { U } from '../core/world.ts';
+import { msOf, U } from '../core/world.ts';
 import { chart, type Hours } from '../paint/chart.ts';
 import { dots } from '../paint/hills.ts';
 import { INK, SKY_LOW, text } from '../paint/text.ts';
@@ -45,7 +45,7 @@ function hoursAlong({ stretches }: Flight): readonly Hour[] {
   const air = valueOf(airOf(points));
   const midnight = dayOf(S.t) * 24;
   return HOURS.map(hour => {
-    const at = (place: (typeof points)[number]) => air?.near(place)?.at(midnight + hour) ?? null;
+    const at = (place: (typeof points)[number]) => air?.near(place)?.at(msOf(midnight + hour)) ?? null;
     const airs = stretches.map(({ middle }) => at(middle));
     const { u = null, v = null } = at(points.at(-1)!) ?? {};
     const wind = u === null || v === null ? null : Math.hypot(u, v);

@@ -3,6 +3,7 @@ import { lateRun, rankCatalogModels, type ApiClient, type PinnedBuild } from '@a
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
+import type { Clock } from '../clock.ts';
 import type { Choice, Run } from '../feed.ts';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
@@ -28,6 +29,15 @@ export function runFrom(build: PinnedBuild, now: number): LiveRun {
     late: lateRun(manifest.model, manifest.cycle, now),
     build
   };
+}
+
+/** A run has to reach this hour of a day to stand for all of it. */
+const AFTERNOON = 14;
+/** Puts runs that hold the whole day of a moment before those that end in the middle of it. */
+export function wholeDayFirst(ms: number, clock: Clock): (a: Pick<Run, 'end'>, b: Pick<Run, 'end'>) => number {
+  const midnight = Math.floor(clock.t(ms) / 24) * 24;
+  const afternoon = clock.ms(midnight + AFTERNOON);
+  return (a, b) => Number(b.end >= afternoon) - Number(a.end >= afternoon);
 }
 
 /** The run `before` runs earlier than the newest one, or a blank when nobody kept it. */

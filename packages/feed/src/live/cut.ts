@@ -1,6 +1,6 @@
 /** A cut through the air along a line, out of a model that is fine enough to hold a mountain wave. */
 import type { PinnedBuild } from '@av/client';
-import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
+import { distance, latLon, type Pos } from '@av/pilot';
 import type { AirColumn, Choice } from '../feed.ts';
 import { LOADING, unserved, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
@@ -14,8 +14,6 @@ interface CutOptions {
   readonly runs: Runs;
   /** null while the part that reads maps loads. */
   readonly maps: Maps | null;
-  /** Epoch ms of an hour at a place. */
-  readonly msAt: (place: LatLon, t: number) => number;
   readonly server: Parameters<Transect['fetchTransect']>[0];
 }
 /** The coarsest grid that can hold a wave, km. */
@@ -38,18 +36,18 @@ function columnFrom({ distanceM, terrainM, z, w, uAlong, rh }: Column): AirColum
   };
 }
 export function cutBetween(
-  { asks, runs, maps, msAt, server }: CutOptions,
+  { asks, runs, maps, server }: CutOptions,
   from: Pos,
   to: Pos,
-  t: number,
+  ms: number,
   choice: Choice
 ): Reading<readonly AirColumn[]> {
   const place = latLon(from);
   const chain = runs.chain(place, choice);
   if (chain.state !== 'ready') return chain;
-  const run = chain.value.find(({ gridKm, end }) => gridKm <= WAVE_KM && end >= msAt(place, t));
+  const run = chain.value.find(({ gridKm, end }) => gridKm <= WAVE_KM && end >= ms);
   if (!run || distance(from, to) < SHORTEST_M) return unserved('wave');
-  const shot = maps?.shotAt(place, t, { ...choice, model: run.model }) ?? LOADING;
+  const shot = maps?.shotAt(place, ms, { ...choice, model: run.model }) ?? LOADING;
   if (shot.state !== 'ready') return shot;
   const { frame, name } = shot.value;
   const points = [place, latLon(to)];

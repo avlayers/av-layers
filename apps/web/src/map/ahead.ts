@@ -2,7 +2,7 @@
 import { isSparse } from '../core/net.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
-import { chosen, feed, viewBox } from '../core/world.ts';
+import { chosen, feed, msOf, viewBox } from '../core/world.ts';
 
 type Step = 1 | -1;
 /** Over the edge of a day it is the last hour of the one before, or the first of the next. */
@@ -20,5 +20,5 @@ export function lookAhead(waits: boolean): void {
     step = S.t < before ? -1 : 1;
     before = S.t;
   }
-  if (!waits && !isSparse()) feed().launchHours(viewBox(), nextHour(S.t, step), chosen());
+  if (!waits && !isSparse()) feed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
 }

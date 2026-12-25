@@ -1,5 +1,5 @@
 /** From here, with this wing and this wind: how far do I get, and with what in hand? The flying is @av/pilot's; this file gives it the ground, the wind and the wing. */
-import { known, valueOf, type Airspace } from '@av/feed';
+import { valueOf, type Airspace } from '@av/feed';
 import {
   glideCall,
   glideMap,
@@ -20,7 +20,7 @@ import {
 import { leastBy, vector } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { S } from '../core/state.ts';
-import { feed, feedVersion, look, weekOf } from '../core/world.ts';
+import { feed, feedVersion, hourAt, look } from '../core/world.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
 /* ---- the wind on the way ---- */
@@ -31,8 +31,7 @@ const LEVEL = 25;
 /** The column of air over the start, for the whole glide: null where nobody knows its wind, undefined while it is on its way. */
 export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindAt | null | undefined {
   if (S.glide.still) return still;
-  const week = known(weekOf(latLon(at)));
-  const hour = week && week.at(t);
+  const hour = hourAt(latLon(at), t);
   if (!hour) return hour;
   if (!windOver(hour, alt)) return null;
   const levels = new Map<number, readonly [east: number, north: number]>();

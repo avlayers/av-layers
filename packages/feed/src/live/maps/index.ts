@@ -16,13 +16,13 @@ interface MapOptions extends DoorOptions {
 export function createMaps({ relief, ...options }: MapOptions) {
   const door = createDoor(options);
   return {
-    shotAt: (place: LatLon, t: number, choice: Choice) => door.shotAt(place, t, choice),
-    field: (id: FieldId, t: number, box: Box, choice: Choice): Reading<Field> =>
-      id === 'ridge' ? ridgeAt(door, relief, t, box, choice) : fieldAt(door, id, t, box, choice),
-    wind: (height: WindHeight, t: number, box: Box, choice: Choice): Reading<WindField> =>
-      windAtHeight(door, height, t, box, choice),
-    lines: (id: 'pressure' | 'meeting', t: number, box: Box, choice: Choice): Reading<Lines> =>
-      linesAt(door, id, t, box, choice),
+    shotAt: (place: LatLon, ms: number, choice: Choice) => door.shotAt(place, ms, choice),
+    field: (id: FieldId, ms: number, box: Box, choice: Choice): Reading<Field> =>
+      id === 'ridge' ? ridgeAt(door, relief, ms, box, choice) : fieldAt(door, id, ms, box, choice),
+    wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
+      windAtHeight(door, height, ms, box, choice),
+    lines: (id: 'pressure' | 'meeting', ms: number, box: Box, choice: Choice): Reading<Lines> =>
+      linesAt(door, id, ms, box, choice),
     hours: createHours(door, createRisks(options.api, options.asks, cellOf)),
     dispose: () => door.dispose()
   };

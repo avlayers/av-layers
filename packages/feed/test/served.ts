@@ -17,8 +17,14 @@ interface Run {
   readonly hours: readonly number[];
   readonly shown?: number;
 }
-export const buildOf = ({ model, id, cycle, hours, shown = hours.length }: Run): PinnedBuild =>
-  ({
+/** What stands for the time up to a frame, and not for its moment. */
+const INTERVALS = {
+  'precip-rate': { timeSupport: 'interval-mean' },
+  'wind-gust-10m': { timeSupport: 'interval-maximum' }
+};
+export const buildOf = ({ model, id, cycle, hours, shown = hours.length }: Run): PinnedBuild => {
+  const time = (h: number): string => new Date(cycle + h * HOUR).toISOString();
+  return {
     expiresAtMs: NOW + 48 * HOUR,
     manifest: {
       model,
@@ -29,11 +35,17 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length }: Run):
       mapFrameCount: shown,
       layers: DEFAULT_PRODUCT.layers,
       method: { id: 'm', hash: 'h' },
-      frames: hours.map(h => ({ id: `f${h}`, validTime: new Date(cycle + h * HOUR).toISOString() })),
+      frames: hours.map((h, i) => ({
+        id: `f${h}`,
+        validTime: time(h),
+        intervalStart: time(hours[i - 1] ?? h - 1),
+        intervalEnd: time(h)
+      })),
       surfaces: [{ kind: 'native', profiles: {} }],
-      descriptors: { layers: {}, bounds: [-180, -90, 180, 90] }
+      descriptors: { layers: INTERVALS, bounds: [-180, -90, 180, 90] }
     }
-  }) as unknown as PinnedBuild;
+  } as unknown as PinnedBuild;
+};
 
 export const valid = (value: number) => ({
   status: 'valid',

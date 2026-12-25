@@ -6,7 +6,7 @@ import { clamp, f } from '@av/sky/math';
 import { blankAt } from '@av/ui';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
-import { clockNow, dayLooks, feed, weekOf } from '../core/world.ts';
+import { clockNow, dayLooks, feed, hourAt } from '../core/world.ts';
 import { BAR, chart, EDGE, GUTTER, limitLine, rule, sign, type Hours } from '../paint/chart.ts';
 import { INK, SOFT } from '../paint/text.ts';
 
@@ -28,7 +28,7 @@ const isByDay = ({ t }: Timed): boolean => hourOf(t) >= FIRST_HOUR && hourOf(t) 
 const MAST_M = 15;
 /** The forecast at the station itself, so a difference is the model's own error there. */
 function saidAt(station: Station, t: number): Blow | null {
-  const hour = valueOf(weekOf(station))?.at(t);
+  const hour = hourAt(station, t);
   return hour ? windOver(hour, (station.z ?? hour.ground) + MAST_M) : null;
 }
 /** How a day ran against the forecast, m/s: positive when it blew harder. */

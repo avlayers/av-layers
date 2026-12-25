@@ -5,7 +5,7 @@ import { RULES, type Air, type Hour } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { isDark } from '../../core/state.ts';
-import { clockNow } from '../../core/world.ts';
+import { msOf } from '../../core/world.ts';
 
 /** A lid higher than this has nothing to do with the valley, m. */
 const LOW_LID = 3600;
@@ -62,7 +62,7 @@ interface Scene {
   readonly hasLines: boolean;
 }
 export function momentOf({ place, t, hour, air, heights, hasLines }: Scene): Moment {
-  const sun = solarPosition(place.lat, place.lon, clockNow().ms(t));
+  const sun = solarPosition(place.lat, place.lon, msOf(t));
   const plain = { ...NO_MOMENT, sun: { height: sun.elevationDeg, from: sun.azimuthDeg }, night: isDark(), heights };
   if (!air) return plain;
   const { lift, heap } = air;

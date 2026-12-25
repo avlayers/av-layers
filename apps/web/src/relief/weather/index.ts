@@ -5,7 +5,7 @@ import { latLon, type Pos } from '@av/pilot';
 import { read, type Air, type Hour } from '@av/sky';
 import { S } from '../../core/state.ts';
 import { wholeHour } from '../../core/time.ts';
-import { chosen, feed, weekOf } from '../../core/world.ts';
+import { chosen, feed, hourAt, msOf } from '../../core/world.ts';
 import { isStormy, momentOf } from './moment.ts';
 import { puffsOver, towersOver } from './puffs.ts';
 
@@ -24,7 +24,7 @@ export interface Weather {
 const MOST_BOLTS = 9;
 /** A field of the map over the square, at a whole hour. */
 export const fieldOver = (world: World, id: FieldId, t: number) =>
-  valueOf(feed().field(id, wholeHour(t), world.box(FINE), chosen()));
+  valueOf(feed().field(id, msOf(wholeHour(t)), world.box(FINE), chosen()));
 
 /** The heights that matter over any place of the square. Where the maps have none, the forecast for its middle counts. */
 function heightsOver(world: World, t: number, air: Air | null) {
@@ -39,7 +39,7 @@ function heightsOver(world: World, t: number, air: Air | null) {
 /** `hasLines`: the heights that matter are drawn on the slopes. */
 export function weatherAt(world: World, t: number, hasLines: boolean): Weather {
   const place = latLon(world.middle);
-  const hour = valueOf(weekOf(place))?.at(wholeHour(t)) ?? null;
+  const hour = hourAt(place, wholeHour(t)) ?? null;
   const air = hour && read(hour);
   const { topAt, baseAt, liftTop, freeze } = heightsOver(world, t, air);
   const heights: Moment['heights'] = (x, y) => {

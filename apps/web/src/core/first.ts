@@ -3,11 +3,9 @@ import { homeOf, xy } from '@av/pilot';
 import { solarPosition } from '@av/solar';
 import { scaleOfZoom } from './link/index.ts';
 import { S } from './state.ts';
-import { dayOf, heldToDay, hourOf } from './time.ts';
-import { clockNow, middle, nowT } from './world.ts';
+import { dayOf, heldToDay, hourOf, noonOf } from './time.ts';
+import { middle, msOf, nowT } from './world.ts';
 
-/** The middle of a day in the air. */
-const MIDDLE = 13;
 /** Less light than this, h, and today is over: for somebody who comes back, and for a first look. */
 const LIGHT = 0.5;
 const FIRST_LIGHT = 2.5;
@@ -27,8 +25,7 @@ export function firstPlace(
 export function firstHour(first: boolean): number {
   const now = nowT();
   const { lat, lon } = middle();
-  const noon = dayOf(now) * 24 + MIDDLE;
-  if (now > noon && !solarPosition(lat, lon, clockNow().ms(now + (first ? FIRST_LIGHT : LIGHT))).isDaylight)
-    return noon + 24;
+  const noon = noonOf(dayOf(now));
+  if (now > noon && !solarPosition(lat, lon, msOf(now + (first ? FIRST_LIGHT : LIGHT))).isDaylight) return noon + 24;
   return first && now < noon ? noon : dayOf(now) * 24 + heldToDay(Math.floor(hourOf(now)));
 }

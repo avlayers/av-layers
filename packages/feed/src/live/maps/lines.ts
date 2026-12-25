@@ -96,8 +96,8 @@ function meetingLines(door: Door, look: Look): Reading<Lines> {
     }
   });
 }
-export function linesAt(door: Door, id: 'pressure' | 'meeting', t: number, box: Box, choice: Choice): Reading<Lines> {
-  const seen = door.look(box, t, choice);
+export function linesAt(door: Door, id: 'pressure' | 'meeting', ms: number, box: Box, choice: Choice): Reading<Lines> {
+  const seen = door.look(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   return id === 'pressure' ? pressureLines(door, seen.value) : meetingLines(door, seen.value);
 }

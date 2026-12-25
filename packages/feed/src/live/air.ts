@@ -1,7 +1,7 @@
 /** A served hour becomes an `Hour` of @av/sky. The only place that knows what the forecast server calls things. Pure: same frame in, same hour out. */
 import { assessHour, boltLevel, pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, type LayerId } from '@av/contracts/layers';
-import type { Hour, Level, Storm } from '@av/sky';
+import type { Hour, Level, Risks, Storm } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
 import { risksOf } from './risks.ts';
@@ -39,16 +39,25 @@ const least = (...values: readonly (number | null)[]): number | null => {
 };
 const share = (percent: number | null): number | null => (percent === null ? null : clamp(percent / 100));
 
+/** The two frames that stand for a moment (frames.ts); mostly they are the same one. */
+export interface Frames {
+  readonly now: PointFrame;
+  readonly next: PointFrame;
+}
 interface When {
+  /** Epoch ms, and the hour of the day there. */
   readonly at: number;
   readonly hour: number;
-  readonly span: number;
-  readonly outlook: boolean;
+  /** Further ahead than the maps go. */
+  readonly rough: boolean;
 }
 type ReadLayer = (layer: LayerId) => number | null;
+/** Rain and gusts that stand for the time up to a frame come from the next one, everything else from the nearest. */
 const readerOf =
-  ({ layers }: PointFrame): ReadLayer =>
+  ({ now, next }: Frames, { manifest }: PinnedBuild): ReadLayer =>
   layer => {
+    const support = manifest.descriptors.layers[layer]?.timeSupport;
+    const { layers } = support === 'interval-mean' || support === 'interval-maximum' ? next : now;
     const cell = layers[layer];
     return cell?.status === 'valid' ? cell.value : null;
   };
@@ -112,17 +121,27 @@ export function capeFactor({ manifest }: PinnedBuild): number {
   return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
 }
 
-/** null where the server has no ground for the place: outside its grid. `winds` stand in for a profile that was not asked for. */
-export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, winds: readonly Level[] = []): Hour | null {
-  const { profile } = frame;
-  const ground = profile?.modelTerrainM ?? pointMapLift(frame, build).terrainM;
+/** Storms and showers stand for the time up to the next frame; strong wind, low cloud and what may grow for the nearest one. */
+function risksIn(
+  { now, next }: Frames,
+  build: PinnedBuild
+): { readonly bolt: number | null; readonly risks: Risks | null } {
+  const coming = assessHour(next, build);
+  const risks = risksOf(coming);
+  const here = now === next ? risks : risksOf(assessHour(now, build));
+  return { bolt: boltLevel(coming), risks: here && risks && { ...here, storm: risks.storm, showers: risks.showers } };
+}
+/** null where the server has no ground for the place: outside its grid. */
+export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour | null {
+  const { now } = frames;
+  const { profile } = now;
+  const ground = profile?.modelTerrainM ?? pointMapLift(now, build).terrainM;
   if (ground === null) return null;
-  const read = readerOf(frame);
+  const read = readerOf(frames, build);
   const levels = profile?.status === 'valid' ? profile.levels : [];
   const pressure = profile?.surfacePressureHpa ?? null;
   const cape = read('cape-jkg');
-  const checks = assessHour(frame, build);
-  const bolt = boltLevel(checks);
+  const { bolt, risks } = risksIn(frames, build);
   /* the server sends no level when there is no storm; without storm energy it could not have looked */
   const quiet = cape === null ? null : 0;
   return {
@@ -136,7 +155,7 @@ export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, wind
     gust: read('wind-gust-10m'),
     rain: read('precip-rate'),
     storm: bolt === null ? quiet : (clamp(Math.round(bolt), 0, 3) as Storm),
-    risks: risksOf(checks),
+    risks,
     cape: cape === null ? null : cape * capeFactor(build),
     sight: read('visibility'),
     cover: {
@@ -146,7 +165,7 @@ export function hourFrom(frame: PointFrame, build: PinnedBuild, when: When, wind
       high: share(read('cloud-cover-high'))
     },
     bands: bandsFrom(build, ground, pressure, levels),
-    lift: liftFrom(frame, ground, usableTop(frame, build, ground, read), read),
-    levels: levels.length ? levelsFrom(levels, ground) : winds
+    lift: liftFrom(now, ground, usableTop(now, build, ground, read), read),
+    levels: levelsFrom(levels, ground)
   };
 }

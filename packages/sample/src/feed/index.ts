@@ -97,7 +97,8 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
       };
       return outside.shut(way.find(place => !isInside(place)) ?? way[0]) ?? ready({ near });
     },
-    cut(from, to, t, choice) {
+    cut(from, to, ms, choice) {
+      const t = clock.t(ms);
       const over = maps.over(t, choice);
       if (over.state === 'ready' && outside.gaps) return unserved('wave');
       const { model, before = 0 } = choice;
@@ -117,9 +118,9 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     },
 
     relief: () => ready(relief),
-    field: (id, t, _view, choice) => maps.field(id, t, choice),
-    wind: (height, t, _view, choice) => maps.wind(height, t, choice),
-    lines: (id, t, _view, choice) => maps.lines(id, t, choice),
+    field: (id, ms, _view, choice) => maps.field(id, clock.t(ms), choice),
+    wind: (height, ms, _view, choice) => maps.wind(height, clock.t(ms), choice),
+    lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),
     airspace: () =>
       ready(ZONES.map(zone => ({ ...zone, hours: outside.gaps ? unserved('airspace-hours') : ready('H24') }))),
 

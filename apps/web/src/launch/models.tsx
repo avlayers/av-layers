@@ -6,8 +6,8 @@ import { clamp, f, mix, soft } from '@av/sky/math';
 import { Blank, Svg } from '@av/ui';
 import { launchBars } from '../core/bars.ts';
 import { S } from '../core/state.ts';
-import { dayOf, HOURS } from '../core/time.ts';
-import { dayLooks, feed, runOn, U, type Look } from '../core/world.ts';
+import { dayOf, HOURS, noonOf } from '../core/time.ts';
+import { dayLooks, feed, runAt, U, type Look } from '../core/world.ts';
 import {
   BAR_STRONG,
   chart,
@@ -159,7 +159,7 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   const runs = feed().runs(spot);
   if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" size="tile" />;
   const day = dayOf(S.t);
-  const used = S.model ?? runOn(day, spot)?.model;
+  const used = S.model ?? runAt(spot, noonOf(day))?.model;
   const all = runs.value.map((run): Told => {
     const looks = dayLooks(spot, day, { model: run.model });
     return { run, looks, isUsed: run.model === used, isKnown: looks.some(({ facts }) => facts) };

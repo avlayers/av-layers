@@ -1,12 +1,12 @@
 /** Did the forecast for this day keep changing? The runs before the newest, laid beside it. */
-import { ready, unserved, valueOf, type Run } from '@av/feed';
+import { ready, unserved, type Run } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { blankAt, Icon, Svg } from '@av/ui';
 import { launchBars } from '../core/bars.ts';
 import { S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
-import { feed, look, U } from '../core/world.ts';
+import { dayOf, noonOf } from '../core/time.ts';
+import { clockNow, look, runAt, U } from '../core/world.ts';
 import { BAR_STRONG, chart, EDGE, GUTTER, sign } from '../paint/chart.ts';
 import { INK, PAPER, SOFT, text } from '../paint/text.ts';
 import { HourRow } from '../parts/HourRow.tsx';
@@ -23,10 +23,7 @@ interface Told {
   readonly aloft: number | null;
 }
 function runsOf(spot: Spot, day: number): readonly Told[] {
-  const runs = BACK.map(before => {
-    const week = valueOf(feed().week(spot, { model: S.model, before }));
-    return week?.run(day) ?? null;
-  });
+  const runs = BACK.map(before => runAt(spot, noonOf(day), { model: S.model, before }));
   const newest = runs[0]?.cycle ?? null;
   return runs.map((run, before) => ({
     before,
@@ -62,9 +59,9 @@ function windChart(w: number, told: readonly Told[]): string {
   return chart(w, HIGH, 'Wind above launch in each run', draw, { still: true });
 }
 
-function nameOf({ before, run, age }: Told, spot: Spot): string {
+function nameOf({ before, run, age }: Told): string {
   if (before) return run ? `The run from ${age} hours earlier` : 'An older run';
-  return `Newest run${run ? `, ${U().clock(feed().clock(spot).t(run.cycle))}` : ''}`;
+  return `Newest run${run ? `, ${U().clock(clockNow().t(run.cycle))}` : ''}`;
 }
 export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const day = dayOf(S.t);
@@ -83,7 +80,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
               state={before ? undefined : 'open'}
               blank="history"
               bars={run ? ready(launchBars(spot, day, { model: S.model, before })) : unserved('archive')}
-              name={nameOf(one, spot)}
+              name={nameOf(one)}
             />
           );
         })}

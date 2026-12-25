@@ -86,8 +86,7 @@ export const closedDeck = ({ decks }: Air): Deck | null =>
 /** Wind at a height above the sea, m/s. */
 export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
 
-/** `at`: the moment that is shown, epoch ms; an hour can stand for the ones beside it too. */
-export function facts(hour: Hour, spot: Spot, at = hour.at): Facts {
+export function facts(hour: Hour, spot: Spot): Facts {
   const air = read(hour);
   const wind = windAt(hour, spot.alt + 30);
   /* a coarse model can have its ground above a launch, and no air under it */
@@ -111,7 +110,7 @@ export function facts(hour: Hour, spot: Spot, at = hour.at): Facts {
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,
-    dark: isDark(spot, at),
+    dark: isDark(spot, hour.at),
     jump: spot.flat ? jump(hour, ground) : null
   };
 }

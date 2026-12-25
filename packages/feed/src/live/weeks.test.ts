@@ -7,13 +7,15 @@ import type { Choice } from '../feed.ts';
 import { blank, valueOf } from '../reading.ts';
 import { airAlong } from './along.ts';
 import { Asks } from './asks.ts';
-import { frameAt } from './frames.ts';
+import { momentIn } from './frames.ts';
 import { createRuns, runFrom } from './runs.ts';
 import { createSeries } from './series.ts';
 import { createWeeks } from './weeks.ts';
 
 const VIENNA = clockAt('Europe/Vienna', NOW);
 const NOON = 13;
+/** Hours of the week in Vienna, as the moments the feed speaks in. */
+const ms = (t: number): number => VIENNA.ms(t);
 const BEST: Choice = { model: null };
 /** The feed's own parts over a server that only answers what a week asks. */
 function weeksOver(api: ApiClient, clockOf = () => VIENNA) {
@@ -54,20 +56,20 @@ describe('a week', () => {
   const loaded = ({ weeks }: ReturnType<typeof weeksOver>, choice = BEST) =>
     vi.waitFor(() => {
       const week = valueOf(weeks.week(PLACE, choice));
-      expect(week?.at(100)?.gust ?? week?.at(30)?.gust).toBeTruthy();
+      expect(week?.at(ms(100))?.gust ?? week?.at(ms(30))?.gust).toBeTruthy();
       return week!;
     });
 
   it('takes the finest run that reaches a day, and the wide one after it', async () => {
     const week = await loaded(weeksOver(api));
-    expect([14, 38, 86].map(t => week.at(t)?.gust)).toEqual([6, 6, 9]);
-    expect([0, 1, 3, 20].map(day => week.run(day)?.name)).toEqual(['ICON-EU', 'ICON-EU', 'GFS', undefined]);
-    expect(week.at(14)).toMatchObject({ hour: 14, outlook: false });
-    expect(week.at(86)?.outlook).toBe(true);
+    expect([14, 38, 86].map(t => week.at(ms(t))?.gust)).toEqual([6, 6, 9]);
+    expect([14, 38, 86, 500].map(t => week.run(ms(t))?.name)).toEqual(['ICON-EU', 'ICON-EU', 'GFS', undefined]);
+    expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: false });
+    expect(week.at(ms(86))?.rough).toBe(true);
   });
   it('keeps to one model, or goes back a run', async () => {
-    expect((await loaded(weeksOver(api), { model: 'gfs' })).at(14)?.gust).toBe(9);
-    expect((await loaded(weeksOver(api), { model: 'gfs', before: 1 })).at(14)?.gust).toBe(3);
+    expect((await loaded(weeksOver(api), { model: 'gfs' })).at(ms(14))?.gust).toBe(9);
+    expect((await loaded(weeksOver(api), { model: 'gfs', before: 1 })).at(ms(14))?.gust).toBe(3);
   });
   it('says when nobody kept a run that old', async () => {
     const { weeks } = weeksOver(api);
@@ -86,7 +88,7 @@ describe('a week', () => {
       expect(value).not.toBeNull();
       return value!;
     });
-    expect(air.near([195_850, 130_000])?.at(14)?.gust).toBe(6);
+    expect(air.near([195_850, 130_000])?.at(ms(14))?.gust).toBe(6);
     expect(parts.along(line.slice(0, 1))).toEqual(blank('outside'));
   });
   it('is the same as long as nothing changed, and new at midnight and in another time zone', async () => {
@@ -94,15 +96,14 @@ describe('a week', () => {
     const { weeks } = weeksOver(api, () => there);
     const now = () => valueOf(weeks.week(PLACE, { model: 'gfs' }));
     await vi.waitFor(() => {
-      expect(now()?.at(14)).toBeTruthy();
+      expect(now()?.at(ms(14))).toBeTruthy();
     });
     const before = now()!;
-    const at14 = before.at(14)!;
     expect(now()).toBe(before);
     there = clockAt('Europe/Vienna', NOW + 24 * HOUR);
-    expect(now()!.at(14)!.at - at14.at).toBe(24 * HOUR);
+    expect(now()).not.toBe(before);
     there = clockAt('America/New_York', NOW);
-    expect(now()!.at(14)!).toMatchObject({ hour: 14, at: at14.at + 6 * HOUR });
+    expect(now()!.at(ms(14))).toMatchObject({ hour: 8, at: ms(14) });
   });
   it("knows a run's name, grid and reach", () => {
     expect(runFrom(wide, NOW)).toMatchObject({
@@ -154,7 +155,7 @@ function slowServer(builds: PinnedBuild[]) {
 }
 describe('a week that is still coming', () => {
   const run = buildOf({ model: 'gfs', id: 'b1', cycle: CYCLE, hours: firstHours(40) });
-  const noon = frameAt(run, VIENNA.ms(NOON))!.id;
+  const noon = momentIn(run, ms(NOON))!.now.id;
   let builds: PinnedBuild[] = [];
   let server: ReturnType<typeof slowServer>;
   let parts: ReturnType<typeof weeksOver>;
@@ -163,8 +164,8 @@ describe('a week that is still coming', () => {
     server = slowServer(builds);
     parts = weeksOver(server.api);
   });
-  const ask = () => parts.weeks.week(PLACE, BEST, NOON);
-  const now = () => valueOf(ask())!;
+  const ask = () => parts.weeks.week(PLACE, BEST, ms(NOON));
+  const at = (t: number) => valueOf(ask())!.at(ms(t));
   /** The request with this number, once it is made. */
   const load = (n: number): Promise<Load> =>
     vi.waitFor(() => {
@@ -174,14 +175,14 @@ describe('a week that is still coming', () => {
     });
   const comes = (hour: number): Promise<void> =>
     vi.waitFor(() => {
-      expect(now().at(hour)?.hour).toBe(hour);
+      expect(at(hour)?.hour).toBe(hour);
     });
 
   it('loads the open hour first, and says of every other hour that it is on its way', async () => {
     const first = await load(0);
     expect(first.first).toBe(noon);
     first.some([frameOf(noon)]);
-    expect([now().at(NOON)?.hour, now().at(NOON + 1), now().at(200)]).toEqual([NOON, undefined, null]);
+    expect([at(NOON)?.hour, at(NOON + 1), at(200)]).toEqual([NOON, undefined, null]);
     first.all();
     await comes(NOON + 1);
   });
@@ -195,9 +196,9 @@ describe('a week that is still coming', () => {
     first.some([frameOf(noon)]);
     first.fail();
     await vi.waitFor(() => {
-      expect(now().at(NOON + 1)).toBeNull();
+      expect(at(NOON + 1)).toBeNull();
     });
-    expect(now().at(NOON)?.hour).toBe(NOON);
+    expect(at(NOON)?.hour).toBe(NOON);
     parts.asks.retry();
     (await load(1)).all();
     await comes(NOON + 1);
@@ -215,7 +216,7 @@ describe('a week that is still coming', () => {
   });
   it('moves to a newer run once that is loaded, and stays with the old one where it is not', async () => {
     const { runs, series } = parts;
-    const cycle = () => valueOf(ask())?.run(0)?.cycle;
+    const cycle = () => valueOf(ask())?.run(ms(NOON))?.cycle;
     (await load(0)).all();
     await vi.waitFor(() => {
       expect(cycle()).toBe(CYCLE);

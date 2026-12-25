@@ -29,7 +29,7 @@ interface Moment {
   /** Epoch ms of `t`. */
   readonly at: number;
   /** A day that only the global model reaches. */
-  readonly outlook: boolean;
+  readonly rough: boolean;
 }
 type Place = Pick<Moment, 'x' | 'y' | 't'>;
 
@@ -111,7 +111,7 @@ function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air):
   };
 }
 
-export function sampleHour(weather: Weather, { x, y, t, at, outlook }: Moment): Hour {
+export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Hour {
   const air = airOver(weather, { x, y, t });
   const { ground, day, climb, cumulus, base, deck, isRising } = air;
   const wind = (z: number) => {
@@ -142,15 +142,14 @@ export function sampleHour(weather: Weather, { x, y, t, at, outlook }: Moment): 
   return {
     at,
     hour: air.hour,
-    span: 1,
-    outlook,
+    rough,
     ground,
     pressure: null,
     temp: temp2,
     dew: dew2,
     u,
     v,
-    gust: outlook ? null : gust / KMH,
+    gust: rough ? null : gust / KMH,
     rain: weather.rain(x, y, t),
     storm: storm >= 2 ? storm : 0,
     risks: {

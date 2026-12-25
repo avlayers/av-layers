@@ -3,22 +3,21 @@ import { FieldMapSource, LiftMapSource, type ApiClient, type FieldMosaic, type L
 import { WindDataSource } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
 import type { Box, LatLon } from '@av/pilot';
-import type { Clock } from '../../clock.ts';
+import { hourOfDay, type Clock } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
 import { blank, ready, unserved, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
-import { frameAt } from '../frames.ts';
-import type { LiveRun, Runs } from '../runs.ts';
+import { momentIn } from '../frames.ts';
+import { wholeDayFirst, type LiveRun, type Runs } from '../runs.ts';
 import { viewOf, type View } from '../view.ts';
 
-/** The frame of a run that stands for an hour. */
+/** The frame of a run that stands for a moment. Maps are drawn hour by hour, so one frame says it all. */
 export interface Shot {
   readonly run: LiveRun;
   readonly frame: string;
-  /** Its own moment, the hour of the day there, and the hours it stands for. */
+  /** The moment, epoch ms, and the hour of the day there. */
   readonly at: number;
   readonly hour: number;
-  readonly span: number;
   /** Run and frame in one word. */
   readonly name: string;
 }
@@ -46,26 +45,21 @@ export interface DoorOptions {
   readonly source: Source;
 }
 
-/** Hours of a day by which a run has to reach it to stand for it. */
-const AFTERNOON = 14;
 /** A finger that races through the hours loads only where it rests, ms. */
 const WAIT = 90;
 
 export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
   const fields = new FieldMapSource(source);
   const lifts = new LiftMapSource(source);
-  /** The finest run that has maps for the hour, those that hold the whole day first. */
-  function shotAt(place: LatLon, t: number, choice: Choice): Reading<Shot> {
+  /** The finest run that has maps for a moment, those that hold the whole day first. */
+  function shotAt(place: LatLon, ms: number, choice: Choice): Reading<Shot> {
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
-    const reach = clock.ms(Math.floor(t / 24) * 24 + AFTERNOON);
-    const found = [...chain.value]
-      .sort((a, b) => Number(b.end >= reach) - Number(a.end >= reach))
-      .flatMap(run => {
-        const frame = frameAt(run.build, clock.ms(t));
-        return frame ? [{ run, frame }] : [];
-      });
+    const found = [...chain.value].sort(wholeDayFirst(ms, clock)).flatMap(run => {
+      const moment = momentIn(run.build, ms);
+      return moment ? [{ run, frame: moment.now }] : [];
+    });
     if (!found.length) return blank('outside');
     const first = found.find(({ frame }) => frame.shown);
     if (!first) return unserved('map-days');
@@ -73,9 +67,8 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
     return ready({
       run,
       frame: frame.id,
-      at: frame.at,
-      hour: ((clock.t(frame.at) % 24) + 24) % 24,
-      span: frame.span,
+      at: ms,
+      hour: hourOfDay(clock, ms),
       name: `${run.build.manifest.buildId}|${frame.id}`
     });
   }
@@ -83,9 +76,9 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
     api,
     shotAt,
     /** The view a box asks for and the frame behind it. `whose` place decides which run is read, the middle by default. */
-    look(box: Box, t: number, choice: Choice, whose?: LatLon): Reading<Look> {
+    look(box: Box, ms: number, choice: Choice, whose?: LatLon): Reading<Look> {
       const view = viewOf(box);
-      const shot = shotAt(whose ?? view.middle, t, choice);
+      const shot = shotAt(whose ?? view.middle, ms, choice);
       return shot.state === 'ready' ? ready({ view, shot: shot.value }) : shot;
     },
     /** The answer for a view. While it loads, the one for the view before it stands in. */

@@ -67,7 +67,7 @@ export interface Check extends Judgement {
 }
 export interface Call {
   readonly verdict: Verdict;
-  /** Something could not be checked, or the day is too far off to be sure. Drawn with a dashed edge. */
+  /** Something could not be checked, or the forecast is only a rough one. Drawn with a dashed edge. */
   readonly soft: boolean;
   readonly reason: Reason | null;
   readonly checks: readonly Check[];
@@ -80,16 +80,16 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
     const judged = judge(facts, spot, limits, around);
     return judged ? [{ id, ...judged }] : [];
   });
-  const { outlook } = facts.hour;
+  const { rough } = facts.hour;
   const failed = checks.find(({ verdict }) => verdict === 'no');
-  if (failed) return { verdict: 'no', soft: outlook, reason: failed.reason, checks };
+  if (failed) return { verdict: 'no', soft: rough, reason: failed.reason, checks };
   const lost = checks.find(({ id, verdict }) => verdict === 'unknown' && NEEDED.has(id));
   if (lost) return { verdict: 'unknown', soft: true, reason: lost.reason, checks };
   const warned = checks.find(({ verdict }) => verdict === 'care');
   const unsure = checks.find(({ verdict }) => verdict === 'unknown');
   return {
     verdict: warned ? 'care' : 'ok',
-    soft: outlook || unsure !== undefined,
+    soft: rough || unsure !== undefined,
     reason: (warned ?? unsure)?.reason ?? null,
     checks
   };

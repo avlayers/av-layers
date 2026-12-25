@@ -4,7 +4,7 @@ import { boxAround, distance, latLon, type Pos, type Relief, type Spot } from '@
 import { read } from '@av/sky';
 import { clamp, leastBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
-import { feed, landingAt, weekOf } from '../core/world.ts';
+import { feed, hourAt, landingAt } from '../core/world.ts';
 
 /** Ground that has to be known around the start, and how fine, m. */
 const AROUND = 26_000;
@@ -34,7 +34,7 @@ export function glideGround(): Reading<unknown> | null {
 const UNDER_TOP = 200;
 const OVER_TURN = { least: 400, most: 1200 };
 function heightAtTurn(at: Pos, ground: number): number {
-  const hour = valueOf(weekOf(latLon(at)))?.at(S.t);
+  const hour = hourAt(latLon(at), S.t);
   const top = (hour && read(hour).lift?.top) ?? ground;
   return clamp(top - UNDER_TOP, ground + OVER_TURN.least, ground + OVER_TURN.most);
 }

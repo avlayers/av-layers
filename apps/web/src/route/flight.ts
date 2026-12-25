@@ -33,9 +33,9 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   if (!relief || !air) return null;
   const { ms } = clockNow();
   const airAt = (at: Pos, t: number): RouteAir | null => {
-    const hour = air.near(at)?.at(t);
+    const hour = air.near(at)?.at(ms(t));
     const ground = relief.at(...at);
-    return hour && ground !== null ? { air: read(hour), ground, dark: isDark(latLon(at), ms(t)) } : null;
+    return hour && ground !== null ? { air: read(hour), ground, dark: isDark(latLon(at), hour.at) } : null;
   };
   const made = flyRoute(points, start, { speed, overGround, limits: S.limits, zones: zonesOf(points) }, airAt);
   if (flights.size > MOST_FLIGHTS) flights.clear();

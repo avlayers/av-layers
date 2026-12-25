@@ -65,8 +65,7 @@ export function noon({
   return {
     at: NOON,
     hour: 13,
-    span: 1,
-    outlook: false,
+    rough: false,
     ground: GROUND,
     pressure: 900,
     temp: 24,

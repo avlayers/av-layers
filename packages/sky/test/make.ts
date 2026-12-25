@@ -31,8 +31,7 @@ export function hour(h: number, more: Partial<Hour> & { knots?: readonly Knot[] 
   return {
     at: NOON + (h - 12) * 3600e3,
     hour: h,
-    span: 1,
-    outlook: false,
+    rough: false,
     ground,
     pressure: null,
     temp: knots[0][1] + 1,
@@ -203,8 +202,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
       21,
       h =>
         hour(h, {
-          span: 3,
-          outlook: true,
+          rough: true,
           gust: null,
           lift: h < 9 ? NONE : { top: 2100, climb: 1.6, base: 2200, cloudTop: 2500, clouds: 'cumulus' }
         }),

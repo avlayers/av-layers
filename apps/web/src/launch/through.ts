@@ -1,17 +1,19 @@
 /** Temperature on launch, freezing height and pressure through the day, each on a scale of its own. */
 import type { Spot } from '@av/pilot';
-import { airAt } from '@av/sky';
+import { air, airAt } from '@av/sky';
 import { f } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, escapeText, iconAt } from '@av/ui';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
-import { heightText, U } from '../core/world.ts';
+import { heightText, hourAt, U } from '../core/world.ts';
 import { BAR_STRONG, chart, EDGE, GUTTER, named, nowOn, rule, type Hours } from '../paint/chart.ts';
-import { airOf, hourAt } from '../paint/place.ts';
+import { airOf } from '../paint/place.ts';
 import { INK, PAPER, text } from '../paint/text.ts';
 
 const ROW = 31;
+/** The air on the model's ground is that of a launch this close to its height, m. */
+const NEAR = 150;
 
 interface Line {
   readonly icon: IconName;
@@ -30,7 +32,8 @@ const linesOf = (spot: Spot): readonly Line[] => [
     least: 7,
     at(t) {
       const hour = hourAt(spot, t);
-      return hour && (airAt(hour, spot.alt)?.temp ?? hour.temp);
+      if (!hour) return null;
+      return airAt(hour, spot.alt)?.temp ?? (Math.abs(spot.alt - hour.ground) < NEAR ? hour.temp : null);
     },
     say: U().degrees
   },
@@ -39,15 +42,18 @@ const linesOf = (spot: Spot): readonly Line[] => [
     name: 'Height where it freezes',
     color: '#2f7ec0',
     least: 500,
-    at: t => hourAt(spot, t) && airOf(spot, t).freeze,
+    at: t => (hourAt(spot, t) ? airOf(spot, t).freeze : null),
     say: z => heightText(z, spot)
   },
   {
     icon: 'iso',
-    name: 'Pressure at sea level, hPa',
+    name: 'Pressure at sea level (QNH), hPa',
     color: BAR_STRONG,
     least: 4,
-    at: t => hourAt(spot, t)?.pressure ?? null,
+    at(t) {
+      const { pressure = null, ground = 0 } = hourAt(spot, t) ?? {};
+      return pressure === null ? null : air.atSeaLevel(pressure, ground);
+    },
     say: pressure => String(Math.round(pressure))
   }
 ];

@@ -136,8 +136,7 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
   return {
     at: Date.parse(h.validAt),
     hour: hourOfDay,
-    span: 1,
-    outlook: h.outlook === true,
+    rough: h.outlook === true,
     ground,
     pressure: num(h.surfacePressureHpa),
     temp: num(s.temperatureC),

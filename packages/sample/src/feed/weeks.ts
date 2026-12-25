@@ -32,9 +32,9 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
     const [x, y] = local(xy(place.lat, place.lon));
     const hours = new Map<number, Hour>();
     return {
-      run: day => runs.on(day, choice),
-      at(t) {
-        const slot = slotOf(t);
+      run: ms => runs.on(dayOf(clock.t(ms)), choice),
+      at(ms) {
+        const slot = slotOf(clock.t(ms));
         const day = dayOf(slot);
         const id = runs.on(day, choice) && modelOn(day, choice);
         if (!id || (outside.net === 'off' && !isOnPhone(place, slot))) return null;
@@ -45,7 +45,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
           y,
           t: slot,
           at: clock.ms(slot),
-          outlook: isOutlook(day)
+          rough: isOutlook(day)
         });
         hours.set(slot, hour);
         return hour;

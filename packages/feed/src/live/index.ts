@@ -1,5 +1,4 @@
 /** The doors to the real servers: the forecast API, the files the site ships beside its pages, and the height tiles. */
-import type { LatLon } from '@av/pilot';
 import type { Feed } from '../feed.ts';
 import { insist } from '../insist.ts';
 import { LOADING, unserved } from '../reading.ts';
@@ -91,7 +90,6 @@ export function createLiveFeed({
   });
 
   const launches = createLaunchHours(places, () => maps);
-  const msAt = (place: LatLon, t: number): number => clockOf(place).ms(t);
   return {
     subscribe: listener => asks.subscribe(listener),
     retry: () => asks.retry(),
@@ -102,7 +100,7 @@ export function createLiveFeed({
     runs: runs.over,
     week: weeks.week,
     along: (points, choice) => airAlong(weeks, runs, points, choice),
-    cut: (from, to, t, choice) => cutBetween({ asks, runs, maps, server: server.door, msAt }, from, to, t, choice),
+    cut: (from, to, ms, choice) => cutBetween({ asks, runs, maps, server: server.door }, from, to, ms, choice),
 
     launches: places.launches,
     ...launches,
@@ -111,9 +109,9 @@ export function createLiveFeed({
     finds: ['launch', 'town'],
 
     relief,
-    field: (id, t, view, choice) => maps?.field(id, t, view, choice) ?? LOADING,
-    wind: (height, t, view, choice) => maps?.wind(height, t, view, choice) ?? LOADING,
-    lines: (id, t, view, choice) => maps?.lines(id, t, view, choice) ?? LOADING,
+    field: (id, ms, view, choice) => maps?.field(id, ms, view, choice) ?? LOADING,
+    wind: (height, ms, view, choice) => maps?.wind(height, ms, view, choice) ?? LOADING,
+    lines: (id, ms, view, choice) => maps?.lines(id, ms, view, choice) ?? LOADING,
     airspace: view => airspaceOver?.(view) ?? LOADING,
 
     ...UNSERVED,

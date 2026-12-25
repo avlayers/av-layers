@@ -77,8 +77,8 @@ function mixed(below: WindReader, above: WindReader | null, share: number): Wind
     }
   };
 }
-export function windAtHeight(door: Door, height: WindHeight, t: number, box: Box, choice: Choice): Reading<WindField> {
-  const seen = door.look(box, t, choice);
+export function windAtHeight(door: Door, height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> {
+  const seen = door.look(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const { view, shot } = seen.value;
   const { low, high, share, datum } = heightsOf(height);
@@ -140,11 +140,11 @@ const ridgeField = (low: WindReader, high: WindReader, land: Relief, cell: numbe
 export function ridgeAt(
   door: Door,
   relief: (view: Box, cell: number) => Reading<Relief>,
-  t: number,
+  ms: number,
   box: Box,
   choice: Choice
 ): Reading<Field> {
-  const seen = door.look(box, t, choice);
+  const seen = door.look(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const { view, shot }: Look = seen.value;
   const cell = Math.max(90, view.metresPerPixel * 2);

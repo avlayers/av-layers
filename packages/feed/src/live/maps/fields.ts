@@ -96,11 +96,11 @@ function liftField(door: Door, look: Look): Reading<Field> {
 export function fieldAt(
   door: Door,
   id: Exclude<FieldId, 'ridge'>,
-  t: number,
+  ms: number,
   box: Box,
   choice: Choice
 ): Reading<Field> {
-  const seen = door.look(box, t, choice);
+  const seen = door.look(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const look = seen.value;
   if (id === 'top') return liftField(door, look);

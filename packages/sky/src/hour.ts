@@ -38,9 +38,8 @@ export interface Hour {
   /** Valid time, epoch milliseconds, and the same moment as a local hour of the day. */
   readonly at: number;
   readonly hour: number;
-  /** How many hours this value stands for: 1, or 3 in the long-range part. */
-  readonly span: number;
-  readonly outlook: boolean;
+  /** Good for a rough idea only: days ahead, or pieced together where the forecast does not say it. */
+  readonly rough: boolean;
   /** The model's own ground here. Real ground is a property of the place, not of the air. */
   readonly ground: number;
   readonly pressure: number | null;

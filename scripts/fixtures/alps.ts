@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { planWholeDomainGrid, type Grid } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import type { AuxField, IsobaricFrame } from '@av/forecast';
 import { clockAt } from '@av/feed';
+import type { AuxField, IsobaricFrame } from '@av/forecast';
 import { xy } from '@av/pilot';
 import { ORIGIN, pressureAt, REGION, reliefFrom, sampleHour, terrainOf, Weather } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
@@ -152,7 +152,7 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid): For
     const t = tOf(at);
     const samples = Array.from(activeIndices, (index): Sample => {
       const place = placeOf(index);
-      const air = sampleHour(weather, { ...place, t, at, outlook: false });
+      const air = sampleHour(weather, { ...place, t, at, rough: false });
       return { air, column: columnOf(air), sea: pressureAt(t) * 100 + place.y * 0.12 };
     });
     const none = () => new Uint8Array(samples.length);

@@ -3,7 +3,7 @@ import { mapReading, valueOf, type Field, type FieldId, type Reading, type WindF
 import { mix } from '@av/sky/math';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { chosen, feed, feedVersion, viewBox } from '../core/world.ts';
+import { chosen, feed, feedVersion, msOf, viewBox } from '../core/world.ts';
 import type { Colour } from './layers.ts';
 
 /** Changes when the feed learned something, or another forecast speaks. */
@@ -29,9 +29,9 @@ function keeper<T>(most: number): (key: string, ask: () => Reading<T>) => Readin
 const winds = keeper<WindField>(12);
 const fields = keeper<Field>(40);
 const windField = (t: number): Reading<WindField> =>
-  winds(`${heightKey()}|${t}`, () => feed().wind(S.map.height, t, viewBox(), chosen()));
+  winds(`${heightKey()}|${t}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
 export const fieldAt = (id: FieldId, t: number): Reading<Field> =>
-  fields(`${id}|${t}`, () => feed().field(id, t, viewBox(), chosen()));
+  fields(`${id}|${t}`, () => feed().field(id, msOf(t), viewBox(), chosen()));
 
 type WindAt = WindField['at'];
 const speedOf =

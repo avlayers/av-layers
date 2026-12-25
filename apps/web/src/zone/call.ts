@@ -1,15 +1,15 @@
 /** Does the lift of an hour reach into the airspace? And the same question for every hour on the bar. */
-import { mapReading, valueOf, type Reading } from '@av/feed';
+import { mapReading, type Reading } from '@av/feed';
 import { binds, closedDeck, isClosed, latLon, meetsGround, roomOver, type Verdict } from '@av/pilot';
 import { read, RULES, type Hour } from '@av/sky';
 import { NO_BAR, skyOf, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { ownHours } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
-import { weekOf } from '../core/world.ts';
+import { hourAt } from '../core/world.ts';
 import { cutNow, zoneIn, type Cut } from './cut.ts';
 
-const hourAt = (t: number): Hour | null => (S.zone && valueOf(weekOf(latLon(S.zone.at)))?.at(t)) ?? null;
+const hourHere = (t: number): Hour | null => (S.zone && hourAt(latLon(S.zone.at), t)) ?? null;
 export interface Lift {
   /** Where it ends, m above the sea: at its top, or under the cloud that closes the sky. null where nothing rises. */
   readonly top: number | null;
@@ -17,7 +17,7 @@ export interface Lift {
 }
 /** The lift over the middle of the cut; null where nobody knows it. */
 export function liftAt(t: number): Lift | null {
-  const hour = hourAt(t);
+  const hour = hourHere(t);
   const { climb = null, top = null } = hour?.lift ?? {};
   if (!hour || climb === null) return null;
   if (climb < RULES.climbMin) return { top: null, climb };
@@ -41,7 +41,7 @@ export function verdictAt(cut: Cut, t: number): Verdict {
 }
 
 function barAt(cut: Cut, t: number): Bar {
-  const hour = hourAt(t);
+  const hour = hourHere(t);
   if (!hour) return NO_BAR;
   const verdict = verdictAt(cut, t);
   if (verdict === 'unknown') return NO_BAR;
@@ -49,7 +49,7 @@ function barAt(cut: Cut, t: number): Bar {
   const isFree = verdict === 'ok';
   return {
     verdict,
-    soft: hour.outlook,
+    soft: hour.rough,
     height: verdict === 'no' ? 0 : tallFor((liftAt(t)?.top ?? ground) - ground),
     sky: skyOf({ storm: hour.storm, rain: hour.rain, deck: closedDeck(read(hour)) }),
     sign: isFree ? null : 'air',

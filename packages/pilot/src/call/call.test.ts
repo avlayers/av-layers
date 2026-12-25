@@ -84,7 +84,7 @@ describe('something unknown never reads as fine', () => {
     expect(soft).toBe(true);
   });
   it('and a day only the global model reaches is dashed as a whole', () => {
-    expect(say(noon({ outlook: true }))).toBe('ok?');
+    expect(say(noon({ rough: true }))).toBe('ok?');
   });
 });
 
@@ -93,10 +93,9 @@ it('is stricter for a student than for a cross-country pilot', () => {
   expect(say(windy, { limits: PILOTS.student })).toBe('care gust');
   expect(say(windy, { limits: PILOTS.xc })).toBe('ok');
 });
-it('gives the hour on the screen its own light, whatever hour the forecast stands for', () => {
-  const evening = noon({ at: Date.UTC(2026, 2, 24, 18) });
-  expect(facts(evening, slope()).dark).toBe(false);
-  expect(facts(evening, slope(), Date.UTC(2026, 2, 24, 19)).dark).toBe(true);
+it('ends the day with the light at the place', () => {
+  const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).dark;
+  expect([evening(17), evening(19)]).toEqual([false, true]);
 });
 it('finds the longest run of hours', () => {
   const verdicts = { o: 'ok', c: 'care', n: 'no' } as const;

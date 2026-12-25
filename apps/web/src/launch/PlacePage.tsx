@@ -8,7 +8,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { isDark, S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { clockNow, feed, landingAt, look, nowT, runOn, U } from '../core/world.ts';
+import { clockNow, feed, hourAt, landingAt, look, nowT, runAt, U } from '../core/world.ts';
 import { nearest } from '../live/stations.ts';
 import { SOFT, text } from '../paint/text.ts';
 import { directions } from '../places/directions.ts';
@@ -119,10 +119,9 @@ function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: Way
 }
 /** The ground of the model beside the real one: a launch deep inside it, or high above it, has another wind. */
 function GroundFact({ spot }: { readonly spot: Spot }) {
-  const day = dayOf(S.t);
   const { altitude, height } = U();
-  const ground = look(spot, day * 24 + 13).facts?.hour.ground ?? null;
-  const model = runOn(day, spot)?.name ?? 'the model';
+  const ground = hourAt(spot, S.t)?.ground ?? null;
+  const model = runAt(spot, S.t)?.name ?? 'the model';
   return (
     <Fact
       icon="pyramid"
@@ -140,7 +139,7 @@ function SunFact({ spot }: { readonly spot: Spot }) {
   return <Fact icon="sun" name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
 }
 function SourceFact({ spot }: { readonly spot: Spot }) {
-  const run = runOn(dayOf(S.t), spot);
+  const run = runAt(spot, S.t);
   const more = run ? `${run.gridKm} km, ${U().clock(clockNow().t(run.cycle))}` : '';
   return <Fact icon="models" name="Where every number here comes from" value={run?.name ?? null} more={more} />;
 }

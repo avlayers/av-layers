@@ -2,8 +2,8 @@
 import { Blank } from '@av/ui';
 import { forecastAt, mapBars } from '../core/bars.ts';
 import { S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
-import { feed, middle, runOn } from '../core/world.ts';
+import { dayOf, noonOf } from '../core/time.ts';
+import { feed, middle, runAt } from '../core/world.ts';
 import { HourRow } from '../parts/HourRow.tsx';
 
 export function Models({ w }: { readonly w: number }) {
@@ -11,7 +11,7 @@ export function Models({ w }: { readonly w: number }) {
   const at = forecastAt() ?? middle();
   const runs = feed().runs(at);
   if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" />;
-  const used = S.model ?? runOn(day, at)?.model;
+  const used = S.model ?? runAt(at, noonOf(day))?.model;
   return (
     <div class="rows">
       {runs.value.map(({ model, name, gridKm }) => (

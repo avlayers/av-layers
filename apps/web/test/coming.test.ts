@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 /** A slow line: what the screens say while a forecast is on its way, and what happens when time goes on around an open app. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blank, clockAt, LOADING, mapReading, ready, unserved, type Clock, type Feed } from '@av/feed';
+import { blank, clockAt, LOADING, ready, unserved, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
-import type { Hour } from '@av/sky';
 import { hoursOf, mapBars } from '../src/core/bars.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
@@ -14,7 +13,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { airOf } from '../src/paint/place.ts';
 import { follow } from '../src/places/follow.ts';
 import { landsAt, routeNow } from '../src/route/flight.ts';
-import { changed, NOON, openPhone, quietly } from './phone.ts';
+import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 quietly();
@@ -24,11 +23,6 @@ afterEach(() => {
   connect(feed);
 });
 const change = (doors: Partial<Feed>): void => connect(changed(feed, doors));
-/** A week of which only the hours that pass the test have come. */
-const partly =
-  (has: (t: number) => boolean): Feed['week'] =>
-  (place, choice) =>
-    mapReading(feed.week(place, choice), week => ({ ...week, at: t => (has(t) ? week.at(t) : undefined) }));
 const waits = (): boolean => root.querySelector('.picture-wait') !== null;
 /** An hour of the day as the driver reads it, to ten minutes. */
 const clockTens = (t: number): string => U().clock(Math.round(hourOf(t) * 6) / 6);
@@ -52,7 +46,7 @@ describe('while a forecast is on its way', () => {
     expect(waits()).toBe(true);
   });
   it('the open hour shows at once, and the bar leaves the others empty', async () => {
-    change({ week: partly(t => t === NOON) });
+    connect(withHours(feed, (hour, t) => (t === NOON ? hour : undefined)));
     await phone.walk(['open:elfer']);
     expect(waits()).toBe(false);
     const bars = hoursOf('main', 0);
@@ -137,17 +131,12 @@ describe('an hour nobody has', () => {
     const note = (): string | null | undefined => root.querySelector('p.driver-note')?.textContent;
     await phone.walk(['open:elfer', 'show:driver']);
     expect(note()).toBe('Dry all day');
-    const noRain = (hour: Hour | null | undefined) => hour && { ...hour, rain: null };
-    change({
-      week: (place, choice) => mapReading(feed.week(place, choice), week => ({ ...week, at: t => noRain(week.at(t)) }))
-    });
+    connect(withHours(feed, hour => hour && { ...hour, rain: null }));
     await phone.walk(['open:elfer', 'show:driver']);
     expect(note()).toBeUndefined();
   });
   it('still has its own light, and no check is ticked', async () => {
-    change({
-      week: (place, choice) => mapReading(feed.week(place, choice), week => ({ ...week, at: () => null }))
-    });
+    connect(withHours(feed, () => null));
     await phone.walk(['open:elfer', 'page:why']);
     expect(airOf(S.site!, NOON).hour).toMatchObject({ at: feed.clock(S.site!).ms(NOON), hour: NOON, levels: [] });
     expect(root.querySelector('[data-section=why] svg')?.innerHTML).not.toContain('M5 12.8');

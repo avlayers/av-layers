@@ -4,9 +4,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, vi, type MockInstance } from 'vitest';
-import type { Feed } from '@av/feed';
+import { mapReading, type Feed, type Week } from '@av/feed';
 import { createSheet } from '@av/map';
-import { xy } from '@av/pilot';
+import { latLon, xy, type LatLon } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand, type SampleFeed, type SampleOptions } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import { start } from '../src/app.ts';
@@ -28,6 +28,24 @@ export const changed = (feed: Feed, doors: Partial<Feed>): Feed =>
   new Proxy(feed, {
     get: (own, name) => (name in doors ? doors[name as keyof Feed] : Reflect.get(own, name))
   });
+type Known = ReturnType<Week['at']>;
+/** The same forecast with other hours, at a place and along a line. `t` counts hours as the screen does. */
+export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => Known): Feed {
+  const again = (week: Week, place: LatLon): Week => ({
+    ...week,
+    at: ms => change(week.at(ms), feed.clock(place).t(ms))
+  });
+  return changed(feed, {
+    week: (place, ...how) => mapReading(feed.week(place, ...how), week => again(week, place)),
+    along: (...how) =>
+      mapReading(feed.along(...how), ({ near }) => ({
+        near(at) {
+          const week = near(at);
+          return week && again(week, latLon(at));
+        }
+      }))
+  });
+}
 /** No test of the file may leave a complaint on the console. */
 export function quietly(): MockInstance<typeof console.error> {
   const complaints = vi.spyOn(console, 'error');

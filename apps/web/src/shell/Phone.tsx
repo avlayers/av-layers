@@ -4,8 +4,7 @@ import { Fab, Icon, Loading } from '@av/ui';
 import { forecastAt } from '../core/bars.ts';
 import { paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
-import { clockNow, feed, runOn, U, weekOf } from '../core/world.ts';
+import { clockNow, feed, runAt, U, weekOf } from '../core/world.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
@@ -20,7 +19,7 @@ import { YouButton } from './YouButton.tsx';
 function Signal() {
   const at = forecastAt();
   if (!at || weekOf(at).state === 'loading') return <Loading label="Loading the forecast" />;
-  const run = runOn(dayOf(S.t), at);
+  const run = runAt(at, S.t);
   const hour = run && U().clock(clockNow().t(run.cycle));
   if (!feed().online)
     return (

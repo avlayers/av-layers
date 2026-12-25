@@ -2,7 +2,7 @@
 import { facts, windOver, type Blow, type Spot } from '@av/pilot';
 import type { Storm } from '@av/sky';
 import { mix, polar, vector } from '@av/sky/math';
-import { hourAt } from './place.ts';
+import { hourAt } from '../core/world.ts';
 
 export interface Moment {
   readonly wind: Blow | null;
@@ -38,7 +38,7 @@ function blend<T>({ before, after, share, nearest }: Between<T | null>, valueOf:
 export function windBetween(spot: Spot, z: number, t: number): Blow | null {
   const { before, after, share, nearest } = between(t, hour => {
     const air = hourAt(spot, hour);
-    return air && windOver(air, z);
+    return air ? windOver(air, z) : null;
   });
   if (!before || !after) return nearest;
   const [east, north] = vector(before);
@@ -48,7 +48,7 @@ export function windBetween(spot: Spot, z: number, t: number): Blow | null {
 export function momentOf(spot: Spot, t: number): Moment {
   const known = between(t, hour => {
     const air = hourAt(spot, hour);
-    return air && facts(air, spot);
+    return air ? facts(air, spot) : null;
   });
   return {
     wind: windBetween(spot, spot.alt + 30, t),

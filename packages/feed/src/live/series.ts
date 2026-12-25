@@ -10,7 +10,7 @@ import {
 import type { LatLon } from '@av/pilot';
 import type { Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
-import { frameAt } from './frames.ts';
+import { momentIn } from './frames.ts';
 import type { LiveRun } from './runs.ts';
 
 export interface Series {
@@ -49,7 +49,7 @@ async function load(
   let here: readonly PointFrame[] = [];
   try {
     const { frames } = await loader.load('forecast', signal, {
-      frameId: first === null ? null : (frameAt(build, first)?.id ?? null),
+      frameId: first === null ? null : (momentIn(build, first)?.now.id ?? null),
       onProgress(some, _all, open) {
         here = some.frames.filter(isWhole);
         if (open && here.length) soFar(pack(here, true));

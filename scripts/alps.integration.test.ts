@@ -69,10 +69,11 @@ const whole = <T>(ask: () => Reading<T>, all: (value: T) => boolean): Promise<T>
 const weekAt = (place: LatLon): Promise<Week> =>
   whole(
     () => feed.week(place, CHOICE),
-    week => !!week.at(NOON) && !!week.at(24 + 9) && !!week.at(24 + 15)
+    week => [9, 13, 15].every(hour => week.at(tomorrow(hour)))
   );
-/** Tomorrow at one, well inside the forecast. */
-const NOON = 24 + 13;
+/** An hour of tomorrow, well inside the forecast, epoch ms; and its noon. */
+const tomorrow = (hour: number): number => feed.clock(ELFER).ms(24 + hour);
+const noon = (): number => tomorrow(13);
 const launches = (): Promise<readonly Spot[]> =>
   whole(
     () => feed.launches(VIEW),
@@ -116,7 +117,11 @@ describe('a week at one place', () => {
     old.hours.forEach((hour, i) => {
       const frame = loaded.get(build.manifest.frames[i]!.id)!;
       const before = readServedHour(hour, 12, old.semantics.capeFactor);
-      const now = hourFrom(frame, build, { at: Date.parse(hour.validAt), hour: 12, span: 1, outlook: false });
+      const now = hourFrom({ now: frame, next: frame }, build, {
+        at: Date.parse(hour.validAt),
+        hour: 12,
+        rough: false
+      });
       /* the old charts never drew how far one can see, nor the storms around */
       expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual(before);
     });
@@ -133,7 +138,11 @@ describe('a week at one place', () => {
       const { frames } = await series.load('forecast', AbortSignal.timeout(20_000), {});
       for (const frame of frames) {
         const old = assessHour(frame, build);
-        const hour = hourFrom(frame, build, { at: Date.parse(frame.validTime), hour: 12, span: 1, outlook: false })!;
+        const hour = hourFrom({ now: frame, next: frame }, build, {
+          at: Date.parse(frame.validTime),
+          hour: 12,
+          rough: false
+        })!;
         const { verdict } = call(facts(hour, spot), spot, PILOTS.xc);
         const danger = old.hazards.some(({ id }) => id !== 'storm-ring' && id !== 'gusts');
         const sign = danger || old.hazards.length > 0 || old.advisories.includes('unstable');
@@ -148,12 +157,12 @@ describe('a week at one place', () => {
   });
   it('covers the days the run reaches, and says who made it', async () => {
     const week = await weekAt(ELFER);
-    const hours = [9, 12, 15].map(h => week.at(24 + h));
+    const hours = [9, 12, 15].map(hour => week.at(tomorrow(hour)));
     expect(hours.every(hour => hour && hour.levels.length > 6 && hour.temp !== null && hour.lift.climb !== null)).toBe(
       true
     );
-    expect(week.run(1)).toMatchObject({ model: 'gfs', cycle: Date.parse(data.frames[0]!.validTime) - 3_600_000 });
-    expect(week.run(9)).toBeNull();
+    expect(week.run(noon())).toMatchObject({ model: 'gfs', cycle: Date.parse(data.frames[0]!.validTime) - 3_600_000 });
+    expect(week.run(tomorrow(8 * 24))).toBeNull();
   });
 });
 
@@ -167,12 +176,12 @@ describe('the map', () => {
   it('judges a launch as its own page does', async () => {
     const list = await launches();
     const marks = await known(() => {
-      const now = feed.hoursAt(list, NOON, CHOICE);
+      const now = feed.hoursAt(list, noon(), CHOICE);
       return now.state === 'ready' && now.value.some(hour => !hour) ? ({ state: 'loading' } as const) : now;
     });
     const apart: string[] = [];
     for (const [i, spot] of list.entries()) {
-      const own = (await weekAt(spot)).at(NOON)!;
+      const own = (await weekAt(spot)).at(noon())!;
       const there = marks[i]!;
       const say = (hour: Hour) => call(facts(hour, spot), spot, PILOTS.local).verdict;
       const wind = (hour: Hour) => facts(hour, spot).wind!.speed;
@@ -186,21 +195,21 @@ describe('the map', () => {
   });
   it('colours every layer from the same forecast', async () => {
     const spot = (await launches())[0]!;
-    const own = (await weekAt(spot)).at(NOON)!;
-    const value = async (id: FieldId) => (await known(() => feed.field(id, NOON, VIEW, CHOICE))).at(...spot.at);
+    const own = (await weekAt(spot)).at(noon())!;
+    const value = async (id: FieldId) => (await known(() => feed.field(id, noon(), VIEW, CHOICE))).at(...spot.at);
     expect(await value('climb')).toBeCloseTo(own.lift.climb!, 0);
     expect(Math.abs((await value('gust'))! - own.gust!)).toBeLessThan(1.2);
     expect(Math.abs((await value('cover'))! - own.cover.all!)).toBeLessThan(0.2);
     expect(await value('rain')).toBeCloseTo(own.rain!, 0);
     expect(await value('top')).toBeGreaterThan(spot.alt - 600);
     for (const id of ['stars', 'cape', 'base', 'low-cloud', 'vertical', 'ridge'] as const)
-      expect(await settled(() => feed.field(id, NOON, VIEW, CHOICE)), id).toMatchObject({ state: 'ready' });
+      expect(await settled(() => feed.field(id, noon(), VIEW, CHOICE)), id).toMatchObject({ state: 'ready' });
     expect(climbOf(0.4)).toBe(0);
   });
   it('blows the same wind at every height', async () => {
     const spot = (await launches())[0]!;
     const wind = async (height: Parameters<LiveFeed['wind']>[0]) =>
-      (await known(() => feed.wind(height, NOON, VIEW, CHOICE))).at(...spot.at)!;
+      (await known(() => feed.wind(height, noon(), VIEW, CHOICE))).at(...spot.at)!;
     for (const height of [
       { kind: 'launch' },
       { kind: 'sea', metres: 3000 },
