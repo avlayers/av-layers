@@ -1,4 +1,4 @@
-/** A glide reaches in v2 what it reaches in v1. v2 flies straight where v1 flies from cell to cell, so it arrives a little higher. */
+/** The range of a glide is the same in v1 and v2. v2 flies straight where v1 flies from cell to cell, so it arrives slightly higher. */
 import { expect, it } from 'vitest';
 import { reach, WINGS, type Ground } from '@av/pilot';
 import { solveGlide } from '../../../preview/src/features/glide/glide-model';
@@ -6,7 +6,7 @@ import { solveGlide } from '../../../preview/src/features/glide/glide-model';
 const SIZE = 121;
 const CELL_M = 100;
 const MIDDLE = SIZE >> 1;
-/** Ground around the start by metres to the east and to the north. */
+/** The ground around the start, by metres to the east and to the north. */
 function groundOf(height: (east: number, north: number) => number): Ground {
   const z = Float32Array.from({ length: SIZE ** 2 }, (_, k) =>
     height(((k % SIZE) - MIDDLE) * CELL_M, (MIDDLE - Math.floor(k / SIZE)) * CELL_M)

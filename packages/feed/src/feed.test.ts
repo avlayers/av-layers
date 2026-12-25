@@ -15,18 +15,18 @@ import {
 } from './index.ts';
 
 describe('a reading', () => {
-  it('carries its reason through every change', () => {
+  it('keeps its reason through every transformation', () => {
     expect(mapReading(ready(2), v => v * 2)).toEqual(ready(4));
     for (const reading of [LOADING, blank('offline'), unserved('landings')])
       expect(mapReading(reading, () => 1)).toBe(reading);
     expect([valueOf(ready(0)), valueOf(LOADING)]).toEqual([0, null]);
   });
-  it('names every gap in a sentence', () => {
+  it('has a sentence for every gap', () => {
     for (const [id, says] of Object.entries(GAPS)) expect(says.length, id).toBeGreaterThan(20);
   });
 });
-describe('an area on the phone', () => {
-  it('covers its box, or the ground beside its line', () => {
+describe('a saved area', () => {
+  it('covers its box, or the surroundings of its line', () => {
     expect([covers({ box: [0, 0, 10, 10] }, [5, 5]), covers({ box: [0, 0, 10, 10] }, [11, 5])]).toEqual([true, false]);
     const line = {
       line: [
@@ -41,7 +41,7 @@ describe('an area on the phone', () => {
       covers(line, [1000 + BESIDE - 1, 900])
     ]).toEqual([true, false, true]);
   });
-  it('shows only the days it holds, and only once it is whole', () => {
+  it('is used only for its days, and only when it is complete', () => {
     const area: SavedArea = {
       id: 'a',
       name: '',
@@ -59,8 +59,8 @@ describe('an area on the phone', () => {
     ]).toEqual([true, false, false]);
   });
 });
-describe('the feed before the real one is here', () => {
-  it('says loading at every door, has the clock of the phone, and is not made up', () => {
+describe('the feed before the live one has loaded', () => {
+  it('returns loading for everything, uses the clock of the device, and is not a sample', () => {
     const feed = waitingFeed(() => 0);
     const { subscribe, retry, online, clock, finds, invented, ...doors } = feed;
     const ask = Object.values(doors) as unknown as readonly (() => unknown)[];

@@ -10,7 +10,7 @@ const PILOT = 'wm.pilot.v1';
 const MAP = 'wm.map.v1';
 const HOME = { language: 'de-AT', zone: 'Europe/Vienna', now: 0 };
 
-/** A phone that holds some entries already. */
+/** A device with these entries in its storage. */
 function phoneWith(entries: Readonly<Record<string, string>> = {}) {
   const own = new Map(Object.entries(entries));
   const written: string[] = [];
@@ -26,7 +26,7 @@ function phoneWith(entries: Readonly<Record<string, string>> = {}) {
   };
   return { own, store, written, json: (key: string): unknown => JSON.parse(own.get(key)!) };
 }
-/** Opens the app on a phone, as a new window would. */
+/** Opens the app in a new window. */
 const open = (store: Store | null, home: Partial<typeof HOME> = {}): void => {
   reset();
   restore(store, { ...HOME, ...home });
@@ -37,8 +37,8 @@ beforeEach(() => {
   open(null);
 });
 
-describe('what the phone remembers', () => {
-  it('comes back as it was', () => {
+describe('stored data', () => {
+  it('restore the same state', () => {
     const { store } = phoneWith();
     open(store);
     const settings = {
@@ -59,7 +59,7 @@ describe('what the phone remembers', () => {
     expect(S.map.y).toBeCloseTo(130_900, 0);
     expect(S.map.k).toBeCloseTo(2, 1);
   });
-  it('is not touched by an app that changes nothing', () => {
+  it('are not written without a change', () => {
     const places = JSON.stringify([
       { name: 'Elfer', lat: 47.0986, lon: 11.3243 },
       { name: 'Field', lat: 47.05, lon: 11.3, own: true, wind: 21 },
@@ -69,7 +69,7 @@ describe('what the phone remembers', () => {
     open(store);
     save(store);
     expect([own.get(PLACES), written]).toEqual([places, []]);
-    /* and what this app cannot read stays when it does write */
+    /* entries that v2 cannot read are kept when it writes */
     S.saved = [...S.saved, pin('Mine')];
     save(store);
     expect(JSON.parse(own.get(PLACES)!)).toEqual([
@@ -78,14 +78,14 @@ describe('what the phone remembers', () => {
       { name: 'From a later app', where: 'elsewhere' }
     ]);
   });
-  it('never loses a place because it has no name', () => {
+  it('keep a place without a name', () => {
     const { store, json } = phoneWith();
     open(store);
     S.saved = [pin(' ')];
     save(store);
     expect(json(PLACES)).toEqual([{ name: UNNAMED, lat: 47, lon: 11, own: true }]);
   });
-  it('reads the favourites of early versions until there is a list under the present key', () => {
+  it('include the favourites of early versions until the list of places exists', () => {
     const favourites = JSON.stringify([{ name: 'Home hill', lat: 45, lon: 6 }]);
     const { store, json, written } = phoneWith({ 'preview-favorite-sites': favourites });
     open(store);
@@ -99,7 +99,7 @@ describe('what the phone remembers', () => {
     open(store);
     expect(S.saved).toEqual([]);
   });
-  it('counts visits, and knows a phone nobody has used', () => {
+  it('count visits and detect the first one', () => {
     const { store } = phoneWith();
     expect([isFirstVisit(store), countVisit(store), countVisit(store)]).toEqual([true, 0, 1]);
     open(store);
@@ -110,9 +110,9 @@ describe('what the phone remembers', () => {
 });
 
 describe('two windows', () => {
-  /** What another window writes while this one is open. */
+  /** A change by another window. */
   const elsewhere = (store: Store, key: string, value: unknown): void => store.setItem(key, JSON.stringify(value));
-  it('do not lose what the other has saved', () => {
+  it('do not overwrite each other', () => {
     const { store, json } = phoneWith();
     open(store);
     elsewhere(store, PLACES, [{ name: 'Theirs', lat: 46, lon: 12 }]);
@@ -125,7 +125,7 @@ describe('two windows', () => {
     expect((json(PLACES) as { name: string }[]).map(({ name }) => name)).toEqual(['Mine', 'Theirs']);
     expect(syncWindows(store)).toBe(false);
   });
-  it('share limits, and each keeps its own map', () => {
+  it('share limits but not the map', () => {
     const { store, json } = phoneWith();
     open(store);
     S.map.layer = 'top';
@@ -137,9 +137,9 @@ describe('two windows', () => {
   });
 });
 
-describe("somebody's link", () => {
+describe('settings from a link', () => {
   const KEPT = [xy(47, 11), xy(47.1, 11.1)];
-  it('shows his settings and his route for the visit, and the phone keeps the own ones', () => {
+  it('apply to the visit and are not stored', () => {
     const { store } = phoneWith();
     open(store);
     S.route.points = KEPT;
@@ -149,7 +149,7 @@ describe("somebody's link", () => {
       S.map.airspace = true;
       S.route.points = [xy(46, 10), xy(46.1, 10.1)];
     });
-    /* one thing the reader changes himself */
+    /* a change by the reader */
     S.map.layer = 'base';
     save(store);
     open(store);
@@ -166,7 +166,7 @@ describe("somebody's link", () => {
 
 describe('units', () => {
   const picked = { 'av.units': 'imperial', 'av.climbUnit': 'm/s' };
-  it('are those of the old app, and before anybody picks those of the country', () => {
+  it('are those of v1, or by default those of the country', () => {
     open(phoneWith(picked).store);
     expect(S.units).toMatchObject({ height: 'ft', climb: 'm/s', wind: 'mph' });
     expect([defaultUnits('en-US', 'America/Denver'), defaultUnits('en-US', 'Europe/Vienna')]).toEqual([
@@ -178,7 +178,7 @@ describe('units', () => {
     save(store);
     expect([S.units, written]).toEqual([IMPERIAL, []]);
   });
-  it('that only the new app has hold until the old one picks others', () => {
+  it('of v2 apply until others are selected in v1', () => {
     const { store, own } = phoneWith(picked);
     open(store);
     S.units = { ...S.units, wind: 'kt', temp: '°C' };
@@ -191,21 +191,21 @@ describe('units', () => {
   });
 });
 
-describe('nonsense on the phone', () => {
-  it.each(['{', 'null', '[]', '7', '{"map":7,"limits":"x","pilot":9}'])('%s is left out', nonsense => {
+describe('stored data that are not valid', () => {
+  it.each(['{', 'null', '[]', '7', '{"map":7,"limits":"x","pilot":9}'])('are ignored: %s', nonsense => {
     const keys = [PILOT, MAP, PLACES, ROUTES, 'av.view.v1', 'av.fix.v1', 'av.route.v1', 'wm.units.v1'];
     const { store } = phoneWith(Object.fromEntries(keys.map(key => [key, nonsense])));
     expect(() => open(store)).not.toThrow();
     expect([S.pilot, S.saved, S.routes, S.units, Number.isFinite(S.map.k)]).toEqual(['local', [], [], METRIC, true]);
   });
-  it('takes one bad value out, and not all that is kept with it', () => {
+  it('are ignored field by field', () => {
     const limits = { wind: kmh(19), gust: 'x', land: kmh(18), climb: 2 };
     const map = { layer: 'magic', fade: 7, mark: 'arrow', height: { kind: 'sea' }, wind: 'yes', airspace: true };
     open(phoneWith({ [PILOT]: JSON.stringify({ pilot: 'xc', limits }), [MAP]: JSON.stringify(map) }).store);
     expect(S.limits).toEqual({ ...PILOTS.xc, wind: kmh(19), land: kmh(18), climb: 2 });
     expect(S.map).toMatchObject({ layer: 'call', fade: 1, mark: 'arrow', wind: false, airspace: true });
   });
-  it('a full phone and a locked one stop nobody, and say what they did not keep', () => {
+  it('a full or blocked storage is reported and causes no error', () => {
     const full: Store = {
       getItem: () => null,
       setItem() {

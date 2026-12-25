@@ -1,4 +1,4 @@
-/** Turns a day recorded by the old charts (`SiteForecast` in @av/windgram) into `Hour[]`, for tests only. */
+/** Converts a recorded day of v1 (`SiteForecast` in @av/windgram) to `Hour[]`, for tests only. */
 import type { Hour, Level, Storm } from '../src/hour.ts';
 import { clamp, isNum } from '../src/math.ts';
 
@@ -52,7 +52,7 @@ interface ServedHour {
   readonly stormLevel?: N;
 }
 
-/** Best updraft of the Lenschow profile per m/s of thermal velocity, and the glider's own sink (packages/soaring/src/parameters.ts). */
+/** Best updraft of the Lenschow profile per m/s of thermal velocity, and the sink rate of the glider (packages/soaring/src/parameters.ts). */
 const BEST = 4 * Math.cbrt(0.3125) * 0.75;
 const SINK = 1.2;
 const num = (v: N): number | null => (isNum(v) ? v : null);
@@ -62,11 +62,11 @@ const least = (...v: N[]): number | null => {
   return k.length ? Math.min(...k) : null;
 };
 
-/** Vertical wind in m/s from pressure change, by the hydrostatic rule. */
+/** Vertical wind in m/s from the change in pressure, by the hydrostatic equation. */
 const rise = (omega: N, t: N, p: N): number | null =>
   isNum(omega) && isNum(t) && isNum(p) && p > 0 ? (-omega * 287.05 * (t + 273.15)) / (p * 100 * 9.80665) : null;
 
-/** Height of a pressure, on a log scale through the levels. */
+/** Height of a pressure, interpolated between the levels on a logarithmic scale. */
 function heightOf(p: number, levels: ServedHour['levels']): number | null {
   const k = levels.filter(l => isNum(l.pressureHpa) && isNum(l.heightM));
   if (k.length < 2) return null;
@@ -95,13 +95,13 @@ function levelsOf({ levels }: ServedHour, ground: number): Level[] {
   });
   return found.sort((a, b) => a.z - b.z);
 }
-/** Thermals reach the condensation level, or the site says so. */
+/** Thermals reach the condensation level, or the forecast says so. */
 const isCloudy = (h: ServedHour, base: number): boolean =>
   !!h.overdeveloped ||
   !!h.cloudCapped ||
   Math.max(num(h.thermalTopM) ?? -Infinity, usableTop(h) ?? -Infinity) >= base - 25;
 const usableTop = (h: ServedHour): number | null => num(h.mapLift.mslM) ?? num(h.nativeUsableLiftTopM);
-/** Thermals and their clouds, under the cloud base the site uses. */
+/** Thermals and their clouds, with the cloud base of the forecast. */
 function liftOf(h: ServedHour, ground: number): Hour['lift'] {
   const star = num(h.thermalVelocityMps);
   const top = usableTop(h);
@@ -119,7 +119,7 @@ function liftOf(h: ServedHour, ground: number): Hour['lift'] {
     clouds: h.overdeveloped ? 'spread' : 'cumulus'
   };
 }
-/** The site sends no storm level when there is no storm; without storm energy it could not have checked. */
+/** The forecast has no storm level without a storm, and none if it has no storm energy to check. */
 function stormOf({ stormLevel, surface }: ServedHour): Storm | null {
   if (isNum(stormLevel)) return clamp(Math.round(stormLevel), 0, 3) as Storm;
   return isNum(surface.capeJkg) ? 0 : null;
@@ -162,7 +162,7 @@ export function readServedHour(h: ServedHour, hourOfDay: number, capeFactor = 1)
   };
 }
 
-/** One local day of a served forecast, hours in order. Hours the site has not loaded are left out. */
+/** One local day of a forecast, with its hours in order. Hours that have not loaded are left out. */
 export function readServed(forecast: Served, date: string): Hour[] {
   const local = new Intl.DateTimeFormat('en-CA', {
     timeZone: forecast.site.timeZone,

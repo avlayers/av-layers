@@ -1,4 +1,4 @@
-/** Where every rule of the call begins: the last number that is still fine, and the first that is not. */
+/** The threshold of every rule of the call: the last value within it, and the first beyond it. */
 import { describe, expect, it } from 'vitest';
 import { read, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
@@ -67,7 +67,7 @@ const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, be
 it.each(Object.entries(RULES))('%s', (_name, [make, before, after, said]) => {
   expect([say(make(before)), say(make(after))]).toEqual(said);
 });
-it('wind on the landing field, km/h', () => {
+it('wind at the landing, km/h', () => {
   const landing = (speed: number): string =>
     say(noon(), { around: { ...CLEAR, landing: kmh(speed) } satisfies Around });
   expect([landing(25.4), landing(25.6), landing(33.7), landing(33.8)]).toEqual([
@@ -77,7 +77,7 @@ it('wind on the landing field, km/h', () => {
     'no landing-far'
   ]);
 });
-it('wind a tow line has to cross, m/s more at 300 m than at 50 m', () => {
+it('change in wind along a tow line between 50 and 300 m, m/s', () => {
   const crossing = (more: number): string => {
     const still = { u: 0, v: 0 };
     const levels = noon().levels.map(level => ({ ...level, ...(level.z > 1200 ? blow(45, more * 3.6) : still) }));
@@ -85,7 +85,7 @@ it('wind a tow line has to cross, m/s more at 300 m than at 50 m', () => {
   };
   expect([crossing(3.9), crossing(5)]).toEqual(['ok', 'care jump']);
 });
-it('light until the sun is 6° under the horizon', () => {
+it('daylight until the sun is 6° below the horizon', () => {
   const place = slope();
   const evening = Date.UTC(2026, 2, 24, 17);
   const minutes = Array.from({ length: 180 }, (_, i) => evening + i * 60_000);
@@ -93,30 +93,30 @@ it('light until the sun is 6° under the horizon', () => {
   expect(solarPosition(place.lat, place.lon, first).elevationDeg).toBeCloseTo(-6, 0);
 });
 
-describe('what an hour means at a launch', () => {
-  it('is the wind over the grass in front of it, where the wings stand', () => {
+describe('values of an hour at a launch', () => {
+  it('have the wind above the slope in front of it', () => {
     const hour = noon();
     const steep = { ...hour, levels: hour.levels.map(level => ({ ...level, ...blow(45, level.z / 100) })) };
     expect(facts(steep, slope()).wind).toEqual(windAt(steep, ALT + 30));
   });
-  it('is a wind that suits every open slope, and none with a lee', () => {
+  it('have a wind direction that suits every open slope', () => {
     const open = slope({ sectors: Array.from({ length: 8 }, () => 2 as const) });
     const { fit, lee } = facts(noon({ from: FROM_BEHIND, speed: 30, aloft: 60 }), open);
     expect([fit, lee]).toEqual([2, false]);
     const half = slope({ sectors: [2, 2, 2, 2, 2, 2, 2, 1] });
     expect(facts(noon({ from: 315, speed: 14 }), half).fit).toBe(1);
   });
-  it('asks an open field for no direction, so it misses none', () => {
+  it('have no direction for flat ground', () => {
     const { fit, lee, jump } = facts(noon({ u: null, v: null, levels: [] }), field());
     expect([fit, lee, jump]).toEqual([2, false, null]);
   });
-  it('counts on climbs that carry, up to where the lift ends, and on none beside a storm', () => {
+  it('have usable lift up to its top, and none near a storm', () => {
     const lifted = (climb: number, storm: 0 | 3 = 0) =>
       facts(noon({ storm, lift: { ...noon().lift, climb } }), slope());
     expect(lifted(2).top).toBe(read(noon()).lift!.top);
     expect([lifted(2), lifted(0.2), lifted(2, 3)].map(isLifting)).toEqual([true, false, false]);
   });
-  it('is the lowest cloud over the place, whichever kind that is', () => {
+  it('have the lowest cloud of any kind', () => {
     const overcast = { wet: [[2400, 2900]] as const, cover: cloudy({ low: 0.9, all: 0.9 }) };
     const base = facts(noon(overcast), slope()).deck!.lo;
     const ceiling = (change: Partial<Hour>): number | null => facts(noon({ ...overcast, ...change }), slope()).ceiling;
@@ -127,7 +127,7 @@ describe('what an hour means at a launch', () => {
     expect(facts(noon(), slope()).ceiling).toBeNull();
   });
 });
-it('allows every kind of pilot at least as much as the one before', () => {
+it('each pilot type has limits at least as high as the one before', () => {
   const kinds = PILOT_IDS.map(id => PILOTS[id]);
   for (const [i, next] of kinds.slice(1).entries()) {
     const before = kinds[i]!;

@@ -1,4 +1,4 @@
-/** What a call never does, tried on hundreds of made-up hours. */
+/** Rules that hold for every call, checked with hundreds of random hours. */
 import { describe, expect, it } from 'vitest';
 import type { Hour, Level } from '@av/sky';
 import { CLEAR, field, judge, noon, QUIET, slope } from '../../test/noon.ts';
@@ -6,7 +6,7 @@ import type { Spot } from '../facts.ts';
 import { kmh, PILOTS, type Limits } from '../limits.ts';
 import { RANK, type Call } from './index.ts';
 
-/** The same numbers in the same order every time. */
+/** Pseudo-random numbers with a fixed seed. */
 function dice(seed: number) {
   let state = seed;
   const roll = (): number => {
@@ -72,7 +72,7 @@ const LOSSES: Readonly<Record<string, (hour: Hour) => Partial<Hour>>> = {
   cover: () => ({ cover: { all: null, low: null, mid: null, high: null } }),
   climbs: hour => ({ lift: { ...hour.lift, climb: null } })
 };
-describe('losing something never makes an hour green', () => {
+describe('missing data never improve a call', () => {
   it.each(Object.entries(LOSSES))('%s', (_name, lose) => {
     for (const one of CASES) {
       const after = callOf(one, { hour: { ...one.hour, ...lose(one.hour) } });
@@ -96,7 +96,7 @@ const WORSE: Readonly<Record<string, (one: Case) => Partial<Case>>> = {
     limits: { wind: limits.wind / 2, gust: limits.gust / 2, land: limits.land, climb: 1, gap: limits.gap + 200 }
   })
 };
-describe('something worse never makes a better call', () => {
+describe('worse values never improve a call', () => {
   it.each(Object.entries(WORSE))('%s', (_name, worsen) => {
     for (const one of CASES) {
       const [before, after] = [callOf(one), callOf(one, worsen(one))];

@@ -9,12 +9,12 @@ const feed = createSampleFeed({ assets: sampleAssets() });
 const EVERYWHERE: Box = [ORIGIN[0], ORIGIN[1], ORIGIN[0] + 1024, ORIGIN[1] + 1516];
 const launches = valueOf(feed.launches(EVERYWHERE))!;
 
-it('has every launch of the region on real ground', () => {
+it('has every launch of the region on real terrain', () => {
   expect(launches).toHaveLength(44);
   for (const spot of launches) expect(spot.alt, spot.name).toBeGreaterThan(400);
 });
 
-it('holds hours of every kind, and a reason for each one that is not in limits', () => {
+it('has hours of every kind, with a reason for each one that is not in limits', () => {
   const count: Record<Verdict, number> = { ok: 0, care: 0, no: 0, unknown: 0 };
   for (const spot of launches) {
     const week = valueOf(feed.week(spot, { model: null }))!;

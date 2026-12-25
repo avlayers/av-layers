@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Lists request no more forecasts than they show. */
+/** Lists load only the forecasts of their visible rows. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ready, type Feed, type Found } from '@av/feed';
 import { xy, type Spot } from '@av/pilot';
@@ -13,7 +13,7 @@ const { feed, root } = phone;
 await phone.walk(['open:elfer']);
 const elfer = S.site!;
 
-/** Requests by kind since the start of a test. */
+/** Number of requests by kind since the start of a test. */
 const weeks = vi.fn<Feed['week']>((...how) => feed.week(...how));
 const hoursAt = vi.fn<Feed['hoursAt']>((...how) => feed.hoursAt(...how));
 beforeEach(() => {
@@ -30,17 +30,17 @@ const copyAt = (i: number, lat: number): Spot => ({
   lat,
   at: xy(lat, elfer.lon)
 });
-/** Saved copies whose point forecast was requested. */
+/** Saved launches whose point forecast was requested. */
 const loaded = (): number =>
   new Set(weeks.mock.calls.flatMap(([{ lat }]) => S.saved.filter(one => one.lat === lat).map(({ id }) => id))).size;
 
-it('loads the point forecasts of saved launches as their rows scroll into view', async () => {
+it('loads the forecasts of saved launches when their rows are scrolled into view', async () => {
   await phone.walk([]);
   connect(changed(feed, { week: weeks, hoursAt }));
   S.saved = Array.from({ length: 20 }, (_, i) => copyAt(i, elfer.lat + 0.0005 + i * 0.001));
   await phone.go('board', 'list:mine');
   expect([root.querySelectorAll('.board-row').length, loaded()]).toEqual([20, 8]);
-  /* the order comes from the map data */
+  /* the order is from map data */
   expect(hoursAt.mock.lastCall![0]).toHaveLength(20);
   const list = root.querySelector<HTMLElement>('.board-list')!;
   Object.defineProperty(list, 'clientHeight', { value: 400 });
@@ -49,7 +49,7 @@ it('loads the point forecasts of saved launches as their rows scroll into view',
   await phone.settle();
   expect(loaded()).toBe(15);
 });
-it('judges search results nearby only', async () => {
+it('assesses only nearby search results', async () => {
   await phone.walk([]);
   const results: readonly Found[] = [
     { kind: 'launch', name: elfer.name, area: '', place: elfer },

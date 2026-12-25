@@ -1,7 +1,7 @@
-/** Everything wrong with the markup of a screen that a machine can see. */
+/** Errors in the markup of a screen. */
 import { isCommand } from '../src/core/run.ts';
 
-/** Text around a place, to find it by. */
+/** The text around an element, to find it. */
 const around = (text: string, at: number): string => text.slice(Math.max(0, at - 60), at + 30);
 const all = (root: ParentNode, query: string): readonly HTMLElement[] => [...root.querySelectorAll<HTMLElement>(query)];
 

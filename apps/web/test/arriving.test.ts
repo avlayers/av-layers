@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Places that come from outside, a link, a search or the phone's memory: each opens as what it is, whenever the feed gets to know it. */
+/** Places from a link, a search or the storage, before and after the feed has loaded. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 await phone.walk(['open:elfer']);
 const elfer = S.site!;
-/** A second launch 30 steps to the north, for the wind from behind. */
+/** A second launch 30 steps to the north, with wind from behind. */
 const twin: Spot = {
   ...elfer,
   id: 'twin',
@@ -34,8 +34,8 @@ const launchesAre = (launches: Reading<readonly Spot[]>): void => {
 };
 const linkTo = ({ lat, lon }: Spot): string => `?site=${lat.toFixed(5)},${lon.toFixed(5)}`;
 
-describe('a place out of a link', () => {
-  it('is the launch it names, not the one beside it', async () => {
+describe('a place from a link', () => {
+  it('is the launch at exactly this position', async () => {
     launchesAre(ready([elfer, twin]));
     for (const spot of [twin, elfer]) {
       await phone.walk([]);
@@ -44,7 +44,7 @@ describe('a place out of a link', () => {
       expect(S.site).toMatchObject({ id: spot.id, sectors: spot.sectors });
     }
   });
-  it('waits for the launches around it, and is bare ground only until they are known', async () => {
+  it('waits for the launches around it before it counts as any other place', async () => {
     await phone.walk([]);
     launchesAre(LOADING);
     follow(readLink(linkTo(elfer)));
@@ -57,7 +57,7 @@ describe('a place out of a link', () => {
     await phone.settle();
     expect(S.site?.id).toBe('elfer');
   });
-  it('takes no screen away when it comes late', async () => {
+  it('does not close another pane when it has loaded', async () => {
     await phone.walk([]);
     launchesAre(LOADING);
     follow(readLink(linkTo(elfer)));
@@ -78,10 +78,10 @@ describe('a place out of a link', () => {
 describe('a saved place', () => {
   const kept = (own: Pick<Spot, 'lat' | 'lon' | 'kind'>): Spot =>
     bareSpot({ id: `${own.lat},${own.lon}`, name: 'Mine', area: '', ...own });
-  it('stays where it was saved, and what it was saved as', async () => {
+  it('keeps its position, name and kind', async () => {
     await phone.walk([]);
     launchesAre(ready([twin]));
-    /* a launch that has left the list, a place of his own on a launch, and one a few steps beside another */
+    /* a launch that is no longer listed, a place at a launch, and one a few steps beside another */
     const [gone, pin, beside] = [
       kept({ lat: elfer.lat + 0.01, lon: elfer.lon, kind: 'launch' }),
       kept({ lat: twin.lat, lon: twin.lon, kind: 'pin' }),
@@ -96,7 +96,7 @@ describe('a saved place', () => {
     expect([S.saved[1]!.sectors, S.saved[2]!.sectors]).toEqual([twin.sectors, expect.not.arrayContaining([undefined])]);
   });
 });
-it('a link to a day that cannot be shown opens today, and says why', async () => {
+it('a link to a day that is not available opens today and says why', async () => {
   await phone.walk([]);
   S.t = Math.floor(nowT());
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z`));

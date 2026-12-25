@@ -8,7 +8,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('asks again until it comes, less and less often', async () => {
+it('tries again until it succeeds, with increasing pauses', async () => {
   const times: number[] = [];
   const start = Date.now();
   let got = '';

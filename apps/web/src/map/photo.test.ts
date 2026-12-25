@@ -7,10 +7,10 @@ const SOURCES = [
   { attribution: 'Close up', minZoom: 14 },
   { attribution: 'Snow', seasons: ['q1'] }
 ];
-it('credits whoever took the pictures in view', () => {
+it('credits the providers of the pictures in view', () => {
   expect(creditsIn(SOURCES, [11, 47, 11.5, 47.5], 11)).toEqual(['© World', 'Tirol & Co']);
   expect(creditsIn(SOURCES, [170, -45, 171, -44], 15)).toEqual(['© World', 'Close up']);
 });
-it('shows words only', () => {
+it('shows credits as plain text', () => {
   expect(wordsOf('<img src=x onerror=alert(1)>  Name <b>of</b>\n it')).toBe('Name of it');
 });

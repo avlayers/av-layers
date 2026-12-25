@@ -13,20 +13,20 @@ import { buildOf, CYCLE, frameOf, HOUR, valid } from '../../test/served.ts';
 import { climbOf, hourFrom } from './air.ts';
 import { momentIn } from './frames.ts';
 
-/** Hour by hour first, then in steps of three. */
+/** Hourly frames, then every three hours. */
 const steps = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [1, 2, 3, 6, 9, 12, 24], shown: 3 });
-describe('the frames for a moment', () => {
+describe('the frames of a moment', () => {
   const at = (hours: number) => {
     const moment = momentIn(steps, CYCLE + hours * HOUR);
     return moment && [moment.now.id, moment.next.id];
   };
-  it('are one on the hour', () => {
+  it('are the same at a full hour', () => {
     expect([at(2), at(6)]).toEqual([
       ['f2', 'f2'],
       ['f6', 'f6']
     ]);
   });
-  it('are the nearest one for the air, and the one after it for what falls until then', () => {
+  it('are the nearest one for the air, and the next one for precipitation', () => {
     expect([2.4, 2.5, 4, 5, 7.4].map(at)).toEqual([
       ['f2', 'f3'],
       ['f3', 'f3'],
@@ -35,17 +35,17 @@ describe('the frames for a moment', () => {
       ['f6', 'f9']
     ]);
   });
-  it('are none before the run, after its end and in a hole', () => {
+  it('are null before the run, after its end and in gaps', () => {
     expect([at(0), at(0.5), at(24.5), at(18)]).toEqual([null, ['f1', 'f1'], null, null]);
   });
 });
 
-describe('a served hour', () => {
+describe('an hour from the API', () => {
   const build = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [1] });
   const when = { at: CYCLE, hour: 14, rough: false };
-  /** The hour out of a single frame. */
+  /** The hour from a single frame. */
   const hourOf = (frame: PointFrame, of = build) => hourFrom({ now: frame, next: frame }, of, when);
-  it('says everything in metres and metres a second', () => {
+  it('is converted to m and m/s', () => {
     const hour = hourOf(frameOf('f1'))!;
     expect(hour).toMatchObject({
       ground: 1000,
@@ -58,10 +58,10 @@ describe('a served hour', () => {
     });
     expect(hour.lift.climb).toBeCloseTo(climbOf(1.8), 9);
     expect(climbOf(1.8)).toBeCloseTo(2.44, 1);
-    /* one pascal a second upwards is about ten centimetres a second */
+    /* −1 Pa/s is about 10 cm/s upwards */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
   });
-  it('leaves a gap where the server has none', () => {
+  it('has null for missing values', () => {
     const none = {
       'wind-gust-10m': { status: 'unavailable', value: null },
       visibility: undefined,
@@ -71,13 +71,13 @@ describe('a served hour', () => {
     expect([hour.gust, hour.sight, hour.cape]).toEqual([null, null, null]);
     expect(hourOf(frameOf('f1', {}, { profile: undefined }))).toBeNull();
   });
-  it('has the rain and the gusts of the time up to the next frame', () => {
+  it('has the rain and the gusts of the interval that the next frame ends', () => {
     const now = frameOf('f3', { 'precip-rate': valid(2), 'wind-gust-10m': valid(4), 'sfc-temp-c': valid(18) });
     const next = frameOf('f6', { 'precip-rate': valid(0), 'wind-gust-10m': valid(9), 'sfc-temp-c': valid(25) });
     expect(hourFrom({ now, next }, build, when)).toMatchObject({ rain: 0, gust: 9, temp: 18 });
   });
 
-  describe('passes on what the forecast itself warns of', () => {
+  describe('has the hazard checks of the forecast', () => {
     const rated = {
       ...build,
       manifest: {
@@ -86,7 +86,7 @@ describe('a served hour', () => {
       }
     } as unknown as PinnedBuild;
     interface Rating {
-      /** null: too dangerous for any star. */
+      /** null: excluded by the hazard checks. */
       readonly stars: number | null;
       readonly factor: StarFactor;
       readonly flags?: number;
@@ -117,7 +117,7 @@ describe('a served hour', () => {
     ])('%s', (_name, rating, risks) => {
       expect(risksOf(rating)).toEqual({ ...NONE, ...risks });
     });
-    it('and says so where it did not look', () => {
+    it('has null for hazard checks that were not made', () => {
       expect(hourOf(frameOf('f1'), rated)!.risks).toBeNull();
     });
   });

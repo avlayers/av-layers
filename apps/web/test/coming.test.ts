@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** A slow line: what the screens say while a forecast is on its way, and what happens when time goes on around an open app. */
+/** Slow connections, and an app that stays open for hours. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
@@ -26,13 +26,13 @@ afterEach(() => {
 });
 const change = (doors: Partial<Feed>): void => connect(changed(feed, doors));
 const waits = (): boolean => root.querySelector('.picture-wait') !== null;
-/** An hour of the day as the driver reads it, to ten minutes. */
+/** An hour as the page for the driver shows it, rounded to ten minutes. */
 const clockTens = (t: number): string => format().clock(Math.round(hourOf(t) * 6) / 6);
 const labels = (): (string | null)[] =>
   [...root.querySelectorAll('.mark-pin[data-mark^="pin:"]')].map(mark => mark.getAttribute('aria-label'));
 
-describe('before the feed is here', () => {
-  it('stands, is not called a sample, and fills once it comes', async () => {
+describe('before the feed is connected', () => {
+  it('draws the app without a sample label and fills it once the feed is connected', async () => {
     connect(waitingFeed());
     expect(await phone.walk([])).toEqual([]);
     expect([labels(), root.textContent.includes('Sample')]).toEqual([[], false]);
@@ -41,8 +41,8 @@ describe('before the feed is here', () => {
     expect(labels().length).toBeGreaterThan(5);
   });
 });
-describe('while a forecast is on its way', () => {
-  it('marks wait in their places, and nobody says "unknown"', async () => {
+describe('while a forecast is loading', () => {
+  it('marks keep their places and show that they are loading', async () => {
     await phone.walk([]);
     const before = launchesInView().map(({ spot }) => spot.id);
     change({ launchHours: () => LOADING, week: () => LOADING });
@@ -51,7 +51,7 @@ describe('while a forecast is on its way', () => {
     expect(labels().every(label => label?.endsWith(', Loading'))).toBe(true);
     expect(launchesInView().map(({ spot }) => spot.id)).toEqual(before);
   });
-  it('the view is asked for once in every draw, however many launches there are', async () => {
+  it('the view is requested once per draw, for any number of launches', async () => {
     let asked = 0;
     await phone.walk([]);
     change({
@@ -66,13 +66,13 @@ describe('while a forecast is on its way', () => {
     await phone.settle();
     expect(asked).toBeGreaterThan(draws);
   });
-  it('the map judges an open launch until its own forecast is here', async () => {
+  it('an open launch is assessed from map data', async () => {
     change({ week: () => LOADING });
     await phone.walk(['open:elfer']);
     expect(root.querySelector('.head')?.getAttribute('data-tone')).toBe('ok');
     expect(waits()).toBe(true);
   });
-  it('the open hour shows at once, and the bar leaves the others empty', async () => {
+  it('the current hour is shown at once, and other hours are empty', async () => {
     connect(withHours(feed, (hour, t) => (t === NOON ? hour : undefined)));
     await phone.walk(['open:elfer']);
     expect(waits()).toBe(false);
@@ -82,7 +82,7 @@ describe('while a forecast is on its way', () => {
     await phone.go('page:sky');
     expect(waits()).toBe(true);
   });
-  it('the bar waits for the launches too, before it calls anything a blank spot', async () => {
+  it('the time bar waits for the launches before it shows missing data', async () => {
     change({ launchWeeks: () => unserved('launch-weeks'), launches: () => LOADING });
     await phone.walk([]);
     expect(viewBars(0)).toBe(LOADING);
@@ -90,7 +90,7 @@ describe('while a forecast is on its way', () => {
     await phone.walk([]);
     expect(viewBars(0).state).toBe('blank');
   });
-  it('a route waits, and has a blank bar where nobody forecasts the air along it', async () => {
+  it('a route waits, and is blank without a forecast along it', async () => {
     const barOver = async (along: Feed['along']): Promise<string> => {
       change({ along });
       await phone.walk(['route', 'route-load:stubai']);
@@ -99,7 +99,7 @@ describe('while a forecast is on its way', () => {
     expect(await barOver(() => LOADING)).toBe('loading');
     expect(await barOver(() => blank('outside'))).toBe('blank');
   });
-  it('the picture to share comes when the forecast does', async () => {
+  it('the shared picture appears with the forecast', async () => {
     change({ week: () => LOADING });
     await phone.walk(['open:elfer', 'show:share']);
     const picture = (): Element | null => root.querySelector('.shot svg');
@@ -123,11 +123,11 @@ describe('while a forecast is on its way', () => {
     await phone.settle();
     expect(waits()).toBe(false);
   });
-  it('the driver gets a time from the length of the route, then the one it is flown in', async () => {
+  it('the driver gets a time from the length of the route, then the calculated one', async () => {
     const time = (): string | null | undefined => root.querySelector('.driver-when b')?.textContent;
     change({ along: () => LOADING });
     await phone.walk(['route', 'route-load:stubai']);
-    /* slow enough for the wind to make a difference */
+    /* slow enough that the wind changes the result */
     S.route.speed = 3;
     await phone.go('show:driver');
     const { points, speed } = S.route;
@@ -153,8 +153,8 @@ describe('while a forecast is on its way', () => {
   });
 });
 
-describe('an hour nobody has', () => {
-  it('is never called dry', async () => {
+describe('an hour without data', () => {
+  it('is not reported as dry', async () => {
     const note = (): string | null | undefined => root.querySelector('p.driver-note')?.textContent;
     await phone.walk(['open:elfer', 'show:driver']);
     expect(note()).toBe('Dry all day');
@@ -162,7 +162,7 @@ describe('an hour nobody has', () => {
     await phone.walk(['open:elfer', 'show:driver']);
     expect(note()).toBeUndefined();
   });
-  it('still has its own light, and no check is ticked', async () => {
+  it('has daylight but no passed checks', async () => {
     connect(withHours(feed, () => null));
     await phone.walk(['open:elfer', 'page:why']);
     expect(airOf(S.site!, NOON).hour).toMatchObject({ at: feed.clock(S.site!).ms(NOON), hour: NOON, levels: [] });
@@ -183,15 +183,15 @@ describe('an app that stays open', () => {
   };
   const NIGHT = Date.UTC(2026, 7, 13, 21, 50);
   const HOUR = 3_600_000;
-  it('moves on with the minute', async () => {
+  it('updates every minute', async () => {
     await run(NIGHT, NIGHT + HOUR / 2, NOON);
     expect(nowT()).toBeCloseTo(24.333 - 24, 1);
   });
-  it('keeps the day it shows when midnight passes', async () => {
+  it('keeps the shown day at midnight', async () => {
     await run(NIGHT, NIGHT + HOUR, 24 + NOON);
     expect([S.t, dayLabel(0).long, dayLabel(0).number]).toEqual([NOON, 'Friday', 14]);
   });
-  it('goes on to today when the day it shows is over', async () => {
+  it('changes to today when the shown day is over', async () => {
     await run(NIGHT, NIGHT + 11 * HOUR, 18);
     expect([S.t, dayLabel(0).number]).toEqual([18, 14]);
   });
@@ -200,7 +200,7 @@ describe('an app that stays open', () => {
 describe('a link to a place in another time zone', () => {
   const NOW = Date.UTC(2026, 7, 13, 15);
   const inZone = (zone: string): void => change({ clock: () => clockAt(zone, NOW) });
-  /** Opens a link to 14:00 in Utah while only the clock of a phone in Vienna is known. */
+  /** Opens a link to 14:00 in Utah in Vienna, before the time zones have loaded. */
   const open = async (): Promise<void> => {
     await phone.walk([]);
     inZone('Europe/Vienna');
@@ -208,13 +208,13 @@ describe('a link to a place in another time zone', () => {
     await phone.settle();
     expect(S.t).toBe(20);
   };
-  it('goes to the hour there once the time zones are here', async () => {
+  it('shows the hour there once the time zones have loaded', async () => {
     await open();
     inZone('America/Denver');
     await phone.settle();
     expect(S.t).toBe(14);
   });
-  it('leaves a pilot alone who went on to another hour', async () => {
+  it('does not change the hour if the pilot has changed it', async () => {
     await open();
     S.t = 18;
     await phone.settle();
@@ -224,6 +224,6 @@ describe('a link to a place in another time zone', () => {
   });
 });
 
-it('knows which hour comes next, over the night too', () => {
+it('finds the next hour, also after the last one of a day', () => {
   expect([nextHour(13, 1), nextHour(20, 1), nextHour(30, -1), nextHour(10.25, 1)]).toEqual([14, 30, 20, 11]);
 });

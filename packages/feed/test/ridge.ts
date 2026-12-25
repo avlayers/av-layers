@@ -1,4 +1,4 @@
-/** Files of the ridge layer as the batch writes them (apps/batch/src/ridge/README.md), for tests. */
+/** Files of the ridge layer as the batch writes them (apps/batch/src/ridge/README.md). */
 import { deflateRawSync } from 'node:zlib';
 import { ACROSS, SIDE, ZOOM, type Face } from '../src/live/maps/ridge/tile.ts';
 
@@ -7,7 +7,7 @@ const packed = (head: Uint8Array, raw: Uint8Array): Uint8Array<ArrayBuffer> =>
 const mark = (bytes: Uint8Array, text: string): void => {
   bytes.set([...text].map(letter => letter.charCodeAt(0)));
 };
-/** What each byte adds to its neighbours. */
+/** Each byte is stored as the difference to its neighbours. */
 function residual(side: number, codeAt: (column: number, row: number) => number): Uint8Array {
   const code = (column: number, row: number): number => (column < 0 || row < 0 ? 0 : codeAt(column, row));
   return Uint8Array.from({ length: side * side }, (_, i) => {
@@ -16,11 +16,11 @@ function residual(side: number, codeAt: (column: number, row: number) => number)
   });
 }
 const STEP = 0.01;
-/** Heights go up in fine steps to the knee, and in coarse ones over it, m. */
+/** Heights have fine steps up to the knee and coarse ones above it, m. */
 const [FINE, KNEE, COARSE] = [2, 254, 16];
 const reliefCode = (metres: number): number =>
   metres <= KNEE ? metres / FINE : KNEE / FINE + Math.round((metres - KNEE) / COARSE);
-/** A tile with the face `faceAt` gives for each pixel. */
+/** A tile with the slope `faceAt` returns for each pixel. */
 export function ridgeTile(x: number, y: number, faceAt: (column: number, row: number) => Face) {
   const head = new Uint8Array(64);
   mark(head, 'AVRG\u0002');
@@ -36,7 +36,7 @@ export function ridgeTile(x: number, y: number, faceAt: (column: number, row: nu
   ];
   return packed(head, new Uint8Array(planes.flatMap(plane => [...plane])));
 }
-/** The list of tiles: those that were worked out, and those with slopes in them. */
+/** The list of tiles: calculated ones, and those with slopes. */
 export function ridgeIndex(worked: (x: number, y: number) => boolean, stored: (x: number, y: number) => boolean) {
   const head = new Uint8Array(32);
   mark(head, 'AVRM\u0001');

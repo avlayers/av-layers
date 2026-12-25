@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { blank } from '../../reading.ts';
 import { loadRetained, type Retained } from './retained.ts';
 
-it('gives everything back once, when the answer is let go of', async () => {
+it('releases everything once when the answer is removed', async () => {
   const back: string[] = [];
   const held = (await loadRetained(async hold => {
     hold(() => back.push('winds'));
@@ -14,7 +14,7 @@ it('gives everything back once, when the answer is let go of', async () => {
   held.free();
   expect(back).toEqual(['winds', 'gusts']);
 });
-it('keeps nothing of a load that finds nothing or breaks off, not even what comes later', async () => {
+it('releases everything if a load fails or finds nothing, also what is added later', async () => {
   const back: string[] = [];
   expect(
     await loadRetained(async hold => {

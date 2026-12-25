@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createRenewal } from './renewal.ts';
 
 const MINUTE = 60_000;
-/** Looks once a minute, for as many minutes as told. */
+/** Checks once a minute, for this many minutes. */
 function start(renew: () => Promise<void>) {
   let now = 0;
   const report = vi.fn();
@@ -24,7 +24,7 @@ function start(renew: () => Promise<void>) {
   };
 }
 
-it('looks every five minutes, and after a minute when nobody answered', async () => {
+it('runs every five minutes, and one minute after a failure', async () => {
   const renew = vi.fn(async () => {});
   const { report, pass } = start(renew);
   await pass(4);
@@ -38,7 +38,7 @@ it('looks every five minutes, and after a minute when nobody answered', async ()
   await pass(1);
   expect(renew).toHaveBeenCalledTimes(3);
 });
-it('looks at once when the clock of the phone was put back', async () => {
+it('runs at once after the clock of the device was set back', async () => {
   const renew = vi.fn(async () => {});
   const { pass, set } = start(renew);
   set(100 * MINUTE);
@@ -47,7 +47,7 @@ it('looks at once when the clock of the phone was put back', async () => {
   await pass(1);
   expect(renew).toHaveBeenCalledTimes(2);
 });
-it('looks at once when somebody requests for it, but never twice at a time', async () => {
+it('runs at once on request, but only once at a time', async () => {
   let done!: () => void;
   const renew = vi.fn(
     () =>

@@ -44,12 +44,12 @@ describe('a link', () => {
       tall: true
     });
   });
-  it('keeps the name of a place nobody else knows', () => {
+  it('keeps the name of a place that is not listed', () => {
     expect(there({ site: { ...elfer, kind: 'pin', name: 'Über dem See & Co' }, pane: 'launch' }).name).toBe(
       'Über dem See & Co'
     );
   });
-  it('keeps the layer, the overlays and how the wind is drawn', () => {
+  it('keeps the layer, the overlays and the style of the wind', () => {
     for (const layer of [
       'climb',
       'top',
@@ -103,7 +103,7 @@ describe('a link', () => {
     const map = { cloud: true, pressure: true, meeting: true, airspace: true, rain: false, launches: false };
     expect(there({}, map).map).toMatchObject(map);
   });
-  it('keeps limits without any room under the cloud', () => {
+  it('keeps a limit of zero for the cloud base', () => {
     expect(readLink('?limits=22,30,18,3.5,0').limits?.gap).toBe(0);
   });
   it('keeps a route with its start and speed', () => {
@@ -115,15 +115,15 @@ describe('a link', () => {
     });
     expect(shownHour(clock, link.route!.start!)).toBe(38);
   });
-  it('carries the limits of whoever sent it', () => {
+  it('keeps the limits of the sender', () => {
     reset({ t: 38, site: elfer, pane: 'launch', pilot: 'student', limits: { ...PILOTS.student, gust: kmh(23) } });
     const link = readLink(writeLink(S, clock, Date.UTC(2026, 7, 13, 6)));
     expect(link).toMatchObject({ pilot: 'student', sent: Date.UTC(2026, 7, 13, 6) });
     expect(link.limits!.gust).toBeCloseTo(kmh(23), 9);
   });
 });
-describe('a broken link', () => {
-  it('asks for nothing it cannot have', () => {
+describe('a link that is not valid', () => {
+  it('is ignored', () => {
     for (const search of [
       '',
       '?',
@@ -148,7 +148,7 @@ describe('a broken link', () => {
       ).toEqual(Array(9).fill(null));
     }
   });
-  it('is held to what the app can show', () => {
+  it('is limited to valid ranges', () => {
     expect(readLink('?lat=47&lon=11&z=99').camera!.k).toBeLessThan(200);
     expect(readLink('?glide=47,11&glidePolar=99,500,99999,9,9999').glide!.polar).toEqual({
       wing: { ratio: 20, speed: kmh(80), sink: 5 },

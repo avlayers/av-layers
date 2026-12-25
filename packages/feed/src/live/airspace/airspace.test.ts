@@ -8,7 +8,7 @@ import { RequestCache } from '../requests.ts';
 import { createAirspace } from './index.ts';
 import { boundOf } from './tile.ts';
 
-/* a zone across the seam between two tiles (11.25° east), one with a hole, one in New Zealand's notation */
+/* a zone across the border of two tiles (11.25° E), one with a hole, and one with a class of New Zealand */
 const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({
   type: 'Feature' as const,
   properties: { id, k: 'ctl', c: 'D', n: id, s: id, f: '0 ft GND', t: '7000 ft MSL', lo: 0, r: 4000, ...change },
@@ -68,7 +68,7 @@ const read = async (): Promise<readonly Airspace[]> => {
 };
 
 describe('airspace from the tiles of the site', () => {
-  it('puts one airspace together from its pieces, with borders only where it ends', async () => {
+  it('joins the parts of an airspace, with borders only at its real edges', async () => {
     const across = (await read()).find(({ name }) => name === 'across')!;
     const inside = (lat: number, lon: number) => across.rings.filter(ring => inRing(xy(lat, lon), ring)).length;
     expect([
@@ -84,24 +84,24 @@ describe('airspace from the tiles of the site', () => {
         .slice(1)
         .forEach((p, i) => expect(Math.abs(p[0] - seam) < 0.01 && Math.abs(edge[i]![0] - seam) < 0.01).toBe(false));
   });
-  it('says so when a tile that has airspace comes without any', async () => {
+  it('reports a tile that should have airspace but is empty', async () => {
     const empty = airspaceFrom(async url => (String(url).endsWith('.pbf') ? new Response(null) : answer(url)));
     await vi.waitFor(() => {
       expect(empty(view)).toEqual(blank('failed'));
     });
   });
-  it('knows holes, heights and what nobody serves', async () => {
+  it('supports holes, heights and missing data', async () => {
     const ring = (await read()).find(({ name }) => name === 'ring')!;
     expect([isUnder(ring, xy(47.35, 11.7)), isUnder(ring, xy(47.45, 11.7))]).toEqual([true, false]);
     expect([ring.kind, ...roomOver(ring, 1200).map(Math.round)]).toEqual(['nogo', 1200, 1505]);
     expect(ring.hours).toMatchObject({ state: 'blank', gap: 'airspace-hours' });
   });
-  it("reads New Zealand's open radio zones as what they are", async () => {
+  it('converts the classes of New Zealand', async () => {
     const list = await read();
     expect(list.some(({ name }) => name.startsWith('NZC'))).toBe(false);
     expect(list.find(({ name }) => name.startsWith('NZB'))).toMatchObject({ kind: 'radio', cls: 'G' });
   });
-  it('does not show an empty sky for a build without airspace, or for half a continent', () => {
+  it('is not empty for a build without airspace, or for a view that is too large', () => {
     const over = (release: string) =>
       createAirspace({ requests: new RequestCache(), base: '', release, fetchImpl: fetch });
     expect(over('')(view)).toMatchObject({ state: 'blank' });
@@ -112,7 +112,7 @@ describe('airspace from the tiles of the site', () => {
       expect(wide(europe)).toMatchObject({ state: 'blank', why: 'outside' });
     });
   });
-  it('asks for all tiles at once, and shows what came while one is missing', async () => {
+  it('requests all tiles at once and shows the loaded ones', async () => {
     const asked: string[] = [];
     let isDown = true;
     const requests = new RequestCache();
@@ -124,7 +124,7 @@ describe('airspace from the tiles of the site', () => {
     await vi.waitFor(() => {
       expect(over(view)).toMatchObject({ state: 'ready', rest: blank('failed') });
     });
-    /* the list of tiles, then all three in one go */
+    /* first the list of tiles, then all three together */
     expect(asked).toHaveLength(4);
     expect(valueOf(over(view))?.map(({ name }) => name)).toContain('ring');
     isDown = false;
@@ -136,7 +136,7 @@ describe('airspace from the tiles of the site', () => {
     const across = valueOf(over(view))!.find(({ name }) => name === 'across')!;
     expect(isUnder(across, xy(47.25, 11.2))).toBe(true);
   });
-  it('counts a limit from where it is published, and a flight level at its highest', () => {
+  it('uses the reference of each limit, and the greatest height of a flight level', () => {
     expect(boundOf('UNL').metres).toBe(Infinity);
     expect(boundOf('95 FL STD')).toEqual({ metres: expect.closeTo(3451, 0) as number, overGround: false, level: 95 });
     expect(boundOf('1000 ft GND')).toEqual({ metres: 304.8, overGround: true });

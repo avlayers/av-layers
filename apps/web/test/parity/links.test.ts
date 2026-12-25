@@ -1,4 +1,4 @@
-/** One address opens the same place, hour, route or glide in v1 and in v2. */
+/** A link opens the same place, hour, route or glide in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, xy } from '@av/pilot';

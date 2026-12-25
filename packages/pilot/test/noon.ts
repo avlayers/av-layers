@@ -1,4 +1,4 @@
-/** A dry and quiet noon in August over the Stubai valley, at a north-east slope at 1,780 m, and everything a test wants to change about it. */
+/** A dry and calm noon in August above the Stubai valley, at a north-east slope at 1,780 m, with the changes of a test. */
 import type { Hour, Level, Risks } from '@av/sky';
 import { call, type Around, type Call } from '../src/call/index.ts';
 import { facts, type Fit, type Spot } from '../src/facts.ts';
@@ -6,11 +6,11 @@ import { xy } from '../src/geo.ts';
 import { kmh, PILOTS, type Limits } from '../src/limits.ts';
 
 const NOON = Date.UTC(2026, 7, 15, 11);
-/** The model's own ground, m. */
+/** The ground of the model, m. */
 export const GROUND = 1000;
 const HEIGHTS = [1100, 1300, 1500, 1700, 1900, 2100, 2450, 2800, 3300, 4000, 5000, 6000, 7000];
 export const QUIET: Risks = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false };
-/** Nothing overhead unless a test says so. */
+/** No airspace unless a test adds some. */
 export const CLEAR: Around = { shut: null };
 
 export const slope = (change: Partial<Spot> = {}): Spot => ({
@@ -29,7 +29,7 @@ export const slope = (change: Partial<Spot> = {}): Spot => ({
   closed: false,
   ...change
 });
-/** A tow field, where any wind will do. */
+/** A tow field, for any wind direction. */
 export const field = (change: Partial<Spot> = {}): Spot =>
   slope({ flat: true, faces: null, alt: 1050, sectors: Array<Fit>(8).fill(2), ...change });
 
@@ -42,10 +42,10 @@ interface Winds {
   /** Up to 2,400 m, km/h. */
   readonly from?: number;
   readonly speed?: number;
-  /** Above. */
+  /** Above it. */
   readonly aloft?: number;
   readonly aloftFrom?: number;
-  /** Air so full of water that it is cloud, m above the sea. */
+  /** Saturated air, which is cloud, m above the sea. */
   readonly wet?: readonly (readonly [lo: number, hi: number])[];
 }
 export function noon({
@@ -92,7 +92,7 @@ interface Judged {
 }
 export const judge = (hour: Hour, { at = slope(), around = CLEAR, limits = PILOTS.local }: Judged = {}): Call =>
   call(facts(hour, at), at, limits, around);
-/** `no in-cloud`, `ok`, `ok? lee-unchecked`: a call in one line. The question mark is the dashed edge. */
+/** A call in one line: `no in-cloud`, `ok`, `ok? lee-unchecked`. The question mark means unsure. */
 export function say(hour: Hour, judged?: Judged): string {
   const { verdict, soft, reason } = judge(hour, judged);
   return [verdict + (soft && verdict !== 'unknown' ? '?' : ''), reason ?? ''].join(' ').trim();

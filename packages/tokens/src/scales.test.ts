@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import { liftBlend, liftStep, scales, stepOf } from './scales.ts';
 
-it('a value has reached the last step at or below it', () => {
+it('gives the last step at or below a value', () => {
   const { climb } = scales;
   expect([0.4, 0.5, 1.4, 1.5, 9].map(value => stepOf(climb, value))).toEqual([0, 1, 1, 2, 5]);
   expect([0, 0.4, 0.5, 9].map(liftStep)).toEqual(['1', '1', '1', '5']);
 });
-it('the colour of a gradient changes evenly between the steps', () => {
+it('blends the colours of a gradient evenly between the steps', () => {
   const position = (climb: number): number => {
     const { lift, blend } = liftBlend(climb);
     return Number(lift) + blend / 100;

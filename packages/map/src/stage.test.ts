@@ -24,7 +24,7 @@ function openMap() {
   const finger = (type: string, clientX: number): void => {
     stage.el.dispatchEvent(new PointerEvent(`pointer${type}`, { pointerId: 1, clientX, clientY: 200 }));
   };
-  /** Drags to the left at half a pixel a millisecond, and lets go. */
+  /** Drags to the left at 0.5 px/ms and releases. */
   const throwIt = (): void => {
     finger('down', 300);
     for (let x = 292; x >= 200; x -= 8) {
@@ -36,7 +36,7 @@ function openMap() {
   return { hands, view, stage, finger, throwIt };
 }
 
-it('glides on when it is thrown, and comes to rest', () => {
+it('continues to move after a fast release, and comes to rest', () => {
   const { hands, view, stage, throwIt } = openMap();
   throwIt();
   const thrown = view.x;
@@ -45,7 +45,7 @@ it('glides on when it is thrown, and comes to rest', () => {
   vi.advanceTimersByTime(3000);
   expect([stage.busy, hands.settled.mock.calls.length]).toEqual([false, 1]);
 });
-it('comes to rest under a finger that stops it, which is no tap', () => {
+it('stops at a touch, which is then not a tap', () => {
   const { hands, view, stage, finger, throwIt } = openMap();
   throwIt();
   vi.advanceTimersByTime(100);

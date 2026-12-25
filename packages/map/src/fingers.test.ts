@@ -4,12 +4,12 @@ import { Fingers, HOLD_MS, type Spot } from './fingers.ts';
 
 type Say = (type: string, at: Spot, id?: number) => void;
 interface Picture {
-  /** A finger takes something along. */
+  /** A drag moves an object of the tool. */
   readonly takes?: boolean;
-  /** The picture still moves when the finger comes down. */
+  /** The map is still moving when the finger touches it. */
   readonly isMoving?: boolean;
 }
-/** A picture of 400 by 400 px with a mark in it, and a log of the gestures on it. */
+/** A map of 400 by 400 px with a mark, and a log of its gestures. */
 function picture({ takes = false, isMoving = false }: Picture = {}) {
   const el = document.createElement('div');
   el.innerHTML = '<b data-mark></b>';
@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 
-it('tells a tap, two taps and a finger that waits apart', () => {
+it('distinguishes a tap, a double tap and a long press', () => {
   const { heard, say } = picture();
   say('down', [50, 50]);
   say('move', [53, 52]);
@@ -66,7 +66,7 @@ it('tells a tap, two taps and a finger that waits apart', () => {
   say('up', [70, 70]);
   expect(heard.slice(1)).toEqual(['twice 60,60', 'hold 70,70']);
 });
-it('hears a mark under a finger and under the Enter key', () => {
+it('reports a mark for a tap and for the Enter key', () => {
   const { heard, onMark, mark } = picture();
   onMark('down', [10, 10]);
   onMark('up', [10, 10]);
@@ -74,7 +74,7 @@ it('hears a mark under a finger and under the Enter key', () => {
   mark.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
   expect(heard).toEqual(['press', 'press']);
 });
-it('does not press a mark after a long press, which shows its name', () => {
+it('does not report a mark after a long press', () => {
   for (const takes of [false, true]) {
     const { heard, onMark } = picture({ takes });
     onMark('down', [10, 10]);
@@ -83,7 +83,7 @@ it('does not press a mark after a long press, which shows its name', () => {
     expect(heard).toEqual([]);
   }
 });
-it('only drags with a finger that stopped the picture', () => {
+it('only drags after a touch that stopped a movement', () => {
   const { heard, say } = picture({ takes: true, isMoving: true });
   say('down', [50, 50]);
   vi.advanceTimersByTime(HOLD_MS);
@@ -95,7 +95,7 @@ it('only drags with a finger that stopped the picture', () => {
   say('cancel', [90, 50]);
   expect(heard.slice(1)).toEqual(['drag 40 0', 'release 0,0']);
 });
-it('leaves what is taken to the finger that took it', () => {
+it('gives a dragged object all movements of its touch', () => {
   const { heard, say } = picture({ takes: true });
   say('down', [50, 50]);
   say('move', [90, 50]);
@@ -106,7 +106,7 @@ it('leaves what is taken to the finger that took it', () => {
   say('up', [90, -5]);
   expect(heard).toEqual(['take 90,50', 'leave']);
 });
-it('takes nothing before the finger moves, so two fingers still pinch', () => {
+it('starts a drag with the first movement, so a second finger can still pinch', () => {
   const { heard, say } = picture({ takes: true });
   say('down', [100, 100]);
   say('move', [102, 100]);
@@ -117,7 +117,7 @@ it('takes nothing before the finger moves, so two fingers still pinch', () => {
   say('up', [100, 110]);
   expect(heard).toEqual(['pinch 2 200,100 50 0', 'drag 0 10', 'release 0,0']);
 });
-it('does not jump when a finger comes to two others, or leaves them', () => {
+it('does not jump when a finger is added or removed', () => {
   const { heard, say } = picture();
   say('down', [100, 100]);
   say('down', [200, 100], 2);
@@ -132,7 +132,7 @@ it('does not jump when a finger comes to two others, or leaves them', () => {
   vi.advanceTimersByTime(300);
   expect(heard.some(what => what.startsWith('tap'))).toBe(false);
 });
-it('ends a movement the phone took away', () => {
+it('ends a movement that the system cancels', () => {
   const { heard, say } = picture({ takes: true });
   say('down', [50, 50]);
   say('move', [90, 50]);

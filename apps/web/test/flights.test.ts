@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** A glide, a route and an airspace are judged by the same weather as the page of a launch, from wherever they start. */
+/** Glides, routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import { distance, kmh, lengthOf, type Pos } from '@av/pilot';
@@ -22,7 +22,7 @@ const phone = await openPhone();
 const { feed, root } = phone;
 afterEach(() => connect(feed));
 
-/** Wind at every height, km/h. */
+/** The same wind at every height, km/h. */
 const wind = (from: number, speed: number) => ({
   u: -Math.sin((from * Math.PI) / 180) * kmh(speed),
   v: -Math.cos((from * Math.PI) / 180) * kmh(speed)
@@ -30,7 +30,7 @@ const wind = (from: number, speed: number) => ({
 const LIFT = { top: 3600, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
 const QUIET = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false } as const;
 const COVER = { all: 0, low: 0, mid: 0, high: 0 };
-/** The same dry and quiet hour all week, with whatever a test changes. Elfer faces the north-east. */
+/** The same dry and calm hour all week, with the changes of a test. Elfer faces north-east. */
 function weather({ from = 45, speed = 3, ...change }: Partial<Hour> & { from?: number; speed?: number }): void {
   const quiet = { gust: kmh(12), rain: 0, storm: 0, risks: QUIET, cover: COVER, lift: LIFT, rough: false } as const;
   const dry = (hour: Hour) =>
@@ -42,11 +42,11 @@ const STORM = { storm: 3, rain: 8 } as const;
 const bars = (): readonly Bar[] => valueOf(dayBars('main', 0))!;
 const barNow = (): Bar => bars()[HOURS.indexOf(S.t)]!;
 const isGreen = ({ verdict }: Bar): boolean => verdict === 'ok';
-/** What the head of the pane says, in words. */
+/** The verdict in the head of the pane, in words. */
 const said = (): string => root.querySelector('.head [aria-label]')!.getAttribute('aria-label')!;
 
 describe('a glide', () => {
-  /** To the landing of the launch. */
+  /** A glide to the landing of the launch. */
   const open = async (): Promise<Pos> => {
     await phone.walk(['open:elfer', 'glide']);
     return S.site!.at;
@@ -55,7 +55,7 @@ describe('a glide', () => {
     Object.assign(S.glide, { from: { kind: 'spot', at: [x, y] }, startHeight });
     await phone.settle();
   };
-  it('is no flight in a storm, from the launch, from the slope beside it, and from the air above', async () => {
+  it('is a no in a storm, from a launch, from a slope beside it, and from the air', async () => {
     weather({});
     const launch = await open();
     expect([said(), bars().some(isGreen)]).toEqual(['In limits', true]);
@@ -71,7 +71,7 @@ describe('a glide', () => {
     }
     expect(words).toEqual(Array(3).fill(['No, Thunderstorm', false]).flat());
   });
-  it('needs the wind of the slope it leaves, and of none high above', async () => {
+  it('depends on the wind at the slope it starts from, but not from high above', async () => {
     weather({ from: 225, speed: 20 });
     const launch = await open();
     expect(said()).toBe('No, Tailwind');
@@ -82,7 +82,7 @@ describe('a glide', () => {
     await from([launch[0] + 0.5, launch[1] + 0.5], 700);
     expect(said()).toBe('In limits');
   });
-  it('says the same to whoever opens its link', async () => {
+  it('has the same result after its link is opened', async () => {
     for (const change of [{}, STORM, { from: 225, speed: 20 }, { gust: kmh(36) }]) {
       weather(change);
       await open();
@@ -100,7 +100,7 @@ describe('a glide', () => {
     const height = heightOn(flownWay(routeNow()!), lengthOf(S.route.points.slice(0, 2)));
     await phone.walk(['route', 'route-load:stubai', 'route-pick:1', 'route-glide']);
     const { alt } = glideNow()!.start;
-    /* the route has the ground of a coarser grid */
+    /* the route has terrain of a lower resolution */
     expect(Math.abs(alt - height)).toBeLessThan(60);
     const link = writeLink(S, clockNow());
     await phone.walk([]);
@@ -108,10 +108,10 @@ describe('a glide', () => {
     await phone.settle();
     expect(glideNow()!.start.alt).toBeCloseTo(alt, 0);
   });
-  it('has the same answer on the bar as in the pane for the hour on the screen', async () => {
+  it('has the same result on the time bar and in the pane', async () => {
     weather({});
     await phone.walk(['open:elfer', 'glide']);
-    /* in still air the search refuses this way: it leads less than 50 m over a ridge */
+    /* in still air the search finds no path: it leads less than 50 m over a ridge */
     const over = {
       from: { kind: 'spot', at: [196284, 129589] },
       goal: [196329, 129659],
@@ -131,7 +131,7 @@ describe('a glide', () => {
 });
 
 describe('a route', () => {
-  /** A triangle from a launch, or from beside it. */
+  /** A triangle from a launch, or from a place beside it. */
   const fly = async (aside = 0) => {
     await phone.walk(['open:elfer']);
     const [x, y] = S.site!.at;
@@ -145,7 +145,7 @@ describe('a route', () => {
     await phone.settle();
     return routeNow()!;
   };
-  it('begins on a launch that has to work', async () => {
+  it('starts at a launch that has to be in limits', async () => {
     weather({});
     expect([(await fly()).verdict, said()]).toEqual(['ok', expect.stringMatching(/^Route, .*, In limits$/)]);
     weather({ from: 225, speed: 20 });
@@ -154,15 +154,15 @@ describe('a route', () => {
     expect(barNow()).toMatchObject({ verdict: 'no', name: 'Tailwind' });
     expect((await fly(3)).reason).not.toBe('behind');
   });
-  it('is no flight in gusts far over the limit', async () => {
+  it('is a no with gusts far over the limit', async () => {
     weather({ gust: kmh(60) });
     for (const aside of [0, 3]) expect((await fly(aside)).reason).toBe('gust-far');
     expect(bars().some(isGreen)).toBe(false);
   });
 });
 
-describe('an airspace', () => {
-  it('is not green at night or in a storm', async () => {
+describe('an airspace section', () => {
+  it('is a no at night and in a storm', async () => {
     const page = async (t: number) => {
       await phone.walk(['open:elfer']);
       const [zone] = valueOf(feed.airspace([S.map.x - 400, S.map.y - 400, S.map.x + 400, S.map.y + 400]))!;

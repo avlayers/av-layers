@@ -26,12 +26,12 @@ const index = {
   places: { name: ['Neustift im Stubaital'], lat: deltas([47.11]), lon: deltas([11.31]), rg: [0] }
 };
 const slope: Relief = { at: (_x, y) => 1800 + (y - ey) * 20 };
-/** The same slope with a hole where the launches stand: a height tile that did not come. */
+/** The same slope with a gap at the launches, from a failed height tile. */
 const holed: Relief = { at: (x, y) => (Math.hypot(x - ex, y - ey) < 30 ? null : slope.at(x, y)) };
 interface Outside {
   readonly relief?: (view: Box, cell: number) => Reading<Relief>;
   readonly file?: object;
-  /** What a file that is not there looks like. */
+  /** The response for a file that does not exist. */
   readonly other?: () => Response;
 }
 const page = (status: number) => (): Response =>
@@ -46,8 +46,8 @@ function setUp({ relief = () => ready(slope), file = square, other = page(200) }
   return { asked, places: createPlaces({ requests: new RequestCache(), base: '', fetchImpl, relief }) };
 }
 
-describe('launches', () => {
-  it('stand on the ground with the winds somebody listed', async () => {
+describe('listed launches', () => {
+  it('have the terrain and their listed wind directions', async () => {
     const { places, asked } = setUp();
     expect(places.launches(here)).toBe(LOADING);
     const list = await vi.waitFor(() => {
@@ -63,19 +63,19 @@ describe('launches', () => {
       page: 'https://www.paraglidingearth.com/?site=77'
     });
     expect(list[1]).toMatchObject({ name: 'Kreuzjoch', guessed: true });
-    /* these files are from before the build wrote down what is closed */
+    /* files from before the build stored closed launches */
     expect(list.map(({ closed }) => closed)).toEqual([false, null]);
     expect(asked).toContain(`/sites/${SITE_TILES.version}/2198.json`);
     expect(valueOf(places.launches(here))).toBe(list);
   });
-  it('are closed or open where the files say so', async () => {
+  it('are closed or open as the files say', async () => {
     const { places } = setUp({ file: { pge: { ...square.pge, shut: [1] } } });
     places.launches(here);
     await vi.waitFor(() => {
       expect(valueOf(places.launches(here))?.map(({ closed }) => closed)).toEqual([false, true]);
     });
   });
-  it('with a height in the files need no ground for their marks', async () => {
+  it('with a listed height need no terrain for their marks', async () => {
     const relief = vi.fn(() => LOADING);
     const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 25], alt: [1790, 2100] } } });
     places.launches(here);
@@ -86,7 +86,7 @@ describe('launches', () => {
     places.launches(close);
     expect(relief).toHaveBeenCalled();
   });
-  it('get an exact height once one of them is looked at closely', async () => {
+  it('get an exact height when they are opened', async () => {
     const { places } = setUp({
       relief: (_view, cell) => ready({ at: (x, y) => slope.at(x, y)! + (cell < 50 ? 37 : 0) })
     });
@@ -95,7 +95,7 @@ describe('launches', () => {
     expect(valueOf(places.launches(close))?.[0]?.alt).toBe(1835);
     expect(valueOf(places.launches(here))?.[0]?.alt).toBe(1835);
   });
-  it('stand at the sea as soon as there is ground under them', async () => {
+  it('at sea level appear once their terrain has loaded', async () => {
     let land: Reading<Relief> = LOADING;
     const { places } = setUp({ relief: () => land });
     await vi.waitFor(() => {
@@ -107,16 +107,16 @@ describe('launches', () => {
       [0, false]
     ]);
   });
-  it('are never asked for where the list has none', () => {
+  it('are requested only for squares that have launches', () => {
     const { places, asked } = setUp();
     const [ox, oy] = xy(-40, -120);
     expect(places.launches([ox - 9, oy - 9, ox + 9, oy + 9])).toEqual(ready([]));
     expect(asked).toEqual([]);
   });
-  it('are too many from far away', () => {
+  it('are not loaded for a view that is too large', () => {
     expect(setUp().places.launches([0, 0, 200_000, 200_000])).toEqual(ready([]));
   });
-  it('are only names until their ground is known, or when it never comes', async () => {
+  it('have only a name while their terrain is loading or missing', async () => {
     for (const ground of [LOADING, blank('failed')]) {
       const { places } = setUp({ relief: () => ground });
       places.launches(here);
@@ -129,14 +129,14 @@ describe('launches', () => {
     }
   });
 });
-describe('launches on a weak signal', () => {
+describe('launches on a slow connection', () => {
   it.each([
     ['a gateway that is down', page(502)],
     ['a server that has enough', () => new Response('Too many requests', { status: 429 })],
     ["the page of a hotel's network", page(200)]
   ])('are not taken for none by %s', async (_name, other) => {
     const { places } = setUp({ other });
-    /* the square to the west has launches too */
+    /* the square to the west has launches as well */
     const beside: Box = [ex - 500, ey - 20, ex - 400, ey + 20];
     const both: Box = [ex - 500, ey - 20, ex + 20, ey + 20];
     places.launches(beside);
@@ -146,7 +146,7 @@ describe('launches on a weak signal', () => {
     });
     expect(valueOf(places.launches(both))?.map(({ name }) => name)).toEqual(['Elfer']);
   });
-  it('are lost where their ground did not come, and only there', async () => {
+  it('are missing only where their terrain failed', async () => {
     const { places } = setUp({ relief: () => ready(holed, blank('failed')) });
     places.launches(here);
     const list = await vi.waitFor(() => {
@@ -158,21 +158,21 @@ describe('launches on a weak signal', () => {
   });
 });
 describe('any other place', () => {
-  it('is as good as a launch', () => {
+  it('is assessed like a launch', () => {
     expect(valueOf(setUp().places.spot({ lat: 47.05, lon: 11.3 }))).toMatchObject({
       kind: 'pin',
       name: '',
       id: '47.05000,11.30000'
     });
   });
-  it('waits for its ground, and lies outside only where there is none', () => {
+  it('waits for its terrain, and is outside only if there is none', () => {
     const spotOver = (relief: Reading<Relief>) =>
       setUp({ relief: () => relief }).places.spot({ lat: 47.0986, lon: 11.3243 });
     expect(spotOver(LOADING)).toBe(LOADING);
     expect(spotOver(ready(holed, blank('failed')))).toEqual(blank('failed'));
     expect(spotOver(ready({ at: () => null }))).toEqual(blank('outside'));
   });
-  it('is found by the beginning of its name, launches first', async () => {
+  it('is found by the start of its name, launches first', async () => {
     const { places } = setUp();
     const near = { lat: 47.1, lon: 11.3 };
     places.find('neus', near);

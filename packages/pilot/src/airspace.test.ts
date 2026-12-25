@@ -12,7 +12,7 @@ it('has holes', () => {
   const zone = { rings: [square(0, 10), square(4, 6)] };
   expect([isUnder(zone, [1, 1]), isUnder(zone, [5, 5]), isUnder(zone, [11, 5])]).toEqual([true, false, false]);
 });
-it('is crossed by a line that only cuts a corner, and by one that stays inside', () => {
+it('is crossed by a line through a corner, and by one that stays inside', () => {
   const zone = { rings: [square(0, 10), square(4, 6)] };
   const lines: readonly (readonly [Pos, Pos, boolean])[] = [
     [[-1, 1], [1, -1], true],
@@ -30,12 +30,12 @@ it('is crossed by a line that only cuts a corner, and by one that stays inside',
     expect(isCrossed(zone, to, from), JSON.stringify([to, from])).toBe(is);
   }
 });
-it('begins and ends over the ground of the place where its limits do', () => {
+it('has limits relative to the ground of the place if they are published that way', () => {
   const [sea, ground] = [3000, 300].map((metres, i) => ({ metres, overGround: i === 1 }));
   expect(roomOver({ floor: ground!, ceiling: sea! }, 1800)).toEqual([2100, 3000]);
   expect(roomOver({ floor: ground!, ceiling: { metres: Infinity, overGround: false } }, 0)).toEqual([300, Infinity]);
 });
-it('from the sea up begins at the ground, also where that lies under the sea', () => {
+it('starts at the ground if its floor is at sea level, also below sea level', () => {
   const zone = { floor: { metres: 0, overGround: false }, ceiling: { metres: 900, overGround: false } };
   expect([roomOver(zone, -390), roomOver(zone, 500)]).toEqual([
     [-390, 900],
@@ -43,7 +43,7 @@ it('from the sea up begins at the ground, also where that lies under the sea', (
   ]);
   expect([meetsGround(zone, -390), meetsGround(zone, 500)]).toEqual([true, true]);
 });
-it('is entered at take-off when it begins near the ground', () => {
+it('affects a launch if it starts close to the ground', () => {
   const zone = (low: number, high: number) => ({
     floor: { metres: low, overGround: true },
     ceiling: { metres: high, overGround: true }

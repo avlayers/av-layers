@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The view from the side: a ride and how it ends, what happens without ground, and on the way out. */
+/** The 3D view: flights, missing terrain, and closing. */
 import { expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { shownT } from '../src/core/clockwork.ts';
@@ -27,7 +27,7 @@ const closed = (): Promise<void> =>
     expect(S.relief).toBe(false);
   });
 
-it('lets the hours go by along a route, and leaves its start where it was set', async () => {
+it('moves the time along a route and keeps its start time', async () => {
   await open('route', 'route-load:stubai');
   const { t } = S;
   await phone.go('ride');
@@ -45,7 +45,7 @@ it('lets the hours go by along a route, and leaves its start where it was set', 
   await phone.go('ride');
   expect(shownT()).toBe(t);
 });
-it('ends the ride when its route closes', async () => {
+it('ends the flight when the route is closed', async () => {
   await open('route', 'route-load:stubai');
   const { t } = S;
   await phone.go('ride');
@@ -55,7 +55,7 @@ it('ends the ride when its route closes', async () => {
   await phone.go('close');
   expect([S.pane, shownT()]).toEqual([null, t]);
 });
-it('turns the needle of the compass with the picture', async () => {
+it('turns the compass with the picture', async () => {
   await open('open:elfer');
   const needle = (): number =>
     Number(/rotate\((-?\d+)/.exec(root.querySelector('[data-act=north] g')!.getAttribute('transform')!)![1]);
@@ -65,7 +65,7 @@ it('turns the needle of the compass with the picture', async () => {
     expect(needle() - before).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
   });
 });
-it('takes the marks of the flat map out of reach while it covers them', async () => {
+it('disables the marks of the flat map below the 3D view', async () => {
   await open('open:elfer');
   const { marks } = mapStage()!;
   expect(marks.inert).toBe(true);
@@ -73,11 +73,11 @@ it('takes the marks of the flat map out of reach while it covers them', async ()
   await closed();
   expect(marks.inert).toBe(false);
 });
-it('completes its ground when missing heights arrive', async () => {
+it('adds terrain that loads later', async () => {
   const pins = (): string =>
     [...root.querySelectorAll('.relief .mark-pin')].map(pin => pin.getAttribute('style')).join();
   connect(changed(phone.feed, { relief: () => ready({ at: () => null }) }));
-  /* without the flight of the camera only the ground can move the marks */
+  /* the camera is still, so only new terrain can move the marks */
   await phone.walk([]);
   S.still = true;
   await phone.go('open:elfer', 'relief');
@@ -88,7 +88,7 @@ it('completes its ground when missing heights arrive', async () => {
   await phone.settle();
   expect(pins()).not.toBe(flat);
 });
-it('leaves the map its fingers until there is a picture, and says when there will be none', async () => {
+it('leaves touches to the map until there is a picture, and reports a failure', async () => {
   connect(changed(phone.feed, { relief: () => LOADING }));
   await phone.walk(['open:elfer', 'relief']);
   expect([S.relief, isLive(), relief()!.hasAttribute('data-waits')]).toEqual([true, false, true]);
@@ -97,7 +97,7 @@ it('leaves the map its fingers until there is a picture, and says when there wil
   expect([S.relief, phone.said.map(({ done }) => done)]).toEqual([false, [false]]);
   connect(phone.feed);
 });
-it.each(['a finger', 'closing the launch'])('returns to the map, whatever %s does meanwhile', async what => {
+it.each(['a finger', 'closing the launch'])('returns to the map while %s', async what => {
   await open('open:elfer');
   await phone.go('relief');
   expect(isLive()).toBe(false);
@@ -105,7 +105,7 @@ it.each(['a finger', 'closing the launch'])('returns to the map, whatever %s doe
   else await phone.go('close');
   await closed();
 });
-it('leaves the map where it is when it closes before its first frame', async () => {
+it('leaves the map in place if it closes before the first frame', async () => {
   await open('open:elfer');
   await phone.go('relief');
   await closed();

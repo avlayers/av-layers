@@ -8,26 +8,26 @@ import { climbOf } from '../air.ts';
 import { hourAt, windDown, type Readers } from './hours.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
-describe('the wind on a slope below the lowest served height', () => {
-  it('goes on as it changes just above', () => {
+describe('wind at a slope below the lowest served height', () => {
+  it('is extrapolated from the change above it', () => {
     const { wind, rough } = windDown(1430, level(1844, 12.5), level(1994, 13.9), [1.2, 0]);
     expect(wind[0]).toBeCloseTo(8.6, 1);
     expect(rough).toBe(false);
   });
-  it('is never calmer than a 10 m wind that blows the same way', () => {
+  it('is at least the 10 m wind if that has the same direction', () => {
     expect(windDown(1000, level(1100, 4), level(1250, 9), [3, 1])).toEqual({ wind: [3, 1], rough: false });
   });
-  it('is a guess over a valley wind that blows another way', () => {
+  it('is uncertain above a valley wind of another direction', () => {
     const { wind, rough } = windDown(1530, level(1669, 0.7, 0.4), level(1819, 1.1, 0.6), [-3.8, -0.6]);
     expect([wind[0] > 0, rough]).toEqual([true, true]);
   });
-  it('does not guess further than half a kilometre', () => {
+  it('is extrapolated over at most 500 m', () => {
     expect(windDown(0, level(2000, 12), level(2150, 13), [1, 0]).wind[0]).toBe(9);
   });
 });
 
-describe('an hour out of the tiles', () => {
-  /* land at 1,500 m, 2 m/s from the west on it, 6 m/s 100 m up and 1 m/s more every 100 m */
+describe('an hour from the tiles', () => {
+  /* ground at 1,500 m with 2 m/s from the west, 6 m/s at 100 m above it, and 1 m/s more per 100 m above that */
   const TILES: Readers = {
     ground: () => 1500,
     ten: () => [2, 0],
@@ -46,7 +46,7 @@ describe('an hour out of the tiles', () => {
   const when = { at: 7, hour: 13 };
   const read = (more: Partial<Readers> = {}, place: Partial<Standing> = {}) =>
     hourAt({ ...TILES, ...more }, when, { lat: 47, lon: 11, ...place });
-  it('has what they say, and a gap for what they never hold', () => {
+  it('has the values of the tiles, and null for values that they do not have', () => {
     expect(read()).toEqual({
       ...when,
       ...{
@@ -67,12 +67,12 @@ describe('an hour out of the tiles', () => {
       levels: [level(1600, 6), level(1750, 7.5), level(2000, 10)]
     });
   });
-  it('is none outside the forecast', () => {
+  it('is null outside of the forecast', () => {
     expect([read({ ground: () => null }), read({ ten: () => null })]).toEqual([null, null]);
     const [ten, twoHundredFifty] = [TILES.stack[0]!, [250, () => null] as const];
     expect(read({ stack: [ten, twoHundredFifty] })!.levels).toEqual([level(1600, 6)]);
   });
-  it('gives a launch under the lowest wind a level of its own, and ground under that', () => {
+  it('has a level for a launch below the lowest wind', () => {
     const { levels, ground, rough } = read({}, { alt: 1400 })!;
     expect([levels[0], levels.length, ground, rough]).toEqual([
       level(1430, expect.closeTo(4.3) as number),
@@ -82,14 +82,14 @@ describe('an hour out of the tiles', () => {
     ]);
     expect(read({}, { alt: 1570 })!.levels).toHaveLength(3);
     expect(read({}, { alt: 1400, flat: true })!.levels).toHaveLength(3);
-    /* a valley wind from the other side: which one blows here is a guess */
+    /* a valley wind from the opposite direction, so the wind here is uncertain */
     expect(read({ ten: () => [-5, 0] }, { alt: 1400 })!.rough).toBe(true);
   });
-  it('knows its clouds by the kind the server gives them', () => {
+  it('uses the type of cloud from the API', () => {
     const lift = (more: Partial<Readers>) => read(more)!.lift;
     const kinds = [0, CLOUD_CUMULUS, CLOUD_SPREADS, null].map(tier => lift({ tier: () => tier }).clouds);
     expect(kinds).toEqual(['none', 'cumulus', 'spread', null]);
-    /* lift ends at the base of cumulus, and only of those */
+    /* lift ends at the base of cumulus, but not of other clouds */
     expect([lift({ tier: () => 0 }).top, lift({ tier: () => null }).top, lift({ top: () => 2600 }).top]).toEqual([
       2900, 2900, 2600
     ]);
@@ -97,21 +97,21 @@ describe('an hour out of the tiles', () => {
       { base: null, top: 2900 },
       { base: 2700, top: null }
     ]);
-    /* a cloud on the ground is fog, and nobody climbs in it */
+    /* a cloud on the ground is fog, without any lift */
     expect(lift({ base: () => 1500 })).toMatchObject({ base: 1500, top: 1500, climb: 0 });
   });
-  it('has no lift where the model says that none carries, whatever the thermals are', () => {
+  it('has no lift if the model has none', () => {
     expect(read({ isNone: () => true })!.lift).toMatchObject({ top: null, climb: 0 });
     expect(read({ velocity: () => null })!.lift).toMatchObject({ top: 2700, climb: null });
   });
-  it('is rough under more low cloud than cumulus make: it may hang at the launch', () => {
+  it('is rough if there is more low cloud than the cumulus explain', () => {
     const isRough = (low: number | null, base: number | null = 2700) =>
       read({ lowCover: () => low, base: () => base })!.rough;
     expect([isRough(0.51), isRough(0.5), isRough(null), isRough(0.9, null)]).toEqual([true, false, false, false]);
   });
 });
 
-/** What the tiles keep of an hour, read at any place. */
+/** The values of the tiles for an hour, the same at every place. */
 function tilesOf(hour: Hour): Readers {
   const at = (z: number) => {
     const blow = windAt(hour, z);
@@ -134,7 +134,7 @@ function tilesOf(hour: Hour): Readers {
     tier: () => (hour.lift.clouds === 'cumulus' ? CLOUD_CUMULUS : 0)
   };
 }
-/** A call as a mark shows it: `?` for a dashed edge. */
+/** The call of a mark, with `?` for a dashed edge. */
 const markOf = ({ verdict, soft }: Call): string => verdict + (soft ? '?' : '');
 describe('a mark on the map', () => {
   const callOf = (hour: Hour, spot: Spot): string => markOf(call(facts(hour, spot), spot, PILOTS.xc, CLEAR));
@@ -142,10 +142,10 @@ describe('a mark on the map', () => {
     const own = hourAt(tilesOf(hour), hour, spot)!;
     return callOf({ ...own, risks: hour.risks }, spot);
   };
-  it('says the same as the page of the launch on a quiet day', () => {
+  it('has the same call as the page of the launch on a calm day', () => {
     expect([onMap(noon(), slope()), callOf(noon(), slope())]).toEqual(['ok', 'ok']);
   });
-  it('is never sure of a launch that its page calls into cloud', () => {
+  it('is unsure for a launch that is in cloud on its page', () => {
     const days = [1100, 1500, 1780, 2200].flatMap(alt =>
       [1050, 1400, 1700, 2100].flatMap(lo =>
         [0.3, 0.55, 0.8, 1].flatMap(cover => [null, 1900, 2600].map(base => ({ alt, lo, cover, base })))

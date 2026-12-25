@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Airspace on every screen that judges by it: limits that count from the ground, holes, two zones with one name, and none that is known. */
+/** Airspace on every screen: limits above the ground, holes, two zones with the same name, and missing data. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, ready, unserved, type Airspace, type Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
@@ -37,7 +37,7 @@ const zone = (own: Partial<Airspace> = {}): Airspace => ({
   hours: unserved('airspace-hours'),
   ...own
 });
-/** The colour of the head, and whether its edge is dashed. */
+/** The verdict of the head, with `?` if it is unsure. */
 const head = (): { readonly tone: string | undefined; readonly isSoft: boolean } => {
   const { tone, soft } = root.querySelector<HTMLElement>('.head')!.dataset;
   return { tone, isSoft: soft !== undefined };
@@ -48,7 +48,7 @@ const PLANS = {
   route: ['route', 'route-load:stubai']
 };
 
-describe('while nobody knows the airspace', () => {
+describe('while airspace is loading', () => {
   it.each(Object.entries(PLANS))('%s says that something was not checked', async (_name, acts) => {
     expect(await phone.walk(acts)).toEqual([]);
     const { tone, isSoft } = head();
@@ -59,13 +59,13 @@ describe('while nobody knows the airspace', () => {
       expect(head()).toEqual({ tone, isSoft: true });
     }
   });
-  it('a zone that is here forbids, whatever else is still missing', () => {
+  it('a loaded zone counts, whatever else is missing', () => {
     airspaceIs(() => ready([zone({ kind: 'nogo' })], blank('failed')));
     expect(assess(elfer, NOON).call.verdict).toBe('no');
     airspaceIs(() => ready([], blank('failed')));
     expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([undefined, true]);
   });
-  it('the checks have an empty box for it, and the cut waits', async () => {
+  it('the checks have an empty row and the section is loading', async () => {
     const box = (): Element | null => root.querySelector('[data-section=why] [id^=air-blank]');
     await phone.walk(['open:elfer', 'page:why']);
     expect(box()).toBeNull();
@@ -79,7 +79,7 @@ describe('while nobody knows the airspace', () => {
 });
 
 describe('limits', () => {
-  it('count from the ground under them where they are published that way', () => {
+  it('refer to the ground if they are published that way', () => {
     const shut = (own: Partial<Airspace>): string | undefined => {
       airspaceIs(() => ready([zone(own)]));
       return airspaceAt(elfer)?.name;
@@ -94,7 +94,7 @@ describe('limits', () => {
     airspaceIs(() => ready([zone({ rings: [squareOver(elfer.at, 60), squareOver(elfer.at, 20)] })]));
     expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([null, false]);
   });
-  it('go up and down with the ground in the cut, and are level where they count from the sea', async () => {
+  it('follow the ground in the section, or are level if they refer to the sea', async () => {
     const corners = async (ceiling: Airspace['ceiling']): Promise<number> => {
       airspaceIs(() => ready([zone({ ceiling })]));
       await phone.walk(['open:elfer', 'zone:one']);
@@ -105,7 +105,7 @@ describe('limits', () => {
   });
 });
 
-it('tells two zones with one name apart', async () => {
+it('distinguishes two zones with the same name', async () => {
   airspaceIs(() => ready([zone(), zone({ id: 'two', cls: 'E', floor: fromGround(900) })]));
   await phone.walk(['open:elfer', 'zone:two']);
   const open = (): string | null | undefined => root.querySelector('.zone-class')?.textContent;
@@ -116,7 +116,7 @@ it('tells two zones with one name apart', async () => {
   }
   expect(seen).toEqual(['E', 'D', 'E']);
 });
-it('says that nobody knows whether the lift reaches a zone, when nobody knows the lift', async () => {
+it('reports an unknown result for a zone if the lift is unknown', async () => {
   airspaceIs(() => ready([zone({ floor: fromGround(900) })]));
   await phone.walk(['open:elfer', 'zone:one']);
   expect(['ok', 'care']).toContain(head().tone);

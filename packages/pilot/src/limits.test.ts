@@ -7,7 +7,7 @@ const outside = (
   ranges: Readonly<Record<string, ValueRange>>
 ): readonly string[] => Object.keys(ranges).filter(name => !isWithin(values[name]!, ranges[name]!));
 
-it('every pilot type and every wing can be set by hand', () => {
+it('all pilot types and wings are within the ranges of the settings', () => {
   expect(Object.values(PILOTS).flatMap(limits => outside(limits, LIMIT_RANGES))).toEqual([]);
   expect(Object.values(WINGS).flatMap(wing => outside(wing, WING_RANGES))).toEqual([]);
 });

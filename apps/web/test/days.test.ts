@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Seven days, wherever they show, are the same seven. */
+/** The seven days are the same on every screen. */
 import { expect, it } from 'vitest';
 import { S } from '../src/core/state.ts';
 import { NOON, openPhone, quietly } from './phone.ts';

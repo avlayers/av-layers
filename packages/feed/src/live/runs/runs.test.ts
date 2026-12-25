@@ -20,7 +20,7 @@ const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): Catal
 const buildAt = (model: string, hours = 0, id = `${model}-${100 + hours}`): PinnedBuild =>
   buildOf({ model, id, cycle: CYCLE + hours * HOUR, hours: firstHours(48) });
 
-/** A server whose newest builds and list can change, and that leaves places out. */
+/** A server with a changing list of runs, and places without data. */
 function server(...builds: PinnedBuild[]) {
   const state = {
     builds,
@@ -45,7 +45,7 @@ function server(...builds: PinnedBuild[]) {
   const runs = createRuns(api as unknown as ApiClient, requests, () => state.now);
   const best = (place = PLACE, choice: Choice = { model: null }, isSure = false) =>
     valueOf(runs.chain(place, choice, isSure))?.map(({ build }) => build.manifest.buildId);
-  /** The runs of a place once they stand like this. */
+  /** The runs for a place once they have settled. */
   const becomes = (ids: readonly string[] | undefined, ...how: Parameters<typeof best>): Promise<void> =>
     vi.waitFor(() => {
       expect(best(...how)).toEqual(ids);
@@ -53,25 +53,25 @@ function server(...builds: PinnedBuild[]) {
   return { state, api, runs, requests, best, becomes };
 }
 
-describe('the runs that speak for a place', () => {
-  /* a turned rectangle that ends north of Denver, though its box reaches far beyond */
+describe('the runs for a place', () => {
+  /* a rotated rectangle that ends north of Denver, although its bounding box is much larger */
   const turned = PRODUCTS.find(({ modelId }) => modelId === 'hrdps')!;
   const hrdps = buildOf({ model: 'hrdps', id: 'fine', cycle: CYCLE, hours: firstHours(48), grid: turned.grid });
   const denver = { lat: 39.742, lon: -105.241 };
   const calgary = { lat: 51.05, lon: -114.07 };
-  it('are those whose grid holds it', async () => {
+  it('have the place in their grid', async () => {
     const { runs, state, becomes } = server(hrdps, buildAt('gfs'));
     state.rows = [rowOf(hrdps, { bounds: [...turned.bounds] }), rowOf(buildAt('gfs'))];
     await becomes(['fine'], calgary);
     await becomes(['gfs-100'], denver);
     expect(valueOf(runs.over(denver))?.map(({ model }) => model)).toEqual(['gfs']);
   });
-  it('are not those that leave it out: asked for a map, and heard from any other answer', async () => {
+  it('exclude places without data, known from the map or from any response', async () => {
     const { api, runs, state, best, becomes } = server(buildAt('icon-eu'), buildAt('gfs'));
     state.isOut = model => model === 'icon-eu';
     await becomes(['icon-eu-100']);
     expect(api.sample).not.toHaveBeenCalled();
-    /* the map is drawn meanwhile: mostly the place is there */
+    /* the map is drawn in the meantime, and has data for the place */
     expect(best(PLACE, { model: null }, true)).toEqual(['icon-eu-100']);
     await becomes(['gfs-100'], PLACE, { model: null }, true);
     expect(best()).toEqual(['icon-eu-100']);
@@ -80,7 +80,7 @@ describe('the runs that speak for a place', () => {
     expect(best()).toEqual(['gfs-100']);
     expect(best({ lat: PLACE.lat, lon: PLACE.lon + 1 })).toEqual(['icon-eu-100']);
   });
-  it('are none where nobody forecasts anything', async () => {
+  it('are none outside of all models', async () => {
     const { runs, state } = server(buildAt('icon-eu'));
     state.rows = [rowOf(state.builds[0]!, { bounds: [0, 0, 1, 1] })];
     await vi.waitFor(() => {
@@ -88,7 +88,7 @@ describe('the runs that speak for a place', () => {
     });
     expect(valueOf(runs.over(PLACE))).toEqual([]);
   });
-  it('are the best ones where the chosen model is out of service or has nothing there', async () => {
+  it('are the best ones if the selected model is not available', async () => {
     const chosen: Choice = { model: 'hrdps' };
     const { state, becomes } = server(hrdps, buildAt('gfs'));
     await becomes(['fine'], calgary, chosen);
@@ -100,25 +100,25 @@ describe('the runs that speak for a place', () => {
   });
 });
 
-describe('time goes by', () => {
-  it('and a run that becomes late keeps its place until its successor is here', async () => {
+describe('over time', () => {
+  it('an outdated run keeps its place until its successor has loaded', async () => {
     const { state, best, becomes, runs } = server(buildAt('icon-eu'), buildAt('gfs', 24));
     await becomes(['icon-eu-100', 'gfs-124']);
     state.now += 20 * HOUR;
     expect(best()?.[0]).toBe('icon-eu-100');
     expect(valueOf(runs.over(PLACE))![0]!.late).toBe(true);
-    /* a new list puts it after the one that came in time */
+    /* a new list puts it behind the one that was on time */
     await runs.renew();
     expect(best()?.[0]).toBe('gfs-124');
   });
-  it('and a newer run takes over, but never an older one: the phone may answer with what it kept', async () => {
+  it('a newer run replaces an older one, but not the other way round', async () => {
     const { state, api, best, becomes, runs } = server(buildAt('gfs', 6));
     await becomes(['gfs-106']);
     state.builds = [buildAt('gfs')];
     state.rows = [rowOf(buildAt('gfs'))];
     await runs.renew();
     expect(best()).toEqual(['gfs-106']);
-    /* the list was newer than the run that came for it */
+    /* the list was newer than the run that had loaded */
     state.rows = [rowOf(buildAt('gfs', 12))];
     await runs.renew();
     expect([best(), api.latest.mock.calls.length]).toEqual([['gfs-106'], 2]);
@@ -126,7 +126,7 @@ describe('time goes by', () => {
     await runs.renew();
     expect(best()).toEqual(['gfs-112']);
   });
-  it('and a list that knows less than the last one is forgotten', async () => {
+  it('a list with fewer models than the last one is ignored', async () => {
     const { state, best, becomes, runs } = server(buildAt('icon-eu'), buildAt('gfs'));
     await becomes(['icon-eu-100']);
     const { rows } = state;
@@ -139,17 +139,17 @@ describe('time goes by', () => {
   });
 });
 
-describe('newer', () => {
+describe('comparison of runs', () => {
   const run = (hours: number, buildId: string, rolledBackFrom?: readonly string[]) => ({
     ...{ cycle: new Date(CYCLE + hours * HOUR).toISOString(), buildId },
     ...(rolledBackFrom ? { rolledBackFrom } : {})
   });
-  it('is a later cycle, a later build of the same, or one that others were taken back for', () => {
+  it('a later cycle, a later build, or a rollback is newer', () => {
     const held = run(6, 'b2');
     const others = [run(12, 'a'), run(6, 'b3'), run(0, 'b1', ['b2']), run(0, 'b9'), run(6, 'b1'), held, {}];
     expect(others.map(other => isNewer(other, held))).toEqual([true, true, true, false, false, false, false]);
   });
-  it('a list that lacks a model, or has only an older run of it, is behind', () => {
+  it('a list without a model, or with an older run of it, is older', () => {
     const list = [buildAt('icon-eu', 6), buildAt('gfs', 6)].map(build => rowOf(build));
     expect(isBehind(list, list)).toBe(false);
     expect(isBehind(list.slice(1), list)).toBe(true);

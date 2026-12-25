@@ -9,7 +9,7 @@ import { openPhone, quietly } from './phone.ts';
 quietly();
 const phone = await openPhone();
 
-/** What the list calls a key, and what the browser does. */
+/** A key in the list, and the event of the browser. */
 const NAMES: Readonly<Record<string, string>> = {
   '←': 'ArrowLeft',
   '→': 'ArrowRight',
@@ -20,7 +20,7 @@ const NAMES: Readonly<Record<string, string>> = {
   Enter: 'Enter',
   '−': '-'
 };
-/** Undo only means something once a route is drawn. */
+/** Undo needs a change to a route. */
 const LISTED = KEYS.flatMap(({ keys }) => keys).filter(key => key !== 'Ctrl Z');
 function press(key: string): KeyboardEvent {
   const event = new KeyboardEvent('keydown', {
@@ -35,7 +35,7 @@ const SIZES = [
   { w: 390, h: 844 },
   { w: 1280, h: 800 }
 ];
-it.each(SIZES)('knows every key it lists, at $w × $h', { timeout: 40_000 }, async size => {
+it.each(SIZES)('supports every listed shortcut at $w × $h', { timeout: 40_000 }, async size => {
   Object.assign(frame, size);
   const heard = vi.fn();
   const off = watch(heard);
@@ -55,7 +55,7 @@ it.each(SIZES)('knows every key it lists, at $w × $h', { timeout: 40_000 }, asy
   Object.assign(frame, SIZES[0]);
   expect(dead).toEqual([]);
 });
-it('leaves letters to a field, and Escape to nobody', async () => {
+it('leaves letters to a text field, and Escape as well', async () => {
   await phone.walk(['show:find']);
   const field = phone.root.querySelector<HTMLInputElement>('input')!;
   const typed = (key: string) => {

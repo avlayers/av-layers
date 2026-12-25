@@ -1,8 +1,8 @@
 import { xy } from '@av/pilot';
 
-/** A launch off a winch, too far out for the first view. */
+/** A launch by winch, outside of the first view. */
 export const TOW_FIELD = `here:${xy(47.9651, 11.7713).join()}`;
-/** How to get to every screen from the map. */
+/** The commands that lead from the map to every screen. */
 export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   map: [],
   words: ['words'],

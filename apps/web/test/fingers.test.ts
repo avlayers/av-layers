@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Taps, drags and second fingers. In this page every element reaches from the top left to 390 × 844. */
+/** Taps, drags and second fingers. In this page every element has a size of 390 × 844 at the top left. */
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { watch } from '../src/core/run.ts';
@@ -20,7 +20,7 @@ Element.prototype.getBoundingClientRect = function () {
 const find = (query: string): HTMLElement => root.querySelector<HTMLElement>(query)!;
 const wait = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms));
 
-it('reads the hour under a tap and under a pull, and moves the pane when it goes up', async () => {
+it('selects an hour with a tap and a horizontal drag, and moves the pane with a vertical one', async () => {
   await phone.walk(['open:elfer', 'page:why']);
   const chart = (): HTMLElement => find('[data-section=why] [data-slide^=chart]');
   finger(chart()).down(330, 200).up();
@@ -36,14 +36,14 @@ it('reads the hour under a tap and under a pull, and moves the pane when it goes
   });
   expect(rests()[0]).toBeGreaterThan(low);
 });
-it('picks a day of the unrolled week with a tap, and rolls it up again', async () => {
+it('selects a day of the week view with a tap and closes the view', async () => {
   await phone.walk(['open:elfer', 'week']);
   expect([dayOf(S.t), S.week]).toEqual([0, true]);
   finger(find('[data-slide=week]')).down(200, 300).up();
   expect([dayOf(S.t), S.week, S.page]).toEqual([3, false, 'sky']);
 });
 
-it('ends what one finger does when another comes down', async () => {
+it('ends a gesture when another finger is added', async () => {
   const heard: string[] = [];
   slider('probe-test', {
     start: ({ arg }) => heard.push(`${arg} down`),
@@ -59,7 +59,7 @@ it('ends what one finger does when another comes down', async () => {
   b!.up();
   expect(heard).toEqual(['a down', 'a 30', 'a up', 'b down', 'b tap']);
 });
-it('ignores the click after a drag, however late it comes', async () => {
+it('ignores the click after a drag, also a late one', async () => {
   await phone.walk(['open:elfer']);
   const acts: string[] = [];
   const off = watch(name => acts.push(name));
@@ -72,12 +72,12 @@ it('ignores the click after a drag, however late it comes', async () => {
   off();
   expect(acts).toEqual(['page']);
 });
-it('accepts a tap that slips by a few pixels', async () => {
+it('accepts a tap that moves by a few pixels', async () => {
   await phone.walk(['layer:climb']);
   finger(find('.key')).down(80, 700).to(86, 704).up();
   expect(S.pane).toBe('layers');
 });
-it('sets a slider to the place of a tap', async () => {
+it('sets a slider to the position of a tap', async () => {
   await phone.walk(['over:wind']);
   finger(find('[data-slide=height]')).down(20, 0).up();
   expect(S.map.height).toEqual({ kind: 'top' });
@@ -88,7 +88,7 @@ it('turns a dial with a drag that starts on one of its buttons', async () => {
   finger(find('.dial > button:last-child')).down(40, 720).to(60, 720).to(90, 720).up();
   expect(S.wing.ratio).toBeGreaterThan(ratio + 0.5);
 });
-it('stops a slider whose pane closes during the drag', async () => {
+it('ends a drag when its pane closes', async () => {
   await phone.walk(['open:elfer', 'page:why']);
   finger(find('[data-section=why] [data-slide^=chart]')).down(180, 200).to(200, 202);
   await phone.go('close');
@@ -97,7 +97,7 @@ it('stops a slider whose pane closes during the drag', async () => {
   pointer(root, 'pointerup', 220, 202);
   expect(S.t).toBe(t);
 });
-it('shows the name of a day after a long press, and does not open it', async () => {
+it('shows the name of a day after a long press without opening it', async () => {
   await phone.walk([]);
   const day = finger(find('.days > [role=tab][aria-selected=true]')).down(20, 820);
   await vi.waitFor(() => expect(document.querySelector<HTMLElement>('.tip')?.hidden).toBe(false), 2 * HOLD_MS);
@@ -116,9 +116,9 @@ it('restores the time when the system cancels the touch', async () => {
     expect(S.t, name).toBe(NOON);
   }
 });
-describe('on a big screen', () => {
+describe('in the wide layout', () => {
   const phoneSize = { ...frame };
-  it('scrolls the charts with a finger, and scrubs them at once with a mouse', async () => {
+  it('scrolls the charts by touch and changes the time with the mouse', async () => {
     Object.assign(frame, { w: 1024, h: 768 });
     await phone.walk(['open:elfer']);
     const chart = (): HTMLElement => find('.wide-side [data-slide^=chart]');
@@ -133,7 +133,7 @@ describe('on a big screen', () => {
   });
 });
 
-it('keeps the days under a finger that leaves yesterday', async () => {
+it('keeps the days in place during a drag that starts on a past day', async () => {
   await phone.walk([]);
   S.t = NOON - 24;
   await phone.settle();
@@ -147,7 +147,7 @@ it('keeps the days under a finger that leaves yesterday', async () => {
   await phone.settle();
   expect(dayOf(S.t)).toBe(0);
 });
-it('turns the grip of a glide under the finger, whatever is drawn meanwhile', async () => {
+it('moves the start height of a glide during redraws', async () => {
   await phone.walk(['open:elfer', 'glide']);
   const { startHeight } = S.glide;
   const pull = finger(find('[data-slide="glide-start"]')).down(380, 500);

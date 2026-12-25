@@ -14,7 +14,7 @@ const edge = (id: string) => readDay(EDGES[id][1]);
 const has = (d: ReturnType<typeof readDay>, kind: Kind, fact?: (f: Record<string, unknown>) => boolean) =>
   d.things.some(t => t.kind === kind && (!fact || fact(t.fact)));
 
-test('missing values stay missing: never zero, never a guess', () => {
+test('missing values stay missing', () => {
   const f = raw('annecy');
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: f.site.timeZone }).format(new Date(f.hours[8].validAt));
   const clean = readServed(f, day);
@@ -26,7 +26,7 @@ test('missing values stay missing: never zero, never a guess', () => {
   assert.ok(read(EDGES['no-cloud-data'][1][5]).missing.has('cloud'));
   assert.ok(read(EDGES['no-levels'][1][5]).missing.has('levels'));
 });
-test('each example day is read as what it was made to be', () => {
+test('each example day is read as intended', () => {
   assert.ok(has(dayOf('inversion-cap'), 'lid', f => (f.strength as number) > 0.75));
   assert.ok(!has(dayOf('blue-day'), 'heap'));
   assert.ok(has(dayOf('cumulus-streets'), 'heap', f => f.kind === 'cumulus'));
@@ -41,7 +41,7 @@ test('each example day is read as what it was made to be', () => {
   assert.ok(has(dayOf('fog-burnoff'), 'fog'));
   assert.ok(!has(dayOf('stratus-overcast'), 'lift'));
 });
-test('fog burns off before the lift starts', () => {
+test('fog clears before the lift starts', () => {
   const d = dayOf('fog-burnoff');
   const fog = d.things.find(t => t.kind === 'fog')!;
   const lift = d.things.find(t => t.kind === 'lift')!;
@@ -60,7 +60,7 @@ test('the edge cases are recognised', () => {
   assert.ok(!has(edge('outflow'), 'front'));
   assert.deepEqual(edge('empty'), { airs: [], things: [] });
 });
-test('nobody climbs through a closed layer', () => {
+test('lift ends below a closed layer', () => {
   const h = hour(13, {
     cover: { all: 1, low: 1, mid: 0, high: 0 },
     knots: [
@@ -82,7 +82,7 @@ test('three-hour steps are joined, a gap of half a day is not', () => {
   const d = readDay([hour(9), hour(10), hour(16), hour(17)]);
   assert.equal(d.things.filter(t => t.kind === 'lift').length, 2);
 });
-test('a finger reads what is drawn there', () => {
+test('a probe returns what is drawn at its position', () => {
   const a = read(hour(13));
   const p = probe(a, 1500);
   assert.ok(p.inside.includes('lift') && p.climb === 1.8 && p.wind && p.temp !== null && p.rh! > 0 && p.rh! <= 1);
@@ -91,14 +91,14 @@ test('a finger reads what is drawn there', () => {
   assert.ok(!above.inside.includes('lift'));
   assert.equal(probe(read(EDGES['no-levels'][1][5]), 3000).temp, null);
 });
-test('everything that can be drawn has a name and an explanation', () => {
+test('every topic has a name and an explanation', () => {
   for (const d of [...EXAMPLES.map(e => readDay(e.hours)), ...Object.values(EDGES).map(e => readDay(e[1]))])
     for (const t of d.things) {
       const w = WORDS[topicOf(t.kind, t.fact)];
       assert.ok(w && w.name && w.see && w.means && w.how, t.kind);
     }
 });
-test('of two inversions in one hour each keeps its own strength', () => {
+test('two inversions in one hour keep their own strengths', () => {
   /* 0.7° warmer at 1600 m than at 1500 m, and 5° warmer at 3150 m than at 3000 m */
   const air = [
     [660, 21, 9],

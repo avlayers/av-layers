@@ -17,7 +17,7 @@ export const square = ([x, y]: Pos, half: number): readonly (readonly Pos[])[] =
 ];
 export const sea = (metres: number) => ({ metres, overGround: false });
 export const ground = (metres: number) => ({ metres, overGround: true });
-/** Controlled airspace from the ground to 3,000 m, unless a test changes it. */
+/** Controlled airspace from the ground to 3,000 m, with the changes of a test. */
 export const zoneOn = (rings: AirZone['rings'], change: Partial<AirZone> = {}): AirZone => ({
   name: 'CTR',
   kind: 'ctl',

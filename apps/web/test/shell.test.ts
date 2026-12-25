@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Around the screens: where the keyboard is, what Back means, what is said, and that one broken part breaks nothing else. */
+/** Keyboard focus, the back button, messages, and parts that fail. */
 import { describe, expect, it, vi } from 'vitest';
 import { connect } from '../src/core/feed.ts';
 import { act } from '../src/core/run.ts';
@@ -16,8 +16,8 @@ function press(key: string, on: Element = document.activeElement ?? document.bod
   on.dispatchEvent(event);
   return event;
 }
-describe('the keyboard', () => {
-  it('stays on a page that covers everything, and goes back to what opened it', async () => {
+describe('the keyboard focus', () => {
+  it('stays on a full page and returns to its opener', async () => {
     await phone.walk(['open:elfer']);
     focus('[data-act="show:share"]');
     press('?');
@@ -31,21 +31,21 @@ describe('the keyboard', () => {
     expect(document.activeElement).toBe(find('[data-act="show:share"]'));
     expect(beside.map(({ inert }) => inert)).not.toContain(true);
   });
-  it('finds the field of a search in the same moment, so no letter becomes a shortcut', async () => {
+  it('is in the search field at once, so letters are not shortcuts', async () => {
     await phone.walk([]);
     press('/', document.body);
     expect(document.activeElement).toBe(find('[data-type=search]'));
     press('b');
     expect(S.pane).toBeNull();
   });
-  it('is on the head of the new pane when its button is gone', async () => {
+  it('moves to the head of the new pane if its button is gone', async () => {
     await phone.walk(['open:elfer']);
     focus('[data-act="glide"]');
     await phone.go('glide');
     expect(document.activeElement).toBe(find('.head'));
     expect(find('.head .mark, .head .title')!.getAttribute('aria-label')).toMatch(/In limits|Care|No/);
   });
-  it.each(['layers', 'board', 'show:find'])('moves into %s, and back to the button that opened it', async opens => {
+  it.each(['layers', 'board', 'show:find'])('moves into %s and returns to its opener', async opens => {
     await phone.walk([]);
     focus(`[data-act="${opens}"]`);
     await phone.go(opens);
@@ -61,7 +61,7 @@ describe('the keyboard', () => {
     focus('[data-later] button');
     expect(S.tall).toBe(true);
   });
-  it('leaves a page the keys that scroll it', async () => {
+  it('leaves scroll keys to a page', async () => {
     await phone.walk(['show:guide']);
     const { t } = S;
     const taken = ['PageDown', 'PageUp', 'ArrowDown', 'ArrowRight', ' ', 'Enter', 'g'].filter(
@@ -69,19 +69,19 @@ describe('the keyboard', () => {
     );
     expect([taken, S.t, S.map.bare]).toEqual([[], t, false]);
   });
-  it('presses a drawing that is a button', async () => {
+  it('activates a drawing with the role of a button', async () => {
     await phone.walk(['open:elfer']);
     press('Enter', find('.sky')!);
     await phone.settle();
     expect(S.page).toBe('sky');
   });
-  it('reads the letters of other keyboards by the place of the key', async () => {
+  it('uses the position of a key on other keyboard layouts', async () => {
     await phone.walk([]);
     press('п', document.body, 'KeyG');
     await phone.settle();
     expect(S.pane).toBe('glide');
   });
-  it('turns whatever slider it is on, and back', async () => {
+  it('moves any slider in both directions', async () => {
     const dead: string[] = [];
     const seen = (): string => JSON.stringify([S.t, S.map, S.wing, S.glide, S.zone, S.guide]);
     for (const name of ['map', 'glide', 'layers', 'zone', 'guide thing']) {
@@ -101,7 +101,7 @@ describe('the keyboard', () => {
   });
 });
 
-it('reaches airspace without a finger, and passes over what is folded away', async () => {
+it('reaches airspace, and skips hidden parts', async () => {
   await phone.walk(['open:seegrube']);
   expect(find('.page-names')!.inert).toBe(true);
   const zone = find('button[data-act^="zone:"]')!;
@@ -109,7 +109,7 @@ it('reaches airspace without a finger, and passes over what is folded away', asy
   await phone.settle();
   expect(S.pane).toBe('zone');
 });
-it('writes any name into a drawing and out of it', async () => {
+it('escapes names in drawings', async () => {
   await phone.walk(['open:elfer']);
   S.site = { ...S.site!, name: 'Alm <1> & "Co" > 2' };
   await phone.go('page:sky');
@@ -117,8 +117,8 @@ it('writes any name into a drawing and out of it', async () => {
   expect(says.filter(words => words.startsWith('Alm <1> & "Co" > 2')).length).toBeGreaterThan(0);
 });
 
-describe('the Back of a phone', () => {
-  it('closes one thing after another, and has nothing left when all is closed', async () => {
+describe('the back button', () => {
+  it('closes panes and pages one after another', async () => {
     await phone.walk([]);
     await eventually(() => {
       expect(history.state).toBeNull();
@@ -155,7 +155,7 @@ describe('the Back of a phone', () => {
 });
 
 describe('a message', () => {
-  it('is there in words, and takes back what it can', async () => {
+  it('has words for screen readers, and an undo button if possible', async () => {
     await phone.walk(['route', 'route-load:stubai']);
     const count = S.routes.length;
     await phone.go('route-forget:stubai');
@@ -170,7 +170,7 @@ describe('a message', () => {
   });
 });
 
-it('keeps the rest of the screen when one part breaks, and tries that part again', async () => {
+it('keeps the rest of the app if one part fails, and tries that part again', async () => {
   const complaints = vi.spyOn(console, 'error').mockImplementation(() => {});
   await phone.walk(['frame']);
   connect(

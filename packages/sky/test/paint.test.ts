@@ -18,7 +18,7 @@ const strain = (_: number, speed: number): number => speed / 7;
 const W = 380;
 const H = 280;
 const HOLE = /NaN|undefined|Infinity|null|\[object/;
-/** Looks belong to the stylesheet. */
+/** Colours are set in the stylesheet only. */
 const STYLING = /[\s"](fill|stroke|color|opacity|font-[a-z]+|stroke-[a-z]+)="(?!url)|#[0-9a-f]{6}|rgba?\(/i;
 const PAIRED = /<(\/?)(g|defs|svg|text|clipPath|linearGradient|pattern)[ >]/g;
 const sound = (svg: string, what: string) => {
@@ -38,7 +38,7 @@ const all: [string, readonly Hour[]][] = [
   ...Object.entries(EDGES).map(([id, e]): [string, readonly Hour[]] => [id, e[1]])
 ];
 
-test('every day can be painted at every size, without a hole in the numbers', () => {
+test('every day can be drawn at every size with valid numbers', () => {
   for (const [id, hours] of all) {
     const ground = hours[0]?.ground ?? 600;
     const day = readDay(hours);
@@ -76,7 +76,7 @@ test('every day can be painted at every size, without a hole in the numbers', ()
     }
   }
 });
-test('every hour can be painted as a place, a field and a sounding', () => {
+test('every hour can be drawn as a picture, a field and a sounding', () => {
   for (const [id, hours] of all)
     for (const h of hours) {
       const air = read(h);
@@ -114,7 +114,7 @@ test('every hour can be painted as a place, a field and a sounding', () => {
       if (c.thermal !== null) assert.ok(c.thermal >= 44 && c.thermal <= 330);
     }
 });
-test('rain has its width on a day whose first two hours are one forecast', () => {
+test('rain has the right width on a day with one forecast for its first two hours', () => {
   const frame = { x: (t: number) => t * 20, y: (z: number) => 270 - z / 20, from: 5, to: 21, lo: 600, hi: 4000 };
   const paint = (hours: readonly Hour[]) =>
     paintDay(readDay(hours), hill(600), { ...frame, id: 'x', floor: 270, detail: 'full', strain }).length;
@@ -125,7 +125,7 @@ test('rain has its width on a day whose first two hours are one forecast', () =>
   assert.ok(rain(day) > 0);
   assert.equal(rain([day[0], ...day]), rain(day));
 });
-test('a missing sky is hatched and never looks clear', () => {
+test('missing sky is hatched', () => {
   const day = readDay(EDGES['levels-from-noon'][1]);
   const svg = paintDay(day, hill(600), {
     id: 'x',
@@ -141,7 +141,7 @@ test('a missing sky is hatched and never looks clear', () => {
   });
   assert.match(svg, /url\(#xh\)/);
 });
-test('a live mark survives calm, missing gust and missing direction', () => {
+test('measured wind can be calm, without gusts and without a direction', () => {
   for (const r of [
     { speed: 0, gust: 0, from: null },
     { speed: 4, gust: null, from: 200 },

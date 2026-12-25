@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { openPhone, quietly } from './phone.ts';
 
 quietly();
-it('asks once for the example skies, says when they did not come, and asks again on a tap', async () => {
+it('requests the example skies once, reports a failure, and tries again on a tap', async () => {
   let asked = 0;
   const phone = await openPhone();
   const { fetch: works } = globalThis;

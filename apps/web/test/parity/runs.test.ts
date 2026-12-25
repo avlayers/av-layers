@@ -1,4 +1,4 @@
-/** Both apps agree on which run is newer, so neither goes back to one the other has left. */
+/** v1 and v2 agree on which run is newer. */
 import { expect, it } from 'vitest';
 import type { PinnedBuild } from '@av/client';
 import { isNewer } from '../../../../packages/feed/src/live/runs/newer.ts';
@@ -14,7 +14,7 @@ const RUNS = CYCLES.flatMap(cycle =>
 const buildOf = ({ cycle, buildId, rolledBackFrom }: (typeof RUNS)[number]): PinnedBuild =>
   ({ manifest: { cycle, buildId }, rolledBackFrom }) as unknown as PinnedBuild;
 
-it('has one order of runs', () => {
+it('has the same order of runs', () => {
   const pairs = RUNS.flatMap(a => RUNS.map(b => [a, b] as const));
   expect(pairs.map(([a, b]) => isNewer(a, b))).toEqual(
     pairs.map(([a, b]) => laterBuild(buildOf(a), buildOf(b)) !== null)

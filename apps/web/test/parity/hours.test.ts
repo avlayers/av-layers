@@ -1,4 +1,4 @@
-/** A link shows the same forecast frame in v1 and v2, whatever the offset of the time zone. */
+/** A link opens the same forecast frame in v1 and v2, for any offset of the time zone. */
 import { beforeEach, expect, it } from 'vitest';
 import { clockAt, waitingFeed } from '@av/feed';
 import { momentIn } from '../../../../packages/feed/src/live/frames.ts';

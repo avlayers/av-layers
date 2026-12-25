@@ -1,4 +1,4 @@
-/** The example days the old charts are tested with, 13 recorded and the rest made, as `Hour[]`. They move here when @av/windgram goes. */
+/** The example days of v1 as `Hour[]`: 13 recorded ones and constructed ones. They move here when @av/windgram is removed. */
 import { readFileSync } from 'node:fs';
 import { REAL_DAYS } from '../../windgram/src/fixtures/real.ts';
 import { SCENARIOS } from '../../windgram/src/fixtures/scenarios.ts';
@@ -13,7 +13,7 @@ interface Example {
   readonly hours: readonly Hour[];
 }
 
-/** The API also serves a storm level per hour; the made days predate it, so its published rule fills it in. */
+/** The API serves a storm level per hour. The constructed days are older, so it is added by the documented rule. */
 function made(scenario: (typeof SCENARIOS)[number]): Served {
   const day = scenarioForecast(scenario);
   return {
@@ -24,7 +24,7 @@ function made(scenario: (typeof SCENARIOS)[number]): Served {
     }))
   };
 }
-/** The served shape of one example, before it is read. */
+/** The format of an example before conversion. */
 export function raw(id: string): Served {
   const scenario = SCENARIOS.find(item => item.id === id);
   return scenario

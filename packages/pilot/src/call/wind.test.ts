@@ -6,14 +6,14 @@ import { kmh, PILOTS } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
 import { windVerdict } from './wind.ts';
 
-/** Another wind from a height on, km/h. */
+/** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
   ...hour,
   levels: hour.levels.map(level => (level.z >= z ? { ...level, ...blow(from, speed) } : level))
 });
 
-describe('wind and gusts on launch', () => {
-  it('end care at a wind nobody launches in, unless the pilot set the limit higher', () => {
+describe('wind and gusts at launch', () => {
+  it('have a fixed upper limit unless the pilot has set a higher one', () => {
     const windy = (speed: number, gust: number, wind: number, gusts: number): string =>
       say(noon({ speed, gust: kmh(gust), aloft: 20 }), {
         limits: { ...PILOTS.xc, wind: kmh(wind), gust: kmh(gusts) }
@@ -24,19 +24,19 @@ describe('wind and gusts on launch', () => {
     expect(windy(33, 40, 36, 44)).toBe('ok');
     expect(windy(33, 46, 36, 44)).toBe('no gust-far');
   });
-  it('do not know a gust that is weaker than the wind it is said to top', () => {
+  it('ignore gusts that are weaker than the wind', () => {
     expect(say(noon({ speed: 22, gust: kmh(12) }))).toBe('ok? gust-unchecked');
     expect(facts(noon({ speed: 22, gust: kmh(12) }), slope()).gust).toBeNull();
   });
-  it('do not forbid by a direction that is only guessed', () => {
+  it('have at most a care for a direction derived from the terrain', () => {
     expect(say(noon({ from: 135, speed: 14 }), { at: slope({ guessed: true }) })).toBe('care? across');
   });
-  it('may come from anywhere on a tow field', () => {
+  it('may have any direction on a tow field', () => {
     expect(say(noon({ from: 225, speed: 14 }), { at: field() })).toBe('ok');
   });
 });
 
-describe('a number is judged as it stands on the screen', () => {
+describe('a wind is compared as it is displayed', () => {
   it.each([
     ['km/h', METRIC, 25.4, 25.6],
     ['mph', IMPERIAL, 26.4, 26.7],
@@ -49,7 +49,7 @@ describe('a number is judged as it stands on the screen', () => {
     expect(Number(wind(kmh(over)))).toBeGreaterThan(Number(wind(limits.wind)));
     expect([windVerdict(limits, kmh(under)), windVerdict(limits, kmh(over))]).toEqual(['ok', 'care']);
   });
-  it('and so is a climb', () => {
+  it('a climb rate is compared as it is displayed', () => {
     const climbs = (climb: number): string =>
       say(noon({ lift: { ...noon().lift, climb } }), { limits: { ...PILOTS.xc, climb: 5 } });
     expect([climbs(5.04), climbs(5.06)]).toEqual(['ok', 'care strong']);
@@ -57,21 +57,21 @@ describe('a number is judged as it stands on the screen', () => {
 });
 
 describe('wind above launch', () => {
-  it('counts from 35 km/h, whether or not the forecast warns of it, and forbids from 50', () => {
+  it('is a care from 35 km/h and a no from 50 km/h, with and without a warning of the forecast', () => {
     expect(say(windFrom(2400, 45, 34))).toBe('ok');
     expect(say(windFrom(2400, 45, 36))).toBe('care aloft');
     expect(say(windFrom(2400, 45, 52))).toBe('no aloft');
   });
-  it('is the strongest one on the way up, not the one at one height', () => {
+  it('is the strongest one up to the top of the lift', () => {
     const jet = noon();
     const levels = jet.levels.map(level => (level.z === 2100 ? { ...level, ...blow(45, 55) } : level));
     expect(say({ ...jet, levels })).toBe('no aloft');
   });
-  it('comes over the ridge from behind where the model has its ground above the launch', () => {
+  it('from behind is reported also if the ground of the model is above the launch', () => {
     const high = windFrom(1900, 225, 40, noon({ ground: 1600 }));
     expect(say(high, { at: slope({ alt: 1000 }) })).toBe('no lee');
   });
-  it('is crossed by a tow line over the real field, where the model has its ground above it', () => {
+  it('along a tow line uses the real ground if the ground of the model is higher', () => {
     const sheared = windFrom(GROUND + 250, 225, 30, noon({ aloft: 30, aloftFrom: 225 }));
     expect(say(sheared, { at: field({ alt: GROUND }) })).toBe('care jump');
     expect(say(sheared, { at: field({ alt: GROUND - 300 }) })).toBe('care jump');

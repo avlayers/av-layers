@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const settle = () => pass(20);
-/** A load that is answered by hand. */
+/** A request that the test answers. */
 function byHand<T>() {
   const calls: { done(value: T): void; fail(error?: Error): void; readonly signal: AbortSignal }[] = [];
   const load = (signal: AbortSignal): Promise<T> =>
@@ -33,8 +33,8 @@ const unheard = async (): Promise<never> => {
   throw new NoResponse('Failed to fetch');
 };
 
-describe('questions to the outside', () => {
-  it('load once, say so, and tell everybody when the answer is there', async () => {
+describe('requests', () => {
+  it('are sent once and notify every subscriber', async () => {
     const load = vi.fn(async () => 7);
     expect(requests.ask('a', 'k', load)).toBe(LOADING);
     requests.ask('a', 'k', load);
@@ -42,14 +42,14 @@ describe('questions to the outside', () => {
     expect(requests.ask('a', 'k', load)).toEqual(ready(7));
     expect([load.mock.calls.length, told.mock.calls.length]).toEqual([1, 1]);
   });
-  it('pass a blank on with its reason, and call a broken answer failed', async () => {
+  it('return a blank with its reason, and `failed` for an invalid response', async () => {
     requests.ask('a', 'gap', async () => unserved('landings'));
     requests.ask('a', 'broken', broken);
     await settle();
     expect(requests.ask('a', 'gap', broken)).toEqual(unserved('landings'));
     expect(requests.ask('a', 'broken', broken)).toEqual(blank('failed'));
   });
-  it('wait where a finger rests: hours it raced through are never loaded', async () => {
+  it('are delayed while the time is dragged, and skipped hours are never requested', async () => {
     const load = vi.fn(async () => 1);
     for (const hour of ['10', '11', '12', '13']) {
       requests.ask('hours', hour, load, { wait: 90 });
@@ -62,14 +62,14 @@ describe('questions to the outside', () => {
       LOADING
     ]);
   });
-  it('offer a neighbour while the exact one loads', async () => {
+  it('return a neighbouring answer while the exact one is loading', async () => {
     requests.ask('field', 'run|14|a', async () => 'a');
     requests.ask('field', 'run|14|b', async () => 'b');
     await settle();
     expect(requests.like('field', 'run|14|')).toEqual({ value: 'b' });
     expect(requests.like('field', 'run|15|')).toBeNull();
   });
-  it('take turns where a kind has only so many', async () => {
+  it('are limited in number per kind', async () => {
     const { calls, load } = byHand<number>();
     for (const key of ['1', '2', '3']) requests.ask('a', key, load, { atOnce: 2 });
     await settle();
@@ -80,8 +80,8 @@ describe('questions to the outside', () => {
   });
 });
 
-describe('an answer in pieces', () => {
-  it('shows what is there while the rest comes', async () => {
+describe('an answer in parts', () => {
+  it('is shown while the rest is loading', async () => {
     let more!: () => void;
     const load = async (_signal: AbortSignal, soFar: (value: number) => void): Promise<number> => {
       soFar(1);
@@ -97,7 +97,7 @@ describe('an answer in pieces', () => {
     await settle();
     expect(requests.ask('a', 'k', load)).toEqual(ready(2));
   });
-  it('keeps what came when the rest fails, and goes on from there', async () => {
+  it('keeps the loaded parts after a failure and continues from there', async () => {
     const seen: (number | null)[] = [];
     const load = async (_: AbortSignal, soFar: (value: number) => void, before: number | null): Promise<number> => {
       seen.push(before);
@@ -115,8 +115,8 @@ describe('an answer in pieces', () => {
   });
 });
 
-describe('what failed', () => {
-  it('is asked again after a retry, and nothing else is', async () => {
+describe('failed requests', () => {
+  it('are repeated after a retry, and only those', async () => {
     const good = vi.fn(async () => 1);
     const bad = vi.fn(broken);
     requests.ask('a', 'good', good);
@@ -128,10 +128,10 @@ describe('what failed', () => {
     await settle();
     expect([good.mock.calls.length, bad.mock.calls.length]).toEqual([1, 2]);
   });
-  it('is asked again by itself while somebody looks at it, a little later each time', async () => {
+  it('are repeated automatically while they are read, with increasing pauses', async () => {
     const load = vi.fn(broken);
     const read = () => requests.ask('a', 'k', load);
-    /* the screen draws whenever an answer changed */
+    /* the screen is drawn after every change */
     requests.subscribe(read);
     read();
     const tries: number[] = [];
@@ -141,7 +141,7 @@ describe('what failed', () => {
     }
     expect(tries).toEqual([1, 2, 2, 3, 3, 4]);
   });
-  it('is left alone when nobody looks', async () => {
+  it('are not repeated if nobody reads them', async () => {
     const load = vi.fn(broken);
     requests.ask('a', 'k', load);
     await pass(120_000);
@@ -149,7 +149,7 @@ describe('what failed', () => {
   });
 });
 
-it('tells of a mistake in the program, and takes it for no loss of signal', async () => {
+it('report a programming error, which does not count as offline', async () => {
   const said = vi.spyOn(console, 'error').mockImplementation(() => {});
   const mistaken = async () => (JSON.parse('{}') as { values: number[] }).values.length;
   for (const key of ['1', '2', '3']) requests.ask('a', key, mistaken);
@@ -162,14 +162,14 @@ it('tells of a mistake in the program, and takes it for no loss of signal', asyn
   ]);
 });
 
-describe('the signal', () => {
-  it('is gone when the phone says so', async () => {
+describe('the connection', () => {
+  it('is offline if the browser says so', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     requests.ask('a', 'k', unheard);
     await settle();
     expect([requests.ask('a', 'k', unheard), requests.online]).toEqual([blank('offline'), false]);
   });
-  it('is gone when nobody hears three questions in a row, and back with the first answer', async () => {
+  it('is offline after three requests without a response, and online with the next response', async () => {
     vi.stubGlobal('navigator', { onLine: true });
     for (const key of ['1', '2', '3']) {
       expect(requests.online).toBe(true);
@@ -181,17 +181,17 @@ describe('the signal', () => {
     await settle();
     expect(requests.online).toBe(true);
   });
-  it('is not judged by another host than that of the forecast', async () => {
+  it('does not depend on other hosts than the forecast API', async () => {
     for (const key of ['1', '2', '3', '4']) requests.ask('hills', key, unheard, { aside: true });
     await settle();
     expect([requests.online, requests.ask('hills', '4', unheard, { aside: true })]).toEqual([true, blank('failed')]);
   });
-  it('is there while a server answers, however badly', async () => {
+  it('is online if the server returns errors', async () => {
     for (const key of ['1', '2', '3', '4']) requests.ask('a', key, broken);
     await settle();
     expect(requests.online).toBe(true);
   });
-  it('is known from questions that were asked elsewhere', () => {
+  it('includes the results of requests outside of the cache', () => {
     requests.report(new Error('502'));
     expect(requests.online).toBe(true);
     requests.report(new NoResponse('Failed to fetch'));
@@ -201,8 +201,8 @@ describe('the signal', () => {
   });
 });
 
-describe('the memory for answers', () => {
-  it('lets the oldest go and frees what it held', async () => {
+describe('the cache', () => {
+  it('removes the oldest answers and releases their memory', async () => {
     const drop = vi.fn();
     for (const key of ['1', '2', '3']) {
       requests.ask('a', key, async () => key, { most: 2, drop });
@@ -210,7 +210,7 @@ describe('the memory for answers', () => {
     }
     expect(drop.mock.calls).toEqual([['1']]);
   });
-  it('keeps all that is on the screen, however much that is', async () => {
+  it('keeps all visible answers', async () => {
     const load = vi.fn(async () => 1);
     const draw = () => Array.from({ length: 30 }, (_, i) => requests.ask('a', String(i), load, { most: 5 }));
     draw();
@@ -218,7 +218,7 @@ describe('the memory for answers', () => {
     expect(draw().every(({ state }) => state === 'ready')).toBe(true);
     expect(load).toHaveBeenCalledTimes(30);
   });
-  it('makes room on demand, but not on the screen', async () => {
+  it('can be cleared, except for visible answers', async () => {
     const load = async () => 1;
     requests.ask('a', 'old', load);
     await pass(2000);
@@ -230,7 +230,7 @@ describe('the memory for answers', () => {
       false
     ]);
   });
-  it('stops a load nobody waits for any more, and frees it if it still arrives', async () => {
+  it('cancels requests that nobody reads, and releases late answers', async () => {
     const drop = vi.fn();
     const { calls, load } = byHand<string>();
     requests.ask('a', 'old', load, { drop });
@@ -243,7 +243,7 @@ describe('the memory for answers', () => {
     expect(drop.mock.calls).toEqual([['late']]);
     expect(requests.ask('a', 'old', load)).toBe(LOADING);
   });
-  it('goes on with what the next draw still looks at, however long nothing was drawn', async () => {
+  it('keeps the requests of the next draw after a long pause without draws', async () => {
     const { calls, load } = byHand<string>();
     requests.ask('a', 'old', load);
     await pass(5000);
@@ -254,7 +254,7 @@ describe('the memory for answers', () => {
   });
 });
 describe('a draw', () => {
-  it('asks everything at one moment, however long it takes', async () => {
+  it('reads all answers at the same time', async () => {
     let now = 0;
     const slow = new RequestCache(() => now);
     const load = vi.fn(async () => 1);
@@ -266,17 +266,17 @@ describe('a draw', () => {
   });
 });
 
-describe('a rehearsal under a newer run', () => {
+describe('prefetching a newer run', () => {
   let run = 'old';
   const under = (ask: () => void): void => {
     run = 'new';
     ask();
     run = 'old';
   };
-  /** A question whose answer depends on the run, and that can be asked again. */
+  /** A request that depends on the run and can be repeated. */
   const read = (key: string, load: (signal: AbortSignal) => Promise<unknown>): unknown =>
     requests.ask('a', `${run} ${key}`, load, { most: 1, again: () => read(key, load) });
-  it('is over once all that is on the screen has come, and touches nothing until then', async () => {
+  it('ends when all visible answers have loaded, and changes nothing until then', async () => {
     read('seen', async () => 1);
     await pass(2000);
     const { calls, load } = byHand<string>();
@@ -290,7 +290,7 @@ describe('a rehearsal under a newer run', () => {
       isWhole = value;
     });
     await settle();
-    /* what is no longer on the screen is not asked for */
+    /* answers that are no longer visible are not requested */
     expect(calls).toHaveLength(4);
     calls[2]!.done('new');
     await pass(3000);
@@ -299,7 +299,7 @@ describe('a rehearsal under a newer run', () => {
     await settle();
     expect([isWhole, calls.length]).toEqual([true, 4]);
   });
-  it('is no good when something is missing that was there before', async () => {
+  it('fails if an answer is missing that existed before', async () => {
     let isBroken = false;
     const load = async () => (isBroken ? broken() : 1);
     read('1', load);
@@ -307,13 +307,13 @@ describe('a rehearsal under a newer run', () => {
     isBroken = true;
     expect(await requests.prefetch(under)).toBe(false);
   });
-  it('takes no harm from what was missing already', async () => {
+  it('ignores answers that were already missing', async () => {
     read('1', broken);
     read('2', async () => 2);
     await settle();
     expect(await requests.prefetch(under)).toBe(true);
   });
-  it('makes the newer answer the one that counts', async () => {
+  it('replaces the current answers', async () => {
     requests.ask('run', 'gfs', async () => 'old');
     requests.put('run', 'icon', 'new');
     await settle();

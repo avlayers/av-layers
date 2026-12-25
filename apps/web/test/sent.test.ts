@@ -13,7 +13,7 @@ quietly();
 const phone = await openPhone();
 const SENT = '?site=47.09860,11.32430&by=student&limits=15,20,15,1.2,300&sent=2026-08-12T18:00Z&t=2026-08-13T10:00Z';
 
-it("shows a sent link first, judged as it was sent, and then the map with the reader's own limits", async () => {
+it('shows a shared forecast with the limits of the sender, then the map with those of the reader', async () => {
   await phone.walk([]);
   const own = S.limits;
   follow(readLink(SENT));
@@ -29,7 +29,7 @@ it("shows a sent link first, judged as it was sent, and then the map with the re
   expect([S.full, S.pilot, S.limits, S.sent]).toEqual([null, 'local', own, null]);
 });
 
-it('sends the driver where the glide goes, and never to the launch', async () => {
+it('sends the driver to the goal of the glide', async () => {
   connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
   const drive = (): string | null | undefined => phone.root.querySelector('.driver a')?.getAttribute('href');
   await phone.walk(['open:elfer', 'show:driver']);
@@ -41,7 +41,7 @@ it('sends the driver where the glide goes, and never to the launch', async () =>
   expect(drive()).toBe(directions([x + 8, y - 8]));
   connect(phone.feed);
 });
-it("gives the reader's own limits back on every way out of a sent link", async () => {
+it('restores the limits of the reader', async () => {
   await phone.walk([]);
   const own = S.limits;
   for (const way of ['glide', 'route', 'open:kreuzjoch', 'frame', 'shut:all']) {

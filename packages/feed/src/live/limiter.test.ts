@@ -2,14 +2,14 @@ import { expect, it } from 'vitest';
 import { Limiter } from './limiter.ts';
 
 const STAY = new AbortController().signal;
-/** Takes turns, and writes down who got one, in order. */
+/** Logs the order in which loads start. */
 function queue(most: number) {
   const turns = new Limiter(most);
   const got: string[] = [];
   const backs = new Map<string, () => void>();
   return {
     got,
-    /** `seen`: when somebody last looked at what these ask for. */
+    /** `seen`: the last time these requests were read. */
     async ask(seen: number, names: readonly string[], signal = STAY): Promise<void> {
       for (const name of names)
         void turns
@@ -32,7 +32,7 @@ function queue(most: number) {
   };
 }
 
-it('lets the newest draw go first, and keeps the order inside a draw', async () => {
+it('starts the loads of the latest draw first, in their order', async () => {
   const { got, ask, back } = queue(2);
   await ask(0, ['a', 'b', 'c', 'd']);
   await ask(1000, ['x', 'y']);
@@ -41,11 +41,11 @@ it('lets the newest draw go first, and keeps the order inside a draw', async () 
   await back('b');
   await back('x');
   expect(got).toEqual(['a', 'b', 'x', 'y', 'c']);
-  /* one turn is given back once, however often somebody says so */
+  /* releasing twice has no effect */
   await back('a');
   expect(got).toHaveLength(5);
 });
-it('forgets who stopped waiting, and keeps the turn for the next one', async () => {
+it('skips cancelled loads', async () => {
   const { got, ask, back } = queue(1);
   const gone = new AbortController();
   await ask(0, ['a']);

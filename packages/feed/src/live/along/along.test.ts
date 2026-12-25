@@ -36,7 +36,7 @@ const BEST = { model: null };
 const LINE: readonly Pos[] = [xy(47.2, 11), xy(47.2, 12.3)];
 
 type Values = Readonly<Record<string, number>>;
-/** Values of a cell that differ from fine weather. */
+/** Values of cells that differ from fine weather. */
 type Weather = (place: LatLon, frame: string) => Values;
 const reason = (factor: 'climb' | 'storm-nearby', flags = 0): number =>
   starReasonCode({ status: 'valid', stars: 3, factor, flags, checks: 0 })!;
@@ -99,7 +99,7 @@ function serve({
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   return { along: (line = LINE, ms = NOON) => along(line, BEST, ms), routePack };
 }
-/** The answer once nothing is loading. */
+/** The result once everything has loaded. */
 const settled = (ask: ReturnType<typeof serve>['along'], ms = NOON) =>
   vi.waitFor(() => {
     const answer = ask(LINE, ms);
@@ -111,7 +111,7 @@ const pointAt = (lon: number): Pos => xy(47.2, lon);
 
 it('reads rain, storms, cloud and lift from the cell of every point', async () => {
   const { along } = serve({
-    /* 13:00 in Vienna is eleven hours after the cycle */
+    /* 13:00 in Vienna is eleven hours after the start of the run */
     weather: ({ lon }, frame): Values =>
       Math.abs(lon - 11.38) < 0.011 && frame === 'f11'
         ? { 'storm-level': 2, 'precip-rate': 4, 'thermal-velocity': 0 }
@@ -121,21 +121,21 @@ it('reads rain, storms, cloud and lift from the cell of every point', async () =
   expect(at(pointAt(11.38), NOON)).toMatchObject({ rain: 4, storm: 2, lift: { climb: 0 }, rough: false });
   expect(at(pointAt(11.38), NOON + HOUR)).toMatchObject({ rain: 0, storm: 0, rough: false });
   expect(at(pointAt(11.5), NOON)).toMatchObject({ rain: 0, storm: 0, risks: { storm: 0 }, rough: false });
-  /* the profile stays that of the nearest stop */
+  /* the profile is still that of the nearest stop */
   expect(at(pointAt(11.38), NOON)!.levels).toHaveLength(3);
 });
-it('loads the cells of the day in view only and marks other days as unchecked', async () => {
+it('loads the cells of the current day only and marks other days as not checked', async () => {
   const { along, routePack } = serve();
   const { at } = valueOf(await settled(along))!;
   const daysOf = () => new Set(routePack.mock.calls.map(([, , day]) => day)).size;
   expect(daysOf()).toBe(1);
   expect(at(pointAt(11.38), NOON + 24 * HOUR)!.rough).toBe(true);
-  /* a stop has its own profile, whatever the day */
+  /* a stop has its own profile on any day */
   expect(at(LINE[0]!, NOON + 24 * HOUR)!.rough).toBe(false);
   expect(valueOf(await settled(along, NOON + 24 * HOUR))!.at(pointAt(11.38), NOON + 24 * HOUR)!.rough).toBe(false);
   expect(daysOf()).toBe(2);
 });
-it('says when a pack is missing, and keeps the profiles', async () => {
+it('reports a missing pack and keeps the profiles', async () => {
   const { along } = serve({
     pack: async () => {
       throw new Error('503');
@@ -145,7 +145,7 @@ it('says when a pack is missing, and keeps the profiles', async () => {
   expect(lackOf(answer)).toEqual(blank('failed'));
   expect(valueOf(answer)!.at(pointAt(11.38), NOON)).toMatchObject({ rough: true, gust: 6 });
 });
-it('takes hazard categories from native cells only: version 1 packs resample them', async () => {
+it('uses hazard categories of native cells only, because version 1 packs resample them', async () => {
   const surfaces = [
     { kind: 'native', grid: GRID },
     { kind: 'fine', grid: GRID }
@@ -166,7 +166,7 @@ it('takes hazard categories from native cells only: version 1 packs resample the
     undefined
   ]);
 });
-it('waits for whole profiles, and needs two points', async () => {
+it('waits for complete profiles and needs two points', async () => {
   const { along } = serve({ frames: () => new Promise(() => {}) });
   along();
   await new Promise(done => {
@@ -175,7 +175,7 @@ it('waits for whole profiles, and needs two points', async () => {
   expect(along()).toBe(LOADING);
   expect(along(LINE.slice(0, 1))).toEqual(blank('outside'));
 });
-it('returns the same result until something new arrives', async () => {
+it('returns the same result until new data arrive', async () => {
   const { along } = serve();
   const answer = await settled(along);
   expect(along()).toBe(answer);

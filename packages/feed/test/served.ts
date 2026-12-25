@@ -1,4 +1,4 @@
-/** Runs and frames as the forecast API serves them, with only what the feed reads. */
+/** Runs and frames of the forecast API, with the fields that the feed reads. */
 import type { PinnedBuild, PointFrame } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { DEFAULT_PRODUCT } from '@av/contracts/models';
@@ -10,7 +10,7 @@ export const PLACE = { lat: 47.1, lon: 11.3 };
 /** Frames for the first hours of a run. */
 export const firstHours = (count: number): readonly number[] => Array.from({ length: count }, (_, i) => i + 1);
 
-/** One cell for each quarter of a degree, all around the world. */
+/** Cells of a quarter degree for the whole world. */
 const WORLD_GRID: Grid = {
   ...{ kind: 'regular-latlon', lon0: -180, lat0: 90, dx: 0.25, dy: -0.25 },
   ...{ width: 1440, height: 721, earthRadiusM: 6_371_229, wrapLongitude: true }
@@ -20,12 +20,12 @@ interface Run {
   readonly model: string;
   readonly id: string;
   readonly cycle: number;
-  /** Hours after the cycle that have a frame, and how many of them are on the map. */
+  /** Hours after the start of the run with a frame, and the number of them on the map. */
   readonly hours: readonly number[];
   readonly shown?: number;
   readonly grid?: Grid;
 }
-/** What stands for the time up to a frame, and not for its moment. */
+/** Values for the interval that a frame ends, not for its moment. */
 const INTERVALS = {
   'precip-rate': { timeSupport: 'interval-mean' },
   'wind-gust-10m': { timeSupport: 'interval-maximum' }
@@ -84,7 +84,7 @@ const LEVELS = [
   [2000, 800, 12],
   [3000, 710, 4]
 ] as const;
-/** A frame of an ordinary afternoon. */
+/** A frame of an average afternoon. */
 export const frameOf = (id: string, layers: Values = {}, change: Values = {}): PointFrame =>
   ({
     id,

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Who speaks on the bar and on the marks while something is missing. */
+/** What the time bar and the marks use while data is missing. */
 import { expect, it } from 'vitest';
 import { blank, mapReading, valueOf } from '@av/feed';
 import { bareSpot } from '@av/pilot';
@@ -22,7 +22,7 @@ const tone = (): string | undefined => root.querySelector<HTMLElement>('.head')?
 const names = (): (string | null)[] =>
   [...root.querySelectorAll('.mark-pin > span')].map(({ textContent }) => textContent);
 
-it('lets the launch in the middle speak while no server knows them all, and says which', async () => {
+it('uses and names the central launch if no server has all launches', async () => {
   await phone.walk([]);
   expect([representative(), names()]).toEqual([null, []]);
   connect(sampleFeed({ gaps: true }));
@@ -33,7 +33,7 @@ it('lets the launch in the middle speak while no server knows them all, and says
   expect(dayBars('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
   connect(feed);
 });
-it('judges a glide with nowhere to land by its launch, or by the air it starts in', async () => {
+it('assesses a glide without a landing by its launch, or by the air at its start', async () => {
   connect(sampleFeed({ gaps: true }));
   await phone.walk(['open:elfer', 'glide']);
   const bars = launchBars(S.site!, 0);
@@ -54,7 +54,7 @@ it('judges a glide with nowhere to land by its launch, or by the air it starts i
   expect(valueOf(dayBars('main', 0))!.map(({ verdict }) => verdict)).toEqual(air);
   connect(feed);
 });
-it('starts a glide from the bare map as high as one leaves the launch in its middle', async () => {
+it('starts a glide without an open launch at the height of the central one', async () => {
   const startsAt = async (opens: string): Promise<number> => {
     await phone.walk([]);
     S.still = true;
@@ -62,7 +62,7 @@ it('starts a glide from the bare map as high as one leaves the launch in its mid
     const { id, at } = S.site!;
     const [x, y] = at;
     await phone.go('close');
-    /* close, so the edge of the sample map stays out of the way */
+    /* close to the centre, so the edge of the sample map has no effect */
     Object.assign(S.map, { x, y, k: 7 });
     await phone.settle();
     await phone.go('glide');
@@ -71,7 +71,7 @@ it('starts a glide from the bare map as high as one leaves the launch in its mid
   };
   expect([await startsAt('open:seegrube'), await startsAt(TOW_FIELD)]).toEqual([10, 400]);
 });
-it('judges nothing that stands on unknown ground', async () => {
+it('does not assess places without terrain', async () => {
   const elfer = { id: '47.09860,11.32430', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243 };
   connect(
     changed(feed, {

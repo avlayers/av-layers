@@ -6,7 +6,7 @@ import { RequestCache } from '../requests.ts';
 import { createChecks } from './checks.ts';
 import type { MapFrame } from './source.ts';
 
-/** One cell for each whole degree. */
+/** One cell per degree. */
 const GRID = {
   ...{ kind: 'regular-latlon', lon0: 6, lat0: 60, dx: 1, dy: -1, width: 21, height: 21 },
   ...{ earthRadiusM: 6_371_229, wrapLongitude: false }
@@ -51,7 +51,7 @@ const served = (answer: Answer = rated) =>
 const start = (samples: ReturnType<typeof served>, leaveOut = vi.fn()) =>
   createChecks({ samples } as unknown as ApiClient, new RequestCache(), leaveOut);
 
-it('asks once for every cell it does not know, in requests the server takes', async () => {
+it('requests every unknown cell once, in batches the server accepts', async () => {
   const samples = served();
   const checks = start(samples);
   const all = [47.1, 46.8, 48.2, 49.6, 50.1].map(place);
@@ -73,14 +73,14 @@ it('asks once for every cell it does not know, in requests the server takes', as
   });
   expect(samples.mock.lastCall![1].points).toEqual([place(51)]);
 });
-/** What is known of a place once its answer is here. */
+/** The checks of a place once its answer has loaded. */
 const answered = (checks: ReturnType<typeof start>, one: MapFrame, at = place(47)) =>
   vi.waitFor(() => {
     const checked = checks(one, [at]).of(at);
     expect(checked).not.toBeUndefined();
     return checked;
   });
-it('takes storms from the frame that ends the hour, and how far one sees from the nearest', async () => {
+it('uses storms of the frame that ends the hour, and the visibility of the nearest one', async () => {
   const samples = served((lat, frame) => ({
     ...rated(lat, frame),
     visibility: cell(frame === STORMY ? 900 : 20_000),
@@ -91,14 +91,14 @@ it('takes storms from the frame that ends the hour, and how far one sees from th
   expect(checked).toMatchObject({ risks: { storm: 1 }, sight: 20_000, mid: 0.4 });
   expect(samples.mock.lastCall![1].frames).toEqual(['f1', STORMY]);
 });
-it('asks again for an hour that was let go', async () => {
+it('requests an hour again after it was removed', async () => {
   const checks = start(served());
-  /* more hours than are kept */
+  /* more hours than the cache keeps */
   for (let i = 0; i < 40; i++) await answered(checks, frame(`f${i}`));
   expect(checks(frame('f0'), [place(47)]).of(place(47))).toBeUndefined();
   expect(await answered(checks, frame('f0'))).toMatchObject({ risks: { storm: 0 } });
 });
-it('says that nobody checked where the run has no reasons, outside its grid, and without an answer', async () => {
+it('returns null without reasons in the run, outside of its grid, and without a response', async () => {
   expect(start(served())(frame('f1', { layers: ['star-rating'] }), [place(47)]).of(place(47))).toBeNull();
   expect(start(served())(frame('f1'), []).of(place(85))).toBeNull();
   const down = vi.fn(async () => {
@@ -106,7 +106,7 @@ it('says that nobody checked where the run has no reasons, outside its grid, and
   });
   expect(await answered(start(down as unknown as ReturnType<typeof served>), frame('f1'))).toBeNull();
 });
-it('tells of a place that the run leaves out', async () => {
+it('reports places that the run excludes', async () => {
   const leaveOut = vi.fn();
   const none = { status: 'outside-domain', value: null };
   const samples = served(() => ({ 'star-rating': none, 'star-rating-reason': none, 'storm-level': none }));

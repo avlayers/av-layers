@@ -4,8 +4,8 @@ import { typeScale, type TypeSize } from '@av/tokens';
 import { jump, paintNow, read, RULES, shapes, type Zone } from '../src/index.ts';
 import { hill, hour } from './make.ts';
 
-/* ---- a tow line ---- */
-test('calm ground under strong wind is a jump, steady wind is not', () => {
+/* ---- tow line ---- */
+test('reports a change in wind above calm ground, but not in steady wind', () => {
   const calm = hour(8, {
     knots: [
       [60, 12, 6, 1, 0],
@@ -22,7 +22,7 @@ test('calm ground under strong wind is a jump, steady wind is not', () => {
 });
 
 /* ---- airspace ---- */
-test('airspace shows its floor, or its ceiling when it starts at the ground', () => {
+test('airspace shows its floor, or its ceiling if it starts at the ground', () => {
   const y = (z: number) => 300 - z / 10;
   const zone = (from: number, to: number, kind: Zone['kind'] = 'ctl'): Zone[] => [{ name: 'Test', from, to, kind }];
   assert.match(shapes.airspace(zone(1500, 3000), y, 390, 600, 2600), /M0 150(\.0)?H390/, 'floor at 1500 m');
@@ -31,8 +31,8 @@ test('airspace shows its floor, or its ceiling when it starts at the ground', ()
   assert.equal(shapes.airspace(undefined, y, 390, 600, 2600), '');
 });
 
-/* ---- numbers stay inside, whatever the unit ---- */
-test('no number leaves the launch picture, in metres or feet', () => {
+/* ---- numbers ---- */
+test('all numbers are inside of the launch picture, in metres and feet', () => {
   const place = hill(600);
   for (const h of [8, 11, 13, 16])
     for (const height of [

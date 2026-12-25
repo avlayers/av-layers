@@ -1,8 +1,8 @@
-/** Small skies made by hand, for cases no example day covers. Give the few numbers that matter, the rest is an ordinary day. */
+/** Example skies for cases that no recorded day has. Each gives the values that matter; the others are those of an average day. */
 import type { Hour, Level, Place } from '../src/hour.ts';
 
 type Knot = readonly [height: number, temp: number, dew: number, u?: number, v?: number, up?: number];
-/** Levels every 150 m through a few knots, heights above the ground. */
+/** Levels every 150 m, interpolated between these points, heights above the ground. */
 function column(ground: number, knots: readonly Knot[], step = 150): Level[] {
   const out: Level[] = [];
   for (let a = knots[0][0]; a <= knots.at(-1)![0]; a += step) {
@@ -16,10 +16,10 @@ function column(ground: number, knots: readonly Knot[], step = 150): Level[] {
   }
   return out;
 }
-/** Levels at exactly these heights above the sea. What is left out is calm air. */
+/** Levels at these heights above the sea. Without a wind the air is calm. */
 export const levelsAt = (...rows: readonly Knot[]): Level[] =>
   rows.map(([z, temp, dew, u = 0, v = 0, up = 0]) => ({ z, temp, dew, u, v, up }));
-/** Air that cools by 6.5 °C a kilometre from 15 °C at 500 m, dry but for layers with their dew point `spread` degrees lower: 0 is cloud, 2 is damp. */
+/** Air that cools by 6.5 °C per km from 15 °C at 500 m, dry except for layers whose dew point is `spread` degrees lower: 0 is cloud, 2 is humid. */
 export function airWith(layers: readonly (readonly [lo: number, hi: number, spread?: number])[], top = 9000): Level[] {
   const heights = Array.from({ length: (top - 500) / 50 + 1 }, (_, i) => 500 + i * 50);
   return levelsAt(
@@ -72,7 +72,7 @@ const hours = (from: number, to: number, make: (h: number) => Hour, step = 1): H
   for (let h = from; h <= to; h += step) o.push(make(h));
   return o;
 };
-/** Columns of air that something falls through. */
+/** Columns of air with precipitation. */
 const WET: Readonly<Record<'glaze' | 'sleet' | 'snow', readonly Knot[]>> = {
   glaze: [
     [60, -2, -2.4],
@@ -98,7 +98,7 @@ const WET: Readonly<Record<'glaze' | 'sleet' | 'snow', readonly Knot[]>> = {
 const falling = (kind: keyof typeof WET, rate: number) => (h: number) =>
   hour(h, { knots: WET[kind], rain: rate, cover: { all: 1, low: 1, mid: 1, high: 0.4 }, lift: NONE });
 
-/** name → [what it is for, the hours] */
+/** name → [its purpose, its hours] */
 export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>> = {
   'freezing-rain': ['Rain that freezes on the ground under a warm layer', hours(6, 20, falling('glaze', 1.2))],
   sleet: ['Snow that does not quite melt', hours(6, 20, falling('sleet', 0.9))],
@@ -275,7 +275,7 @@ export const EDGES: Readonly<Record<string, readonly [string, readonly Hour[]]>>
   'one-hour': ['A single hour', [hour(13)]],
   empty: ['No hours at all', []]
 };
-/** A plain hill for all of them: launch 700 m above the landing. */
+/** The hill for all of them: the launch is 700 m above the landing. */
 export const hill = (ground: number, more: Partial<Place> = {}): Place => {
   const land = ground + 20;
   const launch = land + 700;

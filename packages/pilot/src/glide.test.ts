@@ -17,17 +17,17 @@ const cell = (east: number, north: number) => (MID - Math.round(north / CELL)) *
 const near = (a: number, b: number, off: number) =>
   assert.ok(Math.abs(a - b) <= off, `${a} is not within ${off} of ${b}`);
 
-test('in still air the glide is the glide of the wing', () => {
+test('has the glide ratio of the wing in still air', () => {
   near(loss(WING, 0, 0, 1, 0), 1 / 8, 1e-9);
   near(1 / loss(WING, 0, 0, 0.6, 0.8), 8, 1e-9);
 });
-test('headwind costs, tailwind gives, too much wind across stops you', () => {
+test('is shorter in a headwind, longer in a tailwind, and stops in too much crosswind', () => {
   near(1 / loss(WING, -5, 0, 1, 0), 4, 1e-9);
   near(1 / loss(WING, 5, 0, 1, 0), 12, 1e-9);
   assert.equal(loss(WING, 0, 11, 1, 0), Infinity);
   assert.equal(loss(WING, -10, 0, 1, 0), Infinity);
 });
-test('over flat ground the reach is a circle of height times glide', () => {
+test('has a circular range over flat ground', () => {
   const r = reach(FLAT, 500, WING, CALM);
   for (const [e, n] of [
     [3000, 0],
@@ -40,12 +40,12 @@ test('over flat ground the reach is a circle of height times glide', () => {
   assert.ok(r.height[cell(4500, 0)] < 0);
   near(Math.sqrt(r.area / Math.PI), 3.6, 0.3);
 });
-test('wind from the west pushes the reach to the east', () => {
+test('has a range that is shifted by the wind', () => {
   const r = reach(FLAT, 500, WING, () => [5, 0]);
   assert.ok(r.height[cell(4500, 0)] > 0);
   assert.ok(r.height[cell(-2500, 0)] < 0);
 });
-test('a ridge throws a shadow, and paths bend round its end', () => {
+test('goes around the end of a ridge', () => {
   const g = ground((e, n) => (e > 900 && e < 1200 && n < 700 ? 600 : 0));
   const r = reach(g, 500, WING, CALM);
   const behind = cell(2000, 0);
@@ -57,7 +57,7 @@ test('a ridge throws a shadow, and paths bend round its end', () => {
   assert.equal(pathTo(r, cell(5800, 5800)), null);
   assert.equal(pathTo(r, -1), null);
 });
-test('flying the path gives the height the reach promised', () => {
+test('arrives along a path at the height of the search', () => {
   const wind: WindAt = (_, __, z) => [z / 150, -1.5];
   const r = reach(FLAT, 600, WING, wind);
   const k = cell(2600, 1200);
@@ -82,7 +82,7 @@ test('flying the path gives the height the reach promised', () => {
   near(still.minutes, 4, 0.05);
   near(still.arrive, 200, 0.5);
 });
-test('whatever is in reach can be flown to, over any hills and in any wind', () => {
+test('can reach every cell in range, over any terrain and in any wind', () => {
   /* hills 500 m high and 1.9 km apart, a launch on one of them */
   const hills = (east: number, north: number) => 300 + 250 * Math.cos(east / 300) * Math.cos(north / 300);
   const wind: WindAt = (east, north, z) => [z / 200, north / 3000 - east / 4000];
@@ -100,7 +100,7 @@ test('whatever is in reach can be flown to, over any hills and in any wind', () 
   }
   assert.ok(count > 300, `${count}`);
 });
-test('too low is said in metres, with the place where you land', () => {
+test('reports the missing height and the point of contact', () => {
   const f = fly(
     [
       [0, 0],
@@ -114,7 +114,7 @@ test('too low is said in metres, with the place where you land', () => {
   assert.ok(f.arrive < -150);
   assert.ok(f.hit && f.hit.m > 2300 && f.hit.m < 2700);
 });
-/** Flat ground with one step of another height, m east of the start, and a straight glide over it to the east. */
+/** Flat ground with one step in height, m east of the start, and a straight glide over it to the east. */
 const over = (from: number, to: number, high: number, { alt = 500, goal = 3000 } = {}) =>
   fly(
     [
@@ -126,8 +126,8 @@ const over = (from: number, to: number, high: number, { alt = 500, goal = 3000 }
     east => (east > from && east < to ? high : 0),
     CALM
   );
-test('a ridge on the way is passed with half of the usual room, brushed, or hit', () => {
-  /* the wing is 302.6 m high over it */
+test('passes a ridge at half of the least height, touches it, or is blocked', () => {
+  /* the wing is 302.6 m above it */
   const at = (high: number) => over(1510, 1650, high);
   assert.deepEqual([at(277).clears, at(278).clears], [true, false]);
   assert.deepEqual([at(310).hit, at(311).hit === null], [null, false]);
@@ -135,15 +135,15 @@ test('a ridge on the way is passed with half of the usual room, brushed, or hit'
   near(low!.height, 25.6, 0.1);
   near(low!.east, 1579, 1);
 });
-test('low over the goal is where one wants to be', () => {
-  /* the last 500 m count as final glide, and the last 60 m as the landing */
+test('may be low near the goal', () => {
+  /* the last 500 m are the final glide, and the last 60 m the landing */
   assert.equal(over(2600, 2700, 170).clears, true);
   assert.equal(over(2400, 2480, 190).clears, false);
   assert.notEqual(over(2600, 2700, 200).hit, null);
   assert.equal(over(2945, 3100, 400).hit, null);
 });
-test('a launch on the map lies a little beside the real one, but not behind a hill', () => {
-  /* the ground beside the launch, and how far out it falls away */
+test('tolerates a launch slightly beside its position, but not behind a hill', () => {
+  /* the height of the ground beside the launch, and the distance at which it falls away */
   const leaving = (high: number, edge: number) => {
     const beside = (east: number): number => (east < edge ? high : -600);
     const path = [
@@ -154,12 +154,12 @@ test('a launch on the map lies a little beside the real one, but not behind a hi
   };
   assert.equal(leaving(15, 250), null);
   assert.notEqual(leaving(16, 250), null);
-  /* 420 m out it is over, and before that a line may lie 45 m too low */
+  /* 420 m from the launch the tolerance ends; before that a path may be 45 m too low */
   assert.equal(leaving(0, 410), null);
   assert.notEqual(leaving(0, 500), null);
   assert.notEqual(leaving(10, 410), null);
 });
-test('the wind along the way is an average over its length', () => {
+test('has the mean wind along the path', () => {
   const half: WindAt = east => (east > 1000 ? [4, 0] : [0, 0]);
   const flown = fly(
     [
@@ -173,10 +173,10 @@ test('the wind along the way is an average over its length', () => {
     half
   );
   near(flown.push, 2, 0.01);
-  /* the second half is flown at 14 m/s over the ground */
+  /* the second half is flown at a ground speed of 14 m/s */
   near(flown.minutes, (1000 / 10 + 1000 / 14) / 60, 0.01);
 });
-test('mountains throw their shadow away from the sun', () => {
+test('mountains cast shadows away from the sun', () => {
   const g = ground((e, n) => 1200 * Math.exp(-(e * e + n * n) / 1.2e6));
   const at = (o: Uint8Array, e: number, n: number) => o[cell(e, n)];
   for (const from of [0, 45, 90, 180, 250]) {

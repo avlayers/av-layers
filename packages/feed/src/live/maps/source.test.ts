@@ -27,7 +27,7 @@ function openDoor() {
   return ask;
 }
 
-it('makes room in a full memory with answers nobody looks at, and tries once more', async () => {
+it('removes answers that are not visible if the memory is full, and tries again', async () => {
   const ask = openDoor();
   let isFull = true;
   const free = vi.fn(() => {
@@ -46,7 +46,7 @@ it('makes room in a full memory with answers nobody looks at, and tries once mor
   await vi.advanceTimersByTimeAsync(200);
   expect([free.mock.calls.length, ask('one', load)]).toEqual([1, ready('one')]);
 });
-it('says so when all that fills the memory is on the screen', async () => {
+it('fails if only visible answers fill the memory', async () => {
   const ask = openDoor();
   const load = async (): Promise<string> => {
     throw new WindCapacityError();
@@ -55,7 +55,7 @@ it('says so when all that fills the memory is on the screen', async () => {
   await vi.advanceTimersByTimeAsync(200);
   expect(ask('noon', load)).toEqual(blank('failed'));
 });
-it('shows the view beside the one that is asked for, and says that this one is still missing', async () => {
+it('returns the answer of a neighbouring view while the exact one is loading', async () => {
   const ask = openDoor();
   const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
   const mapView = (view: Box, load: () => Promise<string>): Reading<string> => ask('noon', load, view);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The line of a route: every way it changes, and the way back. */
+/** Every change to the line of a route, and undo. */
 import { expect, it } from 'vitest';
 import type { Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
@@ -21,7 +21,7 @@ const [A, B, C]: readonly Pos[] = [
 ];
 const drawn = ['route', ...[A, B, C].map(at => `tap:${at.join()}`)];
 
-it('goes back over everything, one step at a time', async () => {
+it('undoes every change, one at a time', async () => {
   await phone.walk(drawn);
   expect(line()).toEqual([A, B, C]);
   await phone.go('route-loop', 'route-turn', 'route-bend:0');
@@ -38,7 +38,7 @@ it('goes back over everything, one step at a time', async () => {
   await phone.go('route-undo', 'route-undo', 'route-undo', 'route-undo');
   expect(line()).toEqual([]);
 });
-it('keeps no step that changes nothing', async () => {
+it('stores no step without a change', async () => {
   await phone.walk(drawn);
   await phone.go('route-loop');
   const { past } = S.route;
@@ -46,7 +46,7 @@ it('keeps no step that changes nothing', async () => {
   expect(S.route.past).toHaveLength(past.length);
   expect(line()).toEqual([A, B, C, A]);
 });
-it('takes no turnpoint more than a link can carry, and says so', async () => {
+it('limits the number of turnpoints and reports it', async () => {
   const at = (i: number): Pos => [195_800 + (i % 6) * 40, 128_700 + Math.floor(i / 6) * 40];
   const most = Array.from({ length: 30 }, (_, i) => at(i).join());
   await phone.walk([`route-set:${most.slice(0, 29).join(';')}`]);
@@ -56,7 +56,7 @@ it('takes no turnpoint more than a link can carry, and says so', async () => {
   expect(line()).toHaveLength(30);
   expect(phone.said).toMatchObject([{ icon: 'route', done: false }]);
 });
-it('takes a launch by its own place, from a finger and from the keyboard', async () => {
+it('selects a launch by its position, by touch and with the keyboard', async () => {
   await phone.walk(['open:elfer']);
   const { at } = S.site!;
   const ways = [
@@ -71,7 +71,7 @@ it('takes a launch by its own place, from a finger and from the keyboard', async
   }
 });
 
-it('follows the finger that takes a turnpoint, and is worked out again when it leaves', async () => {
+it('follows a dragged turnpoint and is calculated again at the end', async () => {
   await phone.walk(drawn);
   const { past } = S.route;
   finger(mark('turn-1')).down(100, 100).to(130, 140).to(160, 150).up();
@@ -83,7 +83,7 @@ it('follows the finger that takes a turnpoint, and is worked out again when it l
   await phone.go('route-undo');
   expect(line()).toEqual([A, B, C]);
 });
-it('is what the pencil draws, and a tap puts the pencil away', async () => {
+it('is drawn by hand, and a tap ends drawing', async () => {
   await phone.walk(['route', 'route-draw']);
   finger(map()).down(60, 200).to(90, 200).to(200, 200).to(200, 300).to(202, 400).up();
   await phone.settle();
@@ -99,7 +99,7 @@ it('is what the pencil draws, and a tap puts the pencil away', async () => {
   expect(line()).toHaveLength(3);
 });
 
-it('is drawn while a finger pulls one turnpoint over another', async () => {
+it('can be drawn while a turnpoint is dragged onto another one', async () => {
   await phone.walk(['route', `tap:${A.join()}`, `tap:${B.join()}`]);
   const [x, y] = [100, 100];
   const hand = finger(mark('turn-1')).down(x, y).to(130, 140);

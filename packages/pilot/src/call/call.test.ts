@@ -6,7 +6,7 @@ import { kmh, PILOTS } from '../limits.ts';
 import { isFlyable, longest, RANK, REASONS, warns, type Verdict } from './index.ts';
 
 describe('the call', () => {
-  it('is yes on a quiet noon', () => {
+  it('is ok on a calm day at noon', () => {
     expect(say(noon())).toBe('ok');
   });
   it.each<readonly [string, Hour]>([
@@ -36,26 +36,26 @@ describe('the call', () => {
   ])('hears what the forecast itself warns of: %s', (said, risks) => {
     expect(say(noon({ risks: { ...QUIET, ...risks } }))).toBe(said);
   });
-  it('puts the worst first: a failed check beats everything good', () => {
+  it('is the worst verdict of all checks', () => {
     expect(say(noon({ storm: 3, rain: 0.4, gust: kmh(35) }))).toBe('no storm');
   });
-  it('looks at the landing and the airspace where it knows them', () => {
+  it('includes the landing and the airspace if they are known', () => {
     const around = (change: Parameters<typeof judge>[1] & object) => say(noon(), change);
     expect(around({ around: { ...CLEAR, landing: kmh(28) } })).toBe('care landing');
     expect(around({ around: { ...CLEAR, landing: kmh(45) } })).toBe('no landing-far');
     expect(around({ around: { shut: { kind: 'ctl' } } })).toBe('care airspace');
     expect(around({ around: { shut: { kind: 'nogo' } } })).toBe('no airspace');
   });
-  it('never opens a closed launch, and does not judge one that may be', () => {
+  it('is a no for a closed launch, and unsure if that is not known', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');
     expect(say(noon(), { at: slope({ closed: null }) })).toBe('unknown unlisted');
   });
-  it('has four words at most for every reason', () => {
+  it('has at most four words for every reason', () => {
     for (const { name } of Object.values(REASONS)) expect(name.split(' ').length, name).toBeLessThanOrEqual(4);
   });
 });
 
-describe('something unknown never reads as fine', () => {
+describe('missing data', () => {
   it.each<readonly [string, Partial<Hour>]>([
     ['rain', { rain: null }],
     ['rain, whatever the storms do', { rain: null, risks: { ...QUIET, storm: 1 } }],
@@ -73,33 +73,33 @@ describe('something unknown never reads as fine', () => {
   ])('the edge is dashed and says why: %s', (reason, change) => {
     expect(say(noon(change))).toBe(`ok? ${reason}`);
   });
-  it('around the launch too', () => {
+  it('around the launch make a call unsure', () => {
     expect(say(noon(), { around: {} })).toBe('ok? air-unchecked');
     expect(say(noon(), { around: { ...CLEAR, landing: null } })).toBe('ok? landing-unchecked');
     expect(say(noon(), { at: slope({ guessed: true }) })).toBe('ok? lee-unchecked');
   });
-  it('on a tow field the wind a line has to cross', () => {
+  it('at a tow field include the wind along the line', () => {
     const { checks, soft } = judge(noon({ levels: noon().levels.slice(0, 1) }), { at: field() });
     expect(checks.find(({ id }) => id === 'shear')).toMatchObject({ verdict: 'unknown', reason: 'jump-unchecked' });
     expect(soft).toBe(true);
   });
-  it('a day with only the global model is unsure, except where it says no', () => {
+  it('with only the global model make a call unsure, unless it is a no', () => {
     expect(say(noon({ rough: true }))).toBe('ok? rough');
     expect(say(noon({ rough: true, gust: kmh(35) }))).toBe('care? gust');
     expect(say(noon({ rough: true, storm: 2 }))).toBe('no storm');
   });
 });
 
-it('is stricter for a student than for a cross-country pilot', () => {
+it('the call is stricter for a student than for a cross-country pilot', () => {
   const windy = noon({ speed: 17, gust: kmh(23) });
   expect(say(windy, { limits: PILOTS.student })).toBe('care gust');
   expect(say(windy, { limits: PILOTS.xc })).toBe('ok');
 });
-it('ends the day with the light at the place', () => {
+it('the day ends with the daylight at the place', () => {
   const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).dark;
   expect([evening(17), evening(19)]).toEqual([false, true]);
 });
-it('finds the longest run of hours, the first of two', () => {
+it('finds the longest run of hours, the first of two equal ones', () => {
   const verdicts = { o: 'ok', c: 'care', n: 'no' } as const;
   const longestOf = (letters: string, of: Verdict = 'ok') =>
     longest(
@@ -110,7 +110,7 @@ it('finds the longest run of hours, the first of two', () => {
   expect(longestOf('ooonoocoo')).toEqual([6, 8]);
   expect(longestOf('nnooco', 'unknown')).toBeNull();
 });
-it('counts the hours somebody can fly, and knows what is worse', () => {
+it('counts flyable hours and orders verdicts', () => {
   const verdicts = ['ok', 'care', 'no', 'unknown'] as const;
   expect(verdicts.filter(isFlyable)).toEqual(['ok', 'care']);
   expect(verdicts.filter(warns)).toEqual(['care', 'no']);

@@ -19,10 +19,10 @@ const contrast = (a: string, b: string): number => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-it('matches the stylesheet that is checked in', () => {
+it('matches tokens.css', () => {
   expect(readFileSync(new URL('../tokens.css', import.meta.url), 'utf8')).toBe(tokensCss());
 });
-it('keeps text at a contrast of 4.5 or more on its surfaces, in both looks', () => {
+it('has a contrast of at least 4.5 for text on its surfaces, in both looks', () => {
   const pairs: [text: ColorName, surface: ColorName][] = [
     ['ink', 'paper'],
     ['ink', 'tile'],
@@ -58,7 +58,7 @@ it('keeps text at a contrast of 4.5 or more on its surfaces, in both looks', () 
   );
   expect(weak).toEqual([]);
 });
-it('gives every step of a scale one colour, and lift darkens all the way', () => {
+it('has one colour per step of a scale, and lift colours of decreasing luminance', () => {
   for (const [name, { steps, colors }] of Object.entries(scales) as [string, Scale][]) {
     expect(colors, name).toHaveLength(steps.length);
     expect(
@@ -69,7 +69,7 @@ it('gives every step of a scale one colour, and lift darkens all the way', () =>
   const lift = scales.climb.colors.map(luminance);
   expect([...lift].sort((a, b) => b - a)).toEqual(lift);
 });
-it('draws icons without colours of their own', () => {
+it('has no colours in icons', () => {
   for (const [name, body] of Object.entries(icons))
     expect(body.replaceAll('currentColor', ''), name).not.toMatch(/#[0-9a-f]{3}|rgb|stroke="(?!none)/i);
 });

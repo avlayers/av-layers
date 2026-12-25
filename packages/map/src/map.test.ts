@@ -30,7 +30,7 @@ describe.each<[string, Size]>([
   const [right, floor] = edges(size);
   const a = right * 0.2;
   const b = floor * 0.35;
-  it('goes from the ground to the screen and back', () => {
+  it('converts from the map to the screen and back', () => {
     const view: View = { x: 196_000, y: 131_000, k: 1.7 };
     const [px, py] = toScreen(view, size, 196_050, 130_900);
     const [x, y] = toWorld(view, size, px, py);
@@ -38,13 +38,13 @@ describe.each<[string, Size]>([
     expect(toScreen(view, size, view.x, view.y)).toEqual([right / 2, floor / 2]);
     expect(zoomOf(scaleOf(9.4))).toBeCloseTo(9.4, 9);
   });
-  it('keeps the ground under the fingers while it zooms', () => {
+  it('keeps the place under the fingers during a zoom', () => {
     const view: View = { x: 196_000, y: 131_000, k: 2 };
     const before = toWorld(view, size, a, b);
     zoomAt(view, size, alps, a, b, 1.4);
     expect(toWorld(view, size, a, b)).toEqual([expect.closeTo(before[0], 6), expect.closeTo(before[1], 6)]);
   });
-  it('never leaves its range', () => {
+  it('stays within its range', () => {
     const view: View = { x: 0, y: 0, k: 0.0001 };
     clampView(view, size, alps);
     const [x0, y0, x1, y1] = viewBounds(view, size);
@@ -52,12 +52,12 @@ describe.each<[string, Size]>([
     clampView(view, { w: 3000, h: 400, below: 0 }, WHOLE_WORLD);
     expect(view.k * WORLD).toBeGreaterThanOrEqual(3000);
   });
-  it('brings the upper edge of a land that ends out from under the buttons', () => {
+  it('leaves space above the upper edge of the land, for the buttons', () => {
     const view: View = { x: 196_000, y: 0, k: 1.7 };
     clampView(view, size, { ...alps, over: 110 });
     expect(toScreen(view, size, 196_000, 130_000)[1]).toBeCloseTo(110, 6);
   });
-  it('shows every point clear of the edges', () => {
+  it('shows all points with a margin', () => {
     const points: Pos[] = [
       [195_700, 130_800],
       [196_100, 131_300],
@@ -72,7 +72,7 @@ describe.each<[string, Size]>([
   });
 });
 
-describe('the marks of launches', () => {
+describe('marks of launches', () => {
   const wish = (id: string, x: number, y: number, more: Partial<MarkWish> = {}): MarkWish => ({
     id,
     x,
@@ -84,24 +84,24 @@ describe('the marks of launches', () => {
   });
   const place = (wishes: MarkWish[], far = false, room = new Room()) =>
     placeMarks(wishes, phone, room, { far, measure: text => text.length * 7 });
-  it('make room for the first, and shrink what is in its way', () => {
+  it('are placed in order of priority, and get smaller where there is no space', () => {
     expect(
       place([wish('a', 100, 100), wish('b', 115, 104), wish('c', 101, 101)]).map(({ id, form }) => `${id} ${form}`)
     ).toEqual(['a full']);
     expect(place([wish('a', 100, 100), wish('b', 100, 134)]).map(({ form }) => form)).toEqual(['full', 'dot']);
   });
-  it('always show the open one', () => {
+  it('always include the open launch', () => {
     expect(place([wish('a', 100, 100), wish('b', 101, 100, { open: true })]).at(-1)).toMatchObject({
       id: 'b',
       form: 'full'
     });
   });
-  it('cut a name that fits on neither side', () => {
+  it('shorten a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
     expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({ side: 'left', most: 216 });
     expect(place([wish('a', 250, 100, { name })])[0]).toEqual({ id: 'a', x: 250, y: 100, form: 'full', side: null });
   });
-  it('put the name where there is room', () => {
+  it('have the name on the side with space', () => {
     expect(place([wish('a', 370, 100)])[0]!.side).toBe('left');
     expect(
       place(
@@ -114,16 +114,16 @@ describe('the marks of launches', () => {
       )[0]!.side
     ).toBeNull();
   });
-  it('are dots from far away and stay off the pane', () => {
+  it('are dots at small scales and are not below the pane', () => {
     expect(place([wish('a', 100, 100)], true)[0]!.form).toBe('dot');
     expect(place([wish('a', 100, 572, { value: '2.4' })])[0]!.form).toBe('dot');
   });
-  it('carry the number of the layer', () => {
+  it('have the value of the layer', () => {
     expect(
       place([wish('a', 100, 100, { value: '2.4' }), wish('b', 100, 126, { value: '1.0' })]).map(({ form }) => form)
     ).toEqual(['value', 'dot']);
   });
-  it('has its name under the number', () => {
+  it('have the name below the value', () => {
     expect(
       place([
         wish('a', 100, 100, { value: '2.4' }),
@@ -132,19 +132,19 @@ describe('the marks of launches', () => {
     ).toEqual(['below', null]);
   });
   const label = { x: 100, y: 100, wide: 40 };
-  it('never lay one label on another', () => {
+  it('have labels that do not overlap', () => {
     const room = new Room();
     const side = () => placeLabel(label, phone, room);
     expect([side(), side(), side()]).toEqual(['right', 'left', null]);
   });
-  it('leave no label under a button', () => {
+  it('have no label below a button', () => {
     expect(placeLabel(label, phone, new Room([[110, 90, 200, 110]]))).toBe('left');
     expect(placeLabel({ ...label, wide: 400 }, phone, new Room())).toBeNull();
   });
 });
 
-describe('numbers of a layer', () => {
-  it('stand still while the map moves', () => {
+describe('values of a layer', () => {
+  it('stay in place while the map moves', () => {
     const seen = (dx: number) => {
       const out = new Set<string>();
       spread([dx, 0, dx + 400, 400], 1, 60, (x, y) => out.add(`${x},${y}`));
@@ -154,7 +154,7 @@ describe('numbers of a layer', () => {
     const b = seen(23);
     expect([...a].filter(one => b.has(one)).length / a.size).toBeGreaterThan(0.75);
   });
-  it('name the highest and lowest places, apart from each other', () => {
+  it('include the highest and lowest places, at a distance from each other', () => {
     const samples: Value[] = [];
     for (let x = 0; x < 100; x += 4)
       for (let y = 0; y < 100; y += 4)
@@ -180,7 +180,7 @@ describe('numbers of a layer', () => {
 
 describe('a coloured picture', () => {
   const scale = { steps: [1, 2, 3], colors: ['#102030', '#405060', '#708090'] } as never;
-  it('is empty below its first step and where nothing is known', () => {
+  it('is transparent below the first step and without data', () => {
     const grid = sampleGrid(x => (x > 200 ? null : x / 50), [0, 0, 300, 100], 1, 32);
     const { w, pixels } = paintGrid(grid, 8, { scale });
     const ink = (x: number) => {
@@ -195,14 +195,14 @@ describe('a coloured picture', () => {
       [0, 0, 0, 0]
     ]);
   });
-  it('blends into the next hour', () => {
+  it('blends with the next hour', () => {
     const grid = sampleGrid(() => 1.5, [0, 0, 64, 64], 1, 32);
     const next = { v: grid.v.map(() => 3.5), share: 1 };
     expect([...paintGrid(grid, 4, { scale, next }).pixels.slice(0, 3)]).toEqual([112, 128, 144]);
   });
 });
 
-it('knows the ground it stands on in 3D', async () => {
+it('returns heights of the terrain for the 3D view', async () => {
   const { World } = await import('./relief/world.ts');
   const middle = xy(47, 11);
   const cell = 20;

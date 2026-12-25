@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The small arrow on a day: better or worse than in the forecast before. */
+/** The arrow of a day: better or worse than in the previous run. */
 import { expect, it } from 'vitest';
 import { mapReading, type Feed, type Week } from '@av/feed';
 import { connect } from '../src/core/feed.ts';
@@ -9,7 +9,7 @@ import { changed, openPhone, quietly } from './phone.ts';
 quietly();
 const phone = await openPhone();
 type Known = ReturnType<Week['at']>;
-/** The forecast before is made from the newest one, hour by hour. `t` counts hours as the screen does. */
+/** The previous run, made from the newest one hour by hour. `t` counts hours in the clock of the app. */
 function withBefore(change: (hour: Known, t: number) => Known): Feed {
   const { feed } = phone;
   return changed(feed, {
@@ -31,14 +31,14 @@ const stormy = (hour: Known): Known => hour && { ...hour, storm: 3 };
 async function see(change: (hour: Known, t: number) => Known): Promise<ReturnType<typeof arrows>> {
   connect(withBefore(change));
   S.still = true;
-  /* other limits: a comparison that nothing has answered yet */
+  /* other limits, so the comparison has to be calculated again */
   S.limits = { ...S.limits, wind: S.limits.wind + 0.001 };
   await phone.go('open:elfer');
   for (let i = 0; i < 12; i++) await phone.settle();
   return arrows();
 }
 
-it('points up where hours were gained that both forecasts know, and only there', async () => {
+it('shows an upward trend only for hours gained that both runs have', async () => {
   const none = Array(7).fill(undefined);
   await phone.walk([]);
   expect(await see((hour, t) => (t < 24 ? stormy(hour) : hour))).toEqual(['up', ...none.slice(1)]);

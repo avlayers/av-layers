@@ -19,11 +19,11 @@ const change = async (doors: Partial<Feed>): Promise<void> => {
 };
 const sign = (): string | null => root.querySelector('.signal button')?.getAttribute('aria-label') ?? null;
 const isLoading = (): boolean => root.querySelector('.app > .loading') !== null;
-/** Only some layers of the map answer like this. */
+/** Only some layers of the map return this. */
 const layersAre = (ids: readonly string[], answer: Reading<never>): Partial<Feed> => ({
   field: (id, ...how) => (ids.includes(id) ? answer : feed.field(id, ...how))
 });
-/** The same week out of a run that is different in some way. */
+/** The week from another run. */
 const runIs = (own: Partial<Run>, rest?: Reading<never>): Partial<Feed> => ({
   week(...how) {
     const week = mapReading(feed.week(...how), ({ at, run }) => ({
@@ -46,7 +46,7 @@ describe('the status chip', () => {
     await phone.go('over:cloud');
     expect(sign()).toBe('Missing on the map: rain, airspace. Try again');
   });
-  it('shows progress on the map and in the key while a layer loads', async () => {
+  it('shows progress on the map and in the legend while a layer loads', async () => {
     await phone.walk(['layer:climb']);
     await change(layersAre(['climb'], LOADING));
     expect([isLoading(), root.querySelector('.key')?.hasAttribute('data-wait')]).toEqual([true, true]);
@@ -80,7 +80,7 @@ describe('the status chip', () => {
     expect(sign()).toBe('The forecast failed to load. Try again');
   });
 });
-it('is the same on a big screen', async () => {
+it('is the same in the wide layout', async () => {
   Object.assign(frame, { w: 1400, h: 900 });
   await phone.walk(['over:airspace']);
   await change({ airspace: () => blank('failed') });

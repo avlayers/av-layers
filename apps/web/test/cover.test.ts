@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The pane covers a part of the map. In this page the bar of time is 88 px high, and every row of a pane 60 px. */
+/** The pane covers a part of the map. In this page the time bar is 88 px high, and every row of a pane 60 px. */
 import { expect, it } from 'vitest';
 import { S } from '../src/core/state.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -19,16 +19,16 @@ Element.prototype.getBoundingClientRect = function () {
 quietly();
 const phone = await openPhone();
 const { root } = phone;
-/** Waits until the pane is where it rests. */
+/** Waits until the pane is at rest. */
 const rested = (): Promise<void> =>
   eventually(() => {
     expect(covered()[0]).toBe(Math.round(rests()[0]));
   });
 
-it('knows at the first draw what the bar of time covers', () => {
+it('knows the height of the time bar at the first draw', () => {
   expect(mapStage()!.size.below).toBe(BAR);
 });
-it('lists the same launches however high the list is pulled', async () => {
+it('lists the same launches at every height of the pane', async () => {
   await phone.walk(['list:view', 'board']);
   await rested();
   const names = (): string[] => [...root.querySelectorAll('.board-row b')].map(name => name.textContent);
@@ -41,7 +41,7 @@ it('lists the same launches however high the list is pulled', async () => {
   expect(covered()[0]).toBeGreaterThan(below + 100);
   expect(names()).toEqual(before);
 });
-it('keeps the ground still under a finger that draws a route', async () => {
+it('keeps the map in place while a route is drawn by hand', async () => {
   await phone.walk(['route', 'route-draw']);
   await rested();
   const [below] = covered();
@@ -56,7 +56,7 @@ it('keeps the ground still under a finger that draws a route', async () => {
   await rested();
   expect(covered()[0]).toBeGreaterThan(below);
 });
-it('opens the full screen at the page that was open', async () => {
+it('opens the full screen at the open page', async () => {
   const offsets = new Map(['sky', 'why', 'sound', 'models'].map((id, i) => [id, i * 700]));
   Object.defineProperties(HTMLElement.prototype, {
     offsetTop: {

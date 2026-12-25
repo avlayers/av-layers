@@ -8,7 +8,7 @@ import { S } from '../src/core/state.ts';
 import { faults } from './faults.ts';
 import { openPhone, quietly, sampleFeed } from './phone.ts';
 
-/* nothing may leave the page */
+/* links must not leave the page */
 Object.defineProperties(navigator, {
   clipboard: { value: { writeText: async () => {} } },
   share: { value: async () => {} }
@@ -27,7 +27,7 @@ afterAll(() => {
 });
 const phone = await openPhone();
 
-/** `TAPS=400 ROUNDS=12` for a long hunt, `SEED=7` for another path. */
+/** `TAPS=400 ROUNDS=12` for a longer run, `SEED=7` for another sequence. */
 const { TAPS = '60', ROUNDS = '4', SEED = '0' } = process.env;
 const TAP_COUNT = Number(TAPS);
 const LOOK_EVERY = 5;
@@ -44,7 +44,7 @@ const SETTINGS: readonly Setting[] = [
   { w: 390, h: 700, feed: { gaps: true, net: 'late' } },
   { w: 1920, h: 1000, feed: { gaps: true } }
 ];
-/** Numbers from 0 to 1 that look random and are the same in every run. */
+/** Pseudo-random numbers from 0 to 1. */
 function dice(seed: number): () => number {
   let state = seed;
   return () => {
@@ -52,7 +52,7 @@ function dice(seed: number): () => number {
     return state / 2 ** 32;
   };
 }
-/** Any button or mark on the page that is open, now and then the ground of the map, or a pane pulled down. */
+/** A random button or mark, sometimes a place on the map, or a drag on the pane. */
 function nextTap(roll: () => number): string {
   const page = phone.root.querySelector('.page') ?? phone.root;
   const buttons = [...page.querySelectorAll<HTMLElement>('[data-act],[data-mark]:not([data-mark=""])')];

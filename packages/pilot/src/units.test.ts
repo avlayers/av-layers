@@ -3,15 +3,15 @@ import { formatter, IMPERIAL, METRIC, signed } from './units.ts';
 
 const metric = formatter(METRIC);
 const imperial = formatter(IMPERIAL);
-describe('numbers as the pilot reads them', () => {
-  it('rounds heights to what a forecast can know', () => {
+describe('numbers in the units of the pilot', () => {
+  it('round heights to the precision of a forecast', () => {
     expect([metric.height(1783), metric.height(12), imperial.height(1783)]).toEqual(['1,780', '10', '5,850']);
     expect([metric.altitude(2134), metric.rise(212), metric.exact(1783.4)]).toEqual(['2,130 m', '210 m', '1,783 m']);
   });
-  it('has a sign for a ceiling that is none', () => {
+  it('have a symbol for an unlimited ceiling', () => {
     expect([metric.height(Infinity), imperial.altitude(Infinity)]).toEqual(['∞', '∞ ft']);
   });
-  it('knows every unit of wind and climb', () => {
+  it('support every unit of wind and climb rate', () => {
     expect([
       metric.wind(7),
       imperial.wind(7),
@@ -24,10 +24,10 @@ describe('numbers as the pilot reads them', () => {
       formatter({ ...METRIC, climb: 'kt' }).climb(2.44)
     ]).toEqual(['2.4 m/s', '480 ft/min', '4.7']);
   });
-  it('calls next to no wind calm', () => {
+  it('show very light wind as calm', () => {
     expect([metric.windFrom(0.3, 90), metric.windFrom(5, 88)]).toEqual(['Calm', 'E 18 km/h']);
   });
-  it('writes the time of day over midnight', () => {
+  it('write the time of day across midnight', () => {
     expect([metric.clock(14.5), metric.clock(38), metric.clock(-1.25), metric.clock(23.999)]).toEqual([
       '14:30',
       '14:00',
@@ -35,7 +35,7 @@ describe('numbers as the pilot reads them', () => {
       '00:00'
     ]);
   });
-  it('writes distances and durations short', () => {
+  it('write distances and durations in a short form', () => {
     expect([metric.distance(420), metric.distance(4230), metric.distance(42_300), imperial.distance(4230)]).toEqual([
       '420 m',
       '4.2 km',
@@ -44,7 +44,7 @@ describe('numbers as the pilot reads them', () => {
     ]);
     expect([metric.duration(42), metric.duration(125)]).toEqual(['42 min', '2 h 05']);
   });
-  it('writes temperatures in both scales, and changes with their sign', () => {
+  it('write temperatures in both scales, and differences with their sign', () => {
     expect([metric.temp(-3.6), metric.degrees(21.4), imperial.temp(0), imperial.degrees(-40)]).toEqual([
       '-4°C',
       '21°',
@@ -54,21 +54,21 @@ describe('numbers as the pilot reads them', () => {
     expect([metric.warmer(1.25), metric.warmer(4.4), imperial.warmer(1)]).toEqual(['+1.3°', '+4°', '+1.8°']);
     expect([signed(120, metric.up), signed(-120, metric.up), signed(0, metric.up)]).toEqual(['+120', '−120', '+0']);
   });
-  it('writes how far one sees, the farther the rounder', () => {
+  it('round long visibilities more', () => {
     expect([800, 7400, 38_000].map(metric.sight)).toEqual(['0.8', '7', '40']);
     expect(imperial.sight(38_000)).toBe('25');
   });
-  it('measures land in its own square', () => {
+  it('have areas in square kilometres or square miles', () => {
     expect([metric.area(1234.4), imperial.area(1234.4)]).toEqual(['1,234 km²', '477 mi²']);
   });
-  it('turns a dial by round numbers of its own', () => {
+  it('have round steps for dials', () => {
     const knots = formatter({ ...METRIC, wind: 'kt', climb: 'kt' });
     expect([metric.wind(5 * metric.turns.wind), knots.wind(5 * knots.turns.wind)]).toEqual(['5', '5']);
     expect([metric, imperial, knots].map(({ climb, turns }) => climb(3 * turns.climb))).toEqual(['0.3', '60', '0.6']);
     expect([metric.up(3 * metric.turns.height), imperial.up(3 * imperial.turns.height)]).toEqual(['150', '300']);
     expect(formatter({ ...METRIC, wind: 'm/s' }).turns.wind).toBe(0.5);
   });
-  it('puts ticks at round heights', () => {
+  it('have ticks at round heights', () => {
     expect(metric.ticks(900, 3100)).toEqual([1000, 2000, 3000]);
     expect(imperial.ticks(900, 3100)).toHaveLength(3);
   });

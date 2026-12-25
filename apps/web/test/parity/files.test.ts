@@ -1,4 +1,4 @@
-/** Routes, airspace limits and the phone's memory mean the same in v1 and in v2. */
+/** Routes, limits of airspace and the storage are the same in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   decodeLine,
@@ -58,7 +58,7 @@ describe('a route', () => {
     ])
       expect([decodeLine(bad), decodeRoute(bad)], bad).toEqual([null, null]);
   });
-  it('makes the same files, codes and links', () => {
+  it('has the same files, codes and links', () => {
     const now = waypoints(NAMED.map((place, i) => ({ ...place, alt: Number.isNaN(HEIGHTS[i]!) ? null : HEIGHTS[i]! })));
     const then = before(NAMED, HEIGHTS);
     expect(now.map(({ name, alt }) => [name, alt])).toEqual(then.map(({ name, altM }) => [name, altM]));
@@ -70,7 +70,7 @@ describe('a route', () => {
     expect([xctrackCode(now), xctrackQrText(then)]).toEqual([null, null]);
   });
 });
-it('puts a ceiling at the same height', () => {
+it('has ceilings at the same height', () => {
   const limits: AirspaceLimit[] = [
     { u: 'UNL' },
     { v: 95, u: 'FL', d: 'STD' },
@@ -84,7 +84,7 @@ it('puts a ceiling at the same height', () => {
     expect(metres + (overGround ? 1200 : 0), limitKey(limit)).toBeCloseTo(ceilingHighM(limit, 1200), 6);
   }
 });
-it('starts a first visit over the same area', () => {
+it('a first visit starts in the same area', () => {
   const zones = [
     ...Intl.supportedValuesOf('timeZone'),
     'Asia/Calcutta',
@@ -99,7 +99,7 @@ it('starts a first visit over the same area', () => {
     expect(homeOf(zone), zone).toEqual(area && { lat: area.lat, lon: area.lon });
   }
 });
-describe('the phone', () => {
+describe('stored data', () => {
   const own = new Map<string, string>();
   const store = {
     getItem: (key: string) => own.get(key) ?? null,
@@ -115,7 +115,7 @@ describe('the phone', () => {
     own.clear();
     reset();
   });
-  it('has the same places', () => {
+  it('have the same places', () => {
     const v1 = createSavedPlaces(store);
     v1.toggle({ name: 'Elfer', lat: 47.0986, lon: 11.3243 });
     v1.toggle({ name: '', lat: 47.05, lon: 11.3, own: true, wind: 21 });
@@ -128,7 +128,7 @@ describe('the phone', () => {
     save(store);
     expect(createSavedPlaces(store).list.peek()).toEqual(list);
   });
-  it('has the same view, units and route', () => {
+  it('have the same view, units and route', () => {
     restore(store, HOME);
     S.units = IMPERIAL;
     Object.assign(S.map, { x: xy(47.1, 11.3)[0], y: xy(47.1, 11.3)[1], k: 1.5 });

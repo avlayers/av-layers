@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** A big screen: every page of a launch has its place, and a pin gets its name there too. */
+/** The wide layout: the pages of a launch, and naming a place. */
 import { expect, it } from 'vitest';
 import { act } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
@@ -15,7 +15,7 @@ const { root } = phone;
 
 const pages = () => [...root.querySelectorAll<HTMLElement>('[data-section]')].map(({ dataset }) => dataset['section']!);
 
-it.each([1280, 1920])('has every page of a launch once, %i px wide', async w => {
+it.each([1280, 1920])('has every page of a launch once, at a width of %i px', async w => {
   Object.assign(frame, { w });
   await phone.walk(['open:elfer', 'big']);
   expect(pages().toSorted()).toEqual(
@@ -26,7 +26,7 @@ it.each([1280, 1920])('has every page of a launch once, %i px wide', async w => 
   expect(faults(root)).toEqual([]);
   Object.assign(frame, { w: 1280 });
 });
-it('shows the page that is asked for above the day: by a link, or a tap on a wind station', async () => {
+it('shows the requested page above the day, from a link or a wind station', async () => {
   await phone.walk(['open:elfer', 'page:sound']);
   expect(pages()).toEqual(['sound', 'sky', 'why', 'models']);
   await phone.go('station:holfuy:1495');
@@ -34,11 +34,11 @@ it('shows the page that is asked for above the day: by a link, or a tap on a win
   await phone.go('back');
   expect(pages()).toEqual(['sky', 'why', 'models']);
 });
-it('says which place it is still looking for', async () => {
+it('names the place that is loading', async () => {
   await phone.walk(['here:196000,131000']);
   expect(root.querySelector('.wide-side h1')!.textContent).toBe('46.100°, 11.406°');
 });
-it('asks for the name of a new pin, and keeps it', async () => {
+it('asks for the name of a new place and saves it', async () => {
   await phone.walk(['here:196000,129000', 'save']);
   const field = root.querySelector<HTMLInputElement>('input[data-type=name]')!;
   field.value = 'Wiese';

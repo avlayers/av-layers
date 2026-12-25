@@ -1,4 +1,4 @@
-/** A door to the map of one hour, behind which the same air lies everywhere. For tests with fake timers. */
+/** The source of the map for one hour, with the same air at every place. For tests with fake timers. */
 import { vi } from 'vitest';
 import { WindDataCache, type ApiClient, type FieldMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
@@ -10,7 +10,7 @@ import type { Runs } from '../src/live/runs/index.ts';
 import { viewOf } from '../src/live/view.ts';
 import { ready, type Reading } from '../src/reading.ts';
 
-/** The model's grid: half a degree wide cells over the Alps. */
+/** The grid of the model: cells of half a degree over the Alps. */
 const GRID = {
   kind: 'regular-latlon',
   lon0: 6,
@@ -23,7 +23,7 @@ const GRID = {
   wrapLongitude: false
 } as const;
 const BUILD = { manifest: { surfaces: [{ kind: 'native', grid: GRID }], descriptors: { layers: {} } } };
-/** A layer that says the same everywhere, with what its spare bits say. */
+/** A layer with the same value everywhere, and its extra bits. */
 export function evenly(value: number, spare = 0): FieldMosaic {
   const { width, height } = GRID;
   return {
@@ -36,10 +36,10 @@ export function evenly(value: number, spare = 0): FieldMosaic {
 
 type Height = number | 'surface' | 'lift';
 interface Air {
-  /** The wind by its height and by what that counts from. */
+  /** The wind by height and its reference. */
   readonly wind?: (height: Height, datum: string) => Wind | null;
   readonly layers?: Readonly<Record<string, FieldMosaic>>;
-  /** What the server says when it is asked for winds. */
+  /** Response for a request of winds. */
   readonly state?: string;
   /** The moment, epoch ms. */
   readonly at?: number;
@@ -55,7 +55,7 @@ export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready',
     },
     source: { baseUrl: 'https://api.test', cache: new WindDataCache() }
   });
-  /** Counts what was taken and what was given back. */
+  /** Counts requests and releases. */
   const held = { taken: 0, back: 0 };
   const source = {
     load: async () => state,
@@ -88,7 +88,7 @@ export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready',
   };
   return { maps: own, requests, held };
 }
-/** Asks, waits, and asks again. */
+/** Reads, waits, and reads again. */
 export async function answerOf<T>(ask: () => Reading<T>): Promise<Reading<T>> {
   ask();
   await vi.advanceTimersByTimeAsync(200);

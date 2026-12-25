@@ -6,7 +6,7 @@ const at = (text: string) => {
   const place = placeIn(text);
   return place && { lat: Number(place.lat.toFixed(4)), lon: Number(place.lon.toFixed(4)) };
 };
-describe('a position in the search', () => {
+describe('coordinates in the search', () => {
   it.each([
     '47.2692, 11.4041',
     '47.2692 11.4041',
@@ -23,7 +23,7 @@ describe('a position in the search', () => {
   ])('reads %s', text => {
     expect(at(text)).toEqual(INNSBRUCK);
   });
-  it('knows south and west', () => {
+  it('support south and west', () => {
     expect(at('33.45° S, 70.65° W')).toEqual({ lat: -33.45, lon: -70.65 });
     expect(at('-33.45, -70.65')).toEqual({ lat: -33.45, lon: -70.65 });
     expect(at("33°27'S 70°39'W")).toEqual({ lat: -33.45, lon: -70.65 });

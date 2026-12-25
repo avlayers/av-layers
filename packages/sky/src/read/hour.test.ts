@@ -10,11 +10,11 @@ const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none
 
 describe('lift', () => {
   const lift = (more: Partial<Hour>) => read(hour(12, more)).lift;
-  it('goes up to its top, with a cloud on it or blue', () => {
+  it('has a top, with and without a cloud', () => {
     expect(lift({ lift: LIFT })).toEqual({ top: 2100, climb: 1.8, blue: false, torn: false });
     expect(lift({ lift: { ...LIFT, clouds: 'none' } })!.blue).toBe(true);
   });
-  it('is none when it is too weak, not known, or in a storm', () => {
+  it('is null if it is too weak, unknown, or in a storm', () => {
     const weak = [
       { ...LIFT, climb: 0.34 },
       { ...LIFT, top: null },
@@ -24,7 +24,7 @@ describe('lift', () => {
     expect([lift({ lift: LIFT, storm: 3 }), lift({ lift: LIFT, storm: 2 })?.top]).toEqual([null, 2100]);
     expect(lift({ lift: { ...LIFT, climb: 0.35 } })!.climb).toBe(0.35);
   });
-  it('ends under a layer that covers half of the sky, but not under one on the ground', () => {
+  it('ends below a layer that covers half of the sky, but not below fog', () => {
     const top = (low: number, layer: readonly [number, number]) =>
       lift({ lift: { ...LIFT, clouds: 'none' }, cover: { ...COVER, low }, levels: airWith([layer]) })!.top;
     expect([top(0.6, [1500, 1900]), top(0.49, [1500, 1900]), top(0.6, [700, 900])]).toEqual([
@@ -53,30 +53,30 @@ describe('cumulus and layers', () => {
     );
     return [heap?.kind ?? null, decks.length];
   };
-  it('are one where a broken layer lies at the height of the cumulus', () => {
+  it('are the cumulus if a broken layer is at their height', () => {
     expect(both({}, 0.7, [2150, 2400])).toEqual(['cumulus', 0]);
     expect(both({}, 0.7, [1500, 1900])).toEqual(['cumulus', 1]);
   });
-  it('are the layer where that is closed', () => {
+  it('are the layer if it is closed', () => {
     expect(both({}, 0.9, [2150, 2500])).toEqual([null, 1]);
-    /* a thin one does not swallow them, and stands beside them */
+    /* a thin layer is drawn beside them */
     expect(both({}, 0.9, [2150, 2300])).toEqual(['cumulus', 1]);
   });
-  it('are the tower where there is one', () => {
+  it('are the storm cloud if there is one', () => {
     expect(both({ cloudTop: 5200 }, 0.9, [2150, 2500])).toEqual(['tower', 0]);
   });
 });
 
-describe('what else is in the air', () => {
+describe('other parts of the air', () => {
   const veil = (cover: Partial<Hour['cover']>, levels = airWith([], 5000)) =>
     read(hour(12, { lift: NO_LIFT, cover: { all: null, low: null, mid: null, high: null, ...cover }, levels })).veil;
-  it('high cloud, as the model says it, unless the levels show it themselves', () => {
+  it('high cloud from its field, unless the levels show it', () => {
     expect([veil({ high: 0.6 }), veil({ high: 1.2 })]).toEqual([0.6, 1]);
     expect([veil({ high: 0.6 }, airWith([[7000, 7600]])), veil({ high: 0.6 }, airWith([[7000, 7600]], 7500))]).toEqual([
       0, 0.6
     ]);
   });
-  it('high cloud without a word of the model: the whole cover over dry air with little low cloud', () => {
+  it('high cloud without a field, from the total cover above dry air', () => {
     expect([veil({ all: 0.6, low: 0.2 }), veil({ all: 0.34, low: 0 })]).toEqual([0.6, 0]);
     expect([
       veil({ all: 0.6, low: 0.25 }),
@@ -84,15 +84,15 @@ describe('what else is in the air', () => {
       veil({ all: 0.6, low: 0 }, airWith([[3000, 3100, 2]], 5000))
     ]).toEqual([0, 0, 0]);
   });
-  it('haze that is the thicker the less one sees, up to 10 km', () => {
+  it('haze, denser with less visibility up to 10 km', () => {
     const haze = (sight: number | null) => read(hour(12, { sight })).haze;
     expect([haze(2500), haze(10_000), haze(40_000), haze(null)]).toEqual([0.75, 0, 0, 0]);
   });
-  it('the base of the cumulus as the forecast has it', () => {
+  it('cumulus base of the forecast', () => {
     const base = (clouds: Hour['lift']['clouds']) => read(hour(12, { lift: { ...LIFT, base: 700, clouds } })).cumulus;
     expect([base('cumulus'), base('spread'), base('none'), base(null)]).toEqual([700, 700, null, null]);
   });
-  it('lids up to 2,500 m over the mixed air', () => {
+  it('inversions up to 2,500 m above the mixed air', () => {
     const lids = (height: number, lift: Partial<Hour['lift']> = LIFT) => {
       const levels = levelsAt([800, 14, 2], [height, 0, -10], [height + 100, 3, -12]);
       return read(hour(12, { lift: { ...LIFT, ...lift }, levels })).lids.length;
@@ -102,7 +102,7 @@ describe('what else is in the air', () => {
   });
 });
 
-it('names every input that an hour does not have', () => {
+it('a list of all missing values', () => {
   const missing = (more: Partial<Hour>) => [...read(hour(12, more)).missing];
   expect(missing({})).toEqual([]);
   const cases: readonly (readonly [string, Partial<Hour>])[] = [

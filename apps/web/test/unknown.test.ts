@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Missing hours and winds of a forecast are not shown as isStill, dry or in limits. */
+/** Missing hours and winds of a forecast are not shown as calm, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import type { Hour } from '@av/sky';
@@ -36,7 +36,7 @@ describe('a forecast that ends in the middle of the day', () => {
     await phone.walk(['route', 'route-load:stubai', 'route-page:group']);
     expect(dots()).toBeGreaterThan(5);
   });
-  it('leaves climb and wind of a leg open', async () => {
+  it('has no climb rate and no wind for legs without data', async () => {
     connect(withHours(feed, endsAt(10)));
     await phone.walk(['route', 'route-load:stubai', 'route-page:legs']);
     const last = [...root.querySelectorAll('.leg')].at(-1)!;
@@ -44,7 +44,7 @@ describe('a forecast that ends in the middle of the day', () => {
   });
 });
 
-it('a glide in air without a wind is not known, wherever it starts', async () => {
+it('a glide without wind data is unknown, from any start', async () => {
   const goal = 'glide-to:195930,129440';
   const head = (): string | undefined => root.querySelector<HTMLElement>('.head')!.dataset['tone'];
   const PLANS = [
@@ -64,7 +64,7 @@ it('a glide in air without a wind is not known, wherever it starts', async () =>
 
 const QUIET = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false } as const;
 const DRY = { rain: 0, storm: 0, risks: QUIET, cover: { all: 0, low: 0, mid: 0, high: 0 }, rough: false } as const;
-/** The same dry week with some of its numbers changed, from an hour of the day on. */
+/** The same dry week with some values changed, from an hour of the day on. */
 const dryBut = (more: Partial<Hour>, from = 0) =>
   connect(withHours(feed, (hour, t) => hour && { ...hour, ...DRY, ...(t % 24 >= from ? more : {}) }));
 
@@ -74,12 +74,12 @@ describe('the page for the driver', () => {
     await phone.walk(['open:elfer', 'show:driver']);
     return root.querySelector('p.driver-note')?.textContent;
   };
-  it('promises a dry day only where every hour was checked', async () => {
+  it('reports a dry day only if every hour was checked', async () => {
     expect(await note({})).toBe('Dry all day');
     for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: true }] as const)
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
   });
-  it('tells of showers and storms close by as the launch does', async () => {
+  it('reports showers and storms nearby like the launch', async () => {
     expect(await note({ risks: { ...QUIET, showers: true } }, 17)).toBe('Dry until 17:00');
     expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 13:00. The flight may end earlier and elsewhere');
     expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 13:00/);
@@ -87,13 +87,13 @@ describe('the page for the driver', () => {
   });
 });
 
-describe('words about hours that were not checked', () => {
+describe('texts for hours that were not checked in full', () => {
   const said = async (more: Partial<Hour>): Promise<readonly [string, string]> => {
     dryBut(more);
     await phone.walk(['open:elfer']);
     return [sayDay(launchBars(S.site!, 0)), launchShot(S.site!, S.t).text];
   };
-  it('are not those about checked ones', async () => {
+  it('say so', async () => {
     const [day, picture] = await said({});
     expect([day, picture]).toEqual([
       expect.stringMatching(/^in limits \d+ to \d+$/),
@@ -104,7 +104,7 @@ describe('words about hours that were not checked', () => {
   });
 });
 
-it('a region is unsure while every flyable launch is, also with others out of limits', async () => {
+it('a region is unsure if every flyable launch is, also with others out of limits', async () => {
   await phone.walk([]);
   const flyable = valueOf(regionBars(6))!.filter(({ verdict }) => verdict === 'ok' || verdict === 'care');
   expect(flyable.length).toBeGreaterThan(5);
@@ -112,7 +112,7 @@ it('a region is unsure while every flyable launch is, also with others out of li
 });
 
 it('the checks mark the hours without data', async () => {
-  /** Marked hours of the first three rows. */
+  /** Hatched hours of the first three rows. */
   const dotted = async (more: Partial<Hour> | null): Promise<readonly number[]> => {
     connect(
       withHours(feed, (hour, t) =>

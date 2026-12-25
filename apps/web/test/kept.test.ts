@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** What the app keeps: drawings between two draws, answers of the feed, and what a pilot leaves on the phone. */
+/** Cached drawings, requests for the 3D view, and the storage of the device. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING, type Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
@@ -16,7 +16,7 @@ afterEach(() => {
   connect(feed);
 });
 
-it('never shows a kept day that was painted for something else', async () => {
+it('does not reuse the picture of a day for other data', async () => {
   await phone.walk(['open:elfer', 'page:sky']);
   const day = (h = 280): string => sky(S.site!, { zoom: 1, t: NOON, w: 390, h, pan: 0 });
   const first = day();
@@ -31,7 +31,7 @@ it('never shows a kept day that was painted for something else', async () => {
   expect(new Set([first, strict, tall, flat]).size).toBe(4);
   expect(day()).toBe(first);
 });
-it('asks for the forecast of a few places in 3D, not for one under every streak of wind', async () => {
+it('requests only a few places for the 3D view', async () => {
   const places = new Set<string>();
   const week: Feed['week'] = (place, ...how) => {
     places.add(`${place.lat.toFixed(3)},${place.lon.toFixed(3)}`);
@@ -45,7 +45,7 @@ it('asks for the forecast of a few places in 3D, not for one under every streak 
   expect([S.relief, S.map.wind]).toEqual([true, true]);
   expect(places.size).toBeLessThan(8);
 });
-describe('the phone', () => {
+describe('the storage', () => {
   const store = localStorage;
   const PLACES = 'av.places.v1';
   beforeAll(() => writeBack(root, store));
@@ -58,7 +58,7 @@ describe('the phone', () => {
       setTimeout(done, 300);
     });
 
-  it('hears what is saved here, and shows what another window has saved', async () => {
+  it('receives saved data and changes of other windows', async () => {
     await phone.go('open:elfer', 'save', 'close');
     await rest();
     expect(store.getItem(PLACES)).toContain('47.0986');
@@ -67,7 +67,7 @@ describe('the phone', () => {
     await phone.settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
   });
-  it('is empty once it is cleared, and stays so until the app starts anew', async () => {
+  it('stays empty after it was cleared, until the app is loaded again', async () => {
     const deleted: string[] = [];
     const again = vi.fn();
     vi.stubGlobal('caches', { keys: async () => ['av-shell'], delete: async (name: string) => deleted.push(name) });

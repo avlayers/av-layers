@@ -1,4 +1,4 @@
-/** Lift along the slopes reads the same on both maps, checked on the tile the batch keeps for its readers. */
+/** Ridge lift is the same on both maps, checked with the test tile of the batch. */
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { STABLE_NONE, STABLE_STRONG } from '@av/contracts/wind-data';
@@ -16,7 +16,7 @@ const bytes = new Uint8Array(readFileSync(new URL('golden.ridge', files)));
 const [before, now] = [await decodeRidgeTile(bytes, { x, y }), await readTile(bytes, x, y)];
 
 const RAMP = new Uint8Array(1024).fill(255);
-/** What v1 draws at a pixel in an even wind, m/s: what a glider climbs, 0 on clear ground, null where it hatches. */
+/** The climb rate that v1 draws at a pixel in uniform wind, m/s: 0 without lift, null where it is hatched. */
 function climbBefore(column: number, row: number, [u, v]: readonly [number, number], stable: number): number | null {
   const everywhere = (value: number) => new Float32Array(LATTICE ** 2).fill(value);
   const wind = {
@@ -41,7 +41,7 @@ const WINDS = [0, 45, 90, 135, 180, 225, 270, 315].map(degrees => {
 it('reads the same files', () => {
   expect(RELEASE).toBe(RIDGE_BUILD);
 });
-it('climbs as much on every face, as long as no hill upwind shelters it', () => {
+it('has the same climb rate at every slope that no hill upwind shelters', () => {
   let count = 0;
   for (const wind of WINDS)
     for (const [column, row] of PIXELS) {
@@ -51,7 +51,7 @@ it('climbs as much on every face, as long as no hill upwind shelters it', () => 
     }
   expect(count).toBeGreaterThan(0);
 });
-it('has no lift where v1 says that stable air holds it down', () => {
+it('has no lift where v1 has none because of stable air', () => {
   const [wind] = WINDS;
   for (const [column, row] of PIXELS) {
     const said = climbBefore(column, row, wind!, STABLE_STRONG);

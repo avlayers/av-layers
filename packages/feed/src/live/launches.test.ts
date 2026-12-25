@@ -11,14 +11,14 @@ import type { Places } from './places/index.ts';
 const BEST = { model: null };
 const VIEW: Box = [195_000, 129_000, 196_000, 130_000];
 const spotAt = (id: string, lat: number, more: Partial<Spot> = {}): Spot => slope({ id, lat, lon: 11, ...more });
-/** Two launches of one run, and one that a finer run covers. */
+/** Two launches of one run, and one in the area of a finer run. */
 const [low, high, fine] = [spotAt('low', 47.1), spotAt('high', 47.2), spotAt('fine', 46.4)];
 const runAt = ({ lat }: Standing): string => (lat < 47 ? 'arome' : 'icon-eu');
-/** The hour a run gives: its name in the place of numbers. */
+/** An hour with the name of its run, in place of values. */
 const hourOf = (run: string): Hour => ({ run }) as unknown as Hour;
 
 interface World {
-  /** What a run answers for a group of places. */
+  /** The response of a run for a group of places. */
   readonly answer?: (run: string) => Reading<(place: Standing) => Hour | null | undefined>;
   readonly frame?: (place: Standing) => Reading<{ readonly name: string }>;
 }
@@ -31,7 +31,7 @@ function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(ru
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
   reading.state === 'ready' ? Object.fromEntries(reading.value) : reading;
 
-it('reads every launch of a view from the run its own page reads, and each run once', () => {
+it('reads every launch from the run of its own forecast, and each run once', () => {
   const { launchHours, hours } = hoursOver([low, high, fine]);
   expect(byId(launchHours(VIEW, 7, BEST))).toEqual({
     low: hourOf('icon-eu'),
@@ -43,7 +43,7 @@ it('reads every launch of a view from the run its own page reads, and each run o
     [VIEW, 1, false]
   ]);
 });
-it('shows what is here while another run is on its way, and null where nobody has an hour', () => {
+it('returns loaded launches while another run is loading, and null without a forecast', () => {
   const { launchHours } = hoursOver([low, high, fine], {
     answer: run => (run === 'arome' ? LOADING : ready(({ lat }) => (lat === high.lat ? null : hourOf(run))))
   });
@@ -53,7 +53,7 @@ it('shows what is here while another run is on its way, and null where nobody ha
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
 });
-it('reads a list in squares, out of the finest tiles, and keeps its order', () => {
+it('reads a list in squares from the finest tiles, in the order of the list', () => {
   const far = spotAt('far', 47.1, { lon: 30 });
   const { hoursAt, hours } = hoursOver([], {
     answer: run => ready(({ lon }) => (lon === 30 ? undefined : hourOf(run)))

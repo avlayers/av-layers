@@ -1,4 +1,4 @@
-/** A page without pixels: pens and a graphics card that say yes to everything and show nothing. */
+/** Substitutes for canvas and WebGL that draw nothing. */
 
 const picture = (width: number, height: number) => ({
   width,
@@ -7,9 +7,9 @@ const picture = (width: number, height: number) => ({
 });
 const gradient = () => ({ addColorStop() {} });
 const nothing = (): void => {};
-/** Pixels of a letter: only that words have a width counts. */
+/** Width of a letter, px. The exact value does not matter. */
 const LETTER = 7;
-/** Draws nothing, but knows how wide words are. */
+/** Draws nothing, but measures text. */
 function pen(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const known: Record<string, unknown> = {
     canvas,
@@ -29,7 +29,7 @@ function pen(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   }) as unknown as CanvasRenderingContext2D;
 }
 
-/** Names in capitals are numbers, what is created is an object, and every other question gets a yes. */
+/** Constants are numbers, `create…` returns an object, and all other calls return true. */
 function answerOf(name: string): unknown {
   if (/^[A-Z][A-Z0-9_]+$/.test(name)) return 1;
   return name.startsWith('create') ? () => ({}) : () => true;
@@ -49,10 +49,10 @@ function card(canvas: HTMLCanvasElement): WebGLRenderingContext {
     get: (own, key) => (key in own ? own[key as string] : answerOf(String(key)))
   }) as unknown as WebGLRenderingContext;
 }
-/** Outlines are kept for hit tests only, which no test asks for. */
+/** Paths are used for hit tests only, which no test needs. */
 const outline = new Proxy(class {}, { construct: () => new Proxy({}, { get: () => nothing }) });
 
-/** Gives the page what happy-dom leaves out: canvases, animations, and a size for every element. */
+/** Adds what happy-dom lacks: canvases, animations, and a size for every element. */
 export function furnish(w: number, h: number): void {
   Object.assign(HTMLCanvasElement.prototype, {
     getContext(this: HTMLCanvasElement, kind: string) {
