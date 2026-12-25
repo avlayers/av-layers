@@ -67,6 +67,7 @@ describe('declarative workflows', () => {
     const deploy = record(workflow('deploy.yml').jobs);
     expect(deploy.verify).toMatchObject({ uses: './.github/workflows/ci.yml', with: { deploy: true } });
     expect(record(deploy.deploy).needs).toBe('verify');
+    expect(record(deploy.deploy).if).toBe("${{ !cancelled() && needs.verify.result == 'success' && github.ref == 'refs/heads/main' }}");
     // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
     expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);

@@ -29,4 +29,5 @@ of date, or if text has a contrast below 4.5:1 on its surface.
 ## Add a colour
 
 Add a row to `theme.ts` with its value for both looks and run `pnpm tokens`.
-ESLint and stylelint reject colours, sizes and fonts outside of this package.
+ESLint rejects colours in TypeScript, stylelint colours and font sizes in
+stylesheets.

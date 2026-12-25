@@ -29,6 +29,7 @@
     "typecheck:batch": "tsc -p apps/batch",
     "typecheck:preview": "tsc -p apps/preview",
     "typecheck:web": "tsc -p apps/web",
+    "typecheck:ui": "tsc -p packages/ui",
     "typecheck:api": "tsc -p apps/api",
     "typecheck:mcp": "tsc -p apps/mcp",
     "typecheck:tiles": "tsc -p apps/tiles",

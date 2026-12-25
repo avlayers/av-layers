@@ -87,6 +87,25 @@ const WEB_FOLDERS = [
 ];
 // The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
+const NO_V1_LATER = {
+  selector: 'ImportExpression[source.value=/\\bpreview\\//]',
+  message: 'v2 uses no code of v1 (docs/swap.md).'
+};
+// The packages of v2, from the lowest layer up. A package imports only from the lines above its own.
+const V2_PACKAGES = [['tokens'], ['sky'], ['pilot'], ['feed'], ['map', 'ui', 'sample']];
+const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
+const v2Packages = V2_PACKAGES.flatMap((line, i) =>
+  line.map(name => {
+    const closed = [...line.filter(other => other !== name), ...V2_PACKAGES.slice(i + 1).flat()].join('|');
+    const message = `${name} is a lower layer than this package (V2_PACKAGES in eslint.config.mjs).`;
+    const higher = closed ? [{ regex: `^@av/(${closed})(/|$)`, message }] : [];
+    return {
+      files: [`packages/${name}/src/**/*.{ts,tsx}`],
+      ignores: ['**/*.test.ts'],
+      rules: { 'no-restricted-imports': ['error', { patterns: [{ group: NOT_FROM_PACKAGES }, ...higher] }] }
+    };
+  })
+);
 const STATE_WRITES = {
   selector:
     'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:matches([arguments.0.name="S"], [arguments.0.object.name="S"])',
@@ -104,7 +123,7 @@ const webFolders = WEB_FOLDERS.flatMap((line, i) =>
       ignores: ['**/*.test.ts'],
       rules: {
         'no-restricted-imports': ['error', { patterns }],
-        'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES, ...(closed ? [later] : [])]
+        'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES, NO_V1_LATER, ...(closed ? [later] : [])]
       }
     };
   })
@@ -134,16 +153,17 @@ export default tseslint.config(
     files: ['packages/**/*.ts', 'packages/**/*.tsx'],
     ignores: ['**/*.test.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: ['**/apps/**', '**/scripts/**'] }]
+      'no-restricted-imports': ['error', { patterns: NOT_FROM_PACKAGES }]
     }
   },
+  ...v2Packages,
   {
     files: ['packages/{client,windgram}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         paths: ['@av/contracts', '@av/contracts/models', '@av/forecast', '@av/forecast/frame', '@av/forecast/refinement'],
-        patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json']
+        patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
       }]
     }
   },

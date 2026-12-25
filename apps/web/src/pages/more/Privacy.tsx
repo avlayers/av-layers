@@ -11,12 +11,13 @@ const LINES = [
   'We count page views with Cloudflare Web Analytics, without the details in the address.',
   CONTACT
 ];
+const GONE = 'Your launches, limits, routes and saved areas will be gone, in v1 too.';
 /** Deleted data cannot be restored, so a second tap at the same place keeps them. */
 function Clear() {
   const [isAsked, ask] = useState(false);
   return (
     <>
-      {isAsked && <p>Your launches, limits, routes and saved areas will be gone, in v1 too.</p>}
+      {isAsked && <p>{GONE}</p>}
       <button class="button" data-wide type="button" onClick={() => ask(!isAsked)}>
         <Icon id={isAsked ? 'undo' : 'trash'} />
         {isAsked ? 'Keep data' : 'Delete all data'}
