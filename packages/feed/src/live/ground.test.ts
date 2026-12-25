@@ -52,17 +52,22 @@ describe('ground from height tiles', () => {
     expect(valueOf(ground(around(790), 150))).toBe(relief);
     expect(fetchTile.mock.calls.length).toBe(asked);
   });
-  it('takes the open sea for sea level and a broken tile for unknown', async () => {
-    const asks = new Asks();
-    const answer = (status: number) =>
-      createGround(
-        asks,
-        (z, x, y) => `${status}/${z}/${x}/${y}`,
-        async () => new Int16Array(TILE * TILE),
-        async () => new Response(null, { status })
-      );
-    const sea = answer(404);
-    sea(around(20), 100);
+  /** Ground of which only some tiles are there, by the status of each zoom. */
+  const some = (statusOf: (z: number) => number) =>
+    createGround(
+      new Asks(),
+      (z, x, y) => `${z}/${x}/${y}`,
+      async blob => {
+        const [z, x] = (await blob.text()).split('/').map(Number);
+        return plane(z!, x!);
+      },
+      async url => {
+        const status = statusOf(Number(String(url).split('/')[0]));
+        return new Response(status === 200 ? String(url) : null, { status });
+      }
+    );
+  it('is the sea where nobody has any tile, and unknown where one is broken', async () => {
+    const sea = some(() => 404);
     await vi.waitFor(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));
     const broken = createGround(
       new Asks(),
@@ -70,8 +75,21 @@ describe('ground from height tiles', () => {
       async () => null,
       async () => new Response('x')
     );
-    broken(around(20), 100);
     await vi.waitFor(() => expect(broken(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+  });
+  it('is read from a coarser tile where nobody has the fine one, and is as smooth as that', async () => {
+    const ground = some(z => (z > 7 ? 404 : 200));
+    const relief = await vi.waitFor(() => {
+      const value = valueOf(ground(around(150), 100));
+      expect(value).not.toBeNull();
+      return value!;
+    });
+    for (let x = at[0] - 140; x < at[0] + 140; x += 13)
+      expect(Math.abs(relief.at(x, at[1])! - (1000 + x - at[0])), String(x)).toBeLessThan(3);
+    expect(valueOf(ground(around(150), 100))).toBe(relief);
+    /* a coarser tile that did not come says nothing about the sea */
+    const cut = some(z => (z > 7 ? 404 : 503));
+    await vi.waitFor(() => expect(cut(around(150), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
   });
   it('has a hole where one tile did not come, and is another relief once it is there', async () => {
     let isDown = true;

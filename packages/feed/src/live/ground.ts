@@ -1,7 +1,9 @@
 /** The shape of the land, from the same height tiles the map shades its hills with. */
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
-import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { mix } from '@av/sky/math';
+import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
+import { createOnce } from './once.ts';
 
 /** Heights in whole metres, row by row from the north, or null for a picture that is broken. */
 export type ReadHeights = (picture: Blob) => Promise<Int16Array | null>;
@@ -12,6 +14,9 @@ const MOST_TILES = 20;
 const KEPT_TILES = 48;
 const KEPT_RELIEFS = 10;
 const SEA = new Int16Array(TILE * TILE);
+/** Nobody has this tile: it is open sea, or whoever answers holds only coarser ones. */
+const NONE = new Int16Array(0);
+const QUARTERS = [{}, {}, {}, {}] as const;
 
 /** A block of tiles, its corners included. */
 interface Tiles {
@@ -39,6 +44,27 @@ export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
     };
     if (zoom <= COARSEST || (tiles.x1 - tiles.x0 + 1) * (tiles.y1 - tiles.y0 + 1) <= MOST_TILES) return tiles;
   }
+}
+
+/** A quarter of a tile as a tile of its own: `right` and `down` are 0 or 1. */
+function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
+  const half = TILE / 2;
+  const [left, top] = [right * half, down * half];
+  const rows = Array.from({ length: half }, (_, j) =>
+    tile.subarray((top + j) * TILE + left, (top + j) * TILE + left + half)
+  );
+  if (rows.every(row => row.every(height => height === 0))) return SEA;
+  const out = new Int16Array(TILE * TILE);
+  const held = (v: number): number => Math.max(0, Math.min(TILE - 1, v));
+  for (let j = 0; j < TILE; j++)
+    for (let i = 0; i < TILE; i++) {
+      const [u, v] = [held(left + i / 2 - 0.25), held(top + j / 2 - 0.25)];
+      const [column, row] = [Math.floor(u), Math.floor(v)];
+      const at = (east: number, south: number): number => tile[held(row + south) * TILE + held(column + east)]!;
+      const [above, below] = [mix(at(0, 0), at(1, 0), u - column), mix(at(0, 1), at(1, 1), u - column)];
+      out[j * TILE + i] = Math.round(mix(above, below, v - row));
+    }
+  return out;
 }
 
 /** Heights of one tile, or null while they are not here. */
@@ -79,19 +105,24 @@ export function createGround(
   read: ReadHeights,
   fetchImpl: typeof fetch
 ) {
-  const tile = (z: number, x: number, y: number): Reading<Int16Array> =>
-    asks.ask(
-      'ground',
-      `${z}/${x}/${y}`,
-      async signal => {
-        const answer = await fetchImpl(url(z, x, y), { signal });
-        /* the open sea has no tiles */
-        if (answer.status === 404 || answer.status === 204) return SEA;
-        if (!answer.ok) throw new Error(`ground ${answer.status}`);
-        return (await read(await answer.blob())) ?? blank('failed');
-      },
-      { most: KEPT_TILES }
+  const once = createOnce();
+  const load = async (z: number, x: number, y: number, signal: AbortSignal) => {
+    const answer = await fetchImpl(url(z, x, y), { signal });
+    if (answer.status === 404 || answer.status === 204) return NONE;
+    if (!answer.ok) throw new Error(`ground ${answer.status}`);
+    return (await read(await answer.blob())) ?? blank('failed');
+  };
+  /** One that nobody has is cut out of the next coarser one. */
+  const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
+    const options = { most: KEPT_TILES, aside: true };
+    const own = asks.ask('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), options);
+    if (valueOf(own) !== NONE) return own;
+    if (z <= COARSEST) return ready(SEA);
+    const [right, down] = [x & 1, y & 1];
+    return mapReading(tile(z - 1, x >> 1, y >> 1), above =>
+      above === SEA ? SEA : once(above, QUARTERS[down * 2 + right]!, () => quarterOf(above, right, down))
     );
+  };
   /* the same relief for the same tiles, so whatever was worked out on it still counts */
   const made = new Map<string, { readonly parts: readonly Part[]; readonly relief: Relief }>();
   const keep = (parts: readonly Part[], tiles: Tiles): Relief => {

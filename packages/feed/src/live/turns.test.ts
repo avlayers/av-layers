@@ -2,24 +2,25 @@ import { expect, it } from 'vitest';
 import { Turns } from './turns.ts';
 
 const STAY = new AbortController().signal;
-/** Takes turns at moments, and writes down who got one, in order. */
+/** Takes turns, and writes down who got one, in order. */
 function queue(most: number) {
-  let now = 0;
-  const turns = new Turns(most, () => now);
+  const turns = new Turns(most);
   const got: string[] = [];
   const backs = new Map<string, () => void>();
   return {
     got,
-    async ask(at: number, names: readonly string[], signal = STAY): Promise<void> {
-      now = at;
+    /** `seen`: when somebody last looked at what these ask for. */
+    async ask(seen: number, names: readonly string[], signal = STAY): Promise<void> {
       for (const name of names)
-        void turns.take(signal).then(
-          back => {
-            got.push(name);
-            backs.set(name, back);
-          },
-          () => got.push(`${name} left`)
-        );
+        void turns
+          .take(signal, () => seen)
+          .then(
+            back => {
+              got.push(name);
+              backs.set(name, back);
+            },
+            () => got.push(`${name} left`)
+          );
       await Promise.resolve();
     },
     async back(name: string): Promise<void> {

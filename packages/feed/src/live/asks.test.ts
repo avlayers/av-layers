@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, unserved } from '../reading.ts';
 import { Asks } from './asks.ts';
+import { Unheard } from './line.ts';
 
 let asks: Asks;
 let told: ReturnType<typeof vi.fn<() => void>>;
@@ -29,7 +30,7 @@ const broken = async (): Promise<never> => {
   throw new Error('500');
 };
 const unheard = async (): Promise<never> => {
-  throw new TypeError('Failed to fetch');
+  throw new Unheard('Failed to fetch');
 };
 
 describe('questions to the outside', () => {
@@ -148,6 +149,15 @@ describe('what failed', () => {
   });
 });
 
+it('tells of a mistake in the program, and takes it for no loss of signal', async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const mistaken = async () => (JSON.parse('{}') as { values: number[] }).values.length;
+  for (const key of ['1', '2', '3']) asks.ask('a', key, mistaken);
+  asks.ask('a', 'busy', broken);
+  await settle();
+  expect([asks.ask('a', '3', mistaken), asks.online, said.mock.calls.length]).toEqual([blank('failed'), true, 3]);
+});
+
 describe('the signal', () => {
   it('is gone when the phone says so', async () => {
     vi.stubGlobal('navigator', { onLine: false });
@@ -167,6 +177,11 @@ describe('the signal', () => {
     await settle();
     expect(asks.online).toBe(true);
   });
+  it('is not judged by another host than that of the forecast', async () => {
+    for (const key of ['1', '2', '3', '4']) asks.ask('hills', key, unheard, { aside: true });
+    await settle();
+    expect([asks.online, asks.ask('hills', '4', unheard, { aside: true })]).toEqual([true, blank('failed')]);
+  });
   it('is there while a server answers, however badly', async () => {
     for (const key of ['1', '2', '3', '4']) asks.ask('a', key, broken);
     await settle();
@@ -175,7 +190,7 @@ describe('the signal', () => {
   it('is known from questions that were asked elsewhere', () => {
     asks.report(new Error('502'));
     expect(asks.online).toBe(true);
-    asks.report(new TypeError('Failed to fetch'));
+    asks.report(new Unheard('Failed to fetch'));
     expect(asks.online).toBe(false);
     asks.report();
     expect(asks.online).toBe(true);
@@ -217,11 +232,33 @@ describe('the memory for answers', () => {
     asks.ask('a', 'old', load, { drop });
     await pass(2000);
     asks.ask('a', 'new', async () => 'now', { drop });
+    await settle();
     expect(calls[0]!.signal.aborted).toBe(true);
     calls[0]!.done('late');
     await settle();
     expect(drop.mock.calls).toEqual([['late']]);
     expect(asks.ask('a', 'old', load)).toBe(LOADING);
+  });
+  it('goes on with what the next draw still looks at, however long nothing was drawn', async () => {
+    const { calls, load } = byHand<string>();
+    asks.ask('a', 'old', load);
+    await pass(5000);
+    asks.ask('a', 'new', load);
+    asks.ask('a', 'old', load);
+    await settle();
+    expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false]);
+  });
+});
+describe('a draw', () => {
+  it('asks everything at one moment, however long it takes', async () => {
+    let now = 0;
+    const slow = new Asks(() => now);
+    const load = vi.fn(async () => 1);
+    slow.ask('hours', 'the list', load, { wait: 90, most: 1 });
+    now += 2000;
+    slow.ask('hours', 'the map', load, { wait: 90, most: 1 });
+    await pass(200);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -4,6 +4,7 @@
  * has looked at for a while is let go, and its load is stopped.
  */
 import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
+import { isLost } from './line.ts';
 import { Turns } from './turns.ts';
 
 /**
@@ -22,6 +23,8 @@ interface AskOptions<T> {
   readonly wait?: number;
   /** Asks the same once more: under a newer run it is another question. */
   readonly again?: () => unknown;
+  /** Asked of another host than the forecast's. When nobody hears it that says nothing about the signal. */
+  readonly aside?: boolean;
 }
 interface Entry {
   /** As the last one who asked put it. */
@@ -43,7 +46,7 @@ interface Kind {
   readonly turns: Turns | null;
 }
 
-/** What was looked at this lately is on the screen; a question this much older than the last one was passed over, ms. */
+/** What was looked at this shortly before the last look is on the screen; a question this much older than the last of its kind was passed over, ms. */
 const SHOWN_MS = 1500;
 const PASSED_MS = 60;
 /** Listeners hear of answers together, at most once a frame, ms. */
@@ -54,10 +57,9 @@ const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 /** After so many questions in a row that nobody heard there is no signal, whatever the phone says. */
 const MOST_LOST = 3;
 
-/** Nobody answered: no way to the server, or no word from it in time. */
-const isLost = (error: unknown): boolean =>
-  error instanceof TypeError ||
-  (error instanceof Error && (error.name === 'TimeoutError' || /deadline/i.test(error.message)));
+/** A mistake in the program, where an answer that went wrong is a plain error. */
+const isMistake = (error: unknown): boolean =>
+  !isLost(error) && [TypeError, RangeError, ReferenceError].some(kind => error instanceof kind);
 const pause = (ms: number): Promise<void> =>
   new Promise(done => {
     setTimeout(done, ms);
@@ -68,13 +70,20 @@ export class Asks {
   private readonly listeners = new Set<() => void>();
   private readonly clock: () => number;
   private isTelling = false;
+  /** When this draw began. All it asks counts as looked at in that moment, however long it takes. null between two draws. */
+  private draw: number | null = null;
+  /** The last look, ms. */
+  private last = -Infinity;
+  /** Kinds with a new question in this draw, and how many answers each keeps. */
+  private readonly grown = new Map<Kind, number>();
   /** Questions in a row that nobody heard. */
   private lost = 0;
   private alarm: ReturnType<typeof setTimeout> | undefined;
   /** What a rehearsal asks for right now, and everything that has to stay until it is over. */
   private noted: Set<Entry> | null = null;
   private readonly kept = new Set<Entry>();
-  constructor(clock: () => number = Date.now) {
+  /** `clock` counts ms and never goes back, whatever happens to the time of the phone. */
+  constructor(clock = (): number => performance.now()) {
     this.clock = clock;
   }
 
@@ -105,13 +114,14 @@ export class Asks {
   }
 
   ask<T>(name: string, key: string, load: Load<T>, options: AskOptions<T> = {}): Reading<T> {
+    const now = this.moment();
     const kind = this.kindOf(name, options.atOnce);
     const { entries } = kind;
     const held = entries.get(key);
-    if (!held) this.makeRoom(entries, options.most ?? MOST);
-    const now = this.clock();
+    if (!held) this.grown.set(kind, options.most ?? MOST);
     /* a rehearsal is no look: what it asks for is not on the screen */
     const seen = this.noted ? (held?.seen ?? -Infinity) : now;
+    if (!this.noted) this.last = now;
     const last = { load: load as Load<unknown>, options: options as AskOptions<unknown>, seen };
     const entry: Entry = held
       ? Object.assign(held, last)
@@ -188,11 +198,22 @@ export class Asks {
   private everything(): readonly Entry[] {
     return [...this.kinds.values()].flatMap(({ entries }) => [...entries.values()]);
   }
-  /** What the last draw looked at, as far as it can be asked again. It stays until the rehearsal is over. */
+  private moment(): number {
+    if (this.draw === null) {
+      this.draw = this.clock();
+      queueMicrotask(() => this.endDraw());
+    }
+    return this.draw;
+  }
+  /** Only now it is known what the draw still looks at. */
+  private endDraw(): void {
+    this.draw = null;
+    for (const [kind, most] of this.grown) this.makeRoom(kind.entries, most);
+    this.grown.clear();
+  }
+  /** What the last draws looked at, as far as it can be asked again. It stays until the rehearsal is over. */
   private onScreen(): readonly Entry[] {
-    const all = this.everything();
-    const last = Math.max(...all.map(({ seen }) => seen));
-    const shown = all.filter(({ seen, options }) => options.again && last - seen <= SHOWN_MS);
+    const shown = this.everything().filter(entry => entry.options.again && this.isShown(entry));
     for (const entry of shown) this.kept.add(entry);
     return shown;
   }
@@ -211,17 +232,20 @@ export class Asks {
   private kindOf(name: string, atOnce?: number): Kind {
     const held = this.kinds.get(name);
     if (held) return held;
-    const kind = { entries: new Map<string, Entry>(), turns: atOnce ? new Turns(atOnce, this.clock) : null };
+    const kind = { entries: new Map<string, Entry>(), turns: atOnce ? new Turns(atOnce) : null };
     this.kinds.set(name, kind);
     return kind;
   }
+  private isShown({ seen }: Entry): boolean {
+    return this.last - seen <= SHOWN_MS;
+  }
   private isNeeded(entry: Entry): boolean {
-    return this.kept.has(entry) || this.clock() - entry.seen <= SHOWN_MS;
+    return this.kept.has(entry) || this.isShown(entry);
   }
   /** Lets go of loads nobody waits for, and of the oldest answers. */
   private makeRoom(entries: Kind['entries'], most: number): void {
     for (const [key, entry] of [...entries])
-      if (!this.isNeeded(entry) && (entry.running || entries.size >= most)) this.letGo(entries, key);
+      if (!this.isNeeded(entry) && (entry.running || entries.size > most)) this.letGo(entries, key);
   }
   private letGo(entries: Kind['entries'], key: string): void {
     const { stop, reading, options } = entries.get(key)!;
@@ -245,7 +269,7 @@ export class Asks {
         if (this.isPassedOver(kind, entry)) this.letGo(kind.entries, key);
         if (signal.aborted) return;
       }
-      giveBack = await kind.turns?.take(signal);
+      giveBack = await kind.turns?.take(signal, () => entry.seen);
       const before = reading.state === 'ready' ? reading.value : null;
       const value = await entry.load(signal, part => this.answer(entry, ready(part, LOADING)), before);
       this.lost = 0;
@@ -256,7 +280,8 @@ export class Asks {
       }
     } catch (error) {
       if (signal.aborted) return;
-      if (isLost(error)) this.lost++;
+      if (isMistake(error)) console.error(error);
+      if (isLost(error) && !options.aside) this.lost++;
       this.breakOff(entry, isLost(error) && !this.online ? 'offline' : 'failed');
     } finally {
       giveBack?.();
