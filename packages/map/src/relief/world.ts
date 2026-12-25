@@ -125,8 +125,8 @@ export class World {
   private readonly squares = new Map<number, Lit>();
   /** Heights of a square, and the constant light on it. */
   private lit(size: number): Lit {
-    const held = this.squares.get(size);
-    if (held) return held;
+    const cached = this.squares.get(size);
+    if (cached) return cached;
     const [x0, y0] = this.box(size);
     const step = size / (LIGHT_N - 1);
     const z = Float32Array.from({ length: LIGHT_N * LIGHT_N }, (_, k) =>

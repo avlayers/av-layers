@@ -1,9 +1,9 @@
-/** The search: launches and towns by name, or the launches around. */
+/** Search for launches and towns by name, or for launches near a place. */
 import { decodeIndex, matchSites, type Site, type SiteIndex } from '@av/client/sites';
 import { xy, type LatLon } from '@av/pilot';
 import type { Found } from '../../feed.ts';
 import { mapReading, type Reading } from '../../reading.ts';
-import type { Asks } from '../asks.ts';
+import type { RequestCache } from '../requests.ts';
 import type { LoadSites } from './squares.ts';
 
 const MOST = 24;
@@ -15,8 +15,8 @@ const foundFrom = (kind: Found['kind'], { name, region, lat, lon }: Site): Found
   place: { lat, lon }
 });
 
-export function createFind(asks: Asks, load: LoadSites) {
-  const index = () => asks.ask('index', '', async signal => decodeIndex(await load<SiteIndex>('index', signal)));
+export function createFind(requests: RequestCache, load: LoadSites) {
+  const index = () => requests.ask('index', '', async signal => decodeIndex(await load<SiteIndex>('index', signal)));
   return (text: string, near: LatLon): Reading<readonly Found[]> =>
     mapReading(index(), ({ sites, places }) => {
       const [x, y] = xy(near.lat, near.lon);

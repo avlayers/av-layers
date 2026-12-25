@@ -1,4 +1,4 @@
-/** Forecast along a route: full profiles at up to ten points, surface weather in every grid cell on the day in view. */
+/** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { leastBy } from '@av/sky/math';
@@ -11,11 +11,11 @@ import type { LiveRun, Runs } from '../runs/index.ts';
 import type { LiveWeek, Weeks } from '../weeks.ts';
 import type { Cells, Packs } from './packs.ts';
 
-/** Profiles are loaded one grid cell apart, but at no more points than this. */
+/** Profiles are loaded one grid cell apart, up to this number. */
 const MOST_STOPS = 10;
-/** Grid spacing assumed for a model that does not state it, km. */
+/** Assumed grid spacing of a model that does not tell it, km. */
 const USUAL_KM = 7;
-/** Local hours a flight may cover. */
+/** Local hours of a flight. */
 const FLYING_HOURS = [5, 22] as const;
 const MOST_KEPT = 8;
 
@@ -37,7 +37,7 @@ interface Stop {
   readonly at: Pos;
   readonly week: LiveWeek | null;
 }
-/** Weather at any point: the profile of the nearest stop with the surface weather of the point's own cell. */
+/** The weather at any point: the nearest profile, with the surface weather of the cell of the point. */
 function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
   const made = new Map<string, Hour | null>();
   const read = (stop: Stop, place: LatLon, ms: number): Hour | null => {
@@ -71,7 +71,7 @@ interface Kept {
   readonly reading: Reading<Along>;
 }
 export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
-  /** Results by line, returned as long as every answer behind them is the same. */
+  /** Results by line. The same result is returned while all answers behind it are unchanged. */
   const kept = new Map<string, Kept>();
   const hoursOn = (place: LatLon, ms: number): readonly number[] => {
     const clock = clockOf(place);
@@ -79,7 +79,7 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const [first, last] = FLYING_HOURS;
     return Array.from({ length: last - first + 1 }, (_, i) => clock.ms(midnight + first + i));
   };
-  /** `first` is the moment in view. Cells between the profiles are loaded for its day only; on other days they count as unchecked. */
+  /** `first` is the current moment. Cells between the profiles are loaded only for its day; on other days they count as not checked. */
   function along(points: readonly Pos[], choice: Choice, first: number): Reading<Along> {
     if (points.length < 2) return blank('outside');
     const start = latLon(points[0]!);
@@ -100,9 +100,9 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const lack = worstLack([missing, ...[...cells.values()].map(one => one.lack)]);
     const behind = [...answers, ...[...cells.values()].flatMap(one => one.answers)];
     const key = `${points.join(';')}|${hours[0]}`;
-    const held = kept.get(key);
-    if (held?.answers.length === behind.length && held.answers.every((one, i) => one === behind[i]))
-      return held.reading;
+    const cached = kept.get(key);
+    if (cached?.answers.length === behind.length && cached.answers.every((one, i) => one === behind[i]))
+      return cached.reading;
     const places = answers.map((answer, i): Stop => ({ at: stops[i]!, week: valueOf(answer) }));
     const reading = ready<Along>({ at: readerOf(places, cells) }, lack);
     if (kept.size >= MOST_KEPT) kept.clear();

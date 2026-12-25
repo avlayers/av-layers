@@ -1,13 +1,13 @@
-/** Grids of a run and lookup of the cell nearest to a place. */
+/** Grids of a run, and the cell nearest to a place. */
 import type { PinnedBuild } from '@av/client';
 import { locateSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import type { LatLon } from '@av/pilot';
 
 const gridOf = ({ manifest }: PinnedBuild, kind: 'native' | 'fine'): Grid | undefined =>
   manifest.surfaces.find(surface => surface.kind === kind)?.grid;
-/** The model grid. */
+/** The grid of the model. */
 export const nativeGrid = (build: PinnedBuild): Grid | undefined => gridOf(build, 'native');
-/** The finer terrain grid that lift is computed on. */
+/** The finer grid of the terrain, on which lift is calculated. */
 export const fineGrid = (build: PinnedBuild): Grid | undefined => gridOf(build, 'fine');
 
 const geometries = new WeakMap<Grid, GridGeometry>();
@@ -21,7 +21,7 @@ export interface Cell {
   readonly column: number;
   readonly row: number;
 }
-/** The nearest cell, or null outside the grid. */
+/** The nearest cell; null outside of the grid. */
 export function cellAt(grid: Grid, { lat, lon }: LatLon): Cell | null {
   const cell = locateSampleCell(grid, lat, lon, geometryOf(grid));
   return (
@@ -31,7 +31,7 @@ export function cellAt(grid: Grid, { lat, lon }: LatLon): Cell | null {
     }
   );
 }
-/** Key of the nearest native cell, or null outside the grid. */
+/** Key of the nearest cell of the model; null outside of its grid. */
 export function cellOf(build: PinnedBuild, place: LatLon): string | null {
   const grid = nativeGrid(build);
   const cell = grid ? cellAt(grid, place) : null;

@@ -27,8 +27,8 @@ const pictures = new Map<string, string>();
 function landUrl(view: View): string | null {
   const { middle, w, h, scale } = view;
   const key = [...middle, w, h, scale].join();
-  const held = pictures.get(key);
-  if (held) return held;
+  const cached = pictures.get(key);
+  if (cached) return cached;
   const [x0, y0] = cornerOf(view);
   const cell = CELL_PX / scale;
   const metres = cell * metresPerUnit(middle[1]);

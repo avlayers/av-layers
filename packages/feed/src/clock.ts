@@ -1,17 +1,17 @@
 import { aheadOf } from './zone.ts';
 
 /**
- * Time at a place. `t` counts hours from the local midnight that began today: 26.5 is half past two tomorrow, −3 is nine last night.
- * Screens work in `t`, the feed in epoch ms; only this file knows about zones and the days a clock is put forward or back.
+ * Local time at a place. `t` is in hours since the local midnight at the start of today: 26.5 is 02:30 tomorrow, −3 is 21:00 yesterday.
+ * Views use `t` and the feed uses epoch ms. Time zones and daylight saving time are handled only here.
  */
 export interface Clock {
   readonly zone: string;
   readonly now: number;
   ms(t: number): number;
   t(ms: number): number;
-  /** The date of a day counted from today, `YYYY-MM-DD`. */
+  /** The date of a day, counted from today, as `YYYY-MM-DD`. */
   date(day: number): string;
-  /** The other way round: which day a date is, counted from today. */
+  /** The day of a date, counted from today. */
   day(date: string): number;
 }
 
@@ -20,7 +20,7 @@ const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
 export function clockAt(zone: string, nowMs: number): Clock {
-  /* what the clocks there show, written as if it were UTC; `first` is the midnight that began today */
+  /* the local clock time, written as if it were UTC; `first` is the midnight at the start of today */
   const shown = (ms: number): number => ms + aheadOf(ms, zone);
   const dayOf = (wall: number): number => Math.floor(wall / DAY_MS);
   const first = dayOf(shown(nowMs)) * DAY_MS;
@@ -35,7 +35,7 @@ export function clockAt(zone: string, nowMs: number): Clock {
       const b = wall - aheadOf(a, zone);
       const early = Math.min(a, b);
       const late = Math.max(a, b);
-      /* an hour that comes twice means the first; one that is jumped over, the moment before the jump on the same day */
+      /* an hour that occurs twice is the first one; an hour that is skipped is the moment before the change on the same day */
       if (shown(early) === wall) return early;
       return shown(late) === wall || dayOf(shown(early)) !== dayOf(wall) ? late : early;
     },

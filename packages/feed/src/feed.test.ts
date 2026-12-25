@@ -11,7 +11,7 @@ import {
   unserved,
   valueOf,
   waitingFeed,
-  type KeptArea
+  type SavedArea
 } from './index.ts';
 
 describe('a reading', () => {
@@ -42,7 +42,7 @@ describe('an area on the phone', () => {
     ]).toEqual([true, false, true]);
   });
   it('shows only the days it holds, and only once it is whole', () => {
-    const area: KeptArea = {
+    const area: SavedArea = {
       id: 'a',
       name: '',
       extent: { box: [0, 0, 1, 1] },
@@ -64,7 +64,7 @@ describe('the feed before the real one is here', () => {
     const feed = waitingFeed(() => 0);
     const { subscribe, retry, online, clock, finds, invented, ...doors } = feed;
     const ask = Object.values(doors) as unknown as readonly (() => unknown)[];
-    expect(ask.map(door => door())).toEqual(ask.map(() => LOADING));
+    expect(ask.map(source => source())).toEqual(ask.map(() => LOADING));
     expect(clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect([online, finds, invented]).toEqual([true, ['launch'], undefined]);
     expect([subscribe(() => {})(), retry()]).toEqual([undefined, undefined]);

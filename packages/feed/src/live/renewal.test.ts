@@ -6,14 +6,14 @@ const MINUTE = 60_000;
 function start(renew: () => Promise<void>) {
   let now = 0;
   const report = vi.fn();
-  const { look, lookInTime } = createRenewal({ now: () => now, renew, report });
+  const { renewNow, renewIfDue } = createRenewal({ now: () => now, renew, report });
   return {
-    look,
+    renewNow,
     report,
     async pass(minutes: number): Promise<void> {
       for (let i = 0; i < minutes; i++) {
         now += MINUTE;
-        lookInTime();
+        renewIfDue();
         await Promise.resolve();
         await Promise.resolve();
       }
@@ -47,7 +47,7 @@ it('looks at once when the clock of the phone was put back', async () => {
   await pass(1);
   expect(renew).toHaveBeenCalledTimes(2);
 });
-it('looks at once when somebody asks for it, but never twice at a time', async () => {
+it('looks at once when somebody requests for it, but never twice at a time', async () => {
   let done!: () => void;
   const renew = vi.fn(
     () =>
@@ -55,13 +55,13 @@ it('looks at once when somebody asks for it, but never twice at a time', async (
         done = end;
       })
   );
-  const { look, pass } = start(renew);
-  look();
-  look();
+  const { renewNow, pass } = start(renew);
+  renewNow();
+  renewNow();
   await pass(20);
   expect(renew).toHaveBeenCalledTimes(1);
   done();
   await pass(4);
-  look();
+  renewNow();
   expect(renew).toHaveBeenCalledTimes(2);
 });

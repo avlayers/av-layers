@@ -1,4 +1,4 @@
-/** What the screens look at until the real feed is here: every door says "loading", and the clock is the phone's own. */
+/** The feed until the live one has loaded: every answer is "loading", and the clock is the one of the device. */
 import { clockAt } from './clock.ts';
 import type { Feed } from './feed.ts';
 import { LOADING } from './reading.ts';

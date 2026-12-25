@@ -16,8 +16,8 @@ const SHAFT = 21;
 const barbs = new Map<number, Path2D | null>();
 function barbOf(speed: number): Path2D | null {
   const halfFeathers = Math.round((speed * KNOTS) / 5);
-  const held = barbs.get(halfFeathers);
-  if (held !== undefined) return held;
+  const cached = barbs.get(halfFeathers);
+  if (cached !== undefined) return cached;
   const path = shapes.barbPath(speed, SHAFT);
   const barb = path && new Path2D(path.line + path.flag);
   barbs.set(halfFeathers, barb);

@@ -1,4 +1,4 @@
-/** Every frame of a run at one place, as they come in. */
+/** All frames of a run at one place, as they are loaded. */
 import {
   hasNativeProfiles,
   pointLiftExpectation,
@@ -9,8 +9,8 @@ import {
 } from '@av/client';
 import type { LatLon } from '@av/pilot';
 import type { Reading } from '../reading.ts';
-import type { Asks } from './asks.ts';
 import { momentIn } from './frames.ts';
+import type { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
 import { isLeftOut } from './runs/reach.ts';
 import type { LiveRun } from './runs/run.ts';
@@ -19,12 +19,12 @@ export interface Series {
   readonly loader: PointSeriesLoader;
   readonly frames: ReadonlyMap<string, PointFrame>;
 }
-/** Series that are kept. */
+/** Greatest number of cached series. */
 export const MOST_SERIES = 60;
-/** A series is up to 22 requests. The client queues 64 behind 24 and refuses the next one. */
+/** Simultaneous series. Each has up to 22 requests, and the client queues at most 64 behind 24. */
 const AT_ONCE = 3;
 
-/** A frame comes in two halves: the ground of the fine grid, and the air above it. An hour with one of them would be judged on gaps. */
+/** A frame has two halves: the surface on the fine grid, and the profile above it. An hour is complete with both. */
 function wholeIn(build: PinnedBuild): (frame: PointFrame) => boolean {
   const { layers, frames } = pointLiftExpectation(build);
   const air = hasNativeProfiles(build);
@@ -33,10 +33,10 @@ function wholeIn(build: PinnedBuild): (frame: PointFrame) => boolean {
 interface Wanted {
   readonly build: PinnedBuild;
   readonly place: LatLon;
-  /** The moment on the screen, which comes before all others. */
+  /** The current moment, which is loaded first. */
   readonly first: number | null;
 }
-/** Asks for one series, or for what is missing of one that broke off: its loader still has the rest. */
+/** Loads a series, or the missing part after a failure: its loader still has the rest. */
 async function load(
   api: ApiClient,
   { build, place, first }: Wanted,
@@ -61,18 +61,18 @@ async function load(
     });
     return pack(frames);
   } catch (error) {
-    /* what came stays */
+    /* keeps the loaded part */
     if (here.length) soFar(pack(here));
     else if (!before) loader.dispose();
     throw error;
   }
 }
 
-/** `again` asks for the same place in the run that is the newest by then. */
+/** `again` asks for the same place in the newest run. */
 export const createSeries =
-  (api: ApiClient, asks: Asks, leaveOut: Runs['leaveOut']) =>
+  (api: ApiClient, requests: RequestCache, leaveOut: Runs['leaveOut']) =>
   (run: LiveRun, place: LatLon, first: number | null, again: () => unknown): Reading<Series> =>
-    asks.ask<Series>(
+    requests.ask<Series>(
       'series',
       `${run.build.manifest.buildId}|${place.lat},${place.lon}`,
       async (signal, soFar, before) => {

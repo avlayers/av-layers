@@ -1,9 +1,9 @@
-/** Files nobody else watches over: height tiles, launches, airspace. A slow one may take its time, one that stands still is given up. */
+/** A timeout for files such as height tiles, launches and airspace. A slow download may continue, a stalled one is cancelled. */
 
-/** The next bytes of a file take no longer than this, ms. */
+/** Longest pause between two parts of a file, ms. */
 export const STALL_MS = 20_000;
 
-export const unlessStalled =
+export const withStallTimeout =
   (outside: typeof fetch): typeof fetch =>
   async (input, init = {}) => {
     const stall = new AbortController();

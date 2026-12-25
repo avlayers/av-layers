@@ -7,8 +7,8 @@ export class Kept<T> {
     this.most = most;
   }
   of(key: string, make: () => T): T {
-    const held = this.all.get(key);
-    if (held !== undefined) return held;
+    const cached = this.all.get(key);
+    if (cached !== undefined) return cached;
     if (this.all.size >= this.most) this.all.clear();
     const made = make();
     this.all.set(key, made);

@@ -1,4 +1,4 @@
-/** Lines out of a grid of numbers: along equal values, and along the crest of a ridge of high ones. Positions are grid steps. */
+/** Lines in a grid of values: contours, and ridges of high values. Positions are in grid steps. */
 import { clamp } from '@av/sky/math';
 
 export interface Lattice {
@@ -8,7 +8,7 @@ export interface Lattice {
 }
 export type Dot = readonly [x: number, y: number];
 
-/** Joins pieces that share an end into long lines. */
+/** Joins segments with a common end to long lines. */
 function join(pieces: readonly (readonly [Dot, Dot])[]): Dot[][] {
   const name = ([x, y]: Dot) => `${x.toFixed(5)},${y.toFixed(5)}`;
   const at = new Map<string, number[]>();
@@ -37,7 +37,7 @@ function join(pieces: readonly (readonly [Dot, Dot])[]): Dot[][] {
   return out;
 }
 
-/** Where the values cross `level`: marching squares. A cell with an unknown corner stays empty. */
+/** Marching squares. Cells with an unknown corner have no segments. */
 export function isolines({ cols, rows, v }: Lattice, level: number): Dot[][] {
   const pieces: [Dot, Dot][] = [];
   const above = (n: number) => v[n]! >= level;
@@ -57,7 +57,7 @@ export function isolines({ cols, rows, v }: Lattice, level: number): Dot[][] {
         return above(n) === above(m) ? [] : [n < m ? cross(n, m) : cross(m, n)];
       });
       if (cuts.length === 2) pieces.push([cuts[0]!, cuts[1]!]);
-      /* a saddle: the middle says which corners belong together */
+      /* at a saddle the mean value decides which corners are connected */
       else if (cuts.length === 4) {
         const same = above(a) === ring.reduce((sum, n) => sum + v[n]!, 0) / 4 >= level;
         pieces.push(
@@ -69,14 +69,14 @@ export function isolines({ cols, rows, v }: Lattice, level: number): Dot[][] {
   return join(pieces);
 }
 
-/** A curve from `b` to `c` that knows where it comes from and goes to, and never leaves the range between the two. */
+/** A curve from `b` to `c` with the slopes of its neighbours, limited to the range between the two. */
 function rounded(a: number, b: number, c: number, d: number, share: number): number {
   const curve =
     0.5 *
     (2 * b + (c - a) * share + (2 * a - 5 * b + 4 * c - d) * share * share + (3 * b - a - 3 * c + d) * share ** 3);
   return Math.min(Math.max(b, c), Math.max(Math.min(b, c), curve));
 }
-/** The same surface `finer` times as fine. It keeps every value it had. */
+/** The surface with a resolution `finer` times higher. All original values are kept. */
 export function smoothed({ cols, rows, v }: Lattice, finer: number): Lattice {
   const wide = (cols - 1) * finer + 1;
   const high = (rows - 1) * finer + 1;
@@ -93,7 +93,7 @@ export function smoothed({ cols, rows, v }: Lattice, finer: number): Lattice {
   return { cols: wide, rows: high, v: out };
 }
 
-/** Every value with its eight neighbours, the closer ones counting more. NaN along the edge. */
+/** A weighted mean of every value and its eight neighbours. NaN at the edge. */
 function blurred({ cols, rows, v }: Lattice): Float64Array {
   const out = new Float64Array(cols * rows).fill(NaN);
   const row = (n: number) => v[n - 1]! + 2 * v[n]! + v[n + 1]!;
@@ -106,18 +106,18 @@ function blurred({ cols, rows, v }: Lattice): Float64Array {
 }
 interface Crest {
   readonly at: Dot;
-  /** The way it runs, a unit vector. */
+  /** Direction of the ridge, a unit vector. */
   readonly along: Dot;
   readonly height: number;
 }
-/** The direction across a fold, where the surface bends down the most. */
+/** The direction in which the surface curves down the most. */
 function acrossFold(xx: number, yy: number, xy: number, fold: number): Dot {
   const ways: readonly Dot[] = [[xy, fold - xx], [fold - yy, xy], xx < yy ? [1, 0] : [0, 1]];
   const [x, y] = ways.find(way => Math.hypot(...way) >= 1e-12)!;
   const size = Math.hypot(x, y);
   return [x / size, y / size];
 }
-/** Fits a parabola across the steepest fold of the surface; the crest runs where its top lies inside the cell. */
+/** Fits a parabola across the strongest fold of the surface. The ridge is where its top lies within the cell. */
 function crestAt(z: Float64Array, cols: number, i: number, j: number): Crest | null {
   const n = j * cols + i;
   const height = z[n]!;
@@ -132,7 +132,7 @@ function crestAt(z: Float64Array, cols: number, i: number, j: number): Crest | n
   if (Math.abs(off * nx) > 0.6 || Math.abs(off * ny) > 0.6) return null;
   return { at: [i + off * nx, j + off * ny], along: [-ny, nx], height };
 }
-/** The next cell along a crest, straight on or half to the side. `free` says which cells no line has yet. */
+/** The next cell of a ridge, straight ahead or diagonal. `free` marks the cells without a line. */
 function onwards(
   found: ReadonlyMap<number, Crest>,
   cols: number,
@@ -160,9 +160,9 @@ function onwards(
 const cellsAround = (n: number, cols: number): number[] =>
   [-cols, 0, cols].flatMap(row => [n + row - 1, n + row, n + row + 1]);
 
-/** Lines of fewer cells than this are specks. */
+/** Least number of cells of a line. */
 const SHORTEST = 4;
-/** Lines along the ridges of high values, the highest first. */
+/** Lines along the ridges of high values, highest first. */
 export function crests(lattice: Lattice, least: number): Dot[][] {
   const { cols, rows, v } = lattice;
   const surface = blurred(lattice);
@@ -193,7 +193,7 @@ export function crests(lattice: Lattice, least: number): Dot[][] {
     };
     const ahead = walk(along);
     const behind = walk([-along[0], -along[1]]);
-    /* what runs beside a line is the same line */
+    /* cells beside a line belong to the same ridge */
     for (const n of own) for (const beside of cellsAround(n, cols)) taken.add(beside);
     return [...behind.reverse(), middle, ...ahead];
   };

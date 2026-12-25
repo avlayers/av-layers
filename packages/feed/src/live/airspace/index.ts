@@ -1,21 +1,21 @@
-/** Airspace over a view, out of the tiles the site ships. */
+/** Airspace over a view, from the tiles of the site. */
 import type { Box } from '@av/pilot';
 import type { Airspace } from '../../feed.ts';
 import { blank, lackOf, ready, unserved, valueOf, worstLack, type Reading } from '../../reading.ts';
-import type { Asks } from '../asks.ts';
+import type { RequestCache } from '../requests.ts';
 import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';
 
 export type AirspaceOver = (view: Box) => Reading<readonly Airspace[]>;
 interface AirspaceOptions {
-  readonly asks: Asks;
+  readonly requests: RequestCache;
   readonly base: string;
-  /** The release of airspace this build was deployed with, empty for none. */
+  /** The airspace release of this build; empty for none. */
   readonly release: string;
   readonly fetchImpl: typeof fetch;
 }
-/** Tiles around the world. */
+/** Number of tiles around the world. */
 const ACROSS = 2 ** ZOOM;
-/** A view over more tiles than this is too wide for airspace. The longest route fits. */
+/** Greatest number of tiles of a view. The longest route fits. */
 const MOST_TILES = 16;
 const KEPT_TILES = 32;
 const KEPT_LISTS = 12;
@@ -33,7 +33,7 @@ const tilesUnder = ([x0, y0, x1, y1]: Box): Tiles => ({
   y1: Math.min(ACROSS - 1, Math.floor(y1 / SIDE))
 });
 
-/** Pieces of one airspace from several tiles become one again. */
+/** Joins the parts of an airspace from several tiles. */
 function joined(parts: readonly Part[]): Airspace[] {
   const whole = new Map<string, Part[]>();
   for (const part of parts) whole.set(part.id, [...(whole.get(part.id) ?? []), part]);
@@ -53,27 +53,27 @@ function joined(parts: readonly Part[]): Airspace[] {
   });
 }
 
-export function createAirspace({ asks, base, release, fetchImpl }: AirspaceOptions): AirspaceOver {
+export function createAirspace({ requests, base, release, fetchImpl }: AirspaceOptions): AirspaceOver {
   const load = async (file: string, signal: AbortSignal): Promise<Response> => {
     const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
     if (!answer.ok) throw new Error(`airspace ${answer.status}`);
     return answer;
   };
-  /** Tiles that have airspace at all. */
+  /** Tiles that have airspace. */
   const filled = () =>
-    asks.ask<ReadonlySet<number>>(
+    requests.ask<ReadonlySet<number>>(
       'airspaces',
       '',
       async signal => new Set((await (await load('tiles.json', signal)).json()) as number[])
     );
   const tile = (x: number, y: number) =>
-    asks.ask<readonly Part[]>(
+    requests.ask<readonly Part[]>(
       'airspace',
       `${x},${y}`,
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
       { most: KEPT_TILES }
     );
-  /* the same list for the same tiles, so a drawing can tell that nothing changed */
+  /* returns the same list for the same tiles, so drawings can compare it by identity */
   const lists = new Map<string, readonly Airspace[]>();
   const listOf = (view: string, answers: readonly Reading<readonly Part[]>[]): readonly Airspace[] => {
     const key = `${view}|${answers.map(({ state }) => Number(state === 'ready')).join('')}`;
@@ -83,7 +83,7 @@ export function createAirspace({ asks, base, release, fetchImpl }: AirspaceOptio
     return list;
   };
   return view => {
-    /* a build without a release knows nothing about airspace, and says so instead of showing an empty sky */
+    /* a build without a release has no airspace data, which is not the same as no airspace */
     if (!release) return blank('failed');
     const known = filled();
     if (known.state !== 'ready') return known;

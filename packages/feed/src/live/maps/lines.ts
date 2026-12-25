@@ -1,4 +1,4 @@
-/** Lines over the map: equal pressure, and where winds meet. */
+/** Isobars and convergence lines. */
 import type { FieldMosaic } from '@av/client';
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
@@ -7,26 +7,31 @@ import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { geometryOf, nativeGrid } from '../cells.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
-import type { Door, Look } from './door.ts';
+import type { MapSource, MapView } from './source.ts';
 import { fieldValue } from './tiles.ts';
 
-/** Pressure is asked for at this many points each way; a smooth field needs no more. */
+/** Number of points in each direction for the pressure. The field is smooth, so more are not needed. */
 const POINTS = 8;
-/** Lines this many times finer than the points, one for every second hectopascal. */
+/** Resolution of the lines relative to the points. One line for every second hPa. */
 const FINER = 4;
 const STEP_HPA = 2;
 const PRESSURE = 'mslp-hpa';
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 
-/** Pressure at even points of a box, NaN where it is not known. */
-async function pressures(door: Door, { shot }: Look, at: (dot: Dot) => Pos, signal: AbortSignal): Promise<Lattice> {
+/** Pressure at the points of a regular grid; NaN if it is not known. */
+async function pressures(
+  maps: MapSource,
+  { frame }: MapView,
+  at: (dot: Dot) => Pos,
+  signal: AbortSignal
+): Promise<Lattice> {
   const points = Array.from({ length: POINTS * POINTS }, (_, n) => {
     const { lat, lon } = latLon(at([n % POINTS, Math.floor(n / POINTS)]));
     return { lat: round4(lat), lon: round4(((lon + 540) % 360) - 180) };
   });
-  const answer = await door.api.samples(shot.run.build, {
+  const answer = await maps.api.samples(frame.run.build, {
     points,
-    frames: [shot.moment.now.id],
+    frames: [frame.moment.now.id],
     layers: [PRESSURE],
     signal
   });
@@ -48,13 +53,13 @@ function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
 }
 
 const MEETING = 'bl-convergence';
-/** Shortest line that is worth drawing, end to end, m. */
+/** Shortest line, from end to end, m. */
 const SHORTEST_M = 6000;
-/** Crests of rising air that meets, in world positions. */
+/** Lines of the strongest updraft in convergences, as world positions. */
 function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
   const { stride, originX, originY, width: cols, height: rows } = mosaic;
   const geometry = geometryOf(grid);
-  /* half of what the colours of this layer end at */
+  /* half of the greatest value on the scale of this layer */
   const least = (0.49 * convergenceTopMps(gridSpacingM(grid))) / CONVERGENCE_SWATCH_TOP;
   const v = Float64Array.from({ length: cols * rows }, (_, i) => fieldValue(mosaic, i) ?? 0);
   const place = ([i, j]: Dot): Pos[] => {
@@ -67,41 +72,41 @@ function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
     .filter(({ points }) => points.length > 1 && distance(points[0]!, points.at(-1)!) >= SHORTEST_M);
 }
 
-const ASKED = { kind: 'lines', most: 12 };
-function pressureLines(door: Door, look: Look, again: () => unknown): Reading<Lines> {
-  const { shot, view } = look;
-  if (!shot.run.build.manifest.layers.includes(PRESSURE)) return unserved('layer');
+const ASKED = { kind: 'lines', most: 12 } as const;
+function pressureLines(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Lines> {
+  const { frame, view } = mapView;
+  if (!frame.run.build.manifest.layers.includes(PRESSURE)) return unserved('layer');
   const [x0, y0, x1, y1] = view.box;
   const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
-  return door.ask<Lines>({
+  return maps.ask<Lines>({
     ...ASKED,
-    about: `${shot.name}|pressure`,
+    about: `${frame.name}|pressure`,
     view,
-    load: async signal => ({ lines: isobars(await pressures(door, look, at, signal), at) }),
+    load: async signal => ({ lines: isobars(await pressures(maps, mapView, at, signal), at) }),
     again
   });
 }
-function meetingLines(door: Door, look: Look, again: () => unknown): Reading<Lines> {
-  const { shot, view } = look;
-  const { build } = shot.run;
+function meetingLines(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Lines> {
+  const { frame, view } = mapView;
+  const { build } = frame.run;
   const grid = nativeGrid(build);
-  /* a coarse model smears them out */
+  /* a coarse model does not resolve them */
   const sharp = grid !== undefined && gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
   if (!sharp || !build.manifest.layers.includes(MEETING)) return unserved('meeting');
-  return door.ask<Lines>({
+  return maps.ask<Lines>({
     ...ASKED,
-    about: `${shot.name}|meeting`,
+    about: `${frame.name}|meeting`,
     view,
     load: async (signal, hold) => {
-      const mosaic = await door.layer(MEETING, look, signal, hold);
+      const mosaic = await maps.layer(MEETING, mapView, signal, hold);
       return mosaic ? { lines: meetings(mosaic, grid) } : blank('failed');
     },
     again
   });
 }
 const LINES: Readonly<Record<LineId, typeof pressureLines>> = { pressure: pressureLines, meeting: meetingLines };
-export function linesAt(door: Door, id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> {
-  const seen = door.look(box, ms, choice);
+export function linesAt(maps: MapSource, id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> {
+  const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  return LINES[id](door, seen.value, () => linesAt(door, id, ms, box, choice));
+  return LINES[id](maps, seen.value, () => linesAt(maps, id, ms, box, choice));
 }

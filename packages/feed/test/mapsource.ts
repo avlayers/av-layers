@@ -3,9 +3,9 @@ import { vi } from 'vitest';
 import { WindDataCache, type ApiClient, type FieldMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { STATUS_VALID } from '@av/contracts/layers';
-import { Asks } from '../src/live/asks.ts';
-import { createDoor, type Door, type Look } from '../src/live/maps/door.ts';
+import { createMapSource, type MapSource, type MapView } from '../src/live/maps/source.ts';
 import type { Wind } from '../src/live/maps/winds.ts';
+import { RequestCache } from '../src/live/requests.ts';
 import type { Runs } from '../src/live/runs/index.ts';
 import { viewOf } from '../src/live/view.ts';
 import { ready, type Reading } from '../src/reading.ts';
@@ -44,11 +44,11 @@ interface Air {
   /** The moment, epoch ms. */
   readonly at?: number;
 }
-export function doorTo({ wind = () => null, layers = {}, state = 'ready', at = 0 }: Air) {
-  const asks = new Asks();
-  const door = createDoor({
+export function mapSourceWith({ wind = () => null, layers = {}, state = 'ready', at = 0 }: Air) {
+  const requests = new RequestCache();
+  const maps = createMapSource({
     api: {} as ApiClient,
-    asks,
+    requests,
     runs: {} as Runs,
     clockOf: () => {
       throw new Error('No clock is needed here');
@@ -74,19 +74,19 @@ export function doorTo({ wind = () => null, layers = {}, state = 'ready', at = 0
     return thing;
   };
   const noon = { id: 'f012', at, shown: true };
-  const shot = {
+  const frame = {
     name: 'noon',
     moment: { now: noon, next: noon },
     at,
     run: { build: BUILD }
-  } as unknown as Look['shot'];
-  const own: Door = {
-    ...door,
-    look: box => ready({ view: viewOf(box), shot }),
+  } as unknown as MapView['frame'];
+  const own: MapSource = {
+    ...maps,
+    viewAt: box => ready({ view: viewOf(box), frame }),
     wind: hold => take(source, hold),
     layer: async (layer, _look, _signal, hold) => (layers[layer] ? take(layers[layer], hold) : null)
   };
-  return { door: own, asks, held };
+  return { maps: own, requests, held };
 }
 /** Asks, waits, and asks again. */
 export async function answerOf<T>(ask: () => Reading<T>): Promise<Reading<T>> {

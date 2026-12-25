@@ -1,18 +1,18 @@
-/** The launches of the catalogue, square by square, as the site ships them. */
+/** The listed launches, from the files of the site, one per square. */
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
 import { WORLD, xy, type Box, type Fit, type Listed, type Pos } from '@av/pilot';
 import { lackOf, ready, worstLack, type Reading } from '../../reading.ts';
-import type { Asks } from '../asks.ts';
+import type { RequestCache } from '../requests.ts';
 
-/** Launch files cover the world in this many squares each way. */
+/** Number of squares in each direction. */
 const SQUARES = 64;
 const SIDE = WORLD / SQUARES;
-/** A view over more squares than this is too wide for marks. */
+/** Greatest number of squares of a view. */
 const MOST = 9;
 const KEPT = 24;
-/** Bit by bit, whether a square has launches at all. */
+/** One bit per square: whether it has launches. */
 const isFilled = (key: number): boolean => (SITE_SQUARES[key >> 5]! & (1 << (key & 31))) !== 0;
 
 export interface Row extends Listed {
@@ -20,10 +20,10 @@ export interface Row extends Listed {
 }
 type Section = NonNullable<SiteIndex['pge']>;
 export const idOf = (lat: number, lon: number): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
-/** Two bits for each of eight winds. */
+/** Two bits for each of the eight wind directions. */
 const sectorsOf = (wind: number): readonly Fit[] =>
   Array.from({ length: 8 }, (_, i) => Math.min(2, (wind >> (i * 2)) & 3) as Fit);
-/** A closed launch has no winds in the files. Those from before `shut` do not say which of the launches without winds are closed. */
+/** Closed launches have no wind directions. Files without the `shut` flag do not tell which launches without directions are closed. */
 function isShut({ shut, wind }: Section, i: number): boolean | null {
   if (shut) return shut.includes(i);
   return wind?.[i] ? false : null;
@@ -57,13 +57,13 @@ export const sitesFrom =
   (base: string, fetchImpl: typeof fetch): LoadSites =>
   async <T>(file: string, signal: AbortSignal): Promise<T> => {
     const answer = await fetchImpl(`${base}/sites/${SITE_TILES.version}/${file}.json`, { signal });
-    /* only files that exist are asked for: a page of words comes from a hotel's network, or from the site without them */
+    /* only existing files are requested, so a text page comes from a captive portal or from a site without the files */
     const isFile = answer.ok && answer.headers.get('content-type')?.includes('json');
     if (!isFile) throw new Error(`launches ${answer.status}`);
     return (await answer.json()) as T;
   };
 
-/** Squares under a view, or null when there are too many. A view may reach over the date line. */
+/** Squares of a view; null if there are too many. A view can cross the date line. */
 function keysUnder([x0, y0, x1, y1]: Box): number[] | null {
   const [from, to] = [Math.floor(x0 / SIDE), Math.floor(x1 / SIDE)];
   const [top, low] = [Math.max(0, Math.floor(y0 / SIDE)), Math.min(SQUARES - 1, Math.floor(y1 / SIDE))];
@@ -74,10 +74,10 @@ function keysUnder([x0, y0, x1, y1]: Box): number[] | null {
   return keys;
 }
 const NONE = ready<readonly Row[]>([]);
-export function createSquares(asks: Asks, load: LoadSites) {
+export function createSquares(requests: RequestCache, load: LoadSites) {
   const square = (key: number): Reading<readonly Row[]> => {
     if (!isFilled(key)) return NONE;
-    return asks.ask(
+    return requests.ask(
       'square',
       String(key),
       async signal => {
@@ -87,7 +87,7 @@ export function createSquares(asks: Asks, load: LoadSites) {
       { most: KEPT }
     );
   };
-  /** Launches in a view, as far as they are here. */
+  /** The loaded launches in a view. */
   return (view: Box): Reading<readonly Row[]> => {
     const [x0, y0, x1, y1] = view;
     const answers = keysUnder(view)?.map(square);

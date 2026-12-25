@@ -33,8 +33,8 @@ watch(name => {
 
 const days = new Map<string, Day>();
 export function dayOf(id: string): Day {
-  const held = days.get(id);
-  if (held) return held;
+  const cached = days.get(id);
+  if (cached) return cached;
   const { hours, at } = all.get(id)!;
   const day = readDay(hours.map(hour => openHour(hour, at)));
   days.set(id, day);
@@ -54,8 +54,8 @@ const steps = (count: number): readonly number[] => Array.from({ length: count +
 const places = new Map<string, Place>();
 /** All examples have the same hill. */
 export function placeOf(id: string): Place {
-  const held = places.get(id);
-  if (held) return held;
+  const cached = places.get(id);
+  if (cached) return cached;
   const { lat, lon } = all.get(id)!;
   const landing = groundOf(id) + LANDING;
   const launch = landing + LAUNCH;

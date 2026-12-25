@@ -1,4 +1,4 @@
-/** What stands in the way on a stretch of a route: what counts for anybody in the air, and what only counts on the way. */
+/** The checks of a stretch: those for any pilot in the air, and those for progress along a route. */
 import { by } from '@av/sky/math';
 import { isClosed, isCrossed, isUnder, meetsGround, roomOver, type AirZone } from '../airspace.ts';
 import { airChecks, zoneCheck, type AirAt } from '../call/air.ts';
@@ -8,19 +8,19 @@ import { windOnLanding, type Blow } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
 
-/** The air over one point of a route at one hour, and the ground there. */
+/** The air and the ground at a point of a route, at the hour it is flown. */
 export interface RouteAir extends AirAt {
-  /** m above the sea */
+  /** m above the sea. */
   readonly ground: number;
 }
 
-/** Wings turn back to lift at this height over the ground, and leave it a little under its top, m. */
+/** The height range in which a wing flies: least height above the ground, and distance below the top of the lift, m. */
 const LOW = 200;
 const UNDER_TOP = 100;
-/** Working height that has to be left free of airspace, m. */
+/** Least free height between airspaces, m. */
 const ROOM = 320;
 type Room = ReturnType<typeof roomOver>;
-/** Height between two limits that no zone takes, m. Zones may lie over each other. */
+/** The greatest free height between two limits, m. Zones can overlap. */
 function freeIn([low, high]: Room, taken: readonly Room[]): number {
   let free = 0;
   let from = low;
@@ -30,9 +30,9 @@ function freeIn([low, high]: Room, taken: readonly Room[]): number {
   }
   return free + Math.max(0, high - from);
 }
-/** Of several zones a closed one is named before all others. */
+/** Closed zones come first. */
 const worstZone = (zones: readonly AirZone[]): AirZone | null => zones.find(isClosed) ?? zones[0] ?? null;
-/** The zone that leaves too little of the working height on the way from one place to the next. */
+/** The zone that leaves too little free height on the way between two places. */
 export function zoneBetween(from: Pos, to: Pos, ground: number, top: number, zones: readonly AirZone[]) {
   const low = ground + LOW;
   const high = Math.max(top - UNDER_TOP, low + 100);
@@ -46,19 +46,19 @@ export function zoneBetween(from: Pos, to: Pos, ground: number, top: number, zon
   );
   return free < ROOM ? worstZone(met) : null;
 }
-/** The zone one takes off or lands in. */
+/** The zone at a launch or landing. */
 export const zoneOnGround = (at: Pos, ground: number, zones: readonly AirZone[]): AirZone | null =>
   worstZone(zones.filter(zone => meetsGround(zone, ground) && isUnder(zone, at)));
 
-/** Wind against the line that costs time, m/s. */
+/** Headwind that costs time, m/s. */
 const HEADWIND = kmh(13);
-/** Climbs that hardly carry a flight on, and that do not carry it at all, m/s. */
+/** Climb rates that are weak, and too weak for a route, m/s. */
 const WEAK = 0.5;
 const NONE = 0.25;
-/** Lift that ends this close over the ground leaves little room to climb, and none, m. */
+/** Height of the lift above the ground that is low, and too low for a route, m. */
 const TIGHT = 500;
 const CLOSED = 150;
-/** Lift that carries a flight on, up to a ceiling high enough over the ground. */
+/** Lift for a route: strong enough, and high enough above the ground. */
 function liftCheck(climb: number | null, room: number | null): Judgement {
   if (climb === null) return unknown('missing');
   if (climb < WEAK) return climb < NONE ? no('no-lift') : care('no-lift');
@@ -67,19 +67,19 @@ function liftCheck(climb: number | null, room: number | null): Judgement {
   return room < CLOSED ? no('low-top') : care('low-top');
 }
 
-/** What is judged about a stretch. */
+/** Input of the checks. */
 interface Flown {
   readonly over: RouteAir;
   readonly wind: Blow | null;
-  /** How much of the wind pushes along the line, m/s. */
+  /** Component of the wind along the route, m/s. */
   readonly push: number;
-  /** undefined while not all airspace is known. */
+  /** Undefined while airspace is still loading. */
   readonly zone: AirZone | null | undefined;
   /** Top of the lift, m above the sea. */
   readonly top: number | null;
-  /** The glide in to land needs no lift. */
+  /** The final glide needs no lift. */
   readonly isGlideIn: boolean;
-  /** Ground of the landing the stretch ends on, m above the sea; null before the last one. */
+  /** Height of the landing, m above the sea; null before the last stretch. */
   readonly landing: number | null;
 }
 export function judge({ over, wind, push, zone, top, isGlideIn, landing }: Flown, limits: Limits): Settled {

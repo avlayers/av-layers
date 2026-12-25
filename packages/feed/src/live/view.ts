@@ -1,17 +1,17 @@
-/** Views in steps, so a map that is dragged a little asks nothing new, and every answer covers more than the screen that asked for it. */
+/** Rounds views to steps, so a small movement of the map needs no request and every answer is larger than the screen. */
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { latLon, metresPerUnit, WORLD, type Box, type LatLon } from '@av/pilot';
 
 export interface View {
   readonly key: string;
   readonly box: Box;
-  /** West, south, east, north; west is the greater one where a view crosses the date line. */
+  /** West, south, east, north. West is greater than east if the view crosses the date line. */
   readonly bounds: GeographicBounds;
   readonly middle: LatLon;
-  /** How fine the data has to be, for a screen this view fills. */
+  /** Resolution of the data for a screen with this view. */
   readonly metresPerPixel: number;
 }
-/** Pixels a view is taken to fill. */
+/** Assumed width of the screen, px. */
 const SCREEN = 900;
 const STEPS = 4;
 const round = (v: number): number => Math.round(v * 1e6) / 1e6;

@@ -1,13 +1,13 @@
-/** Heights of the ground. */
+/** Heights of the terrain. */
 import { bilinear } from '@av/sky/math';
 import { metresPerUnit, step, type Pos } from './geo.ts';
 
-/** Heights at world positions, m above the sea. Null where they are not known, or not yet. */
+/** Heights at world positions, m above the sea; null if they are not known or not loaded. */
 export interface Relief {
   at(x: number, y: number): number | null;
 }
 
-/** A regular grid of heights: `cols` by `rows` cells of `size` units, first cell's centre half a cell inside (`x0`, `y0`). @internal */
+/** A regular grid of heights: `cols` by `rows` cells of `size` units. The centre of the first cell is half a cell inside of (`x0`, `y0`). @internal */
 export function gridRelief(grid: {
   readonly x0: number;
   readonly y0: number;
@@ -27,7 +27,7 @@ export function gridRelief(grid: {
   };
 }
 
-/** Heights along a line from `from`: `count` samples between `near` and `far` metres out. Stops at the first unknown height. */
+/** Heights along a line: `count` samples between `near` and `far` metres from `from`. Ends at the first unknown height. */
 export function along(
   relief: Relief,
   from: Pos,
@@ -46,7 +46,7 @@ export function along(
   return out;
 }
 
-/** Lowest and highest ground within `radius` metres, or null while a height there is unknown. */
+/** Lowest and highest ground within `radius` metres; null if a height is not known. */
 export function range(relief: Relief, at: Pos, radius: number): { readonly low: number; readonly high: number } | null {
   const reach = Math.ceil(radius / metresPerUnit(at[1]));
   const stride = Math.max(1, reach >> 4);
@@ -63,7 +63,7 @@ export function range(relief: Relief, at: Pos, radius: number): { readonly low: 
   return { low, high };
 }
 
-/** Which way the ground falls, and how steeply (0.1 is ten metres in a hundred). null while unknown. */
+/** The direction of the slope and its steepness (0.1 is 10 m per 100 m); null if a height is not known. */
 export function slope(relief: Relief, at: Pos): { readonly faces: number; readonly grade: number } | null {
   let sx = 0;
   let sy = 0;
@@ -83,9 +83,9 @@ export function slope(relief: Relief, at: Pos): { readonly faces: number; readon
   return { faces: (Math.atan2(-sx, sy) / (Math.PI / 180) + 360) % 360, grade: Math.hypot(sx, sy) / weight / units };
 }
 
-/** The foot of a slope is looked for this far out, m. */
+/** The foot of a slope is searched up to this distance, m. */
 const FARTHEST = 5000;
-/** The lowest ground below `at` on the side it faces. */
+/** The lowest ground below `at` in the direction of the slope. */
 export function footOf(relief: Relief, at: Pos, faces: number): { readonly at: Pos; readonly metres: number } | null {
   let foot: { at: Pos; metres: number } | null = null;
   let low = Infinity;

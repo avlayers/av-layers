@@ -1,4 +1,4 @@
-/** Numbers the way this pilot reads them. Each quantity has a unit of its own, so feet with kilometres is possible. */
+/** Numbers in the units of the pilot. Every quantity has its own unit. */
 import { pointName } from './geo.ts';
 import type { Steps } from './limits.ts';
 
@@ -15,15 +15,15 @@ export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', clim
 const FT = 3.28084;
 const KT = 1.943844;
 const MILE = 1609.344;
-/** Square kilometres in a square mile. */
+/** Square kilometres per square mile. */
 const MILE_2 = 2.589988;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': 3.6, mph: 2.236936, kt: KT, 'm/s': 1 };
-/** The step in which climbs are shown, m/s. */
+/** Smallest displayed step of a climb rate, m/s. */
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KT };
-/** Thousands apart by a comma, whatever the language of the phone. Airspace without a ceiling has no number. */
+/** With commas between thousands in every language. Unlimited airspace has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
-/** With its sign in front, the minus as wide as the plus. */
+/** With its sign. The minus has the width of the plus. */
 export const signed = (value: number, say: (value: number) => string): string =>
   `${value < 0 ? '−' : '+'}${say(Math.abs(value))}`;
 const to = (value: number, step: number): number => Math.round(value / step) * step;
@@ -44,25 +44,25 @@ export function formatter(units: Units) {
   };
   return {
     units,
-    /** The steps in which speeds and climbs are shown, m/s. */
+    /** Displayed steps of speeds and climb rates, m/s. */
     steps: {
       wind: units.wind === 'm/s' ? 0.1 : 1 / PER_MS[units.wind],
       climb: CLIMB_STEP[units.climb]
     } satisfies Steps,
-    /** What one turn of a dial changes: round numbers in the pilot's own units, m/s and m. */
+    /** Steps of a dial: round numbers in the units of the pilot, m/s and m. */
     turns: {
       wind: units.wind === 'm/s' ? 0.5 : 1 / PER_MS[units.wind],
       climb: units.climb === 'm/s' ? 0.1 : 2 * CLIMB_STEP[units.climb],
       height: feet ? 100 / FT : 50
     },
-    /** Height above the sea: the number alone, and with its unit. */
+    /** Height above the sea, without and with its unit. */
     height,
     altitude: (m: number): string => `${height(m)} ${units.height}`,
-    /** A difference of heights, in finer steps: the number alone, and with its unit. */
+    /** Difference in height in finer steps, without and with its unit. */
     up,
     rise: (m: number): string => `${up(m)} ${units.height}`,
     exact: (m: number): string => `${whole(feet ? m * FT : m)} ${units.height}`,
-    /** Short label of a height on a narrow axis. */
+    /** Short label for a narrow axis. */
     axis: (m: number): string => (feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m))),
     /** Round heights between `low` and `high` for an axis: every 1,000 m or 3,000 ft. */
     ticks: (low: number, high: number): number[] => {
@@ -80,17 +80,17 @@ export function formatter(units: Units) {
       if (units.distance === 'mi') return `${m / MILE < 10 ? (m / MILE).toFixed(1) : Math.round(m / MILE)} mi`;
       return m < 950 ? `${to(m, 10)} m` : `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
-    /** Land, out of square kilometres. */
+    /** An area, from square kilometres. */
     area: (km2: number): string => (units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`),
-    /** A long view, without its unit. */
+    /** A visibility, without its unit. */
     sight: (m: number): string => {
       const far = m / (units.distance === 'mi' ? MILE : 1000);
       return far < 2 ? far.toFixed(1) : String(far < 10 ? Math.round(far) : to(far, 5));
     },
-    /** Without the letter of its unit, and with it. */
+    /** Without and with the letter of the unit. */
     degrees,
     temp: (c: number): string => `${degrees(c)}${units.temp.slice(1)}`,
-    /** How much warmer it gets, small steps with a decimal. */
+    /** A difference in temperature, with a decimal for small values. */
     warmer(c: number): string {
       const gain = c * perDegree;
       return `+${gain.toFixed(gain < 3 ? 1 : 0)}°`;

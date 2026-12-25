@@ -1,4 +1,4 @@
-/** Google's encoded polyline: how a link, and an XCTrack code, carry numbers in few letters. */
+/** Encoded polylines (Google's algorithm) for links and XCTrack codes. */
 import { latLon, xy, type LatLon, type Pos } from './geo.ts';
 import { apart, isSendable, MOST_POINTS } from './line.ts';
 
@@ -13,7 +13,7 @@ function letters(value: number): string {
   }
   return out + String.fromCharCode(v + 63);
 }
-/** Whole numbers one after another, as XCTrack's turnpoints use them. */
+/** Encodes whole numbers one after another, as in XCTrack's turnpoints. */
 export const encodeNumbers = (values: readonly number[]): string =>
   values.map(value => letters(Math.round(value))).join('');
 
@@ -31,7 +31,7 @@ export function encodeLine(places: readonly LatLon[]): string {
   return out;
 }
 
-/** Whole numbers out of letters, or null when the text is no such thing. */
+/** Decodes whole numbers; null if the text is not valid. */
 function decodeNumbers(text: string): number[] | null {
   const numbers: number[] = [];
   let value = 0;
@@ -48,7 +48,7 @@ function decodeNumbers(text: string): number[] | null {
   }
   return shift ? null : numbers;
 }
-/** The points of a link, or null when it is broken, has fewer than 2 or more than 30, or runs past 500 km. */
+/** The points of a route link; null if it is not valid, has fewer than 2 or more than 30 points, or is longer than 500 km. */
 export function decodeLine(text: string): readonly Pos[] | null {
   const steps = decodeNumbers(text);
   if (!steps || steps.length % 2 || steps.length < 4 || steps.length > MOST_POINTS * 2) return null;

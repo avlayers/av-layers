@@ -61,8 +61,8 @@ interface ReachPicture {
 const pictures = new WeakMap<GlideMap, ReachPicture>();
 export function pictureOf(map: GlideMap): ReachPicture {
   const unit = S.units.height;
-  const held = pictures.get(map);
-  if (held?.unit === unit) return held;
+  const cached = pictures.get(map);
+  if (cached?.unit === unit) return cached;
   const shape = shapeOf(map);
   const edge = new Path2D();
   for (const [from, to] of edgeOf(shape)) {

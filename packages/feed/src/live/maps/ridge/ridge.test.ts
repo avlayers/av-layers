@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { kmh, WORLD, type Box } from '@av/pilot';
-import { answerOf, doorTo, evenly } from '../../../../test/door.ts';
+import { answerOf, evenly, mapSourceWith } from '../../../../test/mapsource.ts';
 import { ridgeIndex, ridgeTile } from '../../../../test/ridge.ts';
 import { blank, lackOf, LOADING, ready, unserved, valueOf, type Reading } from '../../../reading.ts';
-import { Asks } from '../../asks.ts';
+import { RequestCache } from '../../requests.ts';
 import type { Wind } from '../winds.ts';
 import { createFaces, type FaceAt } from './faces.ts';
 import { climbOn, ridgeAt } from './index.ts';
@@ -57,7 +57,7 @@ function facesFrom(files: Files) {
     const [, name] = /\/v1\/terrain\/ridge\/ridge-v2-[^/]+\/(.+)$/.exec(String(url)) ?? [];
     return name && files[name] ? new Response(files[name]) : new Response(null, { status: 404 });
   });
-  return { facesOver: createFaces({ asks: new Asks(), base: 'https://api.test', fetchImpl }), fetchImpl };
+  return { facesOver: createFaces({ requests: new RequestCache(), base: 'https://api.test', fetchImpl }), fetchImpl };
 }
 
 describe('the land over a view', () => {
@@ -105,10 +105,13 @@ describe('the ridge layer', () => {
   const [NOON, NIGHT] = [Date.UTC(2026, 7, 13, 11), Date.UTC(2026, 7, 13, 22)];
   const GUSTY = { 'wind-gust-10m': evenly(9) };
   /** The layer in the middle of the box, over one face, in a wind that doubles from 10 to 100 m. */
-  const layer = async (options: Parameters<typeof doorTo>[0] = {}, land: Reading<FaceAt> = ready(() => face(0.5))) => {
+  const layer = async (
+    options: Parameters<typeof mapSourceWith>[0] = {},
+    land: Reading<FaceAt> = ready(() => face(0.5))
+  ) => {
     const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
-    const { door, held } = doorTo({ wind, layers: GUSTY, at: NOON, ...options });
-    const answer = await answerOf(() => ridgeAt(door, () => land, 0, BOX, { model: null }));
+    const { maps, held } = mapSourceWith({ wind, layers: GUSTY, at: NOON, ...options });
+    const answer = await answerOf(() => ridgeAt(maps, () => land, 0, BOX, { model: null }));
     return { answer, held, climb: valueOf(answer)?.at((X + 0.5) * WIDE, (Y + 0.5) * WIDE) };
   };
   it('is made of the wind 50 m up, seven tenths of the way from 10 to 100 m', async () => {

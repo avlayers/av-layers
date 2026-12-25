@@ -1,30 +1,30 @@
-/** Which places a run has: the cells of its grid, without those its server leaves out, like the sea or a continent. */
+/** The places that a run has: the cells of its grid, without those that its server excludes, such as sea. */
 import type { ApiClient, FrameSample } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
 import { valueOf } from '../../reading.ts';
-import type { Asks } from '../asks.ts';
 import { cellOf } from '../cells.ts';
+import type { RequestCache } from '../requests.ts';
 import type { LiveRun } from './run.ts';
 
-/** Whether the server left the place of an answer out. */
+/** Whether an answer says that the place is excluded. */
 export const isLeftOut = (frames: readonly Pick<FrameSample, 'layers'>[]): boolean =>
   frames.length > 0 &&
   frames.every(({ layers }) => Object.values(layers).every(cell => cell?.status === 'outside-domain'));
 
-/** A layer every run has everywhere it has anything. */
+/** A layer that every run has wherever it has data. */
 const EVERYWHERE: LayerId = 'usable-lift-msl';
 const MOST = 400;
 
-export function createReach(api: Pick<ApiClient, 'sample'>, asks: Asks) {
-  /** Cells that turned out to be left out. The runs of a model share them. */
+export function createReach(api: Pick<ApiClient, 'sample'>, requests: RequestCache) {
+  /** Cells known to be excluded. The runs of a model share them. */
   const without = new Set<string>();
   const keyOf = (run: LiveRun, place: LatLon): string | null => {
     const cell = cellOf(run.build, place);
     return cell && `${run.id}|${cell}`;
   };
-  /** As far as anybody knows. */
+  /** As far as it is known. */
   const has = (run: LiveRun, place: LatLon): boolean => {
     const key = keyOf(run, place);
     return key !== null && !without.has(key);
@@ -33,7 +33,7 @@ export function createReach(api: Pick<ApiClient, 'sample'>, asks: Asks) {
     const key = keyOf(run, place);
     if (key === null || without.has(key)) return;
     without.add(key);
-    asks.tell();
+    requests.tell();
   };
   const load = async (run: LiveRun, { lat, lon }: LatLon, signal: AbortSignal): Promise<boolean> => {
     const { build } = run;
@@ -45,10 +45,10 @@ export function createReach(api: Pick<ApiClient, 'sample'>, asks: Asks) {
   return {
     has,
     leaveOut,
-    /** Asks the server about a cell nobody knows yet. Until it has answered the run counts as having it. */
+    /** Asks the server about an unknown cell. Until it answers, the cell counts as included. */
     hasForSure(run: LiveRun, place: LatLon): boolean {
       if (!has(run, place)) return false;
-      const answer = asks.ask('reach', keyOf(run, place)!, signal => load(run, place, signal), { most: MOST });
+      const answer = requests.ask('reach', keyOf(run, place)!, signal => load(run, place, signal), { most: MOST });
       return valueOf(answer) ?? true;
     }
   };

@@ -1,14 +1,14 @@
-/** What an answer takes out of the shared memory, tiles and winds, and gives back all at once. */
+/** The tiles and winds that an answer holds in the shared memory, released together. */
 import { isBlank, type Blank } from '../../reading.ts';
 
-/** Takes note of one more thing to give back. */
-export type Hold = (free: () => void) => void;
-export interface Held<T> {
+/** Adds something to release. */
+export type Retain = (free: () => void) => void;
+export interface Retained<T> {
   readonly value: T;
   readonly free: () => void;
 }
-/** Runs a load. When it breaks off or finds nothing all that it took goes back, and what it still takes later goes back at once. */
-export async function holding<T>(load: (hold: Hold) => Promise<T | Blank>): Promise<Held<T> | Blank> {
+/** Runs a load. If it fails or finds nothing, everything it holds is released, also what it adds later. */
+export async function loadRetained<T>(load: (hold: Retain) => Promise<T | Blank>): Promise<Retained<T> | Blank> {
   const taken: (() => void)[] = [];
   let isOver = false;
   const free = (): void => {

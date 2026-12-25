@@ -4,8 +4,8 @@ import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '..
 import { clockAt } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, valueOf } from '../reading.ts';
-import { Asks } from './asks.ts';
 import { momentIn } from './frames.ts';
+import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
 import { runFrom } from './runs/run.ts';
 import { createSeries } from './series.ts';
@@ -18,11 +18,11 @@ const ms = (t: number): number => VIENNA.ms(t);
 const BEST: Choice = { model: null };
 /** The feed's own parts over a server that only answers what a week asks. */
 function weeksOver(api: ApiClient, clockOf = () => VIENNA, now = () => NOW) {
-  const asks = new Asks();
-  const runs = createRuns(api, asks, now);
-  const series = createSeries(api, asks, runs.leaveOut);
+  const requests = new RequestCache();
+  const runs = createRuns(api, requests, now);
+  const series = createSeries(api, requests, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
-  return { asks, runs, series, weeks };
+  return { requests, runs, series, weeks };
 }
 const modelRow = (model: string, metres: number) => ({
   model,
@@ -226,7 +226,7 @@ describe('a week that is still coming', () => {
     first.some([frameOf(noon, {}, { profile: undefined })]);
     expect(ask().state).toBe('loading');
   });
-  it('keeps what came when the signal breaks, and asks for the rest after a retry', async () => {
+  it('keeps what came when the signal breaks, and requests for the rest after a retry', async () => {
     const first = await load(0);
     first.some([frameOf(noon)]);
     first.fail();
@@ -234,7 +234,7 @@ describe('a week that is still coming', () => {
       expect(at(NOON + 1)).toBeNull();
     });
     expect(at(NOON)?.hour).toBe(NOON);
-    parts.asks.retry();
+    parts.requests.retry();
     (await load(1)).all();
     await comes(NOON + 1);
     expect(server.loads.length).toBe(2);
@@ -282,7 +282,7 @@ describe('a week that is still coming', () => {
     await expect(cut).rejects.toThrow('did not come');
     expect(cycle()).toBe(CYCLE);
 
-    parts.asks.retry();
+    parts.requests.retry();
     const moved = runs.renew();
     const last = await load(2);
     expect([last.build.manifest.buildId, cycle()]).toEqual(['b2', CYCLE]);

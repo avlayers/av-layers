@@ -1,4 +1,4 @@
-/** Which frames of a run stand for a moment. */
+/** The frames of a run for a moment. */
 import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -7,34 +7,34 @@ interface Frame {
   readonly id: string;
   /** Epoch ms. */
   readonly at: number;
-  /** There are maps of it. */
+  /** Has map tiles. */
   readonly shown: boolean;
 }
-/** What is known for the two frames around a moment. Mostly they are the same one. */
+/** The two frames around a moment. They are often the same. */
 export interface Pair<T> {
-  /** The air as it is: the nearest frame, the later one of two that are equally far. */
+  /** The nearest frame, the later one of two at the same distance. For the state of the air. */
   readonly now: T;
-  /** What falls and gusts in the time up to a frame: the first one that is not before the moment. */
+  /** The first frame at or after the moment. For rain and gusts, which refer to the time before a frame. */
   readonly next: T;
 }
 export type Moment = Pair<Frame>;
-/** The one of the two that a layer is read from. */
+/** The one of the two that a layer uses. */
 export function sideOf<T>(layer: LayerId, { now, next }: Pair<T>, { manifest }: PinnedBuild): T {
   const support = manifest.descriptors.layers[layer]?.timeSupport;
   return support === 'interval-mean' || support === 'interval-maximum' ? next : now;
 }
-/** The longest step of a forecast. In a longer gap nothing is known, ms. */
+/** Longest step between two frames, ms. A longer gap has no data. */
 const LONGEST_MS = 6 * 3_600_000;
 
 interface Schedule {
   readonly frames: readonly Frame[];
-  /** When the time of the first frame begins. */
+  /** Start of the interval of the first frame. */
   readonly from: number;
 }
 const schedules = new WeakMap<PinnedBuild, Schedule>();
 function scheduleOf(build: PinnedBuild): Schedule {
-  const held = schedules.get(build);
-  if (held) return held;
+  const cached = schedules.get(build);
+  if (cached) return cached;
   const { manifest } = build;
   const shown = new Set(renderedFrames(manifest).map(({ id }) => id));
   const schedule = {
@@ -44,7 +44,7 @@ function scheduleOf(build: PinnedBuild): Schedule {
   schedules.set(build, schedule);
   return schedule;
 }
-/** Position of the first of rising frames that is not before a moment. */
+/** Index of the first frame at or after a moment. The frames are in ascending order. */
 function firstFrom(frames: readonly Frame[], ms: number): number {
   let low = 0;
   let high = frames.length;
@@ -55,7 +55,7 @@ function firstFrom(frames: readonly Frame[], ms: number): number {
   }
   return low;
 }
-/** null before the run, after its end, and where it has a hole. */
+/** Null before the run, after its end, and in gaps. */
 export function momentIn(build: PinnedBuild, ms: number): Moment | null {
   const { frames, from } = scheduleOf(build);
   const i = firstFrom(frames, ms);

@@ -1,11 +1,11 @@
-/** The wind at a height over the whole view. */
+/** The wind at a height over a view. */
 import type { WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import type { Choice, WindField, WindHeight } from '../../feed.ts';
 import { blank, type Reading } from '../../reading.ts';
-import type { Door } from './door.ts';
+import type { MapSource } from './source.ts';
 
 export type Wind = readonly [east: number, north: number];
 export type WindReader = (lat: number, lon: number) => Wind | null;
@@ -19,12 +19,12 @@ export function windReader(source: WindDataSource, height: Height, datum: Datum 
     return u === null || v === null ? null : [u, v];
   };
 }
-/** The wind some way from one to another. */
+/** Interpolates between two winds. */
 export const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0], share), mix(a[1], b[1], share)];
 
-/** Metres over the ground that stand for the wind at launch height on the whole map. */
+/** Height above the ground that is used as launch height on the map, m. */
 export const LAUNCH_AGL = 100;
-/** The two served heights around the one that is asked for, and how far it lies from the first to the second. */
+/** The two served heights around a height, and the position between them, 0 to 1. */
 interface Heights {
   readonly low: Height;
   readonly high: number | null;
@@ -43,7 +43,7 @@ function heightsOf(height: WindHeight): Heights {
   if (height.kind === 'ground') return heightsFor(height.metres, WIND_HEIGHTS, 'agl');
   return { low: height.kind === 'top' ? 'lift' : LAUNCH_AGL, high: null, share: 0, datum: 'agl' };
 }
-/** A wind between two heights; where one of them says nothing the closer one speaks alone. */
+/** The wind between two heights. If one of them has no value, the closer one is used alone. */
 function mixed(below: WindReader, above: WindReader | null, share: number): WindField {
   return {
     at(x, y) {
@@ -56,24 +56,30 @@ function mixed(below: WindReader, above: WindReader | null, share: number): Wind
     }
   };
 }
-export function windAtHeight(door: Door, height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> {
-  const seen = door.look(box, ms, choice);
+export function windAtHeight(
+  maps: MapSource,
+  height: WindHeight,
+  ms: number,
+  box: Box,
+  choice: Choice
+): Reading<WindField> {
+  const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  const { view, shot } = seen.value;
+  const { view, frame } = seen.value;
   const { low, high, share, datum } = heightsOf(height);
-  return door.ask<WindField>({
+  return maps.ask<WindField>({
     kind: 'wind',
-    about: `${shot.name}|${datum}${low}-${high}*${share.toFixed(3)}`,
+    about: `${frame.name}|${datum}${low}-${high}*${share.toFixed(3)}`,
     view,
     load: async (signal, hold) => {
-      const source = door.wind(hold);
-      const { build } = shot.run;
-      const request = { build, frame: shot.moment.now.id, bounds: view.bounds, height: low, reference: datum, signal };
+      const source = maps.wind(hold);
+      const { build } = frame.run;
+      const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: low, reference: datum, signal };
       if ((await source.load(request)) !== 'ready') return blank('failed');
       if (high !== null) await source.loadHeight(high, signal, false, datum);
       return mixed(windReader(source, low, datum), high === null ? null : windReader(source, high, datum), share);
     },
     most: 10,
-    again: () => windAtHeight(door, height, ms, box, choice)
+    again: () => windAtHeight(maps, height, ms, box, choice)
   });
 }

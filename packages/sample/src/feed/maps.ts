@@ -70,8 +70,8 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
       const [i, j] = local([x, y]).map(d => Math.floor(d / size)) as [number, number];
       if (i < 0 || j < 0 || i * size >= WIDTH || j * size >= HEIGHT) return null;
       const at = j * ROW + i;
-      const held = cells.get(at);
-      if (held !== undefined) return held;
+      const cached = cells.get(at);
+      if (cached !== undefined) return cached;
       const made = value((i + 0.5) * size, (j + 0.5) * size);
       cells.set(at, made);
       return made;

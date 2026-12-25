@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WindCapacityError } from '@av/client/wind';
 import type { Box } from '@av/pilot';
-import { doorTo } from '../../../test/door.ts';
+import { mapSourceWith } from '../../../test/mapsource.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 import { viewOf } from '../view.ts';
-import type { Hold } from './hold.ts';
+import type { Retain } from './retained.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -14,9 +14,9 @@ afterEach(() => {
 });
 const BOX: Box = [195_000, 129_000, 196_000, 130_000];
 function openDoor() {
-  const { door } = doorTo({});
-  const ask = (about: string, load: (hold: Hold) => Promise<string>, box = BOX): Reading<string> =>
-    door.ask({
+  const { maps } = mapSourceWith({});
+  const ask = (about: string, load: (hold: Retain) => Promise<string>, box = BOX): Reading<string> =>
+    maps.ask({
       kind: 'wind',
       about,
       view: viewOf(box),
@@ -58,13 +58,13 @@ it('says so when all that fills the memory is on the screen', async () => {
 it('shows the view beside the one that is asked for, and says that this one is still missing', async () => {
   const ask = openDoor();
   const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
-  const look = (view: Box, load: () => Promise<string>): Reading<string> => ask('noon', load, view);
-  look(at(195_000), async () => 'west');
+  const mapView = (view: Box, load: () => Promise<string>): Reading<string> => ask('noon', load, view);
+  mapView(at(195_000), async () => 'west');
   await vi.advanceTimersByTimeAsync(200);
   const broken = async (): Promise<string> => {
     throw new Error('503');
   };
-  expect(look(at(197_000), broken)).toEqual(ready('west', LOADING));
+  expect(mapView(at(197_000), broken)).toEqual(ready('west', LOADING));
   await vi.advanceTimersByTimeAsync(200);
-  expect(look(at(197_000), broken)).toEqual(ready('west', blank('failed')));
+  expect(mapView(at(197_000), broken)).toEqual(ready('west', blank('failed')));
 });

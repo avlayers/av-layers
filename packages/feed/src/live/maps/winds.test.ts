@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
-import { answerOf, doorTo } from '../../../test/door.ts';
+import { answerOf, mapSourceWith } from '../../../test/mapsource.ts';
 import { windHeight, type WindHeight } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
 import { windAtHeight, type Wind } from './winds.ts';
@@ -24,8 +24,8 @@ describe('the wind on the map', () => {
     return datum === 'msl' ? [height / 1000, 0] : [height / 100, -height / 200];
   };
   const at = async (height: WindHeight): Promise<Wind | null | undefined> => {
-    const { door } = doorTo({ wind: slanted });
-    const answer = await answerOf(() => windAtHeight(door, height, 0, BOX, CHOICE));
+    const { maps } = mapSourceWith({ wind: slanted });
+    const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE));
     return valueOf(answer)?.at(X, Y);
   };
   it('stands at launch for the wind 100 m up, and above for where the lift ends', async () => {
@@ -53,14 +53,14 @@ describe('the wind on the map', () => {
     ]);
   });
   it('is that of the closer height where the ground hides the other', async () => {
-    const over = doorTo({ wind: height => (height === 2500 ? null : [4, 0]) });
+    const over = mapSourceWith({ wind: height => (height === 2500 ? null : [4, 0]) });
     const wind = async (metres: number) =>
-      valueOf(await answerOf(() => windAtHeight(over.door, { kind: 'sea', metres }, 0, BOX, CHOICE)))!.at(X, Y);
+      valueOf(await answerOf(() => windAtHeight(over.maps, { kind: 'sea', metres }, 0, BOX, CHOICE)))!.at(X, Y);
     expect([await wind(2900), await wind(2600)]).toEqual([[4, 0], null]);
   });
   it('fails when the run has none, and keeps nothing of it', async () => {
-    const none = doorTo({ wind: () => [1, 1], state: 'unavailable' });
-    const answer = await answerOf(() => windAtHeight(none.door, { kind: 'launch' }, 0, BOX, CHOICE));
+    const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
+    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'launch' }, 0, BOX, CHOICE));
     expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
   });
 });

@@ -1,4 +1,4 @@
-/** What every answer of the map is made with: the run and frame behind an hour, its tiles, and its place among the other questions. */
+/** The basis of all map answers: the run and the frame of an hour, the tiles of a view, and the entry in the request cache. */
 import {
   FieldMapSource,
   ForecastCapacityError,
@@ -13,58 +13,58 @@ import type { Box, LatLon } from '@av/pilot';
 import { hourOfDay, type Clock } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
 import { blank, mapReading, ready, unserved, type Blank, type Reading } from '../../reading.ts';
-import type { Asks } from '../asks.ts';
 import { sideOf, type Moment } from '../frames.ts';
-import { speakersAt, type LiveRun, type Runs } from '../runs/index.ts';
+import type { RequestCache } from '../requests.ts';
+import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
-import { holding, type Held, type Hold } from './hold.ts';
+import { loadRetained, type Retain, type Retained } from './retained.ts';
 
 /** A run at a moment. */
-export interface Shot {
+export interface MapFrame {
   readonly run: LiveRun;
   readonly moment: Moment;
   /** Epoch ms. */
   readonly at: number;
-  /** Run and frames in one word. */
+  /** Key of the run and its frames. */
   readonly name: string;
 }
-export interface Look {
+export interface MapView {
   readonly view: View;
-  readonly shot: Shot;
+  readonly frame: MapFrame;
 }
+/** Kinds of map answers. All of them hold winds or tiles in memory. */
+const KINDS = ['hours', 'wind', 'ridge', 'field', 'lift', 'lines'] as const;
 interface Question<T> {
-  readonly kind: string;
-  /** What is asked, whatever the view. */
+  readonly kind: (typeof KINDS)[number];
+  /** The question, without the view. */
   readonly about: string;
   readonly view: View;
-  readonly load: (signal: AbortSignal, hold: Hold) => Promise<T | Blank>;
-  /** Answers that are kept. */
+  readonly load: (signal: AbortSignal, hold: Retain) => Promise<T | Blank>;
+  /** Greatest number of cached answers. */
   readonly most: number;
-  /** Asks the same once more: under a newer run it is another question. */
+  /** Asks again under a newer run. The question then has another key. */
   readonly again: () => unknown;
 }
 type Source = ConstructorParameters<typeof FieldMapSource>[0];
-export interface DoorOptions {
+export interface MapSourceOptions {
   readonly api: ApiClient;
-  readonly asks: Asks;
+  readonly requests: RequestCache;
   readonly runs: Runs;
   readonly clockOf: (place: LatLon) => Clock;
   readonly source: Source;
 }
 
-/** A finger that races through the hours loads only where it rests, ms. */
+/** Delay before a request while the time is dragged, ms. */
 const WAIT = 90;
-/** Answers that hold winds or tiles. */
-const HEAVY = ['hours', 'wind', 'ridge', 'field', 'lift', 'lines'];
 
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
-/** When the memory is full, answers nobody looks at make room for a new one. */
-async function withRoom<T>(asks: Asks, load: () => Promise<T>): Promise<T> {
+/** When the memory is full, answers that are not visible are removed. */
+async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
-    if (!isFull(error) || !asks.clear(HEAVY)) throw error;
+    if (!isFull(error) || !requests.clear(KINDS)) throw error;
     return load();
   }
 }
@@ -79,14 +79,14 @@ const windsOf = ({ baseUrl, cache, budget, fetchImpl, request }: Source): WindDa
     priority: 'foreground'
   });
 
-export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
+export function createMapSource({ api, requests, runs, clockOf, source }: MapSourceOptions) {
   const fields = new FieldMapSource(source);
   const lifts = new LiftMapSource(source);
-  /** The finest run that has maps for a moment, those that hold the whole day first. */
-  function shotAt(place: LatLon, ms: number, choice: Choice, isSure = false): Reading<Shot> {
+  /** The finest run with maps for a moment. Runs that have the whole day come first. */
+  function frameAt(place: LatLon, ms: number, choice: Choice, isSure = false): Reading<MapFrame> {
     const chain = runs.chain(place, choice, isSure);
     if (chain.state !== 'ready') return chain;
-    const speakers = speakersAt(chain.value, ms, clockOf(place));
+    const speakers = runsWith(chain.value, ms, clockOf(place));
     if (!speakers.length) return blank('outside');
     const first = speakers.find(({ moment: { now, next } }) => now.shown && next.shown);
     if (!first) return unserved('map-days');
@@ -96,39 +96,36 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
   }
   return {
     api,
-    shotAt,
+    frameAt,
     /** The hour of the day at a place. */
     hourOf: (place: LatLon, ms: number): number => hourOfDay(clockOf(place), ms),
-    /** The view a box asks for, and the run behind its middle. */
-    look(box: Box, ms: number, choice: Choice): Reading<Look> {
+    /** The view for a box, and the run at its centre. */
+    viewAt(box: Box, ms: number, choice: Choice): Reading<MapView> {
       const view = viewOf(box);
-      return mapReading(shotAt(view.middle, ms, choice, true), shot => ({ view, shot }));
+      return mapReading(frameAt(view.middle, ms, choice, true), frame => ({ view, frame }));
     },
-    /** The answer for a view. Until it is here the one for a view beside it stands in. */
+    /** The answer for a view. While it is loading, the answer of a neighbouring view is used. */
     ask<T>({ kind, about, view, load, most, again }: Question<T>): Reading<T> {
-      const loadHeld = (signal: AbortSignal) => withRoom(asks, () => holding(hold => load(signal, hold)));
-      const options = { most, wait: WAIT, again, drop: ({ free }: Held<T>) => free() };
-      const own = asks.ask<Held<T>>(kind, `${about}|${view.key}`, loadHeld, options);
-      const beside = own.state === 'ready' ? null : asks.like<Held<T>>(kind, `${about}|`);
+      const loadAnswer = (signal: AbortSignal) => withRoom(requests, () => loadRetained(hold => load(signal, hold)));
+      const options = { most, wait: WAIT, again, drop: ({ free }: Retained<T>) => free() };
+      const own = requests.ask<Retained<T>>(kind, `${about}|${view.key}`, loadAnswer, options);
+      const beside = own.state === 'ready' ? null : requests.like<Retained<T>>(kind, `${about}|`);
       return mapReading(beside ? ready(beside.value, own as Reading<never>) : own, ({ value }) => value);
     },
-    /** One layer of a view, or null when the run has none. */
-    async layer(layer: LayerId, { shot, view }: Look, signal: AbortSignal, hold: Hold): Promise<FieldMosaic | null> {
-      const { build } = shot.run;
+    /** A layer over a view; null if the run does not have it. */
+    async layer(
+      layer: LayerId,
+      { frame, view }: MapView,
+      signal: AbortSignal,
+      hold: Retain
+    ): Promise<FieldMosaic | null> {
+      const { build } = frame.run;
       if (!build.manifest.layers.includes(layer)) return null;
       const { bounds, metresPerPixel } = view;
-      const frame = sideOf(layer, shot.moment, build).id;
-      const mosaic = await fields.load({ build, frame, layer, bounds, metresPerPixel, priority: 'foreground', signal });
-      if (mosaic === 'unavailable') return null;
-      hold(() => mosaic.release());
-      return mosaic;
-    },
-    /** Tops of lift in a view, or null when the run has none. */
-    async lift({ shot, view }: Look, signal: AbortSignal, hold: Hold): Promise<LiftMosaic | null> {
-      const { bounds, metresPerPixel } = view;
-      const mosaic = await lifts.load({
-        build: shot.run.build,
-        frame: shot.moment.now.id,
+      const mosaic = await fields.load({
+        build,
+        frame: sideOf(layer, frame.moment, build).id,
+        layer,
         bounds,
         metresPerPixel,
         priority: 'foreground',
@@ -138,7 +135,22 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
       hold(() => mosaic.release());
       return mosaic;
     },
-    wind(hold: Hold): WindDataSource {
+    /** The top of the lift over a view; null if the run does not have it. */
+    async lift({ frame, view }: MapView, signal: AbortSignal, hold: Retain): Promise<LiftMosaic | null> {
+      const { bounds, metresPerPixel } = view;
+      const mosaic = await lifts.load({
+        build: frame.run.build,
+        frame: frame.moment.now.id,
+        bounds,
+        metresPerPixel,
+        priority: 'foreground',
+        signal
+      });
+      if (mosaic === 'unavailable') return null;
+      hold(() => mosaic.release());
+      return mosaic;
+    },
+    wind(hold: Retain): WindDataSource {
       const winds = windsOf(source);
       hold(() => winds.dispose());
       return winds;
@@ -149,4 +161,4 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
     }
   };
 }
-export type Door = ReturnType<typeof createDoor>;
+export type MapSource = ReturnType<typeof createMapSource>;

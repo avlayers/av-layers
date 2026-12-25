@@ -1,4 +1,4 @@
-/** Turns a named point into a spot: how high it lies, which way it faces, which winds it works in. */
+/** Creates a spot from a position and a name: its height, its direction, and its wind directions. */
 import { turn } from '@av/sky/math';
 import { saysClosed } from './bare.ts';
 import type { Fit, Spot } from './facts.ts';
@@ -10,24 +10,24 @@ export interface Listed extends LatLon {
   readonly name: string;
   readonly area: string;
   readonly kind: Spot['kind'];
-  /** Known height; otherwise the ground says. */
+  /** Listed height. Without it the height comes from the terrain. */
   readonly alt?: number;
-  /** Winds somebody listed, or the build guessed from the terrain (`guessed`). Missing: guessed here. */
+  /** Listed wind directions, or those that the build estimated from the terrain (`guessed`). Without them they are estimated here. */
   readonly sectors?: readonly Fit[];
   readonly guessed?: boolean;
-  /** A tow field or another place where any wind will do. */
+  /** Flat ground, such as a tow field: every wind direction is possible. */
   readonly flat?: boolean;
-  /** Nobody may launch there, by what its source says about it; null where that is not known. Missing: only its name tells. */
+  /** Closed, according to the source; null if it does not say. Without a value the name decides. */
   readonly closed?: boolean | null;
   readonly page?: string;
 }
 
 const RAD = Math.PI / 180;
-/** Ground this gentle, with no more than this rise and fall within 900 m, is a field. */
+/** Greatest gradient, and greatest difference in height within 900 m, of flat ground. */
 const FLAT_GRADE = 0.07;
 const FLAT_RISE = 130;
 
-/** The direction the good sectors point to on average, or null when they cancel out. */
+/** Mean direction of the good sectors; null if they cancel each other out. */
 export function facing(sectors: readonly Fit[]): number | null {
   let east = 0;
   let north = 0;
@@ -37,15 +37,15 @@ export function facing(sectors: readonly Fit[]): number | null {
   });
   return Math.hypot(east, north) > 0.5 ? (Math.atan2(east, north) / RAD + 360) % 360 : null;
 }
-/** How well a wind this far off the slope's own direction works, degrees. */
+/** Suitability of a wind direction, by its difference from the direction of the slope, degrees. */
 function fitFor(off: number): Fit {
   if (off < 25) return 2;
   return off < 70 ? 1 : 0;
 }
-/** Sectors of a slope that faces `faces`: straight on is good, up to 70° off is possible. */
+/** Sectors of a slope: directions straight at it are good, up to 70° beside it possible. */
 const guess = (faces: number): Fit[] => Array.from({ length: 8 }, (_, i) => fitFor(turn(i * 45, faces)));
 
-/** What the ground says about a place: its height, and how it falls. null while it is not known. */
+/** Height and gradient at a place; null if the ground is not known. */
 interface Lie {
   readonly ground: number;
   readonly faces: number;
@@ -56,21 +56,21 @@ function lieOf(relief: Relief, at: Pos): Lie | null {
   const fall = slope(relief, at);
   return ground === null || !fall ? null : { ground, ...fall };
 }
-/** A field is gentle, and so is what is around it. null while the ground around is not known. */
+/** Whether a place and its surroundings are flat; null if the ground is not known. */
 function isField(relief: Relief, at: Pos, { ground, grade }: Lie): boolean | null {
   const around = range(relief, at, 900);
   return around && grade < FLAT_GRADE && Math.max(around.high - ground, ground - around.low) < FLAT_RISE;
 }
 type Winds = Pick<Spot, 'sectors' | 'guessed' | 'faces'>;
 const ANY_WIND: Winds = { sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };
-/** Winds somebody listed. */
+/** Listed wind directions. */
 function listedWinds({ sectors, guessed = false }: Listed, lie: Lie | null): Winds | null {
   if (!sectors?.some(fit => fit > 0)) return null;
   const isAny = sectors.every(fit => fit === 2);
   return { sectors, guessed, faces: isAny ? null : (facing(sectors) ?? lie?.faces ?? null) };
 }
 
-/** null while the ground there is not known. A place with a listed height and listed winds needs none. */
+/** Null while the ground is not known. A place with a listed height and listed directions does not need it. */
 export function spotOn(relief: Relief | null, place: Listed): Spot | null {
   const { id, name, area, lat, lon, kind, page, closed = false, guessed = true } = place;
   const at = xy(lat, lon);
@@ -78,7 +78,7 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
   const listed = listedWinds(place, lie);
   const alt = place.alt ?? (lie && Math.round(lie.ground / 5) * 5);
   if (alt === null || !(listed || lie)) return null;
-  /* only a place nobody listed has to show its surroundings */
+  /* the surroundings matter only for places that are not listed */
   const flat = place.flat ?? (listed ? false : isField(relief!, at, lie!));
   if (flat === null) return null;
   const winds = listed ?? { sectors: guess(lie!.faces), guessed, faces: lie!.faces };
@@ -97,5 +97,5 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
     ...(flat ? ANY_WIND : winds)
   };
 }
-/** The radius of ground `spotOn` needs, in world units. */
+/** Radius of the ground that `spotOn` needs, units. */
 export const spotReach = (at: readonly [number, number]): number => 1000 / metresPerUnit(at[1]);

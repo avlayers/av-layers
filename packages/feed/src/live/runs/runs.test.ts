@@ -6,7 +6,7 @@ import type { LatLon } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
 import type { Choice } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
-import { Asks } from '../asks.ts';
+import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 import { isBehind, isNewer } from './newer.ts';
 
@@ -41,8 +41,8 @@ function server(...builds: PinnedBuild[]) {
       return { frames: [{ layers: Object.fromEntries(layers.map(id => [id, { status, value: null }])) }] };
     })
   };
-  const asks = new Asks();
-  const runs = createRuns(api as unknown as ApiClient, asks, () => state.now);
+  const requests = new RequestCache();
+  const runs = createRuns(api as unknown as ApiClient, requests, () => state.now);
   const best = (place = PLACE, choice: Choice = { model: null }, isSure = false) =>
     valueOf(runs.chain(place, choice, isSure))?.map(({ build }) => build.manifest.buildId);
   /** The runs of a place once they stand like this. */
@@ -50,7 +50,7 @@ function server(...builds: PinnedBuild[]) {
     vi.waitFor(() => {
       expect(best(...how)).toEqual(ids);
     });
-  return { state, api, runs, asks, best, becomes };
+  return { state, api, runs, requests, best, becomes };
 }
 
 describe('the runs that speak for a place', () => {

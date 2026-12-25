@@ -1,5 +1,5 @@
 /** Areas on an invented phone: they load by a clock, not from a server. */
-import type { Areas, Extent, KeptArea } from '@av/feed';
+import type { Areas, Extent, SavedArea } from '@av/feed';
 import { distance, xy } from '@av/pilot';
 import { ROUTES } from './region.ts';
 
@@ -31,7 +31,7 @@ function weigh(extent: Extent): number {
 /** `first` is midnight of the first day; `tell` is called after every change. */
 export function createAreas(first: number, tell: () => void) {
   const line = ROUTES[2]!;
-  const area = (id: string, name: string, extent: Extent, made: number): KeptArea => ({
+  const area = (id: string, name: string, extent: Extent, made: number): SavedArea => ({
     id,
     name,
     extent,
@@ -41,9 +41,9 @@ export function createAreas(first: number, tell: () => void) {
     share: 1,
     stopped: false
   });
-  const whole = (id: string, name: string, extent: Extent, hours: number): KeptArea =>
+  const whole = (id: string, name: string, extent: Extent, hours: number): SavedArea =>
     area(id, name, extent, first + hours * HOUR_MS);
-  let list: readonly KeptArea[] = [
+  let list: readonly SavedArea[] = [
     whole('stubai', 'Stubai', square(47.105, 11.245, 265), 8),
     whole('achensee', 'Achensee', square(47.455, 11.72, 235), -14),
     whole('karwendel', line.name, { line: line.pts.map(([lat, lon]) => xy(lat, lon)) }, 8)
@@ -51,12 +51,12 @@ export function createAreas(first: number, tell: () => void) {
   let count = 0;
   /** The same object while nothing changed. */
   let shown: Areas | null = null;
-  const put = (next: readonly KeptArea[]): void => {
+  const put = (next: readonly SavedArea[]): void => {
     list = next;
     shown = null;
     tell();
   };
-  const change = (id: string, to: Partial<KeptArea>): void =>
+  const change = (id: string, to: Partial<SavedArea>): void =>
     put(list.map(one => (one.id === id ? { ...one, ...to } : one)));
   const load = (id: string): void => {
     const own = list.find(one => one.id === id);

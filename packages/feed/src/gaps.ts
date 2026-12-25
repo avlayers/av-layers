@@ -1,9 +1,9 @@
 /**
- * What the design shows and no server supplies yet: whole answers, for which a door in `live/` returns `unserved('…')` and the screen a blank
- * spot. To fill one: serve the data, return it from that door, delete the row. The compiler then points at every use.
+ * Data that the design uses and that no server supplies yet. The methods in `live/` return `unserved('…')` for them, and the app shows an
+ * area without data. To add one: serve the data, return it in `live/`, and delete the row here. The compiler then reports every use.
  *
- * Smaller ones are null inside an answer: gusts at launch height (served 10 m above the model ground) and lightning outside the United States
- * (RRFS alone has it). Search finds no summits and small villages: the index holds launches and the towns near them.
+ * Smaller gaps are null within an answer: gusts at launch height (served only 10 m above the ground of the model) and lightning outside of
+ * the United States (only RRFS has it). The search has launches and the towns near them, but no summits and no small villages.
  */
 export const GAPS = {
   'map-days': 'Map colours and wind after the last map hour (`mapEndHour` in models.json)',

@@ -1,4 +1,4 @@
-/** Lift along the slopes that face the wind: what the old app draws, without its hatches. Method and checks: docs/research/ridge-lift.md. */
+/** Ridge lift: the same values as in v1, without its hatching. Method and validation: docs/research/ridge-lift.md. */
 import {
   STABLE_MASK,
   STABLE_NONE,
@@ -11,23 +11,23 @@ import { isDark, latLon, MOST, type Box } from '@av/pilot';
 import type { Choice, Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
 import { nativeGrid } from '../../cells.ts';
-import type { Door, Look } from '../door.ts';
-import type { Hold } from '../hold.ts';
+import type { Retain } from '../retained.ts';
+import type { MapSource, MapView } from '../source.ts';
 import { bits, NOTHING, numbers } from '../tiles.ts';
 import { between, LAUNCH_AGL, windReader, type Wind } from '../winds.ts';
 import type { FaceAt } from './faces.ts';
 import type { Face } from './tile.ts';
 
-/** The faces are made for the wind 50 m up, between the 10 m and the 100 m wind on a logarithmic scale. */
+/** The slopes are calculated for the wind 50 m above the ground, interpolated on a logarithmic scale between 10 m and 100 m. */
 const AT_50M = Math.log(5) / Math.log(10);
-/** Around lower hills than this there is no lift, m. */
+/** Least height of a hill with ridge lift, m. */
 const LEAST_RELIEF = 30;
-/** Rising air for each m/s of wind: up to the first it is trees and noise, and over the second the flow breaks and nobody knows. */
+/** Updraft per m/s of wind. Below the first value it is noise. Above the second one the flow separates and the lift is not known. */
 const GENTLE = 0.18;
 const CLIFF = 0.85;
-/** Straight flight close to the slowest sink, m/s. */
+/** Sink rate in straight flight close to the least sink, m/s. */
 const SINK = 1;
-/** Stable air flows round a hill and not over it, up to these winds, m/s. */
+/** Up to these winds stable air flows around a hill instead of over it, m/s. */
 const HELD_DOWN: Readonly<Record<number, number>> = {
   [STABLE_UNKNOWN]: -1,
   [STABLE_NONE]: -1,
@@ -35,14 +35,14 @@ const HELD_DOWN: Readonly<Record<number, number>> = {
   [STABLE_STRONG]: 8.1
 };
 
-/** The air that meets a slope: the wind 50 m up, the gusts near the ground, and how stable it is. */
+/** The air at a slope: the wind 50 m above the ground, the gusts near the ground, and the stability. */
 interface SlopeAir {
   readonly wind: Wind;
   readonly gust: number | null;
-  /** The class the server gives it (`STABLE_…`). */
+  /** The stability class of the API (`STABLE_…`). */
   readonly stability: number;
 }
-/** What a glider climbs on a face, m/s: 0 where nobody can, null where nobody knows. @internal */
+/** Climb rate of a glider at a slope, m/s: 0 if there is no lift, null if it is not known. @internal */
 export function climbOn(face: Face, { wind, gust, stability }: SlopeAir): number | null {
   const speed = Math.hypot(...wind);
   if (face.relief < LEAST_RELIEF || speed >= MOST.wind) return 0;
@@ -54,19 +54,19 @@ export function climbOn(face: Face, { wind, gust, stability }: SlopeAir): number
 }
 
 type AirAt = (lat: number, lon: number) => SlopeAir | null;
-async function loadAir(door: Door, look: Look, signal: AbortSignal, hold: Hold): Promise<AirAt | Blank> {
-  const { shot, view } = look;
-  const { build } = shot.run;
-  const source = door.wind(hold);
+async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, hold: Retain): Promise<AirAt | Blank> {
+  const { frame, view } = mapView;
+  const { build } = frame.run;
+  const source = maps.wind(hold);
   const loadWinds = async (): Promise<boolean> => {
-    const request = { build, frame: shot.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
+    const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
     if ((await source.load(request)) !== 'ready') return false;
     await source.loadHeights([LAUNCH_AGL], signal);
     return true;
   };
   const [gusts, base, hasWinds] = await Promise.all([
-    door.layer('wind-gust-10m', look, signal, hold),
-    door.layer('surface-lcl-msl', look, signal, hold),
+    maps.layer('wind-gust-10m', mapView, signal, hold),
+    maps.layer('surface-lcl-msl', mapView, signal, hold),
     loadWinds()
   ]);
   const grid = nativeGrid(build);
@@ -83,26 +83,26 @@ async function loadAir(door: Door, look: Look, signal: AbortSignal, hold: Hold):
 }
 
 export function ridgeAt(
-  door: Door,
+  maps: MapSource,
   facesOver: (box: Box) => Reading<FaceAt>,
   ms: number,
   box: Box,
   choice: Choice
 ): Reading<Field> {
-  const seen = door.look(box, ms, choice);
+  const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  const { shot, view } = seen.value;
+  const { frame, view } = seen.value;
   const faces = facesOver(box);
-  const air = door.ask<AirAt>({
+  const air = maps.ask<AirAt>({
     kind: 'ridge',
-    about: shot.name,
+    about: frame.name,
     view,
-    load: (signal, hold) => loadAir(door, seen.value, signal, hold),
+    load: (signal, hold) => loadAir(maps, seen.value, signal, hold),
     most: 6,
-    again: () => ridgeAt(door, facesOver, ms, box, choice)
+    again: () => ridgeAt(maps, facesOver, ms, box, choice)
   });
   if (faces.state !== 'ready' || air.state !== 'ready') return missing(faces, air)!;
-  const isNight = isDark(view.middle, shot.at);
+  const isNight = isDark(view.middle, frame.at);
   const at: Field['at'] = (x, y) => {
     const face = faces.value(x, y);
     if (isNight || face === 'flat') return 0;

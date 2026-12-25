@@ -1,4 +1,4 @@
-/** Map tiles as numbers at a place. */
+/** Values of map tiles at a place. */
 import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts/layers';
@@ -10,7 +10,7 @@ export { fieldValue };
 export type Reader = (lat: number, lon: number) => number | null;
 export const NOTHING: Reader = () => null;
 
-/** Reads a tile of numbers, between its nodes when `blend`. Beside a node without a value the nearest one speaks alone. */
+/** Reads a tile, interpolated between its nodes with `blend`. Next to a node without a value the nearest node is used. */
 function between(box: MosaicBox, grid: Grid, valueAt: (index: number) => number | null, blend: boolean): Reader {
   const geometry = geometryOf(grid);
   const { stride, originX, originY, width, height } = box;
@@ -38,13 +38,13 @@ function between(box: MosaicBox, grid: Grid, valueAt: (index: number) => number 
   };
 }
 const isValid = (flags: number): boolean => (flags & STATUS_MASK) === STATUS_VALID;
-/** A served layer as a reader. */
+/** A reader for a served layer. */
 export const numbers = (mosaic: FieldMosaic, grid: Grid): Reader =>
   between(mosaic, grid, i => fieldValue(mosaic, i), true);
-/** What the spare bits of a layer say. */
+/** The meaning of the flag bits of a layer. */
 export const bits = (mosaic: FieldMosaic, grid: Grid, mask: number, shift: number): Reader =>
   between(mosaic, grid, i => (isValid(mosaic.flags[i]!) ? (mosaic.flags[i]! & mask) >> shift : null), false);
-/** Whether a cell has a number because there is nothing to have: no lift that carries, or no stars for all the hazards. */
+/** Whether a cell is empty because there is nothing: no usable lift, or no stars because of a hazard. */
 export function noneIn(box: MosaicBox, flags: Uint8Array, grid: Grid): (lat: number, lon: number) => boolean {
   const status = between(box, grid, i => flags[i]! & STATUS_MASK, false);
   return (lat, lon) => status(lat, lon) === STATUS_NO_LIFT;

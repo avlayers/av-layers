@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
 import { isBare, xy, type Box, type Relief } from '@av/pilot';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
-import { Asks } from '../asks.ts';
+import { RequestCache } from '../requests.ts';
 import { createPlaces } from './index.ts';
 
 const [ex, ey] = xy(47.0986, 11.3243);
@@ -43,7 +43,7 @@ function setUp({ relief = () => ready(slope), file = square, other = page(200) }
     if (String(url).endsWith('index.json')) return Response.json(index);
     return String(url).endsWith('/2198.json') ? Response.json(file) : other();
   }) as typeof fetch;
-  return { asked, places: createPlaces({ asks: new Asks(), base: '', fetchImpl, relief }) };
+  return { asked, places: createPlaces({ requests: new RequestCache(), base: '', fetchImpl, relief }) };
 }
 
 describe('launches', () => {

@@ -1,5 +1,5 @@
 /** The areas that are saved for offline use, with their age and size. */
-import { valueOf, type Areas, type KeptArea } from '@av/feed';
+import { valueOf, type Areas, type SavedArea } from '@av/feed';
 import { circle, drawing, placed } from '@av/sky/svg';
 import { Blank, Icon, IconButton, Svg } from '@av/ui';
 import { clockNow, dayLabel } from '../core/clock.ts';
@@ -21,7 +21,7 @@ const ring = (share: number, stopped: boolean): string =>
   );
 
 /** The time of the forecast, its number of days, and its size. */
-function Details({ made, days, bytes }: KeptArea) {
+function Details({ made, days, bytes }: SavedArea) {
   const clock = clockNow();
   const t = clock.t(made);
   const isOld = dayOf(t) < dayOf(clock.now);
@@ -35,7 +35,7 @@ function Details({ made, days, bytes }: KeptArea) {
     </>
   );
 }
-function Buttons({ id, share, stopped }: KeptArea) {
+function Buttons({ id, share, stopped }: SavedArea) {
   if (share >= 1)
     return (
       <>
@@ -54,7 +54,7 @@ function Buttons({ id, share, stopped }: KeptArea) {
     </>
   );
 }
-function Area(area: KeptArea) {
+function Area(area: SavedArea) {
   const { name, bytes, share, extent } = area;
   return (
     <div class="line" data-size="tall">

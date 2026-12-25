@@ -107,7 +107,7 @@ describe('a served hour', () => {
       ['a storm within 30 km', { stars: 1, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 1 }],
       ['a storm within 15 km', { stars: null, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 2 }],
       ['showers', { stars: null, factor: 'showers', flags: STAR_FLAG_STORM }, { showers: true }],
-      ['rain next door, on a fine grid', { stars: null, factor: 'rain' }, { showers: true }],
+      ['rain next source, on a fine grid', { stars: null, factor: 'rain' }, { showers: true }],
       ['little to grow a storm', { stars: 4, factor: 'storms' }, {}],
       ['enough to grow one', { stars: 2.5, factor: 'storms' }, { grows: true }],
       ['unstable air', { stars: 1, factor: 'climb', flags: STAR_FLAG_UNSTABLE }, { grows: true }],

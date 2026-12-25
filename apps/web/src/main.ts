@@ -1,5 +1,5 @@
 /** The start of the app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
-import { insist, waitingFeed } from '@av/feed';
+import { loadWithRetry, waitingFeed } from '@av/feed';
 import { start } from './app.ts';
 import { connect, feed } from './core/feed.ts';
 import { firstHour, firstPlace } from './core/first.ts';
@@ -18,7 +18,7 @@ import './styles/index.css';
 
 /** Memory of the device, GB. Browsers that do not tell it count as a phone. */
 const { deviceMemory: memory = 4 } = navigator as Navigator & { readonly deviceMemory?: number };
-const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
+const live = loadWithRetry(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
   createLiveFeed({
     api: import.meta.env.AV_API_BASE ?? 'http://localhost:8787',
     airspace: import.meta.env.VITE_AIRSPACE ?? '',
@@ -47,7 +47,7 @@ start({
   },
   async ground(look) {
     await settled;
-    return (await insist(async () => (await import('./map/land.ts')).land))(look);
+    return (await loadWithRetry(async () => (await import('./map/land.ts')).land))(look);
   },
   settled
 });

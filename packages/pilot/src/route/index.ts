@@ -1,4 +1,4 @@
-/** Flies a line in time: every kilometre is checked at the hour you get there. */
+/** Flies a route in time. Every kilometre is checked at the hour it is flown. */
 import { windAt, type Air } from '@av/sky';
 import { binds, type AirZone } from '../airspace.ts';
 import { deciding, settle, unknown, type Settled } from '../call/judge.ts';
@@ -11,66 +11,66 @@ export type { RouteAir } from './judge.ts';
 
 type RouteAirAt = (at: Pos, t: number) => RouteAir | null;
 
-/** A place on the way that says something about the flight. */
+/** A point on the route that decides the result. */
 interface Spoken extends Settled {
   readonly middle: Pos;
-  /** Metres flown before it. */
+  /** Distance from the start, m. */
   readonly metres: number;
 }
 interface Stretch extends Spoken {
   readonly from: Pos;
   readonly to: Pos;
-  /** Which leg, from 1. */
+  /** Number of the leg, from 1. */
   readonly leg: number;
-  /** Hour it is flown at, and the speed over the ground, m/s. */
+  /** The time it is flown at, and the ground speed, m/s. */
   readonly t: number;
   readonly speed: number;
-  /** The air over its middle and the ground there; null where one of them is not known. */
+  /** The air and the ground at its middle; null if they are not known. */
   readonly air: Air | null;
   readonly ground: number | null;
-  /** Top of the lift one can use, m above the sea; null for none, or where nobody knows. */
+  /** Usable top of the lift, m above the sea; null if there is none or it is not known. */
   readonly top: number | null;
-  /** Wind at flying height, and how much of it pushes along the line, m/s. */
+  /** Wind at flying height, and its component along the route, m/s. */
   readonly wind: Blow | null;
   readonly push: number;
   readonly zone: AirZone | null;
 }
 export interface Flight extends Settled {
   readonly stretches: readonly Stretch[];
-  /** Hour at each turnpoint, the start included. */
+  /** Time at each turnpoint, including the start. */
   readonly times: readonly number[];
   readonly metres: number;
   readonly minutes: number;
-  /** The place the answer comes from: a stretch, or the launch at the start. */
+  /** The part of the route that decides the result: a stretch, or the launch. */
   readonly worst: Spoken | null;
 }
 export interface RouteOptions {
-  /** Average speed, m/s: through the air, or over the ground when `overGround`. */
+  /** Mean speed, m/s: airspeed, or ground speed with `overGround`. */
   readonly speed: number;
   readonly overGround: boolean;
   readonly limits: Limits;
   readonly zones: readonly AirZone[];
-  /** False while some of the airspace is not here. */
+  /** False while airspace is still loading. */
   readonly hasAllZones: boolean;
-  /** What the launch says that the line starts from; null where it starts elsewhere. */
+  /** The call of the launch at the start; null if the route starts elsewhere. */
   readonly launch: Settled | null;
 }
 
 const STRETCH_M = 900;
 const SLOWEST = kmh(3);
-/** Strong climbs cost less time than weak ones: the share of the average speed a pilot makes, full at 2.25 m/s. */
+/** Share of the mean speed for a climb rate. Weak climbs cost time; from 2.25 m/s the share is full. */
 const paceIn = (climb: number): number => Math.max(0.5, Math.min(1.15, 0.55 + climb * 0.2));
 const USUAL_CLIMB = 2;
-/** The last stretches are the glide in to the landing. */
+/** The last stretches are the final glide. */
 const GLIDE_IN = 2;
-/** Wind counts this far under the top of the lift, but at least this high over the ground, m. */
+/** The wind is read this far below the top of the lift, and at least this high above the ground, m. */
 const UNDER_TOP = 350;
 const OVER_GROUND = 250;
 
-/** One even piece of a leg. */
+/** An equal part of a leg. */
 interface Piece extends Pick<Stretch, 'from' | 'to' | 'middle' | 'leg'> {
   readonly length: number;
-  /** The way it runs, a unit vector. */
+  /** Its direction, a unit vector. */
   readonly east: number;
   readonly north: number;
 }
@@ -91,19 +91,19 @@ function piecesOf(from: Pos, to: Pos, leg: number): readonly Piece[] {
   }));
 }
 
-/** The first place that forbids the flight, or that nobody knows, ends it. Of warnings the most telling one is named, wherever it waits. */
+/** The first `no` or unknown stretch decides. Otherwise the strongest warning on the route does. */
 const worstOf = (places: readonly Spoken[]): Spoken | null =>
   places.find(({ verdict }) => verdict === 'no') ??
   places.find(({ verdict }) => verdict === 'unknown') ??
   deciding(places);
 
-/** A flight that is under way. */
+/** The state of the flight. */
 interface Way {
   readonly options: RouteOptions;
-  /** Zones that ask something of a pilot. */
+  /** Zones that restrict a pilot. */
   readonly zones: readonly AirZone[];
   readonly airAt: RouteAirAt;
-  /** Number of the last piece, from 0. */
+  /** Index of the last piece. */
   readonly last: number;
 }
 const NOTHING = {

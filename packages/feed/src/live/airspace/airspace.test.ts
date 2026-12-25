@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { inRing, isUnder, roomOver, xy, type Box } from '@av/pilot';
 import type { Airspace } from '../../feed.ts';
 import { blank, ready, valueOf } from '../../reading.ts';
-import { Asks } from '../asks.ts';
+import { RequestCache } from '../requests.ts';
 import { createAirspace } from './index.ts';
 import { boundOf } from './tile.ts';
 
@@ -54,8 +54,8 @@ const answer = async (url: string | URL | Request): Promise<Response> => {
 const [x0, y0] = xy(47.7, 11);
 const [x1, y1] = xy(46.95, 12);
 const view: Box = [x0, y0, x1, y1];
-const airspaceFrom = (fetchImpl: typeof answer, asks = new Asks()) =>
-  createAirspace({ asks, base: '', release: 'r1', fetchImpl: fetchImpl as typeof fetch });
+const airspaceFrom = (fetchImpl: typeof answer, requests = new RequestCache()) =>
+  createAirspace({ requests, base: '', release: 'r1', fetchImpl: fetchImpl as typeof fetch });
 const read = async (): Promise<readonly Airspace[]> => {
   const over = airspaceFrom(answer);
   over(view);
@@ -102,7 +102,8 @@ describe('airspace from the tiles of the site', () => {
     expect(list.find(({ name }) => name.startsWith('NZB'))).toMatchObject({ kind: 'radio', cls: 'G' });
   });
   it('does not show an empty sky for a build without airspace, or for half a continent', () => {
-    const over = (release: string) => createAirspace({ asks: new Asks(), base: '', release, fetchImpl: fetch });
+    const over = (release: string) =>
+      createAirspace({ requests: new RequestCache(), base: '', release, fetchImpl: fetch });
     expect(over('')(view)).toMatchObject({ state: 'blank' });
     const wide = airspaceFrom(answer);
     const europe: Box = [...xy(60, -5), ...xy(40, 25)];
@@ -114,11 +115,11 @@ describe('airspace from the tiles of the site', () => {
   it('asks for all tiles at once, and shows what came while one is missing', async () => {
     const asked: string[] = [];
     let isDown = true;
-    const asks = new Asks();
+    const requests = new RequestCache();
     const over = airspaceFrom(async url => {
       asked.push(String(url));
       return isDown && String(url).includes('/67/') ? new Response('down', { status: 503 }) : answer(url);
-    }, asks);
+    }, requests);
     over(view);
     await vi.waitFor(() => {
       expect(over(view)).toMatchObject({ state: 'ready', rest: blank('failed') });
@@ -127,7 +128,7 @@ describe('airspace from the tiles of the site', () => {
     expect(asked).toHaveLength(4);
     expect(valueOf(over(view))?.map(({ name }) => name)).toContain('ring');
     isDown = false;
-    asks.retry();
+    requests.retry();
     await vi.waitFor(() => {
       const whole = over(view);
       expect(whole).toEqual(ready(valueOf(whole)));

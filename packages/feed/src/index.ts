@@ -12,10 +12,10 @@ export {
   worstLack,
   type Reading
 } from './reading.ts';
-export { BESIDE, covers, reaches, type Areas, type Extent, type KeptArea } from './areas.ts';
+export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from './areas.ts';
 export { GAPS } from './gaps.ts';
 export { clockAt, dayName, type Clock } from './clock.ts';
-export { insist } from './insist.ts';
+export { loadWithRetry } from './retry.ts';
 export { waitingFeed } from './waiting.ts';
 export { bordersOf, windHeight } from './feed.ts';
 export type {

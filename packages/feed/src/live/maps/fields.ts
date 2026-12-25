@@ -1,4 +1,4 @@
-/** The colours of the map. */
+/** The fields for the colours of the map. */
 import type { FieldMosaic, PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
@@ -14,17 +14,18 @@ import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { capeFactor, climbOf } from '../air.ts';
 import { fineGrid, nativeGrid } from '../cells.ts';
-import type { Door, Look } from './door.ts';
+import type { MapSource, MapView } from './source.ts';
 import { bits, changed, liftTops, noneIn, numbers, type Reader } from './tiles.ts';
 
-/** Which served layer a colour is made of, and how its numbers become ours. */
+/** The served layer of a field, and the conversion of its values. */
 interface Recipe {
   readonly layer: LayerId;
   readonly read: (mosaic: FieldMosaic, grid: Grid, build: PinnedBuild) => Reader;
 }
 const share: Recipe['read'] = (mosaic, grid) => changed(numbers(mosaic, grid), percent => percent / 100);
 
-const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
+/** @internal */
+export const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
   climb: { layer: 'thermal-velocity', read: (mosaic, grid) => changed(numbers(mosaic, grid), climbOf) },
   stars: {
     layer: 'star-rating',
@@ -46,7 +47,7 @@ const RECIPES: Readonly<Record<Exclude<FieldId, 'top' | 'ridge'>, Recipe>> = {
   gust: { layer: 'wind-gust-10m', read: numbers },
   rain: { layer: 'precip-rate', read: numbers },
   storm: { layer: 'precip-rate', read: (mosaic, grid) => bits(mosaic, grid, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) },
-  /* a base only where there are clouds to have one */
+  /* a cloud base only where there are clouds */
   base: {
     layer: 'surface-lcl-msl',
     read: (mosaic, grid) => {
@@ -65,16 +66,16 @@ const asField = (read: Reader): Field => ({
     return read(lat, lon);
   }
 });
-/** The top of lift comes from tiles of its own, on a finer grid. */
-function liftField(door: Door, look: Look, again: () => unknown): Reading<Field> {
-  const grid = fineGrid(look.shot.run.build);
+/** The top of the lift has its own tiles on a finer grid. */
+function liftField(maps: MapSource, mapView: MapView, again: () => unknown): Reading<Field> {
+  const grid = fineGrid(mapView.frame.run.build);
   if (!grid) return blank('failed');
-  return door.ask<Field>({
+  return maps.ask<Field>({
     kind: 'lift',
-    about: look.shot.name,
-    view: look.view,
+    about: mapView.frame.name,
+    view: mapView.view,
     load: async (signal, hold) => {
-      const mosaic = await door.lift(look, signal, hold);
+      const mosaic = await maps.lift(mapView, signal, hold);
       return mosaic ? asField(liftTops(mosaic, grid)) : blank('failed');
     },
     most: 10,
@@ -82,29 +83,29 @@ function liftField(door: Door, look: Look, again: () => unknown): Reading<Field>
   });
 }
 export function fieldAt(
-  door: Door,
+  maps: MapSource,
   id: Exclude<FieldId, 'ridge'>,
   ms: number,
   box: Box,
   choice: Choice
 ): Reading<Field> {
-  const seen = door.look(box, ms, choice);
+  const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  const look = seen.value;
-  const again = (): unknown => fieldAt(door, id, ms, box, choice);
-  if (id === 'top') return liftField(door, look, again);
+  const mapView = seen.value;
+  const again = (): unknown => fieldAt(maps, id, ms, box, choice);
+  if (id === 'top') return liftField(maps, mapView, again);
   const { layer, read } = RECIPES[id];
-  const { build } = look.shot.run;
+  const { build } = mapView.frame.run;
   const grid = nativeGrid(build);
-  /* not every model says how far you can see, and some lack more */
+  /* some models have no visibility, or lack other layers */
   const none = unserved(id === 'sight' ? 'sight' : 'layer');
   if (!grid || !build.manifest.layers.includes(layer)) return none;
-  return door.ask<Field>({
+  return maps.ask<Field>({
     kind: 'field',
-    about: `${look.shot.name}|${id}`,
-    view: look.view,
+    about: `${mapView.frame.name}|${id}`,
+    view: mapView.view,
     load: async (signal, hold) => {
-      const mosaic = await door.layer(layer, look, signal, hold);
+      const mosaic = await maps.layer(layer, mapView, signal, hold);
       return mosaic ? asField(read(mosaic, grid, build)) : blank('failed');
     },
     most: 36,

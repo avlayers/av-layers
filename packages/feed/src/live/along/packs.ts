@@ -1,4 +1,4 @@
-/** Surface weather of every grid cell along a route, from the API's route packs: 16 × 16 cells of the finest grid over one day. */
+/** Surface weather of every grid cell along a route, from the route packs of the API: 16 × 16 cells of the finest grid for one day. */
 import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import {
@@ -20,10 +20,10 @@ import {
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
 import { lackOf, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { Frames } from '../air.ts';
-import type { Asks } from '../asks.ts';
 import { cellAt, nativeGrid, type Cell } from '../cells.ts';
 import { momentIn } from '../frames.ts';
-import { createOnce } from '../once.ts';
+import { createPairCache } from '../paircache.ts';
+import type { RequestCache } from '../requests.ts';
 
 type Block = readonly [column: number, row: number];
 const blockOf = ({ column, row }: Cell): Block => [
@@ -37,7 +37,7 @@ interface Slot {
   readonly day: number;
   readonly frame: number;
 }
-/** The grid of a run's packs and the slot of each frame. */
+/** The grid of the packs of a run, and the slot of each frame. */
 interface Layout {
   readonly grid: Grid;
   readonly isNative: boolean;
@@ -58,7 +58,7 @@ function layoutOf(build: PinnedBuild): Layout | null {
   return layout;
 }
 
-/** Blocks under a line, sampled at half a cell. */
+/** Blocks along a line, sampled every half cell. */
 function blocksUnder(points: readonly Pos[], grid: Grid): readonly Block[] {
   const blocks = new Map<string, Block>();
   const step = gridSpacingM(grid) / 2;
@@ -75,7 +75,7 @@ function blocksUnder(points: readonly Pos[], grid: Grid): readonly Block[] {
 }
 
 type Layers = PointFrame['layers'];
-/** Values of one cell in one frame. `cells` is the number of cells per frame, `cell` the index of this one. */
+/** Values of one cell in one frame. `cells` is the number of cells per frame, `cell` the index of the cell. */
 function layersOf(
   part: Pick<RoutePack, 'layers' | 'scales' | 'values' | 'flags'>,
   { cells, cell, frames, frame }: { cells: number; cell: number; frames: number; frame: number }
@@ -98,11 +98,11 @@ function layersOf(
     })
   );
 }
-/** Categories resampled to the fine grid, as version 1 packs have them, cannot be read as a hazard check. */
+/** Version 1 packs have categories that were resampled to the fine grid. They cannot be used for hazard checks. */
 const withoutCategories = (layers: Layers): Layers =>
   Object.fromEntries(Object.entries(layers).filter(([id]) => !(ROUTE_NATIVE_LAYERS as readonly string[]).includes(id)));
 
-/** One cell of a pack as a point frame without a profile. */
+/** A cell of a pack as a point frame without a profile. */
 function frameIn(pack: RoutePack, { isNative }: Layout, at: { cell: Cell; native: number; frame: number }): PointFrame {
   const { cell, native, frame } = at;
   const frames = pack.frames.length;
@@ -127,7 +127,7 @@ function frameIn(pack: RoutePack, { isNative }: Layout, at: { cell: Cell; native
 }
 
 type Answers = ReadonlyMap<string, Reading<RoutePack>>;
-/** Days of the packs that hold the frames for some moments. */
+/** The days of the packs with the frames for some moments. */
 const daysWith = (build: PinnedBuild, { slots }: Layout, moments: readonly number[]): ReadonlySet<number> =>
   new Set(
     moments
@@ -156,20 +156,20 @@ function readerOf(build: PinnedBuild, layout: Layout, packs: Answers): Cells['at
 }
 
 export interface Cells {
-  /** What is missing of the packs. */
+  /** What is missing in the packs. */
   readonly lack: Reading<never> | null;
-  /** The same objects until another pack arrives. */
+  /** The same objects until another pack is loaded. */
   readonly answers: readonly Reading<RoutePack>[];
-  /** The frames for a moment at a place, or null without a pack. */
+  /** The frames for a moment at a place; null without a pack. */
   at(place: LatLon, ms: number): Frames | null;
 }
 const NO_CELLS: Cells = { lack: null, answers: [], at: () => null };
-/** Packs kept, and requests at a time. */
+/** Greatest number of cached packs, and of simultaneous requests. */
 const MOST_PACKS = 48;
 const AT_ONCE = 4;
-export function createPacks(api: Pick<ApiClient, 'routePack'>, asks: Asks) {
-  const once = createOnce();
-  /** Requests the packs under a line for the days of some moments. */
+export function createPacks(api: Pick<ApiClient, 'routePack'>, requests: RequestCache) {
+  const once = createPairCache();
+  /** Requests the packs along a line for the days of some moments. */
   return (build: PinnedBuild, points: readonly Pos[], moments: readonly number[], again: () => unknown): Cells => {
     const layout = layoutOf(build);
     if (!layout) return NO_CELLS;
@@ -180,7 +180,7 @@ export function createPacks(api: Pick<ApiClient, 'routePack'>, asks: Asks) {
         const key = keyOf(block, day);
         const load = (signal: AbortSignal) => api.routePack(build, block, day, signal);
         const options = { most: MOST_PACKS, atOnce: AT_ONCE, again };
-        packs.set(key, asks.ask('route-pack', `${build.manifest.buildId}|${key}`, load, options));
+        packs.set(key, requests.ask('route-pack', `${build.manifest.buildId}|${key}`, load, options));
       }
     const answers = [...packs.values()];
     return { lack: worstLack(answers.map(lackOf)), answers, at: readerOf(build, layout, packs) };

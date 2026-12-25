@@ -1,6 +1,6 @@
 /**
- * The hour at places of a view: what the marks of launches and lists of places are made of. It is read from the same tiles as the colours,
- * so a mark and the colour under it agree.
+ * The hour at the places of a view, for the marks of launches and for lists. It is read from the same tiles as the colours of the map, so
+ * marks and colours agree.
  */
 import type { FieldMosaic } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
@@ -18,31 +18,31 @@ import type { Standing } from '../../feed.ts';
 import { blank, lackOf, mapReading, type Blank, type Reading } from '../../reading.ts';
 import { usable } from '../air.ts';
 import { fineGrid, nativeGrid } from '../cells.ts';
-import { createOnce } from '../once.ts';
+import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
 import type { Checked, Checks } from './checks.ts';
-import type { Door, Look, Shot } from './door.ts';
-import type { Hold } from './hold.ts';
+import type { Retain } from './retained.ts';
+import type { MapFrame, MapSource, MapView } from './source.ts';
 import { bits, changed, liftTops, noneIn, NOTHING, numbers, type Reader } from './tiles.ts';
 import { windReader, type WindReader } from './winds.ts';
 
-/** The hour at any place of a view: null outside the forecast, undefined while part of it is on its way. */
+/** The hour at any place of a view: null outside of the forecast, undefined while a part of it is loading. */
 type HourAt = (place: Standing) => Hour | null | undefined;
 
-/** Heights of the wind that make the air at a launch, metres above the real ground around it. */
+/** Heights of the wind for the air at a launch, m above the real ground. */
 const STACK = [100, 250, 500, 1000, 1500, 2000, 3000] as const;
-/** The ground of the tiles lies so far below a launch on a slope, m. */
+/** Assumed height of a launch on a slope above the ground of the tiles, m. */
 const UNDER = 25;
-/** A slope wind is worked out no further down than this many times the lowest served layer. */
+/** A wind at the slope is extrapolated down to the lowest served layer divided by this. */
 const DEEPEST = -3;
-/** Winds this much apart in direction are one wind, as a cosine. */
+/** Greatest difference in direction of two winds that belong together, as a cosine. */
 const ONE_WAY = 0.8;
 
 type Wind = readonly [east: number, north: number];
 /**
- * Wind over a slope that starts below the lowest served height: the change with height just above goes on downwards. The 10 m wind stands on
- * the model's own ground, a smoothed valley floor far under the real slope. Blowing the same way, and harder, it reaches up to here. Another
- * way, there are two winds over each other, and which of them blows here is a guess.
+ * Wind at a slope below the lowest served height, extrapolated from the change with height above it. The 10 m wind refers to the ground of
+ * the model, a smoothed valley floor far below the real slope. If it is stronger and has the same direction, it is used here. If its
+ * direction is another one, there are two separate winds and the result is uncertain.
  */
 export function windDown(
   z: number,
@@ -58,7 +58,7 @@ export function windDown(
   return isOneWay ? { wind: ten, rough: false } : { wind, rough: true };
 }
 
-/** Everything the tiles say about a place. */
+/** The values of the tiles at a place. */
 export interface Readers {
   readonly ground: Reader;
   readonly ten: WindReader;
@@ -71,10 +71,10 @@ export interface Readers {
   /** Of the thermals, m/s. */
   readonly velocity: Reader;
   readonly top: Reader;
-  /** The model says that nothing carries. */
+  /** The model has no usable lift. */
   readonly isNone: (lat: number, lon: number) => boolean;
   readonly base: Reader;
-  /** The kind of cumulus, as the server numbers them. */
+  /** Type of cumulus, as numbered by the API. */
   readonly tier: Reader;
 }
 function cloudsOf(tier: number | null): Hour['lift']['clouds'] {
@@ -95,7 +95,7 @@ export function hourAt(
     const blows = wind(lat, lon);
     return blows ? [{ z: land + height, temp: null, dew: null, u: blows[0], v: blows[1], up: null }] : [];
   });
-  /* a launch lower than the lowest wind gets a level of its own */
+  /* a launch below the lowest wind gets a level of its own */
   const standing = (alt ?? Infinity) + RULES.overLaunch;
   const [low, next] = levels;
   const under = !flat && low && next && standing < low.z ? windDown(standing, low, next, ten) : null;
@@ -113,7 +113,7 @@ export function hourAt(
     base: clouds === null || clouds === 'none' ? null : base
   });
   const lowCover = read.lowCover(lat, lon);
-  /* the tiles say how much low cloud there is, not where: more of it than cumulus make may hang around a launch */
+  /* the tiles have the amount of low cloud but not its height; more of it than the cumulus explain can be at launch height */
   const isHidden = base !== null && (lowCover ?? 0) > RULES.coverBroken;
   return {
     at,
@@ -139,30 +139,35 @@ export function hourAt(
   };
 }
 
-/** Adds what tiles do not contain. */
+/** Adds data that the tiles do not have. */
 function withChecks(hour: Hour, checked: Checked | null): Hour {
   if (!checked) return hour;
   const { mid, ...own } = checked;
   return { ...hour, ...own, cover: { ...hour.cover, mid } };
 }
 
-/** The tiles of a view as they were loaded, and the view's own key. */
+/** The tiles of a view as they were loaded, and the key of the view. */
 interface Loaded {
   readonly read: Readers;
   readonly key: string;
 }
-async function loadReaders(door: Door, look: Look, signal: AbortSignal, hold: Hold): Promise<Loaded | Blank> {
-  const { shot, view } = look;
-  const { build } = shot.run;
+async function loadReaders(
+  maps: MapSource,
+  mapView: MapView,
+  signal: AbortSignal,
+  hold: Retain
+): Promise<Loaded | Blank> {
+  const { frame, view } = mapView;
+  const { build } = frame.run;
   const [native, fine] = [nativeGrid(build)!, fineGrid(build)!];
-  const source = door.wind(hold);
+  const source = maps.wind(hold);
   const loadWinds = async (): Promise<boolean> => {
-    const request = { build, frame: shot.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
+    const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: 'surface' as const, signal };
     if ((await source.load(request)) !== 'ready') return false;
     await Promise.all([source.loadHeights(STACK, signal), source.warmTerrain(signal)]);
     return true;
   };
-  const layer = (id: LayerId): Promise<FieldMosaic | null> => door.layer(id, look, signal, hold);
+  const layer = (id: LayerId): Promise<FieldMosaic | null> => maps.layer(id, mapView, signal, hold);
   const [rain, thermal, gust, cloud, cover, lowCover, tops, hasWinds] = await Promise.all([
     layer('precip-rate'),
     layer('thermal-velocity'),
@@ -170,10 +175,10 @@ async function loadReaders(door: Door, look: Look, signal: AbortSignal, hold: Ho
     layer('surface-lcl-msl'),
     layer('cloud-cover-total'),
     layer('cloud-cover-low'),
-    door.lift(look, signal, hold),
+    maps.lift(mapView, signal, hold),
     loadWinds()
   ]);
-  /* without winds there is nothing to judge */
+  /* without winds there is no assessment */
   if (!hasWinds) return blank('failed');
   const read = (mosaic: FieldMosaic | null): Reader => (mosaic ? numbers(mosaic, native) : NOTHING);
   const share = (mosaic: FieldMosaic | null): Reader => changed(read(mosaic), percent => percent / 100);
@@ -197,23 +202,23 @@ async function loadReaders(door: Door, look: Look, signal: AbortSignal, hold: Ho
   };
 }
 
-/** What is asked: the hour at `places` of a box, out of one run. */
+/** The question: the hour at `places` in a box, from one run. */
 interface HoursQuestion {
   readonly box: Box;
-  readonly shot: Shot;
+  readonly frame: MapFrame;
   readonly places: readonly Standing[];
-  /** Out of the finest tiles, however wide the box is. */
+  /** From the finest tiles, however large the box is. */
   readonly isFine: boolean;
-  /** Asks the same once more: under a newer run it is another question. */
+  /** Asks again under a newer run. The question then has another key. */
   readonly again: () => unknown;
 }
-export function createHours(door: Door, checks: Checks) {
-  /* the same hour for the same tiles and checks, so a mark keeps its judgement between two draws */
-  const once = createOnce();
+export function createHours(maps: MapSource, checks: Checks) {
+  /* returns the same hour for the same tiles and checks, so its assessment stays cached */
+  const once = createPairCache();
   const readerOf = ({ read }: Loaded, of: ReturnType<Checks>['of']) => {
     const made = new Map<string, Hour | null | undefined>();
     const make = (place: Standing, ms: number): Hour | null | undefined => {
-      const hour = hourAt(read, { at: ms, hour: door.hourOf(place, ms) }, place);
+      const hour = hourAt(read, { at: ms, hour: maps.hourOf(place, ms) }, place);
       if (!hour) return null;
       const checked = of(place);
       return checked === undefined ? undefined : withChecks(hour, checked);
@@ -224,26 +229,26 @@ export function createHours(door: Door, checks: Checks) {
       return made.get(key);
     };
   };
-  return ({ box, shot, places, isFine, again }: HoursQuestion): Reading<HourAt> => {
-    const { build } = shot.run;
+  return ({ box, frame, places, isFine, again }: HoursQuestion): Reading<HourAt> => {
+    const { build } = frame.run;
     if (!nativeGrid(build) || !fineGrid(build)) return blank('failed');
     const view = viewOf(box);
-    const look = { shot, view: isFine ? { ...view, metresPerPixel: 1 } : view };
-    const { of, since } = checks(shot, places);
-    const answer = door.ask<Loaded>({
+    const mapView = { frame, view: isFine ? { ...view, metresPerPixel: 1 } : view };
+    const { of, since } = checks(frame, places);
+    const answer = maps.ask<Loaded>({
       kind: 'hours',
-      about: `${shot.name}|${isFine}`,
+      about: `${frame.name}|${isFine}`,
       view,
-      load: (signal, hold) => loadReaders(door, look, signal, hold),
+      load: (signal, hold) => loadReaders(maps, mapView, signal, hold),
       most: 10,
       again
     });
-    /* what lies outside of a view that stands in for this one */
+    /* places outside of a view that is used in place of this one */
     const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;
     return mapReading(answer, loaded => {
       const at = once(loaded, since, () => readerOf(loaded, of));
       return place => {
-        const hour = at(place, shot.at);
+        const hour = at(place, frame.at);
         return hour === null && loaded.key !== view.key ? beyond : hour;
       };
     });

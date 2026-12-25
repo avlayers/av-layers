@@ -1,4 +1,4 @@
-/** The one connection to the forecast API: how much is asked for at once, and how much is held. */
+/** The connection to the forecast API: the number of simultaneous requests, and the memory for map data. */
 import {
   ApiClient,
   createForecastRequestScheduler,
@@ -9,13 +9,13 @@ import {
 
 const MB = 1024 * 1024;
 const MOST_REQUESTS = 24;
-/** Requests that are kept free for what is on the screen, and memory that is. */
+/** Requests and memory reserved for visible data. */
 const FREE_REQUESTS = 4;
 const FREE_BYTES = 24 * MB;
 const WIND_CACHE = { bytes: 24 * MB, entries: 512 };
-/** Time for a request, which may wait behind others before it leaves, ms. */
+/** Timeout of a request, including its time in the queue, ms. */
 const LONGEST_MS = 30_000;
-/** Map data held at once, by the memory of the device in gigabytes. */
+/** Memory for map data, by the memory of the device in GB. */
 function budgetFor(memory: number): number {
   if (memory <= 2) return 64 * MB;
   return memory <= 4 ? 112 * MB : 160 * MB;
@@ -25,7 +25,7 @@ interface ServerOptions {
   readonly baseUrl: string;
   readonly fetchImpl: typeof fetch;
   readonly now: () => number;
-  /** Gigabytes. */
+  /** GB. */
   readonly memory: number;
 }
 export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: ServerOptions) {
@@ -42,9 +42,9 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
   const cache = new WindDataCache(WIND_CACHE.bytes, WIND_CACHE.entries, budget);
   return {
     api: new ApiClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: LONGEST_MS }),
-    /** For single questions. */
-    door: { baseUrl, fetchImpl, now },
-    /** For the tiles of the map. */
+    /** For single requests. */
+    source: { baseUrl, fetchImpl, now },
+    /** For map tiles. */
     tiles: {
       baseUrl,
       cache,

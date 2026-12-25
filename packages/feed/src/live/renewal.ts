@@ -1,11 +1,11 @@
-/** Looks for newer runs from time to time. */
+/** Looks for newer runs at intervals. */
 interface RenewalOptions {
   readonly now: () => number;
   readonly renew: () => Promise<void>;
-  /** Hears how it went: without an error when somebody answered. */
+  /** Called with the result; without an error if there was a response. */
   readonly report: (error?: unknown) => void;
 }
-/** How often, and how soon after a failure, ms. */
+/** Interval, and pause after a failure, ms. */
 const EVERY_MS = 5 * 60_000;
 const AGAIN_MS = 60_000;
 export function createRenewal({ now, renew, report }: RenewalOptions) {
@@ -18,8 +18,8 @@ export function createRenewal({ now, renew, report }: RenewalOptions) {
     pause = after;
     report(error);
   };
-  /** Looks at once. Only one look runs at a time. */
-  function look(): void {
+  /** Looks now. Only one request runs at a time. */
+  function renewNow(): void {
     if (isLooking) return;
     isLooking = true;
     renew().then(
@@ -28,12 +28,12 @@ export function createRenewal({ now, renew, report }: RenewalOptions) {
     );
   }
   return {
-    look,
-    /** Looks when it is time. Called as often as one likes. */
-    lookInTime(): void {
+    renewNow,
+    /** Looks if the interval is over. Can be called at any time. */
+    renewIfDue(): void {
       const waited = now() - last;
-      /* below 0 the clock of the phone was put back: then nobody knows how long it has been */
-      if (waited < 0 || waited >= pause) look();
+      /* a negative age means that the clock of the device was changed, so the age is not known */
+      if (waited < 0 || waited >= pause) renewNow();
     }
   };
 }

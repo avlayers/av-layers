@@ -1,29 +1,29 @@
 /**
- * How much sun each piece of ground gets at one moment, with the shadows the mountains throw.
- * One pass over the grid from the sunny side to the far side, so it is fast enough to follow a finger on the clock.
+ * Sunlight on the terrain at a moment, including the shadows of mountains. One pass over the grid from the sunny side, fast enough to run
+ * while the time is dragged.
  */
 import { soft } from '@av/sky/math';
 import type { Ground } from './glide.ts';
 
-/** Nothing stands between a cell and the sun. */
+/** Full sun. */
 const OPEN = -1e9;
 const RAD = Math.PI / 180;
 
-/** The shadow line over a place in the row before, between its cells. */
+/** The height of the shadow at a cell, interpolated in the row before. */
 function lineAt(row: Float32Array, at: number): number {
   const i = Math.floor(at);
   const last = row.length - 1;
   if (i < 0 || i > last) return OPEN;
   return i === last ? row[i] : row[i] * (1 - at + i) + row[i + 1] * (at - i);
 }
-/** Rise per metre at cell `k`, the `at`th of `n` in its line, from its neighbours `stride` away. */
+/** Gradient at cell `k`, the `at`th of `n` in its line, from its neighbours `stride` away. */
 function gradeAt({ z, n, cell }: Ground, k: number, at: number, stride: number): number {
   const before = at > 0 ? 1 : 0;
   const after = at < n - 1 ? 1 : 0;
   return (z[k + after * stride] - z[k - before * stride]) / (cell * (before + after));
 }
 
-/** 0 in shadow, 255 facing the sun. `sun`: height above the horizon and the direction it stands in, degrees. */
+/** 0 in shadow, 255 facing the sun. `sun` is its height above the horizon and its direction, degrees. */
 export function sunlight(ground: Ground, sun: { readonly height: number; readonly from: number }): Uint8Array {
   const { n, cell, z } = ground;
   const out = new Uint8Array(n * n);
@@ -32,7 +32,7 @@ export function sunlight(ground: Ground, sun: { readonly height: number; readonl
   const south = -Math.cos(sun.from * RAD);
   const up = Math.sin(sun.height * RAD);
   const flat = Math.cos(sun.height * RAD);
-  /* walk along the axis that points most towards the sun, line by line, from the sunny side */
+  /* walk along the axis closest to the direction of the sun, line by line, from the sunny side */
   const rows = Math.abs(south) >= Math.abs(east);
   const major = rows ? south : east;
   const aside = (rows ? east : south) / Math.abs(major);
@@ -47,7 +47,7 @@ export function sunlight(ground: Ground, sun: { readonly height: number; readonl
       const k = row * n + column;
       const roof = lineAt(near, i + aside) - drop;
       here[i] = Math.max(z[k], roof);
-      /* the slope itself: how squarely it faces the sun */
+      /* the angle between the slope and the sun */
       const gx = gradeAt(ground, k, column, 1);
       const gy = gradeAt(ground, k, row, n);
       const facing = (-gx * east * flat - gy * south * flat + up) / Math.sqrt(1 + gx * gx + gy * gy);

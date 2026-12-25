@@ -45,8 +45,8 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   const { overGround } = S.route;
   const way = [lineKey(points), start.toFixed(2), speed.toFixed(2), overGround];
   const key = [...way, S.model, limitsKey(), dataVersion()].join('|');
-  const held = flights.get(key);
-  if (held) return held;
+  const cached = flights.get(key);
+  if (cached) return cached;
   const relief = valueOf(reliefOf(points));
   const air = valueOf(airOf(points));
   const launch = launchCall(points[0]!, start);

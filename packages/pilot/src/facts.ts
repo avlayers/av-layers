@@ -1,39 +1,39 @@
-/** What one hour of air means at one place: only numbers a pilot compares with a limit, and null for every one the forecast lacks. */
+/** The values of one hour at one place that are compared with limits. Values that the forecast does not have are null. */
 import { isStormy, jump, read, rises, RULES, strongestWind, windAt, type Air, type Deck, type Hour } from '@av/sky';
 import { leastBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { octant, type LatLon, type Pos } from './geo.ts';
 import { kmh } from './limits.ts';
 
-/** How well a wind suits a launch: 2 good, 1 possible, 0 no. */
+/** How well a wind direction suits a launch: 2 good, 1 possible, 0 no. */
 export type Fit = 0 | 1 | 2;
 export interface Spot {
   readonly id: string;
   readonly name: string;
-  /** Village or region, to tell namesakes apart. */
+  /** Village or region. */
   readonly area: string;
   readonly lat: number;
   readonly lon: number;
   readonly at: Pos;
-  /** Metres above sea level. */
+  /** m above the sea. */
   readonly alt: number;
-  /** Winds the launch works in, eight sectors from north. None while the ground is not known (`isBare`). */
+  /** Suitability of the eight wind directions from north. Empty while the ground is not known (`isBare`). */
   readonly sectors: readonly Fit[];
-  /** Nobody listed the sectors: they come from the shape of the ground. */
+  /** The directions are estimated from the terrain. */
   readonly guessed: boolean;
-  /** A tow field, a meadow or a landing: any wind direction will do. */
+  /** Flat ground, such as a tow field: every wind direction is possible. */
   readonly flat: boolean;
-  /** Degrees the slope faces, null on flat ground. */
+  /** The direction the slope faces, degrees; null on flat ground. */
   readonly faces: number | null;
-  /** A launch of the catalogue, or a place the pilot picked. */
+  /** A listed launch, or any other place. */
   readonly kind: 'launch' | 'pin';
-  /** Nobody, or no paraglider, may launch there; null where the catalogue leaves that open. */
+  /** Closed, or closed to paragliders; null if the source does not say. */
   readonly closed: boolean | null;
-  /** The launch at its source: rules, access, who to ask. */
+  /** The page of the launch at its source. */
   readonly page?: string;
 }
 
-/** Speed in m/s and the direction it blows from, degrees. */
+/** Speed in m/s, and the direction the wind comes from in degrees. */
 export interface Blow {
   readonly speed: number;
   readonly from: number;
@@ -42,52 +42,52 @@ export interface Blow {
 export interface Facts {
   readonly hour: Hour;
   readonly air: Air;
-  /** On launch. */
+  /** Wind at launch. */
   readonly wind: Blow | null;
-  /** The model knows gusts at its own ground alone. Weaker than the wind on launch they say nothing about it: null. */
+  /** Gusts at the ground of the model. Null if they are weaker than the wind at launch, because they do not apply there. */
   readonly gust: number | null;
-  /** `RULES.aloft` above launch: the wind that comes over the ridge, and the strongest wind on the way up there, m/s. */
+  /** The wind `RULES.aloft` above launch, and the strongest wind up to there, m/s. */
   readonly aloft: Blow | null;
   readonly above: number | null;
   readonly fit: Fit | null;
-  /** The wind up there comes from behind the launch, strong enough to roll over it. */
+  /** The wind above comes from behind the launch and is strong enough for a rotor. */
   readonly lee: boolean | null;
-  /** Average climb, and the height it ends at. */
+  /** Mean climb rate, and the top of the lift. */
   readonly climb: number | null;
   readonly top: number | null;
-  /** The lowest layer that closes the sky, and the lowest cloud over the place: that layer, or the base of the cumulus, m above the sea. */
+  /** The lowest closed cloud layer, and the lowest cloud: that layer or the cumulus base, m above the sea. */
   readonly deck: Deck | null;
   readonly ceiling: number | null;
-  /** False if the forecast has cloud without a base, or no cloud cover at all. */
+  /** False if the forecast has cloud without a base, or no cloud cover. */
   readonly isCeilingKnown: boolean;
   readonly rain: number | null;
   readonly storm: Hour['storm'];
   readonly risks: Hour['risks'];
   readonly dark: boolean;
-  /** Change of wind a tow line has to cross; null away from flat ground. */
+  /** Wind change within the height of a tow line; null at slopes. */
   readonly jump: number | null;
 }
 
-/** Wind aloft from here on can turn the lee side of a ridge rough. */
+/** Wind above launch from which the lee of a ridge can be turbulent, m/s. */
 const LEE = kmh(20);
-/** Flying is legal until civil twilight ends: the sun 6° under the horizon. */
+/** Flying is legal until the end of civil twilight, with the sun 6° below the horizon. */
 const TWILIGHT_DEG = -6;
 export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
   !solarPosition(lat, lon, at, TWILIGHT_DEG).isDaylight;
-/** The lowest layer that closes the sky. */
+/** The lowest closed cloud layer. */
 export const closedDeck = ({ decks }: Air): Deck | null =>
   leastBy(
     decks.filter(({ cover }) => cover > RULES.coverBroken),
     ({ lo }) => lo
   );
 
-/** Climbs to count on: strong enough, and without a storm that ends them. */
+/** Climbs that are strong enough, without a thunderstorm. */
 export const isLifting = <F extends Pick<Facts, 'climb' | 'storm'>>(air: F): air is F & { readonly climb: number } =>
   rises(air.climb) && !isStormy(air.storm);
 
 /** Wind at a height above the sea, m/s. */
 export const windOver = (hour: Hour, z: number): Blow | null => windAt(hour, z);
-/** The wind of a landing field is read this far over its ground, m. */
+/** Height above a landing field at which its wind is read, m. */
 const OVER_LANDING = 40;
 export const windOnLanding = (hour: Hour, ground: number): Blow | null => windOver(hour, ground + OVER_LANDING);
 
@@ -95,7 +95,7 @@ export function facts(hour: Hour, spot: Spot): Facts {
   const air = read(hour);
   const deck = closedDeck(air);
   const wind = windAt(hour, spot.alt + RULES.overLaunch);
-  /* a coarse model can have its ground above a launch, and no air under it */
+  /* the ground of a coarse model can be above the launch */
   const ground = Math.max(spot.alt, hour.ground);
   const aloft = windAt(hour, ground + RULES.aloft);
   const open = spot.sectors.every(fit => fit === 2);

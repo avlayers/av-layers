@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest';
 import { blank } from '../../reading.ts';
-import { holding, type Held } from './hold.ts';
+import { loadRetained, type Retained } from './retained.ts';
 
 it('gives everything back once, when the answer is let go of', async () => {
   const back: string[] = [];
-  const held = (await holding(async hold => {
+  const held = (await loadRetained(async hold => {
     hold(() => back.push('winds'));
     hold(() => back.push('gusts'));
     return 7;
-  })) as Held<number>;
+  })) as Retained<number>;
   expect([held.value, back]).toEqual([7, []]);
   held.free();
   held.free();
@@ -17,14 +17,14 @@ it('gives everything back once, when the answer is let go of', async () => {
 it('keeps nothing of a load that finds nothing or breaks off, not even what comes later', async () => {
   const back: string[] = [];
   expect(
-    await holding(async hold => {
+    await loadRetained(async hold => {
       hold(() => back.push('winds'));
       return blank('failed');
     })
   ).toEqual(blank('failed'));
   let later = (): void => {};
   await expect(
-    holding(async hold => {
+    loadRetained(async hold => {
       later = () => hold(() => back.push('late'));
       hold(() => back.push('gusts'));
       throw new Error('503');

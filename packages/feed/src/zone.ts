@@ -1,6 +1,6 @@
 /**
- * How far the clocks of a time zone run ahead of UTC. `@av/client` knows it too, in a file that brings the grid of every model along; this one is in
- * the first file a phone loads. clock.test.ts holds the two together.
+ * The offset of a time zone from UTC. `@av/client` has the same function, but in a file that also contains the grids of all models; this one
+ * is in the first file of the app. clock.test.ts compares the two.
  */
 const QUARTER_MS = 900_000;
 const KEPT = 4096;
@@ -23,13 +23,13 @@ function open(name: string): Zone {
       minute: '2-digit'
     });
   } catch {
-    /* a name this browser does not know counts as UTC */
+    /* an unknown name counts as UTC */
   }
   const zone = { format, ahead: new Map<number, number>() };
   zones.set(name, zone);
   return zone;
 }
-/** Milliseconds ahead of UTC at a moment. Clocks only change on a quarter of an hour, so one answer holds for one. */
+/** Milliseconds ahead of UTC at a moment. Clocks change only at a quarter of an hour, so results are cached by quarter. */
 export function aheadOf(ms: number, name: string): number {
   const { format, ahead } = zones.get(name) ?? open(name);
   const quarter = Math.floor(ms / QUARTER_MS);

@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
-import { Turns } from './turns.ts';
+import { Limiter } from './limiter.ts';
 
 const STAY = new AbortController().signal;
 /** Takes turns, and writes down who got one, in order. */
 function queue(most: number) {
-  const turns = new Turns(most);
+  const turns = new Limiter(most);
   const got: string[] = [];
   const backs = new Map<string, () => void>();
   return {

@@ -1,4 +1,4 @@
-/** Everything a pilot decides with, as pure functions: no fetch, no DOM, SI units in and out. */
+/** Decisions of a pilot as pure functions, in SI units: calls, glides, routes, airspace and limits. */
 export {
   bearing,
   boxAround,

@@ -58,8 +58,8 @@ function work(): void {
 }
 function barsOn(day: number): Reading<Bars> {
   const key = keyOf(day);
-  const held = days.get(key);
-  if (held) return ready(held);
+  const cached = days.get(key);
+  if (cached) return ready(cached);
   const { points } = S.route;
   if (!flight(points, S.t)) return awaited(points) ?? LOADING;
   const { pulling } = S.route;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { STALL_MS, unlessStalled } from './stall.ts';
+import { STALL_MS, withStallTimeout } from './timeout.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -10,7 +10,7 @@ afterEach(() => {
 /** A file that comes in pieces, one every so many milliseconds; after the last one it stands still. */
 function slowly(pieces: readonly string[], every: number) {
   const encoder = new TextEncoder();
-  return unlessStalled(async (_input, init) => {
+  return withStallTimeout(async (_input, init) => {
     const body = new ReadableStream<Uint8Array>({
       start(file) {
         init!.signal!.addEventListener('abort', () => file.error(init!.signal!.reason));
@@ -31,7 +31,7 @@ it('lets a slow file take its time', async () => {
 });
 it('gives up one that stands still, in the middle or before its first byte', async () => {
   const halfway = (await slowly(['a'], 5)('https://files.test/a')).text();
-  const silent = unlessStalled(
+  const silent = withStallTimeout(
     (_input, init) =>
       new Promise((_, fail) => {
         init!.signal!.addEventListener('abort', () => fail(init!.signal!.reason as Error));
@@ -42,7 +42,7 @@ it('gives up one that stands still, in the middle or before its first byte', asy
   expect(await failed).toMatchObject([{ reason: { name: 'TimeoutError' } }, { reason: { name: 'TimeoutError' } }]);
 });
 it('passes on an empty answer, and the wish to stop', async () => {
-  const empty = await unlessStalled(async () => new Response(null, { status: 204 }))('https://files.test/sea');
+  const empty = await withStallTimeout(async () => new Response(null, { status: 204 }))('https://files.test/sea');
   expect([empty.status, empty.body]).toEqual([204, null]);
   const stop = new AbortController();
   const stopped = (await slowly(['a'], 5)('https://files.test/a', { signal: stop.signal })).text();

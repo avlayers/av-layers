@@ -28,8 +28,8 @@ const MOST_WIDTHS = 4000;
 const widths = new Map<string, number>();
 export function textWidth(c: Pen, text: string, font: string): number {
   const key = font + text;
-  const held = widths.get(key);
-  if (held !== undefined) return held;
+  const cached = widths.get(key);
+  if (cached !== undefined) return cached;
   c.font = font;
   const { width } = c.measureText(text);
   if (widths.size > MOST_WIDTHS) widths.clear();

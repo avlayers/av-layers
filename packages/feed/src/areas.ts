@@ -1,22 +1,22 @@
-/** What a pilot keeps on the phone for a valley without a signal: the ground, the forecast and the airspace of an area, or along a route, for a few days. */
+/** Areas that are saved for offline use: the terrain, the forecast and the airspace of an area, or along a route, for a few days. */
 import type { Box, Pos } from '@av/pilot';
 
 export type Extent = { readonly box: Box } | { readonly line: readonly Pos[] };
-export interface KeptArea {
+export interface SavedArea {
   readonly id: string;
   readonly name: string;
   readonly extent: Extent;
   readonly bytes: number;
-  /** When its forecast was made, epoch ms, and how many days it holds. */
+  /** Time of the forecast, epoch ms, and its number of days. */
   readonly made: number;
   readonly days: number;
-  /** Loaded so far, 0 to 1, and whether loading stopped on the way. */
+  /** Loaded share, 0 to 1, and whether loading stopped before the end. */
   readonly share: number;
   readonly stopped: boolean;
 }
 export interface Areas {
-  readonly list: readonly KeptArea[];
-  /** Bytes the phone gives the app. */
+  readonly list: readonly SavedArea[];
+  /** Storage available to the app, bytes. */
   readonly room: number;
   weigh(extent: Extent): number;
   keep(name: string, extent: Extent): void;
@@ -25,7 +25,7 @@ export interface Areas {
   drop(id: string): void;
 }
 
-/** Units to each side of a route that are kept with it: about 6 km. */
+/** Width saved on each side of a route, units: about 6 km. */
 export const BESIDE = 95;
 const beside = ([x, y]: Pos, line: readonly Pos[]): number => {
   let least = Infinity;
@@ -43,6 +43,6 @@ export const covers = (extent: Extent, at: Pos): boolean =>
   'box' in extent
     ? at[0] >= extent.box[0] && at[0] <= extent.box[2] && at[1] >= extent.box[1] && at[1] <= extent.box[3]
     : beside(at, extent.line) < BESIDE;
-/** Whether an area can show a moment: loaded, and the moment lies in its days. */
-export const reaches = ({ share, made, days }: KeptArea, ms: number): boolean =>
+/** Whether an area has data for a moment. */
+export const reaches = ({ share, made, days }: SavedArea, ms: number): boolean =>
   share >= 1 && ms >= made - 86_400_000 && ms < made + days * 86_400_000;

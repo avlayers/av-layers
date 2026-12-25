@@ -1,21 +1,21 @@
-/** A cut through the ground, from below the landing over the launch to the ridge behind: what a picture of a launch stands on. */
+/** The terrain profile through a launch: from the landing up to the launch, and on to the ridge behind it. */
 import type { Spot } from './facts.ts';
 import { bearing, distance, type Pos } from './geo.ts';
 import { along, footOf, type Relief } from './relief.ts';
 
 type Profile = readonly (readonly [metres: number, height: number])[];
 interface Cut {
-  /** Metres in front of launch (negative) with the height there, launch last. */
+  /** Metres in front of the launch (negative) and the height there, launch last. */
   readonly front: Profile;
-  /** Metres behind launch, launch first. */
+  /** Metres behind the launch and the height there, launch first. */
   readonly back: Profile;
-  /** Metres from launch to the foot of the slope. */
+  /** Metres from the launch to the foot of the slope. */
   readonly reach: number;
 }
 
 const FRONT = 62;
 const BACK = 40;
-/** Takes the noise of the height grid out of a line. */
+/** Smooths the noise of the height grid. */
 function calm(line: Profile): [number, number][] {
   return line.map(([metres], i) => {
     let weight = 0;
@@ -31,13 +31,13 @@ function calm(line: Profile): [number, number][] {
     return [metres, sum / weight];
   });
 }
-/** Lifts the end of a line to the height of the launch, fading out over nine points. */
+/** Moves the end of a line to the height of the launch. The correction fades out over nine points. */
 function meet(line: [number, number][], end: number, height: number): Profile {
   const off = height - line[end]![1];
   return line.map(([metres, z], i) => [metres, z + off * Math.max(0, 1 - Math.abs(i - end) / 9)] as const);
 }
 
-/** `landing` is where the cut runs to; without one it follows the slope to its foot. null while the ground is not known. */
+/** The profile runs to `landing`, or down the slope to its foot. Null while the ground is not known. */
 export function groundCut(relief: Relief, spot: Spot, landing: Pos | null): Cut | null {
   const faces = spot.faces ?? 180;
   const foot = landing ?? footOf(relief, spot.at, faces)?.at;

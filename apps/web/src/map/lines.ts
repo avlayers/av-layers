@@ -26,8 +26,8 @@ function pathOf(lines: readonly (readonly Pos[])[]): Path2D {
 }
 /** The area and the border of an airspace in world units. */
 export function shapeOf(zone: Airspace): Shape {
-  const held = shapes.get(zone);
-  if (held) return held;
+  const cached = shapes.get(zone);
+  if (cached) return cached;
   const shape = { area: pathOf(zone.rings), border: pathOf(bordersOf(zone)) };
   shapes.set(zone, shape);
   return shape;

@@ -1,41 +1,41 @@
 /**
- * How far a wing gets from a point: over real ground, with the wind at every height on the way.
+ * The glide range of a wing over terrain, with the wind at every height.
  *
- * `reach` floods outwards from the start and keeps, for every cell, the greatest height you can arrive with.
- * Paths may run at any angle and bend round ridges. `fly` then flies one of those paths metre by metre and measures it.
- * No map, no weather model and no screen in here: ground is a grid of heights, wind is a function.
+ * `reach` searches outwards from the start and stores the greatest possible arrival height for every cell. Paths can have any angle and
+ * bend around ridges. `fly` follows one of these paths in short steps and measures it.
+ * The ground is a grid of heights and the wind is a function, so this module has no map and no forecast.
  */
 
 import { leastBy } from '@av/sky/math';
 
-/** A wing in still air, at the speed it is flown: ratio 8.5 to 1, airspeed and extra sink in m/s. */
+/** A wing in still air: glide ratio, airspeed, m/s, and additional sink, m/s. */
 export interface Wing {
   readonly ratio: number;
   readonly speed: number;
   readonly sink: number;
 }
-/** A square of ground, `n` cells wide (odd), `cell` metres each, first row in the north. The start is the middle cell. */
+/** A square grid of heights, `n` cells wide (odd) with `cell` metres each, first row in the north. The start is the middle cell. */
 export interface Ground {
   readonly n: number;
   readonly cell: number;
   readonly z: Float32Array;
 }
-/** Wind in m/s towards the east and towards the north, at metres east and north of the start and a height above the sea. */
+/** Wind to the east and to the north, m/s, at a position east and north of the start, m, and a height above the sea, m. */
 export type WindAt = (east: number, north: number, height: number) => readonly [number, number];
 
 const NO = Infinity;
-/** Height to keep over ridges, m, and less while still low: no more than half of what is lost so far. */
+/** Least height over ridges, m. While less height is lost, half of the loss is enough. */
 const CLEAR = 50;
 const keepAfter = (lost: number, most = CLEAR): number => Math.min(most, 0.5 * lost);
 /**
- * A launch stands a little beside its place on the map, on ground a grid draws too high or too low. This close to the start a line may dip
- * so far under the ground, m, but only where the ground is no higher than the launch: nobody flies through the hill behind it.
+ * A launch can be a few metres beside its position, and the grid can be too high or too low there. This close to the start a path may run
+ * below the ground by this much, m, but only over ground that is not higher than the launch.
  */
 const NEAR = 420;
 const DIPS = 45;
 const HIGHER = 15;
 
-/** Metres lost for each metre flown over the ground towards (dx, dy), a unit vector. Infinity when the wind wins. */
+/** Height loss per metre in the direction (dx, dy), a unit vector. Infinity if the wind is stronger than the airspeed. */
 export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): number {
   const cross = u * dy - v * dx;
   const left = wing.speed * wing.speed - cross * cross;
@@ -44,17 +44,17 @@ export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): 
   return over < 1.4 ? NO : (wing.speed / wing.ratio + wing.sink) / over;
 }
 
-/** Lower than any ground: land may lie under the sea. */
+/** Lower than any ground, also below the sea. */
 const NOWHERE = -Infinity;
 export const isReached = (height: number): boolean => height > NOWHERE;
 export interface Reach {
   readonly ground: Ground;
   readonly start: number;
-  /** Best arrival height above the sea for each cell, `NOWHERE` where you do not get. */
+  /** Greatest arrival height of every cell, m above the sea; `NOWHERE` out of range. */
   readonly height: Float32Array;
-  /** The cell each path comes from. */
+  /** The previous cell of the path to every cell. */
   readonly from: Int32Array;
-  /** km² */
+  /** km². */
   readonly area: number;
 }
 
@@ -104,7 +104,7 @@ class Highest {
   }
 }
 
-/** `alt` is the start height above the sea, `clear` the height to keep over anything you cross, m. */
+/** `alt` is the start height above the sea, `clear` the least height over obstacles, m. */
 export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, clear = 0): Reach {
   const { n, cell, z } = ground;
   const mid = n >> 1;
@@ -154,7 +154,7 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
     const ci = c % n;
     const cj = (c / n) | 0;
     if (!ci || !cj || ci === n - 1 || cj === n - 1) continue;
-    /* a cell is best reached straight from where its neighbour came from, as long as the wind there still counts and nothing is in the way */
+    /* the path goes straight from the previous corner if the wind is similar there and nothing is in the way */
     const origin = from[c];
     const far = Math.hypot(ci - (origin % n), cj - ((origin / n) | 0)) > 12;
     const p = far ? c : origin;
@@ -173,7 +173,7 @@ export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, cle
   return { ground, start, height, from, area: (cells * cell * cell) / 1e6 };
 }
 
-/** The bends of the best path to a cell, start first, as metres east and north. Null when it is out of reach. */
+/** The corners of the best path to a cell in metres east and north, start first. Null out of range. */
 export function pathTo(r: Reach, k: number): [number, number][] | null {
   const { n, cell } = r.ground;
   const mid = n >> 1;
@@ -193,12 +193,12 @@ type Corner = readonly [east: number, north: number];
 interface Stride {
   readonly east: number;
   readonly north: number;
-  /** The way it runs, a unit vector, and its length, m. */
+  /** Its direction, a unit vector, and its length, m. */
   readonly dx: number;
   readonly dy: number;
   readonly length: number;
 }
-/** The longest stride, and the shortest leg that counts, m. */
+/** The longest step, and the shortest leg that counts, m. */
 const STRIDE = 80;
 const LEAST = 1;
 function stridesOf(path: readonly Corner[]): readonly Stride[] {
@@ -216,7 +216,7 @@ function stridesOf(path: readonly Corner[]): readonly Stride[] {
   });
 }
 
-/** Metres flown, height of the wing, height of the ground, and where. */
+/** Distance flown, height of the wing, height of the ground, and position. */
 interface Step {
   readonly m: number;
   readonly z: number;
@@ -226,21 +226,21 @@ interface Step {
 }
 type Low = Pick<Step, 'm' | 'east' | 'north'> & { readonly height: number };
 interface Passed {
-  /** Closest you get to the ground on the way, not at the ends. */
+  /** The least height above the ground on the way, without the start and the goal. */
   readonly low: Low | null;
-  /** Passes every ridge with enough room. */
+  /** Passes every ridge at the least height or more. */
   readonly clears: boolean;
-  /** Where you touch the ground too early. */
+  /** The first contact with the ground before the goal. */
   readonly hit: Pick<Step, 'm' | 'east' | 'north'> | null;
 }
-/** Relief is no more exact than this: so far under it nothing is hit yet, m. */
+/** Precision of the ground, m. A path counts as blocked only below it. */
 const GRAZES = 8;
-/** This close to the goal low is where one wants to be, and this close one is landing, m. */
+/** Distance from the goal at which low heights are normal, and at which contact is a landing, m. */
 const FINAL = 500;
 const LANDS = 60;
-/** On a path the search found this share of the height it keeps is enough: it sees cells, and not the ground between them. */
+/** Share of the least height that is enough on a path of the search, which knows the cells but not the ground between them. */
 const SHARE = 0.5;
-/** What a line of steps passes on its way to the goal. */
+/** Checks the steps of a path. */
 function passedBy(steps: readonly Step[], goal: Corner, isFound: boolean): Passed {
   const [start] = steps;
   const isLeaving = ({ m, ground }: Step): boolean => m < NEAR && ground <= start.ground + HIGHER;
@@ -257,19 +257,19 @@ function passedBy(steps: readonly Step[], goal: Corner, isFound: boolean): Passe
 }
 interface Flown extends Passed {
   readonly steps: readonly Step[];
-  /** Height above the ground on arrival, m. Negative: this much too low. */
+  /** Height above the ground on arrival, m; negative if the glide is too short. */
   readonly arrive: number;
   readonly metres: number;
   readonly minutes: number;
-  /** Metres forward for each metre down: what the straight line to the goal asks for, and what this wing makes of this air. */
+  /** The glide ratio that the straight line to the goal needs, and the one of this wing in this air. */
   readonly need: number;
   readonly have: number;
-  /** Average wind along the way, m/s: positive from behind. */
+  /** Mean wind along the path, m/s, positive from behind. */
   readonly push: number;
 }
-/** Against a wind that wins the wing still moves on, this many metres down for each one forward. */
+/** Height loss per metre against a headwind that is stronger than the airspeed. */
 const WORST = 2;
-/** Fly a path of straight legs and measure it. `goalHeight` is the height you want to have left at the goal; `isFound`: the search found the path. */
+/** Flies along straight legs and measures the path. `goalHeight` is the least height at the goal. `isFound`: the path is a result of the search. */
 export function fly(
   path: readonly Corner[],
   alt: number,

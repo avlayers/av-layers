@@ -1,4 +1,4 @@
-/** One run of a model, and the order in which several of them speak for a moment. */
+/** A run of a model, and the order of several runs for a moment. */
 import { lateRun, type PinnedBuild } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
@@ -23,7 +23,7 @@ export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
     cycle: Date.parse(manifest.cycle),
     mapEnd: Date.parse(shown.at(-1)?.validTime ?? manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
-    /* it may become late while the app stays open */
+    /* a run can become outdated while the app is open */
     get late() {
       return lateRun(model, manifest.cycle, now());
     },
@@ -31,14 +31,14 @@ export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
   };
 }
 
-/** A run has to reach this hour of a day to stand for all of it. */
+/** A run has a whole day if it reaches this hour. */
 const AFTERNOON = 14;
 interface Speaker {
   readonly run: LiveRun;
   readonly moment: Moment;
 }
-/** The runs of a chain that reach a moment, those that hold its whole day before those that end in the middle of it. */
-export function speakersAt(chain: readonly LiveRun[], ms: number, clock: Clock): readonly Speaker[] {
+/** The runs that have a moment. Those with the whole day come before those that end within it. */
+export function runsWith(chain: readonly LiveRun[], ms: number, clock: Clock): readonly Speaker[] {
   const midnight = Math.floor(clock.t(ms) / 24) * 24;
   const afternoon = clock.ms(midnight + AFTERNOON);
   const isWhole = ({ end }: LiveRun): boolean => end >= afternoon;

@@ -1,13 +1,13 @@
-/** Lines on the map: what a route can be, and how a hand-drawn one becomes one. */
+/** Lines on the map: the limits of a route, and simplification of lines drawn by hand. */
 import { distance, type Pos } from './geo.ts';
 
-/** What a link carries, in the old app too. */
+/** The greatest number of points and length of a link, the same as in v1. */
 export const MOST_POINTS = 30;
 export const LONGEST_M = 500_000;
-/** Two points this close together are one, m. */
+/** Two points this close together count as one, m. */
 const TWINS_M = 1;
 
-/** Without points that stand on the one before. */
+/** Removes points that are at the same place as the one before. */
 export function apart(points: readonly Pos[]): readonly Pos[] {
   const line: Pos[] = [];
   for (const at of points) {
@@ -16,13 +16,13 @@ export function apart(points: readonly Pos[]): readonly Pos[] {
   }
   return line;
 }
-/** Whether a line is short enough to be kept and sent. */
+/** Whether a line is short enough to be saved and shared. */
 export function isSendable(points: readonly Pos[]): boolean {
   const metres = points.slice(1).reduce((sum, at, i) => sum + distance(points[i]!, at), 0);
   return points.length <= MOST_POINTS && metres <= LONGEST_M;
 }
 
-/** Keeps the points that stick out by more than `off` units. */
+/** Keeps the points that are more than `off` units away from the simplified line. */
 function simplify(points: readonly Pos[], off: number): readonly Pos[] {
   if (points.length < 3) return points;
   const a = points[0]!;
@@ -42,7 +42,7 @@ function simplify(points: readonly Pos[], off: number): readonly Pos[] {
     ? [...simplify(points.slice(0, at + 1), off).slice(0, -1), ...simplify(points.slice(at), off)]
     : [a, b];
 }
-/** A hand-drawn line without bumps of up to `off` units, or larger ones where it would have too many points. */
+/** Simplifies a line drawn by hand. The tolerance starts at `off` units and grows until the line has few enough points. */
 export function straightened(points: readonly Pos[], off: number): readonly Pos[] {
   const line = simplify(points, off);
   return line.length > MOST_POINTS ? straightened(points, off * 1.5) : line;

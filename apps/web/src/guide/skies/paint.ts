@@ -77,8 +77,8 @@ const drawn = new Map<string, string>();
 export function paintSky(id: string, paper: Paper): string {
   const { w, h, barbs, detail, limits, key = id } = paper;
   const name = [key, w, h, detail, barbs, format().units.wind, limits ? limitsKey() : ''].join('|');
-  const held = drawn.get(name);
-  if (held !== undefined) return held;
+  const cached = drawn.get(name);
+  if (cached !== undefined) return cached;
   const art = paint(id, paper);
   if (drawn.size > MOST) drawn.clear();
   drawn.set(name, art);

@@ -144,8 +144,8 @@ class DrawnLand implements Ground {
   }
   private relief(look: LandName): HTMLCanvasElement {
     const { corner, cols, rows, cell, heights } = this.data;
-    const held = this.reliefs.get(look);
-    if (held) return held;
+    const cached = this.reliefs.get(look);
+    if (cached) return cached;
     const metres = metresPerUnit(corner[1] + this.high / 2) * cell;
     const made = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, look);
     this.reliefs.set(look, made);

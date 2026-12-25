@@ -1,4 +1,4 @@
-/** A flying area for the clock of a phone, so a first visit opens on mountains its pilot may know. A zone without one stands with a neighbour whose sites its pilots drive to. */
+/** A flying area for each time zone, for the first visit. Zones without a flying area of their own have one of a neighbouring zone. */
 import type { LatLon } from './geo.ts';
 
 const HOMES: Readonly<Record<string, readonly [lat: number, lon: number, ...zones: readonly string[]]>> = {
@@ -63,7 +63,7 @@ const HOMES: Readonly<Record<string, readonly [lat: number, lon: number, ...zone
   Wānaka: [-44.7, 169.1, 'Pacific/Auckland'],
   Oʻahu: [21.33, -157.7, 'Pacific/Honolulu']
 };
-/** null for a time zone nobody has named an area for. */
+/** Null for time zones that are not in the list. */
 export function homeOf(zone: string): LatLon | null {
   const home = Object.values(HOMES).find(([, , ...zones]) => zones.includes(zone));
   return home ? { lat: home[0], lon: home[1] } : null;

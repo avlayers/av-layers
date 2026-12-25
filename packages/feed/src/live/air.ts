@@ -1,4 +1,4 @@
-/** A served hour becomes an `Hour` of @av/sky. The only place that knows what the forecast server calls things. Pure: same frame in, same hour out. */
+/** Converts an hour from the API to an `Hour` of @av/sky. The field names of the API are used only here. */
 import { pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
@@ -8,9 +8,9 @@ import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soari
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn, starsIn } from './risks.ts';
 
-/** Best updraft of the Lenschow profile for each m/s of thermal velocity. */
+/** Greatest updraft of the Lenschow profile per m/s of thermal velocity. */
 const BEST = 4 * Math.cbrt(0.3125) * 0.75;
-/** Net climb in a thermal, after the glider's own sink. */
+/** Net climb rate in a thermal, minus the sink rate of the glider. */
 export const climbOf = (velocity: number): number => Math.max(0, velocity * BEST - SINK_RATE_MPS);
 const GAS = 287.05;
 const GRAVITY = 9.80665;
@@ -18,12 +18,12 @@ const KELVIN = 273.15;
 const ALMOST_M = 25;
 
 type Served = NonNullable<PointFrame['profile']>['levels'][number];
-/** Vertical wind from the change of pressure, by the hydrostatic rule. */
+/** Vertical wind from the pressure change, by the hydrostatic equation. */
 const rise = ({ omegaPaS, temperatureC, pressureHpa }: Served): number | null =>
   omegaPaS === null || temperatureC === null || !pressureHpa
     ? null
     : (-omegaPaS * GAS * (temperatureC + KELVIN)) / (pressureHpa * 100 * GRAVITY);
-/** Height of a pressure, on a log scale through the levels. */
+/** Height of a pressure, interpolated on a log scale between the levels. */
 function heightOf(pressure: number, levels: readonly Served[]): number | null {
   const known = levels.flatMap(({ heightM, pressureHpa }) =>
     heightM !== null && pressureHpa ? [{ z: heightM, p: pressureHpa }] : []
@@ -43,10 +43,10 @@ const share = (percent: number | null): number | null => (percent === null ? nul
 
 export type Frames = Pair<PointFrame>;
 interface When {
-  /** Epoch ms, and the hour of the day there. */
+  /** Epoch ms, and the hour of the day at the place. */
   readonly at: number;
   readonly hour: number;
-  /** Further ahead than the maps go. */
+  /** Beyond the range of the maps. */
   readonly rough: boolean;
 }
 type ReadLayer = (layer: LayerId) => number | null;
@@ -57,19 +57,19 @@ const readerOf =
     return cell?.status === 'valid' ? cell.value : null;
   };
 
-/** How thermals are served. */
+/** Thermals as the API serves them. */
 interface Thermals {
-  /** m/s; null where nobody knows. */
+  /** m/s; null if not known. */
   readonly velocity: number | null;
-  /** Where a glider stops climbing in clear air, m above the sea and above the ground. */
+  /** Height at which a glider stops climbing in clear air, m above the sea and above the ground. */
   readonly top: number | null;
   readonly depth: number | null;
-  /** The model says that nothing carries. */
+  /** The model has no usable lift. */
   readonly isNone: boolean;
-  /** Base of the clouds on them, m above the sea; null without clouds. */
+  /** Cumulus base, m above the sea; null without cumulus. */
   readonly base: number | null;
 }
-/** What a glider has of them: they end for it at the base of their own cloud. */
+/** The thermals that a glider can use: they end at the cumulus base. */
 export function usable({ velocity, top, depth, isNone, base }: Thermals): Pick<Hour['lift'], 'top' | 'climb'> {
   if (isNone) return { top: null, climb: 0 };
   return {
@@ -77,7 +77,7 @@ export function usable({ velocity, top, depth, isNone, base }: Thermals): Pick<H
     climb: velocity === null ? null : (cappedPeakNetClimbMps(velocity, top, depth, base) ?? 0)
   };
 }
-/** Thermals in clear air: the map's own top, or the same sum worked out here where the map has no say. */
+/** Thermals in clear air. The top is the one of the map, or the same calculation where the map has none. */
 function thermalsIn(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Omit<Thermals, 'base'> {
   const { msl, mslM, aglM } = pointMapLift(frame, build);
   const velocity = read('thermal-velocity');
@@ -91,19 +91,19 @@ function thermalsIn(frame: PointFrame, build: PinnedBuild, ground: number, read:
   const depth = aglM ?? (top === null ? null : top - ground);
   return { velocity, top, depth, isNone: msl?.status === 'no-usable-lift' };
 }
-/** Where thermals condense: the lowest of what the server works out. */
+/** The condensation level of thermals: the lowest one that the API calculates. */
 function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
   const spread = derived?.overdeveloped ? derived.mixedLayerLclM : null;
   return least(derived?.effectiveCloudLimitM ?? null, read('surface-lcl-msl'), spread);
 }
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
-/** Thermals and the clouds on them. */
+/** Thermals with their cumulus. */
 function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
   const { overdeveloped, cloudCapped, cuPotentialM } = frame.derived ?? NO_CLOUDS;
   const thermals = thermalsIn(frame, build, ground, read);
   const { velocity, top } = thermals;
   const lcl = condensation(frame, read);
-  /* on the ground a cloud is fog */
+  /* a cloud on the ground is fog */
   const base = lcl === null ? null : Math.max(lcl, ground);
   const mixed = read('thermal-top-msl');
   const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
@@ -119,7 +119,7 @@ function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: R
     clouds: overdeveloped ? 'spread' : 'cumulus'
   };
 }
-/** Tops of the low and the middle clouds, where the model draws its own lines between them. */
+/** Tops of the low and the middle clouds, at the limits between the cloud layers of the model. */
 function bandsFrom(build: PinnedBuild, ground: number, pressure: number | null, levels: readonly Served[]) {
   const tops = cloudBandTops(build.manifest.model);
   const scale = tops?.ofSurface ? pressure : 1;
@@ -133,16 +133,16 @@ const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
       return z !== null && z >= ground - 5 ? [{ z, temp, dew, u, v, up: rise(level) }] : [];
     })
     .sort((a, b) => a.z - b.z);
-/** Energy of a mixed-layer parcel counts as the stars weigh it. */
+/** Energy of a mixed-layer parcel, weighted as in the star rating. */
 export function capeFactor({ manifest }: PinnedBuild): number {
   const parcel = manifest.descriptors.layers['cape-jkg']?.definition;
   return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
 }
 
-/** Model terrain, m above sea level; null outside the coverage of the model. */
+/** Ground of the model, m above the sea; null outside of its area. */
 export const groundIn = (frame: PointFrame, build: PinnedBuild): number | null =>
   frame.profile?.modelTerrainM ?? pointMapLift(frame, build).terrainM;
-/** Weather that needs no profile. */
+/** Weather at the surface, without a profile. */
 interface Surface extends Pick<Hour, 'rain' | 'storm' | 'risks' | 'lift'> {
   readonly cover: Pick<Hour['cover'], 'all' | 'low'>;
 }
@@ -155,7 +155,7 @@ export function surfaceFrom(frames: Frames, build: PinnedBuild, ground: number):
     lift: liftFrom(frames.now, build, ground, read)
   };
 }
-/** null outside the coverage of the model. */
+/** Null outside of the area of the model. */
 export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour | null {
   const { now } = frames;
   const { profile } = now;

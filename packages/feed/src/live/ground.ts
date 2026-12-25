@@ -1,11 +1,11 @@
-/** The shape of the land, from the same height tiles the map shades its hills with. */
+/** Terrain heights, from the same tiles as the shading of the map. */
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
 import { mix4 } from '@av/sky/math';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
-import type { Asks } from './asks.ts';
-import { createOnce } from './once.ts';
+import { createPairCache } from './paircache.ts';
+import type { RequestCache } from './requests.ts';
 
-/** Heights in whole metres, row by row from the north, or null for a picture that is broken. */
+/** Heights in metres, row by row from the north; null for a broken picture. */
 export type ReadHeights = (picture: Blob) => Promise<Int16Array | null>;
 export const TILE = 512;
 const COARSEST = 2;
@@ -14,11 +14,11 @@ const MOST_TILES = 20;
 const KEPT_TILES = 48;
 const KEPT_RELIEFS = 10;
 const SEA = new Int16Array(TILE * TILE);
-/** Nobody has this tile: it is open sea, or whoever answers holds only coarser ones. */
+/** The tile does not exist: open sea, or the server has only coarser ones. */
 const NONE = new Int16Array(0);
 const QUARTERS = [{}, {}, {}, {}] as const;
 
-/** A block of tiles, its corners included. */
+/** A block of tiles, corners included. */
 interface Tiles {
   readonly zoom: number;
   readonly x0: number;
@@ -26,7 +26,7 @@ interface Tiles {
   readonly x1: number;
   readonly y1: number;
 }
-/** The coarsest tiles whose pixels are no more than `cell` metres wide, and which of them a box needs. */
+/** The coarsest tiles with pixels of at most `cell` metres, and the ones that a box needs. */
 export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
   const metres = metresPerUnit((y0 + y1) / 2);
   const finest = Math.min(FINEST, Math.ceil(Math.log2((WORLD * metres) / (TILE * cell))));
@@ -46,7 +46,7 @@ export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
   }
 }
 
-/** A quarter of a tile as a tile of its own: `right` and `down` are 0 or 1. */
+/** A quarter of a tile as a tile. `right` and `down` are 0 or 1. */
 function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
   const half = TILE / 2;
   const [left, top] = [right * half, down * half];
@@ -55,20 +55,20 @@ function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
   );
   if (rows.every(row => row.every(height => height === 0))) return SEA;
   const out = new Int16Array(TILE * TILE);
-  const held = (v: number): number => Math.max(0, Math.min(TILE - 1, v));
+  const cached = (v: number): number => Math.max(0, Math.min(TILE - 1, v));
   for (let j = 0; j < TILE; j++)
     for (let i = 0; i < TILE; i++) {
-      const [u, v] = [held(left + i / 2 - 0.25), held(top + j / 2 - 0.25)];
+      const [u, v] = [cached(left + i / 2 - 0.25), cached(top + j / 2 - 0.25)];
       const [column, row] = [Math.floor(u), Math.floor(v)];
-      const at = (east: number, south: number): number => tile[held(row + south) * TILE + held(column + east)]!;
+      const at = (east: number, south: number): number => tile[cached(row + south) * TILE + cached(column + east)]!;
       out[j * TILE + i] = Math.round(mix4(at(0, 0), at(1, 0), at(0, 1), at(1, 1), u - column, v - row));
     }
   return out;
 }
 
-/** Heights of one tile, or null while they are not here. */
+/** Heights of a tile; null while it is loading. */
 type Part = Int16Array | null;
-/** Tiles put together, row by row from the north. No height where a tile is missing. */
+/** Joined tiles, row by row from the north. Missing tiles have no heights. */
 function reliefOf(parts: readonly Part[], { zoom, x0, y0, x1, y1 }: Tiles): Relief {
   const pixel = WORLD / 2 ** zoom / TILE;
   const wide = x1 - x0 + 1;
@@ -95,22 +95,22 @@ function reliefOf(parts: readonly Part[], { zoom, x0, y0, x1, y1 }: Tiles): Reli
 }
 
 export function createGround(
-  asks: Asks,
+  requests: RequestCache,
   url: (z: number, x: number, y: number) => string,
   read: ReadHeights,
   fetchImpl: typeof fetch
 ) {
-  const once = createOnce();
+  const once = createPairCache();
   const load = async (z: number, x: number, y: number, signal: AbortSignal) => {
     const answer = await fetchImpl(url(z, x, y), { signal });
     if (answer.status === 404 || answer.status === 204) return NONE;
     if (!answer.ok) throw new Error(`ground ${answer.status}`);
     return (await read(await answer.blob())) ?? blank('failed');
   };
-  /** One that nobody has is cut out of the next coarser one. */
+  /** A tile that does not exist is cut out of the next coarser one. */
   const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
     const options = { most: KEPT_TILES, aside: true };
-    const own = asks.ask('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), options);
+    const own = requests.ask('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), options);
     if (valueOf(own) !== NONE) return own;
     if (z <= COARSEST) return ready(SEA);
     const [right, down] = [x & 1, y & 1];
@@ -118,19 +118,19 @@ export function createGround(
       above === SEA ? SEA : once(above, QUARTERS[down * 2 + right]!, () => quarterOf(above, right, down))
     );
   };
-  /* the same relief for the same tiles, so whatever was worked out on it still counts */
+  /* returns the same relief for the same tiles, so results that depend on it stay valid */
   const made = new Map<string, { readonly parts: readonly Part[]; readonly relief: Relief }>();
   const keep = (parts: readonly Part[], tiles: Tiles): Relief => {
     const key = Object.values(tiles).join();
-    const held = made.get(key);
-    const isSame = held?.parts.every((part, i) => part === parts[i]);
-    const relief = held && isSame ? held.relief : reliefOf(parts, tiles);
+    const cached = made.get(key);
+    const isSame = cached?.parts.every((part, i) => part === parts[i]);
+    const relief = cached && isSame ? cached.relief : reliefOf(parts, tiles);
     made.delete(key);
     if (made.size >= KEPT_RELIEFS) made.delete(made.keys().next().value!);
     made.set(key, { parts, relief });
     return relief;
   };
-  /** Heights over a box once every tile has answered; with a hole where one failed. */
+  /** Heights in a box, once all tiles are loaded or have failed. Failed ones are gaps. */
   return (view: Box, cell: number): Reading<Relief> => {
     const tiles = tilesFor(view, cell);
     const { zoom, x0, y0, x1, y1 } = tiles;
@@ -145,7 +145,7 @@ export function createGround(
   };
 }
 
-/** Terrarium pictures: red counts 256 metres, green single metres, from −32,768 up. */
+/** Terrarium tiles: red counts 256 m, green 1 m, from −32,768 m. */
 export function heightsOf(rgba: ArrayLike<number>): Int16Array {
   const out = new Int16Array(rgba.length / 4);
   for (let i = 0; i < out.length; i++) {

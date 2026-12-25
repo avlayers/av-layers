@@ -1,12 +1,12 @@
-/** The checks a forecast makes itself: storms around a place, air that can grow into them, wind above. One column of air does not show them. */
+/** The hazard checks of the forecast: thunderstorms nearby, conditions for thunderstorms, and wind above. A single column of air does not show them. */
 import { assessHour, type FrameSample, type HazardId, type HourAssessment, type PinnedBuild } from '@av/client';
 import type { Hour, Risks } from '@av/sky';
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import type { Pair } from './frames.ts';
 
-/** Stars a day keeps, at most, where the energy for storms is what limits it. */
+/** Greatest star rating of a day whose storm energy is the limit. */
 const LIMITED = 3;
-/** null where the forecast could not check. */
+/** Null if the forecast could not check it. */
 function risksOf({
   hazards,
   cautions = [],
@@ -23,7 +23,7 @@ function risksOf({
   const has = (...ids: readonly HazardId[]): boolean => hazards.some(({ id }) => ids.includes(id));
   const ring = has('storm-ring') ? 1 : 0;
   const strong = cautions.some(id => id !== 'gusts') ? 1 : 0;
-  /* a fine grid calls it rain when a shower falls next door */
+  /* a fine grid reports rain for a shower in a neighbouring cell */
   const isBeside =
     has('rain') && !(rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour);
   return {
@@ -34,13 +34,13 @@ function risksOf({
     lowCloud
   };
 }
-/** The rating of a frame. A hazard leaves no stars. */
+/** The star rating of a frame; none with a hazard. */
 export function starsIn({ layers }: Pick<FrameSample, 'layers'>): number | null {
   const rating = layers['star-rating'];
   if (rating?.status === 'hazard') return 0;
   return rating?.status === 'valid' ? rating.value : null;
 }
-/** Storms and showers stand for the time up to the next frame; strong wind, low cloud and what may grow for the nearest one. */
+/** Thunderstorms and showers count until the next frame; strong wind, low cloud and possible thunderstorms at the nearest frame. */
 export function checksIn(
   { now, next }: Pair<Parameters<typeof assessHour>[0]>,
   build: PinnedBuild

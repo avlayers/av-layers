@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { squareAround, WORLD, xy, type Box } from '@av/pilot';
 import { blank, ready, valueOf } from '../reading.ts';
-import { Asks } from './asks.ts';
 import { createGround, heightsOf, TILE, tilesFor } from './ground.ts';
+import { RequestCache } from './requests.ts';
 
 const at = xy(47, 11);
 const around = (reach: number): Box => squareAround(at, reach);
@@ -29,9 +29,9 @@ describe('ground from height tiles', () => {
   });
   it('reads heights between pixels and across the seams of tiles', async () => {
     const fetchTile = vi.fn(async (url: string | URL | Request) => new Response(String(url)));
-    const asks = new Asks();
+    const requests = new RequestCache();
     const ground = createGround(
-      asks,
+      requests,
       (z, x, y) => `${z}/${x}/${y}`,
       async blob => {
         const [z, x] = (await blob.text()).split('/').map(Number);
@@ -55,7 +55,7 @@ describe('ground from height tiles', () => {
   /** Ground of which only some tiles are there, by the status of each zoom. */
   const some = (statusOf: (z: number) => number) =>
     createGround(
-      new Asks(),
+      new RequestCache(),
       (z, x, y) => `${z}/${x}/${y}`,
       async blob => {
         const [z, x] = (await blob.text()).split('/').map(Number);
@@ -70,7 +70,7 @@ describe('ground from height tiles', () => {
     const sea = some(() => 404);
     await vi.waitFor(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));
     const broken = createGround(
-      new Asks(),
+      new RequestCache(),
       () => 'x',
       async () => null,
       async () => new Response('x')
@@ -93,9 +93,9 @@ describe('ground from height tiles', () => {
   });
   it('has a hole where one tile did not come, and is another relief once it is there', async () => {
     let isDown = true;
-    const asks = new Asks();
+    const requests = new RequestCache();
     const ground = createGround(
-      asks,
+      requests,
       (z, x, y) => `${z}/${x}/${y}`,
       async blob => {
         const [z, x] = (await blob.text()).split('/').map(Number);
@@ -116,7 +116,7 @@ describe('ground from height tiles', () => {
     const holed = valueOf(ask())!;
     expect([holed.at(at[0] - 790, at[1]) === null, holed.at(at[0] + 790, at[1])]).toEqual([false, null]);
     isDown = false;
-    asks.retry();
+    requests.retry();
     await vi.waitFor(() => {
       expect(ask()).toEqual(ready(valueOf(ask())));
       expect(valueOf(ask())?.at(at[0] + 790, at[1])).toBeCloseTo(1790, -0.5);

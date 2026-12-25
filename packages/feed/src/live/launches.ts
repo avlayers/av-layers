@@ -1,13 +1,13 @@
-/** The hour at launches of the map and at places of a list, out of the map's own tiles: each from the run that its own page reads. */
+/** The hour at the launches of the map and at the places of a list, from map tiles. Each place uses the run of its own forecast. */
 import { isBare, xy, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Choice, Standing } from '../feed.ts';
 import { known, LOADING, mapReading, ready, type Reading } from '../reading.ts';
-import type { Shot } from './maps/door.ts';
 import type { Maps } from './maps/index.ts';
+import type { MapFrame } from './maps/source.ts';
 import type { Places } from './places/index.ts';
 
-/** Side of the squares that lists of places are read in, world units: about 300 km. */
+/** Side of the squares in which lists are read, units: about 300 km. */
 const GROUP = 4096;
 function squareAt({ lat, lon }: Standing): Box {
   const [x, y] = xy(lat, lon).map(v => Math.floor(v / GROUP) * GROUP) as [number, number];
@@ -16,7 +16,7 @@ function squareAt({ lat, lon }: Standing): Box {
 /** Places that are read together. */
 interface Group {
   readonly box: Box;
-  readonly shot: Shot;
+  readonly frame: MapFrame;
   readonly places: Standing[];
 }
 interface Question {
@@ -24,24 +24,24 @@ interface Question {
   readonly choice: Choice;
   /** What is loaded around a place. */
   readonly boxOf: (place: Standing) => Box;
-  /** Out of the finest tiles, however wide the box is. */
+  /** From the finest tiles, however large the box is. */
   readonly isFine: boolean;
-  /** Asks the same once more. */
+  /** Asks again under a newer run. */
   readonly again: () => unknown;
 }
-/** What is on its way counts as such, and not as missing. */
+/** Data that are still loading are undefined, and not null. */
 const settled = <T>(reading: Reading<T | undefined>): Reading<T> =>
   reading.state === 'ready' && reading.value === undefined ? LOADING : (reading as Reading<T>);
 
-/** The hour at each place. Those that lie in one box and have the same run share a read. */
+/** The hour at each place. Places in the same box with the same run share a request. */
 function hoursOf(maps: Maps, all: readonly Standing[], question: Question): readonly Reading<Hour | null>[] {
   const { ms, choice, boxOf, isFine, again } = question;
   const groups = new Map<string, Group>();
   const own = all.map(place =>
-    mapReading(maps.shotAt(place, ms, choice), (shot): Group => {
+    mapReading(maps.frameAt(place, ms, choice), (frame): Group => {
       const box = boxOf(place);
-      const key = `${shot.name}|${box.join()}`;
-      const group = groups.get(key) ?? { box, shot, places: [] };
+      const key = `${frame.name}|${box.join()}`;
+      const group = groups.get(key) ?? { box, frame, places: [] };
       groups.set(key, group);
       group.places.push(place);
       return group;
@@ -56,7 +56,7 @@ function hoursOf(maps: Maps, all: readonly Standing[], question: Question): read
 export function createLaunchHours(places: Places, maps: () => Maps | null) {
   const isEvery = (answers: readonly Reading<unknown>[], state: Reading<unknown>['state']): boolean =>
     answers.length > 0 && answers.every(one => one.state === state);
-  /** Launches with an hour, or with null where there is none. What is missing is on its way. */
+  /** Launches with an hour, or with null if there is none. Launches that are missing here are still loading. */
   function launchHours(view: Box, ms: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>> {
     const all = places.launches(view);
     if (all.state !== 'ready') return all;
@@ -83,7 +83,7 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     const again = (): unknown => hoursAt(all, ms, choice);
     const answers = hoursOf(own, all, { ms, choice, boxOf: squareAt, isFine: true, again });
     if (isEvery(answers, 'blank')) return answers[0] as Reading<never>;
-    /* what is there already shows at once; a far place must not hold back the near ones */
+    /* loaded places are shown at once, and do not wait for places far away */
     return isEvery(answers, 'loading') ? LOADING : ready(answers.map(known));
   }
   return { launchHours, hoursAt };

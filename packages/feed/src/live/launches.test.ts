@@ -20,11 +20,11 @@ const hourOf = (run: string): Hour => ({ run }) as unknown as Hour;
 interface World {
   /** What a run answers for a group of places. */
   readonly answer?: (run: string) => Reading<(place: Standing) => Hour | null | undefined>;
-  readonly shot?: (place: Standing) => Reading<{ readonly name: string }>;
+  readonly frame?: (place: Standing) => Reading<{ readonly name: string }>;
 }
-function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), shot }: World = {}) {
-  const hours = vi.fn(({ shot: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
-  const maps = { shotAt: shot ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
+function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), frame }: World = {}) {
+  const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
+  const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
   const places = { launches: () => ready(all), lost: () => all.filter(({ alt }) => alt < 0) } as unknown as Places;
   return { ...createLaunchHours(places, () => maps), hours };
 }
@@ -49,7 +49,7 @@ it('shows what is here while another run is on its way, and null where nobody ha
   });
   expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('icon-eu'), high: null });
   expect(hoursOver([low], { answer: () => LOADING }).launchHours(VIEW, 7, BEST)).toBe(LOADING);
-  const none = hoursOver([low], { shot: () => unserved('map-days') });
+  const none = hoursOver([low], { frame: () => unserved('map-days') });
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
 });
@@ -64,6 +64,6 @@ it('reads a list in squares, out of the finest tiles, and keeps its order', () =
     [1, true],
     [1, true]
   ]);
-  expect(hoursOver([], { shot: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
+  expect(hoursOver([], { frame: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
   expect(hoursOver([]).hoursAt([], 7, BEST)).toEqual(ready([]));
 });

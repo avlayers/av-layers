@@ -2,9 +2,9 @@ import { expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { STAR_FLAG_STORM, starReasonCode } from '@av/soaring';
-import { Asks } from '../asks.ts';
+import { RequestCache } from '../requests.ts';
 import { createChecks } from './checks.ts';
-import type { Shot } from './door.ts';
+import type { MapFrame } from './source.ts';
 
 /** One cell for each whole degree. */
 const GRID = {
@@ -12,7 +12,7 @@ const GRID = {
   ...{ earthRadiusM: 6_371_229, wrapLongitude: false }
 };
 const RATED: readonly LayerId[] = ['star-rating', 'star-rating-reason', 'storm-level'];
-const shot = (now: string, { next = now, layers = RATED } = {}): Shot => {
+const frame = (now: string, { next = now, layers = RATED } = {}): MapFrame => {
   const manifest = {
     buildId: 'b',
     layers,
@@ -21,7 +21,7 @@ const shot = (now: string, { next = now, layers = RATED } = {}): Shot => {
     descriptors: { maxSampleValues: 6, layers: { 'star-rating': { methodId: 'native-star-rating-v19' } } }
   };
   const moment = { now: { id: now }, next: { id: next } };
-  return { run: { build: { manifest } }, moment, name: `${now}|${next}` } as unknown as Shot;
+  return { run: { build: { manifest } }, moment, name: `${now}|${next}` } as unknown as MapFrame;
 };
 const cell = (value: number) => ({ status: 'valid', value });
 const place = (lat: number) => ({ lat, lon: 11 });
@@ -49,13 +49,13 @@ const served = (answer: Answer = rated) =>
     }))
   }));
 const start = (samples: ReturnType<typeof served>, leaveOut = vi.fn()) =>
-  createChecks({ samples } as unknown as ApiClient, new Asks(), leaveOut);
+  createChecks({ samples } as unknown as ApiClient, new RequestCache(), leaveOut);
 
 it('asks once for every cell it does not know, in requests the server takes', async () => {
   const samples = served();
   const checks = start(samples);
   const all = [47.1, 46.8, 48.2, 49.6, 50.1].map(place);
-  const noon = shot('f1');
+  const noon = frame('f1');
   const first = checks(noon, all);
   expect(all.map(first.of)).toEqual(all.map(() => undefined));
   await vi.waitFor(() => {
@@ -74,7 +74,7 @@ it('asks once for every cell it does not know, in requests the server takes', as
   expect(samples.mock.lastCall![1].points).toEqual([place(51)]);
 });
 /** What is known of a place once its answer is here. */
-const answered = (checks: ReturnType<typeof start>, one: Shot, at = place(47)) =>
+const answered = (checks: ReturnType<typeof start>, one: MapFrame, at = place(47)) =>
   vi.waitFor(() => {
     const checked = checks(one, [at]).of(at);
     expect(checked).not.toBeUndefined();
@@ -87,29 +87,29 @@ it('takes storms from the frame that ends the hour, and how far one sees from th
     'cloud-cover-mid': cell(frame === STORMY ? 100 : 40)
   }));
   const layers: readonly LayerId[] = [...RATED, 'visibility', 'cloud-cover-mid'];
-  const checked = await answered(start(samples), shot('f1', { next: STORMY, layers }));
+  const checked = await answered(start(samples), frame('f1', { next: STORMY, layers }));
   expect(checked).toMatchObject({ risks: { storm: 1 }, sight: 20_000, mid: 0.4 });
   expect(samples.mock.lastCall![1].frames).toEqual(['f1', STORMY]);
 });
 it('asks again for an hour that was let go', async () => {
   const checks = start(served());
   /* more hours than are kept */
-  for (let i = 0; i < 40; i++) await answered(checks, shot(`f${i}`));
-  expect(checks(shot('f0'), [place(47)]).of(place(47))).toBeUndefined();
-  expect(await answered(checks, shot('f0'))).toMatchObject({ risks: { storm: 0 } });
+  for (let i = 0; i < 40; i++) await answered(checks, frame(`f${i}`));
+  expect(checks(frame('f0'), [place(47)]).of(place(47))).toBeUndefined();
+  expect(await answered(checks, frame('f0'))).toMatchObject({ risks: { storm: 0 } });
 });
 it('says that nobody checked where the run has no reasons, outside its grid, and without an answer', async () => {
-  expect(start(served())(shot('f1', { layers: ['star-rating'] }), [place(47)]).of(place(47))).toBeNull();
-  expect(start(served())(shot('f1'), []).of(place(85))).toBeNull();
+  expect(start(served())(frame('f1', { layers: ['star-rating'] }), [place(47)]).of(place(47))).toBeNull();
+  expect(start(served())(frame('f1'), []).of(place(85))).toBeNull();
   const down = vi.fn(async () => {
     throw new Error('down');
   });
-  expect(await answered(start(down as unknown as ReturnType<typeof served>), shot('f1'))).toBeNull();
+  expect(await answered(start(down as unknown as ReturnType<typeof served>), frame('f1'))).toBeNull();
 });
 it('tells of a place that the run leaves out', async () => {
   const leaveOut = vi.fn();
   const none = { status: 'outside-domain', value: null };
   const samples = served(() => ({ 'star-rating': none, 'star-rating-reason': none, 'storm-level': none }));
-  await answered(start(samples, leaveOut), shot('f1'));
+  await answered(start(samples, leaveOut), frame('f1'));
   expect(leaveOut.mock.calls.map(([, at]) => at as unknown)).toEqual([place(47)]);
 });

@@ -1,4 +1,4 @@
-/** What reads map tiles. Loaded beside the first draw, never before it. */
+/** The code that reads map tiles. It loads after the first draw. */
 import { createAirspace } from './airspace/index.ts';
 import { createMaps } from './maps/index.ts';
 

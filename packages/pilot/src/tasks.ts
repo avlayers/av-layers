@@ -1,19 +1,19 @@
-/** A route as the files and codes flight instruments read. Heights nobody knows are left out, never written as 0. */
+/** Routes as files and codes for flight instruments. Unknown heights are left out, because 0 would be a valid height. */
 import type { LatLon } from './geo.ts';
 import { encodeNumbers } from './polyline.ts';
 
 export interface Waypoint extends LatLon {
   readonly name: string;
-  /** Ground, m above the sea, or null. */
+  /** Height of the ground, m above the sea, or null. */
   readonly alt: number | null;
 }
 export const TASK_FORMATS = ['xctsk', 'cup', 'gpx', 'kml'] as const;
 type TaskFormat = (typeof TASK_FORMATS)[number];
-/** Cylinder round every turnpoint, m: what the planning sites use. */
+/** Radius of the turnpoints, m, the usual value of planning sites. */
 const RADIUS = 400;
 const NAME_LETTERS = 12;
 
-/** Names of at most 12 letters, each only once; `TP01` where a point has none. The end of a closed loop is its start. */
+/** Unique names of at most 12 letters; `TP01` for a point without one. The end of a closed route has the name of its start. */
 export function waypoints(
   points: readonly (LatLon & { readonly name?: string; readonly alt: number | null })[]
 ): readonly Waypoint[] {
@@ -52,18 +52,18 @@ export function waypoints(
   }));
 }
 
-/** What an XCTrack code holds (task format 2), or null while a height is missing: the format needs them all. */
+/** The content of an XCTrack code (task format 2); null while a height is missing, because the format needs all of them. */
 export function xctrackCode(points: readonly Waypoint[]): string | null {
   if (points.some(({ alt }) => alt === null)) return null;
   return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, alt }) => ({ n: name, z: encodeNumbers([lon * 1e5, lat * 1e5, alt!, RADIUS]) })) })}`;
 }
-/** Opens the route in XCTrack on a phone that has it. */
+/** Opens the route in XCTrack on the device. */
 export const xctrackLink = (points: readonly LatLon[]): string =>
   `https://xctrack.org/xcplanner?${new URLSearchParams({ route: points.map(({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`).join(':') })}`;
 
 const xml = (text: string): string => text.replace(/[<>&'"]/g, letter => `&#${letter.charCodeAt(0)};`);
 const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
-/** `DDMM.mmmN`. Whole thousandths of a minute first, so 59.9996' becomes the next degree and never 60.000. */
+/** `DDMM.mmmN`. Rounded to thousandths of a minute first, so 59.9996' becomes the next degree instead of 60.000. */
 function angle(value: number, width: number, sides: string): string {
   const parts = Math.round(Math.abs(value) * 60_000);
   const degrees = Math.floor(parts / 60_000);

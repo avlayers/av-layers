@@ -1,24 +1,24 @@
-/** A cut through the air along a line, out of a model that is fine enough to hold a mountain wave. */
+/** A vertical section along a line, from a model that is fine enough for mountain waves. */
 import type { PinnedBuild } from '@av/client';
 import { distance, latLon, type Pos } from '@av/pilot';
 import type { AirColumn, Choice } from '../feed.ts';
 import { LOADING, unserved, type Reading } from '../reading.ts';
-import type { Asks } from './asks.ts';
 import type { Maps } from './maps/index.ts';
+import type { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
 
 type Transect = typeof import('@av/client/transect');
 type Column = Awaited<ReturnType<Transect['fetchTransect']>>['columns'][number];
 interface CutOptions {
-  readonly asks: Asks;
+  readonly requests: RequestCache;
   readonly runs: Runs;
-  /** null while the part that reads maps loads. */
+  /** Null while the code for map tiles is loading. */
   readonly maps: Maps | null;
   readonly server: Parameters<Transect['fetchTransect']>[0];
 }
-/** The coarsest grid that can hold a wave, km. */
+/** Coarsest grid that resolves a mountain wave, km. */
 const WAVE_KM = 3.5;
-/** The shortest line that says anything, m. */
+/** Shortest line, m. */
 const SHORTEST_M = 1000;
 const COLUMNS = 48;
 
@@ -35,32 +35,32 @@ function columnFrom({ distanceM, terrainM, z, w, uAlong, rh }: Column): AirColum
     humidity: pick(rh)
   };
 }
-export function cutBetween(
+export function sectionBetween(
   options: CutOptions,
   from: Pos,
   to: Pos,
   ms: number,
   choice: Choice
 ): Reading<readonly AirColumn[]> {
-  const { asks, runs, maps, server } = options;
+  const { requests, runs, maps, server } = options;
   const place = latLon(from);
   const chain = runs.chain(place, choice);
   if (chain.state !== 'ready') return chain;
   const run = chain.value.find(({ gridKm, end }) => gridKm <= WAVE_KM && end >= ms);
   if (!run || distance(from, to) < SHORTEST_M) return unserved('wave');
-  const shot = maps?.shotAt(place, ms, { ...choice, model: run.model }) ?? LOADING;
-  if (shot.state !== 'ready') return shot;
-  const { moment, name } = shot.value;
+  const frame = maps?.frameAt(place, ms, { ...choice, model: run.model }) ?? LOADING;
+  if (frame.state !== 'ready') return frame;
+  const { moment, name } = frame.value;
   const points = [place, latLon(to)];
   const load = async (signal: AbortSignal, build: PinnedBuild): Promise<readonly AirColumn[]> => {
     const { fetchTransect } = await import('@av/client/transect');
     const { columns } = await fetchTransect(server, build, { points, frame: moment.now.id, columns: COLUMNS, signal });
     return columns.map(columnFrom);
   };
-  return asks.ask(
+  return requests.ask(
     'cut',
     `${name}|${points.map(({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`).join(';')}`,
     signal => load(signal, run.build),
-    { most: 12, wait: 120, again: () => cutBetween(options, from, to, ms, choice) }
+    { most: 12, wait: 120, again: () => sectionBetween(options, from, to, ms, choice) }
   );
 }

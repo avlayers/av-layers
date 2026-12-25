@@ -1,11 +1,11 @@
-/** Lets so many loads run at once; the others wait. What was looked at last goes first, and questions of one draw keep their order. */
+/** Limits the number of simultaneous loads. The one that was read last goes first; those of the same draw keep their order. */
 interface Waiting {
-  /** When somebody last looked at what is asked, ms. */
+  /** Time of the last read, ms. */
   readonly seen: () => number;
   go(): void;
 }
 
-export class Turns {
+export class Limiter {
   private readonly most: number;
   private readonly waiting = new Set<Waiting>();
   private running = 0;
@@ -13,7 +13,7 @@ export class Turns {
     this.most = most;
   }
 
-  /** Waits for a turn, and answers with the way to give it back. */
+  /** Waits for a slot. Resolves with the function that releases it. */
   async take(signal: AbortSignal, seen: Waiting['seen']): Promise<() => void> {
     if (this.running >= this.most) await this.wait(signal, seen);
     else this.running++;
@@ -23,7 +23,7 @@ export class Turns {
       isHeld = false;
     };
   }
-  /** Resolves with the turn of somebody who is done. */
+  /** Resolves with a released slot. */
   private wait(signal: AbortSignal, seen: Waiting['seen']): Promise<void> {
     return new Promise((done, stop) => {
       const own: Waiting = { seen, go: done };

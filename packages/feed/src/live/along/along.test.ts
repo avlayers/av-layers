@@ -15,7 +15,7 @@ import { starReasonCode } from '@av/soaring';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
-import { Asks } from '../asks.ts';
+import { RequestCache } from '../requests.ts';
 import { createRuns } from '../runs/index.ts';
 import { createSeries } from '../series.ts';
 import { createWeeks } from '../weeks.ts';
@@ -92,11 +92,11 @@ function serve({
     pointSeries: () => ({ dispose() {}, load: async () => ({ frames: await frames() }) }),
     routePack
   } as unknown as ApiClient;
-  const asks = new Asks();
-  const runs = createRuns(api, asks, () => NOW);
+  const requests = new RequestCache();
+  const runs = createRuns(api, requests, () => NOW);
   const clockOf = () => CLOCK;
-  const weeks = createWeeks(createSeries(api, asks, runs.leaveOut), runs, clockOf);
-  const along = createAlong({ weeks, runs, packs: createPacks(api, asks), clockOf });
+  const weeks = createWeeks(createSeries(api, requests, runs.leaveOut), runs, clockOf);
+  const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   return { along: (line = LINE, ms = NOON) => along(line, BEST, ms), routePack };
 }
 /** The answer once nothing is loading. */
@@ -153,7 +153,7 @@ it('takes hazard categories from native cells only: version 1 packs resample the
   const fine = { ...BUILD, manifest: { ...BUILD.manifest, surfaces } } as unknown as PinnedBuild;
   const packs = createPacks(
     { routePack: async (build, block, day) => ({ ...packOf(build, block, day, () => ({})), version: 1 }) },
-    new Asks()
+    new RequestCache()
   );
   const layers = await vi.waitFor(() => {
     const cell = packs(fine, LINE, [NOON], () => null).at(latLon(pointAt(11.38)), NOON);
