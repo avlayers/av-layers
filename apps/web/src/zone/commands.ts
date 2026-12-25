@@ -1,26 +1,27 @@
 /** Opening a cut, turning it, and going from zone to zone. */
+import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { define, render } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 
-function open(at: Pos, name = ''): void {
-  S.zone = { at, azimuth: S.zone?.azimuth ?? 0, name };
+function open(at: Pos, id = ''): void {
+  S.zone = { at, azimuth: S.zone?.azimuth ?? 0, id };
   S.pane = 'zone';
   S.page = null;
   S.week = false;
   S.tall = false;
   S.relief = false;
 }
-const pick = (name: string): void => {
-  if (S.zone) S.zone = { ...S.zone, name };
+const pick = (id: string): void => {
+  if (S.zone) S.zone = { ...S.zone, id };
 };
 define({
   /** The cut through a zone over the open place, from a chip in its picture. */
-  zone(name) {
+  zone(id) {
     if (!S.site) return;
-    open(S.site.at, name);
+    open(S.site.at, id);
     S.map.airspace = true;
   },
   'zone-at'(text) {
@@ -29,11 +30,11 @@ define({
   },
   'zone-pick': pick,
   'zone-next'(by) {
-    const cut = cutNow();
+    const cut = valueOf(cutNow());
     const now = cut && zoneIn(cut);
     if (!now) return;
     const { zones } = cut;
-    pick(zones[(zones.indexOf(now) + Number(by) + zones.length) % zones.length]!.zone.name);
+    pick(zones[(zones.indexOf(now) + Number(by) + zones.length) % zones.length]!.zone.id);
   }
 });
 /** The needle turns in steps, degrees. */

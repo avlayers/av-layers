@@ -3,6 +3,7 @@
  * A failed check beats everything good, and something unknown never reads as fine.
  */
 import { RULES, type Hour } from '@av/sky';
+import { isClosed, type AirZone } from './airspace.ts';
 import type { Facts, Spot } from './facts.ts';
 import { kmh, type Limits } from './limits.ts';
 
@@ -23,6 +24,7 @@ export type Reason =
   | 'showers'
   | 'in-cloud'
   | 'over-cloud'
+  | 'low-cloud'
   | 'cloud-close'
   | 'wind'
   | 'wind-far'
@@ -38,6 +40,7 @@ export type Reason =
   | 'landing-far'
   | 'jump'
   | 'airspace'
+  | 'air-unchecked'
   | 'strong'
   | 'missing';
 interface Check {
@@ -55,15 +58,11 @@ export interface Call {
   readonly waiting?: true;
 }
 
-/** Airspace that starts at the ground over a launch: closed, or only with a permission. */
-export interface Shut {
-  readonly name: string;
-  readonly closed: boolean;
-}
 export interface Around {
   /** Wind on the landing field, m/s; undefined where no landing is known. */
   readonly landing?: number | null;
-  readonly shut?: Shut | null;
+  /** Airspace that starts at the ground over a launch; undefined while nobody knows. */
+  readonly shut?: Pick<AirZone, 'kind'> | null;
 }
 
 /** Wind and gusts that end every "care": over their own limit, nobody launches in more. */
@@ -115,16 +114,25 @@ function rainCheck(facts: Facts): Judgement {
   return rain > SHOWERS ? care('showers') : FINE;
 }
 
-function cloudCheck({ base, deck, air }: Facts, { alt }: Spot, { gap }: Limits): Judgement {
-  const { fog, missing } = air;
+/** What the forecast leaves open about low cloud: whether there is any, or how high it hangs. */
+function openCloud({ hour, base, deck }: Facts): Judgement | null {
+  const { cover, levels } = hour;
+  const low = cover.low ?? cover.all;
+  if (low === null) return MISSING;
+  const hasHeight = base !== null || deck !== null || levels.some(({ dew }) => dew !== null);
+  return low > RULES.coverBroken && !hasHeight ? care('low-cloud') : null;
+}
+function cloudCheck(facts: Facts, { alt }: Spot, { gap }: Limits): Judgement {
+  const { base, deck, air } = facts;
+  const { fog } = air;
   if (fog !== null && alt < fog) return no('in-cloud');
   const closed = deck !== null && deck.cover > RULES.coverBroken;
   if (closed && alt > deck.lo - 25 && alt < deck.hi) return no('in-cloud');
   if ((closed && alt >= deck.hi) || fog !== null) return care('over-cloud');
   const above = deck && deck.lo > alt ? deck.lo : base;
-  if (above === null) return missing.has('cloud') && missing.has('levels') ? MISSING : FINE;
-  if (above < alt) return no('in-cloud');
-  return above - alt < gap ? care('cloud-close') : FINE;
+  if (above !== null && above < alt) return no('in-cloud');
+  if (above !== null && above - alt < gap) return care('cloud-close');
+  return openCloud(facts) ?? FINE;
 }
 
 /** Whether the wind comes from a side the launch does not work in. */
@@ -161,6 +169,12 @@ function leeCheck({ lee }: Facts, { guessed }: Spot): Judgement {
   if (guessed) return lee ? care('lee-maybe') : { verdict: 'unknown', reason: 'lee-unchecked' };
   return lee ? no('lee') : FINE;
 }
+/** Airspace over a launch: closed, only with a permission, none, or nobody knows. */
+function airCheck(shut: Around['shut']): Judgement | null {
+  if (shut === undefined) return { verdict: 'unknown', reason: 'air-unchecked' };
+  if (shut === null) return null;
+  return isClosed(shut) ? no('airspace') : care('airspace');
+}
 function landingCheck(wind: number | null, limits: Limits): Judgement {
   if (wind === null) return MISSING;
   const verdict = landingVerdict(limits, wind);
@@ -181,6 +195,7 @@ const NEEDED: ReadonlySet<CheckId> = new Set(['wind', 'rain', 'cloud']);
 
 /** Every check that counts at this place. */
 function checksOf(facts: Facts, spot: Spot, limits: Limits, { landing, shut }: Around): Check[] {
+  const air = airCheck(shut);
   const found: Partial<Record<CheckId, Judgement>> = {
     ...(spot.closed && { site: no('closed') }),
     ...(facts.dark && { light: no('dark') }),
@@ -190,7 +205,7 @@ function checksOf(facts: Facts, spot: Spot, limits: Limits, { landing, shut }: A
     ...(!spot.flat && { lee: leeCheck(facts, spot) }),
     ...(!spot.flat && landing !== undefined && { land: landingCheck(landing, limits) }),
     ...(spot.flat && { shear: warnOver(facts.jump, RULES.towJump, 'jump') }),
-    ...(shut && { air: shut.closed ? no('airspace') : care('airspace') }),
+    ...(air && { air }),
     lift: warnOver(facts.climb, limits.climb * 1.05, 'strong')
   };
   return (Object.keys(found) as CheckId[]).map(id => ({ id, ...found[id]! }));
@@ -206,7 +221,7 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
   if (checks.some(({ id, verdict }) => verdict === 'unknown' && NEEDED.has(id)))
     return { verdict: 'unknown', soft: true, reason: 'missing', checks };
   const warned = first(SOFTEST, 'care');
-  const unsure = first(['lee'], 'unknown');
+  const unsure = first(['air', 'lee'], 'unknown');
   return {
     verdict: warned ? 'care' : 'ok',
     soft: outlook || !!unsure || facts.gust === null || facts.risks === null,
@@ -230,6 +245,7 @@ export const REASONS = {
   showers: { icon: 'rain', name: 'Showers' },
   'in-cloud': { icon: 'cloud', name: 'In cloud' },
   'over-cloud': { icon: 'cloud', name: 'Cloud below launch' },
+  'low-cloud': { icon: 'cloud', name: 'Low cloud' },
   'cloud-close': { icon: 'cloud', name: 'Cloud close' },
   wind: { icon: 'sock', name: 'Wind over limit' },
   'wind-far': { icon: 'sock', name: 'Too windy' },
@@ -245,6 +261,7 @@ export const REASONS = {
   'landing-far': { icon: 'flag', name: 'Landing too windy' },
   jump: { icon: 'shear', name: 'Wind jumps with height' },
   airspace: { icon: 'air', name: 'Airspace' },
+  'air-unchecked': { icon: 'air', name: 'Airspace unchecked' },
   strong: { icon: 'lift', name: 'Climbs over limit' },
   missing: { icon: 'off', name: 'No data' }
 } as const satisfies Record<Reason, { icon: string; name: string }>;

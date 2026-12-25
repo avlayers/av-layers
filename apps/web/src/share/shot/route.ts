@@ -20,13 +20,13 @@ export function routeShot(): Shot | null {
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return null;
   const { distance, clock } = U();
-  const { verdict, reason, metres } = flown;
+  const { verdict, soft, reason, metres } = flown;
   const title = `${distance(metres)}, start ${clock(hourOf(S.t))}`;
   const why = reason && verdict !== 'ok' ? `. ${ROUTE_REASONS[reason].name}` : '';
   const line = `Lands about ${clock(hourOf(landsAt(flown)))}, ${dayLabel(dayOf(S.t)).long}${why}`;
-  const words = { verdict, title, line };
+  const words = { verdict, soft, title, line };
   const top = headHeight(words);
-  const land = { points, relief, zones: zonesOf(points) };
+  const land = { points, relief, zones: zonesOf(points) ?? [] };
   const side = inLight(() => routeProfile(flown, land, SHOT_W, SIDE_H));
   const map = `<svg y="${top}" width="${SHOT_W}" height="${MAP_H}" viewBox="0 0 ${SHOT_W} ${MAP_H}">${miniLine(points, SHOT_W, MAP_H)}</svg>`;
   const under = top + MAP_H + SIDE_H;

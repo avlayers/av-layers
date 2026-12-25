@@ -13,7 +13,6 @@ import {
   type Glide,
   type GlideMap,
   type Pos,
-  type Shut,
   type Verdict,
   type WindAt
 } from '@av/pilot';
@@ -106,21 +105,20 @@ export function glideGoal(): Pos | null {
 }
 
 /* ---- the call ---- */
-/** Airspace the line may fly into; a notice changes nothing. */
-function zonesAround(map: GlideMap): readonly Airspace[] {
-  const box = squareAround(map.at, map.side * map.cell);
-  return (valueOf(feed().airspace(box)) ?? []).filter(({ kind }) => kind !== 'notice');
-}
-export const shutBy = (zone: Airspace | null): Shut | null => zone && { name: zone.name, closed: zone.kind === 'nogo' };
+/** Airspace the line may fly into; null while nobody knows it. */
+const zonesAround = ({ at, side, cell }: GlideMap): readonly Airspace[] | null =>
+  valueOf(feed().airspace(squareAround(at, side * cell)));
 export interface GlideNow {
   readonly start: Start;
   readonly map: GlideMap;
   readonly goal: Pos | null;
   readonly line: Glide | null;
+  /** Airspace within reach, and the zone the line flies into. */
+  readonly zones: readonly Airspace[];
   readonly zone: Airspace | null;
   /** null where nothing is judged yet: nowhere to land, and no launch to ask. */
   readonly verdict: Verdict | null;
-  /** Something about the launch could not be checked. */
+  /** Something about the launch or the airspace could not be checked. */
   readonly soft: boolean;
   readonly sign: IconName | null;
   readonly why: string;
@@ -146,13 +144,16 @@ export function glideNow(): GlideNow | null {
   if (!start || !map) return null;
   const goal = glideGoal();
   const line = goal && lineTo(map, goal);
-  const zone = line?.ok ? zoneOnWay(line, zonesAround(map)) : null;
+  const around = zonesAround(map);
+  const zones = around ?? [];
+  const zone = line?.ok ? zoneOnWay(line, zones) : null;
   const own = start.spot && look(start.spot, S.t).call;
   const isWindKnown = hasWind(start.at, S.t) === true;
   const wind = isWindKnown ? Math.hypot(...windOf(start.at, S.t)(0, 0, start.alt)) : null;
-  const now = { start, map, goal, line, zone, wind, soft: own?.soft ?? false };
-  const said: Said | null = goal ? glideCall(line, S.glide.spare, shutBy(zone), own) : own;
-  if (said?.verdict !== 'no' && (said?.verdict === 'unknown' || !isWindKnown))
+  const soft = around === null || (own?.soft ?? false);
+  const now = { start, map, goal, line, zones, zone, wind, soft };
+  const said: Said | null = goal ? glideCall(line, S.glide.spare, zone, own) : own;
+  if (!isWindKnown && said?.verdict !== 'no')
     return { ...now, verdict: 'unknown', sign: 'gust', why: 'The wind here is not known' };
   if (!said) return { ...now, verdict: null, sign: null, why: '' };
   return { ...now, verdict: said.verdict, sign: reasonOf(said)?.icon ?? null, why: whyOf(said, zone) };

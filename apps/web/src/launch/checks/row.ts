@@ -2,8 +2,9 @@
 import type { CheckId, Spot, Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
+import { blankAt } from '@av/ui';
 import type { Look } from '../../core/world.ts';
-import { BAR, checkOf, pill, type Hours } from '../../paint/chart.ts';
+import { BAR, checkOf, EDGE, GUTTER, pill, sign, type Hours } from '../../paint/chart.ts';
 
 export interface Day {
   readonly spot: Spot;
@@ -29,5 +30,14 @@ interface NumberStyle {
 export const numberOf = ({ now, here }: Day, y: number, id: CheckId, words: string, style: NumberStyle = {}): string =>
   pill(now.x, y, now.side, words, { verdict: checkOf(here.call, id), ...style });
 export const verdictOf = ({ here }: Day, id: CheckId): Verdict | undefined => checkOf(here.call, id);
+const BLANK_HIGH = 38;
+/** A check nobody can answer here: an empty box in its place. */
+export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
+  high: BLANK_HIGH,
+  draw: y => ({
+    art: sign(icon, y, BLANK_HIGH, name) + blankAt(`${icon}-blank`, GUTTER, y + 3, w - EDGE - GUTTER, BLANK_HIGH - 6),
+    number: ''
+  })
+});
 /** An hour with nothing to say. */
 export const dot = (x: number, y: number): string => `<circle cx="${f(x)}" cy="${f(y + 19)}" r="1.600" fill="${BAR}"/>`;

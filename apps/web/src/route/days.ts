@@ -21,7 +21,7 @@ function barFrom(start: number): Bar {
   const room = rooms.reduce((sum, one) => sum + one, 0) / rooms.length;
   return {
     verdict,
-    soft: dayOf(start) >= OUTLOOK,
+    soft: flown.soft || dayOf(start) >= OUTLOOK,
     height: verdict === 'no' ? 0 : tallFor(room),
     sky: wetOf(stretches[0]!.air),
     sign: reason && verdict !== 'ok' ? ROUTE_REASONS[reason].icon : null,

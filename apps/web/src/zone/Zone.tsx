@@ -9,7 +9,7 @@ import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { verdictAt } from './call.ts';
 import './commands.ts';
-import { cutNow, cutWaits, zoneIn } from './cut.ts';
+import { cutNow, zoneIn } from './cut.ts';
 import './onmap.ts';
 import { cutPicture } from './picture.ts';
 
@@ -40,15 +40,15 @@ const Others = () => (
   </>
 );
 function Zone({ w }: { readonly w: number }) {
-  const cut = cutNow();
-  const wait = cutWaits();
-  if (!cut || wait)
+  const answer = cutNow();
+  if (answer.state !== 'ready')
     return (
       <>
-        <Head tone="plain" title={S.zone?.name || ' '} />
-        <Nothing of={wait} />
+        <Head tone="plain" title=" " />
+        <Nothing of={answer} />
       </>
     );
+  const cut = answer.value;
   const zone = zoneIn(cut)?.zone ?? null;
   const name = zone?.name ?? '';
   return (

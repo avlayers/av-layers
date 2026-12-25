@@ -14,9 +14,9 @@ export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().reli
 export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(points, chosen());
 /** What a line waits for before it can be flown. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
-/** What a pilot flies through; a notice changes nothing. */
-export const zonesOf = (points: readonly Pos[]): readonly Airspace[] =>
-  (valueOf(feed().airspace(boxOf(points, MARGIN))) ?? []).filter(({ kind }) => kind !== 'notice');
+/** Airspace around a line; null while nobody knows it. */
+export const zonesOf = (points: readonly Pos[]): readonly Airspace[] | null =>
+  valueOf(feed().airspace(boxOf(points, MARGIN)));
 
 /** Legal light ends this far under the horizon, degrees. */
 const TWILIGHT = -6;

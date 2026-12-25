@@ -154,7 +154,7 @@ export interface State {
   big: boolean;
   models: boolean;
   /** A cut through the airspace: where, in which direction, and the zone it is about. */
-  zone: { readonly at: Pos; readonly azimuth: number; readonly name: string } | null;
+  zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
   query: string;
   toast: { readonly icon: IconName; readonly text?: string; readonly done: boolean } | null;
   hello: boolean;

@@ -1,16 +1,16 @@
 /** Checks: every reason behind the call, for every hour of the day, with its number at the orange line. */
-import { valueOf, type Airspace } from '@av/feed';
-import type { Spot } from '@av/pilot';
+import { valueOf, type Airspace, type Landing, type Reading } from '@av/feed';
+import { roomOver, type Spot } from '@av/pilot';
 import { escapeText } from '@av/ui';
 import { S } from '../../core/state.ts';
 import { dayOf } from '../../core/time.ts';
-import { dayLooks, landingAt, shutAt, U } from '../../core/world.ts';
+import { dayLooks, landingAt, shutAt, zonesOver } from '../../core/world.ts';
 import { chart, EDGE, GUTTER, hoursOn, nowOn, rule, sign } from '../../paint/chart.ts';
-import { zoneInk, zoneTag } from '../../paint/picture.ts';
 import { text } from '../../paint/text.ts';
-import { verdictOf, type Day, type Row } from './row.ts';
+import { zoneInk, zoneWords } from '../../paint/zones.ts';
+import { blankRow, verdictOf, type Day, type Row } from './row.ts';
 import { climbRow, cloudRow, rainRow } from './sky.ts';
-import { launchWind, leeWind, noLanding, valleyWind, windShear } from './wind.ts';
+import { launchWind, leeWind, valleyWind, windShear } from './wind.ts';
 
 const TOP = 4;
 /** Between two rows, and from a row to the line under it, px. */
@@ -22,34 +22,36 @@ function zoneRow(day: Day, zone: Airspace): Row {
   const { w } = day;
   const high = 23;
   const name = escapeText(zone.name);
-  const heights = `${zoneTag(zone)}0–${U().height(zone.high)}`;
+  const heights = zoneWords(zone, roomOver(zone, day.spot.alt), true);
   const style = { size: 13.5, color: '#fff' };
   return {
     high,
     draw: y => ({
       art:
         sign('air', y, high, name, verdictOf(day, 'air')) +
-        `<g data-act="zone:${name}" role="button" aria-label="${name} from the side" class="tap"><rect x="${GUTTER}" y="${y + 1}" width="${w - EDGE - GUTTER}" height="${high - 2}" rx="5" fill="${zoneInk(zone)}"/>${text(GUTTER + 9, y + high / 2 + 5, name, { ...style, weight: 720 })}${text(w - EDGE - 9, y + high / 2 + 5, heights, { ...style, align: 'end', weight: 760 })}</g>`,
+        `<g data-act="zone:${escapeText(zone.id)}" role="button" aria-label="${name} from the side" class="tap"><rect x="${GUTTER}" y="${y + 1}" width="${w - EDGE - GUTTER}" height="${high - 2}" rx="5" fill="${zoneInk(zone)}"/>${text(GUTTER + 9, y + high / 2 + 5, name, { ...style, weight: 720 })}${text(w - EDGE - 9, y + high / 2 + 5, heights, { ...style, align: 'end', weight: 760 })}</g>`,
       number: ''
     })
   };
+}
+function landingRow(day: Day, landing: Reading<Landing | null>): readonly Row[] {
+  if (landing.state === 'blank') return [blankRow(day, 'flag', 'Wind at the landing')];
+  const field = valueOf(landing);
+  return field ? [valleyWind(day, field)] : [];
 }
 /** A tow field has no ridge and no valley; there the wind just above the ground counts. */
 function rowsOf(day: Day): readonly Row[] {
   const { spot } = day;
   const zone = shutAt(spot);
-  const answer = landingAt(spot);
-  const landing = valueOf(answer);
-  const isBlank = answer.state === 'blank';
+  const landing = landingAt(spot);
   return [
     launchWind(day),
     cloudRow(day),
     rainRow(day),
     ...(spot.flat ? [windShear(day)] : []),
     ...(zone ? [zoneRow(day, zone)] : []),
-    ...(spot.flat ? [] : [leeWind(day)]),
-    ...(landing && !spot.flat ? [valleyWind(day, landing)] : []),
-    ...(isBlank && !spot.flat ? [noLanding(day)] : []),
+    ...(zonesOver(spot.at).state === 'blank' ? [blankRow(day, 'air', 'Airspace')] : []),
+    ...(spot.flat ? [] : [leeWind(day), ...landingRow(day, landing)]),
     climbRow(day)
   ];
 }

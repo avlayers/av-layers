@@ -29,6 +29,7 @@ const NewRoute = ({ metres }: Flight) => (
 function KeptRoute({ route: { id, name, points } }: { readonly route: SavedRoute }) {
   const length = U().distance(lengthOf(points));
   const isHere = lineKey(points) === lineKey(S.route.points);
+  const { verdict = 'unknown', soft = false } = flight(points, S.t) ?? {};
   return (
     <div class="route-row" data-here={isHere ? '' : undefined}>
       <button data-act={`route-load:${id}`} aria-label={`${name}, ${length}`}>
@@ -36,7 +37,7 @@ function KeptRoute({ route: { id, name, points } }: { readonly route: SavedRoute
         <b>{name}</b>
         <span>
           {length}
-          <Mark kind={flight(points, S.t)?.verdict ?? 'unknown'} size={24} />
+          <Mark kind={verdict} size={24} soft={soft} />
         </span>
       </button>
       <IconButton act={`route-forget:${id}`} icon="trash" label={`Remove ${name}`} size={19} />

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AirZone } from './airspace.ts';
 import { NO_CALL, type Reason, type Verdict } from './call.ts';
 import { distance, latLon, xy, type Pos } from './geo.ts';
 import { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay } from './gliding.ts';
@@ -6,8 +7,8 @@ import { kmh, PILOTS, WINGS } from './limits.ts';
 import { freshness, runsAt, witness } from './live.ts';
 import { decodeLine, encodeLine, encodePoints, LONGEST_M, MOST_POINTS } from './polyline.ts';
 import type { Relief } from './relief.ts';
-import { flyRoute, simplify, type RouteAir, type RouteOptions, type RouteZone } from './route.ts';
-import { taskFile, TASK_FORMATS, waypoints, xctrackCode, xctrackLink } from './tasks.ts';
+import { flyRoute, simplify, type RouteAir, type RouteOptions } from './route.ts';
+import { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink } from './tasks.ts';
 
 const A = xy(47.1451, 11.3078);
 const B = xy(47.0608, 11.247);
@@ -20,6 +21,17 @@ const box = (at: Pos, half: number): readonly (readonly Pos[])[] => [
     [at[0] - half, at[1] + half]
   ]
 ];
+
+const sea = (metres: number) => ({ metres, overGround: false });
+/** Controlled airspace from the ground to 3,000 m, unless a test changes it. */
+const zoneOn = (rings: AirZone['rings'], change: Partial<AirZone> = {}): AirZone => ({
+  name: 'CTR',
+  kind: 'ctl',
+  floor: sea(0),
+  ceiling: sea(3000),
+  rings,
+  ...change
+});
 
 describe('gliding over real distances', () => {
   const plain: Relief = { at: () => 600 };
@@ -57,9 +69,23 @@ describe('gliding over real distances', () => {
     ]);
   });
   it('warns of airspace on the way', () => {
-    const zone: RouteZone = { name: 'CTR', low: 0, high: 3000, rings: box([A[0] + 30, A[1]], 8) };
-    expect(zoneOnWay(glideTo(map, goal)!, [zone])).toBe(zone);
-    expect(zoneOnWay(glideTo(map, goal)!, [{ ...zone, low: 2500 }])).toBeNull();
+    const line = glideTo(map, goal)!;
+    const zone = zoneOn(box([A[0] + 30, A[1]], 8));
+    expect(zoneOnWay(line, [zone])).toBe(zone);
+    expect(zoneOnWay(line, [{ ...zone, floor: sea(2500) }])).toBeNull();
+    expect(zoneOnWay(line, [{ ...zone, kind: 'notice' }])).toBeNull();
+    /* the wing passes 1,000 to 700 m over the plain at 600 m */
+    expect(zoneOnWay(line, [{ ...zone, ceiling: { metres: 300, overGround: true } }])).toBeNull();
+    expect(zoneOnWay(line, [{ ...zone, ceiling: { metres: 1000, overGround: true } }])).not.toBeNull();
+  });
+  it('is stopped by a closed zone behind an open one, whatever the launch says', () => {
+    const line = glideTo(map, goal)!;
+    const open = zoneOn(box([A[0] + 15, A[1]], 4));
+    const closed = zoneOn(box([A[0] + 40, A[1]], 4), { name: 'R', kind: 'nogo' });
+    expect(zoneOnWay(line, [open, closed])).toBe(closed);
+    const nobodyKnows = { ...NO_CALL, verdict: 'unknown' } as const;
+    expect(glideCall(line, 50, closed, nobodyKnows)).toEqual({ verdict: 'no', reason: 'airspace' });
+    expect(glideCall(line, 50, open, null)).toEqual({ verdict: 'care', reason: 'airspace' });
   });
 });
 
@@ -77,6 +103,7 @@ describe('flying a route in time', () => {
     dark: false,
     ...change
   });
+  const QUIET = { storm: 0, grows: false, showers: false, wind: 0 } as const;
   const options: RouteOptions = { speed: kmh(24), overGround: false, limits: PILOTS.local, zones: [] };
   const line = [A, B, A] as const;
   it('takes the time the wind leaves it', () => {
@@ -92,14 +119,29 @@ describe('flying a route in time', () => {
     expect(flown.worst!.t).toBeGreaterThan(11.8);
   });
   it('sees no lift and closed airspace', () => {
-    expect(flyRoute(line, 11, options, () => air({ climb: 0.1, top: 1300 }))!.reason).toBe('no-lift');
-    expect(
-      flyRoute(line, 11, { ...options, zones: [{ name: 'R', low: 0, high: 5000, rings: box(B, 20) }] }, () => air())!
-        .reason
-    ).toBe('airspace');
+    expect(flyRoute(line, 11, options, () => air({ climb: 0.1, top: 1300 })).reason).toBe('no-lift');
+    const through = (change: Partial<AirZone>) => {
+      const { verdict, reason } = flyRoute(line, 11, { ...options, zones: [zoneOn(box(B, 20), change)] }, () => air());
+      return [verdict, reason];
+    };
+    expect(through({})).toEqual(['care', 'airspace']);
+    expect(through({ kind: 'nogo' })).toEqual(['no', 'airspace']);
+    expect(through({ kind: 'notice' })).toEqual(['ok', null]);
+    /* 300 m over the ground leave room enough above */
+    expect(through({ kind: 'nogo', ceiling: { metres: 300, overGround: true } })).toEqual(['ok', null]);
   });
-  it('says unknown where no forecast is', () => {
-    expect(flyRoute(line, 11, options, () => null)!.verdict).toBe('unknown');
+  it('says unknown where no forecast is, or one without lift, wind or rain', () => {
+    const said = (own: RouteAir | null) => flyRoute(line, 11, options, () => own).verdict;
+    expect(said(null)).toBe('unknown');
+    for (const gap of [{ climb: null }, { top: null }, { wind: () => null }, { rain: null }])
+      expect(said(air(gap)), Object.keys(gap)[0]!).toBe('unknown');
+    expect(said(air({ wind: () => null, storm: 3 }))).toBe('no');
+    expect(said(air({ climb: 0, top: null }))).toBe('no');
+  });
+  it('is dashed while nobody knows the airspace, or the storms around', () => {
+    const soft = (change: Partial<RouteOptions>, own: Partial<RouteAir>) =>
+      flyRoute(line, 11, { ...options, ...change }, () => air({ risks: QUIET, ...own })).soft;
+    expect([soft({}, {}), soft({ zones: null }, {}), soft({}, { risks: null })]).toEqual([false, true, true]);
   });
   it("keeps the corners of a finger's line", () => {
     const drawn: Pos[] = Array.from({ length: 80 }, (_, i) => (i < 40 ? [A[0] + i, A[1]] : [A[0] + 40, A[1] + i - 40]));

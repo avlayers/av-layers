@@ -6,22 +6,20 @@ import { clamp, f, mix } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
-import { airAlong, groundPath, type Along } from '../paint/section.ts';
+import { airAlong, groundPath } from '../paint/section.ts';
 import { INK, skyGradient, text } from '../paint/text.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
+import type { Along } from '../paint/zones.ts';
 import { flownPath, flownWay, wingOn, type Way } from './way.ts';
 
 type Point = readonly [x: number, y: number];
 type Stretch = Flight['stretches'][number];
-interface Ground extends Along {
-  readonly ground: number;
-}
 /** Everything a part of the picture is measured with. */
 interface Paper {
   readonly flight: Flight;
   readonly points: readonly Pos[];
-  readonly under: readonly Ground[];
+  readonly under: readonly Along[];
   readonly w: number;
   readonly h: number;
   readonly lo: number;
@@ -37,7 +35,7 @@ const EDGE = 15;
 /** Heights along the whole line, and at least this many on a leg. */
 const STEPS = 150;
 const LEG_STEPS = 4;
-function groundUnder(points: readonly Pos[], relief: Relief, metres: number): readonly Ground[] {
+function groundUnder(points: readonly Pos[], relief: Relief, metres: number): readonly Along[] {
   let before = 0;
   let ground = 0;
   return points.slice(1).flatMap((to, i) => {
@@ -47,7 +45,7 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
     const start = before;
     before += length;
     /* a leg begins where the one before it ended */
-    return Array.from({ length: count + (i ? 0 : 1) }, (_, n): Ground => {
+    return Array.from({ length: count + (i ? 0 : 1) }, (_, n): Along => {
       const share = (n + (i ? 1 : 0)) / count;
       const at: Pos = [mix(from[0], to[0], share), mix(from[1], to[1], share)];
       ground = relief.at(...at) ?? ground;

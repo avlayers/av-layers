@@ -1,6 +1,6 @@
 /** The open glide from the side. */
 import { S } from '../../core/state.ts';
-import { U, zonesAt } from '../../core/world.ts';
+import { U } from '../../core/world.ts';
 import { glideNow } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
 import { card, foot, FOOT_H, head, headHeight, inLight, inside, SHOT_W, stamp, type Shot } from './card.ts';
@@ -10,14 +10,14 @@ const SIDE_H = 150;
 export function glideShot(): Shot | null {
   const now = glideNow();
   if (!now?.line || !now.verdict) return null;
-  const { line, start, map, verdict, soft, zone } = now;
+  const { line, start, map, zones, verdict, soft, zone } = now;
   const { altitude, distance, wind, units } = U();
   const title = line.ok && line.arrive >= 0 ? `Arrives ${altitude(line.arrive)} up` : 'Too low';
   const through = zone ? `Through ${zone.name}. ` : '';
   const where = `${through}${start.spot?.name ?? 'Glide'}, ${distance(line.metres)}, ${stamp(S.t)}`;
   const words = { verdict, soft, title, line: where };
   const top = headHeight(words);
-  const land = { start, relief: map.relief, zones: zonesAt(start.at) };
+  const land = { start, relief: map.relief, zones };
   const side = inLight(() => glideProfile(line, land, SHOT_W, SIDE_H));
   const under = top + SIDE_H;
   const { ratio, speed } = S.wing;

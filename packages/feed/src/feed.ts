@@ -2,7 +2,7 @@
  * The one door between the screens and the outside. Every method answers at once from what is already here, starts the load when
  * something is missing, and tells subscribers when the answer changed. `live/` asks the servers; @av/sample invents a week for tests.
  */
-import type { Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
+import type { AirZone, Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Areas } from './areas.ts';
 import type { Clock } from './clock.ts';
@@ -62,16 +62,11 @@ export interface WindField {
   at(x: number, y: number): readonly [number, number] | null;
 }
 
-export interface Airspace {
-  readonly name: string;
-  /** ctl: controlled. radio: radio or transponder. nogo: closed. danger: may be active. notice: worth knowing. */
-  readonly kind: 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
+export interface Airspace extends AirZone {
+  /** Tells zones with one name apart. */
+  readonly id: string;
   /** ICAO class, or empty. */
   readonly cls: string;
-  /** Metres above sea level. */
-  readonly low: number;
-  readonly high: number;
-  readonly rings: readonly (readonly Pos[])[];
   /** The borders to draw, where the rings also follow the cuts between map tiles. */
   readonly edges?: readonly (readonly Pos[])[];
   /** Hours it is active, once a server says so. */

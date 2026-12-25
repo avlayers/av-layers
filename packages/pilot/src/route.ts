@@ -1,7 +1,9 @@
 /** Flies a line in time: every kilometre is checked at the hour you get there. */
 import type { Hour } from '@av/sky';
+import { by } from '@av/sky/math';
+import { binds, isClosed, isUnder, roomOver, type AirZone } from './airspace.ts';
 import { stormCheck, warns, type Verdict } from './call.ts';
-import { distance, inRing, type Pos } from './geo.ts';
+import { distance, type Pos } from './geo.ts';
 import { kmh, type Limits } from './limits.ts';
 
 /** The air over one point of a route. Heights above sea level, m; speeds m/s. null where the forecast has nothing. */
@@ -20,13 +22,6 @@ export interface RouteAir {
   readonly dark: boolean;
 }
 type RouteAirAt = (at: Pos, t: number) => RouteAir | null;
-/** Airspace a line can run into. */
-export interface RouteZone {
-  readonly name: string;
-  readonly low: number;
-  readonly high: number;
-  readonly rings: readonly (readonly Pos[])[];
-}
 type RouteReason = 'no-lift' | 'low-top' | 'airspace' | 'headwind' | 'wind' | 'storm' | 'rain' | 'dark';
 
 interface Stretch {
@@ -43,7 +38,7 @@ interface Stretch {
   /** Wind at flying height, and how much of it pushes along the line. */
   readonly wind: readonly [number, number] | null;
   readonly push: number;
-  readonly zone: RouteZone | null;
+  readonly zone: AirZone | null;
   readonly verdict: Verdict;
   readonly reason: RouteReason | null;
 }
@@ -55,6 +50,8 @@ export interface Flight {
   readonly minutes: number;
   readonly verdict: Verdict;
   readonly reason: RouteReason | null;
+  /** Something on the way could not be checked: airspace, or storms around it. */
+  readonly soft: boolean;
   /** The stretch the verdict comes from. */
   readonly worst: Stretch | null;
 }
@@ -63,7 +60,8 @@ export interface RouteOptions {
   readonly speed: number;
   readonly overGround: boolean;
   readonly limits: Limits;
-  readonly zones: readonly RouteZone[];
+  /** null while nobody knows them. */
+  readonly zones: readonly AirZone[] | null;
 }
 
 const STRETCH_M = 900;
@@ -78,20 +76,30 @@ const paceIn = (climb: number): number => Math.max(0.5, Math.min(1.15, 0.55 + cl
 /** The most telling reason first when several stretches need care. */
 const TELLING: readonly RouteReason[] = ['storm', 'wind', 'airspace', 'headwind', 'no-lift', 'low-top'];
 
-/** The zone that takes the working height between 200 m over the ground and just under the top of lift. */
-function blocked(at: Pos, ground: number, top: number, zones: readonly RouteZone[]): RouteZone | null {
+type Room = ReturnType<typeof roomOver>;
+/** Height between two limits that no zone takes, m. Zones may lie over each other. */
+function freeIn([low, high]: Room, taken: readonly Room[]): number {
+  let free = 0;
+  let from = low;
+  for (const [floor, ceiling] of [...taken].sort(by(room => room[0]))) {
+    free += Math.max(0, Math.min(floor, high) - from);
+    from = Math.max(from, ceiling);
+  }
+  return free + Math.max(0, high - from);
+}
+/** The zone that takes the working height between 200 m over the ground and just under the top of lift, a closed one before all others. */
+function blocked(at: Pos, ground: number, top: number, zones: readonly AirZone[]): AirZone | null {
   const low = ground + 200;
   const high = Math.max(top - 100, low + 100);
-  let free = high - low;
-  let hit: RouteZone | null = null;
-  for (const zone of zones) {
-    const taken = Math.min(high, zone.high) - Math.max(low, zone.low);
-    if (taken > 0 && zone.rings.some(ring => inRing(at, ring))) {
-      free -= taken;
-      hit = zone;
-    }
-  }
-  return hit && free < ROOM ? hit : null;
+  const met = zones.filter(zone => {
+    const [floor, ceiling] = roomOver(zone, ground);
+    return floor < high && ceiling > low && isUnder(zone, at);
+  });
+  const free = freeIn(
+    [low, high],
+    met.map(zone => roomOver(zone, ground))
+  );
+  return free < ROOM ? (met.find(isClosed) ?? met[0] ?? null) : null;
 }
 
 interface Leg {
@@ -118,10 +126,13 @@ function legOf(from: Pos, to: Pos): Leg {
   };
 }
 
+/** Climbs that hardly carry a flight on, and that do not carry it at all, m/s. */
+const WEAK = 0.5;
+const NONE = 0.25;
 type Problem = readonly [verdict: 'care' | 'no', reason: RouteReason];
 /** Too little lift to stay up, or a ceiling too low over high ground. */
 function liftProblem({ climb, top, ground, floor }: RouteAir): Problem | null {
-  if (climb !== null && climb < 0.5) return [climb < 0.25 ? 'no' : 'care', 'no-lift'];
+  if (climb !== null && climb < WEAK) return [climb < NONE ? 'no' : 'care', 'no-lift'];
   return (top ?? ground) - ground < 550 && ground > floor + 500 ? ['care', 'low-top'] : null;
 }
 function windProblem(wind: Stretch['wind'], limits: Limits): Problem | null {
@@ -142,17 +153,23 @@ const problemsOf = (
   landing: boolean
 ): Problem[] =>
   [
-    zone && (['care', 'airspace'] as const),
+    zone && ([isClosed(zone) ? 'no' : 'care', 'airspace'] as const),
     landing ? null : liftProblem(air),
     push < -HEADWIND ? (['care', 'headwind'] as const) : null,
     windProblem(wind, limits),
     weatherProblem(air),
     air.dark ? (['no', 'dark'] as const) : null
   ].filter(problem => problem !== null);
-/** The last thing that forbids it, or else the first that asks for care. */
-function judge(problems: readonly Problem[]): Pick<Stretch, 'verdict' | 'reason'> {
-  const worst = problems.findLast(([verdict]) => verdict === 'no') ?? problems[0];
-  return worst ? { verdict: worst[0], reason: worst[1] } : { verdict: 'ok', reason: null };
+/** Lift, wind and rain have to be there before a stretch can be fine. */
+function isKnown({ climb, top, rain }: RouteAir, wind: Stretch['wind'], landing: boolean): boolean {
+  const lifts = climb !== null && (climb < WEAK || top !== null);
+  return wind !== null && rain !== null && (landing || lifts);
+}
+/** The last thing that forbids it, then what nobody knows, then the first that asks for care. */
+function judge(problems: readonly Problem[], known: boolean): Pick<Stretch, 'verdict' | 'reason'> {
+  const worst = problems.findLast(([verdict]) => verdict === 'no') ?? (known ? problems[0] : undefined);
+  if (worst) return { verdict: worst[0], reason: worst[1] };
+  return { verdict: known ? 'ok' : 'unknown', reason: null };
 }
 
 /** The verdict of a whole flight comes from one stretch: one that forbids it, one nobody knows, or the most telling warning. */
@@ -163,7 +180,8 @@ function worstOf(stretches: readonly Stretch[]): Stretch | null {
 }
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, airAt: RouteAirAt): Flight {
-  const { speed, overGround, limits, zones } = options;
+  const { speed, overGround, limits } = options;
+  const zones = options.zones?.filter(binds) ?? [];
   const stretches: Stretch[] = [];
   const times = [start];
   let t = start;
@@ -189,7 +207,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
       push,
       zone,
       ...(air
-        ? judge(problemsOf(air, { wind, push, zone }, limits, landing))
+        ? judge(problemsOf(air, { wind, push, zone }, limits, landing), isKnown(air, wind, landing))
         : { verdict: 'unknown' as const, reason: null })
     };
   };
@@ -211,6 +229,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     minutes: (t - start) * 60,
     verdict: worst?.verdict ?? 'ok',
     reason: worst?.reason ?? null,
+    soft: options.zones === null || stretches.some(({ air }) => air?.risks === null),
     worst
   };
 }

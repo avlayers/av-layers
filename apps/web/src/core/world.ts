@@ -3,6 +3,7 @@ import {
   dayName,
   known,
   LOADING,
+  mapReading,
   valueOf,
   type Airspace,
   type Choice,
@@ -14,13 +15,16 @@ import {
   type Week
 } from '@av/feed';
 import {
+  binds,
   call,
   facts,
   formatter,
-  inRing,
   isBare,
+  isClosed,
+  isUnder,
   latLon,
   NO_CALL,
+  roomOver,
   signed,
   squareAround,
   WAITING,
@@ -32,7 +36,6 @@ import {
   type Format,
   type LatLon,
   type Pos,
-  type Shut,
   type Spot
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -113,13 +116,18 @@ export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): B
   const hour = valueOf(weekOf(latLon(landing.at), choice))?.at(t);
   return hour ? windOver(hour, landing.alt + OVER_LANDING_M) : null;
 }
-export const zonesAt = (at: Pos): readonly Airspace[] =>
-  (valueOf(feed().airspace(squareAround(at, 1))) ?? []).filter(zone => zone.rings.some(ring => inRing(at, ring)));
-/** Airspace that starts at the ground over a spot. */
-export const shutAt = (spot: Spot): (Airspace & Shut) | null => {
-  const zone = zonesAt(spot.at).find(item => item.kind !== 'notice' && item.low <= spot.alt && item.high > spot.alt);
-  return zone ? { ...zone, closed: zone.kind === 'nogo' } : null;
-};
+/** Airspace over a place. */
+export const zonesOver = (at: Pos): Reading<readonly Airspace[]> =>
+  mapReading(feed().airspace(squareAround(at, 1)), zones => zones.filter(zone => isUnder(zone, at)));
+/** Airspace that starts at the ground over a spot; null for none, undefined while nobody knows. */
+export function shutAt({ at, alt }: Spot): Airspace | null | undefined {
+  const isShut = (zone: Airspace): boolean => {
+    const [low, high] = roomOver(zone, alt);
+    return binds(zone) && low <= alt && high > alt;
+  };
+  const zones = valueOf(zonesOver(at))?.filter(isShut);
+  return zones && (zones.find(isClosed) ?? zones[0] ?? null);
+}
 
 /* ---- the call: one hour at one spot, its numbers and what they mean for this pilot ---- */
 export interface Look {

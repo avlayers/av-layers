@@ -1,8 +1,7 @@
 /** One tile of airspace as the site ships it (`/airspace/<release>/7/x/y.pbf`, written by `scripts/airspace.ts`). */
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { WORLD, type Pos } from '@av/pilot';
-import type { Airspace } from '../../feed.ts';
+import { WORLD, type AirZone, type Bound, type Pos } from '@av/pilot';
 
 export const ZOOM = 7;
 /** Side of a tile in world units, and in units of its own. */
@@ -13,37 +12,32 @@ const FOOT = 0.3048;
 /** One part of an airspace in a tile: how it draws, its class, its name and its limits as published. */
 interface Props {
   readonly id: string;
-  readonly k: Airspace['kind'];
+  readonly k: AirZone['kind'];
   readonly c: string;
   readonly n: string;
   readonly f: string;
   readonly t: string;
+  /** The floor above the sea at its lowest, m: a flight level lies lower in cold air under low pressure. */
   readonly lo: number;
 }
-/** A ceiling: metres above the sea, or above the ground under it. */
-interface Top {
-  readonly metres: number;
-  readonly ground: boolean;
-}
-export interface Part {
+export interface Part extends AirZone {
   readonly id: string;
-  readonly name: string;
-  readonly kind: Airspace['kind'];
   readonly cls: string;
-  readonly low: number;
-  readonly top: Top;
-  readonly rings: readonly (readonly Pos[])[];
   readonly edges: readonly (readonly Pos[])[];
 }
 
-/** A published ceiling, `4500 ft MSL`, `95 FL STD` or `UNL`, at its highest: a flight level lies higher in warm air under high pressure. */
-export function ceiling(text: string): Top {
-  if (text === 'UNL') return { metres: Infinity, ground: false };
+/** A published limit: `4500 ft MSL`, `300 m GND`, `95 FL STD` or `UNL`. A flight level counts at its highest, in warm air under high pressure. */
+export function boundOf(text: string): Bound {
+  if (text === 'UNL') return { metres: Infinity, overGround: false };
   const [value = '', unit, datum] = text.split(' ');
   const height = Number(value);
-  if (unit === 'FL') return { metres: (height * 100 * FOOT + 300) * 1.08, ground: false };
-  return { metres: unit === 'ft' ? height * FOOT : height, ground: datum === 'GND' };
+  if (unit === 'FL') return { metres: (height * 100 * FOOT + 300) * 1.08, overGround: false };
+  return { metres: unit === 'ft' ? height * FOOT : height, overGround: datum === 'GND' };
 }
+const floorOf = ({ f, lo }: Props): Bound => {
+  const floor = boundOf(f);
+  return floor.overGround ? floor : { metres: lo, overGround: false };
+};
 /** What an airspace asks of a pilot, or null for nothing. New Zealand's files give its open radio zones the letters of controlled classes. */
 function kindOf({ k, c, n }: Props): Pick<Part, 'kind' | 'cls'> | null {
   if (k === 'ctl' && c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) return null;
@@ -107,8 +101,8 @@ function partFrom(feature: VectorTileFeature, place: (dot: Dot) => Pos): Part[] 
       id: props.id,
       name: props.n,
       ...kind,
-      low: props.lo,
-      top: ceiling(props.t),
+      floor: floorOf(props),
+      ceiling: boundOf(props.t),
       rings: rings.map(ring => ring.map(place)),
       edges: rings.flatMap(edgesOf).map(edge => edge.map(place))
     }

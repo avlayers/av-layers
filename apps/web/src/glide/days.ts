@@ -7,7 +7,7 @@ import { launchBars, ownHours } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
 import { look, weekOf } from '../core/world.ts';
-import { glideGoal, glideNow, hasWind, reasonOf, shutBy, windOf, type GlideNow } from './model.ts';
+import { glideGoal, glideNow, hasWind, reasonOf, windOf, type GlideNow } from './model.ts';
 import { glideStart } from './start.ts';
 
 /** Arriving with this much makes a full hill, m. */
@@ -26,13 +26,13 @@ function barAt(now: GlideNow, t: number): Bar {
   if (launch?.call.waiting || isWindKnown === undefined) return SOON_BAR;
   if (!isWindKnown) return NO_BAR;
   const line = flyAgain(now, t);
-  const said = glideCall(line, S.glide.spare, shutBy(now.zone), launch?.call ?? null);
+  const said = glideCall(line, S.glide.spare, now.zone, launch?.call ?? null);
   const { verdict } = said;
   if (verdict === 'unknown') return NO_BAR;
   const { icon = verdict === 'ok' ? null : 'sink', name = '' } = reasonOf(said) ?? {};
   return {
     verdict,
-    soft: launch?.call.soft ?? false,
+    soft: now.soft || (launch?.call.soft ?? false),
     height: verdict === 'no' || !line ? 0 : heightOf(line.arrive),
     sky: skyOf(launch?.facts ?? null),
     sign: icon,

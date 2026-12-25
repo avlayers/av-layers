@@ -1,21 +1,21 @@
 /** The cut from the side: ground, the lift of the hour, every zone at its true heights, and the needle that turns the cut. */
-import { pointName } from '@av/pilot';
+import { pointName, roomOver } from '@av/pilot';
 import { liftInk, liftTone, shapes } from '@av/sky';
 import { f, leastBy, vector } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { escapeText } from '@av/ui';
 import { isDark, S } from '../core/state.ts';
 import { U } from '../core/world.ts';
-import { zoneInk } from '../paint/picture.ts';
 import { INK, SKY_LOW, skyGradient, text } from '../paint/text.ts';
-import { liftAt } from './call.ts';
+import { bandOver, middleOf, zoneInk } from '../paint/zones.ts';
+import { liftAt, type Lift } from './call.ts';
 import { HALF, zoneIn, type Crossed, type Cut } from './cut.ts';
 
 interface Paper {
   readonly cut: Cut;
   /** The zone the page is about. */
   readonly open: Crossed | null;
-  readonly lift: ReturnType<typeof liftAt>;
+  readonly lift: Lift;
   readonly w: number;
   readonly h: number;
   readonly lo: number;
@@ -27,13 +27,17 @@ const LEAST = 3600;
 const MOST = 5000;
 const OVER = 350;
 const UNDER = 160;
+const NO_LIFT: Lift = { top: null, climb: 0 };
 function paperOf(cut: Cut, w: number, h: number): Paper {
-  const hi = Math.max(LEAST, ...cut.zones.map(({ zone }) => Math.min(zone.high, MOST))) + OVER;
+  const ceilings = cut.zones.flatMap(({ zone, pieces }) =>
+    pieces.flat().map(({ ground }) => Math.min(roomOver(zone, ground)[1], MOST))
+  );
+  const hi = Math.max(LEAST, ...ceilings) + OVER;
   const lo = Math.min(...cut.points.map(({ ground }) => ground)) - UNDER;
   return {
     cut,
     open: zoneIn(cut),
-    lift: liftAt(S.t),
+    lift: liftAt(S.t) ?? NO_LIFT,
     w,
     h,
     lo,
@@ -47,19 +51,17 @@ function skyArt({ lift: { top, climb }, w, h, y }: Paper): string {
   return `<defs>${skyGradient('zone-sky')}</defs><rect width="${w}" height="${h}" fill="url(#zone-sky)"/>${warm}`;
 }
 /** Every zone, each a tap away; the open one stands out. */
-const zonesArt = ({ cut, open, lo, x, y }: Paper): string =>
-  cut.zones
+const zonesArt = (paper: Paper): string =>
+  paper.cut.zones
     .flatMap(crossed => {
-      const { zone, spans } = crossed;
-      const isOpen = crossed === open;
+      const { zone, pieces } = crossed;
       const ink = zoneInk(zone);
       const { dash } = shapes.ZONES[zone.kind];
-      const top = Math.max(1.5, y(zone.high));
-      const high = Math.max(4, y(Math.max(zone.low, lo)) - top);
-      const look = isOpen ? 'fill-opacity="0.3" stroke-width="2.6"' : 'fill-opacity="0.1" stroke-width="1.4"';
-      return spans.map(
-        ([from, to]) =>
-          `<rect x="${f(x(from) + 1)}" y="${f(top)}" width="${f(x(to) - x(from) - 2)}" height="${f(high)}" fill="${ink}" stroke="${ink}" ${look}${dash ? ` stroke-dasharray="${dash}"` : ''} data-act="zone-pick:${escapeText(zone.name)}" class="tap"/>`
+      const look =
+        crossed === paper.open ? 'fill-opacity="0.3" stroke-width="2.6"' : 'fill-opacity="0.1" stroke-width="1.4"';
+      return pieces.map(
+        piece =>
+          `<path d="${bandOver(zone, piece, paper).d}" fill="${ink}" stroke="${ink}" ${look}${dash ? ` stroke-dasharray="${dash}"` : ''} data-act="zone-pick:${escapeText(zone.id)}" class="tap"/>`
       );
     })
     .join('');
@@ -79,25 +81,44 @@ const NARROW = 170;
 const NUMBER = 56;
 /** Lower than this over the ground the floor of a zone has no number, m. */
 const FLOATS = 150;
+/** The widest piece of the open zone, and its limits there. */
+function openPiece(paper: Paper) {
+  const { open } = paper;
+  if (!open) return null;
+  const { zone, pieces } = open;
+  const piece = leastBy(pieces, one => one[0]!.metres - one.at(-1)!.metres)!;
+  const { ground } = middleOf(piece);
+  const [low, high] = roomOver(zone, ground);
+  return { band: bandOver(zone, piece, paper), ground, low, high };
+}
 /** Both limits of the open zone, in or beside its widest piece. */
-function limitsArt({ cut: { middle }, open, w, x, y }: Paper): string {
-  if (!open) return '';
-  const { zone, spans } = open;
-  const [from, to] = leastBy(spans, span => span[0] - span[1])!;
-  const isBeside = x(to) - x(from) < NARROW && x(to) < w - NUMBER;
-  const at = isBeside ? x(to) + 7 : Math.min(w - 8, x(to) - 9);
+function limitsArt(paper: Paper): string {
+  const { w } = paper;
+  const widest = openPiece(paper);
+  if (!widest) return '';
+  const { band, ground, low, high } = widest;
+  const right = band.left + band.wide;
+  const isBeside = band.wide < NARROW && right < w - NUMBER;
+  const at = isBeside ? right + 7 : Math.min(w - 8, right - 9);
   const style = { ...WORDS, color: INK, align: isBeside ? 'start' : 'end' } as const;
   const { height } = U();
-  const top = text(at, Math.max(18, y(zone.high) + (isBeside ? 5 : 18)), height(zone.high), style);
-  return top + (zone.low > middle.ground + FLOATS ? text(at, y(zone.low) - 7, height(zone.low), style) : '');
+  const top = text(at, Math.max(18, band.top + (isBeside ? 5 : 18)), height(high), style);
+  return top + (low > ground + FLOATS ? text(at, band.low - 7, height(low), style) : '');
 }
 /** Lift lower than this over the ground has no number, m. */
 const LOW_LIFT = 60;
 /** The top of the lift stands beside the middle, on the side where no limit of the zone is written at its height. */
-function topArt({ cut: { middle }, open, lift: { top, climb }, w, y }: Paper): string {
+function topArt(paper: Paper): string {
+  const {
+    cut: { middle },
+    lift: { top, climb },
+    w,
+    y
+  } = paper;
   if (top === null || top <= middle.ground + LOW_LIFT) return '';
   const at = y(top);
-  const written = open ? [y(open.zone.high) + 13, y(open.zone.low) - 12] : [];
+  const band = openPiece(paper)?.band;
+  const written = band ? [band.top + 13, band.low - 12] : [];
   const isTaken = written.some(line => Math.abs(line - at) < 19);
   const color = liftInk(climb, isDark());
   const style = { ...WORDS, color, align: isTaken ? 'end' : 'start' } as const;

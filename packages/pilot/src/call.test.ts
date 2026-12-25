@@ -1,5 +1,5 @@
-import type { Hour, Level, Risks } from '@av/sky';
 import { describe, expect, it } from 'vitest';
+import type { Hour, Level, Risks } from '@av/sky';
 import { call, longest, REASONS, type Around, type Reason, type Verdict } from './call.ts';
 import { facts, type Fit, type Spot } from './facts.ts';
 import { xy } from './geo.ts';
@@ -66,9 +66,11 @@ const hour = ({
     ...change
   };
 };
-const judge = (air: Hour, at = spot(), around: Around = {}, pilot: keyof typeof PILOTS = 'local') =>
+/** Nothing overhead unless a test says so. */
+const CLEAR: Around = { shut: null };
+const judge = (air: Hour, at = spot(), around: Around = CLEAR, pilot: keyof typeof PILOTS = 'local') =>
   call(facts(air, at), at, PILOTS[pilot], around);
-const says = (verdict: Verdict, reason: Reason | null, air: Hour, at = spot(), around: Around = {}) => {
+const says = (verdict: Verdict, reason: Reason | null, air: Hour, at = spot(), around: Around = CLEAR) => {
   const said = judge(air, at, around);
   expect([said.verdict, said.reason]).toEqual([verdict, reason]);
 };
@@ -110,7 +112,7 @@ describe('the call', () => {
   it('ends care at a wind nobody launches in, unless the pilot set the limit higher', () => {
     const windy = (speed: number, gust: number, wind: number, gusts: number) => {
       const own = { ...PILOTS.xc, wind: kmh(wind), gust: kmh(gusts) };
-      const { verdict, reason } = call(facts(hour({ speed, gust: kmh(gust) }), spot()), spot(), own);
+      const { verdict, reason } = call(facts(hour({ speed, gust: kmh(gust) }), spot()), spot(), own, CLEAR);
       return [verdict, reason];
     };
     expect(windy(31, 31, 28, 38)).toEqual(['care', 'wind']);
@@ -128,15 +130,25 @@ describe('the call', () => {
     says('unknown', 'missing', { ...hour(), levels: [], u: null, v: null });
     const blind = judge(hour({ gust: null }));
     expect([blind.verdict, blind.soft]).toEqual(['ok', true]);
+    expect(judge(hour(), spot(), {})).toMatchObject({ verdict: 'ok', soft: true, reason: 'air-unchecked' });
+  });
+  it('knows no height for a low cloud unless something says how high it hangs', () => {
+    const cover = { all: 0.9, low: 0.9, mid: 0, high: 0 };
+    const dry = (levels: readonly Level[]) => levels.map(level => ({ ...level, temp: null, dew: null }));
+    const { levels } = hour();
+    says('unknown', 'missing', hour({ cover: { all: null, low: null, mid: null, high: null } }));
+    says('care', 'low-cloud', hour({ cover, levels: dry(levels) }));
+    says('ok', null, hour({ levels: dry(levels) }));
+    says('ok', null, hour({ cover, levels: dry(levels), lift: { ...hour().lift, base: 2600, clouds: 'cumulus' } }));
   });
   it('does not forbid by a direction it only guessed', () => {
     says('care', 'across', hour({ from: 135, speed: 14 }), spot({ guessed: true }));
   });
   it('looks at the landing and the airspace where it knows them', () => {
-    says('care', 'landing', hour(), spot(), { landing: kmh(28) });
-    says('no', 'landing-far', hour(), spot(), { landing: kmh(45) });
-    says('care', 'airspace', hour(), spot(), { shut: { name: 'CTR', closed: false } });
-    says('no', 'airspace', hour(), spot(), { shut: { name: 'R', closed: true } });
+    says('care', 'landing', hour(), spot(), { ...CLEAR, landing: kmh(28) });
+    says('no', 'landing-far', hour(), spot(), { ...CLEAR, landing: kmh(45) });
+    says('care', 'airspace', hour(), spot(), { shut: { kind: 'ctl' } });
+    says('no', 'airspace', hour(), spot(), { shut: { kind: 'nogo' } });
   });
   it('lets any wind direction do on a tow field', () => {
     says(
@@ -154,8 +166,8 @@ describe('the call', () => {
   });
   it('is stricter for a student than for a cross-country pilot', () => {
     const windy = hour({ speed: 17, gust: kmh(23) });
-    expect(judge(windy, spot(), {}, 'student').verdict).toBe('care');
-    expect(judge(windy, spot(), {}, 'xc').verdict).toBe('ok');
+    expect(judge(windy, spot(), CLEAR, 'student').verdict).toBe('care');
+    expect(judge(windy, spot(), CLEAR, 'xc').verdict).toBe('ok');
   });
   it('has a name of three words at most for every reason', () => {
     for (const { name } of Object.values(REASONS)) expect(name.split(' ').length, name).toBeLessThanOrEqual(4);

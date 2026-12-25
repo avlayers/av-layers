@@ -17,6 +17,7 @@ export {
   type LatLon,
   type Pos
 } from './geo.ts';
+export { binds, isClosed, isUnder, roomOver, type AirZone, type Bound } from './airspace.ts';
 export { gridRelief, range, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
@@ -43,7 +44,6 @@ export {
   type Call,
   type CheckId,
   type Reason,
-  type Shut,
   type Verdict
 } from './call.ts';
 export { fly, loss, pathTo, reach, type Ground, type Wing, type WindAt } from './glide.ts';

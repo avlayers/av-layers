@@ -1,12 +1,12 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { describe, expect, it, vi } from 'vitest';
-import { inRing, xy, type Box } from '@av/pilot';
+import { inRing, isUnder, roomOver, xy, type Box } from '@av/pilot';
 import type { Airspace } from '../../feed.ts';
 import { ready, valueOf } from '../../reading.ts';
 import { Asks } from '../asks.ts';
 import { createAirspace } from './index.ts';
-import { ceiling } from './tile.ts';
+import { boundOf } from './tile.ts';
 
 /* a zone across the seam between two tiles (11.25° east), one with a hole, one in New Zealand's notation */
 const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({
@@ -57,8 +57,7 @@ const read = async (): Promise<readonly Airspace[]> => {
     asks: new Asks(),
     base: '',
     release: 'r1',
-    fetchImpl: answer as typeof fetch,
-    relief: () => ready({ at: () => 1200 })
+    fetchImpl: answer as typeof fetch
   });
   over(view);
   return vi.waitFor(() => {
@@ -88,8 +87,8 @@ describe('airspace from the tiles of the site', () => {
   });
   it('knows holes, heights and what nobody serves', async () => {
     const ring = (await read()).find(({ name }) => name === 'ring')!;
-    expect(ring.rings.filter(one => inRing(xy(47.45, 11.7), one)).length % 2).toBe(0);
-    expect([ring.kind, ring.low, Math.round(ring.high)]).toEqual(['nogo', 0, 1505]);
+    expect([isUnder(ring, xy(47.35, 11.7)), isUnder(ring, xy(47.45, 11.7))]).toEqual([true, false]);
+    expect([ring.kind, ...roomOver(ring, 1200).map(Math.round)]).toEqual(['nogo', 1200, 1505]);
     expect(ring.hours).toMatchObject({ state: 'blank', gap: 'airspace-hours' });
   });
   it("reads New Zealand's open radio zones as what they are", async () => {
@@ -97,22 +96,20 @@ describe('airspace from the tiles of the site', () => {
     expect(list.some(({ name }) => name.startsWith('NZC'))).toBe(false);
     expect(list.find(({ name }) => name.startsWith('NZB'))).toMatchObject({ kind: 'radio', cls: 'G' });
   });
-  it('does not show an empty sky for a build without airspace', () => {
-    expect(
-      createAirspace({
-        asks: new Asks(),
-        base: '',
-        release: '',
-        fetchImpl: fetch,
-        relief: () => ready({ at: () => 0 })
-      })(view)
-    ).toMatchObject({ state: 'blank' });
+  it('does not show an empty sky for a build without airspace, or for half a continent', () => {
+    const over = (release: string) => createAirspace({ asks: new Asks(), base: '', release, fetchImpl: fetch });
+    expect(over('')(view)).toMatchObject({ state: 'blank' });
+    const wide = createAirspace({ asks: new Asks(), base: '', release: 'r1', fetchImpl: answer as typeof fetch });
+    const europe: Box = [...xy(60, -5), ...xy(40, 25)];
+    wide(europe);
+    return vi.waitFor(() => {
+      expect(wide(europe)).toMatchObject({ state: 'blank', why: 'outside' });
+    });
   });
-  it('takes a ceiling at its highest', () => {
-    expect([ceiling('UNL').metres, Math.round(ceiling('95 FL STD').metres), ceiling('1000 ft GND')]).toEqual([
-      Infinity,
-      3451,
-      { metres: 304.8, ground: true }
-    ]);
+  it('counts a limit from where it is published, and a flight level at its highest', () => {
+    expect(boundOf('UNL').metres).toBe(Infinity);
+    expect(boundOf('95 FL STD').metres).toBeCloseTo(3451, 0);
+    expect(boundOf('1000 ft GND')).toEqual({ metres: 304.8, overGround: true });
+    expect(boundOf('300 m MSL')).toEqual({ metres: 300, overGround: false });
   });
 });

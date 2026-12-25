@@ -81,7 +81,7 @@ export function createLiveFeed({
   void insist(async () => (await import('./late.ts')).createTileReaders).then(create => {
     ({ maps, airspaceOver } = create({
       maps: { api, asks, runs, clockOf, relief, source: server.tiles },
-      airspace: { asks, base: files, release, fetchImpl: outside, relief }
+      airspace: { asks, base: files, release, fetchImpl: outside }
     }));
     asks.tell();
   });

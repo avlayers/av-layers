@@ -12,7 +12,7 @@ import {
   xctrackLink,
   xy
 } from '@av/pilot';
-import { ceiling } from '../../../../packages/feed/src/live/airspace/tile.ts';
+import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
 import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../preview/src/features/airspace/airspace-format';
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
@@ -79,8 +79,8 @@ it('puts a ceiling at the same height', () => {
     { v: 2000, u: 'm', d: 'MSL' }
   ];
   for (const limit of limits) {
-    const { metres, ground } = ceiling(limitKey(limit));
-    expect(metres + (ground ? 1200 : 0), limitKey(limit)).toBeCloseTo(ceilingHighM(limit, 1200), 6);
+    const { metres, overGround } = boundOf(limitKey(limit));
+    expect(metres + (overGround ? 1200 : 0), limitKey(limit)).toBeCloseTo(ceilingHighM(limit, 1200), 6);
   }
 });
 it('starts a first visit over the same area', () => {

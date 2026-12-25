@@ -2,12 +2,11 @@
  * The glide calculator. Three things, top to bottom: the picture (the real ground from the side and the line you fly), the slope (the glide
  * you need against the glide you get), and six numbers, each a dial. Drag one sideways or tap its ends, and picture, slope, map and bar follow.
  */
-import { valueOf } from '@av/feed';
 import { distance, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { feed, U, viewBox } from '../core/world.ts';
+import { U } from '../core/world.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Head } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -65,8 +64,8 @@ function pictureHeight(): number {
   return isShort() ? 112 : 136;
 }
 function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNow; readonly w: number }) {
-  const { start, map } = now;
-  const land = { start, relief: map.relief, zones: valueOf(feed().airspace(viewBox())) ?? [] };
+  const { start, map, zones } = now;
+  const land = { start, relief: map.relief, zones };
   return (
     <>
       <div class="glide-picture">

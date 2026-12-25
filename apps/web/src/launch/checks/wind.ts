@@ -3,11 +3,11 @@ import type { Landing } from '@av/feed';
 import { warns } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { f } from '@av/sky/math';
-import { blankAt, escapeText } from '@av/ui';
+import { escapeText } from '@av/ui';
 import { S } from '../../core/state.ts';
 import { HOURS } from '../../core/time.ts';
 import { landingWind, U } from '../../core/world.ts';
-import { checkOf, EDGE, GUTTER, sign, verdictFill } from '../../paint/chart.ts';
+import { checkOf, sign, verdictFill } from '../../paint/chart.ts';
 import { barsRow } from './bars.ts';
 import { dot, numberOf, verdictOf, type Day, type Row } from './row.ts';
 
@@ -46,14 +46,6 @@ export const valleyWind = (day: Day, { name }: Landing): Row =>
     },
     say: wind => [speed(wind?.mean)]
   });
-/** No server knows landings here. */
-export const noLanding = ({ w }: Day): Row => ({
-  high: 38,
-  draw: y => ({
-    art: sign('flag', y, 38, 'Wind at the landing') + blankAt('landing-blank', GUTTER, y + 3, w - EDGE - GUTTER, 32),
-    number: ''
-  })
-});
 
 /** Wind over the ridge from behind: red or amber where it is, a dashed box where nobody knows. */
 export function leeWind(day: Day): Row {

@@ -1,10 +1,10 @@
 /** The ground and the air a picture is drawn from, kept while a place stays open. */
 import { valueOf, type Choice } from '@av/feed';
-import { boxAround, groundCut, latLon, MOST, type Spot } from '@av/pilot';
+import { boxAround, groundCut, latLon, MOST, roomOver, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Limits, type Place } from '@av/sky';
 import { S } from '../core/state.ts';
 import { hourOf, HOURS } from '../core/time.ts';
-import { chosen, feed, landingAt, weekOf, zonesAt } from '../core/world.ts';
+import { chosen, feed, landingAt, weekOf, zonesOver } from '../core/world.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m, and how fine, m. */
@@ -26,10 +26,13 @@ const places = new Map<string, { readonly key: string; readonly value: Place }>(
 export function placeOf(spot: Spot): Place {
   const landing = valueOf(landingAt(spot));
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
-  const zones = zonesAt(spot.at);
+  const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat } = spot;
-  const over = zones.map(zone => [zone.name, zone.low, zone.high]);
-  const key = [name, alt, faces, flat, landing?.name, landing?.alt, !!relief, over].join('|');
+  const airspace = zones.map(zone => {
+    const [from, to] = roomOver(zone, spot.alt);
+    return { name: zone.name, kind: zone.kind, from, to };
+  });
+  const key = [name, alt, faces, flat, landing?.name, landing?.alt, !!relief, JSON.stringify(airspace)].join('|');
   const held = places.get(spot.id);
   if (held?.key === key) return held.value;
   const cut = relief && !flat ? groundCut(relief, spot, landing?.at ?? null) : null;
@@ -41,7 +44,7 @@ export function placeOf(spot: Spot): Place {
     landing: flat ? null : (landing?.alt ?? null),
     faces,
     ...(cut ?? level(alt)),
-    airspace: zones.map(zone => ({ name: zone.name, kind: zone.kind, from: zone.low, to: zone.high }))
+    airspace
   };
   if (places.size > MOST_PLACES) places.clear();
   places.set(spot.id, { key, value });

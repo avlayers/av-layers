@@ -1,6 +1,6 @@
 /** A cut through the ground, from below the landing over the launch to the ridge behind: what a picture of a launch stands on. */
-import { bearing, distance, step, type Pos } from './geo.ts';
 import type { Spot } from './facts.ts';
+import { bearing, distance, step, type Pos } from './geo.ts';
 import { along, footOf, type Relief } from './relief.ts';
 
 type Profile = readonly (readonly [metres: number, height: number])[];

@@ -72,6 +72,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   return (
     <Head
       tone={flown?.verdict ?? 'unknown'}
+      soft={flown?.soft ?? false}
       title={length}
       sub={times ?? undefined}
       sign={reason && reason.icon}
@@ -94,7 +95,7 @@ function Picture({ flown, w }: PageProps) {
   const { points } = S.route;
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <Nothing of={awaited(points)} />;
-  const land = { points, relief, zones: zonesOf(points) };
+  const land = { points, relief, zones: zonesOf(points) ?? [] };
   return (
     <div data-slide={`chart:${w}`} data-gutter={GUTTER} class="route-side">
       <Svg of={routeProfile(flown, land, w, isWide() ? WIDE_H : undefined)} />

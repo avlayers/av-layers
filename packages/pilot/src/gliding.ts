@@ -1,9 +1,9 @@
 /** A glide on the map: how far a wing gets from a point, what it arrives with, and what stands in the way. */
-import type { Call, Reason, Shut, Verdict } from './call.ts';
-import { inRing, metresPerUnit, type Pos } from './geo.ts';
-import { fly, pathTo, reach, type Ground, type Reach, type Wing, type WindAt } from './glide.ts';
+import { binds, isClosed, isUnder, roomOver, type AirZone } from './airspace.ts';
+import type { Call, Reason, Verdict } from './call.ts';
+import { metresPerUnit, type Pos } from './geo.ts';
+import { fly, pathTo, reach, type Ground, type Reach, type WindAt, type Wing } from './glide.ts';
 import type { Relief } from './relief.ts';
-import type { RouteZone } from './route.ts';
 
 /** Cell size in world units (about 150 m in the Alps) and cells to each side; twice the cell while a finger drags the start. */
 const CELL = 2;
@@ -176,28 +176,36 @@ export function margin(glide: Glide | null, spare: number): Exclude<Verdict, 'un
   return glide.arrive < spare + 100 ? 'care' : 'ok';
 }
 
-/** The first airspace the line flies into. */
-export function zoneOnWay<Z extends RouteZone>(glide: Glide, zones: readonly Z[]): Z | null {
-  for (const { z, at } of glide.steps) {
-    const zone = zones.find(item => z >= item.low && z <= item.high && item.rings.some(ring => inRing(at, ring)));
-    if (zone) return zone;
-  }
-  return null;
+/** The airspace the line flies into: the first closed zone, or else the first of any kind. A notice changes nothing. */
+export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z[]): Z | null {
+  const isIn = (zone: Z, { z, ground, at }: GlideStep): boolean => {
+    const [low, high] = roomOver(zone, ground);
+    return z >= low && z <= high && isUnder(zone, at);
+  };
+  const first = (some: readonly Z[]): Z | null => {
+    for (const step of steps) {
+      const zone = some.find(item => isIn(item, step));
+      if (zone) return zone;
+    }
+    return null;
+  };
+  return first(zones.filter(isClosed)) ?? first(zones.filter(binds));
 }
 
 type GlideReason = Reason | 'too-low' | 'just';
-/** What the launch forbids, then height in hand, then what nobody knows, then airspace on the way, then what the launch warns of. */
+/** What forbids it, then what nobody knows, then what asks for care on the way, and last what the launch warns of. */
 export function glideCall(
   glide: Glide | null,
   spare: number,
-  zone: Shut | null,
+  zone: Pick<AirZone, 'kind'> | null,
   start: Call | null
 ): { readonly verdict: Verdict; readonly reason: GlideReason | null } {
   if (start?.verdict === 'no') return start;
   const left = margin(glide, spare);
   if (left === 'no') return { verdict: 'no', reason: 'too-low' };
+  if (zone && isClosed(zone)) return { verdict: 'no', reason: 'airspace' };
   if (start?.verdict === 'unknown') return start;
-  if (zone) return { verdict: zone.closed ? 'no' : 'care', reason: 'airspace' };
+  if (zone) return { verdict: 'care', reason: 'airspace' };
   if (left === 'care') return { verdict: 'care', reason: 'just' };
   return start?.verdict === 'care' ? { verdict: 'care', reason: start.reason } : { verdict: 'ok', reason: null };
 }

@@ -6,7 +6,7 @@ import { startFixtureWorker } from '~tests/scripts-wrangler.js';
 import { ApiClient, assessHour, type PointFrame } from '@av/client';
 import { valueOf, type FieldId, type Reading, type Week } from '@av/feed';
 import { createLiveFeed, type LiveFeed } from '@av/feed/live';
-import { call, facts, isBare, PILOTS, xy, type Box, type LatLon, type Spot } from '@av/pilot';
+import { call, facts, isBare, PILOTS, roomOver, xy, type Box, type LatLon, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
 import { heightsOf } from '../packages/feed/src/live/ground.ts';
@@ -213,7 +213,10 @@ describe('the map', () => {
   it('draws airspace with its height', async () => {
     const zones = await known(() => feed.airspace(VIEW));
     expect(zones.length).toBeGreaterThan(0);
-    for (const zone of zones) expect(zone.high).toBeGreaterThan(zone.low);
+    for (const zone of zones) {
+      const [low, high] = roomOver(zone, 0);
+      expect(high, zone.name).toBeGreaterThan(low);
+    }
   });
 });
 

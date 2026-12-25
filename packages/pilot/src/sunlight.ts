@@ -2,8 +2,8 @@
  * How much sun each piece of ground gets at one moment, with the shadows the mountains throw.
  * One pass over the grid from the sunny side to the far side, so it is fast enough to follow a finger on the clock.
  */
-import type { Ground } from './glide.ts';
 import { soft } from '@av/sky/math';
+import type { Ground } from './glide.ts';
 
 /** Nothing stands between a cell and the sun. */
 const OPEN = -1e9;

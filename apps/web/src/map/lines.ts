@@ -40,7 +40,7 @@ export function drawAirspace(stage: Stage): void {
   stage.world('lines', (c, k) => {
     for (const zone of zones) {
       const { ink, dash } = shapes.ZONES[zone.kind];
-      const { fill, line, width } = zone.low < LOW_M ? NEAR : HIGH;
+      const { fill, line, width } = zone.floor.metres < LOW_M ? NEAR : HIGH;
       const { area, border } = shapeOf(zone);
       c.fillStyle = ink;
       c.globalAlpha = fill;

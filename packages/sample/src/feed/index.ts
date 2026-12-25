@@ -38,11 +38,12 @@ export interface SampleFeed extends Feed {
   set(conditions: Partial<Conditions>): void;
 }
 const ZONES: readonly Omit<Airspace, 'hours'>[] = AIRSPACE.map(({ name, kind, cls, lo, hi, ring }) => ({
+  id: name,
   name,
   kind,
   cls,
-  low: lo,
-  high: hi,
+  floor: { metres: lo, overGround: false },
+  ceiling: { metres: hi, overGround: false },
   rings: [ring.map(([lat, lon]) => xy(lat, lon))]
 }));
 

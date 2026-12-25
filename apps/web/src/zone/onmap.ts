@@ -1,16 +1,17 @@
 /** The open zone and the line of its cut on the map. */
+import { valueOf } from '@av/feed';
 import type { Stage } from '@av/map';
 import { step } from '@av/pilot';
 import { light } from '@av/tokens';
 import { S } from '../core/state.ts';
 import { shapeOf } from '../map/lines.ts';
 import { tool } from '../map/tools.ts';
-import { zoneInk } from '../paint/picture.ts';
+import { zoneInk } from '../paint/zones.ts';
 import { cutNow, HALF, zoneIn } from './cut.ts';
 
 type Point = readonly [x: number, y: number];
 function drawZone(stage: Stage): void {
-  const cut = cutNow();
+  const cut = valueOf(cutNow());
   const open = cut && zoneIn(cut);
   if (!open) return;
   const { area, border } = shapeOf(open.zone);

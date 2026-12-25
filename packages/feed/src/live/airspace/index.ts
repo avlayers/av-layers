@@ -1,7 +1,7 @@
 /** Airspace over a view, out of the tiles the site ships. */
-import type { Box, Pos, Relief } from '@av/pilot';
+import type { Box } from '@av/pilot';
 import type { Airspace } from '../../feed.ts';
-import { blank, LOADING, ready, unserved, type Reading } from '../../reading.ts';
+import { blank, ready, unserved, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';
 
@@ -12,17 +12,13 @@ interface AirspaceOptions {
   /** The release of airspace this build was deployed with, empty for none. */
   readonly release: string;
   readonly fetchImpl: typeof fetch;
-  readonly relief: (view: Box, cell: number) => Reading<Relief>;
 }
 /** Tiles around the world. */
 const ACROSS = 2 ** ZOOM;
-/** A view over more tiles than this is too wide for airspace. */
-const MOST_TILES = 9;
-const KEPT_TILES = 24;
+/** A view over more tiles than this is too wide for airspace. The longest route fits. */
+const MOST_TILES = 16;
+const KEPT_TILES = 32;
 const KEPT_LISTS = 12;
-/** Metres between the heights that say how high the ground under an airspace is, and what stands in while they do not load. */
-const GROUND_CELL = 1200;
-const GROUND_UNKNOWN = 4000;
 
 interface Tiles {
   readonly x0: number;
@@ -37,29 +33,27 @@ const tilesUnder = ([x0, y0, x1, y1]: Box): Tiles => ({
   y1: Math.min(ACROSS - 1, Math.floor(y1 / SIDE))
 });
 
-/** Pieces of one airspace from several tiles become one again. A ceiling over the ground counts from the highest ground under it. */
-function joined(parts: readonly Part[], ground: Relief | null): Airspace[] {
-  const highest = (rings: readonly (readonly Pos[])[]): number =>
-    ground ? rings.flat().reduce((most, at) => Math.max(most, ground.at(...at) ?? 0), 0) : GROUND_UNKNOWN;
+/** Pieces of one airspace from several tiles become one again. */
+function joined(parts: readonly Part[]): Airspace[] {
   const whole = new Map<string, Part[]>();
   for (const part of parts) whole.set(part.id, [...(whole.get(part.id) ?? []), part]);
   return [...whole.values()].map((pieces): Airspace => {
-    const { name, kind, cls, low, top } = pieces[0]!;
-    const rings = pieces.flatMap(piece => piece.rings);
+    const { id, name, kind, cls, floor, ceiling } = pieces[0]!;
     return {
+      id,
       name,
       kind,
       cls,
-      low,
-      high: top.metres + (top.ground ? highest(rings) : 0),
-      rings,
-      edges: pieces.flatMap(piece => piece.edges),
+      floor,
+      ceiling,
+      rings: pieces.flatMap(({ rings }) => rings),
+      edges: pieces.flatMap(({ edges }) => edges),
       hours: unserved('airspace-hours')
     };
   });
 }
 
-export function createAirspace({ asks, base, release, fetchImpl, relief }: AirspaceOptions): AirspaceOver {
+export function createAirspace({ asks, base, release, fetchImpl }: AirspaceOptions): AirspaceOver {
   const load = async (file: string, signal: AbortSignal): Promise<Response> => {
     const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
     if (!answer.ok) throw new Error(`airspace ${answer.status}`);
@@ -86,7 +80,7 @@ export function createAirspace({ asks, base, release, fetchImpl, relief }: Airsp
     const known = filled();
     if (known.state !== 'ready') return known;
     const { x0, y0, x1, y1 } = tilesUnder(view);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MOST_TILES) return ready([]);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MOST_TILES) return blank('outside');
     const parts: Part[] = [];
     for (let x = x0; x <= x1; x++)
       for (let y = y0; y <= y1; y++) {
@@ -95,12 +89,8 @@ export function createAirspace({ asks, base, release, fetchImpl, relief }: Airsp
         if (answer.state !== 'ready') return answer;
         parts.push(...answer.value);
       }
-    const land = parts.some(({ top }) => top.ground)
-      ? relief([x0 * SIDE, y0 * SIDE, (x1 + 1) * SIDE, (y1 + 1) * SIDE], GROUND_CELL)
-      : null;
-    if (land?.state === 'loading') return LOADING;
-    const key = `${[x0, y0, x1, y1].join()}|${land?.state}`;
-    const list = lists.get(key) ?? joined(parts, land?.state === 'ready' ? land.value : null);
+    const key = [x0, y0, x1, y1].join();
+    const list = lists.get(key) ?? joined(parts);
     if (lists.size > KEPT_LISTS) lists.clear();
     lists.set(key, list);
     return ready(list);
