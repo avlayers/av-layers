@@ -1,15 +1,25 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
 import { windAt, type Air } from '@av/sky';
-import { isRestrictive, type AirZone } from '../airspace.ts';
+import { mix } from '@av/sky/math';
+import { isRestrictive, worstZone, zoneOnGround, type AirZone, type Heights } from '../airspace.ts';
 import { decisive, settle, unknown, type Settled } from '../call/judge.ts';
-import type { Wind } from '../facts.ts';
+import { SLOWEST, speedOver } from '../drift.ts';
+import type { AirAt, Wind } from '../facts.ts';
 import { distance, type Pos } from '../geo.ts';
-import { kmh, type Limits } from '../limits.ts';
-import { judge, zoneBetween, zoneOnGround, type RouteAir } from './judge.ts';
+import type { Limits } from '../limits.ts';
+import { flyingHeights, meanHeight, type FlyingHeights } from './heights.ts';
+import { judge, zoneBetween } from './judge.ts';
 
-export { isHeadwind, LOW, type RouteAir } from './judge.ts';
+export { flyingHeights, LOW, meanHeight, type FlyingHeights } from './heights.ts';
+export { isHeadwind } from './judge.ts';
 
-type RouteAirAt = (at: Pos, t: number) => RouteAir | null;
+/** The country below a route, and the air over it. */
+export interface Country {
+  /** m above the sea; null if it is not known. */
+  readonly groundAt: (at: Pos) => number | null;
+  /** Null if it is not known. */
+  readonly airAt: (at: Pos, t: number) => AirAt | null;
+}
 
 /** A point on the route that decides the result. */
 interface RoutePoint extends Settled {
@@ -25,11 +35,14 @@ interface Stretch extends RoutePoint {
   /** The time it is flown at, and the ground speed, m/s. */
   readonly t: number;
   readonly speed: number;
-  /** The air and the ground at its middle; null if they are not known. */
+  /** The air at its middle; null if it is not known. */
   readonly air: Air | null;
+  /** The highest ground, m above the sea; null if it is not known. */
   readonly ground: number | null;
   /** Usable top of the lift, m above the sea; null if there is none or it is not known. */
   readonly top: number | null;
+  /** The heights of the wing; null while the ground is not known. */
+  readonly heights: FlyingHeights | null;
   /** Wind at flying height, and its component along the route, m/s. */
   readonly wind: Wind | null;
   readonly tailwind: number;
@@ -43,27 +56,25 @@ export interface Flight extends Settled {
   readonly worst: RoutePoint | null;
 }
 export interface RouteOptions {
-  /** Mean speed, m/s: airspeed, or ground speed with `overGround`. */
+  /** Mean speed, m/s: in still air, or over the ground with `overGround`. */
   readonly speed: number;
   readonly overGround: boolean;
   readonly limits: Limits;
   readonly zones: readonly AirZone[];
   /** False while airspace is still loading. */
   readonly hasAllZones: boolean;
-  /** The call of the launch at the start; null if the route starts elsewhere. */
-  readonly launch: Settled | null;
+  /** The verdict of the place where it starts. */
+  readonly launch: Settled;
 }
 
 const STRETCH_M = 900;
-const MIN_SPEED = kmh(3);
+/** Distance between two samples of the ground, m. */
+const GROUND_M = 100;
 /** Share of the mean speed for a climb rate. Weak climbs cost time; from 2.25 m/s the share is full. */
 const paceIn = (climb: number): number => Math.max(0.5, Math.min(1.15, 0.55 + climb * 0.2));
 const DEFAULT_CLIMB = 2;
 /** The last stretches are the final glide. */
 const FINAL_STRETCHES = 2;
-/** The wind is read this far below the top of the lift, and at least this high above the ground, m. */
-const UNDER_TOP = 350;
-const OVER_GROUND = 250;
 
 /** An equal part of a leg. */
 interface Piece extends Pick<Stretch, 'from' | 'to' | 'middle' | 'leg'> {
@@ -72,21 +83,34 @@ interface Piece extends Pick<Stretch, 'from' | 'to' | 'middle' | 'leg'> {
   readonly east: number;
   readonly north: number;
 }
+const between = (from: Pos, to: Pos, share: number): Pos => [mix(from[0], to[0], share), mix(from[1], to[1], share)];
 function piecesOf(from: Pos, to: Pos, leg: number): readonly Piece[] {
   const metres = distance(from, to);
   const count = Math.max(2, Math.ceil(metres / STRETCH_M));
   const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
   const units = Math.hypot(dx, dy) || 1;
-  const on = (share: number): Pos => [from[0] + dx * share, from[1] + dy * share];
   return Array.from({ length: count }, (_, i) => ({
-    from: on(i / count),
-    to: on((i + 1) / count),
-    middle: on((i + 0.5) / count),
+    from: between(from, to, i / count),
+    to: between(from, to, (i + 1) / count),
+    middle: between(from, to, (i + 0.5) / count),
     leg,
     length: metres / count,
     east: dx / units,
     north: -dy / units
   }));
+}
+/** The lowest and the highest ground on a piece; null if a part of it is not known. */
+function groundOn({ from, to, length }: Piece, groundAt: Country['groundAt']): Heights | null {
+  const steps = Math.ceil(length / GROUND_M);
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = 0; i <= steps; i++) {
+    const ground = groundAt(between(from, to, i / steps));
+    if (ground === null) return null;
+    low = Math.min(low, ground);
+    high = Math.max(high, ground);
+  }
+  return [low, high];
 }
 
 /** The first `no` or unknown stretch decides. Otherwise the strongest warning on the route does. */
@@ -96,51 +120,60 @@ const worstOf = (places: readonly RoutePoint[]): RoutePoint | null =>
   decisive(places);
 
 /** The state of the flight. */
-interface RouteContext {
+interface RouteContext extends Country {
   readonly options: RouteOptions;
   /** Zones that restrict a pilot. */
   readonly zones: readonly AirZone[];
-  readonly airAt: RouteAirAt;
   /** Index of the last piece. */
   readonly last: number;
 }
-const NOTHING = {
-  air: null,
-  ground: null,
-  top: null,
-  wind: null,
-  tailwind: 0,
-  ...unknown('missing'),
-  soft: true
-};
+const NOTHING = { air: null, top: null, wind: null, tailwind: 0, ...unknown('missing'), soft: true };
+/** The worst zone at the start, on the way or at the landing. */
+function zoneOn(piece: Piece, i: number, ground: Heights, heights: FlyingHeights, way: RouteContext): AirZone | null {
+  const { from, to } = piece;
+  const { zones, groundAt, last } = way;
+  const onGround = (at: Pos): AirZone | null => zoneOnGround(at, groundAt(at) ?? ground[0], zones);
+  const met = [
+    i === 0 ? onGround(from) : null,
+    i === last ? onGround(to) : null,
+    zoneBetween(from, to, ground, heights, zones)
+  ];
+  return worstZone(met.filter(zone => zone !== null));
+}
 function flyPiece(piece: Piece, i: number, { t, metres }: Pick<Stretch, 't' | 'metres'>, way: RouteContext): Stretch {
   const { from, to, middle, leg, east, north } = piece;
-  const { airAt, last, zones } = way;
+  const { airAt, groundAt, last } = way;
   const { speed, overGround, limits, hasAllZones } = way.options;
-  const place = { from, to, middle, leg, metres, t };
+  const ground = groundOn(piece, groundAt);
   const over = airAt(middle, t);
-  if (!over) return { ...place, ...NOTHING, speed: speed * paceIn(DEFAULT_CLIMB) };
-  const { air, ground } = over;
-  const groundAt = (at: Pos): number => airAt(at, t)?.ground ?? ground;
-  const landing = i === last ? groundAt(to) : null;
-  const top = air.lift?.top ?? null;
-  const zone =
-    (i === 0 ? zoneOnGround(from, groundAt(from), zones) : null) ??
-    (landing === null ? null : zoneOnGround(to, landing, zones)) ??
-    zoneBetween(from, to, ground, top ?? ground, zones);
-  const wind = windAt(air.hour, Math.max(ground + OVER_GROUND, (top ?? ground) - UNDER_TOP));
+  const top = over?.air.lift?.top ?? null;
+  const heights = ground && flyingHeights(ground[1], top);
+  const place = { from, to, middle, leg, metres, t, ground: ground && ground[1], heights };
+  if (!over || !ground || !heights) return { ...place, ...NOTHING, speed: speed * paceIn(DEFAULT_CLIMB) };
+  const { air } = over;
+  const wind = windAt(air.hour, meanHeight(heights));
   const tailwind = wind ? wind.u * east + wind.v * north : 0;
-  const isFinalGlide = i > last - FINAL_STRETCHES;
-  const input = { over, wind, tailwind, zone: zone ?? (hasAllZones ? null : undefined), top, isFinalGlide, landing };
-  const own = speed * paceIn(air.hour.lift.climb ?? DEFAULT_CLIMB) + tailwind;
-  const result = { speed: overGround ? speed : Math.max(MIN_SPEED, own), ...judge(input, limits) };
-  return { ...place, ...result, air, ground, top, wind, tailwind };
+  const own = speed * paceIn(air.hour.lift.climb ?? DEFAULT_CLIMB);
+  const made = overGround ? speed : speedOver(own, wind?.u ?? 0, wind?.v ?? 0, east, north);
+  const input = {
+    over,
+    ground: ground[1],
+    floor: heights.floor,
+    top,
+    wind,
+    tailwind,
+    isStuck: made === 0,
+    airspace: zoneOn(piece, i, ground, heights, way) ?? (hasAllZones ? null : undefined),
+    isFinalGlide: i > last - FINAL_STRETCHES,
+    landing: i === last ? groundAt(to) : null
+  };
+  return { ...place, air, top, wind, tailwind, speed: made || SLOWEST, ...judge(input, limits) };
 }
 
-export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, airAt: RouteAirAt): Flight {
+export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, country: Country): Flight {
   const { launch } = options;
   const pieces = points.slice(1).flatMap((to, i) => piecesOf(points[i]!, to, i + 1));
-  const way = { options, zones: options.zones.filter(isRestrictive), airAt, last: pieces.length - 1 };
+  const way = { ...country, options, zones: options.zones.filter(isRestrictive), last: pieces.length - 1 };
   const stretches: Stretch[] = [];
   const times = [start];
   let t = start;
@@ -152,7 +185,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     metres += piece.length;
     if (pieces[i + 1]?.leg !== piece.leg) times.push(t);
   }
-  const places = [...(launch ? [{ ...launch, middle: points[0]!, metres: 0 }] : []), ...stretches];
+  const places = [{ ...launch, middle: points[0]!, metres: 0 }, ...stretches];
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const reason = worst?.reason ?? null;

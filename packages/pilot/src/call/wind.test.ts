@@ -45,7 +45,7 @@ describe('a wind that is not at launch', () => {
   it('may be stronger in the air: 8 km/h over the limit for wind, 4 km/h over the one for gusts', () => {
     const own = { ...limits, wind: kmh(25), gust: kmh(32) };
     const flying = (speed: number) => flyingWindCheck({ speed: kmh(speed), from: 0 }, own).verdict;
-    expect([32.9, 33.1, 35.9, 36.1].map(flying)).toEqual(['ok', 'care', 'care', 'no']);
+    expect([33.4, 33.6, 36.4, 36.6].map(flying)).toEqual(['ok', 'care', 'care', 'no']);
     expect(flyingWindCheck(null, own).verdict).toBe('unknown');
   });
   it('is a no for its gusts alone', () => {

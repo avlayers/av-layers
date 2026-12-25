@@ -2,7 +2,7 @@
 import { minBy } from '@av/sky/math';
 import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
-import { airChecks, launchChecks, type Around, type Check, type CheckId } from './checks.ts';
+import { airChecks, launchChecks, type Around, type Check, type CheckId, type InAir } from './checks.ts';
 import { settle, type Settled, type Verdict } from './judge.ts';
 import { REASONS } from './reasons.ts';
 
@@ -15,15 +15,23 @@ export { reachCheck } from './zone.ts';
 
 export interface Call extends Settled {
   readonly checks: readonly Check[];
+  /** The forecast is a rough one. */
+  readonly isRough: boolean;
 }
 export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = {}): Call {
   const checks = launchChecks({ facts, spot, limits, around });
-  return { ...settle(checks, facts.hour.rough), checks };
+  const isRough = facts.hour.rough;
+  return { ...settle(checks, isRough), checks, isRough };
+}
+/** The call of a launch for a flight that lands elsewhere. */
+export function takeoff(launch: Call): Settled {
+  const checks = launch.checks.filter(({ id }) => id !== 'land');
+  return checks.length ? settle(checks, launch.isRough) : launch;
 }
 /** The call for a pilot in the air, `z` m above the sea. */
-export function airCall(at: AirAt, z: number, limits: Limits): Settled {
+export function airCall(at: AirAt, z: number, limits: Limits, airspace: InAir['airspace']): Settled {
   const { hour } = at.air;
-  return settle(airChecks({ at, z, wind: windOver(hour, z), limits }), hour.rough);
+  return settle(airChecks({ at, z, wind: windOver(hour, z), airspace, limits }), hour.rough);
 }
 /** For several checks in one row: the worst one, and an open check before a passed one. */
 const WORST: readonly Verdict[] = ['no', 'care', 'unknown', 'ok'];
@@ -33,8 +41,9 @@ export function checkOf({ checks }: Call, ids: readonly CheckId[]): Check | unde
 }
 
 /** Without a forecast, and while it is loading. */
-export const NO_CALL: Call = { verdict: 'unknown', soft: true, reason: 'missing', checks: [] };
-export const WAITING: Call = { verdict: 'unknown', soft: true, reason: null, checks: [], waiting: true };
+const NOTHING = { verdict: 'unknown', soft: true, checks: [], isRough: false } as const;
+export const NO_CALL: Call = { ...NOTHING, reason: 'missing' };
+export const WAITING: Call = { ...NOTHING, reason: null, waiting: true };
 
 export const VERDICTS: Readonly<Record<Verdict, string>> = {
   ok: 'In limits',

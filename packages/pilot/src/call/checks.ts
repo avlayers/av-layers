@@ -8,11 +8,12 @@ import { climbCheck, lightCheck, rainCheck, siteCheck, stormCheck } from './weat
 import { aloftCheck, flyingWindCheck, gustCheck, landingCheck, leeCheck, shearCheck, windCheck } from './wind.ts';
 import { zoneCheck } from './zone.ts';
 
+type Zone = Pick<AirZone, 'kind'>;
 export interface Around {
   /** Wind at the landing, m/s; undefined without a known landing. */
   readonly landing?: number | null;
   /** Airspace that starts at the ground at the launch; undefined if it is not known. */
-  readonly airspace?: Pick<AirZone, 'kind'> | null;
+  readonly airspace?: Zone | null;
 }
 interface AtLaunch {
   readonly facts: Facts;
@@ -20,12 +21,14 @@ interface AtLaunch {
   readonly limits: Limits;
   readonly around: Around;
 }
-interface InAir {
+export interface InAir {
   readonly at: AirAt;
   /** The height that has to be free of cloud, m above the sea. */
   readonly z: number;
   /** Wind at flying height. */
   readonly wind: Wind | null;
+  /** Airspace around the pilot; undefined if it is not known. */
+  readonly airspace: Zone | null | undefined;
   readonly limits: Limits;
 }
 /** Null if a check does not apply. */
@@ -44,8 +47,7 @@ const CHECKS = {
   light: everywhere(({ dark }) => lightCheck(dark)),
   storm: everywhere(({ air: { hour } }) => stormCheck(hour)),
   rain: everywhere(({ air: { hour } }) => rainCheck(hour)),
-  /* glides and routes check the airspace on their way, and the landing at its end */
-  air: { launch: ({ around }) => zoneCheck(around.airspace), air: never },
+  air: { launch: ({ around }) => zoneCheck(around.airspace), air: ({ airspace }) => zoneCheck(airspace) },
   cloud: {
     launch: ({ facts, spot, limits }) => cloudCheck(facts.air, spot.alt, limits.gap),
     air: ({ at, z }) => cloudCheck(at.air, z, 0)
@@ -59,14 +61,18 @@ const CHECKS = {
     air: ({ wind, limits }) => flyingWindCheck(wind, limits)
   },
   aloft: {
-    launch: ({ facts }) => aloftCheck(facts),
-    air: ({ at, wind }) => aloftCheck({ above: wind && wind.speed, aloft: wind, risks: at.air.hour.risks })
+    launch: ({ facts, limits }) => aloftCheck(facts, limits),
+    air: ({ at, wind, limits }) =>
+      aloftCheck({ above: wind && wind.speed, aloft: wind, risks: at.air.hour.risks }, limits)
   },
-  shear: { launch: ({ facts, spot }) => (spot.flat ? shearCheck(facts) : null), air: never },
-  lee: { launch: ({ facts, spot }) => (spot.flat ? null : leeCheck(facts, spot)), air: never },
+  shear: { launch: ({ facts, spot, limits }) => (spot.flat ? shearCheck(facts, limits) : null), air: never },
+  lee: { launch: ({ facts, spot, limits }) => (spot.flat ? null : leeCheck(facts, spot, limits)), air: never },
+  /* on flat ground the launch is the landing; glides and routes check the one at their end */
   land: {
-    launch: ({ spot, limits, around: { landing } }) =>
-      spot.flat || landing === undefined ? null : landingCheck(landing, limits),
+    launch({ facts, spot, limits, around: { landing } }) {
+      const wind = spot.flat ? (facts.wind?.speed ?? null) : landing;
+      return wind === undefined ? null : landingCheck(wind, limits);
+    },
     air: never
   },
   lift: everywhere(({ air: { hour } }, limits) => climbCheck(hour.lift.climb, limits))

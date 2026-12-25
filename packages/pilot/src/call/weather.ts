@@ -11,8 +11,9 @@ export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
 }
 export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
 
-/** Rain is a no from this rate on, mm/h. */
+/** Rain is a no from this rate on, mm/h. Both are compared with one decimal, as on the screen. */
 const RAIN = 1;
+const tenths = (rate: number): number => Math.round(rate * 10);
 /** Storms here and nearby. */
 export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
   if (storm) return no('storm');
@@ -25,7 +26,7 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
 export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {
   if (risks?.showers) return no('showers');
   if (rain === null) return unknown('missing');
-  if (rain >= RAIN) return no('rain');
+  if (tenths(rain) >= tenths(RAIN)) return no('rain');
   return isWet(rain) ? care('showers') : FINE;
 }
 /** Storms and rain alone, for a driver on the ground. */

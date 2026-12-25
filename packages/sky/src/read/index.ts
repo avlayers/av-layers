@@ -44,8 +44,9 @@ function highCloudOf({ ground, bands, cover }: Hour, levels: readonly Level[], d
   return all >= HIGH_CLOUD.all && (cover.low ?? 1) < HIGH_CLOUD.low && !hidden ? clamp(all) : 0;
 }
 
-type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus'>;
-function unplacedOf({ cover, bands, levels }: Hour, { fog, layers, cumulus }: Cloud): Air['unplaced'] {
+type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus' | 'highCloud'>;
+type Unplaced = Air['unplaced'];
+function unplacedOf({ cover, bands, levels }: Hour, { fog, layers, cumulus, highCloud }: Cloud): Unplaced {
   const known = [
     ...(fog === null ? [] : [{ lo: -Infinity, hi: fog }]),
     ...layers.filter(deck => deck.cover > R.coverFew)
@@ -54,13 +55,16 @@ function unplacedOf({ cover, bands, levels }: Hour, { fog, layers, cumulus }: Cl
   const isHumidityKnown = levels.some(({ dew }) => dew !== null);
   const isCumulus = (share: number, below: number): boolean =>
     cumulus !== null && cumulus < below && (isHumidityKnown || share <= R.coverBroken);
-  type Unplaced = Air['unplaced'][number];
-  const unplaced = (band: Unplaced['band'], share: number | null, from: number, to: number): Air['unplaced'] => {
+  const unplaced = (share: number | null, from: number, to: number, canBeHigh = false): Unplaced => {
     if (share === null || share <= R.coverFew || isCumulus(share, to)) return [];
-    return known.some(({ lo, hi }) => lo < to && hi > from) ? [] : [{ band, cover: share }];
+    return known.some(({ lo, hi }) => lo < to && hi > from) ? [] : [{ cover: share, from, canBeHigh }];
   };
-  if (cover.low === null) return unplaced('any', cover.all, -Infinity, Infinity);
-  return [...unplaced('low', cover.low, -Infinity, bands.low), ...unplaced('mid', cover.mid, bands.low, bands.mid)];
+  if (cover.low === null) return unplaced(cover.all, -Infinity, Infinity, true);
+  const low = unplaced(cover.low, -Infinity, bands.low);
+  if (cover.mid !== null) return [...low, ...unplaced(cover.mid, bands.low, bands.mid)];
+  /* the total cover is middle cloud unless the low cloud explains it, or dry air shows that it is high */
+  const isExplained = (cover.all ?? 0) <= cover.low + R.coverFew || (isHumidityKnown && highCloud > 0);
+  return isExplained ? low : [...low, ...unplaced(cover.all, bands.low, Infinity, true)];
 }
 
 /** A layer closer to the ground than this is fog and does not limit the lift, m. */
@@ -105,6 +109,7 @@ function airOf(hour: Hour): Air {
   const decks = thermalCloud ? all.filter(deck => isSeparate(thermalCloud, deck)) : all;
   const shear = shearOf(hour, levels, mixed);
   const cumulus = lift.clouds === 'cumulus' || lift.clouds === 'spread' ? lift.base : null;
+  const highCloud = highCloudOf(hour, levels, decks);
   return {
     hour,
     inversions: inversionsOf(levels, ground, Math.max(mixed, ground + INVERSIONS.mixed) + INVERSIONS.over),
@@ -113,8 +118,8 @@ function airOf(hour: Hour): Air {
     thermalCloud,
     cumulus,
     fog,
-    unplaced: unplacedOf(hour, { fog, layers, cumulus }),
-    highCloud: highCloudOf(hour, levels, decks),
+    unplaced: unplacedOf(hour, { fog, layers, cumulus, highCloud }),
+    highCloud,
     freezingLevel: freezingHeight(levels, ground),
     precipitation: precipitationOf(hour, levels, { decks, thermalCloud, warmNose: warmNoseOf(levels, ground) }),
     storm,

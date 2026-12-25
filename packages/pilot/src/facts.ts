@@ -3,7 +3,6 @@ import { isStormy, jump, read, rises, RULES, strongestWind, windAt, type Air, ty
 import { minBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { octant, type LatLon, type Pos } from './geo.ts';
-import { kmh } from './limits.ts';
 
 /** How well a wind direction suits a launch: 2 good, 1 possible, 0 no. */
 export type Fit = 0 | 1 | 2;
@@ -54,9 +53,9 @@ export interface Facts extends AirAt {
   /** The wind `RULES.aloft` above launch, and the strongest wind up to there, m/s. */
   readonly aloft: Wind | null;
   readonly above: number | null;
+  /** How well the directions of the two winds suit the launch. */
   readonly fit: Fit | null;
-  /** The wind above comes from behind the launch and is strong enough for a rotor. */
-  readonly lee: boolean | null;
+  readonly aloftFit: Fit | null;
   /** Mean climb rate, and the top of the lift. */
   readonly climb: number | null;
   readonly top: number | null;
@@ -70,8 +69,6 @@ export interface Facts extends AirAt {
   readonly jump: number | null;
 }
 
-/** Wind above launch from which the lee of a ridge can be turbulent, m/s. */
-const LEE = kmh(20);
 /** Flying is legal until the end of civil twilight, with the sun 6° below the horizon. */
 const TWILIGHT_DEG = -6;
 export const isDark = ({ lat, lon }: LatLon, at: number): boolean =>
@@ -105,8 +102,7 @@ export function facts(hour: Hour, spot: Spot): Facts {
   /* the ground of a coarse model can be above the launch */
   const ground = Math.max(spot.alt, hour.ground);
   const aloft = windAt(hour, ground + RULES.aloft);
-  const open = spot.sectors.every(fit => fit === 2);
-  const fitOf = (from: number): Fit => spot.sectors[octant(from)] ?? 0;
+  const fitOf = (blows: Wind | null): Fit | null => blows && (spot.sectors[octant(blows.from)] ?? 0);
   return {
     hour,
     air,
@@ -114,8 +110,8 @@ export function facts(hour: Hour, spot: Spot): Facts {
     gust: hour.gust !== null && wind && hour.gust < wind.speed ? null : hour.gust,
     aloft,
     above: strongestWind(hour, ground, ground + RULES.aloft),
-    fit: open ? 2 : wind && (wind.speed < kmh(5) ? 2 : fitOf(wind.from)),
-    lee: open ? false : aloft && aloft.speed >= LEE && fitOf(aloft.from) === 0,
+    fit: fitOf(wind),
+    aloftFit: fitOf(aloft),
     climb: hour.lift.climb,
     top: air.lift?.top ?? null,
     deck,

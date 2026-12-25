@@ -43,10 +43,12 @@ export interface Lift {
 }
 /** Cloud of the forecast that no level shows, so its height is not known. */
 interface Unplaced {
-  /** `any` if the forecast has only the total cover. */
-  readonly band: 'low' | 'mid' | 'any';
   /** Cover, 0 to 1. */
   readonly cover: number;
+  /** Its least height, m above the sea; −Infinity for low cloud. */
+  readonly from: number;
+  /** The forecast has no value for this band, only the total cover. */
+  readonly canBeHigh: boolean;
 }
 type Input = 'wind' | 'gust' | 'cloud' | 'rain' | 'storm' | 'levels' | 'lift';
 

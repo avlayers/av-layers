@@ -41,7 +41,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>
       </b>
-      <span data-verdict={push !== null && isHeadwind(push) ? 'care' : undefined}>
+      <span data-verdict={push !== null && isHeadwind(push, limitsNow()) ? 'care' : undefined}>
         <Icon id="wind" size="sm" />
         {push === null ? '?' : signed(push, wind)}
       </span>

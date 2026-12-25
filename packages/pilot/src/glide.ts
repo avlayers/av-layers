@@ -7,6 +7,7 @@
  */
 
 import { minBy } from '@av/sky/math';
+import { speedOver } from './drift.ts';
 
 /** A wing in still air: glide ratio, airspeed, m/s, and additional sink, m/s. */
 export interface Wing {
@@ -29,6 +30,8 @@ export interface GlideSetup {
   readonly wind: WindAt;
   /** Least height over the goal, m. */
   readonly goalHeight: number;
+  /** Additional height over the ground in the search, m. */
+  readonly room?: number;
 }
 
 const NO_PROGRESS = Infinity;
@@ -43,13 +46,10 @@ const LAUNCH_RADIUS = 420;
 const LAUNCH_BELOW = 45;
 const LAUNCH_ABOVE = 15;
 
-/** Height loss per metre in the direction (dx, dy), a unit vector. Infinity if the wind is stronger than the airspeed. */
+/** Height loss per metre in the direction (dx, dy), a unit vector. Infinity without progress. */
 export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): number {
-  const cross = u * dy - v * dx;
-  const left = wing.speed * wing.speed - cross * cross;
-  if (left <= 0) return NO_PROGRESS;
-  const over = Math.sqrt(left) + u * dx + v * dy;
-  return over < 1.4 ? NO_PROGRESS : (wing.speed / wing.ratio + wing.sink) / over;
+  const over = speedOver(wing.speed, u, v, dx, dy);
+  return over ? (wing.speed / wing.ratio + wing.sink) / over : NO_PROGRESS;
 }
 
 /** Lower than any ground, also below the sea. */
@@ -193,9 +193,9 @@ class Search {
   }
   private clears(k: number, h: number): boolean {
     const { z, cell } = this.ground;
-    const { alt, goalHeight } = this.setup;
+    const { alt, goalHeight, room = 0 } = this.setup;
     const isLeaving = this.distance(k, this.start) * cell < LAUNCH_RADIUS && z[k] <= z[this.start] + LAUNCH_ABOVE;
-    return h >= z[k] + (isLeaving ? -LAUNCH_BELOW : clearanceAfter(alt - h, Math.max(CLEARANCE, goalHeight)));
+    return h >= z[k] + (isLeaving ? -LAUNCH_BELOW : clearanceAfter(alt - h, Math.max(CLEARANCE, goalHeight)) + room);
   }
   /** Height at `q` on the straight line from `p`. */
   private arrival(p: number, q: number): number {

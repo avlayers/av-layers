@@ -46,14 +46,33 @@ const heightOf = ({ metres, overGround }: Bound, ground: number): number => (ove
 export function limitsOver(
   { floor, ceiling }: Pick<AirZone, 'floor' | 'ceiling'>,
   ground: number
-): readonly [low: number, high: number] {
+): Heights {
   const low = heightOf(floor, ground);
   return [low <= 0 ? Math.min(low, ground) : low, heightOf(ceiling, ground)];
 }
+/** From the lower to the higher of two heights, m above the sea. */
+export type Heights = readonly [low: number, high: number];
+const meets = (zone: Pick<AirZone, 'floor' | 'ceiling'>, ground: number, [from, to]: Heights): boolean => {
+  const [low, high] = limitsOver(zone, ground);
+  return low <= to && high > from;
+};
 /** A zone that starts at most this high above the ground affects launch and landing, m. */
 const AT_GROUND = 150;
+const nearGround = (ground: number): Heights => [ground, ground + AT_GROUND];
 /** Whether a launch or a landing at a given height is inside the zone. */
-export function meetsGround(zone: Pick<AirZone, 'floor' | 'ceiling'>, ground: number): boolean {
-  const [low, high] = limitsOver(zone, ground);
-  return low <= ground + AT_GROUND && high > ground;
-}
+export const meetsGround = (zone: Pick<AirZone, 'floor' | 'ceiling'>, ground: number): boolean =>
+  meets(zone, ground, nearGround(ground));
+
+/** The zone that restricts a pilot most. */
+export const worstZone = <Z extends AirZone>(zones: readonly Z[]): Z | null =>
+  zones.find(isClosed) ?? zones.find(isRestrictive) ?? null;
+/** The worst zone over a place that a pilot meets between two heights. */
+export const zoneOver = <Z extends AirZone>(
+  at: Pos,
+  ground: number,
+  heights: Heights,
+  zones: readonly Z[]
+): Z | null => worstZone(zones.filter(zone => meets(zone, ground, heights) && isUnder(zone, at)));
+/** The worst zone at a launch or a landing. */
+export const zoneOnGround = <Z extends AirZone>(at: Pos, ground: number, zones: readonly Z[]): Z | null =>
+  zoneOver(at, ground, nearGround(ground), zones);

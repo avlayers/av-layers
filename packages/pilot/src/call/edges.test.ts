@@ -16,18 +16,20 @@ const FROM_THE_SIDE = 135;
 type Said = readonly [before: string, after: string];
 const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, before: number, after: number, Said]>> = {
   'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care showers']],
-  'rain, mm/h': [rain => noon({ rain }), 0.99, 1, ['care showers', 'no rain']],
-  'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.9, 10.1, ['ok', 'no across']],
-  'light wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 4.9, 5.1, ['ok', 'care behind']],
-  'wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 9.9, 10.1, ['care behind', 'no behind']],
+  /* 0.95 is shown as 1.0, and 4.5 km/h as 5 */
+  'rain, mm/h': [rain => noon({ rain }), 0.94, 0.96, ['care showers', 'no rain']],
+  'light wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 4.4, 4.6, ['ok', 'care across']],
+  'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.4, 9.6, ['care across', 'no across']],
+  'light wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 4.4, 4.6, ['ok', 'care behind']],
+  'wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 9.4, 9.6, ['care behind', 'no behind']],
   'wind over the ridge from behind, km/h': [
     aloft => noon({ aloftFrom: FROM_BEHIND, aloft }),
-    19.9,
-    20.1,
+    19.4,
+    19.6,
     ['ok', 'no lee']
   ],
-  'wind above launch, km/h': [aloft => noon({ aloft }), 34.9, 35.1, ['ok', 'care aloft']],
-  'a gale above launch, km/h': [aloft => noon({ aloft }), 49.9, 50.1, ['care aloft', 'no aloft']],
+  'wind above launch, km/h': [aloft => noon({ aloft }), 34.4, 34.6, ['ok', 'care aloft']],
+  'a gale above launch, km/h': [aloft => noon({ aloft }), 49.4, 49.6, ['care aloft', 'no aloft']],
   'cumulus this far above launch, m': [
     up => cumulus(ALT + up),
     PILOTS.local.gap,
@@ -96,16 +98,12 @@ describe('values of an hour at a launch', () => {
     expect(facts(steep, slope()).wind).toEqual(windAt(steep, ALT + 30));
     expect(windOnLanding(steep, 1200)).toEqual(windAt(steep, 1240));
   });
-  it('have a wind direction that suits every open slope', () => {
-    const open = slope({ sectors: Array.from({ length: 8 }, () => 2 as const) });
-    const { fit, lee } = facts(noon({ from: FROM_BEHIND, speed: 30, aloft: 60 }), open);
-    expect([fit, lee]).toEqual([2, false]);
-    const half = slope({ sectors: [2, 2, 2, 2, 2, 2, 2, 1] });
-    expect(facts(noon({ from: 315, speed: 14 }), half).fit).toBe(1);
-  });
-  it('have no direction for flat ground', () => {
-    const { fit, lee, jump } = facts(noon({ u: null, v: null, levels: [] }), field());
-    expect([fit, lee, jump]).toEqual([2, false, null]);
+  it('have the suitability of the directions at launch and above it', () => {
+    const half = slope({ sectors: [2, 2, 2, 2, 2, 0, 2, 1] });
+    const { fit, aloftFit } = facts(noon({ from: 315, speed: 14, aloftFrom: FROM_BEHIND }), half);
+    expect([fit, aloftFit]).toEqual([1, 0]);
+    const calm = facts(noon({ u: null, v: null, levels: [] }), field());
+    expect([calm.fit, calm.aloftFit, calm.jump]).toEqual([null, null, null]);
   });
   it('have usable lift up to its top, and none near a storm', () => {
     const lifted = (climb: number, storm: 0 | 3 = 0) =>

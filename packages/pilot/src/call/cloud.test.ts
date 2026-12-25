@@ -84,6 +84,17 @@ describe('low cloud without a known height', () => {
     const middle = noon({ cover: cover(0, 0.9) });
     expect([say(middle, at(3500)), say(middle)]).toEqual(['care low-cloud', 'ok']);
   });
+  it('can be middle cloud if the forecast has only the total cover for it', () => {
+    const said = (change: Partial<Hour['cover']>, own: Partial<Hour> = {}) => {
+      const hour = noon({ cover: { ...cover(0, 0.9), mid: null, ...change }, levels: dry, ...own });
+      return [say(hour, at(3500)), say(hour)];
+    };
+    expect(said({})).toEqual(['ok? cloud-unchecked', 'ok']);
+    /* little cloud, cloud that is low, and high cloud above dry air */
+    expect(said({ all: 0.2 })).toEqual(['ok', 'ok']);
+    expect(read(noon({ cover: { ...cover(0.9), mid: null }, levels: dry })).unplaced).toHaveLength(1);
+    expect(said({ high: null }, { levels })).toEqual(['ok', 'ok']);
+  });
 });
 it('returns the height that decided', () => {
   const heightAt = (hour: Hour, alt: number): number | undefined => cloudCheck(read(hour), alt, 150).value;

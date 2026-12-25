@@ -18,7 +18,17 @@ export {
   type LatLon,
   type Pos
 } from './geo.ts';
-export { isRestrictive, isClosed, isUnder, meetsGround, limitsOver, type AirZone, type Bound } from './airspace.ts';
+export {
+  isRestrictive,
+  isClosed,
+  isUnder,
+  limitsOver,
+  meetsGround,
+  zoneOnGround,
+  zoneOver,
+  type AirZone,
+  type Bound
+} from './airspace.ts';
 export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
@@ -76,6 +86,7 @@ export {
   reasonText,
   settle,
   strainOver,
+  takeoff,
   VERDICTS,
   WAITING,
   isWarning,
@@ -100,7 +111,15 @@ export {
 } from './gliding.ts';
 export { sunlight } from './sunlight.ts';
 export { freshness, medianDifference, closeness, type Observation, type Station, type StationKind } from './live.ts';
-export { flyRoute, isHeadwind, LOW, type Flight, type RouteAir } from './route/index.ts';
+export {
+  flyingHeights,
+  flyRoute,
+  isHeadwind,
+  LOW,
+  meanHeight,
+  type Country,
+  type Flight
+} from './route/index.ts';
 export { MAX_LENGTH_M, MAX_POINTS, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

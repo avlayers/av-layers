@@ -71,7 +71,7 @@ describe('low cloud of the forecast', () => {
   const unplaced = (layers: Parameters<typeof airWith>[0], sight: number | null = null) =>
     read(hour(7, { lift: NO_LIFT, cover: { ...COVER, all: 1, low: 1 }, sight, levels: airWith(layers) })).unplaced;
   it('has no height if no level shows it', () => {
-    expect(unplaced([])).toEqual([{ band: 'low', cover: 1 }]);
+    expect(unplaced([])).toEqual([{ cover: 1, from: -Infinity, canBeHigh: false }]);
   });
   it('is the layer of the levels, or the fog of a low visibility', () => {
     expect([unplaced([[1500, 1900]]), unplaced([], 400)]).toEqual([[], []]);

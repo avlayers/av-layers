@@ -6,6 +6,8 @@ import {
   care,
   compare,
   FINE,
+  isFrom,
+  isOver,
   no,
   RANK,
   strain,
@@ -18,11 +20,14 @@ import {
 
 /** Wind and gusts from which any speed over the limit of the pilot is a no. */
 export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
-/** From this speed on a wrong direction is a no. */
+/** A weaker wind has no direction at launch, and from the second speed on a wrong direction is a no. */
+const LIGHT = kmh(5);
 const CROSS_WIND = kmh(10);
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 const ROUGH = kmh(35);
 const GALE = kmh(50);
+/** Wind above launch from which the lee of a ridge can be turbulent. */
+const LEE = kmh(20);
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const IN_AIR = { wind: kmh(8), gust: kmh(4) };
 
@@ -45,11 +50,12 @@ export const strainOver =
       ? strain(speed, limits.land, limits)
       : strain(speed, limits.wind, limits, HARD_LIMITS.wind);
 
-/** Whether the wind direction suits the launch. Of the light winds only a tailwind counts; the lightest have no direction (`fit`). */
-function direction({ wind, fit }: Facts, behind: boolean): Known {
-  if (!wind || fit === null) return 'ok';
-  if (wind.speed >= CROSS_WIND) return (['no', 'care', 'ok'] as const)[fit];
-  return behind && fit === 0 ? 'care' : 'ok';
+/** Whether the wind direction suits the launch. */
+function direction({ wind, fit }: Facts, limits: Limits): Known {
+  if (!wind || fit === null || fit === 2 || !isFrom(wind.speed, LIGHT, limits)) return 'ok';
+  const isStrong = isFrom(wind.speed, CROSS_WIND, limits);
+  if (fit === 1) return isStrong ? 'care' : 'ok';
+  return isStrong ? 'no' : 'care';
 }
 export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
   const { wind } = facts;
@@ -57,9 +63,8 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   const { speed: value } = wind;
   const strong = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return { ...no('wind-far'), value };
-  const behind = sideOf(wind.from, faces) === 'behind';
-  const wrong = direction(facts, behind);
-  const side = behind ? 'behind' : 'across';
+  const wrong = direction(facts, limits);
+  const side = sideOf(wind.from, faces) === 'behind' ? 'behind' : 'across';
   /* a direction derived from the terrain can be a care, but not a no */
   if (wrong === 'no' && !guessed) return { ...no(side), value };
   if (strong === 'care') return { ...care('wind'), value };
@@ -69,8 +74,8 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
 export function flyingWindCheck(wind: Wind | null, limits: Limits): Judgement {
   if (!wind) return unknown('missing');
   const { speed: value } = wind;
-  if (value > limits.gust + IN_AIR.gust) return { ...no('wind-far'), value };
-  return { ...(value > limits.wind + IN_AIR.wind ? care('wind') : FINE), value };
+  if (isOver(value, limits.gust + IN_AIR.gust, limits)) return { ...no('wind-far'), value };
+  return { ...(isOver(value, limits.wind + IN_AIR.wind, limits) ? care('wind') : FINE), value };
 }
 
 /** Verdict of a warning of the forecast by its level. It has no value. */
@@ -85,23 +90,28 @@ export function gustCheck({ gust, wind, risks }: Pick<Facts, 'gust' | 'wind' | '
   return gust === null ? unchecked('gust-unchecked') : { ...FINE, value };
 }
 /** The strongest wind up to 750 m above launch, and the warnings of the forecast for the wind up to the top of the lift. */
-export function aloftCheck({ above, aloft, risks }: Pick<Facts, 'above' | 'aloft' | 'risks'>): Judgement {
+export function aloftCheck(
+  { above, aloft, risks }: Pick<Facts, 'above' | 'aloft' | 'risks'>,
+  limits: Limits
+): Judgement {
   const value = above ?? 0;
-  const own = value >= ROUGH ? care('aloft') : FINE;
-  const strong = value >= GALE ? no('aloft') : own;
+  const own = isFrom(value, ROUGH, limits) ? care('aloft') : FINE;
+  const strong = isFrom(value, GALE, limits) ? no('aloft') : own;
   const warned = WARNED[risks?.wind ?? 0]!;
   if (RANK[warned] > RANK[strong.verdict]) return { verdict: warned, reason: 'aloft' };
   return strong.verdict === 'ok' && !aloft ? unchecked('aloft-unchecked') : { ...strong, value };
 }
-export function leeCheck({ lee, aloft }: Facts, { guessed }: Spot): Judgement {
-  if (lee === null || !aloft) return unchecked('lee-unchecked');
+/** The wind above comes from behind the launch and is strong enough for a rotor. */
+export function leeCheck({ aloft, aloftFit }: Facts, { guessed }: Spot, limits: Limits): Judgement {
+  if (!aloft) return unchecked('lee-unchecked');
   const { speed: value } = aloft;
-  if (!lee) return guessed ? unchecked('lee-unchecked') : { ...FINE, value };
+  const isLee = aloftFit === 0 && isFrom(value, LEE, limits);
+  if (!isLee) return guessed ? unchecked('lee-unchecked') : { ...FINE, value };
   return { ...(guessed ? care('lee-maybe') : no('lee')), value };
 }
-export function shearCheck({ jump: value }: Facts): Judgement {
+export function shearCheck({ jump: value }: Facts, limits: Limits): Judgement {
   if (value === null) return unchecked('jump-unchecked');
-  return { ...(value > RULES.towJump ? care('jump') : FINE), value };
+  return { ...(isOver(value, RULES.towJump, limits) ? care('jump') : FINE), value };
 }
 export function landingCheck(value: number | null, limits: Limits): Judgement {
   if (value === null) return unchecked('landing-unchecked');

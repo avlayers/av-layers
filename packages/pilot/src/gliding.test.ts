@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ground, KREUZJOCH, sea, square, zoneOn } from '../test/zones.ts';
+import type { AirZone } from './airspace.ts';
 import type { Reason, Settled, Verdict } from './call/index.ts';
 import { distance, metresPerUnit, type Pos } from './geo.ts';
 import type { GlideSetup } from './glide.ts';
@@ -14,10 +15,14 @@ const setup = (alt: number, goalHeight = 0): GlideSetup => ({ alt, wing: WINGS.s
 const map = glideMap(plain, KREUZJOCH, setup(1600, 50))!;
 const goal: Pos = [x + 60, y];
 const FINE: Settled = { verdict: 'ok', reason: null, soft: false };
-type Input = Parameters<typeof glideCall>[1];
+type Input = Parameters<typeof glideCall<AirZone>>[1];
 /** The call for a goal 50 m above the ground in calm air, with the changes of a test. */
-const callOf = (glide: Parameters<typeof glideCall>[0], own: Partial<Input> = {}): Settled =>
-  glideCall(glide, { goalHeight: 50, zone: null, landingWind: 0, start: FINE, ...own }, PILOTS.local);
+const callOf = (glide: Parameters<typeof glideCall>[0], own: Partial<Input> = {}) =>
+  glideCall(
+    glide,
+    { goalHeight: 50, zones: [], hasAllZones: true, landingWind: 0, isStill: false, start: FINE, ...own },
+    PILOTS.local
+  );
 
 describe('a glide over real distances', () => {
   it('arrives with the height that the wing has left', () => {
@@ -118,7 +123,8 @@ describe('the grid of a glide', () => {
     const east = (at: Pos | undefined): number => Math.round((at?.[0] ?? 0) - x);
     const over = glideTo(from(1600, hill(900))!, goal)!;
     expect([over.ok, east(over.lowest?.at), over.lowest!.at[1]]).toEqual([true, 32, y]);
-    const into = glideTo({ ...map, relief: hill(1400) }, goal)!;
+    const wall: Relief = { at: at => (Math.abs(at - x - 30) < 3 ? 1400 : 600) };
+    const into = glideTo({ ...map, relief: wall }, goal)!;
     expect([into.ok, east(into.contact?.at)]).toEqual([false, 27]);
   });
   it('can be flown again along the same path', () => {
@@ -175,9 +181,11 @@ describe('the call of a glide', () => {
   });
   it('is unsure if the start or the airspace is not fully known', () => {
     const glide = glideTo(map, goal);
-    expect(callOf(glide, { zone: undefined })).toEqual({ verdict: 'ok', reason: 'air-unchecked', soft: true });
+    const unsure = { verdict: 'ok', soft: true };
+    expect(callOf(glide, { hasAllZones: false })).toMatchObject({ ...unsure, reason: 'air-unchecked' });
     const start = { ...FINE, reason: 'lee-unchecked', soft: true } as const;
-    expect(callOf(glide, { start })).toEqual(start);
+    expect(callOf(glide, { start })).toMatchObject(start);
+    expect(callOf(glide, { isStill: true })).toMatchObject({ ...unsure, reason: 'still-air' });
   });
   it('includes the wind at the goal if the wing lands there', () => {
     const glide = glideTo(map, goal);
@@ -197,24 +205,60 @@ describe('the call of a glide', () => {
   it('warns of airspace on the path', () => {
     const line = glideTo(map, goal)!;
     const zone = zoneOn(square([x + 30, y], 8));
-    expect(zoneOnWay(line, [zone])).toBe(zone);
-    expect(zoneOnWay(line, [{ ...zone, floor: sea(2500) }])).toBeNull();
-    expect(zoneOnWay(line, [{ ...zone, kind: 'notice' }])).toBeNull();
+    const met = (change: Partial<AirZone> = {}) => zoneOnWay(line, [{ ...zone, ...change }], true);
+    expect(met()).toEqual(zone);
+    expect(met({ floor: sea(2500) })).toBeNull();
+    expect(met({ kind: 'notice' })).toBeNull();
     /* the wing passes 1,000 to 700 m above the plain at 600 m */
-    expect(zoneOnWay(line, [{ ...zone, ceiling: ground(300) }])).toBeNull();
-    expect(zoneOnWay(line, [{ ...zone, ceiling: ground(1000) }])).not.toBeNull();
+    expect(met({ ceiling: ground(300) })).toBeNull();
+    expect(met({ ceiling: ground(1000) })).not.toBeNull();
+  });
+  it('includes the airspace between the goal and the ground if the wing lands there', () => {
+    const line = glideTo(map, goal)!;
+    const height = line.arrivalHeight;
+    const under = zoneOn(square(goal, 1), { ceiling: ground(Math.round(height) - 100), kind: 'nogo' });
+    expect([zoneOnWay(line, [under], true), zoneOnWay(line, [under], false)]).toEqual([under, null]);
+    const said = (goalHeight: number) => callOf(line, { goalHeight, zones: [under] });
+    expect([said(299), said(300)]).toMatchObject([
+      { verdict: 'no', reason: 'airspace', zone: under },
+      { verdict: 'ok', reason: null, zone: null }
+    ]);
   });
   it('is a no for a closed zone behind an open one', () => {
     const line = glideTo(map, goal)!;
     const open = zoneOn(square([x + 15, y], 4));
     const closed = zoneOn(square([x + 40, y], 4), { name: 'R', kind: 'nogo' });
-    expect(zoneOnWay(line, [open, closed])).toBe(closed);
-    const unknownStart = { verdict: 'unknown', reason: 'missing', soft: true } as const;
-    expect(callOf(line, { zone: closed, start: unknownStart })).toEqual({
+    const start = { verdict: 'unknown', reason: 'missing', soft: true } as const;
+    expect(callOf(line, { zones: [open, closed], start })).toEqual({
       verdict: 'no',
       reason: 'airspace',
-      soft: false
+      soft: false,
+      zone: closed
     });
-    expect(callOf(line, { zone: open })).toEqual({ verdict: 'care', reason: 'airspace', soft: false });
+    expect(callOf(line, { zones: [open] })).toEqual({ verdict: 'care', reason: 'airspace', soft: false, zone: open });
+  });
+});
+
+describe('a ridge that is higher between the cells of the search than in them', () => {
+  /** The wing is 70 m above the cells of the ridge 1.5 km away, and at the height of its crest. It ends some units to the north. */
+  const crest = (end: number): Relief => ({
+    at(a, b) {
+      const [east, north] = [a - x, y - b];
+      if (east < 19 || east > 23 || north > end) return 600;
+      const isBetween = Math.abs(((east + 1) % 2) - 1) > 0.8;
+      return isBetween ? 1415 : 1345;
+    }
+  });
+  const over = (end: number) => glideTo(glideMap(crest(end), KREUZJOCH, setup(1600, 50))!, goal)!;
+  it('is flown around with a second search', () => {
+    const glide = over(16);
+    expect([glide.ok, glide.path.length > 2]).toEqual([true, true]);
+    expect(callOf(glide).verdict).toBe('ok');
+  });
+  it('is a reason of its own without a way around', () => {
+    const glide = over(1000);
+    expect([glide.ok, glide.isFound, glide.arrivalHeight > 300]).toEqual([false, true, true]);
+    expect(callOf(glide)).toMatchObject({ verdict: 'no', reason: 'terrain' });
+    expect(callOf(glideTo(map, [x + 400, y])).reason).toBe('too-low');
   });
 });

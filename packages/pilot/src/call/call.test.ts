@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { Hour, Risks } from '@av/sky';
 import { blow, CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
-import { facts } from '../facts.ts';
+import { airOver, facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
-import { checkOf, isFlyable, isWarning, longest, RANK, REASONS, type CheckId, type Verdict } from './index.ts';
+import {
+  airCall,
+  checkOf,
+  isFlyable,
+  isWarning,
+  longest,
+  NO_CALL,
+  RANK,
+  REASONS,
+  takeoff,
+  WAITING,
+  type CheckId,
+  type Verdict
+} from './index.ts';
 
 describe('the call', () => {
   it('is ok on a calm day at noon', () => {
@@ -47,6 +60,31 @@ describe('the call', () => {
     expect(around({ around: { ...CLEAR, landing: kmh(45) } })).toBe('no landing-far');
     expect(around({ around: { airspace: { kind: 'ctl' } } })).toBe('care airspace');
     expect(around({ around: { airspace: { kind: 'nogo' } } })).toBe('no airspace');
+  });
+  it('has the limit for landing at a tow field, where the launch is the landing', () => {
+    const limits = { ...PILOTS.local, wind: kmh(30), land: kmh(18) };
+    const at = (speed: number, spot = field()) => say(noon({ speed, gust: kmh(speed) }), { at: spot, limits });
+    expect([at(18), at(20), at(26), at(20, slope())]).toEqual(['ok', 'care landing', 'no landing-far', 'ok']);
+    const elsewhere = { around: { ...CLEAR, landing: kmh(45) }, at: field({ alt: 1300 }) };
+    expect(say(noon(), elsewhere)).toBe('ok');
+  });
+  it('leaves out the own landing of a launch for a flight that lands elsewhere', () => {
+    const windy = judge(noon({ gust: kmh(35) }), { around: { ...CLEAR, landing: kmh(45) } });
+    expect(windy).toMatchObject({ verdict: 'no', reason: 'landing-far' });
+    expect(takeoff(windy)).toEqual({ verdict: 'care', reason: 'gust', soft: false });
+    const rough = judge(noon({ rough: true }), { around: { ...CLEAR, landing: null } });
+    expect(takeoff(rough)).toEqual({ verdict: 'ok', reason: 'rough', soft: true });
+    expect([takeoff(NO_CALL), takeoff(WAITING)]).toEqual([NO_CALL, WAITING]);
+  });
+  it('in the air includes the airspace there', () => {
+    const at = airOver(noon(), slope());
+    const flying = (zone: Parameters<typeof airCall>[3]) => airCall(at, 2300, PILOTS.local, zone);
+    expect([null, { kind: 'ctl' } as const, { kind: 'nogo' } as const, undefined].map(flying)).toEqual([
+      { verdict: 'ok', reason: null, soft: false },
+      { verdict: 'care', reason: 'airspace', soft: false },
+      { verdict: 'no', reason: 'airspace', soft: false },
+      { verdict: 'ok', reason: 'air-unchecked', soft: true }
+    ]);
   });
   it('is a no for a closed launch, and unsure if that is not known', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');

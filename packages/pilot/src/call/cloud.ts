@@ -25,9 +25,8 @@ function judge({ lo, hi, cover }: Cloud, z: number, gap: number): Judgement {
   return { ...(lo - z < gap ? care('cloud-close') : FINE), value: lo };
 }
 /** Cloud without a known height that can be near this one. Null if the forecast has no cloud cover. */
-function unplacedNear({ hour: { cover, bands }, unplaced }: Air, z: number, gap: number): Air['unplaced'] | null {
-  if (cover.low === null && cover.all === null) return null;
-  return unplaced.filter(({ band }) => band !== 'mid' || z + gap > bands.low);
+function unplacedNear({ hour: { cover }, unplaced }: Air, z: number, gap: number): Air['unplaced'] | null {
+  return cover.low === null && cover.all === null ? null : unplaced.filter(({ from }) => z + gap > from);
 }
 
 /** Worst first. Of two equal ones the layer that contains the pilot comes first, then the one above. */
@@ -43,8 +42,7 @@ export function cloudCheck(air: Air, z: number, gap: number): Judgement {
   if (first && first.verdict !== 'ok') return first;
   const unplaced = unplacedNear(air, z, gap);
   if (unplaced === null) return unknown('missing');
-  /* a total cover without a value for low cloud can be high cloud */
-  const isLow = unplaced.some(({ band, cover }) => band !== 'any' && cover > RULES.coverBroken);
-  if (isLow || air.hour.risks?.lowCloud) return care('low-cloud');
+  const isNear = unplaced.some(({ canBeHigh, cover }) => !canBeHigh && cover > RULES.coverBroken);
+  if (isNear || air.hour.risks?.lowCloud) return care('low-cloud');
   return unplaced.length ? unchecked('cloud-unchecked') : (first ?? FINE);
 }

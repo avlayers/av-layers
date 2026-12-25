@@ -64,11 +64,13 @@ export function settle(parts: readonly Part[], isRough = false): Settled {
 
 /** Steps in which speeds and climb rates are shown, m/s, unless the units of the pilot give others. */
 const STEPS = { wind: 1 / KMH, climb: 0.1 };
-/** Whether a value is over a limit when both are rounded as on the screen: 25.4 km/h is shown as 25. */
-export const isOver = (value: number, limit: number, { steps }: Limits, what: keyof typeof STEPS): boolean => {
-  const step = (steps ?? STEPS)[what];
-  return Math.round(value / step) > Math.round(limit / step);
-};
+type Shown = keyof typeof STEPS;
+const inSteps = (value: number, { steps }: Limits, what: Shown): number => Math.round(value / (steps ?? STEPS)[what]);
+/** Comparisons of two values as they are rounded on the screen: 25.4 km/h is shown as 25, so it is not over 25. */
+export const isOver = (value: number, limit: number, limits: Limits, what: Shown = 'wind'): boolean =>
+  inSteps(value, limits, what) > inSteps(limit, limits, what);
+export const isFrom = (value: number, least: number, limits: Limits, what: Shown = 'wind'): boolean =>
+  inSteps(value, limits, what) >= inSteps(least, limits, what);
 /** Multiple of the limit from which a wind is a no. */
 const FAR_OVER = 1.35;
 /** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. Any speed over the limit that is over `max` is one. */

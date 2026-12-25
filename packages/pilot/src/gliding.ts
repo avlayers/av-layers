@@ -1,6 +1,6 @@
 /** A glide on the map: the range from a point, the arrival height at a goal, and the obstacles on the way. */
-import { isClosed, isRestrictive, isUnder, limitsOver, type AirZone } from './airspace.ts';
-import { care, FINE, no, settle, type Known, type Settled } from './call/judge.ts';
+import { isClosed, zoneOver, type AirZone } from './airspace.ts';
+import { care, FINE, no, settle, unchecked, type Judgement, type Known, type Settled } from './call/judge.ts';
 import { LANDING, landingCheck } from './call/wind.ts';
 import { zoneCheck } from './call/zone.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
@@ -25,6 +25,7 @@ export interface GlideMap extends GlideSetup {
   readonly cell: number;
   readonly side: number;
   readonly relief: Relief;
+  readonly isRough: boolean;
 }
 
 interface GlideStep {
@@ -72,7 +73,7 @@ function groundAround(relief: Relief, [x, y]: Pos, side: number, cell: number): 
         z[k] = WALL;
         continue;
       }
-      /* the highest sample counts, so no ridge between two samples is missed */
+      /* two more samples across the cell find ridges; their mean, because on a slope one of them is always higher */
       const p = relief.at(a + q, b + q) ?? here;
       const r = relief.at(a - q, b - q) ?? here;
       z[k] = Math.max(here, 0.5 * (p + r));
@@ -94,7 +95,7 @@ export function glideMap(relief: Relief, at: Pos, setup: GlideSetup, isRough = f
     if (!ground) return null;
     const found = reach(ground, setup);
     if (wide >= MAX_SCALE || !reachesEdge(found))
-      return { ...setup, at, reach: found, ground, cell: small * wide, side, relief };
+      return { ...setup, at, reach: found, ground, cell: small * wide, side, relief, isRough };
   }
 }
 
@@ -120,8 +121,8 @@ function flyOver(map: GlideMap, corners: readonly Corner[], wind: WindAt, isFoun
 }
 /** Shortest glide, m. */
 const SHORTEST_M = 10;
-/** The best path to a goal. Null for a goal outside of the grid or below the start. */
-export function glideTo(map: GlideMap, goal: Pos): Glide | null {
+/** The best path of a search. */
+function bestPath(map: GlideMap, goal: Pos): Glide | null {
   const { cell, side } = map;
   const [x, y] = map.at;
   const { n } = map.reach.ground;
@@ -136,6 +137,26 @@ export function glideTo(map: GlideMap, goal: Pos): Glide | null {
   const way = corners.length > 1 ? [...corners.slice(0, -1), end] : [[0, 0] as const, end];
   return flyOver(map, way, map.wind, true);
 }
+/** Additional height over the ground in a second search, m. */
+const MORE_ROOM = 60;
+const roomier = new WeakMap<GlideMap, GlideMap | null>();
+function withMoreRoom(map: GlideMap): GlideMap | null {
+  const { at, alt, wing, wind, goalHeight, relief, isRough } = map;
+  const made = roomier.get(map) ?? glideMap(relief, at, { alt, wing, wind, goalHeight, room: MORE_ROOM }, isRough);
+  roomier.set(map, made);
+  return made;
+}
+/**
+ * The best path to a goal. Null for a goal outside of the grid or below the start. The ground between two cells can be higher than in them.
+ * If that blocks the best path, a second search keeps more height.
+ */
+export function glideTo(map: GlideMap, goal: Pos): Glide | null {
+  const glide = bestPath(map, goal);
+  if (!glide || glide.ok || !glide.isFound) return glide;
+  const wide = withMoreRoom(map);
+  const again = wide && bestPath(wide, goal);
+  return again?.ok ? again : glide;
+}
 /** The same path in other wind: the next hour, or still air. */
 export function glideInWind(map: GlideMap, glide: Glide, wind: WindAt): Glide {
   if (wind === map.wind) return glide;
@@ -146,45 +167,58 @@ export function glideInWind(map: GlideMap, glide: Glide, wind: WindAt): Glide {
   return flyOver(map, corners, wind, isFound);
 }
 
-/** The height at the goal: too low, in limits, or with less than 100 m to spare. */
-export function arrivalVerdict(glide: Glide | null, goalHeight: number): Known {
-  if (!glide?.ok || glide.arrivalHeight < goalHeight) return 'no';
-  return glide.arrivalHeight < goalHeight + 100 ? 'care' : 'ok';
+/** The height at the goal and on the way there. */
+function heightCheck(glide: Glide | null, goalHeight: number): Judgement {
+  if (!glide || glide.arrivalHeight < goalHeight) return no('too-low');
+  if (!glide.ok) return no('terrain');
+  return glide.arrivalHeight < goalHeight + 100 ? care('just') : FINE;
 }
+/** The verdict of a glide by its heights alone: too low, in limits, or with less than 100 m to spare. */
+export const arrivalVerdict = (glide: Glide | null, goalHeight: number): Known =>
+  heightCheck(glide, goalHeight).verdict as Known;
 
-/** The airspace on the path: the first closed zone, or else the first zone of any kind. Notices do not count. */
-export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z[]): Z | null {
-  const isIn = (zone: Z, { z, ground, at }: GlideStep): boolean => {
-    const [low, high] = limitsOver(zone, ground);
-    return z >= low && z <= high && isUnder(zone, at);
-  };
+/** The airspace on the path: the first closed zone, or else the first zone of any kind. A wing that lands meets all zones over the goal. */
+export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z[], isLanding: boolean): Z | null {
+  const end = steps.at(-1);
   const first = (some: readonly Z[]): Z | null => {
     for (const step of steps) {
-      const zone = some.find(item => isIn(item, step));
+      const { at, ground, z } = step;
+      const zone = zoneOver(at, ground, [isLanding && step === end ? ground : z, z], some);
       if (zone) return zone;
     }
     return null;
   };
-  return first(zones.filter(isClosed)) ?? first(zones.filter(isRestrictive));
+  return first(zones.filter(isClosed)) ?? first(zones);
 }
 
-interface GlideInput {
+interface GlideInput<Z extends AirZone> {
   /** Least height at the goal, m above the ground. */
   readonly goalHeight: number;
-  /** Airspace on the path. Undefined while it is still loading. */
-  readonly zone: Pick<AirZone, 'kind'> | null | undefined;
+  readonly zones: readonly Z[];
+  /** False while airspace is still loading. */
+  readonly hasAllZones: boolean;
   /** Wind over the ground at the goal, m/s. Null if it is not known. */
   readonly landingWind: number | null;
-  /** The call of the launch, or of the air at the start. */
+  /** The glide is calculated without wind. */
+  readonly isStill: boolean;
+  /** The call of the launch without its own landing, or of the air at the start. */
   readonly start: Settled;
 }
-export function glideCall(
+/** The verdict of a glide, and the airspace on its path. */
+export function glideCall<Z extends AirZone>(
   glide: Glide | null,
-  { goalHeight, zone, landingWind, start }: GlideInput,
+  { goalHeight, zones, hasAllZones, landingWind, isStill, start }: GlideInput<Z>,
   limits: Limits
-): Settled {
-  const height = { no: no('too-low'), care: care('just'), ok: FINE }[arrivalVerdict(glide, goalHeight)];
+): Settled & { readonly zone: Z | null } {
   /* a wing that arrives higher does not land there */
-  const landing = goalHeight < LANDING.above ? landingCheck(landingWind, limits) : FINE;
-  return settle([start, zoneCheck(zone), height, landing]);
+  const isLanding = goalHeight < LANDING.above;
+  const zone = glide?.ok ? zoneOnWay(glide, zones, isLanding) : null;
+  const parts = [
+    start,
+    zoneCheck(zone ?? (hasAllZones ? null : undefined)),
+    heightCheck(glide, goalHeight),
+    isLanding ? landingCheck(landingWind, limits) : FINE,
+    isStill ? unchecked('still-air') : FINE
+  ];
+  return { ...settle(parts), zone };
 }
