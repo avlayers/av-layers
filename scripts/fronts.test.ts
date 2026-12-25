@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assetsOf, joinFronts } from './fronts.js';
+import { assetsOf, build, joinAndReport, joinFronts } from './fronts.js';
 
 const V1 = {
   'index.html': 'v1 <script src="/assets/index-a1.js">',
@@ -37,11 +37,12 @@ async function put(folder: string, files: Readonly<Record<string, string>>): Pro
 }
 const read = (name: string): Promise<string> => readFile(join(site, name), 'utf8');
 const readAll = (names: readonly string[]): Promise<string[]> => Promise.all(names.map(read));
-const isThere = (name: string): Promise<boolean> =>
-  access(join(site, name)).then(
+const isFile = (file: string): Promise<boolean> =>
+  access(file).then(
     () => true,
     () => false
   );
+const isThere = (name: string): Promise<boolean> => isFile(join(site, name));
 
 const buildWorker = vi.fn(async (_files: ReadonlySet<string>) => {});
 const combine = (front: 'v1' | 'v2', buildWeb: () => Promise<unknown> = async () => {}): Promise<boolean> =>
@@ -64,6 +65,7 @@ it('finds every file that a page can load', async () => {
 describe('v1 in front', () => {
   const { _redirects, ...files } = V1;
   const names = Object.keys(files);
+  const toFront = (missing: string): string => `/${missing} / 302\n/${missing}/ / 302\n`;
 
   it('changes no file of v1 and adds v2', async () => {
     expect(await combine('v1')).toBe(true);
@@ -72,9 +74,9 @@ describe('v1 in front', () => {
     expect(await isThere('assets/w-g7.js')).toBe(true);
     expect(buildWorker).not.toHaveBeenCalled();
   });
-  it('redirects /v1/ to the front page', async () => {
+  it('redirects /v1 to the front page', async () => {
     await combine('v1');
-    expect(await read('_redirects')).toBe(`${_redirects}/v1/ / 302\n`);
+    expect(await read('_redirects')).toBe(`${_redirects}${toFront('v1')}`);
   });
   it('deploys v1 alone when v2 fails, and redirects /v2/', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -89,7 +91,7 @@ describe('v1 in front', () => {
       expect(await combine('v1', build)).toBe(false);
       expect(warn.mock.lastCall![0]).toContain(message);
       expect(await isThere('v2')).toBe(false);
-      expect(await read('_redirects')).toBe(`${_redirects}/v1/ / 302\n/v2/ / 302\n`);
+      expect(await read('_redirects')).toBe(`${_redirects}${toFront('v1')}${toFront('v2')}`);
       expect(await readAll(names)).toEqual(Object.values(files));
     }
   });
@@ -124,6 +126,27 @@ describe('v2 in front', () => {
     await combine('v2');
     await expect(combine('v2')).rejects.toThrow('build it again');
     expect(await read('v1/index.html')).toBe(V1['index.html']);
+  });
+});
+
+describe('the report', () => {
+  it('tells deploy.yml that v2 is missing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const output = join(root, 'output');
+    const joining = { site, web, buildWorker, front: 'v1' } as const;
+    await joinAndReport({ ...joining, buildWeb: async () => {} }, output);
+    expect([log.mock.lastCall, await isFile(output)]).toEqual([['v1 at /, v2 at /v2/'], false]);
+    await put(site, V1);
+    await joinAndReport({ ...joining, buildWeb: () => build(() => ({ status: 1 })) }, output);
+    expect([log.mock.lastCall, await readFile(output, 'utf8')]).toEqual([
+      ['v1 at /, without v2'],
+      'v2_missing=true\n'
+    ]);
+  });
+  it('counts a build that was stopped as failed', async () => {
+    await expect(build(() => ({ status: null }))).rejects.toThrow('The build of v2 failed');
+    await expect(build(() => ({ status: 0 }))).resolves.toBeUndefined();
   });
 });
 

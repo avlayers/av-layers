@@ -3,7 +3,7 @@ import { DAY_MS } from '@av/sky/math';
 import { valueOf } from '@av/feed';
 import { feed } from '../../core/feed.ts';
 import { middle } from '../../core/state.ts';
-import { Line, Sign } from '../parts.tsx';
+import { Line, Sign, Text } from '../parts.tsx';
 import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 
 const Models = () => (
@@ -18,13 +18,13 @@ const Models = () => (
       );
       return <Line key={model} sign={grid} title={name} of={[`${Math.round((end - cycle) / DAY_MS)} days.`]} />;
     })}
-    <p>{ACCURACY.grid}</p>
+    <Text of={ACCURACY.grid} />
   </>
 );
 const Clouds = () => (
   <>
     <h2>Clouds</h2>
-    <p>{ACCURACY.clouds}</p>
+    <Text of={ACCURACY.clouds} />
     {CLOUDY.map(([name, share]) => (
       <div key={name} class="guide-share" style={{ '--share': `${share}%` }}>
         <span>{name}</span>
@@ -32,7 +32,7 @@ const Clouds = () => (
         <b>{share}%</b>
       </div>
     ))}
-    <p class="how">{ACCURACY.against}</p>
+    <Text of={ACCURACY.against} isHow />
   </>
 );
 export const AccuracyPage = () => (
@@ -40,9 +40,9 @@ export const AccuracyPage = () => (
     <Models />
     <Clouds />
     <h2>Cloud base</h2>
-    <p>{ACCURACY.base}</p>
+    <Text of={ACCURACY.base} />
     <h2>Storms</h2>
-    <p>{ACCURACY.storms}</p>
+    <Text of={ACCURACY.storms} />
     <h2>Not in the forecast</h2>
     {NOT_FORECAST.map(([icon, ...entry]) => (
       <Line key={icon} sign={<Sign id={icon} />} of={entry} />

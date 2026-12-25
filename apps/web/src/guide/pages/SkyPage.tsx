@@ -1,4 +1,5 @@
 /** Everything the pictures of the sky can show, each with an example. */
+import { Text } from '../parts.tsx';
 import { WORDS } from '@av/sky';
 import { Example } from '../Example.tsx';
 import { SKY_TOPICS, type SkyTopic } from '../words.ts';
@@ -7,11 +8,11 @@ function TopicCard({ of: [topic, sky, view] }: { readonly of: SkyTopic }) {
   const { name, see, means, how } = WORDS[topic];
   return (
     <Example id={topic} name={name} sky={sky} view={view} topic={topic}>
-      <p>{see}</p>
+      <Text of={see} />
       <p>
         <b>{means}</b>
       </p>
-      <p class="how">{how}</p>
+      <Text of={how} isHow />
     </Example>
   );
 }

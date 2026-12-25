@@ -7,7 +7,7 @@ import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, MAIN_COLOURS } from '../../map/layers.ts';
-import { Art, ColorLine, Line, Sign } from '../parts.tsx';
+import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
 import { LAYER, LIVE, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
 /** The layers with their pictures from the picker. */
@@ -28,9 +28,7 @@ const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
 const Winds = () => (
   <>
     <h2>Wind</h2>
-    <p>
-      {WIND.barbs} 10 knots are {format().wind(10 / KNOTS)} {format().units.wind}.
-    </p>
+    <Text of={`${WIND.barbs} 10 knots are ${format().wind(10 / KNOTS)} ${format().units.wind}.`} />
     <div class="guide-row">
       {SPEEDS.map(speed => (
         <span key={speed}>
@@ -57,7 +55,7 @@ const READINGS = [
 const Stations = () => (
   <>
     <h2>Measured wind</h2>
-    <p>{LIVE.what}</p>
+    <Text of={LIVE.what} />
     <div class="guide-row">
       {READINGS.map(({ fresh, name, over }) => {
         const wind = over ? { speed: 11, gust: 15, from: 270 } : { speed: 6.5, gust: 9.5, from: 270 };
@@ -69,7 +67,7 @@ const Stations = () => (
         );
       })}
     </div>
-    <p class="how">{LIVE.where}</p>
+    <Text of={LIVE.where} isHow />
   </>
 );
 const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
@@ -91,7 +89,7 @@ function Airspace() {
 const Relief = () => (
   <>
     <h2>3D view</h2>
-    <p>{RELIEF.sun}</p>
+    <Text of={RELIEF.sun} />
     {RELIEF.lines.map(([color, text]) => (
       <Line key={color} sign={<ColorLine color={color} />} of={[text]} />
     ))}

@@ -88,6 +88,9 @@
   .button[data-wide] {
     width: 100%;
   }
+  .button[data-wide] + .button[data-wide] {
+    margin-top: var(--wm-space-md);
+  }
   .button:disabled {
     opacity: 0.45;
   }

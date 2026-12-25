@@ -2,6 +2,8 @@
 import { define } from '../core/run.ts';
 import { stopSaving } from '../core/store/index.ts';
 
+/** The caches with the files of the app itself. They stay, so that v1 still opens offline if it is open in another window. */
+const APP_FILES = 'av-shell';
 /** The database of v1 with the saved areas. Firefox 124 and 125 cannot list databases. */
 const KNOWN = ['av-packs'];
 async function databases(): Promise<readonly string[]> {
@@ -15,7 +17,7 @@ async function wipe(): Promise<void> {
   const workers = (await navigator.serviceWorker?.getRegistrations()) ?? [];
   await Promise.all(workers.map(worker => worker.unregister()));
   const names = await caches.keys();
-  await Promise.all(names.map(name => caches.delete(name)));
+  await Promise.all(names.filter(name => !name.startsWith(APP_FILES)).map(name => caches.delete(name)));
   for (const name of await databases()) indexedDB.deleteDatabase(name);
 }
 define({

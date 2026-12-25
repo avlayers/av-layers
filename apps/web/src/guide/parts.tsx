@@ -5,6 +5,15 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import type { Entry } from './words.ts';
 
+/** Keeps a number and its unit on one line. */
+const tied = (text: string): string => text.replace(/(\d) (?=(?:m|km|kt|mph|knots|days|hours)\b)/g, '$1\u00a0');
+interface TextProps {
+  readonly of: string;
+  /** An explanation in small type. */
+  readonly isHow?: boolean;
+}
+export const Text = ({ of, isHow = false }: TextProps) => <p class={isHow ? 'how' : undefined}>{tied(of)}</p>;
+
 interface LineProps {
   readonly sign: ComponentChildren;
   readonly of: Entry;
@@ -16,8 +25,8 @@ export const Line = ({ sign, of: [text, how], title }: LineProps) => (
     <span>{sign}</span>
     <p>
       {title && <b>{title}</b>}
-      {text}
-      {how && <small>{how}</small>}
+      {tied(text)}
+      {how && <small>{tied(how)}</small>}
     </p>
   </div>
 );

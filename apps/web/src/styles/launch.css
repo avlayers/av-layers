@@ -182,6 +182,7 @@
     place-items: center;
   }
   .place dd {
+    font-feature-settings: 'cv05';
     display: flex;
     flex-wrap: wrap;
     align-items: center;

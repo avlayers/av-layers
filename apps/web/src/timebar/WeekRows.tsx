@@ -24,10 +24,10 @@ function DayRow({ day, w }: { readonly day: number; readonly w: number }) {
     />
   );
 }
-export const WeekRows = ({ w = paneWidth() }: { readonly w?: number }) => (
+export const WeekRows = () => (
   <div class="rows">
     {weekDays(dayOf(S.t)).map(day => (
-      <DayRow key={day} day={day} w={w} />
+      <DayRow key={day} day={day} w={paneWidth()} />
     ))}
   </div>
 );

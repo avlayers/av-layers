@@ -411,10 +411,9 @@
     flex-direction: column;
     padding-top: env(safe-area-inset-top);
     background: var(--wm-paper);
+    /* numbers of one width have a wide hyphen, which a text does not need */
+    font-feature-settings: 'cv05';
     animation: page-in var(--wm-motion-move) var(--wm-motion-ease);
-  }
-  .page:focus {
-    outline: none;
   }
   /* `--foot` is the free space at the end of a page */
   .page > [data-scroll] {

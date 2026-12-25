@@ -37,7 +37,10 @@ it.each([
   const reopen = vi.fn();
   const { databases, expected } = own;
   const deleteDatabase = (name: string): void => void deleted.push(name);
-  vi.stubGlobal('caches', { keys: async () => ['av-shell'], delete: async (name: string) => deleted.push(name) });
+  vi.stubGlobal('caches', {
+    keys: async () => ['av-shell-v1', 'av-forecast'],
+    delete: async (name: string) => deleted.push(name)
+  });
   vi.stubGlobal('indexedDB', { deleteDatabase, ...(databases && { databases }) });
   vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
   vi.spyOn(location, 'replace').mockImplementation(reopen);
@@ -49,5 +52,5 @@ it.each([
     expect(reopen).toHaveBeenCalledWith(location.pathname);
   });
   dispatchEvent(new Event('pagehide'));
-  expect([store.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', expected], 1]);
+  expect([store.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-forecast', expected], 1]);
 });

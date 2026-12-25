@@ -69,6 +69,10 @@
     outline-offset: 1px;
   }
   /* inside of boxes that clip their content */
+  /* a page or a list that got the focus so that its keys work */
+  :not(button)[tabindex='-1']:focus-visible {
+    outline: none;
+  }
   :is(.sky, .guide-card > button):focus-visible {
     outline-offset: -3px;
   }

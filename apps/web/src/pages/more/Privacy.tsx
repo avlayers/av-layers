@@ -16,12 +16,13 @@ function Clear() {
   const [isAsked, ask] = useState(false);
   return (
     <>
+      {isAsked && <p>Your launches, limits, routes and saved areas will be gone, in v1 too.</p>}
       <button class="button" data-wide type="button" onClick={() => ask(!isAsked)}>
         <Icon id={isAsked ? 'undo' : 'trash'} />
         {isAsked ? 'Keep data' : 'Delete all data'}
       </button>
       {isAsked && (
-        <Button act="wipe" label="Delete launches, limits, routes and saved areas" tone="strong" wide>
+        <Button act="wipe" label="Delete permanently" tone="strong" wide>
           <Icon id="trash" />
           Delete permanently
         </Button>

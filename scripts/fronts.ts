@@ -51,7 +51,7 @@ function pageForV2(page: string, front: Front): string {
 
 interface Joining {
   /** Builds v2. */
-  readonly buildWeb: () => Promise<unknown>;
+  readonly buildWeb?: () => Promise<unknown>;
   /** Writes the service worker for the pages at `/` and `/launches`. */
   readonly buildWorker?: (files: ReadonlySet<string>) => Promise<void>;
   readonly front?: Front;
@@ -78,11 +78,20 @@ async function writeV2(web: string, site: string, front: Front): Promise<void> {
 }
 /** Sends links to an app that is not in this deploy to `/`. Cloudflare Pages keeps the query, so they open the same view. */
 const redirectToFront = (site: string, missing: Front): Promise<void> =>
-  appendFile(join(site, '_redirects'), `/${missing}/ / 302\n`);
+  appendFile(join(site, '_redirects'), `/${missing} / 302\n/${missing}/ / 302\n`);
+
+/** Longest build of v2, ms. */
+const BUILD_MS = 10 * 60_000;
+const buildV2 = () =>
+  spawnSync('pnpm', ['--filter', '@av/web', 'build'], { cwd: ROOT, stdio: 'inherit', timeout: BUILD_MS });
+/** Fails if the build fails. One that is stopped has no status. @internal */
+export async function build(run: () => { readonly status: number | null } = buildV2): Promise<void> {
+  if (run().status !== 0) throw new Error('The build of v2 failed');
+}
 
 /** Adds v2 to the built site of v1. With v1 in front an error in v2 leaves v2 out, and the result is false. */
 export async function joinFronts({
-  buildWeb,
+  buildWeb = build,
   buildWorker = workerFor(SITE),
   front = FRONT,
   site = SITE,
@@ -119,19 +128,17 @@ const workerFor =
     );
   };
 
+/** Joins the apps and reports the result. deploy.yml reads `output` and opens an issue if v2 is missing. @internal */
+export async function joinAndReport(joining: Joining, output = process.env.GITHUB_OUTPUT): Promise<void> {
+  const { front = FRONT } = joining;
+  const isJoined = await joinFronts(joining);
+  const other = front === 'v1' ? 'v2' : 'v1';
+  console.log(isJoined ? `${front} at /, ${other} at /${other}/` : 'v1 at /, without v2');
+  if (!isJoined && output) await appendFile(output, 'v2_missing=true\n');
+}
 /** `pnpm fronts [v1|v2]`: builds v2 and joins it with the built v1. The default is `FRONT`; `pnpm build:site v2` tests the swap locally. */
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [front = FRONT] = process.argv.slice(2);
   if (front !== 'v1' && front !== 'v2') throw new Error('Usage: pnpm fronts [v1|v2]');
-  const isJoined = await joinFronts({
-    front,
-    buildWeb: async () => {
-      if (spawnSync('pnpm', ['--filter', '@av/web', 'build'], { cwd: ROOT, stdio: 'inherit' }).status)
-        throw new Error('The build of v2 failed');
-    }
-  });
-  const other = front === 'v1' ? 'v2' : 'v1';
-  console.log(isJoined ? `${front} at /, ${other} at /${other}/` : 'v1 at /, without v2');
-  // deploy.yml opens an issue for it.
-  if (!isJoined && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'v2_missing=true\n');
+  await joinAndReport({ front });
 }
