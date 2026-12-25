@@ -5,11 +5,10 @@ import { typeScale } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
-import { FIRST_HOUR, HOURS } from '../core/time.ts';
+import { placeOf } from '../core/time.ts';
 import { flats, hills, hourNumbers, signs, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
-const COUNT = HOURS.length;
 /** In a lower strip the weather is smaller, px. */
 const LOW = 28;
 
@@ -30,7 +29,7 @@ interface StripStyle {
 }
 export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}): string {
   const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5, at } = style;
-  const hour = (w - left - right) / COUNT;
+  const hour = (w - left - right) / bars.length;
   const room = h - top;
   const row: Row = {
     x0: left,
@@ -39,7 +38,7 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
     tall: height => room * mix(0.24, 1, liftIn(height))
   };
   const isSmall = h < LOW || (sky ?? 0) > 1;
-  const mark = left + ((at ?? 0) - FIRST_HOUR + 0.5) * hour;
+  const mark = left + placeOf(at ?? 0) * hour;
   const art =
     (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall)) +
     flats(bars, row) +
@@ -50,7 +49,7 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
 }
 /** A day with the numbers of its hours, for shared pictures. */
 export function numberedStrip(bars: Bars, w: number, h: number, marked?: number): string {
-  const hour = w / COUNT;
+  const hour = w / bars.length;
   const letters = typeScale.xs;
   const row: Row = {
     x0: 0,

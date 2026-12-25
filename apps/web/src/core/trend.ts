@@ -9,7 +9,7 @@ import { runAt } from './forecast.ts';
 import { limitsKey } from './limits.ts';
 import { isSavingData } from './net.ts';
 import { S } from './state.ts';
-import { DAYS, noonOf } from './time.ts';
+import { DAYS, firstHour, lastHour, noonOf } from './time.ts';
 
 /** 1 better, −1 worse, 0 the same or not known. */
 export type Trend = -1 | 0 | 1;
@@ -58,7 +58,16 @@ export function trendOf(what: BarId, day: number): Trend {
   if (!spot || (what === 'main' && S.pane !== 'launch') || day < 0 || day >= DAYS || isSavingData()) return 0;
   const run = runAt(spot, noonOf(day));
   if (!run) return 0;
-  const key = [spot.id, clockNow().date(day), S.model, run.model, run.cycle, limitsKey()].join();
+  const key = [
+    spot.id,
+    clockNow().date(day),
+    S.model,
+    run.model,
+    run.cycle,
+    limitsKey(),
+    firstHour(),
+    lastHour()
+  ].join();
   const known = trends.get(key);
   if (known === undefined && !jobs.some(job => job.key === key)) {
     jobs.push({ key, spot, day });

@@ -2,7 +2,7 @@
 import { loadWithRetry, waitingFeed } from '@av/feed';
 import { start } from './app.ts';
 import { connect, feed } from './core/feed.ts';
-import { firstHour, firstPlace } from './core/first.ts';
+import { firstPlace, startHour } from './core/first.ts';
 import { render } from './core/frames.ts';
 import { readLink } from './core/link/index.ts';
 import { act, isCommand } from './core/run.ts';
@@ -43,7 +43,7 @@ function run(root: HTMLElement): void {
     begin() {
       if (startsAtHome) {
         firstPlace();
-        S.t = firstHour(true);
+        S.t = startHour(true);
       }
       borrowSettings(() => follow(link));
     },

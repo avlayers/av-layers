@@ -30,13 +30,18 @@ export function launchNear([x, y]: Pos): Spot | null {
   return nearest && away(nearest) < TOUCH_PX / S.map.k ? nearest : null;
 }
 
-/** Half the side of the box in which launches are searched, units, and the precision of positions in links, m. */
-const AROUND = 1;
-const SAME_M = 2;
-/** The launch at a position, or null if there is none. A launch a few metres away is another one, with other wind directions. */
-export function launchAt(at: Pos): Reading<Spot | null> {
+/** Half the side of the box in which launches are searched, units: at least 100 m. */
+const AROUND = 2;
+/** The nearest launch within some metres; null if there is none. */
+function launchWithin(metres: number, at: Pos): Reading<Spot | null> {
   const around = feed().launches(squareAround(at, AROUND));
   const away = (spot: Spot): number => distance(spot.at, at);
   const nearest = minBy(valueOf(around) ?? [], away);
-  return nearest && away(nearest) < SAME_M ? ready(nearest) : mapReading(whole(around), () => null);
+  return nearest && away(nearest) < metres ? ready(nearest) : mapReading(whole(around), () => null);
 }
+/** The precision of positions in links, m. A launch a few metres away is another one, with other wind directions. */
+const SAME_M = 2;
+export const launchAt = (at: Pos): Reading<Spot | null> => launchWithin(SAME_M, at);
+/** A turnpoint this close to a launch is that launch, m. */
+const TURNPOINT_M = 80;
+export const launchOfTurnpoint = (at: Pos): Spot | null => valueOf(launchWithin(TURNPOINT_M, at));

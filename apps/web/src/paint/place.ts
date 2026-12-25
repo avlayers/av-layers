@@ -8,7 +8,7 @@ import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, landingAt, weekOf } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
-import { hourOf, HOURS, noonOf } from '../core/time.ts';
+import { dayHours, hourOf, noonOf } from '../core/time.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m, and how fine, m. */
@@ -85,9 +85,9 @@ const days = new Cache<string, Day>(20);
 export function airOfDay(spot: Spot, day: number): Day {
   const midnight = day * 24;
   const hourOn = (t: number): Hour => hourAt(spot, t) ?? missing(spot, t);
-  const make = (): Day => readDay(HOURS.map(hour => hourOn(midnight + hour)));
+  const make = (): Day => readDay(dayHours().map(hour => hourOn(midnight + hour)));
   /* by date, because the number of a day changes at midnight */
-  return days.of(`${spot.id}|${msOf(midnight)}`, make, [valueOf(weekOf(spot))]);
+  return days.of(`${spot.id}|${msOf(midnight)}`, make, [valueOf(weekOf(spot)), dayHours()]);
 }
 
 /** Wind at any height over a place beside the pilot's limits. */

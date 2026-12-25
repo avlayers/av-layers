@@ -7,7 +7,7 @@ import { blankAt } from '@av/ui';
 import { hourAt } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { dayOf, HOURS } from '../core/time.ts';
+import { dayHours, dayOf } from '../core/time.ts';
 import { chart, hourLine, nowOn, rowIcon, type Hours } from '../paint/chart.ts';
 import { airOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -61,7 +61,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
 export function throughTheDay(spot: Spot, w: number): string {
   const midnight = dayOf(S.t) * 24;
   const now = nowOn(w);
-  const lines = linesOf(spot).map(line => ({ line, values: HOURS.map(hour => line.at(midnight + hour)) }));
+  const lines = linesOf(spot).map(line => ({ line, values: dayHours().map(hour => line.at(midnight + hour)) }));
   const row = ({ line, values }: (typeof lines)[number], n: number, hours: Hours): string => {
     const { id, icon, name, min, textOf } = line;
     const top = 3 + n * ROW;

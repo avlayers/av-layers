@@ -13,7 +13,7 @@ import { isStill } from '../core/motion.ts';
 import { act, define, toastError } from '../core/run.ts';
 import { frame, isWide, onResize } from '../core/size.ts';
 import { assign, S } from '../core/state.ts';
-import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
+import { dayOf, hourOf, lastHour } from '../core/time.ts';
 import { blockedBy } from '../map/blocked.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { barHeight, covered, onCover } from '../parts/pane/index.ts';
@@ -160,7 +160,7 @@ function ride(): void {
     share => {
       const t = start + hours * share;
       if (S.t !== start || S.pane !== pane) view?.stopFollowing();
-      else if (hours && dayOf(t) === dayOf(start) && hourOf(t) <= LAST_HOUR) showTime(t);
+      else if (hours && dayOf(t) === dayOf(start) && hourOf(t) <= lastHour()) showTime(t);
     },
     () => showTime(null)
   );

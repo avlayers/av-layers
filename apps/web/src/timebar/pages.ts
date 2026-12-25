@@ -1,6 +1,6 @@
 /** Drawings of the days, cached until their hours change. The open day animates from its old shape to the new one. */
 import { mix } from '@av/sky/math';
-import { barsOf, NO_BAR, NO_BARS, type Bar, type Bars } from '../core/bar.ts';
+import { barsOf, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
 import { dayBars, type BarId } from '../core/bars.ts';
 import { nowT } from '../core/clock.ts';
 import { beat } from '../core/frames.ts';
@@ -30,7 +30,8 @@ const sameBar = (a: Bar, b: Bar): boolean =>
   a.sign === b.sign &&
   a.name === b.name &&
   Math.abs(a.height - b.height) < 0.005;
-const same = (a: Bars, b: Bars): boolean => a === b || a.every((bar, i) => sameBar(bar, b[i]!));
+const same = (a: Bars, b: Bars): boolean =>
+  a === b || (a.length === b.length && a.every((bar, i) => sameBar(bar, b[i]!)));
 
 export class Pages {
   private readonly bar: BarId;
@@ -53,8 +54,8 @@ export class Pages {
       const old = this.pages[i];
       const page = this.pageFor(i, old, tabW);
       if (page === old) continue;
-      if (i === open && old?.day === page.day && !old.isBlank && !page.isBlank && !isStill())
-        this.grow(this.growth ? this.shape(i) : old.bars, page.bars);
+      const isGrowing = i === open && old?.day === page.day && old.bars.length === page.bars.length && !isStill();
+      if (isGrowing && !old.isBlank && !page.isBlank) this.grow(this.growth ? this.shape(i) : old.bars, page.bars);
       this.pages[i] = page;
     }
   }
@@ -81,7 +82,7 @@ export class Pages {
   }
 
   bars(i: number): Bars {
-    return this.pages[i]?.bars ?? NO_BARS;
+    return this.pages[i]?.bars ?? noBars();
   }
   /** The bars of a page, also during an animation. */
   shape(i: number): Bars {

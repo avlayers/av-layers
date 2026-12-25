@@ -1,11 +1,6 @@
 /** Sizes of the time bar, px. */
 import { GLIDE_DOWN, liftIn } from '../core/bar.ts';
-import { FIRST_HOUR, HOURS } from '../core/time.ts';
 import type { Tall } from '../paint/hills.ts';
-
-export const COUNT = HOURS.length;
-/** Middle of an hour, in hours from the left edge of its day. */
-export const placeOf = (hour: number): number => hour - FIRST_HOUR + 0.5;
 
 /** Height of the hours, their ground line, the gap between two days, and the height of a tab. */
 export const HIGH = 44;

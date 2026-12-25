@@ -21,7 +21,7 @@ export function firstPlace(
   S.map.k = scaleOfZoom(home ? ZOOM.home : ZOOM.world);
 }
 /** The current hour; noon on a first visit in the morning; noon of the next day in the evening. */
-export function firstHour(first: boolean): number {
+export function startHour(first: boolean): number {
   const now = nowT();
   const { lat, lon } = middle();
   const noon = noonOf(dayOf(now));

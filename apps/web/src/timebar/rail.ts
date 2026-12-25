@@ -11,12 +11,12 @@ import { beat, nextFrame } from '../core/frames.ts';
 import { animate, isStill, stopAnimation } from '../core/motion.ts';
 import { isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf } from '../core/time.ts';
+import { dayHours, dayOf, DAYS, firstHour, heldToDay, hourAtPlace, hourOf, placeOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';
-import { COUNT, FLOOR, NIGHT, placeOf, tall } from './measures.ts';
+import { FLOOR, NIGHT, tall } from './measures.ts';
 import { Pages } from './pages.ts';
 
 /** Duration of the scroll to another day, more for each day, and of the settling after a drag, ms. */
@@ -84,7 +84,7 @@ export class Rail {
     return (this.w - 8) / DAYS;
   }
   private get hourW(): number {
-    return this.dayW / COUNT;
+    return this.dayW / dayHours().length;
   }
   /** Position of the marker, px from the left edge of the hours. */
   get x(): number {
@@ -160,8 +160,8 @@ export class Rail {
     const way = this.off * step + x;
     const page = clamp(Math.floor(way / step), 0, DAYS - 1);
     const rest = way - page * step;
-    if (rest > this.dayW + NIGHT / 2 && page < DAYS - 1) return [page + 1, FIRST_HOUR];
-    return [page, heldToDay(rest / this.hourW + FIRST_HOUR - 0.5)];
+    if (rest > this.dayW + NIGHT / 2 && page < DAYS - 1) return [page + 1, firstHour()];
+    return [page, heldToDay(hourAtPlace(rest / this.hourW))];
   }
   private read({ x }: Drag): void {
     const [page, hour] = this.timeAt(x);

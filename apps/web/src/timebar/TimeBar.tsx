@@ -11,11 +11,11 @@ import { render } from '../core/frames.ts';
 import { act, named } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
+import { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, placeOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
-import { COUNT, HIGH, NIGHT, placeOf } from './measures.ts';
+import { HIGH, NIGHT } from './measures.ts';
 import { Rail } from './rail.ts';
 
 /** The bar below the pane, and the one on a page over the map. */
@@ -112,7 +112,7 @@ function Days({ rail }: RailProps) {
   const { id, off, mark, tabW } = rail;
   const first = firstBarDay();
   const left = off * tabW;
-  const dot = left + 3.5 + (placeOf(mark) * (tabW - 7)) / COUNT;
+  const dot = left + 3.5 + (placeOf(mark) * (tabW - 7)) / dayHours().length;
   return (
     <div class="days" data-slide={`days:${id}`} role="tablist" aria-label="Day">
       <i class="open" style={{ '--x': `${f(left)}px`, '--w': `${f(tabW)}px` }} />
@@ -140,7 +140,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
         {...asSlider({
           label: 'Hour',
           now: hourOf(S.t),
-          range: [FIRST_HOUR, LAST_HOUR],
+          range: [firstHour(), lastHour()],
           text: openHourText(rail.bar)
         })}
         style={{ '--w': `${f(rail.dayW)}px` }}

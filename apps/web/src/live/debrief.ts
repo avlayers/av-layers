@@ -10,7 +10,7 @@ import { clockNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { dayOf, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
+import { dayHours, dayOf, firstHour, hourOf, lastHour } from '../core/time.ts';
 import { chart, limitLine, rowIcon, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 
@@ -26,7 +26,7 @@ export function readingsOn(station: Station, day: number): readonly TimedReading
     return dayOf(t) === day ? [{ ...one, t }] : [];
   });
 }
-const isByDay = ({ t }: TimedReading): boolean => hourOf(t) >= FIRST_HOUR && hourOf(t) <= LAST_HOUR;
+const isByDay = ({ t }: TimedReading): boolean => hourOf(t) >= firstHour() && hourOf(t) <= lastHour();
 
 /** Height of a station's mast, m. */
 const MAST_M = 15;
@@ -75,7 +75,7 @@ function dotsArt(seen: readonly KnownReading[], { at }: Hours, y: (speed: number
 function arrowsArt(said: readonly ForecastWind[], seen: readonly KnownReading[], { at }: Hours): string {
   const arrow = (hour: number, blow: Wind): string => shapes.arrow(at(hour), HIGH - 13, blow, ARROW);
   const forecast = said.map(({ hour, wind }) => arrow(hour, wind));
-  const measured = HOURS.map(hour => {
+  const measured = dayHours().map(hour => {
     const reading = seen.find(({ t, from }) => from !== null && Math.abs(hourOf(t) - hour) < AT_HOUR);
     return reading ? arrow(hour, { speed: reading.speed, from: reading.from! }) : '';
   });
@@ -86,7 +86,7 @@ export function debriefChart(spot: Spot, w: number, day: number, all: readonly T
   const seen = all.filter(isKnown);
   const said = assessDay(spot, day).flatMap(({ facts }, i): readonly ForecastWind[] => {
     if (!facts?.wind) return [];
-    return [{ hour: HOURS[i]!, wind: facts.wind, gust: facts.gust ?? facts.wind.speed }];
+    return [{ hour: dayHours()[i]!, wind: facts.wind, gust: facts.gust ?? facts.wind.speed }];
   });
   const peaks = [...said, ...seen.map(({ speed, gust }) => ({ gust: gust ?? speed }))].map(({ gust }) => gust);
   const max = Math.max(limit * 1.35, ...peaks) * 1.06;

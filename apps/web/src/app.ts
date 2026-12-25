@@ -3,7 +3,7 @@ import { h, render as renderInto } from 'preact';
 import type { Feed } from '@av/feed';
 import type { Ground } from '@av/map';
 import type { LandName } from '@av/tokens';
-import { firstHour } from './core/first.ts';
+import { startHour } from './core/first.ts';
 import { beat, setDraw } from './core/frames.ts';
 import './core/install.ts';
 import { connect } from './core/feed.ts';
@@ -108,7 +108,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   connect(feed);
   setGround(ground);
   watchSize(root);
-  S.t = firstHour(false);
+  S.t = startHour(false);
   begin?.();
   setDraw(() => drawApp(root));
   onTrend(beat);

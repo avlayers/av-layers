@@ -7,7 +7,7 @@ import { liftStep, typeScale } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
 import { heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { DAYS, FIRST_HOUR, HOURS } from '../../core/time.ts';
+import { dayHours, DAYS, firstHour, lastHour, placeOf as placeInDay } from '../../core/time.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { airOfDay, dayHeld, placeOf, strainAt } from '../place.ts';
 import { GUTTER, timeLine } from '../sheet.ts';
@@ -39,7 +39,7 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
   };
   const frame = frameOf(paper, day, x, { id, detail: 'full' });
   const winds = paintWind(airOfDay(spot, day), placeOf(spot), frame, {
-    hours: WIND_HOURS.filter(isFree),
+    hours: WIND_HOURS.filter(at => at > firstHour() && at < lastHour() && isFree(at)),
     heights: windHeights(paper),
     style: S.map.mark
   });
@@ -47,7 +47,7 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
 }
 /** While a day slides in, only the time line is shown, at its final position. */
 export const slidingMarks = ({ w, h }: Paper, hour: number): string =>
-  timeLine(GUTTER + ((hour - FIRST_HOUR + 0.5) * dayWidth(w)) / HOURS.length, h);
+  timeLine(GUTTER + (placeInDay(hour) * dayWidth(w)) / dayHours().length, h);
 
 const WEEK_BARB = 18;
 function windMark(spot: Spot, x: number, y: number, z: number, blow: Wind): string {
@@ -64,7 +64,7 @@ interface Best {
 /** The highest top of the lift in an hour that can be flown. */
 function bestOf(spot: Spot, day: number): Best | null {
   let best: Best | null = null;
-  for (const hour of HOURS) {
+  for (const hour of dayHours()) {
     const { call, facts } = assess(spot, day * 24 + hour);
     if (!isFlyable(call.verdict) || !facts || facts.top === null) continue;
     const { top, climb } = facts;

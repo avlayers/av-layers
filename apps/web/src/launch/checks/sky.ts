@@ -8,7 +8,7 @@ import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
 import { format, heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { HOURS } from '../../core/time.ts';
+import { dayHours } from '../../core/time.ts';
 import { limitLine } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
@@ -58,7 +58,7 @@ export function cloudRow(day: Day): Row {
       const yAt = (height: number): number => y + high - share(height) * (high - 12);
       const ground = yAt(spot.alt);
       return (
-        assessments.map((assessment, i) => cloudsIn(assessment, hours.at(HOURS[i]!), hours.wide, yAt)).join('') +
+        assessments.map((assessment, i) => cloudsIn(assessment, hours.nth(i), hours.wide, yAt)).join('') +
         unknownHours(day, y + high, assessment => isChecked(assessment, CLOUD)) +
         path('launch-level', `M${GUTTER} ${f(ground)}H${w - EDGE}`) +
         shapes.launchDot(GUTTER, ground, 4.2)
@@ -86,7 +86,7 @@ export function rainRow(day: Day): Row {
   });
   /* a possible storm has a hollow bolt, a forecast one is in the clouds of the row */
   const hour = (assessment: Assessment, i: number, y: number): string => {
-    const x = hours.at(HOURS[i]!);
+    const x = hours.nth(i);
     if (hasStorm(assessment) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
     return wet[i]!.sky || !isChecked(assessment, WET) ? '' : dot(x, y);
   };
@@ -127,10 +127,10 @@ export function climbRow(day: Day): Row {
     draw(y) {
       const ground = y + high;
       const points = climbs.map((climb, i): shapes.Pt => [
-        hours.at(HOURS[i]!),
+        hours.nth(i),
         ground - (climb < WEAKEST ? 0 : clamp(climb / STRONGEST)) * high
       ]);
-      const stops = climbs.map((climb, i): Stop => ['lift', (i + 0.5) / HOURS.length, liftBlend(climb)]);
+      const stops = climbs.map((climb, i): Stop => ['lift', (i + 0.5) / dayHours().length, liftBlend(climb)]);
       const hill = `${shapes.through(points)}V${f(ground)}H${f(points[0]![0])}Z`;
       return (
         gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +

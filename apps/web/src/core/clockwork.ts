@@ -5,7 +5,7 @@ import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
 import { define } from './run.ts';
 import { S } from './state.ts';
-import { dayOf, DAYS, FIRST_HOUR, firstDay, heldToDay, hourOf, LAST_HOUR, wholeHour } from './time.ts';
+import { dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
 /** Time constant of the movement to a new time, ms. */
 const EASE_MS = 62;
@@ -89,13 +89,13 @@ function roll(id: number, before: number): void {
 /** The same time, or the next morning when the day is over; null after the last day. */
 function nextT(t: number): number | null {
   const hour = hourOf(t);
-  if (hour >= FIRST_HOUR - MARGIN && hour <= LAST_HOUR + MARGIN) return t;
+  if (hour >= firstHour() - MARGIN && hour <= lastHour() + MARGIN) return t;
   const day = dayOf(shownT()) + 1;
-  return day < DAYS ? day * 24 + FIRST_HOUR - 0.4 : null;
+  return day < DAYS ? day * 24 + firstHour() - 0.4 : null;
 }
 function startPlay(): void {
   S.play = true;
-  if (S.t >= (DAYS - 1) * 24 + LAST_HOUR) S.t = dayOf(nowT()) * 24 + FIRST_HOUR;
+  if (S.t >= (DAYS - 1) * 24 + lastHour()) S.t = dayOf(nowT()) * 24 + firstHour();
   shown = S.t;
   run++;
   if (typeof requestAnimationFrame === 'function') roll(run, performance.now());

@@ -17,6 +17,8 @@ import { act, define, named, positionIn, toast, toastError } from '../core/run.t
 import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
+import { nameAround } from '../map/near.ts';
+import { launchOfTurnpoint } from '../places/known.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { lineKey, routeNow } from './flight.ts';
@@ -127,7 +129,9 @@ define({
     const { points, name } = S.route;
     if (points.length < 2) return;
     const id = `r${Date.now().toString(36)}`;
-    S.routes = [{ id, name: name || format().distance(lengthOf(points)), points }, ...S.routes];
+    const from = points[0]!;
+    const own = name || launchOfTurnpoint(from)?.name || nameAround(from);
+    S.routes = [{ id, name: own, points }, ...S.routes];
   },
   'route-forget'(id) {
     const route = S.routes.find(one => one.id === id);

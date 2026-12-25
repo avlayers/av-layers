@@ -58,12 +58,13 @@ export function follow(link: Linked): void {
   const { site, route, glide, sent, toDriver } = link;
   followMap(link);
   const place = site ?? glide?.from ?? latLon(route?.points[0] ?? [S.map.x, S.map.y]);
-  const start = route?.start ?? null;
-  const ms = start ?? link.at;
-  if (ms !== null) showMoment({ ms, place, isExact: start !== null });
   if (route) followRoute(route);
   else if (glide) followGlide(glide, link.camera);
   else if (site) followPlace(site, link);
+  /* the hours of a day are those of the place that is open now */
+  const start = route?.start ?? null;
+  const ms = start ?? link.at;
+  if (ms !== null) showMoment({ ms, place, isExact: start !== null });
   if (sent !== null && site) followSender(link, sent);
   if (toDriver) openPage('driver');
 }

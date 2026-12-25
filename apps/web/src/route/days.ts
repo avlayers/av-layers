@@ -4,12 +4,12 @@
  */
 import { LOADING, ready, type Reading } from '@av/feed';
 import { Cache } from '@av/sky/cache';
-import { barFrom, NO_BAR, NO_BARS, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
+import { barFrom, NO_BAR, noBars, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { clockNow } from '../core/clock.ts';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { dayOf, HOURS } from '../core/time.ts';
+import { dayHours, dayOf, firstHour, lastHour } from '../core/time.ts';
 import { awaited, flight, flightKey } from './flight.ts';
 
 function barAt(start: number): Bar {
@@ -21,14 +21,14 @@ function barAt(start: number): Bar {
 }
 
 const days = new Cache<string, Bars>(40);
-/** The last bars of each date, shown until new ones are ready. */
+/** The last bars of each date with the same hours, shown until new ones are ready. */
 const shown = new Map<string, Bars>();
-const dateOf = (day: number): string => clockNow().date(day);
+const dateOf = (day: number): string => [clockNow().date(day), firstHour(), lastHour()].join();
 /** Days to calculate, by key. */
 const waiting = new Map<string, number>();
 const keyOf = (day: number): string => `${flightKey(S.route.points, S.route.speed)}|${day}`;
 function make(day: number): Bars {
-  const bars = HOURS.map(hour => barAt(day * 24 + hour));
+  const bars = dayHours().map(hour => barAt(day * 24 + hour));
   shown.set(dateOf(day), bars);
   return days.put(keyOf(day), bars);
 }
@@ -63,7 +63,7 @@ function barsOn(day: number): Reading<Bars> {
     waiting.set(key, day);
     workIn(PAUSE_MS);
   }
-  return ready(shown.get(dateOf(day)) ?? NO_BARS);
+  return ready(shown.get(dateOf(day)) ?? noBars());
 }
 provideBars('route', barsOn, () => S.route.points.length > 1);
 /** For a new line, whose hours have nothing to do with the last ones. */

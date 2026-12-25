@@ -6,19 +6,21 @@ import { f } from '@av/sky/math';
 import { circle, rect } from '@av/sky/svg';
 import { hourAt, landingWind } from '../../core/forecast.ts';
 import { limitsNow } from '../../core/limits.ts';
-import { DAYS, FIRST_HOUR, HOURS, LAST_HOUR, noonOf } from '../../core/time.ts';
+import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { dayWidth, type Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
 
-/** First and last edge of a day, h. */
-const FROM = FIRST_HOUR - 0.5;
-const TO = LAST_HOUR + 0.5;
-export const edgesOf = (x: (hour: number) => number): readonly [left: number, right: number] => [x(FROM), x(TO)];
+/** The edges of a day, h. */
+const edges = () => ({ from: firstHour() - 0.5, to: lastHour() + 0.5 });
+export function edgesOf(x: (hour: number) => number): readonly [left: number, right: number] {
+  const { from, to } = edges();
+  return [x(from), x(to)];
+}
 
 /** Wind on the landing field for each hour, m/s; null without a landing. */
 function valleyOf(spot: Spot, day: number): readonly (number | null)[] | null {
-  const winds = HOURS.map(hour => landingWind(spot, day * 24 + hour));
+  const winds = dayHours().map(hour => landingWind(spot, day * 24 + hour));
   return winds[0] === undefined ? null : winds.map(wind => wind?.speed ?? null);
 }
 export function frameOf(
@@ -29,7 +31,7 @@ export function frameOf(
 ): Frame {
   const { lo, hi } = scale;
   const valley = valleyOf(spot, day);
-  const base = { id, detail, x, y, from: FROM, to: TO, lo, hi, floor: y(lo), strain: strainAt(spot) };
+  const base = { id, detail, x, y, ...edges(), lo, hi, floor: y(lo), strain: strainAt(spot) };
   return valley ? { ...base, valley } : base;
 }
 

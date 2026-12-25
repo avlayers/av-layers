@@ -4,7 +4,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { ready } from '@av/feed';
 import { dayVerdictText, NO_BAR, type Bar, type Bars } from '../src/core/bar.ts';
 import { provideBars } from '../src/core/bars.ts';
-import { HOURS } from '../src/core/time.ts';
+import { dayHours } from '../src/core/time.ts';
 import { Rail } from '../src/timebar/rail.ts';
 import { openPhone, quietly } from './phone.ts';
 
@@ -18,7 +18,7 @@ beforeEach(async () => {
   rail = new Rail('main');
 });
 const dayOf = (bar: (hour: number) => Partial<Bar>): Bars =>
-  HOURS.map(hour => ({ ...NO_BAR, verdict: 'ok', name: '', ...bar(hour) }));
+  dayHours().map(hour => ({ ...NO_BAR, verdict: 'ok', name: '', ...bar(hour) }));
 /** Shows a day and returns its bubble: the words, and whether its mark is unsure. */
 function bubble(hours: Bars): readonly [words: string, isSoft: boolean] {
   bars = hours;

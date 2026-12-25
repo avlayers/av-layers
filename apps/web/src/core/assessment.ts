@@ -25,7 +25,7 @@ import { chosen, dataVersion, feed } from './feed.ts';
 import { hourAt, hourAtMs, landingWindAtMs, weekOf } from './forecast.ts';
 import { limitsKey, limitsNow } from './limits.ts';
 import { S } from './state.ts';
-import { dayOf, HOURS } from './time.ts';
+import { dayHours, dayOf } from './time.ts';
 import { launchHour } from './view.ts';
 
 export interface Assessment {
@@ -82,7 +82,7 @@ export function assessAll(
   });
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>
-  HOURS.map(hour => assess(spot, day * 24 + hour, choice));
+  dayHours().map(hour => assess(spot, day * 24 + hour, choice));
 /** The call for a pilot in the air, `z` m above the sea. */
 export function airCallAt(at: Pos, z: number, t: number): Settled {
   const place = latLon(at);
@@ -95,6 +95,6 @@ export function stillLoading(spot: Spot, wholeDay: boolean): Reading<Week> | nul
   const week = weekOf(spot);
   if (week.state !== 'ready') return week;
   const midnight = dayOf(S.t) * 24;
-  const hours = wholeDay ? HOURS.map(hour => midnight + hour) : [S.t];
+  const hours = wholeDay ? dayHours().map(hour => midnight + hour) : [S.t];
   return hours.some(t => hourAt(spot, t) === undefined) ? LOADING : null;
 }

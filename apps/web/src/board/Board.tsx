@@ -1,6 +1,6 @@
 /** The list of launches, saved ones or those on the map, best first. By day, or by week. */
 import { Fab, Icon } from '@av/ui';
-import { SOON_BARS } from '../core/bar.ts';
+import { soonBars } from '../core/bar.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -51,7 +51,7 @@ function Board({ w }: { readonly w: number }) {
   const day = dayOf(S.t);
   const { list, isLoaded } = useLoadedRows(ROW_H);
   const shown = rows(isMine, isLoaded);
-  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one, isMine) : SOON_BARS);
+  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one, isMine) : soonBars());
   return (
     <>
       <Names isMine={isMine} />

@@ -6,7 +6,6 @@ import { rect } from '@av/sky/svg';
 import { landingAt, landingWind } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { HOURS } from '../../core/time.ts';
 import { barsRow } from './bars.ts';
 import { blankRow, dot, hourBoxes, PASSED, signOf, UNKNOWN, type Day, type Row, type Value } from './row.ts';
 
@@ -73,7 +72,7 @@ export function aboveRow(day: Day): Row {
   const { spot, assessments, here, hours } = day;
   const high = 22;
   const open = (i: number, y: number): string => {
-    const x = hours.at(HOURS[i]!);
+    const x = hours.nth(i);
     const verdict = checkOf(assessments[i]!.call, ABOVE)?.verdict;
     if (isWarning(verdict)) return '';
     if (verdict !== 'unknown') return dot(x, y);

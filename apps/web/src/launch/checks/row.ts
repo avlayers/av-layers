@@ -4,7 +4,6 @@ import { circle, rect } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
-import { HOURS } from '../../core/time.ts';
 import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -57,7 +56,7 @@ export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: nu
   const { assessments, hours } = day;
   const boxes = assessments.map((_, i) => {
     const verdict = verdictAt(day, i, ids);
-    const left = hours.at(HOURS[i]!) - hours.wide / 2 + 1;
+    const left = hours.nth(i) - hours.wide / 2 + 1;
     const box = { x: left, y: y + 1, width: hours.wide - 2, height: high - 2, round: 4 };
     return verdict ? rect('hour-box', box, { verdict }) : '';
   });
@@ -73,7 +72,7 @@ export const unknownHours = (
 ): string =>
   assessments
     .map((assessment, i) => {
-      const left = hours.at(HOURS[i]!) - hours.wide / 2;
+      const left = hours.nth(i) - hours.wide / 2;
       return assessment.call.waiting || isKnown(assessment, i) ? '' : dots(left, left + hours.wide, foot - 3);
     })
     .join('');

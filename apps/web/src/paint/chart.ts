@@ -7,24 +7,25 @@ import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { barHour, dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
+import { barHour, dayHours, dayOf, hourAtPlace, hourIndex, hourOf, placeOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { runsOf, type Run } from './runs.ts';
 import { EDGE, GUTTER } from './sheet.ts';
 
-/** Where the hours are on a chart `w` px wide: the width of one, and the middle of one. */
+/** Where the hours are on a chart `w` px wide: the width of one, the middle of one, and the middle of the one with an index. */
 export interface Hours {
   readonly wide: number;
   at(hour: number): number;
+  nth(i: number): number;
 }
 export function hoursOn(w: number): Hours {
-  const wide = (w - GUTTER - EDGE) / HOURS.length;
-  return { wide, at: hour => GUTTER + (hour - FIRST_HOUR + 0.5) * wide };
+  const wide = (w - GUTTER - EDGE) / dayHours().length;
+  return { wide, at: hour => GUTTER + placeOf(hour) * wide, nth: i => GUTTER + (i + 0.5) * wide };
 }
 /** The hour at the time line: its index, its position, and the side with room for values. */
 export function nowOn(w: number): { readonly i: number; readonly x: number; readonly side: 1 | -1 } {
-  const i = HOURS.indexOf(barHour(S.t));
-  return { i, x: hoursOn(w).at(HOURS[i]!), side: i > 7 ? -1 : 1 };
+  const i = hourIndex(S.t);
+  return { i, x: hoursOn(w).nth(i), side: i > (dayHours().length - 1) / 2 ? -1 : 1 };
 }
 
 /** The failed verdict of some checks, for the colour of a row. */
@@ -74,7 +75,7 @@ export function hourScale(w: number): string {
     return chip + words('hour-number', x, 18.5, String(hour), { size: 'sm', anchor: 'middle', now: isNow });
   };
   const sheet = { width: w, height: 27, label: 'Hours' };
-  return drawing('chart', sheet, HOURS.map(number).join(''), { slide: `chart:${w}` });
+  return drawing('chart', sheet, dayHours().map(number).join(''), { slide: `chart:${w}` });
 }
 
 /* ---- lines ---- */
@@ -83,8 +84,8 @@ type KnownHours = Run<number | null>;
 /** Neighbouring hours with a value. */
 const knownIn = (values: Values): readonly KnownHours[] =>
   runsOf(values, value => value === null).filter(({ first }) => first !== null);
-const pointsOf = ({ from, to }: KnownHours, values: Values, { at }: Hours, y: (value: number) => number) =>
-  values.slice(from, to + 1).map((value, i): shapes.Pt => [at(HOURS[from + i]!), y(value!)]);
+const pointsOf = ({ from, to }: KnownHours, values: Values, { nth }: Hours, y: (value: number) => number) =>
+  values.slice(from, to + 1).map((value, i): shapes.Pt => [nth(from + i), y(value!)]);
 /** A line through one value per hour. It has gaps where hours are missing. */
 export const hourLine = (values: Values, hours: Hours, y: (value: number) => number): string =>
   knownIn(values)
@@ -127,7 +128,7 @@ export function pill(x: number, y: number, side: 1 | -1, text: string, style: Pi
 
 /* ---- scrubbing on a chart ---- */
 /** The day and hour at a position on a chart, 0 to 1. */
-export const hourUnder = (x: number, w: number): number => FIRST_HOUR + (x * w - GUTTER) / hoursOn(w).wide - 0.5;
+export const hourUnder = (x: number, w: number): number => hourAtPlace((x * w - GUTTER) / hoursOn(w).wide);
 const pick = ({ x, arg }: Touch): void => scrubTo(dayOf(S.t), hourUnder(x, Number(arg)));
 slider('chart', {
   sideways: true,

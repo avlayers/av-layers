@@ -10,7 +10,7 @@ import { render } from '../src/core/frames.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { beforeDraw } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
-import { HOURS } from '../src/core/time.ts';
+import { firstHour, lastHour } from '../src/core/time.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { airOf, airOfDay } from '../src/paint/place.ts';
@@ -208,13 +208,13 @@ describe('an app that stays open', () => {
     expect([S.t, dayLabel(0).long, dayLabel(0).number]).toEqual([NOON, 'Friday', 14]);
   });
   it('draws the weather of the new day', async () => {
-    const firstHour = (): number => airOfDay(S.site!, 0).airs[0]!.hour.at;
+    const start = (): number => airOfDay(S.site!, 0).airs[0]!.hour.at;
     const before = async (): Promise<void> => {
       await phone.walk(['open:elfer', 'page:sky']);
-      expect(firstHour()).toBe(msOf(HOURS[0]!));
+      expect(start()).toBe(msOf(firstHour()));
     };
     await run(NIGHT, NIGHT + HOUR, 24 + NOON, before);
-    expect(firstHour()).toBe(msOf(HOURS[0]!));
+    expect(start()).toBe(msOf(firstHour()));
   });
   it('changes to today when the shown day is over', async () => {
     await run(NIGHT, NIGHT + 11 * HOUR, 18);
@@ -259,13 +259,15 @@ describe('a link to a place in another time zone', () => {
   const NOW = Date.UTC(2026, 7, 13, 15);
   const inZone = (zone: string, now = NOW): void => change({ clock: () => clockAt(zone, now) });
   const LINK = '?site=40.45740,-111.89670&t=2026-08-13T20:00Z';
-  /** Opens a link to 14:00 in Utah in Vienna, before the time zones have loaded. */
+  /** Opens a link to 14:00 in Utah in Vienna, where it is 22:00, before the time zones have loaded. */
   const open = async (): Promise<void> => {
     await phone.walk([]);
     inZone('Europe/Vienna');
     follow(readLink(LINK));
+    expect(S.t).toBe(22);
+    /* the map of the sample does not reach Utah, and its days are shorter */
     await phone.settle();
-    expect(S.t).toBe(20);
+    expect(S.t).toBe(21);
   };
   it('shows its day although that is over here', async () => {
     /* half past midnight in Vienna, and 16:30 of the day before in Utah */
@@ -301,10 +303,13 @@ describe('a link to a place in another time zone', () => {
 });
 
 describe('the next hour of the map', () => {
-  /** The hours that the map requests at noon. */
+  /** The hours that the map requests at noon, after an earlier one. */
   const requested = async (launchHours: Feed['launchHours'] = feed.launchHours.bind(feed)): Promise<Set<number>> => {
     const hours = new Set<number>();
     await phone.walk([]);
+    S.t = NOON - 1;
+    await phone.settle();
+    S.t = NOON;
     change({
       launchHours(view, ms, choice) {
         hours.add(clockNow().t(ms));
@@ -317,8 +322,11 @@ describe('the next hour of the map', () => {
   afterEach(() => {
     Reflect.deleteProperty(navigator, 'connection');
   });
-  it('is the last one of the day before, or the first one of the day after', () => {
-    expect([nextHour(13, 1), nextHour(20, 1), nextHour(30, -1), nextHour(10.25, 1)]).toEqual([14, 30, 20, 11]);
+  it('is the last one of the day before, or the first one of the day after', async () => {
+    await phone.walk([]);
+    const [first, last] = [firstHour(), lastHour()];
+    expect([nextHour(13, 1), nextHour(10.25, 1)]).toEqual([14, 11]);
+    expect([nextHour(last, 1), nextHour(24 + first, -1)]).toEqual([24 + first, last]);
   });
   it('is requested once the current one is complete', async () => {
     expect(await requested()).toEqual(new Set([NOON, NOON + 1]));

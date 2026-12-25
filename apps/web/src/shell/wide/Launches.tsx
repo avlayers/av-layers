@@ -4,7 +4,7 @@ import { Icon } from '@av/ui';
 import { barsFor } from '../../board/rows.ts';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
 import { assessAll } from '../../core/assessment.ts';
-import { barsOf, SOON_BARS, type Bars } from '../../core/bar.ts';
+import { barsOf, soonBars, type Bars } from '../../core/bar.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
@@ -82,7 +82,7 @@ export function Launches() {
         <MapWeek day={day} />
         {launches.map((spot, i) => {
           const isOpen = spot.id === site?.id && pane !== 'route';
-          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isMine(spot)) : SOON_BARS);
+          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isMine(spot)) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>
               <WeekRow spot={spot} assessment={assessments[i]!} w={WEEK_W} open={day} bars={bars} />

@@ -3,7 +3,6 @@ import { lackOf, type Airspace } from '@av/feed';
 import { checkOf, limitsOver, REASONS } from '@av/pilot';
 import { group, rect, words } from '@av/sky/svg';
 import { airspaceAt, zonesOver } from '../../core/airspace.ts';
-import { HOURS } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { blankRow, dot, hourBoxes, PASSED, signOf, verdictAt, type Day, type Row } from './row.ts';
@@ -36,7 +35,7 @@ export function lightRow(day: Day): Row | null {
   const { assessments, here, hours } = day;
   const isDark = assessments.map((_, i) => verdictAt(day, i, ['light']) !== null);
   if (!isDark.includes(true)) return null;
-  const dots = (y: number): string => isDark.map((dark, i) => (dark ? '' : dot(hours.at(HOURS[i]!), y))).join('');
+  const dots = (y: number): string => isDark.map((dark, i) => (dark ? '' : dot(hours.nth(i), y))).join('');
   const reason = checkOf(here.call, ['light'])?.reason;
   return {
     high: HIGH,

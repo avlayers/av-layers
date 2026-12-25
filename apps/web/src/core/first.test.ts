@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { clockAt, type Feed } from '@av/feed';
 import { latLon } from '@av/pilot';
 import { connect } from './feed.ts';
-import { firstHour, firstPlace } from './first.ts';
+import { firstPlace, startHour } from './first.ts';
 import { middle, reset, S } from './state.ts';
 
 beforeEach(() => {
@@ -12,7 +12,7 @@ beforeEach(() => {
 const at = (utc: string, first = false): number => {
   firstPlace('Europe/Vienna');
   connect({ subscribe: () => () => {}, clock: () => clockAt('Europe/Vienna', Date.parse(utc)) } as unknown as Feed);
-  return firstHour(first);
+  return startHour(first);
 };
 
 it('starts at the home region of the time zone, or at its longitude', () => {
@@ -26,7 +26,7 @@ it('starts at the home region of the time zone, or at its longitude', () => {
   expect([latLon([S.map.x, S.map.y]).lon, S.map.k < 0.02]).toEqual([expect.closeTo(45, 6), true]);
 });
 it('starts at the current hour', () => {
-  expect([at('2026-08-13T08:20Z'), at('2026-08-13T15:59Z'), at('2026-08-13T01:00Z')]).toEqual([10, 17, 6]);
+  expect([at('2026-08-13T08:20Z'), at('2026-08-13T15:59Z'), at('2026-08-13T01:00Z')]).toEqual([10, 17, 5]);
 });
 it('starts tomorrow after dark', () => {
   expect([at('2026-08-13T19:00Z'), at('2026-12-24T15:40Z'), at('2026-12-24T14:20Z')]).toEqual([37, 37, 15]);

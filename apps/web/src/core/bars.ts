@@ -11,7 +11,7 @@ import { weekOf } from './forecast.ts';
 import { regionBars } from './region.ts';
 import { isWide } from './size.ts';
 import { middle, S, type Pane } from './state.ts';
-import { barHour, dayOf, HOURS } from './time.ts';
+import { dayOf, hourIndex } from './time.ts';
 import { isMapMoving, viewBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
@@ -76,7 +76,7 @@ export function forecastPlace(): LatLon | null {
 }
 
 /** The bar of the open hour, from those of its day. */
-export const openBar = (bars: Bars): Bar => bars[HOURS.indexOf(barHour(S.t))] ?? NO_BAR;
+export const openBar = (bars: Bars): Bar => bars[hourIndex(S.t)] ?? NO_BAR;
 /** The open hour in words, for the sliders of the time. */
 export function openHourText(bar: Bar): string {
   const { long, number } = dayLabel(dayOf(S.t));

@@ -12,7 +12,7 @@ import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { dayOf, HOURS, noonOf } from '../core/time.ts';
+import { dayHours, dayOf, noonOf } from '../core/time.ts';
 import { chart, hourBand, hourLine, limitLine, nowOn, pill, pillWidth, rowIcon, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
@@ -64,11 +64,11 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
     const share = isStormy(facts?.storm) ? 0 : smoothstep(0.2, 0.5, facts?.climb ?? 0);
     return mix(lo, facts?.top ?? lo, share);
   };
-  const lineOf = (assessments: readonly Assessment[], { at }: Hours): string =>
+  const lineOf = (assessments: readonly Assessment[], { nth }: Hours): string =>
     assessments.reduce((d, assessment, i) => {
-      const [x, now] = [at(HOURS[i]!), f(y(topOf(assessment)))];
+      const [x, now] = [nth(i), f(y(topOf(assessment)))];
       if (i === 0) return `M${f(x)} ${now}`;
-      const from = at(HOURS[i - 1]!);
+      const from = nth(i - 1);
       const middle = f((from + x) / 2);
       return `${d}C${middle} ${f(y(topOf(assessments[i - 1]!)))} ${middle} ${now} ${f(x)} ${now}`;
     }, '');
@@ -79,7 +79,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
   const width = w - GUTTER - EDGE;
   const draw = (hours: Hours): string => {
     const lines = told.map(({ assessments }) => lineOf(assessments, hours));
-    const first = f(hours.at(HOURS[0]!));
+    const first = f(hours.nth(0));
     return (
       rect('chart-sky', { x: GUTTER, width, height: LIFT_H }) +
       rowIcon('top', 0, LIFT_H, 'Top of lift in each forecast') +
@@ -106,7 +106,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
   const label = hasGusts ? 'Gusts in each forecast' : 'Wind at launch in each forecast, without gusts';
   const speeds = told.map(({ assessments }) => assessments.map(speedOf));
   const edge = (pick: (...values: number[]) => number) =>
-    HOURS.map((_, i) => {
+    dayHours().map((_, i) => {
       const known = speeds.map(ofModel => ofModel[i]!).filter(speed => speed !== null);
       return known.length ? pick(...known) : null;
     });

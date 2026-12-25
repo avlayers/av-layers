@@ -8,7 +8,7 @@ import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { msOf } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
 import { limitsKey } from './limits.ts';
-import { HOURS } from './time.ts';
+import { dayHours } from './time.ts';
 import { viewBox } from './view.ts';
 
 interface LaunchBar {
@@ -67,7 +67,7 @@ export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars
       const { call, facts } = assessHour(spot, week.at(msOf(day * 24 + hour)));
       return { bar: barOf(call, facts, spot.alt), reason: call.reason };
     };
-    const make = (): Bars => HOURS.map(hour => regionBar(weeks.map(one => launchBar(one, hour))));
+    const make = (): Bars => dayHours().map(hour => regionBar(weeks.map(one => launchBar(one, hour))));
     return days.of(day, make, [weeks, limitsKey(), dataVersion()]);
   });
 }

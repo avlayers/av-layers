@@ -7,7 +7,7 @@ import { barFrom, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { hourAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { HOURS } from '../core/time.ts';
+import { dayHours } from '../core/time.ts';
 import { cutNow, zoneIn, type Cut } from './cut.ts';
 
 const hourHere = (t: number): Hour | null => (S.zone && hourAt(latLon(S.zone.at), t)) ?? null;
@@ -38,6 +38,6 @@ function barAt(cut: Cut, t: number): Bar {
   return barFrom(callAt(cut, t), tallFor((liftAt(t)?.top ?? ground) - ground), skyIn(hourHere(t)));
 }
 function barsOn(day: number): Reading<Bars> {
-  return mapReading(cutNow(), cut => HOURS.map(hour => barAt(cut, day * 24 + hour)));
+  return mapReading(cutNow(), cut => dayHours().map(hour => barAt(cut, day * 24 + hour)));
 }
 provideBars('zone', barsOn);

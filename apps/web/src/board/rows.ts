@@ -4,7 +4,7 @@ import { viewBounds } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { assessAll, type Assessment } from '../core/assessment.ts';
-import { SOON_BARS, type Bars } from '../core/bar.ts';
+import { soonBars, type Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { weekOf } from '../core/forecast.ts';
@@ -52,7 +52,7 @@ export function rows(isMine: boolean, isLoaded: (row: number) => boolean): reado
 export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {
   if (isMine) return weekOf(spot).state === 'blank' ? null : localBars(spot, day);
   const weeks = feed().launchWeeks(mapBox(), chosen());
-  if (weeks.state === 'loading') return SOON_BARS;
+  if (weeks.state === 'loading') return soonBars();
   const isKnown = valueOf(weeks)?.some(one => one.spot.id === spot.id);
   return isKnown ? localBars(spot, day) : null;
 }

@@ -1,7 +1,7 @@
 /** Wind as bars beside a limit. Gusts are the lighter upper part. */
 import { rect } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
-import { HOURS } from '../../core/time.ts';
+import { dayHours } from '../../core/time.ts';
 import { limitLine } from '../../paint/chart.ts';
 import { unknownHours, verdictAt, type Day, type Row, type Value } from './row.ts';
 
@@ -19,7 +19,7 @@ interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'ids' | 'name' | 'legend
 export function barsRow(day: Day, { limit, windOf, textOf, ...row }: BarsStyle): Row {
   const { assessments, here, w, hours } = day;
   const { high, ids } = row;
-  const winds = assessments.map((assessment, i) => windOf(assessment, HOURS[i]!));
+  const winds = assessments.map((assessment, i) => windOf(assessment, dayHours()[i]!));
   const max = Math.max(limit * 1.45, ...winds.map(wind => wind?.gust ?? 0));
   const tall = (speed: number): number => (speed / max) * (high - 3);
   const width = hours.wide - 4;
@@ -33,7 +33,7 @@ export function barsRow(day: Day, { limit, windOf, textOf, ...row }: BarsStyle):
         const verdict = verdictAt(day, i, ids);
         const bar = (name: string, speed: number): string => {
           const box = {
-            x: hours.at(HOURS[i]!) - width / 2,
+            x: hours.nth(i) - width / 2,
             y: foot - tall(speed),
             width,
             height: tall(speed),

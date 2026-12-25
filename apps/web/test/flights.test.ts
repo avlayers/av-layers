@@ -12,7 +12,7 @@ import { clockNow, msOf } from '../src/core/clock.ts';
 import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { dayOf, hourOf, HOURS } from '../src/core/time.ts';
+import { dayHours, dayOf, hourIndex } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { flight, reliefOf, routeNow } from '../src/route/flight.ts';
@@ -38,7 +38,7 @@ const weather = (change: Weather): void => connect(withHours(feed, hour => hour 
 const STORM = { storm: 3, rain: 8 } as const;
 
 const bars = (): readonly Bar[] => valueOf(dayBars('main', dayOf(S.t)))!;
-const barNow = (): Bar => bars()[HOURS.indexOf(hourOf(S.t))]!;
+const barNow = (): Bar => bars()[hourIndex(S.t)]!;
 const isGreen = ({ verdict }: Bar): boolean => verdict === 'ok';
 /** The verdict in the head of the pane, in words. */
 const said = (): string => root.querySelector('.head [aria-label]')!.getAttribute('aria-label')!;
@@ -263,7 +263,7 @@ describe('a route', () => {
       return root.querySelectorAll('.chart .warning').length;
     };
     /* the wind at 10 m stays at 3 km/h */
-    expect([await warnings(3), await warnings(30)]).toEqual([0, HOURS.length]);
+    expect([await warnings(3), await warnings(30)]).toEqual([0, dayHours().length]);
   });
   it('has the weather and the light of the minute it is flown', async () => {
     /* rain from 13:00 to 14:00, the value of 14:00 */

@@ -22,7 +22,7 @@ function WindOptions() {
   const barbs = 'Barbs: half a feather is 5 knots, a full one 10';
   return (
     <>
-      <Option id="flow" isOn={flow} label="Moving lines" icon="flow" text="Flow" />
+      <Option id="flow" isOn={flow} label="Flow: moving lines" icon="flow" text="Flow" />
       <Option id="barb" isOn={marks && mark === 'barb'} label={barbs} icon="barb" text="Barbs" />
       <Option id="arrow" isOn={marks && mark === 'arrow'} label="Arrows" icon="arrow" />
     </>

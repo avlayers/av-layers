@@ -2,7 +2,7 @@
 /** Lists load only the forecasts of the rows in view. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ready, unserved, type Feed, type Found } from '@av/feed';
-import { xy, type Spot } from '@av/pilot';
+import { xy, type Pos, type Spot } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -107,6 +107,17 @@ it('checks saved routes from map data when their rows are in view', async () => 
   await scrollTo(root.querySelector<HTMLElement>('.rows')!, 1080);
   expect(marks(waiting)).toBe(0);
   expect(along).not.toHaveBeenCalled();
+});
+it('names a saved route after the launch or the place it starts at', async () => {
+  await phone.walk([]);
+  const { at } = elfer;
+  const line = (from: Pos): string => `route-set:${from.join()};${at[0] + 90},${at[1] + 90}`;
+  await phone.go(line(at), 'route-keep');
+  await phone.go(line([at[0] + 40, at[1] - 30]), 'route-keep');
+  const [other, own] = S.routes;
+  expect(own!.name).toBe('Elfer');
+  expect(other!.name).toMatch(/^[A-Z]/);
+  expect(other!.name).not.toBe('Elfer');
 });
 it('assesses only nearby search results', async () => {
   await phone.walk([]);

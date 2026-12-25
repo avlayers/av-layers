@@ -9,7 +9,7 @@ import { fullHour } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
+import { dayHours, dayOf, hourOf } from '../core/time.ts';
 import { chart, type Hours } from '../paint/chart.ts';
 import { dots } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
@@ -41,7 +41,7 @@ function hoursAlong({ stretches }: Flight): readonly Hour[] {
   const end = points.at(-1)!;
   const ground = valueOf(reliefOf(points))?.at(...end) ?? null;
   const midnight = dayOf(S.t) * 24;
-  return HOURS.map(hour => {
+  return dayHours().map(hour => {
     const at = (place: Pos) => air?.at(place, fullHour(midnight + hour)) ?? null;
     const airs = stretches.map(({ middle }) => at(middle));
     const last = at(end);
@@ -54,9 +54,9 @@ function hoursAlong({ stretches }: Flight): readonly Hour[] {
   });
 }
 /** Behind the lines: hours with storms, hours with too much wind to land, and hours without a forecast. */
-function behind(hours: readonly Hour[], { wide, at }: Hours): string {
+function behind(hours: readonly Hour[], { wide, nth }: Hours): string {
   const columns = hours.map(({ bar, isUnknown, isWindy }, i) => {
-    const left = at(HOURS[i]!) - wide / 2;
+    const left = nth(i) - wide / 2;
     const under = isUnknown ? dots(left, left + wide, HIGH - 3) : '';
     if (bar.sky !== 3 && !isWindy) return under;
     const verdict = bar.sky === 3 ? 'no' : 'care';
@@ -64,8 +64,8 @@ function behind(hours: readonly Hour[], { wide, at }: Hours): string {
   });
   const bars = hours.map(({ bar }) => bar);
   const windy = hours.findIndex(({ bar, isWindy }) => isWindy && bar.sky < 2);
-  const flag = windy < 0 ? '' : shapes.flag(at(HOURS[windy]!) - 5, 24, { verdict: 'care' });
-  return columns.join('') + weather(bars, at(FIRST_HOUR) - wide / 2, wide, 0, HIGH) + flag;
+  const flag = windy < 0 ? '' : shapes.flag(nth(windy) - 5, 24, { verdict: 'care' });
+  return columns.join('') + weather(bars, nth(0) - wide / 2, wide, 0, HIGH) + flag;
 }
 
 const clock = (t: number): string => format().clock(hourOf(t));

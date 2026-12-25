@@ -1,35 +1,21 @@
 /** Export of a route: a QR code and a link for XCTrack, task files, and coordinates to copy. */
 import { encode } from 'uqr';
 import { valueOf } from '@av/feed';
-import {
-  boxOf,
-  distance,
-  latLon,
-  TASK_FORMATS,
-  taskFile,
-  waypoints,
-  xctrackCode,
-  xctrackLink,
-  type Waypoint
-} from '@av/pilot';
+import { latLon, TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from '@av/pilot';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
-import { feed } from '../core/feed.ts';
 import { saveFile } from '../core/files.ts';
 import { act, define, named, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
+import { launchOfTurnpoint } from '../places/known.ts';
 import { reliefOf } from './flight.ts';
 
-/** A turnpoint this close to a launch has its name, m. Launches are searched this far around the line, world units. */
-const SAME_M = 80;
-const MARGIN = 2;
 function turnpoints(): readonly Waypoint[] {
   const { points } = S.route;
   const relief = valueOf(reliefOf(points));
-  const launches = valueOf(feed().launches(boxOf(points, MARGIN))) ?? [];
   return waypoints(
     points.map(at => {
-      const launch = launches.find(spot => distance(spot.at, at) < SAME_M);
+      const launch = launchOfTurnpoint(at);
       const alt = launch?.alt ?? relief?.at(...at) ?? null;
       return { ...latLon(at), alt, ...(launch ? { name: launch.name } : {}) };
     })

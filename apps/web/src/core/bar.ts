@@ -4,7 +4,7 @@ import { closedDeck, longest, REASONS, verdictText, type Facts, type Settled, ty
 import { isStormy, isWet, read, rises, type Hour } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
-import { FIRST_HOUR, HOURS } from './time.ts';
+import { dayHours, firstHour } from './time.ts';
 
 export interface Bar {
   readonly verdict: Verdict;
@@ -22,9 +22,17 @@ export interface Bar {
 export type Bars = readonly Bar[];
 
 export const NO_BAR: Bar = { verdict: 'unknown', soft: false, height: 0, sky: 0, sign: null, name: 'No data' };
-export const NO_BARS: Bars = HOURS.map(() => NO_BAR);
 export const SOON_BAR: Bar = { ...NO_BAR, name: 'Loading', soon: true };
-export const SOON_BARS: Bars = HOURS.map(() => SOON_BAR);
+/** A day of equal bars. It stays the same object, so drawings can compare it. */
+function dayOfBars(bar: Bar): () => Bars {
+  let bars: Bars = [];
+  return () => {
+    if (bars.length !== dayHours().length) bars = dayHours().map(() => bar);
+    return bars;
+  };
+}
+export const noBars = dayOfBars(NO_BAR);
+export const soonBars = dayOfBars(SOON_BAR);
 
 /** Height of a bar without lift, and the lift above launch of a full bar, m. */
 export const GLIDE_DOWN = 0.3;
@@ -59,7 +67,7 @@ export const barOf = (call: Settled, known: Facts | null, alt: number): Bar =>
   barFrom(call, heightOf(call.verdict, known, alt), skyOf(known));
 export function barsOf(reading: Reading<Bars>): Bars {
   if (reading.state === 'ready') return reading.value;
-  return reading.state === 'loading' ? SOON_BARS : NO_BARS;
+  return reading.state === 'loading' ? soonBars() : noBars();
 }
 
 export const barText = ({ verdict, name, soon }: Bar): string => (soon ? name : verdictText(verdict, name));
@@ -67,7 +75,7 @@ type Span = readonly [from: number, to: number];
 const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
 const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>
   longest(
-    bars.map((bar, i) => [HOURS[i]!, bar] as const),
+    bars.map((bar, i) => [dayHours()[i]!, bar] as const),
     verdict
   );
 interface Best extends Pick<Bar, 'verdict' | 'soft'> {
@@ -79,7 +87,7 @@ export function bestOf(bars: Bars): Best | null {
   const span = longestOf(bars, 'ok') ?? longestOf(bars, 'care');
   if (!span) return null;
   const [from, to] = span;
-  const hours = bars.slice(from - FIRST_HOUR, to - FIRST_HOUR + 1);
+  const hours = bars.slice(from - firstHour(), to - firstHour() + 1);
   return { from, to, verdict: hours[0]!.verdict, soft: hours.some(({ soft }) => soft) };
 }
 /** A day in words: `in limits 10 to 13`, with `, unsure` if a check was not possible. */

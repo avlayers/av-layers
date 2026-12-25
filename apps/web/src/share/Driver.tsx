@@ -11,7 +11,7 @@ import { hourAt, landingAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { dayOf, hourOf, HOURS } from '../core/time.ts';
+import { dayHours, dayOf, hourOf } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
 import { miniMap } from '../map/mini.ts';
 import { nameAround } from '../map/near.ts';
@@ -69,10 +69,12 @@ const AFTER = 1.5;
 /** Rain or storms at the landing on that day; null if the forecast is incomplete. */
 function weatherNote(at: Pos, t: number): Note | null {
   const midnight = dayOf(t) * 24;
-  const hours = HOURS.filter(hour => midnight + hour >= t - BEFORE).map(hour => {
-    const air = hourAt(latLon(at), midnight + hour);
-    return { hour, call: air ? rainCall(air) : NO_CALL };
-  });
+  const hours = dayHours()
+    .filter(hour => midnight + hour >= t - BEFORE)
+    .map(hour => {
+      const air = hourAt(latLon(at), midnight + hour);
+      return { hour, call: air ? rainCall(air) : NO_CALL };
+    });
   const isKnown = hours.every(({ call }) => !call.soft);
   const wet = hours.find(({ call }) => isWarning(call.verdict));
   if (!wet) return isKnown ? { icon: 'sun', text: 'Dry all day' } : null;

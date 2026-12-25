@@ -8,7 +8,7 @@ import { airCallAt, assess } from '../src/core/assessment.ts';
 import { dayBars, launchBars, representative } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { FIRST_HOUR, HOURS } from '../src/core/time.ts';
+import { dayHours, firstHour } from '../src/core/time.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { faults } from './faults.ts';
@@ -40,15 +40,15 @@ it('assesses a glide without a landing by its launch, or by the air at its start
   expect(dayBars('main', 0)).toEqual({ state: 'ready', value: bars });
   expect(new Set(bars.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
   for (const [i, { verdict }] of bars.entries()) {
-    S.t = FIRST_HOUR + i;
+    S.t = firstHour() + i;
     await phone.settle();
-    expect(tone(), `at ${FIRST_HOUR + i}`).toBe(verdict);
+    expect(tone(), `at ${firstHour() + i}`).toBe(verdict);
   }
   expect(root.querySelector('[data-act=glide-wind] b')?.textContent).not.toBe('0');
   S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null, startHeight: 500 };
   await phone.settle();
   const { at, alt, spot } = glideStart()!;
-  const air = HOURS.map(hour => airCallAt(at, alt, hour).verdict);
+  const air = dayHours().map(hour => airCallAt(at, alt, hour).verdict);
   expect(spot).toBeNull();
   expect(tone()).toBe(airCallAt(at, alt, S.t).verdict);
   expect(valueOf(dayBars('main', 0))!.map(({ verdict }) => verdict)).toEqual(air);

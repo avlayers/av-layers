@@ -11,7 +11,7 @@ import { connect } from '../src/core/feed.ts';
 import { hourAt, landingAt } from '../src/core/forecast.ts';
 import { limitsNow } from '../src/core/limits.ts';
 import { S } from '../src/core/state.ts';
-import { HOURS } from '../src/core/time.ts';
+import { dayHours } from '../src/core/time.ts';
 import { throughTheDay } from '../src/launch/through.ts';
 import { nearest } from '../src/live/stations.ts';
 import { momentOf } from '../src/paint/moment.ts';
@@ -57,7 +57,9 @@ describe('a route to the east', () => {
     const { land } = limitsNow();
     const windy = withHours(feed, (hour, t) => hour && { ...blown(hour, t % 24 >= 16 ? land * 1.1 : 1, 0), storm: 0 });
     await show(windy, [...drawn.slice(0, 3), 'route-page:group']);
-    expect(root.querySelectorAll('.warning[data-verdict=care]')).toHaveLength(HOURS.filter(hour => hour >= 16).length);
+    expect(root.querySelectorAll('.warning[data-verdict=care]')).toHaveLength(
+      dayHours().filter(hour => hour >= 16).length
+    );
   });
   it('tells the driver a time from before the landing until after it', async () => {
     await show(inWind(2, 0), [...drawn.slice(0, 3), 'show:driver']);
@@ -158,7 +160,7 @@ describe('a launch', () => {
     connect(warming);
     const [, line] = /data-of="freezing" d="([^"]+)"/.exec(throughTheDay(S.site!, 390))!;
     const heights = [...line!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(([, y]) => y);
-    expect(new Set(heights).size).toBe(HOURS.length);
+    expect(new Set(heights).size).toBe(dayHours().length);
   });
   it('has values between those of two hours at half past', async () => {
     await phone.walk(['open:elfer']);
@@ -181,7 +183,7 @@ describe('measured wind', () => {
         changed(feed, {
           observed: () =>
             ready(
-              HOURS.map(hour => {
+              dayHours().map(hour => {
                 const forecast = hourAt(S.site!, hour - 24);
                 const speed = Math.hypot(forecast?.u ?? 0, forecast?.v ?? 0) + more;
                 return { at: clockNow().ms(hour - 24), speed, gust: null, from: 270, temp: null };

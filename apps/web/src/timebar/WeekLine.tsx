@@ -3,19 +3,18 @@ import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
-import { barsOf, GLIDE_DOWN, liftIn, NO_BARS, type Bars } from '../core/bar.ts';
+import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText } from '../core/bars.ts';
 import { dayLabel, nowT } from '../core/clock.ts';
 import { endScrub, firstBarDay, moveHours, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
+import { dayHours, dayOf, DAYS, firstHour, hourAtPlace, hourOf, lastHour, placeOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
 import { flats, groundOf, hillAt, hills, signs, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { markerArt } from './art.ts';
-import { placeOf } from './measures.ts';
 
 /** Gap between two days, height of the names, ground line and height of the row, px. */
 const GAP = 20;
@@ -24,14 +23,14 @@ const FLOOR = TOP + 50;
 const HIGH = FLOOR + 4;
 /** Hours with a number, on narrow and on wide days, and the width of an hour between the two, px. */
 const FEW = [9, 15];
-const MANY = [6, 9, 12, 15, 18];
+const MANY = [6, 9, 12, 15, 18, 21];
 const WIDE_HOUR = 8.5;
 const tall: Tall = height => (height < GLIDE_DOWN ? 12 : 15 + liftIn(height) * 30);
 
 /** Width of a day and of an hour, and the left edge of a day, px. */
 const measuresOf = (w: number) => {
   const day = (w - GAP * (DAYS - 1)) / DAYS;
-  return { day, hour: day / HOURS.length, left: (page: number) => page * (day + GAP) };
+  return { day, hour: day / dayHours().length, left: (page: number) => page * (day + GAP) };
 };
 
 interface DayView {
@@ -52,8 +51,10 @@ function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
 }
 const numbersArt = (bars: Bars, x: number, hour: number): string =>
   (hour < WIDE_HOUR ? FEW : MANY)
-    .map(at => {
-      const look = { size: 'xs', anchor: 'middle', ...groundOf(bars[at - FIRST_HOUR]!) } as const;
+    .flatMap(at => {
+      const bar = bars[dayHours().indexOf(at)];
+      if (!bar) return [];
+      const look = { size: 'xs', anchor: 'middle', ...groundOf(bar) } as const;
       return words('hour-number', x + placeOf(at) * hour, FLOOR - 4, String(at), look);
     })
     .join('');
@@ -79,7 +80,7 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
           flats(bars, { ...row, floor: FLOOR - 0.5 }) +
           hills(bars, { ...row, floor: FLOOR + 1 }) +
           signs(bars, row);
-      const over = placeOf(clamp(hourOf(now), FIRST_HOUR - 0.5, LAST_HOUR + 0.5)) * hour;
+      const over = placeOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
       return (
         (i ? gapArt(x) : '') +
         card +
@@ -128,8 +129,8 @@ export function WeekLine() {
         {...asSlider({
           label: 'Day and hour',
           now: (open - first) * 24 + hourOf(S.t),
-          range: [FIRST_HOUR, (DAYS - 1) * 24 + LAST_HOUR],
-          text: openHourText(openBar(days[open - first]?.bars ?? NO_BARS))
+          range: [firstHour(), (DAYS - 1) * 24 + lastHour()],
+          text: openHourText(openBar(days[open - first]?.bars ?? noBars()))
         })}
       >
         <Svg
@@ -145,7 +146,7 @@ function scrub({ x: share, arg }: Touch): void {
   const { day, hour, left } = measuresOf(w);
   const x = share * w;
   const page = clamp(Math.floor((x + GAP / 2) / (day + GAP)), 0, DAYS - 1);
-  scrubTo(firstBarDay() + page, (x - left(page)) / hour + FIRST_HOUR - 0.5);
+  scrubTo(firstBarDay() + page, hourAtPlace((x - left(page)) / hour));
 }
 slider('weekline', {
   start(touch) {

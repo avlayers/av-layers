@@ -10,10 +10,9 @@ import { iconSizes, typeScale, type TypeSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import type { Bar, Bars } from '../core/bar.ts';
-import { FIRST_HOUR, HOURS } from '../core/time.ts';
+import { firstHour } from '../core/time.ts';
 import { runsOf, type Run } from './runs.ts';
 
-const COUNT = HOURS.length;
 export const isHill = ({ height }: Bar): boolean => height > 0.001;
 
 /** From the height of a bar, 0 to 1, to px. */
@@ -58,8 +57,9 @@ export function hills(bars: Bars, row: Row): string {
 }
 /** Height of the hills at any moment, `hours` from the left edge, for the wing above them. */
 export function hillAt(bars: Bars, hours: number, tall: Tall): number {
-  const at = clamp(hours - 0.5, 0, COUNT - 1);
-  const i = Math.min(COUNT - 2, Math.floor(at));
+  const last = bars.length - 1;
+  const at = clamp(hours - 0.5, 0, last);
+  const i = Math.min(last - 1, Math.floor(at));
   const share = at - i;
   const height = (n: number) => (isHill(bars[n]!) ? tall(bars[n]!.height) : 0);
   return height(i) + (height(i + 1) - height(i)) * share * share * (3 - 2 * share);
@@ -127,9 +127,9 @@ export function hourNumbers(bars: Bars, w: number, y: number, size: TypeSize, ma
   return bars
     .map((bar, i) => {
       const x = (i + 0.5) * w;
-      const now = marked === FIRST_HOUR + i;
+      const now = marked === firstHour() + i;
       const box = { x: x - high, y: y - high - 1, width: high * 2, height: high + 5, round: 5 };
-      const number = words('hour-number', x, y, String(FIRST_HOUR + i), {
+      const number = words('hour-number', x, y, String(firstHour() + i), {
         size,
         anchor: 'middle',
         ...(now ? { now } : groundOf(bar))

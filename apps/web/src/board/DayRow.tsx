@@ -7,7 +7,7 @@ import { hoursThere, isNow, msOf } from '../core/clock.ts';
 import { landingAt, landingWindAtMs } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { HOURS } from '../core/time.ts';
+import { dayHours } from '../core/time.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
 import { stationAt } from '../live/stations.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
@@ -44,7 +44,7 @@ const HOUR_MS = 3_600_000;
 /** The current moment in the strip of a launch, 0 to 1; null if it is another day there. */
 function shareOf(spot: Spot, day: number): number | null {
   const [first] = hoursThere(spot, day);
-  const share = ((msOf(S.t) - first!) / HOUR_MS + 0.5) / HOURS.length;
+  const share = ((msOf(S.t) - first!) / HOUR_MS + 0.5) / dayHours().length;
   return share >= 0 && share <= 1 ? share : null;
 }
 interface DayRowProps extends Row {

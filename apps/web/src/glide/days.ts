@@ -7,7 +7,7 @@ import { barFrom, GLIDE_DOWN, skyIn, SOON_BAR, type Bar, type Bars } from '../co
 import { launchBars, provideBars } from '../core/bars.ts';
 import { hourAt } from '../core/forecast.ts';
 import { limitsKey } from '../core/limits.ts';
-import { HOURS } from '../core/time.ts';
+import { dayHours } from '../core/time.ts';
 import { glideNow, judgeLine, startCall, windOn, type GlideNow } from './model.ts';
 import { glideStart } from './start.ts';
 
@@ -31,7 +31,7 @@ function barsOn(day: number): Reading<Bars> {
   /* without a goal the hours are those of the launch */
   if (!goal && start.spot) return ready(launchBars(start.spot, day));
   /* the reach is a new object after every change of the start, the wing, the hour or the forecast */
-  const make = (): Bars => HOURS.map(hour => barAt(now, day * 24 + hour));
+  const make = (): Bars => dayHours().map(hour => barAt(now, day * 24 + hour));
   return ready(days.of([day, goal?.join(), limitsKey()].join('|'), make, [map]));
 }
 provideBars('glide', barsOn, () => glideStart() !== null);

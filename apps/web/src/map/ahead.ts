@@ -3,7 +3,7 @@ import { msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { isSavingData } from '../core/net.ts';
 import { S } from '../core/state.ts';
-import { barHour, dayOf, FIRST_HOUR, LAST_HOUR } from '../core/time.ts';
+import { barHour, dayOf, firstHour, lastHour } from '../core/time.ts';
 import { viewBox } from '../core/view.ts';
 
 type Step = 1 | -1;
@@ -11,8 +11,8 @@ type Step = 1 | -1;
 export function nextHour(t: number, step: Step): number {
   const hour = barHour(t) + step;
   const midnight = dayOf(t) * 24;
-  if (hour > LAST_HOUR) return midnight + 24 + FIRST_HOUR;
-  return hour < FIRST_HOUR ? midnight - 24 + LAST_HOUR : midnight + hour;
+  if (hour > lastHour()) return midnight + 24 + firstHour();
+  return hour < firstHour() ? midnight - 24 + lastHour() : midnight + hour;
 }
 let before = NaN;
 let step: Step = 1;

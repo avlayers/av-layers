@@ -9,6 +9,7 @@ import { launchBars } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { regionBars } from '../src/core/region.ts';
 import { S } from '../src/core/state.ts';
+import { dayHours } from '../src/core/time.ts';
 import { checksChart } from '../src/launch/checks/index.ts';
 import { launchShot } from '../src/share/shot/index.ts';
 import { DRY, openPhone, quietly, withHours } from './phone.ts';
@@ -133,6 +134,7 @@ it('the checks mark the hours without data', async () => {
     return rows.map(row => row.split('class="unknown-hours"').length - 1).slice(0, 3);
   };
   expect(await dotted({})).toEqual([0, 0, 0]);
-  expect(await dotted({ rain: null })).toEqual([0, 0, 6]);
-  expect(await dotted(null)).toEqual([6, 6, 6]);
+  const later = dayHours().filter(hour => hour >= 15).length;
+  expect(await dotted({ rain: null })).toEqual([0, 0, later]);
+  expect(await dotted(null)).toEqual([later, later, later]);
 });
