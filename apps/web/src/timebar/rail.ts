@@ -3,13 +3,12 @@ import { clamp, mix } from '@av/sky/math';
 import { markSvg } from '@av/ui';
 import { bestOf, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
 import type { Hours } from '../core/bars.ts';
-import { beat } from '../core/beat.ts';
-import { shownHour, toward } from '../core/clockwork.ts';
+import { firstOnBar, shownHour, toward } from '../core/clockwork.ts';
+import { beat, nextFrame, render } from '../core/frames.ts';
 import { animate, calm, halt } from '../core/motion.ts';
-import { render } from '../core/run.ts';
 import { isBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, firstDay, heldToDay, hourOf } from '../core/time.ts';
+import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
 import { dayLabel, U } from '../core/world.ts';
 import { hillAt } from '../paint/hills.ts';
@@ -71,8 +70,7 @@ export class Rail {
 
   /** Number of the open page. */
   get open(): number {
-    const day = dayOf(S.t);
-    return day - firstDay(day);
+    return dayOf(S.t) - firstOnBar();
   }
   /** The hour under the wing. */
   get bar(): Bar {
@@ -97,7 +95,7 @@ export class Rail {
     const isNew = w !== this.w;
     const { open } = this;
     this.w = w;
-    this.pages.update(firstDay(dayOf(S.t)), open, this.dayW, this.tabW);
+    this.pages.update(firstOnBar(), open, this.dayW, this.tabW);
     if (this.drag) return;
     const hour = shownHour();
     if (isNew || calm()) {
@@ -144,7 +142,7 @@ export class Rail {
   }
   /** `held` counts the seconds at the edge. */
   private roll(before: number, held: number): void {
-    requestAnimationFrame(now => {
+    nextFrame(now => {
       const { drag, off } = this;
       if (!drag?.edge) return;
       const seconds = clamp(now - before, 0, 50) / 1000;
@@ -165,7 +163,7 @@ export class Rail {
   }
   private read({ x }: Drag): void {
     const [page, hour] = this.timeAt(x);
-    const midnight = (firstDay(dayOf(S.t)) + page) * 24;
+    const midnight = (firstOnBar() + page) * 24;
     /* a route starts at any quarter of an hour */
     const steps = S.pane === 'route' ? 4 : 1;
     const t = midnight + heldToDay(Math.round(hour * steps) / steps);

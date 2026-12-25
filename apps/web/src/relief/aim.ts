@@ -1,12 +1,12 @@
 /** What the picture is about, and from where it is first seen. */
-import type { ReliefScene } from '@av/map/relief';
+import type { Subject } from '@av/map/relief';
 import { bearing, boxOf, distance } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { glideEnds } from './plans.ts';
 
-type Aim = ReliefScene['aim'];
+type Aim = Omit<Subject, 'id'>;
 /** Kilometres away: of a route, and between which two for a glide and for the bare map. */
 const ROUTE_KM = 25;
 const GLIDE_KM = { least: 7.5, most: 20 };
@@ -30,7 +30,7 @@ function besideGlide({ start, goal }: NonNullable<ReturnType<typeof glideEnds>>)
     pitch: 0.5
   };
 }
-export function aimNow(): Aim {
+function aimNow(): Aim {
   const { pane, site, route, map } = S;
   if (pane === 'route' && route.points.length > 1) return overRoute();
   const glide = glideEnds();
@@ -41,10 +41,11 @@ export function aimNow(): Aim {
   const wide = (frame.w / map.k) * UNIT_KM * SHARE;
   return { at: [map.x, map.y], far: clamp(wide, MAP_KM.least, MAP_KM.most), along: null, pitch: 0.55 };
 }
-/** The camera starts over when this changes: another place, another line, or a glide whose ends are known now. */
-export function subjectNow(): string {
+/** Another place, another line, or a glide whose ends are known now. */
+function idNow(): string {
   const { pane, site, route } = S;
   if (pane === 'route') return `route|${route.points.length}`;
   if (pane === 'glide') return `glide|${site?.id ?? ''}|${glideEnds() ? 'known' : ''}`;
   return pane === 'launch' ? `launch|${site?.id ?? ''}` : 'map';
 }
+export const subjectNow = (): Subject => ({ id: idNow(), ...aimNow() });

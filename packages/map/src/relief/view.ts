@@ -29,13 +29,16 @@ import {
 import { Flight, steady } from './flight.ts';
 import { project, type Mat4, type Vec3 } from './gl.ts';
 import { Painter } from './painter.ts';
-import type { Kit, ReliefScene } from './scene.ts';
+import type { Kit, ReliefScene, Subject } from './scene.ts';
 import { FINE, WIDE, World } from './world.ts';
 
 interface ReliefHost {
-  scene(world: World | null): ReliefScene | null;
-  /** Heights of a box about `cell` metres apart, or null while they load. */
-  relief(box: Box, cell: number): Relief | null;
+  subject(): Subject;
+  scene(world: World): ReliefScene;
+  /** Heights of a box about `cell` metres apart. The host asks for a new picture when they come. */
+  relief(box: Box, cell: number): Relief | 'coming' | 'lost';
+  /** The ground cannot be had: there will be no picture. */
+  lost(): void;
   /** The flat map: the picture tilts up from exactly there. */
   flat(): View;
   size(): { readonly w: number; readonly h: number };
@@ -48,8 +51,6 @@ const FLIGHT_MS = 620;
 const TILT_MS = 700;
 const CLOSER_MS = 420;
 const NORTH_MS = 320;
-/** How soon the ground is asked for again while it loads, ms. */
-const AGAIN_MS = 200;
 /** Metres between heights of the fine and of the wide ground. */
 const FINE_CELL = 110;
 const WIDE_CELL = 600;
@@ -64,12 +65,17 @@ export class ReliefView {
   private orbit: Orbit = { yaw: -0.5, pitch: 0.55, d: 13, x: 0, y: 1.4, z: 0 };
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
   private rider: Rider | null = null;
+  /** What happens when the ride ends, however it does. */
+  private afterRide: (() => void) | null = null;
+  /** The finger that came down ended a ride: its tap means nothing else. */
+  private isCaught = false;
   private world: World | null = null;
   private subject = '';
   private standing = false;
   private el: HTMLElement | null = null;
-  /** The first picture tilts up out of the flat map. */
+  /** The first picture tilts up out of the flat map, and the last one back down into it. */
   private isComing = false;
+  private isLeaving = false;
   private frame = 0;
   private clock = 0;
 
@@ -85,6 +91,7 @@ export class ReliefView {
     this.canvas.addEventListener('webglcontextlost', event => {
       event.preventDefault();
       this.painter = null;
+      this.mark('live', false);
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       this.painter = this.startPainter();
@@ -117,12 +124,17 @@ export class ReliefView {
   get riding(): Vec3 | null {
     return this.rider?.now ?? null;
   }
+  /** For the style sheet: `live` while there is a picture that takes fingers, `waits` while its ground loads. */
+  private mark(state: 'live' | 'waits', is: boolean): void {
+    this.el?.toggleAttribute(`data-${state}`, is);
+  }
 
   show(el: HTMLElement): void {
     if (this.el !== el) {
       this.el = el;
       this.subject = '';
       this.isComing = !this.host.calm();
+      this.isLeaving = false;
       el.prepend(this.canvas);
       if (this.isComing) el.style.setProperty('opacity', '0');
       this.listen(el);
@@ -135,10 +147,12 @@ export class ReliefView {
       if (this.el?.isConnected) this.draw();
     });
   }
-  /** Back down to the flat map; then `done`. Answers where the picture was about. */
+  /** Back down to the flat map, which has its fingers again at once; then `done`. Answers where the picture was about. */
   leave(done: (middle: Pos | null) => void): void {
     this.land();
     const { world, orbit } = this;
+    this.isLeaving = true;
+    this.mark('live', false);
     if (!world || !this.el?.isConnected || this.host.calm()) {
       this.el = null;
       done(world && this.middleOf(world));
@@ -165,8 +179,9 @@ export class ReliefView {
   face(degrees: number): void {
     this.gaze = { yaw: yawTowards(degrees, this.orbit.yaw), pitch: 0.16, zoom: 1 };
   }
-  /** Follows somebody along a line of positions and heights, `ms` long and `back` kilometres behind. A finger ends it. */
+  /** Follows somebody along a line of positions and heights, `ms` long and `back` kilometres behind. A finger ends it; `done` comes in any case. */
   ride(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
+    this.land();
     if (path.length < 3 || this.host.calm()) {
       done();
       return;
@@ -174,6 +189,7 @@ export class ReliefView {
     const along = pathOf(path);
     const start = along(0);
     this.rider = { now: start.at, head: start.course, back };
+    this.afterRide = done;
     this.flight.start(
       ms,
       share => {
@@ -182,16 +198,11 @@ export class ReliefView {
         this.rider = { now: at, head: steered(this.rider.head, course), back };
         step(share);
       },
-      () => {
-        this.rider = null;
-        done();
-        this.redraw();
-      },
+      () => this.stopRide(),
       steady
     );
   }
   stopRide(): void {
-    if (!this.rider) return;
     this.land();
     this.redraw();
   }
@@ -202,7 +213,11 @@ export class ReliefView {
       el,
       {
         aim: at => this.aimAt(at),
-        begin: () => this.land(),
+        begin: () => {
+          if (this.isLeaving) return;
+          this.isCaught = this.rider !== null;
+          this.land();
+        },
         drag: (dx, dy) => this.steer(gazeTurned(this.gaze, dx, dy), turned(this.orbit, dx, dy)),
         pinch: (by, _, dx, dy) => {
           const closer = zoomed(this.orbit, by);
@@ -210,7 +225,9 @@ export class ReliefView {
           this.steer(gazeZoomed(this.gaze, by), this.world ? panned(this.world, closer, dx, dy, h) : closer);
         },
         zoom: by => this.steer(gazeZoomed(this.gaze, by), zoomed(this.orbit, by)),
-        tap: at => this.host.tap(at),
+        tap: at => {
+          if (!this.isCaught) this.host.tap(at);
+        },
         twice: at => this.closer(at),
         release: () => {}
       },
@@ -219,13 +236,14 @@ export class ReliefView {
   }
   /** On launch the eye turns, outside the camera moves. */
   private steer(gaze: Gaze, orbit: Orbit): void {
+    if (this.isLeaving) return;
     if (this.standing) this.gaze = gaze;
     else this.orbit = orbit;
     this.redraw();
   }
-  /** The ground a tap means. On launch a tap means nothing. */
+  /** The ground a tap means. On launch a tap means nothing, and nothing on the way back down. */
   private aimAt([x, y]: Spot): Pos | null {
-    return this.standing ? null : this.under(x, y);
+    return this.standing || this.isLeaving ? null : this.under(x, y);
   }
   private closer(spot: Spot): void {
     const { world, orbit } = this;
@@ -239,8 +257,10 @@ export class ReliefView {
   /** Ends every movement where it is. */
   private land(): void {
     this.flight.stop();
-    this.rider = null;
     this.el?.style.removeProperty('opacity');
+    if (!this.rider) return;
+    this.rider = null;
+    this.afterRide?.();
   }
   private glide(from: Orbit, to: Orbit, ms: number): void {
     this.flight.start(ms, share => {
@@ -269,13 +289,13 @@ export class ReliefView {
   }
 
   /* ---- the picture ---- */
-  /** Brings the ground and the camera to what the scene is about. null while the ground loads. */
-  private settle({ subject, aim }: ReliefScene): World | null {
-    if (this.world && subject === this.subject) return this.world;
-    const { at, far, along, pitch, up = 0 } = aim;
+  /** Brings the ground and the camera to what the picture is about. null while the ground is missing. */
+  private settle({ id, at, far, along, pitch, up = 0 }: Subject): World | null {
+    if (this.world && id === this.subject) return this.world;
     const fine = this.host.relief(squareAround(at, FINE / 2), FINE_CELL);
     const wide = this.host.relief(squareAround(at, WIDE / 2), WIDE_CELL);
-    if (!fine || !wide) return null;
+    if (fine === 'lost' || wide === 'lost') this.host.lost();
+    if (typeof fine === 'string' || typeof wide === 'string') return null;
     const old = this.subject ? this.world : null;
     const world = new World(at, fine, wide);
     const [x, y, z] = world.at(...at, world.land(...at));
@@ -283,7 +303,7 @@ export class ReliefView {
     const yaw = along === null ? orbit.yaw : yawTowards(along, orbit.yaw);
     const goal: Orbit = { yaw, pitch, d: far, x, y: y + up, z };
     this.world = world;
-    this.subject = subject;
+    this.subject = id;
     if (this.isComing) {
       this.isComing = false;
       this.tilt(this.flatOrbit(world), goal, 'up', () => this.el?.style.removeProperty('opacity'));
@@ -308,8 +328,8 @@ export class ReliefView {
   /** The ground under a place on the screen. */
   under(px: number, py: number): Pos | null {
     const { world } = this;
-    const scene = world && this.host.scene(world);
-    if (!scene) return null;
+    if (!world) return null;
+    const scene = this.host.scene(world);
     const { w, h } = this.host.size();
     const { axes, eye, tan } = poseOf(world, this.orbit, this.gaze, scene.stand, this.rider);
     const right = ((px / w) * 2 - 1) * tan * (w / h);
@@ -341,16 +361,14 @@ export class ReliefView {
   }
   private draw(): void {
     const { painter } = this;
-    const scene = painter && this.host.scene(this.world);
     const { w, h } = this.host.size();
-    if (!scene || w < LEAST_PX || h < LEAST_PX) return;
+    if (!painter || w < LEAST_PX || h < LEAST_PX) return;
+    const world = this.settle(this.host.subject());
+    this.mark('waits', !world);
+    if (!world) return;
+    const scene = this.host.scene(world);
     this.fit(w, h);
     this.standing = scene.stand !== null;
-    const world = this.settle(scene);
-    if (!world) {
-      setTimeout(() => this.redraw(), AGAIN_MS);
-      return;
-    }
     const pose = poseOf(world, this.orbit, this.gaze, scene.stand, this.rider);
     const shared = painter.paint({ scene, world, pose, w, h });
     const kit = this.kitFor(world, pose, shared.camera, w, h);
@@ -358,6 +376,7 @@ export class ReliefView {
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
     scene.words(kit);
+    this.mark('live', !this.isLeaving);
     if (moves && !this.host.calm()) this.redraw();
   }
   private kitFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): Kit {

@@ -23,7 +23,7 @@ export function isSendable(points: readonly Pos[]): boolean {
 }
 
 /** Keeps the points that stick out by more than `off` units. */
-export function simplify(points: readonly Pos[], off: number): readonly Pos[] {
+function simplify(points: readonly Pos[], off: number): readonly Pos[] {
   if (points.length < 3) return points;
   const a = points[0]!;
   const b = points.at(-1)!;

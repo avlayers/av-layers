@@ -1,7 +1,7 @@
 /** What a pilot can do with the line of a route. */
 import { apart, distance, isSendable, kmh, lengthOf, type Pos } from '@av/pilot';
 import { clamp, leastBy, mix } from '@av/sky/math';
-import { toMap } from '../core/cover.ts';
+import { openPane } from '../core/cover.ts';
 import { act, define, positionIn, sorry, tell } from '../core/run.ts';
 import { S, type Frame, type RoutePage, type SavedRoute } from '../core/state.ts';
 import { U } from '../core/world.ts';
@@ -67,19 +67,14 @@ export function addPoint(at: Pos): void {
 /* ---- the pane ---- */
 const framed = (points: readonly Pos[]): Frame | null => (points.length ? { points, pad: 44, most: 7 } : null);
 function openRoute(): void {
-  S.pane = 'route';
-  S.page = null;
-  S.week = false;
-  S.tall = false;
+  openPane('route');
   S.route.selected = null;
-  toMap();
   S.frame = framed(S.route.points);
 }
 /** A route from a link, from the list or from a glide takes the place of the one on the map. */
 function setRoute(points: readonly Pos[], name = ''): void {
   change(points, name);
   S.route.drawing = false;
-  S.map.layer = 'call';
   forgetDays();
   openRoute();
 }

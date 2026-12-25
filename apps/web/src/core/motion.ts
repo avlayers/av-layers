@@ -1,4 +1,5 @@
 /** Named animations: a new one with the same name takes over from where the old one is. Nothing moves for people who asked for that. */
+import { nextFrame } from './frames.ts';
 import { S } from './state.ts';
 
 const running = new Map<string, object>();
@@ -30,11 +31,12 @@ export function animate(
     if (running.get(name) !== id) return;
     const u = Math.min(1, Math.max(0, (now - from) / ms));
     step(ease(u));
-    if (u < 1) requestAnimationFrame(frame);
+    if (u < 1) nextFrame(frame);
     else finish();
   };
-  requestAnimationFrame(frame);
+  nextFrame(frame);
 }
 export const halt = (name: string): void => {
   running.delete(name);
 };
+export const isRunning = (name: string): boolean => running.has(name);

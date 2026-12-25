@@ -1,10 +1,11 @@
 /** What was found, nearest and best first. A launch says how it is there at the hour on the screen. */
 import { known, valueOf, type Found } from '@av/feed';
-import { distance, REASONS, squareAround, WAITING, warns, xy, type Spot } from '@av/pilot';
+import { distance, REASONS, WAITING, warns, xy, type Spot } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark } from '@av/ui';
 import { S } from '../../core/state.ts';
-import { chosen, feed, judge, kindOf, msOf, U, type Look } from '../../core/world.ts';
+import { chosen, feed, fullHour, judge, kindOf, U, type Look } from '../../core/world.ts';
+import { launchAt } from '../../places/known.ts';
 import { goTo } from './commands.ts';
 
 const SIGNS: Readonly<Record<Exclude<Found['kind'], 'launch'>, IconName>> = {
@@ -12,14 +13,8 @@ const SIGNS: Readonly<Record<Exclude<Found['kind'], 'launch'>, IconName>> = {
   summit: 'pyramid',
   spot: 'pin'
 };
-/** Launches are looked up this far around a result, units, and are the same one this close, degrees. */
-const AROUND = 2;
-const SAME = 1e-4;
 /** The launch behind a result, if the map around it has come in; its slope and winds decide the mark. */
-function launchOf({ place: { lat, lon } }: Found): Spot | null {
-  const near = valueOf(feed().launches(squareAround(xy(lat, lon), AROUND))) ?? [];
-  return near.find(spot => Math.abs(spot.lat - lat) < SAME && Math.abs(spot.lon - lon) < SAME) ?? null;
-}
+const launchOf = ({ place: { lat, lon } }: Found): Spot | null => valueOf(launchAt(xy(lat, lon)));
 function farAway({ place }: Found): string {
   const { me, map } = S;
   return U().distance(distance(me?.at ?? [map.x, map.y], xy(place.lat, place.lon)));
@@ -56,7 +51,7 @@ function PlaceLine({ item, kind }: { readonly item: Found; readonly kind: keyof 
 export function Results({ found }: { readonly found: readonly Found[] }) {
   const launches = found.filter(({ kind }) => kind === 'launch').map(item => ({ item, spot: launchOf(item) }));
   const places = launches.map(({ item, spot }) => spot ?? item.place);
-  const hours = known(feed().hoursAt(places, msOf(Math.round(S.t)), chosen()));
+  const hours = known(feed().hoursAt(places, fullHour(S.t), chosen()));
   return (
     <>
       {found.map(item => {

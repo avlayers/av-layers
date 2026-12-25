@@ -3,7 +3,7 @@ import { valueOf, type Landing } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import { distance, signed, type GlideMap, type Pos } from '@av/pilot';
 import { iconSvg } from '@av/ui';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { U } from '../core/world.ts';
 import { tool, type Extra } from '../map/tools.ts';

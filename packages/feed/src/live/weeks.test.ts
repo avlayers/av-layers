@@ -273,6 +273,12 @@ describe('a week that is still coming', () => {
       expect(back()).toBe('b1');
     });
   });
+  it('reads the best model where the chosen one is gone', async () => {
+    const { runs } = parts;
+    await vi.waitFor(() => {
+      expect(valueOf(runs.chain(PLACE, { model: 'arome-gone' }))?.map(({ id }) => id)).toEqual(['gfs']);
+    });
+  });
   it('holds a line of a route back until every hour is there', async () => {
     const line: readonly Pos[] = [
       [195_800, 130_000],

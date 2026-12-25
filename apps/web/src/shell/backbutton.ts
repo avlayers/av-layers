@@ -2,7 +2,8 @@
  * The Back of a phone closes what is open before it leaves the app. While something is open the browser's history holds one entry for it; the
  * entry goes when the last thing closes, however that happened.
  */
-import { act, render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
+import { act } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 

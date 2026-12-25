@@ -2,7 +2,7 @@
 import type { WindHeight as Height } from '@av/feed';
 import { f } from '@av/sky/math';
 import { Icon, Svg } from '@av/ui';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { isLow, isShort } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';

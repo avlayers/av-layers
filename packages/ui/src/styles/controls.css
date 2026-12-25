@@ -30,6 +30,7 @@
     overflow: hidden;
     border-radius: 12px 0 0 12px;
     background: var(--wm-paper);
+    color: var(--wm-ink);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
     letter-spacing: -0.02em;
@@ -206,14 +207,22 @@
     background: var(--wm-paper);
   }
 
-  /* read out, not shown */
+  /* read out, and shown only while the keyboard is on it */
   .for-ears {
     position: absolute;
+    z-index: var(--wm-z-page);
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--wm-ink);
+    color: var(--wm-paper);
+    white-space: nowrap;
+  }
+  .for-ears:not(:focus-visible) {
     width: 1px;
     height: 1px;
+    padding: 0;
     overflow: hidden;
     clip-path: inset(50%);
-    white-space: nowrap;
   }
   .toast {
     position: absolute;

@@ -2,10 +2,10 @@
 import { h, render as renderInto } from 'preact';
 import type { Feed } from '@av/feed';
 import type { Ground, GroundLook } from '@av/map';
-import { beat } from './core/beat.ts';
 import { firstHour } from './core/first.ts';
+import { beat, drawWith } from './core/frames.ts';
 import './core/install.ts';
-import { defineLater, drawWith, prepare } from './core/run.ts';
+import { defineLater, prepare } from './core/run.ts';
 import { watchSize } from './core/size.ts';
 import { S } from './core/state.ts';
 import { onTurned } from './core/turned.ts';

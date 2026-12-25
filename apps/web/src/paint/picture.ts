@@ -33,7 +33,7 @@ function shutChip(spot: Spot, w: number, h: number): string {
   const y = h - 29;
   const name = escapeText(zone.name);
   return (
-    `<g data-act="zone:${escapeText(zone.id)}" role="button" aria-label="${name}, from the ground to ${U().altitude(room[1])}" class="tap">` +
+    `<g data-act="zone:${escapeText(zone.id)}" data-hold="${name}, from the ground to ${U().altitude(room[1])}" class="tap">` +
     `<rect x="${f(x)}" y="${y}" width="${f(wide)}" height="23" rx="7" fill="${zoneInk(zone)}" stroke="#fff" stroke-width="1.500"/>` +
     iconAt('air', x + 7, y + 3.5, 16, '#fff', 2.4) +
     `<text x="${f(x + 27)}" y="${y + 16.5}" font-size="14" font-weight="760" fill="#fff" letter-spacing="-.2">${words}</text></g>`

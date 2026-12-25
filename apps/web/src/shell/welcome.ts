@@ -1,6 +1,6 @@
 /** The first visits: the signs on the map say their names until the first touch, or for five seconds. */
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { render } from '../core/run.ts';
 
 const VISITS = 3;
 const LASTS_MS = 5200;

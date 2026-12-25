@@ -1,10 +1,10 @@
 /** Time in motion. What you see chases the finger instead of jumping by the hour, and `play` rolls through the days by itself. */
 import { clamp } from '@av/sky/math';
-import { beat } from './beat.ts';
+import { beat, nextFrame, render } from './frames.ts';
 import { calm } from './motion.ts';
-import { define, render } from './run.ts';
+import { define } from './run.ts';
 import { S } from './state.ts';
-import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf, LAST_HOUR, wholeHour } from './time.ts';
+import { dayOf, DAYS, FIRST_HOUR, firstDay, heldToDay, hourOf, LAST_HOUR, wholeHour } from './time.ts';
 import { nowT } from './world.ts';
 
 /** Milliseconds in which two thirds of the way are done. */
@@ -29,7 +29,7 @@ export const shownHour = (): number => hourOf(shownT());
 const frameMs = (now: number, before: number): number => clamp(now - before, 0, FRAME_MS);
 
 function chase(before: number): void {
-  requestAnimationFrame(now => {
+  nextFrame(now => {
     if (S.play || shown === null) {
       isChasing = false;
       return;
@@ -57,10 +57,16 @@ export function toward(t: number, from = shownT()): void {
   chase(performance.now());
 }
 
+/** Another time than the hour that is set, while something moves along it; null goes back. */
+export function showTime(t: number | null): void {
+  shown = t;
+  beat();
+}
+
 /** Counts the times somebody pressed play: an old run stops when a new one starts. */
 let run = 0;
 function roll(id: number, before: number): void {
-  requestAnimationFrame(now => {
+  nextFrame(now => {
     if (id !== run || !S.play || shown === null) return;
     const t = nextT(shown + (frameMs(now, before) / 1000) * HOURS_PER_SECOND);
     if (t === null) {
@@ -98,6 +104,19 @@ export function stopPlay(): void {
   S.play = false;
   run++;
   toward(S.t);
+}
+
+/* ---- the days on the bars ---- */
+let first = 0;
+let isHeld = false;
+/** A finger is on the days: they stay where they are until it leaves. */
+export const holdDays = (is: boolean): void => {
+  isHeld = is;
+};
+/** The first of the seven. The day before today is there while it is open, and until the finger that leaves it is up. */
+export function firstOnBar(): number {
+  if (!isHeld && !S.scrub) first = firstDay(dayOf(S.t));
+  return first;
 }
 
 const setHour = (hour: number): void => {

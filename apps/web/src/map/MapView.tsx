@@ -1,8 +1,8 @@
 /** Puts the map on the page and gives its fingers their meaning. */
 import { useEffect, useRef } from 'preact/hooks';
 import { Stage, type Ground, type GroundLook } from '@av/map';
-import { onBeat } from '../core/beat.ts';
-import { act, define, positionIn, render } from '../core/run.ts';
+import { onBeat, render } from '../core/frames.ts';
+import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';

@@ -68,9 +68,17 @@ export function chevronsSvg(climb: number, size = 20, color = 'currentColor'): s
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arrows.join('') || '<path d="M6 13h12"/>'}</svg>`;
 }
 
-/** Text that is safe inside a drawing. */
+const ESCAPES = [
+  ['&', '&amp;'],
+  ['<', '&lt;'],
+  ['>', '&gt;'],
+  ['"', '&quot;']
+] as const;
+/** Text that is safe inside a drawing, and back. */
 export const escapeText = (text: string): string =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  ESCAPES.reduce((safe, [sign, name]) => safe.replaceAll(sign, name), text);
+export const plainText = (safe: string): string =>
+  ESCAPES.reduceRight((text, [sign, name]) => text.replaceAll(name, sign), safe);
 
 /** The ground of a blank spot. */
 export const hatch = (id: string, x: number, y: number, w: number, h: number): string =>

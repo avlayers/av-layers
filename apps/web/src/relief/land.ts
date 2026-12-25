@@ -1,24 +1,24 @@
 /** The land as a picture for the ground in 3D, with the colours of the layer or of the reach on it. */
-import { valueOf } from '@av/feed';
 import { landPicture } from '@av/map';
+import type { World } from '@av/map/relief';
 import type { Box } from '@av/pilot';
 import { isDark, S } from '../core/state.ts';
-import { feed } from '../core/world.ts';
 import { drawnColours } from '../map/colours.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { reachOver } from './plans.ts';
 
-/** Metres in a unit, near enough for shading, and the height of ground nobody knows, m. */
+/** Metres in a unit, near enough for shading. */
 const UNIT_M = 73;
-const UNKNOWN_M = 500;
-/** Land by height, where the ground of the map cannot be asked for a picture: at half the size. */
-function painted([x0, y0, x1, y1]: Box, size: number): HTMLCanvasElement {
+/** The ground of the map as a picture, where it can be asked for one; the sample can. */
+const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;
+export const hasPhoto = (): boolean => S.theme === 'sat' && mapStage()?.land?.picture !== undefined;
+/** Land by height, out of the heights the view itself stands on: at half the size. */
+function painted(world: World, [x0, y0, x1]: Box, size: number): HTMLCanvasElement {
   const side = size / 2;
   const cell = (x1 - x0) / side;
-  const relief = valueOf(feed().relief([x0, y0, x1, y1], cell * UNIT_M));
-  const at = (column: number, row: number): number =>
-    relief?.at(x0 + (column + 0.5) * cell, y0 + (row + 0.5) * cell) ?? UNKNOWN_M;
-  const heights = Float32Array.from({ length: side * side }, (_, i) => at(i % side, Math.floor(i / side)));
+  const heights = Float32Array.from({ length: side * side }, (_, i) =>
+    world.land(x0 + ((i % side) + 0.5) * cell, y0 + (Math.floor(i / side) + 0.5) * cell)
+  );
   const ground = {
     cols: side,
     rows: side,
@@ -38,8 +38,8 @@ interface Overlay {
   readonly w: number;
   readonly h: number;
 }
-export function landUnder(box: Box, size: number): HTMLCanvasElement {
-  const canvas = mapStage()?.land?.picture?.(box, size) ?? painted(box, size);
+export function landUnder(world: World, box: Box, size: number): HTMLCanvasElement {
+  const canvas = pictureOf(box, size) ?? painted(world, box, size);
   const pen = canvas.getContext('2d')!;
   const scale = size / (box[2] - box[0]);
   const lay = ({ picture, x, y, w, h }: Overlay): void => {

@@ -1,4 +1,5 @@
 import { Component, type JSX } from 'preact';
+import { plainText } from './signs.ts';
 
 const ROOT = /^<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/;
 const ATTRIBUTE = /([\w:-]+)="([^"]*)"/g;
@@ -17,7 +18,9 @@ export class Svg extends Component<Drawn> {
   override render({ of, ...rest }: Drawn): JSX.Element | null {
     const match = ROOT.exec(of);
     if (!match) return null;
-    const own = Object.fromEntries([...match[1]!.matchAll(ATTRIBUTE)].map(([, name, value]) => [name, value]));
+    const own = Object.fromEntries(
+      [...match[1]!.matchAll(ATTRIBUTE)].map(([, name, value]) => [name, plainText(value!)])
+    );
     return <svg {...own} {...rest} dangerouslySetInnerHTML={{ __html: match[2]! }} />;
   }
 }

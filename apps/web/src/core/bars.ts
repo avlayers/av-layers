@@ -6,7 +6,19 @@ import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { isWide } from './size.ts';
 import { S, type Pane } from './state.ts';
 import { HOURS } from './time.ts';
-import { chosen, dayLooks, feed, feedVersion, judge, limitsKey, middle, msOf, viewBox, weekOf } from './world.ts';
+import {
+  chosen,
+  dayLooks,
+  feed,
+  feedVersion,
+  isMapMoving,
+  judge,
+  limitsKey,
+  middle,
+  msOf,
+  viewBox,
+  weekOf
+} from './world.ts';
 
 export const launchBars = (spot: Spot, day: number, choice: Choice = chosen()): Bars =>
   dayLooks(spot, day, choice).map(look => barOf(look.call, look.facts, spot.alt));
@@ -76,12 +88,20 @@ export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars
   });
 }
 
-/** One launch for all of them: on a big screen the one beside the map, else the nearest to its middle. */
-function centre(): Spot | null {
-  if (isWide()) return S.site;
+/** The launch nearest to the middle of the map when it last came to rest: the week of every one it passes would load otherwise. */
+let near: { readonly of: unknown; readonly x: number; readonly y: number; readonly spot: Spot | null } | null = null;
+function nearest(): Spot | null {
   const { x, y } = S.map;
-  return leastBy(valueOf(feed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  if (near?.spot && isMapMoving()) return near.spot;
+  const launches = valueOf(feed().launches(viewBox())) ?? [];
+  if (near?.of !== launches || near.x !== x || near.y !== y) {
+    const spot = leastBy(launches, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+    near = { of: launches, x, y, spot };
+  }
+  return near.spot;
 }
+/** One launch for all of them: on a big screen the one beside the map, else the nearest to its middle. */
+const centre = (): Spot | null => (isWide() ? S.site : nearest());
 /** The hours over the bare map. Where no server knows them for all launches, one speaks for the rest. */
 export function mapBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   const all = regionBars(day, choice);

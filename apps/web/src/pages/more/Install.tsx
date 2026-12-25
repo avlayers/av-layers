@@ -36,8 +36,12 @@ const InMenu = () => (
     <Theirs>Install app</Theirs>
   </>
 );
+/** An iPad calls itself a Mac, but no Mac has a screen to touch. */
+const isApple = (): boolean =>
+  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
 function wayIn() {
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) return OnApple;
+  if (isApple()) return OnApple;
   return canInstall() ? OneTap : InMenu;
 }
 export function Install() {

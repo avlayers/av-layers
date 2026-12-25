@@ -1,32 +1,41 @@
 /** The example skies: twenty days the site was tested with, eight of them real, and a set of rare cases. They come with the first look at the guide. */
+import { blank, LOADING, ready, type Reading } from '@av/feed';
 import { readDay, type Day, type Place } from '@av/sky';
+import { render } from '../../core/frames.ts';
+import { watch } from '../../core/run.ts';
 import { openHour, type Sky } from './packed.ts';
 import file from './skies.json?url';
 
-let all: ReadonlyMap<string, Sky> | null = null;
-let asked: Promise<void> | null = null;
-/** null until they are here. */
-export const skies = (): readonly Sky[] | null => all && [...all.values()];
+let all: ReadonlyMap<string, Sky> = new Map();
+let state: Reading<readonly Sky[]> | null = null;
 async function load(): Promise<void> {
   try {
     const answer = await fetch(file);
     const list = (await answer.json()) as readonly Sky[];
     all = new Map(list.map(sky => [sky.id, sky]));
+    state = ready(list);
   } catch {
-    /* the next look asks again */
-    asked = null;
+    state = blank('failed');
   }
+  render();
 }
-export function loadSkies(): Promise<void> {
-  asked ??= load();
-  return asked;
+/** The first look asks for them, and after a failure whoever asks again for what is missing. */
+export function skies(): Reading<readonly Sky[]> {
+  if (!state) {
+    state = LOADING;
+    void load();
+  }
+  return state;
 }
+watch(name => {
+  if (name === 'retry' && state?.state === 'blank') state = null;
+});
 
 const days = new Map<string, Day>();
 export function dayOf(id: string): Day {
   const held = days.get(id);
   if (held) return held;
-  const { hours, at } = all!.get(id)!;
+  const { hours, at } = all.get(id)!;
   const day = readDay(hours.map(hour => openHour(hour, at)));
   days.set(id, day);
   return day;
@@ -47,7 +56,7 @@ const places = new Map<string, Place>();
 export function placeOf(id: string): Place {
   const held = places.get(id);
   if (held) return held;
-  const { lat, lon } = all!.get(id)!;
+  const { lat, lon } = all.get(id)!;
   const landing = groundOf(id) + LANDING;
   const launch = landing + LAUNCH;
   const slope = (share: number): number => Math.max(0, (share - FLOOR) / (1 - FLOOR)) ** 1.25;

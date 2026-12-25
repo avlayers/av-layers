@@ -1,5 +1,6 @@
 /** A part of the app that arrives on its first use. Without a signal it may not: the app says so and asks again the next time. */
-import { render, sorry } from './run.ts';
+import { render } from './frames.ts';
+import { sorry } from './run.ts';
 
 export interface Later<T> {
   readonly load: () => Promise<T>;

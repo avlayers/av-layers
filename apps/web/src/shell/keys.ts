@@ -1,5 +1,6 @@
 /** Shortcut keys: the same letters as in the old app. `pages/more/Keys.tsx` lists them for people. */
-import { act, define, drawNow, render } from '../core/run.ts';
+import { drawNow, render } from '../core/frames.ts';
+import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { sliderOf } from '../core/touch.ts';
@@ -94,21 +95,15 @@ function whileTyping({ key, isComposing }: KeyboardEvent): Meaning {
 }
 /** Arrow keys turn the slider they are pressed on. */
 const TURNS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
-function onSlider(key: string, el: HTMLElement): Meaning {
+function onSlider(key: string, focus: Element): Meaning {
   const by = TURNS[key];
-  const [slider, arg] = sliderOf(el) ?? [];
+  const el = focus.closest<HTMLElement>('[role=slider]');
+  const [slider, arg] = (el && sliderOf(el)) ?? [];
   if (!by || !slider?.step) return null;
   return () => {
     slider.step!(by, arg!);
     render();
   };
-}
-/** What has the focus comes first: a slider turns, a button in a drawing is pressed. */
-function onFocus(key: string, focus: Element): Meaning {
-  const slider = focus.closest<HTMLElement>('[role=slider]');
-  if (slider) return onSlider(key, slider);
-  const button = focus.closest<SVGElement>('g[data-act]');
-  return button && isPress(key) ? command(button.dataset['act']!) : null;
 }
 function byItself(key: string, isRepeat: boolean): Meaning {
   if (key === ' ')
@@ -132,7 +127,7 @@ function meaningOf(event: KeyboardEvent, root: HTMLElement): Meaning {
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside ? onFocus(key, target) : null;
+  const own = isInside ? onSlider(key, target) : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? byItself(key, repeat) : null;
 }

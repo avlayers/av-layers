@@ -1,7 +1,7 @@
 /** Pictures from the air under the forecast, and whose they are. The tile server (apps/tiles) says who took what, for which part of the world. */
 import { zoomOf } from '@av/map';
 import { latLon } from '@av/pilot';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { viewBox } from '../core/world.ts';
 
@@ -46,20 +46,22 @@ export function creditsIn(sources: readonly Source[], view: Box, zoom: number): 
 }
 
 let sources: readonly Source[] | null = null;
-let isAsked = false;
+/** Not asked again before this moment, epoch ms: never once it has answered. */
+let nextAt = 0;
+const AGAIN_MS = 60_000;
 const sourcesOf = ({ sources: all = [], attribution = '' }: Meta): readonly Source[] =>
   all.length ? all : [{ attribution }];
-/** Asks the tile server once, and again with the next draw if it did not answer. */
+/** Asks the tile server once, and a minute later if it did not answer. */
 async function askSources(): Promise<void> {
-  if (isAsked || TILES === undefined) return;
-  isAsked = true;
+  if (TILES === undefined || Date.now() < nextAt) return;
+  nextAt = Infinity;
   try {
     const answer = await fetch(`${HOST}/v1/satellite/meta`);
     if (!answer.ok) throw new Error(`${answer.status}`);
     sources = sourcesOf((await answer.json()) as Meta);
     render();
   } catch {
-    isAsked = false;
+    nextAt = Date.now() + AGAIN_MS;
   }
 }
 /** Who took the pictures in view. */

@@ -84,6 +84,8 @@ export class Stage {
   /** Set while a finger moves the map; marks then only follow. */
   busy = false;
   private readonly sheets = {} as Record<Sheet, CanvasRenderingContext2D>;
+  /** Pixels of the phone for one of the page: on the whole, and on each sheet. */
+  private density = 0;
   private readonly densities = {} as Record<Sheet, number>;
   private ground: Ground | null = null;
   private frame = 0;
@@ -197,7 +199,8 @@ export class Stage {
     const h = this.el.clientHeight;
     const density = Math.max(1, devicePixelRatio || 1);
     if (!w || !h) return;
-    if (w !== this.size.w || h !== this.size.h) {
+    if (w !== this.size.w || h !== this.size.h || density !== this.density) {
+      this.density = density;
       this.size = { ...this.size, w, h };
       for (const name of SHEETS) {
         const { canvas } = this.sheets[name];

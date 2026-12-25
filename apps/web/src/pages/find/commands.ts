@@ -2,7 +2,7 @@
 import { valueOf, type Found } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
-import { toMap } from '../../core/cover.ts';
+import { openPane, toMap } from '../../core/cover.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { feed } from '../../core/world.ts';
@@ -58,8 +58,7 @@ define({
     flyTo(at, CLOSE.spot);
   },
   'go-town'(text) {
-    toMap();
-    S.pane = 'board';
+    openPane('board');
     S.board = 'view';
     flyTo(goalIn(text).at, CLOSE.town);
   },

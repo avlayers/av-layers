@@ -36,7 +36,7 @@ function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string 
   return (
     `<rect x="${GUTTER}" y="${f(top)}" width="${f(w - GUTTER)}" height="${f(bottom - top)}" fill="${ink}" fill-opacity=".07"/>` +
     (isOpen ? '' : line) +
-    `<g data-act="zone:${escapeText(zone.id)}" role="button" aria-label="${name}, ${reach}" class="tap">` +
+    `<g data-act="zone:${escapeText(zone.id)}" data-hold="${name}, ${reach}" class="tap">` +
     `<rect x="${f(w - wide - 5)}" y="${f(chip)}" width="${f(wide)}" height="21" rx="6" fill="${ink}"/>` +
     `${text(w - 5 - wide / 2, chip + 15.5, words, { align: 'middle', size: 13.5, weight: 760, color: '#fff' })}</g>`
   );

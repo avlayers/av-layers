@@ -2,12 +2,13 @@
  * Fingers and mouse. The markup says what everything does: `data-act` (tap), `data-slide` (pull along), `data-hold` or `aria-label` (its
  * name, for a finger that waits), `data-type` (words go to the command of that name).
  */
-import { act, drawNow, isCommand, render } from '../../core/run.ts';
+import { drawNow, render } from '../../core/frames.ts';
+import { act, isCommand } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import type { Gesture } from './gesture.ts';
-import { letNameFade, stopWaiting, tookName, waitForName } from './names.ts';
+import { letNameFade, moveName, stopWaiting, tookName, waitForName } from './names.ts';
 import { OnPane } from './onpane.ts';
 import { Slide } from './slide.ts';
 
@@ -46,6 +47,7 @@ function down(event: PointerEvent): void {
   else if (slide) gesture = Slide.start(slide, event);
 }
 function move(event: PointerEvent): void {
+  moveName(event);
   if (gesture?.id !== event.pointerId) return;
   gesture = gesture.move(event);
 }
@@ -56,11 +58,11 @@ function up(event: PointerEvent): void {
 }
 /** `detail` is 0 for a click made with the keyboard. */
 function click(event: MouseEvent): void {
-  if (tookName()) {
+  const isFinger = event.detail > 0;
+  if (isFinger && tookName()) {
     event.preventDefault();
     return;
   }
-  const isFinger = event.detail > 0;
   if (isFinger && performance.now() - dragged < AFTER_DRAG_MS) return;
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);

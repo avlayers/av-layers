@@ -2,8 +2,9 @@
 import { insist, waitingFeed } from '@av/feed';
 import { start } from './app.ts';
 import { firstHour, firstPlace } from './core/first.ts';
+import { render } from './core/frames.ts';
 import { readLink } from './core/link/index.ts';
-import { act, isCommand, render } from './core/run.ts';
+import { act, isCommand } from './core/run.ts';
 import { S } from './core/state.ts';
 import { isNew, lend, phone, restore, visit } from './core/store/index.ts';
 import { connect, feed } from './core/world.ts';

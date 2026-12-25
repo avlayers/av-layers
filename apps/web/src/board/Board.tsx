@@ -1,6 +1,7 @@
 /** My launches, or every launch on the map: best first, one strip of hours each. By day when the week is open. */
 import { Fab, Icon } from '@av/ui';
-import { define } from '../core/run.ts';
+import { openPane } from '../core/cover.ts';
+import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { LayersButton } from '../parts/doors.tsx';
@@ -68,10 +69,8 @@ const Low = () => (
 );
 define({
   board() {
-    S.pane = S.pane === 'board' ? null : 'board';
-    S.page = null;
-    S.week = false;
-    S.tall = false;
+    if (S.pane === 'board') act('close');
+    else openPane('board');
   },
   list(which) {
     S.board = which === 'view' ? 'view' : 'mine';

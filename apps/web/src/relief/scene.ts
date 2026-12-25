@@ -2,68 +2,55 @@
 import type { ReliefScene, World } from '@av/map/relief';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { feedVersion } from '../core/world.ts';
 import { drawnColours } from '../map/colours.ts';
-import { heightKey } from '../map/fields.ts';
-import { aimNow, subjectNow } from './aim.ts';
-import { landUnder } from './land.ts';
-import { flightLine } from './plans.ts';
+import { hasPhoto, landUnder } from './land.ts';
+import { flightLine, reachOver } from './plans.ts';
 import { standing, type HeightMark } from './things/index.ts';
-import { NO_MOMENT, weatherAt, type Weather } from './weather/index.ts';
+import { sourcesAt, weatherFrom, type Weather } from './weather/index.ts';
 
 /** The air changes in steps of five minutes while time moves. */
 const STEPS = 12;
-let held: { readonly key: string; readonly weather: Weather } | null = null;
-/** null until the ground is known. */
-function weatherNow(world: World | null, key: string, t: number): Weather | null {
-  if (world && held?.key !== key)
-    held = { key, weather: weatherAt(world, t, S.pane === 'route' || (S.pane === 'launch' && S.site !== null)) };
-  return held && held.weather;
-}
-/** Changes when the picture of the land does. */
-function lookNow(middle: string): string {
-  const { map, theme, pane, glide, wing } = S;
-  const isGlide = pane === 'glide';
-  const hour = map.layer !== 'call' || isGlide ? Math.floor(S.t) : '';
-  const reach = isGlide ? JSON.stringify([glide, wing]) : '';
-  const layer = [map.layer, map.bare, map.fade, heightKey(), drawnColours()?.key ?? ''];
-  return [theme, ...layer, hour, reach, feedVersion(), middle].join('|');
+let held: { readonly from: readonly unknown[]; readonly weather: Weather } | null = null;
+/** The weather of a moment: worked out again when time goes on, or when the forecast it is made from is another one. */
+function weatherNow(world: World, t: number): Weather {
+  const { pane, site, map } = S;
+  const sources = sourcesAt(world, t);
+  /* the heights that matter are drawn on the slopes under a launch and under a route */
+  const hasLines = pane === 'route' || (pane === 'launch' && site !== null);
+  const isShown = map.cloud || map.rain || pane !== null;
+  const from = [world, t, hasLines, isShown, S.theme, ...Object.values(sources)];
+  if (!held || from.some((one, i) => one !== held!.from[i]))
+    held = { from, weather: weatherFrom(world, t, sources, { hasLines, isShown }) };
+  return held.weather;
 }
 interface View {
   /** Where the eye looks, radians. */
   readonly yaw: number;
+  /** Nobody sees the picture: nothing has to move in it. */
+  readonly isCovered: boolean;
   /** Draws signs and words over the picture. */
   words: (kit: Parameters<ReliefScene['words']>[0], marks: readonly HeightMark[], weather: Weather) => void;
 }
-export function sceneNow(world: World | null, view: View): ReliefScene {
+export function sceneNow(world: World, { yaw, isCovered, words }: View): ReliefScene {
   const t = shownT();
-  const { map, pane, model, theme, site } = S;
-  const middle = world?.middle.map(Math.round).join() ?? '';
-  const step = Math.round(t * STEPS) / STEPS;
-  const subject = subjectNow();
-  const hour = [subject, step, feedVersion(), map.cloud, map.rain, pane, model, theme, middle].join('|');
-  const weather = weatherNow(world, hour, step);
+  const { map, pane, theme, site } = S;
+  const weather = weatherNow(world, Math.round(t * STEPS) / STEPS);
   const isStanding = S.stand && pane === 'launch' && site !== null;
   let marks: readonly HeightMark[] = [];
   return {
-    subject,
-    aim: aimNow(),
     t,
-    photo: theme === 'sat',
-    hour,
-    look: lookNow(middle),
-    puffs: weather?.puffs ?? [],
-    moment: weather?.moment ?? NO_MOMENT,
-    stand: isStanding ? { at: site.at, z: Math.max(site.alt, world?.land(...site.at) ?? 0) } : null,
-    paint: landUnder,
+    photo: hasPhoto(),
+    look: [theme, map.fade, drawnColours()?.key, reachOver()?.picture],
+    light: [weather],
+    puffs: weather.puffs,
+    moment: weather.moment,
+    stand: isStanding ? { at: site.at, z: Math.max(site.alt, world.land(...site.at)) } : null,
+    paint: (box, size) => landUnder(world, box, size),
     build(kit) {
-      if (!weather) return { flat: [], free: [], moves: false };
-      const things = standing(kit, { t, weather, path: flightLine(), yaw: view.yaw });
+      const things = standing(kit, { t, weather, path: flightLine(), yaw });
       marks = things.marks;
-      return things;
+      return { ...things, moves: things.moves && !isCovered };
     },
-    words(kit) {
-      if (weather) view.words(kit, marks, weather);
-    }
+    words: kit => words(kit, marks, weather)
   };
 }

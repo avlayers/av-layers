@@ -3,7 +3,7 @@ import type { MapDrag, Stage } from '@av/map';
 import { ROUTE_REASONS, straightened, type Flight, type Pos, type Verdict } from '@av/pilot';
 import { light } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { U } from '../core/world.ts';

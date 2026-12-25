@@ -7,7 +7,7 @@ import { LOADING, ready, type Reading } from '@av/feed';
 import { ROUTE_REASONS } from '@av/pilot';
 import { NO_BAR, NO_BARS, tallFor, wetOf, type Bar, type Bars } from '../core/bar.ts';
 import { ownHours } from '../core/bars.ts';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
 import { feedVersion, limitsKey } from '../core/world.ts';

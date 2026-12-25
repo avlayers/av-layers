@@ -7,6 +7,7 @@ import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { setView, U } from '../core/world.ts';
 import { lookAhead } from './ahead.ts';
+import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { fieldAt, valueReader } from './fields.ts';
 import { drawFlow } from './flow.ts';
@@ -128,7 +129,7 @@ export function paint(stage: Stage): void {
   const { view, size } = stage;
   const isDark = isDarkMap();
   const tool = openTool();
-  setView(stage.bounds(OUTSIDE));
+  setView(stage.bounds(OUTSIDE), stage.busy || isFlying());
   paintSheets(stage, isDark);
 
   /* what the open pane adds takes its room first, then launches, other marks, numbers and names */

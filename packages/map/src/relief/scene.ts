@@ -4,8 +4,10 @@ import type { Corners } from './flat.ts';
 import type { Axes, Vec3 } from './gl.ts';
 import type { Sun, World } from './world.ts';
 
-/** Where the camera goes for a subject: the place, kilometres away, the compass direction it looks along (null: as before), and how steep. */
-interface Aim {
+/** What the picture is about, and where the camera goes for it: kilometres away, along a compass direction (null: as before), and how steep. */
+export interface Subject {
+  /** The camera starts over when this changes. */
+  readonly id: string;
   readonly at: Pos;
   readonly far: number;
   readonly along: number | null;
@@ -51,13 +53,11 @@ export interface Kit {
   hidden(point: Vec3): boolean;
 }
 export interface ReliefScene {
-  /** The camera starts over when this changes. */
-  readonly subject: string;
-  readonly aim: Aim;
-  /** Changes when the picture of the land does, and when the air does. */
-  readonly look: string;
-  readonly hour: string;
+  /** What the picture of the land is made from, and what the light of the hour is: a new one when a part of it is another one. */
+  readonly look: readonly unknown[];
+  readonly light: readonly unknown[];
   readonly t: number;
+  /** The land is a photo, which brings its own light. */
   readonly photo: boolean;
   readonly moment: Moment;
   readonly puffs: readonly Puff[];

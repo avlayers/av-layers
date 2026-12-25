@@ -4,9 +4,9 @@
  */
 import { clamp, mix } from '@av/sky/math';
 import { follow, rest, Speed, Spring } from '@av/ui';
-import { beat } from '../../core/beat.ts';
+import { beat, nextFrame, render } from '../../core/frames.ts';
 import { animate, calm } from '../../core/motion.ts';
-import { act, render } from '../../core/run.ts';
+import { act } from '../../core/run.ts';
 import { frame, isLow, isWide } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { cover } from './cover.ts';
@@ -26,16 +26,15 @@ const STILL = 5;
 /** How high the pane stands right now. Beside the map it is how far it has come in. */
 let height = 0;
 let spring = soft;
-let frameId = 0;
-/** Time of the frame before, ms. */
-let before = 0;
+/** The swing the pane is in, null at rest. A new one takes over from the one before. */
+let swinging: object | null = null;
 let thumb: { readonly y: number; readonly height: number; readonly speed: Speed } | null = null;
 /** 1 the day, 2 the week, and everything between while one turns into the other. */
 let zoom = 1;
 let wasWeek = false;
 let deep = false;
 
-export const isMoving = (): boolean => frameId !== 0 || thumb !== null;
+export const isMoving = (): boolean => swinging !== null || thumb !== null;
 /** Above the middle stop every page of a launch is there, below it only the open one. */
 export const isDeep = (): boolean => deep;
 function setDeep(is: boolean): void {
@@ -55,15 +54,16 @@ export function unrolled(): { readonly zoom: number; readonly h: number } {
   return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, most, above)) };
 }
 
-function put(to: number): void {
-  height = to;
+/** Gives the page the height the pane has now. */
+function put(): void {
   const body = paneBody();
-  if (!body || isWide()) {
-    cover(0);
-    return;
-  }
-  if (isLow()) putBeside(body);
+  if (!body || isWide()) cover(0);
+  else if (isLow()) putBeside(body);
   else putBelow(body);
+}
+function moveTo(to: number): void {
+  height = to;
+  put();
   beat();
 }
 const px = (value: number): string => `${Math.max(0, value).toFixed(1)}px`;
@@ -83,27 +83,27 @@ function putBelow(body: HTMLElement): void {
   cover(Math.round(height) + barHeight());
 }
 
-function stop(): void {
-  cancelAnimationFrame(frameId);
-  frameId = 0;
-}
-function swing(now: number): void {
-  frameId = 0;
-  if (thumb) return;
-  const isSwinging = spring.step(clamp((now - before) / 1000, 0, 0.05));
-  before = now;
-  if (isSwinging) frameId = requestAnimationFrame(swing);
-  put(spring.x);
+const stop = (): void => {
+  swinging = null;
+};
+function swing(own: object, before: number): void {
+  nextFrame(now => {
+    if (swinging !== own || thumb) return;
+    const isSwinging = spring.step(clamp((now - before) / 1000, 0, 0.05));
+    moveTo(spring.x);
+    if (isSwinging) swing(own, now);
+    else stop();
+  });
 }
 /** Lets a spring pull the pane to a height, at the speed it has or the one it is thrown with, px/s. */
 function go(to: number, speed = 0, by = soft): void {
   const isThere = Math.abs(to - height) < THERE && Math.abs(speed) < STILL;
   if (calm() || isThere) {
     stop();
-    put(to);
+    if (to !== height) moveTo(to);
     return;
   }
-  const isRunning = frameId !== 0;
+  const isRunning = swinging !== null;
   if (!isRunning || by !== spring || speed) {
     by.v = speed || (isRunning ? spring.v : 0);
     by.x = height;
@@ -111,8 +111,8 @@ function go(to: number, speed = 0, by = soft): void {
   }
   spring.to = to;
   if (isRunning) return;
-  before = performance.now();
-  frameId = requestAnimationFrame(swing);
+  swinging = {};
+  swing(swinging, performance.now());
 }
 
 function zoomTo(week: boolean): void {
@@ -136,13 +136,12 @@ export function settle(): void {
   if (isWide()) {
     stop();
     deep = false;
-    put(0);
-    return;
+    height = 0;
   }
-  put(height);
-  if (thumb) return;
+  put();
+  if (isWide() || thumb) return;
   const to = goal();
-  if (!frameId || Math.abs(spring.to - to) >= 1) go(to);
+  if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
 }
 export function attachPane(el: HTMLElement | null): void {
   setBody(el);
@@ -165,7 +164,7 @@ export function grab(y: number): void {
 export function drag(y: number): void {
   if (!thumb) return;
   thumb.speed.add(performance.now(), -y);
-  put(follow(thumb.height + thumb.y - y, stops()));
+  moveTo(follow(thumb.height + thumb.y - y, stops()));
 }
 export function drop(): void {
   if (!thumb) return;

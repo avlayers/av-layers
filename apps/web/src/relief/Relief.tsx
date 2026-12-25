@@ -4,20 +4,21 @@
  */
 import { render as renderInto } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { valueOf } from '@av/feed';
 import type { Rect } from '@av/map';
 import { ReliefView } from '@av/map/relief';
 import { bearing } from '@av/pilot';
-import { Svg } from '@av/ui';
-import { onBeat } from '../core/beat.ts';
+import { Loading, Svg } from '@av/ui';
+import { showTime } from '../core/clockwork.ts';
+import { onBeat, render } from '../core/frames.ts';
 import { calm } from '../core/motion.ts';
-import { act, define, render, sorry } from '../core/run.ts';
+import { act, define, sorry } from '../core/run.ts';
 import { frame, isWide, onResize } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
 import { feed } from '../core/world.ts';
 import { blockedBy } from '../map/blocked.ts';
 import { BAR, covered, onCover } from '../parts/pane/index.ts';
+import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { flightLine, landingNow, landingOf, routeHours } from './plans.ts';
 import { sceneNow } from './scene.ts';
@@ -38,11 +39,18 @@ function sizeNow(): { readonly w: number; readonly h: number } {
   return { w: frame.w - beside, h: Math.max(LEAST, frame.h - (S.tall ? BAR : below) + UNDER) };
 }
 const blocked = (): readonly Rect[] => (sheet ? blockedBy(sheet) : []);
+function giveUp(why: string): void {
+  S.relief = false;
+  S.stand = false;
+  sorry('cube', why);
+}
 const makeView = (): ReliefView =>
   new ReliefView({
+    subject: subjectNow,
     scene(world) {
       return sceneNow(world, {
         yaw: view?.yaw ?? 0,
+        isCovered: S.full !== null || S.tall,
         words(kit, marks, { bolts }) {
           if (!sheet) return;
           const words = { kit, marks, blocked: blocked(), landing: landingNow(), rider: view?.riding ?? null };
@@ -54,7 +62,12 @@ const makeView = (): ReliefView =>
     clouds: cloudSheet,
     calm,
     flat: () => S.map,
-    relief: (box, cell) => valueOf(feed().relief(box, cell)),
+    relief(box, cell) {
+      const ground = feed().relief(box, cell);
+      if (ground.state === 'ready') return ground.value;
+      return ground.state === 'loading' ? 'coming' : 'lost';
+    },
+    lost: () => giveUp('The mountains did not load'),
     tap: ([x, y]) => act(`here:${x},${y}`)
   });
 export function Relief() {
@@ -66,17 +79,14 @@ export function Relief() {
     onCover(redraw);
     onResize(redraw);
     if (view.works3d) view.show(box.current!);
-    else {
-      S.relief = false;
-      S.stand = false;
-      sorry('cube', 'This phone cannot draw the mountains');
-    }
+    else giveUp('This phone cannot draw the mountains');
     return onBeat(redraw);
   }, []);
   useEffect(redraw);
   return (
     <div class="relief" ref={box}>
       <div class="map-marks" ref={words} />
+      <Loading label="The mountains are loading" />
     </div>
   );
 }
@@ -109,7 +119,7 @@ function leave(): void {
 /** A ride along a route and along a glide: how long it takes, ms, and how far behind the wing the eye is, km. */
 const ROUTE_RIDE = { ms: 26_000, km: 1.7 };
 const GLIDE_RIDE = { ms: 11_000, km: 0.95 };
-/** Along the line behind the wing. On a route the hours go by with it. */
+/** Along the line behind the wing. On a route the hours go by with it, while its start stays where it was set. */
 function ride(): void {
   const path = flightLine();
   if (!view || !path.length) return;
@@ -121,15 +131,11 @@ function ride(): void {
     ms,
     km,
     share => {
-      const t = Math.floor((start + hours * share) * 4) / 4;
-      if (!hours || t === S.t || dayOf(t) !== dayOf(start) || hourOf(t) > LAST_HOUR) return;
-      S.t = t;
-      render();
+      const t = start + hours * share;
+      if (S.t !== start) view?.stopRide();
+      else if (hours && dayOf(t) === dayOf(start) && hourOf(t) <= LAST_HOUR) showTime(t);
     },
-    () => {
-      S.t = start;
-      render();
-    }
+    () => showTime(null)
   );
 }
 define({

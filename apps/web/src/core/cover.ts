@@ -1,5 +1,5 @@
 /** The pages that cover everything. One opens over the other; back goes to the one before, and from the first one to the map. */
-import { S, type FullPage } from './state.ts';
+import { S, type FullPage, type Pane } from './state.ts';
 
 export function cover(page: FullPage): void {
   if (S.full === page) return;
@@ -22,4 +22,9 @@ export function toMap(): void {
   if (!S.sent) return;
   Object.assign(S, S.sent.own);
   S.sent = null;
+}
+/** A pane as it starts: low, without the page or the week of the one before, and with nothing over the map. */
+export function openPane(pane: Pane): void {
+  toMap();
+  Object.assign(S, { pane, page: null, week: false, tall: false });
 }

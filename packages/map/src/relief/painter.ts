@@ -81,7 +81,7 @@ export class Painter {
   private readonly shape: WebGLTexture;
   private readonly clouds: WebGLTexture;
   /** What is on the chip already, by what it was made from. */
-  private readonly made = new Map<string, unknown>();
+  private readonly made = new Map<string, readonly unknown[]>();
 
   /** null where the phone has no WebGL. */
   static start(canvas: HTMLCanvasElement): Painter | null {
@@ -163,32 +163,28 @@ export class Painter {
     gl.enable(gl.DEPTH_TEST);
   }
 
-  private once(name: string, from: unknown, make: () => void): void {
-    if (this.made.get(name) === from) return;
+  private once(name: string, from: readonly unknown[], make: () => void): void {
+    const before = this.made.get(name);
+    if (before && from.every((one, i) => one === before[i])) return;
     this.made.set(name, from);
     make();
   }
   /** Builds only what changed: the shape of the land, its picture, its light. */
   private prepare(scene: ReliefScene, world: World): void {
     const { chip, fine, wide } = this;
-    const isNew = this.made.get('land') !== world;
-    this.once('land', world, () => {
+    this.once('land', [world], () => {
       const [near, far] = [world.fine(), world.wide()];
       chip.fill(fine.corners, near.corners);
       chip.fill(wide.corners, far.corners);
       fine.order ??= chip.index(near.order);
-      wide.order = chip.index(far.order);
+      wide.order = chip.index(far.order, wide.order?.buffer);
       chip.cells(this.shape, LIGHT_N, LIGHT_N, world.shape());
     });
-    if (isNew) {
-      this.made.delete('look');
-      this.made.delete('hour');
-    }
-    this.once('look', scene.look, () => {
+    this.once('look', [world, ...scene.look], () => {
       chip.picture(fine.base, scene.paint(world.box(FINE), 1024), true);
       chip.picture(wide.base, scene.paint(world.box(WIDE), 512));
     });
-    this.once('hour', scene.hour, () => {
+    this.once('light', [world, ...scene.light], () => {
       const { sun } = scene.moment;
       const heights = world.field((x, y) => scene.moment.heights(x, y));
       chip.cells(fine.light, LIGHT_N, LIGHT_N, world.light(FINE, sun), true);
@@ -223,7 +219,6 @@ export class Painter {
     ground.use();
     ground.set({
       ...shared,
-      /* a photo brings its own light */
       sunlight: photo ? scaled(mood.sun, 0.55) : mood.sun,
       skylight: photo ? scaled(mood.sky, 1.35) : mood.sky,
       tall: TALL,

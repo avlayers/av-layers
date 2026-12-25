@@ -1,8 +1,9 @@
 /** The one screen everything happens on. Drawn again from the state after every change. */
 import { Icon, Loading } from '@av/ui';
+import { render } from '../core/frames.ts';
 import { bring, later } from '../core/later.ts';
 import { calm } from '../core/motion.ts';
-import { isWaiting, render } from '../core/run.ts';
+import { isWaiting } from '../core/run.ts';
 import { isLow, isWide, paneWidth } from '../core/size.ts';
 import { isDark, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
@@ -23,7 +24,7 @@ function Told({ of: { icon, words, text, undo, done } }: { readonly of: Message 
   const signs = (
     <>
       <Icon id={icon} size={20} weight={2.2} />
-      {text ?? <Icon id={done ? 'check' : 'close'} size={20} weight={3} />}
+      {text ?? (!undo && <Icon id={done ? 'check' : 'close'} size={20} weight={3} />)}
     </>
   );
   if (!undo)

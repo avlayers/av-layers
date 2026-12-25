@@ -42,7 +42,8 @@ import {
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { MarkKind } from '@av/ui';
-import { beforeDraw, render } from './run.ts';
+import { render } from './frames.ts';
+import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
 import { dayOf, heldToDay, hourOf, HOURS, shownHour } from './time.ts';
 
@@ -153,14 +154,16 @@ export const chosen = (): Choice => ({ model: S.model });
 /** The forecast of a place. The hour on the screen loads first. */
 export const weekOf = (place: LatLon, choice: Choice = chosen()): Reading<Week> =>
   feed().week(place, choice, msOf(S.t));
+/** The moment of the full hour next to `t`: a forecast has nothing in between. */
+export const fullHour = (t: number): number => msOf(Math.round(t));
 /** The air over a place at an hour: null where no forecast has it, undefined while it is on its way. */
 export function hourAt(place: LatLon, t: number, choice: Choice = chosen()): Hour | null | undefined {
   const week = known(weekOf(place, choice));
-  return week && week.at(msOf(t));
+  return week && week.at(fullHour(t));
 }
 /** The run behind that hour. */
 export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run | null =>
-  valueOf(weekOf(place, choice))?.run(msOf(t)) ?? null;
+  valueOf(weekOf(place, choice))?.run(fullHour(t)) ?? null;
 
 export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
 /** Height over a landing field at which its wind is read, m. */
@@ -273,11 +276,14 @@ export function awaited(spot: Spot, whole: boolean): Reading<Week> | null {
 }
 
 /* ---- the map ---- */
-/** What the map shows, as a box of world positions. The map keeps it up to date; before that it is a box around the middle. */
+/** What the map shows, as a box of world positions, and whether it still moves. The map keeps it up to date; before that it is a box around the middle. */
 let box: Box | null = null;
-export const setView = (view: Box): void => {
+let isMoving = false;
+export function setView(view: Box, moves: boolean): void {
   box = view;
-};
+  isMoving = moves;
+}
+export const isMapMoving = (): boolean => isMoving;
 export const viewBox = (): Box => box ?? [S.map.x - 200, S.map.y - 300, S.map.x + 200, S.map.y + 300];
 
 type LaunchHours = ReadonlyMap<string, Hour | null>;

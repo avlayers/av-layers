@@ -1,6 +1,6 @@
-import { icons, type IconName } from '@av/tokens/icons';
 import { expect, it } from 'vitest';
-import { blankAt, escapeText, iconAt, iconSvg, markSvg, type MarkKind } from './signs.ts';
+import { icons, type IconName } from '@av/tokens/icons';
+import { blankAt, escapeText, iconAt, iconSvg, markSvg, plainText, type MarkKind } from './signs.ts';
 
 const closed = (svg: string): boolean => {
   const open: string[] = [];
@@ -25,7 +25,9 @@ it('gives every call its own shape', () => {
   expect(marks.every(closed)).toBe(true);
   expect(new Set(marks.slice(0, 6)).size).toBe(6);
 });
-it('keeps names out of the markup', () => {
-  expect(escapeText('<b>"A&B"</b>')).toBe('&lt;b>&quot;A&amp;B&quot;&lt;/b>');
+it('keeps names out of the markup, and gives them back', () => {
+  const name = '<b>"A&B" &gt; C</b>';
+  expect(escapeText(name)).toBe('&lt;b&gt;&quot;A&amp;B&quot; &amp;gt; C&lt;/b&gt;');
+  expect(plainText(escapeText(name))).toBe(name);
   expect(closed(blankAt('x', 0, 0, 100, 30, 'flag'))).toBe(true);
 });

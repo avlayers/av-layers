@@ -1,8 +1,9 @@
 /** Opening a glide and leaving it, and what it stands on. */
 import { isBare, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
-import { toMap } from '../core/cover.ts';
-import { act, define, positionIn, render } from '../core/run.ts';
+import { openPane } from '../core/cover.ts';
+import { render } from '../core/frames.ts';
+import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './model.ts';
@@ -39,12 +40,7 @@ function open(): void {
     extra: heightAt(spot),
     back: isLaunch || pane === 'route' ? pane : null
   };
-  S.pane = 'glide';
-  S.page = null;
-  S.week = false;
-  S.tall = false;
-  S.map.layer = 'call';
-  toMap();
+  openPane('glide');
   frameReach();
 }
 

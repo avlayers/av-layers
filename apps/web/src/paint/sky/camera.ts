@@ -1,6 +1,7 @@
 /** Where the days lie on the paper. The camera draws back from one hour that fills the screen, over one day, to the whole week. */
 import { mix } from '@av/sky/math';
-import { DAYS, FIRST_HOUR, firstDay, HOURS } from '../../core/time.ts';
+import { firstOnBar } from '../../core/clockwork.ts';
+import { DAYS, FIRST_HOUR, HOURS } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../text.ts';
 
 /** Where the camera comes to rest, px: how wide a day is, where the open day begins, and the night between two days. */
@@ -38,7 +39,7 @@ const HOUR_AT = 0.66;
 /** Width of the day while it fills the paper. */
 export const dayWidth = (w: number): number => w - GUTTER - EDGE;
 export function cameraAt({ zoom, w, day, hour, pan }: Shot): Camera {
-  const first = firstDay(day);
+  const first = firstOnBar();
   const slot = (w - 8) / DAYS;
   const isWeek = zoom > 1;
   const aDay: Stop = { wide: dayWidth(w), start: GUTTER, night: 26 };

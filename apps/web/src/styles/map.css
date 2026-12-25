@@ -276,6 +276,16 @@
     touch-action: none;
     cursor: grab;
   }
+  /* before there is a picture, and while it goes back down, the map under it has the fingers */
+  .relief:not([data-live]) {
+    pointer-events: none;
+  }
+  .relief:not([data-live]) > .map-marks {
+    visibility: hidden;
+  }
+  .relief:not([data-waits]) > .loading {
+    display: none;
+  }
   .relief-canvas {
     position: absolute;
     top: 0;

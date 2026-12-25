@@ -1,5 +1,6 @@
 /** Turning the pages of the guide. */
 import { cover } from '../core/cover.ts';
+import { calm } from '../core/motion.ts';
 import { define } from '../core/run.ts';
 import { S, type GuidePage } from '../core/state.ts';
 import { THINGS } from './words.ts';
@@ -9,7 +10,7 @@ const AFTER_DRAW_MS = 40;
 function showOpenCard(): void {
   setTimeout(() => {
     const card = document.querySelector('.guide-card[data-open]');
-    card?.scrollIntoView({ block: 'nearest', behavior: S.still ? 'auto' : 'smooth' });
+    card?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
   }, AFTER_DRAW_MS);
 }
 const isThing = (topic: string): boolean => THINGS.some(([, things]) => things.some(([id]) => id === topic));

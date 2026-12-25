@@ -2,7 +2,7 @@
 import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
 import { bearing, latLon, step, windOver, type Blow, type Pos } from '@av/pilot';
 import { S } from '../../core/state.ts';
-import { chosen, feed, hourAt, msOf, weekOf } from '../../core/world.ts';
+import { chosen, feed, fullHour, hourAt, weekOf } from '../../core/world.ts';
 
 export interface Wave {
   readonly at: Pos;
@@ -25,7 +25,7 @@ export function waveThrough(at: Pos): Reading<Wave> {
   if (!wind) return blank('outside');
   const start = step(at, wind.from, LENGTH / 2);
   const end = step(at, wind.from + 180, LENGTH / 2);
-  return mapReading(feed().cut(start, end, msOf(S.t), chosen()), columns => ({
+  return mapReading(feed().cut(start, end, fullHour(S.t), chosen()), columns => ({
     at,
     from: bearing(at, start),
     columns

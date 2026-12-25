@@ -1,6 +1,7 @@
 /** The address and the phone's memory follow what is on the screen, once it rests; and the screen follows what another window has kept. */
+import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
-import { render, sorry, watch } from '../core/run.ts';
+import { sorry, watch } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { catchUp, keep, type Shelf } from '../core/store/index.ts';
 import { clockNow, forget } from '../core/world.ts';

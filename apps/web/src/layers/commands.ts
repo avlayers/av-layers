@@ -1,6 +1,7 @@
 /** What a tap on a layer, an overlay or a map style does. */
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
+import { openPane } from '../core/cover.ts';
 import { act, define } from '../core/run.ts';
 import { S, THEMES, type LayerId, type Overlay, type Theme } from '../core/state.ts';
 import { feed, isNow, middle } from '../core/world.ts';
@@ -94,8 +95,7 @@ define({
       S.tall &&= !S.week;
     } else if (pane && pane !== 'layers') S.week = !week;
     else {
-      S.pane = 'board';
-      S.page = null;
+      openPane('board');
       S.week = true;
     }
   }

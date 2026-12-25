@@ -3,9 +3,10 @@
  * First what you see and what it means for a flight, then, smaller, how it is worked out and how far to trust it.
  */
 import type { ComponentType } from 'preact';
-import { Icon, Loading } from '@av/ui';
-import { render } from '../core/run.ts';
+import { lackOf } from '@av/feed';
+import { Icon } from '@av/ui';
 import { S, type GuidePage } from '../core/state.ts';
+import { Nothing } from '../parts/Nothing.tsx';
 import './commands.ts';
 import { DaysPage } from './pages/DaysPage.tsx';
 import { HandsPage } from './pages/HandsPage.tsx';
@@ -13,7 +14,7 @@ import { MapPage } from './pages/MapPage.tsx';
 import { NumbersPage } from './pages/NumbersPage.tsx';
 import { SkyPage } from './pages/SkyPage.tsx';
 import { TrustPage } from './pages/TrustPage.tsx';
-import { loadSkies, skies } from './skies/library.ts';
+import { skies } from './skies/library.ts';
 
 interface Tab {
   readonly id: GuidePage;
@@ -34,8 +35,7 @@ const TABS: readonly Tab[] = [
 const WIDEST = 720;
 export function Guide() {
   const { id: open, Page, hasSkies = false } = TABS.find(({ id }) => id === S.guide.page)!;
-  const isWaiting = hasSkies && !skies();
-  if (isWaiting) void loadSkies().then(render);
+  const lack = hasSkies ? lackOf(skies()) : null;
   return (
     <>
       <header class="page-head">
@@ -51,7 +51,7 @@ export function Guide() {
         </div>
       </header>
       <div class="guide" data-scroll key={open} style={{ '--most': `${WIDEST}px` }}>
-        {isWaiting ? <Loading label="Loading" /> : <Page />}
+        {lack ? <Nothing of={lack} /> : <Page />}
       </div>
     </>
   );

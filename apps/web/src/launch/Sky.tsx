@@ -2,13 +2,13 @@
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { Svg } from '@av/ui';
-import { beat } from '../core/beat.ts';
-import { setDay, shownT, toward } from '../core/clockwork.ts';
+import { firstOnBar, holdDays, setDay, shownT, toward } from '../core/clockwork.ts';
+import { beat, render } from '../core/frames.ts';
 import { animate, calm } from '../core/motion.ts';
-import { beforeDraw, render } from '../core/run.ts';
+import { beforeDraw } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, firstDay, heldToDay, hourOf, wholeHour } from '../core/time.ts';
+import { dayOf, DAYS, heldToDay, hourOf, wholeHour } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { look } from '../core/world.ts';
 import { liveTag } from '../live/marks.ts';
@@ -108,10 +108,8 @@ slider('turn', {
 });
 
 /* ---- on the week it picks the day ---- */
-/** Day at the left of the week when the finger came down. */
-let first = 0;
 function pickDay({ x }: Touch): void {
-  const day = first + Math.floor(clamp(x, 0, 0.999) * DAYS);
+  const day = firstOnBar() + Math.floor(clamp(x, 0, 0.999) * DAYS);
   if (day === dayOf(S.t)) return;
   setDay(day);
   render();
@@ -119,11 +117,12 @@ function pickDay({ x }: Touch): void {
 slider('week', {
   sideways: true,
   start(touch) {
-    first = firstDay(dayOf(S.t));
+    holdDays(true);
     pickDay(touch);
   },
   move: pickDay,
   end() {
+    holdDays(false);
     S.week = false;
     render();
   }

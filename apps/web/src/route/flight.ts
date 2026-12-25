@@ -3,7 +3,7 @@ import { missing, valueOf, type Along, type Reading } from '@av/feed';
 import { boxOf, flyRoute, isDark, latLon, type Flight, type Pos, type Relief, type RouteAir } from '@av/pilot';
 import { read } from '@av/sky';
 import { S } from '../core/state.ts';
-import { chosen, clockNow, feed, feedVersion, knownZones, limitsKey, limitsNow } from '../core/world.ts';
+import { chosen, feed, feedVersion, fullHour, knownZones, limitsKey, limitsNow } from '../core/world.ts';
 
 /** How much around a line is loaded, units, and how fine the ground is, m. */
 const MARGIN = 60;
@@ -30,9 +30,8 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   const relief = valueOf(reliefOf(points));
   const air = valueOf(airOf(points));
   if (!relief || !air) return null;
-  const { ms } = clockNow();
   const airAt = (at: Pos, t: number): RouteAir | null => {
-    const hour = air.near(at)?.at(ms(t));
+    const hour = air.near(at)?.at(fullHour(t));
     const ground = relief.at(...at);
     return hour && ground !== null ? { air: read(hour), ground, dark: isDark(latLon(at), hour.at) } : null;
   };

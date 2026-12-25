@@ -1,17 +1,16 @@
 /** Opening a cut, turning it, and going from zone to zone. */
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
-import { define, positionIn, render } from '../core/run.ts';
+import { openPane } from '../core/cover.ts';
+import { render } from '../core/frames.ts';
+import { define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 
 function open(at: Pos, id = ''): void {
   S.zone = { at, azimuth: S.zone?.azimuth ?? 0, id };
-  S.pane = 'zone';
-  S.page = null;
-  S.week = false;
-  S.tall = false;
+  openPane('zone');
   S.relief = false;
 }
 const pick = (id: string): void => {

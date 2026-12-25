@@ -24,7 +24,11 @@ function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>
   S.route = { ...S.route, points, overGround, speed: speed ?? S.route.speed };
   act('route');
 }
-function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>): void {
+function comeTo({ lat, lon }: LatLon): void {
+  [S.map.x, S.map.y] = xy(lat, lon);
+  S.map.k = CLOSE;
+}
+function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
   S.glide = {
     from: { kind: 'spot', at: xy(from.lat, from.lon) },
     goal: to && xy(to.lat, to.lon),
@@ -35,14 +39,12 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>): 
   };
   if (polar) S.wing = polar.wing;
   S.pane = 'glide';
-  S.map.layer = 'call';
+  if (!camera) comeTo(from);
 }
 function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   want(site, name || undefined, page);
   S.tall = tall && page !== null;
-  if (camera) return;
-  [S.map.x, S.map.y] = xy(site.lat, site.lon);
-  S.map.k = CLOSE;
+  if (!camera) comeTo(site);
 }
 /** The page of a sent link judges with the limits of whoever sent it; the reader's own come back when he opens the map. */
 function followSender({ limits, pilot }: Linked, sent: number, over: number | null): void {
@@ -59,7 +61,7 @@ export function follow(link: Linked): void {
   const at = link.at ?? route?.start ?? null;
   const over = at === null || showMoment(at, place) ? null : at;
   if (route) followRoute(route);
-  else if (glide) followGlide(glide);
+  else if (glide) followGlide(glide, link.camera);
   else if (site) followPlace(site, link);
   if (sent !== null && site) followSender(link, sent, over);
   else if (over !== null) {

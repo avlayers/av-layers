@@ -8,7 +8,7 @@ import { light } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { shownHour, stopPlay, toward } from '../core/clockwork.ts';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, heldToDay, hourOf, HOURS } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';

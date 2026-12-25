@@ -66,3 +66,30 @@ it('does nothing more with the click that ends a pull', async () => {
   off();
   expect(acts).toEqual(['page']);
 });
+
+it('keeps the days under a finger that leaves yesterday', async () => {
+  await phone.walk([]);
+  S.t = NOON - 24;
+  await phone.settle();
+  const days = finger(find('[data-slide="days:main"]')).down(20, 800);
+  days.to(80, 800);
+  await phone.settle();
+  expect(dayOf(S.t)).toBe(0);
+  days.to(82, 800);
+  await phone.settle();
+  days.up();
+  await phone.settle();
+  expect(dayOf(S.t)).toBe(0);
+});
+it('turns the grip of a glide under the finger, whatever is drawn meanwhile', async () => {
+  await phone.walk(['open:elfer', 'glide']);
+  const { extra } = S.glide;
+  const pull = finger(find('[data-slide="glide-start"]')).down(380, 500);
+  for (const y of [490, 470, 450]) {
+    pull.to(380, y);
+    await phone.settle();
+  }
+  pull.up();
+  expect(S.glide.extra).toBeGreaterThan(extra);
+  expect(S.glide.extra).toBeLessThan(extra + 400);
+});

@@ -1,7 +1,7 @@
 /** Layers. One picture colours the map, anything else is laid on top of it. Square scenes: pick one. Round stickers: as many as you like. */
 import { Icon, Svg } from '@av/ui';
 import { forecastAt } from '../core/bars.ts';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { isWide } from '../core/size.ts';
 import { OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';

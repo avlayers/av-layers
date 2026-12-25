@@ -1,5 +1,5 @@
 /** The size of the app on the screen. A phone keyboard shrinks it. */
-import { render } from './run.ts';
+import { render } from './frames.ts';
 
 export const frame = { w: 390, h: 844 };
 const WIDE = 900;

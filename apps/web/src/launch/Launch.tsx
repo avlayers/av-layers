@@ -62,7 +62,8 @@ function Launch({ w }: { readonly w: number }) {
   return (
     <>
       <PhoneHead spot={spot} />
-      <div class="page-names" role="tablist">
+      {/* folded away until a page is open */}
+      <div class="page-names" role="tablist" inert={!S.page}>
         {pages.map(({ id, name, say }) => (
           <button key={id} role="tab" aria-selected={id === open.id} aria-label={say} data-act={`page:${id}`}>
             {name}

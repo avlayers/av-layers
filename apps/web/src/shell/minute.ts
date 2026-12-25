@@ -1,6 +1,7 @@
 /** Now moves on: every minute, when the phone wakes up, and when the signal comes back. */
 import type { LiveFeed } from '@av/feed/live';
-import { act, render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
+import { act } from '../core/run.ts';
 import { tick } from '../core/world.ts';
 
 const MINUTE_MS = 60_000;

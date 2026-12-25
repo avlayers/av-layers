@@ -1,6 +1,6 @@
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { onBeat } from '../core/beat.ts';
+import { onBeat } from '../core/frames.ts';
 
 /** Draws the component again on every beat (core/beat.ts), without the rest of the screen. */
 export function useBeat(): void {

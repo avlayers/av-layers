@@ -1,4 +1,5 @@
 /** Whole days: real ones, textbook ones and rare cases, checked against the pilot's own limits. */
+import { valueOf } from '@av/feed';
 import { skyLimits } from '../../paint/place.ts';
 import { Example } from '../Example.tsx';
 import { skies } from '../skies/library.ts';
@@ -17,7 +18,7 @@ function DayCard({ of: { id, name: title } }: { readonly of: Sky }) {
   );
 }
 function groups(): readonly { readonly title: string; readonly days: readonly Sky[] }[] {
-  const all = skies() ?? [];
+  const all = valueOf(skies()) ?? [];
   const isRare = ({ id }: Sky): boolean => id in RARE;
   return [
     { title: 'Real days', days: all.filter(({ real }) => real) },

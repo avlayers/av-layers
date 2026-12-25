@@ -63,6 +63,22 @@ describe('the keyboard', () => {
   });
 });
 
+it('reaches airspace without a finger, and passes over what is folded away', async () => {
+  await phone.walk(['open:seegrube']);
+  expect(find('.page-names')!.inert).toBe(true);
+  const zone = find('button[data-act^="zone:"]')!;
+  zone.click();
+  await phone.settle();
+  expect(S.pane).toBe('zone');
+});
+it('writes any name into a drawing and out of it', async () => {
+  await phone.walk(['open:elfer']);
+  S.site = { ...S.site!, name: 'Alm <1> & "Co" > 2' };
+  await phone.go('page:sky');
+  const says = [...root.querySelectorAll('svg[aria-label]')].map(svg => svg.getAttribute('aria-label')!);
+  expect(says.filter(words => words.startsWith('Alm <1> & "Co" > 2')).length).toBeGreaterThan(0);
+});
+
 describe('the Back of a phone', () => {
   it('closes one thing after another, and has nothing left when all is closed', async () => {
     await phone.walk([]);

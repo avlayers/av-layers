@@ -12,7 +12,7 @@ import {
 import { mix } from '@av/sky/math';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { chosen, feed, feedVersion, msOf, viewBox } from '../core/world.ts';
+import { chosen, feed, feedVersion, fullHour, msOf, viewBox } from '../core/world.ts';
 import type { Colour } from './layers.ts';
 
 /** Changes when the feed learned something, or another forecast speaks. */
@@ -55,7 +55,7 @@ export const layerAt = (id: Colour, t: number): Reading<Field> =>
 /** Why a layer shows nothing, if it does. */
 export const layerReading = (id: Colour): Reading<unknown> => layerAt(id, S.t);
 export const windReading = (): Reading<WindField> => windField(S.t);
-export const linesReading = (id: LineId): Reading<Lines> => feed().lines(id, msOf(S.t), viewBox(), chosen());
+export const linesReading = (id: LineId): Reading<Lines> => feed().lines(id, fullHour(S.t), viewBox(), chosen());
 
 /** Shares of an hour that count as the hour itself. */
 const BARELY = 0.02;

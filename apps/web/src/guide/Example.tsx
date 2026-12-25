@@ -4,7 +4,7 @@ import type { Limits } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { Icon, Svg } from '@av/ui';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { AirWords } from '../launch/reading.tsx';

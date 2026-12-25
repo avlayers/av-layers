@@ -1,6 +1,7 @@
 /** Where the pilot stands, or stood when the phone last knew. */
 import { xy } from '@av/pilot';
-import { render, sorry } from '../core/run.ts';
+import { render } from '../core/frames.ts';
+import { sorry } from '../core/run.ts';
 import { S } from '../core/state.ts';
 
 const NOWHERE = 'The phone does not say where you are';

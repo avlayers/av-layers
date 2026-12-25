@@ -22,7 +22,13 @@ const px = (value: number): string => `${value.toFixed(1)}px`;
 const FULL_PX = 29;
 const SMALL_PX = 17;
 
-function Launch({ shown, placed, value, isOpen }: LaunchMark & { readonly isOpen: boolean }) {
+/** The keyboard stops at this many launches, the most useful ones; the list of launches has them all. */
+const STOPS = 12;
+interface LaunchProps extends LaunchMark {
+  readonly isOpen: boolean;
+  readonly isStop: boolean;
+}
+function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
   const { spot, look } = shown;
   const { form, side, most } = placed;
   const { call } = look;
@@ -33,6 +39,7 @@ function Launch({ shown, placed, value, isOpen }: LaunchMark & { readonly isOpen
       data-id={spot.id}
       data-form={form}
       data-side={side}
+      tabIndex={isStop ? undefined : -1}
       aria-current={isOpen ? 'true' : undefined}
       aria-label={`${spot.name}, ${sayCall(call)}${value ? `, ${value}` : ''}`}
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
@@ -72,8 +79,8 @@ interface MarksProps {
 }
 export const Marks = ({ launches, extras, open }: MarksProps) => (
   <>
-    {launches.map(mark => (
-      <Launch key={mark.shown.spot.id} {...mark} isOpen={mark.shown.spot.id === open} />
+    {launches.map((mark, i) => (
+      <Launch key={mark.shown.spot.id} {...mark} isOpen={mark.shown.spot.id === open} isStop={i < STOPS} />
     ))}
     {extras.map(one => (
       <Other key={one.extra.id} {...one} />

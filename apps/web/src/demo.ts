@@ -1,5 +1,6 @@
 /** The app on an invented week in a real region: no server, no tiles. For screenshots, tests in a browser and the offline demo. Never part of the live app. */
 import { createSheet, type SheetData } from '@av/map';
+import { xy } from '@av/pilot';
 import {
   createSampleFeed,
   heightsFrom,
@@ -14,9 +15,9 @@ import {
 import groundUrl from '@av/sample/ground.png?url';
 import mapUrl from '@av/sample/map.json?url';
 import valleyUrl from '@av/sample/valley.json?url';
-import { xy } from '@av/pilot';
 import { start } from './app.ts';
-import { act, isCommand, render } from './core/run.ts';
+import { render } from './core/frames.ts';
+import { act, isCommand } from './core/run.ts';
 import { S } from './core/state.ts';
 import './styles/index.css';
 

@@ -6,11 +6,12 @@ import { clamp, f } from '@av/sky/math';
 import { Icon, Svg } from '@av/ui';
 import { sayBar, sayDay } from '../core/bar.ts';
 import type { Hours } from '../core/bars.ts';
-import { hoursOn, setDay, stopPlay, toward } from '../core/clockwork.ts';
-import { act, render } from '../core/run.ts';
+import { firstOnBar, holdDays, hoursOn, setDay, stopPlay, toward } from '../core/clockwork.ts';
+import { render } from '../core/frames.ts';
+import { act } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, firstDay, hourOf, LAST_HOUR } from '../core/time.ts';
+import { dayOf, DAYS, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { turned } from '../core/turned.ts';
 import { dayLabel, U } from '../core/world.ts';
@@ -42,7 +43,7 @@ slider('bar', {
 /** The open day when a finger came down on the days. */
 let before = 0;
 function pickDay({ x }: Touch): void {
-  const day = firstDay(dayOf(S.t)) + Math.floor(clamp(x, 0, 0.999) * DAYS);
+  const day = firstOnBar() + Math.floor(clamp(x, 0, 0.999) * DAYS);
   if (day === dayOf(S.t)) return;
   setDay(day);
   render();
@@ -51,6 +52,7 @@ slider('days', {
   start(touch) {
     stopPlay();
     before = dayOf(S.t);
+    holdDays(true);
     pickDay(touch);
   },
   move(touch) {
@@ -58,6 +60,7 @@ slider('days', {
     if (Math.abs(touch.dx) > 7) railOf(touch).sayDay();
   },
   end(touch, isTap) {
+    holdDays(false);
     railOf(touch).bubble = null;
     /* the open day, tapped again, zooms out to all of them */
     if (isTap && before === dayOf(S.t)) act('week');
@@ -78,7 +81,7 @@ interface RailProps {
 }
 function HoursOfDays({ rail }: RailProps) {
   const { dayW, open, pages } = rail;
-  const first = firstDay(dayOf(S.t));
+  const first = firstOnBar();
   const step = dayW + NIGHT;
   const drawing = (i: number): string => {
     const art = i === open ? withoutSignsAt(pages.hours(i), rail.x) : pages.hours(i);
@@ -99,7 +102,7 @@ function HoursOfDays({ rail }: RailProps) {
 }
 function DayTab({ rail, hours, i }: RailProps & { readonly hours: Hours; readonly i: number }) {
   const { open, pages } = rail;
-  const day = firstDay(dayOf(S.t)) + i;
+  const day = firstOnBar() + i;
   const { short, long, number } = dayLabel(day);
   const turn = turned(hours, day);
   const change = turn && (turn > 0 ? '. Better than in the forecast before' : '. Worse than in the forecast before');
@@ -121,7 +124,7 @@ function DayTab({ rail, hours, i }: RailProps & { readonly hours: Hours; readonl
 }
 function Days({ rail, hours }: RailProps & { readonly hours: Hours }) {
   const { off, mark, tabW } = rail;
-  const first = firstDay(dayOf(S.t));
+  const first = firstOnBar();
   const left = off * tabW;
   const dot = left + 3.5 + (placeOf(mark) * (tabW - 7)) / COUNT;
   return (

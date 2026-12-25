@@ -59,6 +59,13 @@ async function earlier(
   return older ? api.run(model, older.buildId, { signal }) : null;
 }
 
+/** Every run of a list that is there; what the others wait for is the rest. */
+function together(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]> {
+  const known = runs.flatMap(reading => valueOf(reading) ?? []);
+  const lack = worstLack(runs.map(lackOf));
+  return lack && !known.length ? lack : ready(known, lack);
+}
+
 /** A run that only ends this much later adds nothing, ms. */
 const FURTHER_MS = 6 * 3_600_000;
 export function createRuns(api: ApiClient, asks: Asks, now: () => number) {
@@ -89,12 +96,6 @@ export function createRuns(api: ApiClient, asks: Asks, now: () => number) {
       .map(({ model }) => model.model as ModelId);
     return ranked.length ? ready(ranked) : blank('outside');
   };
-  /** Every run of a list that is there; what the others wait for is the rest. */
-  const together = (runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]> => {
-    const known = runs.flatMap(reading => valueOf(reading) ?? []);
-    const lack = worstLack(runs.map(lackOf));
-    return lack && !known.length ? lack : ready(known, lack);
-  };
   /** Every model over a place. */
   const over = (place: LatLon): Reading<readonly LiveRun[]> => {
     const ids = models(place);
@@ -113,9 +114,11 @@ export function createRuns(api: ApiClient, asks: Asks, now: () => number) {
     const lack = open < 0 ? lackOf(settled) : LOADING;
     return lack && !links.length ? lack : ready(links, lack);
   };
+  /** A model somebody chose once may be gone; then the best one for the place is read. */
+  const isServed = (id: string): boolean => valueOf(catalog())?.some(({ model }) => model === id) ?? true;
   /** The runs behind a choice. */
   const chain = (place: LatLon, { model, before = 0 }: Choice): Reading<readonly LiveRun[]> => {
-    if (model) return mapReading(run(model as ModelId, before), only => [only]);
+    if (model && isServed(model)) return mapReading(run(model as ModelId, before), only => [only]);
     const links = covering(place);
     if (!before || links.state !== 'ready') return links;
     const older = links.value.map(({ id }) => run(id, before));

@@ -5,7 +5,7 @@ import { squareAround } from '@av/pilot';
 import { clamp, leastBy } from '@av/sky/math';
 import { light } from '@av/tokens';
 import { Fab, Icon, IconButton } from '@av/ui';
-import { cover, toMap } from '../core/cover.ts';
+import { cover, openPane } from '../core/cover.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
@@ -102,9 +102,7 @@ function drawFrame(stage: Stage, c: CanvasRenderingContext2D): void {
 tool('frame', { tap() {}, hold() {}, picks: true, over: drawFrame });
 define({
   frame() {
-    toMap();
-    S.pane = 'frame';
-    S.page = null;
+    openPane('frame');
     S.site = null;
     S.cut = FIRST;
   },

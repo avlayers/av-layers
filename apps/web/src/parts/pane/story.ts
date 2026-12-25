@@ -1,7 +1,7 @@
 /** On the full screen the pages of a launch are one long story, and their names are places in it. */
 import { inOut, mix } from '@av/sky/math';
+import { render } from '../../core/frames.ts';
 import { animate } from '../../core/motion.ts';
-import { render } from '../../core/run.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { isMoving } from './motion.ts';
 import { findIn } from './stops.ts';

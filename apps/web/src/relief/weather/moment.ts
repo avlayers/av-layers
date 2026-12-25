@@ -38,17 +38,14 @@ function linesOf(air: Air, deck: Deck | null): Moment['lines'] {
   return [lifts ? 1 : 0, showsBase ? 0.8 : 0, freeze !== null && freeze < FREEZES ? 0.85 : 0];
 }
 
-/** While nobody knows the air the sun of a fine day shines. */
-export const NO_MOMENT: Moment = {
-  sun: { height: 40, from: 180 },
+/** The light alone, where nobody knows the air. */
+const NOTHING: Omit<Moment, 'sun' | 'night' | 'heights'> = {
   dull: 0,
-  night: false,
   wet: false,
   lid: null,
   deck: null,
   storm: null,
-  lines: [0, 0, 0],
-  heights: () => [0, 0, 0]
+  lines: [0, 0, 0]
 };
 interface Scene {
   readonly place: LatLon;
@@ -62,7 +59,7 @@ interface Scene {
 }
 export function momentOf({ place, t, hour, air, heights, hasLines }: Scene): Moment {
   const sun = solarPosition(place.lat, place.lon, msOf(t));
-  const plain = { ...NO_MOMENT, sun: { height: sun.elevationDeg, from: sun.azimuthDeg }, night: isDark(), heights };
+  const plain = { ...NOTHING, sun: { height: sun.elevationDeg, from: sun.azimuthDeg }, night: isDark(), heights };
   if (!air) return plain;
   const { lift, heap } = air;
   const deck = thickest(air);
@@ -73,6 +70,6 @@ export function momentOf({ place, t, hour, air, heights, hasLines }: Scene): Mom
     lid: lidOf(air),
     deck: deck && { base: deck.lo, top: deck.hi, cover: deck.cover },
     storm: isStormy(air) ? (heap?.lo ?? lift?.top ?? 0) : null,
-    lines: hasLines ? linesOf(air, deck) : NO_MOMENT.lines
+    lines: hasLines ? linesOf(air, deck) : NOTHING.lines
   };
 }

@@ -2,8 +2,8 @@
 import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { clamp, inOut, mix } from '@av/sky/math';
-import { animate, calm, halt } from '../core/motion.ts';
-import { render } from '../core/run.ts';
+import { render } from '../core/frames.ts';
+import { animate, calm, halt, isRunning } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S, type Frame } from '../core/state.ts';
 import { goal, rests } from '../parts/pane/index.ts';
@@ -18,6 +18,7 @@ export const setScreen = (is: Screen): void => {
   screen = is;
 };
 export const stopFlight = (): void => halt('camera');
+export const isFlying = (): boolean => isRunning('camera');
 /** Room between the top of the screen and the marks, under the buttons. */
 const ROOF = 70;
 const SIDE = 34;

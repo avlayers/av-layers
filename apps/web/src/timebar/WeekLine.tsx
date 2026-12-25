@@ -4,10 +4,10 @@ import { clamp, f } from '@av/sky/math';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, type Bars } from '../core/bar.ts';
 import { hoursOf } from '../core/bars.ts';
-import { hoursOn, shownT, stopPlay, toward } from '../core/clockwork.ts';
-import { render } from '../core/run.ts';
+import { firstOnBar, hoursOn, shownT, stopPlay, toward } from '../core/clockwork.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, firstDay, heldToDay, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
+import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
 import { slider } from '../core/touch.ts';
 import { turned, type Turn } from '../core/turned.ts';
 import { dayLabel, nowT, U } from '../core/world.ts';
@@ -119,7 +119,7 @@ export function WeekLine() {
   useBeat();
   const [ref, w] = useWidth<HTMLDivElement>(1180);
   const open = dayOf(S.t);
-  const first = firstDay(open);
+  const first = firstOnBar();
   const { days, art } = useDays(w, first, open);
   const { hour, left } = measuresOf(w);
   const t = shownT();
@@ -156,7 +156,7 @@ function read(share: number, w: number): void {
   const x = share * w;
   const page = clamp(Math.floor((x + NIGHT / 2) / (day + NIGHT)), 0, DAYS - 1);
   const at = heldToDay((x - left(page)) / hour + FIRST_HOUR - 0.5);
-  const midnight = (firstDay(dayOf(S.t)) + page) * 24;
+  const midnight = (firstOnBar() + page) * 24;
   /* a route starts at any quarter of an hour */
   const steps = S.pane === 'route' ? 4 : 1;
   const t = midnight + Math.round(at * steps) / steps;

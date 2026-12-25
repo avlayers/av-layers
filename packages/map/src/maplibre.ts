@@ -61,6 +61,16 @@ const CREDITS = [
   { name: 'MapLibre', url: 'https://maplibre.org' }
 ];
 
+/** What did not load is asked for again after these pauses, the last one over and over, ms. */
+const PAUSES_MS = [2000, 5000, 15_000, 30_000, 60_000];
+/** The sources of the land that can be asked again. */
+interface Refillable {
+  readonly url?: string;
+  readonly tiles?: string[];
+  setUrl?(url: string): void;
+  setTiles?(tiles: string[]): void;
+}
+
 class Land implements Ground {
   readonly el = Object.assign(document.createElement('div'), { className: 'map-land' });
   readonly range = WHOLE_WORLD;
@@ -74,9 +84,17 @@ class Land implements Ground {
   private known: readonly Name[] = [];
   /** New tiles came since the names were read. */
   private isStale = true;
+  /** Counts what changes the picture besides the view, and what is on the screen. */
+  private version = 0;
+  private shown = '';
+  /** Sources that lost something on the way, and how often in a row they were asked again. */
+  private readonly lost = new Set<string>();
+  private tries = 0;
+  private waiting: ReturnType<typeof setTimeout> | undefined;
   constructor(look: GroundLook, photo: Photo | null) {
     this.ground = look;
     this.photo = photo;
+    addEventListener('online', this.again);
   }
   private start(density: number): LibreMap | null {
     if (this.isBroken) return null;
@@ -95,7 +113,12 @@ class Land implements Ground {
       map.on('data', ({ dataType }) => {
         if (dataType !== 'source') return;
         this.isStale = true;
+        this.version++;
         for (const listener of this.listeners) listener();
+      });
+      map.on('error', event => this.lose((event as { readonly sourceId?: string }).sourceId));
+      map.on('idle', () => {
+        if (!this.lost.size) this.tries = 0;
       });
       return map;
     } catch {
@@ -103,7 +126,24 @@ class Land implements Ground {
       return null;
     }
   }
+  private lose(source: string | undefined): void {
+    if (!source) return;
+    this.lost.add(source);
+    this.waiting ??= setTimeout(this.again, PAUSES_MS[Math.min(this.tries, PAUSES_MS.length - 1)]);
+  }
+  private readonly again = (): void => {
+    clearTimeout(this.waiting);
+    this.waiting = undefined;
+    this.tries++;
+    for (const id of this.lost) {
+      const source = this.map?.getSource(id) as Refillable | undefined;
+      if (source?.url) source.setUrl?.(source.url);
+      else if (source?.tiles) source.setTiles?.(source.tiles);
+    }
+    this.lost.clear();
+  };
   resize(_width: number, _height: number, density: number): void {
+    this.version++;
     if (this.map) {
       this.map.setPixelRatio(density);
       this.map.resize();
@@ -112,12 +152,16 @@ class Land implements Ground {
   draw({ x, y, k }: View, { below, beside = 0 }: Size): void {
     if (!this.map) return;
     const { lat, lon } = latLon([x + beside / 2 / k, y + below / 2 / k]);
+    const view = [lat, lon, k, this.version].join();
+    if (view === this.shown) return;
+    this.shown = view;
     this.map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
     this.map.redraw();
   }
   look(next: GroundLook): void {
     if (next === this.ground) return;
     this.ground = next;
+    this.version++;
     this.map?.setStyle(landStyle(next, this.photo), { diff: true });
   }
   names(): readonly Name[] {
@@ -131,6 +175,8 @@ class Land implements Ground {
     this.listeners.add(listener);
   }
   destroy(): void {
+    removeEventListener('online', this.again);
+    clearTimeout(this.waiting);
     this.map?.remove();
     this.el.remove();
     this.listeners.clear();

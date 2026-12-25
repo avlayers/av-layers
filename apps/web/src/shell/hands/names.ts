@@ -7,6 +7,10 @@ const HOLD_MS = 420;
 const STAYS_MS = 900;
 /** The name of a place in a drawing stands this far above the finger, px. */
 const OVER_FINGER = 26;
+/** A finger that moves this far wants something else than a name, px. */
+const MOVED = 6;
+/** Where the finger came down that waits for a name, until it has it. */
+let from: PointerEvent | null = null;
 let waiting: ReturnType<typeof setTimeout> | undefined;
 let isShown = false;
 
@@ -19,21 +23,26 @@ function show(sign: HTMLElement, drawing: HTMLElement | null, x: number, y: numb
   isShown = true;
   showTip(words, say ? { x, y: y - OVER_FINGER } : sign);
 }
-export function waitForName({ target, clientX, clientY }: PointerEvent): void {
-  hideTip();
-  isShown = false;
-  stopWaiting();
-  const at = target as Element;
+export function waitForName(event: PointerEvent): void {
+  forgetName();
+  const at = event.target as Element;
   const sign = at.closest<HTMLElement>('[data-hold],[aria-label],[data-explain]');
   if (!sign || sign.matches('[data-map]')) return;
   const drawing = at.closest<HTMLElement>('[data-explain]');
-  waiting = setTimeout(() => show(sign, drawing, clientX, clientY), HOLD_MS);
+  from = event;
+  waiting = setTimeout(() => show(sign, drawing, event.clientX, event.clientY), HOLD_MS);
 }
 export const stopWaiting = (): void => clearTimeout(waiting);
-/** The finger moves: it wants something else than a name. */
 export function forgetName(): void {
   stopWaiting();
   hideTip();
+  from = null;
+  isShown = false;
+}
+/** The finger moves: far enough, and it wants something else. A name that is there stays for the finger that slides along a drawing. */
+export function moveName({ pointerId, clientX, clientY }: PointerEvent): void {
+  if (from?.pointerId !== pointerId || isShown) return;
+  if (Math.hypot(clientX - from.clientX, clientY - from.clientY) > MOVED) forgetName();
 }
 export const isNameShown = (): boolean => isShown;
 export function letNameFade(): void {

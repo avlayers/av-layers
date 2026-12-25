@@ -84,7 +84,7 @@ export interface Chip {
   program(source: Source): Program;
   buffer(data?: Float32Array): WebGLBuffer;
   fill(buffer: WebGLBuffer, data: Float32Array, often?: boolean): WebGLBuffer;
-  index(data: Uint16Array): { readonly buffer: WebGLBuffer; readonly count: number };
+  index(data: Uint16Array, buffer?: WebGLBuffer): { readonly buffer: WebGLBuffer; readonly count: number };
   texture(): WebGLTexture;
   picture(texture: WebGLTexture, source: TexImageSource, far?: boolean): void;
   /** Raw bytes, one or three to a cell. */
@@ -146,7 +146,7 @@ function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: 
 
 /** null where the phone has no WebGL. */
 export function startChip(canvas: HTMLCanvasElement): Chip | null {
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
   if (!gl) return null;
   gl.getExtension('OES_standard_derivatives');
   const smooth = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -173,8 +173,7 @@ export function startChip(canvas: HTMLCanvasElement): Chip | null {
       const buffer = gl.createBuffer()!;
       return data ? fill(buffer, data) : buffer;
     },
-    index(data) {
-      const buffer = gl.createBuffer()!;
+    index(data, buffer = gl.createBuffer()!) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data, gl.STATIC_DRAW);
       return { buffer, count: data.length };

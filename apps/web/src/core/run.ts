@@ -1,6 +1,7 @@
 /** Commands in, screens out. A command is a name and one text argument (`open:elfer`), so markup, keys, links and tests all speak the same way. */
 import type { Pos } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
+import { render } from './frames.ts';
 import { S, type Message } from './state.ts';
 
 type Command = (arg: string) => void;
@@ -32,24 +33,6 @@ export const isCommand = (text: string): boolean => {
   return commands.has(name) || absent.has(name);
 };
 
-let paint: () => void = () => {};
-let isAsked = false;
-/** What draws the screen; called at most once per frame. */
-export function drawWith(draw: () => void): void {
-  paint = draw;
-}
-/** Draws what was asked for at once, while the tap that asked still counts: only then an iPhone opens its keyboard for a field. */
-export function drawNow(): void {
-  if (!isAsked) return;
-  isAsked = false;
-  paint();
-}
-export function render(): void {
-  if (isAsked) return;
-  isAsked = true;
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(drawNow);
-  else queueMicrotask(drawNow);
-}
 const tasks = new Set<() => void>();
 /** Runs before every draw of the page, from the moment its part of the app has loaded. */
 export function beforeDraw(task: () => void): void {

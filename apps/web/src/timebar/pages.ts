@@ -2,7 +2,7 @@
 import { mix } from '@av/sky/math';
 import { barsOf, NO_BAR, NO_BARS, type Bar, type Bars } from '../core/bar.ts';
 import { hoursOf, type Hours } from '../core/bars.ts';
-import { beat } from '../core/beat.ts';
+import { beat } from '../core/frames.ts';
 import { animate, calm } from '../core/motion.ts';
 import { DAYS } from '../core/time.ts';
 import { nowT } from '../core/world.ts';
