@@ -3,7 +3,7 @@
  * request is repeated while the answer is read, with longer and longer pauses. Answers that are not read for a while are removed, and
  * their requests are cancelled.
  */
-import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
+import { blank, isBlank, LOADING, ready, valueOf, type Blank, type Reading } from '../reading.ts';
 import { Limiter } from './limiter.ts';
 import { isNoResponse } from './network.ts';
 
@@ -19,8 +19,8 @@ interface ReadOptions<T> {
   readonly atOnce?: number;
   /** Releases the resources of an answer when it is removed. */
   readonly release?: (value: T) => void;
-  /** Delay before the request, ms. A newer request of the same kind replaces a waiting one, so scrubbing loads only the last hour. */
-  readonly wait?: number;
+  /** Delay before the request, and what it is for. A newer request for the same replaces a waiting one, so scrubbing loads only the last hour. */
+  readonly wait?: { readonly ms: number; readonly for: string };
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
   /** Goes to a host other than the forecast API. Its failures do not count as "offline". */
@@ -46,7 +46,7 @@ interface Kind {
   readonly limiter: Limiter | null;
 }
 
-/** Answers read within this time before the latest read are visible. A request this much older than the latest of its kind was skipped, ms. */
+/** Answers read within this time before the latest read are visible. A waiting request this much older than the newest one for the same was skipped, ms. */
 const VISIBLE_MS = 1500;
 const SKIPPED_MS = 60;
 /** Listeners are called once for all answers within this time, ms. */
@@ -177,7 +177,7 @@ export class RequestCache {
   }
   /**
    * Repeats all visible requests after `under` has changed the state, and waits for the answers. True if each is as good as the visible
-   * one. This loads a newer run before it is used.
+   * one. This loads a newer run before it is used. Requests that stay the same, such as the ground, do not count.
    */
   async prefetch(under: (read: () => void) => void): Promise<boolean> {
     try {
@@ -188,7 +188,9 @@ export class RequestCache {
         }));
         const running = repeated.flatMap(({ entries }) => entries).flatMap(({ running: load }) => load ?? []);
         if (!running.length)
-          return repeated.every(({ hasFailed, entries }) => hasFailed || entries.every(({ failures }) => !failures));
+          return repeated.every(
+            ({ hasFailed, entries }) => hasFailed || entries.every(entry => !entry.failures || this.isVisible(entry))
+          );
         await Promise.all(running);
       }
     } finally {
@@ -266,8 +268,12 @@ export class RequestCache {
     let releaseSlot: (() => void) | undefined;
     try {
       if (options.wait) {
-        await pause(options.wait);
-        if (this.isSkipped(kind, entry)) this.remove(kind.entries, key);
+        await pause(options.wait.ms);
+        if (this.isSkipped(kind, entry)) {
+          this.remove(kind.entries, key);
+          /* a reader that still needs it asks again */
+          this.notify();
+        }
         if (signal.aborted) return;
       }
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
@@ -289,15 +295,16 @@ export class RequestCache {
     }
   }
   private isSkipped({ entries }: Kind, entry: Entry): boolean {
-    const newest = Math.max(...[...entries.values()].map(({ lastRead }) => lastRead));
+    const others = [...entries.values()].filter(({ options }) => options.wait?.for === entry.options.wait?.for);
+    const newest = Math.max(...others.map(({ lastRead }) => lastRead));
     return !this.pinned.has(entry) && newest - entry.lastRead > SKIPPED_MS;
   }
-  /** A late answer is released at once. */
+  /** Releases the answer that is replaced. A late answer is released at once. */
   private update(entry: Entry, reading: Reading<unknown>): void {
-    if (entry.controller.signal.aborted) {
-      if (reading.state === 'ready') entry.options.release?.(reading.value);
-      return;
-    }
+    const isLate = entry.controller.signal.aborted;
+    const unused = isLate ? reading : entry.reading;
+    if (unused.state === 'ready' && (isLate || unused.value !== valueOf(reading))) entry.options.release?.(unused.value);
+    if (isLate) return;
     entry.reading = reading;
     this.notify();
   }

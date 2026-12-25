@@ -1,17 +1,20 @@
 /** Looks for newer runs at intervals. */
 interface RenewalOptions {
   readonly now: () => number;
-  readonly renew: () => Promise<void>;
+  /** Resolves to false if it has to look again soon. */
+  readonly renew: () => Promise<boolean>;
   /** Called with the result; without an error if there was a response. */
   readonly report: (error?: unknown) => void;
 }
-/** Interval, and pause after a failure, ms. */
+/** Interval, and pause after an incomplete result, ms. The first repeat after a failure is earlier: a phone that wakes up connects late. */
 const EVERY_MS = 5 * 60_000;
 const AGAIN_MS = 60_000;
+const SOON_MS = 5000;
 export function createRenewal({ now, renew, report }: RenewalOptions) {
   let isLooking = false;
   let last = now();
   let pause = EVERY_MS;
+  let hasFailed = false;
   const end = (after: number, error?: unknown): void => {
     isLooking = false;
     last = now();
@@ -23,8 +26,15 @@ export function createRenewal({ now, renew, report }: RenewalOptions) {
     if (isLooking) return;
     isLooking = true;
     renew().then(
-      () => end(EVERY_MS),
-      (error: unknown) => end(AGAIN_MS, error)
+      isComplete => {
+        hasFailed = false;
+        end(isComplete ? EVERY_MS : AGAIN_MS);
+      },
+      (error: unknown) => {
+        if (!hasFailed) setTimeout(renewNow, SOON_MS);
+        hasFailed = true;
+        end(AGAIN_MS, error);
+      }
     );
   }
   return {

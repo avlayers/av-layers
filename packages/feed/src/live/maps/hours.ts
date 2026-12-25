@@ -64,35 +64,36 @@ export function windAtSlope(
   return isSameDirection ? { wind: ten, rough: false } : { wind, rough: true };
 }
 
-/** The ground of the model where it is above the ground of the tiles, m; 0 elsewhere. */
-interface Rise {
-  readonly metres: number;
-  /** False if this is only the greatest possible height. */
-  readonly isExact: boolean;
-}
-const NO_RISE: Rise = { metres: 0, isExact: true };
-/** Finds the ground of the model by its winds, which begin above it. Tiles for a wide view have only the winds at the served heights. */
+/** Winds averaged over several cells of the model: those of a wide view, and most winds that are stored on the phone. */
+const isAveraged = (source: WindDataSource): boolean => source.overviewStride !== null;
+/**
+ * The ground of the model where it is above the ground of the tiles, m; 0 elsewhere. The winds of the model begin above its ground.
+ * Averaged winds have only the served heights, so there it is the greatest possible height.
+ */
 function riseReader(source: WindDataSource) {
-  const isWide = source.overviewStride !== null;
-  return (lat: number, lon: number): Rise => {
+  const hasSteps = isAveraged(source);
+  return (lat: number, lon: number): number => {
     const hasWind = (height: number): boolean => source.sample(lat, lon, height).status === 'valid';
     const first = WIND_HEIGHTS.findIndex(hasWind);
-    if (first < 0 || (isWide && first === 0)) return NO_RISE;
+    if (first < 0 || (hasSteps && first === 0)) return 0;
     let [none, lowest] = [WIND_HEIGHTS[first - 1] ?? 0, WIND_HEIGHTS[first]!] as [number, number];
-    for (let i = 0; i < HALVINGS && !isWide; i++) {
+    for (let i = 0; i < HALVINGS && !hasSteps; i++) {
       const half = (none + lowest) / 2;
       if (hasWind(half)) lowest = half;
       else none = half;
     }
-    return { metres: Math.max(0, lowest - ANEMOMETER), isExact: !isWide };
+    return Math.max(0, lowest - ANEMOMETER);
   };
 }
 
 /** The values of the tiles at a place. */
 export interface Readers {
+  /** The winds are averages, so the wind at a launch can be stronger. */
+  readonly isAveraged: boolean;
   /** Of the tiles, finer than the one of the model. */
   readonly ground: Reader;
-  readonly rise: (lat: number, lon: number) => Rise;
+  /** Height of the model's ground above it, m. */
+  readonly rise: (lat: number, lon: number) => number;
   /** Tops of the low and the middle clouds over a ground, m above the sea. */
   readonly bands: (ground: number) => Hour['bands'];
   readonly wind10m: WindReader;
@@ -129,7 +130,7 @@ export function hourAt(
     const blows = wind(lat, lon);
     return blows ? [{ z: land + height, temp: null, dew: null, u: blows[0], v: blows[1], up: null }] : [];
   });
-  const { metres: rise, isExact } = read.rise(lat, lon);
+  const rise = read.rise(lat, lon);
   const isBuried = rise > 0;
   /* a launch below the lowest wind gets a level of its own, except below the ground of the model, which has only its 10 m wind there */
   const launchHeight = (alt ?? Infinity) + RULES.overLaunch;
@@ -153,7 +154,7 @@ export function hourAt(
   return {
     at,
     hour,
-    rough: isBuried ? !isExact : slopeWind !== null && slopeWind.rough,
+    rough: read.isAveraged || slopeWind?.rough === true,
     ground,
     pressure: null,
     temp: null,
@@ -212,6 +213,7 @@ async function loadReaders(
   return {
     key: mapView.view.key,
     read: {
+      isAveraged: isAveraged(winds),
       ground: (lat, lon) => winds.groundAt(lat, lon),
       rise: riseReader(winds),
       bands: ground => bandsFrom(build, ground),
@@ -236,8 +238,6 @@ interface HoursRequest {
   readonly box: Box;
   readonly frame: MapFrame;
   readonly places: readonly Standing[];
-  /** From the finest tiles, however large the box is. */
-  readonly isFine: boolean;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat: () => unknown;
 }
@@ -258,17 +258,16 @@ export function createHours(maps: MapSource, checks: Checks) {
       return made.get(key);
     };
   };
-  return ({ box, frame, places, isFine, repeat }: HoursRequest): Reading<HourAt> => {
+  return ({ box, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
     const { build } = frame.run;
     if (!nativeGrid(build) || !fineGrid(build)) return blank('failed');
     const view = viewOf(box);
-    const mapView = { frame, view: isFine ? { ...view, metresPerPixel: 1 } : view };
-    const { of, since } = checks(frame, places);
+    const { of, since } = checks(frame, places, view.key);
     const answer = maps.read<Loaded>({
       kind: 'hours',
-      key: `${frame.name}|${isFine}`,
+      frame,
       view,
-      load: (signal, hold) => loadReaders(maps, mapView, signal, hold),
+      load: (signal, hold) => loadReaders(maps, { frame, view }, signal, hold),
       max: 10,
       repeat
     });

@@ -5,15 +5,17 @@ import {
   LiftMapSource,
   type ApiClient,
   type FieldMosaic,
-  type LiftMosaic
+  type LiftMosaic,
+  type WindDataCache
 } from '@av/client';
 import { WindCapacityError, WindDataSource } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
 import type { Box, LatLon } from '@av/pilot';
 import { hourOfDay, type Clock } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
-import { blank, mapReading, ready, unserved, type Blank, type Reading } from '../../reading.ts';
+import { blank, isBlank, mapReading, ready, unserved, type Blank, type Reading } from '../../reading.ts';
 import { sideOf, type Moment } from '../frames.ts';
+import { NoResponse } from '../network.ts';
 import type { RequestCache } from '../requests.ts';
 import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
@@ -36,9 +38,10 @@ export interface MapView {
 const KINDS = ['hours', 'wind', 'ridge', 'field', 'lift', 'lines'] as const;
 interface MapRequest<T> {
   readonly kind: (typeof KINDS)[number];
-  /** The request, without the view. */
-  readonly key: string;
+  readonly frame: MapFrame;
   readonly view: View;
+  /** What is read, where a kind has several, for example a layer or a height. */
+  readonly what?: string;
   readonly load: (signal: AbortSignal, hold: Hold) => Promise<T | Blank>;
   /** Greatest number of cached answers. */
   readonly max: number;
@@ -51,7 +54,9 @@ export interface MapSourceOptions {
   readonly requests: RequestCache;
   readonly runs: Runs;
   readonly clockOf: (place: LatLon) => Clock;
-  readonly source: Source;
+  readonly source: Source & { readonly cache: WindDataCache };
+  /** Number of tiles that neither the server nor the phone had so far. */
+  readonly missedTiles: () => number;
 }
 
 /** Delay before a request while the time is dragged, ms. */
@@ -92,7 +97,7 @@ interface WindHeights {
   readonly withGround?: boolean;
 }
 
-export function createMapSource({ api, requests, runs, clockOf, source }: MapSourceOptions) {
+export function createMapSource({ api, requests, runs, clockOf, source, missedTiles }: MapSourceOptions) {
   const fields = new FieldMapSource(source);
   const lifts = new LiftMapSource(source);
   const winds = (hold: Hold): WindDataSource => {
@@ -109,7 +114,8 @@ export function createMapSource({ api, requests, runs, clockOf, source }: MapSou
     const first = candidates.find(({ moment: { now, next } }) => now.shown && next.shown);
     if (!first) return unserved('map-days');
     const { run, moment } = first;
-    const name = `${run.build.manifest.buildId}|${moment.now.id}|${moment.next.id}`;
+    /* the phone can lack tiles of the same run, so its answers are not used for those of the server */
+    const name = [run.build.manifest.buildId, run.isStored ? 'stored' : '', moment.now.id, moment.next.id].join('|');
     return ready({ run, moment, at: ms, name });
   }
   return {
@@ -123,9 +129,21 @@ export function createMapSource({ api, requests, runs, clockOf, source }: MapSou
       return mapReading(frameAt(view.middle, ms, choice, true), frame => ({ view, frame }));
     },
     /** The answer for a view. While it is loading, the answer of a neighbouring view is used. */
-    read<T>({ kind, key, view, load, max, repeat }: MapRequest<T>): Reading<T> {
-      const loadAnswer = (signal: AbortSignal) => withRoom(requests, () => loadRetained(hold => load(signal, hold)));
-      const options = { max, wait: DELAY_MS, repeat, release: ({ release }: Retained<T>) => release() };
+    read<T>({ kind, frame, what = '', view, load, max, repeat }: MapRequest<T>): Reading<T> {
+      const { buildId } = frame.run.build.manifest;
+      const loadAnswer = async (signal: AbortSignal, publish: (part: Retained<T>) => void) => {
+        /* the request cache decides when a failed tile is requested again */
+        for (const { id } of [frame.moment.now, frame.moment.next]) source.cache.clearFailuresFor(buildId, id);
+        const missed = missedTiles();
+        const answer = await withRoom(requests, () => loadRetained(hold => load(signal, hold)));
+        if (missedTiles() === missed) return answer;
+        /* without a signal: shown with the tiles that the phone has, and requested again */
+        if (!isBlank(answer)) publish(answer);
+        throw new NoResponse('Tiles are missing on the phone');
+      };
+      const wait = { ms: DELAY_MS, for: `${what}|${view.key}` };
+      const options = { max, wait, repeat, release: ({ release }: Retained<T>) => release() };
+      const key = `${frame.name}|${what}`;
       const own = requests.read<Retained<T>>(kind, `${key}|${view.key}`, loadAnswer, options);
       const beside = own.state === 'ready' ? null : requests.latestLike<Retained<T>>(kind, `${key}|`);
       return mapReading(beside ? ready(beside.value, own as Reading<never>) : own, ({ value }) => value);
@@ -160,9 +178,11 @@ export function createMapSource({ api, requests, runs, clockOf, source }: MapSou
       signal: AbortSignal,
       hold: Hold
     ): Promise<WindDataSource | null> {
-      const { build } = frame.run;
+      const { build, isStored: overview = false } = frame.run;
       const made = winds(hold);
-      const request = { build, frame: frame.moment.now.id, bounds: view.bounds, height: 'surface', signal } as const;
+      const { id } = frame.moment.now;
+      /* areas on the phone have the averaged winds of a wide view */
+      const request = { build, frame: id, bounds: view.bounds, height: 'surface', overview, signal } as const;
       if ((await made.load(request)) !== 'ready') return null;
       await Promise.all([made.loadHeights(heights, signal), withGround && made.warmTerrain(signal)]);
       return made;

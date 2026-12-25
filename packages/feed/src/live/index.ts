@@ -10,7 +10,7 @@ import { sectionBetween } from './cut.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
 import { createLaunchHours } from './launches.ts';
 import type { Maps } from './maps/index.ts';
-import { checkedFetch } from './network.ts';
+import { connectNetwork } from './network.ts';
 import { createPlaces } from './places/index.ts';
 import { createRenewal } from './renewal.ts';
 import { RequestCache } from './requests.ts';
@@ -66,7 +66,7 @@ export function createLiveFeed({
   now = Date.now,
   memory = 4
 }: LiveOptions): LiveFeed {
-  const outside = checkedFetch(fetchImpl);
+  const { fetch: outside, missedTiles } = connectNetwork(fetchImpl);
   const server = connectServer({ baseUrl: base, fetchImpl: outside, now, memory });
   const { api } = server;
   const requests = new RequestCache();
@@ -85,7 +85,7 @@ export function createLiveFeed({
   let airspaceOver: AirspaceOver | null = null;
   void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
     ({ maps, airspaceOver } = create({
-      maps: { api, requests, runs, clockOf, source: server.tiles, fetchFile },
+      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles, fetchFile },
       airspace: { requests, base: files, release, fetchImpl: fetchFile }
     }));
     requests.notify();
@@ -100,8 +100,6 @@ export function createLiveFeed({
   return {
     subscribe: listener => requests.subscribe(listener),
     retry() {
-      /* failed tiles are not requested again for a while */
-      server.tiles.cache.clearFailures();
       requests.retry();
       renewal.renewNow();
     },

@@ -1,5 +1,6 @@
 /** The forecasts for a place, and the run of each. The finest grid comes first. */
 import { rankCatalogModels, type ApiClient } from '@av/client';
+import { withinGeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
@@ -7,15 +8,16 @@ import type { Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 import { createCatalogue, type ModelList } from './catalogue.ts';
+import { isUnread } from './newer.ts';
 import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
 
 export { runsWith, type LiveRun } from './run.ts';
 
-/** All loaded runs of a list, or the state of the others if there are none. */
-function joined(runs: readonly Reading<LiveRun>[]): Reading<readonly LiveRun[]> {
+/** All loaded runs of the models, or the state of the others if there are none. */
+function joined(runs: readonly Reading<LiveRun>[], models: Reading<unknown> | null = null): Reading<readonly LiveRun[]> {
   const known = runs.flatMap(reading => valueOf(reading) ?? []);
-  const lack = worstLack(runs.map(lackOf));
+  const lack = worstLack([models && lackOf(models), ...runs.map(lackOf)]);
   return lack && !known.length ? lack : ready(known, lack);
 }
 
@@ -31,13 +33,24 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
   const { listed, run, renew } = createCatalogue(api, requests, now);
   const reach = createReach(api, requests);
   const ranked = new Cache<string, readonly ModelId[]>(1000);
-  const models = (place: LatLon): Reading<readonly ModelId[]> =>
-    mapReading(listed(), list => ranked.of(`${place.lat},${place.lon}`, () => rank(list, place), [list]));
+  /** The usable models for a place. If there are others, some data is missing: they could not be read, or all have expired. */
+  const models = (place: LatLon): Reading<readonly ModelId[]> => {
+    const list = listed();
+    if (list.state !== 'ready') return list;
+    const { lat, lon } = place;
+    const ids = ranked.of(`${lat},${lon}`, () => rank(list.value, place), [list.value]);
+    const others = list.value.entries.filter(({ bounds }) => withinGeographicBounds(lat, lon, bounds));
+    if (!ids.length && others.length) return blank('failed');
+    return ready(ids, others.some(isUnread) ? blank('failed') : null);
+  };
   /** All models for a place. */
   const over = (place: LatLon): Reading<readonly LiveRun[]> => {
     const ids = models(place);
     if (ids.state !== 'ready') return ids;
-    const all = joined(ids.value.map(id => run(id)));
+    const all = joined(
+      ids.value.map(id => run(id)),
+      ids
+    );
     return mapReading(all, runs => runs.filter(one => reach.hasForSure(one, place)));
   };
   /** The runs that together have the days ahead: the finest one, then those that end later. Empty while a finer one can still arrive. */
@@ -46,7 +59,7 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
     if (ids.state !== 'ready') return ids;
     const answers = ids.value.map(id => run(id));
     const open = answers.findIndex(({ state }) => state === 'loading');
-    const settled = joined(open < 0 ? answers : answers.slice(0, open));
+    const settled = joined(open < 0 ? answers : answers.slice(0, open), ids);
     const links: LiveRun[] = [];
     for (const next of valueOf(settled) ?? [])
       if (has(next, place) && (!links.length || next.end > links.at(-1)!.end + MIN_EXTENSION_MS)) links.push(next);

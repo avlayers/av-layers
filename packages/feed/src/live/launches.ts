@@ -7,8 +7,8 @@ import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
 import type { Places } from './places/index.ts';
 
-/** Side of the squares in which lists are read, units: about 300 km. */
-const GROUP = 4096;
+/** Side of the squares in which lists are read, units: about 75 km. Larger ones would have averaged winds. */
+const GROUP = 1024;
 function squareAt({ lat, lon }: Standing): Box {
   const [x, y] = xy(lat, lon).map(v => Math.floor(v / GROUP) * GROUP) as [number, number];
   return [x + 1, y + 1, x + GROUP - 1, y + GROUP - 1];
@@ -24,8 +24,6 @@ interface Request {
   readonly choice: Choice;
   /** What is loaded around a place. */
   readonly boxOf: (place: Standing) => Box;
-  /** From the finest tiles, however large the box is. */
-  readonly isFine: boolean;
   /** Reads the same data from a newer run. */
   readonly repeat: () => unknown;
 }
@@ -35,7 +33,7 @@ const settled = <T>(reading: Reading<T | undefined>): Reading<T> =>
 
 /** The hour at each place. Places in the same box with the same run share a request. */
 function hoursOf(maps: Maps, all: readonly Standing[], request: Request): readonly Reading<Hour | null>[] {
-  const { ms, choice, boxOf, isFine, repeat } = request;
+  const { ms, choice, boxOf, repeat } = request;
   const groups = new Map<string, Group>();
   const own = all.map(place =>
     mapReading(maps.frameAt(place, ms, choice), (frame): Group => {
@@ -47,7 +45,7 @@ function hoursOf(maps: Maps, all: readonly Standing[], request: Request): readon
       return group;
     })
   );
-  const read = new Map([...groups.values()].map(group => [group, maps.hours({ ...group, isFine, repeat })]));
+  const read = new Map([...groups.values()].map(group => [group, maps.hours({ ...group, repeat })]));
   return own.map((group, i) =>
     group.state === 'ready' ? settled(mapReading(read.get(group.value)!, at => at(all[i]!))) : group
   );
@@ -64,7 +62,7 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     if (!own) return LOADING;
     const spots = all.value.filter(spot => !isBare(spot));
     const repeat = (): unknown => launchHours(view, ms, choice);
-    const answers = hoursOf(own, spots, { ms, choice, boxOf: () => view, isFine: false, repeat });
+    const answers = hoursOf(own, spots, { ms, choice, boxOf: () => view, repeat });
     if (isEvery(answers, 'loading')) return LOADING;
     const found = new Map(places.lost(all.value).map(({ id }): [string, Hour | null] => [id, null]));
     for (const [i, answer] of answers.entries()) {
@@ -81,7 +79,7 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     const own = maps();
     if (!own) return LOADING;
     const repeat = (): unknown => hoursAt(all, ms, choice);
-    const answers = hoursOf(own, all, { ms, choice, boxOf: squareAt, isFine: true, repeat });
+    const answers = hoursOf(own, all, { ms, choice, boxOf: squareAt, repeat });
     if (isEvery(answers, 'blank')) return answers[0] as Reading<never>;
     /* loaded places are shown at once, and do not wait for places far away */
     return isEvery(answers, 'loading') ? LOADING : ready(answers.map(known));

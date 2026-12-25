@@ -72,8 +72,7 @@ function liftField(maps: MapSource, mapView: MapView, repeat: () => unknown): Re
   if (!grid) return blank('failed');
   return maps.read<Field>({
     kind: 'lift',
-    key: mapView.frame.name,
-    view: mapView.view,
+    ...mapView,
     load: async (signal, hold) => {
       const mosaic = await maps.lift(mapView, signal, hold);
       return mosaic ? asField(liftTops(mosaic, grid)) : blank('failed');
@@ -102,8 +101,8 @@ export function fieldAt(
   if (!grid || !build.manifest.layers.includes(layer)) return none;
   return maps.read<Field>({
     kind: 'field',
-    key: `${mapView.frame.name}|${id}`,
-    view: mapView.view,
+    ...mapView,
+    what: id,
     load: async (signal, hold) => {
       const mosaic = await maps.layer(layer, mapView, signal, hold);
       return mosaic ? asField(read(mosaic, grid, build)) : blank('failed');

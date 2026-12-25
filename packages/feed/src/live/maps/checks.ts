@@ -88,11 +88,13 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
     await Promise.all(Array.from({ length: Math.ceil(open.length / perRequest) }, part));
     return found;
   };
-  return (frame: MapFrame, places: readonly LatLon[]): ChecksAt => {
-    const { build } = frame.run;
+  /** `area` is the part of the map that the places are in. */
+  return (frame: MapFrame, places: readonly LatLon[], area: string): ChecksAt => {
+    const { build, isStored } = frame.run;
     const isServed = (layer: LayerId): boolean => build.manifest.layers.includes(layer);
     const layers = [...(isServed('star-rating-reason') ? RATING_LAYERS : []), ...OTHER_LAYERS].filter(isServed);
-    if (!layers.length) return { of: () => null, since: build };
+    /* the phone does not have them, and the server does not answer */
+    if (!layers.length || isStored) return { of: () => null, since: build };
     const sheet = sheetOf(frame.name);
     const of: ChecksAt['of'] = place => {
       const cell = cellOf(build, place);
@@ -112,7 +114,7 @@ export function createChecks(api: Pick<ApiClient, 'samples'>, requests: RequestC
         sheet.since = {};
         return true;
       },
-      { max: MAX, wait: DELAY_MS }
+      { max: MAX, wait: { ms: DELAY_MS, for: area } }
     );
     /* without an answer the marks are shown with a dashed edge */
     if (answer.state === 'blank') return { of: place => of(place) ?? null, since: answer };

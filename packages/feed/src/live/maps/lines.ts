@@ -80,7 +80,8 @@ function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown)
   const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
   return maps.read<Lines>({
     ...REQUEST,
-    key: `${frame.name}|pressure`,
+    frame,
+    what: 'pressure',
     view,
     load: async signal => ({ lines: isobars(await pressures(maps, mapView, at, signal), at) }),
     repeat
@@ -95,7 +96,8 @@ function meetingLines(maps: MapSource, mapView: MapView, repeat: () => unknown):
   if (!isFine || !build.manifest.layers.includes(MEETING)) return unserved('meeting');
   return maps.read<Lines>({
     ...REQUEST,
-    key: `${frame.name}|meeting`,
+    frame,
+    what: 'meeting',
     view,
     load: async (signal, hold) => {
       const mosaic = await maps.layer(MEETING, mapView, signal, hold);

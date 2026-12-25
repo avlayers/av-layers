@@ -23,6 +23,7 @@ export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
     cycle: Date.parse(manifest.cycle),
     mapEnd: Date.parse(shown.at(-1)?.validTime ?? manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
+    isStored: build.fromDevice === true,
     /* a run can become outdated while the app is open */
     get late() {
       return lateRun(model, manifest.cycle, now());

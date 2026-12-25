@@ -125,7 +125,7 @@ export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box
   const inView = slopesOver(box);
   const air = maps.read<AirAt>({
     kind: 'ridge',
-    key: frame.name,
+    frame,
     view,
     load: (signal, hold) => loadAir(maps, seen.value, signal, hold),
     max: 6,

@@ -21,6 +21,19 @@ export const versionOf = ({ cycle, latestBuildId, rolledBackFrom }: CatalogModel
   buildId: latestBuildId,
   rolledBackFrom
 });
+/** The server could not read its own storage. The next request can succeed. */
+export const isUnread = ({ error }: CatalogModelEntry): boolean => error === 'publication-unavailable';
+/** A list in which a model that is not available keeps its last entry, until that run expires. */
+export const withLast = (
+  list: readonly CatalogModelEntry[],
+  before: readonly CatalogModelEntry[],
+  now: number
+): readonly CatalogModelEntry[] =>
+  list.map(entry => {
+    if (entry.available) return entry;
+    const last = before.find(({ model }) => model === entry.model);
+    return last?.available && Date.parse(last.expiresAt ?? '') > now ? last : entry;
+  });
 /** Whether a list has fewer models than the one before, or an older run of one. */
 export const isBehind = (list: readonly CatalogModelEntry[], before: readonly CatalogModelEntry[]): boolean =>
   before.some(entry => {

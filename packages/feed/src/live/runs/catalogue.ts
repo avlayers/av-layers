@@ -3,7 +3,7 @@ import type { ApiClient, PinnedBuild } from '@av/client';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { ready, unserved, valueOf, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
-import { isBehind, isNewer, versionOf, type Version } from './newer.ts';
+import { isBehind, isNewer, isUnread, versionOf, withLast, type Version } from './newer.ts';
 import { runFrom, type LiveRun } from './run.ts';
 
 /** The models of a server, and the time of the list, epoch ms. */
@@ -39,7 +39,13 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
   const listed = (): Reading<ModelList> =>
     override.listed
       ? ready(override.listed)
-      : requests.read('catalog', '', async signal => ({ entries: await api.catalog({ signal }), at: now() }));
+      : requests.read<ModelList>('catalog', '', async (signal, publish, before) => {
+          const entries = await api.catalog({ signal });
+          const list = { entries: withLast(entries, before?.entries ?? [], now()), at: now() };
+          if (!entries.some(isUnread)) return list;
+          publish(list);
+          throw new Error('The server could not read all models');
+        });
   const newest = (model: ModelId): Reading<LiveRun> =>
     override.run?.id === model
       ? ready(override.run)
@@ -70,23 +76,29 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
   }
   async function switchRun(held: LiveRun): Promise<void> {
     const next = runFrom(await api.latest(held.id), now);
-    if (isNewer(versionIn(next), versionIn(held)))
-      await switchTo({ run: next }, () => requests.replace('run', held.id, next));
+    if (next.isStored || !(held.isStored || isNewer(versionIn(next), versionIn(held)))) return;
+    await switchTo({ run: next }, () => requests.replace('run', held.id, next));
   }
-  /** Looks for newer runs of the models in use, and for a newer list. */
-  async function renew(): Promise<void> {
+  /**
+   * Looks for newer runs of the models in use, and for a newer list. False if it has to look again soon: a model could not be read, or a
+   * run is from the storage of the phone.
+   */
+  async function renew(): Promise<boolean> {
     const before = valueOf(listed());
-    const next: ModelList = { entries: await api.catalog(), at: now() };
+    const entries = await api.catalog();
+    const next: ModelList = { entries: withLast(entries, before?.entries ?? [], now()), at: now() };
     const errors: unknown[] = [];
     /* a failure of one model does not affect the others */
     const attempt = (go: Promise<void>): Promise<void> => go.catch((error: unknown) => void errors.push(error));
     for (const [, held] of requests.held<LiveRun>('run')) {
       const entry = next.entries.find(({ model }) => model === held.id);
-      if (entry?.available && isNewer(versionOf(entry), versionIn(held))) await attempt(switchRun(held));
+      const isDue = held.isStored || (entry?.available && isNewer(versionOf(entry), versionIn(held)));
+      if (isDue) await attempt(switchRun(held));
     }
     if (before && !isBehind(next.entries, before.entries))
       await attempt(switchTo({ listed: next }, () => requests.replace('catalog', '', next)));
     if (errors.length) throw errors[0];
+    return !entries.some(isUnread) && !requests.held<LiveRun>('run').some(([, { isStored }]) => isStored);
   }
   return { listed, run, renew };
 }

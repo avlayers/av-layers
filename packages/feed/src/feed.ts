@@ -19,6 +19,8 @@ export interface Run {
   readonly end: number;
   /** A newer run is overdue. */
   readonly late: boolean;
+  /** From the storage of the phone, because the server did not answer. It can have a newer one. */
+  readonly isStored?: boolean;
 }
 
 /** The forecast of a place for all days of its runs. All times in the feed are epoch ms. */
