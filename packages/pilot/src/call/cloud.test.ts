@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { read, type Hour } from '@av/sky';
-import { noon, say, slope } from '../../test/noon.ts';
+import { GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { cloudCheck } from './cloud.ts';
 
@@ -43,10 +43,10 @@ describe('a cloud layer', () => {
   });
 });
 it('fog is cloud up to its top', () => {
-  const foggy = noon({ wet: [[1000, 1500]], temp: 14, dew: 14, sight: 100, cover: cover(1) });
-  const { fog } = read(foggy);
-  expect(fog).toBeGreaterThan(1300);
-  expect([say(foggy, at(1200)), say(foggy, at(fog! + 100))]).toEqual(['no in-cloud', 'care over-cloud']);
+  const foggy = noon({ sight: 100 });
+  const top = read(foggy).fog!;
+  expect(top).toBeGreaterThan(GROUND);
+  expect([top - 10, top + 10].map(alt => say(foggy, at(alt)))).toEqual(['no in-cloud', 'care over-cloud']);
 });
 describe('cumulus', () => {
   it.each([

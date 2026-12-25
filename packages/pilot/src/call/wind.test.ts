@@ -4,7 +4,7 @@ import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
-import { LANDING, strainOver, windVerdict } from './wind.ts';
+import { strainOver, windVerdict } from './wind.ts';
 
 /** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
@@ -55,11 +55,10 @@ describe('a wind that is not at launch', () => {
     const speed = (limits.land + limits.wind) / 2;
     const isOver = (z: number, landing: number | null = field): boolean =>
       strainOver(limits, launch, landing)(z, speed) >= 1;
-    expect([field, field + LANDING.above - 1, field + LANDING.above].map(z => isOver(z))).toEqual([true, true, false]);
+    expect([field, field + 299, field + 300].map(z => isOver(z))).toEqual([true, true, false]);
     expect(isOver(field, null)).toBe(false);
     /* a launch just above its landing */
-    const near = launch - 200;
-    expect([launch - LANDING.below - 1, launch - LANDING.below].map(z => isOver(z, near))).toEqual([true, false]);
+    expect([launch - 81, launch - 80].map(z => isOver(z, launch - 200))).toEqual([true, false]);
   });
 });
 
