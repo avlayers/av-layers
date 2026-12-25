@@ -3,7 +3,7 @@ import type { ComponentType } from 'preact';
 import { shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
 import { chevronsSvg, Svg } from '@av/ui';
-import { U } from '../../core/world.ts';
+import { format } from '../../core/format.ts';
 import { wing } from '../../paint/wing.ts';
 import { Art, Line, Sign } from '../parts.tsx';
 import { NUMBERS, type NumberId } from '../words.ts';
@@ -18,7 +18,7 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
     </b>
   ),
   land: () => <Sign id="flag" />,
-  top: () => <b class="guide-number">{U().height(2700)}</b>,
+  top: () => <b class="guide-number">{format().height(2700)}</b>,
   jump: () => <Sign id="shear" />,
   climb: () => <Svg of={chevronsSvg(3, 'xl')} />,
   base: () => <Art w={40} h={26} of={shapes.cloud(20, 22, 32, 15, { seed: 3 })} />,

@@ -2,7 +2,7 @@
 import type { ComponentType } from 'preact';
 import type { Spot } from '@av/pilot';
 import { Svg } from '@av/ui';
-import { isLow, isWide } from '../core/size.ts';
+import { isLandscape, isWide } from '../core/size.ts';
 import type { LaunchPage } from '../core/state.ts';
 import { LivePage } from '../live/LivePage.tsx';
 import { nearest } from '../live/stations.ts';
@@ -60,7 +60,11 @@ export function Page({
   w
 }: PageProps & { readonly of: PageView; readonly isOver?: boolean }) {
   return (
-    <section class={isOver ? 'over' : undefined} data-section={id} data-scroll={isOver && isLow() ? '' : undefined}>
+    <section
+      class={isOver ? 'over' : undefined}
+      data-section={id}
+      data-scroll={isOver && isLandscape() ? '' : undefined}
+    >
       <Body spot={spot} w={w} />
     </section>
   );

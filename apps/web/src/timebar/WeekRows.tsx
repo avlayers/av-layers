@@ -1,9 +1,9 @@
 /** The open day tapped again: one row for each day, same hours. For panes whose week is not a drawing of its own. */
-import { hoursOf } from '../core/bars.ts';
+import { dayBars } from '../core/bars.ts';
+import { dayLabel } from '../core/clock.ts';
 import { paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weekDays } from '../core/time.ts';
-import { dayLabel } from '../core/world.ts';
 import { HourRow } from '../parts/HourRow.tsx';
 
 function DayRow({ day, w }: { readonly day: number; readonly w: number }) {
@@ -19,7 +19,7 @@ function DayRow({ day, w }: { readonly day: number; readonly w: number }) {
       name={`${long} ${number}`}
       act={`day:${day}`}
       state={day === dayOf(S.t) ? 'open' : undefined}
-      bars={hoursOf('main', day)}
+      bars={dayBars('main', day)}
       w={w}
     />
   );

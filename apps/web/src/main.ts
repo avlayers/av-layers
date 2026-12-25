@@ -1,13 +1,13 @@
 /** The start of the app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
 import { insist, waitingFeed } from '@av/feed';
 import { start } from './app.ts';
+import { connect, feed } from './core/feed.ts';
 import { firstHour, firstPlace } from './core/first.ts';
 import { render } from './core/frames.ts';
 import { readLink } from './core/link/index.ts';
 import { act, isCommand } from './core/run.ts';
 import { S } from './core/state.ts';
-import { borrowSettings, isNew, phone, restore, visit } from './core/store/index.ts';
-import { connect, feed } from './core/world.ts';
+import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
 import { follow } from './places/follow.ts';
 import { firstLook } from './shell/firstlook.ts';
 import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
@@ -28,13 +28,13 @@ const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).
 const settled = firstLook();
 
 const root = document.querySelector<HTMLElement>('#app')!;
-const shelf = phone();
+const store = localStore();
 reloadOnDeploy();
 const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
-restore(shelf, { language: navigator.language, zone, now: Date.now() });
+restore(store, { language: navigator.language, zone, now: Date.now() });
 const link = readLink(location.search);
 const hasPlace = !!(link.camera || link.site || link.route || link.glide);
-const isFirstLook = isNew(shelf) && !hasPlace;
+const isFirstLook = isFirstVisit(store) && !hasPlace;
 start({
   root,
   feed: waitingFeed(),
@@ -52,8 +52,8 @@ start({
   settled
 });
 void live.then(connect);
-welcome(root, visit(shelf));
-writeBack(root, shelf);
+welcome(root, countVisit(store));
+writeBack(root, store);
 keepTime(live);
 
 /** Delay of the service worker, ms: it downloads the app again, and the map comes first. */

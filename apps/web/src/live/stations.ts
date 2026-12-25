@@ -14,7 +14,9 @@ import {
 } from '@av/pilot';
 import type { Fresh } from '@av/sky';
 import { by } from '@av/sky/math';
-import { clockNow, feed, isNow, limitsNow, nowT } from '../core/world.ts';
+import { clockNow, isNow, nowT } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { limitsNow } from '../core/limits.ts';
 
 const MINUTE_MS = 60_000;
 /** A reading may be this far in the future, because clocks differ, min. Beyond that its age is not known. */

@@ -3,8 +3,8 @@ import { boxOf, lengthOf, type Flight, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
+import { format } from '../core/format.ts';
 import { S, type SavedRoute } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { flight, lineKey } from './flight.ts';
 
 const SIZE = 44;
@@ -19,14 +19,14 @@ function thumb(points: readonly Pos[]): string {
 const NewRoute = ({ metres }: Flight) => (
   <div class="route-row" data-here>
     <Svg of={thumb(S.route.points)} />
-    <b>{S.route.name || U().distance(metres)}</b>
+    <b>{S.route.name || format().distance(metres)}</b>
     <button class="button" data-tone="plan" data-act="route-keep" aria-label="Save this route">
       <Icon id="save" />
     </button>
   </div>
 );
 function SavedRow({ route: { id, name, points } }: { readonly route: SavedRoute }) {
-  const length = U().distance(lengthOf(points));
+  const length = format().distance(lengthOf(points));
   const isHere = lineKey(points) === lineKey(S.route.points);
   const { verdict = 'unknown', soft = false } = flight(points, S.t) ?? {};
   return (

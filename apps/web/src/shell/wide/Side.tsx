@@ -1,10 +1,10 @@
 /** The right column of the wide layout: the open launch, glide, route or airspace. */
 import { Icon } from '@av/ui';
+import { stillLoading } from '../../core/assessment.ts';
 import { BIG } from '../../core/size.ts';
 import { launchPage, S, type LaunchPage, type Pane } from '../../core/state.ts';
-import { awaited } from '../../core/world.ts';
+import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
 import { Reading } from '../../launch/reading.tsx';
-import { Wanted } from '../../launch/Wanted.tsx';
 import { Nothing } from '../../parts/Nothing.tsx';
 import { paneView, type PaneView } from '../../parts/panes.ts';
 import { Column, Everything, Picture, WideHead } from './Everything.tsx';
@@ -18,8 +18,8 @@ const PLACED: ReadonlySet<Pane> = new Set(['launch', 'layers', 'board']);
 export const sidePane = (): PaneView | null => (S.pane && !PLACED.has(S.pane) ? paneView(S.pane) : null);
 
 const NoLaunch = () =>
-  S.want ? (
-    <Wanted />
+  S.requested ? (
+    <LoadingPlace />
   ) : (
     <div class="wide-none">
       <Icon id="pin" size="xl" />
@@ -36,7 +36,7 @@ export function Side() {
   const spot = S.site;
   if (!spot) return <NoLaunch />;
   if (S.big) return <Everything spot={spot} />;
-  const wait = awaited(spot, true);
+  const wait = stillLoading(spot, true);
   /* a link or a wind station can open another page, which then comes first */
   const page = launchPage(S);
   const asked = page && !DAY.includes(page) ? [page] : [];

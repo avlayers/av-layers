@@ -7,13 +7,13 @@ import { bearing } from '@av/pilot';
 import { drawing, path, placed } from '@av/sky/svg';
 import { Loading, Svg } from '@av/ui';
 import { showTime } from '../core/clockwork.ts';
+import { feed } from '../core/feed.ts';
 import { onBeat, render } from '../core/frames.ts';
-import { calm } from '../core/motion.ts';
-import { act, define, sorry } from '../core/run.ts';
+import { isStill } from '../core/motion.ts';
+import { act, define, toastError } from '../core/run.ts';
 import { frame, isWide, onResize } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
-import { feed } from '../core/world.ts';
 import { blockedBy } from '../map/blocked.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { barHeight, covered, onCover } from '../parts/pane/index.ts';
@@ -48,7 +48,7 @@ const blocked = (): readonly Rect[] => (labels ? blockedBy(labels) : []);
 function giveUp(why: string): void {
   S.relief = false;
   S.stand = false;
-  sorry('cube', why);
+  toastError('cube', why);
 }
 const makeView = (): ReliefView =>
   new ReliefView({
@@ -66,7 +66,7 @@ const makeView = (): ReliefView =>
     },
     size: sizeNow,
     clouds: cloudSheet,
-    calm,
+    isStill,
     flat: () => S.map,
     relief(box, cell) {
       const ground = feed().relief(box, cell);
@@ -146,13 +146,13 @@ const ROUTE_RIDE = { ms: 26_000, km: 1.7 };
 const GLIDE_RIDE = { ms: 11_000, km: 0.95 };
 /** Flies along the path. On a route the time moves with it; the start time stays the same. */
 function ride(): void {
-  const path = flightLine();
-  if (!view || !path.length) return;
+  const line = flightLine();
+  if (!view || !line.length) return;
   const start = S.t;
   const hours = routeHours();
   const { ms, km } = hours ? ROUTE_RIDE : GLIDE_RIDE;
   view.ride(
-    path.map(({ at: [x, y], z }) => [x, y, z] as const),
+    line.map(({ at: [x, y], z }) => [x, y, z] as const),
     ms,
     km,
     share => {

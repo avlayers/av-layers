@@ -224,10 +224,8 @@
   .rows[data-scroll]:not(.legs) {
     max-height: 236px;
   }
-  @media (height < 740px) {
-    .legs {
-      max-height: 170px;
-    }
+  .app[data-short] .legs {
+    max-height: 170px;
   }
   .app[data-wide] .rows {
     max-height: none;

@@ -1,10 +1,13 @@
 /** A launch in the list by day: its hours in a strip and, as an option, the wind at its landing below. */
 import { landingVerdict, REASONS, sayCall, type Spot } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
+import { markOf } from '../core/assessment.ts';
 import { NO_BAR, type Bar, type Bars } from '../core/bar.ts';
+import { hoursThere, isNow, msOf } from '../core/clock.ts';
+import { landingAt, landingWindAtMs } from '../core/forecast.ts';
+import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
-import { hoursThere, isNow, kindOf, landingAt, landingWindAt, limitsNow, msOf } from '../core/world.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
 import { stationAt } from '../live/stations.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
@@ -20,7 +23,7 @@ const HIGH = 42;
 const LANDING_H = 14;
 /** The wind at the landing in one hour. */
 function landingBar(spot: Spot, ms: number): Bar {
-  const wind = landingWindAt(spot, ms);
+  const wind = landingWindAtMs(spot, ms);
   if (!wind) return NO_BAR;
   const verdict = landingVerdict(limitsNow(), wind.speed);
   return { ...NO_BAR, verdict, height: verdict === 'no' ? 0 : 0.6 };
@@ -52,13 +55,13 @@ interface DayRowProps extends Row {
   /** Without data only the first row has a sign. */
   readonly isFirst: boolean;
 }
-export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
+export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps) {
   const { id, name, flat } = spot;
-  const { call } = look;
+  const { call } = assessment;
   const wide = w - MARK;
   const hasLanding = S.pair && !flat;
   const isLive = isNow() && stationAt(spot) !== null;
-  const tail = (liftOf(look) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
+  const tail = (liftOf(assessment) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
   const art = bars
     ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: name.length * LETTER, tail })
     : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, sign: isFirst });
@@ -70,7 +73,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
       aria-label={`${name}, ${sayCall(call)}`}
       data-pair={hasLanding ? '' : undefined}
     >
-      <Mark kind={kindOf(call)} soft={call.soft} />
+      <Mark kind={markOf(call)} soft={call.soft} />
       <span class="board-hours" style={{ '--at': `${((share ?? 0) * 100).toFixed(2)}%` }}>
         <b>
           {name}
@@ -78,7 +81,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
         </b>
         <em>
           {isLive && <LiveChip spot={spot} />}
-          <Lift look={look} size="sm" />
+          <Lift assessment={assessment} size="sm" />
         </em>
         <Svg of={art} />
         {hasLanding && <Landing spot={spot} day={day} w={wide} />}

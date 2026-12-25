@@ -2,9 +2,9 @@
 import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
+import { assess } from '../../core/assessment.ts';
 import { BIG, frame } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
-import { look } from '../../core/world.ts';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page, pagesOf } from '../../launch/pages.tsx';
 import { Reading } from '../../launch/reading.tsx';
@@ -36,7 +36,7 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   </LaunchHead>
 );
 export const Picture = ({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) => (
-  <Svg of={picture(spot, S.t, look(spot, S.t), { w, h, id: 'wide' })} />
+  <Svg of={picture(spot, S.t, assess(spot, S.t), { w, h, id: 'wide' })} />
 );
 interface ColumnProps {
   readonly spot: Spot;

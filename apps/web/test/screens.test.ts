@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { openPhone, quietly, sampleFeed } from './phone.ts';
 import { SCREENS } from './screens.ts';
 

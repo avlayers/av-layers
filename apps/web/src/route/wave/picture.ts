@@ -4,7 +4,7 @@ import { pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky/svg';
-import { U } from '../../core/world.ts';
+import { format } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { windChip } from '../../paint/windchip.ts';
 import { lensesIn, rotorsIn, windAt, type Wave } from './cut.ts';
@@ -80,11 +80,11 @@ const rotorArt = ({ wave, x, y }: Paper): string =>
     .join('');
 /** Every second round height has a line and a number. */
 function heightArt({ wide, y }: Paper): string {
-  const ticks = U()
+  const ticks = format()
     .ticks(LOW, HIGH)
     .filter((_, i) => i % 2);
   const number = (z: number): string =>
-    words('label', GUTTER - 6, y(z) + 5, U().axis(z), { size: 'xs', anchor: 'end' });
+    words('label', GUTTER - 6, y(z) + 5, format().axis(z), { size: 'xs', anchor: 'end' });
   return path('grid-line', ticks.map(z => `M${GUTTER} ${f(y(z))}h${wide}`).join('')) + ticks.map(number).join('');
 }
 /** Heights with a wind, m. */

@@ -1,10 +1,12 @@
 /** Reporting a problem: an email with the topic, the place and the time. */
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
+import { assess } from '../../core/assessment.ts';
+import { clockNow } from '../../core/clock.ts';
+import { format } from '../../core/format.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
-import { clockNow, look, U } from '../../core/world.ts';
 import { picture } from '../../paint/picture.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { CONTACT } from './contact.ts';
@@ -22,7 +24,7 @@ function mailTo(about: string): string {
 }
 export function Report() {
   const spot = S.site;
-  const when = `${clockNow().date(dayOf(S.t))} ${U().clock(hourOf(S.t))}`;
+  const when = `${clockNow().date(dayOf(S.t))} ${format().clock(hourOf(S.t))}`;
   const about = [TOPICS[S.wrong]!.name, spot?.name, when].filter(Boolean).join(', ');
   return (
     <>
@@ -38,7 +40,7 @@ export function Report() {
         </div>
         {spot && (
           <div class="shot">
-            <Svg of={picture(spot, S.t, look(spot, S.t), { w: 360, id: 'report' })} />
+            <Svg of={picture(spot, S.t, assess(spot, S.t), { w: 360, id: 'report' })} />
           </div>
         )}
         <p class="driver-note">

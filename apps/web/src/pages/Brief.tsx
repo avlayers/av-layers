@@ -2,12 +2,14 @@
 import { sayWhy, VERDICTS, type Spot } from '@av/pilot';
 import type { IconSize } from '@av/tokens';
 import { Icon, Mark, Svg } from '@av/ui';
+import { assess, stillLoading, type Assessment } from '../core/assessment.ts';
 import { capital, sayDay } from '../core/bar.ts';
 import { launchBars } from '../core/bars.ts';
+import { dayLabel } from '../core/clock.ts';
+import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { awaited, dayLabel, look, U, type Look } from '../core/world.ts';
 import { picture } from '../paint/picture.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { limitsName } from '../share/limits.ts';
@@ -18,7 +20,7 @@ const Back = ({ size = 'lg' }: { readonly size?: IconSize }) => (
     <Icon id="back" size={size} bold />
   </button>
 );
-function BriefHead({ spot, look: { call } }: { readonly spot: Spot; readonly look: Look }) {
+function BriefHead({ spot, assessment: { call } }: { readonly spot: Spot; readonly assessment: Assessment }) {
   const { verdict, soft } = call;
   const { long, number } = dayLabel(dayOf(S.t));
   return (
@@ -31,7 +33,7 @@ function BriefHead({ spot, look: { call } }: { readonly spot: Spot; readonly loo
       </div>
       <div>
         <h2>
-          {spot.name}, {U().clock(hourOf(S.t))}
+          {spot.name}, {format().clock(hourOf(S.t))}
         </h2>
         <p>
           {long} {number}, {limitsName()} limits
@@ -44,7 +46,7 @@ const PICTURE = { wide: 640, narrow: 330, h: 236 };
 export function Brief() {
   const spot = S.site;
   if (!spot) return <Back />;
-  const wait = awaited(spot, true);
+  const wait = stillLoading(spot, true);
   if (wait)
     return (
       <div class="brief">
@@ -52,11 +54,11 @@ export function Brief() {
         <Nothing of={wait} />
       </div>
     );
-  const now = look(spot, S.t);
+  const now = assess(spot, S.t);
   const w = isWide() ? PICTURE.wide : PICTURE.narrow;
   return (
     <div class="brief">
-      <BriefHead spot={spot} look={now} />
+      <BriefHead spot={spot} assessment={now} />
       <div class="brief-picture">
         <Svg of={picture(spot, S.t, now, { w, h: PICTURE.h, id: 'brief' })} />
       </div>

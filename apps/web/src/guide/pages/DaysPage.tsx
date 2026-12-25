@@ -1,6 +1,6 @@
 /** Example days, checked against the limits of the pilot. */
 import { valueOf } from '@av/feed';
-import { limitsNow } from '../../core/world.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { Example } from '../Example.tsx';
 import { skies } from '../skies/library.ts';
 import type { Sky } from '../skies/packed.ts';

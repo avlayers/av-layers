@@ -3,9 +3,12 @@ import { lackOf, valueOf, type Airspace, type Landing, type Reading } from '@av/
 import { checkOf, roomOver, VERDICTS, type Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
+import { airspaceAt, zonesOver } from '../../core/airspace.ts';
+import { assessDay } from '../../core/assessment.ts';
+import { landingAt } from '../../core/forecast.ts';
+import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { dayOf } from '../../core/time.ts';
-import { dayLooks, landingAt, shutAt, U, zonesOver } from '../../core/world.ts';
 import { chart, failed, hoursOn, nowOn, pill, rowIcon } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneWords } from '../../paint/zones.ts';
@@ -47,7 +50,7 @@ function landingRow(day: Day, landing: Reading<Landing | null>): readonly Row[] 
 /** Flat ground has no ridge and no valley, but a tow line through the lowest air. */
 function rowsOf(day: Day): readonly Row[] {
   const { spot } = day;
-  const zone = shutAt(spot);
+  const zone = airspaceAt(spot);
   const landing = landingAt(spot);
   return [
     launchWind(day),
@@ -75,10 +78,10 @@ function sayRow({ call }: Day['here'], { name, ids, value }: Row): string {
 }
 export function checksChart(spot: Spot, w: number): string {
   const day = dayOf(S.t);
-  const looks = dayLooks(spot, day);
+  const assessments = assessDay(spot, day);
   const now = nowOn(w);
-  const here = looks[now.i]!;
-  const rows = rowsOf({ spot, midnight: day * 24, looks, here, w, hours: hoursOn(w) });
+  const here = assessments[now.i]!;
+  const rows = rowsOf({ spot, midnight: day * 24, assessments, here, w, hours: hoursOn(w) });
   let y = TOP;
   const drawn = rows.map(row => {
     const { high, icon, name, legend, ids, value } = row;
@@ -99,7 +102,7 @@ export function checksChart(spot: Spot, w: number): string {
     return { art, number };
   });
   return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {
-    label: `Checks at ${U().clock(S.t)}: ${rows.map(row => sayRow(here, row)).join('; ')}`,
+    label: `Checks at ${format().clock(S.t)}: ${rows.map(row => sayRow(here, row)).join('; ')}`,
     over: drawn.map(({ number }) => number).join('')
   });
 }

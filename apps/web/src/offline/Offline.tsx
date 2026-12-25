@@ -2,9 +2,11 @@
 import { valueOf, type Areas, type KeptArea } from '@av/feed';
 import { circle, drawing, placed } from '@av/sky/svg';
 import { Blank, Icon, IconButton, Svg } from '@av/ui';
+import { clockNow, dayLabel } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { format } from '../core/format.ts';
 import { define } from '../core/run.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { clockNow, dayLabel, feed, U } from '../core/world.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { megabytes, sizeText } from './size.ts';
 import { Thumb } from './Thumb.tsx';
@@ -27,7 +29,7 @@ function Details({ made, days, bytes }: KeptArea) {
     <>
       <span data-old={isOld ? '' : undefined}>
         {isOld && <Icon id="clock" size="xs" />}
-        {dayLabel(dayOf(t)).short} {U().clock(hourOf(t))}
+        {dayLabel(dayOf(t)).short} {format().clock(hourOf(t))}
       </span>
       {days} d, {sizeText(bytes)}
     </>

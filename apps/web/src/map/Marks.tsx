@@ -2,7 +2,7 @@
 import type { PlacedMark } from '@av/map';
 import { sayCall } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
-import { kindOf } from '../core/world.ts';
+import { markOf } from '../core/assessment.ts';
 import type { Shown } from './launches.ts';
 import { opening, type Extra } from './tools.ts';
 
@@ -27,9 +27,9 @@ interface LaunchProps extends LaunchMark {
   readonly isStop: boolean;
 }
 function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
-  const { spot, look } = shown;
+  const { spot, assessment } = shown;
   const { form, side, most } = placed;
-  const { call } = look;
+  const { call } = assessment;
   return (
     <button
       class="mark-pin"
@@ -43,7 +43,7 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
     >
       <i>
-        <Mark kind={kindOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />
+        <Mark kind={markOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />
         {form === 'value' && <b>{value}</b>}
       </i>
       {side && <span style={most === undefined ? undefined : { '--most': px(most) }}>{spot.name}</span>}

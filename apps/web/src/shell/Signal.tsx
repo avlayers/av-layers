@@ -2,9 +2,11 @@
 import { lackOf, type Reading, type Run } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
-import { forecastAt } from '../core/bars.ts';
+import { forecastPlace } from '../core/bars.ts';
+import { momentText } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { runAt, weekOf } from '../core/forecast.ts';
 import { OVERLAYS, S } from '../core/state.ts';
-import { feed, momentText, runAt, weekOf } from '../core/world.ts';
 import { layerReading } from '../map/fields.ts';
 import { shownLayer } from '../map/layers.ts';
 import { missingOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
@@ -47,7 +49,7 @@ function isMapLoading(): boolean {
 }
 
 export function Signal() {
-  const at = forecastAt();
+  const at = forecastPlace();
   const lack = at && lackOf(weekOf(at));
   const status = statusOf(lack, at && runAt(at, S.t));
   const missing = missingOverlays().map(id => OVERLAY_INFO[id]);

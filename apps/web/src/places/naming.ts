@@ -1,11 +1,11 @@
-/** Names of the places a pilot keeps. */
+/** Names of saved places. */
 import type { Spot } from '@av/pilot';
 import { S } from '../core/state.ts';
 import { UNNAMED } from '../core/store/index.ts';
-import { meet } from './known.ts';
+import { register } from './known.ts';
 
 export function rename(spot: Spot, name: string): void {
-  const now = meet({ ...spot, name });
+  const now = register({ ...spot, name });
   S.site = now;
   S.saved = S.saved.map(one => (one.id === spot.id ? now : one));
 }

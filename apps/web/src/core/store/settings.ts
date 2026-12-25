@@ -3,8 +3,8 @@ import { windHeight, type WindHeight } from '@av/feed';
 import { LIMIT_RANGES, PILOT_IDS, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
 import { OPACITY, OVERLAYS, S, THEMES, type State } from '../state.ts';
-import { each, flag, oneOf, within, type Reader } from './fits.ts';
-import { fieldsIn, fieldsOf, type Entry } from './shelf.ts';
+import { each, flag, oneOf, within, type Reader } from './readers.ts';
+import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
 
 const limits = each<Omit<Limits, 'steps'>>({
   wind: within(LIMIT_RANGES.wind),
@@ -49,7 +49,7 @@ const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map
 /** Settings from a link are not stored. A setting is stored once the pilot changes it. */
 let borrowed: { readonly own: Settings; readonly link: Settings } | null = null;
 /** `change` applies the settings of a link. */
-export function borrowSettings(change: () => void): void {
+export function borrowPilotSettings(change: () => void): void {
   const now = (): Settings => ({ ...pilotNow(), ...mapNow() });
   const own = now();
   change();

@@ -4,9 +4,10 @@ import { afterEach, expect, it } from 'vitest';
 import { clockAt, ready, unserved, type Clock, type Feed } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { barsFor } from '../src/board/rows.ts';
+import { assess } from '../src/core/assessment.ts';
 import { launchBars } from '../src/core/bars.ts';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect, look } from '../src/core/world.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -38,7 +39,7 @@ it('opens a launch with the hours of its own clock', async () => {
   await across('Europe/London');
   /* until then the bar speaks for this launch in the hours of the map */
   await phone.go('open:elfer');
-  const shown = HOURS_SEEN.map(t => look(S.site!, t).facts!.hour.at);
+  const shown = HOURS_SEEN.map(t => assess(S.site!, t).facts!.hour.at);
   expect(shown).toEqual(HOURS_SEEN.map(t => VIENNA.ms(t)));
 });
 it('says the same about a day in the list as on the page', async () => {

@@ -3,14 +3,15 @@ import { clamp, mix } from '@av/sky/math';
 import { markSvg } from '@av/ui';
 import { bestOf, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
 import type { BarId } from '../core/bars.ts';
-import { firstOnBar, scrubTo, shownHour } from '../core/clockwork.ts';
+import { dayLabel } from '../core/clock.ts';
+import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
+import { format } from '../core/format.ts';
 import { beat, nextFrame } from '../core/frames.ts';
-import { animate, calm, halt } from '../core/motion.ts';
-import { isBeside } from '../core/size.ts';
+import { animate, isStill, stopAnimation } from '../core/motion.ts';
+import { isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
-import { dayLabel, U } from '../core/world.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';
@@ -70,7 +71,7 @@ export class Rail {
 
   /** Index of the open page. */
   get open(): number {
-    return dayOf(S.t) - firstOnBar();
+    return dayOf(S.t) - firstBarDay();
   }
   /** The bar of the hour at the marker. */
   get bar(): Bar {
@@ -95,11 +96,11 @@ export class Rail {
     const isNew = w !== this.w;
     const { open } = this;
     this.w = w;
-    this.pages.update(firstOnBar(), open, this.dayW, this.tabW);
+    this.pages.update(firstBarDay(), open, this.dayW, this.tabW);
     if (this.drag) return;
     const hour = shownHour();
-    if (isNew || calm()) {
-      halt(this.pan);
+    if (isNew || isStill()) {
+      stopAnimation(this.pan);
       this.off = open;
       this.goal = open;
       this.before = hour;
@@ -122,14 +123,14 @@ export class Rail {
       hill: hillAt(this.pages.shape(page), placeOf(this.mark), tall),
       floor: FLOOR,
       lean: this.lean,
-      joined: S.pane === 'launch' && S.page === 'sky' && !S.week && !isBeside()
+      joined: S.pane === 'launch' && S.page === 'sky' && !S.week && !isPaneBeside()
     });
   }
 
   /* ---- drag ---- */
   pull(touch: Touch): void {
     this.drag ??= { x: 0, from: touch.clientX, edge: 0, timer: 0 };
-    halt(this.pan);
+    stopAnimation(this.pan);
     const { drag, dayW } = this;
     drag.x = clamp(touch.x * dayW, 0, dayW);
     const edge = edgeAt(drag.x, dayW);
@@ -165,11 +166,11 @@ export class Rail {
   private read({ x }: Drag): void {
     const [page, hour] = this.timeAt(x);
     this.mark = hour;
-    scrubTo(firstOnBar() + page, hour);
+    scrubTo(firstBarDay() + page, hour);
     const { verdict, soft } = this.bar;
     this.bubble = {
       x: GUTTER + x,
-      words: `${dayLabel(dayOf(S.t)).short} ${U().clock(S.t)}`,
+      words: `${dayLabel(dayOf(S.t)).short} ${format().clock(S.t)}`,
       mark: verdict === 'unknown' ? '' : markSvg(verdict, 'md', { soft })
     };
     beat();

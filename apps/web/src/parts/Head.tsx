@@ -4,8 +4,8 @@ import { REASONS, sayCall, VERDICTS, warns, type Settled } from '@av/pilot';
 import { rises } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
+import { markOf } from '../core/assessment.ts';
 import { paneWidth } from '../core/size.ts';
-import { kindOf } from '../core/world.ts';
 
 interface HeadProps {
   /** Sets the colour: `plain` without a verdict, `plan` for lines the pilot draws. */
@@ -29,7 +29,7 @@ interface HeadProps {
 
 /** Colour, sign and words of a verdict. */
 export const judged = (said: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' | 'say'> => ({
-  tone: kindOf(said),
+  tone: markOf(said),
   soft: said.soft,
   sign: warns(said.verdict) && said.reason ? REASONS[said.reason].icon : null,
   say: sayCall(said)

@@ -1,6 +1,7 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
 import type { FieldId, WindHeight } from '@av/feed';
 import {
+  latLon,
   METRIC,
   PILOTS,
   WINGS,
@@ -10,6 +11,7 @@ import {
   type Pos,
   type Spot,
   type Units,
+  type ValueRange,
   type Wing
 } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
@@ -49,13 +51,13 @@ export const OVERLAYS = ['launches', 'live', 'wind', 'rain', 'cloud', 'airspace'
 export type Overlay = (typeof OVERLAYS)[number];
 
 /** A requested place that is still loading. */
-interface Wanted extends LatLon {
+interface RequestedPlace extends LatLon {
   readonly name?: string;
 }
 
 /** Range of the opacity of the colours. */
-export const OPACITY: Range = [0.15, 1];
-interface MapState extends Record<Overlay, boolean> {
+export const OPACITY: ValueRange = [0.15, 1];
+export interface MapState extends Record<Overlay, boolean> {
   /** Centre of the map in world units, and scale in px per unit. */
   x: number;
   y: number;
@@ -140,7 +142,7 @@ export interface State {
   play: boolean;
 
   site: Spot | null;
-  want: Wanted | null;
+  requested: RequestedPlace | null;
   pane: Pane | null;
   page: LaunchPage | RoutePage | null;
   tall: boolean;
@@ -207,7 +209,7 @@ const initial = (): State => ({
   scrub: false,
   play: false,
   site: null,
-  want: null,
+  requested: null,
   pane: null,
   page: null,
   tall: false,
@@ -292,3 +294,9 @@ export const isDark = (): boolean => S.theme === 'slate';
 /** The open page of the launch, null while its first one or another pane is open. */
 export const launchPage = ({ pane, page }: State): LaunchPage | null =>
   (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
+
+/** The open place, or else the centre of the map. */
+export const middle = (): LatLon => S.site ?? latLon([S.map.x, S.map.y]);
+/** Greatest age of a position of the device, ms. */
+const POSITION_MS = 10 * 60_000;
+export const hasPosition = (): boolean => S.me !== null && Date.now() - S.me.ms < POSITION_MS;

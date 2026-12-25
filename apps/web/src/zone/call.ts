@@ -2,11 +2,12 @@
 import { mapReading, type Reading } from '@av/feed';
 import { binds, isClosed, latLon, meetsGround, NO_CALL, roomOver, settle, type Reason, type Settled } from '@av/pilot';
 import { read, rises, type Hour } from '@av/sky';
+import { airCallAt } from '../core/assessment.ts';
 import { barFrom, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
-import { ownHours } from '../core/bars.ts';
+import { provideBars } from '../core/bars.ts';
+import { hourAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
-import { airCallAt, hourAt } from '../core/world.ts';
 import { cutNow, zoneIn, type Cut } from './cut.ts';
 
 const hourHere = (t: number): Hour | null => (S.zone && hourAt(latLon(S.zone.at), t)) ?? null;
@@ -52,4 +53,4 @@ function barAt(cut: Cut, t: number): Bar {
 function barsOn(day: number): Reading<Bars> {
   return mapReading(cutNow(), cut => HOURS.map(hour => barAt(cut, day * 24 + hour)));
 }
-ownHours('zone', barsOn);
+provideBars('zone', barsOn);

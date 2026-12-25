@@ -2,9 +2,9 @@
 import { clamp, mix } from '@av/sky/math';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
-import { animate, calm } from '../../core/motion.ts';
+import { animate, isStill } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
-import { frame, isLow, isWide, paneWidth } from '../../core/size.ts';
+import { frame, isLandscape, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { cover } from './cover.ts';
 import {
@@ -54,7 +54,7 @@ function setDeep(is: boolean): void {
 export function unrolled(): { readonly zoom: number; readonly h: number } {
   const day = dayHeight();
   if (isWide()) return { zoom, h: day };
-  if (isLow() || !unrolls()) return { zoom: S.page ? zoom : 0, h: day };
+  if (isLandscape() || !unrolls()) return { zoom: S.page ? zoom : 0, h: day };
   const [, picture, middle, all] = launchStops();
   const open = clamp((height - picture) / (middle - picture));
   const above = clamp((height - middle) / Math.max(1, all - middle));
@@ -66,7 +66,7 @@ export function unrolled(): { readonly zoom: number; readonly h: number } {
 function put(): void {
   const body = paneBody();
   if (!body || isWide()) cover(0);
-  else if (isLow()) putBeside(body);
+  else if (isLandscape()) putBeside(body);
   else putBelow(body);
 }
 function moveTo(to: number): void {
@@ -108,7 +108,7 @@ function swing(own: object, before: number): void {
 /** Moves the pane to a height, starting at `speed`, px/s, or else at its current speed. */
 function go(to: number, speed = 0, by = soft): void {
   const isThere = Math.abs(to - height) < THERE && Math.abs(speed) < STILL;
-  if (calm() || isThere) {
+  if (isStill() || isThere) {
     stop();
     if (to !== height) moveTo(to);
     return;

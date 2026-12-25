@@ -36,7 +36,7 @@ export {
   WINGS,
   type Limits,
   type PilotId,
-  type Range,
+  type ValueRange,
   type WingId
 } from './limits.ts';
 export {

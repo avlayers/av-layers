@@ -1,7 +1,7 @@
 /** Buttons over the map that several panes share: layers and the 3D view. */
 import type { ComponentType } from 'preact';
 import { Fab } from '@av/ui';
-import { bring, later, type Later } from '../core/later.ts';
+import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { OVERLAYS, S } from '../core/state.ts';
 
 /** Whether the map shows more than launches and rain. */
@@ -16,14 +16,14 @@ interface ReliefParts {
   readonly Relief: ComponentType;
   readonly Compass: ComponentType;
 }
-let view: Later<ReliefParts> | null = null;
+let view: Lazy<ReliefParts> | null = null;
 /** The 3D view registers itself here and loads on first use. */
 export const relief = (load: () => Promise<ReliefParts>): void => {
-  view = later(load);
+  view = lazy(load);
 };
 export function ReliefView() {
   if (!S.relief || !view) return null;
-  const part = bring(view, () => {
+  const part = loaded(view, () => {
     S.relief = false;
     S.stand = false;
   });

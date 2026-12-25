@@ -1,19 +1,20 @@
 /** Writes the view to the address and to the storage once it rests, and reads what other windows have stored. */
+import { clockNow } from '../core/clock.ts';
+import { invalidate } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
-import { sorry, watch } from '../core/run.ts';
+import { toastError, watch } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { catchUp, keep, type Shelf } from '../core/store/index.ts';
-import { clockNow, forget } from '../core/world.ts';
+import { save, syncWindows, type Store } from '../core/store/index.ts';
 
 const REST_MS = 260;
-export function writeBack(root: HTMLElement, shelf: Shelf | null): void {
+export function writeBack(root: HTMLElement, store: Store | null): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let hasFailed = false;
   const write = (): void => {
     waiting = undefined;
-    const isStored = keep(shelf);
-    if (!isStored && !hasFailed) sorry('save', 'This device does not store any data');
+    const isStored = save(store);
+    if (!isStored && !hasFailed) toastError('save', 'This device does not store any data');
     hasFailed ||= !isStored;
     /* the address of a shared link stays as it is */
     if (S.full !== 'guest') history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
@@ -23,8 +24,8 @@ export function writeBack(root: HTMLElement, shelf: Shelf | null): void {
     waiting = setTimeout(write, REST_MS);
   };
   const follow = (): void => {
-    if (!document.hidden && catchUp(shelf)) {
-      forget();
+    if (!document.hidden && syncWindows(store)) {
+      invalidate();
       render();
     }
   };

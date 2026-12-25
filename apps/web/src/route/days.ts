@@ -4,11 +4,12 @@
  */
 import { LOADING, ready, type Reading } from '@av/feed';
 import { barFrom, NO_BAR, NO_BARS, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
-import { ownHours } from '../core/bars.ts';
+import { provideBars } from '../core/bars.ts';
+import { dataVersion } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
+import { limitsKey } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
-import { feedVersion, limitsKey } from '../core/world.ts';
 import { awaited, flight, lineKey } from './flight.ts';
 
 function barAt(start: number): Bar {
@@ -27,7 +28,7 @@ const shown = new Map<number, Bars>();
 const waiting = new Map<string, number>();
 const keyOf = (day: number): string => {
   const { points, speed, overGround } = S.route;
-  return [lineKey(points), speed, overGround, S.model, limitsKey(), feedVersion(), day].join('|');
+  return [lineKey(points), speed, overGround, S.model, limitsKey(), dataVersion(), day].join('|');
 };
 function make(day: number): Bars {
   const bars = HOURS.map(hour => barAt(day * 24 + hour));
@@ -69,7 +70,7 @@ function barsOn(day: number): Reading<Bars> {
   }
   return ready(shown.get(day) ?? NO_BARS);
 }
-ownHours('route', barsOn, () => S.route.points.length > 1);
+provideBars('route', barsOn, () => S.route.points.length > 1);
 /** For a new line, whose hours have nothing to do with the last ones. */
 export function forgetDays(): void {
   shown.clear();

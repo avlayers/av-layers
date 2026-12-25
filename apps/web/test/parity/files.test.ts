@@ -28,7 +28,7 @@ import { decodeRoute, encodeRoute } from '../../../preview/src/features/route/ro
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences } from '../../../preview/src/platform/units';
 import { reset, S } from '../../src/core/state.ts';
-import { keep, restore } from '../../src/core/store/index.ts';
+import { restore, save } from '../../src/core/store/index.ts';
 
 const NAMED = [
   { lat: 47.1451, lon: 11.3078, name: 'Kreuzjoch (Schlick 2000)' },
@@ -101,7 +101,7 @@ it('starts a first visit over the same area', () => {
 });
 describe('the phone', () => {
   const own = new Map<string, string>();
-  const shelf = {
+  const store = {
     getItem: (key: string) => own.get(key) ?? null,
     setItem: (key: string, value: string) => {
       own.set(key, value);
@@ -116,29 +116,29 @@ describe('the phone', () => {
     reset();
   });
   it('has the same places', () => {
-    const v1 = createSavedPlaces(shelf);
+    const v1 = createSavedPlaces(store);
     v1.toggle({ name: 'Elfer', lat: 47.0986, lon: 11.3243 });
     v1.toggle({ name: '', lat: 47.05, lon: 11.3, own: true, wind: 21 });
-    restore(shelf, HOME);
+    restore(store, HOME);
     expect(S.saved.map(({ name, kind }) => [name, kind])).toEqual([
       ['47.050°, 11.300°', 'pin'],
       ['Elfer', 'launch']
     ]);
     const list = v1.list.peek();
-    keep(shelf);
-    expect(createSavedPlaces(shelf).list.peek()).toEqual(list);
+    save(store);
+    expect(createSavedPlaces(store).list.peek()).toEqual(list);
   });
   it('has the same view, units and route', () => {
-    restore(shelf, HOME);
+    restore(store, HOME);
     S.units = IMPERIAL;
     Object.assign(S.map, { x: xy(47.1, 11.3)[0], y: xy(47.1, 11.3)[1], k: 1.5 });
     S.route.points = [xy(47.1, 11.3), xy(47.2, 11.4)];
-    keep(shelf);
-    expect(readStoredView(shelf)!.camera).toEqual({
+    save(store);
+    expect(readStoredView(store)!.camera).toEqual({
       center: [expect.closeTo(11.3, 3), expect.closeTo(47.1, 3)],
       zoom: expect.closeTo(Math.log2(1.5 * 720), 1)
     });
-    expect(readSavedUnitPreferences(shelf)).toMatchObject({ system: 'imperial' });
+    expect(readSavedUnitPreferences(store)).toMatchObject({ system: 'imperial' });
     expect(decodeRoute(own.get(ROUTE_KEY)!)).toHaveLength(2);
   });
 });

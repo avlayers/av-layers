@@ -43,20 +43,20 @@ export type WingId = keyof typeof WINGS;
 export const WING_IDS = Object.keys(WINGS) as readonly WingId[];
 
 /** Least and greatest value. */
-export type Range = readonly [least: number, most: number];
+export type ValueRange = readonly [least: number, most: number];
 export const LIMIT_RANGES = {
   wind: [kmh(5), kmh(40)],
   gust: [kmh(8), kmh(50)],
   land: [kmh(5), kmh(40)],
   climb: [0.5, 6],
   gap: [0, 600]
-} as const satisfies Record<Exclude<keyof Limits, 'steps'>, Range>;
+} as const satisfies Record<Exclude<keyof Limits, 'steps'>, ValueRange>;
 export const WING_RANGES = {
   ratio: [4, 20],
   speed: [kmh(20), kmh(80)],
   sink: [0, 5]
-} as const satisfies Record<keyof Wing, Range>;
+} as const satisfies Record<keyof Wing, ValueRange>;
 /** Heights above the ground at the start and at the goal of a glide. */
-export const GLIDE_RANGES = { start: [0, 3000], goal: [0, 1000] } as const satisfies Record<string, Range>;
-export const ROUTE_SPEEDS: Range = [kmh(5), kmh(80)];
-export const isWithin = (value: number, [least, most]: Range): boolean => value >= least && value <= most;
+export const GLIDE_RANGES = { start: [0, 3000], goal: [0, 1000] } as const satisfies Record<string, ValueRange>;
+export const ROUTE_SPEEDS: ValueRange = [kmh(5), kmh(80)];
+export const isWithin = (value: number, [least, most]: ValueRange): boolean => value >= least && value <= most;

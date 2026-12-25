@@ -1,10 +1,11 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
-import { openPane } from '../core/cover.ts';
+import { isNow } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
-import { OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
-import { feed, isNow, middle } from '../core/world.ts';
+import { middle, OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
 import { MAIN, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
 

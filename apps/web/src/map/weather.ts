@@ -120,16 +120,16 @@ function stormSigns(stage: Stage, storm: Field): readonly StormSign[] {
     const level = storm.at(x, y) ?? 0;
     if (level >= DRY) found.push({ at: stage.at(x, y), level, order: chance(i, j, 5) });
   }
-  const signs: StormSign[] = [];
-  const isFar = ([x, y]: StormSign['at']) => signs.every(({ at }) => Math.hypot(at[0] - x, at[1] - y) > STORM_GAP);
+  const kept: StormSign[] = [];
+  const isFar = ([x, y]: StormSign['at']) => kept.every(({ at }) => Math.hypot(at[0] - x, at[1] - y) > STORM_GAP);
   for (const one of found.sort(
     by(
       ({ level }) => -level,
       ({ order }) => order
     )
   ))
-    if (isFar(one.at)) signs.push(one);
-  return signs;
+    if (isFar(one.at)) kept.push(one);
+  return kept;
 }
 function drawStorms(stage: Stage, c: CanvasRenderingContext2D, storm: Field): void {
   const { puff, bolt } = signs();

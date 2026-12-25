@@ -4,8 +4,8 @@ import { shapes } from '@av/sky';
 import { f, leastBy, vector } from '@av/sky/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { bandOver, middleOf } from '../paint/zones.ts';
 import { liftAt, type Lift } from './call.ts';
@@ -72,7 +72,7 @@ const NUMBER = 56;
 const FLOATS = 150;
 /** A limit as on aviation charts. */
 const limitText = ({ level }: Bound, metres: number): string =>
-  level === undefined ? U().height(metres) : `FL ${level}`;
+  level === undefined ? format().height(metres) : `FL ${level}`;
 /** The widest piece of the open zone, and its limits there. */
 function openPiece(paper: Paper) {
   const { open } = paper;
@@ -118,7 +118,7 @@ function topArt(paper: Paper): string {
   const isTaken = written.some(line => Math.abs(line - at) < 19);
   const is = { lift: liftStep(climb) };
   const look = { size: 'md', ...is, anchor: isTaken ? 'end' : undefined } as const;
-  const number = words('number', w / 2 + (isTaken ? -20 : 20), at + 5, U().height(top), look);
+  const number = words('number', w / 2 + (isTaken ? -20 : 20), at + 5, format().height(top), look);
   return path('lift-top', `M${w / 2 - 15} ${f(at)}h30`, is) + number;
 }
 /** Length of the needle, px. */

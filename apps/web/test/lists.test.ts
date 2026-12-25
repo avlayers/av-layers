@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ready, type Feed, type Found } from '@av/feed';
 import { xy, type Spot } from '@av/pilot';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
 quietly();

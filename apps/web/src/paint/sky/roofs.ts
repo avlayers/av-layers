@@ -4,7 +4,8 @@ import { roomOver } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
-import { heightText, U, zonesOver } from '../../core/world.ts';
+import { zonesOver } from '../../core/airspace.ts';
+import { format, heightText } from '../../core/format.ts';
 import { GUTTER } from '../sheet.ts';
 import { zoneWords } from '../zones.ts';
 import type { Paper } from './paper.ts';
@@ -15,7 +16,7 @@ function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string 
   const room = roomOver(zone, spot.alt);
   const [low, high] = room;
   if (low >= hi - LEAST.under || high <= lo + LEAST.over) return '';
-  const { altitude } = U();
+  const { altitude } = format();
   /* from above for a zone on the ground, from below for every other one */
   const isOnGround = low <= lo + LEAST.over;
   const top = Math.max(0, y(Math.min(high, hi)));

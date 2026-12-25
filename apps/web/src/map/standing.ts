@@ -1,8 +1,10 @@
 /** Marks beside the launches on every map: your position, the landing of the open launch, a selected place. */
 import { valueOf } from '@av/feed';
 import { iconSvg, markSvg } from '@av/ui';
-import { S } from '../core/state.ts';
-import { isHere, kindOf, landingAt, lookNow, momentText } from '../core/world.ts';
+import { assessNow, markOf } from '../core/assessment.ts';
+import { momentText } from '../core/clock.ts';
+import { landingAt } from '../core/forecast.ts';
+import { hasPosition, S } from '../core/state.ts';
 import { opening, type Extra } from './tools.ts';
 
 export function standingMarks(): readonly Extra[] {
@@ -10,7 +12,7 @@ export function standingMarks(): readonly Extra[] {
   const { me } = S;
   if (me) {
     const { at, ms } = me;
-    const how = isHere()
+    const how = hasPosition()
       ? ({ kind: 'me', name: 'You are here' } as const)
       : ({ kind: 'was', name: `You were here at ${momentText(ms)}` } as const);
     marks.push({ id: 'me', at, act: opening(at), ...how });
@@ -28,8 +30,8 @@ export function standingMarks(): readonly Extra[] {
       name: `Landing ${landing.name}`
     });
   if (open.kind === 'pin') {
-    const { call } = lookNow(open);
-    const art = markSvg(kindOf(call), 'lg', { soft: call.soft });
+    const { call } = assessNow(open);
+    const art = markSvg(markOf(call), 'lg', { soft: call.soft });
     marks.push({ id: 'pin', at: open.at, kind: 'place', art, name: open.name, act: 'close' });
   }
   return marks;

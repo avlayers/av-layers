@@ -6,9 +6,10 @@ import { signed, type Observation, type Spot } from '@av/pilot';
 import type { Fresh } from '@av/sky';
 import { leastBy } from '@av/sky/math';
 import { Blank, Icon, Svg } from '@av/ui';
+import { nowT } from '../core/clock.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { nowT, U } from '../core/world.ts';
 import { debriefChart, ranAt, seenOn, type Timed } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
 import { ageText, freshOf, isOver, minutesOld, nearest, type Near } from './stations.ts';
@@ -21,7 +22,7 @@ const NoStation = () => (
 );
 /** Wind and gusts, or a dash without a recent reading. */
 function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly fresh: Fresh }) {
-  const { wind } = U();
+  const { wind } = format();
   if (!seen || seen.speed === null || fresh === 'stale')
     return (
       <>
@@ -39,7 +40,7 @@ function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly f
 const ACCURATE = 2;
 /** The mean difference between the measured wind and the forecast of the day. */
 function Difference({ off }: { readonly off: number }) {
-  const { units, wind } = U();
+  const { units, wind } = format();
   const much = Math.round(Number(wind(Math.abs(off))));
   if (much < ACCURATE)
     return (
@@ -77,7 +78,7 @@ interface BestProps {
 }
 function Best({ near, past, off }: BestProps) {
   const { station, metres, up, now } = near;
-  const { clock, distance, rise } = U();
+  const { clock, distance, rise } = format();
   const seen = past ? measuredThen(past) : now;
   const fresh = past ? 'live' : freshOf(near);
   const isShown = seen !== null && seen.speed !== null && fresh !== 'stale';
@@ -108,7 +109,7 @@ function Other({ near }: { readonly near: Near }) {
         <Speeds seen={now} fresh={fresh} />
       </b>
       <span>{station.name}</span>
-      <i>{up === null ? '' : signed(up, U().rise)}</i>
+      <i>{up === null ? '' : signed(up, format().rise)}</i>
       <i>{ageText(minutesOld(now))}</i>
     </button>
   );

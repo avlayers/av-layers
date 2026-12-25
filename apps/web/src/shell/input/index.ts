@@ -1,6 +1,6 @@
 /**
- * Fingers and mouse. The markup says what everything does: `data-act` (tap), `data-slide` (pull along), `data-hold` or `aria-label` (its
- * name, for a finger that waits), `data-type` (words go to the command of that name).
+ * Touch and mouse input. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
+ * `aria-label` the name for a long press, and `data-type` the command that gets the text of a field.
  */
 import { drawNow, render } from '../../core/frames.ts';
 import { act, isCommand } from '../../core/run.ts';
@@ -8,25 +8,25 @@ import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import type { Gesture } from './gesture.ts';
-import { letNameFade, moveName, stopWaiting, tookName, waitForName } from './names.ts';
-import { OnPane } from './onpane.ts';
-import { Slide } from './slide.ts';
+import { endHold, hideSoon, moveHold, startHold, wasHold } from './hold.ts';
+import { PaneGesture } from './panegesture.ts';
+import { SlideGesture } from './slidegesture.ts';
 
 let gesture: Gesture | null = null;
-/** The last gesture was a drag. The click that follows it is ignored, however late a slow phone sends it. */
+/** The last gesture was a drag. The click after it is ignored, even if it is late. */
 let wasDrag = false;
 
-/** The signs left of a chart are buttons and names, not hours. */
-function isOnSigns({ clientX }: PointerEvent, slide: HTMLElement): boolean {
-  const signs = Number(slide.dataset['gutter'] ?? 0);
-  return signs > 0 && clientX - slide.getBoundingClientRect().left < signs - 3;
+/** The icons left of a chart are not part of its slider. */
+function isOnIcons({ clientX }: PointerEvent, slide: HTMLElement): boolean {
+  const icons = Number(slide.dataset['gutter'] ?? 0);
+  return icons > 0 && clientX - slide.getBoundingClientRect().left < icons - 3;
 }
-/** The slider under a finger. A button on it takes the touch, unless the slider ignores taps. */
+/** The slider at the pointer. A button on the slider has priority, unless the slider ignores taps. */
 function slideAt(event: PointerEvent): HTMLElement | null {
   const at = event.target as Element;
   const slide = at.closest<HTMLElement>('[data-slide]');
   const [slider] = (slide && sliderOf(slide)) ?? [];
-  if (!slide || !slider || isOnSigns(event, slide)) return null;
+  if (!slide || !slider || isOnIcons(event, slide)) return null;
   const button = at.closest('[data-act]');
   const isOnButton = button !== null && button !== slide && slide.contains(button);
   return isOnButton && !slider.pullOnly ? null : slide;
@@ -42,28 +42,28 @@ function down(event: PointerEvent): void {
   if (event.button > 0) return;
   finish(null);
   wasDrag = false;
-  waitForName(event);
+  startHold(event);
   const slide = slideAt(event);
   const isOnPane = !isWide() && (event.target as Element).closest('[data-pane]') !== null;
-  /* up and down a finger scrolls or moves the pane */
+  /* vertical movements scroll or move the pane */
   const needsDirection = isOnPane || event.pointerType !== 'mouse';
-  if (slide && !(needsDirection && sliderOf(slide)![0].sideways)) gesture = Slide.start(slide, event);
-  else if (slide || isOnPane) gesture = new OnPane(event, slide);
+  if (slide && !(needsDirection && sliderOf(slide)![0].sideways)) gesture = SlideGesture.start(slide, event);
+  else if (slide || isOnPane) gesture = new PaneGesture(event, slide);
 }
 function move(event: PointerEvent): void {
-  moveName(event);
+  moveHold(event);
   if (gesture?.id !== event.pointerId) return;
   gesture = gesture.move(event);
 }
 function up(event: PointerEvent): void {
-  stopWaiting();
+  endHold();
   if (gesture?.id === event.pointerId) finish(event);
-  letNameFade();
+  hideSoon();
 }
 /** `detail` is 0 for a click made with the keyboard. */
 function click(event: MouseEvent): void {
   const isFinger = event.detail > 0;
-  if (isFinger && tookName()) {
+  if (isFinger && wasHold()) {
     event.preventDefault();
     return;
   }
@@ -75,10 +75,10 @@ function click(event: MouseEvent): void {
   drawNow();
 }
 /**
- * Listens on the very node that was touched: a node that was redrawn during a pull has left the page and still gets its touches, but
- * nobody above it does.
+ * Prevents scrolling while the pane is dragged. The listener is on the touched node itself: if a draw removes the node, it still gets its
+ * touches, but its former ancestors do not.
  */
-function guardPage({ target }: TouchEvent): void {
+function preventScroll({ target }: TouchEvent): void {
   const node = target as HTMLElement;
   const done = new AbortController();
   const { signal } = done;
@@ -86,7 +86,7 @@ function guardPage({ target }: TouchEvent): void {
     'touchmove',
     event => {
       const y = event.touches[0]?.clientY ?? 0;
-      if (gesture instanceof OnPane && gesture.keepsPage(y) && event.cancelable) event.preventDefault();
+      if (gesture instanceof PaneGesture && gesture.preventsScroll(y) && event.cancelable) event.preventDefault();
     },
     { passive: false, signal }
   );
@@ -104,7 +104,7 @@ export function listen(root: HTMLElement): void {
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);
-  root.addEventListener('touchstart', guardPage, { passive: true });
+  root.addEventListener('touchstart', preventScroll, { passive: true });
   root.addEventListener('click', click);
   root.addEventListener('input', type);
   root.addEventListener('contextmenu', event => {

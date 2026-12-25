@@ -4,11 +4,12 @@ import { nowGeo, probe, shapes, verdictOf, WORDS, type Air } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
+import { format, heightText } from '../core/format.ts';
+import { limitsNow } from '../core/limits.ts';
 import { paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { wholeHour } from '../core/time.ts';
 import { explain } from '../core/touch.ts';
-import { heightText, limitsNow, U } from '../core/world.ts';
 import { airOf, placeOf, strainAt } from '../paint/place.ts';
 import { heightAt } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
@@ -17,7 +18,6 @@ import { thingAt } from './thing.ts';
 const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
 /** The air at one height. `spot` is null for the examples of the guide. */
 export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: number; readonly spot: Spot | null }) {
-  const format = U();
   const { wind, temp, rh } = probe(air, z);
   const thing = thingAt(air, z);
   const judge = (speed: number) => (spot ? verdictOf(strainAt(spot)(z, speed)) : windVerdict(limitsNow(), speed));
@@ -27,9 +27,9 @@ export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: numb
       <b>{heightText(z, spot)}</b>
       <span data-verdict={verdict === 'ok' ? undefined : verdict}>
         {wind && <Svg of={drawing('wind-sign', ARROW, shapes.arrow(0, 0, wind, 0.8))} />}
-        {wind ? format.wind(wind.speed) : '?'}
+        {wind ? format().wind(wind.speed) : '?'}
       </span>
-      {temp !== null && <span>{format.degrees(temp)}</span>}
+      {temp !== null && <span>{format().degrees(temp)}</span>}
       {rh !== null && (
         <span>
           <Icon id="rain" size="xs" />

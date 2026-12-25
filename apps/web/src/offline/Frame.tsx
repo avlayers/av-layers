@@ -5,11 +5,12 @@ import { squareAround } from '@av/pilot';
 import { clamp, leastBy } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 import { Fab, Icon, IconButton } from '@av/ui';
-import { cover, openPane } from '../core/cover.ts';
+import { clockNow, dayLabel } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { openPage, openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { clockNow, dayLabel, feed } from '../core/world.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { tool } from '../map/tools.ts';
 import { Head } from '../parts/Head.tsx';
@@ -104,7 +105,7 @@ tool('frame', { tap() {}, hold() {}, picks: true, over: drawFrame });
 define({
   frame() {
     if (!valueOf(feed().areas())) {
-      cover('offline');
+      openPage('offline');
       return;
     }
     openPane('frame');
@@ -118,6 +119,6 @@ define({
   'area-keep'() {
     valueOf(feed().areas())?.keep(nameNow(), extentNow());
     S.pane = null;
-    cover('offline');
+    openPage('offline');
   }
 });

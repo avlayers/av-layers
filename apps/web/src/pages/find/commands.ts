@@ -2,13 +2,13 @@
 import { valueOf, type Found } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
-import { openPane, toMap } from '../../core/cover.ts';
+import { feed } from '../../core/feed.ts';
+import { openPane, showMap } from '../../core/navigation.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
-import { feed } from '../../core/world.ts';
 import { flyTo } from '../../map/camera.ts';
-import { findMe } from '../../places/me.ts';
-import { want } from '../../places/open.ts';
+import { locate } from '../../places/locate.ts';
+import { requestPlace } from '../../places/open.ts';
 
 /** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
 export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
@@ -43,18 +43,18 @@ define({
   },
   'find-near'() {
     S.query = '';
-    findMe(() => {});
+    locate(() => {});
   },
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);
-    toMap();
-    want({ lat, lon }, name);
+    showMap();
+    requestPlace({ lat, lon }, name);
     flyTo(at, Math.max(S.map.k, CLOSE.launch));
   },
   'go-spot'(text) {
     const { lat, lon, at } = goalIn(text);
-    toMap();
-    want({ lat, lon });
+    showMap();
+    requestPlace({ lat, lon });
     flyTo(at, CLOSE.spot);
   },
   'go-town'(text) {
@@ -65,8 +65,8 @@ define({
   'go-summit'(text) {
     const { at, name } = goalIn(text);
     const top = highestNear(at);
-    toMap();
-    want(latLon(top), name);
+    showMap();
+    requestPlace(latLon(top), name);
     flyTo(top, CLOSE.summit);
   }
 });

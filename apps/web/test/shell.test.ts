@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /** Around the screens: where the keyboard is, what Back means, what is said, and that one broken part breaks nothing else. */
 import { describe, expect, it, vi } from 'vitest';
+import { connect } from '../src/core/feed.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { changed, eventually, openPhone } from './phone.ts';
 import { SCREENS } from './screens.ts';
 

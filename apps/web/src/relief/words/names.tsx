@@ -1,7 +1,7 @@
 /** Names of visible summits and, in the view from outside, of towns. */
 import { distance, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
-import { U } from '../../core/world.ts';
+import { format } from '../../core/format.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import type { Sheet } from './sheet.tsx';
 
@@ -57,7 +57,7 @@ function peaks(sheet: Sheet): void {
     const content = (
       <>
         {text}
-        {kit.standing && <small>{U().height(z)}</small>}
+        {kit.standing && <small>{format().height(z)}</small>}
       </>
     );
     sheet.label(`peak${text}${at[0]}`, [x, y - 25], 'peak', content, { isMiddle: true });

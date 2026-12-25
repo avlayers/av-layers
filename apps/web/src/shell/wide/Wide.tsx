@@ -2,8 +2,7 @@
 import { Fab } from '@av/ui';
 import { define } from '../../core/run.ts';
 import { BIG } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
-import { isHere } from '../../core/world.ts';
+import { hasPosition, S } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
@@ -17,7 +16,7 @@ import { Side, sidePane } from './Side.tsx';
 
 const Tools = () => (
   <div class="wide-tools">
-    <Fab act="near" icon="near" label="My position" on={isHere()} />
+    <Fab act="near" icon="near" label="My position" on={hasPosition()} />
     <Fab act="glide" icon="slope" label="Glide range from here" />
     <Fab act="route" icon="route" label="Draw a route" />
     <ReliefButton />

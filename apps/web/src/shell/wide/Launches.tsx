@@ -3,12 +3,13 @@ import type { Spot } from '@av/pilot';
 import { Icon } from '@av/ui';
 import { barsFor } from '../../board/rows.ts';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
+import { assessAll } from '../../core/assessment.ts';
 import { barsOf, SOON_BARS, type Bars } from '../../core/bar.ts';
-import { regionBars } from '../../core/bars.ts';
+import { dayLabel } from '../../core/clock.ts';
+import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
-import { dayLabel, listLooks } from '../../core/world.ts';
 import { launchesInView } from '../../map/launches.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import { useLoadedRows } from '../../parts/loadedRows.ts';
@@ -65,7 +66,7 @@ export function Launches() {
   const day = dayOf(S.t);
   const { site, pane } = S;
   const launches = shownLaunches();
-  const looks = listLooks(launches);
+  const assessments = assessAll(launches);
   const { isLoaded, onScroll } = useLoadedRows(ROW_H);
   return (
     <>
@@ -84,7 +85,7 @@ export function Launches() {
           const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isMine) : SOON_BARS);
           return (
             <div key={spot.id} data-open={isOpen && pane !== 'route' ? '' : undefined}>
-              <WeekRow spot={spot} look={looks[i]!} w={WEEK_W} open={day} bars={bars} />
+              <WeekRow spot={spot} assessment={assessments[i]!} w={WEEK_W} open={day} bars={bars} />
             </div>
           );
         })}

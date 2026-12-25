@@ -1,6 +1,6 @@
 /** Pictures to share. The recipient may not know the symbols, so they have the verdict, the reason, the place and the time in words. */
+import { assess } from '../../core/assessment.ts';
 import { S } from '../../core/state.ts';
-import { look } from '../../core/world.ts';
 import type { Shot } from './card.ts';
 import { launchShot } from './launch.ts';
 
@@ -14,5 +14,5 @@ export async function shotNow(): Promise<Shot | null> {
   const glide = S.pane === 'glide' ? (await import('./glide.ts')).glideShot() : null;
   const { site, t } = S;
   if (glide || !site) return glide;
-  return look(site, t).call.waiting ? null : launchShot(site, t);
+  return assess(site, t).call.waiting ? null : launchShot(site, t);
 }

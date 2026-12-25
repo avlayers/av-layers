@@ -3,9 +3,10 @@ import { LOADING, ready, type Reading } from '@av/feed';
 import { glideAgain, latLon, type GlideMap } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { barFrom, GLIDE_DOWN, skyIn, SOON_BAR, type Bar, type Bars } from '../core/bar.ts';
-import { launchBars, ownHours } from '../core/bars.ts';
+import { launchBars, provideBars } from '../core/bars.ts';
+import { hourAt } from '../core/forecast.ts';
+import { limitsKey } from '../core/limits.ts';
 import { HOURS } from '../core/time.ts';
-import { hourAt, limitsKey } from '../core/world.ts';
 import { glideNow, judgeLine, startCall, windOn, type GlideNow } from './model.ts';
 import { glideStart } from './start.ts';
 
@@ -37,4 +38,4 @@ function barsOn(day: number): Reading<Bars> {
   own.set(key, bars);
   return ready(bars);
 }
-ownHours('glide', barsOn, () => glideStart() !== null);
+provideBars('glide', barsOn, () => glideStart() !== null);

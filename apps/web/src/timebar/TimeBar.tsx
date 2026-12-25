@@ -4,15 +4,16 @@ import { drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { sayBar, sayDay } from '../core/bar.ts';
 import { BAR_IDS, type BarId } from '../core/bars.ts';
-import { endScrub, firstOnBar, holdDays, hoursOn, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
+import { dayLabel } from '../core/clock.ts';
+import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
+import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { act, named } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
-import { turned } from '../core/turned.ts';
-import { dayLabel, U } from '../core/world.ts';
+import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { COUNT, HIGH, NIGHT, placeOf } from './measures.ts';
 import { Rail } from './rail.ts';
@@ -32,7 +33,7 @@ slider('bar', {
     railOf(touch).drop();
     endScrub();
   },
-  step: hoursOn
+  step: moveHours
 });
 
 /** The open day at touch down. */
@@ -66,7 +67,7 @@ interface RailProps {
 }
 function HoursOfDays({ rail }: RailProps) {
   const { dayW, open, pages } = rail;
-  const first = firstOnBar();
+  const first = firstBarDay();
   const step = dayW + NIGHT;
   return (
     <div class="pages">
@@ -87,9 +88,9 @@ function HoursOfDays({ rail }: RailProps) {
 }
 function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
-  const day = firstOnBar() + i;
+  const day = firstBarDay() + i;
   const { short, long, number, isWeekend } = dayLabel(day);
-  const turn = turned(rail.id, day);
+  const turn = trendOf(rail.id, day);
   const change = turn && (turn > 0 ? '. Better than in the forecast before' : '. Worse than in the forecast before');
   return (
     <button
@@ -109,7 +110,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
 }
 function Days({ rail }: RailProps) {
   const { id, off, mark, tabW } = rail;
-  const first = firstOnBar();
+  const first = firstBarDay();
   const left = off * tabW;
   const dot = left + 3.5 + (placeOf(mark) * (tabW - 7)) / COUNT;
   return (
@@ -142,7 +143,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
         aria-valuemin={FIRST_HOUR}
         aria-valuemax={LAST_HOUR}
         aria-valuenow={hourOf(S.t)}
-        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${U().clock(S.t)}, ${sayBar(rail.bar)}`}
+        aria-valuetext={`${dayLabel(dayOf(S.t)).long} ${format().clock(S.t)}, ${sayBar(rail.bar)}`}
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />

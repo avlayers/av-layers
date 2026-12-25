@@ -3,8 +3,8 @@ import type { CheckId, Spot } from '@av/pilot';
 import { circle } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
+import type { Assessment } from '../../core/assessment.ts';
 import { HOURS } from '../../core/time.ts';
-import type { Look } from '../../core/world.ts';
 import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -13,9 +13,9 @@ export interface Day {
   readonly spot: Spot;
   /** Midnight in hours of the app's clock. */
   readonly midnight: number;
-  readonly looks: readonly Look[];
+  readonly assessments: readonly Assessment[];
   /** The current hour. */
-  readonly here: Look;
+  readonly here: Assessment;
   readonly w: number;
   readonly hours: Hours;
 }
@@ -51,14 +51,14 @@ export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
 export const dot = (x: number, y: number): string => circle('no-value', x, y + 19, 1.6);
 /** Dots below the hours without data. */
 export const unknownHours = (
-  { looks, hours }: Day,
+  { assessments, hours }: Day,
   foot: number,
-  isKnown: (look: Look, i: number) => boolean
+  isKnown: (assessment: Assessment, i: number) => boolean
 ): string =>
-  looks
-    .map((look, i) => {
+  assessments
+    .map((assessment, i) => {
       const left = hours.at(HOURS[i]!) - hours.wide / 2;
-      return look.call.waiting || isKnown(look, i) ? '' : dots(left, left + hours.wide, foot - 3);
+      return assessment.call.waiting || isKnown(assessment, i) ? '' : dots(left, left + hours.wide, foot - 3);
     })
     .join('');
-export const verdictAt = (day: Day, i: number, ids: readonly CheckId[]) => failed(day.looks[i]!.call, ids);
+export const verdictAt = (day: Day, i: number, ids: readonly CheckId[]) => failed(day.assessments[i]!.call, ids);

@@ -2,8 +2,8 @@
 import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
 import { boxAround, isUnder, roomOver, step, type Box, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
+import { dataVersion, feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { feed, feedVersion } from '../core/world.ts';
 import { middleOf, piecesIn, type Along, type Piece } from '../paint/zones.ts';
 
 /** Half the length of the cut, m, the number of its pieces, and the resolution of the ground, m. */
@@ -44,7 +44,7 @@ export function cutNow(): Reading<Cut> {
   const airspace = whole(feed().airspace(boxOf(at)));
   if (relief.state !== 'ready') return relief;
   if (airspace.state !== 'ready') return airspace;
-  const key = [...at, azimuth, feedVersion()].join();
+  const key = [...at, azimuth, dataVersion()].join();
   if (held?.key === key) return ready(held.cut);
   const line = Array.from({ length: PIECES + 1 }, (_, i) => {
     const metres = -HALF + (2 * HALF * i) / PIECES;

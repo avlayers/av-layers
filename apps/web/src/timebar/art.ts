@@ -3,8 +3,9 @@ import { clamp, f } from '@av/sky/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { blankAt, hatch } from '@av/ui';
 import type { Bars } from '../core/bar.ts';
+import { nowT } from '../core/clock.ts';
+import { format } from '../core/format.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { nowT, U } from '../core/world.ts';
 import { flats, hills, hourNumbers, signs, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
@@ -41,7 +42,7 @@ export function tabArt(bars: Bars, w: number, blank: string | null): string {
 }
 
 /** `13`, or `13:15` for a quarter. */
-const hourText = (hour: number): string => (hour % 1 ? U().clock(hour) : String(hour));
+const hourText = (hour: number): string => (hour % 1 ? format().clock(hour) : String(hour));
 interface Marker {
   /** Height of the hill below the wing, px. */
   readonly hill: number;

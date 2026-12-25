@@ -1,12 +1,12 @@
-/** A finger, or the mouse, on a slider. */
+/** A touch or the mouse on a slider. */
 import { S } from '../../core/state.ts';
 import { sliderOf, type Slider, type Touch } from '../../core/touch.ts';
 import type { Gesture } from './gesture.ts';
-import { forgetName, isNameShown } from './names.ts';
+import { cancelHold, isTipShown } from './hold.ts';
 
-/** A tap may slip this far, px. */
-const SLOP = 10;
-export class Slide implements Gesture {
+/** Greatest movement of a tap, px. */
+const TAP_PX = 10;
+export class SlideGesture implements Gesture {
   readonly id: number;
   isDrag: boolean;
   private el: HTMLElement;
@@ -14,13 +14,13 @@ export class Slide implements Gesture {
   private readonly arg: string;
   private readonly from: PointerEvent;
   private last: PointerEvent;
-  /** The time at touch-down. */
+  /** The time at the start. */
   private readonly t = S.t;
 
-  /** `from` is the touch-down, if the finger moved before the slider took over. null if the element has no slider. */
-  static start(el: HTMLElement, event: PointerEvent, from = event): Slide | null {
+  /** `from` is the start of the touch, if it moved before the slider took over. Returns null if the element has no slider. */
+  static start(el: HTMLElement, event: PointerEvent, from = event): SlideGesture | null {
     const found = sliderOf(el);
-    return found && new Slide(el, found, event, from);
+    return found && new SlideGesture(el, found, event, from);
   }
   private constructor(el: HTMLElement, found: readonly [Slider, string], event: PointerEvent, from: PointerEvent) {
     [this.slider, this.arg] = found;
@@ -56,7 +56,7 @@ export class Slide implements Gesture {
       clientY
     };
   }
-  /** Finds the element again if a draw replaced it. false if it is gone. */
+  /** Finds the element again if a draw has replaced it. */
   private follow(): boolean {
     if (this.el.isConnected) return true;
     const again = document.querySelector<HTMLElement>(`[data-slide="${this.el.dataset['slide']}"]`);
@@ -67,9 +67,9 @@ export class Slide implements Gesture {
     if (!this.follow()) return this;
     this.last = event;
     const touch = this.touch(event);
-    if (!this.isDrag && Math.hypot(touch.dx, touch.dy) > SLOP) {
+    if (!this.isDrag && Math.hypot(touch.dx, touch.dy) > TAP_PX) {
       this.isDrag = true;
-      forgetName();
+      cancelHold();
     }
     this.slider.move(touch);
     return this;
@@ -77,7 +77,7 @@ export class Slide implements Gesture {
   end(event: PointerEvent | null): void {
     /* Android cancels the touch when it becomes a back swipe */
     if (event?.type === 'pointercancel') S.t = this.t;
-    const isTap = event?.type === 'pointerup' && !this.isDrag && !isNameShown();
+    const isTap = event?.type === 'pointerup' && !this.isDrag && !isTipShown();
     this.slider.end?.(this.touch(event ?? this.last), isTap);
   }
 }

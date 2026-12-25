@@ -1,8 +1,9 @@
 /** The open glide as a shared picture. */
 import { latLon } from '@av/pilot';
 import { placed } from '@av/sky/svg';
+import { runAt } from '../../core/forecast.ts';
+import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { runAt, U } from '../../core/world.ts';
 import { glideNow, whyOf } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
 import { card, foot, FOOT_H, head, headHeight, SHOT_W, stamp, type Shot } from './card.ts';
@@ -13,7 +14,7 @@ export function glideShot(): Shot | null {
   const now = glideNow();
   if (!now?.line) return null;
   const { line, start, map, zones, verdict, soft } = now;
-  const { altitude, distance, wind, units } = U();
+  const { altitude, distance, wind, units } = format();
   const title = line.ok && line.arrive >= 0 ? `Arrives ${altitude(line.arrive)} up` : 'Too low';
   const why = whyOf(now);
   const reason = why && why !== title ? `${why}. ` : '';

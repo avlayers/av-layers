@@ -2,9 +2,9 @@
 import { distance, kmh, REASONS, signed, type Flight, type Verdict } from '@av/pilot';
 import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
-import { U } from '../core/world.ts';
 
 /** A headwind has a care colour from this speed on, m/s. */
 const HEADWIND = kmh(13);
@@ -23,7 +23,7 @@ const sayWind = (push: number | null, wind: (speed: number) => string): string =
 /** `i` counts the legs from 1. */
 function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const { points } = S.route;
-  const { distance: far, wind, climb: rate, clock } = U();
+  const { distance: far, wind, climb: rate, clock } = format();
   const own = flown.stretches.filter(({ leg }) => leg === i);
   const push = mean(own.map(one => (one.wind ? one.push : null)));
   const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));

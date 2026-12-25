@@ -5,8 +5,10 @@ import { pointName } from '@av/pilot';
 import { streamer } from '@av/sky';
 import { vector } from '@av/sky/math';
 import { drawing, words } from '@av/sky/svg';
+import { isNow } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { feed, isNow, U } from '../core/world.ts';
 import { ageText, freshOf, isOver, minutesOld, placeOf } from '../live/stations.ts';
 import type { Extra } from './tools.ts';
 
@@ -33,15 +35,15 @@ function downwind(from: number | null): Point {
 }
 
 function numbersArt({ now }: Seen, [x, y]: Point): string {
-  const { wind } = U();
+  const { wind } = format();
   const gust = now.gust === null ? '' : wind(now.gust);
   const look = { size: 'sm', anchor: 'middle', verdict: isOver(now) ? 'no' : null } as const;
   return words('station-number', x, y + 5, wind(now.speed!), look, gust);
 }
 function nameOf(seen: Seen): string {
   const { station, now } = seen;
-  const { wind, units } = U();
-  const from = now.from === null ? 'calm' : pointName(now.from);
+  const { wind, units } = format();
+  const from = now.from === null ? 'isStill' : pointName(now.from);
   const gust = now.gust === null ? '' : `, gusts ${wind(now.gust)}`;
   const reading = `${from} ${wind(now.speed!)}${gust} ${units.wind}`;
   return `${station.name}, ${freshOf(seen) === 'stale' ? 'no fresh reading' : reading}, ${ageText(minutesOld(now))} ago`;

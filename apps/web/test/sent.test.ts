@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
 import { unserved } from '@av/feed';
+import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { directions } from '../src/places/directions.ts';
 import { follow } from '../src/places/follow.ts';
 import { faults } from './faults.ts';

@@ -2,23 +2,24 @@
 import { render } from './frames.ts';
 
 export const frame = { w: 390, h: 844 };
-const WIDE = 900;
-const LOW = 480;
+const WIDE_WIDTH = 900;
+const LANDSCAPE_HEIGHT = 480;
 /** A keyboard covers at least this height, px. */
 const KEYBOARD = 120;
 /** Height of the open keyboard, px. The layout ignores it, because a change of the layout would remove the focused field. */
 let keyboard = 0;
 const height = (): number => frame.h + keyboard;
 /** The wide layout: list, map and launch side by side. */
-export const isWide = (): boolean => frame.w >= WIDE && height() >= LOW;
+export const isWide = (): boolean => frame.w >= WIDE_WIDTH && height() >= LANDSCAPE_HEIGHT;
 /** A phone in landscape: the pane slides in beside the map. */
-export const isLow = (): boolean => height() < LOW && frame.w > height() * 1.25;
+export const isLandscape = (): boolean => height() < LANDSCAPE_HEIGHT && frame.w > height() * 1.25;
 /** Whether the pane is beside the map and not over its lower part. */
-export const isBeside = (): boolean => isWide() || isLow();
-export const paneWidth = (): number => (isLow() ? Math.round(Math.min(410, Math.max(320, frame.w * 0.48))) : frame.w);
+export const isPaneBeside = (): boolean => isWide() || isLandscape();
+export const paneWidth = (): number =>
+  isLandscape() ? Math.round(Math.min(410, Math.max(320, frame.w * 0.48))) : frame.w;
 /** Sizes of the wide layout, px: the columns, the layer picker, and the row of days. */
 export const BIG = { list: 330, side: 390, layers: 300, days: 88 } as const;
-/** On short screens panes are lower. styles/plan.css has the same limit. */
+/** On short screens panes are lower. */
 export const isShort = (): boolean => frame.h < 740;
 
 const resized = new Set<() => void>();

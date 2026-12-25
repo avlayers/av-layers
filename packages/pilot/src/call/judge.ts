@@ -72,9 +72,9 @@ const FAR_OVER = 1.35;
 export function strain(speed: number, limit: number, { steps }: Limits, most = Infinity): number {
   const step = (steps ?? STEPS).wind;
   const over = (Math.round(limit / step) + 0.5) * step;
-  const no = Math.max(over, Math.min(limit * FAR_OVER, most));
+  const farOver = Math.max(over, Math.min(limit * FAR_OVER, most));
   if (speed < over) return speed / over;
-  return no === over ? 2 : 1 + (speed - over) / (no - over);
+  return farOver === over ? 2 : 1 + (speed - over) / (farOver - over);
 }
 export const against = (speed: number, limit: number, limits: Limits, most?: number): Known =>
   verdictOf(strain(speed, limit, limits, most));

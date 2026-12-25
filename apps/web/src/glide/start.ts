@@ -2,8 +2,9 @@
 import { known, mapReading, valueOf, type Landing, type Reading } from '@av/feed';
 import { boxAround, distance, isBare, latLon, spotOn, type Pos, type Relief, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
+import { feed } from '../core/feed.ts';
+import { landingAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { feed, landingAt } from '../core/world.ts';
 import { launchAt } from '../places/known.ts';
 
 /** Radius and resolution of the ground that is loaded around the start, m. */

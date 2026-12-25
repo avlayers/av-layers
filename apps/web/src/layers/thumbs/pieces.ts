@@ -1,14 +1,14 @@
 /** Parts of the pictures of the layers. Each is 60 wide and 40 high. */
 import type { Spot } from '@av/pilot';
 import { path, type Data } from '@av/sky/svg';
-import type { Look } from '../../core/world.ts';
+import type { Assessment } from '../../core/assessment.ts';
 
 /** A picture with the value of its layer at the place; empty for layers without a number. */
 interface Thumb {
   readonly art: string;
   readonly value: string;
 }
-export type Draw = (look: Look, spot: Spot) => Thumb;
+export type Draw = (assessment: Assessment, spot: Spot) => Thumb;
 /** In place of a value: there is no lift or no cloud, and it is not known. */
 export const NONE = '–';
 export const UNKNOWN = '?';

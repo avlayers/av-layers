@@ -1,24 +1,25 @@
-/** What a pilot can do with places. */
+/** Commands for places. */
 import { valueOf } from '@av/feed';
 import { distance, latLon, xy, type Spot } from '@av/pilot';
-import { define, positionIn, sorry, tell } from '../core/run.ts';
+import { feed } from '../core/feed.ts';
+import { define, positionIn, toast, toastError } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { feed, viewBox } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { isSaved, launchNear, spotById } from './known.ts';
-import { findMe } from './me.ts';
+import { locate } from './locate.ts';
 import { endNaming, rename, startNaming } from './naming.ts';
-import { close, openSpot, want } from './open.ts';
+import { close, openSpot, requestPlace } from './open.ts';
 
-/** How close the map comes to the pilot, pixels per unit. */
-const AT_ME = 1.6;
-/** A station this near a launch, and at about its height, belongs to it, m. */
+/** Least scale of the map at the position of the device, px per unit. */
+const POSITION_SCALE = 1.6;
+/** Greatest distance and difference in height between a launch and its station, m. */
 const STATION_M = 1300;
 const STATION_UP_M = 260;
 
-const flyToMe = (): void => {
-  if (S.me) flyTo(S.me.at, Math.max(S.map.k, AT_ME));
+const flyToPosition = (): void => {
+  if (S.me) flyTo(S.me.at, Math.max(S.map.k, POSITION_SCALE));
 };
 function save(spot: Spot): void {
   if (isSaved(spot)) {
@@ -27,12 +28,12 @@ function save(spot: Spot): void {
   }
   S.saved = [spot, ...S.saved];
   if (spot.kind === 'pin') startNaming();
-  else tell('star', 'Saved');
+  else toast('star', 'Saved');
 }
 function copy(text: string): void {
   const { clipboard } = navigator as { readonly clipboard?: Clipboard };
-  const fail = (): void => sorry('copy', 'It was not copied');
-  if (clipboard) clipboard.writeText(text).then(() => tell('copy', 'Copied'), fail);
+  const fail = (): void => toastError('copy', 'Not copied');
+  if (clipboard) clipboard.writeText(text).then(() => toast('copy', 'Copied'), fail);
   else fail();
 }
 
@@ -41,7 +42,7 @@ define({
     const spot = spotById(id);
     if (spot) openSpot(spot);
   },
-  /** A tap on a mark: the open one lets go, or comes back into sight. */
+  /** A tap on a mark opens its place. The mark of the open place closes it, or moves the map to it. */
   pin(id) {
     const spot = spotById(id);
     if (!spot) return;
@@ -50,15 +51,15 @@ define({
     else if (inSight(spot.at)) close();
     else flyTo(spot.at);
   },
-  /** Anywhere at all: the same pane for bare ground as for a launch. */
+  /** Any position on the map. */
   here(text) {
     const at = positionIn(text);
     if (!at) return;
     const launch = launchNear(at);
     if (launch) openSpot(launch);
-    else want(latLon(at));
+    else requestPlace(latLon(at));
   },
-  /** A wind station opens the launch it stands at. */
+  /** A wind station opens its launch, or else the place it stands at. */
   station(id) {
     const seen = (valueOf(feed().stations(viewBox())) ?? []).find(({ station }) => station.id === id);
     if (!seen) return;
@@ -67,10 +68,10 @@ define({
       distance(at, xy(lat, lon)) < STATION_M && Math.abs(alt - (z ?? alt)) < STATION_UP_M;
     const launch = launchesInView().find(({ spot }) => belongs(spot))?.spot;
     if (launch) openSpot(launch, 'live');
-    else want({ lat, lon }, name, 'live');
+    else requestPlace({ lat, lon }, name, 'live');
   },
   close,
-  /** One stop down: what the small bar on top of the pane does when it is tapped instead of pulled. */
+  /** One step smaller, for a tap on the handle of the pane. */
   lower() {
     if (S.tall) S.tall = false;
     else if (S.pane === 'launch' && S.page) {
@@ -78,7 +79,7 @@ define({
       S.week = false;
     } else close();
   },
-  /** And up: the picture, the day, everything; from the top back down. */
+  /** One step larger, and from the full screen back. */
   step() {
     if (!S.page) S.page = 'sky';
     else S.tall = !S.tall;
@@ -93,10 +94,10 @@ define({
   },
   named: endNaming,
 
-  /** To the last known position at once, and on to the one the phone finds now. */
+  /** Moves the map to the last known position, then to the current one. */
   near() {
-    flyToMe();
-    findMe(flyToMe);
+    flyToPosition();
+    locate(flyToPosition);
   },
   retry: () => feed().retry(),
   copy

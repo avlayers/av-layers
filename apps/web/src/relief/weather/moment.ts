@@ -3,8 +3,8 @@ import type { Moment } from '@av/map/relief';
 import type { LatLon } from '@av/pilot';
 import { isStormy, isWet, RULES, type Air, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
+import { msOf } from '../../core/clock.ts';
 import { isDark } from '../../core/state.ts';
-import { msOf } from '../../core/world.ts';
 
 /** Higher inversions do not matter for the valley, m. */
 const LOW_LID = 3600;

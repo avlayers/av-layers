@@ -5,9 +5,10 @@ import { f } from '@av/sky/math';
 import { path, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
+import { hourAt } from '../core/forecast.ts';
+import { format, heightText } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
-import { heightText, hourAt, U } from '../core/world.ts';
 import { chart, nowOn, rowIcon, type Hours } from '../paint/chart.ts';
 import { airOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -36,7 +37,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
       if (!hour) return null;
       return airAt(hour, spot.alt)?.temp ?? (Math.abs(spot.alt - hour.ground) < NEAR ? hour.temp : null);
     },
-    say: U().degrees
+    say: format().degrees
   },
   {
     id: 'freezing',
@@ -92,6 +93,6 @@ export function throughTheDay(spot: Spot, w: number): string {
     return `${name} ${here === null ? 'unknown' : say(here)}`;
   });
   return chart(w, ROW * lines.length + 5, hours => lines.map((line, n) => row(line, n, hours)).join(''), {
-    label: `${spot.name} at ${U().clock(S.t)}: ${values.join(', ')}`
+    label: `${spot.name} at ${format().clock(S.t)}: ${values.join(', ')}`
   });
 }

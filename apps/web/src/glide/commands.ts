@@ -1,7 +1,7 @@
 /** Commands of the glide pane. */
 import { isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
-import { openPane } from '../core/cover.ts';
+import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';

@@ -5,11 +5,12 @@ import { valueOf } from '@av/feed';
 import { distance, kmh, lengthOf, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Bar } from '../src/core/bar.ts';
-import { hoursOf } from '../src/core/bars.ts';
+import { dayBars } from '../src/core/bars.ts';
+import { clockNow } from '../src/core/clock.ts';
+import { connect } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { HOURS } from '../src/core/time.ts';
-import { clockNow, connect } from '../src/core/world.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
@@ -38,7 +39,7 @@ function weather({ from = 45, speed = 3, ...change }: Partial<Hour> & { from?: n
 }
 const STORM = { storm: 3, rain: 8 } as const;
 
-const bars = (): readonly Bar[] => valueOf(hoursOf('main', 0))!;
+const bars = (): readonly Bar[] => valueOf(dayBars('main', 0))!;
 const barNow = (): Bar => bars()[HOURS.indexOf(S.t)]!;
 const isGreen = ({ verdict }: Bar): boolean => verdict === 'ok';
 /** What the head of the pane says, in words. */

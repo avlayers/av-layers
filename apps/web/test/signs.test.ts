@@ -2,9 +2,9 @@
 /** The status chip over the map covers offline, missing, substitute and outdated data. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading, type Run } from '@av/feed';
+import { connect } from '../src/core/feed.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
 quietly();

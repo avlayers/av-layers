@@ -3,9 +3,10 @@ import { LIMIT_RANGES, PILOT_IDS, PILOTS, type Limits } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Stepper } from '@av/ui';
+import { invalidate } from '../../core/feed.ts';
+import { format } from '../../core/format.ts';
 import { define, named } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
-import { forget, U } from '../../core/world.ts';
 import { KINDS } from '../../parts/pilots.ts';
 
 interface Limit {
@@ -16,7 +17,7 @@ interface Limit {
   readonly turn: 'wind' | 'climb' | 'height';
   readonly say: (value: number) => readonly [value: string, unit: string];
 }
-const wind = (value: number): readonly [string, string] => [U().wind(value), U().units.wind];
+const wind = (value: number): readonly [string, string] => [format().wind(value), format().units.wind];
 const WIND = { turn: 'wind', say: wind } as const;
 const LIMITS: readonly Limit[] = [
   { ...WIND, key: 'wind', icon: 'sock', name: 'Wind at launch' },
@@ -26,7 +27,7 @@ const LIMITS: readonly Limit[] = [
     icon: 'lift',
     name: 'Climb rate',
     turn: 'climb',
-    say: value => [U().climb(value), U().units.climb]
+    say: value => [format().climb(value), format().units.climb]
   },
   { ...WIND, key: 'land', icon: 'flag', name: 'Wind at landing' },
   {
@@ -34,7 +35,7 @@ const LIMITS: readonly Limit[] = [
     icon: 'cloud',
     name: 'Least height of cloud above launch',
     turn: 'height',
-    say: value => [`+${U().up(value)}`, U().units.height]
+    say: value => [`+${format().up(value)}`, format().units.height]
   }
 ];
 export const Kinds = () => (
@@ -59,7 +60,7 @@ export const LimitSteppers = () => (
 
 function setLimits(limits: Limits): void {
   S.limits = limits;
-  forget();
+  invalidate();
 }
 define({
   pilot(id) {
@@ -72,7 +73,7 @@ define({
     const limit = LIMITS.find(({ key }) => key === name);
     if (!limit) throw new Error(`No limit is called ${name}`);
     const { key, turn } = limit;
-    const next = stepped(S.limits[key], U().turns[turn], Number(by));
+    const next = stepped(S.limits[key], format().turns[turn], Number(by));
     setLimits({ ...S.limits, [key]: clamp(next, ...LIMIT_RANGES[key]) });
   }
 });

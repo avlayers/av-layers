@@ -2,16 +2,17 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
+import { clockNow } from '../core/clock.ts';
+import { dataVersion } from '../core/feed.ts';
 import { writeLink } from '../core/link/index.ts';
-import { act, define, sorry, tell } from '../core/run.ts';
+import { act, define, toast, toastError } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { clockNow, feedVersion } from '../core/world.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { pngOf, shotNow, type Shot } from './shot/index.ts';
 
 function useShot(): Shot | null {
   const [shot, set] = useState<Shot | null>(null);
-  const key = [S.pane, S.site?.id, S.t, feedVersion()].join('|');
+  const key = [S.pane, S.site?.id, S.t, dataVersion()].join('|');
   useEffect(() => {
     let isCurrent = true;
     void shotNow().then(made => {
@@ -81,12 +82,12 @@ define({
   async 'send-picture'() {
     const shot = await shotNow();
     if (!shot) {
-      sorry('camera', 'The picture is not ready');
+      toastError('camera', 'The picture is not ready');
       return;
     }
     const file = new File([await pngOf(shot)], 'windmark.png', { type: 'image/png' });
     if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
     save(file);
-    tell('camera', 'Picture saved');
+    toast('camera', 'Picture saved');
   }
 });

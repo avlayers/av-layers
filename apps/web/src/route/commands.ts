@@ -1,10 +1,10 @@
 /** Commands of the route pane. */
 import { apart, distance, isSendable, kmh, lengthOf, ROUTE_SPEEDS, type Pos } from '@av/pilot';
 import { clamp, leastBy, mix } from '@av/sky/math';
-import { openPane } from '../core/cover.ts';
-import { act, define, named, positionIn, sorry, tell } from '../core/run.ts';
+import { format } from '../core/format.ts';
+import { openPane } from '../core/navigation.ts';
+import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
 import { ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { forgetDays } from './days.ts';
@@ -33,7 +33,7 @@ function undo(): void {
 function change(points: readonly Pos[], name = ''): void {
   const line = apart(points);
   if (!isSendable(line)) {
-    sorry('route', 'A route can have 30 turnpoints and 500 km');
+    toastError('route', 'A route can have 30 turnpoints and 500 km');
     return;
   }
   if (lineKey(line) === lineKey(S.route.points)) return;
@@ -111,14 +111,14 @@ define({
     const { points, name } = S.route;
     if (points.length < 2) return;
     const id = `r${Date.now().toString(36)}`;
-    S.routes = [{ id, name: name || U().distance(lengthOf(points)), points }, ...S.routes];
+    S.routes = [{ id, name: name || format().distance(lengthOf(points)), points }, ...S.routes];
   },
   'route-forget'(id) {
     const route = S.routes.find(one => one.id === id);
     if (!route) return;
     remember(route);
     S.routes = S.routes.filter(one => one !== route);
-    tell('trash', `${route.name} removed`, { undo: 'route-undo' });
+    toast('trash', `${route.name} removed`, { undo: 'route-undo' });
   },
   'route-draw'() {
     S.route.drawing = !S.route.drawing;

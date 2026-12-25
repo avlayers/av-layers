@@ -1,8 +1,8 @@
 /** Tools for the route, or for the selected turnpoint. */
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 
 interface ToolProps {
   readonly act: string;
@@ -17,7 +17,7 @@ const Tool = ({ act, icon, label, disabled }: ToolProps) => (
 );
 function SpeedButton() {
   const { speed, overGround } = S.route;
-  const value = U().wind(speed);
+  const value = format().wind(speed);
   const label = overGround ? `Ground speed ${value}. Tap for airspeed` : `Airspeed ${value}. Tap for ground speed`;
   return (
     <button class="speed" data-act="route-ground" aria-label={label}>

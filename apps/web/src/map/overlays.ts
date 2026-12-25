@@ -1,8 +1,10 @@
 /** Overlays of the map: name, icon and data source, for the picker and for the sign of missing data. */
 import { lackOf, worstLack, type Reading } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
+import { isNow } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
 import { OVERLAYS, S, type Overlay } from '../core/state.ts';
-import { feed, isNow, viewBox } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
 
 interface OverlayInfo {

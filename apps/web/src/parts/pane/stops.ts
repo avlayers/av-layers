@@ -1,6 +1,6 @@
 /** The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their content. */
 import { clamp } from '@av/sky/math';
-import { frame, isBeside, isLow, isShort, isWide, paneWidth } from '../../core/size.ts';
+import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { PICTURE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
@@ -42,16 +42,16 @@ export function measureBar(): void {
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
 export function fullHeight(): number {
-  const above = isLow() ? 0 : safeTop() + (isShort() ? 8 : 14);
+  const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
 }
 /** Height of the picture of a day at the middle stop. */
 export function dayHeight(): number {
-  if (isLow()) return Math.max(LEAST_PICTURE, fullHeight() - HEAD - TABS);
+  if (isLandscape()) return Math.max(LEAST_PICTURE, fullHeight() - HEAD - TABS);
   return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
 }
 /** Height of the picture of an hour. */
-export const pictureHeight = (): number => (isLow() ? Math.max(LEAST_PICTURE, fullHeight() - HEAD) : PICTURE_H);
+export const pictureHeight = (): number => (isLandscape() ? Math.max(LEAST_PICTURE, fullHeight() - HEAD) : PICTURE_H);
 
 /** Height of the open page. Rows of a list are added up, because the list itself scrolls. */
 function contentHeight(): number {
@@ -78,7 +78,7 @@ export const launchStops = (): readonly [gone: number, picture: number, day: num
 export function stops(): readonly number[] {
   if (!S.pane) return [0];
   /* in landscape the pane comes from the right and has one width */
-  if (isLow()) return [0, paneWidth()];
+  if (isLandscape()) return [0, paneWidth()];
   if (unrolls()) return launchStops();
   const content = contentHeight();
   const most = Math.min(content, fullHeight());
@@ -101,8 +101,8 @@ export function goal(): number {
 /** The covered part of the map at that height. */
 export function rests(): Cover {
   if (isWide()) return [0, 0];
-  if (isLow()) return [barHeight(), goal()];
+  if (isLandscape()) return [barHeight(), goal()];
   return [goal() + barHeight(), 0];
 }
 /** Whether the map above an open page has room for only one button. */
-export const isTight = (): boolean => !isBeside() && S.page !== null && frame.h - goal() - barHeight() < LEAST_MAP;
+export const isTight = (): boolean => !isPaneBeside() && S.page !== null && frame.h - goal() - barHeight() < LEAST_MAP;

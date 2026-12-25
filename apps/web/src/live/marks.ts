@@ -2,7 +2,7 @@
 import type { Observation, Spot } from '@av/pilot';
 import { shapes, streamer, type Fresh } from '@av/sky';
 import { drawing, group, rect, words } from '@av/sky/svg';
-import { U } from '../core/world.ts';
+import { format } from '../core/format.ts';
 import { ageText, freshOf, isOver, minutesOld, stationAt } from './stations.ts';
 
 /** The strongest wind and gust with room for their full length, m/s. Without a value the gust is left out. */
@@ -40,7 +40,7 @@ export function liveTag(spot: Spot, w: number, h: number): string {
   const near = stationAt(spot);
   if (!near) return '';
   const { now } = near;
-  const { wind } = U();
+  const { wind } = format();
   const mean = wind(now.speed);
   const gust = now.gust === null ? '' : wind(now.gust);
   const age = ageText(minutesOld(now));

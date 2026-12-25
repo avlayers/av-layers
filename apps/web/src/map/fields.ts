@@ -10,13 +10,15 @@ import {
   type WindField
 } from '@av/feed';
 import { mix } from '@av/sky/math';
+import { fullHour, msOf } from '../core/clock.ts';
 import { shownT } from '../core/clockwork.ts';
+import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { chosen, feed, feedVersion, fullHour, msOf, viewBox } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 import type { Colour } from './layers.ts';
 
 /** Changes when data arrives or another model is chosen. */
-export const stamp = (): string => `${S.model ?? ''}|${feedVersion()}`;
+export const stamp = (): string => `${S.model ?? ''}|${dataVersion()}`;
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
   const { height } = S.map;

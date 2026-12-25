@@ -1,0 +1,69 @@
+/** The trend of a day: better or worse than in the previous model run. Calculated in the background, one day at a time. */
+import type { Spot } from '@av/pilot';
+import type { Bar } from './bar.ts';
+import { launchBars, type BarId } from './bars.ts';
+import { clockNow } from './clock.ts';
+import { chosen } from './feed.ts';
+import { runAt } from './forecast.ts';
+import { limitsKey } from './limits.ts';
+import { S } from './state.ts';
+import { DAYS, noonOf } from './time.ts';
+
+/** 1 better, −1 worse, 0 the same or not known. */
+export type Trend = -1 | 0 | 1;
+/** Least change that counts, in flyable hours. */
+const LEAST_CHANGE = 3;
+/** Delay of the first day, and between two days, ms. */
+const FIRST_MS = 420;
+const NEXT_MS = 14;
+/** Greatest number of cached trends. */
+const MOST = 200;
+
+interface Job {
+  readonly key: string;
+  readonly spot: Spot;
+  readonly day: number;
+}
+const trends = new Map<string, Trend>();
+const jobs: Job[] = [];
+let onChange: () => void = () => {};
+export const onTrend = (listener: () => void): void => {
+  onChange = listener;
+};
+
+const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no: 0, unknown: 0 };
+/** The change in flyable hours, for hours that both runs have; null while one of them is loading. */
+function changeOn({ spot, day }: Job): number | null {
+  const now = launchBars(spot, day);
+  const before = launchBars(spot, day, { ...chosen(), before: 1 });
+  if ([...now, ...before].some(({ soon }) => soon)) return null;
+  return now.reduce((sum, { verdict }, i) => {
+    const old = before[i]!.verdict;
+    return verdict === 'unknown' || old === 'unknown' ? sum : sum + WEIGHT[verdict] - WEIGHT[old];
+  }, 0);
+}
+function work(): void {
+  const job = jobs.shift();
+  if (!job) return;
+  const change = changeOn(job);
+  if (change !== null) {
+    if (trends.size > MOST) trends.clear();
+    trends.set(job.key, Math.abs(change) < LEAST_CHANGE ? 0 : (Math.sign(change) as Trend));
+    onChange();
+  }
+  if (jobs.length) setTimeout(work, NEXT_MS);
+}
+/** The trend of the open launch. The API has no earlier runs for a whole view. */
+export function trendOf(what: BarId, day: number): Trend {
+  const spot = S.site;
+  if (!spot || (what === 'main' && S.pane !== 'launch') || day < 0 || day >= DAYS) return 0;
+  const run = runAt(spot, noonOf(day));
+  if (!run) return 0;
+  const key = [spot.id, clockNow().date(day), S.model, run.model, run.cycle, limitsKey()].join();
+  const known = trends.get(key);
+  if (known === undefined && !jobs.some(job => job.key === key)) {
+    jobs.push({ key, spot, day });
+    if (jobs.length === 1) setTimeout(work, S.still ? 0 : FIRST_MS);
+  }
+  return known ?? 0;
+}

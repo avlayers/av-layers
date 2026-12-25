@@ -1,7 +1,7 @@
 /** The five looks of the land: colours by height, and colours of water, roads, borders and hill shading. */
 export type LandName = 'stone' | 'classic' | 'chart' | 'slate' | 'sat';
 /** Colours at heights in metres above sea level, blended in between. */
-export type HeightRamp = readonly (readonly [height: number, color: string])[];
+type HeightRamp = readonly (readonly [height: number, color: string])[];
 
 export interface LandTheme {
   readonly heights: HeightRamp;

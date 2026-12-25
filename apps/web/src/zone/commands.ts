@@ -1,7 +1,7 @@
 /** Commands of the airspace page. */
 import { valueOf } from '@av/feed';
-import { openPane } from '../core/cover.ts';
 import { render } from '../core/frames.ts';
+import { openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';

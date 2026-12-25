@@ -1,8 +1,10 @@
 /** Loads the hour next to the current one in advance, on the side time was last moved to. */
-import { isSparse } from '../core/net.ts';
+import { msOf } from '../core/clock.ts';
+import { chosen, feed } from '../core/feed.ts';
+import { isSavingData } from '../core/net.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
-import { chosen, feed, msOf, viewBox } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 
 type Step = 1 | -1;
 /** Beyond the ends of a day it is the last hour of the previous day or the first of the next. */
@@ -20,5 +22,5 @@ export function lookAhead(waits: boolean): void {
     step = S.t < before ? -1 : 1;
     before = S.t;
   }
-  if (!waits && !isSparse()) feed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
+  if (!waits && !isSavingData()) feed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
 }

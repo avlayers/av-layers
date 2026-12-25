@@ -11,8 +11,12 @@ import {
   type RouteAir,
   type Settled
 } from '@av/pilot';
+import { knownZones } from '../core/airspace.ts';
+import { assess } from '../core/assessment.ts';
+import { fullHour } from '../core/clock.ts';
+import { chosen, dataVersion, feed } from '../core/feed.ts';
+import { limitsKey, limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { chosen, feed, feedVersion, fullHour, knownZones, limitsKey, limitsNow, look } from '../core/world.ts';
 import { launchAt } from '../places/known.ts';
 
 /** Margin around a line that is loaded, world units, and resolution of the ground, m. */
@@ -27,7 +31,7 @@ export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(bo
 /** The verdict of the launch at the start of a line. Null if it starts elsewhere, undefined while loading. */
 function launchCall(at: Pos, t: number): Settled | null | undefined {
   const launch = known(launchAt(at));
-  const call = launch && look(launch, t).call;
+  const call = launch && assess(launch, t).call;
   return call?.waiting ? undefined : call;
 }
 
@@ -40,7 +44,7 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   if (points.length < 2) return null;
   const { overGround } = S.route;
   const way = [lineKey(points), start.toFixed(2), speed.toFixed(2), overGround];
-  const key = [...way, S.model, limitsKey(), feedVersion()].join('|');
+  const key = [...way, S.model, limitsKey(), dataVersion()].join('|');
   const held = flights.get(key);
   if (held) return held;
   const relief = valueOf(reliefOf(points));

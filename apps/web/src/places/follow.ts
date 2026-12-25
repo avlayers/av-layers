@@ -1,10 +1,10 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
 import { latLon, xy, type LatLon } from '@av/pilot';
+import { missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
-import { act, tell } from '../core/run.ts';
+import { act, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { missedText, showMoment } from '../core/world.ts';
-import { want } from './open.ts';
+import { requestPlace } from './open.ts';
 
 /** Scale of the map for a link that has a place but no view, px per unit. */
 const PLACE_SCALE = 1.3;
@@ -42,7 +42,7 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
   if (!camera) centreOn(from);
 }
 function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
-  want(site, name || undefined, page);
+  requestPlace(site, name || undefined, page);
   S.tall = tall && page !== null;
   if (!camera) centreOn(site);
 }
@@ -64,5 +64,5 @@ export function follow(link: Linked): void {
   else if (glide) followGlide(glide, link.camera);
   else if (site) followPlace(site, link);
   if (sent !== null && site) followSender(link, sent, missed);
-  else if (missed !== null) tell('history', missedText(missed), { text: missedText(missed) });
+  else if (missed !== null) toast('history', missedText(missed), { text: missedText(missed) });
 }

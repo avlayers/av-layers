@@ -3,10 +3,10 @@ import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, NO_CALL, WAITING, type Flight } from '@av/pilot';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
+import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
-import { U } from '../core/world.ts';
 import { hourScale } from '../paint/chart.ts';
 import { GUTTER } from '../paint/sheet.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
@@ -62,7 +62,7 @@ function NoLine() {
   );
 }
 function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
-  const { distance, clock } = U();
+  const { distance, clock } = format();
   const length = distance(flown?.metres ?? lengthOf(S.route.points));
   const lack = awaited(S.route.points)?.state === 'blank' ? NO_CALL : WAITING;
   const times = flown && `${clock(hourOf(S.t))}–${clock(hourOf(landsAt(flown)))}`;

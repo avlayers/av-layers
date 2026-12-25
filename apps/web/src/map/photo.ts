@@ -3,7 +3,7 @@ import { zoomOf } from '@av/map';
 import { latLon } from '@av/pilot';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { viewBox } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 
 type Box = readonly [west: number, south: number, east: number, north: number];
 interface Source {

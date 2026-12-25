@@ -5,9 +5,12 @@ import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
 import { blankAt } from '@av/ui';
+import { assessDay } from '../core/assessment.ts';
+import { clockNow } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { hourAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
-import { clockNow, dayLooks, feed, hourAt } from '../core/world.ts';
 import { chart, limitLine, rowIcon, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 
@@ -79,7 +82,7 @@ function arrowsArt(said: readonly Said[], seen: readonly Known[], { at }: Hours)
 export function debriefChart(spot: Spot, w: number, day: number, all: readonly Timed[]): string {
   const limit = S.limits.gust;
   const seen = all.filter(isKnown);
-  const said = dayLooks(spot, day).flatMap(({ facts }, i): readonly Said[] => {
+  const said = assessDay(spot, day).flatMap(({ facts }, i): readonly Said[] => {
     if (!facts?.wind) return [];
     return [{ hour: HOURS[i]!, wind: facts.wind, gust: facts.gust ?? facts.wind.speed }];
   });

@@ -3,7 +3,7 @@ import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View
 import type { Pos } from '@av/pilot';
 import { clamp, inOut, mix } from '@av/sky/math';
 import { render } from '../core/frames.ts';
-import { animate, calm, halt, isRunning } from '../core/motion.ts';
+import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S, type Frame } from '../core/state.ts';
 import { goal, rests } from '../parts/pane/index.ts';
@@ -17,8 +17,8 @@ let screen: Screen = { size: { w: frame.w, h: frame.h, below: 0 }, range: WHOLE_
 export const setScreen = (is: Screen): void => {
   screen = is;
 };
-export const stopFlight = (): void => halt('camera');
-export const isFlying = (): boolean => isRunning('camera');
+export const stopFlight = (): void => stopAnimation('camera');
+export const isFlying = (): boolean => isAnimating('camera');
 /** Between the top of the screen and the marks, for the buttons. */
 const ROOF = 70;
 const SIDE = 34;
@@ -38,8 +38,8 @@ export function inSight([x, y]: Pos): boolean {
 export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
   const view = S.map;
   const from = { x: view.x, y: view.y, k: view.k };
-  if (calm()) {
-    halt('camera');
+  if (isStill()) {
+    stopAnimation('camera');
     Object.assign(view, { x, y, k });
     screen.redraw();
     render();

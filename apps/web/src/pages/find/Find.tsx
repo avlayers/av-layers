@@ -1,8 +1,8 @@
 /** The search for launches, towns, summits and coordinates. Without text it lists the nearest launches. */
 import { latLon } from '@av/pilot';
 import { Blank, Button, Icon, IconButton } from '@av/ui';
-import { S } from '../../core/state.ts';
-import { feed, isHere } from '../../core/world.ts';
+import { feed } from '../../core/feed.ts';
+import { hasPosition, S } from '../../core/state.ts';
 import { goTo } from './commands.ts';
 import { placeIn } from './coords.ts';
 import { Results } from './Results.tsx';
@@ -21,7 +21,7 @@ const Field = () => (
       spellcheck={false}
       enterKeyHint="search"
     />
-    <IconButton act="find-near" icon="near" label="Near me" pressed={isHere()} />
+    <IconButton act="find-near" icon="near" label="Near me" pressed={hasPosition()} />
   </header>
 );
 const NoneFound = () => (

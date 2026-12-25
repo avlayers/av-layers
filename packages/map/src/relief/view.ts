@@ -44,7 +44,7 @@ interface ReliefHost {
   size(): { readonly w: number; readonly h: number };
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
-  calm(): boolean;
+  isStill(): boolean;
   /** Whether the picture covers the flat map and takes its input. */
   live(is: boolean): void;
   /** After every frame, with the direction of north in it, degrees clockwise. */
@@ -84,7 +84,7 @@ export class ReliefView {
   constructor(host: ReliefHost) {
     this.host = host;
     this.flight = new Flight({
-      calm: () => host.calm(),
+      isStill: () => host.isStill(),
       alive: () => this.el?.isConnected === true,
       draw: () => this.draw()
     });
@@ -134,7 +134,7 @@ export class ReliefView {
     if (this.el !== el) {
       this.el = el;
       this.world = null;
-      this.isComing = !this.host.calm();
+      this.isComing = !this.host.isStill();
       this.isLeaving = false;
       this.fade(this.isComing ? 0 : 1);
       el.prepend(this.canvas);
@@ -154,7 +154,7 @@ export class ReliefView {
     const { world, orbit } = this;
     this.isLeaving = true;
     this.setLive(false);
-    if (!world || !this.el?.isConnected || this.host.calm()) {
+    if (!world || !this.el?.isConnected || this.host.isStill()) {
       this.el = null;
       done(world && this.middleOf(world));
       return;
@@ -183,7 +183,7 @@ export class ReliefView {
   /** Follows a line of positions and heights for `ms`, `back` km behind. Touch ends it. `done` is always called. */
   ride(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
     this.land();
-    if (path.length < 3 || this.host.calm()) {
+    if (path.length < 3 || this.host.isStill()) {
       done();
       return;
     }
@@ -327,7 +327,7 @@ export class ReliefView {
     if (this.isComing) {
       this.isComing = false;
       this.tilt(this.flatOrbit(world), goal, 'up', () => this.fade(1));
-    } else if (!old || this.host.calm()) this.orbit = goal;
+    } else if (!old || this.host.isStill()) this.orbit = goal;
     else {
       /* continue from the current camera, in the coordinates of the new world */
       const [east, , south] = world.at(...this.middleOf(old), 0);
@@ -397,11 +397,11 @@ export class ReliefView {
     scene.words(kit);
     this.setLive(!this.isLeaving);
     this.host.drawn(this.yaw * DEG);
-    if (moves && !this.host.calm()) this.redraw();
+    if (moves && !this.host.isStill()) this.redraw();
   }
   private kitFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): Kit {
     const now = performance.now();
-    const dt = this.host.calm() ? 0 : clamp((now - this.clock) / 1000, 0, 0.05);
+    const dt = this.host.isStill() ? 0 : clamp((now - this.clock) / 1000, 0, 0.05);
     this.clock = now;
     return {
       ...pose,

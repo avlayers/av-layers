@@ -1,10 +1,11 @@
 /** A launch at one hour as a shared picture, with its day below. */
 import { sayWhy, VERDICTS, type Spot } from '@av/pilot';
 import { placed } from '@av/sky/svg';
+import { assess } from '../../core/assessment.ts';
 import { capital, sayDay } from '../../core/bar.ts';
 import { launchBars } from '../../core/bars.ts';
+import { runAt } from '../../core/forecast.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
-import { look, runAt } from '../../core/world.ts';
 import { picture } from '../../paint/picture.ts';
 import { numberedStrip } from '../../paint/strip.ts';
 import { limitsName } from '../limits.ts';
@@ -23,7 +24,7 @@ function dayArt(spot: Spot, t: number, y: number): string {
 }
 /** Without `hasDay` it has no strip and no foot, for a page with a time bar. */
 export function launchShot(spot: Spot, t: number, hasDay = true): Shot {
-  const now = look(spot, t);
+  const now = assess(spot, t);
   const { verdict, soft, reason } = now.call;
   const line = sayWhy(now.call);
   const text = { verdict, soft, title: VERDICTS[verdict], line, place: spot.name, time: stamp(t) };

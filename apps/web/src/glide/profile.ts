@@ -5,8 +5,9 @@ import { isStormy, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { markAt } from '@av/ui';
+import { assess } from '../core/assessment.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { look, U } from '../core/world.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong } from '../paint/zones.ts';
@@ -76,11 +77,11 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
     y
   };
 }
-const plain = (metres: number): string => U().height(metres).replace(',', '');
+const plain = (metres: number): string => format().height(metres).replace(',', '');
 
 /** The sky, with cumulus if the launch has them. */
 function skyArt({ start: { spot }, w, h }: Paper): string {
-  const facts = spot && look(spot, S.t).facts;
+  const facts = spot && assess(spot, S.t).facts;
   const isFair = facts?.air.heap && !isStormy(facts.storm) && !facts.deck;
   const clouds = shapes.cloud(w * 0.12, 26, 31, 13, { seed: 2 }) + shapes.cloud(w * 0.3, 19, 21, 9, { seed: 5 });
   return skySheet(`glide-sky-${Math.round(w)}-${Math.round(h)}`, w, h) + (isFair ? clouds : '');
@@ -99,7 +100,7 @@ function groundArt({ line: { steps }, ground, air, w, h, x, y }: Paper): string 
 const SOCK = 0.72;
 /** The launch with its windsock, and the path. */
 function lineArt({ start: { spot }, air, first, w, x, y }: Paper): string {
-  const wind = spot && look(spot, S.t).facts?.wind;
+  const wind = spot && assess(spot, S.t).facts?.wind;
   const d = shapes.polyline(air.map(({ metres, z }): shapes.Pt => [x(metres), y(z)]));
   return (
     (wind ? shapes.windsock(w - RIGHT, y(first.ground), { speed: wind.speed, side: 1 }, SOCK) : '') +
@@ -114,7 +115,11 @@ function handleArt({ first, end, w, h, y }: Paper): string {
   const arrows = `M${w - 21} ${f(at - 6)}l6 -6 6 6M${w - 21} ${f(at + 6)}l6 6 6 -6`;
   const drop = Math.round(Math.max(400, first.z - end.ground));
   const area = rect('touch', { x: w - RIGHT + 8, width: RIGHT - 8, height: h });
-  const value = { label: 'Height at the start', now: Math.round(S.glide.startHeight), text: U().altitude(first.z) };
+  const value = {
+    label: 'Height at the start',
+    now: Math.round(S.glide.startHeight),
+    text: format().altitude(first.z)
+  };
   const is = { slide: 'glide-start', drop: String(drop) };
   return control('grip', area + path('handle halo', arrows) + path('handle', arrows), value, is);
 }
@@ -183,6 +188,6 @@ export function glideProfile(line: Glide, { start, relief, zones }: Land, w: num
     wingArt(paper),
     ...(hit ? [hitArt(hit, paper)] : [tightArt(paper), arriveArt(paper)])
   ];
-  const result = line.ok ? `arrives ${U().altitude(line.arrive)} above the ground` : 'too low';
+  const result = line.ok ? `arrives ${format().altitude(line.arrive)} above the ground` : 'too low';
   return drawing('cut', { width: w, height: h, label: `The glide from the side: ${result}` }, parts.join(''));
 }

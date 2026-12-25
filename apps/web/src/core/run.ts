@@ -1,4 +1,4 @@
-/** Commands in, screens out. A command is a name and one text argument (`open:elfer`), so markup, keys, links and tests all speak the same way. */
+/** Commands, as `name:argument`. Markup, keyboard shortcuts, links and tests use the same ones. */
 import type { Pos } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { render } from './frames.ts';
@@ -6,91 +6,93 @@ import { S, type Message } from './state.ts';
 
 type Command = (arg: string) => void;
 const commands = new Map<string, Command>();
-/** Adds commands. Each name has one owner. */
 export function define(more: Readonly<Record<string, Command>>): void {
   for (const [name, command] of Object.entries(more)) {
     if (commands.has(name)) throw new Error(`Command ${name} is defined twice`);
     commands.set(name, command);
   }
 }
-const absent = new Map<string, () => Promise<unknown>>();
-/** Commands of a part that loads on its first use: the first call brings the part in, then runs. */
-export function defineLater(names: readonly string[], load: () => Promise<unknown>): void {
-  for (const name of names) absent.set(name, load);
+const lazyCommands = new Map<string, () => Promise<unknown>>();
+/** Commands of a part that loads on first use. The first call loads it, then runs. */
+export function defineLazy(names: readonly string[], load: () => Promise<unknown>): void {
+  for (const name of names) lazyCommands.set(name, load);
 }
-/** `name:argument`, in the markup of commands and of sliders. */
-export function split(text: string): readonly [name: string, arg: string] {
+/** Splits `name:argument`. */
+export function splitCommand(text: string): readonly [name: string, arg: string] {
   const at = text.indexOf(':');
   return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
 }
-/** A position in a command, `x,y`, or null where the text is none. */
+/** The position in a command, as `x,y`; null for any other text. */
 export function positionIn(text: string): Pos | null {
   const [x = NaN, y = NaN, ...more] = text.split(',').map(Number);
   return Number.isFinite(x) && Number.isFinite(y) && !more.length ? [x, y] : null;
 }
-/** The one of `ids` a command names. Any other text is a mistake in the markup, and stops before it changes anything. */
+/** The one of `ids` with this name. Any other text is an error in the markup. */
 export function named<T extends string>(ids: readonly T[], text: string): T {
   const id = ids.find(one => one === text);
-  if (id === undefined) throw new Error(`Nothing is called ${text}`);
+  if (id === undefined) throw new Error(`Unknown name ${text}`);
   return id;
 }
 export const isCommand = (text: string): boolean => {
-  const [name] = split(text);
-  return commands.has(name) || absent.has(name);
+  const [name] = splitCommand(text);
+  return commands.has(name) || lazyCommands.has(name);
 };
 
 const tasks = new Set<() => void>();
-/** Runs before every draw of the page, from the moment its part of the app has loaded. */
+/** Runs a task before every draw. */
 export function beforeDraw(task: () => void): void {
   tasks.add(task);
 }
-export const prepare = (): void => {
+export const runBeforeDraw = (): void => {
   for (const task of tasks) task();
 };
 
 type Watcher = (name: string, arg: string) => void;
 const watchers = new Set<Watcher>();
-/** Hears every command after it ran, for the link in the address bar and for tests. */
+/** Calls back after every command. Returns a function that stops it. */
 export function watch(listener: Watcher): () => void {
   watchers.add(listener);
   return () => watchers.delete(listener);
 }
 
-/** The command that waits for the part it belongs to. A newer one takes its place. */
-let awaited: string | null = null;
-export const isWaiting = (): boolean => awaited !== null;
+/** The command whose part is loading. A newer one replaces it. */
+let pending: string | null = null;
+export const isLoadingCommand = (): boolean => pending !== null;
 export function act(text: string): void {
-  const [name, arg] = split(text);
+  const [name, arg] = splitCommand(text);
   const command = commands.get(name);
   if (!command) {
-    fetchThenAct(name, text);
+    loadThenAct(name, text);
     return;
   }
   command(arg);
   for (const listener of watchers) listener(name, arg);
   render();
 }
-function fetchThenAct(name: string, text: string): void {
-  const load = absent.get(name);
+function loadThenAct(name: string, text: string): void {
+  const load = lazyCommands.get(name);
   if (!load) throw new Error(`Unknown command ${name}`);
-  awaited = text;
+  pending = text;
   render();
-  const arrive = (run: () => void) => (): void => {
-    if (awaited !== text) return;
-    awaited = null;
+  const finish = (run: () => void) => (): void => {
+    if (pending !== text) return;
+    pending = null;
     run();
     render();
   };
   load().then(
-    arrive(() => act(text)),
-    arrive(() => sorry('off', 'It did not load'))
+    finish(() => {
+      if (!commands.has(name)) throw new Error(`Command ${name} is not in the part that was loaded for it`);
+      act(text);
+    }),
+    finish(() => toastError('off', 'Loading failed'))
   );
 }
 
 /* ---- messages ---- */
-/** How long a message stays, and one with a way back, ms. */
-const STAYS_MS = { plain: 1700, undo: 5000 };
-function say(message: Message): void {
+/** Duration of a message, ms; longer with an undo button. */
+const DURATION_MS = { plain: 1700, undo: 5000 };
+function show(message: Message): void {
   S.message = message;
   render();
   setTimeout(
@@ -99,11 +101,9 @@ function say(message: Message): void {
       S.message = null;
       render();
     },
-    message.undo ? STAYS_MS.undo : STAYS_MS.plain
+    message.undo ? DURATION_MS.undo : DURATION_MS.plain
   );
 }
-/** Something is done, or a word about it. */
-export const tell = (icon: IconName, words: string, more: Pick<Message, 'text' | 'undo'> = {}): void =>
-  say({ icon, words, done: true, ...more });
-/** The same for what did not work. */
-export const sorry = (icon: IconName, words: string): void => say({ icon, words, done: false });
+export const toast = (icon: IconName, words: string, more: Pick<Message, 'text' | 'undo'> = {}): void =>
+  show({ icon, words, done: true, ...more });
+export const toastError = (icon: IconName, words: string): void => show({ icon, words, done: false });

@@ -1,9 +1,10 @@
 /** A launch in the list by week: its name with seven days below. */
 import { sayCall } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
+import { markOf } from '../core/assessment.ts';
 import { sayDay, type Bars } from '../core/bar.ts';
+import { dayLabel } from '../core/clock.ts';
 import { DAYS, weekDays } from '../core/time.ts';
-import { dayLabel, kindOf } from '../core/world.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
 import { Lift } from './Lift.tsx';
 import type { Row } from './rows.ts';
@@ -53,15 +54,15 @@ interface WeekRowProps extends Row {
   readonly open: number;
   readonly bars: SevenDaysProps['bars'];
 }
-export function WeekRow({ spot, look, w, open, bars }: WeekRowProps) {
+export function WeekRow({ spot, assessment, w, open, bars }: WeekRowProps) {
   const { id, name } = spot;
-  const { call } = look;
+  const { call } = assessment;
   return (
     <div class="board-week">
       <button data-act={`open:${id}`} aria-label={`${name}, ${sayCall(call)}`}>
-        <Mark kind={kindOf(call)} size="sm" soft={call.soft} />
+        <Mark kind={markOf(call)} size="sm" soft={call.soft} />
         <b>{name}</b>
-        <Lift look={look} size="sm" />
+        <Lift assessment={assessment} size="sm" />
       </button>
       <SevenDays id={id} name={name} w={w} open={open} bars={bars} act={day => `cell:${id},${day}`} />
     </div>

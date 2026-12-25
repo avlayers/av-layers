@@ -4,9 +4,10 @@ import { paintWind, rises, RULES, shapes, verdictOf } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { path, rect, words } from '@av/sky/svg';
 import { liftStep, typeScale } from '@av/tokens';
+import { assess } from '../../core/assessment.ts';
+import { heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { DAYS, FIRST_HOUR, HOURS } from '../../core/time.ts';
-import { heightText, look } from '../../core/world.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { airOfDay, dayHeld, placeOf, strainAt } from '../place.ts';
 import { GUTTER, timeLine } from '../sheet.ts';
@@ -64,7 +65,7 @@ interface Best {
 function bestOf(spot: Spot, day: number): Best | null {
   let best: Best | null = null;
   for (const hour of HOURS) {
-    const { call, facts } = look(spot, day * 24 + hour);
+    const { call, facts } = assess(spot, day * 24 + hour);
     if (!isFlyable(call.verdict) || !facts || facts.top === null) continue;
     const { top, climb } = facts;
     if (rises(climb) && top > (best?.top ?? 0)) best = { hour, top, climb };

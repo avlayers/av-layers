@@ -1,4 +1,4 @@
-import { feed } from '../core/world.ts';
+import { feed } from '../core/feed.ts';
 import { photoCredits } from '../map/photo.ts';
 import { isDarkMap } from '../map/scene.tsx';
 

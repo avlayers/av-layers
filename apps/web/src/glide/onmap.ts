@@ -3,9 +3,9 @@ import { valueOf, type Landing } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import { distance, signed, type GlideMap, type Pos } from '@av/pilot';
 import { iconSvg } from '@av/ui';
+import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { glideGoal, lineTo, reachNow, setDragged } from './model.ts';
 import { drawReach } from './reach/index.ts';
@@ -42,7 +42,7 @@ function fieldMark({ at, name }: Landing, i: number, map: GlideMap, goal: Pos | 
   const line = lineTo(map, at);
   if (!line) return [];
   const isGoal = goal !== null && distance(at, goal) < SAME_M;
-  const { altitude, height } = U();
+  const { altitude, height } = format();
   const plain = (metres: number): string => height(metres).replace(',', '');
   const hasNumber = line.ok && !isGoal && S.map.k > NUMBERS_FROM;
   return [

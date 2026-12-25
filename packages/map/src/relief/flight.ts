@@ -3,7 +3,7 @@ import { clamp, inOut } from '@av/sky/math';
 
 interface FlightHost {
   /** Reduced motion: jumps to the end. */
-  calm(): boolean;
+  isStill(): boolean;
   /** The element is on the page. */
   alive(): boolean;
   draw(): void;
@@ -19,7 +19,7 @@ export class Flight {
   /** `step` gets the progress, 0 to 1. */
   start(ms: number, step: (share: number) => void, done: () => void = () => {}, ease = inOut): void {
     const own = ++this.now;
-    if (this.host.calm()) {
+    if (this.host.isStill()) {
       step(1);
       this.host.draw();
       done();

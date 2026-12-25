@@ -1,6 +1,6 @@
 /** Readers for stored values. A value that is not valid is replaced by the current one. */
-import { isWithin, type Range } from '@av/pilot';
-import { fieldsOf } from './shelf.ts';
+import { isWithin, type ValueRange } from '@av/pilot';
+import { fieldsOf } from './storage.ts';
 
 export type Reader<T> = (value: unknown, now: T) => T;
 export const flag: Reader<boolean> = (value, now) => (typeof value === 'boolean' ? value : now);
@@ -9,7 +9,7 @@ export const oneOf =
   (value, now) =>
     known.find(one => one === value) ?? now;
 export const within =
-  (range: Range): Reader<number> =>
+  (range: ValueRange): Reader<number> =>
   (value, now) =>
     typeof value === 'number' && isWithin(value, range) ? value : now;
 /** An object with a reader for every field. */

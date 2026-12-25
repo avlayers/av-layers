@@ -3,8 +3,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING, type Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { sky } from '../src/paint/sky/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, eventually, NOON, openPhone, quietly } from './phone.ts';
@@ -46,9 +46,9 @@ it('asks for the forecast of a few places in 3D, not for one under every streak 
   expect(places.size).toBeLessThan(8);
 });
 describe('the phone', () => {
-  const shelf = localStorage;
+  const store = localStorage;
   const PLACES = 'av.places.v1';
-  beforeAll(() => writeBack(root, shelf));
+  beforeAll(() => writeBack(root, store));
   beforeEach(async () => {
     S.still = true;
     await phone.walk([]);
@@ -61,8 +61,8 @@ describe('the phone', () => {
   it('hears what is saved here, and shows what another window has saved', async () => {
     await phone.go('open:elfer', 'save', 'close');
     await rest();
-    expect(shelf.getItem(PLACES)).toContain('47.0986');
-    shelf.setItem(PLACES, JSON.stringify([{ name: 'Theirs', lat: 47.2, lon: 11.4, own: true }]));
+    expect(store.getItem(PLACES)).toContain('47.0986');
+    store.setItem(PLACES, JSON.stringify([{ name: 'Theirs', lat: 47.2, lon: 11.4, own: true }]));
     dispatchEvent(new Event('storage'));
     await phone.settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
@@ -78,7 +78,7 @@ describe('the phone', () => {
     const unregister = vi.fn(async () => true);
     vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
     vi.spyOn(location, 'replace').mockImplementation(again);
-    shelf.setItem('av.install', 'theirs');
+    store.setItem('av.install', 'theirs');
     await phone.go('open:elfer', 'save', 'close', 'show:privacy');
     await rest();
     await phone.go('wipe');
@@ -86,7 +86,7 @@ describe('the phone', () => {
       expect(again).toHaveBeenCalledWith(location.pathname);
     });
     dispatchEvent(new Event('pagehide'));
-    expect([shelf.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', 'packs'], 1]);
+    expect([store.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', 'packs'], 1]);
     vi.unstubAllGlobals();
   });
 });

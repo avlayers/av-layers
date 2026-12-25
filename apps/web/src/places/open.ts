@@ -1,57 +1,56 @@
-/** Opening and closing places. */
+/** Opens and closes places. */
 import { valueOf } from '@av/feed';
 import { isBare, xy, type LatLon, type Spot } from '@av/pilot';
-import { toMap } from '../core/cover.ts';
+import { feed } from '../core/feed.ts';
+import { showMap } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
 import { launchPage, S, type LaunchPage } from '../core/state.ts';
-import { feed } from '../core/world.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
-import { isSaved, launchAt, meet } from './known.ts';
+import { isSaved, launchAt, register } from './known.ts';
 import { endNaming } from './naming.ts';
 
-/** How close the map comes to a place, and how far off it must be to come closer, pixels per unit. */
-const CLOSE = 1.3;
+/** Scale of the map at an opened place, and the scale below which the map zooms in, px per unit. */
+const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
-/** What belongs to the place before does not follow to the next one. */
-function letGo(): void {
+function resetPlace(): void {
   endNaming();
-  toMap();
+  showMap();
   S.week = false;
-  S.want = null;
+  S.requested = null;
   S.frame = null;
   S.stand = false;
 }
-/** Stays on the open page from launch to launch. */
+/** Opens a place on the current page. */
 export function openSpot(spot: Spot, page: LaunchPage | null = launchPage(S)): void {
   if (isBare(spot)) {
-    letGo();
-    want(spot, spot.name, page);
+    resetPlace();
+    requestPlace(spot, spot.name, page);
     return;
   }
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
-  letGo();
-  S.site = meet(spot);
+  resetPlace();
+  S.site = register(spot);
   S.pane = 'launch';
   S.page = page;
   if (!page) S.tall = false;
-  if (isFar) flyTo(spot.at, Math.max(S.map.k, CLOSE));
+  if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
   else if (!inSight(spot.at)) flyTo(spot.at, S.map.k);
 }
-/** Opens a place that is only known by its position: a link, a search result, a tap on the ground. It arrives once the feed knows it. */
-export function want({ lat, lon }: LatLon, name?: string, page: LaunchPage | null = null): void {
-  S.want = { lat, lon, ...(name ? { name } : {}) };
+/** Opens a place by its position. The pane shows it once the feed has loaded it. */
+export function requestPlace({ lat, lon }: LatLon, name?: string, page: LaunchPage | null = null): void {
+  S.requested = { lat, lon, ...(name ? { name } : {}) };
   S.pane = 'launch';
   S.page = page;
   S.site = null;
-  arrive();
+  updatePlace();
 }
-/** Fills the pane of a wanted place as soon as the feed knows it, unless the pilot has gone on to something else. */
-function receive(place: NonNullable<typeof S.want>): void {
+/** Opens the requested place once it has loaded, unless another pane is open by then. */
+function openRequested(place: NonNullable<typeof S.requested>): void {
   if (S.pane !== 'launch') {
-    S.want = null;
+    S.requested = null;
     return;
   }
   const at = xy(place.lat, place.lon);
@@ -59,34 +58,34 @@ function receive(place: NonNullable<typeof S.want>): void {
   if (launch.state === 'loading') return;
   const found = valueOf(launch) ?? valueOf(feed().spot(place, place.name));
   if (!found || isBare(found)) return;
-  S.want = null;
-  S.site = meet(found.name ? found : { ...found, name: nameAround(found.at) });
+  S.requested = null;
+  S.site = register(found.name ? found : { ...found, name: nameAround(found.at) });
   if (!inSight(at)) flyTo(at, S.map.k);
 }
-/** Bare ground turns out to be a launch when the list of them comes late. */
-function recognize(site: Spot): void {
+/** Replaces an opened position by the launch there once the launches have loaded. */
+function findLaunch(site: Spot): void {
   const launch = site.kind === 'pin' && !isSaved(site) ? valueOf(launchAt(site.at)) : null;
-  if (launch && !isBare(launch)) S.site = meet(launch);
+  if (launch && !isBare(launch)) S.site = register(launch);
 }
-/** A big screen has room for a launch from the start: the best one in view, once all of them are judged. */
+/** The wide layout opens the best launch in view, once all are assessed. */
 function showBest(): void {
   const launches = launchesInView();
-  if (launches.some(({ look }) => look.call.waiting)) return;
+  if (launches.some(({ assessment }) => assessment.call.waiting)) return;
   S.site = launches.find(({ spot }) => !isBare(spot))?.spot ?? null;
 }
-/** Brings the open place up to what the feed knows. Called before every draw. */
-export function arrive(): void {
-  if (S.want) receive(S.want);
-  else if (S.site) recognize(S.site);
+/** Updates the open place with new data. Called before every draw. */
+export function updatePlace(): void {
+  if (S.requested) openRequested(S.requested);
+  else if (S.site) findLaunch(S.site);
   else if (isWide()) showBest();
 }
 
-/** A saved place starts as a name and a position; its slope and winds arrive with the map around it. */
-export function adopt(): void {
-  if (S.saved.some(isBare)) S.saved = S.saved.map(place => (isBare(place) ? grounded(place) : place));
+/** Adds the ground and the wind directions to saved places, which are stored with name and position only. */
+export function completeSaved(): void {
+  if (S.saved.some(isBare)) S.saved = S.saved.map(place => (isBare(place) ? completed(place) : place));
 }
-/** The place stays what and where the pilot saved it, also when its launch has left the list. */
-function grounded(place: Spot): Spot {
+/** Keeps the saved name and position, also if the launch is not in the list any more. */
+function completed(place: Spot): Spot {
   const launch = launchAt(place.at);
   if (launch.state !== 'ready') return place;
   const spot = launch.value ?? valueOf(feed().spot(place, place.name));
@@ -99,7 +98,7 @@ export function close(): void {
   endNaming();
   S.pane = null;
   S.page = null;
-  S.want = null;
+  S.requested = null;
   S.week = false;
   S.tall = false;
   S.zone = null;

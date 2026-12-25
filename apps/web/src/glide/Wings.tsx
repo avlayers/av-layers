@@ -2,9 +2,9 @@
 import { WING_IDS, WINGS, type WingId } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
+import { format } from '../core/format.ts';
 import { define, named } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 
 const SIGNS: Readonly<Record<WingId, { readonly icon: IconName; readonly name: string }>> = {
   school: { icon: 'learn', name: 'School wing' },
@@ -28,7 +28,7 @@ export const Wings = () => (
           key={id}
           aria-pressed={isSet(id)}
           data-act={`wing:${id}`}
-          aria-label={`${name}: glide ratio ${ratio} at ${U().wind(speed)}`}
+          aria-label={`${name}: glide ratio ${ratio} at ${format().wind(speed)}`}
         >
           <Icon id={icon} size="lg" />
           <small>{ratio}</small>

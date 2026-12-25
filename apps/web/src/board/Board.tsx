@@ -1,7 +1,7 @@
 /** The list of launches, saved ones or those on the map, best first. By day, or by week. */
 import { Fab, Icon } from '@av/ui';
 import { SOON_BARS } from '../core/bar.ts';
-import { openPane } from '../core/cover.ts';
+import { openPane } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
@@ -51,11 +51,19 @@ function Board({ w }: { readonly w: number }) {
     <>
       <Names isMine={isMine} />
       <div class="board-list" data-list data-scroll onScroll={onScroll}>
-        {list.map(({ spot, look }, i) =>
+        {list.map(({ spot, assessment }, i) =>
           S.week ? (
-            <WeekRow key={spot.id} spot={spot} look={look} w={w} open={day} bars={one => barsAt(i, one)} />
+            <WeekRow key={spot.id} spot={spot} assessment={assessment} w={w} open={day} bars={one => barsAt(i, one)} />
           ) : (
-            <DayRow key={spot.id} spot={spot} look={look} bars={barsAt(i, day)} w={w} day={day} isFirst={i === 0} />
+            <DayRow
+              key={spot.id}
+              spot={spot}
+              assessment={assessment}
+              bars={barsAt(i, day)}
+              w={w}
+              day={day}
+              isFirst={i === 0}
+            />
           )
         )}
         {!list.length && <Empty />}

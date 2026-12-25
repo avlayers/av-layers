@@ -3,8 +3,8 @@ import type { Field } from '@av/feed';
 import { edges, peaks, spread, writeOn, writePeak, type Rect, type Room, type Stage, type Value } from '@av/map';
 import { clamp, polar, RAD } from '@av/sky/math';
 import type { MapStyle } from '@av/tokens';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { heightKey, stamp, valueReader, windNow } from './fields.ts';
 import { LAYERS, shownLayer } from './layers.ts';
 import { GAP } from './windmarks.ts';
@@ -22,7 +22,7 @@ function metricNow(): Metric | null {
   const layer = shownLayer();
   if (!layer) {
     const at = S.map.wind ? valueReader('speed') : null;
-    return at && { key: 'wind', at, say: value => U().wind(value), least: -1, hasLows: true };
+    return at && { key: 'wind', at, say: value => format().wind(value), least: -1, hasLows: true };
   }
   const { scale, say, step, below, tone, lows } = LAYERS[layer];
   const at = valueReader(layer);

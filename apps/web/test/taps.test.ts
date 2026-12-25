@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { afterAll, expect, it } from 'vitest';
 import type { SampleOptions } from '@av/sample';
+import { connect } from '../src/core/feed.ts';
 import { act } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { faults } from './faults.ts';
 import { openPhone, quietly, sampleFeed } from './phone.ts';
 

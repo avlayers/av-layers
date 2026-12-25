@@ -1,10 +1,11 @@
 /** The settings: limits, units and appearance, and links to the other pages. */
 import { IconButton } from '@av/ui';
+import { clockNow } from '../../core/clock.ts';
+import { feed } from '../../core/feed.ts';
 import { writeLink } from '../../core/link/index.ts';
 import { define } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
-import { clockNow, feed } from '../../core/world.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { GoLine } from '../Line.tsx';
 import { Appearance } from './appearance.tsx';

@@ -5,8 +5,8 @@ import { by } from '@av/sky/math';
 import { circle, drawing } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { Svg } from '@av/ui';
+import { format, heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { heightText, U } from '../../core/world.ts';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../things/index.ts';
 import type { Sheet } from './sheet.tsx';
@@ -20,7 +20,7 @@ const LINE = 9;
 
 /** The wind at launch, in the view from there. */
 function launchWind(sheet: Sheet, { speed = 0, gust = null, verdict }: HeightMark, [x, y]: Point): void {
-  const { wind: text } = U();
+  const { wind: text } = format();
   sheet.room.take([x - 40, y, x + 40, y + 30]);
   const content = (
     <>
@@ -32,7 +32,7 @@ function launchWind(sheet: Sheet, { speed = 0, gust = null, verdict }: HeightMar
 }
 /** The top of the lift over a launch. */
 function cap(sheet: Sheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): void {
-  const text = U().height(z);
+  const text = format().height(z);
   const half = text.length * LETTER.cap;
   if (!sheet.room.claim([x - half, y - 20, x + half, y - 4])) return;
   sheet.label(`cap${id}`, [x, y - 21], 'cap', text, { lift: liftStep(climb), isMiddle: true });
@@ -40,7 +40,7 @@ function cap(sheet: Sheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): voi
 /** Left edge of a label `gap` px beside the mast. */
 const beside = (x: number, side: Side, gap: number, wide: number): number => (side > 0 ? x + gap : x - gap - wide);
 function wind(sheet: Sheet, { z, speed = 0, verdict }: HeightMark, [x, y]: Point, side: Side): void {
-  const text = U().wind(speed);
+  const text = format().wind(speed);
   const wide = 14 + text.length * LETTER.wind;
   const left = beside(x, side, 7, wide);
   if (!sheet.room.claim([left, y - LINE, left + wide, y + LINE])) return;

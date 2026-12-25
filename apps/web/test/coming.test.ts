@@ -3,11 +3,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
-import { hoursOf, mapBars } from '../src/core/bars.ts';
+import { dayBars, viewBars } from '../src/core/bars.ts';
+import { dayLabel, nowT, tick } from '../src/core/clock.ts';
+import { connect } from '../src/core/feed.ts';
+import { format } from '../src/core/format.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { hourOf } from '../src/core/time.ts';
-import { connect, dayLabel, nowT, tick, U } from '../src/core/world.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { airOf } from '../src/paint/place.ts';
@@ -25,7 +27,7 @@ afterEach(() => {
 const change = (doors: Partial<Feed>): void => connect(changed(feed, doors));
 const waits = (): boolean => root.querySelector('.picture-wait') !== null;
 /** An hour of the day as the driver reads it, to ten minutes. */
-const clockTens = (t: number): string => U().clock(Math.round(hourOf(t) * 6) / 6);
+const clockTens = (t: number): string => format().clock(Math.round(hourOf(t) * 6) / 6);
 const labels = (): (string | null)[] =>
   [...root.querySelectorAll('.mark-pin[data-mark^="pin:"]')].map(mark => mark.getAttribute('aria-label'));
 
@@ -74,7 +76,7 @@ describe('while a forecast is on its way', () => {
     connect(withHours(feed, (hour, t) => (t === NOON ? hour : undefined)));
     await phone.walk(['open:elfer']);
     expect(waits()).toBe(false);
-    const bars = hoursOf('main', 0);
+    const bars = dayBars('main', 0);
     const known = bars.state === 'ready' ? bars.value.filter(bar => !bar.soon) : [];
     expect(known.map(({ verdict }) => verdict)).toEqual(['ok']);
     await phone.go('page:sky');
@@ -83,16 +85,16 @@ describe('while a forecast is on its way', () => {
   it('the bar waits for the launches too, before it calls anything a blank spot', async () => {
     change({ launchWeeks: () => unserved('launch-weeks'), launches: () => LOADING });
     await phone.walk([]);
-    expect(mapBars(0)).toBe(LOADING);
+    expect(viewBars(0)).toBe(LOADING);
     change({ launchWeeks: () => unserved('launch-weeks'), launches: () => ready([]) });
     await phone.walk([]);
-    expect(mapBars(0).state).toBe('blank');
+    expect(viewBars(0).state).toBe('blank');
   });
   it('a route waits, and has a blank bar where nobody forecasts the air along it', async () => {
     const barOver = async (along: Feed['along']): Promise<string> => {
       change({ along });
       await phone.walk(['route', 'route-load:stubai']);
-      return hoursOf('main', 0).state;
+      return dayBars('main', 0).state;
     };
     expect(await barOver(() => LOADING)).toBe('loading');
     expect(await barOver(() => blank('outside'))).toBe('blank');

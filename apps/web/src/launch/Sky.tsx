@@ -2,15 +2,15 @@
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { Svg } from '@av/ui';
+import { assess } from '../core/assessment.ts';
 import { endScrub, holdDays, pickDay, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { beat, render } from '../core/frames.ts';
-import { animate, calm } from '../core/motion.ts';
+import { animate, isStill } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, wholeHour } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
-import { look } from '../core/world.ts';
 import { liveTag } from '../live/marks.ts';
 import { hoursOn, hourUnder } from '../paint/chart.ts';
 import { picture } from '../paint/picture.ts';
@@ -31,7 +31,7 @@ beforeDraw(() => {
   const day = dayOf(S.t);
   const moved = day - (lastDay ?? day);
   lastDay = day;
-  if (moved === 0 || !isOnDay() || calm()) return;
+  if (moved === 0 || !isOnDay() || isStill()) return;
   const start = pan - moved;
   pan = start;
   animate('spin', SLIDE_MS + PER_DAY_MS * Math.min(3, Math.abs(moved)), share => {
@@ -130,7 +130,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const whole = wholeHour(t);
   const art =
     zoom <= CLOSED
-      ? picture(spot, whole, look(spot, whole), { w, h: low, over: liveTag(spot, w, low) })
+      ? picture(spot, whole, assess(spot, whole), { w, h: low, over: liveTag(spot, w, low) })
       : sky(spot, { zoom, t, w, h, pan });
   const isDay = S.page !== null || isWide();
   return (

@@ -1,7 +1,4 @@
-/**
- * The address of what is on the screen. It speaks the words of the old app's links, so one link opens the same place, hour, route or glide in
- * both; what only the new app has uses names the old one ignores.
- */
+/** Links to the current view. v1 and v2 read the same links; parameters that only v2 has are ignored by v1. */
 export { isLayer } from './names.ts';
 export { readLink, type Linked } from './read.ts';
 export { writeLink } from './write.ts';

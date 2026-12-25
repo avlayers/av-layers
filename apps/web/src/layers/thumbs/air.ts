@@ -3,7 +3,8 @@ import { windVerdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
-import { heightText, limitsNow, U } from '../../core/world.ts';
+import { format, heightText } from '../../core/format.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { HILL, line, NONE, UNKNOWN, type Draw } from './pieces.ts';
 
 /** Longer lines are stronger wind. */
@@ -15,13 +16,13 @@ export const speedThumb: Draw = ({ facts }) => {
     (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`
   );
   const art = HILL + line('wind', lines.join(''), { verdict: windVerdict(limitsNow(), speed) });
-  return { art, value: wind ? U().wind(speed) : UNKNOWN };
+  return { art, value: wind ? format().wind(speed) : UNKNOWN };
 };
 export const gustThumb: Draw = ({ facts }) => {
   const gust = facts?.gust ?? null;
   const speed = gust ?? facts?.wind?.speed ?? 0;
   const art = HILL + shapes.windsock(17, 27, { speed, side: 1 }, 0.75);
-  return { art, value: gust === null ? UNKNOWN : U().wind(gust) };
+  return { art, value: gust === null ? UNKNOWN : format().wind(gust) };
 };
 export const baseThumb: Draw = ({ facts }, spot) => {
   const base = facts?.ceiling ?? null;
@@ -72,5 +73,5 @@ export const sightThumb: Draw = ({ facts }) => {
   const clear = clamp((sight ?? USUAL) / CLEAR);
   const ridges = RIDGES.map(({ d, least, more }) => path('thumb-ridge', d, { seen: least + more * clear }));
   const sun = circle('thumb-sun', 14, 7, 5.5, { seen: 0.35 + 0.65 * clear });
-  return { art: sun + ridges.join(''), value: sight === null ? UNKNOWN : U().sight(sight) };
+  return { art: sun + ridges.join(''), value: sight === null ? UNKNOWN : format().sight(sight) };
 };

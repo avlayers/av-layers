@@ -1,16 +1,17 @@
-/** Saved places, in the form both apps read. */
+/** Saved places, in the format of v1. */
 import { bareSpot, type Spot } from '@av/pilot';
 import { S } from '../state.ts';
-import { fieldsOf, listIn, type Entry } from './shelf.ts';
+import { fieldsOf, listIn, type Entry } from './storage.ts';
 
+/** Longest name, characters. */
 const LONGEST = 60;
-/** A place its pilot never named. The old app throws a place without a name away. */
+/** The name of a place without one. v1 deletes places without a name. */
 export const UNNAMED = 'My place';
 interface Place {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
-  /** Bare ground the pilot picked, not a listed launch. */
+  /** Any place on the map, not a listed launch. */
   readonly own?: true;
 }
 const isPlace = (value: unknown): value is Place => {
@@ -19,8 +20,8 @@ const isPlace = (value: unknown): value is Place => {
   return typeof name === 'string' && isNumber && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
 };
 const idOf = ({ lat, lon }: Pick<Place, 'lat' | 'lon'>): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
-/** A saved place before its launch or its ground has loaded: the name and the position are enough to list it. */
-const standIn = (place: Place): Spot =>
+/** A saved place whose launch or ground has not loaded yet. */
+const placeholder = (place: Place): Spot =>
   bareSpot({
     id: idOf(place),
     name: place.name,
@@ -37,27 +38,26 @@ const placeOf = ({ name, lat, lon, kind }: Spot): Place => ({
   ...(kind === 'pin' ? { own: true } : {})
 });
 
-/** All the phone had with a place, and rows this app cannot read: both stay for the app that wrote them. */
-let before = new Map<string, Place>();
-let strange: readonly unknown[] = [];
+/** Stored places with all their fields, and rows in an unknown format. Both are written back unchanged. */
+let stored = new Map<string, Place>();
+let unreadable: readonly unknown[] = [];
 export const PLACES: Entry = {
   key: 'av.places.v1',
   formerKey: 'preview-favorite-sites',
   isShared: true,
-  isPrecious: true,
+  isUserData: true,
   write() {
-    const rows = S.saved.map(spot => ({ ...before.get(idOf(spot)), ...placeOf(spot) }));
-    return rows.length || before.size || strange.length ? JSON.stringify([...rows, ...strange]) : null;
+    const rows = S.saved.map(spot => ({ ...stored.get(idOf(spot)), ...placeOf(spot) }));
+    return rows.length || stored.size || unreadable.length ? JSON.stringify([...rows, ...unreadable]) : null;
   },
   read(text) {
     const rows = listIn(text);
     const places = rows.filter(isPlace);
-    strange = rows.filter(row => !isPlace(row));
-    before = new Map(places.map(place => [idOf(place), place]));
-    /* what is known of a place already stays */
+    unreadable = rows.filter(row => !isPlace(row));
+    stored = new Map(places.map(place => [idOf(place), place]));
     const known = new Map(S.saved.map(spot => [idOf(spot), spot]));
     S.saved = places.map(place => {
-      const spot = known.get(idOf(place)) ?? standIn(place);
+      const spot = known.get(idOf(place)) ?? placeholder(place);
       return spot.name === place.name ? spot : { ...spot, name: place.name };
     });
   }

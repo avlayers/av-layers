@@ -1,19 +1,20 @@
-/** Named animations: a new one with the same name takes over from where the old one is. Nothing moves for people who asked for that. */
+/** Named animations. A new one replaces a running one of the same name. */
 import { nextFrame } from './frames.ts';
 import { S } from './state.ts';
 
 const running = new Map<string, object>();
-const out = (u: number): number => 1 - (1 - u) ** 3;
-const asked = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-/** Nothing moves by itself: the page says so to its styles as `data-still`. */
-export const calm = (): boolean => S.still || asked() || typeof requestAnimationFrame !== 'function';
+const easeOut = (u: number): number => 1 - (1 - u) ** 3;
+const prefersReducedMotion = (): boolean =>
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Reduced motion, by the settings of the device or in tests. The styles read it from `data-still`. */
+export const isStill = (): boolean => S.still || prefersReducedMotion() || typeof requestAnimationFrame !== 'function';
 
 export function animate(
   name: string,
   ms: number,
   step: (share: number) => void,
   done?: () => void,
-  ease: (u: number) => number = out
+  ease: (u: number) => number = easeOut
 ): void {
   const id = {};
   running.set(name, id);
@@ -21,7 +22,7 @@ export function animate(
     running.delete(name);
     done?.();
   };
-  if (calm() || ms < 20) {
+  if (isStill() || ms < 20) {
     step(1);
     finish();
     return;
@@ -36,7 +37,7 @@ export function animate(
   };
   nextFrame(frame);
 }
-export const halt = (name: string): void => {
+export const stopAnimation = (name: string): void => {
   running.delete(name);
 };
-export const isRunning = (name: string): boolean => running.has(name);
+export const isAnimating = (name: string): boolean => running.has(name);

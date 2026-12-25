@@ -1,8 +1,10 @@
 /** A cut through the air along the wind over the start of the route, with its rotors and lens clouds. */
 import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
 import { bearing, latLon, step, windOver, type Blow, type Pos } from '@av/pilot';
+import { fullHour } from '../../core/clock.ts';
+import { chosen, feed } from '../../core/feed.ts';
+import { hourAt, weekOf } from '../../core/forecast.ts';
 import { S } from '../../core/state.ts';
-import { chosen, feed, fullHour, hourAt, weekOf } from '../../core/world.ts';
 
 export interface Wave {
   readonly at: Pos;

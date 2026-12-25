@@ -1,6 +1,6 @@
 /** What is in the air at a height, and how strong it is. */
 import { lidAt, probe, topicOf, type Air, type Topic } from '@av/sky';
-import { U } from '../core/world.ts';
+import { format } from '../core/format.ts';
 
 interface Thing {
   readonly topic: Topic;
@@ -12,7 +12,7 @@ const coverText = (cover: number): string => `${Math.round(cover * 10) * 10}%`;
 export function thingAt(air: Air, z: number): Thing | null {
   const [kind] = probe(air, z).inside;
   if (!kind) return null;
-  const { climbRate, warmer } = U();
+  const { climbRate, warmer } = format();
   const { decks, lift, wave, heap } = air;
   if (kind === 'lid') {
     const lid = lidAt(air, z);

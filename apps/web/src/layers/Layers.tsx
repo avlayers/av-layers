@@ -1,11 +1,11 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
 import { land } from '@av/tokens';
 import { Icon, Svg } from '@av/ui';
-import { forecastAt } from '../core/bars.ts';
+import { forecastPlace } from '../core/bars.ts';
+import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
+import { middle, OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { middle, runAt } from '../core/world.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
 import { OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
@@ -37,7 +37,7 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
       data-blank={isBlank ? '' : undefined}
     >
       <i>
-        {now && <Svg of={layerThumb(id, now.look, now.spot)} />}
+        {now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}
         {isBlank && <Icon id="off" />}
       </i>
       <span>{info?.short ?? 'Plain'}</span>
@@ -87,7 +87,7 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
       data-blank={isBlank ? '' : undefined}
     >
       <i>
-        {now && <Svg of={overlayThumb(id, now.look)} />}
+        {now && <Svg of={overlayThumb(id, now.assessment)} />}
         {(isBlank || isOn) && <Corner isBlank={isBlank} />}
       </i>
       <span>{name}</span>
@@ -104,7 +104,7 @@ const STYLES: Readonly<Record<Theme, string>> = {
   sat: 'Satellite'
 };
 function ModelChip() {
-  const run = runAt(forecastAt() ?? middle(), S.t);
+  const run = runAt(forecastPlace() ?? middle(), S.t);
   const model = run ? `${run.name}, ${run.gridKm} km` : 'none here';
   return (
     <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model: ${model}`}>

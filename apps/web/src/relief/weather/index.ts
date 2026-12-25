@@ -3,8 +3,10 @@ import { valueOf, type Field, type FieldId } from '@av/feed';
 import { FINE, type Moment, type Puff, type World } from '@av/map/relief';
 import { latLon, type Pos } from '@av/pilot';
 import { read, type Air, type Hour } from '@av/sky';
+import { msOf } from '../../core/clock.ts';
+import { chosen, feed } from '../../core/feed.ts';
+import { hourAt } from '../../core/forecast.ts';
 import { wholeHour } from '../../core/time.ts';
-import { chosen, feed, hourAt, msOf } from '../../core/world.ts';
 import { momentOf } from './moment.ts';
 import { puffsOver, towersOver } from './puffs.ts';
 

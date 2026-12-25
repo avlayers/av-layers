@@ -1,9 +1,8 @@
-/** The name of a sign, beside the finger that holds it. Outside of the drawn tree, because it belongs to the finger and not to the state. */
+/** The text of a long press. It is not part of the state, so it is outside of the drawn tree. */
 import { clamp } from '@av/sky/math';
 
-const ROOM = 6;
-const WIDEST = 260;
-/** Above the sign, px. */
+/** Least distance from the edges of the screen, and distance above the element, px. */
+const MARGIN = 6;
 const OVER = 8;
 type Place = { readonly x: number; readonly y: number };
 let tip: HTMLElement | null = null;
@@ -17,14 +16,14 @@ function above(el: Element): Place {
   const { left, width, top } = el.getBoundingClientRect();
   return { x: left + width / 2, y: top - OVER };
 }
-export function showTip(words: string, at: Element | Place): void {
+export function showTip(text: string, at: Element | Place): void {
   tip ??= makeTip();
-  tip.textContent = words;
+  tip.textContent = text;
   tip.hidden = false;
   const { x, y } = at instanceof Element ? above(at) : at;
-  const half = Math.min(WIDEST, tip.offsetWidth) / 2 + ROOM;
+  const half = tip.offsetWidth / 2 + MARGIN;
   tip.style.setProperty('--x', `${clamp(x, half, innerWidth - half)}px`);
-  tip.style.setProperty('--y', `${Math.max(tip.offsetHeight + ROOM, y)}px`);
+  tip.style.setProperty('--y', `${Math.max(tip.offsetHeight + MARGIN, y)}px`);
 }
 export function hideTip(): void {
   if (tip) tip.hidden = true;

@@ -3,7 +3,7 @@ import { shapes, streamer } from '@av/sky';
 import { KNOTS } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { Blank, markSvg, Svg, type MarkKind } from '@av/ui';
-import { U } from '../../core/world.ts';
+import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, MAIN } from '../../map/layers.ts';
@@ -54,7 +54,7 @@ function Layers() {
       {MAIN.map(id => {
         const entry = LAYER[id];
         if (!entry || id === 'call') return null;
-        const thumb = <i class="guide-thumb">{now && <Svg of={layerThumb(id, now.look, now.spot)} />}</i>;
+        const thumb = <i class="guide-thumb">{now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}</i>;
         return <Line key={id} sign={thumb} name={LAYERS[id].name} of={entry} />;
       })}
     </>
@@ -66,7 +66,7 @@ const Winds = () => (
   <>
     <h2>Wind</h2>
     <p>
-      {WIND.barbs} 10 knots are {U().wind(10 / KNOTS)} {U().units.wind}.
+      {WIND.barbs} 10 knots are {format().wind(10 / KNOTS)} {format().units.wind}.
     </p>
     <div class="guide-row">
       {SPEEDS.map(speed => (
@@ -111,7 +111,7 @@ const Stations = () => (
 );
 const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
 function Airspace() {
-  const { height } = U();
+  const { height } = format();
   return (
     <>
       <h2>Airspace</h2>

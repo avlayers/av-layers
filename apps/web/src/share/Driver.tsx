@@ -5,9 +5,11 @@ import { leastBy } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
+import { feed } from '../core/feed.ts';
+import { hourAt, landingAt } from '../core/forecast.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, HOURS } from '../core/time.ts';
-import { feed, hourAt, landingAt, U } from '../core/world.ts';
 import { glideNow } from '../glide/model.ts';
 import { miniMap } from '../map/mini.ts';
 import { nameAround } from '../map/near.ts';
@@ -63,7 +65,7 @@ function weatherNote(at: Pos, t: number): Note | null {
   const wet = hours.find(({ call }) => warns(call.verdict));
   if (!wet) return isKnown ? { icon: 'sun', text: 'Dry all day' } : null;
   const { icon, name } = REASONS[wet.call.reason!];
-  const from = U().clock(wet.hour);
+  const from = format().clock(wet.hour);
   const falls = `${name} from ${from}`;
   if (midnight + wet.hour < t + AFTER) return { icon, text: `${falls}. The flight may end earlier and elsewhere` };
   return { icon, text: isKnown ? `Dry until ${from}` : falls };
@@ -73,7 +75,7 @@ function weatherNote(at: Pos, t: number): Note | null {
 const EARLY = 0.35;
 const LATE = 0.5;
 /** The time rounded to ten minutes. */
-const tenMinutes = (t: number, round: (value: number) => number): string => U().clock(round(hourOf(t) * 6) / 6);
+const tenMinutes = (t: number, round: (value: number) => number): string => format().clock(round(hourOf(t) * 6) / 6);
 const When = ({ t }: { readonly t: number | null }) =>
   t === null ? (
     <p class="driver-when">

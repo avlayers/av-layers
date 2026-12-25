@@ -14,9 +14,9 @@ import {
 } from '@av/pilot';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
-import { act, define, named, tell } from '../core/run.ts';
+import { feed } from '../core/feed.ts';
+import { act, define, named, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { feed } from '../core/world.ts';
 import { reliefOf } from './flight.ts';
 
 /** A turnpoint this close to a launch has its name, m. Launches are searched this far around the line, world units. */
@@ -87,7 +87,7 @@ define({
     const url = URL.createObjectURL(new Blob([text], { type }));
     Object.assign(document.createElement('a'), { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), SAVED_MS);
-    tell('check', `Saved as ${format}`, { text: `.${format}` });
+    toast('check', `Saved as ${format}`, { text: `.${format}` });
   },
   'route-copy'() {
     const lines = turnpoints().map(({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`);

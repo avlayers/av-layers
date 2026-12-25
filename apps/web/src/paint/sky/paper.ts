@@ -1,8 +1,8 @@
 /** The scale of heights of a sky. It is the same for the whole week, so days can be compared. */
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
+import { hourAt } from '../../core/forecast.ts';
 import { DAYS } from '../../core/time.ts';
-import { hourAt } from '../../core/world.ts';
 import { placeOf } from '../place.ts';
 
 /** Free space below the lowest and above the highest height, px. */

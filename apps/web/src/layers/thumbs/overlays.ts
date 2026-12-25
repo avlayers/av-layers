@@ -2,21 +2,21 @@
 import { shapes, streamer } from '@av/sky';
 import { drawing, path, placed } from '@av/sky/svg';
 import { markAt } from '@av/ui';
+import type { Assessment } from '../../core/assessment.ts';
 import type { Overlay } from '../../core/state.ts';
-import type { Look } from '../../core/world.ts';
 import { line } from './pieces.ts';
 
 const SIZE = 48;
 /** Weaker wind has no direction, m/s. */
 const CALM = 0.6;
 const WEST = 270;
-function windThumb({ facts }: Look): string {
+function windThumb({ facts }: Assessment): string {
   const wind = facts?.wind;
   const from = wind && wind.speed > CALM ? wind.from : WEST;
   const lines = path('thumb-trails', 'M-22 -10q11 -6 22 0t22 0M-26 1q12 6 26 0t24 0M-20 12q10 -6 20 0t20 0');
   return placed({ x: SIZE / 2, y: SIZE / 2, turn: from + 90 }, lines);
 }
-const THUMBS: Readonly<Record<Overlay, (look: Look) => string>> = {
+const THUMBS: Readonly<Record<Overlay, (assessment: Assessment) => string>> = {
   launches: () =>
     path('thumb-road', 'M-2 36c13-9 22-2 52-13') + markAt('ok', 16.5, 17.5) + markAt('care', 35, 30, 'sm'),
   live: () => streamer(14, 33, { speed: 7.5, gust: 11.5, from: 235 }, 'live', { size: 1.15 }),
@@ -37,5 +37,5 @@ const THUMBS: Readonly<Record<Overlay, (look: Look) => string>> = {
       'M-2 15C10 6 20 8 28 15s14 6 24 0M-2 28c12-9 22-7 30 0s14 6 24 0M-2 41c12-9 22-7 30 0s14 6 24 0'
     )
 };
-export const overlayThumb = (id: Overlay, look: Look): string =>
-  drawing('layer-thumb', { width: SIZE, height: SIZE }, THUMBS[id](look), { overlay: id, look: 'light' });
+export const overlayThumb = (id: Overlay, assessment: Assessment): string =>
+  drawing('layer-thumb', { width: SIZE, height: SIZE }, THUMBS[id](assessment), { overlay: id, look: 'light' });

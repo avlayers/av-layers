@@ -3,10 +3,11 @@ import { render as renderInto } from 'preact';
 import { placeLabel, placeMarks, Room, textWidth, writeNames, type Rect, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
-import { speaker } from '../core/bars.ts';
+import { representative } from '../core/bars.ts';
+import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { setView, U } from '../core/world.ts';
+import { setView } from '../core/view.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
@@ -90,7 +91,7 @@ function valueSayer(): (shown: Shown) => string | null {
   const layer = shownLayer();
   if (!layer) return () => null;
   const { at, say, step } = LAYERS[layer];
-  if (at) return ({ look, spot }) => at(look, spot);
+  if (at) return ({ assessment, spot }) => at(assessment, spot);
   const read = valueReader(layer);
   return ({ spot }) => {
     const value = read?.(...spot.at) ?? null;
@@ -106,7 +107,7 @@ function placeLaunches(
   const { view, size } = stage;
   const shown = S.map.launches ? all : all.filter(({ spot }) => S.pane === 'launch' && spot.id === S.site?.id);
   const valueAt = valueSayer();
-  const voice = speaker()?.id;
+  const voice = representative()?.id;
   const saved = new Set(S.saved.map(({ id }) => id));
   const isNamed = ({ id }: Spot): boolean =>
     S.words || id === voice || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
@@ -137,7 +138,7 @@ export function paint(stage: Stage): void {
   const room = new Room(blocked);
   const added = placeExtras(stage, room, tool?.marks?.() ?? []);
   const inView = updateLaunches(stage);
-  if (S.map.launches) lookAhead(inView.some(({ look }) => look.call.waiting));
+  if (S.map.launches) lookAhead(inView.some(({ assessment }) => assessment.call.waiting));
   const open = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
   const pins = launches.map(({ placed }) => placed);
@@ -152,7 +153,7 @@ export function paint(stage: Stage): void {
   writeNames(top, stage.land?.names() ?? [], view.k, size, at => stage.at(...at), room, {
     style: onLand.names,
     wordy: S.words,
-    height: metres => U().height(metres)
+    height: metres => format().height(metres)
   });
   tool?.over?.(stage, top);
 }

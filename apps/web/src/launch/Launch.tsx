@@ -2,22 +2,22 @@
  * The pane of a launch. Low: a picture of the hour. Half: one page of the day. Full screen: all pages in one scroll, with tabs to jump to them.
  * The height is controlled by parts/pane.
  */
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
+import { stillLoading } from '../core/assessment.ts';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, S } from '../core/state.ts';
-import { awaited } from '../core/world.ts';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, isTight, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Away } from './Away.tsx';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
+import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pagesOf, type PageView } from './pages.tsx';
 import { Reading } from './reading.tsx';
-import { Wanted } from './Wanted.tsx';
 
 function StepButton() {
   const higher = S.page ? 'All pages' : 'Whole day';
@@ -48,13 +48,15 @@ function Pages({ spot, w, pages, open }: PagesProps) {
   const deep = isDeep();
   const [added, setAdded] = useState(0);
   const count = Math.max(added, pages.indexOf(open));
+  const openId = useRef(open.id);
+  openId.current = open.id;
   useLayoutEffect(() => {
-    if (deep) showPage(open.id);
+    if (deep) showPage(openId.current);
     else setAdded(0);
   }, [deep, added]);
   useEffect(() => {
     if (deep && added < others.length) setAdded(count + 1);
-  }, [deep, added]);
+  }, [deep, added, count, others.length]);
   const shown = deep ? others.slice(0, count) : others.filter(page => page === open);
   return (
     <div class="story" data-deep={deep ? '' : undefined} data-scroll={deep ? '' : undefined}>
@@ -67,8 +69,8 @@ function Pages({ spot, w, pages, open }: PagesProps) {
 }
 function Launch({ w }: { readonly w: number }) {
   const spot = S.site;
-  if (!spot) return <Wanted />;
-  const wait = awaited(spot, S.page !== null);
+  if (!spot) return <LoadingPlace />;
+  const wait = stillLoading(spot, S.page !== null);
   if (wait || S.naming)
     return (
       <>

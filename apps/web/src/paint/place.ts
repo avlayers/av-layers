@@ -2,8 +2,12 @@
 import { valueOf } from '@av/feed';
 import { boxAround, groundCut, latLon, roomOver, strainOver, type Relief, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
+import { zonesOver } from '../core/airspace.ts';
+import { msOf } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { hourAt, landingAt, weekOf } from '../core/forecast.ts';
+import { limitsNow } from '../core/limits.ts';
 import { hourOf, HOURS, noonOf } from '../core/time.ts';
-import { feed, hourAt, landingAt, limitsNow, msOf, weekOf, zonesOver } from '../core/world.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m, and how fine, m. */

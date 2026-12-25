@@ -1,23 +1,23 @@
 /**
- * One frame of the screen. Everything that moves takes its step, then the screen is drawn once: all of it after a change of the state (`render`),
- * or only what follows a movement (`beat`): time under a finger, the pane, the days sliding past.
+ * The animation frame. Every frame runs the steps of all animations and then draws once: the whole app after a change of the state (`render`),
+ * or only the parts that follow a movement (`beat`).
  */
 type Step = (now: number) => void;
 let steps: Step[] = [];
-let isAsked = false;
-let isDraw = false;
-let isBeat = false;
-let paint: () => void = () => {};
+let isScheduled = false;
+let needsDraw = false;
+let needsBeat = false;
+let draw: () => void = () => {};
 const followers = new Set<() => void>();
 
 const hasFrames = (): boolean => typeof requestAnimationFrame === 'function';
-/** Draws at once what was asked for, while the tap that asked still counts: only then an iPhone opens its keyboard for a field. */
+/** Draws without waiting for the frame. iOS opens the keyboard only for a field that gets the focus within the event of the tap. */
 export function drawNow(): void {
-  const [all, some] = [isDraw, isBeat];
-  isDraw = false;
-  isBeat = false;
-  if (all) paint();
-  else if (some) for (const follow of followers) follow();
+  const [whole, parts] = [needsDraw, needsBeat];
+  needsDraw = false;
+  needsBeat = false;
+  if (whole) draw();
+  else if (parts) for (const follow of followers) follow();
 }
 function frame(now: number): void {
   const due = steps;
@@ -26,38 +26,36 @@ function frame(now: number): void {
     for (const step of due) step(now);
     drawNow();
   } finally {
-    isAsked = false;
-    if (steps.length || isDraw || isBeat) ask();
+    isScheduled = false;
+    if (steps.length || needsDraw || needsBeat) schedule();
   }
 }
-function ask(): void {
-  if (isAsked) return;
-  isAsked = true;
+function schedule(): void {
+  if (isScheduled) return;
+  isScheduled = true;
   if (hasFrames()) requestAnimationFrame(frame);
   else queueMicrotask(() => frame(0));
 }
 
-/** What draws the whole screen. */
-export function drawWith(draw: () => void): void {
-  paint = draw;
+export function setDraw(drawAll: () => void): void {
+  draw = drawAll;
 }
 export function render(): void {
-  isDraw = true;
-  ask();
+  needsDraw = true;
+  schedule();
 }
 export function beat(): void {
-  isBeat = true;
-  ask();
+  needsBeat = true;
+  schedule();
 }
-/** What has to follow a movement between two whole draws. */
+/** Calls back for every `beat`. Returns a function that stops it. */
 export function onBeat(follow: () => void): () => void {
   followers.add(follow);
   return () => {
     followers.delete(follow);
   };
 }
-/** A step in the next frame. */
 export function nextFrame(step: Step): void {
   steps.push(step);
-  ask();
+  schedule();
 }

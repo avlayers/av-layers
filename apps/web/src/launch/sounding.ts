@@ -4,8 +4,8 @@ import { paintColumn, RULES, type Air } from '@av/sky';
 import { drawing, placed, rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { iconAt } from '@av/ui';
+import { format, heightText } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { heightText, U } from '../core/world.ts';
 import { windBetween } from '../paint/moment.ts';
 import { airOf } from '../paint/place.ts';
 import { GUTTER } from '../paint/sheet.ts';
@@ -26,7 +26,7 @@ function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number,
 /** The temperature in the valley from which thermals reach launch. */
 const triggerArt = (celsius: number, h: number): string =>
   iconAt('thermo', GUTTER + 20, h - 22, 'sm', { on: 'ground' }) +
-  words('number', GUTTER + 32, h - 17, U().degrees(celsius), { size: 'base', on: 'ground' }) +
+  words('number', GUTTER + 32, h - 17, format().degrees(celsius), { size: 'base', on: 'ground' }) +
   rect(
     'touch',
     { x: GUTTER + 8, y: h - 36, width: 64, height: 28 },
@@ -47,7 +47,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
     y,
     lo,
     hi,
-    degrees: U().degrees
+    degrees: format().degrees
   });
   const winds = [...windHeights(paper), ...(scale.flat ? [] : [spot.alt])].map(z => {
     const at = y(z);

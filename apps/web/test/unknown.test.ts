@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-/** Missing hours and winds of a forecast are not shown as calm, dry or in limits. */
+/** Missing hours and winds of a forecast are not shown as isStill, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Hour } from '@av/sky';
 import { sayDay } from '../src/core/bar.ts';
 import { launchBars } from '../src/core/bars.ts';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { checksChart } from '../src/launch/checks/index.ts';
 import { launchShot } from '../src/share/shot/index.ts';
 import { openPhone, quietly, withHours } from './phone.ts';

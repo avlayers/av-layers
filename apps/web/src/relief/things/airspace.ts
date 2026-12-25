@@ -4,7 +4,7 @@ import { band, FINE, quad, type Color, type Corners, type Kit } from '@av/map/re
 import { roomOver, type Pos } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import { drawn } from '@av/tokens';
-import { feed } from '../../core/world.ts';
+import { feed } from '../../core/feed.ts';
 import { shade, type Things } from './shared.ts';
 
 /** Walls end at this height, m above the sea. */

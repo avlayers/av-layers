@@ -1,11 +1,11 @@
 /** Drawings of the days, cached until their hours change. The open day animates from its old shape to the new one. */
 import { mix } from '@av/sky/math';
 import { barsOf, NO_BAR, NO_BARS, type Bar, type Bars } from '../core/bar.ts';
-import { hoursOf, type BarId } from '../core/bars.ts';
+import { dayBars, type BarId } from '../core/bars.ts';
+import { nowT } from '../core/clock.ts';
 import { beat } from '../core/frames.ts';
-import { animate, calm } from '../core/motion.ts';
+import { animate, isStill } from '../core/motion.ts';
 import { DAYS } from '../core/time.ts';
-import { nowT } from '../core/world.ts';
 import { isHill } from '../paint/hills.ts';
 import { dayArt, tabArt } from './art.ts';
 
@@ -52,7 +52,7 @@ export class Pages {
       const old = this.pages[i];
       const page = this.pageFor(i, old, tabW);
       if (page === old) continue;
-      if (i === open && old?.day === page.day && !old.isBlank && !page.isBlank && !calm())
+      if (i === open && old?.day === page.day && !old.isBlank && !page.isBlank && !isStill())
         this.grow(this.growth ? this.shape(i) : old.bars, page.bars);
       this.pages[i] = page;
     }
@@ -60,7 +60,7 @@ export class Pages {
   private pageFor(i: number, old: Page | undefined, tabW: number): Page {
     const { w } = this;
     const day = this.first + i;
-    const answer = hoursOf(this.bar, day);
+    const answer = dayBars(this.bar, day);
     const bars = barsOf(answer);
     const isBlank = answer.state === 'blank';
     const now = day === 0 ? Math.floor(nowT() * NOW_STEPS) : 0;

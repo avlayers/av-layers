@@ -6,8 +6,9 @@ import { REASONS, VERDICTS, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
 import { mix, soft } from '@av/sky/math';
 import { clipShape, drawing, group, placed, rect } from '@av/sky/svg';
+import { assess } from '../../core/assessment.ts';
+import { dayLabel } from '../../core/clock.ts';
 import { dayOf, hourOf, wholeHour } from '../../core/time.ts';
-import { dayLabel, look } from '../../core/world.ts';
 import { momentOf } from '../moment.ts';
 import { pictureArt } from '../picture.ts';
 import { airOf, placeOf } from '../place.ts';
@@ -53,7 +54,7 @@ function weather(paper: Paper, camera: Camera, zoom: number, isStill: boolean): 
 /** The picture of the hour fades while it opens into the day. */
 function fading({ spot, w, h }: Paper, t: number, zoom: number): string {
   if (zoom >= 0.5) return '';
-  const art = pictureArt(spot, t, look(spot, t), { w, h: PICTURE_H, id: `o${spot.id}` });
+  const art = pictureArt(spot, t, assess(spot, t), { w, h: PICTURE_H, id: `o${spot.id}` });
   return fade(1 - soft(0, 0.3, zoom), placed({ y: h - PICTURE_H }, art));
 }
 
@@ -91,7 +92,7 @@ export function sky(spot: Spot, { zoom, t, w, h: full, pan }: SkyView): string {
   }
   parts.push(fading(paper, whole, zoom));
   if (zoom > 0.98 && !isWeek && !spot.flat) parts.push(axisButton(paper, GUTTER - 3));
-  const { verdict, reason } = look(spot, whole).call;
+  const { verdict, reason } = assess(spot, whole).call;
   const span = isWeek ? 'the week' : dayLabel(day).long;
   const label = `${spot.name}, ${span}: ${VERDICTS[verdict]}${reason ? `, ${REASONS[reason].name}` : ''}`;
   return drawing('sky-art', { width: w, height: h, label }, parts.join(''));

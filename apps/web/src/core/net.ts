@@ -1,12 +1,12 @@
-/** What the browser tells about the line to the outside. Many say nothing. */
+/** The network connection, as far as the browser tells. */
 interface Connection {
   readonly type?: string;
   readonly saveData?: boolean;
   readonly effectiveType?: string;
 }
 const connection = (): Connection => (navigator as Navigator & { readonly connection?: Connection }).connection ?? {};
-/** Slow, or the pilot asked to save data: nothing loads that nobody asked for. */
-export const isSparse = (): boolean => {
+/** A slow connection or data saver: only requested data load. */
+export const isSavingData = (): boolean => {
   const { saveData = false, effectiveType = '' } = connection();
   return saveData || effectiveType.includes('2g');
 };

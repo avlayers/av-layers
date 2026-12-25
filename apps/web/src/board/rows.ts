@@ -3,19 +3,22 @@ import { valueOf } from '@av/feed';
 import { viewBounds } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
+import { assessAll, type Assessment } from '../core/assessment.ts';
 import { SOON_BARS, type Bars } from '../core/bar.ts';
-import { ownBars } from '../core/bars.ts';
+import { localBars } from '../core/bars.ts';
+import { chosen, feed } from '../core/feed.ts';
+import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { chosen, feed, listLooks, viewBox, weekOf, type Look } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 import { launchesIn } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { barHeight } from '../parts/pane/index.ts';
-import { meet } from '../places/known.ts';
+import { register } from '../places/known.ts';
 
 export interface Row {
   readonly spot: Spot;
-  readonly look: Look;
+  readonly assessment: Assessment;
 }
 const MOST = 24;
 /** The map without the pane, so the list does not change while the pane is pulled up. */
@@ -28,25 +31,25 @@ function mapBox(): Box {
 /** `isMine`: saved launches, else those on the map. */
 export function rows(isMine: boolean): readonly Row[] {
   const spots = isMine ? S.saved : launchesIn(mapBox());
-  const looks = listLooks(spots);
+  const assessments = assessAll(spots);
   const best = spots
-    .map((spot, i) => ({ spot, look: looks[i]! }))
+    .map((spot, i) => ({ spot, assessment: assessments[i]! }))
     .sort(
       by(
-        ({ look }) => RANK[look.call.verdict],
-        ({ look }) => Number(look.call.soft),
-        ({ look }) => -(look.facts?.hour.stars ?? 0)
+        ({ assessment }) => RANK[assessment.call.verdict],
+        ({ assessment }) => Number(assessment.call.soft),
+        ({ assessment }) => -(assessment.facts?.hour.stars ?? 0)
       )
     )
     .slice(0, MOST);
-  for (const { spot } of best) meet(spot);
+  for (const { spot } of best) register(spot);
   return best;
 }
 /** The hours of a launch in its time zone: from its point forecast if it is saved, else from the launches on the map. Null without data. */
 export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {
-  if (isMine) return weekOf(spot).state === 'blank' ? null : ownBars(spot, day);
+  if (isMine) return weekOf(spot).state === 'blank' ? null : localBars(spot, day);
   const weeks = feed().launchWeeks(mapBox(), chosen());
   if (weeks.state === 'loading') return SOON_BARS;
   const isKnown = valueOf(weeks)?.some(one => one.spot.id === spot.id);
-  return isKnown ? ownBars(spot, day) : null;
+  return isKnown ? localBars(spot, day) : null;
 }

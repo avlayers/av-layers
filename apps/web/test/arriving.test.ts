@@ -3,9 +3,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
+import { nowT } from '../src/core/clock.ts';
+import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { connect, nowT } from '../src/core/world.ts';
 import { follow } from '../src/places/follow.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 

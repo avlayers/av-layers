@@ -3,8 +3,9 @@
 import { afterEach, expect, it } from 'vitest';
 import { ready } from '@av/feed';
 import { kmh, type Observation } from '@av/pilot';
+import { clockNow, nowT } from '../src/core/clock.ts';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { clockNow, connect, nowT } from '../src/core/world.ts';
 import { isOver, minutesOld } from '../src/live/stations.ts';
 import { changed, NOON, openPhone, quietly } from './phone.ts';
 

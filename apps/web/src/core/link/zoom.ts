@@ -1,4 +1,4 @@
-/** Zoom levels, as links and the phone's memory keep them, and the pixels per unit of the map. */
+/** From zoom levels in links and stored views to the scale of the map, px per unit. */
 import { scaleOf } from '@av/map';
 import { clamp } from '@av/sky/math';
 

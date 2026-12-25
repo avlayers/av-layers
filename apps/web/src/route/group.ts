@@ -5,9 +5,11 @@ import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { circle, group, path, placed, rect, words } from '@av/sky/svg';
 import { NO_BAR, wetOf, type Bar } from '../core/bar.ts';
+import { fullHour } from '../core/clock.ts';
+import { format } from '../core/format.ts';
+import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
-import { fullHour, limitsNow, U } from '../core/world.ts';
 import { chart, type Hours } from '../paint/chart.ts';
 import { dots } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
@@ -62,14 +64,14 @@ function behind(hours: readonly Hour[], { wide, at }: Hours): string {
   return columns.join('') + weather(bars, at(FIRST_HOUR) - wide / 2, wide, 0, HIGH) + flag;
 }
 
-const clock = (t: number): string => U().clock(hourOf(t));
+const clock = (t: number): string => format().clock(hourOf(t));
 /** One wing: a line from its start to its landing, and a thin one for the later start. */
 function lineOf(speed: number, y: number, w: number, { wide, at }: Hours): string {
   const { points } = S.route;
   const now = flight(points, S.t, speed);
   const late = flight(points, S.t + LATE, speed);
   if (!now || !late) return '';
-  const { wind, units } = U();
+  const { wind, units } = format();
   const start = at(hourOf(S.t));
   const arrive = (t: number): number => Math.min(w - RIGHT, start + (t - S.t) * wide);
   const lands = arrive(landsAt(now));

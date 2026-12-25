@@ -2,8 +2,8 @@
 /** The small arrow on a day: better or worse than in the forecast before. */
 import { expect, it } from 'vitest';
 import { mapReading, type Feed, type Week } from '@av/feed';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
 quietly();

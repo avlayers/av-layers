@@ -1,9 +1,12 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
 import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
+import { stillLoading } from '../core/assessment.ts';
+import { missedText, momentText } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { format } from '../core/format.ts';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { awaited, feed, missedText, momentText, U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -20,7 +23,7 @@ function Note({ of: { ms, missed } }: { readonly of: NonNullable<typeof S.sent> 
   );
 }
 function Picture({ spot }: { readonly spot: Spot }) {
-  const wait = awaited(spot, true);
+  const wait = stillLoading(spot, true);
   if (wait) return <Nothing of={wait} />;
   return (
     <div class="shot">
@@ -32,7 +35,7 @@ function Picture({ spot }: { readonly spot: Spot }) {
   );
 }
 function Checked() {
-  const { wind, units } = U();
+  const { wind, units } = format();
   const { limits } = S;
   return (
     <p class="guest-words">
@@ -43,7 +46,7 @@ function Checked() {
 const Loading = () => (
   <>
     <PageHead />
-    <Nothing of={S.want && feed().spot(S.want, S.want.name)} />
+    <Nothing of={S.requested && feed().spot(S.requested, S.requested.name)} />
   </>
 );
 export function Guest() {

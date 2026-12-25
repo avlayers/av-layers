@@ -1,9 +1,9 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { distance, inWords, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
+import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { U } from '../core/world.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -23,7 +23,7 @@ import { Wings } from './Wings.tsx';
 const NO_WIND = 0.3;
 /** The wind along the path, or at the start without a goal, and what a tap changes. */
 function windWords({ line, wind }: GlideNow): { readonly value: string; readonly say: string } {
-  const { wind: speed } = U();
+  const { wind: speed } = format();
   if (S.glide.still) return { value: '0', say: 'Still air. Tap for the forecast wind' };
   if (wind === null) return { value: '?', say: 'Wind not known, calculated for still air. Tap for still air' };
   if (!line) return { value: speed(wind), say: 'Wind at the start. Tap for still air' };
@@ -35,13 +35,13 @@ function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, say } = windWords(now);
   return (
     <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={say}>
-      <Face icon="gust" value={value} unit={U().units.wind} />
+      <Face icon="gust" value={value} unit={format().units.wind} />
     </button>
   );
 }
 /** Distance and time to the goal, or without a goal the area in reach. */
 function Numbers({ now: { line, goal, start, map } }: { readonly now: GlideNow }) {
-  const { distance: far, area } = U();
+  const { distance: far, area } = format();
   if (line)
     return (
       <output class="numbers">

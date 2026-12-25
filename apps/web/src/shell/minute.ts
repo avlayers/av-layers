@@ -1,8 +1,8 @@
 /** Updates the time every minute, when the app becomes visible, and when the device is online again. */
 import type { LiveFeed } from '@av/feed/live';
+import { tick } from '../core/clock.ts';
 import { render } from '../core/frames.ts';
 import { act } from '../core/run.ts';
-import { tick } from '../core/world.ts';
 
 const MINUTE_MS = 60_000;
 export function keepTime(live: Promise<LiveFeed>): void {

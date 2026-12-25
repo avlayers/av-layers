@@ -2,8 +2,9 @@
 import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
 import type { Stage } from '@av/map';
 import type { MapStyle } from '@av/tokens';
+import { msOf } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { feed, msOf } from '../core/world.ts';
 
 /** Drawn at half the resolution. */
 const SCALE = 0.5;

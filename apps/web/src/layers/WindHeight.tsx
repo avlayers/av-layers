@@ -3,11 +3,11 @@ import type { WindHeight as Height } from '@av/feed';
 import { f } from '@av/sky/math';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
+import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
-import { isLow, isShort } from '../core/size.ts';
+import { isLandscape, isShort } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { U } from '../core/world.ts';
 import { heightAbove, heightBeside, RANGE } from './height.ts';
 
 /** Height of the ruler, px, and free space above its highest and below its lowest height. */
@@ -18,7 +18,7 @@ const FOOT = 46;
 /** The ends of the ruler that select the top of the lift and launch height, px. */
 const TOP_ZONE = 7;
 const LAUNCH_ZONE = 26;
-const rulerHeight = (): number => (isLow() || (isShort() && S.pane === 'layers') ? SHORT : HIGH);
+const rulerHeight = (): number => (isLandscape() || (isShort() && S.pane === 'layers') ? SHORT : HIGH);
 const kindNow = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');
 /** The position of a height on the ruler, px, and the height at a position. */
 function placeOf(metres: number, kind: keyof typeof RANGE, h: number): number {
@@ -43,7 +43,8 @@ slider('height', {
 });
 
 function sayHeight(height: Height): string {
-  if ('metres' in height) return `${U().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
+  if ('metres' in height)
+    return `${format().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
   return height.kind === 'top' ? 'Top of lift' : 'Launch height';
 }
 /** Distance of the arrow from the ends of the ruler, px. */
@@ -58,7 +59,7 @@ function Label({ of: height }: { readonly of: Height }) {
   return (
     <>
       {height.kind === 'ground' ? '+' : ''}
-      {U().height(height.metres)}
+      {format().height(height.metres)}
     </>
   );
 }

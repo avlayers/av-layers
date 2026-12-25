@@ -7,8 +7,8 @@ import { HALO, shade, type Things } from './shared.ts';
 
 export function stems({ flat, marks }: Things, { world, axes, zoom }: Kit): void {
   const back = axes.z;
-  for (const { spot, look } of launchesInView()) {
-    const { facts } = look;
+  for (const { spot, assessment } of launchesInView()) {
+    const { facts } = assessment;
     if (!facts || !isLifting(facts) || facts.top === null || !world.inside(...spot.at)) continue;
     const { climb, top } = facts;
     const foot = world.at(...spot.at, spot.alt);

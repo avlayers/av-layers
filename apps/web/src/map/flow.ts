@@ -2,7 +2,7 @@
 import { Flow, type Stage } from '@av/map';
 import type { MapStyle } from '@av/tokens';
 import { shownT } from '../core/clockwork.ts';
-import { calm } from '../core/motion.ts';
+import { isStill } from '../core/motion.ts';
 import { S } from '../core/state.ts';
 import { heightKey, stamp, windNow } from './fields.ts';
 
@@ -32,7 +32,7 @@ const STEP_MS = 12;
 let stepped = 0;
 function tick(c: CanvasRenderingContext2D, now: number): void {
   frame = 0;
-  if (!isWanted() || isCovered() || !flow || calm()) return;
+  if (!isWanted() || isCovered() || !flow || isStill()) return;
   if (now - stepped > STEP_MS) {
     stepped = now;
     flow.step(c);
@@ -98,8 +98,8 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   else if (seen && isMoved) shift(stage, flow, x - seen.x, y - seen.y);
   if (isMoved || seen?.wind !== now.wind) {
     flow.setGrid(gridOf(stage, wind));
-    if (calm()) flow.still(stage.sheet('flow'));
+    if (isStill()) flow.still(stage.sheet('flow'));
   }
   seen = now;
-  if (!calm() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(stage.sheet('flow'), at));
+  if (!isStill() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(stage.sheet('flow'), at));
 }

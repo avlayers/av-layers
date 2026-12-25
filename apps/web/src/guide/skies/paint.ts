@@ -3,7 +3,8 @@ import { strainOver, type Limits } from '@av/pilot';
 import { paintDay, paintWind, type Air, type Frame, type Strain } from '@av/sky';
 import { clamp, leastBy } from '@av/sky/math';
 import { rect } from '@av/sky/svg';
-import { limitsKey, limitsNow, U } from '../../core/world.ts';
+import { format } from '../../core/format.ts';
+import { limitsKey, limitsNow } from '../../core/limits.ts';
 import { skySheet } from '../../paint/sheet.ts';
 import { dayOf, groundOf, placeOf } from './library.ts';
 
@@ -75,7 +76,7 @@ const drawn = new Map<string, string>();
 /** The content of a drawing, `w` by `h` px. */
 export function paintSky(id: string, paper: Paper): string {
   const { w, h, barbs, detail, limits, key = id } = paper;
-  const name = [key, w, h, detail, barbs, U().units.wind, limits ? limitsKey() : ''].join('|');
+  const name = [key, w, h, detail, barbs, format().units.wind, limits ? limitsKey() : ''].join('|');
   const held = drawn.get(name);
   if (held !== undefined) return held;
   const art = paint(id, paper);

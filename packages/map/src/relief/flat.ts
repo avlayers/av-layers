@@ -3,7 +3,7 @@ import type { Vec3 } from './gl.ts';
 
 export type Corners = number[];
 export type Color = Vec3;
-export const WHITE: Color = [1, 1, 1];
+const WHITE: Color = [1, 1, 1];
 export function quad(out: Corners, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Color, alpha: number): void {
   for (const [x, y, z] of [a, b, c, c, b, d]) out.push(x, y, z, color[0], color[1], color[2], alpha);
 }

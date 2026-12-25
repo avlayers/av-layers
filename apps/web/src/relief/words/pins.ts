@@ -3,8 +3,8 @@ import { sayCall, type Pos, type Spot } from '@av/pilot';
 import { drawing, words } from '@av/sky/svg';
 import type { MarkSize } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
+import { assessNow, markOf, type Assessment } from '../../core/assessment.ts';
 import { S } from '../../core/state.ts';
-import { kindOf, lookNow, type Look } from '../../core/world.ts';
 import { launchesInView } from '../../map/launches.ts';
 import { footOf } from '../things/index.ts';
 import type { Sheet } from './sheet.tsx';
@@ -29,12 +29,12 @@ function turnpoints(sheet: Sheet): void {
     })
   );
 }
-function launch(sheet: Sheet, spot: Spot, { call }: Look, size: MarkSize): void {
+function launch(sheet: Sheet, spot: Spot, { call }: Assessment, size: MarkSize): void {
   sheet.pin({
     id: spot.id,
     at: spot.at,
     z: footOf(sheet.kit, spot),
-    art: markSvg(kindOf(call), size, { soft: call.soft }),
+    art: markSvg(markOf(call), size, { soft: call.soft }),
     name: `${spot.name}, ${sayCall(call)}`,
     act: `pin:${spot.id}`
   });
@@ -43,12 +43,12 @@ function launch(sheet: Sheet, spot: Spot, { call }: Look, size: MarkSize): void 
 const ROOM = 12;
 function launches(sheet: Sheet): void {
   const { kit, room } = sheet;
-  for (const { spot, look } of launchesInView()) {
+  for (const { spot, assessment } of launchesInView()) {
     if (!kit.world.inside(...spot.at)) continue;
     const point = sheet.at(spot.at, footOf(kit, spot));
     if (!point) continue;
     const [x, y] = point;
-    if (room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) launch(sheet, spot, look, 'md');
+    if (room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) launch(sheet, spot, assessment, 'md');
   }
 }
 /** `landing` belongs to the open launch or glide. */
@@ -58,7 +58,7 @@ export function pins(sheet: Sheet, landing: Pos | null): void {
   if (pane === 'route') turnpoints(sheet);
   else if (isOpen) {
     /* in the view from launch the camera is at the mark */
-    if (!sheet.kit.standing) launch(sheet, site, lookNow(site), 'lg');
+    if (!sheet.kit.standing) launch(sheet, site, assessNow(site), 'lg');
   } else launches(sheet);
   if (!landing) return;
   const z = sheet.kit.world.land(...landing);

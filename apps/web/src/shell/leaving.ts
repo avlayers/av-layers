@@ -1,6 +1,6 @@
 /** Fades out panes and pages that a draw removes: their old elements stay on the page until their animation in styles/shell.css has ended. */
-import { calm } from '../core/motion.ts';
-import { isBeside } from '../core/size.ts';
+import { isStill } from '../core/motion.ts';
+import { isPaneBeside } from '../core/size.ts';
 
 interface Parts {
   readonly pane: HTMLElement | null;
@@ -35,7 +35,7 @@ export function removeLeaving(root: HTMLElement): void {
 }
 /** Call it after the draw. */
 export function fadeOutMissing(root: HTMLElement, { pane, launchPage, page }: Parts): void {
-  if (calm() || isBeside()) return;
+  if (isStill() || isPaneBeside()) return;
   const body = root.querySelector<HTMLElement>('.pane-body');
   const story = find(root, '.story');
   if (pane && !pane.isConnected && body && pane.childElementCount) fadeOut(pane, body);

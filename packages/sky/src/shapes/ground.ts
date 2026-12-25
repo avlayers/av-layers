@@ -56,7 +56,7 @@ export const flag = (x: number, y: number, data: Data = {}): string =>
   path('flag', `M${f(x)} ${f(y)}v-16l10.5 3.3-10.5 4.2`, data);
 
 /** Height of the pole of a windsock, px. */
-export const POLE = 34;
+const POLE = 34;
 interface Sock {
   /** m/s */
   readonly speed: number;

@@ -1,12 +1,12 @@
 /** The open glide or route for the 3D view. */
 import { valueOf } from '@av/feed';
 import type { Pos, Spot } from '@av/pilot';
-import { bring, later } from '../core/later.ts';
+import { landingAt } from '../core/forecast.ts';
+import { lazy, loaded } from '../core/lazy.ts';
 import { S } from '../core/state.ts';
-import { landingAt } from '../core/world.ts';
 import type { FlightPoint } from './things/index.ts';
 
-const glideParts = later(async () => {
+const glideParts = lazy(async () => {
   const [{ glideGoal, glideNow }, { glideStart }, { reachPicture }] = await Promise.all([
     import('../glide/model.ts'),
     import('../glide/start.ts'),
@@ -14,7 +14,7 @@ const glideParts = later(async () => {
   ]);
   return { glideGoal, glideNow, glideStart, reachPicture };
 });
-const routeParts = later(async () => {
+const routeParts = lazy(async () => {
   const [{ landsAt, routeNow }, { meanHeight }] = await Promise.all([
     import('../route/flight.ts'),
     import('../route/way.ts')
@@ -23,8 +23,8 @@ const routeParts = later(async () => {
 });
 const nothing = (): void => {};
 /** Null without an open glide, and while its code is loading. */
-const glide = () => (S.pane === 'glide' ? bring(glideParts, nothing) : null);
-const route = () => (S.pane === 'route' ? bring(routeParts, nothing) : null);
+const glide = () => (S.pane === 'glide' ? loaded(glideParts, nothing) : null);
+const route = () => (S.pane === 'route' ? loaded(routeParts, nothing) : null);
 
 /** The path ends where it is this far below the ground of the picture, m. The two have different resolutions. */
 const GRAZES = 20;

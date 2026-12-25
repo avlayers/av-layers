@@ -1,5 +1,5 @@
 /** Commands of the guide. */
-import { calm } from '../core/motion.ts';
+import { isStill } from '../core/motion.ts';
 import { define, named } from '../core/run.ts';
 import { GUIDE_PAGES, S } from '../core/state.ts';
 
@@ -8,7 +8,7 @@ const DRAWN_MS = 40;
 function scrollToOpenCard(): void {
   setTimeout(() => {
     const card = document.querySelector('.guide-card[data-open]');
-    card?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+    card?.scrollIntoView({ block: 'nearest', behavior: isStill() ? 'auto' : 'smooth' });
   }, DRAWN_MS);
 }
 define({

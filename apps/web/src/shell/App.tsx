@@ -1,10 +1,10 @@
 /** The root component. It is drawn again after every change of the state. */
 import { Icon, Loading } from '@av/ui';
 import { render } from '../core/frames.ts';
-import { bring, later } from '../core/later.ts';
-import { calm } from '../core/motion.ts';
-import { isWaiting } from '../core/run.ts';
-import { BIG, isLow, isWide, paneWidth } from '../core/size.ts';
+import { lazy, loaded } from '../core/lazy.ts';
+import { isStill } from '../core/motion.ts';
+import { isLoadingCommand } from '../core/run.ts';
+import { BIG, isLandscape, isShort, isWide, paneWidth } from '../core/size.ts';
 import { isDark, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
@@ -12,10 +12,10 @@ import { Cover } from './Cover.tsx';
 import { Phone } from './Phone.tsx';
 
 /** The wide layout is loaded only on wide screens. */
-const wide = later(async () => (await import('./wide/Wide.tsx')).Wide);
+const wide = lazy(async () => (await import('./wide/Wide.tsx')).Wide);
 const RETRY_MS = 3000;
 function WideLayout() {
-  const Wide = bring(wide, () => {
+  const Wide = loaded(wide, () => {
     setTimeout(render, RETRY_MS);
   });
   return Wide && <Wide />;
@@ -52,10 +52,11 @@ export function App() {
       class="app"
       data-look={isDark() ? 'dark' : 'light'}
       data-wide={flag(isBig)}
-      data-low={flag(isLow())}
+      data-landscape={flag(isLandscape())}
+      data-short={flag(isShort())}
       data-words={flag(words)}
       data-hello={flag(hello && !pane && !full)}
-      data-still={flag(calm())}
+      data-still={flag(isStill())}
       /* sizes that drawings and stylesheets share */
       style={
         isBig
@@ -68,7 +69,7 @@ export function App() {
       {isBig ? <WideLayout /> : <Phone />}
       {full && isBig && <i class="page-veil" data-act="shut:all" />}
       {full && <Cover key={full} id={full} />}
-      {isWaiting() && <Loading label="Loading" />}
+      {isLoadingCommand() && <Loading label="Loading" />}
       {/* always present, so screen readers announce its changes */}
       <div role="status">{S.message && <Toast of={S.message} />}</div>
     </div>

@@ -1,9 +1,9 @@
 /** The layout on a phone: the map with its buttons, one pane, and the time bar. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
+import { feed } from '../core/feed.ts';
 import { paneWidth } from '../core/size.ts';
-import { S } from '../core/state.ts';
-import { feed, isHere } from '../core/world.ts';
+import { hasPosition, S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
@@ -34,7 +34,7 @@ const Tools = () => (
       <Fab act="board" icon="star" label="My launches" word="Mine" />
     </div>
     <div>
-      <Fab act="near" icon="near" label="My position" on={isHere()} word="Me" />
+      <Fab act="near" icon="near" label="My position" on={hasPosition()} word="Me" />
       <Fab act="glide" icon="slope" label="Glide range from here" word="Glide" />
       <Fab act="route" icon="route" label="Draw a route" word="Route" />
       <ReliefTools />

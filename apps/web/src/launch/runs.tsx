@@ -5,10 +5,13 @@ import { RULES } from '@av/sky';
 import { f } from '@av/sky/math';
 import { circle, path, words } from '@av/sky/svg';
 import { blankAt, Icon, Svg } from '@av/ui';
+import { assess } from '../core/assessment.ts';
 import { launchBars } from '../core/bars.ts';
+import { clockNow } from '../core/clock.ts';
+import { runAt } from '../core/forecast.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, noonOf } from '../core/time.ts';
-import { clockNow, look, runAt, U } from '../core/world.ts';
 import { chart, rowIcon } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { HourRow } from '../parts/HourRow.tsx';
@@ -31,7 +34,7 @@ function runsOf(spot: Spot, day: number): readonly Told[] {
     before,
     run,
     age: run && newest !== null ? Math.round((newest - run.cycle) / HOUR_MS) : null,
-    aloft: run ? (look(spot, S.t, { model: S.model, before }).facts?.aloft?.speed ?? null) : null
+    aloft: run ? (assess(spot, S.t, { model: S.model, before }).facts?.aloft?.speed ?? null) : null
   }));
 }
 
@@ -41,7 +44,6 @@ const LEAST_MOST = 11;
 /** The time axis covers at least this many hours. */
 const LEAST_AGE = 12;
 function windChart(w: number, told: readonly Told[]): string {
-  const format = U();
   const points = told.flatMap(({ age, aloft }) => (age === null || aloft === null ? [] : [{ age, aloft }]));
   const most = Math.max(LEAST_MOST, ...points.map(({ aloft }) => aloft)) * 1.15;
   const oldest = Math.max(LEAST_AGE, ...points.map(({ age }) => age));
@@ -52,12 +54,12 @@ function windChart(w: number, told: readonly Told[]): string {
     const at = x(age);
     return (
       circle('run-dot', at, y(aloft), age ? 4 : 6, { newest: !age }) +
-      words('value', at, y(aloft) - 10, format.wind(aloft), { size: 'md', anchor: 'middle' }) +
+      words('value', at, y(aloft) - 10, format().wind(aloft), { size: 'md', anchor: 'middle' }) +
       words('label', at, HIGH - 5, age ? `−${age}` : '0', { size: 'xs', anchor: 'middle' })
     );
   };
   const box = { x: GUTTER, y: 6, width: w - GUTTER - EDGE, height: HIGH - 12 };
-  const label = `Wind ${format.rise(RULES.aloft)} above launch in each run`;
+  const label = `Wind ${format().rise(RULES.aloft)} above launch in each run`;
   const draw = (): string =>
     rowIcon('wind', 0, HIGH - 6, label) +
     (points.length > 1 ? path('model-line', `M${line}`) : '') +
@@ -68,7 +70,7 @@ function windChart(w: number, told: readonly Told[]): string {
 
 function nameOf({ before, run, age }: Told): string {
   if (before) return run ? `The run from ${age} hours earlier` : 'An older run';
-  return `Newest run${run ? `, ${U().clock(clockNow().t(run.cycle))}` : ''}`;
+  return `Newest run${run ? `, ${format().clock(clockNow().t(run.cycle))}` : ''}`;
 }
 export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const day = dayOf(S.t);

@@ -4,7 +4,7 @@ import { landPicture } from '@av/map';
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, path, placed, rect } from '@av/sky/svg';
-import { feed } from '../core/world.ts';
+import { feed } from '../core/feed.ts';
 
 /** Width of a sample of the ground, px. */
 const CELL_PX = 2;

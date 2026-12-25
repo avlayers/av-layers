@@ -3,11 +3,11 @@ import { GLIDE_RANGES, WING_RANGES } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
+import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { U } from '../core/world.ts';
 
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 type DialId = (typeof DIAL_IDS)[number];
@@ -18,14 +18,14 @@ interface Dial {
   readonly turn: (steps: number) => void;
   readonly say: () => readonly [value: string, unit: string];
 }
-const plain = (metres: number): string => U().up(metres).replace(',', '');
+const plain = (metres: number): string => format().up(metres).replace(',', '');
 const refit = (change: Partial<typeof S.wing>): void => {
   S.wing = { ...S.wing, ...change };
 };
 /** Steps of the height at the start, m: larger ones higher up. */
-const smallStep = (): number => U().turns.height / 5;
+const smallStep = (): number => format().turns.height / 5;
 function stepAt(metres: number): number {
-  const { height } = U().turns;
+  const { height } = format().turns;
   if (metres < 100) return smallStep();
   return metres < 500 ? height : 2 * height;
 }
@@ -49,31 +49,31 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     icon: 'gauge',
     name: 'Airspeed',
     value: () => S.wing.speed,
-    turn: steps => refit({ speed: clamp(stepped(S.wing.speed, U().turns.wind, steps), ...WING_RANGES.speed) }),
-    say: () => [U().wind(S.wing.speed), U().units.wind]
+    turn: steps => refit({ speed: clamp(stepped(S.wing.speed, format().turns.wind, steps), ...WING_RANGES.speed) }),
+    say: () => [format().wind(S.wing.speed), format().units.wind]
   },
   sink: {
     icon: 'sink',
     name: 'Extra sink',
     value: () => S.wing.sink,
-    turn: steps => refit({ sink: clamp(stepped(S.wing.sink, U().turns.climb, steps), ...WING_RANGES.sink) }),
-    say: () => [S.wing.sink ? `+${U().climb(S.wing.sink)}` : '0', U().units.climb]
+    turn: steps => refit({ sink: clamp(stepped(S.wing.sink, format().turns.climb, steps), ...WING_RANGES.sink) }),
+    say: () => [S.wing.sink ? `+${format().climb(S.wing.sink)}` : '0', format().units.climb]
   },
   startHeight: {
     icon: 'top',
     name: 'Height above the ground at the start',
     value: () => S.glide.startHeight,
     turn: climbSteps,
-    say: () => [`+${plain(S.glide.startHeight)}`, U().units.height]
+    say: () => [`+${plain(S.glide.startHeight)}`, format().units.height]
   },
   goalHeight: {
     icon: 'flag',
     name: 'Least height at the goal',
     value: () => S.glide.goalHeight,
     turn(steps) {
-      S.glide.goalHeight = clamp(stepped(S.glide.goalHeight, U().turns.height, steps), ...GLIDE_RANGES.goal);
+      S.glide.goalHeight = clamp(stepped(S.glide.goalHeight, format().turns.height, steps), ...GLIDE_RANGES.goal);
     },
-    say: () => [`+${plain(S.glide.goalHeight)}`, U().units.height]
+    say: () => [`+${plain(S.glide.goalHeight)}`, format().units.height]
   }
 };
 

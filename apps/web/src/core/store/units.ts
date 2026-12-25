@@ -1,16 +1,16 @@
 /**
- * The units. The old app knows two systems, with a climb and a wind of their own; the new one keeps what goes beyond that beside it. While
- * nobody picks a unit nothing is written, and both apps go by the language of the phone.
+ * The units. v1 stores a system, and separate units of climb and wind. v2 also stores all of its units in an entry of its own. Nothing is
+ * stored until the pilot selects a unit; until then both versions use the language of the device.
  */
 import { IMPERIAL, METRIC, type Units } from '@av/pilot';
 import { S } from '../state.ts';
-import { each, oneOf } from './fits.ts';
-import { fieldsIn, type Entry } from './shelf.ts';
+import { each, oneOf } from './readers.ts';
+import { fieldsIn, type Entry } from './storage.ts';
 
-/** Where a phone that speaks American English is at home; anywhere else it only speaks it. */
+/** American English is the default in many countries, so imperial units also need a time zone of the United States. */
 const US_ZONE =
   /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Boise|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Indiana|Kentucky|Louisville|Menominee|North_Dakota)|Pacific\/Honolulu|US\/)/;
-export const unitsAtHome = (language: string, zone: string): Units =>
+export const defaultUnits = (language: string, zone: string): Units =>
   /-US\b/.test(language) && US_ZONE.test(zone) ? IMPERIAL : METRIC;
 
 const reader = each<Units>({
@@ -21,48 +21,47 @@ const reader = each<Units>({
   temp: oneOf(['°C', '°F'])
 });
 
-/** What the old app keeps, under its own names. null: nobody picked it, or the old app has no word for it. */
-const OLD = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
-type OldName = keyof typeof OLD;
-type OldTexts = Record<OldName, string | null>;
-const oldTexts = ({ height, climb, wind }: Units): OldTexts => ({
+/** The entries of v1. Null is a unit that is not selected or that v1 does not have. */
+const V1 = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
+type V1Name = keyof typeof V1;
+type V1Texts = Record<V1Name, string | null>;
+const v1Texts = ({ height, climb, wind }: Units): V1Texts => ({
   system: height === 'ft' ? 'imperial' : 'metric',
   climb: climb === 'kt' ? null : climb,
   wind: wind === 'km/h' || wind === 'mph' ? wind : null
 });
-const read: OldTexts = { system: null, climb: null, wind: null };
-let home: Units = METRIC;
-function unitsOfOld(): Units {
-  const system = { imperial: IMPERIAL, metric: METRIC }[read.system ?? ''] ?? home;
-  const { climb, wind } = reader(read, system);
+const stored: V1Texts = { system: null, climb: null, wind: null };
+let defaults: Units = METRIC;
+function v1Units(): Units {
+  const system = { imperial: IMPERIAL, metric: METRIC }[stored.system ?? ''] ?? defaults;
+  const { climb, wind } = reader(stored, system);
   return { ...system, climb, wind };
 }
-const oldEntry = (name: OldName): Entry => ({
-  key: OLD[name],
+const v1Entry = (name: V1Name): Entry => ({
+  key: V1[name],
   isShared: true,
-  write: () => oldTexts(S.units)[name],
+  write: () => v1Texts(S.units)[name],
   read(text) {
-    read[name] = text;
-    S.units = unitsOfOld();
+    stored[name] = text;
+    S.units = v1Units();
   }
 });
-/** Holds until somebody picks something else in the old app. */
-const ownEntry: Entry = {
+/** The units of v2. They are ignored if another unit was selected in v1 since. */
+const v2Entry: Entry = {
   key: 'wm.units.v1',
   isShared: true,
   write: () => JSON.stringify(S.units),
   read(text) {
     if (text === null) return;
     const units = reader(fieldsIn(text), S.units);
-    const texts = oldTexts(units);
-    const names = Object.keys(OLD) as OldName[];
-    if (names.every(name => read[name] === null || read[name] === texts[name])) S.units = units;
+    const texts = v1Texts(units);
+    const names = Object.keys(V1) as V1Name[];
+    if (names.every(name => stored[name] === null || stored[name] === texts[name])) S.units = units;
   }
 };
-/** The own one last: it is held against the others. */
-export const UNIT_ENTRIES: readonly Entry[] = [oldEntry('system'), oldEntry('climb'), oldEntry('wind'), ownEntry];
-/** The units of a phone on which nobody picked any. */
-export function startAtHome(units: Units): void {
-  home = units;
+/** The entry of v2 is last, because it is compared with those of v1. */
+export const UNIT_ENTRIES: readonly Entry[] = [v1Entry('system'), v1Entry('climb'), v1Entry('wind'), v2Entry];
+export function useDefaultUnits(units: Units): void {
+  defaults = units;
   S.units = units;
 }

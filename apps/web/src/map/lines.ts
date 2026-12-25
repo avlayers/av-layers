@@ -4,8 +4,9 @@ import { edges, strokeOn, writeOn, type Room, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
+import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { feed, viewBox } from '../core/world.ts';
+import { viewBox } from '../core/view.ts';
 import { linesReading } from './fields.ts';
 
 type Screen = readonly [x: number, y: number];

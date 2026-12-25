@@ -2,9 +2,9 @@
 export { cirrus, cloud, flock, layer, lens } from './cloud.ts';
 export { BOLT, bolt, stormCeiling, tower } from './tower.ts';
 export { fall, flake } from './fall.ts';
-export { flag, fog, ground, launchDot, POLE, smoke, windsock } from './ground.ts';
+export { flag, fog, ground, launchDot, smoke, windsock } from './ground.ts';
 export { arrow, barb, barbPath, windMark } from './wind.ts';
 export { airspace, climbArrows, inversion, sinking, updraft, waves } from './air.ts';
 export { plate, plateWidth, ROOM, type PlateLook } from './plate.ts';
 export { widthOf } from '../svg.ts';
-export { heightOn, polyline, smooth, strip, through, type Pt } from './line.ts';
+export { heightOn, polyline, smooth, through, type Pt } from './line.ts';

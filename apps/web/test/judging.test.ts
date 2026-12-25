@@ -4,10 +4,11 @@ import { expect, it } from 'vitest';
 import { blank, mapReading, valueOf } from '@av/feed';
 import { bareSpot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
-import { hoursOf, launchBars, speaker } from '../src/core/bars.ts';
+import { airCallAt, assess } from '../src/core/assessment.ts';
+import { dayBars, launchBars, representative } from '../src/core/bars.ts';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { FIRST_HOUR, HOURS } from '../src/core/time.ts';
-import { airCallAt, connect, look } from '../src/core/world.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { faults } from './faults.ts';
@@ -23,20 +24,20 @@ const names = (): (string | null)[] =>
 
 it('lets the launch in the middle speak while no server knows them all, and says which', async () => {
   await phone.walk([]);
-  expect([speaker(), names()]).toEqual([null, []]);
+  expect([representative(), names()]).toEqual([null, []]);
   connect(sampleFeed({ gaps: true }));
   await phone.walk([]);
   const { x, y } = S.map;
   const { spot } = leastBy(launchesInView(), one => Math.hypot(one.spot.at[0] - x, one.spot.at[1] - y))!;
-  expect([speaker()?.id, names()]).toEqual([spot.id, [spot.name]]);
-  expect(hoursOf('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
+  expect([representative()?.id, names()]).toEqual([spot.id, [spot.name]]);
+  expect(dayBars('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
   connect(feed);
 });
 it('judges a glide with nowhere to land by its launch, or by the air it starts in', async () => {
   connect(sampleFeed({ gaps: true }));
   await phone.walk(['open:elfer', 'glide']);
   const bars = launchBars(S.site!, 0);
-  expect(hoursOf('main', 0)).toEqual({ state: 'ready', value: bars });
+  expect(dayBars('main', 0)).toEqual({ state: 'ready', value: bars });
   expect(new Set(bars.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
   for (const [i, { verdict }] of bars.entries()) {
     S.t = FIRST_HOUR + i;
@@ -50,7 +51,7 @@ it('judges a glide with nowhere to land by its launch, or by the air it starts i
   const air = HOURS.map(hour => airCallAt(at, alt, hour).verdict);
   expect(spot).toBeNull();
   expect(tone()).toBe(airCallAt(at, alt, S.t).verdict);
-  expect(valueOf(hoursOf('main', 0))!.map(({ verdict }) => verdict)).toEqual(air);
+  expect(valueOf(dayBars('main', 0))!.map(({ verdict }) => verdict)).toEqual(air);
   connect(feed);
 });
 it('starts a glide from the bare map as high as one leaves the launch in its middle', async () => {
@@ -82,10 +83,10 @@ it('judges nothing that stands on unknown ground', async () => {
   S.saved = [bareSpot({ ...elfer, kind: 'launch' })];
   await phone.go('board');
   expect(root.querySelectorAll('.mark-pin').length).toBeGreaterThan(3);
-  expect(launchesInView().every(({ look: { call } }) => call.verdict === 'unknown')).toBe(true);
-  expect(look(S.saved[0]!, NOON).call.verdict).toBe('unknown');
+  expect(launchesInView().every(({ assessment: { call } }) => call.verdict === 'unknown')).toBe(true);
+  expect(assess(S.saved[0]!, NOON).call.verdict).toBe('unknown');
   await phone.go(`open:${elfer.id}`);
-  expect([S.site, S.want?.name]).toEqual([null, elfer.name]);
+  expect([S.site, S.requested?.name]).toEqual([null, elfer.name]);
   expect(root.querySelector('.nothing [data-act=retry]')).not.toBeNull();
   expect(faults(root)).toEqual([]);
   connect(feed);

@@ -2,7 +2,7 @@
  * Keeps an open app on the current version. After a deploy an open tab may request files that no longer exist; it then reloads once. The service
  * worker (docs/decisions/0006-service-worker.md) serves the app offline and is replaced while the app is hidden.
  */
-import { isOnWifi, isSparse } from '../core/net.ts';
+import { isOnWifi, isSavingData } from '../core/net.ts';
 
 const RELOADED = 'wm.reloaded';
 /** Least time between two reloads, so an outdated cache cannot cause a loop, ms. */
@@ -49,7 +49,7 @@ function keepsPacks(): boolean {
 }
 /** The first copy of the app is over 1 MB, so it is stored only for an installed app, on a device that stores forecasts, or on Wi-Fi. */
 const mayDownload = (): boolean =>
-  keepsPacks() || !matchMedia('(display-mode: browser)').matches || (isOnWifi() && !isSparse());
+  keepsPacks() || !matchMedia('(display-mode: browser)').matches || (isOnWifi() && !isSavingData());
 /** The site can turn all workers off. */
 async function isTurnedOff(): Promise<boolean> {
   try {

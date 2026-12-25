@@ -3,14 +3,16 @@ import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import { REASONS, type Pos, type Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
+import { zonesOver } from '../core/airspace.ts';
+import { assessNow } from '../core/assessment.ts';
+import { canSaveAreas } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { keepsAreas, lookNow, zonesOver } from '../core/world.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { isSaved } from '../places/known.ts';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
   const saved = isSaved(spot);
-  const label = keepsAreas() ? 'Saved for offline use' : 'Saved';
+  const label = canSaveAreas() ? 'Saved for offline use' : 'Saved';
   return <IconButton act="save" icon="star" label={saved ? label : 'Save'} pressed={saved} filled={saved} />;
 }
 export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide from here" />;
@@ -18,7 +20,7 @@ export const ShareButton = () => <IconButton act="show:share" icon="share" label
 
 /** The field for the name of a saved place. */
 function Naming({ spot }: { readonly spot: Spot }) {
-  const { call } = lookNow(spot);
+  const { call } = assessNow(spot);
   const field = (
     <input
       data-type="name"
@@ -55,7 +57,7 @@ interface LaunchHeadProps {
 export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
   const { name } = spot;
-  const { call, facts } = lookNow(spot);
+  const { call, facts } = assessNow(spot);
   const { verdict, reason } = call;
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (

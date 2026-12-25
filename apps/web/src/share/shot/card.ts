@@ -4,8 +4,10 @@ import type { Verdict } from '@av/pilot';
 import { clipShape, drawing, group, placed, rect, words } from '@av/sky/svg';
 import { typeScale, type TypeSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
+import { clockNow, dayLabel } from '../../core/clock.ts';
+import { feed } from '../../core/feed.ts';
+import { format } from '../../core/format.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
-import { clockNow, dayLabel, feed, U } from '../../core/world.ts';
 
 export const SHOT_W = 362;
 /** Free space at both sides, px. */
@@ -93,5 +95,5 @@ export function card(content: string, h: number, text: string): Shot {
 /** `Sat 27, 13:00` */
 export function stamp(t: number): string {
   const { short, number } = dayLabel(dayOf(t));
-  return `${short} ${number}, ${U().clock(hourOf(t))}`;
+  return `${short} ${number}, ${format().clock(hourOf(t))}`;
 }

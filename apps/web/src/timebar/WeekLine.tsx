@@ -4,13 +4,14 @@ import { clamp, f } from '@av/sky/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, type Bars } from '../core/bar.ts';
-import { hoursOf } from '../core/bars.ts';
-import { endScrub, firstOnBar, hoursOn, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
+import { dayBars } from '../core/bars.ts';
+import { dayLabel, nowT } from '../core/clock.ts';
+import { endScrub, firstBarDay, moveHours, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
-import { turned, type Turn } from '../core/turned.ts';
-import { dayLabel, nowT, U } from '../core/world.ts';
+import { trendOf, type Trend } from '../core/trend.ts';
 import { flats, groundOf, hillAt, hills, signs, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
@@ -37,14 +38,14 @@ const measuresOf = (w: number) => {
 interface DayView {
   readonly bars: Bars;
   readonly isBlank: boolean;
-  readonly turn: Turn;
+  readonly turn: Trend;
 }
 const gapArt = (x: number): string =>
   rect('day-gap', { x: x - GAP, width: GAP, height: HIGH }) + circle('day-gap-dot', x - GAP / 2, TOP - 9, 2.6);
 /** An arrow after the name of a day that got better or worse. */
-const turnArt = (x: number, turn: Turn): string =>
+const turnArt = (x: number, turn: Trend): string =>
   placed({ x, y: TOP - 12 }, path('day-turn', turn > 0 ? 'M-4.5 3.5h9L0 -3.5z' : 'M-4.5 -3.5h9L0 3.5z'));
-function nameArt(x: number, day: number, isOpen: boolean, turn: Turn): string {
+function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
   const { short, number, isWeekend } = dayLabel(day);
   const text = `${short} ${number}`;
   const name = words('day-name', x + 2, TOP - 7, text, { size: 'sm', open: isOpen, weekend: isWeekend });
@@ -96,8 +97,8 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
 function useDays(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const drawn = useRef<{ readonly from: readonly unknown[]; readonly art: string } | null>(null);
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
-    const answer = hoursOf('main', first + i);
-    return { bars: barsOf(answer), isBlank: answer.state === 'blank', turn: turned('main', first + i) };
+    const answer = dayBars('main', first + i);
+    return { bars: barsOf(answer), isBlank: answer.state === 'blank', turn: trendOf('main', first + i) };
   });
   const minutes = Math.floor(nowT() * 12);
   const from = [w, first, open, minutes, S.units, ...days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn])];
@@ -109,7 +110,7 @@ export function WeekLine() {
   useBeat();
   const [ref, w] = useWidth<HTMLDivElement>(1180);
   const open = dayOf(S.t);
-  const first = firstOnBar();
+  const first = firstBarDay();
   const { days, art } = useDays(w, first, open);
   const { hour, left } = measuresOf(w);
   const t = shownT();
@@ -130,7 +131,7 @@ export function WeekLine() {
         tabIndex={0}
         aria-label="Day and hour"
         aria-valuenow={Math.round(hourOf(S.t))}
-        aria-valuetext={`${long} ${number}, ${U().clock(hourOf(S.t))}`}
+        aria-valuetext={`${long} ${number}, ${format().clock(hourOf(S.t))}`}
       >
         <Svg
           of={drawing('strip', { width: w, height: HIGH }, art + placed({ x: left(page) + place * hour }, marker))}
@@ -145,7 +146,7 @@ function scrub({ x: share, arg }: Touch): void {
   const { day, hour, left } = measuresOf(w);
   const x = share * w;
   const page = clamp(Math.floor((x + GAP / 2) / (day + GAP)), 0, DAYS - 1);
-  scrubTo(firstOnBar() + page, (x - left(page)) / hour + FIRST_HOUR - 0.5);
+  scrubTo(firstBarDay() + page, (x - left(page)) / hour + FIRST_HOUR - 0.5);
 }
 slider('weekline', {
   start(touch) {
@@ -154,5 +155,5 @@ slider('weekline', {
   },
   move: scrub,
   end: endScrub,
-  step: hoursOn
+  step: moveHours
 });

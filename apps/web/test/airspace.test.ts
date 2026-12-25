@@ -3,9 +3,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, ready, unserved, type Airspace, type Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
-import { hoursOf } from '../src/core/bars.ts';
+import { airspaceAt } from '../src/core/airspace.ts';
+import { assess } from '../src/core/assessment.ts';
+import { dayBars } from '../src/core/bars.ts';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect, look, shutAt } from '../src/core/world.ts';
 import { changed, NOON, openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -59,9 +61,9 @@ describe('while nobody knows the airspace', () => {
   });
   it('a zone that is here forbids, whatever else is still missing', () => {
     airspaceIs(() => ready([zone({ kind: 'nogo' })], blank('failed')));
-    expect(look(elfer, NOON).call.verdict).toBe('no');
+    expect(assess(elfer, NOON).call.verdict).toBe('no');
     airspaceIs(() => ready([], blank('failed')));
-    expect([shutAt(elfer), look(elfer, NOON).call.soft]).toEqual([undefined, true]);
+    expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([undefined, true]);
   });
   it('the checks have an empty box for it, and the cut waits', async () => {
     const box = (): Element | null => root.querySelector('[data-section=why] [id^=air-blank]');
@@ -71,7 +73,7 @@ describe('while nobody knows the airspace', () => {
     expect(await phone.walk(['open:elfer', 'page:why'])).toEqual([]);
     expect(box()).not.toBeNull();
     await phone.walk(['open:elfer', 'zone:']);
-    expect(hoursOf('main', 0).state).toBe('blank');
+    expect(dayBars('main', 0).state).toBe('blank');
     expect(root.querySelector('.nothing')).not.toBeNull();
   });
 });
@@ -80,7 +82,7 @@ describe('limits', () => {
   it('count from the ground under them where they are published that way', () => {
     const shut = (own: Partial<Airspace>): string | undefined => {
       airspaceIs(() => ready([zone(own)]));
-      return shutAt(elfer)?.name;
+      return airspaceAt(elfer)?.name;
     };
     expect(shut({})).toBe('Stubai');
     expect(shut({ floor: fromGround(300) })).toBeUndefined();
@@ -90,7 +92,7 @@ describe('limits', () => {
   });
   it('end at a hole', () => {
     airspaceIs(() => ready([zone({ rings: [squareOver(elfer.at, 60), squareOver(elfer.at, 20)] })]));
-    expect([shutAt(elfer), look(elfer, NOON).call.soft]).toEqual([null, false]);
+    expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([null, false]);
   });
   it('go up and down with the ground in the cut, and are level where they count from the sea', async () => {
     const corners = async (ceiling: Airspace['ceiling']): Promise<number> => {

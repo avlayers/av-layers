@@ -1,9 +1,9 @@
 /** Installing the app: a button if the browser offers it, else the steps in its menu. */
 import type { ComponentChildren } from 'preact';
 import { Button, Icon } from '@av/ui';
+import { canSaveAreas } from '../../core/feed.ts';
 import { canInstall, install } from '../../core/install.ts';
 import { define } from '../../core/run.ts';
-import { keepsAreas } from '../../core/world.ts';
 import { PageHead } from '../../parts/Head.tsx';
 
 /** A button of the browser, as an illustration. */
@@ -53,7 +53,7 @@ export function Install() {
       <PageHead title="" />
       <div class="install" data-scroll>
         <img src="/icons/icon-192.png" width="104" height="104" alt="" />
-        <b>{keepsAreas() ? 'Works offline' : 'Opens in its own window'}</b>
+        <b>{canSaveAreas() ? 'Works offline' : 'Opens in its own window'}</b>
         <p>
           <Steps />
         </p>

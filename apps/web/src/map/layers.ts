@@ -2,8 +2,9 @@
 import type { Spot } from '@av/pilot';
 import { rises } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
+import type { Assessment } from '../core/assessment.ts';
+import { format, heightText } from '../core/format.ts';
 import { S, type LayerId } from '../core/state.ts';
-import { heightText, U, type Look } from '../core/world.ts';
 
 interface LayerInfo {
   /** For the picker, and in full for a long press and screen readers. */
@@ -17,7 +18,7 @@ interface LayerInfo {
   readonly step: (v: number) => string;
   readonly say?: (v: number) => string;
   /** The value at a launch from its own forecast. Without this it is read from the map. */
-  readonly at?: (look: Look, spot: Spot) => string | null;
+  readonly at?: (assessment: Assessment, spot: Spot) => string | null;
   /** Also tag the lowest places in view. */
   readonly lows: boolean;
   /** From the served value to the one of the colour scale. */
@@ -37,17 +38,17 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     name: 'Climb rate',
     lows: false,
     scale: () => scales.climb,
-    unit: () => U().units.climb,
-    step: v => U().climb(v),
-    at: ({ facts }) => known(facts?.climb, v => U().climb(v))
+    unit: () => format().units.climb,
+    step: v => format().climb(v),
+    at: ({ facts }) => known(facts?.climb, v => format().climb(v))
   },
   top: {
     short: 'Top',
     name: 'Top of lift',
     lows: true,
     scale: () => scales.top,
-    unit: () => U().units.height,
-    step: v => U().height(v),
+    unit: () => format().units.height,
+    step: v => format().height(v),
     at: ({ facts }, spot) => facts && known(facts.top, v => (rises(facts.climb) ? heightText(v, spot) : '–'))
   },
   base: {
@@ -55,11 +56,12 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     name: 'Cloud base',
     lows: true,
     scale: () => scales.base,
-    unit: () => U().units.height,
-    step: v => U().height(v),
+    unit: () => format().units.height,
+    step: v => format().height(v),
     at: ({ facts }, spot) => {
       if (!facts) return null;
-      return facts.ceiling === null ? (facts.isCeilingKnown ? '–' : '?') : heightText(facts.ceiling, spot);
+      if (facts.ceiling !== null) return heightText(facts.ceiling, spot);
+      return facts.isCeilingKnown ? '–' : '?';
     }
   },
   stars: {
@@ -76,8 +78,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     name: 'Ridge lift',
     lows: false,
     scale: () => scales.ridge,
-    unit: () => U().units.climb,
-    step: v => U().climb(v)
+    unit: () => format().units.climb,
+    step: v => format().climb(v)
   },
   vertical: {
     short: 'Up, down',
@@ -85,26 +87,26 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     lows: true,
     scale: () => scales.climb,
     below: scales.sink,
-    unit: () => U().units.climb,
-    step: v => U().climb(v)
+    unit: () => format().units.climb,
+    step: v => format().climb(v)
   },
   speed: {
     short: 'Speed',
     name: 'Wind speed at a height',
     lows: true,
     scale: () => limited(scales.wind, S.limits.wind),
-    unit: () => U().units.wind,
-    step: v => U().wind(v),
-    at: ({ facts }) => known(facts?.wind, v => U().wind(v.speed))
+    unit: () => format().units.wind,
+    step: v => format().wind(v),
+    at: ({ facts }) => known(facts?.wind, v => format().wind(v.speed))
   },
   gust: {
     short: 'Gusts',
     name: 'Gusts near the ground',
     lows: true,
     scale: () => limited(scales.gust, S.limits.gust),
-    unit: () => U().units.wind,
-    step: v => U().wind(v),
-    at: ({ facts }) => known(facts?.gust, v => U().wind(v))
+    unit: () => format().units.wind,
+    step: v => format().wind(v),
+    at: ({ facts }) => known(facts?.gust, v => format().wind(v))
   },
   cape: {
     short: 'Storm',
@@ -149,9 +151,9 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     lows: false,
     tone: v => CLEAR - v,
     scale: () => scales.haze,
-    unit: () => U().units.distance,
-    step: v => `<${U().sight(CLEAR - v)}`,
-    say: v => U().sight(v)
+    unit: () => format().units.distance,
+    step: v => `<${format().sight(CLEAR - v)}`,
+    say: v => format().sight(v)
   }
 };
 /** Order in the picker. */

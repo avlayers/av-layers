@@ -1,6 +1,7 @@
 /** The models behind the numbers, and their accuracy. */
 import { valueOf } from '@av/feed';
-import { feed, middle } from '../../core/world.ts';
+import { feed } from '../../core/feed.ts';
+import { middle } from '../../core/state.ts';
 import { Line, Sign } from '../parts.tsx';
 import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 

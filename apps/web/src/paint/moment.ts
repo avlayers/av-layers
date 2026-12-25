@@ -2,7 +2,7 @@
 import { facts, windOver, type Blow, type Spot } from '@av/pilot';
 import { RULES, type Storm } from '@av/sky';
 import { mix, polar, vector } from '@av/sky/math';
-import { hourAt } from '../core/world.ts';
+import { hourAt } from '../core/forecast.ts';
 
 export interface Moment {
   readonly wind: Blow | null;

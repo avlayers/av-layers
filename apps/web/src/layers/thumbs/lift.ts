@@ -3,7 +3,7 @@ import { rises } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { path, placed } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
-import { heightText, U } from '../../core/world.ts';
+import { format, heightText } from '../../core/format.ts';
 import { wing } from '../../paint/wing.ts';
 import { HILL, line, NONE, type Draw } from './pieces.ts';
 
@@ -16,7 +16,7 @@ export const climbThumb: Draw = ({ facts }) => {
     const d = `M20 ${f(30 - i * 6.8)}l10 -7.5 10 7.5`;
     return i < count ? line('climb', d, { lift: liftStep(climb! + 0.8) }) : path('thumb-line', d, { line: 'missing' });
   });
-  const value = rises(climb) ? U().climb(climb) : '0';
+  const value = rises(climb) ? format().climb(climb) : '0';
   return { art: HILL + arrows.join(''), value: climb === null ? '' : value };
 };
 /** The height of the lift, with a wing on top. */

@@ -2,7 +2,7 @@
 import { isLifting, type Blow } from '@av/pilot';
 import { placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
-import { heightText, U } from '../../core/world.ts';
+import { format, heightText } from '../../core/format.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { windChip } from '../windchip.ts';
 import { wing } from '../wing.ts';
@@ -41,7 +41,7 @@ function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
   return (
     placed({ x, y: at - 5 }, wing(1.25)) +
     words('number', x - side * 17, at - 1, heightText(top, spot), { ...anchor, size: 'base', lift: liftStep(climb) }) +
-    words('number', x - side * 17, at + 14, U().climb(climb), { ...anchor, size: 'sm' }) +
+    words('number', x - side * 17, at + 14, format().climb(climb), { ...anchor, size: 'sm' }) +
     (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(base, spot), { ...anchor, size: 'sm' }) : '')
   );
 }

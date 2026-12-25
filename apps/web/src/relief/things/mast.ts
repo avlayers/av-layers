@@ -4,7 +4,7 @@ import { windVerdict, type Blow, type Spot } from '@av/pilot';
 import { rises } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
-import { limitsNow } from '../../core/world.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
 import { CALM, HALO, shade, windShade, type HeightMark, type Things } from './shared.ts';

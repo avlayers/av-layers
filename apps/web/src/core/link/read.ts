@@ -18,7 +18,7 @@ import {
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
-import { layerCalled, OVERLAY_NAMES, pageCalled, themeCalled, windStyleCalled } from './names.ts';
+import { layerFrom, OVERLAY_NAMES, pageFrom, themeFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
 /** Zoom for a link that has a position but no zoom. */
@@ -133,14 +133,14 @@ function glideIn(query: URLSearchParams): LinkedGlide | null {
 function layerIn(query: URLSearchParams): LayerId | null {
   if (query.get('field') === '0') return 'call';
   if (query.get('ridge') === '1') return 'ridge';
-  return layerCalled(query.get('layer'));
+  return layerFrom(query.get('layer') ?? '');
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
   const overlays = OVERLAYS.flatMap(id => {
     const flag = query.get(OVERLAY_NAMES[id]);
     return flag === '0' || flag === '1' ? [[id, flag === '1']] : [];
   });
-  return { ...Object.fromEntries(overlays), ...windStyleCalled(query.get('wstyle')) };
+  return { ...Object.fromEntries(overlays), ...windStyleFrom(query.get('wstyle')) };
 }
 function heightIn(query: URLSearchParams): WindHeight | null {
   const text = query.get('wheight');
@@ -171,13 +171,13 @@ export function readLink(search: string): Linked {
     at: momentOf(query.get('t')),
     site: placeOf(query.get('site')),
     name: (query.get('name') ?? '').slice(0, LONGEST),
-    page: pageCalled(query.get('page'), query.get('view')),
+    page: pageFrom(query.get('page'), query.get('view')),
     tall: query.get('full') === '1',
     model: modelIn(query),
     route,
     glide: route ? null : glideIn(query),
     layer: layerIn(query),
-    theme: query.get('sat') ? 'sat' : themeCalled(query.get('theme')),
+    theme: query.get('sat') ? 'sat' : themeFrom(query.get('theme')),
     map: mapIn(query),
     height: heightIn(query),
     limits: limitsIn(query),

@@ -3,14 +3,15 @@ import type { Landing } from '@av/feed';
 import { checkOf, type CheckId } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { rect } from '@av/sky/svg';
+import { landingWind } from '../../core/forecast.ts';
+import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { HOURS } from '../../core/time.ts';
-import { landingWind, U } from '../../core/world.ts';
 import { barsRow } from './bars.ts';
 import { dot, PASSED, UNKNOWN, verdictAt, type Day, type Row } from './row.ts';
 
 const LIMIT = 'Dotted: your limit';
-const speed = (metres: number | null | undefined): string => (metres == null ? '?' : U().wind(metres));
+const speed = (metres: number | null | undefined): string => (metres == null ? '?' : format().wind(metres));
 export const launchWind = (day: Day): Row =>
   barsRow(day, {
     high: 46,
@@ -52,7 +53,7 @@ export const valleyWind = (day: Day, { name }: Landing): Row =>
 const ABOVE: readonly CheckId[] = ['aloft', 'lee'];
 /** Filled where the wind above launch is too strong or comes over the ridge from behind, dashed where it is not known. */
 export function windAbove(day: Day): Row {
-  const { spot, looks, here, hours } = day;
+  const { spot, assessments, here, hours } = day;
   const high = 22;
   const box = (i: number, y: number): string => {
     const x = hours.at(HOURS[i]!);
@@ -60,7 +61,7 @@ export function windAbove(day: Day): Row {
     const verdict = verdictAt(day, i, ABOVE);
     const full = { x: left, y: y + 1, width: hours.wide - 2, height: high - 2, round: 4 };
     if (verdict) return rect('hour-box', full, { verdict });
-    if (checkOf(looks[i]!.call, ABOVE) !== 'unknown') return dot(x, y);
+    if (checkOf(assessments[i]!.call, ABOVE) !== 'unknown') return dot(x, y);
     return rect('hour-box unknown', { x: left + 1.5, y: y + 3, width: hours.wide - 5, height: high - 6, round: 4 });
   };
   const above = here.facts?.above ?? null;
@@ -72,6 +73,6 @@ export function windAbove(day: Day): Row {
       : { icon: 'lee', name: 'Wind above, or over the ridge from behind' }),
     ids: ABOVE,
     value: checkOf(here.call, ABOVE) === 'ok' ? PASSED : known,
-    draw: y => looks.map((_, i) => box(i, y)).join('')
+    draw: y => assessments.map((_, i) => box(i, y)).join('')
   };
 }

@@ -3,8 +3,8 @@
 import { expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { shownT } from '../src/core/clockwork.ts';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { finger } from './hand.ts';
 import { changed, eventually, openPhone, quietly } from './phone.ts';
@@ -37,7 +37,7 @@ it('lets the hours go by along a route, and leaves its start where it was set', 
   expect(S.t).toBe(t);
   finger(relief()!).down(195, 300).up();
   await new Promise(done => setTimeout(done, 320));
-  expect([shownT(), S.t, S.pane, S.want]).toEqual([t, t, 'route', null]);
+  expect([shownT(), S.t, S.pane, S.requested]).toEqual([t, t, 'route', null]);
   await phone.go('ride');
   await eventually(() => {
     expect(shownT()).toBeGreaterThan(t);

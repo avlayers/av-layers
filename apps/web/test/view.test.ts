@@ -2,8 +2,8 @@
 /** What the map keeps in view while a pane is open, and until when. */
 import { afterEach, expect, it } from 'vitest';
 import { LOADING } from '@av/feed';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { connect } from '../src/core/world.ts';
 import { inSight } from '../src/map/camera.ts';
 import { barHeight } from '../src/parts/pane/index.ts';
 import { changed, openPhone, quietly } from './phone.ts';

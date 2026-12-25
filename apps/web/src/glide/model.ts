@@ -22,8 +22,11 @@ import {
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { leastBy, vector } from '@av/sky/math';
+import { knownZones, type KnownZones } from '../core/airspace.ts';
+import { airCallAt, assess } from '../core/assessment.ts';
+import { dataVersion, feed } from '../core/feed.ts';
+import { hourAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { airCallAt, feed, feedVersion, hourAt, knownZones, look, type KnownZones } from '../core/world.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
 /* ---- wind ---- */
@@ -75,7 +78,7 @@ export function reachNow(): GlideMap | null {
   const { goalHeight } = S.glide;
   const rough = isRough();
   const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, goalHeight, rough];
-  const key = [...way, ratio, speed.toFixed(2), sink, S.model, feedVersion()].join();
+  const key = [...way, ratio, speed.toFixed(2), sink, S.model, dataVersion()].join();
   const held = maps.get(key);
   if (held) return held;
   const relief = valueOf(reliefAround(at));
@@ -120,7 +123,7 @@ export function glideGoal(): Pos | null {
 /* ---- verdict ---- */
 /** The verdict of the launch or, for a start in the air, of the air there. */
 export const startCall = ({ at, alt, spot }: Start, t: number): Settled =>
-  spot ? look(spot, t).call : airCallAt(at, alt, t);
+  spot ? assess(spot, t).call : airCallAt(at, alt, t);
 const zonesAround = ({ at, side, cell }: GlideMap) => knownZones(feed().airspace(squareAround(at, side * cell)));
 interface Judged {
   /** Airspace on the path. */

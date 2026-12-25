@@ -3,14 +3,14 @@ import type { Airspace } from '@av/feed';
 import { binds, isUnder, roomOver, type Pos } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
 import { path, widthOf, words } from '@av/sky/svg';
-import { U } from '../core/world.ts';
+import { format } from '../core/format.ts';
 
 /** Class and heights of a zone: `D 0–2,900` from the ground up, `D 2,900` for its floor. */
 export const zoneWords = (
   { cls }: Pick<Airspace, 'cls'>,
   [low, high]: ReturnType<typeof roomOver>,
   isOnGround: boolean,
-  height = U().height
+  height = format().height
 ): string => (cls ? `${cls} ` : '') + (isOnGround ? `0–${height(high)}` : height(low));
 
 /** A place on a line: metres from its start, and the ground there, m above the sea. */
@@ -37,7 +37,7 @@ export function piecesIn(zone: Airspace, line: readonly Along[]): readonly Piece
 }
 export const middleOf = (piece: Piece): Along => piece[piece.length >> 1]!;
 
-export interface Paper {
+interface Paper {
   x(metres: number): number;
   y(z: number): number;
   readonly h: number;
@@ -75,7 +75,7 @@ export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band
 const LEAST = 3;
 const TEXT_HIGH = 17;
 /** The name of a zone above the middle of a piece, and its width, px. */
-export function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
+function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
   const { ground } = middleOf(piece);
   const room = roomOver(zone, ground);
   const text = zoneWords(zone, room, room[0] <= ground).replaceAll(',', '');

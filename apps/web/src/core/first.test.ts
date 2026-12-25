@@ -1,9 +1,9 @@
+import { beforeEach, expect, it } from 'vitest';
 import { clockAt, type Feed } from '@av/feed';
 import { latLon } from '@av/pilot';
-import { beforeEach, expect, it } from 'vitest';
+import { connect } from './feed.ts';
 import { firstHour, firstPlace } from './first.ts';
-import { reset, S } from './state.ts';
-import { connect, middle } from './world.ts';
+import { middle, reset, S } from './state.ts';
 
 beforeEach(() => {
   reset();

@@ -15,7 +15,7 @@ const beside = (): number => rests()[1];
 
 it('keeps the open launch in sight, in what the pane leaves of the map', async () => {
   await phone.walk([]);
-  expect(phone.root.querySelector('.app')!.hasAttribute('data-low')).toBe(true);
+  expect(phone.root.querySelector('.app')!.hasAttribute('data-landscape')).toBe(true);
   expect(beside()).toBe(0);
   const { spot: eastmost } = leastBy(launchesInView(), ({ spot }) => -spot.at[0])!;
   await phone.go(`open:${eastmost.id}`, 'page:sky');

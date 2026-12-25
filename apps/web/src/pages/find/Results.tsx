@@ -3,8 +3,9 @@ import { valueOf, type Found } from '@av/feed';
 import { distance, REASONS, WAITING, warns, xy, type Spot } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark } from '@av/ui';
+import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
+import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { kindOf, listLooks, U, type Look } from '../../core/world.ts';
 import { launchAt } from '../../places/known.ts';
 import { goTo } from './commands.ts';
 
@@ -21,20 +22,20 @@ const awayOf = ({ place }: Found): number => distance(S.me?.at ?? [S.map.x, S.ma
 /** Launches show their verdict up to this distance, m. Farther ones would each load another region of map data. */
 const NEARBY_M = 100_000;
 
-function Why({ look: { call, facts } }: { readonly look: Look }) {
+function Why({ assessment: { call, facts } }: { readonly assessment: Assessment }) {
   const { verdict, reason } = call;
   if (verdict === 'ok' && facts?.climb) return <Chevrons climb={facts.climb} />;
   return warns(verdict) && reason ? <Icon id={REASONS[reason].icon} /> : null;
 }
-function LaunchLine({ item, look }: { readonly item: Found; readonly look: Look | null }) {
-  const call = look?.call ?? WAITING;
+function LaunchLine({ item, assessment }: { readonly item: Found; readonly assessment: Assessment | null }) {
+  const call = assessment?.call ?? WAITING;
   return (
     <button class="line" data-act={goTo('launch', item.place, item.name)}>
-      <Mark kind={kindOf(call)} soft={call.soft} />
+      <Mark kind={markOf(call)} soft={call.soft} />
       <b>{item.name}</b>
       <span>
-        {look && <Why look={look} />}
-        {U().distance(awayOf(item))}
+        {assessment && <Why assessment={assessment} />}
+        {format().distance(awayOf(item))}
       </span>
     </button>
   );
@@ -43,7 +44,7 @@ const PlaceLine = ({ item }: { readonly item: Found }) => (
   <button class="line" data-act={goTo(item.kind, item.place, item.name)}>
     <Icon id={ICONS[item.kind]} size="lg" />
     <b>{item.name}</b>
-    <span>{U().distance(awayOf(item))}</span>
+    <span>{format().distance(awayOf(item))}</span>
   </button>
 );
 export function Results({ found }: { readonly found: readonly Found[] }) {
@@ -52,15 +53,15 @@ export function Results({ found }: { readonly found: readonly Found[] }) {
     const spot = launchOf(item);
     return spot ? [{ item, spot }] : [];
   });
-  const looks = listLooks(launches.map(({ spot }) => spot));
+  const assessments = assessAll(launches.map(({ spot }) => spot));
   return (
     <>
       {found.map(item => {
         const { kind, name, place } = item;
         const key = `${kind}|${name}|${place.lat}|${place.lon}`;
         if (!nearby.includes(item)) return <PlaceLine key={key} item={item} />;
-        const look = looks[launches.findIndex(one => one.item === item)] ?? null;
-        return <LaunchLine key={key} item={item} look={look} />;
+        const assessment = assessments[launches.findIndex(one => one.item === item)] ?? null;
+        return <LaunchLine key={key} item={item} assessment={assessment} />;
       })}
     </>
   );

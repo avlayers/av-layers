@@ -2,8 +2,8 @@
 import type { Spot } from '@av/pilot';
 import { isStormy } from '@av/sky';
 import { drawing, path, words } from '@av/sky/svg';
+import type { Assessment } from '../../core/assessment.ts';
 import type { LayerId } from '../../core/state.ts';
-import type { Look } from '../../core/world.ts';
 import { skySheet } from '../../paint/sheet.ts';
 import { baseThumb, capeThumb, coverThumb, gustThumb, sightThumb, speedThumb } from './air.ts';
 import { climbThumb, ridgeThumb, starsThumb, topThumb, verticalThumb } from './lift.ts';
@@ -43,14 +43,17 @@ const THUMBS: Readonly<Record<PickedLayer, Draw>> = {
 /** The light is low before the first of these hours and after the second. */
 const MORNING = 7;
 const EVENING = 19;
-function lightOf({ facts }: Look): 'storm' | 'dusk' | null {
+function lightOf({ facts }: Assessment): 'storm' | 'dusk' | null {
   if (isStormy(facts?.storm)) return 'storm';
   const hour = facts?.hour.hour ?? 12;
   return hour < MORNING || hour > EVENING ? 'dusk' : null;
 }
-export function layerThumb(id: PickedLayer, look: Look, spot: Spot): string {
-  const { art, value } = THUMBS[id](look, spot);
+export function layerThumb(id: PickedLayer, assessment: Assessment, spot: Spot): string {
+  const { art, value } = THUMBS[id](assessment, spot);
   const number = value && words('thumb-value', 57, 37.5, value, { size: 'xs', anchor: 'end' });
   const inside = skySheet(`thumb-${id}`, WIDE, HIGH) + art + number;
-  return drawing('scene layer-thumb', { width: WIDE, height: HIGH }, inside, { light: lightOf(look), look: 'light' });
+  return drawing('scene layer-thumb', { width: WIDE, height: HIGH }, inside, {
+    light: lightOf(assessment),
+    look: 'light'
+  });
 }

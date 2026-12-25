@@ -169,20 +169,20 @@
   }
 
   /* landscape on a phone: the pane slides in beside the map. `--beside` is its visible width, `--beside-share` the same from 0 to 1 (parts/pane) */
-  .app[data-low] {
+  .app[data-landscape] {
     --in: var(--beside, 0px);
   }
-  .app[data-low] > .low {
+  .app[data-landscape] > .low {
     top: 0;
     right: env(safe-area-inset-right);
     left: env(safe-area-inset-left);
     display: grid;
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) var(--side);
   }
-  .app[data-low] .panel {
+  .app[data-landscape] .panel {
     display: contents;
   }
-  .app[data-low] .pane-body {
+  .app[data-landscape] .pane-body {
     grid-area: 1 / 2;
     height: auto;
     pointer-events: auto;
@@ -192,41 +192,41 @@
       var(--wm-shadow);
     transform: translateX(calc(var(--side) - var(--in) + (1 - var(--beside-share, 0)) * env(safe-area-inset-right)));
   }
-  .app[data-low] .pane-page {
+  .app[data-landscape] .pane-page {
     height: 100%;
   }
-  .app[data-low] .timebar {
+  .app[data-landscape] .timebar {
     grid-area: 2 / 1 / 3 / 3;
     pointer-events: auto;
     box-shadow:
       calc(-1 * env(safe-area-inset-left)) 0 0 var(--wm-paper),
       env(safe-area-inset-right) 0 0 var(--wm-paper);
   }
-  .app[data-low] .floats {
+  .app[data-landscape] .floats {
     position: relative;
     bottom: auto;
     grid-area: 1 / 1 / 2 / 3;
     align-self: end;
     padding-right: calc(10px + var(--in));
   }
-  .app[data-low] .floats > div {
+  .app[data-landscape] .floats > div {
     display: flex;
   }
-  .app[data-low] .floats > .key {
+  .app[data-landscape] .floats > .key {
     left: calc((100% - var(--in)) / 2);
   }
-  .app[data-low] > .corner[data-side='right'],
-  .app[data-low] > .wind-height {
+  .app[data-landscape] > .corner[data-side='right'],
+  .app[data-landscape] > .wind-height {
     right: calc(10px + env(safe-area-inset-right) + var(--in));
   }
-  .app[data-low] > .corner[data-side='right'] {
+  .app[data-landscape] > .corner[data-side='right'] {
     display: flex;
     flex-direction: row-reverse;
   }
-  .app[data-low] > .signal {
+  .app[data-landscape] > .signal {
     left: calc((100% - var(--in)) / 2);
   }
-  .app[data-low] .grab {
+  .app[data-landscape] .grab {
     top: 50%;
     left: auto;
     right: calc(var(--in) - 4px);
@@ -239,7 +239,7 @@
     box-shadow: var(--wm-shadow);
     pointer-events: auto;
   }
-  .app[data-low] .grab > i {
+  .app[data-landscape] .grab > i {
     top: 26px;
     left: 6px;
     width: 11px;
@@ -251,7 +251,7 @@
     background: none;
     transform: rotate(45deg);
   }
-  .app[data-low] > .page {
+  .app[data-landscape] > .page {
     padding-right: env(safe-area-inset-right);
     padding-left: env(safe-area-inset-left);
   }

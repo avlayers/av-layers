@@ -7,9 +7,13 @@ import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
+import { assess } from '../core/assessment.ts';
+import { clockNow, nowT } from '../core/clock.ts';
+import { feed } from '../core/feed.ts';
+import { hourAt, landingAt, runAt } from '../core/forecast.ts';
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { clockNow, feed, hourAt, landingAt, look, nowT, runAt, U } from '../core/world.ts';
 import { nearest } from '../live/stations.ts';
 import { directions } from '../places/directions.ts';
 
@@ -26,7 +30,7 @@ const CARDINALS = [
   { name: 'W', x: -1, y: 0 }
 ] as const;
 function compass(spot: Spot): string {
-  const wind = look(spot, S.t).facts?.wind ?? null;
+  const wind = assess(spot, S.t).facts?.wind ?? null;
   const letters = CARDINALS.map(({ name, x, y }) =>
     words('label', MIDDLE + x * LETTERS, MIDDLE + DROP + y * LETTERS, name, { size: 'sm', anchor: 'middle' })
   );
@@ -104,7 +108,7 @@ function wayDown(spot: Spot, landing: Landing | null): Way | null {
   return { landing, metres, drop, ratio: (metres / Math.max(drop, 1)).toFixed(1) };
 }
 function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: Way }) {
-  const { altitude, distance: far, height } = U();
+  const { altitude, distance: far, height } = format();
   return (
     <>
       <Fact icon="flag" name={`Landing ${landing.name}`} value={altitude(landing.alt)} more={landing.name} />
@@ -119,7 +123,7 @@ function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: Way
 }
 /** The ground of the model at launch. If it is far from the real one, the forecast wind is less reliable. */
 function GroundFact({ spot }: { readonly spot: Spot }) {
-  const { altitude, height } = U();
+  const { altitude, height } = format();
   const ground = hourAt(spot, S.t)?.ground ?? null;
   const model = runAt(spot, S.t)?.name ?? 'the model';
   return (
@@ -135,12 +139,12 @@ function SunFact({ spot }: { readonly spot: Spot }) {
   const clock = clockNow();
   const midnight = dayOf(S.t) * 24;
   const sun = sunriseSunsetInRange(spot.lat, spot.lon, clock.ms(midnight), clock.ms(midnight + 24));
-  const at = (ms: number): string => U().clock(clock.t(ms));
+  const at = (ms: number): string => format().clock(clock.t(ms));
   return <Fact icon="sun" name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
 }
 function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
-  const more = run ? `${run.gridKm} km, ${U().clock(clockNow().t(run.cycle))}` : '';
+  const more = run ? `${run.gridKm} km, ${format().clock(clockNow().t(run.cycle))}` : '';
   return <Fact icon="models" name="Forecast model" value={run?.name ?? null} more={more} />;
 }
 
@@ -149,13 +153,13 @@ function LiftTile({ spot }: { readonly spot: Spot }) {
   if (answer.state === 'blank') return <Tile icon="gondola" label={null} name="Lift station" />;
   const metres = valueOf(answer);
   if (metres === null) return null;
-  return <Tile icon="gondola" label={U().distance(metres)} name="Distance to the lift station" />;
+  return <Tile icon="gondola" label={format().distance(metres)} name="Distance to the lift station" />;
 }
 function StationTile({ spot }: { readonly spot: Spot }) {
   const near = valueOf(nearest(spot, 1))?.[0];
   if (!near || nowT() < 0) return null;
   const { station, metres } = near;
-  return <Tile icon="live" label={U().distance(metres)} name={`Measured wind, ${station.name}`} act="page:live" />;
+  return <Tile icon="live" label={format().distance(metres)} name={`Measured wind, ${station.name}`} act="page:live" />;
 }
 /** Decimals of copied coordinates. */
 const DECIMALS = 5;
@@ -171,7 +175,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
           data-hold={guessed ? 'Launch direction guessed from the terrain' : 'Launch directions'}
         />
         <dl>
-          <Fact icon="sock" name="Launch height" value={U().altitude(spot.alt)} />
+          <Fact icon="sock" name="Launch height" value={format().altitude(spot.alt)} />
           <GroundFact spot={spot} />
           {!flat && answer.state === 'blank' && <Fact icon="flag" name="Landing" value={null} />}
           {way && <WayFacts way={way} />}

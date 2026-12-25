@@ -1,6 +1,6 @@
 /** Positions of the days while the view zooms out from one hour across the screen to one day and to the week. */
 import { mix } from '@av/sky/math';
-import { firstOnBar } from '../../core/clockwork.ts';
+import { firstBarDay } from '../../core/clockwork.ts';
 import { DAYS, FIRST_HOUR, HOURS } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../sheet.ts';
 
@@ -39,7 +39,7 @@ const HOUR_AT = 0.66;
 /** Width of a day that fills the screen. */
 export const dayWidth = (w: number): number => w - GUTTER - EDGE;
 export function cameraAt({ zoom, w, day, hour, pan }: Shot): Camera {
-  const first = firstOnBar();
+  const first = firstBarDay();
   const slot = (w - 8) / DAYS;
   const isWeek = zoom > 1;
   const aDay: Stop = { wide: dayWidth(w), start: GUTTER, night: 26 };
