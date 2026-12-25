@@ -16,7 +16,7 @@ interface SiteSection {
   readonly shut?: readonly number[];
   /** Index: row of the file's `regions`, or -1. */
   readonly rg?: readonly number[];
-  /** Index: metres above sea level, or 0 where unknown. */
+  /** Metres above sea level, or 0 where unknown. Tiles built before they had it leave it out. */
   readonly alt?: readonly number[];
   /** Index: the English name where it differs, else ''. */
   readonly en?: readonly string[];

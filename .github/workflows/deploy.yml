@@ -21,6 +21,8 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
+    with:
+      deploy: true
   deploy:
     needs: verify
     if: github.ref == 'refs/heads/main'

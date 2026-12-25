@@ -45,24 +45,44 @@ function fitFor(off: number): Fit {
 /** Sectors of a slope that faces `faces`: straight on is good, up to 70° off is possible. */
 const guess = (faces: number): Fit[] => Array.from({ length: 8 }, (_, i) => fitFor(turn(i * 45, faces)));
 
+/** What the ground says about a place: its height, and how it falls. null while it is not known. */
+interface Lie {
+  readonly ground: number;
+  readonly faces: number;
+  readonly grade: number;
+}
+function lieOf(relief: Relief, at: Pos): Lie | null {
+  const ground = relief.at(...at);
+  const fall = slope(relief, at);
+  return ground === null || !fall ? null : { ground, ...fall };
+}
 /** A field is gentle, and so is what is around it. null while the ground around is not known. */
-function isField(relief: Relief, at: Pos, ground: number, grade: number): boolean | null {
+function isField(relief: Relief, at: Pos, { ground, grade }: Lie): boolean | null {
   const around = range(relief, at, 900);
   return around && grade < FLAT_GRADE && Math.max(around.high - ground, ground - around.low) < FLAT_RISE;
 }
+type Winds = Pick<Spot, 'sectors' | 'guessed' | 'faces'>;
+const ANY_WIND: Winds = { sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };
+/** Winds somebody listed. */
+function listedWinds({ sectors, guessed = false }: Listed, lie: Lie | null): Winds | null {
+  if (!sectors?.some(fit => fit > 0)) return null;
+  const isAny = sectors.every(fit => fit === 2);
+  return { sectors, guessed, faces: isAny ? null : (facing(sectors) ?? lie?.faces ?? null) };
+}
 
-/** null while the ground there is not known yet. */
-export function spotOn(relief: Relief, place: Listed): Spot | null {
-  const { id, name, area, lat, lon, kind, page, closed = false } = place;
+/** null while the ground there is not known. A place with a listed height and listed winds needs none. */
+export function spotOn(relief: Relief | null, place: Listed): Spot | null {
+  const { id, name, area, lat, lon, kind, page, closed = false, guessed = true } = place;
   const at = xy(lat, lon);
-  const ground = relief.at(...at);
-  const lie = slope(relief, at);
-  if (ground === null || !lie) return null;
-  const listed = place.sectors?.some(fit => fit > 0) ? place.sectors : null;
+  const lie = relief && lieOf(relief, at);
+  const listed = listedWinds(place, lie);
+  const alt = place.alt ?? (lie && Math.round(lie.ground / 5) * 5);
+  if (alt === null || !(listed || lie)) return null;
   /* only a place nobody listed has to show its surroundings */
-  const flat = place.flat ?? (listed ? false : isField(relief, at, ground, lie.grade));
+  const flat = place.flat ?? (listed ? false : isField(relief!, at, lie!));
   if (flat === null) return null;
-  const spot = {
+  const winds = listed ?? { sectors: guess(lie!.faces), guessed, faces: lie!.faces };
+  return {
     id,
     name,
     area,
@@ -71,15 +91,11 @@ export function spotOn(relief: Relief, place: Listed): Spot | null {
     kind,
     at,
     flat,
-    alt: place.alt ?? Math.round(ground / 5) * 5,
+    alt,
     closed: saysClosed(name) || closed,
-    ...(page ? { page } : {})
+    ...(page ? { page } : {}),
+    ...(flat ? ANY_WIND : winds)
   };
-  if (flat) return { ...spot, sectors: Array<Fit>(8).fill(2), guessed: false, faces: null };
-  const guessed = place.guessed ?? !listed;
-  if (!listed) return { ...spot, sectors: guess(lie.faces), guessed, faces: lie.faces };
-  const any = listed.every(fit => fit === 2);
-  return { ...spot, sectors: listed, guessed, faces: any ? null : (facing(listed) ?? lie.faces) };
 }
 /** The radius of ground `spotOn` needs, in world units. */
 export const spotReach = (at: readonly [number, number]): number => 1000 / metresPerUnit(at[1]);

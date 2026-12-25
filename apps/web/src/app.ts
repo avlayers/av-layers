@@ -94,8 +94,10 @@ interface Host {
   readonly ground: (look: GroundLook) => Promise<Ground>;
   /** What the first screen shows, once the feed can say what time it is there. */
   readonly begin?: () => void;
+  /** The parts behind other buttons are fetched after this. */
+  readonly settled?: Promise<void>;
 }
-export function start({ root, feed, ground, begin }: Host): void {
+export function start({ root, feed, ground, begin, settled = Promise.resolve() }: Host): void {
   connect(feed);
   useGround(ground);
   watchSize(root);
@@ -106,5 +108,5 @@ export function start({ root, feed, ground, begin }: Host): void {
   listen(root);
   listenKeys(root);
   listenBack();
-  whenIdle(() => void warmUp());
+  void settled.then(() => whenIdle(() => void warmUp()));
 }

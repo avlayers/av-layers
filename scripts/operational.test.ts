@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { DEFAULT_MODEL } from '@av/contracts/models';
+import { FRONT } from './fronts.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 const temp = useTempDirs();
@@ -64,13 +65,16 @@ describe('declarative workflows', () => {
 
   it('gates deploy on every CI job, smokes included', () => {
     const deploy = record(workflow('deploy.yml').jobs);
-    expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');
+    expect(deploy.verify).toMatchObject({ uses: './.github/workflows/ci.yml', with: { deploy: true } });
     expect(record(deploy.deploy).needs).toBe('verify');
     // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
     expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
+    // Behind v1, v2 may fail a pull request and no deploy; in front it stops a deploy like the rest (docs/swap.md).
+    expect(record(ci.web).if).toBe(FRONT === 'v1' ? '${{ !inputs.deploy }}' : undefined);
+    expect(steps(ci.web).some(step => step.run === 'pnpm verify:web')).toBe(true);
     const runs = [...steps(ci.smoke), ...steps(ci.integration)].map(step => step.run).join('\n');
     for (const command of ['smoke:packs', 'smoke:resume --wind', 'bench:scrub --fixture --profile full']) {
       expect(runs).toContain('pnpm ' + command);

@@ -13,6 +13,10 @@ and v2 ([apps/web](../apps/web/README.md)). `FRONT` in
 in both cases. `/v2/` keeps answering after the swap, for links and icons from
 the time before it.
 
+With v1 in front nothing in v2 stops a deploy: its tests and budgets run in a
+[job](../.github/workflows/ci.yml) of their own, and where it does not build the
+site ships without it and `/v2/` leads to v1.
+
 ## On the home screen
 
 Installed from `/v2/`, v2 is an app of its own, `Windmark v2`, and v1 stays the
@@ -65,14 +69,16 @@ pnpm smoke:web        # the built site against a local API, then the swap
 
 ## Swap
 
-Set `FRONT` to `'v2'` and merge. The deploy then
+Set `FRONT` to `'v2'`, take the `if` off the `web` job in
+[ci.yml](../.github/workflows/ci.yml) so that a deploy waits for v2's tests, and
+merge. The deploy then
 
 1. moves v1's page to `/v1/` and puts v2's at `/`,
 2. writes `/sw.js` again with v2's files. A phone that has v1 installed takes it
    as an update and opens v2,
 3. checks the new shell before and after the release, as it does today.
 
-Setting it back to `'v1'` undoes all of it. Links, places and downloaded areas
+Setting both back undoes all of it. Links, places and downloaded areas
 stay as they are in both directions.
 
 ## After the swap

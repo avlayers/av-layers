@@ -9,6 +9,7 @@ import { S } from './core/state.ts';
 import { isNew, lend, phone, restore, visit } from './core/store/index.ts';
 import { connect, feed } from './core/world.ts';
 import { follow } from './places/follow.ts';
+import { firstLook } from './shell/firstlook.ts';
 import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
 import { keepTime } from './shell/minute.ts';
 import { welcome } from './shell/welcome.ts';
@@ -24,7 +25,7 @@ const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).
     memory
   })
 );
-const zoned = live.then(real => real.zoned);
+const settled = firstLook();
 
 const root = document.querySelector<HTMLElement>('#app')!;
 const shelf = phone();
@@ -44,15 +45,19 @@ start({
     }
     lend(() => follow(link));
   },
-  ground: async look => (await insist(async () => (await import('./map/land.ts')).land))(look)
+  async ground(look) {
+    await settled;
+    return (await insist(async () => (await import('./map/land.ts')).land))(look);
+  },
+  settled
 });
 void live.then(connect);
 welcome(root, visit(shelf));
 writeBack(root, shelf);
 keepTime(live);
 
-/** The worker downloads the app once more: long after the first forecast, so it takes nothing from it. */
+/** The worker downloads the app once more: after the land and the other parts, ms. */
 const WORKER_AFTER_MS = 4000;
-void zoned.then(() => setTimeout(() => void keepWorker().catch(() => {}), WORKER_AFTER_MS));
+void settled.then(() => setTimeout(() => void keepWorker().catch(() => {}), WORKER_AFTER_MS));
 
 if (import.meta.env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });

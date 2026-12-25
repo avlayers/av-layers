@@ -41,15 +41,15 @@ function around([x0, y0, x1, y1]: Box): Box {
 export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
   const load = sitesFrom(base, fetchImpl);
   const rowsIn = createSquares(asks, load);
-  /* a launch shows by its name until there is ground to stand it on, and keeps its spot until there is finer ground */
+  /* a launch stands on its listed height, or else shows by its name until there is ground under it; it keeps its spot until there is finer ground */
   const spots = new Map<string, { readonly cell: number; readonly spot: Spot }>();
   const spotFor = (row: Row, ground: Relief | null, cell: number): Spot => {
     const held = spots.get(row.id);
-    if (held && held.cell <= cell) return held.spot;
-    const spot = ground && spotOn(ground, row);
+    const isFiner = !held || (ground !== null && cell < held.cell);
+    const spot = isFiner ? spotOn(ground, row) : null;
     if (!spot) return held?.spot ?? bareSpot(row);
     if (spots.size > MOST_SPOTS) spots.clear();
-    spots.set(row.id, { cell, spot });
+    spots.set(row.id, { cell: ground ? cell : Infinity, spot });
     return spot;
   };
   /* the same list for the same launches, so a screen can tell that nothing changed */
@@ -69,9 +69,12 @@ export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
       if (rows.state !== 'ready' || !rows.value.length) return rows as Reading<readonly Spot[]>;
       const close = Math.max(view[2] - view[0], view[3] - view[1]) < CLOSE;
       const cell = close ? FINE : COARSE;
-      const land = relief(close ? around(view) : view, cell);
-      const list = listOf(rows.value.map(row => spotFor(row, valueOf(land), cell)));
-      if (lackOf(land)?.state === 'blank') groundless.add(list);
+      const listed = rows.value.map(row => spotFor(row, null, cell));
+      /* most launches need no ground for their mark */
+      const isComplete = !close && !listed.some(isBare);
+      const land = isComplete ? null : relief(close ? around(view) : view, cell);
+      const list = listOf(land ? rows.value.map(row => spotFor(row, valueOf(land), cell)) : listed);
+      if (land && lackOf(land)?.state === 'blank') groundless.add(list);
       else groundless.delete(list);
       return ready(list, rows.rest);
     },

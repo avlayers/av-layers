@@ -6,6 +6,9 @@ const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts'
 ];
+/** v2 and the packages only it uses: a deploy ships v1 without them (docs/swap.md). */
+const web = ['{apps/web,packages/{tokens,sky,pilot,feed,map,ui,sample}}/**/*.test.{ts,tsx}'];
+const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 
 export default defineConfig({
   resolve: { alias: [{ find: /^~tests\//, replacement: fileURLToPath(new URL('./tests/', import.meta.url)) }] },
@@ -16,7 +19,8 @@ export default defineConfig({
     restoreMocks: true,
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
-      { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration], testTimeout: 10_000, hookTimeout: 30_000 } },
+      { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web], ...unit } },
+      { extends: true, test: { name: 'web', include: web, ...unit } },
       { extends: true, test: { name: 'integration', include: integration, testTimeout: 30_000, hookTimeout: 30_000 } }
     ]
   }

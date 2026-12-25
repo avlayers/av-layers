@@ -75,6 +75,17 @@ describe('launches', () => {
       expect(valueOf(places.launches(here))?.map(({ closed }) => closed)).toEqual([false, true]);
     });
   });
+  it('with a height in the files need no ground for their marks', async () => {
+    const relief = vi.fn(() => LOADING);
+    const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 25], alt: [1790, 2100] } } });
+    places.launches(here);
+    await vi.waitFor(() => {
+      expect(valueOf(places.launches(here))?.map(({ alt }) => alt)).toEqual([1790, 2100]);
+    });
+    expect(relief).not.toHaveBeenCalled();
+    places.launches(close);
+    expect(relief).toHaveBeenCalled();
+  });
   it('get an exact height once one of them is looked at closely', async () => {
     const { places } = setUp({
       relief: (_view, cell) => ready({ at: (x, y) => slope.at(x, y)! + (cell < 50 ? 37 : 0) })

@@ -32,6 +32,7 @@ function rowsOf(section: Section): Row[] {
   const rows: Row[] = [];
   eachRow(section, (i, lat, lon) => {
     const wind = section.wind?.[i] ?? 0;
+    const alt = section.alt?.[i];
     const page = section.ref?.[i];
     rows.push({
       id: idOf(lat, lon),
@@ -42,6 +43,7 @@ function rowsOf(section: Section): Row[] {
       at: xy(lat, lon),
       kind: 'launch',
       closed: isShut(section, i),
+      ...(alt ? { alt } : {}),
       ...(wind ? { sectors: sectorsOf(wind), guessed: section.est?.[i] === 1 } : {}),
       ...(page ? { page: `https://www.paraglidingearth.com/?site=${page}` } : {})
     });

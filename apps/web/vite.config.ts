@@ -1,18 +1,27 @@
 import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 
 /** The browser floor in README.md. */
 const FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
-/** What comes right after the first draw: the forecast, the reader of map tiles, the time zones, the map library. */
-const SECOND = /\/packages\/(?:feed\/src\/live\/(?:index|late)|client\/src\/client-timezone|map\/src\/maplibre)\.ts$/;
+/** What the first look needs besides the entry: the forecast, the reader of map tiles, the time zones. */
+const FIRST = /\/packages\/(?:feed\/src\/live\/(?:index|late)|client\/src\/client-timezone)\.ts$/;
+/** The map library comes after it (src/shell/firstlook.ts). */
+const LAND = /\/packages\/map\/src\/maplibre\.ts$/;
 const MAP_WORKER = /\/maplibre-gl-worker-[\w-]+\.js$/;
 /** The files both apps ship lie with v1 until the swap (docs/swap.md); a build of v2 leaves them out. */
 const SHARED_FILES = fileURLToPath(new URL('../preview/public', import.meta.url));
+/** Hosts of the first look: heights under the launches, then the land. */
+const HOSTS = ['https://tiles.mapterhorn.com', 'https://tiles.openfreemap.org'];
 
-/** The page names those parts, so the browser fetches them while the forecast is on its way. */
-function fetchEarly(): Plugin {
+const linkTo = (attrs: Readonly<Record<string, string | boolean>>) => ({
+  tag: 'link',
+  attrs: { crossorigin: true, ...attrs },
+  injectTo: 'head' as const
+});
+/** The page names what the first look needs, so the browser fetches it while the entry is on its way. */
+function fetchEarly(api: string | undefined): Plugin {
   return {
     name: 'fetch-early',
     apply: 'build',
@@ -29,39 +38,29 @@ function fetchEarly(): Plugin {
           chunks.get(file)?.imports.forEach(visit);
         };
         for (const [file, item] of chunks)
-          if (item.moduleIds.some(id => SECOND.test(id.replaceAll('\\', '/')))) visit(file);
-        const worker = Object.keys(bundle ?? {}).find(file => MAP_WORKER.test(`/${file}`));
+          if (item.moduleIds.some(id => FIRST.test(id.replaceAll('\\', '/')))) visit(file);
+        const hosts = [...(api ? [new URL(api).origin] : []), ...HOSTS];
         return [
-          {
-            tag: 'link',
-            attrs: { rel: 'preconnect', href: 'https://tiles.openfreemap.org', crossorigin: true },
-            injectTo: 'head' as const
-          },
-          ...[...early].map(file => ({
-            tag: 'link',
-            attrs: { rel: 'modulepreload', crossorigin: true, href: `/${file}` },
-            injectTo: 'head' as const
-          })),
-          ...(worker
-            ? [{ tag: 'link', attrs: { rel: 'prefetch', href: `/${worker}` }, injectTo: 'head' as const }]
-            : [])
+          ...hosts.map(href => linkTo({ rel: 'preconnect', href })),
+          ...[...early].map(file => linkTo({ rel: 'modulepreload', href: `/${file}` }))
         ];
       }
     }
   };
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   plugins: [
     preact(),
-    fetchEarly(),
+    fetchEarly(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
+    /* a few percent over what there is, so a fix fits and a new library does not */
     browserBundleBudget({
-      entry: 76_000,
-      firstForecast: 482_000,
-      lazy: 146_000,
-      firstForecastModules: SECOND,
+      entry: 84_000,
+      firstForecast: 500_000,
+      lazy: 154_000,
+      firstForecastModules: new RegExp(`${FIRST.source}|${LAND.source}`),
       worker: { file: MAP_WORKER, limit: 152_000 },
-      css: { entry: 11_000, firstForecast: 11_000, lazy: 500 }
+      css: { entry: 11_500, firstForecast: 11_500, lazy: 500 }
     })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],

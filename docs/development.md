@@ -120,8 +120,10 @@ pnpm verify
   ([.prettierignore](../.prettierignore) lists them). `pnpm lint` checks it.
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
-  `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs
-  unit and integration tests in one Vitest invocation alongside the static checks and builds.
+  `docs:check`, builds, unit tests, and `git diff --check`: what a deploy waits for.
+  `pnpm verify:web` builds and tests v2 and runs `smoke:web`: a pull request
+  waits for it too. `pnpm verify` runs unit and integration tests in one Vitest
+  invocation alongside the static checks and builds.
 - [CI](../.github/workflows/ci.yml) runs integration tests, browser smokes,
   the scrub benchmark, airspace release checks and Python tests for masks,
   terrain and Ridge in addition to `pnpm verify:ci`.

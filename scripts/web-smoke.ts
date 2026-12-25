@@ -50,7 +50,7 @@ async function buildWeb(): Promise<void> {
   );
   if (status) throw new Error('v2 did not build');
 }
-const putInFront = (front: 'v1' | 'v2', build: () => Promise<void>): Promise<void> =>
+const putInFront = (front: 'v1' | 'v2', build: () => Promise<void>): Promise<boolean> =>
   joinFronts({
     front,
     site,

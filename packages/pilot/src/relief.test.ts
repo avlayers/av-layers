@@ -54,6 +54,13 @@ describe('a place on it', () => {
     expect(spot.guessed).toBe(false);
     expect(spot.faces).toBeCloseTo(270, 0);
   });
+  it('needs no ground for what is listed, and says nothing without either', () => {
+    const listed = { ...place, alt: 1640, sectors: [0, 0, 0, 0, 0, 1, 2, 1] as const };
+    const bare = spotOn(null, listed)!;
+    expect([bare.alt, bare.flat, bare.guessed]).toEqual([1640, false, false]);
+    expect(bare).toEqual(spotOn(ridge, listed));
+    expect([spotOn(null, place), spotOn(null, { ...place, alt: 1640 })]).toEqual([null, null]);
+  });
   it('takes any wind on a field', () => {
     const spot = spotOn(flat, { ...place, kind: 'pin' })!;
     expect([spot.flat, spot.faces, spot.sectors.every(fit => fit === 2)]).toEqual([true, null, true]);

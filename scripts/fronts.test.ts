@@ -64,7 +64,7 @@ describe('two front ends in one site', () => {
       'v1'
     ]);
     expect([...buildWorker.mock.lastCall![0]].sort()).toEqual(
-      ['index-f6.css', 'l-b2.js', 'l-d4.js', 'maplibre-gl-worker-h8.js', 'w-e5.js', 'w-g7.js'].map(
+      ['index-f6.css', 'l-b2.js', 'l-d4.js', 'maplibre-gl-worker-h8.js', 'skies-i9.json', 'w-e5.js', 'w-g7.js'].map(
         name => `assets/${name}`
       )
     );
@@ -89,20 +89,23 @@ describe('two front ends in one site', () => {
     }
     expect(await read('index.html')).toContain('href="/manifest.webmanifest"');
   });
-  it('ships v1 alone when v2 does not build', async () => {
+  it('ships v1 alone whatever goes wrong with v2, and sends /v2/ to it', async () => {
     const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await joinFronts({
-      buildWeb: async () => {
-        throw new Error('budget');
-      },
-      buildWorker,
-      front: 'v1',
-      site,
-      web
-    });
-    expect(said.mock.lastCall![0]).toContain('budget');
-    expect(await readdir(site)).not.toContain('v2');
-    expect(await read('index.html')).toMatch(/^v1/);
+    const join1 = (build: () => Promise<void>): Promise<boolean> =>
+      joinFronts({ buildWeb: build, buildWorker, front: 'v1', site, web });
+    const breaks: readonly (readonly [says: string, build: () => Promise<void>])[] = [
+      ['budget', () => Promise.reject(new Error('budget'))],
+      ['no name="v1"', () => put(join(web, 'index.html'), 'href="/manifest.webmanifest"')],
+      ['index.html', () => rm(join(web, 'index.html'))],
+      ['assets', () => rm(join(web, 'assets'), { recursive: true })]
+    ];
+    for (const [says, build] of breaks) {
+      expect(await join1(build)).toBe(false);
+      expect(said.mock.lastCall![0]).toContain(says);
+      expect(await readdir(join(site, 'v2'))).toEqual(['index.html']);
+      expect(await read('v2', 'index.html')).toContain('url=/"');
+      expect(await read('index.html')).toMatch(/^v1/);
+    }
   });
   it("stops when the one in front does not build, or a file of one would replace the other's", async () => {
     await expect(
