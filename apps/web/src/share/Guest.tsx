@@ -2,7 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
-import { missedText, momentText } from '../core/clock.ts';
+import { missedMoment, missedText, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
@@ -14,11 +14,12 @@ import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
 
-function Note({ of: { ms, missed } }: { readonly of: NonNullable<typeof S.sent> }) {
+function Note({ sent }: { readonly sent: number }) {
+  const missed = missedMoment();
   return (
     <p class="driver-note">
       <Icon id={missed === null ? 'message' : 'history'} />
-      {missed === null ? `Sent ${momentText(ms)}` : `${missedText(missed)}. Showing today`}
+      {missed === null ? `Sent ${momentText(sent)}` : `${missedText(missed)}. Showing today`}
     </p>
   );
 }
@@ -46,7 +47,7 @@ export function Guest() {
   if (!spot || !sent) return <Loading />;
   return (
     <div class="guest" data-scroll>
-      <Note of={sent} />
+      <Note sent={sent.ms} />
       <Picture spot={spot} />
       <Checked />
       <Button act="guest-open" label="Open the map" tone="strong" wide>

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt, LOWEST_WIND } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, pilotOf, PILOTS, xy, type Spot } from '@av/pilot';
 import { reset, S, type State } from '../state.ts';
-import { shownHour } from '../time.ts';
+import { exactHour, shownHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
@@ -117,6 +117,21 @@ describe('a link', () => {
       expect(distance(at, points[i]!)).toBeLessThan(2);
     });
     expect(shownHour(clock, link.route!.start!)).toBe(38);
+  });
+  it.each([11, 11.25, 11.5, 11.75])('keeps the start of a route at %s hours', t => {
+    const points = [xy(47, 11), xy(47.1, 11.2)];
+    const link = there({ t, pane: 'route', route: { ...S.route, points } });
+    expect(exactHour(clock, link.route!.start!)).toBe(t);
+    expect(shownHour(clock, link.at!)).toBe(t < 11.6 ? 11 : 12);
+  });
+  it('tells the best model apart from none', () => {
+    expect(['?model=auto', '?model=icon-eu', '?model=!', '?'].map(link => readLink(link).model)).toEqual([
+      null,
+      'icon-eu',
+      undefined,
+      undefined
+    ]);
+    expect([there({ model: null }).model, there({ model: 'gfs' }).model]).toEqual([null, 'gfs']);
   });
   it('keeps the limits of the sender', () => {
     reset({ t: 38, site: elfer, pane: 'launch', limits: { ...PILOTS.student, gust: kmh(23) } });

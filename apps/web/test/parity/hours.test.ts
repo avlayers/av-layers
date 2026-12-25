@@ -4,7 +4,7 @@ import { clockAt, waitingFeed } from '@av/feed';
 import { momentIn } from '../../../../packages/feed/src/live/frames.ts';
 import { buildOf, firstHours } from '../../../../packages/feed/test/served.ts';
 import { committedFrame } from '../../../preview/src/features/timeline/timeline-model';
-import { clockNow, fullHour, showMoment } from '../../src/core/clock.ts';
+import { clockNow, fullHour, missedMoment, showMoment } from '../../src/core/clock.ts';
 import { connect } from '../../src/core/feed.ts';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
 import { reset, S } from '../../src/core/state.ts';
@@ -26,7 +26,8 @@ it.each(['Europe/Vienna', 'Asia/Kolkata', 'Asia/Kathmandu', 'Australia/Adelaide'
     for (const hour of [32, 35, 38, 41]) {
       const frame = Math.ceil(clockNow().ms(hour) / 3_600_000) * 3_600_000;
       const link = `?t=${new Date(frame).toISOString()}`;
-      expect(showMoment(readLink(link).at!, PLACE)).toBe(true);
+      showMoment({ ms: readLink(link).at!, place: PLACE, isExact: false });
+      expect(missedMoment()).toBeNull();
       expect(new Date(inV2()).toISOString()).toBe(new Date(inV1(link)).toISOString());
 
       S.t = hour;

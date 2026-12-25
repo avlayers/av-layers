@@ -54,6 +54,17 @@ interface RequestedPlace extends LatLon {
   readonly name?: string;
 }
 
+/** The moment of an opened link, and the time and the time zone in which it is shown. */
+export interface LinkedMoment {
+  /** Epoch ms. */
+  readonly ms: number;
+  readonly place: LatLon;
+  /** Not only the nearest full hour. */
+  readonly isExact: boolean;
+  readonly t: number;
+  readonly zone: string;
+}
+
 /** Range of the opacity of the colours. */
 export const OPACITY: ValueRange = [0.15, 1];
 export interface MapState extends Record<Overlay, boolean> {
@@ -155,10 +166,10 @@ export interface State {
   /** The open full page, and the ones it was opened from. */
   full: FullPage | null;
   fullHistory: readonly FullPage[];
-  /** An opened link: when it was sent, epoch ms; its time if that day is not available; and the limits of the reader. */
+  linked: LinkedMoment | null;
+  /** An opened forecast: when it was sent, epoch ms, and the limits of the reader. */
   sent: {
     readonly ms: number;
-    readonly missed: number | null;
     readonly own: Limits;
   } | null;
   guide: {
@@ -234,6 +245,7 @@ const initial = (): State => ({
   week: false,
   full: null,
   fullHistory: [],
+  linked: null,
   sent: null,
   guide: { page: 'sky', topic: null, probe: null },
   reportTopic: 0,

@@ -1,6 +1,6 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
 import { latLon, xy, type LatLon } from '@av/pilot';
-import { missedText, showMoment } from '../core/clock.ts';
+import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, toast } from '../core/run.ts';
@@ -16,7 +16,7 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
     S.map.k = camera.k;
   }
   if (theme) S.theme = theme;
-  if (model) S.model = model;
+  if (model !== undefined) S.model = model;
   if (layer) assign(S.map, { layer, hidesLayer: false });
   if (height) S.map.height = height;
   assign(S.map, map);
@@ -48,8 +48,8 @@ function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   if (!camera) centreOn(site);
 }
 /** A shared forecast uses the limits of its sender until the map opens. */
-function followSender({ limits }: Linked, sent: number, missed: number | null): void {
-  S.sent = { ms: sent, missed, own: S.limits };
+function followSender({ limits }: Linked, sent: number): void {
+  S.sent = { ms: sent, own: S.limits };
   if (limits) S.limits = limits;
   S.full = 'guest';
 }
@@ -58,11 +58,16 @@ export function follow(link: Linked): void {
   const { site, route, glide, sent } = link;
   followMap(link);
   const place = site ?? glide?.from ?? latLon(route?.points[0] ?? [S.map.x, S.map.y]);
-  const at = link.at ?? route?.start ?? null;
-  const missed = at === null || showMoment(at, place) ? null : at;
+  const start = route?.start ?? null;
+  const ms = start ?? link.at;
+  if (ms !== null) showMoment({ ms, place, isExact: start !== null });
   if (route) followRoute(route);
   else if (glide) followGlide(glide, link.camera);
   else if (site) followPlace(site, link);
-  if (sent !== null && site) followSender(link, sent, missed);
-  else if (missed !== null) toast('history', missedText(missed), { text: missedText(missed) });
+  if (sent !== null && site) followSender(link, sent);
+}
+/** Says why the day of the opened link is not shown. For the time when the time zones are known. */
+export function tellMissed(): void {
+  const missed = S.sent ? null : missedMoment();
+  if (missed !== null) toast('history', missedText(missed), { text: missedText(missed) });
 }

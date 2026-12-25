@@ -14,7 +14,7 @@ import { hourOf, HOURS } from '../src/core/time.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { airOf, airOfDay } from '../src/paint/place.ts';
-import { follow } from '../src/places/follow.ts';
+import { follow, tellMissed } from '../src/places/follow.ts';
 import { landsAt, routeNow } from '../src/route/flight.ts';
 import { checksOf } from './checks.ts';
 import { changed, eventually, NOON, openPhone, quietly, withHours } from './phone.ts';
@@ -211,19 +211,41 @@ describe('an app that stays open', () => {
     await run(NIGHT, NIGHT + 11 * HOUR, 18);
     expect([S.t, dayLabel(0).number]).toEqual([18, 14]);
   });
+  it('keeps the exact start of a route at midnight', async () => {
+    await run(NIGHT, NIGHT + HOUR, 24 + 11.25, () => phone.go('route', 'route-load:stubai'));
+    expect(S.t).toBe(11.25);
+  });
 });
 
 describe('a link to a place in another time zone', () => {
   const NOW = Date.UTC(2026, 7, 13, 15);
-  const inZone = (zone: string): void => change({ clock: () => clockAt(zone, NOW) });
+  const inZone = (zone: string, now = NOW): void => change({ clock: () => clockAt(zone, now) });
+  const LINK = '?site=40.45740,-111.89670&t=2026-08-13T20:00Z';
   /** Opens a link to 14:00 in Utah in Vienna, before the time zones have loaded. */
   const open = async (): Promise<void> => {
     await phone.walk([]);
     inZone('Europe/Vienna');
-    follow(readLink('?site=40.45740,-111.89670&t=2026-08-13T20:00Z'));
+    follow(readLink(LINK));
     await phone.settle();
     expect(S.t).toBe(20);
   };
+  it('shows its day although that is over here', async () => {
+    /* half past midnight in Vienna, and 16:30 of the day before in Utah */
+    const night = Date.UTC(2026, 7, 13, 22, 30);
+    await phone.walk([]);
+    inZone('Europe/Vienna', night);
+    follow(readLink(LINK));
+    await phone.settle();
+    inZone('America/Denver', night);
+    tellMissed();
+    await phone.settle();
+    expect([S.t, dayLabel(0).number, phone.said]).toEqual([14, 13, []]);
+    /* in Vienna it is over */
+    inZone('Europe/Vienna', night);
+    tellMissed();
+    await phone.settle();
+    expect(phone.said.map(({ words }) => words)).toEqual(['Thu 13 is over']);
+  });
   it('shows the hour there once the time zones have loaded', async () => {
     await open();
     inZone('America/Denver');

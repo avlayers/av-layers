@@ -45,7 +45,8 @@ export interface Linked {
   readonly name: string;
   readonly page: LaunchPage | null;
   readonly tall: boolean;
-  readonly model: string | null;
+  /** Null for the best model, undefined if the link does not contain one. */
+  readonly model: string | null | undefined;
   readonly route: LinkedRoute | null;
   readonly glide: LinkedGlide | null;
   readonly layer: LayerId | null;
@@ -83,9 +84,10 @@ function cameraIn(query: URLSearchParams): Linked['camera'] {
   const at = validPosition(numberOf(query.get('lat')) ?? NaN, numberOf(query.get('lon')) ?? NaN);
   return at && { at: xy(at.lat, at.lon), k: scaleOfZoom(numberOf(query.get('z')) ?? PLAIN_ZOOM) };
 }
-function modelIn(query: URLSearchParams): string | null {
+function modelIn(query: URLSearchParams): Linked['model'] {
   const model = query.get('model') ?? '';
-  return model !== 'auto' && /^[a-z0-9-]{2,24}$/.test(model) ? model : null;
+  if (model === 'auto') return null;
+  return /^[a-z0-9-]{2,24}$/.test(model) ? model : undefined;
 }
 function routeIn(query: URLSearchParams): LinkedRoute | null {
   const points = decodeLine(query.get('route') ?? '');

@@ -7,7 +7,7 @@ import { nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { glideWing, S } from '../src/core/state.ts';
-import { follow } from '../src/places/follow.ts';
+import { follow, tellMissed } from '../src/places/follow.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -135,6 +135,7 @@ it('a link to a day that is not available opens today and says why', async () =>
   await phone.walk([]);
   S.t = Math.floor(nowT());
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z`));
+  tellMissed();
   await phone.settle();
   expect([S.t, phone.said.map(({ text }) => text)]).toEqual([Math.floor(nowT()), ['Mon 10 is over']]);
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z&sent=2026-08-09T18:00Z&by=student`));
@@ -142,6 +143,7 @@ it('a link to a day that is not available opens today and says why', async () =>
   expect(root.querySelector('.guest .driver-note')?.textContent).toBe('Mon 10 is over. Showing today');
   await phone.walk([]);
   follow(readLink(`${linkTo(elfer)}&t=2026-08-20T10:00Z`));
+  tellMissed();
   await phone.settle();
   expect([S.t, phone.said.map(({ text }) => text)]).toEqual([13, ['Thu 20 is not in the forecast yet']]);
 });

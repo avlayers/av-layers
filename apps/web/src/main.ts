@@ -8,7 +8,7 @@ import { readLink } from './core/link/index.ts';
 import { act, isCommand } from './core/run.ts';
 import { S } from './core/state.ts';
 import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
-import { follow } from './places/follow.ts';
+import { follow, tellMissed } from './places/follow.ts';
 import { firstLook } from './shell/firstlook.ts';
 import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
 import { keepTime } from './shell/minute.ts';
@@ -54,6 +54,7 @@ function run(root: HTMLElement): void {
     settled
   });
   void live.then(connect);
+  void live.then(({ zoned }) => zoned).then(tellMissed, tellMissed);
   welcome(root, countVisit(store));
   writeBack(root, store);
   keepTime(live);

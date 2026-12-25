@@ -27,11 +27,11 @@ export const weatherTime = (t: number): number => {
   if (t === hour) return t;
   return t - hour < 0.5 ? hour + 0.25 : hour + 1;
 };
-/** The hour on the time bar for a moment, limited to daytime. */
-export function shownHour(clock: Clock, ms: number): number {
-  const t = nearestHour(clock.t(ms));
-  return clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
-}
+/** A time, limited to the days and the daytime of the time bar. */
+const heldToBar = (t: number): number => clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
+/** The time on the time bar for a moment: the nearest full hour, or exact. */
+export const shownHour = (clock: Clock, ms: number): number => heldToBar(nearestHour(clock.t(ms)));
+export const exactHour = (clock: Clock, ms: number): number => heldToBar(clock.t(ms));
 /** The nearest hour on the time bar, as an hour of its day. */
 export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));
 /** The same as a time. */

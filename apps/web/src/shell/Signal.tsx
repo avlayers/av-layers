@@ -1,5 +1,5 @@
 /** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
-import { lackOf, type Reading, type Run } from '@av/feed';
+import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
@@ -20,11 +20,14 @@ interface Status {
   readonly act?: string;
   readonly action?: string;
 }
+const offline = (made: string): Status => ({
+  icon: 'nosignal',
+  from: made,
+  label: made ? `Offline. Forecast from ${made}` : 'Offline'
+});
 function statusOf(lack: Reading<never> | null, run: Run | null): Status | null {
   const made = run ? momentText(run.cycle) : '';
   const name = run?.name ?? '';
-  if (!feed().online)
-    return { icon: 'nosignal', from: made, label: made ? `Offline. Forecast from ${made}` : 'Offline' };
   /* the server did not answer in time, although other requests get through */
   if (run?.isStored) return { icon: 'nosignal', from: made, label: `Saved forecast from ${made}` };
   if (lack?.state === 'blank' && lack.why === 'outside')
@@ -53,7 +56,10 @@ function isMapLoading(): boolean {
 export function Signal() {
   const at = forecastPlace();
   const lack = at && lackOf(weekOf(at));
-  const status = statusOf(lack, at && runAt(at, S.t));
+  const run = at && runAt(at, S.t);
+  /* the map can have a forecast that the place does not have */
+  const shown = run ?? (at && valueOf(feed().runs(at))?.[0]);
+  const status = feed().online ? statusOf(lack, run) : offline(shown ? momentText(shown.cycle) : '');
   const missing = missingOverlays().map(id => OVERLAY_INFO[id]);
   const lost = missing.length ? `Missing on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
   const { icon = 'off', from = '', label = '', act = 'retry', action = 'Try again' } = status ?? {};

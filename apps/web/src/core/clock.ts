@@ -3,8 +3,8 @@ import { dayName, type Clock } from '@av/feed';
 import type { LatLon } from '@av/pilot';
 import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
-import { middle, S } from './state.ts';
-import { dayOf, DAYS, heldToDay, hourOf, HOURS, nearestHour, shownHour } from './time.ts';
+import { middle, S, type LinkedMoment } from './state.ts';
+import { dayOf, DAYS, exactHour, heldToDay, hourOf, HOURS, nearestHour, shownHour } from './time.ts';
 
 let cached: { readonly key: string; readonly clock: Clock; readonly version: number } | null = null;
 /** The next call of `clockNow` reads the time again. */
@@ -29,36 +29,33 @@ export function clockNow(): Clock {
   return clock;
 }
 
-/** A requested moment, and the hour and the time zone it is shown in. */
-interface Requested {
-  readonly ms: number;
-  readonly place: LatLon;
-  readonly t: number;
-  readonly zone: string;
+/** Whether the day of a moment at a place is on the time bar. */
+function isShowable({ ms, place }: Pick<LinkedMoment, 'ms' | 'place'>): boolean {
+  const day = dayOf(feed().clock(place).t(ms));
+  return day >= 0 && day < DAYS;
 }
-let requested: Requested | null = null;
-/**
- * Shows a moment at a place. Until time zones are loaded the hour follows the clock of the device. Returns false and changes nothing if the
- * day is over or not on the time bar yet.
- */
-export function showMoment(ms: number, place: LatLon): boolean {
-  const clock = feed().clock(place);
-  const day = dayOf(clock.t(ms));
-  if (day < 0 || day >= DAYS) return false;
-  S.t = shownHour(clock, ms);
-  requested = { ms, place, t: S.t, zone: clock.zone };
-  return true;
+/** Shows the moment of a link: the nearest full hour, or for the start of a route the exact time. */
+export function showMoment(moment: Pick<LinkedMoment, 'ms' | 'place' | 'isExact'>): void {
+  const clock = feed().clock(moment.place);
+  if (isShowable(moment)) S.t = moment.isExact ? exactHour(clock, moment.ms) : shownHour(clock, moment.ms);
+  S.linked = { ...moment, t: S.t, zone: clock.zone };
 }
+/** The moment of the opened link if it cannot be shown, epoch ms. Until time zones are loaded, days are those of the device. */
+export const missedMoment = (): number | null => (S.linked && !isShowable(S.linked) ? S.linked.ms : null);
 /** Corrects the hour once the time zone of the place is known, unless the pilot has changed the hour. */
 function correctHour(): boolean {
-  if (requested?.t !== S.t || feed().clock(requested.place).zone === requested.zone) return false;
-  return showMoment(requested.ms, requested.place);
+  const { linked } = S;
+  if (linked?.t !== S.t || feed().clock(linked.place).zone === linked.zone) return false;
+  showMoment(linked);
+  return isShowable(linked);
 }
 /** Keeps the shown moment after midnight and in another time zone. A day that is over is replaced by today. */
 function keepMoment(before: Clock, after: Clock): void {
   const t = after.t(before.ms(S.t));
   const day = S.t >= 0 ? Math.max(0, dayOf(t)) : dayOf(t);
-  S.t = day * 24 + heldToDay(Math.floor(hourOf(t)));
+  /* only a route starts between two full hours */
+  const hour = Number.isInteger(S.t) ? Math.floor(hourOf(t)) : hourOf(t);
+  S.t = day * 24 + heldToDay(hour);
 }
 
 export const nowT = (): number => clockNow().now;

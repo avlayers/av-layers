@@ -4,15 +4,17 @@ import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { isWide } from '../size.ts';
 import { glideWing, launchPage, OVERLAYS, type Overlay, type State } from '../state.ts';
+import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, viewName, windStyleName } from './names.ts';
 
 /** Parameters in the order of the link. Undefined ones are left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
 const placeText = ({ lat, lon }: LatLon): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 const HOUR_MS = 3_600_000;
-/** The nearest full UTC hour, the later one at half past. Forecasts have full UTC hours. */
+const timeText = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
+/** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
 const hourText = (clock: Clock, t: number): string =>
-  new Date(Math.round(clock.ms(t) / HOUR_MS) * HOUR_MS).toISOString().replace('.000Z', 'Z');
+  timeText(Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS);
 const kmhText = (metresPerSecond: number): string => String(Math.round(toKmh(metresPerSecond)));
 const rounded = (value: number): string => String(Math.round(value * 100) / 100);
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
@@ -38,7 +40,7 @@ function windParts({ map }: State): Parts {
 function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
   if (pane !== 'route' || route.points.length < 2) return null;
   return {
-    routeAt: hourText(clock, t),
+    routeAt: timeText(clock.ms(t)),
     routeSpeed: kmhText(route.speed),
     routeMode: route.overGround ? 'ground' : undefined,
     route: encodePoints(route.points)
