@@ -159,37 +159,6 @@
     top: 118px;
   }
 
-  .mark-pin[data-kind='goal'] > i {
-    inset: 9px;
-    border-radius: var(--wm-radius-sm);
-    box-shadow:
-      0 0 0 3.5px var(--wm-time),
-      var(--wm-shadow-mark);
-  }
-  .mark-pin[data-kind='turn'] {
-    z-index: 2;
-  }
-  .mark-pin[data-kind='turn'][aria-current] > i {
-    box-shadow:
-      0 0 0 3px var(--wm-on-strong),
-      0 0 0 6.5px var(--wm-time);
-  }
-  .mark-pin[data-kind='middle'] > i {
-    inset: 15px;
-    background: var(--wm-on-strong);
-    box-shadow: 0 0 0 2.5px var(--wm-plan);
-  }
-  .mark-pin[data-kind='turn'] > i {
-    inset: 7px;
-    background: var(--wm-plan);
-    color: var(--wm-on-strong);
-    font-size: var(--wm-text-md);
-    font-weight: var(--wm-weight-heavy);
-    box-shadow:
-      0 0 0 3px var(--wm-on-strong),
-      var(--wm-shadow-mark);
-  }
-
   .route-tools {
     display: grid;
     grid-auto-flow: column;

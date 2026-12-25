@@ -116,9 +116,10 @@ export class Flow {
   step(c: FlowPen): void {
     const { grid, look } = this;
     c.globalCompositeOperation = 'destination-in';
-    c.globalAlpha = 1;
-    c.fillStyle = `rgba(0,0,0,${FADE})`;
+    c.globalAlpha = FADE;
+    c.fillStyle = 'black';
     c.fillRect(0, 0, this.w, this.h);
+    c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
     if (!grid) return;
     c.lineCap = 'round';

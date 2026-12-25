@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { tokensCss } from './css.ts';
 import { icons } from './icons.ts';
-import { liftStep, scales, stepOf, type Scale } from './scales.ts';
+import { scales, type Scale } from './scales.ts';
 import { dark, light, type ColorName } from './theme.ts';
 
 const channel = (byte: number): number => {

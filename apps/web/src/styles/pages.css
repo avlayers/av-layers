@@ -279,14 +279,6 @@
   .sizer > button {
     background: var(--wm-tile);
   }
-  .title:has(.sizer) {
-    justify-content: center;
-  }
-  .head:has(.sizer) {
-    min-height: 66px;
-    padding-right: 12px;
-  }
-
   .install {
     display: grid;
     justify-items: center;

@@ -37,7 +37,20 @@ const VIEW_RULES = [
   ...COPY_RULES
 ];
 
-// v2 and its packages stay readable without a review saying so: one thing a line, short functions, no riddles (docs/decisions/0012-two-front-ends.md).
+// v2 draws with class names and data attributes. Colours, sizes and weights are in @av/tokens and in the stylesheets (packages/tokens/README.md).
+const STYLES = [
+  String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`,
+  String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=`,
+  String.raw`var\(--`
+];
+const STYLE_RULES = STYLES.flatMap(pattern =>
+  ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
+    selector: `${node}=/${pattern}/]`,
+    message: 'Colours and styles belong in @av/tokens and the stylesheets.'
+  }))
+);
+
+// Size and complexity of v2 and its packages (docs/decisions/0012-two-front-ends.md).
 const V2 = ['apps/web/**/*.{ts,tsx}', 'packages/{tokens,sky,pilot,feed,map,ui,sample}/**/*.{ts,tsx}'];
 const READABLE = {
   complexity: ['error', 20],
@@ -53,7 +66,7 @@ const READABLE = {
   'one-var': ['error', 'never'],
   '@typescript-eslint/no-shadow': 'error'
 };
-// Folders of apps/web/src, from the ground up. A folder imports from the ones above it in this list; those in one line do not know each other.
+// Folders of apps/web/src, from the lowest layer up. A folder imports only from the lines above its own.
 const WEB_FOLDERS = [
   ['core'],
   ['paint'],
@@ -69,21 +82,21 @@ const WEB_FOLDERS = [
   ['pages', 'guide', 'offline'],
   ['shell']
 ];
-// The two front ends share packages, links and what the phone remembers, never code (docs/swap.md).
+// The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
 const webFolders = WEB_FOLDERS.flatMap((line, i) =>
   line.map(folder => {
     const closed = [...line.filter(other => other !== folder), ...WEB_FOLDERS.slice(i + 1).flat()].join('|');
-    const message = `${folder}/ stands below this folder (WEB_FOLDERS in eslint.config.mjs).`;
+    const message = `${folder}/ is a lower layer than this folder (WEB_FOLDERS in eslint.config.mjs).`;
     const patterns = [{ group: NO_V1 }, ...(closed ? [{ regex: `^(\\.\\./)+(${closed})/`, message }] : [])];
-    /* a part that loads later counts too */
+    /* also for dynamic imports */
     const later = { selector: `ImportExpression[source.value=/^(\\.\\.\\/)+(${closed})\\//]`, message };
     return {
       files: [`apps/web/src/${folder}/**/*.{ts,tsx}`],
       ignores: ['**/*.test.ts'],
       rules: {
         'no-restricted-imports': ['error', { patterns }],
-        'no-restricted-syntax': ['error', ...VIEW_RULES, ...(closed ? [later] : [])]
+        'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, ...(closed ? [later] : [])]
       }
     };
   })
@@ -133,6 +146,17 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': ['error', ...VIEW_RULES]
     }
+  },
+  {
+    files: ['apps/web/src/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES] }
+  },
+  {
+    // `svg.ts` writes the attributes of all drawings.
+    files: ['packages/{sky,pilot,feed,sample}/src/**/*.ts'],
+    ignores: ['**/*.test.ts', 'packages/sky/src/svg.ts'],
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...STYLE_RULES] }
   },
   { files: V2, rules: READABLE },
   { files: ['**/*.test.ts'], rules: { 'max-lines-per-function': 'off' } },

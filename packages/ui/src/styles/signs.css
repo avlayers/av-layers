@@ -23,6 +23,18 @@
   .icon[data-filled] {
     fill: currentcolor;
   }
+  .icon[data-on='hill'] {
+    color: var(--wm-outline);
+  }
+  .icon[data-on='ground'] {
+    color: var(--wm-on-strong);
+  }
+  .icon[data-on='sky'][data-verdict] {
+    color: var(--verdict-text);
+  }
+  .icon[data-on='plate']:is([data-verdict='care'], [data-verdict='no']) {
+    color: var(--on-verdict);
+  }
 
   .mark > .mark-ground {
     fill: var(--verdict);

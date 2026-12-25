@@ -32,10 +32,6 @@
     outline: 4px solid var(--wm-ink);
     outline-offset: -2px;
   }
-  .layer-thumb {
-    width: 100%;
-    height: 100%;
-  }
   .layer-grid [data-blank] > i > .layer-thumb {
     opacity: 0.3;
   }
