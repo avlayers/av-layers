@@ -206,7 +206,13 @@ export function createHours(door: Door, risks: Risky) {
     };
   };
   /** `whose` place decides which run is read, and asks for the finest tiles. */
-  return (box: Box, ms: number, choice: Choice, places: readonly Standing[], whose?: LatLon): Reading<HourAt> => {
+  const hoursIn = (
+    box: Box,
+    ms: number,
+    choice: Choice,
+    places: readonly Standing[],
+    whose?: LatLon
+  ): Reading<HourAt> => {
     const seen = door.look(box, ms, choice, whose);
     if (seen.state !== 'ready') return seen;
     const { shot, view } = seen.value;
@@ -220,7 +226,8 @@ export function createHours(door: Door, risks: Risky) {
       view,
       load: async signal => (await loadReaders(door, look, signal)) ?? blank('failed'),
       drop: ({ free }) => free(),
-      most: 10
+      most: 10,
+      again: () => hoursIn(box, ms, choice, places, whose)
     });
     return mapReading(answer, held => {
       const at = once(held, checks.since, () => readerOf(held, shot, checks.of));
@@ -228,4 +235,5 @@ export function createHours(door: Door, risks: Risky) {
       return held.key === view.key ? at : place => at(place) ?? undefined;
     });
   };
+  return hoursIn;
 }

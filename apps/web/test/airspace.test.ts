@@ -51,11 +51,17 @@ describe('while nobody knows the airspace', () => {
     expect(await phone.walk(acts)).toEqual([]);
     const { tone, isSoft } = head();
     expect(isSoft).toBe(false);
-    for (const answer of [LOADING, blank('failed')]) {
+    for (const answer of [LOADING, blank('failed'), ready([], blank('failed'))]) {
       airspaceIs(() => answer);
       await phone.walk(acts);
       expect(head()).toEqual({ tone, isSoft: true });
     }
+  });
+  it('a zone that is here forbids, whatever else is still missing', () => {
+    airspaceIs(() => ready([zone({ kind: 'nogo' })], blank('failed')));
+    expect(look(elfer, NOON).call.verdict).toBe('no');
+    airspaceIs(() => ready([], blank('failed')));
+    expect([shutAt(elfer), look(elfer, NOON).call.soft]).toEqual([undefined, true]);
   });
   it('the checks have an empty box for it, and the cut waits', async () => {
     const box = (): Element | null => root.querySelector('[data-section=why] [id^=air-blank]');

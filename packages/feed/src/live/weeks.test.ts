@@ -18,9 +18,9 @@ const NOON = 13;
 const ms = (t: number): number => VIENNA.ms(t);
 const BEST: Choice = { model: null };
 /** The feed's own parts over a server that only answers what a week asks. */
-function weeksOver(api: ApiClient, clockOf = () => VIENNA) {
+function weeksOver(api: ApiClient, clockOf = () => VIENNA, now = () => NOW) {
   const asks = new Asks();
-  const runs = createRuns(api, asks, () => NOW);
+  const runs = createRuns(api, asks, now);
   const series = createSeries(api, asks);
   const weeks = createWeeks(series, runs, clockOf);
   const along = (line: readonly Pos[], choice = BEST) => airAlong(weeks, runs, line, choice);
@@ -105,12 +105,60 @@ describe('a week', () => {
     there = clockAt('America/New_York', NOW);
     expect(now()!.at(ms(14))).toMatchObject({ hour: 8, at: ms(14) });
   });
-  it("knows a run's name, grid and reach", () => {
-    expect(runFrom(wide, NOW)).toMatchObject({
+  it("knows a run's name, grid and reach, and by the clock whether it is late", () => {
+    let now = CYCLE;
+    const run = runFrom(wide, () => now);
+    expect(run).toMatchObject({
       name: 'GFS',
       cycle: CYCLE - 6 * HOUR,
       mapEnd: CYCLE + 66 * HOUR,
-      end: CYCLE + 144 * HOUR
+      end: CYCLE + 144 * HOUR,
+      late: false
+    });
+    now += 24 * HOUR;
+    expect(run.late).toBe(true);
+  });
+  it('says that a finer forecast did not come, and stands on the next one', async () => {
+    const broken = {
+      ...api,
+      latest: async (model: string) => {
+        if (model === 'icon-eu') throw new Error('503');
+        return wide;
+      }
+    } as unknown as ApiClient;
+    const parts = weeksOver(broken);
+    const week = await vi.waitFor(() => {
+      const reading = parts.weeks.week(PLACE, BEST);
+      expect(reading).toMatchObject({ state: 'ready', rest: blank('failed') });
+      return valueOf(reading)!;
+    });
+    expect([week.run(ms(14))?.name, week.at(ms(14))?.gust]).toEqual(['GFS', 9]);
+    expect(valueOf(parts.runs.over(PLACE))?.map(({ name }) => name)).toEqual(['GFS']);
+  });
+  it('never stands on a coarser one while the finer is still coming', async () => {
+    let come!: (run: PinnedBuild) => void;
+    const slow = {
+      ...api,
+      latest: (model: string) =>
+        model === 'icon-eu'
+          ? new Promise(done => {
+              come = done;
+            })
+          : Promise.resolve(wide)
+    } as unknown as ApiClient;
+    const { weeks } = weeksOver(slow);
+    const ask = () => weeks.week(PLACE, BEST);
+    await vi.waitFor(() => {
+      ask();
+      expect(come).toBeTypeOf('function');
+    });
+    await new Promise(done => {
+      setTimeout(done, 40);
+    });
+    expect(ask().state).toBe('loading');
+    come(fine);
+    await vi.waitFor(() => {
+      expect(valueOf(ask())?.at(ms(14))?.gust).toBe(6);
     });
   });
 });
@@ -204,6 +252,27 @@ describe('a week that is still coming', () => {
     await comes(NOON + 1);
     expect(server.loads.length).toBe(2);
   });
+  it('counts runs back from the newest one there is', async () => {
+    const past = (hours: number) =>
+      buildOf({ model: 'gfs', id: `b-${hours}`, cycle: CYCLE - hours * HOUR, hours: [6] });
+    const kept = [6, 12].map(hours => past(hours).manifest);
+    const steps = new Map([past(6), past(12), run].map(build => [build.manifest.buildId, build]));
+    const api = {
+      ...server.api,
+      latest: async () => ({ ...builds.at(-1)!, retained: [...kept, run.manifest] }),
+      run: async (_model: string, id: string) => steps.get(id)
+    } as unknown as ApiClient;
+    const { runs } = weeksOver(api);
+    const back = () => valueOf(runs.chain(PLACE, { model: 'gfs', before: 1 }))?.[0]?.build.manifest.buildId;
+    await vi.waitFor(() => {
+      expect(back()).toBe('b-6');
+    });
+    builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: firstHours(40) }));
+    await runs.renew();
+    await vi.waitFor(() => {
+      expect(back()).toBe('b1');
+    });
+  });
   it('holds a line of a route back until every hour is there', async () => {
     const line: readonly Pos[] = [
       [195_800, 130_000],
@@ -215,22 +284,23 @@ describe('a week that is still coming', () => {
     expect(parts.along(line).state).toBe('loading');
   });
   it('moves to a newer run once that is loaded, and stays with the old one where it is not', async () => {
-    const { runs, series } = parts;
+    const { runs } = parts;
     const cycle = () => valueOf(ask())?.run(ms(NOON))?.cycle;
     (await load(0)).all();
     await vi.waitFor(() => {
       expect(cycle()).toBe(CYCLE);
     });
-    await runs.renew(series.follow);
+    await runs.renew();
     expect(cycle()).toBe(CYCLE);
 
     builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: firstHours(40) }));
-    const cut = runs.renew(series.follow);
+    const cut = runs.renew();
     (await load(1)).fail();
-    await expect(cut).rejects.toThrow('did not load');
+    await expect(cut).rejects.toThrow('did not come');
     expect(cycle()).toBe(CYCLE);
 
-    const moved = runs.renew(series.follow);
+    parts.asks.retry();
+    const moved = runs.renew();
     const last = await load(2);
     expect([last.build.manifest.buildId, cycle()]).toEqual(['b2', CYCLE]);
     last.all();

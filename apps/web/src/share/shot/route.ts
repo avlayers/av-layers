@@ -26,7 +26,7 @@ export function routeShot(): Shot | null {
   const line = `Lands about ${clock(hourOf(landsAt(flown)))}, ${dayLabel(dayOf(S.t)).long}${why}`;
   const words = { verdict, soft, title, line };
   const top = headHeight(words);
-  const land = { points, relief, zones: zonesOf(points) ?? [] };
+  const land = { points, relief, zones: zonesOf(points).zones };
   const side = inLight(() => routeProfile(flown, land, SHOT_W, SIDE_H));
   const map = `<svg y="${top}" width="${SHOT_W}" height="${MAP_H}" viewBox="0 0 ${SHOT_W} ${MAP_H}">${miniLine(points, SHOT_W, MAP_H)}</svg>`;
   const under = top + MAP_H + SIDE_H;

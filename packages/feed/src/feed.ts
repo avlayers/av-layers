@@ -92,7 +92,9 @@ export interface Seen {
   readonly station: Station;
   readonly now: Observation;
 }
-/** Isobars or lines where winds meet, as polylines of positions with a value. */
+/** Isobars, or lines where winds meet. */
+export type LineId = 'pressure' | 'meeting';
+/** Polylines of positions with a value. */
 export interface Lines {
   readonly lines: readonly { readonly value: number | null; readonly points: readonly Pos[] }[];
 }
@@ -156,7 +158,7 @@ export interface Feed {
   relief(view: Box, cell: number): Reading<Relief>;
   field(id: FieldId, ms: number, view: Box, choice: Choice): Reading<Field>;
   wind(height: WindHeight, ms: number, view: Box, choice: Choice): Reading<WindField>;
-  lines(id: 'pressure' | 'meeting', ms: number, view: Box, choice: Choice): Reading<Lines>;
+  lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
 
   /** What is kept on the phone. */

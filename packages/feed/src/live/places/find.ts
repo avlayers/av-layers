@@ -2,7 +2,7 @@
 import { decodeIndex, matchSites, type Site, type SiteIndex } from '@av/client/sites';
 import { xy, type LatLon } from '@av/pilot';
 import type { Found } from '../../feed.ts';
-import { blank, mapReading, type Reading } from '../../reading.ts';
+import { mapReading, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import type { LoadSites } from './squares.ts';
 
@@ -16,11 +16,7 @@ const foundFrom = (kind: Found['kind'], { name, region, lat, lon }: Site): Found
 });
 
 export function createFind(asks: Asks, load: LoadSites) {
-  const index = () =>
-    asks.ask('index', '', async signal => {
-      const file = await load<SiteIndex>('index', signal);
-      return file ? decodeIndex(file) : blank('failed');
-    });
+  const index = () => asks.ask('index', '', async signal => decodeIndex(await load<SiteIndex>('index', signal)));
   return (text: string, near: LatLon): Reading<readonly Found[]> =>
     mapReading(index(), ({ sites, places }) => {
       const [x, y] = xy(near.lat, near.lon);

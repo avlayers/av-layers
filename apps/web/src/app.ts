@@ -5,7 +5,7 @@ import type { Ground, GroundLook } from '@av/map';
 import { beat } from './core/beat.ts';
 import { firstHour } from './core/first.ts';
 import './core/install.ts';
-import { defineLater, drawWith, prepare, render } from './core/run.ts';
+import { defineLater, drawWith, prepare } from './core/run.ts';
 import { watchSize } from './core/size.ts';
 import { S } from './core/state.ts';
 import { onTurned } from './core/turned.ts';
@@ -99,6 +99,5 @@ export function start({ root, feed, ground, begin }: Host): void {
   onTurned(beat);
   listen(root);
   listenKeys(root);
-  render();
   whenIdle(() => void warmUp());
 }

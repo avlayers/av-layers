@@ -12,7 +12,7 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
-import { blank, ready, valueOf, type Reading } from '../../reading.ts';
+import { blank, lackOf, ready, valueOf, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import { createFind } from './find.ts';
 import { createSquares, idOf, sitesFrom, type Row } from './squares.ts';
@@ -61,6 +61,7 @@ export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
     lists.set(key, list);
     return list;
   };
+  /* lists with ground that will not come by waiting */
   const groundless = new WeakSet<readonly Spot[]>();
   return {
     launches(view: Box): Reading<readonly Spot[]> {
@@ -70,9 +71,9 @@ export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
       const cell = close ? FINE : COARSE;
       const land = relief(close ? around(view) : view, cell);
       const list = listOf(rows.value.map(row => spotFor(row, valueOf(land), cell)));
-      if (land.state === 'blank') groundless.add(list);
+      if (lackOf(land)?.state === 'blank') groundless.add(list);
       else groundless.delete(list);
-      return ready(list);
+      return ready(list, rows.rest);
     },
     /** The launches of a list whose ground did not load: nothing can be said about them. */
     lost: (list: readonly Spot[]): readonly Spot[] => (groundless.has(list) ? list.filter(isBare) : []),
@@ -81,7 +82,7 @@ export function createPlaces({ asks, base, fetchImpl, relief }: PlacesOptions) {
       const land = relief(squareAround(at, spotReach(at)), FINE);
       if (land.state !== 'ready') return land;
       const spot = spotOn(land.value, { ...place, id: idOf(place.lat, place.lon), name, area: '', kind: 'pin' });
-      return spot ? ready(spot) : blank('outside');
+      return spot ? ready(spot) : (land.rest ?? blank('outside'));
     },
     find: createFind(asks, load)
   };

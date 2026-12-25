@@ -76,7 +76,7 @@ const drop = ({ mosaic }: Held): void => mosaic.release();
 const fieldOf = (answer: Reading<Held>): Reading<Field> => mapReading(answer, ({ field }) => field);
 
 /** The top of lift comes from tiles of its own, on a finer grid. */
-function liftField(door: Door, look: Look): Reading<Field> {
+function liftField(door: Door, look: Look, again: () => unknown): Reading<Field> {
   const grid = fineGrid(look.shot.run.build);
   if (!grid) return blank('failed');
   return fieldOf(
@@ -89,7 +89,8 @@ function liftField(door: Door, look: Look): Reading<Field> {
         return mosaic ? { mosaic, field: asField(liftTops(mosaic, grid)) } : blank('failed');
       },
       drop,
-      most: 10
+      most: 10,
+      again
     })
   );
 }
@@ -103,12 +104,13 @@ export function fieldAt(
   const seen = door.look(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const look = seen.value;
-  if (id === 'top') return liftField(door, look);
+  const again = (): unknown => fieldAt(door, id, ms, box, choice);
+  if (id === 'top') return liftField(door, look, again);
   const { layer, read } = RECIPES[id];
   const { build } = look.shot.run;
   const grid = nativeGrid(build);
-  /* only some models say how far you can see */
-  const none = id === 'sight' ? unserved('sight') : blank('failed');
+  /* not every model says how far you can see, and some lack more */
+  const none = unserved(id === 'sight' ? 'sight' : 'layer');
   if (!grid || !build.manifest.layers.includes(layer)) return none;
   return fieldOf(
     door.ask<Held>({
@@ -117,10 +119,11 @@ export function fieldAt(
       view: look.view,
       load: async signal => {
         const mosaic = await door.layer(layer, look, signal);
-        return mosaic ? { mosaic, field: asField(read(mosaic, grid, build)) } : none;
+        return mosaic ? { mosaic, field: asField(read(mosaic, grid, build)) } : blank('failed');
       },
       drop,
-      most: 36
+      most: 36,
+      again
     })
   );
 }

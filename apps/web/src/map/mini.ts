@@ -1,5 +1,5 @@
 /** A small still map for a card or a picture that leaves the phone: the shape of the land around one place, or around a line. */
-import { valueOf } from '@av/feed';
+import { valueOf, whole } from '@av/feed';
 import { INKS, landPicture } from '@av/map';
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { f } from '@av/sky/math';
@@ -32,7 +32,7 @@ function landUrl(view: View): string | null {
   const [x0, y0] = cornerOf(view);
   const cell = CELL_PX / scale;
   const metres = cell * metresPerUnit(middle[1]);
-  const relief = valueOf(feed().relief([x0, y0, x0 + w / scale, y0 + h / scale], metres));
+  const relief = valueOf(whole(feed().relief([x0, y0, x0 + w / scale, y0 + h / scale], metres)));
   if (!relief || typeof document === 'undefined') return null;
   const cols = Math.ceil(w / CELL_PX);
   const rows = Math.ceil(h / CELL_PX);

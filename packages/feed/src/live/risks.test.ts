@@ -73,6 +73,23 @@ it('asks once for every cell it does not know, in requests the server takes', as
   });
   expect(samples.mock.lastCall![1].points).toEqual([place(51)]);
 });
+it('asks again for an hour that was let go', async () => {
+  const samples = served();
+  const risks = start(samples);
+  const run = build('b');
+  const look = (frame: string) => risks(run, frame, [place(47)]).of(place(47));
+  /* more hours than are kept */
+  for (let i = 0; i < 40; i++) {
+    look(`f${i}`);
+    await vi.waitFor(() => {
+      expect(look(`f${i}`)?.storm).toBe(0);
+    });
+  }
+  expect(look('f0')).toBeUndefined();
+  await vi.waitFor(() => {
+    expect(look('f0')?.storm).toBe(0);
+  });
+});
 it('says that nobody checked where the run has no reasons, outside its grid, and without an answer', async () => {
   const samples = served();
   expect(start(samples)(build('old', ['star-rating']), 'f1', [place(47)]).of(place(47))).toBeNull();

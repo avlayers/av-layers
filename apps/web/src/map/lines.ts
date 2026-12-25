@@ -1,5 +1,5 @@
 /** Airspace, isobars and lines where winds meet. */
-import { bordersOf, valueOf, type Airspace } from '@av/feed';
+import { bordersOf, valueOf, type Airspace, type LineId } from '@av/feed';
 import { edges, type Room, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
@@ -54,7 +54,7 @@ export function drawAirspace(stage: Stage): void {
   });
 }
 
-const linesNow = (id: 'pressure' | 'meeting') => valueOf(feed().lines(id, msOf(S.t), viewBox(), chosen()))?.lines ?? [];
+const linesNow = (id: LineId) => valueOf(feed().lines(id, msOf(S.t), viewBox(), chosen()))?.lines ?? [];
 /** Half a number on an isobar, and how far it keeps from the edges and the buttons, px. */
 const NUMBER = [18, 9] as const;
 const INSET = { left: 34, right: 60, top: 70, bottom: 60 };

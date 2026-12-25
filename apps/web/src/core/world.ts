@@ -2,6 +2,7 @@
 import {
   dayName,
   known,
+  lackOf,
   LOADING,
   mapReading,
   valueOf,
@@ -40,20 +41,22 @@ import {
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { MarkKind } from '@av/ui';
-import { render } from './run.ts';
+import { beforeDraw, render } from './run.ts';
 import { S } from './state.ts';
-import { dayOf, heldToDay, hourOf, HOURS } from './time.ts';
+import { dayOf, heldToDay, hourOf, HOURS, shownHour } from './time.ts';
 
 let door: Feed | null = null;
 let leave = (): void => {};
+/** From now on this feed answers, and every change of an answer is drawn. */
 export function connect(feed: Feed): void {
   leave();
   door = feed;
-  forget();
-  leave = feed.subscribe(() => {
+  const redraw = (): void => {
     forget();
     render();
-  });
+  };
+  leave = feed.subscribe(redraw);
+  redraw();
 }
 export const feed = (): Feed => {
   if (!door) throw new Error('No feed is connected');
@@ -79,14 +82,36 @@ export function clockNow(): Clock {
   const before = clock?.key === key ? clock.value : null;
   const value = feed().clock(at);
   clock = { key, value, fresh: true };
-  if (before && (before.zone !== value.zone || before.date(0) !== value.date(0))) {
-    keepMoment(before, value);
+  const isCorrected = correctHour();
+  const isOther = before && (before.zone !== value.zone || before.date(0) !== value.date(0));
+  if (isOther && !isCorrected) keepMoment(before, value);
+  if (isOther || isCorrected) {
     forget();
     clock.fresh = true;
   }
   return value;
 }
-/** Midnight, or the place turned out to lie in another time zone: the screen keeps the moment it shows. A day that is over makes way for today. */
+/** A moment that somebody asked for: where it was meant, the hour it is shown at, and the time zone of that hour. */
+interface Meant {
+  readonly ms: number;
+  readonly place: LatLon;
+  readonly t: number;
+  readonly zone: string;
+}
+let meant: Meant | null = null;
+/** Goes to a moment at a place. Before the time zones are here the hour is only as good as the clock of the phone. */
+export function showMoment(ms: number, place: LatLon): void {
+  const there = feed().clock(place);
+  S.t = shownHour(there, ms);
+  meant = { ms, place, t: S.t, zone: there.zone };
+}
+/** Puts the hour right once the place turned out to lie in another time zone, unless the pilot has gone to another one. */
+function correctHour(): boolean {
+  if (meant?.t !== S.t || feed().clock(meant.place).zone === meant.zone) return false;
+  showMoment(meant.ms, meant.place);
+  return true;
+}
+/** Midnight, or the open place lies in another time zone: the screen keeps the moment it shows. A day that is over makes way for today. */
 function keepMoment(before: Clock, after: Clock): void {
   const t = after.t(before.ms(S.t));
   const day = S.t >= 0 ? Math.max(0, dayOf(t)) : dayOf(t);
@@ -130,10 +155,20 @@ export function landingWind(spot: Spot, t: number, choice: Choice = chosen()): B
 /** Airspace over a place. */
 export const zonesOver = (at: Pos): Reading<readonly Airspace[]> =>
   mapReading(feed().airspace(squareAround(at, 1)), zones => zones.filter(zone => isUnder(zone, at)));
+/** The airspace that is here for a judgement, and whether that is all there is. */
+interface KnownZones {
+  readonly zones: readonly Airspace[];
+  readonly hasAllZones: boolean;
+}
+export const knownZones = (reading: Reading<readonly Airspace[]>): KnownZones => ({
+  zones: valueOf(reading) ?? [],
+  hasAllZones: lackOf(reading) === null
+});
 /** Airspace one launches into; null for none, undefined while nobody knows. */
 export function shutAt({ at, alt }: Spot): Airspace | null | undefined {
-  const zones = valueOf(zonesOver(at))?.filter(zone => binds(zone) && meetsGround(zone, alt));
-  return zones && (zones.find(isClosed) ?? zones[0] ?? null);
+  const { zones, hasAllZones } = knownZones(zonesOver(at));
+  const met = zones.filter(zone => binds(zone) && meetsGround(zone, alt));
+  return met.find(isClosed) ?? met[0] ?? (hasAllZones ? null : undefined);
 }
 
 /* ---- the call: one hour at one spot, its numbers and what they mean for this pilot ---- */
@@ -220,13 +255,16 @@ export const viewBox = (): Box => box ?? [S.map.x - 200, S.map.y - 300, S.map.x 
 
 type LaunchHours = ReadonlyMap<string, Hour | null>;
 let inView: { readonly key: string; readonly hours: LaunchHours | null | undefined } | null = null;
+/* what is missing is asked for once in every draw */
+beforeDraw(() => {
+  if (!inView?.hours) inView = null;
+});
 /** The hour at a launch in view, as far as the maps tell. */
 export function launchHour(spot: Spot, t: number): Hour | null | undefined {
   const view = viewBox();
   const hour = Math.round(t);
   const key = [...view, hour, S.model, version].join('|');
-  if (inView?.key !== key || !inView.hours)
-    inView = { key, hours: known(feed().launchHours(view, msOf(hour), chosen())) };
+  if (inView?.key !== key) inView = { key, hours: known(feed().launchHours(view, msOf(hour), chosen())) };
   return inView.hours && inView.hours.get(spot.id);
 }
 

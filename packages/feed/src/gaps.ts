@@ -13,6 +13,7 @@ export const GAPS = {
   summits: 'Summits and small villages in search (the index holds launches and the towns near them)',
   'airspace-hours': 'When an airspace is active (the build drops activation times)',
   sight: 'Visibility from models without it (ICON-EU, ICON, HRDPS)',
+  layer: 'A layer of the map that the chosen model does not have',
   wave: 'Mountain wave where no model with a grid of 3.5 km or finer runs (the Alps have ICON-EU at 7 km)',
   meeting: 'Lines where winds meet from grids wider than 12 km (GFS and other global models smear them out)',
   lightning: 'Lightning outside the United States (RRFS alone has it)',

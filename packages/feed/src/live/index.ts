@@ -15,6 +15,7 @@ import { createRenewal } from './renewal.ts';
 import { createRuns } from './runs.ts';
 import { createSeries } from './series.ts';
 import { connectServer } from './server.ts';
+import { unlessStalled } from './stall.ts';
 import { createWeeks } from './weeks.ts';
 
 interface LiveOptions {
@@ -69,10 +70,11 @@ export function createLiveFeed({
   const runs = createRuns(api, asks, now);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
-  const relief = createGround(asks, ground, readHeights, outside);
+  const fetchFile = unlessStalled(outside);
+  const relief = createGround(asks, ground, readHeights, fetchFile);
   const series = createSeries(api, asks);
   const weeks = createWeeks(series, runs, clockOf);
-  const places = createPlaces({ asks, base: files, fetchImpl: outside, relief });
+  const places = createPlaces({ asks, base: files, fetchImpl: fetchFile, relief });
 
   /* the first draw needs none of this: all that reads map tiles, and the time zones of the world */
   let maps: Maps | null = null;
@@ -80,7 +82,7 @@ export function createLiveFeed({
   void insist(async () => (await import('./late.ts')).createTileReaders).then(create => {
     ({ maps, airspaceOver } = create({
       maps: { api, asks, runs, clockOf, relief, source: server.tiles },
-      airspace: { asks, base: files, release, fetchImpl: outside }
+      airspace: { asks, base: files, release, fetchImpl: fetchFile }
     }));
     asks.tell();
   });
@@ -116,7 +118,7 @@ export function createLiveFeed({
 
     ...UNSERVED,
     zoned,
-    renew: createRenewal({ now, renew: () => runs.renew(series.follow) }),
+    renew: createRenewal({ now, renew: runs.renew, report: error => asks.report(error) }),
     dispose() {
       maps?.dispose();
       server.dispose();

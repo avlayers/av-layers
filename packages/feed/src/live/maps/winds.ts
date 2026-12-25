@@ -102,7 +102,8 @@ export function windAtHeight(door: Door, height: WindHeight, ms: number, box: Bo
         );
       },
       drop,
-      most: 10
+      most: 10,
+      again: () => windAtHeight(door, height, ms, box, choice)
     })
   );
 }
@@ -170,7 +171,8 @@ export function ridgeAt(
         );
       },
       drop,
-      most: 6
+      most: 6,
+      again: () => ridgeAt(door, relief, ms, box, choice)
     })
   );
 }

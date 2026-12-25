@@ -15,7 +15,7 @@ const over = (hour: Hour = noon({ speed: 0 }), change: Partial<RouteAir> = {}): 
   ...change
 });
 const FINE = over();
-const options: RouteOptions = { speed: kmh(24), overGround: false, limits: PILOTS.local, zones: [] };
+const options: RouteOptions = { speed: kmh(24), overGround: false, limits: PILOTS.local, zones: [], hasAllZones: true };
 const LINE = [KREUZJOCH, NEDER, KREUZJOCH] as const;
 const fly = (air: RouteAir | null | ((t: number) => RouteAir), change: Partial<RouteOptions> = {}) =>
   flyRoute(LINE, 11, { ...options, ...change }, (_at, t) => (typeof air === 'function' ? air(t) : air));
@@ -88,7 +88,7 @@ describe('something nobody knows', () => {
     expect(say(over(lift(null, 0)))).toBe('no no-lift');
   });
   it('makes it dashed when it is the airspace, or the storms around', () => {
-    expect(say(FINE, { zones: null })).toBe('ok?');
+    expect(say(FINE, { hasAllZones: false })).toBe('ok?');
     expect(say(over(noon({ speed: 0, risks: null })))).toBe('ok?');
   });
 });

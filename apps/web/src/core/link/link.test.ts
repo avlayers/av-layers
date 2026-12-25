@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, PILOTS, xy, type Spot } from '@av/pilot';
 import { reset, S, type State } from '../state.ts';
-import { linkedHour, readLink, writeLink } from './index.ts';
+import { shownHour } from '../time.ts';
+import { readLink, writeLink } from './index.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
 const elfer = {
@@ -34,7 +35,7 @@ describe('a link', () => {
     const link = there({}, { x: 195_900, y: 131_100, k: 1.4 });
     expect(link.camera!.at).toEqual([expect.closeTo(195_900, 0), expect.closeTo(131_100, 0)]);
     expect(link.camera!.k).toBeCloseTo(1.4, 1);
-    expect(linkedHour(clock, link.at!)).toBe(38);
+    expect(shownHour(clock, link.at!)).toBe(38);
   });
   it('opens the same launch and page', () => {
     expect(there({ site: elfer, pane: 'launch', page: 'sound', tall: true })).toMatchObject({
@@ -94,7 +95,7 @@ describe('a link', () => {
     link.route!.points.forEach((at, i) => {
       expect(distance(at, points[i]!)).toBeLessThan(2);
     });
-    expect(linkedHour(clock, link.route!.start!)).toBe(38);
+    expect(shownHour(clock, link.route!.start!)).toBe(38);
   });
   it('carries the limits of whoever sent it', () => {
     reset({ t: 38, site: elfer, pane: 'launch', pilot: 'student', limits: { ...PILOTS.student, gust: kmh(23) } });
@@ -135,9 +136,7 @@ describe('a broken link', () => {
       spare: 1000
     });
     expect(
-      [linkedHour(clock, Date.UTC(2020, 0, 1)), linkedHour(clock, Date.UTC(2030, 0, 1))].map(
-        t => t >= -24 && t < 7 * 24
-      )
+      [shownHour(clock, Date.UTC(2020, 0, 1)), shownHour(clock, Date.UTC(2030, 0, 1))].map(t => t >= -24 && t < 7 * 24)
     ).toEqual([true, true]);
   });
 });

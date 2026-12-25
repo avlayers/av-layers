@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   BESIDE,
   blank,
@@ -6,12 +6,11 @@ import {
   GAPS,
   LOADING,
   mapReading,
-  pending,
   reaches,
   ready,
   unserved,
   valueOf,
-  type Feed,
+  waitingFeed,
   type KeptArea
 } from './index.ts';
 
@@ -60,31 +59,14 @@ describe('an area on the phone', () => {
     ]).toEqual([true, false, false]);
   });
 });
-describe('a feed on its way', () => {
-  it('says loading at every door, then becomes the real one and tells', async () => {
-    let come!: (feed: Feed) => void;
-    const feed = pending(
-      new Promise(done => {
-        come = done;
-      }),
-      () => 0
-    );
-    const told = vi.fn();
-    const listeners = new Set<() => void>();
-    feed.subscribe(told);
-    expect([feed.runs({ lat: 0, lon: 0 }), feed.landings([0, 0, 1, 1])]).toEqual([LOADING, LOADING]);
-    expect(feed.clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    come({
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => {};
-      },
-      runs: () => ready([]),
-      finds: ['town']
-    } as unknown as Feed);
-    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
-    expect([feed.runs({ lat: 0, lon: 0 }), feed.finds]).toEqual([ready([]), ['town']]);
-    for (const listener of listeners) listener();
-    expect(told).toHaveBeenCalledTimes(2);
+describe('the feed before the real one is here', () => {
+  it('says loading at every door, has the clock of the phone, and is not made up', () => {
+    const feed = waitingFeed(() => 0);
+    const { subscribe, retry, online, clock, finds, invented, ...doors } = feed;
+    const ask = Object.values(doors) as unknown as readonly (() => unknown)[];
+    expect(ask.map(door => door())).toEqual(ask.map(() => LOADING));
+    expect(clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect([online, finds, invented]).toEqual([true, ['launch'], undefined]);
+    expect([subscribe(() => {})(), retry()]).toEqual([undefined, undefined]);
   });
 });

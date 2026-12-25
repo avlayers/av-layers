@@ -3,7 +3,7 @@ import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
 import { WORLD, xy, type Box, type Fit, type Listed, type Pos } from '@av/pilot';
-import { LOADING, ready, type Reading } from '../../reading.ts';
+import { lackOf, ready, worstLack, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 
 /** Launch files cover the world in this many squares each way. */
@@ -49,15 +49,15 @@ function rowsOf(section: Section): Row[] {
   return rows;
 }
 
-/** Reads one of the launch files; null when the site has none of that name. */
-export type LoadSites = <T>(file: string, signal: AbortSignal) => Promise<T | null>;
+/** Reads one of the launch files. */
+export type LoadSites = <T>(file: string, signal: AbortSignal) => Promise<T>;
 export const sitesFrom =
   (base: string, fetchImpl: typeof fetch): LoadSites =>
-  async <T>(file: string, signal: AbortSignal): Promise<T | null> => {
+  async <T>(file: string, signal: AbortSignal): Promise<T> => {
     const answer = await fetchImpl(`${base}/sites/${SITE_TILES.version}/${file}.json`, { signal });
-    /* the pages of the site answer a missing file with their own start page */
-    if (answer.status === 404 || !answer.headers.get('content-type')?.includes('json')) return null;
-    if (!answer.ok) throw new Error(`launches ${answer.status}`);
+    /* only files that exist are asked for: a page of words comes from a hotel's network, or from the site without them */
+    const isFile = answer.ok && answer.headers.get('content-type')?.includes('json');
+    if (!isFile) throw new Error(`launches ${answer.status}`);
     return (await answer.json()) as T;
   };
 
@@ -79,13 +79,13 @@ export function createSquares(asks: Asks, load: LoadSites) {
       'square',
       String(key),
       async signal => {
-        const file = await load<Pick<SiteIndex, 'pge' | 'osm'>>(String(key), signal);
-        return [file?.pge, file?.osm].flatMap(section => (validSection(section) ? rowsOf(section) : []));
+        const { pge, osm } = await load<Pick<SiteIndex, 'pge' | 'osm'>>(String(key), signal);
+        return [pge, osm].flatMap(section => (validSection(section) ? rowsOf(section) : []));
       },
       { most: KEPT }
     );
   };
-  /** Launches in a view. What is there shows while the rest loads. */
+  /** Launches in a view, as far as they are here. */
   return (view: Box): Reading<readonly Row[]> => {
     const [x0, y0, x1, y1] = view;
     const answers = keysUnder(view)?.map(square);
@@ -93,8 +93,7 @@ export function createSquares(asks: Asks, load: LoadSites) {
     const rows = answers.flatMap(answer =>
       answer.state === 'ready' ? answer.value.filter(({ at: [x, y] }) => x >= x0 && x <= x1 && y >= y0 && y <= y1) : []
     );
-    if (rows.length) return ready(rows);
-    if (answers.some(({ state }) => state === 'loading')) return LOADING;
-    return (answers.find(({ state }) => state === 'blank') as Reading<never> | undefined) ?? NONE;
+    const lack = worstLack(answers.map(lackOf));
+    return lack && !rows.length ? lack : ready(rows, lack);
   };
 }

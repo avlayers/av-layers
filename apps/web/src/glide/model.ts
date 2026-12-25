@@ -20,7 +20,7 @@ import {
 import { leastBy, vector } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { S } from '../core/state.ts';
-import { feed, feedVersion, hourAt, look } from '../core/world.ts';
+import { feed, feedVersion, hourAt, knownZones, look } from '../core/world.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
 /* ---- the wind on the way ---- */
@@ -103,9 +103,8 @@ export function glideGoal(): Pos | null {
 }
 
 /* ---- the call ---- */
-/** Airspace the line may fly into; null while nobody knows it. */
-const zonesAround = ({ at, side, cell }: GlideMap): readonly Airspace[] | null =>
-  valueOf(feed().airspace(squareAround(at, side * cell)));
+/** Airspace the line may fly into. */
+const zonesAround = ({ at, side, cell }: GlideMap) => knownZones(feed().airspace(squareAround(at, side * cell)));
 type Said = ReturnType<typeof glideCall>;
 export interface Judged {
   /** The zone the line flies into. */
@@ -159,12 +158,11 @@ export function glideNow(): GlideNow | null {
   if (!start || !map) return null;
   const goal = glideGoal();
   const line = goal && lineTo(map, goal);
-  const around = zonesAround(map);
-  const zones = around ?? [];
+  const { zones, hasAllZones } = zonesAround(map);
   const launch = start.spot && look(start.spot, S.t).call;
   const flow = windOn(start, S.t) ?? null;
   const wind = flow && Math.hypot(...flow(0, 0, start.alt));
-  const soft = around === null || (launch?.soft ?? false);
+  const soft = !hasAllZones || (launch?.soft ?? false);
   const now = { start, map, goal, line, zones, zone: null, wind, soft };
   if (!flow && launch?.verdict !== 'no')
     return { ...now, verdict: 'unknown', sign: 'gust', why: 'The wind here is not known' };

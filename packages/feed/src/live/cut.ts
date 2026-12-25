@@ -36,12 +36,13 @@ function columnFrom({ distanceM, terrainM, z, w, uAlong, rh }: Column): AirColum
   };
 }
 export function cutBetween(
-  { asks, runs, maps, server }: CutOptions,
+  options: CutOptions,
   from: Pos,
   to: Pos,
   ms: number,
   choice: Choice
 ): Reading<readonly AirColumn[]> {
+  const { asks, runs, maps, server } = options;
   const place = latLon(from);
   const chain = runs.chain(place, choice);
   if (chain.state !== 'ready') return chain;
@@ -60,6 +61,6 @@ export function cutBetween(
     'cut',
     `${name}|${points.map(({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`).join(';')}`,
     signal => load(signal, run.build),
-    { most: 12, wait: 120 }
+    { most: 12, wait: 120, again: () => cutBetween(options, from, to, ms, choice) }
   );
 }

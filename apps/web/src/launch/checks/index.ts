@@ -1,5 +1,5 @@
 /** Checks: every reason behind the call, for every hour of the day, with its number at the orange line. */
-import { valueOf, type Airspace, type Landing, type Reading } from '@av/feed';
+import { lackOf, valueOf, type Airspace, type Landing, type Reading } from '@av/feed';
 import { roomOver, type Spot } from '@av/pilot';
 import { escapeText } from '@av/ui';
 import { S } from '../../core/state.ts';
@@ -50,7 +50,7 @@ function rowsOf(day: Day): readonly Row[] {
     rainRow(day),
     ...(spot.flat ? [windShear(day)] : []),
     ...(zone ? [zoneRow(day, zone)] : []),
-    ...(zonesOver(spot.at).state === 'blank' ? [blankRow(day, 'air', 'Airspace')] : []),
+    ...(lackOf(zonesOver(spot.at))?.state === 'blank' ? [blankRow(day, 'air', 'Airspace')] : []),
     windAbove(day),
     ...(spot.flat ? [] : landingRow(day, landing)),
     climbRow(day)

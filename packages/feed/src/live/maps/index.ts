@@ -1,6 +1,6 @@
 /** What the forecast says over a whole view at one hour: colours, winds, lines, and the hour at every launch on the map. */
 import type { Box, LatLon, Relief } from '@av/pilot';
-import type { Choice, Field, FieldId, Lines, WindField, WindHeight } from '../../feed.ts';
+import type { Choice, Field, FieldId, LineId, Lines, WindField, WindHeight } from '../../feed.ts';
 import type { Reading } from '../../reading.ts';
 import { createRisks } from '../risks.ts';
 import { createDoor, type DoorOptions } from './door.ts';
@@ -21,8 +21,7 @@ export function createMaps({ relief, ...options }: MapOptions) {
       id === 'ridge' ? ridgeAt(door, relief, ms, box, choice) : fieldAt(door, id, ms, box, choice),
     wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
       windAtHeight(door, height, ms, box, choice),
-    lines: (id: 'pressure' | 'meeting', ms: number, box: Box, choice: Choice): Reading<Lines> =>
-      linesAt(door, id, ms, box, choice),
+    lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(door, id, ms, box, choice),
     hours: createHours(door, createRisks(options.api, options.asks, cellOf)),
     dispose: () => door.dispose()
   };

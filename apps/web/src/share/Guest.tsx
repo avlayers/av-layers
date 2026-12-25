@@ -4,7 +4,7 @@ import { Button, Icon, Svg } from '@av/ui';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { awaited, dayLabel, feed, nowT, U } from '../core/world.ts';
+import { awaited, clockNow, dayLabel, feed, nowT, U } from '../core/world.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -12,7 +12,8 @@ import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsName } from './limits.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
 
-function when(t: number): string {
+function when(ms: number): string {
+  const t = clockNow().t(ms);
   const clock = U().clock(hourOf(t));
   return dayOf(t) === dayOf(nowT()) ? `at ${clock}` : `${dayLabel(dayOf(t)).long}, ${clock}`;
 }
@@ -70,7 +71,7 @@ export function Guest() {
   const isFaded = isOld && !sent.asSent;
   return (
     <div class="guest" data-scroll>
-      <Note isOld={isOld} sent={sent.t} />
+      <Note isOld={isOld} sent={sent.ms} />
       <Picture spot={spot} isOld={isOld} isFaded={isFaded} />
       {isOld ? (
         <Button act="guest-today" label="Show the newest forecast" tone="strong" wide>

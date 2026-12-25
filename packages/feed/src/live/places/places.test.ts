@@ -26,13 +26,22 @@ const index = {
   places: { name: ['Neustift im Stubaital'], lat: deltas([47.11]), lon: deltas([11.31]), rg: [0] }
 };
 const slope: Relief = { at: (_x, y) => 1800 + (y - ey) * 20 };
-function setUp(relief: (view: Box, cell: number) => Reading<Relief> = () => ready(slope), file: object = square) {
+/** The same slope with a hole where the launches stand: a height tile that did not come. */
+const holed: Relief = { at: (x, y) => (Math.hypot(x - ex, y - ey) < 30 ? null : slope.at(x, y)) };
+interface Outside {
+  readonly relief?: (view: Box, cell: number) => Reading<Relief>;
+  readonly file?: object;
+  /** What a file that is not there looks like. */
+  readonly other?: () => Response;
+}
+const page = (status: number) => (): Response =>
+  new Response('<html>', { status, headers: { 'content-type': 'text/html' } });
+function setUp({ relief = () => ready(slope), file = square, other = page(200) }: Outside = {}) {
   const asked: string[] = [];
   const fetchImpl = (async (url: string | URL | Request) => {
     asked.push(String(url));
     if (String(url).endsWith('index.json')) return Response.json(index);
-    if (String(url).endsWith('/2198.json')) return Response.json(file);
-    return new Response('<html>', { headers: { 'content-type': 'text/html' } });
+    return String(url).endsWith('/2198.json') ? Response.json(file) : other();
   }) as typeof fetch;
   return { asked, places: createPlaces({ asks: new Asks(), base: '', fetchImpl, relief }) };
 }
@@ -60,14 +69,16 @@ describe('launches', () => {
     expect(valueOf(places.launches(here))).toBe(list);
   });
   it('are closed or open where the files say so', async () => {
-    const { places } = setUp(undefined, { pge: { ...square.pge, shut: [1] } });
+    const { places } = setUp({ file: { pge: { ...square.pge, shut: [1] } } });
     places.launches(here);
     await vi.waitFor(() => {
       expect(valueOf(places.launches(here))?.map(({ closed }) => closed)).toEqual([false, true]);
     });
   });
   it('get an exact height once one of them is looked at closely', async () => {
-    const { places } = setUp((_view, cell) => ready({ at: (x, y) => slope.at(x, y)! + (cell < 50 ? 37 : 0) }));
+    const { places } = setUp({
+      relief: (_view, cell) => ready({ at: (x, y) => slope.at(x, y)! + (cell < 50 ? 37 : 0) })
+    });
     places.launches(here);
     await vi.waitFor(() => expect(valueOf(places.launches(here))?.[0]?.alt).toBe(1800));
     expect(valueOf(places.launches(close))?.[0]?.alt).toBe(1835);
@@ -84,7 +95,7 @@ describe('launches', () => {
   });
   it('are only names until their ground is known, or when it never comes', async () => {
     for (const ground of [LOADING, blank('failed')]) {
-      const { places } = setUp(() => ground);
+      const { places } = setUp({ relief: () => ground });
       places.launches(here);
       await vi.waitFor(() =>
         expect(valueOf(places.launches(here))?.map(spot => [spot.name, isBare(spot)])).toEqual([
@@ -95,6 +106,34 @@ describe('launches', () => {
     }
   });
 });
+describe('launches on a weak signal', () => {
+  it.each([
+    ['a gateway that is down', page(502)],
+    ['a server that has enough', () => new Response('Too many requests', { status: 429 })],
+    ["the page of a hotel's network", page(200)]
+  ])('are not taken for none by %s', async (_name, other) => {
+    const { places } = setUp({ other });
+    /* the square to the west has launches too */
+    const beside: Box = [ex - 500, ey - 20, ex - 400, ey + 20];
+    const both: Box = [ex - 500, ey - 20, ex + 20, ey + 20];
+    places.launches(beside);
+    await vi.waitFor(() => {
+      expect(places.launches(beside)).toEqual(blank('failed'));
+      expect(places.launches(both)).toMatchObject({ state: 'ready', rest: blank('failed') });
+    });
+    expect(valueOf(places.launches(both))?.map(({ name }) => name)).toEqual(['Elfer']);
+  });
+  it('are lost where their ground did not come, and only there', async () => {
+    const { places } = setUp({ relief: () => ready(holed, blank('failed')) });
+    places.launches(here);
+    const list = await vi.waitFor(() => {
+      const value = valueOf(places.launches(here));
+      expect(value).toHaveLength(2);
+      return value!;
+    });
+    expect(places.lost(list).map(({ name }) => name)).toEqual(['Elfer']);
+  });
+});
 describe('any other place', () => {
   it('is as good as a launch', () => {
     expect(valueOf(setUp().places.spot({ lat: 47.05, lon: 11.3 }))).toMatchObject({
@@ -102,6 +141,13 @@ describe('any other place', () => {
       name: '',
       id: '47.05000,11.30000'
     });
+  });
+  it('waits for its ground, and lies outside only where there is none', () => {
+    const spotOver = (relief: Reading<Relief>) =>
+      setUp({ relief: () => relief }).places.spot({ lat: 47.0986, lon: 11.3243 });
+    expect(spotOver(LOADING)).toBe(LOADING);
+    expect(spotOver(ready(holed, blank('failed')))).toEqual(blank('failed'));
+    expect(spotOver(ready({ at: () => null }))).toEqual(blank('outside'));
   });
   it('is found by the beginning of its name, launches first', async () => {
     const { places } = setUp();

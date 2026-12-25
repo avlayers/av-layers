@@ -1,5 +1,5 @@
 /** A cut through the airspace over a place: the ground along a line, and where the line runs through each zone. */
-import { LOADING, ready, type Airspace, type Reading } from '@av/feed';
+import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
 import { boxAround, isUnder, roomOver, step, type Box, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { S } from '../core/state.ts';
@@ -41,8 +41,8 @@ export function cutNow(): Reading<Cut> {
   const { zone } = S;
   if (!zone) return LOADING;
   const { at, azimuth } = zone;
-  const relief = feed().relief(boxOf(at), GRID);
-  const airspace = feed().airspace(boxOf(at));
+  const relief = whole(feed().relief(boxOf(at), GRID));
+  const airspace = whole(feed().airspace(boxOf(at)));
   if (relief.state !== 'ready') return relief;
   if (airspace.state !== 'ready') return airspace;
   const key = [...at, azimuth, feedVersion()].join();

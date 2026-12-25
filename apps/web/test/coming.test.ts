@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** A slow line: what the screens say while a forecast is on its way, and what happens when time goes on around an open app. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blank, clockAt, LOADING, ready, unserved, type Clock, type Feed } from '@av/feed';
+import { blank, clockAt, LOADING, ready, unserved, waitingFeed, type Clock, type Feed } from '@av/feed';
 import { lengthOf } from '@av/pilot';
 import { hoursOf, mapBars } from '../src/core/bars.ts';
 import { readLink } from '../src/core/link/index.ts';
@@ -29,6 +29,16 @@ const clockTens = (t: number): string => U().clock(Math.round(hourOf(t) * 6) / 6
 const labels = (): (string | null)[] =>
   [...root.querySelectorAll('.mark-pin[data-mark^="pin:"]')].map(mark => mark.getAttribute('aria-label'));
 
+describe('before the feed is here', () => {
+  it('stands, is not called a sample, and fills once it comes', async () => {
+    connect(waitingFeed());
+    expect(await phone.walk([])).toEqual([]);
+    expect([labels(), root.textContent.includes('Sample')]).toEqual([[], false]);
+    connect(feed);
+    await phone.settle();
+    expect(labels().length).toBeGreaterThan(5);
+  });
+});
 describe('while a forecast is on its way', () => {
   it('marks wait in their places, and nobody says "unknown"', async () => {
     await phone.walk([]);
@@ -38,6 +48,21 @@ describe('while a forecast is on its way', () => {
     expect(labels().length).toBeGreaterThan(5);
     expect(labels().every(label => label?.endsWith(', Loading'))).toBe(true);
     expect(launchesInView().map(({ spot }) => spot.id)).toEqual(before);
+  });
+  it('the view is asked for once in every draw, however many launches there are', async () => {
+    let asked = 0;
+    await phone.walk([]);
+    change({
+      launchHours() {
+        asked++;
+        return LOADING;
+      }
+    });
+    await phone.settle();
+    const draws = asked;
+    expect(draws).toBeLessThan(launchesInView().length / 2);
+    await phone.settle();
+    expect(asked).toBeGreaterThan(draws);
   });
   it('the map judges an open launch until its own forecast is here', async () => {
     change({ week: () => LOADING });
@@ -167,6 +192,33 @@ describe('an app that stays open', () => {
   it('goes on to today when the day it shows is over', async () => {
     await run(NIGHT, NIGHT + 11 * HOUR, 18);
     expect([S.t, dayLabel(0).number]).toEqual([18, 14]);
+  });
+});
+
+describe('a link to a place in another time zone', () => {
+  const NOW = Date.UTC(2026, 7, 13, 15);
+  const inZone = (zone: string): void => change({ clock: () => clockAt(zone, NOW) });
+  /** Opens a link to 14:00 in Utah while only the clock of a phone in Vienna is known. */
+  const open = async (): Promise<void> => {
+    await phone.walk([]);
+    inZone('Europe/Vienna');
+    follow(readLink('?site=40.45740,-111.89670&t=2026-08-13T20:00Z'));
+    await phone.settle();
+    expect(S.t).toBe(20);
+  };
+  it('goes to the hour there once the time zones are here', async () => {
+    await open();
+    inZone('America/Denver');
+    await phone.settle();
+    expect(S.t).toBe(14);
+  });
+  it('leaves a pilot alone who went on to another hour', async () => {
+    await open();
+    S.t = 18;
+    await phone.settle();
+    inZone('America/Denver');
+    await phone.settle();
+    expect(S.t).toBe(10);
   });
 });
 

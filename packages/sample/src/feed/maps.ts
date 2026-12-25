@@ -7,6 +7,7 @@ import {
   type Choice,
   type Field,
   type FieldId,
+  type LineId,
   type Lines,
   type Reading,
   type WindField,
@@ -108,8 +109,8 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
         })
       }));
     },
-    lines: (id: 'pressure' | 'meeting', t: number, choice: Choice): Reading<Lines> =>
-      mapReading(over(t, choice), () => ({ lines: id === 'meeting' ? MEETING : isobars(pressureAt(t)) }))
+    lines: (id: LineId, t: number, choice: Choice): Reading<Lines> =>
+      mapReading(over(t, choice), () => ({ lines: LINES[id](t) }))
   };
 }
 export type Maps = ReturnType<typeof createMaps>;
@@ -149,3 +150,7 @@ function isobars(middle: number): Lines['lines'] {
     ])
   }));
 }
+const LINES: Readonly<Record<LineId, (t: number) => Lines['lines']>> = {
+  meeting: () => MEETING,
+  pressure: t => isobars(pressureAt(t))
+};

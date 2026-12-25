@@ -1,7 +1,8 @@
 /** The air along a line, from places on it. */
 import { distance, latLon, type Pos } from '@av/pilot';
+import { leastBy } from '@av/sky/math';
 import type { Along, Choice } from '../feed.ts';
-import { blank, LOADING, ready, type Reading } from '../reading.ts';
+import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import type { Runs } from './runs.ts';
 import type { Weeks } from './weeks.ts';
 
@@ -23,6 +24,7 @@ function stopsOn(points: readonly Pos[], every: number): Pos[] {
   }
   return [...stops, points.at(-1)!];
 }
+/** A place on the line without a forecast stays one: the next one that has some may lie over other mountains. */
 export function airAlong(weeks: Weeks, runs: Runs, points: readonly Pos[], choice: Choice): Reading<Along> {
   if (points.length < 2) return blank('outside');
   const chain = runs.chain(latLon(points[0]!), choice);
@@ -32,11 +34,8 @@ export function airAlong(weeks: Weeks, runs: Runs, points: readonly Pos[], choic
   const stops = stopsOn(points, Math.max(cell, length / (MOST_STOPS - 1), 1));
   const answers = stops.map(at => weeks.whole(latLon(at), choice));
   if (answers.some(({ state }) => state === 'loading')) return LOADING;
-  const known = answers.flatMap((answer, i) =>
-    answer.state === 'ready' ? [{ at: stops[i]!, week: answer.value }] : []
-  );
-  if (!known.length) return answers[0] as Reading<never>;
-  return ready({
-    near: at => known.reduce((a, b) => (distance(b.at, at) < distance(a.at, at) ? b : a)).week
-  });
+  const lack = worstLack(answers.map(lackOf));
+  if (lack && !answers.some(({ state }) => state === 'ready')) return lack;
+  const places = answers.map((answer, i) => ({ at: stops[i]!, week: valueOf(answer) }));
+  return ready({ near: at => leastBy(places, place => distance(place.at, at))!.week }, lack);
 }

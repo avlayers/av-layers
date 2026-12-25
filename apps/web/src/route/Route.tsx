@@ -95,7 +95,7 @@ function Picture({ flown, w }: PageProps) {
   const { points } = S.route;
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <Nothing of={awaited(points)} />;
-  const land = { points, relief, zones: zonesOf(points) ?? [] };
+  const land = { points, relief, zones: zonesOf(points).zones };
   return (
     <div data-slide={`chart:${w}`} data-gutter={GUTTER} class="route-side">
       <Svg of={routeProfile(flown, land, w, isWide() ? WIDE_H : undefined)} />

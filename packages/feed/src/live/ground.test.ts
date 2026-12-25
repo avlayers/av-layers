@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { squareAround, WORLD, xy, type Box } from '@av/pilot';
-import { valueOf } from '../reading.ts';
+import { blank, ready, valueOf } from '../reading.ts';
 import { Asks } from './asks.ts';
 import { createGround, heightsOf, TILE, tilesFor } from './ground.ts';
 
@@ -72,6 +72,38 @@ describe('ground from height tiles', () => {
     );
     broken(around(20), 100);
     await vi.waitFor(() => expect(broken(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+  });
+  it('has a hole where one tile did not come, and is another relief once it is there', async () => {
+    let isDown = true;
+    const asks = new Asks();
+    const ground = createGround(
+      asks,
+      (z, x, y) => `${z}/${x}/${y}`,
+      async blob => {
+        const [z, x] = (await blob.text()).split('/').map(Number);
+        return plane(z!, x!);
+      },
+      async url => {
+        const east = tilesFor(around(800), 150).x1;
+        return isDown && String(url).split('/')[1] === String(east)
+          ? new Response('', { status: 503 })
+          : new Response(String(url));
+      }
+    );
+    const ask = () => ground(around(800), 150);
+    ask();
+    await vi.waitFor(() => {
+      expect(ask()).toMatchObject({ state: 'ready', rest: blank('failed') });
+    });
+    const holed = valueOf(ask())!;
+    expect([holed.at(at[0] - 790, at[1]) === null, holed.at(at[0] + 790, at[1])]).toEqual([false, null]);
+    isDown = false;
+    asks.retry();
+    await vi.waitFor(() => {
+      expect(ask()).toEqual(ready(valueOf(ask())));
+      expect(valueOf(ask())?.at(at[0] + 790, at[1])).toBeCloseTo(1790, -0.5);
+    });
+    expect(valueOf(ask())).not.toBe(holed);
   });
   it('decodes red and green, and flattens the deep sea', () => {
     expect([...heightsOf([128, 0, 0, 255, 134, 244, 99, 255, 100, 0, 0, 255])]).toEqual([0, 1780, 0]);

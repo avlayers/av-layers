@@ -3,7 +3,7 @@ import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { hourOfDay, type Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
-import { blank, LOADING, ready, valueOf, type Reading } from '../reading.ts';
+import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { hourFrom, type Frames } from './air.ts';
 import { momentIn, type Moment } from './frames.ts';
 import { createOnce } from './once.ts';
@@ -17,8 +17,6 @@ interface Part {
 interface Held {
   readonly parts: readonly Part[];
   readonly week: Reading<Week>;
-  /** Some of it is still on its way. */
-  readonly open: boolean;
 }
 type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Clock) => Hour | null;
 
@@ -40,8 +38,16 @@ interface Answer {
   readonly hour: Hour;
   readonly run: LiveRun;
 }
-/** The hour from the finest run that has it, those that hold the whole day first. Undefined while it is on its way. */
-function findHour(parts: readonly Part[], ms: number, clock: Clock, hourOf: HourOf): Answer | null | undefined {
+/** What a week is read from. */
+interface Sources {
+  readonly parts: readonly Part[];
+  /** What other runs over the place wait for. */
+  readonly lack: Reading<never> | null;
+  readonly clock: Clock;
+  readonly hourOf: HourOf;
+}
+/** The hour from the finest run that has it, those that hold the whole day first. Undefined while it is on its way, or while another run is. */
+function findHour({ parts, lack, clock, hourOf }: Sources, ms: number): Answer | null | undefined {
   const order = wholeDayFirst(ms, clock);
   for (const { run, series } of [...parts].sort((a, b) => order(a.run, b.run))) {
     const moment = series.state === 'blank' ? null : momentIn(run.build, ms);
@@ -50,16 +56,16 @@ function findHour(parts: readonly Part[], ms: number, clock: Clock, hourOf: Hour
     const now = got?.frames.get(moment.now.id);
     const next = got?.frames.get(moment.next.id);
     /* the finest forecast is worth the wait: another one in between would only flicker */
-    if (!(now && next) && (!got || got.open)) return undefined;
+    if (!(now && next) && lackOf(series)?.state === 'loading') return undefined;
     const hour = now && next && hourOf(run, { now, next }, moment, ms, clock);
     if (hour) return { hour, run };
   }
-  return null;
+  return lack?.state === 'loading' ? undefined : null;
 }
-function weekOf(parts: readonly Part[], clock: Clock, hourOf: HourOf): Week {
+function weekOf(sources: Sources): Week {
   const found = new Map<number, Answer | null | undefined>();
   const find = (ms: number): Answer | null | undefined => {
-    if (!found.has(ms)) found.set(ms, findHour(parts, ms, clock, hourOf));
+    if (!found.has(ms)) found.set(ms, findHour(sources, ms));
     return found.get(ms);
   };
   return {
@@ -70,13 +76,14 @@ function weekOf(parts: readonly Part[], clock: Clock, hourOf: HourOf): Week {
     run(ms) {
       const answer = find(ms);
       if (answer !== undefined) return answer && answer.run;
-      return parts.find(({ run, series }) => series.state !== 'blank' && run.end >= ms)?.run ?? null;
+      return sources.parts.find(({ run, series }) => series.state !== 'blank' && run.end >= ms)?.run ?? null;
     }
   };
 }
-function readingOf(parts: readonly Part[], clock: Clock, hourOf: HourOf): Reading<Week> {
-  if (parts.some(({ series }) => series.state === 'ready')) return ready(weekOf(parts, clock, hourOf));
-  return (parts.find(({ series }) => series.state === 'loading')?.series ?? parts[0]!.series) as Reading<never>;
+function readingOf(sources: Sources): Reading<Week> {
+  const lacks = [...sources.parts.map(({ series }) => lackOf(series)), sources.lack];
+  if (sources.parts.some(({ series }) => series.state === 'ready')) return ready(weekOf(sources), worstLack(lacks));
+  return lacks.find(lack => lack?.state === 'loading') ?? worstLack(lacks)!;
 }
 
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
@@ -84,37 +91,36 @@ export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLo
   const hourOf = createHourOf();
   const weeks = new Map<string, Held>();
   /** `first` is the moment on the screen, which comes before all others. */
-  function weekAt(where: LatLon, choice: Choice, first?: number): Reading<Held> {
-    const place = { lat: round4(where.lat), lon: round4(where.lon) };
+  function weekAt(asked: LatLon, choice: Choice, first?: number): Reading<Held> {
+    const place = { lat: round4(asked.lat), lon: round4(asked.lon) };
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     if (!chain.value.length) return blank('outside');
     const clock = clockOf(place);
-    const parts = chain.value.map((run): Part => ({ run, series: series.at(run, place, first ?? null) }));
+    const again = (): unknown => weekAt(asked, choice, first);
+    const parts = chain.value.map((run): Part => ({ run, series: series(run, place, first ?? null, again) }));
     /* the same week for the same answers, so a drawing can tell that nothing changed */
-    const key = [place.lat, place.lon, choice.model, choice.before, clock.zone, clock.date(0)].join('|');
+    const lack = lackOf(chain);
+    const builds = chain.value.map(({ build }) => build.manifest.buildId);
+    const key = [place.lat, place.lon, ...builds, clock.zone, clock.date(0), lack?.state].join('|');
     const held = weeks.get(key);
     if (held?.parts.length === parts.length && held.parts.every((part, i) => part.series === parts[i]!.series))
       return ready(held);
-    const made = {
-      parts,
-      week: readingOf(parts, clock, hourOf),
-      open: parts.some(({ series: own }) => own.state === 'loading' || valueOf(own)?.open)
-    };
+    const made = { parts, week: readingOf({ parts, lack, clock, hourOf }) };
     if (weeks.size >= MOST_SERIES) weeks.clear();
     weeks.set(key, made);
     return ready(made);
   }
+  const week = (place: LatLon, choice: Choice, first?: number): Reading<Week> => {
+    const held = weekAt(place, choice, first);
+    return held.state === 'ready' ? held.value.week : held;
+  };
   return {
-    week(place: LatLon, choice: Choice, first?: number): Reading<Week> {
-      const held = weekAt(place, choice, first);
-      return held.state === 'ready' ? held.value.week : held;
-    },
-    /** The week once all of it is here. */
+    week,
+    /** The week once nothing of it is on its way any more. */
     whole(place: LatLon, choice: Choice): Reading<Week> {
-      const held = weekAt(place, choice);
-      if (held.state !== 'ready') return held;
-      return held.value.open ? LOADING : held.value.week;
+      const held = week(place, choice);
+      return lackOf(held)?.state === 'loading' ? LOADING : held;
     }
   };
 }

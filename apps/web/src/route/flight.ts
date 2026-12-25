@@ -1,9 +1,9 @@
 /** The route, flown in time: every kilometre is checked at the hour you get there. The flying is @av/pilot's; this file gives it the air, the ground and the airspace. */
-import { missing, valueOf, type Airspace, type Along, type Reading } from '@av/feed';
+import { missing, valueOf, type Along, type Reading } from '@av/feed';
 import { boxOf, flyRoute, isDark, latLon, type Flight, type Pos, type Relief, type RouteAir } from '@av/pilot';
 import { read } from '@av/sky';
 import { S } from '../core/state.ts';
-import { chosen, clockNow, feed, feedVersion, limitsKey } from '../core/world.ts';
+import { chosen, clockNow, feed, feedVersion, knownZones, limitsKey } from '../core/world.ts';
 
 /** How much around a line is loaded, units, and how fine the ground is, m. */
 const MARGIN = 60;
@@ -12,9 +12,8 @@ export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().reli
 export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(points, chosen());
 /** What a line waits for before it can be flown. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
-/** Airspace around a line; null while nobody knows it. */
-export const zonesOf = (points: readonly Pos[]): readonly Airspace[] | null =>
-  valueOf(feed().airspace(boxOf(points, MARGIN)));
+/** Airspace around a line. */
+export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(boxOf(points, MARGIN)));
 
 /** A line as a part of a key: a tenth of a unit is 7 m. */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
@@ -37,7 +36,7 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
     const ground = relief.at(...at);
     return hour && ground !== null ? { air: read(hour), ground, dark: isDark(latLon(at), hour.at) } : null;
   };
-  const made = flyRoute(points, start, { speed, overGround, limits: S.limits, zones: zonesOf(points) }, airAt);
+  const made = flyRoute(points, start, { speed, overGround, limits: S.limits, ...zonesOf(points) }, airAt);
   if (flights.size > MOST_FLIGHTS) flights.clear();
   flights.set(key, made);
   return made;

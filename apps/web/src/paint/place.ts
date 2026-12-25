@@ -1,6 +1,6 @@
 /** The ground and the air a picture is drawn from, kept while a place stays open. */
 import { valueOf, type Choice } from '@av/feed';
-import { boxAround, groundCut, latLon, MOST, roomOver, type Spot } from '@av/pilot';
+import { boxAround, groundCut, latLon, MOST, roomOver, type Relief, type Spot } from '@av/pilot';
 import { read, readDay, type Air, type Day, type Hour, type Limits, type Place } from '@av/sky';
 import { S } from '../core/state.ts';
 import { hourOf, HOURS, noonOf } from '../core/time.ts';
@@ -22,7 +22,7 @@ const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
   ]
 });
 const MOST_PLACES = 60;
-const places = new Map<string, { readonly key: string; readonly value: Place }>();
+const places = new Map<string, { readonly key: string; readonly relief: Relief | null; readonly value: Place }>();
 export function placeOf(spot: Spot): Place {
   const landing = valueOf(landingAt(spot));
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
@@ -32,9 +32,9 @@ export function placeOf(spot: Spot): Place {
     const [from, to] = roomOver(zone, spot.alt);
     return { name: zone.name, kind: zone.kind, from, to };
   });
-  const key = [name, alt, faces, flat, landing?.name, landing?.alt, !!relief, JSON.stringify(airspace)].join('|');
+  const key = [name, alt, faces, flat, landing?.name, landing?.alt, JSON.stringify(airspace)].join('|');
   const held = places.get(spot.id);
-  if (held?.key === key) return held.value;
+  if (held?.key === key && held.relief === relief) return held.value;
   const cut = relief && !flat ? groundCut(relief, spot, landing?.at ?? null) : null;
   const value: Place = {
     name,
@@ -47,7 +47,7 @@ export function placeOf(spot: Spot): Place {
     airspace
   };
   if (places.size > MOST_PLACES) places.clear();
-  places.set(spot.id, { key, value });
+  places.set(spot.id, { key, relief, value });
   return value;
 }
 

@@ -1,7 +1,7 @@
 /** Airspace over a view, out of the tiles the site ships. */
 import type { Box } from '@av/pilot';
 import type { Airspace } from '../../feed.ts';
-import { blank, ready, unserved, type Reading } from '../../reading.ts';
+import { blank, lackOf, ready, unserved, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { Asks } from '../asks.ts';
 import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';
 
@@ -73,7 +73,15 @@ export function createAirspace({ asks, base, release, fetchImpl }: AirspaceOptio
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
       { most: KEPT_TILES }
     );
+  /* the same list for the same tiles, so a drawing can tell that nothing changed */
   const lists = new Map<string, readonly Airspace[]>();
+  const listOf = (view: string, answers: readonly Reading<readonly Part[]>[]): readonly Airspace[] => {
+    const key = `${view}|${answers.map(({ state }) => Number(state === 'ready')).join('')}`;
+    const list = lists.get(key) ?? joined(answers.flatMap(answer => valueOf(answer) ?? []));
+    if (lists.size > KEPT_LISTS) lists.clear();
+    lists.set(key, list);
+    return list;
+  };
   return view => {
     /* a build without a release knows nothing about airspace, and says so instead of showing an empty sky */
     if (!release) return blank('failed');
@@ -81,18 +89,14 @@ export function createAirspace({ asks, base, release, fetchImpl }: AirspaceOptio
     if (known.state !== 'ready') return known;
     const { x0, y0, x1, y1 } = tilesUnder(view);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > MOST_TILES) return blank('outside');
-    const parts: Part[] = [];
+    const answers: Reading<readonly Part[]>[] = [];
     for (let x = x0; x <= x1; x++)
       for (let y = y0; y <= y1; y++) {
         const column = ((x % ACROSS) + ACROSS) % ACROSS;
-        const answer = known.value.has(column * ACROSS + y) ? tile(column, y) : ready([]);
-        if (answer.state !== 'ready') return answer;
-        parts.push(...answer.value);
+        if (known.value.has(column * ACROSS + y)) answers.push(tile(column, y));
       }
-    const key = [x0, y0, x1, y1].join();
-    const list = lists.get(key) ?? joined(parts);
-    if (lists.size > KEPT_LISTS) lists.clear();
-    lists.set(key, list);
-    return ready(list);
+    const lack = worstLack(answers.map(lackOf));
+    if (lack && !answers.some(({ state }) => state === 'ready')) return lack;
+    return ready(listOf([x0, y0, x1, y1].join(), answers), lack);
   };
 }

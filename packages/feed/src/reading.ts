@@ -9,19 +9,30 @@ import type { GapId } from './gaps.ts';
  */
 type Why = 'unserved' | 'outside' | 'offline' | 'failed';
 
-/** What a door to the outside answers. Every screen has to handle all three, so nothing is left out in silence. */
-export type Reading<T> =
-  | { readonly state: 'ready'; readonly value: T }
-  | { readonly state: 'loading' }
-  | { readonly state: 'blank'; readonly why: Why; readonly gap?: GapId };
+/** Nothing yet, or nothing at all. */
+type Lack = { readonly state: 'loading' } | { readonly state: 'blank'; readonly why: Why; readonly gap?: GapId };
+/**
+ * What a door to the outside answers. Every screen has to handle all three, so nothing is left out in silence. An answer made of several
+ * pieces is ready with the first of them; `rest` is what the others wait for.
+ */
+export type Reading<T> = { readonly state: 'ready'; readonly value: T; readonly rest?: Lack } | Lack;
 
-export const ready = <T>(value: T): Reading<T> => ({ state: 'ready', value });
+export const ready = <T>(value: T, rest?: Reading<never> | null): Reading<T> =>
+  rest ? { state: 'ready', value, rest: rest as Lack } : { state: 'ready', value };
 export const LOADING: Reading<never> = { state: 'loading' };
 export const blank = (why: Exclude<Why, 'unserved'>): Reading<never> => ({ state: 'blank', why });
 /** A blank spot: the screen keeps its place until a server fills it. */
 export const unserved = (gap: GapId): Reading<never> => ({ state: 'blank', why: 'unserved', gap });
 
 export const valueOf = <T>(reading: Reading<T>): T | null => (reading.state === 'ready' ? reading.value : null);
+/** What does not come, or not yet: all of an answer, or the rest of it. null once it is whole. */
+export const lackOf = (reading: Reading<unknown>): Reading<never> | null =>
+  reading.state === 'ready' ? (reading.rest ?? null) : reading;
+/** The answer once every piece of it is here: for whatever must not take "not here" for "none". */
+export const whole = <T>(reading: Reading<T>): Reading<T> => lackOf(reading) ?? reading;
+/** The first of several lacks that will not go away by waiting, else the first that will. */
+export const worstLack = (lacks: readonly (Reading<never> | null)[]): Reading<never> | null =>
+  lacks.find(lack => lack?.state === 'blank') ?? lacks.find(lack => lack !== null) ?? null;
 /** The value; null where there is none, undefined while it is on its way. */
 export function known<T>(reading: Reading<T>): T | null | undefined {
   if (reading.state === 'ready') return reading.value;
@@ -29,9 +40,7 @@ export function known<T>(reading: Reading<T>): T | null | undefined {
 }
 /** What a screen made of several answers waits for: the first that will not come, else the first on its way. */
 export const missing = (...answers: readonly Reading<unknown>[]): Reading<never> | null =>
-  (answers.find(({ state }) => state === 'blank') ??
-    answers.find(({ state }) => state === 'loading') ??
-    null) as Reading<never> | null;
+  worstLack(answers.map(answer => (answer.state === 'ready' ? null : answer)));
 /** The same reading with its value changed; loading and blank pass through. */
 export const mapReading = <T, U>(reading: Reading<T>, change: (value: T) => U): Reading<U> =>
-  reading.state === 'ready' ? ready(change(reading.value)) : reading;
+  reading.state === 'ready' ? ready(change(reading.value), reading.rest) : reading;

@@ -3,7 +3,7 @@ import type { FieldMosaic } from '@av/client';
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
 import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
-import type { Choice, Lines } from '../../feed.ts';
+import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { Door, Look } from './door.ts';
@@ -62,19 +62,20 @@ function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
 }
 
 const ASKED = { kind: 'lines', most: 12 };
-function pressureLines(door: Door, look: Look): Reading<Lines> {
+function pressureLines(door: Door, look: Look, again: () => unknown): Reading<Lines> {
   const { shot, view } = look;
-  if (!shot.run.build.manifest.layers.includes(PRESSURE)) return blank('failed');
+  if (!shot.run.build.manifest.layers.includes(PRESSURE)) return unserved('layer');
   const [x0, y0, x1, y1] = view.box;
   const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
   return door.ask<Lines>({
     ...ASKED,
     about: `${shot.name}|pressure`,
     view,
-    load: async signal => ({ lines: isobars(await pressures(door, look, at, signal), at) })
+    load: async signal => ({ lines: isobars(await pressures(door, look, at, signal), at) }),
+    again
   });
 }
-function meetingLines(door: Door, look: Look): Reading<Lines> {
+function meetingLines(door: Door, look: Look, again: () => unknown): Reading<Lines> {
   const { shot, view } = look;
   const { build } = shot.run;
   const grid = nativeGrid(build);
@@ -87,17 +88,19 @@ function meetingLines(door: Door, look: Look): Reading<Lines> {
     view,
     load: async signal => {
       const mosaic = await door.layer(MEETING, look, signal);
-      if (!mosaic) return unserved('meeting');
+      if (!mosaic) return blank('failed');
       try {
         return { lines: meetings(mosaic, grid) };
       } finally {
         mosaic.release();
       }
-    }
+    },
+    again
   });
 }
-export function linesAt(door: Door, id: 'pressure' | 'meeting', ms: number, box: Box, choice: Choice): Reading<Lines> {
+const LINES: Readonly<Record<LineId, typeof pressureLines>> = { pressure: pressureLines, meeting: meetingLines };
+export function linesAt(door: Door, id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> {
   const seen = door.look(box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  return id === 'pressure' ? pressureLines(door, seen.value) : meetingLines(door, seen.value);
+  return LINES[id](door, seen.value, () => linesAt(door, id, ms, box, choice));
 }

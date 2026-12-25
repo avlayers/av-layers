@@ -66,6 +66,7 @@ const LAYERS: Values = {
   'thermal-top-msl': valid(2900),
   'surface-lcl-msl': valid(2600),
   'cape-jkg': valid(100),
+  'storm-level': valid(0),
   'cloud-cover-total': valid(40),
   'cloud-cover-low': valid(30)
 };

@@ -1,6 +1,13 @@
 /** What every answer of the map is made with: the run and frame behind an hour, its tiles, and its place among the other questions. */
-import { FieldMapSource, LiftMapSource, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
-import { WindDataSource } from '@av/client/wind';
+import {
+  FieldMapSource,
+  ForecastCapacityError,
+  LiftMapSource,
+  type ApiClient,
+  type FieldMosaic,
+  type LiftMosaic
+} from '@av/client';
+import { WindCapacityError, WindDataSource } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
 import type { Box, LatLon } from '@av/pilot';
 import { hourOfDay, type Clock } from '../../clock.ts';
@@ -35,6 +42,8 @@ interface Question<T> {
   readonly drop?: (value: T) => void;
   /** Answers that are kept. */
   readonly most: number;
+  /** Asks the same once more: under a newer run it is another question. */
+  readonly again: () => unknown;
 }
 type Source = ConstructorParameters<typeof FieldMapSource>[0];
 export interface DoorOptions {
@@ -47,6 +56,11 @@ export interface DoorOptions {
 
 /** A finger that races through the hours loads only where it rests, ms. */
 const WAIT = 90;
+/** Answers that hold winds or tiles. */
+const HEAVY = ['hours', 'wind', 'ridge', 'field', 'lift'];
+
+const isFull = (error: unknown): boolean =>
+  error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
 
 export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
   const fields = new FieldMapSource(source);
@@ -82,9 +96,18 @@ export function createDoor({ api, asks, runs, clockOf, source }: DoorOptions) {
       return shot.state === 'ready' ? ready({ view, shot: shot.value }) : shot;
     },
     /** The answer for a view. While it loads, the one for the view before it stands in. */
-    ask<T>({ kind, about, view, load, drop, most }: Question<T>): Reading<T> {
-      const options = { most, wait: WAIT, ...(drop ? { drop } : {}) };
-      const reading = asks.ask<T>(kind, `${about}|${view.key}`, load, options);
+    ask<T>({ kind, about, view, load, drop, most, again }: Question<T>): Reading<T> {
+      const options = { most, wait: WAIT, again, ...(drop ? { drop } : {}) };
+      /* when the memory is full, answers nobody looks at make room for this one */
+      const loadWithRoom = async (signal: AbortSignal): Promise<T | Reading<never>> => {
+        try {
+          return await load(signal);
+        } catch (error) {
+          if (!isFull(error) || !asks.clear(HEAVY)) throw error;
+          return load(signal);
+        }
+      };
+      const reading = asks.ask<T>(kind, `${about}|${view.key}`, loadWithRoom, options);
       return reading.state === 'loading' ? (asks.like<T>(kind, `${about}|`) ?? reading) : reading;
     },
     /** One layer of a view, or null when the run has none. */

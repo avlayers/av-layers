@@ -1,4 +1,7 @@
 /** The hours a screen shows. `t` counts hours from today's midnight at the place (see Clock in @av/feed). */
+import type { Clock } from '@av/feed';
+import { clamp } from '@av/sky/math';
+
 export const FIRST_HOUR = 6;
 export const LAST_HOUR = 20;
 export const HOURS: readonly number[] = Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => FIRST_HOUR + i);
@@ -13,5 +16,10 @@ export const dayOf = (t: number): number => Math.floor(t / 24);
 export const noonOf = (day: number): number => day * 24 + 13;
 export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
 export const heldToDay = (hour: number): number => Math.max(FIRST_HOUR, Math.min(LAST_HOUR, hour));
+/** The hour that stands for a moment on the bar of time, which ends one day back and with the last day ahead. */
+export function shownHour(clock: Clock, ms: number): number {
+  const t = clock.t(ms);
+  return clamp(dayOf(t), -1, DAYS - 1) * 24 + heldToDay(hourOf(t));
+}
 /** The hour a moment between two belongs to. */
 export const wholeHour = (t: number): number => dayOf(t) * 24 + heldToDay(Math.round(hourOf(t)));

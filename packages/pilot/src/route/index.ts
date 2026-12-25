@@ -51,8 +51,9 @@ export interface RouteOptions {
   readonly speed: number;
   readonly overGround: boolean;
   readonly limits: Limits;
-  /** null while nobody knows them. */
-  readonly zones: readonly AirZone[] | null;
+  readonly zones: readonly AirZone[];
+  /** False while some of the airspace is not here. */
+  readonly hasAllZones: boolean;
 }
 
 const STRETCH_M = 900;
@@ -96,7 +97,7 @@ const isUnchecked = ({ air }: Stretch): boolean => air !== null && stormCheck(ai
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, airAt: RouteAirAt): Flight {
   const { speed, overGround, limits } = options;
-  const zones = options.zones?.filter(binds) ?? [];
+  const zones = options.zones.filter(binds);
   const stretches: Stretch[] = [];
   const times = [start];
   let t = start;
@@ -157,7 +158,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     minutes: (t - start) * 60,
     verdict: worst?.verdict ?? 'ok',
     reason: worst?.reason ?? null,
-    soft: options.zones === null || stretches.some(isUnchecked),
+    soft: !options.hasAllZones || stretches.some(isUnchecked),
     worst
   };
 }

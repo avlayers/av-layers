@@ -50,6 +50,14 @@ export interface RisksAt {
 /** The risks at places of one frame. */
 export type Risky = (build: PinnedBuild, frame: string, places: readonly LatLon[]) => RisksAt;
 type Cells = Map<string, Risks | null>;
+/** What is known of one frame. */
+interface Sheet {
+  /** A sheet that was let go and made again asks again. */
+  readonly id: number;
+  readonly cells: Cells;
+  /** A new object whenever there is more to know. */
+  since: object;
+}
 
 /** Risks for the marks of a map. Launches in one cell of the model share an answer, and one request asks for all cells not known yet. */
 export function createRisks(
@@ -57,13 +65,13 @@ export function createRisks(
   asks: Asks,
   cellOf: (build: PinnedBuild, place: LatLon) => string | null
 ): Risky {
-  /* `since` is a new object whenever there is more to know */
-  const sheets = new Map<string, { readonly cells: Cells; since: object }>();
-  const sheetOf = (about: string) => {
-    const held = sheets.get(about);
-    if (held) return held;
+  const sheets = new Map<string, Sheet>();
+  let made = 0;
+  const sheetOf = (about: string): Sheet => {
+    const sheet = sheets.get(about) ?? { id: ++made, cells: new Map(), since: {} };
+    /* the last one looked at stands at the end */
+    sheets.delete(about);
     if (sheets.size >= MOST) sheets.delete(sheets.keys().next().value!);
-    const sheet = { cells: new Map(), since: {} };
     sheets.set(about, sheet);
     return sheet;
   };
@@ -106,7 +114,7 @@ export function createRisks(
     if (!open.size) return { of, since: sheet.since };
     const answer = asks.ask(
       'risks',
-      `${about}|${[...open.keys()].join(' ')}`,
+      `${about}|${sheet.id}|${[...open.keys()].join(' ')}`,
       async signal => {
         for (const [cell, risks] of await load(build, frame, layers, [...open], signal)) sheet.cells.set(cell, risks);
         sheet.since = {};

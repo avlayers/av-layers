@@ -13,6 +13,8 @@ const MOST_REQUESTS = 24;
 const FREE_REQUESTS = 4;
 const FREE_BYTES = 24 * MB;
 const WIND_CACHE = { bytes: 24 * MB, entries: 512 };
+/** Time for a request, which may wait behind others before it leaves, ms. */
+const LONGEST_MS = 30_000;
 /** Map data held at once, by the memory of the device in gigabytes. */
 function budgetFor(memory: number): number {
   if (memory <= 2) return 64 * MB;
@@ -39,7 +41,7 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
   const { fetch: fetchImpl } = requests;
   const cache = new WindDataCache(WIND_CACHE.bytes, WIND_CACHE.entries, budget);
   return {
-    api: new ApiClient({ baseUrl, fetchImpl, budget, now }),
+    api: new ApiClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: LONGEST_MS }),
     /** For single questions. */
     door: { baseUrl, fetchImpl, now },
     /** For the tiles of the map. */

@@ -129,9 +129,9 @@ export interface State {
   /** The open page, and the pages behind it. */
   full: FullPage | null;
   trail: readonly FullPage[];
-  /** A link somebody sent: when, as an hour, whether it shows the day it was sent for, and whose limits come back when the map opens. */
+  /** A link somebody sent: when, epoch ms, whether it shows the day it was sent for, and whose limits come back when the map opens. */
   sent: {
-    readonly t: number;
+    readonly ms: number;
     readonly asSent: boolean;
     readonly own: { readonly pilot: PilotId; readonly limits: Limits };
   } | null;
