@@ -10,7 +10,7 @@ import { act } from '../../core/run.ts';
 import { frame, isLow, isWide } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { cover } from './cover.ts';
-import { barHeight, dayHeight, goal, launchStops, paneBody, setBody, stops, unrolls } from './stops.ts';
+import { barHeight, dayHeight, goal, launchStops, paneBody, scrollIfTall, setBody, stops, unrolls } from './stops.ts';
 
 /** A pane that was thrown swings a little; one that opens by itself does not. */
 const bouncy = new Spring(0);
@@ -139,7 +139,9 @@ export function settle(): void {
     height = 0;
   }
   put();
-  if (isWide() || thumb) return;
+  if (isWide()) return;
+  scrollIfTall();
+  if (thumb) return;
   const to = goal();
   if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
 }

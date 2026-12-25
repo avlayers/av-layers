@@ -6,7 +6,7 @@ import { S } from '../../core/state.ts';
 import { glideNow, reachNow } from '../model.ts';
 import { pictureOf, VEIL_STYLE } from './picture.ts';
 
-export { REACH_KEY } from './picture.ts';
+export { reachKey } from './picture.ts';
 
 /** North-west corner and width of the reach, units. */
 function squareOf({ at, side, cell, ground }: NonNullable<ReturnType<typeof reachNow>>) {

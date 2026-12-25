@@ -2,7 +2,7 @@
   .board-names {
     display: flex;
     flex: none;
-    height: 40px;
+    height: var(--wm-hit);
     padding: 0 6px;
   }
   .board-names > span {

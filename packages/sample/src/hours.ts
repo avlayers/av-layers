@@ -17,6 +17,8 @@ const SOME_CUMULUS = 0.1;
 const CLOSED = 0.3;
 /** Cooling of rising air, °C/m, and top of the storm clouds, m. */
 const DRY_LAPSE = 0.0098;
+/** Under thermals the ground is this much warmer than the air they mix, °C. */
+const HEATED = 0.9;
 const STORM_TOP = 9000;
 /** Lee waves live between these heights, m. */
 const WAVES = [2700, 6200] as const;
@@ -62,8 +64,8 @@ function temperatures(weather: Weather, t: number, { ground, hour, day, isRising
   return z =>
     isRising && z < top ? calm(top) + DRY_LAPSE * (top - z) : calm(z) - cooling * Math.exp(-(z - ground) / 190);
 }
-/** Wet in every cloud, drier the higher above the thermals. */
-function dewPoints(air: Air, temp: (z: number) => number, dew2: number): (z: number) => number {
+/** Wet in every cloud, drier the higher above the thermals. `mixedDew` is that of the mixed air, brought down to the ground. */
+function dewPoints(air: Air, temp: (z: number) => number, mixedDew: number): (z: number) => number {
   const { ground, day, deck, base, isRising, isStormy, top } = air;
   const mixed = isRising ? top : ground + 100;
   const layer = deck && deck.cover > CLOSED ? deck : null;
@@ -72,7 +74,7 @@ function dewPoints(air: Air, temp: (z: number) => number, dew2: number): (z: num
     if (layer && z >= layer.base - 5 && z <= layer.top + 5) return here - 0.05;
     if (isStormy && z > base && z < STORM_TOP) return here - 0.1;
     if (layer && z < layer.base) return here - Math.max(1.7, (layer.base - z) / 120);
-    if (z < Math.max(mixed, base)) return Math.min(here - 0.5, dew2 - 0.0018 * (z - ground));
+    if (z < Math.max(mixed, base)) return Math.min(here - 0.5, mixedDew - 0.0018 * (z - ground));
     return here - 3 - day.dry * soft(mixed, mixed + 500, z);
   };
 }
@@ -119,9 +121,10 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     return { u: east / KMH, v: -south / KMH };
   };
   const temp = temperatures(weather, t, air);
-  const temp2 = temp(ground) + (isRising ? 0.9 : 0);
+  const heated = isRising ? HEATED : 0;
+  const temp2 = temp(ground) + heated;
   const dew2 = Math.min(temp2 - 0.4, temp2 - Math.max(0.6, (base - ground) / 125));
-  const dew = dewPoints(air, temp, dew2);
+  const dew = dewPoints(air, temp, dew2 - heated);
   const motion = motionOf(air);
   const levels = heightsOf(air).map((z): Level => ({ z, temp: temp(z), dew: dew(z), ...wind(z), up: motion(z) }));
 

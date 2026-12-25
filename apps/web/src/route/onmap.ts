@@ -86,6 +86,8 @@ function drawLine(stage: Stage, c: CanvasRenderingContext2D, points: readonly Po
 /** From this scale on turnpoints have times, pixels per unit; legs longer than that can be bent in their middle, px. */
 const TIMES_FROM = 0.5;
 const LONG = 70;
+/** Room for the small mark in the middle of a leg, px. */
+const MIDDLE = 9;
 /** A line that comes back this close to its start is closed, units. */
 const CLOSED = 2;
 /** The warning stands this far beside a turnpoint, px. */
@@ -118,7 +120,9 @@ function middleMarks(): readonly Extra[] {
     const from = points[i]!;
     if (pixels(from, to) <= LONG) return [];
     const act = `route-bend:${i}`;
-    return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', light: true, act, name: 'One more turnpoint' }];
+    return [
+      { id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'One more turnpoint' }
+    ];
   });
 }
 /** Where the verdict of the route comes from. */

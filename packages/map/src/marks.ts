@@ -33,6 +33,9 @@ interface MarkStyle {
 const FULL = 21;
 const DOT = 9;
 const VALUE = 14;
+/** From the middle of a mark to its label, px; with a ring around the mark. `--beside` in the styles of the map puts it there. */
+const BESIDE = 20;
+const BESIDE_RING = 28;
 /** A name keeps this far from the edges of the map, px. */
 const RIM = 2;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
@@ -65,9 +68,9 @@ export function placeMarks(
     if (!open && (far || !room.free(square(x, y, FULL)))) return dot(wish);
     room.take(square(x, y, FULL));
     if (!named && !open) return { form: 'full', side: null };
-    const side = placeLabel(x, y, measure(name, 'name') + 6, size, room);
+    const side = placeLabel({ x, y, wide: measure(name, 'name') + 6, ring: open }, size, room);
     if (side || !open) return { form: 'full', side };
-    return { form: 'full', side: x > edge / 2 ? 'left' : 'right', most: Math.max(x, edge - x) - 26 };
+    return { form: 'full', side: x > edge / 2 ? 'left' : 'right', most: Math.max(x, edge - x) - BESIDE_RING - 6 };
   };
   const placed = wishes.flatMap((wish): (PlacedMark & { readonly wish: MarkWish })[] => {
     const place = wish.value === undefined ? full(wish) : value(wish, wish.value);
@@ -84,18 +87,25 @@ export function placeMarks(
   );
 }
 
-/** A point with a label beside it: a landing, a station, a turnpoint. `side` is where the label found room, null when there was none. */
+interface LabelWish {
+  readonly x: number;
+  readonly y: number;
+  readonly wide: number;
+  /** The mark is the chosen one. */
+  readonly ring?: boolean;
+  readonly leftFirst?: boolean;
+}
+/** The side of a point where its label finds room, null when there is none. */
 export function placeLabel(
-  x: number,
-  y: number,
-  wide: number,
+  { x, y, wide, ring = false, leftFirst = false }: LabelWish,
   size: Size,
-  room: Room,
-  leftFirst = false
+  room: Room
 ): 'left' | 'right' | null {
+  const near = (ring ? BESIDE_RING : BESIDE) + 2;
+  const far = near + 2 + wide;
   const boxes = {
-    right: [x + 22, y - 10, x + 24 + wide, y + 10],
-    left: [x - 24 - wide, y - 10, x - 22, y + 10]
+    right: [x + near, y - 10, x + far, y + 10],
+    left: [x - far, y - 10, x - near, y + 10]
   } as const;
   const isSeen = (box: Rect) => box[0] > RIM && box[2] < edges(size)[0] - RIM;
   const order = leftFirst ? (['left', 'right'] as const) : (['right', 'left'] as const);

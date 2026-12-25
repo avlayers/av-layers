@@ -18,7 +18,7 @@ import valleyUrl from '@av/sample/valley.json?url';
 import { start } from './app.ts';
 import { render } from './core/frames.ts';
 import { act, isCommand } from './core/run.ts';
-import { S } from './core/state.ts';
+import { reset, S } from './core/state.ts';
 import './styles/index.css';
 
 async function greyOf(url: string): Promise<Uint8Array> {
@@ -55,6 +55,6 @@ export async function startDemo(root: HTMLElement, options: Omit<SampleOptions, 
       return sheet;
     }
   });
-  Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });
+  Object.assign(globalThis, { windmark: { act, isCommand, render, reset, S, feed } });
   return feed;
 }

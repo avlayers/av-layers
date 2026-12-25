@@ -6,13 +6,16 @@ import { S } from '../core/state.ts';
 import { FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
 import { isNow, kindOf, landingAt, landingWind, limitsNow } from '../core/world.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
+import { witnessOf } from '../live/stations.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
-import { Lift } from './Lift.tsx';
+import { Lift, liftOf } from './Lift.tsx';
 import type { Row } from './rows.ts';
 
-/** Room for the mark of the launch, and for a letter of its name, px. */
+/** Room for the mark of the launch, for a letter of its name, for its climbs and for the wind measured there, px. */
 const MARK = 52;
 const LETTER = 7.4;
+const LIFT = 20;
+const LIVE = 48;
 const HIGH = 42;
 const LANDING_H = 14;
 /** One hour of wind on the landing field. */
@@ -34,14 +37,22 @@ function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; 
     </i>
   );
 }
-export function DayRow({ spot, look, bars, w, day }: Row & { readonly w: number; readonly day: number }) {
+interface DayRowProps extends Row {
+  readonly w: number;
+  readonly day: number;
+  /** Speaks for all rows below it where nobody knows their hours. */
+  readonly isFirst: boolean;
+}
+export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
   const { id, name, flat } = spot;
   const { call } = look;
   const wide = w - MARK;
   const hasLanding = S.pair && !flat;
+  const isLive = isNow() && witnessOf(spot) !== null;
+  const tail = (liftOf(look) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
   const art = bars
-    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: name.length * LETTER })
-    : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18 });
+    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: name.length * LETTER, tail })
+    : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, sign: isFirst });
   const at = `${(((hourOf(S.t) - FIRST_HOUR + 0.5) / HOURS.length) * 100).toFixed(2)}%`;
   return (
     <button
@@ -57,12 +68,12 @@ export function DayRow({ spot, look, bars, w, day }: Row & { readonly w: number;
           {S.words && call.reason && <small> {REASONS[call.reason].name}</small>}
         </b>
         <em>
-          {isNow() && <LiveChip spot={spot} />}
+          {isLive && <LiveChip spot={spot} />}
           <Lift look={look} size={18} />
         </em>
         <Svg of={art} />
         {hasLanding && <Landing spot={spot} day={day} w={wide} />}
-        <s />
+        {bars && <s />}
       </span>
     </button>
   );

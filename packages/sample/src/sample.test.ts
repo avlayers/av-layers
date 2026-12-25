@@ -10,7 +10,7 @@ const EVERYWHERE: Box = [ORIGIN[0], ORIGIN[1], ORIGIN[0] + 1024, ORIGIN[1] + 151
 const launches = valueOf(feed.launches(EVERYWHERE))!;
 
 it('has every launch of the region on real ground', () => {
-  expect(launches).toHaveLength(45);
+  expect(launches).toHaveLength(44);
   for (const spot of launches) expect(spot.alt, spot.name).toBeGreaterThan(400);
 });
 

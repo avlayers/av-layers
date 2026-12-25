@@ -17,7 +17,7 @@ import { S } from '../core/state.ts';
 import { dayOf, hourOf, LAST_HOUR } from '../core/time.ts';
 import { feed } from '../core/world.ts';
 import { blockedBy } from '../map/blocked.ts';
-import { BAR, covered, onCover } from '../parts/pane/index.ts';
+import { barHeight, covered, onCover } from '../parts/pane/index.ts';
 import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { flightLine, landingNow, landingOf, routeHours } from './plans.ts';
@@ -36,7 +36,7 @@ function sizeNow(): { readonly w: number; readonly h: number } {
   const map = sheet?.parentElement;
   if (isWide()) return { w: map?.clientWidth ?? frame.w, h: map?.clientHeight ?? frame.h };
   const [below, beside] = covered();
-  return { w: frame.w - beside, h: Math.max(LEAST, frame.h - (S.tall ? BAR : below) + UNDER) };
+  return { w: frame.w - beside, h: Math.max(LEAST, frame.h - (S.tall ? barHeight() : below) + UNDER) };
 }
 const blocked = (): readonly Rect[] => (sheet ? blockedBy(sheet) : []);
 function giveUp(why: string): void {

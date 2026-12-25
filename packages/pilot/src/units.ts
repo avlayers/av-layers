@@ -81,8 +81,7 @@ export function formatter(units: Units) {
       return m < 950 ? `${to(m, 10)} m` : `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
     /** Land, out of square kilometres. */
-    area: (km2: number): string =>
-      units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`,
+    area: (km2: number): string => (units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`),
     /** A long view, without its unit. */
     sight: (m: number): string => {
       const far = m / (units.distance === 'mi' ? MILE : 1000);

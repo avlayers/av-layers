@@ -53,7 +53,7 @@ function Zone({ w }: { readonly w: number }) {
   const name = zone?.name ?? '';
   return (
     <>
-      <Head tone={verdictAt(cut, S.t)} title={name} words={name}>
+      <Head tone={verdictAt(cut, S.t)} title={name} words={name} isCrowded>
         {zone && <Facts zone={zone} />}
         {cut.zones.length > 1 && <Others />}
       </Head>

@@ -21,8 +21,7 @@
     position: relative;
     display: block;
     width: 100%;
-    min-height: 52px;
-    aspect-ratio: 5 / 3;
+    aspect-ratio: 3 / 2;
     overflow: hidden;
     border-radius: 9px;
   }
@@ -30,9 +29,8 @@
     font-weight: 800;
   }
   .scenes [aria-pressed='true'] > i {
-    box-shadow:
-      0 0 0 2px var(--wm-paper),
-      0 0 0 5px var(--wm-ink);
+    outline: 4px solid var(--wm-ink);
+    outline-offset: -2px;
   }
   .scenes [data-blank] > i > svg:first-child {
     opacity: 0.3;
@@ -218,6 +216,7 @@
   /* small phones, and the panel on a big screen */
   @container (width < 364px) {
     .stickers {
+      grid-auto-flow: row;
       grid-template-columns: repeat(4, 1fr);
       row-gap: 8px;
     }

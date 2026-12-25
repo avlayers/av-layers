@@ -94,6 +94,7 @@ pnpm smoke:resume --wind
 pnpm smoke:lift-map
 pnpm smoke:packs
 pnpm smoke:web
+pnpm smoke:screens
 pnpm verify
 ```
 
@@ -109,6 +110,8 @@ pnpm verify
 - `pnpm smoke:web`: builds [both web apps](swap.md) into one site over an
   invented Alpine forecast, opens one link in both, then swaps them under a
   phone that has v1 installed.
+- `pnpm smoke:screens`: walks through every screen of v2 on the sample week, on
+  four sizes of glass, and fails on a complaint or a button nobody can reach.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail
   offline shows as unavailable, then loads once the browser is back online.
   CI adds `--wind` to reuse the browser and fixture across both checks.
@@ -121,8 +124,8 @@ pnpm verify
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
   `docs:check`, builds, unit tests, and `git diff --check`: what a deploy waits for.
-  `pnpm verify:web` builds and tests v2 and runs `smoke:web`: a pull request
-  waits for it too. `pnpm verify` runs unit and integration tests in one Vitest
+  `pnpm verify:web` builds and tests v2 and runs `smoke:screens` and
+  `smoke:web`: a pull request waits for it too. `pnpm verify` runs unit and integration tests in one Vitest
   invocation alongside the static checks and builds.
 - [CI](../.github/workflows/ci.yml) runs integration tests, browser smokes,
   the scrub benchmark, airspace release checks and Python tests for masks,

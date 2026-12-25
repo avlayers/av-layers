@@ -99,14 +99,18 @@ const rotorArt = ({ wave, x, y }: Paper): string =>
         `<g transform="translate(${f(x(metres))} ${f(y(z))})" data-hold="Rotor: air that turns over"><circle r="13" fill="${PAPER}" fill-opacity=".85"/><path d="M-2 7.500a7.500 7.500 0 1 1 6-3M7.500 -1.500L4.500 5l-6-2" fill="none" stroke="${light.no}" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round"/></g>`
     )
     .join('');
-/** Heights with a line, and with the wind, m. */
-const LINES = [2000, 4000, 6000];
-const WINDS = [3000, 4000, 5000, 6000];
+/** Every second round height has a line and its number. */
 const heightArt = ({ wide, y }: Paper): string =>
-  LINES.map(z => {
-    const number = text(GUTTER - 6, y(z) + 5, U().height(z).replace(',', ''), { align: 'end', color: SOFT });
-    return `<path d="M${GUTTER} ${f(y(z))}h${wide}" stroke="${INK}" stroke-opacity=".14"/>${number}`;
-  }).join('');
+  U()
+    .ticks(LOW, HIGH)
+    .filter((_, i) => i % 2)
+    .map(z => {
+      const number = text(GUTTER - 6, y(z) + 5, U().axis(z), { align: 'end', color: SOFT });
+      return `<path d="M${GUTTER} ${f(y(z))}h${wide}" stroke="${INK}" stroke-opacity=".14"/>${number}`;
+    })
+    .join('');
+/** Heights with their wind, m. */
+const WINDS = [3000, 4000, 5000, 6000];
 /** The cut runs along the wind, so on paper it always blows to the right. */
 const windArt = ({ wave: { at }, y }: Paper): string =>
   WINDS.map(z => {

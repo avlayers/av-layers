@@ -40,7 +40,7 @@ export const Keys = () => (
   <>
     <PageHead title="" />
     <div class="keys" data-scroll>
-      <dl style={{ '--rows': String(Math.ceil(KEYS.length / 2)) }}>
+      <dl>
         {KEYS.map(({ keys, does }) => (
           <div key={does}>
             <dt>

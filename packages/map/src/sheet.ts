@@ -40,6 +40,8 @@ function path(lines: Lines, close = false): Path2D {
   return out;
 }
 type Pen = CanvasRenderingContext2D;
+/** The buttons over the map and a mark below them, px. */
+const UNDER_BUTTONS = 110;
 /** Zooms from which rivers, roads, small roads and lifts are drawn, pixels for each unit. */
 const FROM = { rivers: 0.55, roads: 0.5, small: 1.5, lifts: 1.9 };
 
@@ -66,7 +68,7 @@ class DrawnLand implements Ground {
     const [x, y] = data.corner;
     this.wide = data.cols * data.cell;
     this.high = data.rows * data.cell;
-    this.range = { box: [x, y, x + this.wide, y + this.high], least: 0.3, most: 14 };
+    this.range = { box: [x, y, x + this.wide, y + this.high], least: 0.3, most: 14, over: UNDER_BUTTONS };
     this.pen = this.el.getContext('2d', { alpha: false })!;
     this.lakes = path(data.lakes, true);
     this.rivers = path(data.rivers);

@@ -101,12 +101,16 @@ function clouds({ air, frame, foot }: Sounding): string {
   return decks.join('') + heap + (air.fog === null ? '' : fog(across(air.fog), y(foot), `${id}g`));
 }
 
+interface Isotherm {
+  readonly line: string;
+  readonly label: string;
+}
 /** Lines of equal temperature lean, because the paper does; freezing is the blue one. */
-function isotherm({ frame, foot, x }: Sounding, temp: number): string {
+function isotherm({ frame, foot, x }: Sounding, temp: number): Isotherm | null {
   const { x0, x1, y, hi, degrees } = frame;
   const low: Pt = [x(temp, foot), y(foot)];
   const high: Pt = [x(temp, hi), y(hi)];
-  if (high[0] < x0 || low[0] > x1) return '';
+  if (high[0] < x0 || low[0] > x1) return null;
   const cut = (at: number): Pt => [at, low[1] + ((high[1] - low[1]) * (at - low[0])) / (high[0] - low[0] || 1)];
   const from = low[0] < x0 ? cut(x0) : low;
   const to = high[0] > x1 ? cut(x1) : high;
@@ -114,11 +118,17 @@ function isotherm({ frame, foot, x }: Sounding, temp: number): string {
   const at = clamp(to[0], x0 + 12, x1 - 10);
   const height = to[1] < 16 ? 13 : to[1] + 4;
   if (temp === 0)
-    return `<path d="${d}" stroke="${INK.ice}" stroke-opacity="0.75" stroke-width="1.8" stroke-dasharray=".5 5" stroke-linecap="round"/>${flake(at, Math.max(11, height - 4), 6.5)}`;
-  return `<path d="${d}" stroke="${INK.ink}" stroke-opacity="0.13" stroke-width="1"/><text x="${f(at)}" y="${f(height)}" font-size="12" font-weight="640" text-anchor="middle" fill="${INK.inkSoft}" stroke="${INK.skyTop}" stroke-width="3" stroke-opacity=".8" paint-order="stroke">${degrees(temp)}</text>`;
+    return {
+      line: `<path d="${d}" stroke="${INK.ice}" stroke-opacity="0.75" stroke-width="1.8" stroke-dasharray=".5 5" stroke-linecap="round"/>`,
+      label: flake(at, Math.max(11, height - 4), 6.5)
+    };
+  return {
+    line: `<path d="${d}" stroke="${INK.ink}" stroke-opacity="0.13" stroke-width="1"/>`,
+    label: `<text x="${f(at)}" y="${f(height)}" font-size="12" font-weight="640" text-anchor="middle" fill="${INK.inkSoft}" stroke="${INK.skyTop}" stroke-width="3" stroke-opacity=".8" paint-order="stroke">${degrees(temp)}</text>`
+  };
 }
-const isotherms = (sounding: Sounding): string =>
-  Array.from({ length: 12 }, (_, i) => isotherm(sounding, i * 10 - 60)).join('');
+const isotherms = (sounding: Sounding): readonly Isotherm[] =>
+  Array.from({ length: 12 }, (_, i) => isotherm(sounding, i * 10 - 60)).filter(one => one !== null);
 
 /** Lids: the same brown line and warm glow as in the day. */
 const lids = ({ air, frame, foot }: Sounding): string =>
@@ -191,13 +201,15 @@ export function paintColumn(air: Air, launch: number, frame: ColumnFrame): Colum
   const sounding = soundingOf(air, frame);
   if (!sounding) return { art: '', bubble: null, trigger: null };
   const at = bubbleX(sounding);
+  const warmth = isotherms(sounding);
   const art = [
     clouds(sounding),
-    isotherms(sounding),
+    ...warmth.map(({ line }) => line),
     lids(sounding),
     bubble(sounding, at),
     curve(sounding, ({ dew }) => dew, INK.rain, 2.7),
-    curve(sounding, ({ temp }) => temp, INK.no, 3.1)
+    curve(sounding, ({ temp }) => temp, INK.no, 3.1),
+    ...warmth.map(({ label }) => label)
   ];
   return { art: art.join(''), bubble: at, trigger: triggerOf(sounding, launch) };
 }

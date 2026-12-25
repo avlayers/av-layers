@@ -3,12 +3,13 @@ import { clamp } from '@av/sky/math';
 import { frame, isBeside, isLow, isShort, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { PICTURE_H } from '../../paint/text.ts';
-import { covered, type Cover } from './cover.ts';
+import { paneView } from '../panes.ts';
+import type { Cover } from './cover.ts';
 
-/** The bar of time, the head of a launch and the names of its pages, px. */
-export const BAR = 87;
+/** The bar of time before it is on the page, the head of a launch and the names of its pages, px. */
+const BAR = 88;
 const HEAD = 50;
-const TABS = 38;
+const TABS = 44;
 /** Least height of a picture beside the map, and of the map above an open page, px. */
 const LEAST_PICTURE = 120;
 const LEAST_MAP = 160;
@@ -34,8 +35,11 @@ function safeTop(): number {
   probe.remove();
   return notch;
 }
-export const barHeight = (): number =>
-  body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? (S.full ? 0 : BAR);
+/** Some panes have no bar of time under them. */
+export function barHeight(): number {
+  if (paneView(S.pane)?.timeless) return 0;
+  return body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? BAR;
+}
 /** The most a pane can cover. */
 export function fullHeight(): number {
   const above = isLow() ? 0 : safeTop() + (isShort() ? 8 : 14);
@@ -44,7 +48,7 @@ export function fullHeight(): number {
 /** Height of the day by height at its middle stop. */
 export function dayHeight(): number {
   if (isLow()) return Math.max(LEAST_PICTURE, fullHeight() - HEAD - TABS);
-  return isShort() ? 226 : Math.round(clamp(frame.h * 0.345, 250, 300));
+  return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
 }
 /** And of the picture of one hour. */
 export const pictureHeight = (): number => (isLow() ? Math.max(LEAST_PICTURE, fullHeight() - HEAD) : PICTURE_H);
@@ -55,6 +59,12 @@ function contentHeight(): number {
     child instanceof HTMLElement && 'list' in child.dataset ? [...child.children] : [child]
   );
   return Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
+}
+
+/** After every draw: a pane that is higher than the screen scrolls. A launch and the list of launches do that inside of them. */
+export function scrollIfTall(): void {
+  const isFixed = S.pane === 'launch' || S.pane === 'board';
+  page()?.toggleAttribute('data-scroll', !isFixed && contentHeight() > fullHeight() + 1);
 }
 
 /** A launch unrolls through fixed stops; while it is named only its head stays, so the map shows above the keyboard. */
@@ -94,7 +104,7 @@ export function goal(): number {
 export function rests(): Cover {
   if (isWide()) return [0, 0];
   if (isLow()) return [barHeight(), goal()];
-  return [goal() + (covered()[0] ? BAR : 0), 0];
+  return [goal() + barHeight(), 0];
 }
 /** The map above an open page is too low for more than one button. */
-export const isTight = (): boolean => !isBeside() && S.page !== null && frame.h - goal() - BAR < LEAST_MAP;
+export const isTight = (): boolean => !isBeside() && S.page !== null && frame.h - goal() - barHeight() < LEAST_MAP;

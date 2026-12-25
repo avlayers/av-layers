@@ -30,7 +30,6 @@ export const LAUNCHES: readonly LaunchRow[] = [
   ['telfs', 'Telfs', 'Telfs', 47.333, 11.1024, 1100, '00001210', 1, 'telfs'],
   ['moesern', 'Mösern', 'Telfs', 47.3164, 11.1381, 1310, '00012210', 1, 'telfs'],
   ['seefeld', 'Seefeld', 'Seefeld', 47.3406, 11.2393, 2050, '00001210', 0, 'seefeld'],
-  ['gatterl', 'Gatterl', 'Ehrwald', 47.3906, 11.0077, 2140, '00012200', 0, null],
   ['wank', 'Wank', 'Garmisch', 47.5067, 11.1469, 1730, '00122210', 0, 'garmisch'],
   ['hausberg', 'Hausberg', 'Garmisch', 47.4658, 11.1014, 1240, '12100000', 0, 'garmisch'],
   ['kreuzeck', 'Kreuzeck', 'Garmisch', 47.4529, 11.0697, 1590, '12100000', 0, 'garmisch'],

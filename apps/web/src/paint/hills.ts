@@ -107,27 +107,29 @@ export function flats(bars: Bars, { x0, w, floor }: Row, thick: number, inset = 
 const SHOWN: Readonly<Partial<Record<IconName, Bar['sky']>>> = { cloud: 1, rain: 2, storm: 3 };
 const signOf = ({ verdict, sign }: Bar): IconName | null => (warns(verdict) && sign !== 'moon' ? sign : null);
 interface SignStyle {
-  /** A name lies over the first pixels of the sky: signs there sink into the hill, or stay away. */
+  /** Words lie over the first and the last pixels of the sky: signs there sink into the hill, or stay away. */
   readonly label?: number;
+  readonly tail?: number;
   readonly size?: number;
 }
 /** One sign for each stretch with the same reason. */
-export function signs(bars: Bars, row: Row, { label = 0, size = 14 }: SignStyle = {}): string {
+export function signs(bars: Bars, row: Row, { label = 0, tail = 0, size = 14 }: SignStyle = {}): string {
   const { x0, w, floor, tall } = row;
+  const end = x0 + bars.length * w - tail;
   const signFor = ({ from, to, first }: Run<Bar>): string => {
     const icon = signOf(first);
     const own = bars.slice(from, to + 1);
     const enough = (icon && SHOWN[icon]) ?? Infinity;
     if (!icon || own.every(({ sky }) => sky >= enough)) return '';
     const x = x0 + ((from + to) / 2 + 0.5) * w;
-    const isUnderName = x - size / 2 < label;
+    const isUnderWords = x - size / 2 < label || (tail > 0 && x + size / 2 > end);
     const isNo = first.verdict === 'no';
     const top = Math.max(...own.map(bar => (isHill(bar) ? tall(bar.height) : 0)));
     const at = (y: number, color: string): string =>
       `<g data-sign="${f(x)}">${iconAt(icon, x - size / 2, Math.max(1, y - size / 2), size, color, 2.5)}</g>`;
-    if (isUnderName && (isNo || top < size + 6)) return '';
+    if (isUnderWords && (isNo || top < size + 6)) return '';
     if (isNo) return at(floor - 16 - size / 2, 'var(--wm-no-text)');
-    if (!isUnderName && top + size + 3 < floor) return at(floor - top - size / 2 - 2, 'var(--wm-care-text)');
+    if (!isUnderWords && top + size + 3 < floor) return at(floor - top - size / 2 - 2, 'var(--wm-care-text)');
     return at(floor - top + size / 2 + 3, light.ink);
   };
   return runsOf(bars, bar => `${bar.verdict}${signOf(bar) ?? ''}`)

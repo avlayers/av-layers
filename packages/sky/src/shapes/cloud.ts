@@ -19,6 +19,8 @@ const HEAPED: readonly Lump[] = [
   [-0.02, 0.76, 0.23, 0.24]
 ];
 const TALL: readonly Lump[] = [
+  /* behind the others, where they leave a gap */
+  [0, 0.5, 0.16, 0.24],
   [-0.3, 0.17, 0.21, 0.17],
   [0.03, 0.2, 0.26, 0.2],
   [0.31, 0.17, 0.2, 0.17],

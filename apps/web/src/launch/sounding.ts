@@ -1,6 +1,6 @@
 /** Sounding: a cut through the sky at the orange line, on the same height scale as the day, with the wind beside it. */
 import type { Spot } from '@av/pilot';
-import { liftInk, paintColumn, type Air } from '@av/sky';
+import { liftInk, paintColumn, RULES, type Air } from '@av/sky';
 import { f } from '@av/sky/math';
 import { escapeText, iconAt } from '@av/ui';
 import { isDark, S } from '../core/state.ts';
@@ -15,8 +15,6 @@ import { wing } from '../paint/wing.ts';
 
 /** Room for the wind on the right. */
 const WINDS = 62;
-/** Launch wind is read this far above the ground, m. */
-const OVER_LAUNCH_M = 30;
 
 /** The wing on top of the lift, with its height on the side that has room. */
 function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
@@ -48,7 +46,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
   });
   const winds = [...windHeights(paper), ...(scale.flat ? [] : [spot.alt])].map(z => {
     const at = y(z);
-    const wind = windBetween(spot, z === spot.alt ? z + OVER_LAUNCH_M : z, S.t);
+    const wind = windBetween(spot, z === spot.alt ? z + RULES.overLaunch : z, S.t);
     return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind) : '';
   });
   const top =

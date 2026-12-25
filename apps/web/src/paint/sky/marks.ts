@@ -25,8 +25,8 @@ interface Now {
 const WIND_HOURS = [7, 10, 13, 16, 19] as const;
 /** Up to this hour there is room for the wind on the right of the line of time. */
 const TURNS_AT = 13.2;
-/** Marks keep this far from the line of time, and farther on the side where the wind of the hour stands, h. */
-const FREE = { beside: 1.6, ladder: 3 };
+/** Marks keep this far from the line of time, and farther on the side where the wind of the hour stands, px. */
+const FREE = { beside: 36, ladder: 70 };
 export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hour, moment }: Now): string {
   const { spot } = paper;
   const x = camera.xOf(day);
@@ -36,11 +36,11 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
     heights: windHeights(paper),
     style: S.map.mark,
     skip(at) {
-      const away = (at - hour) * side;
+      const away = (x(at) - x(hour)) * side;
       return away > -FREE.beside && away < FREE.ladder;
     }
   });
-  return winds + timeLine(x(hour), paper.h) + ladder(paper, { x: x(hour), side, t, now: moment }) + roofs(paper);
+  return winds + roofs(paper) + timeLine(x(hour), paper.h) + ladder(paper, { x: x(hour), side, t, now: moment });
 }
 /** While a day slides in, only the line of time stands, where it will be. */
 export const slidingMarks = ({ w, h }: Paper, hour: number): string =>
@@ -72,7 +72,16 @@ function bestOf(spot: Spot, day: number): Best | null {
 }
 /** The hour whose wind stands for a day. */
 const MIDDAY = 13;
+/** The number over the best top: half the width of a digit, its height, and how far it keeps from a wind mark, px. */
 const DIGIT = 3.7;
+const NUMBER = 13;
+const CLEAR = 9;
+/** Just over the top of the lift, or over the wind mark that stands there. */
+function numberLine(top: number, marks: readonly number[]): number {
+  const line = top - 7;
+  const mark = marks.find(at => line > at - CLEAR && line - NUMBER < at + CLEAR);
+  return Math.max(NUMBER, mark === undefined ? line : mark - CLEAR);
+}
 /** One day of the week: the wind on launch and high above it, and the best top with its height. */
 function dayInWeek({ spot, scale, y }: Paper, x: (hour: number) => number, day: number): string {
   const high = Math.min(scale.hi - 330, spot.alt + 1100);
@@ -92,8 +101,12 @@ function dayInWeek({ spot, scale, y }: Paper, x: (hour: number) => number, day: 
   const half = words.length * DIGIT + 2;
   const [left, right] = edgesOf(x);
   const at = clamp(x(best.hour), left + half, right - half);
-  const style = { align: 'middle', size: 13, weight: 800, color: liftInk(best.climb, isDark()), halo: PAPER } as const;
-  return winds.join('') + text(at, Math.max(13, y(best.top) - 7), words, style);
+  const color = liftInk(best.climb, isDark());
+  const line = numberLine(
+    y(best.top),
+    heights.map(({ mark }) => y(mark))
+  );
+  return winds.join('') + text(at, line, words, { align: 'middle', size: NUMBER, weight: 800, color, halo: PAPER });
 }
 export function weekMarks(paper: Paper, { first, xOf }: Camera, day: number): string {
   const [left, right] = edgesOf(xOf(day));

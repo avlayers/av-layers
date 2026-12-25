@@ -2,17 +2,21 @@
   .page-names {
     display: flex;
     flex: none;
-    justify-content: space-between;
-    height: calc(38px * var(--open, 1));
+    height: var(--wm-hit);
     overflow: auto hidden;
     padding: 0 3px;
     background: var(--wm-paper);
-    opacity: var(--open, 1);
     scrollbar-width: none;
+  }
+  /* unrolls with the pane (parts/pane) */
+  [data-pane-page='launch'] > .page-names {
+    height: calc(var(--wm-hit) * var(--open));
+    opacity: var(--open);
   }
   .page-names button {
     position: relative;
-    height: 38px;
+    flex: auto;
+    height: var(--wm-hit);
     padding: 0 4px;
     color: var(--wm-ink-soft);
     font-size: 0.78rem;
@@ -49,7 +53,7 @@
     inset: 0;
     overflow: hidden;
     background: var(--wm-paper);
-    opacity: var(--open, 1);
+    opacity: var(--open);
   }
   .story[data-deep] > section + section {
     border-top: 9px solid var(--wm-tile);

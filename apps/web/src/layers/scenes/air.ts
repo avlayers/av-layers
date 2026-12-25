@@ -31,7 +31,7 @@ export const baseScene: Draw = ({ facts }, spot) => {
   const line = (y: number, strength: number): string =>
     `<path d="M4 ${f(y + 1.5)}h52" stroke="${DEEP}" stroke-width="1.500" stroke-dasharray="2 3" stroke-linecap="round" stroke-opacity="${strength}"/>`;
   if (base === null) return { art: HILL + line(20, 0.3), number: NONE };
-  const y = mix(27, 15, clamp((base - spot.alt + 200) / 1500));
+  const y = mix(28, 19, clamp((base - spot.alt + 200) / 1500));
   return { art: HILL + shapes.cloud(34, y, 38, 15, { seed: 3 }) + line(y, 1), number: heightText(base, spot) };
 };
 /** Storm energy: a cloud that darkens, and a bolt that comes out of it, J/kg. */

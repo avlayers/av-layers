@@ -1,7 +1,8 @@
 /* The guide: pictures to touch, and lines of a sign with what it means. */
 @layer app {
   .guide {
-    padding: 0 14px 30px;
+    padding: 0 14px;
+    --foot: 30px;
   }
   .guide > *,
   .guide > section > * {

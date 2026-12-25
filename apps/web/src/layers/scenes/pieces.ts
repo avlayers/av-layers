@@ -1,4 +1,4 @@
-/** What the small scenes are put together from. Every scene is 60 by 44. */
+/** What the small scenes are put together from. A scene is 60 wide and goes from 4, its top, to 44. */
 import type { Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { light } from '@av/tokens';

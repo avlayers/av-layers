@@ -102,6 +102,10 @@ function drawFrame(stage: Stage, c: CanvasRenderingContext2D): void {
 tool('frame', { tap() {}, hold() {}, picks: true, over: drawFrame });
 define({
   frame() {
+    if (!valueOf(feed().areas())) {
+      cover('offline');
+      return;
+    }
     openPane('frame');
     S.site = null;
     S.cut = FIRST;

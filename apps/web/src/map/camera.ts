@@ -69,22 +69,34 @@ function fitTo(points: readonly Pos[], { pad, most }: Pick<Frame, 'pad' | 'most'
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   flyTo([to.x, to.y], to.k, 460);
 }
-let kept: { readonly frame: Frame; readonly goal: number; readonly w: number } | null = null;
-let seen: { readonly id: string; readonly w: number } | null = null;
-/** After every draw: what the pilot works on stays in sight when the pane has a new height, and the open launch when the phone is turned. */
+/** What is free of the map: the height the pane goes to, and the width of the screen. */
+interface Free {
+  readonly goal: number;
+  readonly w: number;
+}
+const isSame = (a: Free, b: Free): boolean => Math.abs(a.goal - b.goal) < 2 && a.w === b.w;
+/** What was in view after the last draw, and in how much room. */
+let framed: (Free & { readonly frame: Frame }) | null = null;
+let seen: (Free & { readonly id: string }) | null = null;
+/** After every draw: what the pilot works on, and the open launch, stay in sight when the pane has a new height or the phone is turned. */
 export function keepFrame(): void {
-  const { frame: now, site } = S;
-  const to = goal();
-  const open = site && (S.pane === 'launch' || isWide()) ? site : null;
-  if (open && seen?.id === open.id && seen.w !== frame.w) flyTo(open.at);
-  seen = open && inSight(open.at) ? { id: open.id, w: frame.w } : null;
+  const free: Free = { goal: goal(), w: frame.w };
+  keepLaunch(free);
+  const { frame: now } = S;
   if (!now) {
-    kept = null;
+    framed = null;
     return;
   }
-  if (kept?.frame === now && Math.abs(kept.goal - to) < 2 && kept.w === frame.w) return;
+  if (framed?.frame === now && isSame(framed, free)) return;
   const points = now.points();
   if (!points) return;
-  kept = { frame: now, goal: to, w: frame.w };
+  framed = { ...free, frame: now };
   fitTo(points, now);
+}
+function keepLaunch(free: Free): void {
+  const { site, pane } = S;
+  const open = site && (pane === 'launch' || isWide()) ? site : null;
+  const isIn = open !== null && inSight(open.at);
+  if (open && !isIn && seen?.id === open.id && !isSame(seen, free)) flyTo(open.at);
+  seen = open && isIn ? { ...free, id: open.id } : null;
 }

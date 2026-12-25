@@ -45,11 +45,11 @@ function Board({ w }: { readonly w: number }) {
     <>
       <Names isMine={isMine} />
       <div class="board-list" data-list data-scroll>
-        {list.map(({ spot, look, bars }) =>
+        {list.map(({ spot, look, bars }, i) =>
           S.week ? (
             <WeekRow key={spot.id} spot={spot} look={look} w={w} open={day} isMine={isMine} />
           ) : (
-            <DayRow key={spot.id} spot={spot} look={look} bars={bars} w={w} day={day} />
+            <DayRow key={spot.id} spot={spot} look={look} bars={bars} w={w} day={day} isFirst={i === 0} />
           )
         )}
         {!list.length && <Empty />}

@@ -15,11 +15,11 @@ const READ = 0.3;
 let quietUntil = 0;
 
 export function scrollTo(page: LaunchPage): void {
-  const story = findIn('.story');
-  if (!story) return;
+  const part = findIn(`[data-section="${page}"]`);
+  const story = part?.closest<HTMLElement>('[data-scroll]');
+  if (!part || !story) return;
   const from = story.scrollTop;
-  const place = findIn(`[data-section="${page}"]`)?.offsetTop ?? 0;
-  const to = Math.min(place, story.scrollHeight - story.clientHeight);
+  const to = Math.min(part.offsetTop, story.scrollHeight - story.clientHeight);
   quietUntil = performance.now() + QUIET_MS;
   animate(
     'story',

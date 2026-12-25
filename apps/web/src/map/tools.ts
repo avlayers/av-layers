@@ -20,8 +20,8 @@ export interface Extra {
   readonly on?: boolean;
   /** Pixels beside its place. */
   readonly shift?: readonly [number, number];
-  /** Does not count as a place names have to avoid. */
-  readonly light?: boolean;
+  /** Pixels to every side that labels and names keep free of; without a word those of a turnpoint. */
+  readonly room?: number;
 }
 interface Tool {
   /** A finger on the ground: a tap, and one that waits. */

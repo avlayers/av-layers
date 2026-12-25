@@ -47,19 +47,21 @@ interface ColumnProps {
   readonly children?: ComponentChildren;
 }
 /** Pages under each other, over one scale of hours. */
-export const Column = ({ spot, w, pages, children }: ColumnProps) => (
-  <div class="wide-column">
-    <div data-scroll>
-      {children}
-      {pagesOf(spot)
-        .filter(({ id }) => pages.includes(id))
-        .map(page => (
-          <Page key={page.id} of={page} spot={spot} w={w} />
-        ))}
+export function Column({ spot, w, pages, children }: ColumnProps) {
+  const has = pagesOf(spot);
+  return (
+    <div class="wide-column">
+      <div data-scroll>
+        {children}
+        {pages.map(id => {
+          const page = has.find(one => one.id === id);
+          return page && <Page key={id} of={page} spot={spot} w={w} />;
+        })}
+      </div>
+      <Svg of={axis(w)} />
     </div>
-    <Svg of={axis(w)} />
-  </div>
-);
+  );
+}
 export function Everything({ spot }: { readonly spot: Spot }) {
   const count = frame.w >= THIRD_FROM ? 3 : 2;
   const w = Math.floor((frame.w - BIG.list - 1) / count);

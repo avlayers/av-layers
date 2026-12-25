@@ -37,6 +37,7 @@
     margin: -22px 0 0 -22px;
     pointer-events: auto;
     transform: translate(var(--x), var(--y));
+    --beside: 42px;
   }
   .mark-pin > i {
     position: absolute;
@@ -51,7 +52,7 @@
   .mark-pin > span {
     position: absolute;
     top: 50%;
-    left: 42px;
+    left: var(--beside);
     color: var(--wm-ink);
     font-size: var(--wm-text-md);
     font-weight: 720;
@@ -78,7 +79,7 @@
     transform: translateX(-50%);
   }
   .mark-pin[data-side='left'] > span {
-    right: 42px;
+    right: var(--beside);
     left: auto;
   }
   .mark-pin[data-form='dot'] > i {
@@ -103,6 +104,7 @@
   }
   .mark-pin[aria-current] {
     z-index: 3;
+    --beside: 50px;
   }
   .mark-pin[aria-current] > i {
     inset: 2px;

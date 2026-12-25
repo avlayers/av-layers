@@ -114,7 +114,7 @@ function ModelChip() {
   );
 }
 const Looks = () => (
-  <div class="looks">
+  <div class="looks" role="group" aria-label="The map">
     {THEMES.map(id => (
       <button
         key={id}

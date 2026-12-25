@@ -1,18 +1,26 @@
 /** The reach as a picture: deeper blue is more height in hand. */
-import type { GlideMap } from '@av/pilot';
+import type { GlideMap, Units } from '@av/pilot';
+import { S } from '../../core/state.ts';
 import { edgeOf, shapeOf, valueAt, type Shape } from './shape.ts';
 
 type Rgb = readonly [red: number, green: number, blue: number];
-/** Colours by height in hand, from this many metres on. */
-const BLUES: readonly { readonly from: number; readonly rgb: Rgb }[] = [
-  { from: 0, rgb: [173, 200, 246] },
-  { from: 100, rgb: [123, 164, 238] },
-  { from: 300, rgb: [72, 126, 224] },
-  { from: 600, rgb: [34, 88, 196] },
-  { from: 1000, rgb: [18, 58, 140] }
+const BLUES: readonly Rgb[] = [
+  [173, 200, 246],
+  [123, 164, 238],
+  [72, 126, 224],
+  [34, 88, 196],
+  [18, 58, 140]
 ];
+type HeightUnit = Units['height'];
+const METRES: Readonly<Record<HeightUnit, number>> = { m: 1, ft: 0.3048 };
+/** The height in hand from which on each blue stands: round numbers in the pilot's own unit. */
+const STEPS: Readonly<Record<HeightUnit, readonly number[]>> = {
+  m: [0, 100, 300, 600, 1000],
+  ft: [0, 300, 1000, 2000, 3000]
+};
 /** The same steps for the key beside the map. */
-export const REACH_KEY = BLUES.map(({ from, rgb }) => ({ color: `rgb(${rgb.join(' ')})`, metres: from }));
+export const reachKey = (): readonly { readonly color: string; readonly from: number }[] =>
+  STEPS[S.units.height].map((from, i) => ({ color: `rgb(${BLUES[i]!.join(' ')})`, from }));
 
 /** How strongly the map is covered, 0 to 255: inside, outside, and inside on the ground in 3D. */
 const INSIDE = 132;
@@ -26,16 +34,17 @@ export const VEIL_STYLE = `rgba(${VEIL.join()},${(VEILED / 255).toFixed(2)})`;
 const FINE = 3;
 const NOT_REACHED = -1;
 /** For every pixel the number of its blue. */
-function bluesIn({ n, inside, inHand }: Shape): Int8Array {
+function bluesIn({ n, inside, inHand }: Shape, unit: HeightUnit): Int8Array {
   const size = n * FINE;
+  const steps = STEPS[unit];
   return new Int8Array(size * size).map((_, i) => {
     const x = ((i % size) + 0.5) / FINE;
     const y = (Math.floor(i / size) + 0.5) / FINE;
     if (valueAt(inside, n, x, y) < 0.5) return NOT_REACHED;
-    const metres = valueAt(inHand, n, x, y);
+    const high = valueAt(inHand, n, x, y) / METRES[unit];
     return Math.max(
       0,
-      BLUES.findLastIndex(({ from }) => metres >= from)
+      steps.findLastIndex(from => high >= from)
     );
   });
 }
@@ -49,7 +58,7 @@ function paint(blues: Int8Array, look: Look): HTMLCanvasElement {
   const pen = canvas.getContext('2d')!;
   const image = pen.createImageData(size, size);
   blues.forEach((blue, i) => {
-    const [red, green, dark] = BLUES[blue]?.rgb ?? VEIL;
+    const [red, green, dark] = BLUES[blue] ?? VEIL;
     const at = i * 4;
     image.data[at] = red;
     image.data[at + 1] = green;
@@ -60,6 +69,7 @@ function paint(blues: Int8Array, look: Look): HTMLCanvasElement {
   return canvas;
 }
 interface ReachPicture {
+  readonly unit: HeightUnit;
   readonly picture: HTMLCanvasElement;
   /** Without the veil around it, for the ground in 3D. */
   readonly bare: HTMLCanvasElement;
@@ -68,16 +78,18 @@ interface ReachPicture {
 }
 const pictures = new WeakMap<GlideMap, ReachPicture>();
 export function pictureOf(map: GlideMap): ReachPicture {
+  const unit = S.units.height;
   const held = pictures.get(map);
-  if (held) return held;
+  if (held?.unit === unit) return held;
   const shape = shapeOf(map);
   const edge = new Path2D();
   for (const [from, to] of edgeOf(shape)) {
     edge.moveTo(...from);
     edge.lineTo(...to);
   }
-  const blues = bluesIn(shape);
+  const blues = bluesIn(shape, unit);
   const made = {
+    unit,
     picture: paint(blues, { inside: INSIDE, outside: VEILED }),
     bare: paint(blues, { inside: INSIDE_3D, outside: 0 }),
     edge

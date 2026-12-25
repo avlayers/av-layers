@@ -5,11 +5,10 @@
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
 import { define, named } from '../core/run.ts';
-import { paneWidth } from '../core/size.ts';
+import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, S } from '../core/state.ts';
-import { awaited, feed } from '../core/world.ts';
+import { awaited } from '../core/world.ts';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
-import { Head } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, isTight, scrollTo } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
@@ -17,6 +16,7 @@ import { Away } from './Away.tsx';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { Page, pagesOf } from './pages.tsx';
 import { Reading } from './reading.tsx';
+import { Wanted } from './Wanted.tsx';
 
 /** Up a step, or back down from the full screen. */
 function StepButton() {
@@ -33,16 +33,6 @@ const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>
 );
-/** A place that is only known by its position, until the ground there has loaded. */
-function Wanted() {
-  const { want } = S;
-  return (
-    <>
-      <Head tone="plain" title={want?.name ?? ' '} words={want?.name ?? ''} />
-      <Nothing of={want && feed().spot(want, want.name)} />
-    </>
-  );
-}
 function Launch({ w }: { readonly w: number }) {
   const spot = S.site;
   if (!spot) return <Wanted />;
@@ -105,6 +95,10 @@ define({
   /** Opens a page of the launch; without a name goes back to the picture of the hour. The open page, tapped again, shows all of them. */
   page(name) {
     const page = name ? named(LAUNCH_PAGES, name) : null;
+    if (page && isWide() && S.big) {
+      scrollTo(page);
+      return;
+    }
     const isOpen = S.pane === 'launch';
     if (isOpen && page && S.page === page && !S.tall) {
       S.tall = true;

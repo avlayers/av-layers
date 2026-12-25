@@ -25,6 +25,8 @@ export interface Range {
   readonly box: readonly [x0: number, y0: number, x1: number, y1: number];
   readonly most: number;
   readonly least: number;
+  /** So much of nothing may show over the upper edge, px: it lies under the buttons, and no place at the edge has to. */
+  readonly over?: number;
 }
 export const WHOLE_WORLD: Range = { box: [0, 0, WORLD, WORLD], least: 0.004, most: 45 };
 
@@ -49,13 +51,15 @@ export function viewBounds(view: View, size: Size, margin = 0): [number, number,
 
 const hold = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 /** Pulls a view back inside its range. */
-export function clampView(view: View, size: Size, { box: [x0, y0, x1, y1], least, most }: Range): void {
+export function clampView(view: View, size: Size, range: Range): void {
+  const { least, most, over = 0 } = range;
+  const [x0, y0, x1, y1] = range.box;
   const [right, floor] = edges(size);
   view.k = hold(view.k, Math.max(least, right / (x1 - x0), floor / (y1 - y0)), most);
   const w = right / 2 / view.k;
   const h = floor / 2 / view.k;
   view.x = hold(view.x, x0 + w, x1 - w);
-  view.y = hold(view.y, y0 + h, y1 - h);
+  view.y = hold(view.y, y0 + h - over / view.k, y1 - h);
 }
 /** Zooms by `factor` and keeps the ground under a pixel where it is. */
 export function zoomAt(view: View, size: Size, range: Range, px: number, py: number, factor: number): void {
@@ -67,7 +71,9 @@ export function zoomAt(view: View, size: Size, range: Range, px: number, py: num
   view.y += before[1] - after[1];
   clampView(view, size, range);
 }
-/** The view that shows all points, with room around them for buttons and names. */
+/** What lies over the edges of a map, px: buttons at the top and on the right, the credit at the bottom. */
+const OVER = { top: 62, right: 26, bottom: 24 };
+/** The view that shows all points, with room around them for names. */
 export function fitView(
   points: readonly Pos[],
   size: Size,
@@ -83,14 +89,14 @@ export function fitView(
   }
   const [right, floor] = edges(size);
   const k = Math.min(
-    (right - pad * 2 - 26) / Math.max(x1 - x0, 1),
-    (floor - 62 - pad * 1.3) / Math.max(y1 - y0, 1),
+    (right - OVER.right - pad * 2) / Math.max(x1 - x0, 1),
+    (floor - OVER.top - OVER.bottom - pad * 1.3) / Math.max(y1 - y0, 1),
     most,
     range.most
   );
   const view = { x: 0, y: 0, k: Math.max(k, range.least) };
-  view.x = (x0 + x1) / 2 + 13 / view.k;
-  view.y = (y0 + y1) / 2 - 31 / view.k;
+  view.x = (x0 + x1) / 2 + OVER.right / 2 / view.k;
+  view.y = (y0 + y1) / 2 - (OVER.top - OVER.bottom) / 2 / view.k;
   clampView(view, size, range);
   return view;
 }

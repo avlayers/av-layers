@@ -43,7 +43,7 @@ export function sceneSvg(id: SceneId, look: Look, spot: Spot): string {
   const [top, low] = skyOf(look);
   const words = `<text x="57" y="41.500" font-size="12" font-weight="800" text-anchor="end" fill="#fff" stroke="#2f4a40" stroke-width="2.600" paint-order="stroke" stroke-linejoin="round" letter-spacing="-.3">${number}</text>`;
   return (
-    `<svg viewBox="0 0 60 44" width="100%" height="100%" preserveAspectRatio="xMidYMax slice" aria-hidden="true">` +
+    `<svg viewBox="0 4 60 40" width="100%" height="100%" aria-hidden="true">` +
     `<defs><linearGradient id="scene-${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${low}"/></linearGradient></defs>` +
     `<rect width="60" height="44" fill="url(#scene-${id})"/>${art}${number && words}</svg>`
   );

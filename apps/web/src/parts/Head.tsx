@@ -12,8 +12,9 @@ interface HeadProps {
   readonly tone: MarkKind | 'plain' | 'plan';
   readonly soft?: boolean;
   readonly title: ComponentChildren;
-  /** The words of the title, so a long name gets smaller letters. */
+  /** The words of the title, so a long name gets smaller letters. `isCrowded`: more than buttons stand beside it. */
   readonly words?: string;
+  readonly isCrowded?: boolean;
   readonly sub?: string | undefined;
   /** The call in words, where the mark alone does not say it all. */
   readonly say?: string | undefined;
@@ -32,22 +33,25 @@ const NARROWEST = 350;
 /** Letters that fit in full size, and the longest word that fits in the size below. */
 const lettersThatFit = (): number => (paneWidth() < NARROW ? 8 : 10);
 const longestWord = (): number => (paneWidth() < NARROWEST ? 9 : 11);
-function sizeOf(words: string): 'sm' | 'xs' | undefined {
-  if (words.length <= lettersThatFit()) return undefined;
-  return words.split(' ').some(word => word.length > longestWord()) ? 'xs' : 'sm';
+/** Letters that what stands beside a crowded title takes from it. */
+const CROWD = 2;
+function sizeOf(words: string, isCrowded: boolean): 'sm' | 'xs' | undefined {
+  const taken = isCrowded ? CROWD : 0;
+  if (words.length <= lettersThatFit() - taken) return undefined;
+  return words.split(' ').some(word => word.length > longestWord() - taken) ? 'xs' : 'sm';
 }
 
 /** What a mark says by itself. */
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing', wait: 'Loading' };
 
 export function Head({ tone, soft = false, title, words = '', climb, sign, children, ...rest }: HeadProps) {
-  const { sub, act, name } = rest;
+  const { sub, act, name, isCrowded = false } = rest;
   const kind = tone === 'plain' || tone === 'plan' ? null : tone;
   const say = kind && (rest.say ?? MARKS[kind]);
   const isPale = soft && tone !== 'no';
   const inside = (
     <>
-      <h1 data-size={sizeOf(words)}>
+      <h1 data-size={sizeOf(words, isCrowded)}>
         {title}
         {sub && <small>{sub}</small>}
       </h1>

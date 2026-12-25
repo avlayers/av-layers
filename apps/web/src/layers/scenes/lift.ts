@@ -13,7 +13,7 @@ export const climbScene: Draw = ({ facts }) => {
   const climb = facts?.climb ?? null;
   const count = rises(climb) ? clamp(Math.round(climb), 1, 4) : 0;
   const chevrons = FOUR.map(i => {
-    const d = `M20 ${f(32 - i * 7.2)}l10 -7.500 10 7.500`;
+    const d = `M20 ${f(34 - i * 6.8)}l10 -7.500 10 7.500`;
     return i < count ? edged(d, liftTone(climb! + 0.8), 4) : edged(d, QUIET, 1.4, 0.28);
   });
   const number = rises(climb) ? U().climb(climb) : '0';
@@ -26,7 +26,7 @@ export const topScene: Draw = ({ facts }, spot) => {
     return { art: `${HILL}<g transform="translate(30 33)">${wing(1.05, '#c9d3dd')}</g>`, number: NONE };
   const y = 34 - clamp((top - spot.alt + 500) / 2300) * 25;
   const lift = `<path d="M6 40C14 ${f(y + 12)} 19 ${f(y)} 30 ${f(y)}S46 ${f(y + 12)} 54 40z" fill="${liftTone(climb)}"/>`;
-  const glider = `<g transform="translate(30 ${f(Math.max(11, y - 1))})">${wing(1.05, light.time)}</g>`;
+  const glider = `<g transform="translate(30 ${f(Math.max(15, y - 1))})">${wing(1.05, light.time)}</g>`;
   return { art: lift + HILL + glider, number: heightText(top, spot) };
 };
 const CORNERS = 10;

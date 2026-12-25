@@ -4,9 +4,11 @@ import { Chevrons } from '@av/ui';
 import { isDark } from '../core/state.ts';
 import type { Look } from '../core/world.ts';
 
-/** How strong the climbs are at a launch that is on. */
-export function Lift({ look: { call, facts }, size }: { readonly look: Look; readonly size: number }) {
-  const climb = facts?.climb;
-  if (!rises(climb) || !isFlyable(call.verdict)) return null;
-  return <Chevrons climb={climb} size={size} color={liftInk(climb, isDark())} />;
+/** Climbs of a launch that is on, m/s. */
+export const liftOf = ({ call, facts }: Look): number | null =>
+  rises(facts?.climb) && isFlyable(call.verdict) ? facts!.climb : null;
+/** How strong they are. */
+export function Lift({ look, size }: { readonly look: Look; readonly size: number }) {
+  const climb = liftOf(look);
+  return climb === null ? null : <Chevrons climb={climb} size={size} color={liftInk(climb, isDark())} />;
 }

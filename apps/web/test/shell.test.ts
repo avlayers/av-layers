@@ -134,7 +134,7 @@ describe('a message', () => {
 
 it('keeps the rest of the screen when one part breaks, and tries that part again', async () => {
   const complaints = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await phone.walk([]);
+  await phone.walk(['frame']);
   connect(
     changed(phone.feed, {
       areas() {
@@ -142,7 +142,7 @@ it('keeps the rest of the screen when one part breaks, and tries that part again
       }
     })
   );
-  await phone.go('frame');
+  await phone.settle();
   expect(find('.pane-page .nothing')).not.toBeNull();
   expect(find('.corner [data-act=close]')).not.toBeNull();
   expect(complaints).toHaveBeenCalled();

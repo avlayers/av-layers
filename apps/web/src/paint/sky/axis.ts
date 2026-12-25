@@ -33,7 +33,7 @@ export function axis(paper: Paper, from: number, fade: number): string {
     .filter(({ z }) => z > scale.lo + 60 && z < scale.hi - 40)
     .map(({ z, words }) => {
       const at = y(z);
-      const number = `<g opacity="${f(fade)}">${text(GUTTER - 7, at + 4.5, words, { align: 'end', halo: SKY_LOW })}</g>`;
+      const number = `<g opacity="${f(fade)}">${text(GUTTER - 4, at + 4.5, words, { align: 'end', halo: SKY_LOW })}</g>`;
       return `<path d="M${from} ${f(at)}H${w}" stroke="${INK}" stroke-opacity=".12"/>${isFree(at) ? number : ''}`;
     })
     .join('');

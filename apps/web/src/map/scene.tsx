@@ -66,22 +66,24 @@ function paintSheets(stage: Stage, isDark: boolean): void {
 /** Barbs lie over moving wind, and under everything else without it. */
 const isFlowing = (): boolean => S.map.flow && S.map.wind;
 
-/** Takes room for marks that are not launches. */
+/** Takes room for marks that are not launches: for all of them, before the first label looks for some. */
 function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readonly PlacedExtra[] {
   const { size } = stage;
-  const placed: PlacedExtra[] = [];
-  for (const extra of extras) {
+  const seen = extras.flatMap(extra => {
     const [px, py] = stage.at(...extra.at);
     const [dx, dy] = extra.shift ?? [0, 0];
     const [x, y] = [px + dx, py + dy];
     const isIn = x >= -OUTSIDE && y >= -OUTSIDE && x <= size.w + OUTSIDE && y <= size.h + OUTSIDE;
     const isUnderButton = extra.kind === 'landing' && !room.open(square(x, y, LANDING));
-    if (!isIn || isUnderButton) continue;
-    if (!extra.light) room.take(square(x, y, EXTRA));
-    const wide = extra.label ? textWidth(stage.sheet('top'), extra.label, LABEL) + 6 : 0;
-    placed.push({ extra, x, y, side: extra.label ? placeLabel(x, y, wide, size, room, extra.labelLeft) : null });
-  }
-  return placed;
+    return isIn && !isUnderButton ? [{ extra, x, y }] : [];
+  });
+  for (const { extra, x, y } of seen) if (extra.room !== 0) room.take(square(x, y, extra.room ?? EXTRA));
+  return seen.map(({ extra, x, y }) => {
+    const { label, on: ring = false, labelLeft: leftFirst = false } = extra;
+    if (!label) return { extra, x, y, side: null };
+    const wide = textWidth(stage.sheet('top'), label, LABEL) + 6;
+    return { extra, x, y, side: placeLabel({ x, y, wide, ring, leftFirst }, size, room) };
+  });
 }
 /** What the layer on the map says at a launch: the launch itself where it knows better, else the colour under it. */
 function valueSayer(): (shown: Shown) => string | null {

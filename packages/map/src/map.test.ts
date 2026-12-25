@@ -1,5 +1,5 @@
-import { gridRelief, metresPerUnit, WORLD, xy, type Pos } from '@av/pilot';
 import { describe, expect, it } from 'vitest';
+import { gridRelief, metresPerUnit, WORLD, xy, type Pos } from '@av/pilot';
 import {
   clampView,
   edges,
@@ -52,6 +52,11 @@ describe.each<[string, Size]>([
     clampView(view, { w: 3000, h: 400, below: 0 }, WHOLE_WORLD);
     expect(view.k * WORLD).toBeGreaterThanOrEqual(3000);
   });
+  it('brings the upper edge of a land that ends out from under the buttons', () => {
+    const view: View = { x: 196_000, y: 0, k: 1.7 };
+    clampView(view, size, { ...alps, over: 110 });
+    expect(toScreen(view, size, 196_000, 130_000)[1]).toBeCloseTo(110, 6);
+  });
   it('shows every point clear of the edges', () => {
     const points: Pos[] = [
       [195_700, 130_800],
@@ -93,7 +98,7 @@ describe('the marks of launches', () => {
   });
   it('cut a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
-    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({ side: 'left', most: 224 });
+    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({ side: 'left', most: 216 });
     expect(place([wish('a', 250, 100, { name })])[0]).toEqual({ id: 'a', x: 250, y: 100, form: 'full', side: null });
   });
   it('put the name where there is room', () => {
@@ -126,14 +131,15 @@ describe('the marks of launches', () => {
       ]).map(({ side }) => side)
     ).toEqual(['below', null]);
   });
+  const label = { x: 100, y: 100, wide: 40 };
   it('never lay one label on another', () => {
     const room = new Room();
-    const side = () => placeLabel(100, 100, 40, phone, room);
+    const side = () => placeLabel(label, phone, room);
     expect([side(), side(), side()]).toEqual(['right', 'left', null]);
   });
   it('leave no label under a button', () => {
-    expect(placeLabel(100, 100, 40, phone, new Room([[110, 90, 200, 110]]))).toBe('left');
-    expect(placeLabel(10, 100, 400, phone, new Room())).toBeNull();
+    expect(placeLabel(label, phone, new Room([[110, 90, 200, 110]]))).toBe('left');
+    expect(placeLabel({ ...label, wide: 400 }, phone, new Room())).toBeNull();
   });
 });
 

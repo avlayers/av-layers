@@ -89,10 +89,12 @@ export const Face = ({ icon, value, unit }: FaceProps) => (
     <b>{value}</b>
     <i>
       <Icon id={icon} size={16} weight={2.4} />
-      <small>{unit}</small>
+      {unit && <small>{unit}</small>}
     </i>
   </span>
 );
+/** Letters of a unit between the ends of a dial. A longer one is read aloud, and stands on the button of the wind. */
+const SHORT = 2;
 function DialView({ id }: { readonly id: DialId }) {
   const { icon, name, value, say } = DIALS[id];
   const [words, unit] = say();
@@ -109,7 +111,7 @@ function DialView({ id }: { readonly id: DialId }) {
       <button data-act={`dial:${id},-1`} aria-label={`${name}: less`} tabIndex={-1}>
         <Icon id="prev" size={15} weight={2.8} />
       </button>
-      <Face icon={icon} value={words} unit={unit} />
+      <Face icon={icon} value={words} unit={unit.length > SHORT ? '' : unit} />
       <button data-act={`dial:${id},1`} aria-label={`${name}: more`} tabIndex={-1}>
         <Icon id="next" size={15} weight={2.8} />
       </button>

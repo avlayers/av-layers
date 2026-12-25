@@ -17,7 +17,7 @@ import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
-import { REACH_KEY } from './reach/index.ts';
+import { reachKey } from './reach/index.ts';
 import { glideSlope } from './slope.ts';
 import { fieldNear, fieldsAround, glideGround } from './start.ts';
 import { Wings } from './Wings.tsx';
@@ -115,13 +115,15 @@ function Glide({ w }: { readonly w: number }) {
 
 /** The colours of the reach: height in hand on arrival, most on top. */
 const ReachKey = () => (
-  <div class="ruler" data-hold="Height in hand on arrival" style={{ '--n': String(REACH_KEY.length) }}>
-    {[...REACH_KEY].reverse().map(({ color, metres }) => (
-      <>
-        <i style={{ '--c': color }} />
-        <u>{metres || ''}</u>
-      </>
-    ))}
+  <div class="ruler" data-hold="Height in hand on arrival">
+    {reachKey()
+      .toReversed()
+      .map(({ color, from }) => (
+        <>
+          <i style={{ '--c': color }} />
+          <u>{from || ''}</u>
+        </>
+      ))}
   </div>
 );
 const Top = () => (

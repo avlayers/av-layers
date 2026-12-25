@@ -3,7 +3,7 @@ import type { Kit } from '@av/map/relief';
 import { liftInk, shapes } from '@av/sky';
 import { by } from '@av/sky/math';
 import { Svg } from '@av/ui';
-import { isDark, S } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { heightText, U } from '../../core/world.ts';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../things/index.ts';
@@ -15,6 +15,8 @@ type Side = 1 | -1;
 const LETTER = { cap: 4, wind: 9, height: 8.8 };
 /** Half the height of a line of words, px. */
 const LINE = 9;
+/** Words over the mountains have a white edge by day and by night. */
+const inkOf = (climb: number): string => liftInk(climb, false);
 
 /** In front of the eye on launch. */
 function gale(sheet: Sheet, { speed = 0, gust = null, verdict }: HeightMark, [x, y]: Point): void {
@@ -33,7 +35,7 @@ function cap(sheet: Sheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): voi
   const words = U().height(z);
   const half = words.length * LETTER.cap;
   if (!sheet.room.claim([x - half, y - 20, x + half, y - 4])) return;
-  sheet.word(`cap${id}`, [x, y - 21], 'cap', words, { color: liftInk(climb, isDark()), isMiddle: true });
+  sheet.word(`cap${id}`, [x, y - 21], 'cap', words, { color: inkOf(climb), isMiddle: true });
 }
 /** Left edge of words of a width, `gap` from the mast. */
 const beside = (x: number, side: Side, gap: number, wide: number): number => (side > 0 ? x + gap : x - gap - wide);
@@ -57,7 +59,7 @@ function sign(sheet: Sheet, mark: HeightMark, kind: keyof typeof SIGNS, [x, y]: 
   if (!sheet.room.claim([left, y - LINE, left + wide, y + LINE])) return;
   sheet.room.take([x - 16, y - 13, x + 16, y + LINE]);
   sheet.word(`sign${kind}`, [x - 17, y - 14], 'sign', <Svg of={SIGNS[kind]} />);
-  const style = kind === 'top' ? { color: liftInk(mark.climb ?? 0, isDark()) } : {};
+  const style = kind === 'top' ? { color: inkOf(mark.climb ?? 0) } : {};
   sheet.word(kind, [left, y - 11], kind, words, style);
 }
 

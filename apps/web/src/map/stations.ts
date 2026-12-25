@@ -68,7 +68,7 @@ function markFor(stage: Stage, seen: Seen, pin: PlacedMark | undefined, room: Ro
     kind: 'station',
     act: `station:${station.id}`,
     shift: [x - own[0], y - own[1]],
-    light: true,
+    room: 0,
     name: nameOf(seen),
     art: `<svg width="${ART}" height="${ART}" viewBox="${-ART / 2} ${-ART / 2} ${ART} ${ART}" aria-hidden="true">${mark}${hasNumbers ? numbersArt(seen, numbers, isDark) : ''}</svg>`
   };

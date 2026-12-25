@@ -23,15 +23,16 @@ interface StripStyle {
   /** Where the weather hangs; `null` leaves it out. */
   readonly sky?: number | null;
   readonly signs?: boolean;
-  /** Pixels a name takes at the start of the sky. */
+  /** Pixels that words take at the start of the sky, and at its end. */
   readonly label?: number;
+  readonly tail?: number;
   readonly line?: number;
   readonly thick?: number;
   /** A line at one hour. */
   readonly at?: number;
 }
 export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}): string {
-  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5, line = 1.5, thick = 2.4, label = 0, at } = style;
+  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5, line = 1.5, thick = 2.4, at } = style;
   const hour = (w - left - right) / COUNT;
   const room = h - top;
   const row: Row = {
@@ -48,7 +49,7 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
     (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall)) +
       flats(bars, row, thick) +
       hills(bars, row, line) +
-      (style.signs ? signs(bars, row, { label }) : '') +
+      (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '') +
       (at === undefined ? '' : `<path d="M${f(mark)} 0V${f(h)}" stroke="${light.time}" stroke-width="2.200"/>`)
   );
 }

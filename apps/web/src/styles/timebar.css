@@ -3,7 +3,7 @@
     position: relative;
     z-index: 2;
     flex: none;
-    height: calc(81px + max(6px, env(safe-area-inset-bottom)));
+    height: calc(81px + max(7px, env(safe-area-inset-bottom)));
     background: var(--wm-paper);
     user-select: none;
     -webkit-user-select: none;
@@ -83,7 +83,7 @@
     left: 4px;
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    height: 37px;
+    height: var(--wm-hit);
     touch-action: none;
   }
   .days::before {
@@ -95,16 +95,18 @@
   .days > button {
     position: relative;
     display: block;
-    height: 37px;
+    height: var(--wm-hit);
     overflow: hidden;
     border-left: 1px solid var(--wm-line);
+    container-type: inline-size;
   }
   .days > .open + button {
     border-left: 0;
   }
+  /* the days are drawn above the edge of the screen, and the thumb finds them down to it */
   .days svg {
     position: absolute;
-    bottom: 0;
+    bottom: 7px;
     left: 0;
   }
   .days b {
@@ -148,7 +150,7 @@
   }
   .days > .dot {
     position: absolute;
-    bottom: 1px;
+    bottom: 8px;
     left: -1px;
     width: 2.2px;
     height: 21px;
@@ -173,6 +175,16 @@
   [data-turn='down'] {
     border-top: 6px solid currentcolor;
     border-bottom: 0;
+  }
+  /* the longest name of a day leaves the arrow little room on a small phone */
+  @container (width < 50px) {
+    .days b:has([data-turn]) {
+      text-align: left;
+    }
+    .days [data-turn] {
+      margin-left: 0;
+      border-inline-width: 3px;
+    }
   }
 
   .bubble {

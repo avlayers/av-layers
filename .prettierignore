@@ -17,6 +17,7 @@
 !/scripts/fronts.ts
 !/scripts/fronts.test.ts
 !/scripts/compare.ts
+!/scripts/screens-smoke.ts
 !/scripts/skies.ts
 !/scripts/skies.test.ts
 !/scripts/tokens.ts
