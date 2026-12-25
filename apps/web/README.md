@@ -77,5 +77,6 @@ tokens in TypeScript. Text from users, links or servers goes through `escapeText
    [scales.ts](../../packages/tokens/src/scales.ts) and its name and unit to
    `LAYERS` in [map/layers.ts](src/map/layers.ts). `MAIN` puts it into the picker.
 3. The compiler then asks for its name in links
-   ([core/link/names.ts](src/core/link/names.ts)), its picture in the picker and
-   its text in the guide.
+   ([core/link/names.ts](src/core/link/names.ts)), its picture in the picker, its
+   text in the guide and its values in the
+   [sample week](../../packages/sample/src/feed/values.ts).

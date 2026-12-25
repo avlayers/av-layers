@@ -1,4 +1,4 @@
-/** Converts an hour from the API to an `Hour` of @av/sky. The field names of the API are used only here. */
+/** Converts an hour from the API to an `Hour` of @av/sky. */
 import { pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';

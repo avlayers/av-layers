@@ -38,6 +38,7 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   share: ['open:elfer', 'show:share'],
   driver: ['route', 'route-load:stubai', 'show:driver'],
   brief: ['open:elfer', 'show:brief'],
+  guest: ['open:elfer', 'show:guest'],
   offline: ['show:offline'],
   guide: ['show:guide'],
   'guide topic': ['show:guide', 'guide-topic:inversion'],

@@ -10,7 +10,7 @@ import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { debriefChart, meanDifference, readingsOn, type TimedReading } from './debrief.ts';
+import { debriefChart, usualDifference, readingsOn, type TimedReading } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
 import { ageText, freshOf, minutesOld, nearest, REACH, warningsOf, type Near } from './stations.ts';
 
@@ -39,7 +39,7 @@ function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly f
 }
 /** A smaller difference counts as accurate, in the unit of the pilot. */
 const ACCURATE = 2;
-/** The mean difference between the measured wind and the forecast of the day. */
+/** The median difference between the measured wind and the forecast of the day. */
 function Difference({ off }: { readonly off: number }) {
   const { units, wind } = format();
   const much = Math.round(Number(wind(Math.abs(off))));
@@ -128,7 +128,7 @@ export function LivePage({ spot, w }: { readonly spot: Spot; readonly w: number 
   const seen = readingsOn(best.station, day);
   return (
     <>
-      {day <= today && <Best near={best} past={day < today ? seen : null} off={meanDifference(best.station, seen)} />}
+      {day <= today && <Best near={best} past={day < today ? seen : null} off={usualDifference(best.station, seen)} />}
       <Svg of={debriefChart(spot, w, day, seen)} />
       {day === today && others.length > 0 && (
         <div class="live-rest">

@@ -11,9 +11,10 @@ import { leavesNoMap, type Cover } from './cover.ts';
 const BAR = 88;
 const HEAD = 50;
 const TABS = 44;
-/** Least height of a picture beside the map, and of the map above an open page, px. */
+/** Least height of a picture beside the map, and of the map above an open page and with a card on it, px. */
 const MIN_PICTURE = 120;
 const MIN_MAP = 160;
+const MIN_MAP_FOR_CARD = 290;
 /** Height of a pane at half height, as a share of the screen. */
 const HALF = 0.56;
 
@@ -113,5 +114,9 @@ export function rests(): Cover {
 }
 /** Whether the pane covers the whole map. */
 export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);
+/** Whether the pane leaves a map of at least this height, px. */
+const leaves = (height: number): boolean => isPaneBeside() || frame.h - goal() - barHeight() >= height;
 /** Whether the map above an open page has room for only one button. */
-export const isTight = (): boolean => !isPaneBeside() && S.page !== null && frame.h - goal() - barHeight() < MIN_MAP;
+export const isTight = (): boolean => S.page !== null && !leaves(MIN_MAP);
+/** Whether a card fits between the pane and the buttons of the map. */
+export const hasRoomForCard = (): boolean => leaves(MIN_MAP_FOR_CARD);

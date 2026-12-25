@@ -4,7 +4,5 @@ import { HEIGHT_TILES } from '@av/feed';
 import type { Ground } from '@av/map';
 import { createLand } from '@av/map/maplibre';
 import type { LandName } from '@av/tokens';
-import { photoTiles } from './photo.ts';
 
-export const land = (look: LandName): Ground =>
-  createLand({ workerUrl, look, heights: HEIGHT_TILES, photo: photoTiles });
+export const land = (look: LandName): Ground => createLand({ workerUrl, look, heights: HEIGHT_TILES });

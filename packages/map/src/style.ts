@@ -1,16 +1,12 @@
 /** The MapLibre style: relief from height tiles, water, roads and borders from OpenStreetMap tiles. Names are written by names.ts. */
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { land, type LandName, type LandTheme } from '@av/tokens';
+import type { Photo } from './stage.ts';
 
 const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
 /** Deeper height tiles are not worth their size. */
 const HEIGHT_ZOOM = 14;
 
-export interface Photo {
-  readonly tiles: string;
-  readonly size: number;
-  readonly deepest: number;
-}
 const grow = (...stops: number[]): ExpressionSpecification =>
   ['interpolate', ['exponential', 1.4], ['zoom'], ...stops] as unknown as ExpressionSpecification;
 const oneOf = (field: string, ...values: string[]): ExpressionSpecification => [

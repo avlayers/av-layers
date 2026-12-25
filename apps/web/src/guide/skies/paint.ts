@@ -75,8 +75,7 @@ function paint(id: string, paper: Paper): string {
 const drawn = new Cache<string, string>(160);
 /** The content of a drawing, `w` by `h` px. */
 export function paintSky(id: string, paper: Paper): string {
-  const { w, h, barbs, detail, limits, key = id } = paper;
-  const name = [key, w, h, detail, barbs, format().units.wind, limits ? limitsKey() : ''].join('|');
+  const name = [id, JSON.stringify(paper), format().units.wind, paper.limits ? limitsKey() : ''].join('|');
   return drawn.of(name, () => paint(id, paper));
 }
 

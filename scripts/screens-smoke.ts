@@ -1,4 +1,7 @@
-/** `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error or a button that is out of reach. */
+/**
+ * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, or a
+ * button that is out of reach.
+ */
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
 import { createServer } from 'vite';
@@ -12,7 +15,7 @@ const SIZES = [
 ] as const;
 /** The objects that `demo.html` provides to scripts. */
 interface Demo {
-  readonly S: { readonly routes: unknown };
+  readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
   act(text: string): void;
   reset(change: { readonly still: boolean; readonly routes: unknown }): void;
 }
@@ -65,6 +68,8 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
     for (const act of acts) {
       await demo.evaluate((app, text) => app.act(text), act);
       await page.evaluate(settle);
+      const message = await demo.evaluate(app => app.S.message);
+      if (message && !message.done) add(message.words);
     }
     for (const problem of await page.evaluate(cutOff)) add(problem);
   }

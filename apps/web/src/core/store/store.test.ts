@@ -179,6 +179,18 @@ describe('units', () => {
     save(store);
     expect([S.units, written]).toEqual([IMPERIAL, []]);
   });
+  it('are those of an early v1 only if they are imperial', () => {
+    const { store, own } = phoneWith({ 'preview-units': 'imperial' });
+    open(store);
+    expect(S.units).toEqual(IMPERIAL);
+    save(store);
+    expect(own.get('preview-units')).toBe('imperial');
+    own.set('av.units', 'metric');
+    open(store);
+    expect(S.units).toEqual(METRIC);
+    open(phoneWith({ 'preview-units': 'metric' }).store, { language: 'en-US', zone: 'America/Denver' });
+    expect(S.units).toEqual(IMPERIAL);
+  });
   it('of v2 apply until others are selected in v1', () => {
     const { store, own } = phoneWith(picked);
     open(store);

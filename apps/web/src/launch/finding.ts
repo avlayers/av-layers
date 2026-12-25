@@ -1,5 +1,5 @@
 /** What is in the air at a height, and how strong it is. */
-import { inversionAt, probe, topicOf, type Air, type Topic } from '@av/sky';
+import { inversionAt, probe, topicOf, type Air, type Band, type Topic } from '@av/sky';
 import { format } from '../core/format.ts';
 
 interface Finding {
@@ -18,11 +18,9 @@ export function findingAt(air: Air, z: number): Finding | null {
     const inversion = inversionAt(air, z);
     return { topic: inversion?.onGround ? 'cold' : 'inversion', amount: inversion ? warmer(inversion.gain) : '' };
   }
-  if (kind === 'deck') {
-    const deck = decks.find(({ lo, hi }) => z >= lo && z <= hi);
-    return { topic: 'deck', amount: deck ? coverText(deck.cover) : '' };
-  }
+  const here = <B extends Band>(bands: readonly B[]): B | undefined => bands.find(({ lo, hi }) => z >= lo && z <= hi);
+  if (kind === 'deck') return { topic: 'deck', amount: coverText(here(decks)?.cover ?? 0) };
   if (kind === 'lift') return { topic: lift?.torn ? 'shear' : 'lift', amount: lift ? climbRate(lift.climb) : '' };
-  if (kind === 'wave') return { topic: 'wave', amount: climbRate(Math.max(...wave.map(({ value }) => value))) };
+  if (kind === 'wave') return { topic: 'wave', amount: climbRate(here(wave)?.value ?? 0) };
   return { topic: topicOf(kind, thermalCloud?.kind), amount: '' };
 }

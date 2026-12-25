@@ -2,7 +2,6 @@
  * All icons of the app: strokes on a grid of 24 units, drawn with `stroke="currentColor"`. Each icon has one meaning.
  */
 export const icons = {
-  updown: '<path d="M8 19V5.5M4.5 9L8 5.5 11.5 9M16 5v13.5M12.5 15l3.5 3.5 3.5-3.5"/>',
   bolt: '<path d="M13 3L5.5 13.5H11L10 21l8-11h-5.5z"/>',
   haze: '<path d="M3.5 8.2h17M6 12h12M3.5 15.8h17M8.5 19.6h7M9 4.4h6"/>',
   snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.7L12 7l2.5-2.3M9.5 19.3L12 17l2.5 2.3"/>',
@@ -59,7 +58,6 @@ export const icons = {
   xc: '<path d="M4 19c3-9 6-3 8.5-8S18 7 20 5"/><circle cx="4" cy="19" r="1.6"/><circle cx="20" cy="5" r="1.6"/><path d="M12.5 11h.01" stroke-width="4"/>',
   loop: '<path d="M17 3.5l3.5 3.5L17 10.5M4 11V9.5A2.5 2.5 0 0 1 6.5 7h14M7 20.5L3.5 17 7 13.5M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5h-14"/>',
   swap: '<path d="M7.5 4v15M4 15.5L7.5 19l3.5-3.5M16.5 20V5M13 8.5L16.5 5 20 8.5"/>',
-  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   send: '<path d="M4 12.5L20 4l-5 16-3.5-6.5zM11.5 13.5L20 4"/>',
   off: '<path d="M4 4l16 16M7 18.5a4.3 4.3 0 0 1-.5-8.6M9 6.7a5.8 5.8 0 0 1 8.7 4.4 3.8 3.8 0 0 1 1.8 6.2"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.2"/>',
@@ -69,11 +67,7 @@ export const icons = {
   lock: '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
   camera: '<path d="M4 7.5h4l1.5-2.5h5L16 7.5h4v11H4z"/><circle cx="12" cy="13" r="3.2"/>',
   half: '<circle cx="12" cy="12" r="8.3"/><path d="M12 3.7a8.3 8.3 0 0 1 0 16.6z" fill="currentColor"/>',
-  fan: '<path d="M12 12c-4-2-4.5-7-1-8s4 4 1 8zM12 12c4-2 8.5.5 7.6 4S14 17 12 12zM12 12c0 4.5-4 7.5-6.5 5S7 11.5 12 12z"/>',
   ang: '<path d="M3.5 5.5L20.5 13M3.5 19.5h17M3.5 5.5v14"/>',
-  timer: '<circle cx="12" cy="13.5" r="7.3"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5M12 3v3"/>',
-  phonecall:
-    '<path d="M6.5 3.5l3 .5 1.3 4-2 1.7c1 2.3 2.7 4 5 5l1.8-2 4 1.3.4 3c-.3 2-1.7 3-3.5 3C10 19.5 4 13.5 3.5 7c0-1.9 1-3.2 3-3.5z"/>',
   file: '<path d="M6 3.5h8l4 4v13H6zM14 3.5V8h4"/>',
   sat: '<path d="M4 9.5l3.5-3.5 4 4L8 13.5zM12.5 18l3.5-3.5 4 4-3.5 3.5M9.7 11.7l4.6 4.6M14 4a6 6 0 0 1 6 6M14 7.5a2.5 2.5 0 0 1 2.5 2.5"/>',
   flow: '<path d="M1.5 8.5q5.2 -4 10.5 0t10.5 0M1.5 16q5.2 4 10.5 0t10.5 0"/>',
@@ -93,8 +87,6 @@ export const icons = {
   wind: '<path d="M3 9h11.5a2.7 2.7 0 1 0-2.6-3.5M3 13.5h15.3a2.7 2.7 0 1 1-2.6 3.5M3 18h7"/>',
   cube: '<path d="M12 3.2l8 4.3v9L12 20.8l-8-4.3v-9zM4 7.5l8 4.4 8-4.4M12 11.9v8.9"/>',
   clock: '<circle cx="12" cy="12" r="8.3"/><path d="M12 7.2V12l3.3 2.2"/>',
-  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9L18 18M18 6l-2.1 2.1M8.1 15.9L6 18"/>',
   save: '<path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/>',
   signal: '<path d="M4 18v-2M9 18v-5M14 18V9.5M19 18V6"/>',
   nosignal: '<path d="M4 18v-2M9 18v-5M14 18v-4M19 18V9.5M4 4l16 16"/>',
@@ -105,11 +97,9 @@ export const icons = {
   trash: '<path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>',
   edit: '<path d="M4.5 19.5l1-4.3L16 4.7l3.3 3.3L8.8 18.5z"/>',
   help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.5a2.4 2.4 0 1 1 3.3 2.3c-.7.3-1 .8-1 1.6M12 16.6h.01"/>',
-  person: '<circle cx="12" cy="8" r="3.8"/><path d="M4.8 20c.8-4 3.7-6 7.2-6s6.4 2 7.2 6"/>',
   ruler: '<path d="M3.5 15.5l12-12 5 5-12 12zM7 12l2 2M10 9l2 2M13 6l2 2"/>',
   sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
   car: '<path d="M4 16.5v-4l2-5h12l2 5v4zM4 12.5h16M6.5 16.5v2M17.5 16.5v2M7.5 14.6h.01M16.5 14.6h.01"/>',
-  qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM18 18h2v2M20 14v1.5M14 20h1.5"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   message: '<path d="M4 5h16v11.5H10L6 20v-3.5H4z"/>',
   air: '<path d="M4 7l8-3.5L20 7v6c0 4-3.5 6.5-8 7.7C7.5 19.5 4 17 4 13z"/>',
@@ -118,12 +108,9 @@ export const icons = {
   phone: '<path d="M7.5 3.5h9v17h-9zM11 17.7h2"/>',
   group:
     '<circle cx="8.5" cy="8.5" r="3"/><path d="M3 19c.5-3.5 2.7-5.2 5.5-5.2S13.5 15.5 14 19M15 5.8a3 3 0 0 1 0 5.5M16.5 14c2.5.4 4 2.1 4.5 5"/>',
-  drag: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>',
   compass:
     '<circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l2.2 5.5H9.8z" fill="currentColor"/><path d="M12 17.5l2.2-5.5H9.8z"/>',
   copy: '<path d="M8.5 8.5h11v11h-11zM5 15.5V4.5h11"/>',
   robot: '<path d="M5 8.5h14v10H5zM12 8.5V5M9 13h.01M15 13h.01M9.5 16h5"/>',
-  mail: '<path d="M3.5 6h17v12h-17zM4 6.5l8 6.5 8-6.5"/>',
-  warn: '<path d="M12 4l9 16H3zM12 10v4.5M12 17.3h.01"/>'
 } as const;
 export type IconName = keyof typeof icons;

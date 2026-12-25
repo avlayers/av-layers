@@ -3,7 +3,7 @@
  * styled by sky.css). Without network and DOM.
  */
 export { valleyOf, type Hour, type Level, type Place, type Risks, type Storm, type Zone } from './hour.ts';
-export { airAt, jump, read, strongestWind, windAt, type Air, type Deck } from './read/index.ts';
+export { airAt, jump, read, strongestWind, windAt, type Air, type Band, type Deck } from './read/index.ts';
 export { readDay, type Day, type Kind } from './day/index.ts';
 export { paintDay, paintWind, type Frame } from './paint/day/index.ts';
 export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } from './paint/now/index.ts';

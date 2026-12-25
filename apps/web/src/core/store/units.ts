@@ -31,12 +31,23 @@ const v1Texts = ({ height, climb, wind }: Units): V1Texts => ({
   wind: wind === 'km/h' || wind === 'mph' ? wind : null
 });
 const stored: V1Texts = { system: null, climb: null, wind: null };
+/** Early versions of v1 wrote this entry at every start, so only `imperial` was a choice of the pilot. */
+const EARLY = 'preview-units';
+let early: string | null = null;
 let defaults: Units = METRIC;
 function v1Units(): Units {
-  const system = { imperial: IMPERIAL, metric: METRIC }[stored.system ?? ''] ?? defaults;
+  const system = { imperial: IMPERIAL, metric: METRIC }[stored.system ?? early ?? ''] ?? defaults;
   const { climb, wind } = reader(stored, system);
   return { ...system, climb, wind };
 }
+const earlyEntry: Entry = {
+  key: EARLY,
+  /* never written, because it never changes */
+  write: () => null,
+  read(text) {
+    early = text === 'imperial' ? text : null;
+  }
+};
 const v1Entry = (name: V1Name): Entry => ({
   key: V1[name],
   isShared: true,
@@ -60,7 +71,13 @@ const v2Entry: Entry = {
   }
 };
 /** The entry of v2 is last, because it is compared with those of v1. */
-export const UNIT_ENTRIES: readonly Entry[] = [v1Entry('system'), v1Entry('climb'), v1Entry('wind'), v2Entry];
+export const UNIT_ENTRIES: readonly Entry[] = [
+  earlyEntry,
+  v1Entry('system'),
+  v1Entry('climb'),
+  v1Entry('wind'),
+  v2Entry
+];
 export function useDefaultUnits(units: Units): void {
   defaults = units;
   S.units = units;

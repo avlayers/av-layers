@@ -10,6 +10,7 @@ import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
 import { shownLayer } from './layers.ts';
+import { photoNow } from './photo.ts';
 import { paint } from './scene.tsx';
 import { openTool } from './tools.ts';
 
@@ -72,21 +73,25 @@ function create(): Stage {
   onBeat(() => made.redraw());
   void createGround?.(S.theme).then(ground => {
     made.use(ground);
+    shownLook = '';
     render();
   });
   return made;
 }
 
-let shownTheme = '';
+/** The look of the land, which also changes when its pictures do. */
+let shownLook = '';
 let shownColours = '';
 /** When this changes, the coloured layer cross-fades. */
 const coloursKey = (): string => [shownLayer(), S.model, dayOf(S.t)].join();
 /** Runs after every render of the page. */
 export function syncMap(): void {
   if (!stage) return;
-  if (S.theme !== shownTheme) {
-    shownTheme = S.theme;
-    stage.land?.look(S.theme);
+  const photo = photoNow();
+  const look = [S.theme, photo?.tiles, photo?.size].join();
+  if (look !== shownLook) {
+    shownLook = look;
+    stage.land?.look(S.theme, photo);
   }
   const now = coloursKey();
   if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');

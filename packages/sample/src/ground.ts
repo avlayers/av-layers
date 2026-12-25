@@ -81,8 +81,12 @@ export function sampleLand({ heights, map }: SampleAssets) {
       }))
     ],
     credits: [
-      { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' },
-      { name: 'JAXA AW3D30', url: 'https://www.eorc.jaxa.jp/ALOS/en/dataset/aw3d30/aw3d30_e.htm' }
+      { name: 'OpenStreetMap', what: 'Map, © contributors', url: 'https://www.openstreetmap.org/copyright' },
+      {
+        name: 'JAXA AW3D30',
+        what: 'Heights of the map',
+        url: 'https://www.eorc.jaxa.jp/ALOS/en/dataset/aw3d30/aw3d30_e.htm'
+      }
     ]
   };
 }

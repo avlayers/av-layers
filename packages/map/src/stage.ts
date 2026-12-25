@@ -19,8 +19,15 @@ import {
 import { Gestures, type Drag, type Point } from './gestures.ts';
 import type { Name } from './names.ts';
 
+/** The tiles of satellite pictures: their address, their size in px, and the deepest zoom that has any. */
+export interface Photo {
+  readonly tiles: string;
+  readonly size: number;
+  readonly deepest: number;
+}
 export interface Credit {
   readonly name: string;
+  readonly what: string;
   readonly url: string;
 }
 /** The land. MapLibre draws the real one, a canvas the sample. */
@@ -31,7 +38,8 @@ export interface Ground {
   resize(width: number, height: number, density: number): void;
   /** Synchronous, so the land and the canvases move together. */
   draw(view: View, size: Size): void;
-  look(look: LandName): void;
+  /** Satellite pictures belong to the look `sat`; null shows the relief below them. */
+  look(look: LandName, photo?: Photo | null): void;
   /** A square of the land, `size` px wide, for the 3D view. Without it that view colours the land by height. */
   picture?(box: readonly [number, number, number, number], size: number): HTMLCanvasElement;
   /** Towns and summits near the view. */

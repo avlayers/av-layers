@@ -35,8 +35,8 @@ function forecastAt(station: Station, t: number): Wind | null {
   const hour = hourAt(station, t);
   return hour ? windOver(hour, (station.z ?? hour.ground) + MAST_M) : null;
 }
-/** Mean difference between measured and forecast wind, m/s. Positive: stronger than forecast. */
-export const meanDifference = (station: Station, seen: readonly TimedReading[]): number | null =>
+/** Median difference between measured and forecast wind, m/s. Positive: stronger than forecast. */
+export const usualDifference = (station: Station, seen: readonly TimedReading[]): number | null =>
   medianDifference(
     seen.filter(isByDay).map(({ t, speed }) => ({ measured: speed, forecast: forecastAt(station, t)?.speed ?? null }))
   );

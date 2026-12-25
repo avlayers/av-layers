@@ -4,8 +4,8 @@ import { latLon, xy } from '@av/pilot';
 import type { LandName } from '@av/tokens';
 import { WHOLE_WORLD, zoomOf, type Size, type View } from './camera.ts';
 import type { Name } from './names.ts';
-import type { Ground } from './stage.ts';
-import { landStyle, type Photo } from './style.ts';
+import type { Credit, Ground, Photo } from './stage.ts';
+import { landStyle } from './style.ts';
 
 interface LandOptions {
   /** URL of MapLibre's worker script, from the bundler of the host. */
@@ -13,7 +13,6 @@ interface LandOptions {
   readonly look: LandName;
   /** Address of the height tiles. */
   readonly heights: string;
-  readonly photo?: Photo | null;
 }
 const RANKS: Readonly<Record<string, Name['rank']>> = {
   city: 0,
@@ -56,12 +55,11 @@ function namesIn(map: LibreMap): readonly Name[] {
     }
   return [...found.values()];
 }
-const CREDITS = [
-  { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' },
-  { name: 'OpenFreeMap', url: 'https://openfreemap.org' },
-  { name: 'OpenMapTiles', url: 'https://openmaptiles.org' },
-  { name: 'Mapterhorn', url: 'https://mapterhorn.com/attribution' },
-  { name: 'MapLibre', url: 'https://maplibre.org' }
+const CREDITS: readonly Credit[] = [
+  { name: 'OpenStreetMap', what: 'Map, © contributors', url: 'https://www.openstreetmap.org/copyright' },
+  { name: 'OpenMapTiles', what: 'Map tiles, hosted by OpenFreeMap', url: 'https://openmaptiles.org' },
+  { name: 'Mapterhorn', what: 'Heights of the map', url: 'https://mapterhorn.com/attribution' },
+  { name: 'MapLibre', what: 'Draws the map', url: 'https://maplibre.org' }
 ];
 
 /** Pauses before failed tiles are requested again, ms. The last one repeats. */
@@ -79,7 +77,7 @@ class Land implements Ground {
   readonly range = WHOLE_WORLD;
   readonly credits = CREDITS;
   private readonly heights: string;
-  private readonly photo: Photo | null;
+  private photo: Photo | null = null;
   private readonly listeners = new Set<() => void>();
   private ground: LandName;
   /** Null until the size is known, and without WebGL. */
@@ -95,10 +93,9 @@ class Land implements Ground {
   private readonly lost = new Set<string>();
   private tries = 0;
   private waiting: ReturnType<typeof setTimeout> | undefined;
-  constructor({ look, heights, photo = null }: Omit<LandOptions, 'workerUrl'>) {
+  constructor({ look, heights }: Omit<LandOptions, 'workerUrl'>) {
     this.ground = look;
     this.heights = heights;
-    this.photo = photo;
     addEventListener('online', this.again);
   }
   private start(density: number): LibreMap | null {
@@ -163,9 +160,10 @@ class Land implements Ground {
     this.map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
     this.map.redraw();
   }
-  look(next: LandName): void {
-    if (next === this.ground) return;
+  look(next: LandName, photo: Photo | null = null): void {
+    if (next === this.ground && photo === this.photo) return;
     this.ground = next;
+    this.photo = photo;
     this.version++;
     this.map?.setStyle(landStyle(next, this.heights, this.photo), { diff: true });
   }
