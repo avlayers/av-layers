@@ -19,9 +19,7 @@
     overscroll-behavior: none;
   }
   button,
-  input,
-  textarea,
-  select {
+  input {
     border: 0;
     border-radius: 0;
     background: none;
@@ -59,16 +57,8 @@
     flex: none;
   }
   h1,
-  h2,
-  h3 {
+  h2 {
     font-size: inherit;
-  }
-  dl,
-  dt,
-  dd,
-  ul,
-  ol {
-    list-style: none;
   }
   [hidden] {
     display: none;

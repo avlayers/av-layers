@@ -23,8 +23,7 @@
   .guide > h2:first-child {
     padding-top: var(--wm-space-lg);
   }
-  .guide > p,
-  .guide > section > p {
+  .guide > p {
     padding: var(--wm-space-xs) 0;
     font-size: var(--wm-text-lg);
     line-height: 1.42;

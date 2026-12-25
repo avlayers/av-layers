@@ -54,6 +54,10 @@ export interface Glide {
   readonly contact: { readonly metres: number; readonly at: Pos } | null;
 }
 
+/** The steps until the glide meets the ground. A step up to `grazes` m below it still counts, because pictures have a coarser ground. */
+export const flownSteps = ({ steps, contact }: Glide, grazes: number): readonly GlideStep[] =>
+  steps.filter(({ z, ground, metres }) => z > ground - grazes && (!contact || metres <= contact.metres));
+
 function groundAround(relief: Relief, [x, y]: Pos, side: number, cell: number): Ground | null {
   const n = side * 2 + 1;
   const z = new Float32Array(n * n);

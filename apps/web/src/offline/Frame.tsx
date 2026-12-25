@@ -2,7 +2,7 @@
 import { valueOf, type Extent } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { squareAround } from '@av/pilot';
-import { clamp, minBy } from '@av/sky/math';
+import { clamp } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 import { Fab, Icon, IconButton } from '@av/ui';
 import { clockNow, dayLabel } from '../core/clock.ts';
@@ -12,6 +12,7 @@ import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { mapStage } from '../map/MapView.tsx';
+import { townNear } from '../map/near.ts';
 import { tool } from '../map/tools.ts';
 import { Head } from '../parts/Head.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -32,9 +33,7 @@ const extentNow = (): Extent => {
 /** The nearest town to the centre of the map, or else the day. */
 function nameNow(): string {
   const { x, y } = S.map;
-  const towns = (mapStage()?.land?.names() ?? []).filter(({ rank }) => rank < 3);
-  const town = minBy(towns, ({ at }) => Math.hypot(at[0] - x, at[1] - y));
-  return town?.text ?? dayLabel(dayOf(clockNow().now)).long;
+  return townNear([x, y]) ?? dayLabel(dayOf(clockNow().now)).long;
 }
 function Frame() {
   const areas = valueOf(feed().areas());

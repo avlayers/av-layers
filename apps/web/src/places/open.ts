@@ -12,7 +12,7 @@ import { isSaved, launchAt, launchNear, register } from './known.ts';
 import { endNaming } from './naming.ts';
 
 /** Scale of the map at an opened place, and the scale below which the map zooms in, px per unit. */
-const PLACE_SCALE = 1.3;
+export const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
 /** Opens the pane of a launch. An open page keeps its height. */

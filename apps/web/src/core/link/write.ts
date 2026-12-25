@@ -4,7 +4,7 @@ import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { isWide } from '../size.ts';
-import { glideWing, launchPage, OVERLAYS, type Overlay, type State } from '../state.ts';
+import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, viewName, windStyleName } from './names.ts';
 
@@ -19,10 +19,9 @@ const kmhText = (metresPerSecond: number): string => String(Math.round(toKmh(met
 const rounded = (value: number): string => String(Math.round(value * 100) / 100);
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
-/** Overlays that are on by default. The link names only the others, and these if they are off. */
-const DEFAULT: ReadonlySet<Overlay> = new Set<Overlay>(['launches', 'rain']);
+/** Of the overlays the link names only those that differ from a new map. */
 function mapParts({ map, model }: State): Parts {
-  const overlays = OVERLAYS.filter(id => map[id] !== DEFAULT.has(id));
+  const overlays = OVERLAYS.filter(id => map[id] !== NEW_MAP[id]);
   return {
     model: model ?? 'auto',
     layer: map.layer === 'call' ? undefined : layerName(map.layer),

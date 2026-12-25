@@ -16,6 +16,7 @@ export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from
 export { GAPS } from './gaps.ts';
 export { clockAt, dayName, type Clock } from './clock.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
+export { HEIGHT_TILES } from './terrain.ts';
 export { waitingFeed } from './waiting.ts';
 export { bordersOf, LOWEST_WIND, windHeight } from './feed.ts';
 export type {

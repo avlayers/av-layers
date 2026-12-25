@@ -1,5 +1,6 @@
 /** Keyboard focus after a draw: into a page or pane that opens, into a field that asks for input, and back to the opener on closing. */
 import { render } from '../core/frames.ts';
+import { findPresent } from '../core/present.ts';
 import { isPaneBeside, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { hidesMap } from '../parts/pane/index.ts';
@@ -41,7 +42,7 @@ function focusOnPage(opened: HTMLElement): void {
 }
 /** The head of the open pane, or its first control. */
 function paneStart(root: HTMLElement): Element | null {
-  const body = root.querySelector('[data-pane-page]:not([data-leaving], [data-pane-page="none"])') ?? root;
+  const body = findPresent(root, '[data-pane-page]:not([data-pane-page="none"])') ?? root;
   return body.querySelector('.head') ?? body.querySelector(FOCUSABLE);
 }
 /** While a page is open everything else is inert, except status messages. Below a pane that covers it, the map is. */
@@ -82,7 +83,7 @@ export function followFocus(root: HTMLElement): () => void {
   const before = targetOf(document.activeElement ?? document.body);
   return () => {
     const [lastPage, lastPane] = [page, pane];
-    page = root.querySelector<HTMLElement>('.page:not([data-leaving])');
+    page = findPresent(root, '.page');
     pane = paneNow();
     setInert(root.firstElementChild!);
     if (page && !lastPage) pageOpener = before;

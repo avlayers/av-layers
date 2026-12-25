@@ -24,6 +24,8 @@ const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / 
 /** With commas between thousands in every language. Unlimited airspace has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
+/** A number without its commas, for labels with little room. */
+export const compact = (text: string): string => text.replaceAll(',', '');
 /** With its sign, unless it is rounded to zero. The minus has the width of the plus. */
 export function signed(value: number, format: (value: number) => string): string {
   const text = format(Math.abs(value));

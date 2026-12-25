@@ -1,5 +1,5 @@
 /** Marks on the weather. On a day: wind, airspace and the time line. On the week: for each day the wind and the highest top of the lift. */
-import { isFlyable, isWarning, type Spot, type Wind } from '@av/pilot';
+import { compact, isFlyable, isWarning, type Spot, type Wind } from '@av/pilot';
 import { paintWind, rises, RULES, shapes, verdictOf } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { path, rect, words } from '@av/sky/svg';
@@ -98,7 +98,7 @@ function dayInWeek({ spot, scale, y }: Paper, x: (hour: number) => number, day: 
   });
   const best = bestOf(spot, day);
   if (!best) return winds.join('');
-  const text = heightText(best.top, spot).replace(',', '');
+  const text = compact(heightText(best.top, spot));
   const half = shapes.widthOf(text, 'sm') / 2;
   const [left, right] = edgesOf(x);
   const at = clamp(x(best.hour), left + half, right - half);

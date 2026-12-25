@@ -1,12 +1,11 @@
 /** Names of visible summits and, in the view from outside, of towns. */
+import { isSummit } from '@av/map';
 import { distance, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { format } from '../../core/format.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import type { LabelSheet } from './sheet.tsx';
 
-/** Names of the map have ranks: from this one on they are summits, below it towns with the largest first. */
-const SUMMIT = 4;
 /** Range of the distance of a summit, m, and number of names, in the view from launch and from outside. */
 const FROM_LAUNCH = { near: 900, far: 60_000, max: 11 };
 const FROM_OUTSIDE = { near: -1, far: 13_500, max: 9 };
@@ -32,7 +31,7 @@ function summits({ context: { world, isFromLaunch, eye } }: LabelSheet): readonl
   const { near, far } = isFromLaunch ? FROM_LAUNCH : FROM_OUTSIDE;
   const weight = weightFrom(here && here[2]);
   return (mapStage()?.land?.names() ?? [])
-    .filter(({ rank }) => rank >= SUMMIT)
+    .filter(isSummit)
     .map(({ text, at, height }): Summit => {
       const z = Math.max(height ?? 0, world.land(...at));
       return { text, at, z, metres: distance(at, from) };

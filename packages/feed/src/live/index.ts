@@ -2,6 +2,7 @@
 import type { Feed } from '../feed.ts';
 import { LOADING, unserved } from '../reading.ts';
 import { loadWithRetry } from '../retry.ts';
+import { HEIGHT_TILES } from '../terrain.ts';
 import type { AirspaceOver } from './airspace/index.ts';
 import { createAlong } from './along/index.ts';
 import { createPacks } from './along/packs.ts';
@@ -43,7 +44,8 @@ export interface LiveFeed extends Feed {
   dispose(): void;
 }
 
-const mapterhorn = (z: number, x: number, y: number): string => `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
+const heightTile = (z: number, x: number, y: number): string =>
+  HEIGHT_TILES.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
 /** Data that no server supplies yet. A new server replaces its row here. */
 const UNSERVED = {
@@ -60,7 +62,7 @@ export function createLiveFeed({
   api: base,
   files = '',
   airspace: release = '',
-  ground = mapterhorn,
+  ground = heightTile,
   readHeights = readPicture,
   fetch: fetchImpl = globalThis.fetch.bind(globalThis),
   now = Date.now,

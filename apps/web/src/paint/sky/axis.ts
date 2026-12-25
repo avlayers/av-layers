@@ -1,5 +1,5 @@
 /** The scale of heights: numbers in the gutter, lines across the sky, and a dotted line at launch. */
-import { signed } from '@av/pilot';
+import { compact, signed } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
@@ -14,9 +14,8 @@ interface Tick {
 const FLAT_TICKS = [100, 300, 500, 1000, 2000] as const;
 /** Thousands of metres above launch. */
 const ABOVE_LAUNCH = [-1, 1, 2, 3] as const;
-const plain = (number: string): string => number.replace(',', '');
 function ticksOf({ spot, scale: { lo, hi, flat } }: Paper): readonly Tick[] {
-  if (flat) return FLAT_TICKS.map(up => ({ z: spot.alt + up, text: plain(signed(up, format().up)) }));
+  if (flat) return FLAT_TICKS.map(up => ({ z: spot.alt + up, text: compact(signed(up, format().up)) }));
   if (!S.above)
     return format()
       .ticks(lo + 60, hi)
@@ -44,7 +43,7 @@ export function axis(paper: Paper, from: number, shown: number): string {
 export function launchLine({ spot, scale, w, y }: Paper, from: number, hasNumber: boolean): string {
   if (scale.flat) return '';
   const at = y(spot.alt);
-  const text = S.above ? '0' : plain(format().height(spot.alt));
+  const text = S.above ? '0' : compact(format().height(spot.alt));
   const number = hasNumber ? words('number', GUTTER - 9, at - 8, text, { size: 'xs', anchor: 'end' }) : '';
   return path('launch-line', `M${from} ${f(at)}H${w}`) + number;
 }

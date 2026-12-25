@@ -1,6 +1,6 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
 import type { Spot } from '@av/pilot';
-import { rises } from '@av/sky';
+import { isWet, rises } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
@@ -127,7 +127,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     unit: () => 'mm/h',
     step: String,
     format: v => v.toFixed(1),
-    at: ({ facts }) => textOrNull(facts?.rain, v => (v > 0.1 ? v.toFixed(1) : '–'))
+    at: ({ facts }) => textOrNull(facts?.rain, v => (isWet(v) ? v.toFixed(1) : '–'))
   },
   storm: { short: 'Storm', name: 'Thunderstorms', lows: false, scale: () => scales.cape, unit: () => '', step: String },
   cover: {

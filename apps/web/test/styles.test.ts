@@ -58,7 +58,9 @@ function textsIn(file: string): readonly string[] {
       found.push(...(node.text.match(/[a-z][\w-]*/g) ?? []));
     forEachChild(node, visit);
   };
-  visit(createSourceFile(file, read(file), ScriptTarget.Latest, false, file.endsWith('x') ? ScriptKind.TSX : undefined));
+  visit(
+    createSourceFile(file, read(file), ScriptTarget.Latest, false, file.endsWith('x') ? ScriptKind.TSX : undefined)
+  );
   return found;
 }
 it('has no styles for classes that the code does not use', () => {

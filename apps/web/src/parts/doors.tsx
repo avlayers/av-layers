@@ -2,11 +2,10 @@
 import type { ComponentChildren, ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { OVERLAYS, S } from '../core/state.ts';
+import { NEW_MAP, OVERLAYS, S } from '../core/state.ts';
 
-/** Whether the map shows more than launches and rain. */
-const isBusy = (): boolean =>
-  S.map.layer !== 'call' || OVERLAYS.some(id => S.map[id] && id !== 'launches' && id !== 'rain');
+/** Whether the map shows more than a new one. */
+const isBusy = (): boolean => S.map.layer !== NEW_MAP.layer || OVERLAYS.some(id => S.map[id] && !NEW_MAP[id]);
 export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers' || isBusy()} word="Layers" />
 );

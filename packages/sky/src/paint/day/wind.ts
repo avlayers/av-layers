@@ -63,14 +63,15 @@ function humpsOf({ valley = [], airs, place, strain, at, floor, small }: Paper):
   valley.forEach((speed, i) => {
     const hour = airs[i]?.hour.hour;
     const strained = speed === null || hour === undefined ? 0 : strain(landing, speed);
-    if (strained >= 1) {
+    const isOver = verdictOf(strained) !== 'ok';
+    if (isOver) {
       if (!isOpen) humps.push({ tops: [], worst: 0 });
       const hump = humps.at(-1)!;
       const share = clamp((strained - 1) / 2, 0.12, 1);
       hump.tops.push([at(hour!), floor - (small ? 5 + 9 * share : 20 + 34 * share)]);
       hump.worst = Math.max(hump.worst, strained);
     }
-    isOpen = strained >= 1;
+    isOpen = isOver;
   });
   return humps;
 }
@@ -82,7 +83,8 @@ export function valleyWind(paper: Paper): string {
     .map(({ tops, worst }, n) => {
       const [first, last] = [tops[0][0], tops.at(-1)![0]];
       const d = `${through([[first - half, floor], ...tops, [last + half, floor]])}Z`;
-      const verdict = worst >= 2 ? 'no' : 'care';
+      const verdict = verdictOf(worst);
+      if (verdict === 'ok') return '';
       const hump = path('valley-wind', d, { verdict }) + over(`${id}v${n}`, d, small ? 5 : 7, verdict);
       return small ? hump : hump + flag((first + last) / 2 - 5, floor - 2, { verdict: 'care' });
     })

@@ -1,7 +1,7 @@
 /** The glide on the map: its reach, its start and goal, and landing fields with the arrival height. */
 import { valueOf, type Landing } from '@av/feed';
 import type { MapDrag } from '@av/map';
-import { distance, signed, type GlideMap, type Pos } from '@av/pilot';
+import { compact, signed, type GlideMap, type Pos } from '@av/pilot';
 import { iconSvg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
@@ -9,7 +9,7 @@ import { S } from '../core/state.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { glideGoal, lineTo, reachNow, setDragged } from './model.ts';
 import { drawReach } from './reach/index.ts';
-import { fieldNear, fieldsAround, glideStart } from './start.ts';
+import { fieldNear, fieldsAround, glideStart, isOnField } from './start.ts';
 
 const setGoal = (at: Pos): void => {
   S.glide.goal = at;
@@ -36,14 +36,13 @@ const dragGoal: MapDrag = {
 
 /** Fields have their arrival height from this scale on, px per unit. */
 const NUMBERS_FROM = 1.1;
-/** A goal this close to a field is that field, m. */
-const SAME_M = 60;
-function fieldMark({ at, name }: Landing, i: number, map: GlideMap, goal: Pos | null): readonly Extra[] {
+function fieldMark(field: Landing, i: number, map: GlideMap, goal: Pos | null): readonly Extra[] {
+  const { at, name } = field;
   const line = lineTo(map, at);
   if (!line) return [];
-  const isGoal = goal !== null && distance(at, goal) < SAME_M;
+  const isGoal = goal !== null && isOnField(field, goal);
   const { altitude, height } = format();
-  const plain = (metres: number): string => height(metres).replace(',', '');
+  const plain = (metres: number): string => compact(height(metres));
   const hasNumber = line.ok && !isGoal && S.map.k > NUMBERS_FROM;
   return [
     {

@@ -1,5 +1,5 @@
 /** The settings of a glide as dials, dragged sideways or tapped at the ends, and the height at the start, dragged on the picture. */
-import { GLIDE_RANGES, WING_RANGES, type ValueRange, type Wing } from '@av/pilot';
+import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange, type Wing } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import { asSlider } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
@@ -20,7 +20,7 @@ interface Dial {
   readonly turn: (steps: number) => void;
   readonly say: () => readonly [value: string, unit: string];
 }
-const plain = (metres: number): string => format().up(metres).replace(',', '');
+const plain = (metres: number): string => compact(format().up(metres));
 /** Changes the wing of the glide. The one of a link does not replace the wing of the pilot. */
 export function refit(change: Partial<Wing>): void {
   const holder = S.glide.wing ? S.glide : S;

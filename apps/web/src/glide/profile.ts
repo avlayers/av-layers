@@ -1,6 +1,6 @@
 /** The glide from the side: the ground, the glide path, its height at the goal, and the lowest place on the way. */
 import type { Airspace } from '@av/feed';
-import { bearing, GLIDE_RANGES, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
+import { bearing, compact, flownSteps, GLIDE_RANGES, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
 import { isStormy, shapes } from '@av/sky';
 import { clamp, f, RAD } from '@av/sky/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
@@ -39,8 +39,10 @@ const UNDER = 0.07;
 /** Points of the ground behind the start and beyond the goal. */
 const BEHIND = 8;
 const AHEAD = 5;
+/** The path ends where it is this far below the ground of the picture, m. */
+const GRAZES = 5;
 function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number): Paper {
-  const { steps, contact } = line;
+  const { steps } = line;
   const first = steps[0]!;
   const end = steps.at(-1)!;
   const scale = (w - LEFT - RIGHT) / (line.metres || 1);
@@ -62,7 +64,7 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
   const lo = valley - (hi - end.ground) * UNDER;
   const y = (z: number): number => h - 6 - ((z - lo) / (hi - lo)) * (h - 16);
   const under = [...steps].reverse().map(({ metres, ground }) => ({ x: x(metres), z: ground }));
-  const flown = steps.filter(({ z, ground, metres }) => z > ground - 5 && (!contact || metres <= contact.metres));
+  const flown = flownSteps(line, GRAZES);
   return {
     line,
     start,
@@ -77,7 +79,7 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
     y
   };
 }
-const plain = (metres: number): string => format().height(metres).replace(',', '');
+const plain = (metres: number): string => compact(format().height(metres));
 
 /** The sky, with cumulus if the launch has them. */
 function skyArt({ start: { spot }, w, h }: Paper): string {

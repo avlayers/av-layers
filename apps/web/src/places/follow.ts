@@ -5,10 +5,7 @@ import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
 import { act, toast } from '../core/run.ts';
 import { assign, S } from '../core/state.ts';
-import { requestPlace } from './open.ts';
-
-/** Scale of the map for a link that has a place but no view, px per unit. */
-const PLACE_SCALE = 1.3;
+import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   if (camera) {

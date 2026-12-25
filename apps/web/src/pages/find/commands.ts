@@ -8,7 +8,7 @@ import { act, define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { flyTo, lookAt } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
-import { requestPlace } from '../../places/open.ts';
+import { PLACE_SCALE, requestPlace } from '../../places/open.ts';
 import { placeIn } from './coords.ts';
 import { foundNow } from './found.ts';
 
@@ -37,7 +37,7 @@ function highestNear(at: Pos): Pos {
   return minBy(around, place => -(relief?.at(...place) ?? -Infinity)) ?? at;
 }
 /** Scale of the map at a result, px per unit. */
-const CLOSE = { launch: 1.3, spot: 2, town: 1.5, summit: 1.6 };
+const CLOSE = { launch: PLACE_SCALE, spot: 2, town: 1.5, summit: 1.6 };
 
 define({
   search(text) {

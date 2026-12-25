@@ -1,4 +1,5 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
+import { flownSteps } from '@av/pilot';
 import { valueOf } from '@av/feed';
 import type { Pos, Spot } from '@av/pilot';
 import { landingAt } from '../core/forecast.ts';
@@ -46,15 +47,15 @@ const glide = () => (S.pane === 'glide' ? loaded(glideParts, nothing) : null);
 
 const NO_FLIGHT = { points: [], path: [], hours: 0, landing: null } as const;
 type Flight = Omit<OpenView, 'kind' | 'spot'>;
-/** The path ends where it is this far below the ground of the picture, m. The two have different resolutions. */
+/** The path ends where it is this far below the ground of the 3D view, m. */
 const GRAZES = 20;
 function glideFlight(): Flight {
   const parts = glide();
   const start = parts?.glideStart();
   if (!parts || !start) return NO_FLIGHT;
   const landing = parts.glideGoal();
-  const { steps = [], contact = null } = parts.glideNow()?.line ?? {};
-  const path = steps.filter(({ z, ground, metres }) => z > ground - GRAZES && (!contact || metres <= contact.metres));
+  const line = parts.glideNow()?.line;
+  const path = line ? flownSteps(line, GRAZES) : [];
   return { points: landing ? [start.at, landing] : [start.at], path, hours: 0, landing };
 }
 function routeFlight(): Flight {

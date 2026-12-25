@@ -1,4 +1,5 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
+import { PLACE_SCALE } from '../places/open.ts';
 import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
@@ -60,10 +61,8 @@ export function Guest() {
   );
 }
 
-/** Least scale of the map at the launch, px per unit. */
-const CLOSE = 1.3;
 function open(): void {
   openPane('launch');
-  if (S.site) flyTo(S.site.at, Math.max(S.map.k, CLOSE));
+  if (S.site) flyTo(S.site.at, Math.max(S.map.k, PLACE_SCALE));
 }
 define({ 'guest-open': open });

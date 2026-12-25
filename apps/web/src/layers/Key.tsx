@@ -1,4 +1,5 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe selects the next layer. */
+import { compact } from '@av/pilot';
 import { lackOf } from '@av/feed';
 import { Icon } from '@av/ui';
 import { act } from '../core/run.ts';
@@ -30,7 +31,7 @@ interface Cell {
 function cellsOf(id: Colour): readonly Cell[] {
   const { scale, below, step } = LAYERS[id];
   const { steps, colors } = scale();
-  const up = steps.map((value, i) => ({ color: colors[i]!, text: step(value).replace(',', '') }));
+  const up = steps.map((value, i) => ({ color: colors[i]!, text: compact(step(value)) }));
   if (!below) return up;
   const down = below.steps.map((value, i) => ({ color: below.colors[i]!, text: `−${step(value)}` }));
   return [...down.reverse(), { color: null, text: '0' }, ...up];

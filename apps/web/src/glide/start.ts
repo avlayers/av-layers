@@ -56,15 +56,16 @@ export function glideStart(): Start | null {
   return { at, ground: place.alt, alt: place.alt + startHeight, spot: isFlying ? null : place };
 }
 
-/** Landing fields are searched within this distance of the start, m. A place this close to a field counts as the field, m. */
+/** Landing fields are searched within this distance of the start, m. */
 const SEARCH = 12_500;
+/** A place this close to a field counts as the field, m. */
 const FIELD = 60;
+export const isOnField = ({ at }: Landing, place: Pos): boolean => distance(at, place) < FIELD;
 export const fieldsAround = (): Reading<readonly Landing[]> =>
   feed().landings(boxAround(glideStart()?.at ?? [S.map.x, S.map.y], SEARCH));
 export function fieldNear(at: Pos): Landing | null {
-  const away = (field: Landing): number => distance(field.at, at);
-  const nearest = minBy(valueOf(fieldsAround()) ?? [], away);
-  return nearest && away(nearest) < FIELD ? nearest : null;
+  const nearest = minBy(valueOf(fieldsAround()) ?? [], field => distance(field.at, at));
+  return nearest && isOnField(nearest, at) ? nearest : null;
 }
 /** The landing of the launch. */
 export const ownLanding = ({ spot }: Start): Pos | null =>

@@ -238,7 +238,7 @@ export const NEW_GLIDE: GlideState = {
   still: false,
   wing: null
 };
-const NEW_MAP: State['map'] = {
+export const NEW_MAP: State['map'] = {
   x: 195_960,
   y: 129_300,
   k: 0.92,

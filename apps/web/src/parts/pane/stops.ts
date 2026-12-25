@@ -1,5 +1,6 @@
 /** The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their content. */
 import { clamp } from '@av/sky/math';
+import { findPresent } from '../../core/present.ts';
 import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { PICTURE_H } from '../../paint/sheet.ts';
@@ -21,7 +22,7 @@ export const paneBody = (): HTMLElement | null => body;
 export function setBody(el: HTMLElement | null): void {
   body = el;
 }
-const page = (): HTMLElement | null => body?.querySelector<HTMLElement>('[data-pane-page]:not([data-leaving])') ?? null;
+const page = (): HTMLElement | null => body && findPresent(body, '[data-pane-page]');
 /** An element of the open page. */
 export const findIn = (query: string): HTMLElement | null => page()?.querySelector<HTMLElement>(query) ?? null;
 

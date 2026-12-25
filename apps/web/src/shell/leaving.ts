@@ -1,5 +1,6 @@
 /** Fades out panes and pages that a draw removes: their old elements stay on the page until their animation in styles/shell.css has ended. */
 import { isStill } from '../core/motion.ts';
+import { findPresent } from '../core/present.ts';
 import { isPaneBeside } from '../core/size.ts';
 
 interface Parts {
@@ -7,14 +8,12 @@ interface Parts {
   readonly launchPage: HTMLElement | null;
   readonly page: HTMLElement | null;
 }
-const find = (root: HTMLElement, selector: string): HTMLElement | null =>
-  root.querySelector<HTMLElement>(`${selector}:not([data-leaving])`);
 /** Call it before a draw. */
 export const partsNow = (root: HTMLElement): Parts => ({
-  pane: find(root, '.pane-page'),
+  pane: findPresent(root, '.pane-page'),
   /* its element is used again for the next page, so it is copied */
-  launchPage: (find(root, '.story > .over')?.cloneNode(true) as HTMLElement | null) ?? null,
-  page: find(root, '.page')
+  launchPage: (findPresent(root, '.story > .over')?.cloneNode(true) as HTMLElement | null) ?? null,
+  page: findPresent(root, '.page')
 });
 
 /** Longer than the animations, in case one does not run, ms. */
@@ -37,10 +36,10 @@ export function removeLeaving(root: HTMLElement): void {
 export function fadeOutMissing(root: HTMLElement, { pane, launchPage, page }: Parts): void {
   if (isStill() || isPaneBeside()) return;
   const body = root.querySelector<HTMLElement>('.pane-body');
-  const story = find(root, '.story');
+  const story = findPresent(root, '.story');
   if (pane && !pane.isConnected && body && pane.childElementCount) fadeOut(pane, body);
   if (launchPage && story && story.dataset['deep'] === undefined) {
-    const now = find(root, '.story > .over');
+    const now = findPresent(root, '.story > .over');
     if (!now || now.dataset['section'] !== launchPage.dataset['section']) fadeOut(launchPage, story);
   }
   if (page && !page.isConnected) fadeOut(page, root.querySelector<HTMLElement>('.app') ?? root);

@@ -11,6 +11,8 @@ interface LandOptions {
   /** URL of MapLibre's worker script, from the bundler of the host. */
   readonly workerUrl: string;
   readonly look: LandName;
+  /** Address of the height tiles. */
+  readonly heights: string;
   readonly photo?: Photo | null;
 }
 const RANKS: Readonly<Record<string, Name['rank']>> = {
@@ -76,6 +78,7 @@ class Land implements Ground {
   readonly el = Object.assign(document.createElement('div'), { className: 'map-land' });
   readonly range = WHOLE_WORLD;
   readonly credits = CREDITS;
+  private readonly heights: string;
   private readonly photo: Photo | null;
   private readonly listeners = new Set<() => void>();
   private ground: LandName;
@@ -92,8 +95,9 @@ class Land implements Ground {
   private readonly lost = new Set<string>();
   private tries = 0;
   private waiting: ReturnType<typeof setTimeout> | undefined;
-  constructor(look: LandName, photo: Photo | null) {
+  constructor({ look, heights, photo = null }: Omit<LandOptions, 'workerUrl'>) {
     this.ground = look;
+    this.heights = heights;
     this.photo = photo;
     addEventListener('online', this.again);
   }
@@ -102,7 +106,7 @@ class Land implements Ground {
     try {
       const map = new LibreMap({
         container: this.el,
-        style: landStyle(this.ground, this.photo),
+        style: landStyle(this.ground, this.heights, this.photo),
         interactive: false,
         attributionControl: false,
         trackResize: false,
@@ -163,7 +167,7 @@ class Land implements Ground {
     if (next === this.ground) return;
     this.ground = next;
     this.version++;
-    this.map?.setStyle(landStyle(next, this.photo), { diff: true });
+    this.map?.setStyle(landStyle(next, this.heights, this.photo), { diff: true });
   }
   names(): readonly Name[] {
     if (this.isStale && this.map?.getSource('land')) {
@@ -183,7 +187,7 @@ class Land implements Ground {
     this.listeners.clear();
   }
 }
-export function createLand({ workerUrl, look, photo = null }: LandOptions): Ground {
+export function createLand({ workerUrl, ...options }: LandOptions): Ground {
   setWorkerUrl(workerUrl);
-  return new Land(look, photo);
+  return new Land(options);
 }

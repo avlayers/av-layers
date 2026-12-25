@@ -2,7 +2,6 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { land, type LandName, type LandTheme } from '@av/tokens';
 
-const HEIGHT_TILES = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
 /** Deeper height tiles are not worth their size. */
 const HEIGHT_ZOOM = 14;
@@ -25,7 +24,7 @@ const reliefColors = (look: LandName): ExpressionSpecification =>
   ['interpolate', ['linear'], ['elevation'], ...land[look].heights.flat()] as unknown as ExpressionSpecification;
 
 const OSM = { source: 'land' } as const;
-function sourcesFor(photo: Photo | null): StyleSpecification['sources'] {
+function sourcesFor(heights: string, photo: Photo | null): StyleSpecification['sources'] {
   const picture = photo && {
     type: 'raster' as const,
     tiles: [photo.tiles],
@@ -35,7 +34,7 @@ function sourcesFor(photo: Photo | null): StyleSpecification['sources'] {
   return {
     heights: {
       type: 'raster-dem',
-      tiles: [HEIGHT_TILES],
+      tiles: [heights],
       tileSize: 512,
       maxzoom: HEIGHT_ZOOM,
       encoding: 'terrarium'
@@ -126,12 +125,13 @@ const names: readonly LayerSpecification[] = [
   paint: { 'circle-radius': 0, 'circle-opacity': 0 }
 }));
 
-export function landStyle(look: LandName, photo: Photo | null): StyleSpecification {
+/** `heights` is the address of the height tiles. */
+export function landStyle(look: LandName, heights: string, photo: Photo | null): StyleSpecification {
   const theme = land[look];
   const picture = look === 'sat' ? photo : null;
   return {
     version: 8,
-    sources: sourcesFor(picture),
+    sources: sourcesFor(heights, picture),
     layers: [
       { id: 'back', type: 'background', paint: { 'background-color': theme.back } },
       { id: 'heights', type: 'color-relief', source: 'heights', paint: { 'color-relief-color': reliefColors(look) } },

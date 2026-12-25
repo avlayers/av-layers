@@ -39,7 +39,9 @@ const RANKS = {
 } as const satisfies Record<Name['rank'], keyof MapStyle['names']>;
 /** Pixels per unit from which summits get their height. */
 const HEIGHTS_FROM = 3.2;
-const isSummit = ({ rank }: Name): boolean => rank >= 4;
+export const isSummit = ({ rank }: Name): boolean => rank >= 4;
+/** Cities, towns and larger villages. */
+export const isTown = ({ rank }: Name): boolean => rank < 3;
 
 /** Important names first. */
 export function writeNames(
