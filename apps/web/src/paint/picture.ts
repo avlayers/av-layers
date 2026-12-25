@@ -19,6 +19,8 @@ interface PictureStyle {
   readonly h?: number;
   /** Without numbers and signs. */
   readonly bare?: boolean;
+  /** Heights with their unit, for people who do not have the app. */
+  readonly hasUnits?: boolean;
   /** Drawn on top, for example a measured wind. */
   readonly over?: string;
 }
@@ -61,13 +63,11 @@ function marksOf(call: Call): Marks {
   });
   return Object.fromEntries(marks);
 }
-function frameOf(spot: Spot, t: number, { call, facts }: Assessment, w: number, h: number): Omit<NowFrame, 'id'> {
+function frameOf(spot: Spot, t: number, { call, facts }: Assessment, unit: string): Omit<NowFrame, 'id' | 'w' | 'h'> {
   const landing = landingWind(spot, t);
   return {
-    w,
-    h,
     strain: strainAt(spot),
-    height: z => heightText(z, spot),
+    height: z => heightText(z, spot) + unit,
     speed: format().wind,
     climb: format().climb,
     marks: marksOf(call),
@@ -79,8 +79,15 @@ function frameOf(spot: Spot, t: number, { call, facts }: Assessment, w: number, 
 }
 /** The contents of the picture, for a drawing that includes it. */
 export function pictureArt(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
-  const { id = spot.id, w = 390, h = PICTURE_H, bare = false, over = '' } = style;
-  const frame: NowFrame = { ...frameOf(spot, t, assessment, w, h), id: `p${id.replace(/\W/g, '')}`, bare, live: over };
+  const { id = spot.id, w = 390, h = PICTURE_H, bare = false, hasUnits = false, over = '' } = style;
+  const frame: NowFrame = {
+    ...frameOf(spot, t, assessment, hasUnits ? ` ${format().units.height}` : ''),
+    id: `p${id.replace(/\W/g, '')}`,
+    w,
+    h,
+    bare,
+    live: over
+  };
   const air = airOf(spot, t);
   const place = placeOf(spot);
   const art = spot.flat

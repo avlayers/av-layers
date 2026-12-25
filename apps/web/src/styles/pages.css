@@ -113,6 +113,32 @@
     background: var(--wm-ink);
     color: var(--wm-paper);
   }
+  .who small {
+    font-size: var(--wm-text-sm);
+    opacity: 0.8;
+  }
+  /* the question for the limits, above the pane of the first launch */
+  .ask {
+    margin: 0 var(--wm-space-lg) var(--wm-space-lg);
+    padding-top: var(--wm-space-lg);
+    border-radius: var(--wm-radius-xl);
+    background: var(--wm-paper);
+    box-shadow: var(--wm-shadow);
+    pointer-events: auto;
+  }
+  .ask h2 {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 0 var(--wm-space-xl) var(--wm-space-md);
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-strong);
+  }
+  .ask h2 small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-text);
+  }
   .setting {
     display: grid;
     grid-template-columns: var(--wm-hit) 1fr;
@@ -382,6 +408,12 @@
     font-size: calc(1.18 * var(--wm-text-4xl) * var(--big));
     font-weight: var(--wm-weight-heavy);
     letter-spacing: var(--wm-tracking-tight);
+  }
+  .brief-day small {
+    display: block;
+    font-size: max(var(--wm-text-sm), calc(1.2 * var(--wm-text-2xl) * var(--big)));
+    font-weight: var(--wm-weight-text);
+    letter-spacing: normal;
   }
   .brief-bar {
     padding: 0 var(--inset) calc(var(--wm-space-3xl) * var(--big));

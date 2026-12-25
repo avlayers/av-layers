@@ -1,39 +1,34 @@
 /** A launch at one hour as a shared picture, with its day below. */
-import { callText, reasonText, VERDICTS, type Spot } from '@av/pilot';
+import type { Spot } from '@av/pilot';
 import { placed } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
-import { capital, dayVerdictText } from '../../core/bar.ts';
+import { capital, dayVerdictText, type Bars } from '../../core/bar.ts';
 import { launchBars } from '../../core/bars.ts';
 import { runAt } from '../../core/forecast.ts';
 import { barHour, dayOf } from '../../core/time.ts';
 import { picture } from '../../paint/picture.ts';
 import { numberedStrip } from '../../paint/strip.ts';
-import { limitsName } from '../limits.ts';
-import { card, foot, FOOT_H, head, headHeight, INSET, SHOT_W, timeText, type Shot } from './card.ts';
+import { limitsText } from '../limits.ts';
+import { INSET, shot, SHOT_W, timeText, type Shot } from './card.ts';
 
 const PICTURE_H = 186;
 const STRIP_H = 42;
 /** Free space above the strip, px. */
 const GAP = 8;
 
-function dayArt(spot: Spot, t: number, y: number): string {
-  const bars = launchBars(spot, dayOf(t));
-  const strip = numberedStrip(bars, SHOT_W - INSET * 2, STRIP_H, barHour(t));
-  const text = capital(`${dayVerdictText(bars)}, ${limitsName()} limits`);
-  return placed({ x: INSET, y: y + GAP }, strip) + foot(y + GAP + STRIP_H + 18, text, runAt(spot, t));
-}
+const stripArt = (bars: Bars, t: number): string =>
+  placed({ x: INSET, y: GAP }, numberedStrip(bars, SHOT_W - INSET * 2, STRIP_H, barHour(t)));
 /** Without `hasDay` it has no strip and no foot, for a page with a time bar. */
 export function launchShot(spot: Spot, t: number, hasDay = true): Shot {
   const now = assess(spot, t);
-  const { verdict, soft } = now.call;
-  const [place, time] = [spot.name, timeText(t)];
-  const text = { verdict, soft, title: VERDICTS[verdict], line: reasonText(now.call), place, time };
-  const top = headHeight(text);
-  const under = top + PICTURE_H;
-  const content =
-    head(text) +
-    placed({ y: top }, picture(spot, t, now, { w: SHOT_W, h: PICTURE_H, id: 'shot' })) +
-    (hasDay ? dayArt(spot, t, under) : '');
-  const h = under + (hasDay ? STRIP_H + FOOT_H + 10 : 0);
-  return card(content, h, `${place}, ${time}: ${callText(now.call)}`);
+  const bars = launchBars(spot, dayOf(t));
+  const hour = picture(spot, t, now, { w: SHOT_W, h: PICTURE_H, id: 'shot', hasUnits: true });
+  return shot({
+    call: now.call,
+    place: spot.name,
+    time: timeText(t),
+    art: [[hour, PICTURE_H], ...(hasDay ? [[stripArt(bars, t), GAP + STRIP_H] as const] : [])],
+    facts: hasDay ? [capital(dayVerdictText(bars)), `Limits: ${limitsText()}`] : [],
+    run: runAt(spot, t)
+  });
 }

@@ -43,7 +43,7 @@ describe('stored data', () => {
     const { store } = phoneWith();
     open(store);
     const settings = {
-      pilot: 'xc',
+      hasLimits: true,
       words: true,
       theme: 'slate',
       model: 'gfs',
@@ -131,10 +131,10 @@ describe('two windows', () => {
     open(store);
     S.map.layer = 'top';
     save(store);
-    elsewhere(store, PILOT, { pilot: 'student', limits: PILOTS.student });
+    elsewhere(store, PILOT, { limits: PILOTS.student });
     elsewhere(store, MAP, { ...(json(MAP) as object), layer: 'rain' });
     syncWindows(store);
-    expect([S.pilot, S.limits, S.map.layer]).toEqual(['student', PILOTS.student, 'top']);
+    expect([S.limits, S.map.layer]).toEqual([PILOTS.student, 'top']);
   });
 });
 
@@ -193,17 +193,24 @@ describe('units', () => {
 });
 
 describe('stored data that are not valid', () => {
-  it.each(['{', 'null', '[]', '7', '{"map":7,"limits":"x","pilot":9}'])('are ignored: %s', nonsense => {
+  it.each(['{', 'null', '[]', '7', '{"map":7,"limits":"x","hasLimits":9}'])('are ignored: %s', nonsense => {
     const keys = [PILOT, MAP, PLACES, ROUTES, 'av.view.v1', 'av.fix.v1', 'av.route.v1', 'wm.units.v1'];
     const { store } = phoneWith(Object.fromEntries(keys.map(key => [key, nonsense])));
     expect(() => open(store)).not.toThrow();
-    expect([S.pilot, S.saved, S.routes, S.units, Number.isFinite(S.map.k)]).toEqual(['local', [], [], METRIC, true]);
+    expect([S.hasLimits, S.limits, S.saved, S.routes, S.units, Number.isFinite(S.map.k)]).toEqual([
+      false,
+      PILOTS.local,
+      [],
+      [],
+      METRIC,
+      true
+    ]);
   });
   it('are ignored field by field', () => {
     const limits = { wind: kmh(19), gust: 'x', land: kmh(18), climb: 2 };
     const map = { layer: 'magic', opacity: 7, mark: 'arrow', height: { kind: 'sea' }, wind: 'yes', airspace: true };
-    open(phoneWith({ [PILOT]: JSON.stringify({ pilot: 'xc', limits }), [MAP]: JSON.stringify(map) }).store);
-    expect(S.limits).toEqual({ ...PILOTS.xc, wind: kmh(19), land: kmh(18), climb: 2 });
+    open(phoneWith({ [PILOT]: JSON.stringify({ limits }), [MAP]: JSON.stringify(map) }).store);
+    expect(S.limits).toEqual({ ...PILOTS.local, wind: kmh(19), land: kmh(18), climb: 2 });
     expect(S.map).toMatchObject({ layer: 'call', opacity: 1, mark: 'arrow', wind: false, airspace: true });
   });
   it('a full or blocked storage is reported and causes no error', () => {

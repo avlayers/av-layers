@@ -72,10 +72,9 @@ function placeParts(state: State): Parts {
   };
 }
 /** The limits of the sender. */
-function senderParts({ pilot, limits }: State, sent: number): Parts {
+function senderParts({ limits }: State, sent: number): Parts {
   const { wind, gust, land, climb, gap } = limits;
   return {
-    by: pilot,
     limits: [kmhText(wind), kmhText(gust), kmhText(land), rounded(climb), rounded(gap)].join(),
     sent: `${new Date(sent).toISOString().slice(0, 16)}Z`
   };

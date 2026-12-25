@@ -94,7 +94,7 @@ export function Driver() {
   if (!end)
     return (
       <>
-        <PageHead title="Pick up" />
+        <PageHead title="Pickup" />
         <div class="driver">
           <p class="driver-note">
             <Icon id="flag" />
@@ -110,7 +110,7 @@ export function Driver() {
   const note = weatherNote(at, t ?? S.t);
   return (
     <>
-      <PageHead title="Pick up" />
+      <PageHead title="Pickup" />
       <div class="driver" data-scroll>
         <h2>{nameOf(at)}</h2>
         <When t={t} />

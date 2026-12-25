@@ -1,11 +1,9 @@
-/** The name of the current limits: a pilot type, or `own`. */
-import { PILOTS } from '@av/pilot';
+/** The current limits in words, for people who do not have the app. */
+import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { KINDS } from '../parts/pilots.ts';
 
-const LIMITS = ['wind', 'gust', 'land', 'climb', 'gap'] as const;
-export function limitsName(): string {
-  const kind = PILOTS[S.pilot];
-  const isKind = LIMITS.every(limit => Math.abs(kind[limit] - S.limits[limit]) < 0.01);
-  return isKind ? KINDS[S.pilot].word : 'own';
+export function limitsText(): string {
+  const { wind, units } = format();
+  const { wind: mean, gust, land } = S.limits;
+  return `wind ${wind(mean)}, gusts ${wind(gust)}, landing ${wind(land)} ${units.wind}`;
 }

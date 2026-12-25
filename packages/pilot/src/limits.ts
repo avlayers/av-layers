@@ -31,6 +31,21 @@ export const PILOTS = {
 } as const satisfies Record<string, Limits>;
 export type PilotId = keyof typeof PILOTS;
 export const PILOT_IDS = Object.keys(PILOTS) as readonly PilotId[];
+/** The pilot type with these limits. Null if one of them was changed. */
+export const pilotOf = ({ wind, gust, land, climb, gap }: Limits): PilotId | null =>
+  PILOT_IDS.find(id =>
+    Object.entries({ wind, gust, land, climb, gap }).every(
+      ([name, value]) => Math.abs(PILOTS[id][name as keyof (typeof PILOTS)[PilotId]] - value) < 0.01
+    )
+  ) ?? null;
+/** The stricter one of each limit. */
+export const strictest = (a: Limits, b: Limits): Limits => ({
+  wind: Math.min(a.wind, b.wind),
+  gust: Math.min(a.gust, b.gust),
+  land: Math.min(a.land, b.land),
+  climb: Math.min(a.climb, b.climb),
+  gap: Math.max(a.gap, b.gap)
+});
 
 export const WINGS = {
   school: { ratio: 7.5, speed: kmh(35), sink: 0 },

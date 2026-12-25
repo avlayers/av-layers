@@ -6,14 +6,12 @@ import {
   isWithin,
   kmh,
   LIMIT_RANGES,
-  PILOT_IDS,
   ROUTE_SPEEDS,
   validPosition,
   WING_RANGES,
   xy,
   type LatLon,
   type Limits,
-  type PilotId,
   type Pos,
   type Wing
 } from '@av/pilot';
@@ -54,9 +52,8 @@ export interface Linked {
   readonly theme: Theme | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
-  /** The limits and the pilot type of the sender, and when it was sent, epoch ms. */
+  /** The limits of the sender, and when it was sent, epoch ms. */
   readonly limits: Limits | null;
-  readonly pilot: PilotId | null;
   readonly sent: number | null;
 }
 
@@ -158,7 +155,6 @@ function limitsIn(query: URLSearchParams): Limits | null {
     gap: clamp(gap, ...LIMIT_RANGES.gap)
   };
 }
-const pilotIn = (query: URLSearchParams): PilotId | null => PILOT_IDS.find(id => id === query.get('by')) ?? null;
 
 export function readLink(search: string): Linked {
   const query = new URLSearchParams(search);
@@ -178,7 +174,6 @@ export function readLink(search: string): Linked {
     map: mapIn(query),
     height: heightIn(query),
     limits: limitsIn(query),
-    pilot: pilotIn(query),
     sent: momentOf(query.get('sent'))
   };
 }

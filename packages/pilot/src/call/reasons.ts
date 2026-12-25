@@ -29,7 +29,7 @@ export const REASONS = {
   across: { icon: 'cross', name: 'Crosswind' },
   aloft: { icon: 'gust', name: 'Strong wind above' },
   'aloft-unchecked': { icon: 'gust', name: 'Wind above unchecked' },
-  jump: { icon: 'shear', name: 'Wind jumps with height' },
+  jump: { icon: 'shear', name: 'Wind shear' },
   'jump-unchecked': { icon: 'shear', name: 'Wind above unchecked' },
   lee: { icon: 'lee', name: 'Lee side' },
   'lee-maybe': { icon: 'lee', name: 'Lee side possible' },
@@ -39,9 +39,9 @@ export const REASONS = {
   'landing-unchecked': { icon: 'flag', name: 'Landing unchecked' },
   headwind: { icon: 'gust', name: 'Headwind' },
   'no-lift': { icon: 'sink', name: 'No lift' },
-  'low-top': { icon: 'top', name: 'Low ceiling' },
+  'low-top': { icon: 'top', name: 'Lift too low' },
   strong: { icon: 'lift', name: 'Climbs over limit' },
   'climb-unchecked': { icon: 'lift', name: 'Climbs unchecked' },
-  rough: { icon: 'clock', name: 'Rough forecast' }
+  rough: { icon: 'clock', name: 'Outlook' }
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
 export type Reason = keyof typeof REASONS;

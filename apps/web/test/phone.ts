@@ -137,7 +137,7 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
       /* the map and the time may still move because of the previous walk */
       stopFlight();
       showTime(null);
-      reset({ t: NOON, routes: KEPT });
+      reset({ t: NOON, routes: KEPT, hasLimits: true });
       said.length = 0;
       await phone.settle();
       await phone.go(...acts);

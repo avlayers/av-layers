@@ -103,7 +103,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
   const speedOf = ({ facts }: Assessment): number | null => (hasGusts ? facts?.gust : facts?.wind?.speed) ?? null;
   const max = Math.max(LEAST_MOST, limit * 1.3);
   const y = (speed: number): number => GUSTS_H - 6 - clamp(speed / max) * (GUSTS_H - 14);
-  const label = hasGusts ? 'Gusts in each forecast' : 'Wind on launch in each forecast, without gusts';
+  const label = hasGusts ? 'Gusts in each forecast' : 'Wind at launch in each forecast, without gusts';
   const speeds = told.map(({ assessments }) => assessments.map(speedOf));
   const edge = (pick: (...values: number[]) => number) =>
     HOURS.map((_, i) => {

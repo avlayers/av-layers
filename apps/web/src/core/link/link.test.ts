@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt, LOWEST_WIND } from '@av/feed';
-import { distance, kmh, LIMIT_RANGES, PILOTS, xy, type Spot } from '@av/pilot';
+import { distance, kmh, LIMIT_RANGES, pilotOf, PILOTS, xy, type Spot } from '@av/pilot';
 import { reset, S, type State } from '../state.ts';
 import { shownHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';
@@ -119,10 +119,11 @@ describe('a link', () => {
     expect(shownHour(clock, link.route!.start!)).toBe(38);
   });
   it('keeps the limits of the sender', () => {
-    reset({ t: 38, site: elfer, pane: 'launch', pilot: 'student', limits: { ...PILOTS.student, gust: kmh(23) } });
+    reset({ t: 38, site: elfer, pane: 'launch', limits: { ...PILOTS.student, gust: kmh(23) } });
     const link = readLink(writeLink(S, clock, Date.UTC(2026, 7, 13, 6)));
-    expect(link).toMatchObject({ pilot: 'student', sent: Date.UTC(2026, 7, 13, 6) });
+    expect(link.sent).toBe(Date.UTC(2026, 7, 13, 6));
     expect(link.limits!.gust).toBeCloseTo(kmh(23), 9);
+    expect(pilotOf({ ...link.limits!, gust: PILOTS.student.gust })).toBe('student');
   });
 });
 describe('a link that is not valid', () => {
@@ -141,14 +142,13 @@ describe('a link that is not valid', () => {
       '?t=%2B275760-09-13',
       '?page=__proto__',
       '?wheight=-5',
-      '?wheight=8000',
-      '?by=constructor'
+      '?wheight=8000'
     ]) {
       const link = readLink(search);
       expect(
-        [link.site, link.route, link.glide, link.at, link.page, link.limits, link.height, link.layer, link.pilot],
+        [link.site, link.route, link.glide, link.at, link.page, link.limits, link.height, link.layer],
         search
-      ).toEqual(Array(9).fill(null));
+      ).toEqual(Array(8).fill(null));
     }
   });
   it('is limited to valid ranges', () => {

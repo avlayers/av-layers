@@ -106,3 +106,46 @@ it('has the climb rate in place of the top if that is over the limit', () => {
   expect(plates({})).not.toContain('4.2');
   expect(plates({ lift: { verdict: 'care', value: 4.2 } })).toContain('4.2');
 });
+
+describe('numbers', () => {
+  type Box = readonly [words: string, left: number, right: number, top: number, bottom: number];
+  const boxes = (svg: string): readonly Box[] =>
+    [...svg.matchAll(/<text([^>]*) x="([-\d.]+)" y="([-\d.]+)">([^<]*)(?:<tspan[^>]*>([^<]*))?/g)].map(
+      ([, tag, x, y, words, small = '']) => {
+        const size = typeScale[/data-size="([^"]+)"/.exec(tag!)![1] as TypeSize];
+        const wide = words!.length * size * 0.56 + small.length * 7;
+        const anchor = /data-anchor="(\w+)"/.exec(tag!)?.[1];
+        const left = Number(x) - { middle: wide / 2, end: wide, start: 0 }[anchor ?? 'start']!;
+        return [`${words} ${small}`, left, left + wide, Number(y) - size * 0.7, Number(y)];
+      }
+    );
+  const covered = (svg: string): string[] => {
+    const all = boxes(svg);
+    return all.flatMap(([a, l, r, t, b], i) =>
+      all
+        .slice(i + 1)
+        .filter(([, left, right, top, bottom]) => l < right && left < r && t < bottom && top < b)
+        .map(([other]) => `${a} / ${other}`)
+    );
+  };
+  it.each([
+    ['calm air', 0.3, 0],
+    ['wind from the front', 4, 0],
+    ['wind from the side', 4, 80],
+    ['wind from behind', 4, 180],
+    ['a storm from behind', 14, 170]
+  ])('do not cover each other in %s', (_name, speed, angle) => {
+    const launchWind = { speed, from: place.faces! + angle, gust: speed + 4 };
+    const lee: NowFrame['marks'] = { lee: { verdict: 'no', value: 14 } };
+    const bases = Array.from({ length: 28 }, (_, i) => place.launch + 100 + i * 50);
+    for (const h of [132, 186, 236, 300])
+      for (const [i, base] of bases.entries()) {
+        const all = i % 2 ? 0.2 : 0.7;
+        const lift = { ...hour(13).lift, top: base, base, cloudTop: base + 400 };
+        const svgs = [{}, ...(angle > 101 ? [lee] : [])].map(marks =>
+          draw(hour(13, { lift, cover: { ...NONE, all, low: all } }), { h, launchWind, marks })
+        );
+        expect(svgs.flatMap(covered), `base ${base}, ${h} px`).toEqual([]);
+      }
+  });
+});

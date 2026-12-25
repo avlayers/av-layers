@@ -48,10 +48,9 @@ function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   if (!camera) centreOn(site);
 }
 /** A shared forecast uses the limits of its sender until the map opens. */
-function followSender({ limits, pilot }: Linked, sent: number, missed: number | null): void {
-  S.sent = { ms: sent, missed, own: { pilot: S.pilot, limits: S.limits } };
+function followSender({ limits }: Linked, sent: number, missed: number | null): void {
+  S.sent = { ms: sent, missed, own: S.limits };
   if (limits) S.limits = limits;
-  if (pilot) S.pilot = pilot;
   S.full = 'guest';
 }
 

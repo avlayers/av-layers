@@ -166,7 +166,16 @@ interface Land {
   readonly relief: Relief;
   readonly zones: readonly Airspace[];
 }
-export function glideProfile(line: Glide, { start, relief, zones }: Land, w: number, h: number): string {
+export const arrivalText = ({ ok, arrivalHeight }: Glide): string =>
+  ok ? `arrives ${format().altitude(arrivalHeight)} above the ground` : 'too low';
+/** `hasHandle`: the height at the start can be dragged. */
+export function glideProfile(
+  line: Glide,
+  { start, relief, zones }: Land,
+  w: number,
+  h: number,
+  { hasHandle = true } = {}
+): string {
   const paper = paperOf(line, start, relief, w, h);
   const { x, y } = paper;
   const { contact } = line;
@@ -176,11 +185,14 @@ export function glideProfile(line: Glide, { start, relief, zones }: Land, w: num
     directArt(paper),
     groundArt(paper),
     lineArt(paper),
-    handleArt(paper),
+    hasHandle ? handleArt(paper) : '',
     contact ? '' : flagArt(paper),
     wingArt(paper),
     ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
   ];
-  const result = line.ok ? `arrives ${format().altitude(line.arrivalHeight)} above the ground` : 'too low';
-  return drawing('cut', { width: w, height: h, label: `The glide from the side: ${result}` }, parts.join(''));
+  return drawing(
+    'cut',
+    { width: w, height: h, label: `The glide from the side: ${arrivalText(line)}` },
+    parts.join('')
+  );
 }

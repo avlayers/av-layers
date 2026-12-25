@@ -3,6 +3,7 @@ import { smoothstep } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
 import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
+import { freePlace, UNKNOWN, unknownPlace } from './rooms.ts';
 import { cloudVerdict, number, type Scene } from './scene.ts';
 
 export const hill = ({ geo, frame: { w, h } }: Scene): string => ground(geo.line, w, h);
@@ -49,14 +50,17 @@ export function cloudNumber(scene: Scene): string {
   if (bare || storm) return '';
   const [first] = shown(scene);
   const heightAt = (z: number, on?: 'cloud'): string => {
+    const text = frame.height(z);
     const y = Math.min(h - 8, Math.max(20, geo.y(z) - 9));
-    return number(frame, w - 14, y, frame.height(z), { verdict: cloudVerdict(scene, z), anchor: 'end', on });
+    const x = freePlace(scene, [w, w * 0.6, w * 0.4], y, text) ?? w;
+    return number(frame, x, y, text, { verdict: cloudVerdict(scene, z), anchor: 'middle', on });
   };
   const value = marks.cloud?.value;
   if (value !== undefined && shown(scene).some(({ lo, hi }) => lo === value || hi === value)) return heightAt(value);
   if (air.unplaced.length) {
     const verdict = value === undefined ? marks.cloud?.verdict : undefined;
-    return number(frame, w - 14, 32, '?', { verdict, anchor: 'end' });
+    const { x, y } = unknownPlace(scene);
+    return number(frame, x, y, UNKNOWN, { verdict, anchor: 'middle' });
   }
   if (!first || first !== layers[0] || first.cover <= 0.35) return '';
   return heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined);

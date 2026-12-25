@@ -23,7 +23,7 @@ export const windRow = (day: Day): Row =>
     high: 46,
     icon: 'sock',
     ids: WIND,
-    name: 'Wind on launch',
+    name: 'Wind at launch',
     legend: `Lighter: gusts. ${LIMIT}`,
     limit: S.limits.gust,
     windOf: ({ facts }) =>

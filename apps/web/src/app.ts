@@ -41,9 +41,9 @@ pane('frame', async () => (await import('./offline/Frame.tsx')).framePane);
 relief(async () => (await import('./relief/Relief.tsx')).reliefParts);
 
 page('find', 'Find a place', async () => (await import('./pages/find/Find.tsx')).Find);
-page('offline', 'Offline areas', async () => (await import('./offline/Offline.tsx')).Offline);
+page('offline', 'Saved areas', async () => (await import('./offline/Offline.tsx')).Offline);
 page('share', 'Share', async () => (await import('./share/Share.tsx')).Share);
-page('driver', 'Pick up', async () => (await import('./share/Driver.tsx')).Driver);
+page('driver', 'Pickup', async () => (await import('./share/Driver.tsx')).Driver);
 page('guest', 'Shared forecast', async () => (await import('./share/Guest.tsx')).Guest);
 page('brief', 'Briefing', async () => (await import('./pages/Brief.tsx')).Brief);
 page('guide', 'Guide', async () => (await import('./guide/Guide.tsx')).Guide);

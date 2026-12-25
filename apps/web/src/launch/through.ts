@@ -29,7 +29,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
   {
     id: 'temperature',
     icon: 'thermo',
-    name: 'Temperature on launch',
+    name: 'Temperature at launch',
     min: 7,
     at(t) {
       const hour = hourAt(spot, t);

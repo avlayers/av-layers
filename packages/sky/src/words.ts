@@ -48,7 +48,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Cumulus',
     see: 'White clouds with a flat base.',
     means: 'The base is the upper limit for flying. Large cumulus can pull a glider in, so leave well before the base.',
-    how: 'The height at which rising air condenses. Compared with 220 airports the base was 240 m too high on average, and within 380 m in half of the cases.'
+    how: 'The height at which rising air condenses. In a comparison of GFS with 220 airports in the United States the base was 240 m too high on average, and within 380 m in half of the cases.'
   },
   spread: {
     name: 'Spreading cumulus',
@@ -66,7 +66,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Thunderstorm',
     see: 'A yellow bolt.',
     means: 'Do not fly. Gusts reach many kilometres ahead of the cloud.',
-    how: 'Rain with at least 400 J/kg of storm energy (CAPE). About one forecast storm in five has lightning nearby, and one storm area in three is not forecast. Watch the sky as well.'
+    how: 'Rain with at least 400 J/kg of storm energy (CAPE). About one forecast storm in five has lightning nearby, and two storms in three are not forecast. Watch the sky as well.'
   },
   dry: {
     name: 'Dry thunderstorm',
@@ -180,7 +180,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Outlook',
     see: 'Paler from the fourth day on.',
     means: 'Good enough to choose a day, not an hour. Gusts are not checked.',
-    how: 'Only the 25 km global model covers these days, in steps of 3 hours. Its climb rates are 5 to 14 % too weak and peak about 1.5 hours late.'
+    how: 'Only the 25 km global model covers these days, in steps of 3 hours. It smooths out short showers. Thermals are slightly too weak and peak about 1.5 hours late.'
   }
 };
 /** The topic of a feature in a picture. */

@@ -1,5 +1,5 @@
 /** The limits: a pilot type, and each value. */
-import { LIMIT_RANGES, PILOT_IDS, PILOTS, type Limits } from '@av/pilot';
+import { LIMIT_RANGES, PILOT_IDS, pilotOf, PILOTS, type Limits } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Stepper } from '@av/ui';
@@ -38,16 +38,21 @@ const LIMITS: readonly Limit[] = [
     display: value => [`+${format().up(value)}`, format().units.height]
   }
 ];
-export const Kinds = () => (
-  <div class="who">
-    {PILOT_IDS.map(id => (
-      <button key={id} aria-pressed={S.pilot === id} data-act={`pilot:${id}`}>
-        <Icon id={KINDS[id].icon} size="lg" />
-        {KINDS[id].name}
-      </button>
-    ))}
-  </div>
-);
+/** `hasWind`: with the greatest wind of each type. */
+export function Kinds({ hasWind = false }: { readonly hasWind?: boolean }) {
+  const current = pilotOf(S.limits);
+  return (
+    <div class="who">
+      {PILOT_IDS.map(id => (
+        <button key={id} aria-pressed={current === id} data-act={`pilot:${id}`}>
+          <Icon id={KINDS[id].icon} size="lg" />
+          {KINDS[id].name}
+          {hasWind && <small>{format().wind(PILOTS[id].wind)}</small>}
+        </button>
+      ))}
+    </div>
+  );
+}
 export const LimitSteppers = () => (
   <>
     {LIMITS.map(({ key, icon, name, display }) => {
@@ -60,13 +65,11 @@ export const LimitSteppers = () => (
 
 function setLimits(limits: Limits): void {
   S.limits = limits;
+  S.hasLimits = true;
   invalidate();
 }
 define({
-  pilot(id) {
-    S.pilot = named(PILOT_IDS, id);
-    setLimits({ ...PILOTS[S.pilot] });
-  },
+  pilot: id => setLimits({ ...PILOTS[named(PILOT_IDS, id)] }),
   /** `wind,1` is one step up. */
   limit(text) {
     const [name = '', by] = text.split(',');

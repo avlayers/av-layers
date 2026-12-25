@@ -5,6 +5,7 @@ import { isCalm } from '../../rules.ts';
 import { arrow, flag, launchDot, smoke, sockFromEnd, windsock } from '../../shapes/index.ts';
 import { sideOf } from '../../slope.ts';
 import { path } from '../../svg.ts';
+import { leePlace, windPlace } from './rooms.ts';
 import { isLee, number, windNumber, type Scene } from './scene.ts';
 
 const landingX = ({ geo }: Scene): number => clamp(geo.launchX * 0.18, 30, 60);
@@ -36,39 +37,17 @@ export function landing(scene: Scene): string {
   return field + sign + number(frame, x + 17, y - 22, frame.speed(wind.speed), { verdict });
 }
 
-/** Right edge of the number of the climbs, px. */
-function takenLeft({ air: { lift }, storm, geo, frame }: Scene): number {
-  if (!lift || storm || frame.marks.wind?.verdict === 'no') return 6;
-  return geo.launchX - 122 + frame.height(lift.top).length * 4.3 + 7;
-}
-/** Height of the arrow: beside the windsock, or above the ground if the wind comes from behind. */
-function arrowY({ wind, geo, launchY }: Scene, long: number): number {
-  let y = launchY - 17;
-  if (wind.side !== 'behind') return y;
-  for (let aside = 13; aside < 26 + long + wind.width; aside += 7)
-    y = Math.min(y, geo.ground(geo.launchX + aside) - 15);
-  return Math.max(15, y);
-}
 /** An arrow into the windsock, with the wind and its gusts beside it. The windsock alone shows calm air and a wind across the picture. */
 function launchWind(scene: Scene): string {
-  const { geo, frame, wind } = scene;
-  const { launchX } = geo;
+  const { frame, wind } = scene;
   const verdict = frame.marks.wind?.verdict;
-  const isBehind = wind.side === 'behind';
-  const way = isBehind ? 1 : -1;
-  const room = launchX - 20 - wind.width - takenLeft(scene);
-  const long = isBehind ? wind.arrowLength : Math.min(wind.arrowLength, Math.max(13, room));
-  const y = arrowY(scene, long);
-  if (isCalm(wind.speed) || wind.side === 'side') return windNumber(wind, launchX - 11 - wind.width, y + 6.5, verdict);
-  const tip = launchX + way * 13;
-  const tail = tip + way * long;
+  const { way, arrow: shaft, left, y } = windPlace(scene);
+  const numbers = windNumber(wind, left, y + 6.5, verdict);
+  if (!shaft) return numbers;
+  const { tail, tip } = shaft;
   const force = clamp((wind.speed * KMH) / 34);
   const d = `M${f(tail)} ${f(y)}H${f(tip)}M${f(tip + way * 9)} ${f(y - 8)}l${-way * 9} 8 ${way * 9} 8`;
-  const beside = tail + way * 3;
-  return (
-    path('launch-wind', d, { force, verdict: isBehind ? verdict : null }) +
-    windNumber(wind, isBehind ? beside : beside - wind.width, y + 6.5, verdict)
-  );
+  return path('launch-wind', d, { force, verdict: way > 0 ? verdict : null }) + numbers;
 }
 export function launch(scene: Scene): string {
   const { geo, launchY, frame, wind, inCloud } = scene;
@@ -85,19 +64,19 @@ export function launch(scene: Scene): string {
 
 /** Wind that comes over the ridge and falls onto launch. */
 export function lee(scene: Scene): string {
-  const { place, geo, launchY, frame, storm, inCloud } = scene;
+  const { geo, launchY, frame, storm, inCloud } = scene;
   if (!isLee(scene) || storm || inCloud) return '';
   const { w, bare } = frame;
   const value = frame.marks.lee?.value;
   const x = geo.launchX + 24;
   const y = launchY - 17;
-  const crest = geo.y(Math.max(...place.back.map(([, z]) => z)));
-  const top = Math.max(14, Math.min(crest, launchY) - 40);
+  const at = leePlace(scene);
+  const top = at.y - 24;
   const bend = geo.launchX + 78;
   const d = `M${w + 4} ${f(top)}C${f(w - 40)} ${f(top - 4)} ${f(bend + 24)} ${f(top - 2)} ${f(bend)} ${f((top + y) / 2 - 4)}S${f(x + 16)} ${f(y - 9)} ${f(x)} ${f(y)}M${f(x + 3)} ${f(y - 15)}L${f(x)} ${f(y)}l15 1`;
   const speed =
     value === undefined || bare
       ? ''
-      : number(frame, w - 14, top + 24, frame.speed(value), { verdict: 'no', anchor: 'end' });
+      : number(frame, at.right, at.y, frame.speed(value), { verdict: 'no', anchor: 'end' });
   return path('lee', d) + speed;
 }

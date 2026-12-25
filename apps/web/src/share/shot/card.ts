@@ -1,6 +1,6 @@
-/** The frame of every shared picture: a head with the verdict, the content, and a foot with the forecast it is from. */
+/** A shared picture: a head with the verdict, the drawings, and a foot with the limits and the forecast. */
 import type { Run } from '@av/feed';
-import type { Verdict } from '@av/pilot';
+import { reasonText, VERDICTS, verdictText, type Settled, type Verdict } from '@av/pilot';
 import { clipShape, drawing, group, placed, rect, words } from '@av/sky/svg';
 import { typeScale, type TypeSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
@@ -12,7 +12,6 @@ import { dayOf, hourOf } from '../../core/time.ts';
 export const SHOT_W = 362;
 /** Free space at both sides, px. */
 export const INSET = 10;
-export const FOOT_H = 44;
 export interface Shot {
   readonly svg: string;
   readonly h: number;
@@ -45,11 +44,11 @@ const MAX_TITLE = 22;
 const widthOf = (text: string): number => text.length * typeScale.md * LETTER;
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 /** A long name has a line of its own. */
-export function headHeight({ line, place = '', time = '' }: HeadText): number {
+function headHeight({ line, place = '', time = '' }: HeadText): number {
   const beside = Math.max(widthOf(place), widthOf(time));
   return widthOf(place) > LONG_NAME || widthOf(line) + beside > ROOM ? HEAD_LONG : HEAD_H;
 }
-export function head(content: HeadText): string {
+function head(content: HeadText): string {
   const { verdict, soft = false, title, line, place = '', time = '' } = content;
   const h = headHeight(content);
   const max = Math.floor(ROOM / (typeScale.md * LETTER));
@@ -72,24 +71,57 @@ export function head(content: HeadText): string {
 }
 
 /* ---- foot ---- */
-const FOOT_LINE = 18;
-/** The limits, the forecast and its time: a shared picture may be opened days later. */
-export function foot(y: number, limits: string, run: Run | null): string {
-  const text = (x: number, down: number, content: string, anchor?: 'end'): string =>
-    words('label', x, y + down, content, { size: 'sm', anchor });
+const LINE = 18;
+/** Space above the first line and below the last one, px. */
+const FOOT_TOP = 18;
+const FOOT_END = 8;
+const footHeight = ({ facts }: ShotContent): number => FOOT_TOP + facts.length * LINE + FOOT_END;
+/** The facts, then the forecast and its time: a shared picture may be opened days later. */
+function foot(y: number, { facts, run }: ShotContent): string {
+  const label = (line: number, text: string, anchor?: 'end'): string =>
+    words('label', anchor ? SHOT_W - INSET : INSET, y + FOOT_TOP + line * LINE, text, { size: 'sm', anchor });
+  const source = run ? `${run.name} forecast of ${timeText(clockNow().t(run.cycle))}` : '';
   return (
-    text(INSET, 0, limits) +
-    (feed().invented ? text(SHOT_W - INSET, 0, 'Sample', 'end') : '') +
-    text(INSET, FOOT_LINE, run ? `${run.name} forecast of ${timeText(clockNow().t(run.cycle))}` : '') +
-    text(SHOT_W - INSET, FOOT_LINE, 'windmark.app', 'end')
+    [...facts, source].map((text, i) => label(i, text)).join('') +
+    (feed().invented ? label(0, 'Sample', 'end') : '') +
+    label(facts.length, 'windmark.app', 'end')
   );
 }
-export function card(content: string, h: number, text: string): Shot {
-  const sheet = { width: SHOT_W, height: h };
-  const art =
+
+/* ---- the picture ---- */
+export interface ShotContent {
+  readonly call: Settled;
+  /** The reason of the verdict in words, if there is more to say than that of the call. */
+  readonly why?: string;
+  readonly place: string;
+  readonly time: string;
+  /** Drawings from the top down, each with its height, px. */
+  readonly art: readonly (readonly [drawing: string, height: number])[];
+  /** Sentences for the foot. Without any there is no foot. */
+  readonly facts: readonly string[];
+  readonly run?: Run | null;
+}
+export function shot(content: ShotContent): Shot {
+  const { call, place, time, art, facts } = content;
+  const { verdict, soft } = call;
+  const why = content.why ?? reasonText(call);
+  const text = { verdict, soft, title: VERDICTS[verdict], line: why, place, time };
+  let y = headHeight(text);
+  let inside = head(text);
+  for (const [drawn, height] of art) {
+    inside += placed({ y }, drawn);
+    y += height;
+  }
+  if (facts.length) {
+    inside += foot(y, content);
+    y += footHeight(content);
+  }
+  const sheet = { width: SHOT_W, height: y };
+  const clipped =
     clipShape('shot-clip', rect('', { ...sheet, round: 14 })) +
-    group('', rect('plate', sheet) + content, { clip: 'shot-clip' });
-  return { svg: drawing('shot-art', { ...sheet, label: text }, art, { look: 'light' }), h, text };
+    group('', rect('plate', sheet) + inside, { clip: 'shot-clip' });
+  const said = [`${place}, ${time}: ${verdictText(verdict, call.reason ? why : '')}`, ...facts].join('. ');
+  return { svg: drawing('shot-art', { ...sheet, label: said }, clipped, { look: 'light' }), h: y, text: `${said}.` };
 }
 /** `Sat 27, 13:00` */
 export function timeText(t: number): string {

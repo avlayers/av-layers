@@ -23,7 +23,7 @@ const Models = () => (
 );
 const Clouds = () => (
   <>
-    <h2>Observed cloud by forecast</h2>
+    <h2>Cloud observed when the forecast said</h2>
     {CLOUDY.map(([name, share]) => (
       <div key={name} class="guide-share" style={{ '--share': `${share}%` }}>
         <span>{name}</span>

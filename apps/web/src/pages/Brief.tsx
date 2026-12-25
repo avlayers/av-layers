@@ -12,7 +12,7 @@ import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { picture } from '../paint/picture.ts';
 import { Nothing } from '../parts/Nothing.tsx';
-import { limitsName } from '../share/limits.ts';
+import { limitsText } from '../share/limits.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 
 const Back = ({ size = 'lg' }: { readonly size?: IconSize }) => (
@@ -36,7 +36,7 @@ function BriefHead({ spot, assessment: { call } }: { readonly spot: Spot; readon
           {spot.name}, {format().clock(hourOf(S.t))}
         </h2>
         <p>
-          {long} {number}, {limitsName()} limits
+          {long} {number}
         </p>
       </div>
     </header>
@@ -62,7 +62,10 @@ export function Brief() {
       <div class="brief-picture">
         <Svg of={picture(spot, S.t, now, { w, h: PICTURE.h, id: 'brief' })} />
       </div>
-      <p class="brief-day">{capital(dayVerdictText(launchBars(spot, dayOf(S.t))))}</p>
+      <p class="brief-day">
+        {capital(dayVerdictText(launchBars(spot, dayOf(S.t))))}
+        <small>Limits: {limitsText()}</small>
+      </p>
       <div class="brief-bar">
         <TimeBar bar="launch" />
       </div>

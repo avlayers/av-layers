@@ -2,6 +2,7 @@
 import { clamp, f } from '../../math.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
+import { freePlace } from './rooms.ts';
 import { cloudVerdict, isLee, liftNumber, number, type Scene } from './scene.ts';
 
 const STARS = [
@@ -88,20 +89,16 @@ export function cumulus(scene: Scene): string {
 }
 /** The base in numbers, where the sky is free: clear of the wind on launch and above the ground, or else on the slope. */
 export function cumulusNumber(scene: Scene): string {
-  const { air, geo, launchY, layers, wind, frame } = scene;
+  const { air, geo, layers, frame } = scene;
   const { thermalCloud } = air;
   const { w, h } = frame;
   const base = cumulusBase(scene);
-  if (!thermalCloud || base === null || frame.bare || isLee(scene)) return '';
+  if (!thermalCloud || base === null || frame.bare) return '';
   if (layers.some(({ cover, lo }) => cover > 0.35 && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
-  const isBeside = (x: number) =>
-    wind.side !== 'behind' || x + 24 < geo.launchX + 8 || x - 24 > geo.launchX + 26 + wind.arrowLength + wind.width;
-  const isFree = (x: number) =>
-    (isBeside(x) || Math.abs(y - (launchY - 14)) > 24) &&
-    [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
   const text = frame.height(thermalCloud.lo);
-  const x = [0.8, 0.92, 0.7].map(share => w * share).find(isFree);
+  const isInAir = (x: number) => [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
+  const x = freePlace(scene, [w * 0.8, w * 0.92, w * 0.7].filter(isInAir), y, text);
   const look = { verdict: cloudVerdict(scene, thermalCloud.lo), anchor: 'middle', size: 'md' } as const;
   if (x !== undefined) return number(frame, x, y, text, look);
   const under = Math.max(y, geo.ground(w * 0.86) + 17);

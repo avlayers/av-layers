@@ -6,7 +6,7 @@ import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S, type Frame } from '../core/state.ts';
-import { goal, rests } from '../parts/pane/index.ts';
+import { rests } from '../parts/pane/index.ts';
 
 interface Screen {
   readonly size: Size;
@@ -75,18 +75,19 @@ function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>)
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   flyTo([to.x, to.y], to.k, 460);
 }
-/** The free part of the map, for the next height of the pane and the current width. */
+/** What the pane covers at its next height, and the width of the screen. */
 interface Free {
-  readonly goal: number;
+  readonly covered: number;
   readonly w: number;
 }
-const isSame = (a: Free, b: Free): boolean => Math.abs(a.goal - b.goal) < 2 && a.w === b.w;
+const isSame = (a: Free, b: Free): boolean => Math.abs(a.covered - b.covered) < 2 && a.w === b.w;
 /** The subject of the last render, and the free part of the map then. */
 let framed: (Free & { readonly frame: Frame }) | null = null;
 let seen: (Free & { readonly id: string }) | null = null;
 /** Runs after every render: keeps the subject of the pane in view when the pane has a new height or the phone is turned. */
 export function keepFrame(): void {
-  const free: Free = { goal: goal(), w: frame.w };
+  const [below, beside] = rests();
+  const free: Free = { covered: below + beside, w: frame.w };
   keepLaunch(free);
   const { frame: now } = S;
   if (!now) {

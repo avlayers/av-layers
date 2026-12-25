@@ -89,7 +89,7 @@ export const TALL: Readonly<Record<string, number>> = {
 /** What a sign means, and how that is known. */
 export type Entry = readonly [text: string, how?: string];
 export const CALLS = {
-  ok: ['Every check is within your limits.'],
+  ok: ['All checks are within your limits.', 'The landing is checked where it is known.'],
   care: [
     'A check needs attention. The sign beside the name shows which.',
     'For example wind just over your limit, showers, or a storm within 30 km.'
@@ -127,7 +127,7 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
   ],
   base: [
     'Height of the cumulus base. Without colour there are no cumulus.',
-    '240 m too high on average compared with airports.'
+    'Where rising air condenses. In the comparison with airports it was 240 m too high on average.'
   ],
   stars: [
     'Climb rate, height and wind combined, 0 to 4 stars.',
@@ -144,7 +144,7 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
     '10 m above the ground of the model, for three days. Exposed launches get stronger gusts.'
   ],
   cape: ['Energy for storms (CAPE).', 'In J/kg. Below 400 storms are rare, above 1000 they grow fast.'],
-  cover: ['Share of the sky with cloud.', 'One in three hours forecast as clear had cloud.'],
+  cover: ['Share of the sky with cloud.'],
   sight: ['Visibility.', 'Only some models have it, in the Alps the 25 km model.']
 };
 export const WIND = {
@@ -205,12 +205,12 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'wind',
         'Wind and gusts',
         'at launch height. Amber or red over your limit.',
-        'A 7 km grid does not have the shape of a ridge. If the ground of the model is much lower than the launch (see Place), the wind is stronger than forecast.'
+        'A 7 km grid does not have the shape of a ridge. If the ground of the model is much lower than the launch (see Place), the wind can be stronger than forecast.'
       ],
       [
         'land',
         'Landing',
-        'wind at the landing.',
+        'wind 40 m above the landing.',
         'Valley winds are too weak in the model, most of all in the afternoon.'
       ],
       [
@@ -224,7 +224,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'climb',
         'Climb rate',
         'one arrow for each m/s.',
-        'The mean value of the vario in the core, minus 1.2 m/s sink rate.'
+        'The mean updraft in the core minus 1.2 m/s sink rate: what the vario shows.'
       ],
       [
         'base',
@@ -286,10 +286,10 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
 /* ---- accuracy ---- */
 export const ACCURACY = {
   grid: 'A cell of a 7 km grid is as wide as a side valley. The model has the large-scale flow and not the detail of a slope.',
-  against: 'Compared with 220 airports in the United States.',
-  base: '240 m too high on average. Within 380 m in half of the cases, more than 500 m off in four of ten.',
+  against: 'GFS in July, compared with 220 airports in the United States. Other models are not compared yet.',
+  base: 'In the same comparison 240 m too high on average. Within 380 m in half of the cases, more than 500 m off in four of ten.',
   storms:
-    'One forecast storm in five has lightning nearby. One storm area in three is not forecast, so no bolt does not mean no storm.',
+    'One forecast storm in five has lightning nearby. Two storms in three are not forecast, so a storm is possible without a bolt.',
   last: 'If the sky differs from the forecast, go by the sky.'
 } as const;
 export const CLOUDY = [

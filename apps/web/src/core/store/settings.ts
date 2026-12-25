@@ -1,6 +1,6 @@
 /** Settings of the pilot, which all windows share, and settings of the map in this window. */
 import { windHeight, type WindHeight } from '@av/feed';
-import { LIMIT_RANGES, PILOT_IDS, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
+import { LIMIT_RANGES, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
 import { isLayer } from '../link/index.ts';
 import { assign, OPACITY, OVERLAYS, S, THEMES, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
@@ -28,7 +28,8 @@ const height: Reader<WindHeight> = (value, now) => {
 const flags = <K extends string>(names: readonly K[]) =>
   Object.fromEntries(names.map(name => [name, flag])) as Record<K, Reader<boolean>>;
 
-const pilotReader = each<Pick<State, 'wing' | 'words' | 'hasNoLetterKeys'>>({
+const pilotReader = each<Pick<State, 'hasLimits' | 'wing' | 'words' | 'hasNoLetterKeys'>>({
+  hasLimits: flag,
   wing,
   words: flag,
   hasNoLetterKeys: flag
@@ -48,7 +49,7 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
 });
 
 type Settings = Readonly<Record<string, unknown>>;
-const pilotNow = (): Settings => ({ pilot: S.pilot, limits: S.limits, ...pilotReader(S, S) });
+const pilotNow = (): Settings => ({ limits: S.limits, ...pilotReader(S, S) });
 const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map) });
 
 export const settingsNow = (): Settings => ({ ...pilotNow(), ...mapNow() });
@@ -62,8 +63,7 @@ export const SETTINGS: readonly Entry[] = [
     write: () => textOf(pilotNow()),
     read(text) {
       const fields = fieldsIn(text);
-      S.pilot = oneOf(PILOT_IDS)(fields['pilot'], S.pilot);
-      S.limits = limits(fields['limits'], PILOTS[S.pilot]);
+      S.limits = limits(fields['limits'], PILOTS.local);
       assign(S, pilotReader(fields, S));
     }
   },

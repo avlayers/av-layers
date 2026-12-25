@@ -13,6 +13,7 @@ import { Safe } from '../parts/Safe.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { WeekRows } from '../timebar/WeekRows.tsx';
 import { Credit } from './Credit.tsx';
+import { Question } from './Question.tsx';
 import { Signal } from './Signal.tsx';
 import { YouButton } from './YouButton.tsx';
 
@@ -84,6 +85,7 @@ export function Phone() {
           {!hidesLegend && !page && <Key />}
           {(!pane || feed().invented) && <Credit />}
         </div>
+        {pane === 'launch' && <Question />}
         <Panel />
       </div>
     </>

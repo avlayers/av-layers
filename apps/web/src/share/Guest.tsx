@@ -4,7 +4,6 @@ import { Button, Icon, Svg } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
 import { missedText, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { format } from '../core/format.ts';
 import { openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -12,7 +11,7 @@ import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
-import { limitsName } from './limits.ts';
+import { limitsText } from './limits.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
 
 function Note({ of: { ms, missed } }: { readonly of: NonNullable<typeof S.sent> }) {
@@ -35,15 +34,7 @@ function Picture({ spot }: { readonly spot: Spot }) {
     </div>
   );
 }
-function Checked() {
-  const { wind, units } = format();
-  const { limits } = S;
-  return (
-    <p class="guest-words">
-      Checked against <b>{limitsName()}</b> limits: wind {wind(limits.wind)}, gusts {wind(limits.gust)} {units.wind}.
-    </p>
-  );
-}
+const Checked = () => <p class="guest-words">Checked against the limits of the sender: {limitsText()}.</p>;
 const Loading = () => (
   <>
     <PageHead />

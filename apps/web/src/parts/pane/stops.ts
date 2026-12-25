@@ -36,11 +36,17 @@ function safeTop(): number {
   return notch;
 }
 let bar = BAR;
-/** Measures the time bar once per draw: reading a size while the pane moves would force a layout in every frame. */
-export function measureBar(): void {
-  bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
+/** Height of a card above the pane, px. */
+let card = 0;
+/** Measures what is beside the pane once per draw: reading a size while the pane moves would force a layout in every frame. */
+export function measure(): void {
+  const panel = body?.parentElement;
+  bar = panel?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
+  card = isLandscape() ? 0 : (panel?.parentElement?.querySelector<HTMLElement>('[data-card]')?.offsetHeight ?? 0);
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
+/** What covers the map with the pane at a height, px. */
+export const coverOf = (height: number): number => Math.round(height) + barHeight() + card;
 export function fullHeight(): number {
   const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
@@ -102,7 +108,7 @@ export function goal(): number {
 export function rests(): Cover {
   if (isWide()) return [0, 0];
   if (isLandscape()) return [barHeight(), goal()];
-  return [goal() + barHeight(), 0];
+  return [coverOf(goal()), 0];
 }
 /** Whether the pane covers the whole map. */
 export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);

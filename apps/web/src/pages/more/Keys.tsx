@@ -21,7 +21,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['I'], does: 'Measured wind' },
   { keys: ['K'], does: 'Values on the map' },
   { keys: ['J'], does: 'Highest and lowest value' },
-  { keys: ['V'], does: 'Last layer' },
+  { keys: ['V'], does: 'Previous layer' },
   { keys: ['H'], does: 'Hide the layer' },
   { keys: ['Space'], does: 'Hide the layer while held' },
   { keys: [',', '.'], does: 'Opacity of the layer' },

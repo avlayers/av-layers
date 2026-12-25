@@ -10,6 +10,7 @@ import { ReliefButton, ReliefTools } from '../../parts/doors.tsx';
 import { Safe } from '../../parts/Safe.tsx';
 import { WeekLine } from '../../timebar/WeekLine.tsx';
 import { Credit } from '../Credit.tsx';
+import { Question } from '../Question.tsx';
 import { Signal } from '../Signal.tsx';
 import { Launches } from './Launches.tsx';
 import { Side, sidePane } from './Side.tsx';
@@ -52,6 +53,7 @@ export function Wide() {
       </main>
       <aside class="wide-side" data-pane-page={isBeside ? pane : undefined}>
         <Safe>
+          {S.site && !sidePane() && <Question />}
           <Side />
         </Safe>
       </aside>

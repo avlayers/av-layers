@@ -9,10 +9,11 @@ import { S } from '../../core/state.ts';
 import { cover } from './cover.ts';
 import {
   barHeight,
+  coverOf,
   dayHeight,
   goal,
   launchStops,
-  measureBar,
+  measure,
   paneBody,
   scrollIfTall,
   setBody,
@@ -90,7 +91,7 @@ function putBelow(body: HTMLElement): void {
     body.style.setProperty('--open', clamp((height - picture) / (middle - picture)).toFixed(3));
     setDeep(S.page !== null && height > middle + 3);
   } else deep = false;
-  cover(Math.round(height) + barHeight());
+  cover(coverOf(height));
 }
 
 const stop = (): void => {
@@ -141,7 +142,7 @@ function zoomTo(week: boolean): void {
 }
 /** After every draw: moves the pane to the height of the state. Not while a finger holds the pane, or a point on the map, which would move. */
 export function settle(): void {
-  measureBar();
+  measure();
   const week = S.week && S.pane === 'launch';
   if (week !== wasWeek) zoomTo(week);
   if (isWide()) {

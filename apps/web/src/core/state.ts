@@ -7,7 +7,6 @@ import {
   WINGS,
   type LatLon,
   type Limits,
-  type PilotId,
   type Pos,
   type Spot,
   type Units,
@@ -160,7 +159,7 @@ export interface State {
   sent: {
     readonly ms: number;
     readonly missed: number | null;
-    readonly own: { readonly pilot: PilotId; readonly limits: Limits };
+    readonly own: Limits;
   } | null;
   guide: {
     readonly page: GuidePage;
@@ -197,7 +196,8 @@ export interface State {
   route: RouteState;
   routes: readonly SavedRoute[];
 
-  pilot: PilotId;
+  /** The pilot has chosen limits. Until then the first open launch asks for them. */
+  hasLimits: boolean;
   limits: Limits;
   wing: Wing;
   units: Units;
@@ -267,7 +267,7 @@ const initial = (): State => ({
     history: []
   },
   routes: [],
-  pilot: 'local',
+  hasLimits: false,
   limits: { ...PILOTS.local },
   wing: { ...WINGS.std },
   units: METRIC,
