@@ -261,12 +261,13 @@ export class RequestCache {
     try {
       if (options.wait) {
         await pause(options.wait.ms);
+        if (signal.aborted) return;
         if (this.isSkipped(kind, entry)) {
           this.remove(kind.entries, key);
           /* a reader that still needs it asks again */
           this.notify();
+          return;
         }
-        if (signal.aborted) return;
       }
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
       const before = reading.state === 'ready' ? reading.value : null;
