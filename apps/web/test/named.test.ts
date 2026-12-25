@@ -1,0 +1,100 @@
+// @vitest-environment happy-dom
+/** Each row and number comes from the model, the run or the hour that it names. */
+import { afterEach, describe, expect, it } from 'vitest';
+import { ready, valueOf, type Feed } from '@av/feed';
+import { kmh } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { connect } from '../src/core/feed.ts';
+import { S } from '../src/core/state.ts';
+import { throughTheDay } from '../src/launch/through.ts';
+import { LAYERS } from '../src/map/layers.ts';
+import { changed, DRY, openPhone, quietly, withHours } from './phone.ts';
+
+quietly();
+const phone = await openPhone();
+const { feed, root } = phone;
+afterEach(() => {
+  connect(feed);
+});
+/** The texts of a chart. */
+const textsIn = (chart: string): readonly (string | null)[] =>
+  [...root.querySelectorAll(`svg[aria-label^="${chart}"] text`)].map(({ textContent }) => textContent);
+const hillsIn = (): readonly number[] =>
+  [...root.querySelectorAll('.hour-row')].map(row => row.querySelectorAll('.hill').length);
+/** The same wind at every height, m/s from the west. */
+const inWind = (hour: Hour, u: number): Hour => ({
+  ...hour,
+  ...{ ...DRY, u, v: 0, gust: u },
+  levels: hour.levels.map(level => ({ ...level, u, v: 0 }))
+});
+
+it('the page of the models has the hours, the lift and the gusts of each one', async () => {
+  await phone.walk(['open:elfer']);
+  const [fine, coarse] = valueOf(feed.runs(S.site!))!.map(({ model, gridKm }) => ({ model, grid: String(gridKm) }));
+  connect(
+    withHours(feed, (hour, _t, { model }) => {
+      if (!hour) return hour;
+      const isCoarse = model === coarse!.model;
+      const lift = { ...hour.lift, top: isCoarse ? 2300 : 2700, climb: 1.5 };
+      return { ...hour, ...DRY, lift, gust: kmh(isCoarse ? 21 : 14), rain: isCoarse ? 4 : 0 };
+    })
+  );
+  await phone.walk(['open:elfer', 'page:models']);
+  expect(textsIn('Top of lift')).toEqual(['2,700', fine!.grid, '2,300', coarse!.grid]);
+  expect(textsIn('Gusts')).toEqual(['14', fine!.grid, '21', coarse!.grid]);
+  expect(hillsIn().map(Boolean)).toEqual([true, false]);
+});
+it('the page of the runs has the hours and the wind of each one, and its age', async () => {
+  connect(
+    withHours(feed, (hour, _t, { before = 0 }) => hour && { ...inWind(hour, kmh(6 + before * 6)), rain: before && 4 })
+  );
+  await phone.walk(['open:elfer', 'page:runs']);
+  expect(textsIn('Wind 750 m above launch')).toEqual(['6', '0', '12', '−6', '18', '−12', '24', '−18', '30', '−24']);
+  expect(hillsIn().map(Boolean)).toEqual([true, false, false, false, false]);
+});
+describe('a number beside a sign', () => {
+  it('is the difference of the ground of the model from the launch', async () => {
+    const differenceAt = async (metres: number): Promise<string | undefined> => {
+      connect(withHours(feed, hour => hour && { ...hour, ground: S.site!.alt + metres }));
+      await phone.walk(['open:elfer', 'page:info']);
+      return root.querySelector('.place dt[aria-label^="How high"] + dd small')?.textContent;
+    };
+    await phone.walk(['open:elfer']);
+    expect([await differenceAt(100), await differenceAt(-200)]).toEqual(['+100', '−200']);
+  });
+  it('is the pressure at sea level', async () => {
+    connect(withHours(feed, hour => hour && { ...hour, pressure: 900, ground: 980 }));
+    await phone.walk(['open:elfer', 'page:sound']);
+    expect(throughTheDay(S.site!, 358)).toMatch(/QNH\), hPa 101[1-3]"/);
+  });
+  it('is the ratio of the wing at the wing, and the needed one at the flag', async () => {
+    await phone.walk(['open:elfer', 'glide']);
+    const slope = root.querySelector('svg[aria-label^="Glide ratio"]')!;
+    const [, needed, available] = /needed ([\d.]+), available ([\d.]+)/.exec(slope.getAttribute('aria-label')!)!;
+    const texts = [...slope.querySelectorAll('text')].sort(
+      (a, b) => Number(a.getAttribute('x')) - Number(b.getAttribute('x'))
+    );
+    expect(needed).not.toBe(available);
+    expect(texts.map(({ textContent }) => textContent)).toEqual([needed, available]);
+  });
+  it('is the lower end of a step in the legend', async () => {
+    await phone.walk(['layer:top']);
+    const steps = [...root.querySelectorAll('.key-steps u')].map(({ textContent }) => Number(textContent));
+    expect(steps).toEqual(LAYERS.top.scale().steps);
+  });
+});
+it('a saved area with a forecast from before today is marked as old', async () => {
+  const areas = valueOf(feed.areas())!;
+  const area = (id: string, hours: number) => ({
+    ...areas.list[0]!,
+    ...{ id, share: 1, stopped: false, made: feed.clock(S.site!).ms(13 - hours) }
+  });
+  await phone.walk(['open:elfer']);
+  const kept: Partial<Feed> = { areas: () => ready({ ...areas, list: [area('new', 2), area('old', 24)] }) };
+  connect(changed(feed, kept));
+  await phone.walk(['show:offline']);
+  const marks = [...root.querySelectorAll('.line[data-size=tall] small > span')].map(one =>
+    one.hasAttribute('data-old')
+  );
+  expect(marks).toEqual([false, true]);
+});

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** What is drawn on the map: directions, colours and order. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ready, valueOf, type Airspace, type Feed, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
 import { kmh, RANK, xy } from '@av/pilot';
@@ -16,6 +16,8 @@ import { drawnColours } from '../src/map/colours.ts';
 import { textReader } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { drawShade } from '../src/map/shade.ts';
+import { drawClouds } from '../src/map/weather.ts';
 import { drawWindMarks } from '../src/map/windmarks.ts';
 import { inkOn } from './pens.ts';
 import { changed, NOON, openPhone, quietly } from './phone.ts';
@@ -32,6 +34,14 @@ const withFields = (fields: Partial<Record<FieldId, (x: number, y: number) => nu
   changed(feed, {
     field: (id, ...how) => (fields[id] ? ready({ at: fields[id] }) : feed.field(id, ...how))
   });
+/** A map of its own around a latitude, 200 px wide and high. */
+function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRenderingContext2D } {
+  const [x, y] = xy(lat, 11);
+  const hands = { tap() {}, longPress() {}, pressMark() {}, isStill: () => true };
+  const stage = new Stage({ x, y, k: 1 }, hands, () => {});
+  stage.size = { w: 200, h: 200, below: 0 };
+  return { stage, c: stage.sheet('lines') };
+}
 /** Draws the map without a pane, with some settings of the map changed. */
 async function show(source: Feed, map: Partial<typeof S.map>): Promise<void> {
   connect(source);
@@ -91,11 +101,7 @@ describe('wind', () => {
     connect(inWind([0, -5]));
     Object.assign(S.map, MARKS, { mark: 'barb' });
     const feathers = (lat: number): number => {
-      const [x, y] = xy(lat, 11);
-      const hands = { tap() {}, longPress() {}, pressMark() {}, isStill: () => true };
-      const stage = new Stage({ x, y, k: 1 }, hands, () => {});
-      stage.size = { w: 200, h: 200, below: 0 };
-      const c = stage.sheet('lines');
+      const { stage, c } = sheetOf(lat);
       drawWindMarks(stage, c, mapStyle.light);
       const { points } = inkOn(c.canvas).find(({ kind }) => kind === 'stroke')!;
       return Math.sign(points.at(-1)![0] - points[0]![0]);
@@ -144,6 +150,14 @@ describe('weather', () => {
     expect(await colours(1)).toEqual([false, false, false, true]);
     expect(await colours(2)).toEqual([true, false, true, false]);
     expect(await colours(3)).toEqual([false, true, true, false]);
+  });
+  it('has clouds where the forecast has them', () => {
+    const { stage, c } = sheetOf(47);
+    const [middle] = xy(47, 11);
+    drawClouds(stage, c, ready({ at: x => (x < middle ? 1 : 0) }));
+    const clouds = inkOn(c.canvas).filter(({ kind, color }) => kind === 'fill' && color === drawn.cloud.fill);
+    expect(clouds.length).toBeGreaterThan(2);
+    for (const { points } of clouds) expect(Math.min(...points.map(([x]) => x))).toBeLessThan(stage.size.w / 2);
   });
   it('colours the current hour, and half an hour later a mix with the next one', async () => {
     await show(feed, { layer: 'climb' });
@@ -206,6 +220,18 @@ it('draws low airspace stronger than high airspace, in colours for the ground be
   S.map.layer = 'climb';
   await phone.settle();
   expect([area('ctl', 'light'), area('ctl', 'dark')]).toEqual([drawn.zone.low.fill, undefined]);
+});
+
+it('is shaded outside of the saved areas while there is no signal', () => {
+  const { stage } = sheetOf(47);
+  const shadesWith = (online: boolean): number => {
+    const drawImage = vi.fn();
+    connect(changed(feed, { online }));
+    const c = { save() {}, restore() {}, drawImage } as unknown as CanvasRenderingContext2D;
+    drawShade(stage, c, mapStyle.light);
+    return drawImage.mock.calls.length;
+  };
+  expect([shadesWith(true), shadesWith(false)]).toEqual([0, 1]);
 });
 
 it('gives the launches in limits their marks first', async () => {

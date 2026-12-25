@@ -2,11 +2,11 @@
 /** Measured wind: age, limits, and past days. */
 import { afterEach, expect, it } from 'vitest';
 import { ready } from '@av/feed';
-import { kmh, PILOTS, type Observation } from '@av/pilot';
+import { kmh, PILOTS, type Observation, type Station } from '@av/pilot';
 import { clockNow, nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { isOver, minutesOld } from '../src/live/stations.ts';
+import { ageText, isOver, minutesOld, stationAt } from '../src/live/stations.ts';
 import { changed, NOON, openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -31,6 +31,23 @@ it('has no age for a reading in the future', () => {
   expect(ages.map(age => age && Math.round(age))).toEqual([null, null, 4, 30]);
   expect(minutesOld(reading({ at: now + 3 * MINUTE }))).toBe(0);
   expect(minutesOld(reading({}))).toBeNull();
+});
+it('has its age in minutes, hours or days', () => {
+  const HOUR = 60;
+  const ages = [4, 59, 2 * HOUR, 47 * HOUR, 72 * HOUR, null];
+  expect(ages.map(ageText)).toEqual(['4′', '59′', '2 h', '47 h', '3 d', '?']);
+});
+it('is the wind at the launch only if it is recent', async () => {
+  await phone.walk(['open:elfer']);
+  S.t = nowT();
+  const spot = S.site!;
+  const station: Station = { ...spot, id: 'top', name: 'Elfer', z: spot.alt, kind: 'freeflight' };
+  const windAfter = (minutes: number): number | undefined => {
+    const now = reading({ at: clockNow().ms(nowT()) - minutes * MINUTE, speed: 7 });
+    connect(changed(feed, { stations: () => ready([{ station, now }]) }));
+    return stationAt(spot)?.now.speed;
+  };
+  expect([windAfter(2), windAfter(12), windAfter(20)]).toEqual([7, 7, undefined]);
 });
 it('is red over the limits of the pilot', () => {
   const wind = [25, 32, 41].map(speed => reading({ speed: kmh(speed) }));
@@ -64,6 +81,7 @@ it('shows the readings of a past day, or a dash without any', async () => {
     await phone.settle();
     return root.querySelector('.live-now output')?.textContent;
   };
-  expect(await shownFrom([reading({ at: clockNow().ms(yesterday), speed: kmh(22) })])).toBe('22');
-  expect(await shownFrom([])).toBe('–');
+  const at = (hours: number) => [reading({ at: clockNow().ms(yesterday + hours), speed: kmh(22) })];
+  expect([await shownFrom(at(0)), await shownFrom(at(0.9))]).toEqual(['22', '22']);
+  expect([await shownFrom(at(-5)), await shownFrom([])]).toEqual(['–', '–']);
 });

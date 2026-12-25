@@ -72,9 +72,15 @@ const LETTER = 7;
 
 /** The first ink is dropped beyond this number of points, because the canvas of the wind trails is never cleared. */
 const MAX_POINTS = 40_000;
-/** `ink` is emptied when the canvas is cleared. */
-export function recordingCanvas(canvas: unknown = null): { readonly c: CanvasRenderingContext2D; readonly ink: Ink[] } {
+interface Recorded {
+  readonly c: CanvasRenderingContext2D;
+  /** Emptied when the canvas is cleared. */
+  readonly ink: Ink[];
+  readonly images: ImageData[];
+}
+export function recordingCanvas(canvas: unknown = null): Recorded {
   const ink: Ink[] = [];
+  const images: ImageData[] = [];
   let size = 0;
   const saved: { readonly matrix: Matrix; readonly style: Style }[] = [];
   let matrix = UNCHANGED;
@@ -120,6 +126,7 @@ export function recordingCanvas(canvas: unknown = null): { readonly c: CanvasRen
     fillText: (text: string, x: number, y: number) => add('text', new RecordedPath(`M${x} ${y}`), { text }),
     measureText: (text: string) => ({ width: text.length * LETTER }),
     createImageData: picture,
+    putImageData: (image: ImageData) => images.push(image),
     getImageData: (_x: number, _y: number, w: number, h: number) => picture(w, h),
     createLinearGradient: gradient,
     createRadialGradient: gradient,
@@ -132,5 +139,5 @@ export function recordingCanvas(canvas: unknown = null): { readonly c: CanvasRen
       return true;
     }
   });
-  return { c: c as unknown as CanvasRenderingContext2D, ink };
+  return { c: c as unknown as CanvasRenderingContext2D, ink, images };
 }

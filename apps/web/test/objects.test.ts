@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, ready, type Field, type FieldId } from '@av/feed';
 import { World, type FrameContext, type Vec3 } from '@av/map/relief';
-import type { Pos } from '@av/pilot';
+import { kmh, type Pos } from '@av/pilot';
 import { read, type Hour } from '@av/sky';
 import { noon, slope } from '../../../packages/pilot/test/noon.ts';
 import { connect } from '../src/core/feed.ts';
@@ -79,6 +79,9 @@ describe('rain', () => {
     expect([...tops]).toEqual([lowest]);
   });
 });
+it('has wet ground while it rains', () => {
+  expect([noon({ rain: 3 }), noon()].map(hour => weatherOf(hour).moment.isRaining)).toEqual([true, false]);
+});
 it('has fog as a closed layer from the ground to its top', () => {
   const hour = noon({ sight: 200 });
   const { fog } = read(hour);
@@ -130,6 +133,15 @@ describe('the wind', () => {
     const widest = Math.max(...corners.map(corner => Math.abs(corner[SOUTH] - middle[SOUTH])));
     const head = corners.filter(corner => Math.abs(corner[SOUTH] - middle[SOUTH]) > widest * 0.95);
     expect(head.every(corner => corner[EAST] > middle[EAST])).toBe(true);
+  });
+  it('is judged with its gusts in the view from launch', () => {
+    const verdictFor = (gust: number) => {
+      blows(noon({ speed: 10, gust: kmh(gust) }));
+      const out = emptyObjects();
+      launchWind(out, context, elfer, 13, 0);
+      return out.marks[0]!.verdict;
+    };
+    expect([verdictFor(15), verdictFor(80)]).toEqual(['ok', 'no']);
   });
   it('slants the rain: it lands downwind of the cloud', () => {
     withRain(null);

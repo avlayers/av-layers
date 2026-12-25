@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOADING, ready, valueOf, type Feed } from '@av/feed';
 import type { Hour } from '@av/sky';
-import { QUIET } from '../../../packages/pilot/test/noon.ts';
-import { dayVerdictText } from '../src/core/bar.ts';
+import { noon, QUIET, slope } from '../../../packages/pilot/test/noon.ts';
+import { dayVerdictText, type Bar } from '../src/core/bar.ts';
 import { launchBars } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { regionBars } from '../src/core/region.ts';
@@ -12,7 +12,7 @@ import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { checksChart } from '../src/launch/checks/index.ts';
 import { launchShot } from '../src/share/shot/index.ts';
-import { DRY, openPhone, quietly, withHours } from './phone.ts';
+import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -113,6 +113,27 @@ it('the launches on the map are awaited, not added, while they load', async () =
     await phone.walk(['list:view', 'board']);
     expect([shows('.loading'), shows('.board-none')]).toEqual([!isEmpty, isEmpty]);
   }
+});
+describe('the region in view', () => {
+  /** The bar at noon if a share of the launches has one hour and the others another. */
+  const barWith = (share: number, some: Partial<Hour>, others: Partial<Hour>): Bar => {
+    const weeks = Array.from({ length: 10 }, (_, i) => {
+      const hour = noon(i < share * 10 ? some : others);
+      return { spot: slope({ id: String(i) }), week: { at: () => hour, run: () => null } };
+    });
+    connect(changed(feed, { launchWeeks: () => ready(weeks) }));
+    return valueOf(regionBars(0))![dayHours().indexOf(NOON)]!;
+  };
+  const STORM: Partial<Hour> = { storm: 2, risks: { ...QUIET, storm: 2 } };
+  it('is in limits from two launches in ten', async () => {
+    await phone.walk([]);
+    expect([barWith(0.2, {}, STORM).verdict, barWith(0.1, {}, STORM).verdict]).toEqual(['ok', 'care']);
+    expect(barWith(0, {}, STORM).verdict).toBe('no');
+  });
+  it('has a storm from four launches in ten', async () => {
+    await phone.walk([]);
+    expect([barWith(0.4, STORM, {}).sky, barWith(0.3, STORM, {}).sky]).toEqual([3, 0]);
+  });
 });
 it('a region is unsure if every flyable launch is, also with others out of limits', async () => {
   await phone.walk([]);

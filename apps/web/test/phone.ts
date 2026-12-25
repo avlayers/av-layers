@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
-import { mapReading, type Feed, type Week } from '@av/feed';
+import { mapReading, type Choice, type Feed, type Week } from '@av/feed';
 import { createSheet } from '@av/map';
 import { latLon, xy, type LatLon } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand, type SampleFeed, type SampleOptions } from '@av/sample';
@@ -35,16 +35,16 @@ export const changed = (feed: Feed, doors: Partial<Feed>): Feed =>
   });
 type Known = ReturnType<Week['at']>;
 /** The forecast with other hours, at a place and along a line. `t` counts hours in the clock of the app. */
-export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => Known): Feed {
-  const again = (week: Week, place: LatLon): Week => ({
+export function withHours(feed: SampleFeed, change: (hour: Known, t: number, choice: Choice) => Known): Feed {
+  const again = (week: Week, place: LatLon, choice: Choice): Week => ({
     ...week,
-    at: ms => change(week.at(ms), feed.clock(place).t(ms))
+    at: ms => change(week.at(ms), feed.clock(place).t(ms), choice)
   });
   return changed(feed, {
-    week: (place, ...how) => mapReading(feed.week(place, ...how), week => again(week, place)),
-    along: (...how) =>
-      mapReading(feed.along(...how), ({ at }) => ({
-        at: (place, ms) => change(at(place, ms), feed.clock(latLon(place)).t(ms)) ?? null
+    week: (place, choice, first) => mapReading(feed.week(place, choice, first), week => again(week, place, choice)),
+    along: (points, choice, first) =>
+      mapReading(feed.along(points, choice, first), ({ at }) => ({
+        at: (place, ms) => change(at(place, ms), feed.clock(latLon(place)).t(ms), choice) ?? null
       }))
   });
 }

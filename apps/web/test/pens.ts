@@ -8,8 +8,9 @@ function recorded(canvas: HTMLCanvasElement): ReturnType<typeof recordingCanvas>
   canvases.set(canvas, own);
   return own;
 }
-/** What is drawn on a canvas since it was cleared. */
+/** What is drawn on a canvas since it was cleared, and the pictures that were put on it. */
 export const inkOn = (canvas: HTMLCanvasElement): readonly Ink[] => recorded(canvas).ink;
+export const imagesOn = (canvas: HTMLCanvasElement): readonly ImageData[] => recorded(canvas).images;
 
 /** Constants are numbers, `create…` returns an object, and all other calls return true. */
 function answerOf(name: string): unknown {
