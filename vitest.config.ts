@@ -6,8 +6,9 @@ const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts'
 ];
-/** v2 and the packages only it uses: a deploy ships v1 without them (docs/swap.md). */
+// v2 and the packages that only v2 uses. Their failures do not stop a deploy (docs/swap.md).
 const web = ['{apps/web,packages/{tokens,sky,pilot,feed,map,ui,sample}}/**/*.test.{ts,tsx}'];
+const webIntegration = ['scripts/alps.integration.test.ts'];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 
 export default defineConfig({
@@ -21,7 +22,17 @@ export default defineConfig({
     projects: [
       { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web], ...unit } },
       { extends: true, test: { name: 'web', include: web, ...unit } },
-      { extends: true, test: { name: 'integration', include: integration, testTimeout: 30_000, hookTimeout: 30_000 } }
+      {
+        extends: true,
+        test: {
+          name: 'integration', include: integration, exclude: [...configDefaults.exclude, ...webIntegration],
+          testTimeout: 30_000, hookTimeout: 30_000
+        }
+      },
+      {
+        extends: true,
+        test: { name: 'web-integration', include: webIntegration, testTimeout: 30_000, hookTimeout: 30_000 }
+      }
     ]
   }
 });

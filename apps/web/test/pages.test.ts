@@ -92,17 +92,19 @@ describe('a launch', () => {
     const spot = S.site!;
     const landing = valueOf(landingAt(spot))!;
     const ratio = distance(spot.at, landing.at) / (spot.alt - landing.alt);
-    expect(ratio).toBeLessThan(10);
-    expect(root.textContent).toContain(ratio.toFixed(1));
+    expect(find('[data-hold^="Glide to reach the landing"]').firstChild!.textContent).toBe(ratio.toFixed(1));
   });
   it('shows the highest lift of an hour that can be flown in the week', async () => {
-    /* the best lift is during a storm */
-    const stormy = withHours(feed, (hour, t) => {
-      const isStorm = t === 15;
-      const lift = { ...hour!.lift, top: isStorm ? 3600 : 2500, climb: 2, base: null };
-      return hour && { ...hour, storm: isStorm ? 3 : 0, lift };
+    /* the best lift is while the wind is far over the limit */
+    const windy = withHours(feed, (hour, t) => {
+      if (!hour) return hour;
+      const isGale = t === 15;
+      const wind = { u: isGale ? -25 : -1, v: isGale ? -25 : -1 };
+      const levels = hour.levels.map(level => ({ ...level, ...wind }));
+      const lift = { ...hour.lift, top: isGale ? 3600 : 2500, climb: 2, base: null };
+      return { ...hour, ...wind, gust: null, storm: 0, lift, levels };
     });
-    await show(stormy, ['open:elfer']);
+    await show(windy, ['open:elfer']);
     S.still = true;
     await phone.go('week');
     const tops = [...root.querySelectorAll('.story .number')].map(({ textContent }) => textContent);

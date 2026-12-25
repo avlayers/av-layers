@@ -67,14 +67,15 @@ describe('the storage', () => {
     await phone.settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
   });
-  it('stays empty after it was cleared, until the app is loaded again', async () => {
+  it.each([
+    ['', { databases: async () => [{ name: 'packs' }] }, 'packs'],
+    [', also in a browser that cannot list its databases', {}, 'av-packs']
+  ])('stays empty after it was cleared, until the app is loaded again%s', async (_where, list, database) => {
     const deleted: string[] = [];
     const again = vi.fn();
+    const deleteDatabase = (name: string): void => void deleted.push(name);
     vi.stubGlobal('caches', { keys: async () => ['av-shell'], delete: async (name: string) => deleted.push(name) });
-    vi.stubGlobal('indexedDB', {
-      databases: async () => [{ name: 'packs' }],
-      deleteDatabase: (name: string) => deleted.push(name)
-    });
+    vi.stubGlobal('indexedDB', { ...list, deleteDatabase });
     const unregister = vi.fn(async () => true);
     vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
     vi.spyOn(location, 'replace').mockImplementation(again);
@@ -86,7 +87,6 @@ describe('the storage', () => {
       expect(again).toHaveBeenCalledWith(location.pathname);
     });
     dispatchEvent(new Event('pagehide'));
-    expect([store.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', 'packs'], 1]);
-    vi.unstubAllGlobals();
+    expect([store.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-shell', database], 1]);
   });
 });

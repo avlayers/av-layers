@@ -1,9 +1,9 @@
 /**
- * `pnpm smoke:web`: v1 and v2 from one built site, as a deploy ships them, against the real API over the Alpine test forecast. First v1 answers at
- * `/`, then the two are swapped under a phone that has the app installed.
+ * `pnpm smoke:web`: v1 and v2 in one built site, as deployed, with the real API and the Alpine test forecast. First with v1 in front, then with
+ * v2 in front, then back again.
  */
 import { spawnSync } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { cp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Page } from 'playwright';
@@ -15,11 +15,11 @@ import { joinFronts } from './fronts.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VITE = fileURLToPath(new URL('../apps/web/node_modules/vite/bin/vite.js', import.meta.url));
-/** What stands on the page once each app runs. */
+/** Elements that each app has once it runs. */
 const V1 = '.ck-track, .ct-track';
 const V2 = '[data-shell="ready"] .timebar';
 const PLACE = 'lat=47.1200&lon=11.3300&z=10.6';
-const LOADS_MS = 30_000;
+const TIMEOUT_MS = 30_000;
 const PHONE = {
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -27,66 +27,66 @@ const PHONE = {
   locale: 'en-GB',
   timezoneId: 'Europe/Vienna'
 };
-function must(ok: unknown, what: string): void {
-  if (!ok) throw new Error(what);
+function check(isOk: unknown, what: string): void {
+  if (!isOk) throw new Error(what);
   console.log(`WEB ok ${what}`);
 }
 
-/* ---- the site, with either app in front ---- */
+/* ---- the site ---- */
 const data = await prepareAlpsData();
 const stack = await startFixtureStack(data, undefined, true);
 const { apiUrl, baseUrl } = stack;
 const site = stack.outDir!;
 const web = join(data.root, 'web-dist');
-async function buildWeb(): Promise<void> {
-  const { status } = spawnSync(
-    process.execPath,
-    [VITE, 'build', '--outDir', web, '--emptyOutDir', '--logLevel', 'warn'],
-    {
-      cwd: join(ROOT, 'apps/web'),
-      stdio: 'inherit',
-      env: { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE }
-    }
-  );
-  if (status) throw new Error('v2 did not build');
+/** v1 as built. */
+const plain = join(data.root, 'v1-dist');
+function buildWeb(): void {
+  const args = [VITE, 'build', '--outDir', web, '--emptyOutDir', '--logLevel', 'warn'];
+  const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
+  const { status } = spawnSync(process.execPath, args, { cwd: join(ROOT, 'apps/web'), stdio: 'inherit', env });
+  if (status) throw new Error('The build of v2 failed');
 }
-const putInFront = (front: 'v1' | 'v2', build: () => Promise<void>): Promise<boolean> =>
-  joinFronts({
+/** Joins the two builds again, as a deploy does. */
+async function deploy(front: 'v1' | 'v2'): Promise<void> {
+  await rm(site, { recursive: true, force: true });
+  await cp(plain, site, { recursive: true });
+  const isJoined = await joinFronts({
     front,
     site,
     web,
-    buildWeb: build,
+    buildWeb: async () => {},
     buildWorker(files) {
       process.env['AV_API_BASE'] = apiUrl;
       const root = join(ROOT, 'apps/preview');
       return buildWorker({ root, mode: 'production', envPrefix: ['VITE_', 'AV_API_BASE'] }, site, files);
     }
   });
+  if (!isJoined) throw new Error('The site has no v2');
+}
 
-/* ---- a phone in the Alps ---- */
-/** Hosts that are not ours answer from the files of the fixture. */
+/* ---- phones ---- */
+/** Hosts of tiles and airspace. The files of the fixture replace them. */
 const LAND = [
   'https://tiles.openfreemap.org/**',
   'https://tiles.mapterhorn.com/**',
   `**/airspace/${AIRSPACE_RELEASE}/**`
 ];
-/** What the browser itself says about a file that is not there, or about a phone without a signal. */
+/** Errors that the browser logs for a missing file and without a signal. */
 const EXPECTED = /404|ERR_INTERNET_DISCONNECTED|ERR_FAILED/;
 interface Tab {
   readonly page: Page;
-  /** Every complaint of the page. */
-  readonly wrong: readonly string[];
+  readonly errors: readonly string[];
 }
-async function openTab(context: BrowserContext, path: string, stands: string): Promise<Tab> {
+async function openTab(context: BrowserContext, path: string, ready: string): Promise<Tab> {
   const page = await context.newPage();
-  const wrong: string[] = [];
-  page.on('pageerror', error => wrong.push(String(error).slice(0, 300)));
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error).slice(0, 300)));
   page.on('console', message => {
-    if (message.type() === 'error' && !EXPECTED.test(message.text())) wrong.push(message.text().slice(0, 300));
+    if (message.type() === 'error' && !EXPECTED.test(message.text())) errors.push(message.text().slice(0, 300));
   });
   await page.goto(`${baseUrl}${path}`);
-  await page.locator(stands).first().waitFor();
-  return { page, wrong };
+  await page.locator(ready).first().waitFor();
+  return { page, errors };
 }
 async function newPhone(): Promise<BrowserContext> {
   const context = await browser.newContext(PHONE);
@@ -99,96 +99,136 @@ async function newPhone(): Promise<BrowserContext> {
     });
   return context;
 }
-
-/* ---- what has to work ---- */
-async function checkInstall(context: BrowserContext, page: Page): Promise<void> {
-  const tools = await context.newCDPSession(page);
-  const { manifest } = await tools.send('Page.getAppManifest');
-  const { installabilityErrors } = await tools.send('Page.getInstallabilityErrors');
-  /* a test's window counts as a private one */
-  const against = installabilityErrors.map(({ errorId }) => errorId).filter(id => id !== 'in-incognito');
-  const isOwn = manifest.startUrl === `${baseUrl}/v2/`;
-  must(isOwn && !against.length, `v2 can be installed as an app of its own ${against.join()}`);
-}
-/** Opens a launch in v2 and answers the link in the address bar. */
-async function openLaunch(page: Page): Promise<string> {
-  await page.locator('.mark-pin[data-mark^="pin:"][data-form="full"]').first().click();
-  await page.locator('.pane-page[data-pane-page="launch"] svg').first().waitFor();
-  await page.waitForFunction(() => /[?&]site=/.test(location.search));
-  return new URL(page.url()).search;
-}
-/** v2 beside v1. Answers a tab with v1 in it. */
-async function checkSideBySide(context: BrowserContext): Promise<Page> {
-  const { page, wrong } = await openTab(context, `/v2/?${PLACE}`, V2);
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.mark-pin[data-mark^="pin:"]').length > 2 &&
-      !document.querySelector('.signal[data-late], .loading'),
-    undefined,
-    { timeout: LOADS_MS }
-  );
-  must((await page.locator('.mark-pin svg.mark').count()) > 2, 'v2 judges the launches beside v1');
-  must((await page.locator('.map canvas').count()) > 0, 'v2 draws the land');
-  await checkInstall(context, page);
-  const link = await openLaunch(page);
-  must(/&t=\d{4}-/.test(link), 'v2 writes the open launch and its hour into the address');
-  const old = await openTab(context, `/${link}`, V1);
-  await old.page.locator('#point-summary').waitFor();
-  const siteIn = (search: string): string | null => new URLSearchParams(search).get('site');
-  must(siteIn(new URL(old.page.url()).search) === siteIn(link), 'the same link opens the same launch in v1');
-  const complaints = [...wrong, ...old.wrong];
-  must(!complaints.length, `neither page complains ${complaints.join(' | ')}`);
-  await page.close();
-  return old.page;
-}
-/** v1 lets a new worker take over within three seconds of a reload; a slow machine needs more than one. Answers how many it took. */
-async function reloadUntil(page: Page, stands: string, max = 4): Promise<number> {
-  for (let reload = 1; reload <= max; reload++) {
-    await page.reload();
-    const isThere = await page
-      .locator(stands)
-      .waitFor({ timeout: 10_000 })
-      .then(
-        () => true,
-        () => false
-      );
-    if (isThere) return reload;
-  }
-  throw new Error(`${stands} did not come within ${max} reloads`);
-}
-/** A phone that has v1 with its worker takes the swap as one more update. */
-async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.register('/sw.js');
-    await navigator.serviceWorker.ready;
-  });
-  await page.goto(`${baseUrl}/?${PLACE}`);
-  must(await page.evaluate(() => navigator.serviceWorker.controller !== null), 'v1 runs under its worker');
-  await putInFront('v2', async () => {});
+/** The new worker of the page after a deploy waits until the app is hidden. */
+async function updateWorker(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration())!.update();
   });
   await page.waitForFunction(
     async () => (await navigator.serviceWorker.getRegistration())!.waiting !== null,
     undefined,
-    { timeout: LOADS_MS }
+    { timeout: TIMEOUT_MS }
   );
-  const reloads = await reloadUntil(page, V2);
-  must(true, `a tab with v1 in it becomes v2 after the swap, at reload ${reloads}`);
-  await (await openTab(context, `/v1/?${PLACE}`, V1)).page.close();
-  must(true, 'v1 answers beside v2');
+}
+/** Hides the page and shows it again. In between the new worker replaces the old one; then the app reloads. */
+async function leaveAndReturn(page: Page): Promise<void> {
+  const setHidden = (isHidden: boolean): Promise<void> =>
+    page.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, isHidden);
+  await setHidden(true);
+  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())!.waiting === null);
+  await setHidden(false);
+}
+async function checkOffline(context: BrowserContext, page: Page): Promise<void> {
   await context.setOffline(true);
   await page.reload();
   await page.locator(V2).waitFor();
-  must(true, 'v2 opens without a signal');
+  await context.setOffline(false);
+}
+
+/* ---- checks ---- */
+async function checkInstall(context: BrowserContext, page: Page): Promise<void> {
+  const tools = await context.newCDPSession(page);
+  const { manifest } = await tools.send('Page.getAppManifest');
+  const { installabilityErrors } = await tools.send('Page.getInstallabilityErrors');
+  /* the window of a test counts as a private one */
+  const errors = installabilityErrors.map(({ errorId }) => errorId).filter(id => id !== 'in-incognito');
+  const isOwn = manifest.startUrl === `${baseUrl}/v2/`;
+  check(isOwn && !errors.length, `v2 can be installed as a separate app ${errors.join()}`);
+}
+/** Opens a launch in v2. Returns the link in the address bar. */
+async function openLaunch(page: Page): Promise<string> {
+  await page.locator('.mark-pin[data-mark^="pin:"][data-form="full"]').first().click();
+  await page.locator('.pane-page[data-pane-page="launch"] svg').first().waitFor();
+  await page.waitForFunction(() => /[?&]site=/.test(location.search));
+  return new URL(page.url()).search;
+}
+/** v1 in front and v2 at `/v2/`. Returns a tab with v1. */
+async function checkSideBySide(context: BrowserContext): Promise<Page> {
+  const html = await readFile(join(site, 'v2/index.html'), 'utf8');
+  check((html.match(/rel="modulepreload"/g) ?? []).length > 2, 'v2 preloads the modules of its first look');
+  const { page, errors } = await openTab(context, `/v2/?${PLACE}`, V2);
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('.mark-pin[data-mark^="pin:"]').length > 2 &&
+      !document.querySelector('.signal[data-late], .loading'),
+    undefined,
+    { timeout: TIMEOUT_MS }
+  );
+  check((await page.locator('.mark-pin svg.mark').count()) > 2, 'v2 has verdicts for the launches');
+  await page.locator('canvas.maplibregl-canvas').waitFor();
+  check(true, 'v2 draws the land');
+  await checkInstall(context, page);
+  const link = await openLaunch(page);
+  check(/&t=\d{4}-/.test(link), 'v2 writes the open launch and the hour into the address');
+  const old = await openTab(context, `/${link}`, V1);
+  await old.page.locator('#point-summary').waitFor();
+  const siteIn = (search: string): string | null => new URLSearchParams(search).get('site');
+  check(siteIn(new URL(old.page.url()).search) === siteIn(link), 'the same link opens the same launch in v1');
+  const all = [...errors, ...old.errors];
+  check(!all.length, `no errors in either console ${all.join(' | ')}`);
+  await page.close();
+  return old.page;
+}
+/** Reloads until the element appears. v1 activates a new worker within three seconds of a reload, which a slow machine can miss once. */
+async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> {
+  for (let reload = 1; reload <= max; reload++) {
+    await page.reload();
+    const isReady = await page
+      .locator(ready)
+      .waitFor({ timeout: 10_000 })
+      .then(
+        () => true,
+        () => false
+      );
+    if (isReady) return reload;
+  }
+  throw new Error(`No ${ready} after ${max} reloads`);
+}
+/** A phone with v1 and its worker gets v2 as an update. */
+async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+  });
+  await page.goto(`${baseUrl}/?${PLACE}`);
+  check(await page.evaluate(() => navigator.serviceWorker.controller !== null), 'v1 has its worker');
+  await deploy('v2');
+  await updateWorker(page);
+  check(true, `an open v1 becomes v2 after reload ${await reloadUntil(page, V2)}`);
+  await (await openTab(context, `/v1/?${PLACE}`, V1)).page.close();
+  check(true, 'v1 opens at /v1/');
+  await checkOffline(context, page);
+  check(true, 'v2 opens without a signal');
+}
+/** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
+async function checkWayBack(context: BrowserContext): Promise<void> {
+  /* v1 sets this on phones that store forecasts */
+  await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
+  const { page } = await openTab(context, `/?${PLACE}`, V2);
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, undefined, {
+    timeout: TIMEOUT_MS
+  });
+  await checkOffline(context, page);
+  check(true, 'v2 installs its worker');
+  await deploy('v1');
+  await updateWorker(page);
+  await leaveAndReturn(page);
+  await page.locator(V1).first().waitFor({ timeout: TIMEOUT_MS });
+  check(true, 'an open v2 becomes v1 after the way back');
 }
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
 try {
-  await putInFront('v1', buildWeb);
+  buildWeb();
+  await cp(site, plain, { recursive: true });
+  await deploy('v1');
   const context = await newPhone();
   await checkSwap(context, await checkSideBySide(context));
   await context.close();
+  await checkWayBack(await newPhone());
 } finally {
   await browser.close();
   await stack.close();
