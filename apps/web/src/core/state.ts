@@ -1,5 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import type { FieldId, WindHeight } from '@av/feed';
+import { LOWEST_WIND, type FieldId, type WindHeight } from '@av/feed';
 import {
   latLon,
   METRIC,
@@ -84,7 +84,8 @@ interface GlideState {
   startHeight: number;
   goalHeight: number;
   still: boolean;
-  back: Pane | null;
+  /** The wing of a link; null for the one of the pilot. */
+  wing: Wing | null;
 }
 
 /** The open route. Distances and times are calculated from it (route/flight.ts). */
@@ -94,6 +95,8 @@ interface RouteState {
   /** Mean speed, m/s: airspeed, or ground speed if `overGround`. */
   speed: number;
   overGround: boolean;
+  /** The speed of the pilot, while the route of a link is open. */
+  own: Pick<RouteState, 'speed' | 'overGround'> | null;
   /** Index of the selected turnpoint. */
   selected: number | null;
   /** Speeds of the slowest, middle and fastest wing of a group, m/s. */
@@ -144,7 +147,9 @@ export interface State {
 
   site: Spot | null;
   requested: RequestedPlace | null;
+  /** The open pane, and the ones it was opened from. */
   pane: Pane | null;
+  paneHistory: readonly Pane[];
   page: LaunchPage | RoutePage | null;
   tall: boolean;
   week: boolean;
@@ -206,6 +211,14 @@ export interface State {
   map: MapState;
 }
 
+export const NEW_GLIDE: GlideState = {
+  from: { kind: 'site' },
+  goal: null,
+  startHeight: 10,
+  goalHeight: 50,
+  still: false,
+  wing: null
+};
 const initial = (): State => ({
   t: 12,
   scrub: false,
@@ -213,6 +226,7 @@ const initial = (): State => ({
   site: null,
   requested: null,
   pane: null,
+  paneHistory: [],
   page: null,
   tall: false,
   week: false,
@@ -236,12 +250,13 @@ const initial = (): State => ({
   isPeeking: false,
   above: false,
   frame: null,
-  glide: { from: { kind: 'site' }, goal: null, startHeight: 10, goalHeight: 50, still: false, back: null },
+  glide: { ...NEW_GLIDE },
   route: {
     points: [],
     name: '',
     speed: 24 / 3.6,
     overGround: false,
+    own: null,
     selected: null,
     group: [5, 22 / 3.6, 7.5],
     drawing: false,
@@ -268,7 +283,7 @@ const initial = (): State => ({
     hidesLayer: false,
     opacity: 1,
     wind: false,
-    height: { kind: 'launch' },
+    height: LOWEST_WIND,
     flow: true,
     marks: false,
     mark: 'barb',
@@ -303,6 +318,9 @@ export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'laun
 /** The open page of the launch, null while its first one or another pane is open. */
 export const launchPage = ({ pane, page }: State): LaunchPage | null =>
   (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
+
+/** The wing of the open glide. */
+export const glideWing = ({ glide, wing }: State): Wing => glide.wing ?? wing;
 
 /** The open place, or else the centre of the map. */
 export const middle = (): LatLon => S.site ?? latLon([S.map.x, S.map.y]);

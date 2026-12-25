@@ -2,11 +2,11 @@
 /** Places from a link, a search or the storage, before and after the feed has loaded. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
-import { bareSpot, xy, type Spot } from '@av/pilot';
+import { bareSpot, encodePoints, kmh, WINGS, xy, type Spot } from '@av/pilot';
 import { nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
-import { S } from '../src/core/state.ts';
+import { glideWing, S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
 import { changed, openPhone, quietly } from './phone.ts';
 
@@ -75,6 +75,41 @@ describe('a place from a link', () => {
     expect([S.full, S.pane, S.site?.id]).toEqual(['guide', 'launch', 'elfer']);
   });
 });
+describe('the settings of a link', () => {
+  /** A hang glider in still air, and a route with a ground speed of 60 km/h. */
+  const GLIDE = '?glide=47.09860,11.32430&glideMode=still&glidePolar=13,48,20,0.4,90';
+  const ROUTE = `?route=${encodePoints([elfer.at, twin.at, xy(47.15, 11.4)])}&routeSpeed=60&routeMode=ground`;
+  const open = async (link: string): Promise<void> => {
+    await phone.walk([]);
+    follow(readLink(link));
+    await phone.settle();
+  };
+  const glideOf = ({ glide }: typeof S) => ({ ...glideWing(S), still: glide.still, goalHeight: glide.goalHeight });
+  it('are used by its glide only', async () => {
+    await phone.walk(['open:elfer', 'glide']);
+    const own = glideOf(S);
+    await open(GLIDE);
+    expect(glideOf(S)).toEqual({ ratio: 13, speed: expect.closeTo(kmh(48)), sink: 0.4, still: true, goalHeight: 90 });
+    await phone.go('wing:school');
+    expect([glideWing(S).ratio, S.wing.ratio]).toEqual([WINGS.school.ratio, own.ratio]);
+    await phone.go('leave', 'open:elfer', 'glide');
+    expect(glideOf(S)).toEqual(own);
+    await phone.go('wing:hang');
+    expect(S.wing).toEqual(WINGS.hang);
+  });
+  it('are used by its route only', async () => {
+    const speedNow = () => [S.route.speed, S.route.overGround];
+    await phone.walk([]);
+    const own = speedNow();
+    await open(ROUTE);
+    expect(speedNow()).toEqual([expect.closeTo(kmh(60)), true]);
+    await phone.go('close', 'route');
+    expect(speedNow()).toEqual([expect.closeTo(kmh(60)), true]);
+    await phone.go('route-load:stubai');
+    expect(speedNow()).toEqual(own);
+  });
+});
+
 describe('a saved place', () => {
   const kept = (own: Pick<Spot, 'lat' | 'lon' | 'kind'>): Spot =>
     bareSpot({ id: `${own.lat},${own.lon}`, name: 'Mine', area: '', ...own });

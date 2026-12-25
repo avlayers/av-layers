@@ -1,20 +1,20 @@
 // @vitest-environment happy-dom
 /** Glides, routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapReading, valueOf } from '@av/feed';
-import { distance, kmh, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
+import { mapReading, valueOf, type Feed } from '@av/feed';
+import { distance, isDark, kmh, latLon, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import type { Bar } from '../src/core/bar.ts';
 import { dayBars } from '../src/core/bars.ts';
-import { clockNow } from '../src/core/clock.ts';
+import { clockNow, msOf } from '../src/core/clock.ts';
 import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { HOURS } from '../src/core/time.ts';
+import { dayOf, hourOf, HOURS } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
-import { routeNow } from '../src/route/flight.ts';
+import { flight, routeNow } from '../src/route/flight.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
 import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
@@ -24,17 +24,19 @@ const { feed, root } = phone;
 afterEach(() => connect(feed));
 
 const LIFT = { top: 3600, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
-/** The same dry and calm hour all week, with the changes of a test. Elfer faces north-east. */
-function weather({ from = 45, speed = 3, ...change }: Partial<Hour> & { from?: number; speed?: number }): void {
+type Weather = Partial<Hour> & { from?: number; speed?: number };
+/** A dry and calm hour, with the changes of a test. Elfer faces north-east. */
+function calm(hour: Hour, { from = 45, speed = 3, ...change }: Weather = {}): Hour {
   const wind = blow(from, speed);
-  const calm = { ...DRY, ...wind, gust: kmh(12), lift: LIFT };
-  const dry = ({ levels }: Hour) => levels.map(level => ({ ...level, ...wind, dew: (level.temp ?? 0) - 15 }));
-  connect(withHours(feed, hour => hour && { ...hour, ...calm, levels: dry(hour), ...change }));
+  const levels = hour.levels.map(level => ({ ...level, ...wind, dew: (level.temp ?? 0) - 15 }));
+  return { ...hour, ...DRY, ...wind, gust: kmh(12), lift: LIFT, levels, ...change };
 }
+/** The same hour all week. */
+const weather = (change: Weather): void => connect(withHours(feed, hour => hour && calm(hour, change)));
 const STORM = { storm: 3, rain: 8 } as const;
 
-const bars = (): readonly Bar[] => valueOf(dayBars('main', 0))!;
-const barNow = (): Bar => bars()[HOURS.indexOf(S.t)]!;
+const bars = (): readonly Bar[] => valueOf(dayBars('main', dayOf(S.t)))!;
+const barNow = (): Bar => bars()[HOURS.indexOf(hourOf(S.t))]!;
 const isGreen = ({ verdict }: Bar): boolean => verdict === 'ok';
 /** The verdict in the head of the pane, in words. */
 const said = (): string => root.querySelector('.head [aria-label]')!.getAttribute('aria-label')!;
@@ -83,7 +85,7 @@ describe('a glide', () => {
     const [x, y] = valueOf(feed.landing(S.site!))!.at;
     const goal: Pos = [x + 4, y + 4];
     const isGoal = (place: LatLon): boolean => distance(xy(place.lat, place.lon), goal) < 100;
-    const calm = currentFeed();
+    const dry = currentFeed();
     const windy = (hour: Hour): Hour => ({
       ...hour,
       levels: hour.levels.map(level => ({ ...level, ...blow(45, 60) }))
@@ -92,9 +94,9 @@ describe('a glide', () => {
     await phone.settle();
     const before = said();
     connect(
-      changed(calm, {
+      changed(dry, {
         week: (place, ...how) =>
-          mapReading(calm.week(place, ...how), week => ({
+          mapReading(dry.week(place, ...how), week => ({
             ...week,
             at: ms => (isGoal(place) ? windy(week.at(ms)!) : week.at(ms))
           }))
@@ -197,6 +199,41 @@ describe('a route', () => {
     weather({ gust: kmh(60) });
     for (const aside of [0, 3]) expect((await fly(aside)).reason).toBe('gust-far');
     expect(bars().some(isGreen)).toBe(false);
+  });
+  it('has the weather and the light of the minute it is flown', async () => {
+    /* rain from 13:00 to 14:00, the value of 14:00 */
+    const rainAt = (t: number): number => (t % 24 > 13 && t % 24 <= 14 ? 3 : 0);
+    connect(withHours(feed, (hour, t) => hour && calm(hour, { rain: rainAt(t) })));
+    const { stretches } = await fly();
+    expect(stretches.map(({ reason }) => reason === 'rain')).toEqual(stretches.map(({ t }) => rainAt(t) > 0));
+    const starts = [12.25, 13, 13.5, 14.25].map(start => flight(S.route.points, start)!.reason);
+    expect(starts).toEqual([null, 'rain', 'rain', null]);
+    /* it takes an hour, and ends after the twilight */
+    const late = flight(S.route.points, 20, kmh(6))!.stretches;
+    const isLate = late.map(({ reason }) => reason === 'dark');
+    expect(isLate).toEqual(late.map(({ middle, t }) => isDark(latLon(middle), msOf(t))));
+    expect(new Set(isLate).size).toBe(2);
+  });
+  it('has the weather between its profiles again when its day is opened again', async () => {
+    /* like the forecast, this one has it only for the open day */
+    const along: Feed['along'] = (points, choice, first) =>
+      mapReading(feed.along(points, choice, first), ({ at }) => ({
+        at(place, ms) {
+          const hour = at(place, ms);
+          const isLoaded = Math.abs(ms - first) < 12 * 3_600_000;
+          return hour && calm(hour, isLoaded ? { rain: 6 } : { rough: true });
+        }
+      }));
+    weather({});
+    connect(changed(currentFeed(), { along }));
+    const callOn = async (day: number): Promise<string> => {
+      S.t = day * 24 + NOON;
+      await phone.settle();
+      const { verdict, soft, reason } = routeNow()!;
+      return [verdict, soft, reason, barNow().verdict].join();
+    };
+    await fly();
+    expect([await callOn(2), await callOn(1), await callOn(2)]).toEqual(Array(3).fill('no,false,rain,no'));
   });
 });
 

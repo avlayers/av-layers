@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { openPane } from '../core/navigation.ts';
+import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
 import { MAIN, MAIN_COLOURS, type Colour } from '../map/layers.ts';
@@ -35,11 +35,8 @@ function toggleMarks(mark: 'barb' | 'arrow'): void {
 }
 define({
   layers() {
-    S.pane = S.pane === 'layers' ? null : 'layers';
-    S.page = null;
-    S.week = false;
-    S.tall = false;
-    S.models = false;
+    if (S.pane === 'layers') closePane();
+    else openPane('layers', { over: true });
   },
   layer: id => show(named(MAIN, id)),
   'next-layer'(by) {

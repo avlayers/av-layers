@@ -40,9 +40,8 @@ const MIN_SHARE = -3;
 const SAME_DIRECTION = 0.8;
 /** The lowest wind of a model is this far above its ground, m. */
 const ANEMOMETER = 10;
-/** Halvings of the step between two heights in the search for that wind, and the accuracy that the height of the ground needs, m. */
+/** Halvings of the step between two heights in the search for that wind. */
 const HALVINGS = 6;
-const EXACT = 100;
 
 type Wind = readonly [east: number, north: number];
 /**
@@ -65,26 +64,27 @@ export function windAtSlope(
   return isSameDirection ? { wind: ten, rough: false } : { wind, rough: true };
 }
 
-/** Two heights above the ground of the tiles, m: no wind at the lower one, and wind from the upper one on. */
-type WindStart = readonly [none: number, first: number];
-/**
- * Where the winds begin at a place. The tiles have none below the ground of the model, which can be above the real one. Tiles for a wide
- * view have only the winds at the served heights, so the two heights stay far apart.
- */
-function windStarts(source: WindDataSource) {
-  const halvings = source.overviewStride === null ? HALVINGS : 0;
-  const isServed = (lat: number, lon: number, height: number): boolean =>
-    source.sample(lat, lon, height).status === 'valid';
-  return (lat: number, lon: number): WindStart | null => {
-    const first = WIND_HEIGHTS.findIndex(height => isServed(lat, lon, height));
-    if (first < 0) return null;
-    let [none, above]: WindStart = [WIND_HEIGHTS[first - 1] ?? 0, WIND_HEIGHTS[first]!];
-    for (let i = 0; i < halvings && first > 0; i++) {
-      const half = (none + above) / 2;
-      if (isServed(lat, lon, half)) above = half;
+/** The ground of the model where it is above the ground of the tiles, m; 0 elsewhere. */
+interface Rise {
+  readonly metres: number;
+  /** False if this is only the greatest possible height. */
+  readonly isExact: boolean;
+}
+const NO_RISE: Rise = { metres: 0, isExact: true };
+/** Finds the ground of the model by its winds, which begin above it. Tiles for a wide view have only the winds at the served heights. */
+function riseReader(source: WindDataSource) {
+  const isWide = source.overviewStride !== null;
+  return (lat: number, lon: number): Rise => {
+    const hasWind = (height: number): boolean => source.sample(lat, lon, height).status === 'valid';
+    const first = WIND_HEIGHTS.findIndex(hasWind);
+    if (first < 0 || (isWide && first === 0)) return NO_RISE;
+    let [none, lowest] = [WIND_HEIGHTS[first - 1] ?? 0, WIND_HEIGHTS[first]!] as [number, number];
+    for (let i = 0; i < HALVINGS && !isWide; i++) {
+      const half = (none + lowest) / 2;
+      if (hasWind(half)) lowest = half;
       else none = half;
     }
-    return [none, above];
+    return { metres: Math.max(0, lowest - ANEMOMETER), isExact: !isWide };
   };
 }
 
@@ -92,7 +92,7 @@ function windStarts(source: WindDataSource) {
 export interface Readers {
   /** Of the tiles, finer than the one of the model. */
   readonly ground: Reader;
-  readonly windStart: (lat: number, lon: number) => WindStart | null;
+  readonly rise: (lat: number, lon: number) => Rise;
   /** Tops of the low and the middle clouds over a ground, m above the sea. */
   readonly bands: (ground: number) => Hour['bands'];
   readonly wind10m: WindReader;
@@ -129,15 +129,15 @@ export function hourAt(
     const blows = wind(lat, lon);
     return blows ? [{ z: land + height, temp: null, dew: null, u: blows[0], v: blows[1], up: null }] : [];
   });
-  const [none, first] = read.windStart(lat, lon) ?? [0, 0];
-  const isBuried = first > WIND_HEIGHTS[0];
+  const { metres: rise, isExact } = read.rise(lat, lon);
+  const isBuried = rise > 0;
   /* a launch below the lowest wind gets a level of its own, except below the ground of the model, which has only its 10 m wind there */
   const launchHeight = (alt ?? Infinity) + RULES.overLaunch;
   const [low, next] = levels;
   const isBetween = !flat && !isBuried && low !== undefined && launchHeight < low.z;
   const slopeWind = isBetween && next ? windAtSlope(launchHeight, low, next, ten) : null;
   const tileGround = slopeWind ? Math.min(land, launchHeight - LAUNCH_ABOVE_GROUND) : land;
-  const ground = isBuried ? land + first - ANEMOMETER : tileGround;
+  const ground = isBuried ? land + rise : tileGround;
   if (slopeWind) levels.unshift({ ...low!, z: launchHeight, u: slopeWind.wind[0], v: slopeWind.wind[1] });
   const top = read.top(lat, lon);
   const lcl = read.base(lat, lon);
@@ -153,7 +153,7 @@ export function hourAt(
   return {
     at,
     hour,
-    rough: isBuried ? first - none > EXACT : slopeWind !== null && slopeWind.rough,
+    rough: isBuried ? !isExact : slopeWind !== null && slopeWind.rough,
     ground,
     pressure: null,
     temp: null,
@@ -213,7 +213,7 @@ async function loadReaders(
     key: mapView.view.key,
     read: {
       ground: (lat, lon) => winds.groundAt(lat, lon),
-      windStart: windStarts(winds),
+      rise: riseReader(winds),
       bands: ground => bandsFrom(build, ground),
       wind10m: windReader(winds, 'surface'),
       winds: WIND_HEIGHTS.map(height => [height, windReader(winds, height)] as const),

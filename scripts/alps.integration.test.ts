@@ -1,7 +1,7 @@
 /** The feed of v2 with the real API and a build of the batch job: the same values as in the charts of v1, and the same on the map as in a week. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assessHour, type PointFrame } from '@av/client';
-import type { FieldId, Reading } from '@av/feed';
+import { LOWEST_WIND, type FieldId, type Reading } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
 import { call, facts, latLon, limitsOver, PILOTS, xy, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -142,18 +142,14 @@ describe('the map', () => {
     const spot = (await alps.launches())[0]!;
     const wind = async (height: Parameters<LiveFeed['wind']>[0]) =>
       (await known(() => feed.wind(height, noon(), VIEW, CHOICE))).at(...spot.at)!;
-    for (const height of [
-      { kind: 'launch' },
-      { kind: 'sea', metres: 3000 },
-      { kind: 'ground', metres: 500 }
-    ] as const) {
+    for (const height of [LOWEST_WIND, { kind: 'sea', metres: 3000 }, { kind: 'ground', metres: 500 }] as const) {
       const [u, v] = await wind(height);
       expect(Math.hypot(u, v), height.kind).toBeLessThan(30);
     }
   });
   it('has ridge lift at slopes, in proportion to the wind', async () => {
     const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE));
-    const wind = await known(() => feed.wind({ kind: 'launch' }, noon(), VIEW, CHOICE));
+    const wind = await known(() => feed.wind(LOWEST_WIND, noon(), VIEW, CHOICE));
     const places = Array.from({ length: 900 }, (_, i) => [VIEW[0] + (i % 30) * 20, VIEW[1] + Math.floor(i / 30) * 20]);
     const climbs = places.map(([x, y]) => field.at(x!, y!));
     expect(climbs.filter(climb => climb !== null).length).toBeGreaterThan(500);

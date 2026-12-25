@@ -16,12 +16,16 @@ export function zoneCheck(zone: Pick<AirZone, 'kind'> | null | undefined): Judge
   return isClosed(zone) ? no('airspace') : care('airspace');
 }
 
-/** The air over a place in one hour. */
+/** The air over a place in one hour, and the daylight. */
 export interface AirAt {
   readonly air: Air;
   readonly dark: boolean;
 }
-export const airOver = (hour: Hour, place: LatLon): AirAt => ({ air: read(hour), dark: isDark(place, hour.at) });
+/** `ms` is the moment, if it is not the one of the hour. */
+export const airOver = (hour: Hour, place: LatLon, ms = hour.at): AirAt => ({
+  air: read(hour),
+  dark: isDark(place, ms)
+});
 
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const OVER = { wind: kmh(8), gust: kmh(4) };

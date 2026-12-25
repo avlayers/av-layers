@@ -10,6 +10,8 @@ const integration = [
 const web = ['{apps/web,packages/{tokens,sky,pilot,feed,map,ui,sample}}/**/*.test.{ts,tsx}', 'scripts/skies.test.ts'];
 const webIntegration = ['scripts/alps*.integration.test.ts'];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
+// Tests of v2 run the whole app, which takes longer beside other work.
+const slow = { testTimeout: 30_000, hookTimeout: 30_000 };
 
 export default defineConfig({
   resolve: { alias: [{ find: /^~tests\//, replacement: fileURLToPath(new URL('./tests/', import.meta.url)) }] },
@@ -21,18 +23,12 @@ export default defineConfig({
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
       { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web], ...unit } },
-      { extends: true, test: { name: 'web', include: web, ...unit } },
+      { extends: true, test: { name: 'web', include: web, ...slow } },
       {
         extends: true,
-        test: {
-          name: 'integration', include: integration, exclude: [...configDefaults.exclude, ...webIntegration],
-          testTimeout: 30_000, hookTimeout: 30_000
-        }
+        test: { name: 'integration', include: integration, exclude: [...configDefaults.exclude, ...webIntegration], ...slow }
       },
-      {
-        extends: true,
-        test: { name: 'web-integration', include: webIntegration, testTimeout: 30_000, hookTimeout: 30_000 }
-      }
+      { extends: true, test: { name: 'web-integration', include: webIntegration, ...slow } }
     ]
   }
 });

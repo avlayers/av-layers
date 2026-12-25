@@ -3,7 +3,7 @@ import { isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot
 import { minBy } from '@av/sky/math';
 import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { NEW_GLIDE, S } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './model.ts';
 import { glideStart } from './start.ts';
@@ -32,14 +32,15 @@ function open(): void {
   const isLaunch = pane === 'launch' && site !== null;
   const spot = isLaunch ? site : launchInMiddle();
   if (spot) S.site = spot;
+  /* the settings of a link end with its glide */
+  const last = S.glide.wing ? NEW_GLIDE : S.glide;
   S.glide = {
-    ...S.glide,
+    ...last,
     from: spot ? { kind: 'site' } : { kind: 'spot', at: [map.x, map.y] },
     goal: null,
-    startHeight: heightAt(spot),
-    back: isLaunch || pane === 'route' ? pane : null
+    startHeight: heightAt(spot)
   };
-  openPane('glide');
+  openPane('glide', { over: isLaunch || pane === 'route' });
   S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
 }
 
@@ -60,15 +61,6 @@ function edgeOf(map: GlideMap | null): readonly Pos[] | null {
 const NORTH = 40;
 define({
   glide: open,
-  'glide-back'() {
-    const { back } = S.glide;
-    if (!back) {
-      act('close');
-      return;
-    }
-    S.pane = back;
-    S.frame = null;
-  },
   'glide-wind'() {
     S.glide.still = !S.glide.still;
   },

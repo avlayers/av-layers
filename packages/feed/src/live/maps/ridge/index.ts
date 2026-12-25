@@ -15,13 +15,14 @@ import { nativeGrid } from '../../cells.ts';
 import type { Hold } from '../retained.ts';
 import type { MapSource, MapView } from '../source.ts';
 import { bits, NOTHING, numbers } from '../tiles.ts';
-import { between, LAUNCH_AGL, windReader, type Wind } from '../winds.ts';
+import { between, windReader, type Wind } from '../winds.ts';
 import { FACE, LEE_WIND, shelterAt, UPWIND_M } from './shelter.ts';
 import { pixelMetres, PIXELS, type Slopes, type SlopesOver } from './slopes.ts';
 import type { Face } from './tile.ts';
 
 /** The slopes are calculated for the wind 50 m above the ground, interpolated on a logarithmic scale between 10 m and 100 m. */
 const AT_50M = Math.log(5) / Math.log(10);
+const UPPER_M = 100;
 /** Least height of a hill with ridge lift, m. */
 const MIN_RELIEF = 30;
 /** Updraft per m/s of wind above which the flow separates and the lift is not known. */
@@ -87,14 +88,14 @@ async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, h
   const [gusts, base, winds] = await Promise.all([
     maps.layer('wind-gust-10m', mapView, signal, hold),
     maps.layer('surface-lcl-msl', mapView, signal, hold),
-    maps.surfaceWinds(mapView, { heights: [LAUNCH_AGL] }, signal, hold)
+    maps.surfaceWinds(mapView, { heights: [UPPER_M] }, signal, hold)
   ]);
   const grid = nativeGrid(mapView.frame.run.build);
   if (!winds || !grid) return blank('failed');
   if (!gusts) return unserved('layer');
   const gust = numbers(gusts, grid);
   const stability = base ? bits(base, grid, STABLE_MASK, STABLE_SHIFT) : NOTHING;
-  const [low, high] = [windReader(winds, 'surface'), windReader(winds, LAUNCH_AGL)];
+  const [low, high] = [windReader(winds, 'surface'), windReader(winds, UPPER_M)];
   return (lat, lon) => {
     const [a, b] = [low(lat, lon), high(lat, lon)];
     if (!a || !b) return null;

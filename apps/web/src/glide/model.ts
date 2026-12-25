@@ -29,7 +29,7 @@ import { airCallAt, assess } from '../core/assessment.ts';
 import { dataVersion, feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
-import { S } from '../core/state.ts';
+import { glideWing, S } from '../core/state.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
 /* ---- wind ---- */
@@ -76,7 +76,8 @@ export function reachNow(): GlideMap | null {
   const start = glideStart();
   if (!start) return null;
   const { at, alt } = start;
-  const { ratio, speed, sink } = S.wing;
+  const wing = glideWing(S);
+  const { ratio, speed, sink } = wing;
   const { goalHeight } = S.glide;
   const rough = isRough();
   const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, goalHeight, rough];
@@ -84,7 +85,7 @@ export function reachNow(): GlideMap | null {
   return maps.of(key, () => {
     const relief = valueOf(reliefAround(at));
     const wind = windOn(start, S.t) ?? still;
-    return relief && glideMap(relief, at, { alt, wing: S.wing, wind, goalHeight }, rough);
+    return relief && glideMap(relief, at, { alt, wing, wind, goalHeight }, rough);
   });
 }
 /** Holds the paths to all landing fields in reach. */

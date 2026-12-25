@@ -18,10 +18,21 @@ export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
 export const heldToDay = (hour: number): number => Math.max(FIRST_HOUR, Math.min(LAST_HOUR, hour));
 /** The nearest full hour, the earlier one at half past. Forecasts have full UTC hours. */
 export const nearestHour = (t: number): number => Math.ceil(t - 0.5);
+/**
+ * A time with the same weather as `t`. Between two full hours the rain is that of the later one, and the air that of the nearest one, so the
+ * weather changes only at full and at half hours.
+ */
+export const weatherTime = (t: number): number => {
+  const hour = Math.floor(t);
+  if (t === hour) return t;
+  return t - hour < 0.5 ? hour + 0.25 : hour + 1;
+};
 /** The hour on the time bar for a moment, limited to daytime. */
 export function shownHour(clock: Clock, ms: number): number {
   const t = nearestHour(clock.t(ms));
   return clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
 }
-/** The nearest full hour within the hours of the day. */
-export const wholeHour = (t: number): number => dayOf(t) * 24 + heldToDay(Math.round(hourOf(t)));
+/** The nearest hour on the time bar, as an hour of its day. */
+export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));
+/** The same as a time. */
+export const wholeHour = (t: number): number => dayOf(t) * 24 + barHour(t);

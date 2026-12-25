@@ -5,7 +5,7 @@ import { assess } from '../../core/assessment.ts';
 import { capital, dayVerdictText } from '../../core/bar.ts';
 import { launchBars } from '../../core/bars.ts';
 import { runAt } from '../../core/forecast.ts';
-import { dayOf, hourOf } from '../../core/time.ts';
+import { barHour, dayOf } from '../../core/time.ts';
 import { picture } from '../../paint/picture.ts';
 import { numberedStrip } from '../../paint/strip.ts';
 import { limitsName } from '../limits.ts';
@@ -18,7 +18,7 @@ const GAP = 8;
 
 function dayArt(spot: Spot, t: number, y: number): string {
   const bars = launchBars(spot, dayOf(t));
-  const strip = numberedStrip(bars, SHOT_W - INSET * 2, STRIP_H, Math.round(hourOf(t)));
+  const strip = numberedStrip(bars, SHOT_W - INSET * 2, STRIP_H, barHour(t));
   const text = capital(`${dayVerdictText(bars)}, ${limitsName()} limits`);
   return placed({ x: INSET, y: y + GAP }, strip) + foot(y + GAP + STRIP_H + 18, text, runAt(spot, t));
 }

@@ -1,12 +1,12 @@
 /** The settings of a glide as dials, dragged sideways or tapped at the ends, and the height at the start, dragged on the picture. */
-import { GLIDE_RANGES, WING_RANGES } from '@av/pilot';
+import { GLIDE_RANGES, WING_RANGES, type Wing } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { glideWing, S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
@@ -19,9 +19,11 @@ interface Dial {
   readonly say: () => readonly [value: string, unit: string];
 }
 const plain = (metres: number): string => format().up(metres).replace(',', '');
-const refit = (change: Partial<typeof S.wing>): void => {
-  S.wing = { ...S.wing, ...change };
-};
+/** Changes the wing of the glide. The one of a link does not replace the wing of the pilot. */
+export function refit(change: Partial<Wing>): void {
+  const holder = S.glide.wing ? S.glide : S;
+  holder.wing = { ...glideWing(S), ...change };
+}
 /** Steps of the height at the start, m: larger ones higher up. */
 const smallStep = (): number => format().turns.height / 5;
 function stepAt(metres: number): number {
@@ -41,23 +43,24 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   ratio: {
     icon: 'ang',
     name: 'Glide ratio in still air',
-    value: () => S.wing.ratio,
-    turn: steps => refit({ ratio: clamp(S.wing.ratio + steps * 0.5, ...WING_RANGES.ratio) }),
-    say: () => [`${S.wing.ratio}:1`, '']
+    value: () => glideWing(S).ratio,
+    turn: steps => refit({ ratio: clamp(glideWing(S).ratio + steps * 0.5, ...WING_RANGES.ratio) }),
+    say: () => [`${glideWing(S).ratio}:1`, '']
   },
   speed: {
     icon: 'gauge',
     name: 'Airspeed',
-    value: () => S.wing.speed,
-    turn: steps => refit({ speed: clamp(stepped(S.wing.speed, format().turns.wind, steps), ...WING_RANGES.speed) }),
-    say: () => [format().wind(S.wing.speed), format().units.wind]
+    value: () => glideWing(S).speed,
+    turn: steps =>
+      refit({ speed: clamp(stepped(glideWing(S).speed, format().turns.wind, steps), ...WING_RANGES.speed) }),
+    say: () => [format().wind(glideWing(S).speed), format().units.wind]
   },
   sink: {
     icon: 'sink',
     name: 'Extra sink',
-    value: () => S.wing.sink,
-    turn: steps => refit({ sink: clamp(stepped(S.wing.sink, format().turns.climb, steps), ...WING_RANGES.sink) }),
-    say: () => [S.wing.sink ? `+${format().climb(S.wing.sink)}` : '0', format().units.climb]
+    value: () => glideWing(S).sink,
+    turn: steps => refit({ sink: clamp(stepped(glideWing(S).sink, format().turns.climb, steps), ...WING_RANGES.sink) }),
+    say: () => [glideWing(S).sink ? `+${format().climb(glideWing(S).sink)}` : '0', format().units.climb]
   },
   startHeight: {
     icon: 'top',

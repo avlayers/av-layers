@@ -1,5 +1,5 @@
-/** A ruler for the height of the wind on the map, from launch height at the bottom to the top of the lift. */
-import type { WindHeight as Height } from '@av/feed';
+/** A ruler for the height of the wind on the map, from the lowest one to the top of the lift. */
+import { LOWEST_WIND, type WindHeight as Height } from '@av/feed';
 import { f } from '@av/sky/math';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
@@ -8,18 +8,17 @@ import { render } from '../core/frames.ts';
 import { isLandscape, isShort } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { heightAbove, heightBeside, RANGE } from './height.ts';
+import { heightAbove, heightBeside, isLowest, RANGE, reference } from './height.ts';
 
 /** Height of the ruler, px, and free space above its highest and below its lowest height. */
 const HIGH = 190;
 const SHORT = 118;
 const HEAD = 14;
 const FOOT = 46;
-/** The ends of the ruler that select the top of the lift and launch height, px. */
+/** The ends of the ruler that select the top of the lift and the lowest height, px. */
 const TOP_ZONE = 7;
-const LAUNCH_ZONE = 26;
+const LOW_ZONE = 26;
 const rulerHeight = (): number => (isLandscape() || (isShort() && S.pane === 'layers') ? SHORT : HIGH);
-const kindNow = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');
 /** The position of a height on the ruler, px, and the height at a position. */
 function placeOf(metres: number, kind: keyof typeof RANGE, h: number): number {
   const { from, to } = RANGE[kind];
@@ -27,8 +26,8 @@ function placeOf(metres: number, kind: keyof typeof RANGE, h: number): number {
 }
 function heightOn(y: number, h: number): Height {
   if (y < TOP_ZONE) return { kind: 'top' };
-  if (y > h - LAUNCH_ZONE) return { kind: 'launch' };
-  const { from, to } = RANGE[kindNow()];
+  if (y > h - LOW_ZONE) return LOWEST_WIND;
+  const { from, to } = RANGE[reference()];
   return heightAbove(from + (1 - (y - HEAD) / (h - FOOT)) * (to - from));
 }
 slider('height', {
@@ -43,19 +42,18 @@ slider('height', {
 });
 
 function heightLabel(height: Height): string {
-  if ('metres' in height)
-    return `${format().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
-  return height.kind === 'top' ? 'Top of lift' : 'Launch height';
+  if (height.kind === 'top') return 'Top of lift';
+  return `${format().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
 }
 /** Distance of the arrow from the ends of the ruler, px. */
 const AT_TOP = 4;
-const AT_LAUNCH = 16;
+const AT_LOWEST = 16;
 function arrowAt(height: Height, h: number): number {
-  if ('metres' in height) return placeOf(height.metres, height.kind, h);
-  return height.kind === 'top' ? AT_TOP : h - AT_LAUNCH;
+  if (height.kind === 'top') return AT_TOP;
+  return isLowest(height) ? h - AT_LOWEST : placeOf(height.metres, height.kind, h);
 }
 function Label({ of: height }: { readonly of: Height }) {
-  if (!('metres' in height)) return <Icon id={height.kind === 'top' ? 'top' : 'flag'} size="sm" />;
+  if (height.kind === 'top') return <Icon id="top" size="sm" />;
   return (
     <>
       {height.kind === 'ground' ? '+' : ''}
@@ -65,7 +63,7 @@ function Label({ of: height }: { readonly of: Height }) {
 }
 function Ruler({ h }: { readonly h: number }) {
   const thousands = S.above ? [1000, 2000] : [1000, 2000, 3000];
-  const ticks = thousands.map(z => `M15 ${f(placeOf(z, kindNow(), h))}h14`);
+  const ticks = thousands.map(z => `M15 ${f(placeOf(z, reference(), h))}h14`);
   const art =
     path('height-scale', `M22 14V${h - 20}`) +
     path('tick', ticks.join('')) +
@@ -84,7 +82,7 @@ export function WindHeight() {
       tabIndex={0}
       aria-label="Wind height"
       aria-valuetext={heightLabel(height)}
-      aria-valuenow={'metres' in height ? height.metres : 0}
+      aria-valuenow={height.kind === 'top' ? RANGE[reference()].to : height.metres}
       style={{ '--h': `${h}px`, '--y': `${f(arrowAt(height, h))}px` }}
     >
       <Ruler h={h} />

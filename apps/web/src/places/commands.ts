@@ -2,6 +2,7 @@
 import { valueOf } from '@av/feed';
 import { distance, latLon, xy, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
+import { closePane } from '../core/navigation.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
 import { openPlace, S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
@@ -71,6 +72,11 @@ define({
     else requestPlace({ lat, lon }, name, 'live');
   },
   close,
+  /** Back to the pane that this one was opened from. */
+  leave() {
+    endNaming();
+    closePane();
+  },
   /** One step smaller, for a tap on the handle of the pane. */
   lower() {
     if (S.tall) S.tall = false;

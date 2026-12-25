@@ -77,7 +77,7 @@ const NoFields = () => (
 const Waiting = () => (
   <>
     <Head tone="plain" title=" ">
-      <IconButton act="glide-back" icon="close" label="Back" />
+      <IconButton act="leave" icon="close" label="Back" />
     </Head>
     <Nothing of={glideGround()} />
   </>
@@ -120,7 +120,7 @@ const ReachKey = () => (
 );
 const Top = () => (
   <>
-    <LineCorners back={<Fab act="glide-back" icon="back" label="Back" />}>
+    <LineCorners back={<Fab act="leave" icon="back" label="Back" />}>
       {S.relief && <Fab act="ride" icon="play" label="Fly the glide" />}
     </LineCorners>
     {!S.relief && <ReachKey />}
@@ -138,6 +138,5 @@ export const glidePane: PaneView = {
   Low,
   hidesLegend: true,
   hidesColours: true,
-  weekRows: true,
-  back: 'glide-back'
+  weekRows: true
 };

@@ -1,6 +1,6 @@
 /** A link opens the same place, hour, route or glide in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clockAt } from '@av/feed';
+import { clockAt, LOWEST_WIND } from '@av/feed';
 import { distance, kmh, xy } from '@av/pilot';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { encodeRoute } from '../../../preview/src/features/route/route-model';
@@ -119,7 +119,7 @@ describe('a link from v2 in v1', () => {
         startHeight: 50,
         goalHeight: 100,
         still: true,
-        back: null
+        wing: null
       },
       wing: { ratio: 9.5, speed: kmh(38), sink: 0.2 }
     });
@@ -147,7 +147,7 @@ describe('a link from v2 in v1', () => {
       reference: 'msl',
       airspaceVisible: true
     });
-    Object.assign(S.map, { layer: 'ridge', height: { kind: 'launch' } });
-    expect(v1()).toMatchObject({ layer: null, windHeight: 'surface' });
+    Object.assign(S.map, { layer: 'ridge', height: LOWEST_WIND });
+    expect(v1()).toMatchObject({ layer: null, windHeight: 100, reference: 'agl' });
   });
 });

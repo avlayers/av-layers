@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 /** Keyboard focus, the back button, messages, and parts that fail. */
 import { describe, expect, it, vi } from 'vitest';
+import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
 import { connect } from '../src/core/feed.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
@@ -115,6 +116,39 @@ it('escapes names in drawings', async () => {
   await phone.go('page:sky');
   const says = [...root.querySelectorAll('svg[aria-label]')].map(svg => svg.getAttribute('aria-label')!);
   expect(says.filter(words => words.startsWith('Alm <1> & "Co" > 2')).length).toBeGreaterThan(0);
+});
+
+describe('a pane', () => {
+  /** The panes that open one after another while the current one is closed. */
+  const closing = async (): Promise<readonly unknown[]> => {
+    const seen: unknown[] = [];
+    for (; S.pane; await phone.go('leave')) seen.push(S.pane);
+    return seen;
+  };
+  it('returns to the one it was opened from', async () => {
+    await phone.walk(['open:elfer', 'glide', 'layers']);
+    expect(await closing()).toEqual(['layers', 'glide', 'launch']);
+    await phone.walk(['open:elfer', 'layers', 'layers']);
+    expect(S.pane).toBe('launch');
+    await phone.walk(['open:elfer', 'glide', 'board', 'layers']);
+    expect(await closing()).toEqual(['layers', 'board']);
+    await phone.walk(['open:elfer', 'glide', 'layers', 'close']);
+    expect([S.pane, S.paneHistory]).toEqual([null, []]);
+  });
+  it('shows a full hour, except for a route', async () => {
+    const startAtHalfPast = async (...then: readonly string[]): Promise<number> => {
+      await phone.walk(['open:elfer', 'route', 'route-load:stubai']);
+      startScrub();
+      scrubTo(0, 13.5);
+      endScrub();
+      await phone.go(...then);
+      return S.t;
+    };
+    expect(await startAtHalfPast()).toBe(13.5);
+    expect(await startAtHalfPast('layers', 'layers')).toBe(13.5);
+    expect(await startAtHalfPast('open:elfer')).toBe(13);
+    expect(await startAtHalfPast('close')).toBe(13);
+  });
 });
 
 describe('the back button', () => {

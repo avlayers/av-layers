@@ -118,7 +118,7 @@ define({
   },
   'area-keep'() {
     valueOf(feed().areas())?.keep(nameNow(), extentNow());
-    S.pane = null;
+    openPane(null);
     openPage('offline');
   }
 });

@@ -1,6 +1,7 @@
 /** The register of panes and full pages. Each loads on first use. */
 import type { ComponentType } from 'preact';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
+import { closePane } from '../core/navigation.ts';
 import { act } from '../core/run.ts';
 import { S, type FullPage, type Pane } from '../core/state.ts';
 
@@ -23,8 +24,6 @@ export interface PaneView {
   readonly scrolls?: true;
   /** It also rests at half height. */
   readonly half?: true;
-  /** Command of the Escape key; `close` by default. */
-  readonly back?: string;
   /** Command of Ctrl+Z. */
   readonly undo?: string;
 }
@@ -43,7 +42,7 @@ export function paneView(name: Pane | null): PaneView | null {
   const part = name && panes.get(name);
   if (!part) return null;
   return loaded(part, () => {
-    if (S.pane === name) S.pane = null;
+    if (S.pane === name) closePane();
   });
 }
 export function pageView(name: FullPage | null): ComponentType | null {

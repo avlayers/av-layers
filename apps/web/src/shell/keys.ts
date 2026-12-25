@@ -72,7 +72,7 @@ define({
       S.week = false;
       return;
     }
-    act(paneView(S.pane)?.back ?? 'close');
+    act('leave');
   }
 });
 /** Hides the colours of the map while the space bar is held. */

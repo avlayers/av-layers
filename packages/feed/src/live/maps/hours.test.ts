@@ -35,7 +35,7 @@ describe('an hour from the tiles', () => {
   /* ground at 1,500 m with 2 m/s from the west, 6 m/s at 100 m above it, and 1 m/s more per 100 m above that */
   const TILES: Readers = {
     ground: () => 1500,
-    windStart: () => [0, 100],
+    rise: () => ({ metres: 0, isExact: true }),
     bands: ground => ({ low: ground + 2000, mid: ground + 6000 }),
     wind10m: () => [2, 0],
     winds: [100, 250, 500].map(height => [height, () => [5 + height / 100, 0]] as const),
@@ -94,12 +94,12 @@ describe('an hour from the tiles', () => {
   });
   it('starts at the ground of the model where that is above the real one', () => {
     const winds = TILES.winds.map(([height, wind]) => [height, height < 500 ? () => null : wind] as const);
-    const hour = read({ winds, windStart: () => [306, 310] }, { alt: 1580 })!;
+    const hour = read({ winds, rise: () => ({ metres: 300, isExact: true }) }, { alt: 1580 })!;
     expect([hour.ground, hour.levels.map(({ z }) => z), hour.rough]).toEqual([1800, [2000], false]);
     /* only the 10 m wind reaches the launch */
     expect(windAt(hour, 1610)).toMatchObject({ speed: 2, from: 270 });
     /* tiles of a wide view do not have its height */
-    expect(read({ winds, windStart: () => [250, 500] })).toMatchObject({ ground: 1990, rough: true });
+    expect(read({ winds, rise: () => ({ metres: 490, isExact: false }) })).toMatchObject({ ground: 1990, rough: true });
   });
   it('uses the type of cloud from the API', () => {
     const lift = (more: Partial<Readers>) => read(more)!.lift;
@@ -154,8 +154,10 @@ describe('the hours of a view', () => {
       return valueOf(answer)!(latLon([195_400, 129_400]));
     };
     expect(await hourOver(0)).toMatchObject({ ground: 1200, rough: false });
+    expect(await hourOver(60)).toMatchObject({ ground: expect.closeTo(1251, 0) as number, rough: false });
     expect(await hourOver(620)).toMatchObject({ ground: expect.closeTo(1814, -1) as number, rough: false });
-    /* the served heights are 500 and 1,000 m */
+    /* a wide view has only the served heights, here 100, 500 and 1,000 m */
+    expect(await hourOver(60, true)).toMatchObject({ ground: 1200, rough: false });
     expect(await hourOver(620, true)).toMatchObject({ ground: 2190, rough: true });
   });
 });
@@ -169,7 +171,7 @@ function tilesOf(hour: Hour): Readers {
   };
   return {
     ground: () => hour.ground,
-    windStart: () => [0, 100],
+    rise: () => ({ metres: 0, isExact: true }),
     bands: () => hour.bands,
     wind10m: () => [hour.u!, hour.v!],
     winds: [100, 250, 500, 1000, 1500, 2000, 3000].map(height => [height, () => at(hour.ground + height)]),

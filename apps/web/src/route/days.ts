@@ -6,12 +6,10 @@ import { LOADING, ready, type Reading } from '@av/feed';
 import { Cache } from '@av/sky/cache';
 import { barFrom, NO_BAR, NO_BARS, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
-import { dataVersion } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
-import { limitsKey } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayOf, HOURS } from '../core/time.ts';
-import { awaited, flight, lineKey } from './flight.ts';
+import { awaited, flight, flightKey } from './flight.ts';
 
 function barAt(start: number): Bar {
   const flown = flight(S.route.points, start);
@@ -26,10 +24,7 @@ const days = new Cache<string, Bars>(40);
 const shown = new Map<number, Bars>();
 /** Days to calculate, by key. */
 const waiting = new Map<string, number>();
-const keyOf = (day: number): string => {
-  const { points, speed, overGround } = S.route;
-  return [lineKey(points), speed, overGround, S.model, limitsKey(), dataVersion(), day].join('|');
-};
+const keyOf = (day: number): string => `${flightKey(S.route.points, S.route.speed)}|${day}`;
 function make(day: number): Bars {
   const bars = HOURS.map(hour => barAt(day * 24 + hour));
   shown.set(day, bars);

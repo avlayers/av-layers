@@ -122,7 +122,8 @@ export const drawn = {
     low: light.rain,
     width: 1.8
   },
-  route: { width: 5.4, haloWidth: 9 },
+  /** The dashes are for parts whose checks were not possible. */
+  route: { width: 5.4, haloWidth: 9, dash: [1, 9] },
   glide: {
     way: { color: light['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
     short: light.no,

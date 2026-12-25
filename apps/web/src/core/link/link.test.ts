@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clockAt } from '@av/feed';
+import { clockAt, LOWEST_WIND } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, PILOTS, xy, type Spot } from '@av/pilot';
 import { reset, S, type State } from '../state.ts';
 import { shownHour } from '../time.ts';
@@ -73,6 +73,9 @@ describe('a link', () => {
       height: { kind: 'sea', metres: 3000 }
     });
     expect(there({}, { wind: true, height: { kind: 'top' } }).height).toEqual({ kind: 'top' });
+    expect(there({}, { wind: true, height: LOWEST_WIND }).height).toEqual(LOWEST_WIND);
+    /* v1 has the wind at 10 m, below the lowest one here */
+    expect(readLink('?wheight=surface').height).toEqual(LOWEST_WIND);
   });
   it('keeps a glide with its wing', () => {
     const link = there({
@@ -85,7 +88,7 @@ describe('a link', () => {
         startHeight: 40,
         goalHeight: 100,
         still: true,
-        back: null
+        wing: null
       }
     });
     expect(link.glide).toMatchObject({

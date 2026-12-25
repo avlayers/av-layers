@@ -2,7 +2,7 @@
 import { known } from '@av/feed';
 import type { Box, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { msOf } from './clock.ts';
+import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
@@ -31,8 +31,8 @@ beforeDraw(() => {
 /** The forecast of a launch in view from map data; null if there is none, undefined while loading. */
 export function launchHour(spot: Spot, t: number): Hour | null | undefined {
   const view = viewBox();
-  const hour = Math.round(t);
-  const key = [...view, hour, S.model, dataVersion()].join('|');
-  if (cached?.key !== key) cached = { key, hours: known(feed().launchHours(view, msOf(hour), chosen())) };
+  const ms = fullHour(t);
+  const key = [...view, ms, S.model, dataVersion()].join('|');
+  if (cached?.key !== key) cached = { key, hours: known(feed().launchHours(view, ms, chosen())) };
   return cached.hours && cached.hours.get(spot.id);
 }

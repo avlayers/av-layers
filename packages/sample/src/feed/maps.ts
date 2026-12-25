@@ -49,7 +49,7 @@ const smoothed =
 function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t: number): number {
   if (height.kind === 'sea') return height.metres;
   if (height.kind === 'top') return weather.top(x, y, t) - 100;
-  return weather.ground(x, y) + (height.kind === 'ground' ? height.metres : 60);
+  return weather.ground(x, y) + height.metres;
 }
 
 export function createMaps(outside: Outside, weather: (version: Version) => Weather) {

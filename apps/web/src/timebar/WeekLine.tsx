@@ -9,7 +9,7 @@ import { dayLabel, nowT } from '../core/clock.ts';
 import { endScrub, firstBarDay, moveHours, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
+import { barHour, dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
 import { flats, groundOf, hillAt, hills, signs, type Tall } from '../paint/hills.ts';
@@ -130,7 +130,7 @@ export function WeekLine() {
         role="slider"
         tabIndex={0}
         aria-label="Day and hour"
-        aria-valuenow={Math.round(hourOf(S.t))}
+        aria-valuenow={barHour(S.t)}
         aria-valuetext={`${long} ${number}, ${format().clock(hourOf(S.t))}`}
       >
         <Svg

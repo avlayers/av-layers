@@ -2,9 +2,9 @@
 import { valueOf } from '@av/feed';
 import { isBare, xy, type LatLon, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { showMap } from '../core/navigation.ts';
+import { openPane } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
-import { launchPage, S, type LaunchPage } from '../core/state.ts';
+import { assign, launchPage, S, type LaunchPage } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
@@ -15,44 +15,34 @@ import { endNaming } from './naming.ts';
 const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
-function resetPlace(): void {
+/** Opens the pane of a launch. An open page keeps its height. */
+function openLaunch(page: LaunchPage | null): void {
+  const tall = S.tall && page !== null;
   endNaming();
-  showMap();
-  S.week = false;
-  S.requested = null;
-  S.frame = null;
-  S.fromLaunch = false;
+  openPane('launch', { page });
+  assign(S, { tall, fromLaunch: false });
 }
 /** Opens a place on the current page. */
 export function openSpot(spot: Spot, page: LaunchPage | null = launchPage(S)): void {
   if (isBare(spot)) {
-    resetPlace();
     requestPlace(spot, spot.name, page);
     return;
   }
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
-  resetPlace();
+  openLaunch(page);
   S.site = register(spot);
-  S.pane = 'launch';
-  S.page = page;
-  if (!page) S.tall = false;
   if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
   else if (!inSight(spot.at)) flyTo(spot.at, S.map.k);
 }
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
 export function requestPlace({ lat, lon }: LatLon, name?: string, page: LaunchPage | null = null): void {
+  openLaunch(page);
   S.requested = { lat, lon, ...(name ? { name } : {}) };
-  S.pane = 'launch';
-  S.page = page;
   S.site = null;
   updatePlace();
 }
-/** Opens the requested place once it has loaded, unless another pane is open by then. */
+/** Opens the requested place once it has loaded. */
 function openRequested(place: NonNullable<typeof S.requested>): void {
-  if (S.pane !== 'launch') {
-    S.requested = null;
-    return;
-  }
   const at = xy(place.lat, place.lon);
   const launch = launchAt(at);
   if (launch.state === 'loading') return;
@@ -96,11 +86,5 @@ function completed(place: Spot): Spot {
 
 export function close(): void {
   endNaming();
-  S.pane = null;
-  S.page = null;
-  S.requested = null;
-  S.week = false;
-  S.tall = false;
-  S.zone = null;
-  S.frame = null;
+  openPane(null);
 }

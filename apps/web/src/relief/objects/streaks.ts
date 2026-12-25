@@ -1,5 +1,6 @@
 /** Wind as moving streaks, at the height selected on the map. */
 import { FINE, line, type FrameContext, type World } from '@av/map/relief';
+import { LOWEST_WIND } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
 import { objects3d } from '@av/tokens';
@@ -12,8 +13,6 @@ const STREAK = inked(objects3d.streak);
 const COUNT = 260;
 /** Lifetime of a streak, s. */
 const MAX_AGE_S = 2.6;
-/** Height above the ground of the wind at launch height, m. */
-const LOW = 90;
 /** Length of a streak without wind, and for each km/h, km. */
 const LONG = { min: 0.35, perKmh: 0.034 };
 /** Speed of a streak in shares of the square per second, for each km/h. */
@@ -41,7 +40,7 @@ function heightOver(world: World): (at: Pos) => number | null {
     if (height.kind === 'sea') return height.metres;
     const ground = world.ground(...at);
     if (ground === null) return null;
-    return tops?.at(...at) ?? ground + ('metres' in height ? height.metres : LOW);
+    return tops?.at(...at) ?? ground + (height.kind === 'ground' ? height.metres : LOWEST_WIND.metres);
   };
 }
 export function streaks(out: SceneObjects, context: FrameContext): void {
@@ -50,7 +49,8 @@ export function streaks(out: SceneObjects, context: FrameContext): void {
   const { world, dt } = context;
   const [west, north] = world.box(FINE);
   const heightAt = heightOver(world);
-  const followsGround = S.map.height.kind === 'launch';
+  const { height } = S.map;
+  const above = height.kind === 'ground' ? height.metres : null;
   for (const streak of all) {
     streak.age += dt || TICK;
     if (isGone(streak)) Object.assign(streak, newStreak(0));
@@ -64,7 +64,7 @@ export function streaks(out: SceneObjects, context: FrameContext): void {
     const speed = Math.hypot(...wind);
     const long = (LONG.min + speed * KMH * LONG.perKmh) * strength(streak.age) * world.units;
     const to: Pos = [at[0] + (wind[0] / (speed || 1)) * long, at[1] - (wind[1] / (speed || 1)) * long];
-    const end = followsGround ? world.land(...to) + LOW : z;
+    const end = above === null ? z : world.land(...to) + above;
     line(out.flat, world.toPoint(...at, z), world.toPoint(...to, end), STREAK, context);
     streak.x += wind[0] * KMH * dt * RUN;
     streak.y -= wind[1] * KMH * dt * RUN;

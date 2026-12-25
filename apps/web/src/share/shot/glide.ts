@@ -3,7 +3,7 @@ import { latLon } from '@av/pilot';
 import { placed } from '@av/sky/svg';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
+import { glideWing, S } from '../../core/state.ts';
 import { glideNow, glideReason } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
 import { card, foot, FOOT_H, head, headHeight, SHOT_W, timeText, type Shot } from './card.ts';
@@ -23,7 +23,7 @@ export function glideShot(): Shot | null {
   const top = headHeight(text);
   const side = glideProfile(line, { start, relief: map.relief, zones }, SHOT_W, SIDE_H);
   const under = top + SIDE_H;
-  const { ratio, speed } = S.wing;
+  const { ratio, speed } = glideWing(S);
   const content =
     head(text) +
     placed({ y: top }, side) +

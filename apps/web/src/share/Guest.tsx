@@ -5,7 +5,8 @@ import { stillLoading } from '../core/assessment.ts';
 import { missedText, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
-import { act, define } from '../core/run.ts';
+import { openPane } from '../core/navigation.ts';
+import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
@@ -70,8 +71,7 @@ export function Guest() {
 /** Least scale of the map at the launch, px per unit. */
 const CLOSE = 1.3;
 function open(): void {
-  act('shut:all');
-  S.pane = 'launch';
+  openPane('launch');
   if (S.site) flyTo(S.site.at, Math.max(S.map.k, CLOSE));
 }
 define({ 'guest-open': open });

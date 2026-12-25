@@ -1,5 +1,6 @@
-/** Opens and closes full pages and panes. Closing a page returns to the one it was opened from. */
-import { assign, S, type FullPage, type Pane } from './state.ts';
+/** Opens and closes full pages and panes. Closing one returns to the one it was opened from. */
+import { assign, S, type FullPage, type LaunchPage, type Pane } from './state.ts';
+import { nearestHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
@@ -23,8 +24,25 @@ export function showMap(): void {
   assign(S, S.sent.own);
   S.sent = null;
 }
-/** Opens a pane in its initial state. */
-export function openPane(pane: Pane): void {
+interface Opening {
+  readonly page?: LaunchPage | null;
+  /** The current pane returns when this one is closed. */
+  readonly over?: boolean;
+}
+function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly Pane[]): void {
   showMap();
-  assign(S, { pane, page: null, week: false, tall: false, frame: null });
+  /* only a route can start between two full hours */
+  const t = pane === 'route' || paneHistory.includes('route') ? S.t : nearestHour(S.t);
+  assign(S, { pane, page, paneHistory, t, week: false, tall: false, models: false, frame: null, requested: null });
+}
+/** Opens a pane in its initial state, or none. */
+export function openPane(pane: Pane | null, { page = null, over = false }: Opening = {}): void {
+  const { pane: before, paneHistory } = S;
+  const opener = over && before ? [...paneHistory, before] : [];
+  show(pane, page, pane === before ? paneHistory : opener);
+}
+/** Closes the pane and returns to the one it was opened from. */
+export function closePane(): void {
+  const { paneHistory } = S;
+  show(paneHistory.at(-1) ?? null, null, paneHistory.slice(0, -1));
 }

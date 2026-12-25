@@ -4,7 +4,8 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { define, named } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { glideWing, S } from '../core/state.ts';
+import { refit } from './dials.tsx';
 
 const SIGNS: Readonly<Record<WingId, { readonly icon: IconName; readonly name: string }>> = {
   school: { icon: 'learn', name: 'School wing' },
@@ -16,7 +17,8 @@ const SIGNS: Readonly<Record<WingId, { readonly icon: IconName; readonly name: s
 /** Whether the settings are still those of this wing. */
 function isSet(id: WingId): boolean {
   const { ratio, speed, sink } = WINGS[id];
-  return S.wing.ratio === ratio && Math.abs(S.wing.speed - speed) < 0.01 && S.wing.sink === sink;
+  const now = glideWing(S);
+  return now.ratio === ratio && Math.abs(now.speed - speed) < 0.01 && now.sink === sink;
 }
 export const Wings = () => (
   <div class="wings" data-later>
@@ -38,7 +40,5 @@ export const Wings = () => (
   </div>
 );
 define({
-  wing(id) {
-    S.wing = { ...WINGS[named(WING_IDS, id)] };
-  }
+  wing: id => refit(WINGS[named(WING_IDS, id)])
 });

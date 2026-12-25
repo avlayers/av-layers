@@ -3,7 +3,7 @@ import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { isWide } from '../size.ts';
-import { launchPage, OVERLAYS, type Overlay, type State } from '../state.ts';
+import { glideWing, launchPage, OVERLAYS, type Overlay, type State } from '../state.ts';
 import { layerName, OVERLAY_NAMES, viewName, windStyleName } from './names.ts';
 
 /** Parameters in the order of the link. Undefined ones are left out. */
@@ -32,9 +32,8 @@ function windParts({ map }: State): Parts {
   const { height } = map;
   const style = windStyleName(map);
   const shown = { wstyle: style === 'trails' ? undefined : style };
-  if ('metres' in height)
-    return { ...shown, wheight: String(height.metres), ref: height.kind === 'sea' ? 'msl' : 'agl' };
-  return { ...shown, wheight: height.kind === 'top' ? 'lift' : 'surface' };
+  if (height.kind === 'top') return { ...shown, wheight: 'lift' };
+  return { ...shown, wheight: String(height.metres), ref: height.kind === 'sea' ? 'msl' : 'agl' };
 }
 function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
   if (pane !== 'route' || route.points.length < 2) return null;
@@ -47,16 +46,13 @@ function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
 }
 const glideStart = ({ glide: { from }, site }: State): LatLon | null => (from.kind === 'site' ? site : latLon(from.at));
 function glideParts(state: State): Parts | null {
-  const { pane, glide, wing } = state;
+  const { pane, glide } = state;
+  const { ratio, speed, sink } = glideWing(state);
   const from = pane === 'glide' ? glideStart(state) : null;
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
-      glidePolar: [
-        rounded(wing.ratio),
-        kmhText(wing.speed),
-        ...[glide.startHeight, wing.sink, glide.goalHeight].map(rounded)
-      ].join(),
+      glidePolar: [rounded(ratio), kmhText(speed), ...[glide.startHeight, sink, glide.goalHeight].map(rounded)].join(),
       glide: placeText(from),
       glideTo: glide.goal ? placeText(latLon(glide.goal)) : undefined
     }

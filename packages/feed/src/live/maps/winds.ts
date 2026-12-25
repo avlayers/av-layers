@@ -22,8 +22,6 @@ export function windReader(source: WindDataSource, height: Height, datum: Datum 
 /** Interpolates between two winds. */
 export const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0], share), mix(a[1], b[1], share)];
 
-/** Height above the ground that is used as launch height on the map, m. */
-export const LAUNCH_AGL = 100;
 /** The two served heights around a height, and the position between them, 0 to 1. */
 interface Heights {
   readonly low: Height;
@@ -39,9 +37,9 @@ function heightsFor(metres: number, served: readonly number[], datum: Datum): He
   return { low, high, share: (metres - low) / (high - low), datum };
 }
 function heightsOf(height: WindHeight): Heights {
-  if (height.kind === 'sea') return heightsFor(height.metres, WIND_MSL_HEIGHTS, 'msl');
-  if (height.kind === 'ground') return heightsFor(height.metres, WIND_HEIGHTS, 'agl');
-  return { low: height.kind === 'top' ? 'lift' : LAUNCH_AGL, high: null, share: 0, datum: 'agl' };
+  if (height.kind === 'top') return { low: 'lift', high: null, share: 0, datum: 'agl' };
+  const { kind, metres } = height;
+  return kind === 'sea' ? heightsFor(metres, WIND_MSL_HEIGHTS, 'msl') : heightsFor(metres, WIND_HEIGHTS, 'agl');
 }
 /** The wind between two heights. If one of them has no value, the closer one is used alone. */
 function mixed(below: WindReader, above: WindReader | null, share: number): WindField {

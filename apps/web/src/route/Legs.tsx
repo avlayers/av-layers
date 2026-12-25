@@ -1,13 +1,11 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
-import { distance, isHeadwind, REASONS, signed, type Flight, type Verdict } from '@av/pilot';
+import { distance, isHeadwind, REASONS, settle, signed, type Flight } from '@av/pilot';
 import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 
-/** The first of these on a leg is its verdict. */
-const WORST: readonly Verdict[] = ['no', 'unknown', 'care'];
 /** Mean of the known values; null without any. */
 function mean(values: readonly (number | null)[]): number | null {
   const known = values.filter(value => value !== null);
@@ -26,7 +24,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const push = mean(own.map(one => (one.wind ? one.tailwind : null)));
   const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
   const climbs = climb === null ? '?' : rate(climb);
-  const worst = WORST.map(verdict => own.find(one => one.verdict === verdict)).find(Boolean);
+  const { verdict, reason, soft } = settle(own);
   const metres = far(distance(points[i - 1]!, points[i]!));
   const arrive = clock(hourOf(flown.times[i]!));
   const words = [
@@ -34,11 +32,11 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
     `arrive ${arrive}`,
     windText(push, wind),
     climb === null ? 'climbs not known' : `climbs ${climbs}`,
-    ...(worst?.reason ? [REASONS[worst.reason].name] : [])
+    ...(reason ? [REASONS[reason].name] : [])
   ];
   return (
     <button class="leg" data-act={`route-pick:${i}`} aria-label={words.join(', ')}>
-      <Mark kind={worst?.verdict ?? 'ok'} />
+      <Mark kind={verdict} soft={soft} />
       <b>
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>

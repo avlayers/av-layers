@@ -8,6 +8,7 @@ import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
+import { runsOf } from '../paint/runs.ts';
 import { addPoint, halfway, pull, remember, settle } from './commands.ts';
 import { routeNow } from './flight.ts';
 
@@ -57,15 +58,43 @@ const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
   );
 
 /* ---- the line ---- */
-function drawLine(stage: Stage, c: CanvasRenderingContext2D, points: readonly Pos[], color: string, width: number) {
+interface Look {
+  readonly color: string;
+  readonly width: number;
+  readonly dash?: readonly number[];
+}
+function drawLine(
+  stage: Stage,
+  c: CanvasRenderingContext2D,
+  points: readonly Pos[],
+  { color, width, dash = [] }: Look
+) {
   c.strokeStyle = color;
   c.lineWidth = width;
+  c.setLineDash([...dash]);
   c.beginPath();
   trace(
     c,
     points.map(at => stage.at(...at))
   );
   c.stroke();
+  c.setLineDash([]);
+}
+/** In the colours of the verdicts, dashed where checks were not possible, and grey without a flight. */
+function drawRoute(stage: Stage, c: CanvasRenderingContext2D, points: readonly Pos[], flown: Flight | null): void {
+  const { width, haloWidth, dash } = drawn.route;
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  drawLine(stage, c, points, { color: drawn.halo, width: haloWidth });
+  if (!flown) {
+    drawLine(stage, c, points, { color: drawn.verdict.unknown, width });
+    return;
+  }
+  const { stretches } = flown;
+  for (const { from, to, first } of runsOf(stretches, one => `${one.verdict}${one.soft}`)) {
+    const line = [first.from, ...stretches.slice(from, to + 1).map(one => one.to)];
+    drawLine(stage, c, line, { color: drawn.verdict[first.verdict], width, dash: first.soft ? dash : [] });
+  }
 }
 
 /* ---- the marks ---- */
@@ -121,7 +150,7 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
       at,
       kind: 'note',
       ...(shift ? { shift } : {}),
-      art: markSvg(worst.verdict),
+      art: markSvg(worst.verdict, 'md', { soft: worst.soft }),
       act: 'route-page:legs',
       name: reasonText({ reason })
     }
@@ -147,16 +176,7 @@ tool('route', {
   },
   under(stage, c) {
     const { points } = S.route;
-    if (points.length < 2) return;
-    const flown = routeNow();
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    const { width, haloWidth } = drawn.route;
-    drawLine(stage, c, points, drawn.halo, haloWidth);
-    if (!flown) drawLine(stage, c, points, drawn.verdict.ok, width);
-    else
-      for (const { from, to, verdict } of flown.stretches)
-        drawLine(stage, c, [from, to], drawn.verdict[verdict], width);
+    if (points.length > 1) drawRoute(stage, c, points, routeNow());
   },
   marks() {
     const flown = routeNow();

@@ -76,7 +76,7 @@ function lineOf(speed: number, y: number, w: number, { wide, at }: Hours): strin
   const arrive = (t: number): number => Math.min(w - RIGHT, start + (t - S.t) * wide);
   const lands = arrive(landsAt(now));
   const later = arrive(landsAt(late));
-  const { verdict } = now;
+  const { verdict, soft } = now;
   const turns = now.times
     .slice(1, -1)
     .map(arrive)
@@ -84,7 +84,7 @@ function lineOf(speed: number, y: number, w: number, { wide, at }: Hours): strin
     .map(x => circle('group-turn', x, y, 2.6));
   const lateLine =
     path('group-late halo', `M${f(start)} ${y}H${f(later)}`) +
-    path('group-late', `M${f(start)} ${y}H${f(later - 5)}`, { verdict: late.verdict }) +
+    path('group-late', `M${f(start)} ${y}H${f(later - 5)}`, { verdict: late.verdict, soft: late.soft }) +
     circle('group-late-end', later, y, 4.6, { verdict: late.verdict });
   const line = `M${f(start)} ${y}H${f(lands)}`;
   return (
@@ -92,7 +92,7 @@ function lineOf(speed: number, y: number, w: number, { wide, at }: Hours): strin
       hold: `${wind(speed)} ${units.wind}, started 45 minutes later: lands at ${clock(landsAt(late))}`
     }) +
     path('group-line halo', line) +
-    path('group-line', line, { verdict }) +
+    path('group-line', line, { verdict, soft }) +
     turns.join('') +
     placed({ x: lands, y: y - 3 }, wing(1.7, { verdict })) +
     words('number', Math.min(lands + 20, w - 50), y - 13, clock(landsAt(now)), { size: 'lg' }) +

@@ -2,6 +2,7 @@
 import { latLon, xy, type LatLon } from '@av/pilot';
 import { missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
+import { openPane } from '../core/navigation.ts';
 import { act, toast } from '../core/run.ts';
 import { assign, S } from '../core/state.ts';
 import { requestPlace } from './open.ts';
@@ -21,7 +22,8 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   assign(S.map, map);
 }
 function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>): void {
-  S.route = { ...S.route, points, overGround, speed: speed ?? S.route.speed };
+  const own = { speed: S.route.speed, overGround: S.route.overGround };
+  S.route = { ...S.route, points, overGround, speed: speed ?? own.speed, own };
   act('route');
 }
 function centreOn({ lat, lon }: LatLon): void {
@@ -35,10 +37,9 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
     startHeight: polar?.startHeight ?? S.glide.startHeight,
     goalHeight: polar?.goalHeight ?? S.glide.goalHeight,
     still,
-    back: null
+    wing: polar?.wing ?? S.wing
   };
-  if (polar) S.wing = polar.wing;
-  S.pane = 'glide';
+  openPane('glide');
   if (!camera) centreOn(from);
 }
 function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {

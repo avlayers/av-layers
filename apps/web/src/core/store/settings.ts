@@ -21,7 +21,7 @@ const wing = each<Wing>({
 });
 const height: Reader<WindHeight> = (value, now) => {
   const { kind, metres } = fieldsOf(value);
-  if (kind === 'launch' || kind === 'top') return { kind };
+  if (kind === 'top') return { kind };
   if ((kind !== 'sea' && kind !== 'ground') || typeof metres !== 'number') return now;
   return windHeight(kind, metres) ?? now;
 };

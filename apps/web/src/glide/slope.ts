@@ -3,7 +3,7 @@ import type { Glide } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing, path, placed, words } from '@av/sky/svg';
-import { S } from '../core/state.ts';
+import { glideWing, S } from '../core/state.ts';
 import { wing } from '../paint/wing.ts';
 import { lineTone } from './model.ts';
 
@@ -23,7 +23,7 @@ function numberAt(x: number, w: number, y: number, value: number, left: number, 
 }
 export function glideSlope(line: Glide, w: number): string {
   const { neededRatio, wingRatio } = line;
-  const greatest = Math.max(S.wing.ratio, Number.isFinite(neededRatio) ? neededRatio : SCALE.max, wingRatio);
+  const greatest = Math.max(glideWing(S).ratio, Number.isFinite(neededRatio) ? neededRatio : SCALE.max, wingRatio);
   const scale = clamp(Math.ceil(greatest * SCALE.beyond), SCALE.min, SCALE.max);
   const x = (value: number): number => RIM + clamp(value / scale) * (w - 2 * RIM);
   const flag = x(neededRatio);

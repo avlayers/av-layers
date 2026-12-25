@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { answerOf, mapSourceWith } from '../../../test/mapsource.ts';
-import { windHeight, type WindHeight } from '../../feed.ts';
+import { LOWEST_WIND, windHeight, type WindHeight } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
 import { windAtHeight, type Wind } from './winds.ts';
 
@@ -28,8 +28,8 @@ describe('the wind on the map', () => {
     const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE));
     return valueOf(answer)?.at(X, Y);
   };
-  it('at launch height is the wind at 100 m, and at the top of the lift the one there', async () => {
-    expect([await at({ kind: 'launch' }), await at({ kind: 'top' })]).toEqual([
+  it('is served at the lowest height, and at the top of the lift', async () => {
+    expect([await at(LOWEST_WIND), await at({ kind: 'top' })]).toEqual([
       [1, -0.5],
       [9, 9]
     ]);
@@ -60,7 +60,7 @@ describe('the wind on the map', () => {
   });
   it('fails if the run has none, and releases its memory', async () => {
     const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
-    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'launch' }, 0, BOX, CHOICE));
+    const answer = await answerOf(() => windAtHeight(none.maps, LOWEST_WIND, 0, BOX, CHOICE));
     expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
   });
 });

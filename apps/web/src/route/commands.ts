@@ -69,7 +69,12 @@ function openRoute(): void {
   S.route.selected = null;
   S.frame = framed(S.route.points);
 }
+/** The speed of a link ends with its route. */
+function endLinked(): void {
+  assign(S.route, { ...S.route.own, own: null });
+}
 function setRoute(points: readonly Pos[], name = ''): void {
+  endLinked();
   change(points, name);
   S.route.drawing = false;
   forgetDays();
@@ -130,6 +135,7 @@ define({
   },
   'route-turn': () => change([...S.route.points].reverse()),
   'route-clear'() {
+    endLinked();
     change([]);
     S.route.selected = null;
     S.page = null;
@@ -164,7 +170,7 @@ define({
     const point = selectedPoint();
     if (!point) return;
     act('glide');
-    assign(S.glide, { from: { kind: 'spot', at: point.at }, startHeight: heightAt(point.index), back: 'route' });
+    assign(S.glide, { from: { kind: 'spot', at: point.at }, startHeight: heightAt(point.index) });
     S.site = null;
     flyTo(point.at, AT_GLIDE);
   },

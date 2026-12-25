@@ -10,7 +10,7 @@ import { beat, nextFrame } from '../core/frames.ts';
 import { animate, isStill, stopAnimation } from '../core/motion.ts';
 import { isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf } from '../core/time.ts';
+import { barHour, dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf, HOURS } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
 import { hillAt } from '../paint/hills.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -75,7 +75,7 @@ export class Rail {
   }
   /** The bar of the hour at the marker. */
   get bar(): Bar {
-    return this.pages.bars(this.open)[Math.round(hourOf(S.t)) - FIRST_HOUR] ?? NO_BAR;
+    return this.pages.bars(this.open)[HOURS.indexOf(barHour(S.t))] ?? NO_BAR;
   }
   get dayW(): number {
     return this.w - GUTTER - EDGE;

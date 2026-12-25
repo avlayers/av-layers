@@ -1,14 +1,15 @@
 /** What the charts share: the scale of hours, the line of the current time, the icon of a row, and values beside the line. */
 import { checkOf, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { f } from '@av/sky/math';
 import { drawing, path, rect, words, type Data } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
+import { barHour, dayOf, FIRST_HOUR, hourOf, HOURS } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
+import { runsOf, type Run } from './runs.ts';
 import { EDGE, GUTTER } from './sheet.ts';
 
 /** Where the hours are on a chart `w` px wide: the width of one, and the middle of one. */
@@ -22,7 +23,7 @@ export function hoursOn(w: number): Hours {
 }
 /** The hour at the time line: its index, its position, and the side with room for values. */
 export function nowOn(w: number): { readonly i: number; readonly x: number; readonly side: 1 | -1 } {
-  const i = clamp(Math.round(hourOf(S.t)) - FIRST_HOUR, 0, HOURS.length - 1);
+  const i = HOURS.indexOf(barHour(S.t));
   return { i, x: hoursOn(w).at(HOURS[i]!), side: i > 7 ? -1 : 1 };
 }
 
@@ -65,7 +66,7 @@ export function chart(w: number, h: number, draw: (hours: Hours) => string, styl
 /** The hours below a chart, for a wide screen, where the time bar is elsewhere. */
 export function hourScale(w: number): string {
   const { at } = hoursOn(w);
-  const now = Math.round(hourOf(S.t));
+  const now = barHour(S.t);
   const number = (hour: number): string => {
     const x = at(hour);
     const isNow = hour === now;
@@ -78,26 +79,20 @@ export function hourScale(w: number): string {
 
 /* ---- lines ---- */
 type Values = readonly (number | null)[];
-/** Neighbouring hours with a value, as indices. */
-function runsOf(values: Values): readonly (readonly number[])[] {
-  const runs: number[][] = [];
-  values.forEach((value, i) => {
-    if (value === null) return;
-    if ((values[i - 1] ?? null) === null) runs.push([]);
-    runs.at(-1)!.push(i);
-  });
-  return runs;
-}
-const pointsOf = (run: readonly number[], values: Values, { at }: Hours, y: (value: number) => number) =>
-  run.map((i): shapes.Pt => [at(HOURS[i]!), y(values[i]!)]);
+type KnownHours = Run<number | null>;
+/** Neighbouring hours with a value. */
+const knownIn = (values: Values): readonly KnownHours[] =>
+  runsOf(values, value => value === null).filter(({ first }) => first !== null);
+const pointsOf = ({ from, to }: KnownHours, values: Values, { at }: Hours, y: (value: number) => number) =>
+  values.slice(from, to + 1).map((value, i): shapes.Pt => [at(HOURS[from + i]!), y(value!)]);
 /** A line through one value per hour. It has gaps where hours are missing. */
 export const hourLine = (values: Values, hours: Hours, y: (value: number) => number): string =>
-  runsOf(values)
+  knownIn(values)
     .map(run => shapes.polyline(pointsOf(run, values, hours, y)))
     .join('');
 /** The area between two of these lines, with missing values at the same hours. */
 export const hourBand = (low: Values, high: Values, hours: Hours, y: (value: number) => number): string =>
-  runsOf(low)
+  knownIn(low)
     .map(run => [...pointsOf(run, high, hours, y), ...pointsOf(run, low, hours, y).reverse()])
     .map(edge => `${shapes.polyline(edge)}Z`)
     .join('');

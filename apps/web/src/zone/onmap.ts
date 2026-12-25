@@ -3,6 +3,7 @@ import { valueOf } from '@av/feed';
 import { strokeOn, type Stage } from '@av/map';
 import { step } from '@av/pilot';
 import { drawn } from '@av/tokens';
+import { closePane } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { shapeOf } from '../map/lines.ts';
 import { tool } from '../map/tools.ts';
@@ -38,10 +39,7 @@ function drawDot(c: CanvasRenderingContext2D, at: Point, r: number, [fill, rim]:
   c.stroke();
 }
 tool('zone', {
-  tap() {
-    S.pane = null;
-    S.zone = null;
-  },
+  tap: closePane,
   under(stage, c) {
     if (!S.zone) return;
     const { at, azimuth } = S.zone;
