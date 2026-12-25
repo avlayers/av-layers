@@ -99,26 +99,30 @@ async function newPhone(): Promise<BrowserContext> {
     });
   return context;
 }
-/** The new worker of the page after a deploy waits until the app is hidden. */
+/** `page.waitForFunction` does not wait for promises. */
+async function until(page: Page, condition: () => Promise<boolean>): Promise<void> {
+  const end = Date.now() + TIMEOUT_MS;
+  while (!(await page.evaluate(condition))) {
+    if (Date.now() > end) throw new Error(`Timeout for ${condition}`);
+    await page.waitForTimeout(100);
+  }
+}
+/** After a deploy the new worker waits until the app is hidden. */
 async function updateWorker(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration())!.update();
   });
-  await page.waitForFunction(
-    async () => (await navigator.serviceWorker.getRegistration())!.waiting !== null,
-    undefined,
-    { timeout: TIMEOUT_MS }
-  );
+  await until(page, async () => !!(await navigator.serviceWorker.getRegistration())!.waiting);
 }
 /** Hides the page and shows it again. In between the new worker replaces the old one; then the app reloads. */
 async function leaveAndReturn(page: Page): Promise<void> {
   const setHidden = (isHidden: boolean): Promise<void> =>
     page.evaluate(value => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
       document.dispatchEvent(new Event('visibilitychange'));
     }, isHidden);
   await setHidden(true);
-  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())!.waiting === null);
+  await until(page, async () => !(await navigator.serviceWorker.getRegistration())!.waiting);
   await setHidden(false);
 }
 async function checkOffline(context: BrowserContext, page: Page): Promise<void> {
@@ -208,9 +212,7 @@ async function checkWayBack(context: BrowserContext): Promise<void> {
   /* v1 sets this on phones that store forecasts */
   await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
   const { page } = await openTab(context, `/?${PLACE}`, V2);
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, undefined, {
-    timeout: TIMEOUT_MS
-  });
+  await until(page, async () => !!(await navigator.serviceWorker.getRegistration())?.active);
   await checkOffline(context, page);
   check(true, 'v2 installs its worker');
   await deploy('v1');
