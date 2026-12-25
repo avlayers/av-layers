@@ -1,22 +1,22 @@
-/** The column of air over a place: its levels, what they are like at any height, and the bands in it. */
+/** The column of air over a place: its levels, the values at any height, and its layers. */
 import { at, liquidRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { isNum, polar } from '../math.ts';
 import type { Band } from './model.ts';
 
-/** The ground itself is the lowest level: 2 m temperature and 10 m wind belong to the column. */
+/** The ground is the lowest level, with the 2 m temperature and the 10 m wind. */
 export const column = (hour: Hour): Level[] => [
   { z: hour.ground + 2, temp: hour.temp, dew: hour.dew, u: hour.u, v: hour.v, up: null },
   ...hour.levels.filter(({ z }) => z > hour.ground + 12)
 ];
-/** Change of temperature between two levels, °C per km. */
+/** Change in temperature between two levels, °C per km. */
 export const lapse = (a: Level, b: Level): number | null =>
   isNum(a.temp) && isNum(b.temp) && b.z > a.z ? ((b.temp - a.temp) / (b.z - a.z)) * 1000 : null;
-/** Dew point never above the temperature, whatever rounding made of it. */
+/** The dew point, limited to the temperature because of rounding. */
 export const damp = ({ temp, dew }: Level): { readonly temp: number; readonly dew: number } | null =>
   isNum(temp) && isNum(dew) ? { temp, dew: Math.min(temp, dew) } : null;
 
-/** Bands of levels where `keep` gives a strength. Bands no further apart than `join` are one. */
+/** Layers of levels for which `keep` returns a strength. Layers at most `join` apart are one. */
 export function bands(
   levels: readonly Level[],
   keep: (below: Level, above: Level) => number | null,
@@ -34,7 +34,7 @@ export function bands(
   }
   return out;
 }
-/** Bands where a value is at least `edge`, with their exact ends found by halving. */
+/** Layers in which a value is at least `edge`, with their exact limits by bisection. */
 export function bandsOver(levels: readonly Level[], value: (z: number) => number | null, edge: number): Band[] {
   const border = (outside: number, inside: number): number => {
     let [out, within] = [outside, inside];
@@ -66,7 +66,7 @@ export function bandsOver(levels: readonly Level[], value: (z: number) => number
   return found;
 }
 
-/** Wind at a height: below the lowest level it fades to the 10 m wind. */
+/** Wind at a height. Below the lowest level it approaches the 10 m wind. */
 export function windAt(
   hour: Hour,
   z: number
@@ -77,7 +77,7 @@ export function windAt(
   const v = at(levels, 'v', height);
   return u === null || v === null ? null : { u, v, ...polar(u, v) };
 }
-/** The strongest wind between two heights, m/s, as far as it is known; null where it is not. */
+/** The strongest known wind between two heights, m/s; null if none is known. */
 export function strongestWind(hour: Hour, from: number, to: number): number | null {
   const ends = [windAt(hour, from), windAt(hour, to)].flatMap(wind => (wind ? [wind.speed] : []));
   const between = column(hour).flatMap(({ z, u, v }) =>
@@ -86,9 +86,9 @@ export function strongestWind(hour: Hour, from: number, to: number): number | nu
   const speeds = [...ends, ...between];
   return speeds.length ? Math.max(...speeds) : null;
 }
-/** Heights over the ground between which a tow line does its work, m. */
+/** Height range of a tow line above the ground, m. */
 const TOW = { low: 50, high: 300 };
-/** How much the wind changes over a field, m/s: what a tow line has to cross. */
+/** Change of the wind along a tow line, m/s. */
 export function jump(hour: Hour, ground: number): number | null {
   const a = windAt(hour, ground + TOW.low);
   const b = windAt(hour, ground + TOW.high);

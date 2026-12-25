@@ -1,4 +1,4 @@
-/** Hours and weeks at the launches in view, and hours at the places of a list. */
+/** The hours and weeks of the launches in view, and the hours of a list of places. */
 import { mapReading, ready, unserved, type Choice, type Feed, type Week } from '@av/feed';
 import type { Box, LatLon, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -8,7 +8,7 @@ import { isInside, type Outside } from './outside.ts';
 import type { Places } from './places.ts';
 import type { Weeks } from './weeks.ts';
 
-/** Answers of each kind that are kept. */
+/** Greatest number of cached answers of each kind. */
 const MOST = 80;
 type Doors = Pick<Feed, 'launchHours' | 'hoursAt' | 'launchWeeks'>;
 interface Sources {

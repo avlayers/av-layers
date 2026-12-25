@@ -1,33 +1,33 @@
-/** The two forecasts the site has for the Alps, and which of them speaks for a day. */
+/** The two models of the sample, and the one for each day. */
 import type { Choice, Run } from '@av/feed';
 import type { Version } from '../weather/days.ts';
 import type { Outside } from './outside.ts';
 
-/** `reach` is the last day of each. The finest comes first. */
+/** `reach` is the last day of a model. The finest comes first. */
 const MODELS = {
   'icon-eu': { name: 'ICON-EU', gridKm: 7, reach: 2 },
   gfs: { name: 'GFS', gridKm: 25, reach: 6 }
 } as const;
 type ModelId = keyof typeof MODELS;
 const IDS = Object.keys(MODELS) as readonly ModelId[];
-/** The day the week begins before its first midnight. */
+/** The first day of the data, before today. */
 const YESTERDAY = -1;
-/** Last day the servers draw maps for today. */
+/** The last day with map data on the servers. */
 export const LAST_MAP = 2;
-/** Hours between runs; the newest of the first day started at this one. */
+/** Hours between runs, and the hour of the newest run on the first day. */
 const EVERY = 6;
 const NEWEST = 8;
-/** Runs back that the sample can tell apart. */
+/** Number of earlier runs with other weather. */
 const MOST_BEFORE = 4;
 const HOUR_MS = 3_600_000;
 
 export const isOutlook = (day: number): boolean => day > MODELS['icon-eu'].reach;
-/** Which model speaks for a day under a choice. */
+/** The model of a day for a choice. */
 export function modelOn(day: number, { model }: Choice): ModelId | null {
   const chosen = IDS.filter(id => id === model);
   return (chosen.length ? chosen : IDS).find(id => day <= MODELS[id].reach) ?? null;
 }
-/** Which telling of the weather a model and a choice stand for. */
+/** The version of the weather for a model and a choice. */
 export function versionOf(id: ModelId, { model, before = 0 }: Choice): Version {
   if (before > 0) return `run${Math.min(MOST_BEFORE, before)}` as Version;
   return model === 'gfs' && id === 'gfs' ? 'gfs' : '';

@@ -1,4 +1,4 @@
-/** The wind high above the ground through the week, by hour and height, km/h as [east, south]. */
+/** The wind above the terrain through the week, by hour and height, km/h as [east, south]. */
 import { clamp, mix } from '@av/sky/math';
 
 export type Wind = readonly [east: number, south: number];
@@ -6,7 +6,7 @@ type Pair = readonly [from: number, speed: number];
 const RAD = Math.PI / 180;
 
 const HEIGHTS = [1000, 2000, 3000, 4500] as const;
-/** Below the first and above the last height the change goes on this far, as a share of a step. */
+/** Extrapolation below the first and above the last height, as a share of a step. */
 const BELOW = -0.35;
 const ABOVE = 1.2;
 const WEEK: readonly (readonly [hour: number, ...Pair[]])[] = [
@@ -39,7 +39,7 @@ const STEPS = WEEK.map(([hour, ...levels]) => ({
   hour,
   levels: levels.map(([from, speed]): Wind => [-Math.sin(from * RAD) * speed, Math.cos(from * RAD) * speed])
 }));
-/** The step of a sorted list that holds a value; the first and the last reach outwards. */
+/** The step of an ascending list that contains a value. The first and the last one are open. */
 const stepAt = (starts: readonly number[], value: number): number => {
   const next = starts.findIndex(start => start > value);
   return clamp((next < 0 ? starts.length : next) - 1, 0, starts.length - 2);
@@ -61,12 +61,12 @@ export function windAloft(z: number, t: number): Wind {
   return [part(0), part(1)];
 }
 export const times = ([east, south]: Wind, factor: number): Wind => [east * factor, south * factor];
-/** Turned to the right, radians. */
+/** Rotated to the right, radians. */
 export const turned = ([east, south]: Wind, by: number): Wind => [
   east * Math.cos(by) - south * Math.sin(by),
   east * Math.sin(by) + south * Math.cos(by)
 ];
-/** Air that moves along a compass direction. */
+/** Wind that blows towards a compass direction. */
 export const along = (degrees: number, speed: number): Wind => [
   Math.sin(degrees * RAD) * speed,
   -Math.cos(degrees * RAD) * speed

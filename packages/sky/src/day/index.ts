@@ -1,4 +1,4 @@
-/** Joins hours into things that last: this lid from 6 to 11, that front at 14. Pictures and words both work from things. */
+/** Joins hours into things with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use these things. */
 import type { Hour } from '../hour.ts';
 import { read, type Air, type Band } from '../read/index.ts';
 import { arrivals } from './arrivals.ts';
@@ -12,7 +12,7 @@ const rule =
   <B extends Band>(kind: Kind, how: Follow<B>): Rule =>
   airs =>
     follow(airs, kind, how);
-/** However far apart, there is only one of these at a time. */
+/** There is only one of these at a time, at any distance. */
 const ANYWHERE = 9e9;
 const falling = (kind: 'rain' | 'sleet' | 'snow' | 'glaze'): Rule =>
   rule(kind, {
@@ -26,11 +26,11 @@ const heaps = (isTower: boolean, reach: number): Rule =>
     fact: ({ kind, ice, suck }) => ({ kind, ice, suck }),
     reach
   });
-/** Thinner cloud high up and thinner haze than this are not followed, shares of the sky. */
+/** Least cover of high cloud and least density of haze, 0 to 1. */
 const THIN = { veil: 0.3, haze: 0.25 };
-/** Depth of high cloud, of haze without lift, and the base and the least height of a storm without a cloud in the forecast, m. */
+/** Assumed depth of high cloud and of haze without lift, and assumed base and least height of a storm without a cloud in the forecast, m. */
 const DEPTH = { veil: 2000, haze: 800, stormBase: 1500, storm: 6000 };
-/** What is followed through the day, and how. */
+/** The things that are followed through the day. */
 const FOLLOWED: readonly Rule[] = [
   rule('veil', {
     bands: ({ veil, hour: { bands } }) =>

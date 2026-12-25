@@ -1,5 +1,5 @@
 /**
- * Every sign of the app: strokes on a 24 unit grid, drawn with `stroke="currentColor"`. One picture, one meaning.
+ * All icons of the app: strokes on a grid of 24 units, drawn with `stroke="currentColor"`. Each icon has one meaning.
  */
 export const icons = {
   updown: '<path d="M8 19V5.5M4.5 9L8 5.5 11.5 9M16 5v13.5M12.5 15l3.5 3.5 3.5-3.5"/>',

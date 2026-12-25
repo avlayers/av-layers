@@ -18,13 +18,13 @@ import { LANDINGS, LAUNCHES, sectorsOf } from '../region.ts';
 import { Kept } from './kept.ts';
 import { isInside, local, type Outside } from './outside.ts';
 
-/** A landing serves a launch that is this far above it and no farther away, m. */
+/** Greatest difference in height and distance between a launch and its landing, m. */
 const LEAST_DROP = 150;
 const LANDING_REACH = 9000;
-/** A picked place is named after a summit or a town this close, m. */
+/** A place on the map gets the name of a summit or town within this distance, m. */
 const SUMMIT_REACH = 600;
 const TOWN_REACH = 6000;
-/** A lift farther away is none, m. */
+/** Greatest distance to a lift, m. */
 const LIFT_REACH = 1500;
 const MOST_FOUND = 24;
 const RANK: Readonly<Record<Found['kind'], number>> = { launch: 0, town: 1, summit: 2, spot: 3 };
@@ -37,14 +37,14 @@ export const inBox =
   ([x0, y0, x1, y1]: Box) =>
   ({ at: [x, y] }: { readonly at: Pos }): boolean =>
     x >= x0 && x <= x1 && y >= y0 && y <= y1;
-/** The nearest of a list, no farther than `reach` metres. */
+/** The nearest one of a list within `reach` metres. */
 const nearest = <T extends { readonly at: Pos }>(list: readonly T[], at: Pos, reach: number): T | null => {
   const item = leastBy(list, one => distance(one.at, at));
   return item && distance(item.at, at) < reach ? item : null;
 };
 const namesOf = (rows: readonly (readonly [x: number, y: number, name: string, ...rest: number[]])[]): Named[] =>
   rows.map(([x, y, name]) => ({ name, at: [ORIGIN[0] + x, ORIGIN[1] + y] }));
-/** Any word of a name begins like this. */
+/** Whether a word of the name starts with the text. */
 const startsWith = (name: string, query: string): boolean => {
   const lower = name.toLowerCase();
   return lower.startsWith(query) || lower.split(/[\s-]/).some(word => word.startsWith(query));
@@ -77,7 +77,7 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
     landing: (spot: Spot): Reading<Landing | null> => (outside.gaps ? unserved('landings') : ready(landingFor(spot))),
     landings: (view: Box): Reading<readonly Landing[]> =>
       outside.gaps ? unserved('landings') : ready(landings.filter(inBox(view))),
-    /** A place the pilot picked. */
+    /** Any place on the map. */
     spot(place: LatLon, name?: string): Reading<Spot> {
       if (!isInside(place)) return blank('outside');
       const at = xy(place.lat, place.lon);
@@ -91,7 +91,7 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
       });
       return spot ? ready(spot) : blank('outside');
     },
-    /** Metres to the nearest lift. */
+    /** Distance to the nearest lift, m. */
     lift(place: LatLon): Reading<number | null> {
       if (outside.gaps) return unserved('lifts');
       const at = xy(place.lat, place.lon);

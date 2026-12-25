@@ -1,4 +1,4 @@
-/** Values, winds and lines over the whole region. */
+/** Fields, winds and lines over the region. */
 import {
   blank,
   mapReading,
@@ -25,15 +25,15 @@ import { LAST_MAP, modelOn, versionOf } from './runs.ts';
 import { HEIGHTS, LEAST_HEIGHT, SLOPES, VALUES } from './values.ts';
 import { slotOf } from './weeks.ts';
 
-/** Side of a cell, units: finer where a layer follows the slopes. */
+/** Side of a cell, units: smaller for layers that depend on slopes. */
 const FINE = 8;
 const COARSE = 16;
-/** Grids that are kept, and cells in a row of their keys. */
+/** Greatest number of cached grids, and the number of cells per row in their keys. */
 const MOST_GRIDS = 60;
 const ROW = 4096;
 type Place<T> = (x: number, y: number) => T | null;
 
-/** Straight lines between the middles of four cells; at the edge the cell itself. */
+/** Bilinear interpolation between the centres of four cells; at the edge the value of the cell. */
 const smoothed =
   (at: Place<number>, size: number): Place<number> =>
   (x, y) => {
@@ -45,7 +45,7 @@ const smoothed =
     if (a === null || b === null || c === null || d === null) return at(x, y);
     return mix(mix(a, b, u - i), mix(c, d, u - i), v - j);
   };
-/** Metres above the sea of the wind a pilot asks for. */
+/** Height of the requested wind, m above the sea. */
 function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t: number): number {
   if (height.kind === 'sea') return height.metres;
   if (height.kind === 'top') return weather.top(x, y, t) - 100;
@@ -53,7 +53,7 @@ function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t:
 }
 
 export function createMaps(outside: Outside, weather: (version: Version) => Weather) {
-  /** The weather of an hour: for every day, or only as far as the servers draw maps today. */
+  /** The weather of an hour: for every day, or only as far as the map data of the servers reach. */
   const over = (t: number, choice: Choice): Reading<Weather> => {
     const shut = outside.shut();
     const day = dayOf(t);
@@ -63,7 +63,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
     return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, choice)));
   };
   const grids = new Kept<Map<number, unknown>>(MOST_GRIDS);
-  /** Values on a grid of cells, worked out where they are asked for. */
+  /** Values on a grid of cells, calculated when they are read. */
   const gridded = <T>(key: string, size: number, value: (x: number, y: number) => T): Place<T> => {
     const cells = grids.of(key, () => new Map()) as Map<number, T>;
     return (x, y) => {
@@ -115,7 +115,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
 }
 export type Maps = ReturnType<typeof createMaps>;
 
-/** Where two winds meet and lift each other. */
+/** The convergence line. */
 const MEETING: Lines['lines'] = (
   [
     [
@@ -140,7 +140,7 @@ const MEETING: Lines['lines'] = (
     ]
   ] as const
 ).map(line => ({ value: null, points: line.map(([lat, lon]) => xy(lat, lon)) }));
-/** Three isobars, 2 hPa apart, leaning over the region. */
+/** Three isobars, 2 hPa apart, across the region. */
 function isobars(middle: number): Lines['lines'] {
   return [-2, 0, 2].map(step => ({
     value: Math.round(middle) + step,

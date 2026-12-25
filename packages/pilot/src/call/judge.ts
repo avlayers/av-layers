@@ -22,7 +22,7 @@ export const no = (reason: Reason): Judgement => ({ verdict: 'no', reason });
 type Blocking = 'missing' | 'unlisted';
 /** The forecast is missing, so there is no verdict. */
 export const unknown = (reason: Blocking): Judgement => ({ verdict: 'unknown', reason });
-/** This one check was not possible. The others still give a verdict. */
+/** This check was not possible. The others still give a verdict. */
 export const unchecked = (reason: Exclude<Reason, Blocking>): Judgement => ({ verdict: 'unknown', reason });
 
 export interface Settled extends Judgement {
@@ -37,7 +37,7 @@ const BLOCKING: ReadonlySet<Reason | null> = new Set([null, 'missing', 'unlisted
 const isLost = ({ verdict, reason }: Part): boolean => verdict === 'unknown' && BLOCKING.has(reason);
 const isOpen = ({ verdict, soft = false }: Part): boolean => soft || verdict === 'unknown';
 const ORDER = new Map(Object.keys(REASONS).map((reason, i) => [reason, i]));
-/** The part that decides: a no, else a missing forecast, else a care, else an open check. Of several the first in the order of REASONS. */
+/** The part that decides: a no, then a missing forecast, then a care, then an open check. Equal ones are ordered as in REASONS. */
 export function deciding<P extends Part>(parts: readonly P[]): P | null {
   const first = (counts: (part: P) => boolean): P | null =>
     leastBy(parts.filter(counts), ({ reason }) => (reason && ORDER.get(reason)) ?? ORDER.size);
@@ -66,9 +66,9 @@ export const isOver = (value: number, limit: number, { steps }: Limits, what: ke
   const step = (steps ?? STEPS)[what];
   return Math.round(value / step) > Math.round(limit / step);
 };
-/** Wind is a no from this multiple of the limit. */
+/** Multiple of the limit from which a wind is a no. */
 const FAR_OVER = 1.35;
-/** A speed relative to its limit: over it from 1 (both rounded as on the screen), a no from 2. `most` is a no for every pilot. */
+/** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. `most` is a no for every pilot. */
 export function strain(speed: number, limit: number, { steps }: Limits, most = Infinity): number {
   const step = (steps ?? STEPS).wind;
   const over = (Math.round(limit / step) + 0.5) * step;

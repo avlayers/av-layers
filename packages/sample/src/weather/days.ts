@@ -1,4 +1,4 @@
-/** What each day of the invented week is like, and what earlier runs and the global model said about it. */
+/** The weather of each day, and its versions in earlier runs and in the global model. */
 import { clamp, mix } from '@av/sky/math';
 
 export const hourOfDay = (t: number): number => ((t % 24) + 24) % 24;
@@ -7,50 +7,50 @@ export const dayOf = (t: number): number => Math.floor(t / 24);
 interface Day {
   /** Strength of the thermals, 1 on the best day. */
   readonly heat: number;
-  /** Top of the lift and base of cumulus, m: over the Alps and over the plain. */
+  /** Top of the lift and cumulus base over the Alps and over the plain, m. */
   readonly top: readonly [alps: number, plain: number];
   readonly base: readonly [alps: number, plain: number];
-  /** Share of the sky under cumulus, and under high cloud. */
+  /** Cover of cumulus and of high cloud, 0 to 1. */
   readonly cumulus: number;
   readonly high: number;
   /** Strength of the valley winds, about 1 on a clear day. */
   readonly valley: number;
-  /** Temperature in the valley, °C, cooling at night, and how dry the air is above the thermals. */
+  /** Temperature in the valley, its drop at night, °C, and dryness of the air above the thermals. */
   readonly warm: number;
   readonly night: number;
   readonly dry: number;
-  /** An inversion: its height, m, and how much warmer it is above, °C. */
+  /** An inversion: its height, m, and the increase in temperature, °C. */
   readonly lid: readonly [height: number, warmer: number] | null;
-  /** Lee waves, and slowly sinking air, m/s. */
+  /** Lee waves and subsidence, m/s. */
   readonly wave: number;
   readonly sink: number;
-  /** Energy for storms, J/kg, and how far one sees, km. */
+  /** Energy for thunderstorms, J/kg, and visibility, km. */
   readonly cape: number;
   readonly sight: number;
 }
 const PLAIN = { lid: null, wave: 0, sink: 0 } as const;
 // prettier-ignore
 const DAYS: readonly Day[] = [
-  /* yesterday, a common day with a shower */
+  /* yesterday: a day with a shower */
   { ...PLAIN, heat: 0.55, top: [2400, 1900], base: [2250, 1800], cumulus: 0.55, high: 0.4, valley: 0.5, warm: 15, night: 3, dry: 6, cape: 500, sight: 38 },
-  /* a deck in the morning, then thermals */
+  /* low cloud in the morning, then thermals */
   { ...PLAIN, heat: 0.74, top: [2800, 1950], base: [2750, 2050], cumulus: 0.3, high: 0.15, valley: 1, warm: 19, night: 4, dry: 5, cape: 320, sight: 45 },
   /* foehn */
   { heat: 0.32, top: [2300, 1700], base: [4300, 3900], cumulus: 0.12, high: 0.75, valley: 0.1, warm: 23, night: 1, dry: 14, lid: [2600, 1.2], wave: 1.7, sink: 0, cape: 260, sight: 65 },
   /* the best day */
   { ...PLAIN, heat: 1, top: [3450, 2500], base: [3300, 2550], cumulus: 0.2, high: 0.1, valley: 1.08, warm: 22, night: 5, dry: 16, lid: [3700, 2.4], cape: 480, sight: 60 },
-  /* good until the storms */
+  /* good until the thunderstorms */
   { ...PLAIN, heat: 0.88, top: [3100, 2300], base: [2700, 2100], cumulus: 0.4, high: 0.45, valley: 0.85, warm: 23, night: 3, dry: 3, cape: 1850, sight: 34 },
   /* rain */
   { ...PLAIN, heat: 0.06, top: [1500, 1150], base: [1350, 1150], cumulus: 1, high: 1, valley: 0.05, warm: 11, night: 0, dry: 9, cape: 150, sight: 12 },
-  /* wind behind the front, under a lid */
+  /* wind behind the front, below an inversion */
   { heat: 0.4, top: [2250, 1700], base: [2450, 1950], cumulus: 0.5, high: 0.35, valley: 0.45, warm: 15, night: 2, dry: 15, lid: [2450, 3.2], wave: 0, sink: 0.5, cape: 200, sight: 38 },
   /* calm */
   { ...PLAIN, heat: 0.68, top: [2750, 2000], base: [2700, 2050], cumulus: 0.3, high: 0.2, valley: 0.85, warm: 18, night: 6, dry: 10, lid: [3100, 1.4], cape: 260, sight: 50 }
 ];
 export const dayAt = (t: number): Day => DAYS[clamp(dayOf(t) + 1, 0, DAYS.length - 1)]!;
 
-/** Pressure at noon from yesterday on, hPa. */
+/** Pressure at noon, starting yesterday, hPa. */
 const PRESSURES = [1016, 1015, 1010, 1019, 1013, 1006, 1016, 1020, 1021];
 export function pressureAt(t: number): number {
   const at = clamp((t - 12) / 24 + 1, 0, PRESSURES.length - 1.01);
@@ -58,7 +58,7 @@ export function pressureAt(t: number): number {
   return mix(PRESSURES[i]!, PRESSURES[i + 1]!, at - i);
 }
 
-/** How another forecast differs on a day: thermals and wind times, storms later by hours, cloud base higher by metres. */
+/** Differences of another forecast: factors for thermals and wind, delay of the storms, h, and height of the cloud base, m. */
 interface Twist {
   readonly heat: number;
   readonly wind: number;

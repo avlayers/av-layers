@@ -1,8 +1,8 @@
-/** Follows bands from hour to hour. */
+/** Follows layers from hour to hour. */
 import type { Air, Band } from '../read/index.ts';
 import type { Facts, Kind, Thing } from './model.ts';
 
-/** Hours without a forecast that end everything. */
+/** Number of hours without a forecast that ends everything. */
 const BREAK = 3.5;
 interface Open {
   readonly hours: number[];
@@ -11,10 +11,10 @@ interface Open {
   readonly k: number[];
   fact: Facts;
 }
-/** Metres that two bands share, or the gap between them as a negative number. */
+/** Overlap of two layers, m; negative for a gap between them. */
 const overlap = (band: Band, { lo, hi }: Open): number => Math.min(band.hi, hi.at(-1)!) - Math.max(band.lo, lo.at(-1)!);
 
-/** Numbers keep their largest value, yes stays yes, and words take the latest. */
+/** Merges the facts of a layer: the greatest number, true once true, and the latest text. */
 function merged(old: Facts, more: Facts): Facts {
   const out: Record<string, Facts[string]> = { ...old };
   for (const [name, value] of Object.entries(more)) {
@@ -28,7 +28,7 @@ function merged(old: Facts, more: Facts): Facts {
 export interface Follow<B extends Band> {
   readonly bands: (air: Air) => readonly B[];
   readonly fact?: (band: B, air: Air) => Facts;
-  /** Two bands are the same thing if they overlap or lie no further apart than this, m. */
+  /** Two layers are the same thing if they overlap or are at most this far apart, m. */
   readonly reach?: number;
 }
 export function follow<B extends Band>(

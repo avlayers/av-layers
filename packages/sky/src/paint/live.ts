@@ -1,21 +1,21 @@
 /**
- * A measured wind as a streamer: it points downwind, is longer the stronger the wind, has a gap for every 10 km/h and a thread out to the
- * gusts. `data-fresh` tells how old it is.
+ * Measured wind as a streamer. It points downwind, its length is the wind speed with a gap for every 10 km/h, and a thin line shows the
+ * gusts. `data-fresh` is the age of the reading.
  */
 import { clamp, f, KMH } from '../math.ts';
 import { circle, group, path, placed } from '../svg.ts';
 
 export interface Measured {
-  /** m/s. Null is not reported. */
+  /** m/s; null if it was not reported. */
   readonly speed: number | null;
   readonly gust: number | null;
-  /** Degrees. Null when calm or without a vane. */
+  /** Degrees; null when calm or without a vane. */
   readonly from: number | null;
 }
 export type Fresh = 'live' | 'aging' | 'stale';
 
 interface LiveLook {
-  /** Stronger than the pilot allows. */
+  /** Over the limit of the pilot. */
   readonly over?: boolean;
   readonly size?: number;
 }

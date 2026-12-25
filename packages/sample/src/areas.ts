@@ -1,4 +1,4 @@
-/** Areas on an invented phone: they load by a clock, not from a server. */
+/** Offline areas of the sample. They load by a timer, without a server. */
 import type { Areas, Extent, SavedArea } from '@av/feed';
 import { distance, xy } from '@av/pilot';
 import { ROUTES } from './region.ts';
@@ -6,11 +6,11 @@ import { ROUTES } from './region.ts';
 const MB = 1_000_000;
 const ROOM = 200 * MB;
 const DAYS = 3;
-/** A load grows by this share every so often. */
+/** Share that is loaded per step of the timer. */
 const STEP = 0.04;
 const TICK_MS = 160;
 const HOUR_MS = 3_600_000;
-/** Megabytes for a square unit, and for a kilometre of a line; the least of both. */
+/** Size in MB per square unit and per km of a line, and the least of both. */
 const MB_SQUARE = 0.0005;
 const MB_KM = 0.62;
 const LEAST = { box: 4, line: 6 };
@@ -28,7 +28,7 @@ function weigh(extent: Extent): number {
   return Math.max(LEAST.line, Math.round((metres / 1000) * MB_KM)) * MB;
 }
 
-/** `first` is midnight of the first day; `tell` is called after every change. */
+/** `first` is midnight of the first day. `tell` is called after every change. */
 export function createAreas(first: number, tell: () => void) {
   const line = ROUTES[2]!;
   const area = (id: string, name: string, extent: Extent, made: number): SavedArea => ({
@@ -49,7 +49,7 @@ export function createAreas(first: number, tell: () => void) {
     whole('karwendel', line.name, { line: line.pts.map(([lat, lon]) => xy(lat, lon)) }, 8)
   ];
   let count = 0;
-  /** The same object while nothing changed. */
+  /** Returns the same object while nothing changed. */
   let shown: Areas | null = null;
   const put = (next: readonly SavedArea[]): void => {
     list = next;

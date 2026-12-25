@@ -1,4 +1,4 @@
-/** What the numbers of one hour mean: inversions, clouds, rain, wave, lift. Thresholds are in rules.ts, formulas in air.ts. */
+/** Reads the values of one hour: inversions, clouds, rain, wave and lift. Thresholds are in rules.ts, formulas in air.ts. */
 import { cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
@@ -12,30 +12,30 @@ import { freezingHeight, groundOf, warmNose, wetOf } from './water.ts';
 export { airAt, jump, strongestWind, windAt } from './column.ts';
 export type { Air, Band, Deck, Lid } from './model.ts';
 
-/** A layer swallows cumulus when it begins no farther above their base than this and reaches this far above it, m. */
+/** Cumulus are part of a layer that starts at most this far above their base and reaches at least this far above it, m. */
 const SWALLOWS = { lo: 250, hi: 300 };
-/** Cumulus that spread into a closed layer are that layer. */
+/** Whether the cumulus have spread into a closed layer. */
 const swallowed = (heap: Heap, decks: readonly Deck[]): boolean =>
   heap.kind !== 'tower' &&
   decks.some(({ cover, lo, hi }) => cover >= R.coverFull && lo <= heap.lo + SWALLOWS.lo && hi > heap.lo + SWALLOWS.hi);
-/** Free air that keeps a layer and the cumulus apart, m. */
+/** Least distance between a layer and the cumulus, m. */
 const FREE = 100;
-/** A broken layer at the height of the cumulus is the cumulus, and everything within a tower is the tower. */
+/** A broken layer at the height of the cumulus is the cumulus, and all layers within a storm cloud are the storm cloud. */
 const apart = (heap: Heap, { lo, hi, cover }: Deck): boolean =>
   hi < heap.lo - FREE ||
   lo > heap.hi + (heap.kind === 'tower' ? 0 : FREE) ||
   (heap.kind !== 'tower' && cover >= R.coverFull);
 
-/** The levels show high cloud themselves once they reach this far into it, m. */
+/** The levels show high cloud themselves if they reach this far into it, m. */
 const REACH = 1000;
-/** Without a field of its own high cloud is the whole cover, from this share on, under less low cloud than this, and over air drier than this. */
+/** Without a field for high cloud the total cover counts as high cloud: from this cover on, with less low cloud than this, and above air drier than this. */
 const VEIL = { all: 0.35, low: 0.25, humidity: 0.78 };
-/** High cloud above the levels the model gives us. */
+/** High cloud above the levels of the model. */
 function veilOf({ ground, bands, cover }: Hour, levels: readonly Level[], decks: readonly Deck[]): number {
   const reach = levels.at(-1)?.z ?? ground;
   if (decks.some(({ level }) => level === 'high') && reach > bands.mid + REACH) return 0;
   if (cover.high !== null) return clamp(cover.high);
-  /* without a high-cloud field: call it high cloud only when nothing below is damp enough to hide it */
+  /* without a field for high cloud the cover is high cloud only if no humid layer below explains it */
   const hidden = levels.some(level => {
     const air = level.z < bands.mid ? damp(level) : null;
     return air !== null && cloudRh(air.temp, air.dew) >= VEIL.humidity;
@@ -58,11 +58,11 @@ function unplacedOf({ cover, bands }: Hour, { fog, layers, cumulus }: Cloud): Ai
   return (['low', 'mid'] as const).filter(band => found[band]);
 }
 
-/** A layer closer to the ground than this does not end the lift, m: it is fog, or gone by the time there is lift. */
+/** A layer closer to the ground than this is fog and does not limit the lift, m. */
 const LOW_LAYER = 150;
-/** Shear tears lift where it is this many times the least shear, or runs through this share of the lift. */
+/** Lift is torn if the shear is this many times the threshold, or if it covers this share of the lift. */
 const TEARS = { times: 1.6, share: 0.45 };
-/** Lift you can use. Nobody climbs into a closed layer, so it ends under one. */
+/** Usable lift. It ends below a closed cloud layer. */
 function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[], clouds: boolean): Air['lift'] {
   const { ground, storm, lift } = hour;
   const { top, climb } = lift;
@@ -89,7 +89,7 @@ function missingFrom({ u, v, gust, cover, rain, storm, levels, lift }: Hour): Ai
   return new Set((Object.keys(absent) as (keyof typeof absent)[]).filter(input => absent[input]));
 }
 
-/** Lids are looked for up to this far above the mixed air, taken as at least this deep, m. */
+/** Inversions are searched up to this height above the mixed air, which is assumed to be at least this deep, m. */
 const LIDS = { over: 2500, mixed: 600 };
 function readAfresh(hour: Hour): Air {
   const { ground, lift, sight, storm } = hour;
@@ -125,7 +125,7 @@ function readAfresh(hour: Hour): Air {
   };
 }
 const airs = new WeakMap<Hour, Air>();
-/** Everything one hour of air has to say. An hour never changes, so it is read once. */
+/** Reads an hour. The result is cached, because an hour never changes. */
 export function read(hour: Hour): Air {
   const air = airs.get(hour) ?? readAfresh(hour);
   airs.set(hour, air);

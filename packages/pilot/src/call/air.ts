@@ -1,4 +1,4 @@
-/** What counts for anybody in the air, whatever they took off from: at the start of a glide and on every stretch of a route. */
+/** The checks for a pilot in the air, for the start of a glide and for every stretch of a route. */
 import { read, type Air, type Hour } from '@av/sky';
 import { isClosed, type AirZone } from '../airspace.ts';
 import { isDark, windOver, type Blow } from '../facts.ts';
@@ -9,7 +9,7 @@ import { care, FINE, no, settle, unchecked, unknown, type Judgement, type Settle
 import { climbCheck, rainCheck, stormCheck } from './weather.ts';
 import { aloftCheck, gustCheck } from './wind.ts';
 
-/** Airspace one flies into: closed, only with a permission, none, or nobody knows. */
+/** Airspace on the way: closed, with permission only, none, or not known. */
 export function zoneCheck(zone: Pick<AirZone, 'kind'> | null | undefined): Judgement {
   if (zone === undefined) return unchecked('air-unchecked');
   if (zone === null) return FINE;
@@ -23,14 +23,14 @@ export interface AirAt {
 }
 export const airOver = (hour: Hour, place: LatLon): AirAt => ({ air: read(hour), dark: isDark(place, hour.at) });
 
-/** Who flies already stands a little more than who launches: this much over the own limits for wind and for gusts, m/s. */
+/** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const OVER = { wind: kmh(8), gust: kmh(4) };
 function flyingWindCheck(wind: Blow | null, limits: Limits): Judgement {
   if (!wind) return unknown('missing');
   if (wind.speed > limits.gust + OVER.gust) return no('wind-far');
   return wind.speed > limits.wind + OVER.wind ? care('wind') : FINE;
 }
-/** `z` is the height that has to be free of cloud, m above the sea, `wind` the one at the height they fly at. */
+/** `z` is the height that has to be free of cloud, m above the sea. `wind` is the wind at flying height. */
 export function airChecks({ air, dark }: AirAt, z: number, wind: Blow | null, limits: Limits): readonly Judgement[] {
   const { hour } = air;
   return [
@@ -44,6 +44,6 @@ export function airChecks({ air, dark }: AirAt, z: number, wind: Blow | null, li
     climbCheck(hour.lift.climb, limits)
   ];
 }
-/** The call for somebody at a height above the sea with no launch under them. */
+/** The call at a height above the sea, without a launch. */
 export const airCall = (at: AirAt, z: number, limits: Limits): Settled =>
   settle(airChecks(at, z, windOver(at.air.hour, z), limits), at.air.hour.rough);

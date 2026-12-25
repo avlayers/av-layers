@@ -1,12 +1,12 @@
-/** How a sheet moves under a thumb: it follows, stretches past its ends, and comes to rest on a stop. No DOM in here. */
+/** The movement of a pane: it follows the touch, stretches beyond its ends, and comes to rest at a stop. Without DOM. */
 
-/** Pulled past its end a sheet follows less and less, and never more than `room` pixels. */
+/** Beyond its end a pane follows less and less, by at most `room` px. */
 export const stretch = (over: number, room: number): number =>
   over <= 0 ? 0 : room * (1 - 1 / ((over * 0.6) / room + 1));
 
-/** How far a sheet stretches past its stops, px. */
+/** Greatest stretch beyond the ends, px. */
 const ROOM = 90;
-/** Height for a finger, between the lowest and the highest stop, with stretch outside. */
+/** Height for a position of the touch, with stretch below the lowest and above the highest stop. */
 export function follow(height: number, stops: readonly number[]): number {
   const lowest = stops[0];
   const highest = stops.at(-1)!;
@@ -14,10 +14,10 @@ export function follow(height: number, stops: readonly number[]): number {
   return height < lowest ? lowest - stretch(lowest - height, ROOM) : height;
 }
 
-/** Speeds of a release, px/s: from a flick, and from a hard throw. */
+/** Speeds of a release, px/s: a flick, and a fast throw. */
 const FLICK = 380;
 const THROW = 2600;
-/** The stop a released sheet goes to. Slow release: the nearest. Flick: the next one in that direction, two if thrown hard. */
+/** The stop after a release. Slow: the nearest one. Flick: the next one in its direction, or the second one after a fast throw. */
 export function rest(height: number, speed: number, stops: readonly number[]): number {
   const aim = height + speed * 0.16;
   const nearest = stops.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a));
@@ -31,21 +31,21 @@ export function rest(height: number, speed: number, stops: readonly number[]): n
   return up ? Math.max(next, nearest) : Math.min(next, nearest);
 }
 
-/** A slightly bouncy spring. Takes over from wherever the sheet is, at whatever speed it has. */
+/** A spring that starts from the current position and speed of the pane. */
 export class Spring {
   x: number;
   v = 0;
   to: number;
   private readonly k: number;
   private readonly c: number;
-  /** `soft` 1 stops dead, below 1 it swings a little past its goal. */
+  /** With `soft` 1 it stops without overshoot, below 1 it overshoots a little. */
   constructor(x: number, soft = 0.82, stiff = 380) {
     this.x = x;
     this.to = x;
     this.k = stiff;
     this.c = 2 * soft * Math.sqrt(stiff);
   }
-  /** Advance by dt seconds. True while it still moves. */
+  /** Advances by dt seconds. Returns whether it still moves. */
   step(dt: number): boolean {
     let left = Math.min(dt, 0.064);
     while (left > 0) {
@@ -63,7 +63,7 @@ export class Spring {
   }
 }
 
-/** Speed of a finger from its last moments, px/s, so a pause before letting go is not a flick. */
+/** Speed of the touch in its last moments, px/s, so a pause before the release is not a flick. */
 export class Speed {
   private readonly list: { t: number; y: number }[] = [];
   add(t: number, y: number): void {

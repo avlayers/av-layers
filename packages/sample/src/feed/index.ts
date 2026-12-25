@@ -1,6 +1,6 @@
 /**
- * The invented week behind the same doors as the real one. `gaps: true` leaves blank what no server supplies today; without it every
- * door answers, so a screen can be looked at both ways.
+ * The feed with sample data. With `gaps: true` the data that no server supplies yet are missing, as in the live feed; without it all
+ * data are there, so a view can be checked both ways.
  */
 import { LOADING, mapReading, ready, unserved, type AirColumn, type Airspace, type Feed } from '@av/feed';
 import { latLon, xy, type Pos } from '@av/pilot';
@@ -20,11 +20,11 @@ import { createRuns } from './runs.ts';
 import { createStations } from './stations.ts';
 import { createWeeks } from './weeks.ts';
 
-/** Ten in the morning of the sample's first day, Thursday 13 August 2026. */
+/** 10:00 on the first day of the sample, Thursday 13 August 2026. */
 const SAMPLE_NOW = Date.UTC(2026, 7, 13, 8, 6);
 /** Units between the forecasts along a line: about 2 km. */
 const ALONG = 28;
-/** Tellings of the weather and cuts through it that are kept. */
+/** Greatest number of cached versions of the weather, and of sections. */
 const MOST_TELLINGS = 8;
 const MOST_CUTS = 80;
 const onGrid = ([x, y]: Pos): Pos => [Math.round(x / ALONG) * ALONG, Math.round(y / ALONG) * ALONG];
@@ -34,7 +34,7 @@ export interface SampleOptions extends Partial<Conditions> {
   readonly now?: number;
 }
 export interface SampleFeed extends Feed {
-  /** Changes how the outside behaves and tells the listeners. */
+  /** Changes the simulated servers and calls the listeners. */
   set(conditions: Partial<Conditions>): void;
 }
 const ZONES: readonly Omit<Airspace, 'hours'>[] = AIRSPACE.map(({ name, kind, cls, lo, hi, ring }) => ({

@@ -1,4 +1,4 @@
-/** Air that moves without thermals, and air that holds them down. */
+/** Vertical motion without thermals, and inversions. */
 import { at, liquidRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp, isNum } from '../math.ts';
@@ -6,13 +6,13 @@ import { isStormy, RULES as R } from '../rules.ts';
 import { bands, lapse } from './column.ts';
 import type { Band, Deck, Heap, Lid } from './model.ts';
 
-/** Bands no farther apart than this are one, m. */
+/** Layers at most this far apart are one, m. */
 const JOIN = { lid: 150, wave: 300, shear: 200, icing: 100 };
-/** A lid that begins this close to the ground lies on it, m. */
+/** An inversion that starts this close to the ground is on the ground, m. */
 const ON_GROUND = 40;
-/** Every lid shows. */
+/** Least strength, so every inversion is visible. */
 const WEAKEST = 0.25;
-/** Layers that get warmer with height, up to `ceiling`. */
+/** Layers in which the temperature increases with height, up to `ceiling`. */
 export const lidsOf = (levels: readonly Level[], ground: number, ceiling: number): Lid[] =>
   bands(
     levels,
@@ -28,11 +28,11 @@ export const lidsOf = (levels: readonly Level[], ground: number, ceiling: number
     return [{ ...band, gain, strength, onGround: band.lo - ground < ON_GROUND }];
   });
 
-/** Air that cools this much with every kilometre mixes by itself, °C. */
+/** Air with this lapse rate mixes by itself, °C per km. */
 const DRY_LAPSE = -9.8;
-/** Waves begin this far above the mixed air, m. */
+/** Waves start this far above the mixed air, m. */
 const OVER_MIXED = 20;
-/** Wide areas of rising and sinking air above the mixed air. Rain and storms move air too, so they say nothing then. */
+/** Large areas of rising and sinking air above the mixed air. Not with rain or storms, because they move air as well. */
 export function waveAndSink(
   { storm, rain }: Hour,
   levels: readonly Level[],
@@ -64,9 +64,9 @@ export function waveAndSink(
   };
 }
 
-/** Shear is looked for from this far over the ground to this far over the mixed air, between levels at least this far apart, m. */
+/** Shear is searched from this height above the ground to this height above the mixed air, between levels at least this far apart, m. */
 const SHEAR = { from: 60, over: 200, step: 40 };
-/** Where the wind changes with height fast enough to tear thermals. */
+/** Layers in which the wind changes with height enough to tear thermals. */
 export const shearOf = ({ ground }: Hour, levels: readonly Level[], mixed: number): Band[] =>
   bands(
     levels.filter(({ z }) => z <= mixed + SHEAR.over),
@@ -79,9 +79,9 @@ export const shearOf = ({ ground }: Hour, levels: readonly Level[], mixed: numbe
     JOIN.shear
   );
 
-/** Ice is a matter for layers that cover more than this share of the sky. */
+/** Least cover of a layer for icing. */
 const ICE_COVER = 0.4;
-/** Cloud that is colder than freezing and still wet. */
+/** Clouds with supercooled water. */
 export function icingOf(levels: readonly Level[], decks: readonly Deck[], heap: Heap | null): Band[] {
   const within = ({ lo, hi }: Band, z: number) => z >= lo && z <= hi;
   const inCloud = (z: number) =>

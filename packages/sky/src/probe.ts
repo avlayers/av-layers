@@ -1,4 +1,4 @@
-/** What the air is like at one height: the reading under a finger. */
+/** The air at one height, for the values at a touch. */
 import type { Kind } from './day/index.ts';
 import { airAt, windAt, type Air, type Band, type Lid } from './read/index.ts';
 import { isStormy } from './rules.ts';
@@ -7,19 +7,19 @@ interface Probe {
   readonly z: number;
   readonly wind: { readonly speed: number; readonly from: number } | null;
   readonly temp: number | null;
-  /** Relative humidity, 0–1. */
+  /** Relative humidity, 0 to 1. */
   readonly rh: number | null;
-  /** Climb if this height is inside the lift, m/s. */
+  /** Climb rate if the height is within the lift, m/s. */
   readonly climb: number | null;
-  /** What you are pointing at, the most telling thing first. */
+  /** Things at this height, most important first. */
   readonly inside: readonly Kind[];
 }
-/** A lid is a line: pointing this close to it is enough, m. */
+/** An inversion is drawn as a line, so a touch this close to it counts, m. */
 const NEAR_LID = 60;
 export const lidAt = ({ lids }: Air, z: number): Lid | null =>
   lids.find(({ lo, hi }) => z >= lo - NEAR_LID && z <= hi + NEAR_LID) ?? null;
 
-/** What there is at a height, the most telling thing first. */
+/** The things at a height, most important first. */
 function insideAt(air: Air, z: number): Kind[] {
   const { storm, heap, fog, icing, decks, wave, shear, lift, sink, wet } = air;
   const has = (list: readonly Band[]) => list.some(({ lo, hi }) => z >= lo && z <= hi);

@@ -5,51 +5,51 @@
 import type { Storm } from './hour.ts';
 
 export const RULES = {
-  /** Net climb below this is not worth drawing, m/s. (av: sink rate already taken off) */
+  /** Least net climb rate that is drawn, m/s. (av: without the sink rate) */
   climbMin: 0.35,
-  /** The same for the thermals under a cumulus. (new) */
+  /** The same for thermals below a cumulus. (new) */
   climbCloud: 0.2,
-  /** Temperature rise through a layer that makes it an inversion, and the rise of the strongest one drawn, °C. (av: any rise; values are new) */
+  /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */
   lidGain: 0.5,
   lidStrong: 4,
-  /** Cloud humidity where a layer starts to count as cloud, and where it is saturated. (av) */
+  /** Humidity from which a layer counts as cloud, and as saturated. (av) */
   cloudRh: 0.83,
   cloudFull: 0.95,
-  /** Edge of a saturated layer, and where air on the ground is saturated. (new) */
+  /** Humidity at the edge of a saturated layer, and of saturated air at the ground. (new) */
   cloudEdge: 0.92,
   groundFull: 0.95,
-  /** Below this share of sky a layer is only damp air. (av) */
+  /** Least cover of a cloud layer. (av) */
   coverMin: 0.05,
-  /** Two eighths: more than a few clouds. */
+  /** Cover of more than a few clouds, two eighths. */
   coverFew: 0.25,
   coverBroken: 0.5,
   coverFull: 0.85,
-  /** Cloud with its base below this height above the ground is fog, m. (new) */
+  /** Cloud with a base below this height above the ground is fog, m. (new) */
   fogBase: 60,
-  /** Air saturated from the ground to above this height is a rain cloud, not fog, m. Its base is then `lowBase` above the ground. (new) */
+  /** Air that is saturated from the ground to above this height is a rain cloud, m. Its base is then at `lowBase` above the ground. (new) */
   fogDeep: 1200,
   lowBase: 150,
-  /** Cloud this deep is a tower, and with energy under it, J/kg, a storm cloud, m. (new) */
+  /** Depth of a towering cloud, m, and the energy with which it is a storm cloud, J/kg. (new) */
   towerDepth: 3000,
   stormDepth: 4500,
   stormCape: 400,
-  /** Vertical wind the model resolves above the thermals, m/s, while it rains less than this, mm/h. (av; rain is new) */
+  /** Vertical wind of the model above the thermals, m/s, with less rain than this, mm/h. (av; rain is new) */
   waveUp: 0.6,
   sinkDown: 0.35,
   waveRain: 0.5,
-  /** Wave needs wind, m/s (12 kt), and air that is not already mixing, °C per km. (av) */
+  /** Least wind for a wave, m/s (12 kt), and greatest lapse rate, °C per km. (av) */
   waveWind: 6.2,
   waveLapse: -8,
   /** Change of wind with height that tears thermals, m/s per km. (av) */
   shear: 6,
-  /** Wind that changes by this much, m/s, between 50 and 300 m over a tow field is a warning. (new) */
+  /** Change of wind between 50 and 300 m above a tow field that is a warning, m/s. (new) */
   towJump: 4,
   /** Icing: liquid humidity and temperature range. (av) */
   iceRh: 0.94,
   iceCold: -20,
-  /** Cloud tops colder than this turn to ice and spread. (av) */
+  /** Cloud tops colder than this consist of ice and spread. (av) */
   glaciated: -20,
-  /** Cloud suck: cloud deeper than this over climbs stronger than this. (av) */
+  /** Cloud suck: depth of the cloud, m, and climb rate below it, m/s. (av) */
   suckDepth: 1000,
   suckClimb: 1.8,
   /** Rain counts and is drawn above the first rate, and is heavy from the second, mm/h. (av) */
@@ -64,7 +64,7 @@ export const RULES = {
   /** Heights above launch of the wind at launch and of the wind over the ridge, m. (new) */
   overLaunch: 30,
   aloft: 750,
-  /** New air arriving: turn of the wind, degrees, and the wind it needs, m/s, or a change of the wind as large as this, m/s. (new) */
+  /** New air: change of direction, degrees, with at least this wind, m/s, or this change of the wind, m/s. (new) */
   turn: 50,
   turnWind: 2.5,
   turnJump: 5.5,
@@ -73,7 +73,7 @@ export const RULES = {
   fogSight: 1000
 } as const;
 
-/** Lift strong enough to climb in. */
+/** Whether lift is strong enough to climb. */
 export const rises = (climb: number | null | undefined): climb is number => (climb ?? 0) >= RULES.climbMin;
 export const isWet = (rain: number | null | undefined): rain is number => (rain ?? 0) > RULES.rainMin;
 export const isStormy = (storm: Storm | null | undefined): boolean => (storm ?? 0) >= RULES.storm;

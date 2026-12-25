@@ -1,11 +1,11 @@
-/** Fog, where it freezes, and what falls. */
+/** Fog, the freezing level, and precipitation. */
 import { liquidRh, pressureAt, wetBulb } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { isWet, RULES as R } from '../rules.ts';
 import { damp } from './column.ts';
 import type { Band, Deck, Heap, Wet } from './model.ts';
 
-/** Top of the air that is saturated from the ground up, or null if the ground is not. */
+/** Top of the saturated air at the ground; null if the ground is not saturated. */
 function saturatedTop(levels: readonly Level[]): number | null {
   let top: number | null = null;
   for (const level of levels) {
@@ -19,12 +19,12 @@ function saturatedTop(levels: readonly Level[]): number | null {
 interface Ground {
   /** Top of the fog, or null. */
   readonly fog: number | null;
-  /** Every layer that is cloud, those on the ground too. */
+  /** All cloud layers, including those on the ground. */
   readonly layers: readonly Deck[];
-  /** The layers to draw: fog is drawn as fog, and only what lies well above it as a layer of its own. */
+  /** The layers to draw. Fog is drawn as fog, and only layers well above it are drawn as layers. */
   readonly decks: readonly Deck[];
 }
-/** Fog is at least this deep, and drawn this high without a top in the profile, m. A layer of its own ends this far above fog, and begins this far above it. */
+/** Least depth of fog, and its depth without a top in the profile, m. A separate layer has to end this far above the fog and start this far above it. */
 const LEAST_FOG = 90;
 const THIN_FOG = 120;
 const OVER_FOG = { ends: 400, begins: 200 };
@@ -36,9 +36,9 @@ export function groundOf(hour: Hour, levels: readonly Level[], found: readonly D
   const foggy = top !== null && isDamp && (cover.low ?? cover.all ?? 1) > R.coverBroken;
   const isOnGround = ({ lo }: Deck): boolean => lo - ground < R.fogBase;
   const isDeep = ({ hi }: Deck): boolean => hi - ground > R.fogDeep;
-  /* damp air on the ground under a sky that is mostly clear is a morning, not a cloud */
+  /* humid air at the ground below a mostly clear sky is no cloud */
   const isCloud = (deck: Deck): boolean => !isOnGround(deck) || foggy || isDeep(deck) || deck.cover > R.coverBroken;
-  /* cloud with rain in it hangs a little over the ground */
+  /* the base of a rain cloud is a little above the ground */
   const hung = (deck: Deck): Deck =>
     isOnGround(deck) && isDeep(deck) && !foggy ? { ...deck, lo: ground + R.lowBase } : deck;
   const layers = found.filter(isCloud).map(hung);
@@ -53,7 +53,7 @@ export function groundOf(hour: Hour, levels: readonly Level[], found: readonly D
 type Warm = Level & { readonly temp: number };
 const measured = (levels: readonly Level[]): Warm[] =>
   levels.filter((level): level is Warm => level.temp !== null && Number.isFinite(level.temp));
-/** Highest point where the air passes 0 °C, or the ground if it is freezing all the way up. */
+/** The greatest height with 0 °C, or the ground if it is below 0 °C at all heights. */
 export function freezingHeight(all: readonly Level[], ground: number): number | null {
   const levels = measured(all);
   const i = levels.findLastIndex((level, n) => n > 0 && levels[n - 1].temp > 0 && level.temp <= 0);
@@ -64,9 +64,9 @@ export function freezingHeight(all: readonly Level[], ground: number): number | 
   }
   return levels.length && levels[0].temp <= 0 ? ground : null;
 }
-/** Cold and warm enough to freeze and to melt what falls, °C; the cold air begins this low over the ground and the warm air this close over it, m. */
+/** Temperatures for freezing and melting, °C; the greatest height of the cold air and the least depth of the warm air above it, m. */
 const NOSE = { cold: -0.5, warm: 0.5, floor: 1500, reach: 3500 };
-/** A warm layer over freezing ground. */
+/** Whether there is a warm layer above freezing ground. */
 export function warmNose(all: readonly Level[], ground: number): Band | null {
   const levels = measured(all);
   const floor = levels.find(({ temp, z }) => temp <= NOSE.cold && z < ground + NOSE.floor);
@@ -76,9 +76,9 @@ export function warmNose(all: readonly Level[], ground: number): Band | null {
   return { lo: warm[0].z, hi: warm.at(-1)!.z, k: Math.max(...warm.map(({ temp }) => temp)) };
 }
 
-/** Rain that fell through a warm nose freezes on ground up to this warm, °C. */
+/** Greatest temperature of the ground for freezing rain, °C. */
 const GLAZE = 0.5;
-/** Snow, rain or ice, from the wet-bulb temperature at the ground. */
+/** Snow, sleet or rain, from the wet-bulb temperature at the ground. */
 function kindOf(hour: Hour, nose: Band | null): Wet['kind'] {
   const { temp, dew, pressure, ground } = hour;
   if (temp === null) return 'rain';
@@ -87,7 +87,7 @@ function kindOf(hour: Hour, nose: Band | null): Wet['kind'] {
   if (bulb <= R.snow) return nose ? 'sleet' : 'snow';
   return bulb <= R.sleet ? 'sleet' : 'rain';
 }
-/** Height where falling snow melts. */
+/** The height at which snow melts. */
 function meltingHeight(levels: readonly Level[]): number | null {
   let below: { readonly z: number; readonly bulb: number } | null = null;
   for (const level of levels) {
@@ -100,7 +100,7 @@ function meltingHeight(levels: readonly Level[]): number | null {
   }
   return null;
 }
-/** Rain falls out of a layer that covers this share of the sky, from this far over the ground at least, and without a cloud in the forecast from this high, m. */
+/** Rain falls from a layer with at least this cover, from at least this height above the ground, and without a cloud in the forecast from this height, m. */
 const RAINS = { cover: 0.4, least: 150, usual: 1500 };
 export function wetOf(
   hour: Hour,

@@ -1,4 +1,4 @@
-/** Colours by role, for the light and the dark look. `pnpm tokens` writes them to tokens.css; canvas code reads them from here. */
+/** Colours by purpose, for the light and the dark look. `pnpm tokens` writes them to tokens.css; code for canvases reads them here. */
 type Pair = readonly [light: string, dark: string];
 const both = (color: string): Pair => [color, color];
 
@@ -12,10 +12,10 @@ const surface = {
   line: ['#d3dbe4', '#2c425b'],
   tile: ['#e9eff5', '#1f344d'],
   paper: [WHITE, '#101e30'],
-  /** Text and outlines on fills that stay light, and on fills that stay strong, in both looks. */
+  /** Text and outlines on fills that are bright, and on fills that are strong, in both looks. */
   outline: both(NAVY),
   'on-strong': both(WHITE),
-  /** Notes that float over everything, and warnings on them. */
+  /** Toasts and other notes above the page, and warnings on them. */
   strap: [NAVY, '#2c4866'],
   'strap-care': both('#ffda80'),
   'strap-no': both('#ff9a90'),
@@ -23,7 +23,7 @@ const surface = {
   halo: ['rgb(255 255 255 / .94)', 'rgb(16 30 48 / .9)']
 } as const satisfies Record<string, Pair>;
 
-/** The call: within limits, care, no. Each has a strong fill, a darker edge that also reads as a line on white, text for paper and a tint. */
+/** The verdicts: in limits, care, no. Each has a strong fill, a darker edge for lines on white, a text colour for paper, and a tint. */
 const verdict = {
   ok: both('#0b6b3a'),
   'ok-edge': both('#06492a'),
@@ -39,11 +39,11 @@ const verdict = {
   'no-tint': ['#fbe8e6', '#451c1a']
 } as const satisfies Record<string, Pair>;
 
-/** One colour, one meaning. */
+/** Colours with a fixed meaning. */
 const meaning = {
   time: both('#f97316'),
   'on-time': both('#101e30'),
-  /** Lines the pilot draws: routes, glides, areas to save. */
+  /** Lines of the pilot: routes, glides, and areas to save. */
   plan: both('#1d5bd6'),
   'plan-edge': both('#0f3e9e'),
   /** Also links and the focus ring. */
@@ -55,7 +55,7 @@ const meaning = {
   'here-glow': ['rgb(47 111 228 / .22)', 'rgb(143 180 255 / .25)']
 } as const satisfies Record<string, Pair>;
 
-/** Lift in the five steps of its scale: fills, and text on paper. */
+/** The five steps of lift: fills, and text on paper. */
 const lift = {
   'lift-1': both('#ffda80'),
   'lift-2': both('#fbae5c'),
@@ -94,7 +94,7 @@ const scene = {
   'map-line': ['#9db3a2', '#4f6a72']
 } as const satisfies Record<string, Pair>;
 
-/** Clouds, what falls out of them, and the air between. */
+/** Clouds, precipitation, and the air. */
 const weather = {
   cloud: both(WHITE),
   'cloud-edge': both('#8fa5bc'),

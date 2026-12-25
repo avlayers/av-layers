@@ -1,4 +1,4 @@
-/** Wind stations: the forecast at each of them, a little stronger and noisy, so measured and forecast never quite agree. */
+/** Wind stations: the forecast at each of them, slightly stronger and with noise, so measured wind and forecast differ. */
 import { blank, ready, unserved, type Reading, type Seen } from '@av/feed';
 import { xy, type Box, type Observation, type Station } from '@av/pilot';
 import { KMH, polar } from '@av/sky/math';
@@ -8,12 +8,12 @@ import { steady } from '../weather/random.ts';
 import { local, type Outside } from './outside.ts';
 import { inBox } from './places.ts';
 
-/** Minutes since each station last spoke, in the order of the list. */
+/** Minutes since the last reading of each station, in the order of the list. */
 const AGES = [2, 1, 3, 1, 9, 2, 1, 3, 13, 2, 1, 2, 4, 1, 3, 2, 190, 1, 2];
-/** Readings of a day begin at this hour, one every ten minutes. */
+/** Hour of the first reading of a day. There is one every ten minutes. */
 const FIRST_HOUR = 6;
 const AN_HOUR = 6;
-/** Slower air has no direction, km/h. */
+/** Slower wind has no direction, km/h. */
 const CALM = 2;
 
 export function createStations(outside: Outside, weather: () => Weather) {

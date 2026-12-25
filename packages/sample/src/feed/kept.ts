@@ -1,8 +1,8 @@
-/** Keeps what was made for a question: the same question gets the very same answer, so a screen can tell that nothing changed. */
+/** A cache of answers. The same question returns the same object, so views can compare it by identity. */
 export class Kept<T> {
   private readonly all = new Map<string, T>();
   private readonly most: number;
-  /** Starts afresh when it holds `most`. */
+  /** Cleared when it holds `most` entries. */
   constructor(most: number) {
     this.most = most;
   }

@@ -1,4 +1,4 @@
-/** The paper of one day. The host sets the frame: where an hour and a height are. */
+/** The sheet of one day. The host sets the frame, which maps hours and heights to px. */
 import type { Day, Kind, Thing } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
@@ -10,7 +10,7 @@ export interface Frame {
   readonly id: string;
   readonly x: (hour: number) => number;
   readonly y: (height: number) => number;
-  /** First and last hour drawn (edges, not middles), and the heights at the bottom and top of the paper. */
+  /** First and last hour of the frame (edges, not centres), and the heights at the bottom and the top. */
   readonly from: number;
   readonly to: number;
   readonly lo: number;
@@ -18,7 +18,7 @@ export interface Frame {
   readonly floor: number;
   readonly detail: 'week' | 'card' | 'full';
   readonly strain: Strain;
-  /** Wind on the landing field for each hour of the day, m/s. */
+  /** Wind at the landing for each hour of the day, m/s. */
   readonly valley?: readonly (number | null)[];
 }
 export interface Paper extends Frame {
@@ -31,21 +31,21 @@ export interface Paper extends Frame {
   readonly left: number;
   readonly right: number;
   readonly top: number;
-  /** Paper for one hour, and hours between two forecasts. */
+  /** The sheet for one hour, and the hours between two forecasts. */
   readonly hourWide: number;
   readonly step: number;
-  /** The middle of an hour, inside the edges of the paper. */
+  /** The centre of an hour, limited to the sheet. */
   at(hour: number): number;
-  /** Edges of a thing: half a step before its first hour and after its last. */
+  /** Edges of a thing: half a step before its first hour and after its last one. */
   start(thing: Thing): number;
   end(thing: Thing): number;
-  /** Things of one kind that reach onto the paper. */
+  /** Things of one kind that are on the sheet. */
   all(kind: Kind): readonly Thing[];
-  /** A line of heights through a thing's hours, carried out to its edges. */
+  /** A line of heights through the hours of a thing, extended to its edges. */
   along(thing: Thing, heights: readonly number[]): Pt[];
 }
 
-/** The smallest step of a day, no more than three hours. */
+/** The smallest step of a day, at most three hours. */
 function stepOf(airs: Day['airs']): number {
   const steps = airs.slice(1).map(({ hour }, i) => hour.hour - airs[i].hour.hour);
   const known = steps.filter(step => step > 0);
@@ -83,7 +83,7 @@ export function paperOf({ airs, things }: Day, place: Place, frame: Frame): Pape
     }
   };
 }
-/** A value of a list at ascending positions, interpolated. */
+/** The value of a list at ascending positions, interpolated. */
 export function between(positions: readonly number[], values: readonly number[], at: number): number {
   let i = 0;
   while (i < positions.length - 1 && positions[i + 1] < at) i++;

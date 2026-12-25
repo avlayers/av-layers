@@ -1,12 +1,12 @@
-/** The area where a gridded value reaches a level, as one smooth SVG path. Marching squares, joined into loops. */
+/** The area in which the values of a grid reach a level, as a smooth SVG path. Marching squares, joined into loops. */
 import { through, type Pt } from './shapes/index.ts';
 import { clamp } from './math.ts';
 
-/** Outside the grid, and where nobody knows: far below every level. */
+/** The value outside of the grid and for unknown cells: far below every level. */
 const NOTHING = -1e6;
 type Side = 'south' | 'east' | 'north' | 'west';
 /**
- * Edges to join for each of the sixteen ways the corners of a cell can lie in or out of the area, as bits: 1 south-west, 2 south-east,
+ * The edges to join for each of the sixteen combinations of corners inside of the area, as bits: 1 south-west, 2 south-east,
  * 4 north-east, 8 north-west. The filled side is on the left.
  */
 const JOINS: readonly (readonly (readonly [from: Side, to: Side])[])[] = [
@@ -34,7 +34,7 @@ const JOINS: readonly (readonly (readonly [from: Side, to: Side])[])[] = [
   []
 ];
 
-/** Loops of points out of steps from edge to edge. */
+/** Joins steps from edge to edge into loops of points. */
 function loopsOf(next: Map<number, number>, points: ReadonlyMap<number, Pt>): Pt[][] {
   const loops: Pt[][] = [];
   for (const start of next.keys()) {
@@ -58,7 +58,7 @@ export function area(
   y: (row: number) => number,
   level: number
 ): string {
-  /* one more cell of nothing on every side closes the loops */
+  /* an additional empty cell on every side closes the loops */
   const wide = columns + 2;
   const grid = new Float64Array(wide * (rows + 2)).fill(NOTHING);
   let any = false;
@@ -77,7 +77,7 @@ export function area(
     return [x(i) + column - i, y(j) + j - row];
   };
   const points = new Map<number, Pt>();
-  /** Where the level crosses the way from one corner to the next. An edge is named by its lower corner and direction. */
+  /** The position between two corners at which the level is reached. An edge is identified by its lower corner and its direction. */
   const cross = (at: number, up: boolean): number => {
     const name = 2 * at + (up ? 1 : 0);
     if (points.has(name)) return name;

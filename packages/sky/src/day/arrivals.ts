@@ -1,4 +1,4 @@
-/** New air arriving at the ground: the wind turns and the temperature falls out of step with the day. */
+/** New air at the ground: the wind changes, or the temperature falls more than the time of day explains. */
 import { at } from '../air.ts';
 import type { Hour } from '../hour.ts';
 import { clamp, isNum, polar, turn } from '../math.ts';
@@ -14,14 +14,14 @@ interface Wind {
   readonly from: number;
 }
 const windOf = ({ u, v }: Hour): Wind | null => (isNum(u) && isNum(v) ? { u, v, ...polar(u, v) } : null);
-/** One wind became another: it turned, or it jumped. */
+/** The wind has changed: another direction, or a jump in speed. */
 const isShift = (was: Wind, now: Wind): boolean =>
   (turn(was.from, now.from) >= R.turn && Math.min(was.speed, now.speed) >= R.turnWind) ||
   Math.hypot(now.u - was.u, now.v - was.v) >= R.turnJump;
 
-/** The new air ends where the wind changed less than this, m/s, or this far over the ground, m. */
+/** The new air ends where the wind has changed by less than this, m/s, or at this height above the ground, m. */
 const NEW_AIR = { change: 2.5, deepest: 3000 };
-/** How deep the new air is: up to where the wind has not changed yet. */
+/** Depth of the new air: up to the height at which the wind has not changed yet. */
 function depthOf(before: Hour, { ground, levels }: Hour): number {
   let top = ground;
   for (const { z, u, v } of levels) {
@@ -32,17 +32,17 @@ function depthOf(before: Hour, { ground, levels }: Hour): number {
   }
   return top;
 }
-/** The day itself warms and cools the air by no more than this in an hour, °C. */
+/** Greatest change in temperature per hour from the time of day alone, °C. */
 const USUAL = { cools: -0.8, warms: 1.5 };
-/** Degrees it got colder than the day itself makes it, going by the hour before. */
+/** Cooling beyond that of the time of day, compared with the hour before, °C. */
 function coolingOf(earlier: Hour | undefined, before: Hour, now: Hour, next: Hour): number {
   if (!isNum(before.temp) || !isNum(now.temp)) return 0;
   const usual = isNum(earlier?.temp) ? clamp(before.temp - earlier.temp, USUAL.cools, USUAL.warms) : 0;
   return before.temp + usual - Math.min(now.temp, next.temp ?? now.temp);
 }
-/** High up is this far over the ground, m; the change is there with this much colder air, °C, or a wind that turned this far and blows this hard, m/s. */
+/** The change is deep if at this height above the ground, m, the air is this much colder, °C, or the wind has turned by this much and is this strong, m/s. */
 const ALOFT = { height: 1500, colder: 1, turn: 35, wind: 5 };
-/** The change reaches high up: colder there, or a new wind. */
+/** Whether the change is deep: colder air or another wind high above the ground. */
 function isAloft(before: Hour, now: Hour): boolean {
   const high = now.ground + ALOFT.height;
   const [wasTemp, nowTemp] = [at(before.levels, 'temp', high), at(now.levels, 'temp', high)];
@@ -50,9 +50,9 @@ function isAloft(before: Hour, now: Hour): boolean {
   const isColder = isNum(wasTemp) && isNum(nowTemp) && wasTemp - nowTemp >= ALOFT.colder;
   return isColder || (!!was && !!is && turn(was.from, is.from) >= ALOFT.turn && is.speed >= ALOFT.wind);
 }
-/** The new air is still there while the wind has turned back less than this, and it is this much colder than before, °C. */
+/** The new air is still there while the wind has turned back by less than this and the air is this much colder than before, °C. */
 const STAYS = { turn: 45, colder: 2 };
-/** A front stays; air blown out of a storm does not. */
+/** A front stays, the outflow of a storm does not. */
 function stays(before: Hour, wind: Wind, later: Hour): boolean {
   const then = windOf(later);
   if (!then || turn(then.from, wind.from) >= STAYS.turn) return false;
@@ -66,7 +66,7 @@ interface Change {
   readonly stormy: boolean;
   readonly stays: boolean;
 }
-/** A front cools the air by this much; the wind off a sea or a lake by this much, and it is no deeper than this, °C and m. */
+/** Least cooling of a front, °C; least cooling and greatest depth of a sea or lake breeze, °C and m. */
 const FRONT = { cooler: 0.5 };
 const BREEZE = { cooler: 1, deepest: 1400 };
 function nameOf(change: Change): Arrival | null {
@@ -75,9 +75,9 @@ function nameOf(change: Change): Arrival | null {
   return change.cooler >= BREEZE.cooler && change.depth < BREEZE.deepest ? 'breeze' : null;
 }
 
-/** Two forecasts farther apart than this say nothing about a change, and the same kind of air does not arrive twice within this time, h. */
+/** Greatest gap between two forecasts for a comparison, and least time between two arrivals of the same kind, h. */
 const APART = { most: 1.5, again: 4 };
-/** Heights of the picture over the ground: a front at least this high, other air between these two, m. */
+/** Drawn heights above the ground: at least this for a front, between the other two for other air, m. */
 const HEIGHT = { front: 1800, least: 250, most: 1100 };
 
 export function arrivals(airs: readonly Air[]): Thing[] {

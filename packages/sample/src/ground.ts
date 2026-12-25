@@ -1,14 +1,14 @@
-/** The real ground of the sample region, 47–48° north and 11–12° east: heights every 146 m (AW3D30, © JAXA), lakes, roads and names (© OpenStreetMap). */
+/** The terrain of the sample region, 47–48° north and 11–12° east: heights every 146 m (AW3D30, © JAXA), lakes, roads and names (© OpenStreetMap). */
 import { gridRelief, xy, type Pos, type Relief } from '@av/pilot';
 
 const COLS = 512;
 const ROWS = 758;
-/** North-west corner in world units; one cell of the height grid is two units. */
+/** North-west corner in world units. A cell of the height grid is two units wide. */
 export const ORIGIN = xy(48, 11);
 const CELL = 2;
 export const REGION = { south: 47, north: 48, west: 11, east: 12 } as const;
 
-/** Heights from the grey picture `ground.png`: high bytes in its upper half, low bytes in its lower half, in steps of 4 m. */
+/** Decodes the heights from `ground.png`: high bytes in the upper half, low bytes in the lower half, in steps of 4 m. */
 export function heightsFrom(grey: ArrayLike<number>): Float32Array {
   const size = COLS * ROWS;
   const z = new Float32Array(size);
@@ -20,7 +20,7 @@ export const reliefFrom = (z: Float32Array): Relief =>
   gridRelief({ x0: ORIGIN[0], y0: ORIGIN[1], size: CELL, cols: COLS, rows: ROWS, z });
 
 export interface SampleMap {
-  /** Closed or open lines as deltas in tenths of a unit from the corner. */
+  /** Closed or open lines as differences in tenths of a unit, starting at the corner. */
   readonly lakes: readonly (readonly number[])[];
   readonly rivers: readonly (readonly number[])[];
   readonly lifts: readonly (readonly number[])[];
@@ -29,7 +29,7 @@ export interface SampleMap {
   readonly places: readonly (readonly [x: number, y: number, name: string, rank: number])[];
   readonly peaks: readonly (readonly [x: number, y: number, name: string, height: number, rank: number])[];
 }
-/** The points of one of those lines, units from the corner. */
+/** The points of one of these lines, units from the corner. */
 export function pointsOf(line: readonly number[]): readonly Pos[] {
   const points: Pos[] = [];
   let [x, y] = [0, 0];
@@ -40,7 +40,7 @@ export function pointsOf(line: readonly number[]): readonly Pos[] {
   }
   return points;
 }
-/** Which way each valley runs (half degrees) and how strongly it breathes (0–9), on a coarse grid. */
+/** Direction (half degrees) and strength (0–9) of the valley wind, on a coarse grid. */
 export interface SampleValleys {
   readonly w: number;
   readonly h: number;
@@ -53,7 +53,7 @@ export interface SampleAssets {
   readonly valleys: SampleValleys;
 }
 
-/** The land of the sample as a map draws it (`SheetData` in @av/map). */
+/** The land of the sample for the map (`SheetData` in @av/map). */
 export function sampleLand({ heights, map }: SampleAssets) {
   const at = (x: number, y: number) => [ORIGIN[0] + x, ORIGIN[1] + y] as const;
   return {

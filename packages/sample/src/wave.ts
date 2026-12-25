@@ -1,4 +1,4 @@
-/** Lee waves behind the ridges a line crosses, invented: rising and sinking bands that lean into the wind and fade downwind, a rotor under the first crest. */
+/** Invented lee waves behind the ridges along a line: rising and sinking bands, tilted against the wind and weaker downwind, with a rotor below the first crest. */
 import type { AirColumn } from '@av/feed';
 import { distance, type Pos, type Relief } from '@av/pilot';
 import { clamp, KMH } from '@av/sky/math';

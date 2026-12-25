@@ -1,11 +1,11 @@
-/** What the weather knows of the ground: heights, valley floors, and where the Alps begin. Positions are units from the region's north-west corner. */
+/** The terrain for the weather: heights, valley floors, and the edge of the Alps. Positions are in units from the north-west corner of the region. */
 import { latLon, type Relief } from '@av/pilot';
 import { clamp, mix, soft } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 
 export const WIDTH = 1024;
 export const HEIGHT = 1516;
-/** A coarse grid holds the floor of the valleys: its cells, samples a side of each, and how many cells around count. */
+/** Grid of the valley floors: size of a cell, samples per side of a cell, and number of neighbouring cells. */
 const COLS = 64;
 const ROWS = 95;
 const SAMPLES = 6;
@@ -19,7 +19,7 @@ export const alpine = (y: number): number => soft(47.8, 47.38, latitude(y));
 
 export interface Terrain {
   ground(x: number, y: number): number;
-  /** The floor of the valley a place belongs to. */
+  /** Height of the floor of the valley at a place. */
   floor(x: number, y: number): number;
 }
 export function terrainOf(relief: Relief): Terrain {

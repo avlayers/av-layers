@@ -1,4 +1,4 @@
-/** Real launches (ParaglidingEarth, OpenStreetMap) and wind stations (Holfuy, av-stations catalogue) of the sample region; landing spots, airspace shapes and routes are made up. */
+/** Real launches (ParaglidingEarth, OpenStreetMap) and wind stations (Holfuy, av-stations catalogue) of the sample region. Landings, airspace and routes are invented. */
 import type { Fit, StationKind } from '@av/pilot';
 
 type LaunchRow = readonly [
@@ -13,7 +13,7 @@ type LaunchRow = readonly [
   landing: string | null,
   tow?: 'tow'
 ];
-/** Sectors from north, clockwise: 2 good, 1 possible. */
+/** Suitability by direction, clockwise from north: 2 good, 1 possible. */
 export const LAUNCHES: readonly LaunchRow[] = [
   ['elfer', 'Elfer', 'Neustift', 47.0986, 11.3243, 1790, '12100000', 0, 'neustift'],
   ['kreuzjoch', 'Kreuzjoch', 'Fulpmes', 47.1451, 11.3078, 2080, '00122100', 0, 'fulpmes'],

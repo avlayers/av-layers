@@ -1,15 +1,15 @@
-/** New air that moves in: a front, a breeze or the outflow of a storm. */
+/** Fronts, breezes and the outflow of storms. */
 import type { Thing } from '../../day/index.ts';
 import { clamp, f, mix } from '../../math.ts';
 import type { Pt } from '../../shapes/index.ts';
 import { gradient, path, type Data } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
-/** How far the edge leans over what it pushes away, in hours. */
+/** Lead of the upper edge over the lower one, h. */
 const LEAN = { front: 1.5, breeze: 0.9, outflow: 0.9 } as const;
 type Arrival = keyof typeof LEAN;
 
-/** A cubic curve through its four points, `share` of the way along. */
+/** A cubic curve through its four points, at `share` of its length. */
 function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
   const rest = 1 - share;
   const along = (i: 0 | 1) =>
@@ -49,7 +49,7 @@ function arrival({ id, x, y, floor, hourWide, small }: Paper, thing: Thing): str
   );
   const body = fade + path('', `${nose}${tail}Z`, { fill: name }) + path('arrival-edge', nose, is);
   if (small) return body;
-  /* teeth on the side it moves to */
+  /* teeth on the side of its movement */
   const count = kind === 'front' ? Math.max(2, Math.round((floor - top) / 44)) : 2;
   const tooth = (_: unknown, i: number): string => {
     const share = (i + 0.6) / count;

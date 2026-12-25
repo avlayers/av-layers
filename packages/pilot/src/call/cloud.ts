@@ -1,22 +1,22 @@
-/** Cloud at a height: every body of cloud is looked at by itself, and the one that stands in the way most decides. */
+/** The cloud check at a height. Every cloud layer is checked, and the worst result decides. */
 import { RULES, type Air } from '@av/sky';
 import { by } from '@av/sky/math';
 import { care, FINE, no, unknown, type Judgement } from './judge.ts';
 
-/** A body of cloud, m above the sea, and the share of the sky it fills. */
+/** A cloud layer, m above the sea, and its cover, 0 to 1. */
 interface Cloud {
   readonly lo: number;
   readonly hi: number;
   readonly cover: number;
 }
-/** A judgement on cloud, and the height that decides it: the top of cloud one stands over, or else its base; null where there is none to name. */
+/** A verdict, and the height that decides it: the top of a layer below, or else the base; null without one. */
 interface CloudJudgement extends Judgement {
   readonly z: number | null;
 }
-/** A pilot this far under the base of a layer has it around the head, m. */
+/** Within this distance below the base of a layer the pilot is in cloud, m. */
 const FRAYED = 25;
 
-/** Everything one could end up in. Cumulus have no top: they climb up the slope a launch stands on. */
+/** All clouds that can be entered. Cumulus have no top here, because they can rise along the slope of a launch. */
 const cloudsIn = ({ layers, fog, cumulus }: Air): readonly Cloud[] => [
   ...(fog === null ? [] : [{ lo: -Infinity, hi: fog, cover: 1 }]),
   ...layers.filter(({ cover }) => cover > RULES.coverFew),
@@ -28,19 +28,19 @@ function judge({ lo, hi, cover }: Cloud, z: number, gap: number): CloudJudgement
   if (z > lo - FRAYED) return { ...(isBroken ? no('in-cloud') : care('in-cloud')), z: Number.isFinite(lo) ? lo : hi };
   return { ...(lo - z < gap ? care('cloud-close') : FINE), z: lo };
 }
-/** Whether there is cloud near this height without a known base; null where the forecast has no cloud cover. */
+/** Whether there can be cloud near this height with an unknown base. Null if the forecast has no cloud cover. */
 function isOpen({ hour: { cover, bands }, unplaced }: Air, z: number, gap: number): boolean | null {
   if (cover.low === null && cover.all === null) return null;
   return unplaced.some(band => band === 'low' || z + gap > bands.low);
 }
 
-/** Worst first; of two that weigh the same, the one a pilot is in, then the one overhead. */
+/** Worst first. Of two equal ones the layer that contains the pilot comes first, then the one above. */
 const WORST = ['no', 'care', 'ok'] as const;
 const NEAREST = ['in-cloud', 'cloud-close', 'over-cloud', null] as const;
 const weight = ({ verdict, reason }: CloudJudgement): number =>
   WORST.indexOf(verdict as (typeof WORST)[number]) * NEAREST.length +
   NEAREST.indexOf(reason as (typeof NEAREST)[number]);
-/** `gap`: the least height of cloud above a pilot at `z`. */
+/** `gap` is the least height of the cloud base above a pilot at `z`. */
 export function cloudCheck(air: Air, z: number, gap: number): CloudJudgement {
   const clouds = cloudsIn(air);
   const [first] = clouds.map(cloud => judge(cloud, z, gap)).sort(by(weight, ({ z: height }) => height ?? Infinity));

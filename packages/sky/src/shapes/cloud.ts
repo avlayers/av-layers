@@ -3,7 +3,7 @@ import { f, steady } from '../math.ts';
 import { gradient, path } from '../svg.ts';
 import { heightOn, type Pt } from './line.ts';
 
-/** One lump in a unit box: middle x, middle y up from the base, half width, half height. */
+/** One part of a cumulus in a unit box: centre x, height of the centre above the base, half width, half height. */
 type Lump = readonly [x: number, y: number, halfWidth: number, halfHeight: number];
 const FLAT: readonly Lump[] = [
   [-0.3, 0.38, 0.19, 0.36],
@@ -19,7 +19,7 @@ const HEAPED: readonly Lump[] = [
   [-0.02, 0.76, 0.23, 0.24]
 ];
 const TALL: readonly Lump[] = [
-  /* fills the gap between the others */
+  /* fills the gap between the other parts */
   [0, 0.5, 0.16, 0.24],
   [-0.3, 0.17, 0.21, 0.17],
   [0.03, 0.2, 0.26, 0.2],
@@ -38,7 +38,7 @@ function lumpsFor(width: number, height: number): readonly Lump[] {
 const ring = (cx: number, cy: number, rx: number, ry: number): string =>
   `M${f(cx - rx)} ${f(cy)}a${f(rx)} ${f(ry)} 0 1 0 ${f(2 * rx)} 0a${f(rx)} ${f(ry)} 0 1 0 ${f(-2 * rx)} 0z`;
 
-/** A cumulus with its flat base at `y`. The seed decides its shape, so it looks the same on every repaint. */
+/** A cumulus with its flat base at `y`. The seed decides its shape, so it is the same in every draw. */
 export function cloud(
   x: number,
   y: number,
@@ -60,7 +60,7 @@ export function cloud(
   return path('cloud', lumps + base, { grey }) + path('cloud-shade', shade, { grey });
 }
 
-/** A broken layer: flat clouds in rows, closer together the more sky is covered. */
+/** A broken layer: flat clouds in rows, closer together with more cover. */
 export function flock(
   x0: number,
   x1: number,
@@ -92,7 +92,7 @@ export function flock(
   return out;
 }
 
-/** Bumps along a curve, `up` times as high as usual. */
+/** Bumps along a curve, with `up` as a factor for their height. */
 function bumps(line: readonly Pt[], up: number, size: number): string {
   const x0 = line[0][0];
   const x1 = line.at(-1)![0];
@@ -112,7 +112,7 @@ interface Layer {
   /** Width of a bump, px. */
   readonly bump: number;
   readonly cover: number;
-  /** It hides the sun. */
+  /** Hides the sun. */
   readonly thick?: boolean;
 }
 /** A closed layer of cloud between two curves. */
@@ -145,7 +145,7 @@ export function cirrus(x0: number, x1: number, y: number, height: number, cover:
   return path('cirrus', d, { cover }) + path('cirrus-edge', d, { cover });
 }
 
-/** A lens cloud on a wave, two storeys of it. */
+/** A lens cloud of a wave, with two layers. */
 export function lens(x: number, y: number, width: number): string {
   const storey = (cx: number, cy: number, w: number) =>
     path(

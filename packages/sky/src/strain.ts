@@ -1,6 +1,6 @@
-/** Wind beside what a pilot allows. The host knows the limits; pictures only show on which side of them a wind is. */
+/** Wind compared with the limits of a pilot. The host has the limits; the pictures get only the result. */
 
-/** A wind at a height, m and m/s: from 1 on it asks for care, from 2 on it is too much. */
+/** The strain of a wind at a height, m and m/s: from 1 it is over the limit, from 2 it is a no. */
 export type Strain = (z: number, speed: number) => number;
 export const verdictOf = (strain: number): 'ok' | 'care' | 'no' => {
   if (strain < 1) return 'ok';

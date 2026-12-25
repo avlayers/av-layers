@@ -1,52 +1,51 @@
 /**
- * The data contract. One `Hour` is all the air a picture may use, in SI units.
+ * The input of all pictures: one `Hour` is the air over a place, in SI units.
  *
- * Rules that keep pictures honest:
- *  - `null` means "not supplied". It is never turned into 0 and never guessed; the picture shows a gap instead.
- *  - Heights are metres above sea level. Wind `u` blows towards the east, `v` towards the north, in m/s.
- *  - Nothing in here knows about a model, an API or a screen. A new source only needs a new adapter.
+ * - `null` means that the source does not have the value. It is never replaced by 0 or by an estimate; the picture shows a gap.
+ * - Heights are in m above the sea. Wind `u` is to the east and `v` to the north, m/s.
+ * - An `Hour` does not depend on a model or an API. A new source needs only a new adapter.
  */
 
-/** Air at one height. Levels are ordered from low to high. */
+/** The air at one height. Levels are in ascending order. */
 export interface Level {
   readonly z: number;
   readonly temp: number | null;
   readonly dew: number | null;
   readonly u: number | null;
   readonly v: number | null;
-  /** Vertical wind the model resolves itself (wave, sinking air, storms), m/s, up is positive. */
+  /** Vertical wind of the model (wave, subsidence, storms), m/s, positive upwards. */
   readonly up: number | null;
 }
 
 /** 0 none, 1 dry lightning, 2 a storm, 3 a storm with lightning in the model. */
 export type Storm = 0 | 1 | 2 | 3;
-/** What the forecast's own checks see that the column of air over one place does not show. */
+/** Hazard checks of the forecast that a single column of air does not show. */
 export interface Risks {
-  /** Storms around: 1 within 30 km, 2 within 15 km. */
+  /** Storms nearby: 1 within 30 km, 2 within 15 km. */
   readonly storm: 0 | 1 | 2;
-  /** Cumulus have the energy and the room to grow into storms. */
+  /** Cumulus have the energy and the space to grow into storms. */
   readonly grows: boolean;
-  /** Showers out of unstable air. */
+  /** Showers from unstable air. */
   readonly showers: boolean;
-  /** Wind between launch and the top of the climbs: 1 strong, 2 too strong for anybody. */
+  /** Wind between launch and the top of the lift: 1 strong, 2 too strong for every pilot. */
   readonly wind: 0 | 1 | 2;
   /** A closed layer of low cloud. */
   readonly lowCloud: boolean;
 }
 
 export interface Hour {
-  /** Valid time, epoch milliseconds, and the same moment as a local hour of the day. */
+  /** Epoch ms, and the local hour of the day. */
   readonly at: number;
   readonly hour: number;
-  /** Good for a rough idea only: days ahead, or pieced together where the forecast does not say it. */
+  /** A rough forecast: several days ahead, or with estimated parts. */
   readonly rough: boolean;
-  /** The model's own ground here. Real ground is a property of the place, not of the air. */
+  /** Ground of the model. The real height of the place is in `Place`. */
   readonly ground: number;
   readonly pressure: number | null;
-  /** 2 m temperature and dew point. */
+  /** Temperature and dew point 2 m above the ground. */
   readonly temp: number | null;
   readonly dew: number | null;
-  /** 10 m wind and gust. */
+  /** Wind and gusts 10 m above the ground. */
   readonly u: number | null;
   readonly v: number | null;
   readonly gust: number | null;
@@ -55,20 +54,20 @@ export interface Hour {
   readonly storm: Storm | null;
   readonly risks: Risks | null;
   readonly cape: number | null;
-  /** Soaring rating of the forecast, 0 to 4 stars. */
+  /** Star rating of the forecast, 0 to 4. */
   readonly stars: number | null;
-  /** How far you can see, m. Only some models have it. */
+  /** Visibility, m. Only some models have it. */
   readonly sight: number | null;
-  /** Sky covered, 0–1: all of it, and by height band. */
+  /** Cloud cover, 0 to 1: total, and by height band. */
   readonly cover: {
     readonly all: number | null;
     readonly low: number | null;
     readonly mid: number | null;
     readonly high: number | null;
   };
-  /** Tops of the low and middle bands, m above sea level. */
+  /** Tops of the low and middle bands, m above the sea. */
   readonly bands: { readonly low: number; readonly mid: number };
-  /** Thermals: top a glider can use (with cumulus their base at most), strength (net climb), cloud base, cloud top, and what the clouds do. */
+  /** Thermals: usable top (at most the cumulus base), climb rate, cloud base, cloud top, and the type of cloud. */
   readonly lift: {
     readonly top: number | null;
     readonly climb: number | null;
@@ -79,27 +78,27 @@ export interface Hour {
   readonly levels: readonly Level[];
 }
 
-/** Airspace over a place, m above sea level. The five kinds are the ones the site already sorts OpenAIP's records into. */
+/** Airspace over a place, m above the sea, in the five kinds of the OpenAIP data. */
 export interface Zone {
   readonly name: string;
   readonly from: number;
   readonly to: number;
-  /** ctl: controlled. radio: radio or transponder needed. nogo: closed. danger: may be active. notice: worth knowing, no limit. */
+  /** ctl: controlled. radio: radio or transponder required. nogo: closed. danger: can be active. notice: information only. */
   readonly kind: 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
 }
 
-/** The ground a picture stands on. A cut from the landing, over launch, to the ridge behind. */
+/** The terrain of a picture: a profile from the landing over the launch to the ridge behind it. */
 export interface Place {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
-  /** 'slope' has a launch above a landing. 'field' is flat ground, for tow pilots and landings. */
+  /** 'slope' has a launch above a landing, 'field' is flat ground. */
   readonly kind: 'slope' | 'field';
   readonly launch: number;
   readonly landing: number | null;
-  /** Direction the slope faces, degrees true, or null on flat ground. */
+  /** Direction of the slope, degrees; null on flat ground. */
   readonly faces: number | null;
-  /** [metres from launch, height]: in front (negative, up to 0) and behind (0 and up). */
+  /** [metres from the launch, height]: in front of it (negative, up to 0) and behind it (from 0). */
   readonly front: readonly (readonly [number, number])[];
   readonly back: readonly (readonly [number, number])[];
   readonly airspace?: readonly Zone[];

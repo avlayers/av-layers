@@ -1,4 +1,4 @@
-/** Moist-air formulas. Pure numbers in, pure numbers out. */
+/** Formulas for moist air. */
 import type { Level } from './hour.ts';
 import { clamp, isNum } from './math.ts';
 
@@ -15,9 +15,9 @@ export function cloudRh(t: number, dew: number): number {
   const water = clamp((t + 23) / 23) ** 2;
   return Math.min(1, overWater(dew) / (water * overWater(t) + (1 - water) * (t < 0 ? overIce(t) : overWater(t))));
 }
-/** The same against water alone: whether drops stay wet. */
+/** The same against water only, for supercooled drops. */
 export const liquidRh = (t: number, dew: number): number => Math.min(1, overWater(dew) / overWater(t));
-/** Wet-bulb temperature, °C, by halving. */
+/** Wet-bulb temperature, °C, by bisection. */
 export function wetBulb(t: number, dew: number, pressure: number): number {
   const mixing = (x: number) => {
     const e = Math.min(pressure * 0.5, overWater(x));
@@ -35,11 +35,11 @@ export function wetBulb(t: number, dew: number, pressure: number): number {
 }
 /** Pressure at a height in a standard atmosphere, hPa. */
 export const pressureAt = (z: number): number => 1013.25 * (1 - (0.0065 * z) / 288.15) ** 5.25588;
-/** A pressure measured at a height as it would be at sea level, the way an altimeter is set (QNH). */
+/** A pressure reduced to sea level, as for the setting of an altimeter (QNH). */
 export const atSeaLevel = (pressure: number, z: number): number => (pressure * pressureAt(0)) / pressureAt(z);
 
 type Field = 'temp' | 'dew' | 'u' | 'v' | 'up';
-/** A level value at any height: straight line between levels, null in a gap and beyond the ends. */
+/** The value of a level at any height, interpolated; null in a gap and beyond the ends. */
 export function at(levels: readonly Level[], field: Field, z: number): number | null {
   let below: Level | null = null;
   for (const l of levels) {

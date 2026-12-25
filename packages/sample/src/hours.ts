@@ -1,4 +1,4 @@
-/** The invented week in the shape a real point forecast has: levels with temperature, dew point and wind, and the surface values. */
+/** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
 import type { Hour, Level } from '@av/sky';
 import { KMH, soft } from '@av/sky/math';
 import { dayAt, hourOfDay } from './weather/days.ts';
@@ -8,34 +8,34 @@ import type { Weather } from './weather/index.ts';
 const ABOVE = [
   60, 140, 260, 400, 560, 740, 940, 1160, 1400, 1660, 1940, 2240, 2560, 2900, 3300, 3800, 4400, 5100, 5900, 6800, 7800
 ];
-/** Thermals have to be worth a turn before they mix the air, m/s. */
+/** Least climb rate of thermals that mix the air, m/s. */
 const RISING = 0.35;
-/** Energy that lets cumulus grow into storms, J/kg. */
+/** Least energy for thunderstorms, J/kg. */
 const GROWS = 800;
-/** Cover from which there is cumulus, and from which a layer shapes the air. */
+/** Least cloud cover for cumulus, and for a layer that changes the temperature. */
 const SOME_CUMULUS = 0.1;
 const CLOSED = 0.3;
 /** Cooling of rising air, °C/m, and top of the storm clouds, m. */
 const DRY_LAPSE = 0.0098;
-/** Under thermals the ground is this much warmer than the air they mix, °C. */
+/** Difference between the ground and the mixed air during thermals, °C. */
 const HEATED = 0.9;
 const STORM_TOP = 9000;
-/** Lee waves live between these heights, m. */
+/** Height range of lee waves, m. */
 const WAVES = [2700, 6200] as const;
 
 interface Moment {
-  /** Units from the region's north-west corner. */
+  /** Units from the north-west corner of the region. */
   readonly x: number;
   readonly y: number;
   readonly t: number;
   /** Epoch ms of `t`. */
   readonly at: number;
-  /** A day that only the global model reaches. */
+  /** A day that only the global model has. */
   readonly rough: boolean;
 }
 type Place = Pick<Moment, 'x' | 'y' | 't'>;
 
-/** The air over a place: what decides its temperature, moisture and movement. */
+/** The conditions over a place that determine temperature, humidity and vertical wind. */
 function airOver(weather: Weather, { x, y, t }: Place) {
   const climb = weather.climb(x, y, t);
   const cumulus = weather.cumulus(x, y, t);
@@ -55,7 +55,7 @@ function airOver(weather: Weather, { x, y, t }: Place) {
 }
 type Air = ReturnType<typeof airOver>;
 
-/** Mixed by thermals, cooled from the ground at night, warmer above a lid. */
+/** Mixed by thermals, cooled from the ground at night, warmer above an inversion. */
 function temperatures(weather: Weather, t: number, { ground, hour, day, isRising, top }: Air): (z: number) => number {
   const { lid, night } = day;
   const calm = (z: number): number =>
@@ -64,7 +64,7 @@ function temperatures(weather: Weather, t: number, { ground, hour, day, isRising
   return z =>
     isRising && z < top ? calm(top) + DRY_LAPSE * (top - z) : calm(z) - cooling * Math.exp(-(z - ground) / 190);
 }
-/** Wet in every cloud, drier the higher above the thermals. `mixedDew` is that of the mixed air, brought down to the ground. */
+/** Saturated in clouds, drier with height above the thermals. `mixedDew` is the dew point of the mixed air at the ground. */
 function dewPoints(air: Air, temp: (z: number) => number, mixedDew: number): (z: number) => number {
   const { ground, day, deck, base, isRising, isStormy, top } = air;
   const mixed = isRising ? top : ground + 100;
@@ -78,7 +78,7 @@ function dewPoints(air: Air, temp: (z: number) => number, mixedDew: number): (z:
     return here - 3 - day.dry * soft(mixed, mixed + 500, z);
   };
 }
-/** Rising and sinking of whole layers, m/s. */
+/** Rising and sinking layers, m/s. */
 function motionOf({ ground, hour, day, base, isRising, isStormy, top }: Air): (z: number) => number {
   const { wave, sink } = day;
   const [low, high] = WAVES;
@@ -90,7 +90,7 @@ function motionOf({ ground, hour, day, base, isRising, isStormy, top }: Air): (z
     return sink && z > mixed + 150 ? -sink : 0;
   };
 }
-/** Where the levels lie: closer together at the edges of a cloud layer and of a lid. */
+/** Heights of the levels. They are closer together at the edges of cloud layers and inversions. */
 function heightsOf({ ground, day, deck }: Air): readonly number[] {
   const edges = deck ? [deck.base - 30, deck.base + 5, deck.top - 5, deck.top + 30] : [];
   const lid = day.lid ? [0, 130, 260].map(up => day.lid![0] + up) : [];
@@ -164,7 +164,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     },
     cape,
     stars: weather.stars(x, y, t),
-    /* at the ground, not inside the cloud on launch */
+    /* the value at the ground, not in the cloud at launch height */
     sight: 1000 * (deck && deck.cover > 0.35 ? Math.max(sight, 9) : sight),
     cover: { all: Math.max(low, day.high * 0.8), low, mid: null, high: day.high },
     bands: { low: ground + 2400, mid: ground + 6000 },

@@ -1,4 +1,4 @@
-/** Reads the sample's files in Node, for tests and scripts. A browser loads the same files itself. */
+/** Reads the files of the sample in Node, for tests and scripts. In a browser the bundler loads them. */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

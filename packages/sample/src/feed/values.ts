@@ -1,4 +1,4 @@
-/** What each layer of the map says at a place, in SI units. */
+/** The value of each layer at a place, in SI units. */
 import type { FieldId } from '@av/feed';
 import { metresPerUnit, MOST, toKmh } from '@av/pilot';
 import { clamp, KMH } from '@av/sky/math';
@@ -6,15 +6,15 @@ import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
 
-/** Units to each side for the slope, and height of the wind that blows up it, m. */
+/** Units to each side for the gradient, and height of the wind at a slope, m. */
 const REACH = 3;
 const OVER_SLOPE = 120;
-/** Share of the rising air a glider gets out of it. */
+/** Share of the updraft that becomes climb. */
 const SOARS = 0.45;
-/** Cloud that covers more than this is a layer with a base. */
+/** Cloud cover above which a layer has a base. */
 const CLOSED = 0.35;
 
-/** Metres up for a metre to the east and to the south. */
+/** Gradient to the east and to the south, m per m. */
 function slopeAt(weather: Weather, x: number, y: number): readonly [east: number, south: number] {
   const across = metresPerUnit(y) * REACH * 2;
   return [
@@ -22,7 +22,7 @@ function slopeAt(weather: Weather, x: number, y: number): readonly [east: number
     (weather.ground(x, y + REACH) - weather.ground(x, y - REACH)) / across
   ];
 }
-/** How fast the wind at a height climbs the slope, m/s; below 0 it blows down. */
+/** Vertical component of the wind along the slope, m/s; negative downwards. */
 function upslope(weather: Weather, x: number, y: number, above: number, t: number): number {
   const [slopeEast, slopeSouth] = slopeAt(weather, x, y);
   const [east, south] = weather.wind(x, y, weather.ground(x, y) + above, t);
@@ -79,8 +79,8 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
     return deck && weather.ground(x, y) < deck.top + 40 ? deck.cover : 0;
   }
 };
-/** Layers of heights, where a value below this means "none here": no thermals, no cumulus, m. */
+/** Layers of heights in which a lower value means "none": no thermals or no cumulus, m. */
 export const HEIGHTS: ReadonlySet<FieldId> = new Set(['top', 'base']);
 export const LEAST_HEIGHT = 100;
-/** Layers that follow the slopes. */
+/** Layers that depend on slopes. */
 export const SLOPES: ReadonlySet<FieldId> = new Set(['ridge', 'vertical', 'climb']);

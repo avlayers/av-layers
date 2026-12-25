@@ -1,11 +1,11 @@
 /**
- * What is drawn on the canvases of the map and in the 3D view, where no stylesheet reaches: colours, widths in px and fonts.
- * `light` stands on pale land, `dark` on dark land, satellite pictures and coloured layers.
+ * Colours, line widths in px and fonts for the canvases of the map and for the 3D view, which cannot use stylesheets.
+ * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
  */
 import { fontFamily, typeScale, weights, type TypeSize } from './sizes.ts';
 import { light } from './theme.ts';
 
-/** A line with a wider one under it, so it reads on any ground. */
+/** A line with a wider one below it, so it is visible on any ground. */
 export interface Stroke {
   readonly color: string;
   readonly width: number;
@@ -25,7 +25,7 @@ const font = (weight: keyof typeof weights, size: TypeSize): string =>
 /** Halos on pale and on dark land. */
 const PALE = 'rgb(255 255 255 / .87)';
 const DEEP = 'rgb(11 24 38 / .75)';
-/** Lines on a coloured layer need less of an edge. */
+/** Lines on a coloured layer have a thinner edge. */
 const DEEP_SOFT = 'rgb(21 48 79 / .6)';
 
 const wind = (color: string, halo: string) => ({
@@ -69,7 +69,7 @@ export const mapStyle = {
 } as const;
 export type MapStyle = (typeof mapStyle)['light' | 'dark'];
 
-/** Fonts that names and values beside marks are measured with. They match the marks' stylesheet. */
+/** Fonts for measuring names and values beside marks. They match the stylesheet of the marks. */
 export const markFonts = {
   name: font('strong', 'md'),
   value: font('strong', 'sm'),
@@ -98,7 +98,7 @@ export const drawn = {
     boltWidth: 1.6
   },
   convergence: { color: light.convergence, width: 7.4, halo: 'rgb(255 255 255 / .75)', haloWidth: 12, opacity: 0.85 },
-  /** Airspace by how it binds: a solid line needs a clearance, a dashed one a radio call or a look at the notices. */
+  /** Airspace by its rules: solid for a clearance, dashed for a radio call or a notice. */
   airspace: {
     ctl: { color: light.airspace, dash: [] },
     radio: { color: light.airspace, dash: [8, 6] },
@@ -106,7 +106,7 @@ export const drawn = {
     danger: { color: light.no, dash: [8, 6] },
     notice: { color: light.notam, dash: [3, 6] }
   },
-  /** A zone that starts low stands out, one far above stays in the background. */
+  /** Zones close to the ground are stronger, high ones are weaker. */
   zone: {
     low: { fill: 0.15, line: 1, width: 2.2 },
     high: { fill: 0.05, line: 0.55, width: 1.6 },
@@ -126,16 +126,16 @@ export const drawn = {
     short: light.no,
     dash: [7, 7],
     edge: { color: light.plan, width: 2.6 },
-    /** Tight spots over the ground: fill below and above the pilot's reserve. */
+    /** Points of a glide close to the ground: fill below and above the least height at the goal. */
     tight: { below: light.care, above: light['on-strong'], rim: light.outline, width: 2.4 }
   },
-  /** The reach of a glide: opacity of its colours on the map and in the 3D view, and the veil over everything out of reach. */
+  /** The range of a glide: opacity of its colours on the map and in the 3D view, and the veil over the area out of range. */
   reach: { opacity: 0.52, opacity3d: 0.69, veil: 'rgb(21 48 79 / .33)', veilColor: '#15304f', veilOpacity: 0.33 },
   cut: { color: light.outline, width: 3, halo: PALE, haloWidth: 7, paper: light['on-strong'], rim: 2.5 },
   frame: { color: light.plan, width: 4, corner: 8, veil: 'rgb(21 48 79 / .42)' }
 } as const;
 
-/** Lines on the slopes of the 3D view. The guide explains them in the same colours. */
+/** Lines on the slopes in the 3D view. The guide explains them in the same colours. */
 export const slopeLines = { lift: '#e8591f', base: '#5c6d83', freezing: '#1f62a8' } as const;
 /** Objects in the 3D view. */
 export const objects3d = {

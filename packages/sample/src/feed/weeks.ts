@@ -10,19 +10,19 @@ import { local, type Outside } from './outside.ts';
 import { isOutlook, modelOn, versionOf, type Runs } from './runs.ts';
 
 const MOST = 400;
-/** The sample knows every quarter of an hour. */
+/** The sample has a value for every quarter of an hour. */
 export const slotOf = (t: number): number => Math.round(t * 4) / 4;
 
 interface Sources {
   readonly outside: Outside;
   readonly runs: Runs;
-  /** What is kept on the phone. */
+  /** The saved areas. */
   areas(): Areas;
   weather(version: Version): Weather;
 }
 export function createWeeks({ outside, runs, areas, weather }: Sources) {
   const { clock } = outside;
-  /** With no signal only what an area on the phone holds can be shown. */
+  /** Offline only the saved areas have a forecast. */
   const isOnPhone = (place: LatLon, t: number): boolean => {
     const at = xy(place.lat, place.lon);
     const ms = clock.ms(t);

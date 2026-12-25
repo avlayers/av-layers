@@ -2,18 +2,18 @@
 import { light } from './theme.ts';
 
 export interface Scale {
-  /** Lower edge of each step, ascending. Values below the first one stay clear. */
+  /** Lower limit of each step, ascending. Lower values have no colour. */
   readonly steps: readonly number[];
   readonly colors: readonly string[];
-  /** 0 to 1, if the map has to show through more than usual. */
+  /** 0 to 1, for layers that must not hide the map. */
   readonly opacity?: number;
 }
 
-/** Pale when weak, dark red when strong. It darkens all the way, so it reads without colour vision. */
+/** Pale for weak lift, dark red for strong lift. The luminance decreases with every step, so the scale does not depend on colour vision. */
 const LIFT = [light['lift-1'], light['lift-2'], light['lift-3'], light['lift-4'], light['lift-5']] as const;
-/** Blue within the pilot's limit, then amber and red. */
+/** Blue within the limit of the pilot, then amber and red. */
 const LIMIT = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0', light.care, '#c5463b'] as const;
-/** Pale when it is just enough, dark when there is plenty. */
+/** Pale for a small height, dark for a large one. */
 const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
 
 export const scales = {
@@ -35,12 +35,12 @@ export const scales = {
   base: { steps: [1000, 1500, 2000, 2500, 3000], colors: ['#51657f', '#6b8fb0', '#83b2cf', '#a3d0e2', '#cdebf0'] },
   /** Cloud cover, 0 to 1. */
   cover: { steps: [0.15, 0.35, 0.55, 0.75, 0.9], colors: ['#f4f7fa', '#d3dce6', '#afbcca', '#8696a9', '#5d6f85'] },
-  /** Wind and gusts as a share of the pilot's limit. */
+  /** Wind and gusts relative to the limit of the pilot. */
   wind: { steps: [0.2, 0.4, 0.6, 0.8, 1, 1.4], colors: LIMIT },
   gust: { steps: [0.3, 0.5, 0.7, 0.85, 1, 1.3], colors: LIMIT },
-  /** Haze: metres of visibility missing to 140 km. */
+  /** Haze: difference between the visibility and 140 km, m. */
   haze: { steps: [100_000, 120_000, 130_000, 135_000], colors: ['#b4c0ce', '#8796a9', '#5c6d83', '#394a60'] },
-  /** Height in hand on a glide, in round numbers of the pilot's unit. */
+  /** Height above the ground on a glide, in round numbers of each unit. */
   reachMetres: { steps: [0, 100, 300, 600, 1000], colors: REACH },
   reachFeet: { steps: [0, 300, 1000, 2000, 3000], colors: REACH }
 } as const satisfies Record<string, Scale>;

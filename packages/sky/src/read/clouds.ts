@@ -1,4 +1,4 @@
-/** Layers of cloud, and the clouds that thermals make. */
+/** Cloud layers, and the clouds of thermals. */
 import { at, cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
@@ -6,15 +6,15 @@ import { isStormy, RULES as R } from '../rules.ts';
 import { bandsOver } from './column.ts';
 import type { Band, Deck, Heap } from './model.ts';
 
-/** A cloud with its top at this height is made of ice. */
+/** A cloud with its top at this height consists of ice. */
 const icy = (levels: readonly Level[], top: number): boolean => (at(levels, 'temp', top) ?? 0) <= R.glaciated;
 const isDeep = ({ lo, hi }: Band): boolean => hi - lo > R.stormDepth;
 const hasEnergy = ({ storm, cape }: Hour): boolean => isStormy(storm) || (cape ?? 0) >= R.stormCape;
 
-/** Thinner parts of a layer than this are left out, m. */
+/** Least depth of a part of a layer, m. */
 const THIN = 15;
 type Part = Deck & { readonly saturated: boolean };
-/** A thick band can reach through more than one height band of the model: each part takes the cover given for its own. */
+/** A deep layer can be in more than one height band of the model. Each part gets the cover of its own band. */
 function partsOf(hour: Hour, levels: readonly Level[], band: Band, saturated: boolean): Part[] {
   const { bands, cover: given } = hour;
   const borders = [
@@ -35,9 +35,9 @@ function partsOf(hour: Hour, levels: readonly Level[], band: Band, saturated: bo
   }
   return parts;
 }
-/** This close to each other, m, and this equally full, two parts are one layer. */
+/** Two parts at most this far apart, m, and with the same cover are one layer. */
 const ALIKE = { gap: 60, cover: 0.2 };
-/** Parts of one layer split by a height band and equally full are one layer again. */
+/** Joins the parts of a layer that a height band has split. */
 function joined(parts: readonly Deck[]): Deck[] {
   const out: Deck[] = [];
   for (const part of parts) {
@@ -55,9 +55,9 @@ function joined(parts: readonly Deck[]): Deck[] {
   }
   return out;
 }
-/** The mixed air is damp up to this far above its top, m. */
+/** The mixed air is humid up to this height above its top, m. */
 const DAMP_TOP = 150;
-/** Saturated layers, and damp ones that never saturate but still hold broken cloud. `mixed` is the top of the mixed air. */
+/** Saturated layers, and humid ones that do not saturate but still have broken cloud. `mixed` is the top of the mixed air. */
 export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): Deck[] {
   const humidity = (z: number) => {
     const temp = at(levels, 'temp', z);
@@ -70,14 +70,14 @@ export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): De
     ...solid.flatMap(band => partsOf(hour, levels, band, true)),
     ...damp.flatMap(band => partsOf(hour, levels, band, false))
   ].sort((a, b) => a.lo - b.lo);
-  /* the damp top of the mixed air is not a cloud, and neither is damp air next to a real layer in the same band */
+  /* the humid top of the mixed air is not a cloud, and neither is humid air beside a real layer in the same band */
   const top = Math.max(mixed, hour.lift.base ?? 0) + DAMP_TOP;
   const beside = ({ level }: Part) => parts.some(part => part.saturated && part.level === level);
   const real = parts.filter(part => part.saturated || (part.hi > top && !beside(part)));
   return joined(real.map(({ saturated: _, ...deck }) => deck));
 }
 
-/** Share of the sky under thermal clouds: at least this of clouds that spread; of others what the model says, as long as it says more than nothing, or a share that grows with their depth, m. */
+/** Cover of thermal clouds: at least the first value if they spread; otherwise the cover of the model, or a share that grows with their depth, m. */
 const COVER = { spread: 0.72, said: 0.08, flat: 0.22, full: 3200, least: 0.1, most: 0.86 };
 function heapCover({ lift, cover }: Hour, depth: number): number {
   const low = cover.low ?? cover.all;
@@ -89,11 +89,11 @@ function heapKind(clouds: Hour['lift']['clouds'], storm: boolean, depth: number)
   if (storm || depth > R.towerDepth) return 'tower';
   return clouds === 'spread' ? 'spread' : 'cumulus';
 }
-/** The base of a storm cloud lies between these heights over the ground, that of a cumulus above this one, m. */
+/** Height range for the base of a storm cloud, and least height for the base of a cumulus above the ground, m. */
 const BASE = { storm: 300, stormMost: 3000, least: 150 };
-/** A cumulus is drawn at least this deep, and belongs to a layer that begins this far above its base or ends this far under it, m. */
+/** Least drawn depth of a cumulus. It belongs to a layer that starts at most this far above its base or ends at most this far below it, m. */
 const HEAP = { least: 80, over: 180, under: 80 };
-/** The clouds on top of the thermals, or a storm cloud that needs none. */
+/** The clouds above the thermals, or a storm cloud without thermals. */
 export function heapOf(hour: Hour, levels: readonly Level[], decks: readonly Deck[]): Heap | null {
   const { base, cloudTop, clouds, climb } = hour.lift;
   const deep = decks.find(deck => isDeep(deck) && deck.lo < hour.ground + BASE.stormMost);

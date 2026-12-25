@@ -49,14 +49,14 @@ export function waves(x0: number, x1: number, y0: number, y1: number, strength: 
 }
 
 interface Inversion {
-  /** The height that stops the air. */
+  /** The height of the inversion. */
   readonly edge: readonly Pt[];
-  /** Upper edge of the glow above it, and lower edge of the air it holds. */
+  /** Upper edge of the tint above it, and lower edge of the haze below it. */
   readonly above: readonly Pt[];
   readonly below?: readonly Pt[];
   /** 0 to 1. */
   readonly strength: number;
-  /** Cold air on the ground of a valley. */
+  /** Cold air on the floor of a valley. */
   readonly onGround: boolean;
 }
 export function inversion(id: string, { edge, above, below, strength, onGround }: Inversion): string {

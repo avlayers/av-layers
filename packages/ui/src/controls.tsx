@@ -1,4 +1,4 @@
-/** The controls of every screen. `act` names a command (`open:elfer`); one listener at the root runs it (apps/web/src/shell/hands). */
+/** The controls of the app. `act` is the name of a command (`open:elfer`), which the input handling runs (apps/web/src/shell/input). */
 import type { ComponentChildren } from 'preact';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
