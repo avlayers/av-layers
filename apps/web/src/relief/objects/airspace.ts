@@ -1,11 +1,11 @@
 /** Airspace in the 3D view: walls that follow the ground, and floors above it. */
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
-import { band, FINE, quad, type Color, type Corners, type FrameContext } from '@av/map/relief';
+import { FINE, line, quad, type Corners, type FrameContext } from '@av/map/relief';
 import { limitsOver, type Pos } from '@av/pilot';
 import { mix } from '@av/sky/math';
-import { drawn } from '@av/tokens';
+import { drawn, objects3d } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
-import { shade, type SceneObjects } from './shared.ts';
+import { inked, type SceneObjects } from './shared.ts';
 
 /** Walls end at this height, m above the sea. */
 const HIGHEST = 4600;
@@ -13,14 +13,13 @@ const HIGHEST = 4600;
 const FLOATS = 1000;
 /** Length of one piece of a wall, world units. */
 const PIECE = 14;
-/** Opacity of areas and edges. */
-const AREA = 0.13;
-const EDGE = 0.8;
-/** Width of an edge as a share of the distance to it. */
-const THIN = 0.0016;
-interface Shown {
+function inksOf({ kind }: Airspace) {
+  const { color } = drawn.airspace[kind];
+  const { area, edge } = objects3d.airspace;
+  return { area: inked({ ...area, color }), edge: inked({ ...edge, color }) };
+}
+interface Shown extends ReturnType<typeof inksOf> {
   readonly zone: Airspace;
-  readonly color: Color;
 }
 /** The lower and the upper end of a wall over a place. */
 function endsAt(at: Pos, zone: Airspace, { world }: FrameContext) {
@@ -29,9 +28,8 @@ function endsAt(at: Pos, zone: Airspace, { world }: FrameContext) {
   return { foot: world.toPoint(...at, Math.max(low, land)), top: world.toPoint(...at, Math.min(high, HIGHEST)) };
 }
 /** One side of a zone in short pieces. */
-function wall(flat: Corners, edges: Corners, context: FrameContext, { zone, color }: Shown, from: Pos, to: Pos): void {
-  const { axes, zoom } = context;
-  const thin = zoom * THIN;
+function wall(flat: Corners, edges: Corners, context: FrameContext, shown: Shown, from: Pos, to: Pos): void {
+  const { zone, area, edge } = shown;
   const pieces = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / PIECE));
   const corners = Array.from({ length: pieces + 1 }, (_, i) => {
     const share = i / pieces;
@@ -39,25 +37,24 @@ function wall(flat: Corners, edges: Corners, context: FrameContext, { zone, colo
   });
   corners.slice(1).forEach((next, i) => {
     const before = corners[i]!;
-    quad(flat, before.foot, next.foot, before.top, next.top, color, AREA);
-    band(edges, before.foot, next.foot, thin, color, EDGE, axes.z);
-    band(edges, before.top, next.top, thin, color, EDGE, axes.z);
+    quad(flat, [before.foot, next.foot, before.top, next.top], area);
+    line(edges, before.foot, next.foot, edge, context);
+    line(edges, before.top, next.top, edge, context);
   });
 }
 function walls(flat: Corners, edges: Corners, context: FrameContext, shown: Shown): void {
-  const { world, axes, zoom } = context;
-  const [x, y] = world.middle;
+  const [x, y] = context.world.middle;
   const isNear = (at: Pos): boolean => Math.abs(at[0] - x) <= FINE && Math.abs(at[1] - y) <= FINE;
-  for (const border of bordersOf(shown.zone).filter(line => line.some(isNear)))
+  for (const border of bordersOf(shown.zone).filter(points => points.some(isNear)))
     border.forEach((at, i) => {
       const { foot, top } = endsAt(at, shown.zone, context);
-      band(edges, foot, top, zoom * THIN, shown.color, EDGE, axes.z);
+      line(edges, foot, top, shown.edge, context);
       const next = border[i + 1];
       if (next) wall(flat, edges, context, shown, at, next);
     });
 }
 /** The floor as triangles around the middle of the border. */
-function floors(flat: Corners, { world }: FrameContext, { zone, color }: Shown): void {
+function floors(flat: Corners, { world }: FrameContext, { zone, area: { color, opacity } }: Shown): void {
   const { metres, overGround } = zone.floor;
   if (overGround || metres <= FLOATS) return;
   for (const ring of zone.rings) {
@@ -65,7 +62,7 @@ function floors(flat: Corners, { world }: FrameContext, { zone, color }: Shown):
     const middle: Pos = [mean(0), mean(1)];
     ring.forEach((at, i) => {
       const next = ring[(i + 1) % ring.length]!;
-      for (const corner of [middle, at, next]) flat.push(...world.toPoint(...corner, metres), ...color, AREA);
+      for (const corner of [middle, at, next]) flat.push(...world.toPoint(...corner, metres), ...color, opacity);
     });
   }
 }
@@ -74,7 +71,7 @@ export function airspace({ flat }: SceneObjects, context: FrameContext): void {
   /* edges are drawn over all areas */
   const edges: Corners = [];
   for (const zone of zones) {
-    const shown = { zone, color: shade(drawn.airspace[zone.kind].color) };
+    const shown = { zone, ...inksOf(zone) };
     walls(flat, edges, context, shown);
     floors(flat, context, shown);
   }

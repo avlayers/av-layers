@@ -1,5 +1,5 @@
 /**
- * Colours, line widths in px and fonts for the canvases of the map and for the 3D view, which cannot use stylesheets.
+ * Colours, line widths in px and fonts for the canvases of the map, which cannot use stylesheets.
  * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
  */
 import { fade } from './color.ts';
@@ -135,15 +135,4 @@ export const drawn = {
   reach: { opacity: 0.52, opacity3d: 0.69, veil: { color: NAVY, opacity: 0.33 } },
   cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5 },
   frame: { color: light.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
-} as const;
-
-/** Lines on the slopes in the 3D view. The guide explains them in the same colours. */
-export const slopeLines = { lift: '#e8591f', base: '#5c6d83', freezing: '#1f62a8' } as const;
-/** Objects in the 3D view. */
-export const objects3d = {
-  mast: NAVY,
-  halo: WHITE,
-  wind: { ok: NAVY, care: '#c77700', no: light.no, unknown: NAVY },
-  flight: light.plan,
-  rain: '#336194'
 } as const;

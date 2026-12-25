@@ -1,12 +1,14 @@
 /** Wind as moving streaks, at the height selected on the map. */
-import { band, FINE, type FrameContext, type World } from '@av/map/relief';
+import { FINE, line, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
+import { objects3d } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { windNow } from '../../map/fields.ts';
 import { fieldOver } from '../weather/index.ts';
-import { HALO, type SceneObjects } from './shared.ts';
+import { inked, type SceneObjects } from './shared.ts';
 
+const STREAK = inked(objects3d.streak);
 const COUNT = 260;
 /** Lifetime of a streak, s. */
 const MAX_AGE_S = 2.6;
@@ -45,7 +47,7 @@ function heightOver(world: World): (at: Pos) => number | null {
 export function streaks(out: SceneObjects, context: FrameContext): void {
   const windAt = S.map.wind ? windNow() : null;
   if (!windAt) return;
-  const { world, axes, zoom, dt } = context;
+  const { world, dt } = context;
   const [west, north] = world.box(FINE);
   const heightAt = heightOver(world);
   const followsGround = S.map.height.kind === 'launch';
@@ -63,7 +65,7 @@ export function streaks(out: SceneObjects, context: FrameContext): void {
     const long = (LONG.min + speed * KMH * LONG.perKmh) * strength(streak.age) * world.units;
     const to: Pos = [at[0] + (wind[0] / (speed || 1)) * long, at[1] - (wind[1] / (speed || 1)) * long];
     const end = followsGround ? world.land(...to) + LOW : z;
-    band(out.flat, world.toPoint(...at, z), world.toPoint(...to, end), 0, HALO, 0.85, axes.z, zoom * 0.0021);
+    line(out.flat, world.toPoint(...at, z), world.toPoint(...to, end), STREAK, context);
     streak.x += wind[0] * KMH * dt * RUN;
     streak.y -= wind[1] * KMH * dt * RUN;
   }

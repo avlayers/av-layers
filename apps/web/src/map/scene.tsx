@@ -128,7 +128,6 @@ function placeLaunches(
   }));
 }
 export function paint(stage: Stage): void {
-  const { view, size } = stage;
   const { onLand, onColours } = stylesNow();
   const tool = openTool();
   setView(stage.bounds(OUTSIDE), stage.busy || isFlying());
@@ -150,7 +149,7 @@ export function paint(stage: Stage): void {
   drawPressure(stage, top, onLand, room);
   drawPeaks(stage, top, room);
   drawNumbers(stage, top, onLand, room);
-  writeNames(top, stage.land?.names() ?? [], view.k, size, at => stage.at(...at), room, {
+  writeNames(top, stage.land?.names() ?? [], stage, room, {
     style: onLand.names,
     wordy: S.words,
     height: metres => format().height(metres)

@@ -58,6 +58,7 @@ const READABLE = {
   'max-depth': ['error', 3],
   'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
   'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
+  'max-params': ['error', 6],
   'no-cond-assign': ['error', 'always'],
   'no-multi-assign': 'error',
   'no-nested-ternary': 'error',

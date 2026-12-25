@@ -13,7 +13,8 @@ it.each([
   ['west', 'east', [-5, 0]]
 ] as const)('an arrow with the wind to the %s has its tip there and starts at the place', (to, back, wind) => {
   const out: Corners = [];
-  arrow(out, [0, 1, 0], wind, 2, [0, 0, 1], [0, 1, 0]);
+  const camera = { axes: { x: [1, 0, 0], y: [0, 0, -1], z: [0, 1, 0] }, zoom: 1 } as const;
+  arrow(out, [0, 1, 0], wind, 2, { color: [0, 0, 1], halo: [1, 1, 1] }, camera);
   const size = extent(out);
   expect(size[to]).toBeCloseTo(2, 1);
   expect(size[back]).toBeLessThan(0.1);

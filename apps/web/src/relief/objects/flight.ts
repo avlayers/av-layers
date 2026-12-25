@@ -1,29 +1,26 @@
 /** The flight path, with an area down to the ground that shows its height. */
-import { band, quad, type Corners, type FrameContext } from '@av/map/relief';
+import { line, quad, type Corners, type FrameContext } from '@av/map/relief';
 import { objects3d } from '@av/tokens';
 import type { FlightPoint } from '../open.ts';
-import { HALO, shade, type SceneObjects } from './shared.ts';
+import { inked, type SceneObjects } from './shared.ts';
 
-const FLIGHT = shade(objects3d.flight);
+const { flight: look } = objects3d;
+const INK = { halo: inked(look.halo), line: inked(look.line), area: inked(look.area) };
 
-export function flight(
-  { flat }: SceneObjects,
-  { world, axes, zoom }: FrameContext,
-  path: readonly FlightPoint[]
-): void {
-  const thick = zoom * 0.0045;
+export function flight({ flat }: SceneObjects, context: FrameContext, path: readonly FlightPoint[]): void {
+  const { world } = context;
   const points = path.map(({ at, z, ground }) => ({
     air: world.toPoint(...at, z),
     foot: world.toPoint(...at, ground)
   }));
-  /* the line is drawn over the area, and its halo below the whole line */
-  const halo: Corners = [];
-  const line: Corners = [];
+  /* the lines are drawn over the whole area, and the halo below the whole line */
+  const halos: Corners = [];
+  const lines: Corners = [];
   points.slice(1).forEach((to, i) => {
     const from = points[i]!;
-    quad(flat, from.foot, to.foot, from.air, to.air, FLIGHT, 0.2);
-    band(halo, from.air, to.air, thick * 1.9, HALO, 0.95, axes.z);
-    band(line, from.air, to.air, thick, FLIGHT, 1, axes.z);
+    quad(flat, [from.foot, to.foot, from.air, to.air], INK.area);
+    line(halos, from.air, to.air, INK.halo, context);
+    line(lines, from.air, to.air, INK.line, context);
   });
-  for (const value of [...halo, ...line]) flat.push(value);
+  for (const value of [...halos, ...lines]) flat.push(value);
 }

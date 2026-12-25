@@ -1,5 +1,5 @@
 /** Shaders. Positions are km east, up and south of the centre; `tall` is the exaggeration of heights. */
-import { rgb, slopeLines } from '@av/tokens';
+import { light3d, rgb, slopeLines } from '@av/tokens';
 import type { Attributes } from './gl.ts';
 
 interface Shader {
@@ -8,11 +8,9 @@ interface Shader {
   readonly attributes: Attributes;
 }
 
-/** A colour as a GLSL constant. */
-const vec3 = (hex: string): string =>
-  `vec3(${rgb(hex)
-    .map(byte => (byte / 255).toFixed(3))
-    .join(', ')})`;
+/** Constants in GLSL: shares of red, green and blue, and a colour. */
+const vec3 = (shares: readonly number[]): string => `vec3(${shares.map(share => share.toFixed(3)).join(', ')})`;
+const color3 = (hex: string): string => vec3(rgb(hex).map(byte => byte / 255));
 
 /** Haze by distance: almost opaque after `far` km. */
 const MIST = /* glsl */ `
@@ -61,12 +59,12 @@ void main() {
   float height = place.y / tall;
   float underCloud = mix(roof.y, 1., smoothstep(roof.x, roof.x + .12, height));
   vec3 color = texture2D(base, at).rgb * (.66 + .42 * lit.g) * (skylight + sunlight * lit.r * underCloud);
-  color = mix(color, color * vec3(.8, .86, .92), wet);
+  color = mix(color, color * ${vec3(light3d.wetLand)}, wet);
   vec3 level = texture2D(heights, at).rgb * 5.;
-  color = ring(color, height, level.b, ${vec3(slopeLines.freezing)}, rings.z);
-  color = ring(color, height, level.g, ${vec3(slopeLines.base)}, rings.y);
-  color = ring(color, height, level.r, ${vec3(slopeLines.lift)}, rings.x);
-  color = mix(color, vec3(.66, .71, .78), smoothstep(.0, .5, lid.x - height) * lid.y * .5);
+  color = ring(color, height, level.b, ${color3(slopeLines.freezing)}, rings.z);
+  color = ring(color, height, level.g, ${color3(slopeLines.base)}, rings.y);
+  color = ring(color, height, level.r, ${color3(slopeLines.lift)}, rings.x);
+  color = mix(color, ${vec3(light3d.lowAir)}, smoothstep(.0, .5, lid.x - height) * lid.y * .5);
   gl_FragColor = vec4(mist(color, length(place - eye)), 1.);
 }`
 };

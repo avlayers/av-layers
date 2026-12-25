@@ -22,6 +22,14 @@ export interface Ground {
 }
 /** Wind to the east and to the north, m/s, at a position east and north of the start, m, and a height above the sea, m. */
 export type WindAt = (east: number, north: number, height: number) => readonly [number, number];
+export interface GlideSetup {
+  /** Height of the start, m above the sea. */
+  readonly alt: number;
+  readonly wing: Wing;
+  readonly wind: WindAt;
+  /** Least height over the goal, m. */
+  readonly goalHeight: number;
+}
 
 const NO_PROGRESS = Infinity;
 /** Least height over ridges, m. While less height is lost, half of the loss is enough. */
@@ -104,75 +112,114 @@ class HighestFirst {
   }
 }
 
-/** `alt` is the start height above the sea, `clear` the least height over obstacles, m. */
-export function reach(ground: Ground, alt: number, wing: Wing, wind: WindAt, clear = 0): Reach {
-  const { n, cell, z } = ground;
-  const mid = n >> 1;
-  const start = mid * n + mid;
-  const all = n * n;
-  const height = new Float32Array(all).fill(OUT_OF_RANGE);
-  const from = new Int32Array(all).fill(-1);
-  const queue = new HighestFirst();
-  const winds: (readonly [number, number])[] = [];
-  const east = (k: number) => ((k % n) - mid) * cell;
-  const north = (k: number) => (mid - ((k / n) | 0)) * cell;
-  const windOf = (k: number) => {
-    winds[k] ??= wind(east(k), north(k), Math.max(z[k] + 80, height[k] - 120));
-    return winds[k];
-  };
-  const isLeaving = (k: number) =>
-    Math.hypot((k % n) - mid, ((k / n) | 0) - mid) * cell < LAUNCH_RADIUS && z[k] <= z[start] + LAUNCH_ABOVE;
-  const keep = (k: number, h: number) =>
-    isLeaving(k) ? -LAUNCH_BELOW : clearanceAfter(alt - h, Math.max(CLEARANCE, clear));
-  const arrive = (p: number, q: number) => {
-    const dx = (q % n) - (p % n);
-    const dy = ((p / n) | 0) - ((q / n) | 0);
+/** A lower arrival by less than this is the same, m. */
+const SAME_M = 0.02;
+const BETTER_M = 0.5;
+/** A path continues straight from its last corner up to this many cells away, where the wind is similar. */
+const STRAIGHT = 12;
+/** Heights at which the wind of a cell is read: above its ground, or below the arrival, m. */
+const OVER_GROUND = 80;
+const BELOW_WING = 120;
+
+/** Finds the highest arrival at every cell, from the highest cells to the lowest. A path has corners at some cells and is straight between them. */
+class Search {
+  private readonly ground: Ground;
+  private readonly setup: GlideSetup;
+  private readonly mid: number;
+  private readonly start: number;
+  private readonly height: Float32Array;
+  private readonly from: Int32Array;
+  private readonly winds: (readonly [number, number])[] = [];
+  private readonly queue = new HighestFirst();
+
+  constructor(ground: Ground, setup: GlideSetup) {
+    const { n } = ground;
+    this.ground = ground;
+    this.setup = setup;
+    this.mid = n >> 1;
+    this.start = this.mid * n + this.mid;
+    this.height = new Float32Array(n * n).fill(OUT_OF_RANGE);
+    this.from = new Int32Array(n * n).fill(-1);
+  }
+  run(): Reach {
+    const { ground, height, from, start, queue } = this;
+    const { n, cell } = ground;
+    const steps = [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1];
+    this.settle(start, this.setup.alt, start);
+    while (queue.size) {
+      const [h, c] = queue.pop();
+      if (h < height[c] - SAME_M || this.isAtEdge(c)) continue;
+      const corner = this.distance(c, from[c]) > STRAIGHT ? c : from[c];
+      for (const step of steps) this.visit(c + step, c, corner);
+    }
+    const cells = height.reduce((sum, one) => sum + Number(isReached(one)), 0);
+    return { ground, start, height, from, area: (cells * cell * cell) / 1e6 };
+  }
+  private settle(k: number, h: number, from: number): void {
+    this.height[k] = h;
+    this.from[k] = from;
+    this.queue.push(h, k);
+  }
+  /** Reaches `q` from its neighbour `c`: straight from the last corner if nothing is in the way, else with a corner at `c`. */
+  private visit(q: number, c: number, corner: number): void {
+    const straight = this.arrival(corner, q);
+    const isDirect = this.clears(q, straight) && (corner === c || this.isFree(corner, q, straight));
+    const h = isDirect ? straight : this.arrival(c, q);
+    if (h <= this.height[q] + BETTER_M || (!isDirect && !this.clears(q, h))) return;
+    this.settle(q, h, isDirect ? corner : c);
+  }
+  private column(k: number): number {
+    return k % this.ground.n;
+  }
+  private row(k: number): number {
+    return (k / this.ground.n) | 0;
+  }
+  private isAtEdge(k: number): boolean {
+    const last = this.ground.n - 1;
+    const [i, j] = [this.column(k), this.row(k)];
+    return !i || !j || i === last || j === last;
+  }
+  /** Cells between two cells. */
+  private distance(p: number, q: number): number {
+    return Math.hypot(this.column(p) - this.column(q), this.row(p) - this.row(q));
+  }
+  private windOver(k: number): readonly [number, number] {
+    const { cell, z } = this.ground;
+    this.winds[k] ??= this.setup.wind(
+      (this.column(k) - this.mid) * cell,
+      (this.mid - this.row(k)) * cell,
+      Math.max(z[k] + OVER_GROUND, this.height[k] - BELOW_WING)
+    );
+    return this.winds[k];
+  }
+  private clears(k: number, h: number): boolean {
+    const { z, cell } = this.ground;
+    const { alt, goalHeight } = this.setup;
+    const isLeaving = this.distance(k, this.start) * cell < LAUNCH_RADIUS && z[k] <= z[this.start] + LAUNCH_ABOVE;
+    return h >= z[k] + (isLeaving ? -LAUNCH_BELOW : clearanceAfter(alt - h, Math.max(CLEARANCE, goalHeight)));
+  }
+  /** Height at `q` on the straight line from `p`. */
+  private arrival(p: number, q: number): number {
+    const dx = this.column(q) - this.column(p);
+    const dy = this.row(p) - this.row(q);
     const d = Math.hypot(dx, dy);
-    const [u, v] = windOf(p);
-    return height[p] - d * cell * loss(wing, u, v, dx / d, dy / d);
-  };
-  const free = (p: number, q: number, h: number) => {
-    const pi = p % n;
-    const pj = (p / n) | 0;
-    const dx = (q % n) - pi;
-    const dy = ((q / n) | 0) - pj;
-    const m = Math.max(Math.abs(dx), Math.abs(dy));
-    for (let s = 1; s < m; s++) {
-      const k = Math.round(pj + (dy * s) / m) * n + Math.round(pi + (dx * s) / m);
-      const at = height[p] + ((h - height[p]) * s) / m;
-      if (at < z[k] + keep(k, at)) return false;
+    const [u, v] = this.windOver(p);
+    return this.height[p] - d * this.ground.cell * loss(this.setup.wing, u, v, dx / d, dy / d);
+  }
+  /** Nothing is in the way on the straight line from `p` to `q`. */
+  private isFree(p: number, q: number, h: number): boolean {
+    const { n } = this.ground;
+    const [i, j] = [this.column(p), this.row(p)];
+    const [dx, dy] = [this.column(q) - i, this.row(q) - j];
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    for (let s = 1; s < steps; s++) {
+      const k = Math.round(j + (dy * s) / steps) * n + Math.round(i + (dx * s) / steps);
+      if (!this.clears(k, this.height[p] + ((h - this.height[p]) * s) / steps)) return false;
     }
     return true;
-  };
-  height[start] = alt;
-  from[start] = start;
-  queue.push(alt, start);
-  const clears = (k: number, h: number) => h >= z[k] + keep(k, h);
-  const next = [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1];
-  while (queue.size) {
-    const [h, c] = queue.pop();
-    if (h < height[c] - 0.02) continue;
-    const ci = c % n;
-    const cj = (c / n) | 0;
-    if (!ci || !cj || ci === n - 1 || cj === n - 1) continue;
-    /* the path goes straight from the previous corner if the wind is similar there and nothing is in the way */
-    const origin = from[c];
-    const far = Math.hypot(ci - (origin % n), cj - ((origin / n) | 0)) > 12;
-    const p = far ? c : origin;
-    for (const step of next) {
-      const q = c + step;
-      const straight = arrive(p, q);
-      const direct = clears(q, straight) && (p === c || free(p, q, straight));
-      const reached = direct ? straight : arrive(c, q);
-      if (reached <= height[q] + 0.5 || (!direct && !clears(q, reached))) continue;
-      height[q] = reached;
-      from[q] = direct ? p : c;
-      queue.push(reached, q);
-    }
   }
-  const cells = height.reduce((sum, one) => sum + Number(isReached(one)), 0);
-  return { ground, start, height, from, area: (cells * cell * cell) / 1e6 };
 }
+export const reach = (ground: Ground, setup: GlideSetup): Reach => new Search(ground, setup).run();
 
 /** The corners of the best path to a cell in metres east and north, start first. Null out of range. */
 export function pathTo(r: Reach, k: number): [number, number][] | null {
@@ -272,14 +319,11 @@ interface Flown extends Obstacles {
 }
 /** Height loss per metre against a headwind that is stronger than the airspeed. */
 const MAX_LOSS = 2;
-/** Flies along straight legs and measures the path. `goalHeight` is the least height at the goal. `isFound`: the path is a result of the search. */
+/** Flies along straight legs over ground with this `height`, and measures the path. `isFound`: the path is a result of the search. */
 export function fly(
   path: readonly Corner[],
-  alt: number,
-  wing: Wing,
+  { alt, wing, wind, goalHeight }: GlideSetup,
   height: (east: number, north: number) => number,
-  wind: WindAt,
-  goalHeight = 0,
   isFound = true
 ): Flown {
   const [first] = path;

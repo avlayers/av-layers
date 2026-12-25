@@ -15,7 +15,7 @@ export { paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
 export { HOLD_MS } from './gestures.ts';
 export { Flow } from './flow.ts';
 export { placeLabel, placeMarks, type PlacedMark } from './marks.ts';
-export { writeNames, writePeak, type Name } from './names.ts';
+export { PEAK, writeNames, writePeak, type Name } from './names.ts';
 export { strokeOn, textWidth, trace, writeOn } from './pen.ts';
 export { Room, type Rect } from './room.ts';
 export { landPicture } from './land.ts';

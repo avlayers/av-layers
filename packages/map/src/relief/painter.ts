@@ -1,5 +1,6 @@
 /** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
 import { clamp, mix, smoothstep } from '@av/sky/math';
+import { light3d } from '@av/tokens';
 import type { Pose } from './camera.ts';
 import type { Corners } from './flat.ts';
 import {
@@ -12,7 +13,7 @@ import {
   type Program,
   type Vec3
 } from './gl.ts';
-import { lightingOf, scaled, towardsSun, type Lighting } from './lighting.ts';
+import { lightingOf, scaled, tinted, towardsSun, type Lighting } from './lighting.ts';
 import type { Moment, Puff, ReliefScene } from './scene.ts';
 import { SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
@@ -255,6 +256,7 @@ export class Painter {
     const { gl } = this.chip;
     const { sheet } = this.programs;
     const { deck, storm } = scene.moment;
+    const { layer } = light3d;
     const lay = (z: number, color: Vec3, alpha: number, rough: number): void => {
       const y = (z / 1000) * TALL;
       const [a, b] = [-SHEET_KM, SHEET_KM];
@@ -275,8 +277,8 @@ export class Painter {
     };
     if (deck) {
       const { base, top, cover } = deck;
-      const bright: Vec3 = [Math.min(1, lit * 1.02), Math.min(1, lit * 1.03), Math.min(1, lit * 1.06)];
-      const shade: Vec3 = [lit * 0.74, lit * 0.79, lit * 0.86];
+      const bright = tinted(layer.top, lit);
+      const shade = tinted(layer.base, lit);
       const alpha = top > HIGH_M ? 0.5 : 0.9 * clamp(cover * 1.15);
       const rough = 1 - cover;
       if (heightOf(pose.eye) > (base + top) / 2) {
@@ -288,7 +290,7 @@ export class Painter {
         lay(base, shade, alpha * 0.82, rough);
       }
     }
-    if (storm !== null) lay(storm, [lit * 0.5, lit * 0.55, lit * 0.63], pose.isFromLaunch ? 0.9 : 0.42, 0.55);
+    if (storm !== null) lay(storm, tinted(layer.storm, lit), pose.isFromLaunch ? 0.9 : 0.42, 0.55);
   }
   /** Single clouds at their base, distant ones first. */
   private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
@@ -313,7 +315,7 @@ export class Painter {
         cornersOf(puff, at, pose.axes.x, puff.strength * (isAbove ? 0.62 : 0.94) * smoothstep(near, near * 2.1, far))
       );
     cloud.use();
-    cloud.set({ ...shared, picture: { texture: this.clouds, unit: 0 }, tone: [lit, lit, Math.min(1, lit * 1.04)] });
+    cloud.set({ ...shared, picture: { texture: this.clouds, unit: 0 }, tone: tinted(light3d.cloud, lit) });
     cloud.bind(this.chip.fill(this.any, new Float32Array(corners), true));
     gl.drawArrays(gl.TRIANGLES, 0, corners.length / PUFF_SIZE);
     cloud.free();

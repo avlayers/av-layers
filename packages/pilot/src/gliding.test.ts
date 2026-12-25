@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { ground, KREUZJOCH, sea, square, zoneOn } from '../test/zones.ts';
 import type { Reason, Settled, Verdict } from './call/index.ts';
 import { distance, metresPerUnit, type Pos } from './geo.ts';
+import type { GlideSetup } from './glide.ts';
 import { arrivalVerdict, glideCall, glideInWind, glideMap, glideTo, zoneOnWay } from './gliding.ts';
 import { kmh, PILOTS, WINGS } from './limits.ts';
 import type { Relief } from './relief.ts';
 
 const [x, y] = KREUZJOCH;
 const plain: Relief = { at: () => 600 };
-const map = glideMap(plain, KREUZJOCH, 1600, WINGS.std, () => [0, 0], 50)!;
+const calm = () => [0, 0] as const;
+const setup = (alt: number, goalHeight = 0): GlideSetup => ({ alt, wing: WINGS.std, wind: calm, goalHeight });
+const map = glideMap(plain, KREUZJOCH, setup(1600, 50))!;
 const goal: Pos = [x + 60, y];
 const FINE: Settled = { verdict: 'ok', reason: null, soft: false };
 type Input = Parameters<typeof glideCall>[1];
@@ -41,7 +44,7 @@ it('has no path to its own start', () => {
 it('has the same range over land below sea level', () => {
   /* the Dead Sea is at −430 m */
   const over = (level: number) => {
-    const own = glideMap({ at: () => level }, KREUZJOCH, level + 350, WINGS.std, () => [0, 0], 50)!;
+    const own = glideMap({ at: () => level }, KREUZJOCH, setup(level + 350, 50))!;
     const { ok, arrivalHeight } = glideTo(own, [x + 15, y])!;
     return [own.reach.area, ok, Math.round(arrivalHeight)];
   };
@@ -50,9 +53,8 @@ it('has the same range over land below sea level', () => {
 });
 
 describe('the grid of a glide', () => {
-  const calm = () => [0, 0] as const;
   const from = (alt: number, relief: Relief = plain, isQuick = false) =>
-    glideMap(relief, KREUZJOCH, alt, WINGS.std, calm, 0, isQuick);
+    glideMap(relief, KREUZJOCH, setup(alt), isQuick);
   const eastOf = (units: number): Pos => [x + units, y];
   it('has larger cells from high up and while the start is dragged', () => {
     const cells = (alt: number, isQuick = false) => from(alt, plain, isQuick)!.cell;
@@ -103,10 +105,7 @@ describe('leaving a launch', () => {
   const east = (metres: number): Pos => [x + metres / metresPerUnit(y), y];
   const from = (height: (metresEast: number) => number, to: number) => {
     const relief: Relief = { at: at => height(eastOf(at)) };
-    return glideTo(
-      glideMap(relief, KREUZJOCH, height(0) + 10, WINGS.std, () => [0, 0], 0)!,
-      east(to)
-    )!;
+    return glideTo(glideMap(relief, KREUZJOCH, setup(height(0) + 10))!, east(to))!;
   };
   /* a slope to both sides of a ridge that is 40 m above the launch, 200 m to the west */
   const ridge = (metres: number): number => 1640 - Math.abs(metres + 200) * 0.2;

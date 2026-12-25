@@ -1,8 +1,20 @@
 /** Values of the coloured layer, or of the wind, as numbers: on a grid, and the highest and lowest in view. */
 import type { Field } from '@av/feed';
-import { edges, peaks, spread, writeOn, writePeak, type Rect, type Room, type Stage, type Value } from '@av/map';
+import {
+  edges,
+  PEAK,
+  peaks,
+  spread,
+  textWidth,
+  writeOn,
+  writePeak,
+  type Rect,
+  type Room,
+  type Stage,
+  type Value
+} from '@av/map';
 import { clamp, polar, towards } from '@av/sky/math';
-import type { MapStyle } from '@av/tokens';
+import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dataKey, heightKey, valueReader, windNow } from './fields.ts';
@@ -65,7 +77,6 @@ const EVERY = 13;
 const APART = 105;
 const HIGHS = 3;
 const LOWS = 2;
-const TAG_H = 25;
 let found: { readonly key: string; readonly highs: readonly Value[]; readonly lows: readonly Value[] } = {
   key: '',
   highs: [],
@@ -95,21 +106,28 @@ function findPeaks(stage: Stage, metric: Metric, room: Room): void {
     lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
   };
 }
-/** The first free place above the point, below it, or beside it. */
-function placeTag(stage: Stage, [x, y]: readonly [number, number], wide: number, room: Room): Rect | null {
+/** Between a place and its tag, around a tag, and between a tag and the edge of the map, px. */
+const BESIDE = 9;
+const AROUND = 2;
+const RIM = 4;
+/** The corner of the tag: the first free place above the point, below it, or beside it. */
+function cornerOf(stage: Stage, [x, y]: readonly [number, number], width: number, room: Room) {
   const [right, floor] = edges(stage.size);
   if (x < 0 || x > right || y < 0 || y > floor) return null;
+  const { height, ring } = PEAK;
   const corners = [
-    [x - wide / 2, y - 32],
-    [x - wide / 2, y + 10],
-    [x + 9, y - 11.5],
-    [x - wide - 9, y - 11.5]
+    [x - width / 2, y - BESIDE - height],
+    [x - width / 2, y + BESIDE],
+    [x + BESIDE, y - height / 2],
+    [x - BESIDE - width, y - height / 2]
   ] as const;
-  const boxes = corners.map(([a, top]): Rect => {
-    const left = clamp(a, 4, right - wide - 4);
-    return [left - 2, top - 2, left + wide + 2, top + TAG_H];
-  });
-  return boxes.find(box => box[1] > 6 && box[3] < floor && room.claim(box)) ?? null;
+  const isFree = ([left, top]: readonly [number, number]): boolean => {
+    const box: Rect = [left - AROUND, top - AROUND, left + width + AROUND, top + height + AROUND];
+    return box[1] > RIM && box[3] < floor && room.claim(box);
+  };
+  const corner = corners.map(([left, top]) => [clamp(left, RIM, right - width - RIM), top] as const).find(isFree);
+  if (corner) room.take([x - ring - AROUND, y - ring - AROUND, x + ring + AROUND, y + ring + AROUND]);
+  return corner ?? null;
 }
 export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room): void {
   const metric = S.map.peaks ? metricNow() : null;
@@ -118,9 +136,9 @@ export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room)
   const write = ({ x, y, v }: Value, isHigh: boolean): void => {
     const at = stage.at(x, y);
     const words = metric.format(v);
-    const wide = words.length * 8.2 + 25;
-    const box = placeTag(stage, at, wide, room);
-    if (box) writePeak(c, words, at, [box[0] + 2, box[1] + 2], wide, isHigh);
+    const width = PEAK.before + textWidth(c, words, drawn.peak.font) + PEAK.after;
+    const corner = cornerOf(stage, at, width, room);
+    if (corner) writePeak(c, { at, words, isHigh, corner, width });
   };
   for (const high of found.highs) write(high, true);
   for (const low of found.lows) write(low, false);

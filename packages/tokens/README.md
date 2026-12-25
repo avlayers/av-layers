@@ -18,7 +18,8 @@ of date, or if text has a contrast below 4.5:1 on its surface.
   `data-look` switches the look of the page or of a part of it.
 - [sizes.ts](src/sizes.ts): type, spacing, radii, layers and motion.
 - [scales.ts](src/scales.ts): thresholds and colours of the map layers.
-- [map.ts](src/map.ts), [land.ts](src/land.ts): styles for the map and the 3D view.
+- [map.ts](src/map.ts), [land.ts](src/land.ts): styles for the canvases of the map.
+- [relief.ts](src/relief.ts): objects and light of the 3D view.
 - [icons.ts](src/icons.ts): icons on a grid of 24 units.
 - [color.ts](src/color.ts): `rgb` and `fade`. Translucent colours are derived from
   the opaque ones.

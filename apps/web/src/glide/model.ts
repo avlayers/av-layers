@@ -83,7 +83,8 @@ export function reachNow(): GlideMap | null {
   const key = [...way, ratio, speed.toFixed(2), sink, S.model, dataVersion()].join();
   return maps.of(key, () => {
     const relief = valueOf(reliefAround(at));
-    return relief && glideMap(relief, at, alt, S.wing, windOn(start, S.t) ?? still, goalHeight, rough);
+    const wind = windOn(start, S.t) ?? still;
+    return relief && glideMap(relief, at, { alt, wing: S.wing, wind, goalHeight }, rough);
   });
 }
 /** Holds the paths to all landing fields in reach. */

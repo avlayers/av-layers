@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { fly, loss, pathTo, reach, sunlight, type Ground, type WindAt } from '../src/index.ts';
+import { sunlight } from '../src/index.ts';
+import { fly, loss, pathTo, reach, type GlideSetup, type Ground, type WindAt } from './glide.ts';
 
 const N = 121;
 const CELL = 100;
@@ -13,6 +14,7 @@ const ground = (z: (east: number, north: number) => number): Ground => {
 const FLAT = ground(() => 0);
 const CALM: WindAt = () => [0, 0];
 const WING = { ratio: 8, speed: 10, sink: 0 };
+const from = (alt: number, wind = CALM, goalHeight = 0): GlideSetup => ({ alt, wing: WING, wind, goalHeight });
 const cell = (east: number, north: number) => (MID - Math.round(north / CELL)) * N + MID + Math.round(east / CELL);
 const near = (a: number, b: number, off: number) =>
   assert.ok(Math.abs(a - b) <= off, `${a} is not within ${off} of ${b}`);
@@ -28,7 +30,7 @@ test('is shorter in a headwind, longer in a tailwind, and stops in too much cros
   assert.equal(loss(WING, -10, 0, 1, 0), Infinity);
 });
 test('has a circular range over flat ground', () => {
-  const r = reach(FLAT, 500, WING, CALM);
+  const r = reach(FLAT, from(500));
   for (const [e, n] of [
     [3000, 0],
     [0, -3000],
@@ -41,13 +43,16 @@ test('has a circular range over flat ground', () => {
   near(Math.sqrt(r.area / Math.PI), 3.6, 0.3);
 });
 test('has a range that is shifted by the wind', () => {
-  const r = reach(FLAT, 500, WING, () => [5, 0]);
+  const r = reach(
+    FLAT,
+    from(500, () => [5, 0])
+  );
   assert.ok(r.height[cell(4500, 0)] > 0);
   assert.ok(r.height[cell(-2500, 0)] < 0);
 });
 test('goes around the end of a ridge', () => {
   const g = ground((e, n) => (e > 900 && e < 1200 && n < 700 ? 600 : 0));
-  const r = reach(g, 500, WING, CALM);
+  const r = reach(g, from(500));
   const behind = cell(2000, 0);
   assert.ok(r.height[behind] > 0, 'round the end you still get there');
   assert.ok(r.height[behind] < 500 - 2000 / 8 - 20, 'but lower than in a straight line');
@@ -59,9 +64,9 @@ test('goes around the end of a ridge', () => {
 });
 test('arrives along a path at the height of the search', () => {
   const wind: WindAt = (_, __, z) => [z / 150, -1.5];
-  const r = reach(FLAT, 600, WING, wind);
+  const r = reach(FLAT, from(600, wind));
   const k = cell(2600, 1200);
-  const f = fly(pathTo(r, k)!, 600, WING, () => 0, wind);
+  const f = fly(pathTo(r, k)!, from(600, wind), () => 0);
   near(f.arrivalHeight, r.height[k], 12);
   near(f.metres, Math.hypot(2600, 1200), 30);
   assert.equal(f.contact, null);
@@ -71,11 +76,8 @@ test('arrives along a path at the height of the search', () => {
       [0, 0],
       [2400, 0]
     ],
-    500,
-    WING,
-    () => 0,
-    CALM,
-    50
+    from(500, CALM, 50),
+    () => 0
   );
   near(still.neededRatio, 2400 / 450, 0.01);
   near(still.wingRatio, 8, 0.01);
@@ -87,12 +89,12 @@ test('can reach every cell in range, over any terrain and in any wind', () => {
   const hills = (east: number, north: number) => 300 + 250 * Math.cos(east / 300) * Math.cos(north / 300);
   const wind: WindAt = (east, north, z) => [z / 200, north / 3000 - east / 4000];
   const alt = 900;
-  const r = reach(ground(hills), alt, WING, wind);
+  const r = reach(ground(hills), from(alt, wind));
   let count = 0;
   for (let k = 0; k < r.height.length; k += 7) {
     const path = pathTo(r, k);
     if (!path) continue;
-    const { contact, clears, arrivalHeight } = fly(path, alt, WING, hills, wind);
+    const { contact, clears, arrivalHeight } = fly(path, from(alt, wind), hills);
     const [east, north] = path.at(-1)!;
     assert.deepEqual([contact, clears], [null, true], `${east}, ${north}`);
     near(arrivalHeight + hills(east, north), r.height[k], 16);
@@ -106,25 +108,21 @@ test('reports the missing height and the point of contact', () => {
       [0, 0],
       [4000, 0]
     ],
-    300,
-    WING,
-    () => 0,
-    CALM
+    from(300),
+    () => 0
   );
   assert.ok(f.arrivalHeight < -150);
   assert.ok(f.contact && f.contact.m > 2300 && f.contact.m < 2700);
 });
 /** Flat ground with one step in height, m east of the start, and a straight glide over it to the east. */
-const over = (from: number, to: number, high: number, { alt = 500, goal = 3000 } = {}) =>
+const over = (start: number, end: number, high: number, { alt = 500, goal = 3000 } = {}) =>
   fly(
     [
       [0, 0],
       [goal, 0]
     ],
-    alt,
-    WING,
-    east => (east > from && east < to ? high : 0),
-    CALM
+    from(alt),
+    east => (east > start && east < end ? high : 0)
   );
 test('passes a ridge at half of the least height, touches it, or is blocked', () => {
   /* the wing is 302.6 m above it */
@@ -150,7 +148,7 @@ test('tolerates a launch slightly beside its position, but not behind a hill', (
       [0, 0],
       [2000, 0]
     ] as const;
-    return fly(path, 10, WING, east => (east < 70 ? 0 : beside(east)), CALM).contact;
+    return fly(path, from(10), east => (east < 70 ? 0 : beside(east))).contact;
   };
   assert.equal(leaving(15, 250), null);
   assert.notEqual(leaving(16, 250), null);
@@ -167,10 +165,8 @@ test('has the mean wind along the path', () => {
       [1000, 0],
       [2000, 0]
     ],
-    900,
-    WING,
-    () => 0,
-    half
+    from(900, half),
+    () => 0
   );
   near(flown.tailwind, 2, 0.01);
   /* the second half is flown at a ground speed of 14 m/s */
@@ -179,10 +175,10 @@ test('has the mean wind along the path', () => {
 test('mountains cast shadows away from the sun', () => {
   const g = ground((e, n) => 1200 * Math.exp(-(e * e + n * n) / 1.2e6));
   const at = (o: Uint8Array, e: number, n: number) => o[cell(e, n)];
-  for (const from of [0, 45, 90, 180, 250]) {
-    const o = sunlight(g, { height: 25, from });
-    const s = Math.sin((from * Math.PI) / 180);
-    const c = Math.cos((from * Math.PI) / 180);
+  for (const azimuth of [0, 45, 90, 180, 250]) {
+    const o = sunlight(g, { height: 25, from: azimuth });
+    const s = Math.sin((azimuth * Math.PI) / 180);
+    const c = Math.cos((azimuth * Math.PI) / 180);
     assert.ok(at(o, 900 * s, 900 * c) > 150, 'sunny side');
     assert.equal(at(o, -800 * s, -800 * c), 0, 'far side');
     near(at(o, 5000 * c, -5000 * s), 255 * Math.sin((25 * Math.PI) / 180), 3);

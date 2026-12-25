@@ -4,7 +4,7 @@ import { zoneCheck } from './call/air.ts';
 import { care, FINE, no, settle, type Known, type Settled } from './call/judge.ts';
 import { LANDING, landingCheck } from './call/wind.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
-import { fly, isReached, pathTo, reach, type Ground, type Reach, type WindAt, type Wing } from './glide.ts';
+import { fly, isReached, pathTo, reach, type GlideSetup, type Ground, type Reach, type WindAt } from './glide.ts';
 import type { Limits } from './limits.ts';
 import type { Relief } from './relief.ts';
 
@@ -17,18 +17,13 @@ const MAX_SCALE = 4;
 /** Unknown ground counts as a wall. */
 const WALL = 9999;
 
-export interface GlideMap {
+export interface GlideMap extends GlideSetup {
   readonly at: Pos;
-  /** Start height, m above the sea. */
-  readonly alt: number;
-  readonly wing: Wing;
-  readonly goalHeight: number;
   readonly reach: Reach;
   readonly ground: Ground;
   /** World units per cell, and cells to each side of the start. */
   readonly cell: number;
   readonly side: number;
-  readonly wind: WindAt;
   readonly relief: Relief;
 }
 
@@ -86,24 +81,16 @@ const reachesEdge = ({ height, ground: { n } }: Reach): boolean =>
     .flat()
     .some(k => isReached(height[k]!));
 
-/** `goalHeight` is the least height at the goal. Null while the ground is not known. */
-export function glideMap(
-  relief: Relief,
-  at: Pos,
-  alt: number,
-  wing: Wing,
-  wind: WindAt,
-  goalHeight: number,
-  isRough = false
-): GlideMap | null {
+/** Null while the ground is not known. */
+export function glideMap(relief: Relief, at: Pos, setup: GlideSetup, isRough = false): GlideMap | null {
   const side = isRough ? ROUGH_SIDE : SIDE;
   const small = isRough ? CELL * 2 : CELL;
   for (let wide = 1; ; wide *= 2) {
     const ground = groundAround(relief, at, side, small * wide);
     if (!ground) return null;
-    const found = reach(ground, alt, wing, wind, goalHeight);
+    const found = reach(ground, setup);
     if (wide >= MAX_SCALE || !reachesEdge(found))
-      return { at, alt, wing, goalHeight, reach: found, ground, cell: small * wide, side, wind, relief };
+      return { ...setup, at, reach: found, ground, cell: small * wide, side, relief };
   }
 }
 
@@ -111,12 +98,12 @@ export function glideMap(
 type Corner = readonly [east: number, north: number];
 /** Flies along corners over the terrain. */
 function flyOver(map: GlideMap, corners: readonly Corner[], wind: WindAt, isFound: boolean): Glide {
-  const { alt, wing, goalHeight, relief } = map;
+  const { relief } = map;
   const [x, y] = map.at;
   const metres = metresPerUnit(y);
   const back = (east: number, north: number): Pos => [x + east / metres, y - north / metres];
   const ground = (east: number, north: number): number => relief.at(...back(east, north)) ?? WALL;
-  const { steps, lowest, clears, contact, ...flown } = fly(corners, alt, wing, ground, wind, goalHeight, isFound);
+  const { steps, lowest, clears, contact, ...flown } = fly(corners, { ...map, wind }, ground, isFound);
   return {
     ...flown,
     isFound,

@@ -29,7 +29,8 @@ it.each([
 ] as const)('over %s in a wind of %j', (name, [east, north]) => {
   const ground = LANDS[name];
   const over = 400;
-  const own = reach(ground, ground.z[MIDDLE * SIZE + MIDDLE]! + over, WING, () => [east, north]);
+  const alt = ground.z[MIDDLE * SIZE + MIDDLE]! + over;
+  const own = reach(ground, { alt, wing: WING, wind: () => [east, north], goalHeight: 0 });
   const glide = { extraM: over, ratio: WING.ratio, speedKmh: WING.speed * 3.6, eastMs: east, northMs: north };
   const { arrival } = solveGlide({ ground: ground.z, size: SIZE, stepM: CELL_M, ...glide });
   const seen = { both: 0, own: 0, old: 0 };

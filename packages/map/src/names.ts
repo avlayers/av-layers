@@ -1,7 +1,7 @@
 /** Names of towns and summits, and the highest and lowest values in view. */
 import type { Pos } from '@av/pilot';
 import { drawn, type MapStyle } from '@av/tokens';
-import { edges, type Size } from './camera.ts';
+import { edges, toScreen, type Size, type View } from './camera.ts';
 import { textWidth, writeOn } from './pen.ts';
 import type { Room } from './room.ts';
 
@@ -45,18 +45,17 @@ const isSummit = ({ rank }: Name): boolean => rank >= 4;
 export function writeNames(
   c: CanvasRenderingContext2D,
   names: readonly Name[],
-  k: number,
-  size: Size,
-  toScreen: (at: Pos) => readonly [number, number],
+  { view, size }: { readonly view: View; readonly size: Size },
   room: Room,
   { style, wordy, height }: NameStyle
 ): void {
+  const { k } = view;
   const gap = wordy ? 3 : 16;
   const [right, floor] = edges(size);
   c.textAlign = 'left';
   const shown = names.filter(({ rank }) => k >= FROM[rank][wordy ? 1 : 0]).sort((a, b) => a.rank - b.rank);
   for (const name of shown) {
-    const [x, y] = toScreen(name.at);
+    const [x, y] = toScreen(view, size, ...name.at);
     if (x < 0 || y < 0 || x > right || y > floor + 20) continue;
     const summit = isSummit(name);
     const high = summit && (wordy || k > HEIGHTS_FROM) ? name.height : undefined;
@@ -81,42 +80,46 @@ function triangle(c: CanvasRenderingContext2D, x: number, y: number): void {
   c.fill();
 }
 
-/** The tag of the highest place in view, dark with a triangle up, or of the lowest one, pale with a triangle down. */
-export function writePeak(
-  c: CanvasRenderingContext2D,
-  words: string,
-  at: readonly [number, number],
-  corner: readonly [number, number],
-  wide: number,
-  isHigh: boolean
-): void {
-  const { font, ink, paper, high, low, width } = drawn.peak;
-  const [x, y] = corner;
-  const cx = x + 11.5;
-  const cy = y + 11.5;
-  const down = isHigh ? -1 : 1;
+/** The highest or lowest place in view, and its value. */
+interface Peak {
+  readonly at: readonly [x: number, y: number];
+  readonly words: string;
+  readonly isHigh: boolean;
+  /** The top left corner of the tag, and its width. */
+  readonly corner: readonly [x: number, y: number];
+  readonly width: number;
+}
+/** Sizes of a peak, px: the ring at the place, the height of the tag, and the space beside its text. */
+export const PEAK = { ring: 3.6, height: 23, before: 20, after: 6 } as const;
+/** Corners of the tag of a high place; the one of a low place is round. */
+const CORNERS = 6;
+/** A ring at the place, and a tag: dark with a triangle up for the highest, pale with a triangle down for the lowest. */
+export function writePeak(c: CanvasRenderingContext2D, { at, words, isHigh, corner: [x, y], width }: Peak): void {
+  const { font, ink, paper, high, low, width: line } = drawn.peak;
   const [ground, text] = isHigh ? [ink, paper] : [paper, ink];
-  c.fillStyle = paper;
+  const fill = (color: string): void => {
+    c.fillStyle = color;
+    c.fill();
+  };
+  c.lineWidth = line;
   c.strokeStyle = ink;
-  c.lineWidth = width;
   c.beginPath();
-  c.arc(at[0], at[1], 3.6, 0, 7);
-  c.fill();
+  c.arc(...at, PEAK.ring, 0, 7);
+  fill(paper);
   c.stroke();
-  c.beginPath();
-  c.roundRect(x, y, wide, 23, isHigh ? 6 : 11.5);
-  c.fillStyle = ground;
-  c.fill();
   c.strokeStyle = text;
-  c.stroke();
   c.beginPath();
-  c.moveTo(cx - 4.6, cy - 3.4 * down);
-  c.lineTo(cx + 4.6, cy - 3.4 * down);
-  c.lineTo(cx, cy + 4.2 * down);
+  c.roundRect(x, y, width, PEAK.height, isHigh ? CORNERS : PEAK.height / 2);
+  fill(ground);
+  c.stroke();
+  const [cx, cy, up] = [x + PEAK.height / 2, y + PEAK.height / 2, isHigh ? -1 : 1];
+  c.beginPath();
+  c.moveTo(cx - 4.6, cy - 3.4 * up);
+  c.lineTo(cx + 4.6, cy - 3.4 * up);
+  c.lineTo(cx, cy + 4.2 * up);
   c.closePath();
-  c.fillStyle = isHigh ? high : low;
-  c.fill();
+  fill(isHigh ? high : low);
   c.font = font;
   c.fillStyle = text;
-  c.fillText(words, x + 20, y + 16.4);
+  c.fillText(words, x + PEAK.before, y + 16.4);
 }
