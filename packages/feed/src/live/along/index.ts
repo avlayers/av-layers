@@ -1,5 +1,5 @@
 /** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
-import { distance, latLon, lengthOf, type LatLon, type Pos } from '@av/pilot';
+import { distance, latLon, lengthOf, stopsOn, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
@@ -19,31 +19,18 @@ const USUAL_KM = 7;
 /** Local hours of a flight. */
 const FLYING_HOURS = [5, 22] as const;
 
-/** Points on a line, `every` metres apart, including both ends. */
-function stopsOn(points: readonly Pos[], every: number): Pos[] {
-  const stops = [points[0]!];
-  let left = every;
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1]!, points[i]!];
-    const metres = distance(a, b);
-    for (; left < metres; left += every)
-      stops.push([a[0] + ((b[0] - a[0]) * left) / metres, a[1] + ((b[1] - a[1]) * left) / metres]);
-    left -= metres;
-  }
-  return [...stops, points.at(-1)!];
-}
-
 interface Stop {
   readonly at: Pos;
   readonly week: LiveWeek | null;
 }
 /** The weather at any point: the nearest profile, with the surface weather of the cell of the point. */
 function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
-  const made = new Map<string, Hour | null>();
-  const read = (stop: Stop, place: LatLon, ms: number): Hour | null => {
-    const hour = stop.week?.at(ms);
-    const run = stop.week?.run(ms);
-    if (!hour || !run) return null;
+  const made = new Map<string, Hour | null | undefined>();
+  const read = (stop: Stop, place: LatLon, ms: number): Hour | null | undefined => {
+    if (!stop.week) return null;
+    const hour = stop.week.at(ms);
+    const run = stop.week.run(ms);
+    if (!hour || !run) return hour;
     if (cellOf(run.build, place) === cellOf(run.build, latLon(stop.at))) return hour;
     const cell = cells.get(run)?.at(place, ms);
     if (!cell) return { ...hour, rough: true };
@@ -56,7 +43,7 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
       const stop = minBy(stops, one => distance(one.at, at))!;
       made.set(key, read(stop, latLon(at), ms));
     }
-    return made.get(key)!;
+    return made.get(key);
   };
 }
 
@@ -75,7 +62,10 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const [first, last] = FLYING_HOURS;
     return Array.from({ length: last - first + 1 }, (_, i) => clock.ms(midnight + first + i));
   };
-  /** `first` is the current moment. Cells between the profiles are loaded only for its day; on other days they count as not checked. */
+  /**
+   * `first` is the current moment. Its day is loaded first, from one run. Cells between the profiles are loaded only for this day; on other
+   * days they count as not checked.
+   */
   function along(points: readonly Pos[], choice: Choice, first: number): Reading<Along> {
     if (points.length < 2) return blank('outside');
     const start = latLon(points[0]!);
@@ -83,12 +73,15 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     if (chain.state !== 'ready') return chain;
     const cell = (chain.value[0]?.gridKm ?? USUAL_KM) * 1000;
     const stops = stopsOn(points, Math.max(cell, lengthOf(points) / (MAX_STOPS - 1), 1));
-    const answers = stops.map(at => weeks.whole(latLon(at), choice));
-    if (answers.some(({ state }) => state === 'loading')) return LOADING;
+    const hours = hoursOn(start, first);
+    const today = stops.map(at => weeks.day(latLon(at), choice, first));
+    const isOpen = (answer: Reading<LiveWeek>): boolean =>
+      answer.state === 'ready' ? hours.some(ms => answer.value.at(ms) === undefined) : answer.state === 'loading';
+    if (today.some(isOpen)) return LOADING;
+    const answers = stops.map(at => weeks.week(latLon(at), choice, first));
     const missing = worstLack(answers.map(lackOf));
     if (missing && !answers.some(({ state }) => state === 'ready')) return missing;
 
-    const hours = hoursOn(start, first);
     const repeat = (): unknown => along(points, choice, first);
     const inUse = new Set(answers.flatMap(answer => hours.flatMap(ms => valueOf(answer)?.run(ms) ?? [])));
     const cells = new Map([...inUse].map(run => [run, packs(run.build, points, hours, repeat)]));

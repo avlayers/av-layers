@@ -34,8 +34,15 @@ async function earlier(
   return older ? api.run(model, older.buildId, { signal }) : null;
 }
 
-export function createCatalogue(api: ApiClient, requests: RequestCache, now: () => number) {
+/** Told for every run that has loaded. */
+export type OnRun = (buildId: string, isStored: boolean) => void;
+export function createCatalogue(api: ApiClient, requests: RequestCache, now: () => number, onRun: OnRun) {
   let override: Override = {};
+  const liveRun = (build: PinnedBuild): LiveRun => {
+    const made = runFrom(build, now);
+    onRun(build.manifest.buildId, made.isStored);
+    return made;
+  };
   const listed = (): Reading<ModelList> =>
     override.listed
       ? ready(override.listed)
@@ -49,7 +56,7 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
   const newest = (model: ModelId): Reading<LiveRun> =>
     override.run?.id === model
       ? ready(override.run)
-      : requests.read('run', model, async signal => runFrom(await api.latest(model, { signal }), now));
+      : requests.read('run', model, async signal => liveRun(await api.latest(model, { signal })));
   /** The newest run of a model, or the one `before` runs earlier. */
   const run = (model: ModelId, before = 0): Reading<LiveRun> => {
     const last = newest(model);
@@ -57,7 +64,7 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
     const { build } = last.value;
     return requests.read('older', `${build.manifest.buildId}|${before}`, async signal => {
       const older = await earlier(api, model, build, before, signal);
-      return older ? runFrom(older, now) : unserved('archive');
+      return older ? liveRun(older) : unserved('archive');
     });
   };
 
@@ -75,7 +82,7 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
     keep();
   }
   async function switchRun(held: LiveRun): Promise<void> {
-    const next = runFrom(await api.latest(held.id), now);
+    const next = liveRun(await api.latest(held.id));
     if (next.isStored || !(held.isStored || isNewer(versionIn(next), versionIn(held)))) return;
     await switchTo({ run: next }, () => requests.replace('run', held.id, next));
   }

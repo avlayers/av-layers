@@ -1,15 +1,17 @@
 // @vitest-environment happy-dom
 /** Every change to the line of a route, and undo. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import type { Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
+import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { finger } from './hand.ts';
-import { eventually, openPhone, quietly } from './phone.ts';
+import { changed, eventually, openPhone, quietly } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 quietly();
 const phone = await openPhone();
-const { root } = phone;
+const { root, feed } = phone;
 const map = (): HTMLElement => root.querySelector<HTMLElement>('[data-map]')!;
 map().getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
 const mark = (id: string): HTMLElement => root.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
@@ -82,6 +84,28 @@ it('follows a dragged turnpoint and is calculated again at the end', async () =>
   expect(S.route.history).toHaveLength(history.length + 1);
   await phone.go('route-undo');
   expect(line()).toEqual([A, B, C]);
+});
+it('requests a forecast only for the line at the end of a drag', async () => {
+  await phone.walk(drawn);
+  const asked = vi.fn<Feed['along']>((...how) => feed.along(...how));
+  const lines = (): readonly string[] => [...new Set(asked.mock.calls.map(([points]) => points.join(';')))];
+  connect(changed(feed, { along: asked }));
+  const hand = finger(mark('turn-1')).down(100, 100).to(130, 140);
+  await phone.settle();
+  hand.to(160, 150);
+  await phone.settle();
+  expect(lines()).toEqual([[A, B, C].join(';')]);
+  hand.up();
+  await phone.settle();
+  expect(lines().at(-1)).toBe(line().join(';'));
+  /* a line that is drawn by hand has none before its end */
+  await phone.go('route-clear', 'route-draw');
+  asked.mockClear();
+  const pen = finger(map()).down(60, 200).to(90, 200).to(200, 200);
+  await phone.settle();
+  expect(asked).not.toHaveBeenCalled();
+  pen.to(200, 300).up();
+  connect(feed);
 });
 it('is drawn by hand, and a tap ends drawing', async () => {
   await phone.walk(['route', 'route-draw']);

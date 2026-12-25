@@ -36,7 +36,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
   ): Promise<WindDataSource | null> {
     const made = new WindDataSource(baseUrl, { ...server, coalesceSpans: true, priority: 'foreground' });
     hold(() => made.dispose());
-    const { build, isStored = false } = frame.run;
+    const { build, isStored } = frame.run;
     /* areas on the phone have the averaged winds of a wide view */
     const where = { frame: frame.moment.now.id, bounds: view.bounds, overview: isStored };
     return (await made.load({ build, ...where, ...height, signal })) === 'ready' ? made : null;

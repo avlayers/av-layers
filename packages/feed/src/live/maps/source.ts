@@ -7,7 +7,7 @@ import type { Choice } from '../../feed.ts';
 import { blank, isBlank, mapReading, ready, unserved, type Blank, type Reading } from '../../reading.ts';
 import type { Moment } from '../frames.ts';
 import { NoResponse } from '../network.ts';
-import type { RequestCache } from '../requests.ts';
+import type { Load, RequestCache } from '../requests.ts';
 import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
 import { createLoaders, type TileServer } from './loaders.ts';
@@ -68,13 +68,13 @@ async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Prom
 async function loadAnswer<T>(
   { requests, source, missedTiles }: Pick<MapSourceOptions, 'requests' | 'source' | 'missedTiles'>,
   { frame: { run, moment }, load }: Pick<MapRequest<T>, 'frame' | 'load'>,
-  signal: AbortSignal,
-  publish: (part: Retained<T>) => void
+  ...[signal, publish, before]: Parameters<Load<Retained<T>>>
 ): Promise<Retained<T> | Blank> {
   /* the request cache decides when a failed tile is requested again */
   for (const { id } of [moment.now, moment.next]) source.cache.clearFailuresFor(run.build.manifest.buildId, id);
   const missed = missedTiles();
   const answer = await withRoom(requests, () => loadRetained(hold => load(signal, hold)));
+  if (!isBlank(answer)) before?.release();
   if (missedTiles() === missed) return answer;
   if (!isBlank(answer)) publish(answer);
   throw new NoResponse('Tiles are missing on the phone');
@@ -109,9 +109,8 @@ export function createMapSource(options: MapSourceOptions) {
     read<T>(request: MapRequest<T>): Reading<T> {
       const { kind, frame, what = '', view, max, repeat } = request;
       const key = `${frame.name}|${what}`;
-      const loadOwn = (signal: AbortSignal, publish: (part: Retained<T>) => void) =>
-        loadAnswer(options, request, signal, publish);
-      const own = requests.read<Retained<T>>(kind, `${key}|${view.key}`, loadOwn, {
+      const loadOwn: Load<Retained<T>> = (...how) => loadAnswer(options, request, ...how);
+      const own = requests.read(kind, `${key}|${view.key}`, loadOwn, {
         max,
         wait: { ms: DELAY_MS, for: `${what}|${view.key}` },
         repeat,

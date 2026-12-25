@@ -3,15 +3,15 @@
  * request is repeated while the answer is read, with longer and longer pauses. Answers that are not read for a while are removed, and
  * their requests are cancelled.
  */
-import { blank, isBlank, LOADING, ready, valueOf, type Blank, type Reading } from '../reading.ts';
+import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
 import { Limiter } from './limiter.ts';
 import { isNoResponse } from './network.ts';
 
 /**
  * Returns a value, or a blank with the reason. `publish` publishes a partial result while the rest is loading. `before` is the partial
- * result of an earlier attempt that failed.
+ * result of an earlier attempt that failed: the load continues from it, or releases it once it has a better one.
  */
-type Load<T> = (signal: AbortSignal, publish: (value: T) => void, before: T | null) => Promise<T | Blank>;
+export type Load<T> = (signal: AbortSignal, publish: (value: T) => void, before: T | null) => Promise<T | Blank>;
 interface ReadOptions<T> {
   /** Greatest number of cached answers of this kind. Visible ones are always kept. */
   readonly max?: number;
@@ -289,13 +289,12 @@ export class RequestCache {
     const newest = Math.max(...others.map(({ lastRead }) => lastRead));
     return !this.pinned.has(entry) && newest - entry.lastRead > SKIPPED_MS;
   }
-  /** Releases the answer that is replaced. A late answer is released at once. */
+  /** A late answer is released at once. */
   private update(entry: Entry, reading: Reading<unknown>): void {
-    const isLate = entry.controller.signal.aborted;
-    const unused = isLate ? reading : entry.reading;
-    if (unused.state === 'ready' && (isLate || unused.value !== valueOf(reading)))
-      entry.options.release?.(unused.value);
-    if (isLate) return;
+    if (entry.controller.signal.aborted) {
+      if (reading.state === 'ready') entry.options.release?.(reading.value);
+      return;
+    }
     entry.reading = reading;
     this.notify();
   }

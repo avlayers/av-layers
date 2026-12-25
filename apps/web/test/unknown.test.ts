@@ -87,19 +87,18 @@ describe('the page for the driver', () => {
 });
 
 describe('texts for hours that were not checked in full', () => {
-  const said = async (more: Partial<Hour>): Promise<readonly [string, string]> => {
+  /** The text of a day, and the verdict in the message with a shared picture. */
+  const said = async (more: Partial<Hour>): Promise<readonly [string, string | undefined]> => {
     dryBut(more);
     await phone.walk(['open:elfer']);
-    return [dayVerdictText(launchBars(S.site!, 0)), launchShot(S.site!, S.t).text];
+    const [, message] = /13:00: ([^.]*)\./.exec(launchShot(S.site!, S.t).text) ?? [];
+    return [dayVerdictText(launchBars(S.site!, 0)), message];
   };
   it('say so', async () => {
-    const [day, picture] = await said({});
-    expect([day, picture]).toEqual([
-      expect.stringMatching(/^in limits \d+ to \d+$/),
-      expect.stringMatching(/In limits$/)
-    ]);
-    expect(await said({ rough: true })).toEqual([`${day}, unsure`, `${picture}, Outlook`]);
-    expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, `${picture}, Storms unchecked`]);
+    const [day, message] = await said({});
+    expect([day, message]).toEqual([expect.stringMatching(/^in limits \d+ to \d+$/), 'In limits']);
+    expect(await said({ rough: true })).toEqual([`${day}, unsure`, 'In limits, Outlook']);
+    expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, 'In limits, Storms unchecked']);
   });
 });
 

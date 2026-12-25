@@ -20,6 +20,20 @@ export function withoutRepeats(points: readonly Pos[]): readonly Pos[] {
 export const isSendable = (points: readonly Pos[]): boolean =>
   points.length <= MAX_POINTS && lengthOf(points) <= MAX_LENGTH_M;
 
+/** Points on a line, `every` metres apart, including both ends. */
+export function stopsOn(points: readonly Pos[], every: number): readonly Pos[] {
+  const stops = [points[0]!];
+  let left = every;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    const metres = distance(a, b);
+    for (; left < metres; left += every)
+      stops.push([a[0] + ((b[0] - a[0]) * left) / metres, a[1] + ((b[1] - a[1]) * left) / metres]);
+    left -= metres;
+  }
+  return [...stops, points.at(-1)!];
+}
+
 /** Keeps the points that are more than `off` units away from the simplified line. */
 function simplify(points: readonly Pos[], off: number): readonly Pos[] {
   if (points.length < 3) return points;

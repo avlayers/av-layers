@@ -134,17 +134,6 @@ describe('an answer in parts', () => {
     await settle();
     expect([requests.read('a', 'k', load), seen]).toEqual([ready(2), [null, 1]]);
   });
-  it('is released when a better one replaces it', async () => {
-    const release = vi.fn();
-    const load = async (_: AbortSignal, publish: (value: string) => void): Promise<string> => {
-      publish('coarse');
-      publish('coarse');
-      return 'fine';
-    };
-    requests.read('a', 'k', load, { release });
-    await settle();
-    expect(release.mock.calls).toEqual([['coarse']]);
-  });
 });
 
 describe('failed requests', () => {

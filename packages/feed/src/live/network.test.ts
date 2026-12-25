@@ -2,23 +2,31 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { connectNetwork, isNoResponse, NoResponse } from './network.ts';
 
 const API = 'https://api.test';
-const TILE = `${API}/v1/models/gfs/runs/b/data/f001/wind/3`;
+const RUN = `${API}/v1/models/gfs/runs/b`;
+const TILE = `${RUN}/data/f001/wind/3`;
 /** Answers as the server, the service worker, or a lost connection. */
 const SERVER = async (): Promise<Response> => new Response('x', { status: 502 });
 const PHONE = async (): Promise<Response> => new Response('x', { headers: { 'x-av-device': '1' } });
 const NOWHERE = async (): Promise<Response> => new Response(null, { status: 404, headers: { 'x-av-miss': '1' } });
 const SILENCE = async (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
+/** Ends only when it is cancelled. */
+const NEVER: typeof fetch = (_, init) =>
+  new Promise((_done, fail) => {
+    const { signal } = init!;
+    signal!.addEventListener('abort', () => fail(signal!.reason as Error));
+  });
 function connect() {
   const onChange = vi.fn();
   const fetchImpl = vi.fn<typeof fetch>();
   const network = connectNetwork({ fetchImpl, api: API, onChange });
-  const ask = async (answer: () => Promise<Response>, url = `${API}/v1/catalog`): Promise<unknown> => {
+  const ask = async (answer: typeof fetch, url = `${API}/v1/catalog`, init?: RequestInit): Promise<unknown> => {
     fetchImpl.mockImplementationOnce(answer);
-    return network.fetch(url).catch((error: unknown) => error);
+    return network.fetch(url, init).catch((error: unknown) => error);
   };
   return { ...network, onChange, ask };
 }
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -63,8 +71,26 @@ it('does not take answers from the phone for a connection', async () => {
   }
   expect([isOnline(), missedTiles()]).toEqual([false, 3]);
   /* only map tiles can be left out */
-  expect(isNoResponse(await ask(NOWHERE, `${API}/v1/models/gfs/runs/b/samples`))).toBe(true);
+  expect(isNoResponse(await ask(NOWHERE, `${RUN}/samples`))).toBe(true);
   expect(missedTiles()).toBe(3);
+});
+it('does not wait for the server for data of a run from the phone', async () => {
+  vi.useFakeTimers();
+  const { ask, setStored, missedTiles } = connect();
+  setStored('b', true);
+  const moved = new AbortController();
+  const asked = [ask(NEVER, TILE), ask(NEVER, `${RUN}/profile`), ask(NEVER, TILE, { signal: moved.signal })];
+  moved.abort('moved on');
+  await vi.advanceTimersByTimeAsync(2000);
+  const [tile, point, stopped] = await Promise.all(asked);
+  expect([tile, isNoResponse(point), stopped]).toEqual([expect.objectContaining({ status: 404 }), true, 'moved on']);
+  expect(missedTiles()).toBe(1);
+  /* the server has answered with the same run */
+  setStored('b', false);
+  const done = vi.fn();
+  void ask(async () => new Promise<Response>(() => {}), TILE).then(done);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(done).not.toHaveBeenCalled();
 });
 it('does not depend on other hosts', async () => {
   const { ask, isOnline } = connect();

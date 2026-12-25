@@ -1,5 +1,5 @@
 /** The open route: calculates it with @av/pilot from the state, the forecast, the ground and the airspace, and caches the result. */
-import { known, missing, valueOf, type Along, type Reading } from '@av/feed';
+import { known, LOADING, missing, valueOf, type Along, type Reading } from '@av/feed';
 import {
   airOver,
   boxOf,
@@ -27,7 +27,13 @@ import { launchAt } from '../places/known.ts';
 const MARGIN = 60;
 const GRID = 90;
 export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().relief(boxOf(points, MARGIN), GRID);
-export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(points, chosen(), fullHour(S.t));
+/** While the line is dragged the forecast stays the one of the line before, so the movement needs no requests. */
+export function airOf(points: readonly Pos[]): Reading<Along> {
+  const { isDragged, history } = S.route;
+  const line = isDragged && points === S.route.points ? history.at(-1)!.points : points;
+  if (isDragged && line.length < 2) return LOADING;
+  return feed().along(line, chosen(), fullHour(S.t));
+}
 /** The data of a line that is still missing; null once it is complete. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
 export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(boxOf(points, MARGIN)));
@@ -42,8 +48,11 @@ function launchCall(at: Pos, t: number): Settled | null | undefined {
 /** A line as part of a cache key, rounded to 0.1 units (7 m). */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
 /** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */
-export const flightKey = (points: readonly Pos[], speed: number): string =>
-  [lineKey(points), speed.toFixed(2), S.route.overGround, S.model, limitsKey(), dataVersion(), dayOf(S.t)].join('|');
+export const flightKey = (points: readonly Pos[], speed: number): string => {
+  const { overGround, isDragged } = S.route;
+  const settings = [speed.toFixed(2), overGround, isDragged, S.model, limitsKey()];
+  return [lineKey(points), ...settings, dataVersion(), dayOf(S.t)].join('|');
+};
 const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number, speed = S.route.speed): Flight | null {
@@ -53,14 +62,17 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
     const air = valueOf(airOf(points));
     const launch = launchCall(points[0]!, start);
     if (!relief || !air || launch === undefined) return null;
+    let isLoading = false;
     const airAt = (at: Pos, t: number): RouteAir | null => {
       const hour = air.at(at, msOf(weatherTime(t)));
       const ground = relief.at(...at);
+      isLoading ||= hour === undefined;
       return hour && ground !== null ? { ...airOver(hour, latLon(at), msOf(t)), ground } : null;
     };
     const { overGround } = S.route;
     const options = { speed, overGround, limits: limitsNow(), launch, ...zonesOf(points) };
-    return flyRoute(points, start, options, airAt);
+    const flown = flyRoute(points, start, options, airAt);
+    return isLoading ? null : flown;
   });
 }
 /** The open route from the current time. */

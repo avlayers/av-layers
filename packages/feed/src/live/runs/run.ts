@@ -9,6 +9,7 @@ import { momentIn, type Moment } from '../frames.ts';
 export interface LiveRun extends Run {
   readonly build: PinnedBuild;
   readonly id: ModelId;
+  readonly isStored: boolean;
 }
 export function runFrom(build: PinnedBuild, now: () => number): LiveRun {
   const { manifest } = build;

@@ -1,5 +1,5 @@
 /** The saved routes, and the open one while it is not saved. */
-import { boxOf, lengthOf, WAITING, type Flight, type Pos } from '@av/pilot';
+import { boxOf, lengthOf, WAITING, type Flight, type Pos, type Settled } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
@@ -7,6 +7,7 @@ import { markOf } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
 import { S, type SavedRoute } from '../core/state.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
+import { briefCall } from './brief.ts';
 import { lineKey, verdictAlong } from './flight.ts';
 
 const SIZE = 44;
@@ -27,6 +28,8 @@ const NewRoute = ({ metres }: Flight) => (
     </button>
   </div>
 );
+const callOf = (points: readonly Pos[], isOpen: boolean): Settled =>
+  isOpen ? verdictAlong(points) : briefCall(points);
 interface SavedRowProps {
   readonly route: SavedRoute;
   readonly isLoaded: boolean;
@@ -34,7 +37,7 @@ interface SavedRowProps {
 function SavedRow({ route: { id, name, points }, isLoaded }: SavedRowProps) {
   const length = format().distance(lengthOf(points));
   const isHere = lineKey(points) === lineKey(S.route.points);
-  const call = isLoaded ? verdictAlong(points) : WAITING;
+  const call = isLoaded ? callOf(points, isHere) : WAITING;
   return (
     <div class="route-row" data-here={isHere ? '' : undefined}>
       <button data-act={`route-load:${id}`} aria-label={`${name}, ${length}`}>

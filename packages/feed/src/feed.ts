@@ -109,8 +109,11 @@ export interface Lines {
 
 /** Forecast along a route. */
 export interface Along {
-  /** The air at a point of the route; null without a forecast. `rough` while the surface weather of its grid cell is not loaded. */
-  at(place: Pos, ms: number): Hour | null;
+  /**
+   * The air at a point of the route; null without a forecast, undefined while it is loading. `rough` while the surface weather of its grid
+   * cell is not loaded.
+   */
+  at(place: Pos, ms: number): Hour | null | undefined;
 }
 /** Vertical section of the air along a straight line. */
 export interface AirColumn {
@@ -142,7 +145,7 @@ export interface Feed {
   runs(place: LatLon): Reading<readonly Run[]>;
   /** `first` is the moment that is loaded first. */
   week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
-  /** `first` is the current moment. */
+  /** `first` is the current moment. The answer is ready with its day; the others follow. */
   along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
   /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave. */
   cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;

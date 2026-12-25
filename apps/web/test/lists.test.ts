@@ -91,7 +91,7 @@ it('loads no forecasts for the launches on the map on a day without map data', a
   await phone.go('list:mine');
   expect(loaded()).toBe(8);
 });
-it('checks saved routes when their rows are in view', async () => {
+it('checks saved routes from map data when their rows are in view', async () => {
   tall(300);
   await phone.walk([]);
   connect(changed(feed, { along }));
@@ -99,11 +99,14 @@ it('checks saved routes when their rows are in view', async () => {
   const moved = (by: number) => one!.points.map(([x, y]) => [x + by, y] as const);
   S.routes = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, name: `Route ${i}`, points: moved(i) }));
   await phone.go('route', 'route-page:saved');
-  const lines = (): number => new Set(along.mock.calls.map(([points]) => points.join())).size;
-  const waiting = (): number => root.querySelectorAll('.route-row .mark[data-verdict=wait]').length;
-  expect([root.querySelectorAll('.route-row').length, lines(), waiting()]).toEqual([20, 8, 12]);
+  const marks = (query = ''): number => root.querySelectorAll(`.route-row .mark${query}`).length;
+  const waiting = '[data-verdict=wait]';
+  expect([marks(), marks(waiting)]).toEqual([20, 12]);
+  /* the weather between the points that are read is not known */
+  expect(marks(`[data-soft]:not(${waiting})`) + marks('[data-verdict=no]')).toBe(8);
   await scrollTo(root.querySelector<HTMLElement>('.rows')!, 1080);
-  expect([lines(), waiting()]).toEqual([20, 0]);
+  expect(marks(waiting)).toBe(0);
+  expect(along).not.toHaveBeenCalled();
 });
 it('assesses only nearby search results', async () => {
   await phone.walk([]);

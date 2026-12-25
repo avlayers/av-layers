@@ -32,6 +32,7 @@ export type {
   Lines,
   Run,
   Seen,
+  Standing,
   Week,
   WindField,
   WindHeight

@@ -15,6 +15,21 @@ const MISS_HEADER = 'x-av-miss';
 const TILE = /\/data\//;
 /** The app counts as offline after this number of requests in a row without a response. */
 const MAX_LOST = 3;
+/** Timeout for data of a run from the phone, ms. What the phone has arrives at once, and the server did not answer when the run was loaded. */
+const PATIENCE_MS = 1500;
+
+function withPatience(outside: typeof fetch): typeof fetch {
+  return async (to, init) => {
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(new DOMException('Not on the phone', 'TimeoutError')), PATIENCE_MS);
+    const signal = init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal;
+    try {
+      return await outside(to, { ...init, signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
 
 interface NetworkOptions {
   readonly fetchImpl: typeof fetch;
@@ -29,10 +44,14 @@ export interface Network {
   readonly isOnline: () => boolean;
   /** Counts as online until the next request without a response. */
   readonly tryAgain: () => void;
+  /** Whether a run is from the phone, because the server did not answer. */
+  readonly setStored: (buildId: string, isStored: boolean) => void;
   /** Number of map tiles that neither the server nor the phone had so far. */
   readonly missedTiles: () => number;
 }
 export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Network {
+  const impatient = withPatience(fetchImpl);
+  const storedRuns = new Set<string>();
   let lostInARow = 0;
   let missed = 0;
   const isOnline = (): boolean =>
@@ -42,28 +61,38 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
     lostInARow = lost;
     if (isOnline() !== was) onChange();
   };
+  /** Neither the phone nor the server has an answer. */
+  const miss = (url: string): Response => {
+    count(lostInARow + 1);
+    if (!TILE.test(url)) throw new NoResponse('Not on the phone');
+    missed++;
+    return new Response(null, { status: 404 });
+  };
   return {
     isOnline,
     tryAgain: () => count(Math.min(lostInARow, MAX_LOST - 1)),
+    setStored(buildId, isStored) {
+      if (isStored) storedRuns.add(buildId);
+      else storedRuns.delete(buildId);
+    },
     missedTiles: () => missed,
-    async fetch(...request) {
-      const [to] = request;
+    async fetch(to, init) {
       const url = to instanceof Request ? to.url : String(to);
       const isApi = url.startsWith(api);
-      let response: Response;
+      const isStored = isApi && [...storedRuns].some(id => url.includes(`/runs/${id}/`));
+      let response: Response | null = null;
       try {
-        response = await fetchImpl(...request);
+        response = await (isStored ? impatient : fetchImpl)(to, init);
       } catch (error) {
         const lost = error instanceof TypeError ? new NoResponse(error.message, { cause: error }) : error;
-        if (isApi && isNoResponse(lost)) count(lostInARow + 1);
-        throw lost;
+        const isLost = isNoResponse(lost);
+        if (!isStored || !isLost) {
+          if (isApi && isLost) count(lostInARow + 1);
+          throw lost;
+        }
       }
-      const { headers } = response;
-      if (headers.has(MISS_HEADER)) {
-        count(lostInARow + 1);
-        if (!TILE.test(url)) throw new NoResponse('Not on the phone');
-        missed++;
-      } else if (isApi && !headers.has(STORED_HEADER)) count(0);
+      if (!response || response.headers.has(MISS_HEADER)) return miss(url);
+      if (isApi && !response.headers.has(STORED_HEADER)) count(0);
       return response;
     }
   };

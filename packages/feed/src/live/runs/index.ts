@@ -7,7 +7,7 @@ import { Cache } from '@av/sky/cache';
 import type { Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
-import { createCatalogue, type ModelList } from './catalogue.ts';
+import { createCatalogue, type ModelList, type OnRun } from './catalogue.ts';
 import { isUnread } from './newer.ts';
 import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
@@ -32,8 +32,8 @@ const rank = ({ entries, at }: ModelList, { lat, lon }: LatLon): readonly ModelI
 
 /** Least additional time of a run that is added, ms. */
 const MIN_EXTENSION_MS = 6 * 3_600_000;
-export function createRuns(api: ApiClient, requests: RequestCache, now: () => number) {
-  const { listed, run, renew } = createCatalogue(api, requests, now);
+export function createRuns(api: ApiClient, requests: RequestCache, now: () => number, onRun: OnRun = () => {}) {
+  const { listed, run, renew } = createCatalogue(api, requests, now, onRun);
   const reach = createReach(api, requests);
   const ranked = new Cache<string, readonly ModelId[]>(1000);
   /** The usable models for a place. If there are others, some data is missing: they could not be read, or all have expired. */

@@ -4,7 +4,7 @@ import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
-import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { blank, lackOf, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { hourFrom, type Frames } from './air.ts';
 import type { Moment } from './frames.ts';
 import { createPairCache } from './paircache.ts';
@@ -90,27 +90,36 @@ export function createWeeks(series: SeriesOf, runs: Runs, clockOf: (place: LatLo
   const hourOf = createHourOf();
   /* returns the same week for the same answers, so drawings can compare it by identity */
   const weeks = new Cache<string, Reading<LiveWeek>>(MAX_SERIES);
-  /** `first` is the current moment, which is loaded first. */
-  function week(asked: LatLon, choice: Choice, first?: number): Reading<LiveWeek> {
+  /** `first` is the current moment, which is loaded first. `pick` selects the runs. */
+  function weekFrom(
+    asked: LatLon,
+    choice: Choice,
+    first: number | undefined,
+    pick: (chain: readonly LiveRun[], clock: Clock) => readonly LiveRun[]
+  ): Reading<LiveWeek> {
     const place = { lat: round5(asked.lat), lon: round5(asked.lon) };
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
-    if (!chain.value.length) return blank('outside');
     const clock = clockOf(place);
-    const repeat = (): unknown => week(asked, choice, first);
-    const parts: Parts = new Map(chain.value.map(run => [run, series(run, place, first ?? null, repeat)]));
+    const picked = pick(chain.value, clock);
+    if (!picked.length) return blank('outside');
+    const repeat = (): unknown => weekFrom(asked, choice, first, pick);
+    const parts: Parts = new Map(picked.map(run => [run, series(run, place, first ?? null, repeat)]));
     const lack = lackOf(chain);
-    const builds = chain.value.map(({ build }) => build.manifest.buildId);
+    const builds = picked.map(({ build }) => build.manifest.buildId);
     const key = [place.lat, place.lon, ...builds, clock.zone, clock.date(0), lack?.state].join('|');
     return weeks.of(key, () => readingOf({ parts, lack, clock, hourOf }), [...parts.values()]);
   }
   return {
-    week,
-    /** The week once all of it has loaded. */
-    whole(place: LatLon, choice: Choice): Reading<LiveWeek> {
-      const cached = week(place, choice);
-      return lackOf(cached)?.state === 'loading' ? LOADING : cached;
-    }
+    week: (place: LatLon, choice: Choice, first?: number): Reading<LiveWeek> =>
+      weekFrom(place, choice, first, chain => chain),
+    /** The part of the week that is from the run of a moment. */
+    day: (place: LatLon, choice: Choice, ms: number): Reading<LiveWeek> =>
+      weekFrom(place, choice, ms, (chain, clock) =>
+        runsWith(chain, ms, clock)
+          .slice(0, 1)
+          .map(({ run }) => run)
+      )
   };
 }
 export type Weeks = ReturnType<typeof createWeeks>;

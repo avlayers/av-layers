@@ -28,7 +28,10 @@ const GRID: Grid = {
   ...{ earthRadiusM: 6_371_229, wrapLongitude: false }
 };
 const BUILD = buildOf({ model: 'icon-eu', id: 'b', cycle: CYCLE, hours: firstHours(48), grid: GRID });
-Object.assign(BUILD.manifest.descriptors.layers, { 'star-rating': { methodId: 'native-star-rating-v19' } });
+/** The model of the days after that. */
+const LATER = buildOf({ model: 'gfs', id: 'later', cycle: CYCLE, hours: firstHours(120), grid: GRID });
+for (const { manifest } of [BUILD, LATER])
+  Object.assign(manifest.descriptors.layers, { 'star-rating': { methodId: 'native-star-rating-v19' } });
 const CLOCK = clockAt('Europe/Vienna', NOW);
 const NOON = CLOCK.ms(13);
 const BEST = { model: null };
@@ -73,23 +76,29 @@ function packOf({ manifest }: PinnedBuild, block: readonly [number, number], day
   };
 }
 interface Server {
+  readonly builds?: readonly PinnedBuild[];
   readonly weather?: Weather;
-  readonly frames?: () => Promise<readonly PointFrame[]>;
+  readonly frames?: (build: PinnedBuild) => Promise<readonly PointFrame[]>;
   readonly pack?: ApiClient['routePack'];
 }
+const framesOf = async ({ manifest }: PinnedBuild): Promise<readonly PointFrame[]> =>
+  manifest.frames.map(({ id }) => frameOf(id));
 function serve({
+  builds = [BUILD],
   weather = () => ({}),
-  frames = async () => BUILD.manifest.frames.map(({ id }) => frameOf(id)),
+  frames = framesOf,
   pack = async (build, block, day) => packOf(build, block, day, weather)
 }: Server = {}) {
   const routePack = vi.fn(pack);
   const api = {
-    catalog: async () => [
-      { model: 'icon-eu', available: true, bounds: [-180, -90, 180, 90], nominalDxMeters: 7000, cycle: '' }
-    ],
-    latest: async () => BUILD,
+    catalog: async () =>
+      builds.map(({ manifest: { model } }) => ({
+        ...{ model, available: true, bounds: [-180, -90, 180, 90], cycle: '' },
+        nominalDxMeters: model === 'gfs' ? 28_000 : 7000
+      })),
+    latest: async (model: string) => builds.find(({ manifest }) => manifest.model === model),
     isWithdrawn: () => false,
-    pointSeries: () => ({ dispose() {}, load: async () => ({ frames: await frames() }) }),
+    pointSeries: (build: PinnedBuild) => ({ dispose() {}, load: async () => ({ frames: await frames(build) }) }),
     routePack
   } as unknown as ApiClient;
   const requests = new RequestCache();
@@ -165,6 +174,35 @@ it('uses hazard categories of native cells only, because version 1 packs resampl
     undefined,
     undefined
   ]);
+});
+it('is ready with the current day, and loads the other days after that', async () => {
+  let finish!: () => void;
+  const later = new Promise<void>(done => {
+    finish = done;
+  });
+  const asked: string[] = [];
+  const { along } = serve({
+    builds: [BUILD, LATER],
+    async frames(build) {
+      asked.push(build.manifest.model);
+      if (build === LATER) await later;
+      return framesOf(build);
+    }
+  });
+  const ask = () => along(LINE, NOON);
+  const answer = await vi.waitFor(() => {
+    const found = ask();
+    expect(found.state).toBe('ready');
+    return found;
+  });
+  const inThreeDays = NOON + 72 * HOUR;
+  const hourAt = (ms: number) => valueOf(ask())!.at(LINE[0]!, ms);
+  expect([hourAt(NOON)?.gust, hourAt(inThreeDays), lackOf(answer)]).toEqual([6, undefined, LOADING]);
+  expect(asked.findLastIndex(model => model === 'icon-eu')).toBeLessThan(asked.indexOf('gfs'));
+  finish();
+  await vi.waitFor(() => {
+    expect(hourAt(inThreeDays)).toMatchObject({ gust: 6 });
+  });
 });
 it('waits for complete profiles and needs two points', async () => {
   const { along } = serve({ frames: () => new Promise(() => {}) });
