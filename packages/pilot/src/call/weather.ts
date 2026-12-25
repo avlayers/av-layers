@@ -12,7 +12,7 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
   if (risks?.storm === 2) return no('storm-near');
   if (risks?.storm) return care('storm-near');
   if (risks?.grows) return care('storm-grow');
-  return storm === null || risks === null ? unchecked('storm-unchecked') : FINE;
+  return storm === null || (risks?.storm ?? null) === null ? unchecked('storm-unchecked') : FINE;
 }
 /** Rain here, and showers from unstable air nearby. */
 export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {

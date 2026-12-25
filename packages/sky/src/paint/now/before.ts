@@ -35,7 +35,10 @@ export function clouds(scene: Scene): string {
 /** Along the upper edge: cloud without a known height, and hatching where the forecast has no cloud cover. */
 export function unknownCloud({ air, storm, frame: { id, w } }: Scene): string {
   if (storm) return '';
-  if (air.unplaced.length) return layer(across(w, -9), across(w, 13), { id: `${id}u`, bump: 30, cover: 1 });
+  if (air.unplaced.length) {
+    const cover = Math.max(...air.unplaced.map(cloud => cloud.cover));
+    return layer(across(w, -9), across(w, 13), { id: `${id}u`, bump: 30, cover });
+  }
   if (!air.missing.has('cloud')) return '';
   return hatching(`${id}m`, 7, 45) + rect('', { width: w, height: 13 }, { fill: `${id}m` });
 }

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import type { Hour } from '@av/sky';
+import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { dayVerdictText } from '../src/core/bar.ts';
 import { launchBars } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
@@ -10,7 +11,7 @@ import { regionBars } from '../src/core/region.ts';
 import { S } from '../src/core/state.ts';
 import { checksChart } from '../src/launch/checks/index.ts';
 import { launchShot } from '../src/share/shot/index.ts';
-import { openPhone, quietly, withHours } from './phone.ts';
+import { DRY, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -62,8 +63,6 @@ it('a glide without wind data is unknown, from any start', async () => {
   }
 });
 
-const QUIET = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false } as const;
-const DRY = { rain: 0, storm: 0, risks: QUIET, cover: { all: 0, low: 0, mid: 0, high: 0 }, rough: false } as const;
 /** The same dry week with some values changed, from an hour of the day on. */
 const dryBut = (more: Partial<Hour>, from = 0) =>
   connect(withHours(feed, (hour, t) => hour && { ...hour, ...DRY, ...(t % 24 >= from ? more : {}) }));

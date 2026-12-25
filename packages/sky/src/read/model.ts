@@ -43,6 +43,12 @@ interface Lift {
   /** Torn by the wind. */
   readonly torn: boolean;
 }
+/** Cloud of the forecast that no level shows, so its height is not known. */
+interface Unplaced {
+  readonly band: 'low' | 'mid';
+  /** Cover, 0 to 1. */
+  readonly cover: number;
+}
 type Input = 'wind' | 'gust' | 'cloud' | 'rain' | 'storm' | 'levels' | 'lift';
 
 export interface Air {
@@ -57,8 +63,7 @@ export interface Air {
   readonly cumulus: number | null;
   /** Top of the fog, or null. */
   readonly fog: number | null;
-  /** Height bands with cloud in the forecast but without a level that shows its height. */
-  readonly unplaced: readonly ('low' | 'mid')[];
+  readonly unplaced: readonly Unplaced[];
   /** Cover of the high cloud above the levels of the model. */
   readonly highCloud: number;
   /** The greatest height with 0 °C, or the ground if it is below 0 °C at all heights. */

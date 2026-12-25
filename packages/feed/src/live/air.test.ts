@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
 import {
+  STAR_CHECK_BOUNDARY_INCOMPLETE,
   STAR_CHECK_GUSTS,
+  STAR_CHECK_HAZARD_INPUT_MISSING,
   STAR_CHECK_WIND_ALOFT,
   STAR_CHECK_WIND_LOW,
   STAR_FLAG_STORM,
@@ -9,6 +11,7 @@ import {
   starReasonCode,
   type StarFactor
 } from '@av/soaring';
+import type { Risks } from '@av/sky';
 import { buildOf, CYCLE, frameOf, HOUR, valid } from '../../test/served.ts';
 import { climbOf, hourFrom } from './air.ts';
 import { momentIn } from './frames.ts';
@@ -43,8 +46,8 @@ describe('the frames of a moment', () => {
 describe('an hour from the API', () => {
   const build = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [1] });
   const when = { at: CYCLE, hour: 14, rough: false };
-  /** The hour from a single frame. */
-  const hourOf = (frame: PointFrame, of = build) => hourFrom({ now: frame, next: frame }, of, when);
+  /** The hour from a single frame, or between two. */
+  const hourOf = (now: PointFrame, of = build, next = now) => hourFrom({ now, next }, of, when);
   it('is converted to m and m/s', () => {
     const hour = hourOf(frameOf('f1'))!;
     expect(hour).toMatchObject({
@@ -92,18 +95,18 @@ describe('an hour from the API', () => {
       readonly flags?: number;
       readonly checks?: number;
     }
-    const hourWith = ({ stars, factor, flags = 0, checks = 0 }: Rating, more = {}) => {
+    const frameWith = ({ stars, factor, flags = 0, checks = 0 }: Rating, more = {}) => {
       const reason = starReasonCode({ status: 'valid', stars: 0, factor, flags, checks })!;
-      const layers = {
+      return frameOf('f1', {
         'star-rating': stars === null ? { ...valid(0), status: 'hazard' } : valid(stars),
         'star-rating-reason': valid(reason),
         'storm-level': valid(0),
         ...more
-      };
-      return hourOf(frameOf('f1', layers), rated)!;
+      });
     };
-    const NONE = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false };
-    it.each<readonly [string, Rating, Partial<typeof NONE>]>([
+    const hourWith = (rating: Rating, more = {}) => hourOf(frameWith(rating, more), rated)!;
+    const NONE: Risks = { storm: 0, grows: false, showers: false, gust: 0, wind: 0, lowCloud: false };
+    it.each<readonly [string, Rating, Partial<Risks>]>([
       ['nothing', { stars: 4, factor: 'climb' }, {}],
       ['a storm within 30 km', { stars: 1, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 1 }],
       ['a storm within 15 km', { stars: null, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 2 }],
@@ -114,9 +117,32 @@ describe('an hour from the API', () => {
       ['unstable air', { stars: 1, factor: 'climb', flags: STAR_FLAG_UNSTABLE }, { grows: true }],
       ['too much wind above', { stars: null, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT }, { wind: 2 }],
       ['strong wind above', { stars: 3, factor: 'climb', checks: STAR_CHECK_WIND_LOW }, { wind: 1 }],
-      ['gusts, which the call checks itself', { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS }, {}]
+      ['too strong gusts', { stars: null, factor: 'gusts', checks: STAR_CHECK_GUSTS }, { gust: 2 }],
+      ['strong gusts', { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS }, { gust: 1 }],
+      ['the edge of the grid', { stars: 4, factor: 'climb', checks: STAR_CHECK_BOUNDARY_INCOMPLETE }, { storm: null }],
+      [
+        'too strong gusts, without the values for storms',
+        { stars: null, factor: 'gusts', checks: STAR_CHECK_GUSTS | STAR_CHECK_HAZARD_INPUT_MISSING },
+        { gust: 2, storm: null }
+      ]
     ])('%s', (_name, rating, risks) => {
       expect(hourWith(rating).risks).toEqual({ ...NONE, ...risks });
+    });
+    it('leaves out rain and strong gusts at the place itself, which have checks of their own', () => {
+      const rain = { stars: null, factor: 'rain' } as const;
+      const gusts = { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS } as const;
+      expect(hourWith(rain, { 'precip-rate': valid(3) }).risks).toEqual(NONE);
+      expect(hourWith(gusts, { 'wind-gust-10m': valid(11) }).risks).toEqual(NONE);
+    });
+    it('takes storms, showers and gusts from the next frame, and the rest from the nearest', () => {
+      const wind = frameWith({ stars: null, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
+      const gusts = frameWith({ stars: null, factor: 'gusts', checks: STAR_CHECK_GUSTS });
+      const unrated = frameOf('f1');
+      const between = (now: PointFrame, next: PointFrame) => hourOf(now, rated, next)!.risks;
+      expect(between(wind, gusts)).toEqual({ ...NONE, wind: 2, gust: 2 });
+      expect(between(gusts, wind)).toEqual(NONE);
+      expect(between(unrated, gusts)).toEqual({ ...NONE, gust: 2 });
+      expect(between(wind, unrated)).toEqual({ ...NONE, wind: 2, storm: null });
     });
     it('has half stars, and none with a hazard, strong gusts or rain', () => {
       const good = { stars: 2.75, factor: 'climb' } as const;

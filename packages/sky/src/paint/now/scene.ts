@@ -126,7 +126,7 @@ export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
     geo,
     launchY: geo.y(launch),
     tall: isTall(frame.h),
-    grey: air.unplaced.length > 0 || layers.some(({ cover }) => cover > 0.8),
+    grey: [...air.unplaced, ...layers].some(({ cover }) => cover > 0.8),
     layers,
     inCloud:
       layers.some(({ cover, lo, hi }) => cover > RULES.coverBroken && launch > lo - RULES.baseMargin && launch < hi) ||

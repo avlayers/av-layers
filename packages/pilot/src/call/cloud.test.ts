@@ -39,7 +39,7 @@ describe('a cloud layer', () => {
   it('on the ground counts as cloud below a covered sky, and is ignored below a clear one', () => {
     const damp = (share: number): Hour => noon({ wet: [[1040, 1500]], temp: 14, dew: 12.4, cover: cover(share) });
     expect(say(damp(1), at(1300))).toBe('no in-cloud');
-    expect(say(damp(0.3), at(1300))).toBe('ok');
+    expect(say(damp(0.2), at(1300))).toBe('ok');
   });
 });
 describe('cumulus', () => {
@@ -59,6 +59,13 @@ describe('low cloud without a known height', () => {
     expect(say(noon({ cover: cover(0.9), levels: dry }))).toBe('care low-cloud');
     expect(say(noon({ cover: cover(0.9) }))).toBe('care low-cloud');
     expect(say(noon({ levels: dry }))).toBe('ok');
+  });
+  it('leaves the call open with some clouds', () => {
+    const some = cover(0.4);
+    expect(say(noon({ cover: some }))).toBe('ok? cloud-unchecked');
+    expect(say(noon({ cover: some, lift: cumulus(2600) }))).toBe('ok');
+    /* the total can be low cloud where the forecast has no value for it */
+    expect(say(noon({ cover: { ...some, low: null } }))).toBe('ok? cloud-unchecked');
   });
   it('is explained by cumulus, but not by a layer far above', () => {
     expect(say(noon({ cover: cover(0.9), levels: dry, lift: cumulus(2600) }))).toBe('ok');

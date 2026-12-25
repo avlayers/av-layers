@@ -35,6 +35,8 @@ export function wetBulb(t: number, dew: number, pressure: number): number {
 }
 /** Pressure at a height in a standard atmosphere, hPa. */
 export const pressureAt = (z: number): number => 1013.25 * (1 - (0.0065 * z) / 288.15) ** 5.25588;
+/** The height of a pressure in a standard atmosphere, m. */
+export const heightAt = (pressure: number): number => (288.15 / 0.0065) * (1 - (pressure / 1013.25) ** (1 / 5.25588));
 /** A pressure reduced to sea level, as for the setting of an altimeter (QNH). */
 export const atSeaLevel = (pressure: number, z: number): number => (pressure * pressureAt(0)) / pressureAt(z);
 

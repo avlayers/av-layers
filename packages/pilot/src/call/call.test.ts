@@ -32,6 +32,8 @@ describe('the call', () => {
     ['no showers', { showers: true, grows: true }],
     ['no aloft', { wind: 2 }],
     ['care aloft', { wind: 1 }],
+    ['no gust-far', { gust: 2 }],
+    ['care gust-near', { gust: 1 }],
     ['care low-cloud', { lowCloud: true }]
   ])('hears what the forecast itself warns of: %s', (said, risks) => {
     expect(say(noon({ risks: { ...QUIET, ...risks } }))).toBe(said);
@@ -67,6 +69,7 @@ describe('missing data', () => {
   it.each<readonly [string, Partial<Hour>]>([
     ['gust-unchecked', { gust: null }],
     ['storm-unchecked', { risks: null }],
+    ['storm-unchecked', { risks: { ...QUIET, storm: null } }],
     ['storm-unchecked', { storm: null }],
     ['climb-unchecked', { lift: { ...noon().lift, climb: null } }],
     ['aloft-unchecked', { levels: noon().levels.filter(({ z }) => z < 2000) }]

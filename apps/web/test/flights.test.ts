@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mapReading, valueOf } from '@av/feed';
 import { distance, kmh, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { blow } from '../../../packages/pilot/test/noon.ts';
 import type { Bar } from '../src/core/bar.ts';
 import { dayBars } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
@@ -15,27 +16,20 @@ import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
-import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
+import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
 const { feed, root } = phone;
 afterEach(() => connect(feed));
 
-/** The same wind at every height, km/h. */
-const wind = (from: number, speed: number) => ({
-  u: -Math.sin((from * Math.PI) / 180) * kmh(speed),
-  v: -Math.cos((from * Math.PI) / 180) * kmh(speed)
-});
 const LIFT = { top: 3600, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
-const QUIET = { storm: 0, grows: false, showers: false, wind: 0, lowCloud: false } as const;
-const COVER = { all: 0, low: 0, mid: 0, high: 0 };
 /** The same dry and calm hour all week, with the changes of a test. Elfer faces north-east. */
 function weather({ from = 45, speed = 3, ...change }: Partial<Hour> & { from?: number; speed?: number }): void {
-  const quiet = { gust: kmh(12), rain: 0, storm: 0, risks: QUIET, cover: COVER, lift: LIFT, rough: false } as const;
-  const dry = (hour: Hour) =>
-    hour.levels.map(level => ({ ...level, ...wind(from, speed), dew: (level.temp ?? 0) - 15 }));
-  connect(withHours(feed, hour => hour && { ...hour, ...quiet, ...wind(from, speed), levels: dry(hour), ...change }));
+  const wind = blow(from, speed);
+  const calm = { ...DRY, ...wind, gust: kmh(12), lift: LIFT };
+  const dry = ({ levels }: Hour) => levels.map(level => ({ ...level, ...wind, dew: (level.temp ?? 0) - 15 }));
+  connect(withHours(feed, hour => hour && { ...hour, ...calm, levels: dry(hour), ...change }));
 }
 const STORM = { storm: 3, rain: 8 } as const;
 
@@ -92,7 +86,7 @@ describe('a glide', () => {
     const calm = currentFeed();
     const windy = (hour: Hour): Hour => ({
       ...hour,
-      levels: hour.levels.map(level => ({ ...level, ...wind(45, 60) }))
+      levels: hour.levels.map(level => ({ ...level, ...blow(45, 60) }))
     });
     S.glide.goal = goal;
     await phone.settle();

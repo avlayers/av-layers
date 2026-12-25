@@ -9,6 +9,8 @@ import { createSheet } from '@av/map';
 import { latLon, xy, type LatLon } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand, type SampleFeed, type SampleOptions } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
+import type { Hour } from '@av/sky';
+import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { start } from '../src/app.ts';
 import { showTime } from '../src/core/clockwork.ts';
 import { render } from '../src/core/frames.ts';
@@ -46,6 +48,11 @@ export function withHours(feed: SampleFeed, change: (hour: Known, t: number) => 
       }))
   });
 }
+/** The changes that make an hour dry and clear, with all of its checks made. */
+export const DRY = {
+  ...{ rain: 0, storm: 0, risks: QUIET, rough: false },
+  cover: { all: 0, low: 0, mid: 0, high: 0 }
+} satisfies Partial<Hour>;
 /** Waits until a check passes. */
 export const eventually = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 8000 });
 /** Fails a test that logs an error or a warning. */

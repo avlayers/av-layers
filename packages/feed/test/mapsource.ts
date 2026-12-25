@@ -77,6 +77,9 @@ export function mapSourceWith({
     load: async () => state,
     loadHeight: async () => true,
     loadHeights: async () => true,
+    sample: (_lat: number, _lon: number, height: Height) => ({
+      status: wind(height, 'agl') ? 'valid' : 'unavailable'
+    }),
     field: (height: Height, datum = 'agl') => ({
       sample() {
         const [u, v] = wind(height, datum) ?? [null, null];

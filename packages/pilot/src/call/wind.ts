@@ -54,10 +54,12 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   if (strong === 'care') return care('wind');
   return wrong === 'ok' ? FINE : care(side);
 }
-/** Unknown gusts are at least as strong as the wind. */
-export function gustCheck({ gust, wind }: Pick<Facts, 'gust' | 'wind'>, limits: Limits): Judgement {
+/** Gusts at launch, and the warnings of the forecast. Unknown gusts are at least as strong as the wind. */
+export function gustCheck({ gust, wind, risks }: Pick<Facts, 'gust' | 'wind' | 'risks'>, limits: Limits): Judgement {
   const strong = compare(gust ?? wind?.speed ?? 0, limits.gust, limits, HARD_LIMITS.gust);
-  if (strong !== 'ok') return strong === 'no' ? no('gust-far') : care('gust');
+  if (strong === 'no' || risks?.gust === 2) return no('gust-far');
+  if (strong === 'care') return care('gust');
+  if (risks?.gust === 1) return care('gust-near');
   return gust === null ? unchecked('gust-unchecked') : FINE;
 }
 /** The strongest wind between launch and the top of the lift, and the warnings of the forecast. */

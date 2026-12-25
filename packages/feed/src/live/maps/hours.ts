@@ -3,6 +3,7 @@
  * marks and colours agree.
  */
 import type { FieldMosaic } from '@av/client';
+import type { WindDataSource } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
 import {
   CLOUD_CUMULUS,
@@ -16,7 +17,7 @@ import type { Box } from '@av/pilot';
 import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, mapReading, type Blank, type Reading } from '../../reading.ts';
-import { usable } from '../air.ts';
+import { bandsFrom, usable } from '../air.ts';
 import { fineGrid, nativeGrid } from '../cells.ts';
 import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
@@ -37,12 +38,16 @@ const LAUNCH_ABOVE_GROUND = 25;
 const MIN_SHARE = -3;
 /** Greatest difference in direction of two winds that belong together, as a cosine. */
 const SAME_DIRECTION = 0.8;
+/** The lowest wind of a model is this far above its ground, m. */
+const ANEMOMETER = 10;
+/** Halvings of the step between two heights in the search for that wind. */
+const HALVINGS = 6;
 
 type Wind = readonly [east: number, north: number];
 /**
  * Wind at a slope below the lowest served height, extrapolated from the change with height above it. The 10 m wind refers to the ground of
  * the model, a smoothed valley floor far below the real slope. If it is stronger and has the same direction, it is used here. If its
- * direction is another one, there are two separate winds and the result is uncertain.
+ * direction is another one, there are two separate winds and the result is uncertain. So it is if the extrapolation turns the wind round.
  */
 export function windAtSlope(
   z: number,
@@ -52,15 +57,40 @@ export function windAtSlope(
 ): { readonly wind: Wind; readonly rough: boolean } {
   const share = Math.max(MIN_SHARE, (z - low.z) / (next.z - low.z));
   const wind: Wind = [low.u! + (next.u! - low.u!) * share, low.v! + (next.v! - low.v!) * share];
+  if (wind[0] * low.u! + wind[1] * low.v! < 0) return { wind: ten, rough: true };
   const [here, there] = [Math.hypot(...wind), Math.hypot(...ten)];
   if (here >= there) return { wind, rough: false };
   const isSameDirection = wind[0] * ten[0] + wind[1] * ten[1] >= SAME_DIRECTION * here * there;
   return isSameDirection ? { wind: ten, rough: false } : { wind, rough: true };
 }
 
+/**
+ * Height above the ground of the tiles at which the winds begin, m; null without a wind. The tiles have none below the ground of the
+ * model, which can be above the real one. In tiles for a wide view it is one of the served heights.
+ */
+function lowestWind(source: WindDataSource): Reader {
+  const isServed = (lat: number, lon: number, height: number): boolean =>
+    source.sample(lat, lon, height).status === 'valid';
+  return (lat, lon) => {
+    const first = WIND_HEIGHTS.findIndex(height => isServed(lat, lon, height));
+    if (first <= 0) return WIND_HEIGHTS[first] ?? null;
+    let [below, above] = [WIND_HEIGHTS[first - 1]!, WIND_HEIGHTS[first]!] as [number, number];
+    for (let i = 0; i < HALVINGS; i++) {
+      const half = (below + above) / 2;
+      if (isServed(lat, lon, half)) above = half;
+      else below = half;
+    }
+    return above;
+  };
+}
+
 /** The values of the tiles at a place. */
 export interface Readers {
+  /** Of the tiles, finer than the one of the model. */
   readonly ground: Reader;
+  readonly lowestWind: Reader;
+  /** Tops of the low and the middle clouds over a ground, m above the sea. */
+  readonly bands: (ground: number) => Hour['bands'];
   readonly wind10m: WindReader;
   readonly winds: readonly (readonly [height: number, wind: WindReader])[];
   readonly gust: Reader;
@@ -95,11 +125,15 @@ export function hourAt(
     const blows = wind(lat, lon);
     return blows ? [{ z: land + height, temp: null, dew: null, u: blows[0], v: blows[1], up: null }] : [];
   });
-  /* a launch below the lowest wind gets a level of its own */
+  const lowest = read.lowestWind(lat, lon) ?? 0;
+  const isBuried = lowest > WIND_HEIGHTS[0];
+  /* a launch below the lowest wind gets a level of its own, except below the ground of the model, which has only its 10 m wind there */
   const launchHeight = (alt ?? Infinity) + RULES.overLaunch;
   const [low, next] = levels;
-  const slopeWind = !flat && low && next && launchHeight < low.z ? windAtSlope(launchHeight, low, next, ten) : null;
-  const ground = slopeWind ? Math.min(land, launchHeight - LAUNCH_ABOVE_GROUND) : land;
+  const isBetween = !flat && !isBuried && low !== undefined && launchHeight < low.z;
+  const slopeWind = isBetween && next ? windAtSlope(launchHeight, low, next, ten) : null;
+  const tileGround = slopeWind ? Math.min(land, launchHeight - LAUNCH_ABOVE_GROUND) : land;
+  const ground = isBuried ? land + lowest - ANEMOMETER : tileGround;
   if (slopeWind) levels.unshift({ ...low!, z: launchHeight, u: slopeWind.wind[0], v: slopeWind.wind[1] });
   const top = read.top(lat, lon);
   const lcl = read.base(lat, lon);
@@ -113,8 +147,9 @@ export function hourAt(
     base: clouds === null || clouds === 'none' ? null : base
   });
   const lowCover = read.lowCover(lat, lon);
+  const cover = read.cover(lat, lon);
   /* the tiles have the amount of low cloud but not its height; more of it than the cumulus explain can be at launch height */
-  const isHidden = base !== null && (lowCover ?? 0) > RULES.coverBroken;
+  const isHidden = (lowCover ?? cover ?? 0) > RULES.coverBroken;
   return {
     at,
     hour,
@@ -132,8 +167,8 @@ export function hourAt(
     cape: null,
     stars: null,
     sight: null,
-    cover: { all: read.cover(lat, lon), low: lowCover, mid: null, high: null },
-    bands: { low: ground + 2000, mid: ground + 6000 },
+    cover: { all: cover, low: lowCover, mid: null, high: null },
+    bands: read.bands(ground),
     lift: { ...lift, base, cloudTop: null, clouds },
     levels
   };
@@ -178,6 +213,8 @@ async function loadReaders(
     key: mapView.view.key,
     read: {
       ground: (lat, lon) => winds.groundAt(lat, lon),
+      lowestWind: lowestWind(winds),
+      bands: ground => bandsFrom(build, ground),
       wind10m: windReader(winds, 'surface'),
       winds: WIND_HEIGHTS.map(height => [height, windReader(winds, height)] as const),
       gust: read(gust),

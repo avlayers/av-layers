@@ -57,11 +57,17 @@ const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, be
     0.51,
     ['care in-cloud', 'no in-cloud']
   ],
-  'low cloud nobody knows the height of, share of the sky': [
+  'a few low clouds of unknown height, share of the sky': [
+    low => noon({ cover: cloudy({ low, all: low }) }),
+    0.25,
+    0.26,
+    ['ok', 'ok? cloud-unchecked']
+  ],
+  'low cloud of unknown height, share of the sky': [
     low => noon({ cover: cloudy({ low, all: low }) }),
     0.5,
     0.51,
-    ['ok', 'care low-cloud']
+    ['ok? cloud-unchecked', 'care low-cloud']
   ]
 };
 it.each(Object.entries(RULES))('%s', (_name, [make, before, after, said]) => {

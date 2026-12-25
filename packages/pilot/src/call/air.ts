@@ -38,7 +38,7 @@ export function airChecks({ air, dark }: AirAt, z: number, wind: Wind | null, li
     stormCheck(hour),
     rainCheck(hour),
     cloudCheck(air, z, 0),
-    gustCheck({ gust: hour.gust, wind: null }, limits),
+    gustCheck({ gust: hour.gust, wind: null, risks: hour.risks }, limits),
     flyingWindCheck(wind, limits),
     aloftCheck({ above: wind && wind.speed, aloft: wind, risks: hour.risks }),
     climbCheck(hour.lift.climb, limits)

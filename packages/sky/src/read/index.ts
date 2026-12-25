@@ -51,11 +51,16 @@ function unplacedOf({ cover, bands }: Hour, { fog, layers, cumulus }: Cloud): Ai
     ...layers.filter(deck => deck.cover > R.coverFew),
     ...(cumulus === null ? [] : [{ lo: cumulus, hi: Infinity }])
   ];
-  const isUnplaced = (share: number | null, from: number, to: number): boolean =>
-    (share ?? 0) > R.coverBroken && !known.some(({ lo, hi }) => lo < to && hi > from);
-  if (cover.low === null) return isUnplaced(cover.all, -Infinity, Infinity) ? ['low'] : [];
-  const found = { low: isUnplaced(cover.low, -Infinity, bands.low), mid: isUnplaced(cover.mid, bands.low, bands.mid) };
-  return (['low', 'mid'] as const).filter(band => found[band]);
+  const unplaced = (band: 'low' | 'mid', share: number | null, from: number, to: number): Air['unplaced'] => {
+    if ((share ?? 0) <= R.coverFew || known.some(({ lo, hi }) => lo < to && hi > from)) return [];
+    return [{ band, cover: share! }];
+  };
+  /* without a value for low cloud all of the cover can be low */
+  if (cover.low === null) return unplaced('low', cover.all, -Infinity, Infinity);
+  return [
+    ...unplaced('low', cover.low, -Infinity, bands.low),
+    ...unplaced('mid', cover.mid, bands.low, bands.mid)
+  ];
 }
 
 /** A layer closer to the ground than this is fog and does not limit the lift, m. */

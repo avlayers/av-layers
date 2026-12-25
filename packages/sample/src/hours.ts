@@ -160,6 +160,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
       storm: storm === 1 ? 1 : 0,
       grows: cape >= GROWS && cumulus > SOME_CUMULUS,
       showers: false,
+      gust: 0,
       wind: 0,
       lowCloud: false
     },

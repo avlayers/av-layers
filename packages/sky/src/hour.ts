@@ -19,14 +19,16 @@ export interface Level {
 
 /** 0 none, 1 dry lightning, 2 a storm, 3 a storm with lightning in the model. */
 export type Storm = 0 | 1 | 2 | 3;
-/** Hazard checks of the forecast that a single column of air does not show. */
+/** Warnings of the forecast that a single column of air does not show. */
 export interface Risks {
-  /** Storms nearby: 1 within 30 km, 2 within 15 km. */
-  readonly storm: 0 | 1 | 2;
+  /** Storms nearby: 1 within 30 km, 2 within 15 km. Null if not all of that area was checked. */
+  readonly storm: 0 | 1 | 2 | null;
   /** Cumulus have the energy and the space to grow into storms. */
   readonly grows: boolean;
   /** Showers from unstable air. */
   readonly showers: boolean;
+  /** Gusts in the grid cell of the place: 1 strong, 2 too strong for every pilot. */
+  readonly gust: 0 | 1 | 2;
   /** Wind between launch and the top of the lift: 1 strong, 2 too strong for every pilot. */
   readonly wind: 0 | 1 | 2;
   /** A closed layer of low cloud. */

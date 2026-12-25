@@ -1,8 +1,8 @@
 /** Converts an hour from the API to an `Hour` of @av/sky. The field names of the API are used only here. */
 import { pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
-import { cloudBandTops, type LayerId } from '@av/contracts/layers';
+import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
-import type { Hour, Level } from '@av/sky';
+import { air, type Hour, type Level } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
 import { sideOf, type Pair } from './frames.ts';
@@ -119,12 +119,23 @@ function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: R
     clouds: overdeveloped ? 'spread' : 'cumulus'
   };
 }
-/** Tops of the low and the middle clouds, at the limits between the cloud layers of the model. */
-function bandsFrom(build: PinnedBuild, ground: number, pressure: number | null, levels: readonly Served[]) {
-  const tops = cloudBandTops(build.manifest.model);
-  const scale = tops?.ofSurface ? pressure : 1;
-  const height = (top: number | undefined) => (top && scale ? heightOf(top * scale, levels) : null);
-  return { low: height(tops?.lowTop) ?? ground + 2000, mid: height(tops?.midTop) ?? ground + 6000 };
+/** Tops of the low and the middle clouds above the ground, for models that do not tell them, m. */
+const USUAL_BANDS = { low: 2000, mid: 6000 };
+/** Tops of the low and the middle clouds, at the limits between the cloud layers of the model. Without levels a standard atmosphere is assumed. */
+export function bandsFrom(
+  { manifest: { model } }: PinnedBuild,
+  ground: number,
+  pressure: number | null = null,
+  levels: readonly Served[] = []
+): Hour['bands'] {
+  const { lowTop, ofSurface } = lowCloudBandTop(model) ?? {};
+  const { midTop } = cloudBandTops(model) ?? {};
+  const height = (top: number | undefined, usual: number): number => {
+    if (!top) return ground + usual;
+    const limit = ofSurface ? top * (pressure ?? air.pressureAt(ground)) : top;
+    return heightOf(limit, levels) ?? air.heightAt(limit);
+  };
+  return { low: height(lowTop, USUAL_BANDS.low), mid: height(midTop, USUAL_BANDS.mid) };
 }
 const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
   served
