@@ -63,5 +63,6 @@ it('agrees with the clock of the old app', () => {
     }
 });
 it('names a day', () => {
-  expect(dayName('2026-08-13')).toEqual({ short: 'Thu', long: 'Thursday', number: 13 });
+  expect(dayName('2026-08-13')).toEqual({ short: 'Thu', long: 'Thursday', number: 13, isWeekend: false });
+  expect(['2026-08-14', '2026-08-15', '2026-08-16'].map(date => dayName(date).isWeekend)).toEqual([false, true, true]);
 });

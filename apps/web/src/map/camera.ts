@@ -1,4 +1,4 @@
-/** Moves the one camera. One flight at a time, from where it is; a finger on the map always wins. */
+/** Animated movements of the camera, one at a time. Touch on the map stops them. */
 import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { clamp, inOut, mix } from '@av/sky/math';
@@ -19,11 +19,11 @@ export const setScreen = (is: Screen): void => {
 };
 export const stopFlight = (): void => halt('camera');
 export const isFlying = (): boolean => isRunning('camera');
-/** Room between the top of the screen and the marks, under the buttons. */
+/** Between the top of the screen and the marks, for the buttons. */
 const ROOF = 70;
 const SIDE = 34;
 
-/** The map as it will be once the pane has come to rest. */
+/** The size of the map once the pane has its next height. */
 const settled = (): Size => {
   const [below, beside] = rests();
   return { ...screen.size, below, beside };
@@ -45,7 +45,7 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
     render();
     return;
   }
-  /* a long way: rise a little, so it does not race past */
+  /* zoom out a little on a long way */
   const far = (Math.hypot(x - from.x, y - from.y) * Math.min(from.k, k)) / 390;
   const rise = clamp(far - 1.2, 0, 1.6) * 0.5;
   animate(
@@ -61,7 +61,7 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
     inOut
   );
 }
-/** Shows all points above a pane of the height it is going to. */
+/** Shows all points above the pane at its next height. */
 function fitTo(points: readonly Pos[], { pad, most }: Pick<Frame, 'pad' | 'most'>): void {
   if (!points.length) return;
   const to: View = fitView(points, settled(), screen.range, { pad, most });
@@ -69,16 +69,16 @@ function fitTo(points: readonly Pos[], { pad, most }: Pick<Frame, 'pad' | 'most'
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   flyTo([to.x, to.y], to.k, 460);
 }
-/** What is free of the map: the height the pane goes to, and the width of the screen. */
+/** The free part of the map, for the next height of the pane and the current width. */
 interface Free {
   readonly goal: number;
   readonly w: number;
 }
 const isSame = (a: Free, b: Free): boolean => Math.abs(a.goal - b.goal) < 2 && a.w === b.w;
-/** What was in view after the last draw, and in how much room. */
+/** The subject of the last render, and the free part of the map then. */
 let framed: (Free & { readonly frame: Frame }) | null = null;
 let seen: (Free & { readonly id: string }) | null = null;
-/** After every draw: what the pilot works on, and the open launch, stay in sight when the pane has a new height or the phone is turned. */
+/** Runs after every render: keeps the subject of the pane in view when the pane has a new height or the phone is turned. */
 export function keepFrame(): void {
   const free: Free = { goal: goal(), w: frame.w };
   keepLaunch(free);

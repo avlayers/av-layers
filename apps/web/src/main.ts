@@ -1,4 +1,4 @@
-/** The live app. First what the phone remembers, then where the link points, then the screens; after that every change is written back. */
+/** The start of the app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
 import { insist, waitingFeed } from '@av/feed';
 import { start } from './app.ts';
 import { firstHour, firstPlace } from './core/first.ts';
@@ -6,7 +6,7 @@ import { render } from './core/frames.ts';
 import { readLink } from './core/link/index.ts';
 import { act, isCommand } from './core/run.ts';
 import { S } from './core/state.ts';
-import { isNew, lend, phone, restore, visit } from './core/store/index.ts';
+import { borrowSettings, isNew, phone, restore, visit } from './core/store/index.ts';
 import { connect, feed } from './core/world.ts';
 import { follow } from './places/follow.ts';
 import { firstLook } from './shell/firstlook.ts';
@@ -16,7 +16,7 @@ import { welcome } from './shell/welcome.ts';
 import { writeBack } from './shell/writeback.ts';
 import './styles/index.css';
 
-/** Gigabytes. Browsers that keep it to themselves count as a phone. */
+/** Memory of the device, GB. Browsers that do not tell it count as a phone. */
 const { deviceMemory: memory = 4 } = navigator as Navigator & { readonly deviceMemory?: number };
 const live = insist(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
   createLiveFeed({
@@ -43,7 +43,7 @@ start({
       firstPlace();
       S.t = firstHour(true);
     }
-    lend(() => follow(link));
+    borrowSettings(() => follow(link));
   },
   async ground(look) {
     await settled;
@@ -56,8 +56,8 @@ welcome(root, visit(shelf));
 writeBack(root, shelf);
 keepTime(live);
 
-/** The worker downloads the app once more: after the land and the other parts, ms. */
-const WORKER_AFTER_MS = 4000;
-void settled.then(() => setTimeout(() => void keepWorker().catch(() => {}), WORKER_AFTER_MS));
+/** Delay of the service worker, ms: it downloads the app again, and the map comes first. */
+const WORKER_DELAY_MS = 4000;
+void settled.then(() => setTimeout(() => void keepWorker().catch(() => {}), WORKER_DELAY_MS));
 
 if (import.meta.env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });

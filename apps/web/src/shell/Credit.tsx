@@ -2,7 +2,7 @@ import { feed } from '../core/world.ts';
 import { photoCredits } from '../map/photo.ts';
 import { isDarkMap } from '../map/scene.tsx';
 
-/** Whose land and data this is. */
+/** Attribution of the map and its data. */
 export const Credit = () => (
   <button class="credit" data-look={isDarkMap() ? 'dark' : 'light'} data-act="show:sources" aria-label="Sources">
     © OSM

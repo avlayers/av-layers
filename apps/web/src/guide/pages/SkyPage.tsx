@@ -1,9 +1,9 @@
-/** Every thing the sky can show, each on the example that shows it best. */
+/** Everything the pictures of the sky can show, each with an example. */
 import { WORDS } from '@av/sky';
 import { Example } from '../Example.tsx';
-import { THINGS, type Thing } from '../words.ts';
+import { SKY_TOPICS, type SkyTopic } from '../words.ts';
 
-function ThingCard({ of: [topic, sky, view] }: { readonly of: Thing }) {
+function TopicCard({ of: [topic, sky, view] }: { readonly of: SkyTopic }) {
   const { name, see, means, how } = WORDS[topic];
   return (
     <Example id={topic} name={name} sky={sky} view={view} topic={topic}>
@@ -17,12 +17,12 @@ function ThingCard({ of: [topic, sky, view] }: { readonly of: Thing }) {
 }
 export const SkyPage = () => (
   <>
-    {THINGS.map(([title, things]) => (
+    {SKY_TOPICS.map(([title, topics]) => (
       <section key={title}>
         <h2>{title}</h2>
         <div class="guide-cards">
-          {things.map(thing => (
-            <ThingCard key={thing[0]} of={thing} />
+          {topics.map(topic => (
+            <TopicCard key={topic[0]} of={topic} />
           ))}
         </div>
       </section>

@@ -1,4 +1,4 @@
-/** How numbers and the map look: units, what heights count from, light or dark. */
+/** Units, the reference of heights, and the light or dark look. */
 import type { ComponentChildren } from 'preact';
 import { IMPERIAL, METRIC, type Units } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
@@ -15,13 +15,13 @@ interface Unit {
 const WIND: Unit = { key: 'wind', icon: 'gust', name: 'Wind', choice: ['km/h', 'mph', 'kt', 'm/s'] };
 const HEIGHT: Unit = { key: 'height', icon: 'top', name: 'Heights', choice: ['m', 'ft'] };
 const OTHERS: readonly Unit[] = [
-  { key: 'climb', icon: 'lift', name: 'Climb', choice: ['m/s', 'ft/min', 'kt'] },
+  { key: 'climb', icon: 'lift', name: 'Climb rate', choice: ['m/s', 'ft/min', 'kt'] },
   { key: 'distance', icon: 'ruler', name: 'Distance', choice: ['km', 'mi'] },
   { key: 'temp', icon: 'thermo', name: 'Temperature', choice: ['°C', '°F'] }
 ];
 const Row = ({ icon, children }: { readonly icon?: IconName; readonly children: ComponentChildren }) => (
   <div class="setting">
-    {icon ? <Icon id={icon} size={22} weight={2} /> : <span />}
+    {icon ? <Icon id={icon} /> : <span />}
     {children}
   </div>
 );
@@ -35,7 +35,7 @@ const UnitRow = ({ of: { key, icon, name, choice } }: { readonly of: Unit }) => 
     />
   </Row>
 );
-const sign = (icon: IconName) => <Icon id={icon} size={21} weight={2.2} />;
+const sign = (icon: IconName) => <Icon id={icon} />;
 const HeightsFrom = () => (
   <Row>
     <Segments
@@ -44,7 +44,7 @@ const HeightsFrom = () => (
       value={S.above ? 'agl' : 'msl'}
       options={[
         { value: 'msl', show: sign('msl'), label: 'Heights above the sea' },
-        { value: 'agl', show: sign('agl'), label: 'Heights above launch and ground' }
+        { value: 'agl', show: sign('agl'), label: 'Heights above launch or the ground' }
       ]}
     />
   </Row>
@@ -62,7 +62,7 @@ const Shade = () => (
     />
   </Row>
 );
-export const Looks = () => (
+export const Appearance = () => (
   <>
     <UnitRow of={WIND} />
     <UnitRow of={HEIGHT} />
@@ -81,7 +81,7 @@ define({
     const known = [WIND, HEIGHT, ...OTHERS].find(unit => unit.key === key)?.choice.includes(value ?? '');
     if (known) S.units = { ...S.units, [key!]: value };
   },
-  /** Metres or feet, and all that goes with them. */
+  /** Switches between metric and imperial units. */
   units() {
     S.units = S.units.height === 'm' ? { ...IMPERIAL } : { ...METRIC };
   },

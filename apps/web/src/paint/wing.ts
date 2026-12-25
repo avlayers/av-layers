@@ -1,11 +1,12 @@
-/** The little wing that marks the time and flies along the hills. */
-import { light } from '@av/tokens';
+/** The wing that marks the current time, and the pilot on a glide or a route. */
+import { circle, group, path, placed, type Data } from '@av/sky/svg';
 
-const CANOPY = 'M-11 -4.500C-6.500 -10.500 6.500 -10.500 11 -4.500 6 -6.500 -6 -6.500 -11 -4.500z';
-export const wing = (size = 1, color: string = light.time): string =>
-  `<g transform="scale(${size})">` +
-  `<path d="${CANOPY}M-10 -5.200L0 4.500 10 -5.200M-4 -6.800L0 4.500 4 -6.800" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>` +
-  '<circle cy="5" r="3.800" fill="#fff"/>' +
-  `<path d="M-10 -5L0 4.500 10 -5M-4 -6.800L0 4.500 4 -6.800" stroke="${light.ink}" stroke-width="1" fill="none"/>` +
-  `<path d="${CANOPY}" fill="${color}" stroke="${light.ink}" stroke-width="1" stroke-linejoin="round"/>` +
-  `<circle cy="5" r="2.300" fill="${light.ink}"/></g>`;
+const CANOPY = 'M-11 -4.5C-6.5 -10.5 6.5 -10.5 11 -4.5 6 -6.5 -6 -6.5 -11 -4.5z';
+const LINES = 'M-10 -5L0 4.5 10 -5M-4 -6.8L0 4.5 4 -6.8';
+const ART =
+  path('wing-halo', CANOPY + LINES) +
+  circle('wing-pilot halo', 0, 5, 3.8) +
+  path('wing-lines', LINES) +
+  path('wing-canopy', CANOPY) +
+  circle('wing-pilot', 0, 5, 2.3);
+export const wing = (size = 1, data: Data = {}): string => group('wing', placed({ scale: size }, ART), data);

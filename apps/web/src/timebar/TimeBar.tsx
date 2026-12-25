@@ -1,12 +1,10 @@
-/**
- * The bar of time. Top: one day by the hour. Below it: every day, hanging like sheet tabs. Both draw the same hills, so "which day" and
- * "what hour" are one look. Drag the hours, drag the days, or press play.
- */
+/** The time bar: the hours of one day, and below them the days as tabs. Hours and days can be dragged. */
 import { clamp, f } from '@av/sky/math';
+import { drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { sayBar, sayDay } from '../core/bar.ts';
 import { BAR_IDS, type BarId } from '../core/bars.ts';
-import { firstOnBar, holdDays, hoursOn, setDay, stopPlay, toward } from '../core/clockwork.ts';
+import { endScrub, firstOnBar, holdDays, hoursOn, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
 import { act, named } from '../core/run.ts';
 import { frame } from '../core/size.ts';
@@ -19,62 +17,49 @@ import { useBeat, useWidth } from '../parts/hooks.ts';
 import { COUNT, HIGH, NIGHT, placeOf } from './measures.ts';
 import { Rail } from './rail.ts';
 
-/** The bar under the pane and the one on a page of its own each keep their place. */
+/** The bar below the pane, and the one on a page over the map. */
 const rails: Readonly<Record<BarId, Rail>> = { main: new Rail('main'), launch: new Rail('launch') };
 const railOf = ({ arg }: Touch): Rail => rails[named(BAR_IDS, arg)];
 
 slider('bar', {
   sideways: true,
   start(touch) {
-    stopPlay();
-    S.scrub = true;
+    startScrub();
     railOf(touch).pull(touch);
   },
   move: touch => railOf(touch).pull(touch),
   end(touch) {
     railOf(touch).drop();
-    S.scrub = false;
-    toward(S.t);
-    render();
+    endScrub();
   },
   step: hoursOn
 });
 
-/** The open day when a finger came down on the days. */
+/** The open day at touch down. */
 let before = 0;
-function pickDay({ x }: Touch): void {
-  const day = firstOnBar() + Math.floor(clamp(x, 0, 0.999) * DAYS);
-  if (day === dayOf(S.t)) return;
-  setDay(day);
-  render();
-}
 slider('days', {
   start(touch) {
     stopPlay();
     before = dayOf(S.t);
     holdDays(true);
-    pickDay(touch);
+    pickDay(touch.x);
   },
   move(touch) {
-    pickDay(touch);
+    pickDay(touch.x);
     if (Math.abs(touch.dx) > 7) railOf(touch).sayDay();
   },
   end(touch, isTap) {
     holdDays(false);
     railOf(touch).bubble = null;
-    /* the open day, tapped again, zooms out to all of them */
+    /* a tap on the open day shows the week */
     if (isTap && before === dayOf(S.t)) act('week');
     else render();
   }
 });
 
-/** Pages: the days by number, from the first on the bar. */
 const PAGES = Array.from({ length: DAYS }, (_, i) => i);
-/** Signs this near the wing fade, so it never flies through one; the reason of its own hour stands in the head of the pane anyway, px. */
-const CLEAR = 18;
-const SIGN = /<g data-sign="([-\d.]+)">/g;
-const withoutSignsAt = (art: string, x: number): string =>
-  art.replace(SIGN, (tag, at: string) => (Math.abs(Number(at) - x) < CLEAR ? '<g opacity="0">' : tag));
+/** A position without a marker near it. */
+const NOWHERE = -999;
 
 interface RailProps {
   readonly rail: Rail;
@@ -83,17 +68,17 @@ function HoursOfDays({ rail }: RailProps) {
   const { dayW, open, pages } = rail;
   const first = firstOnBar();
   const step = dayW + NIGHT;
-  const drawing = (i: number): string => {
-    const art = i === open ? withoutSignsAt(pages.hours(i), rail.x) : pages.hours(i);
-    return `<svg viewBox="0 0 ${f(dayW)} ${HIGH}" width="${f(dayW)}" height="${HIGH}" aria-hidden="true">${art}</svg>`;
-  };
   return (
     <div class="pages">
       <div style={{ '--x': `${f(-rail.off * step)}px` }}>
         {PAGES.filter(i => Math.abs(i - rail.off) < 1.2).map(i => (
-          <div key={first + i} class="day" style={{ '--x': `${f(i * step)}px` }}>
-            {i > 0 && <i class="night" />}
-            <Svg of={drawing(i)} />
+          <div
+            key={first + i}
+            class="day"
+            style={{ '--x': `${f(i * step)}px`, '--marker': i === open ? f(rail.x) : NOWHERE }}
+          >
+            {i > 0 && <i class="gap" />}
+            <Svg of={drawing('strip', { width: dayW, height: HIGH }, pages.hours(i))} />
           </div>
         ))}
       </div>
@@ -103,14 +88,14 @@ function HoursOfDays({ rail }: RailProps) {
 function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
   const day = firstOnBar() + i;
-  const { short, long, number } = dayLabel(day);
+  const { short, long, number, isWeekend } = dayLabel(day);
   const turn = turned(rail.id, day);
   const change = turn && (turn > 0 ? '. Better than in the forecast before' : '. Worse than in the forecast before');
   return (
     <button
       role="tab"
       aria-selected={i === open}
-      data-weekend={short.startsWith('S') ? '' : undefined}
+      data-weekend={isWeekend ? '' : undefined}
       data-key-act={i === open ? 'week' : `day:${day}`}
       aria-label={`${long} ${number}: ${sayDay(pages.bars(i))}${change || ''}`}
     >
@@ -146,7 +131,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
   return (
     <div class="timebar" ref={ref}>
       <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play the day'}>
-        <Icon id={S.play ? 'pause' : 'play'} size={22} weight={2.2} fill={S.play ? 'none' : 'currentColor'} />
+        <Icon id={S.play ? 'pause' : 'play'} filled={!S.play} />
       </button>
       <div
         class="hours"
@@ -162,7 +147,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
       >
         <HoursOfDays rail={rail} />
         <span class="marker" style={{ '--x': `${f(rail.x - 30)}px` }}>
-          <Svg of={rail.marker()} />
+          <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />
         </span>
       </div>
       <Days rail={rail} />

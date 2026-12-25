@@ -1,20 +1,17 @@
-/** Airspace seen from the side: which pieces of a line run through a zone, and the edges it has over them. */
+/** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
-import { isUnder, roomOver, type Pos } from '@av/pilot';
-import { shapes } from '@av/sky';
+import { binds, isUnder, roomOver, type Pos } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
+import { path, widthOf, words } from '@av/sky/svg';
 import { U } from '../core/world.ts';
 
-/** `D ` before heights of class D airspace. */
-const tagOf = ({ cls }: Pick<Airspace, 'cls'>): string => (cls ? `${cls} ` : '');
-export const zoneInk = ({ kind }: Pick<Airspace, 'kind'>): string => shapes.ZONES[kind].ink;
-/** Class and heights of a zone: `D 0–2,900` where it is met on the ground, `D 2,900` where it is met from below. */
+/** Class and heights of a zone: `D 0–2,900` from the ground up, `D 2,900` for its floor. */
 export const zoneWords = (
-  zone: Airspace,
+  { cls }: Pick<Airspace, 'cls'>,
   [low, high]: ReturnType<typeof roomOver>,
   isOnGround: boolean,
   height = U().height
-): string => tagOf(zone) + (isOnGround ? `0–${height(high)}` : height(low));
+): string => (cls ? `${cls} ` : '') + (isOnGround ? `0–${height(high)}` : height(low));
 
 /** A place on a line: metres from its start, and the ground there, m above the sea. */
 export interface Along {
@@ -23,7 +20,7 @@ export interface Along {
   readonly ground: number;
 }
 export type Piece = readonly Along[];
-/** The pieces of a line inside of a zone, each up to the first place outside again. */
+/** The parts of a line inside of a zone. Each ends with the first place outside again. */
 export function piecesIn(zone: Airspace, line: readonly Along[]): readonly Piece[] {
   const pieces: Along[][] = [];
   let open: Along[] | null = null;
@@ -40,22 +37,22 @@ export function piecesIn(zone: Airspace, line: readonly Along[]): readonly Piece
 }
 export const middleOf = (piece: Piece): Along => piece[piece.length >> 1]!;
 
-interface Paper {
+export interface Paper {
   x(metres: number): number;
   y(z: number): number;
   readonly h: number;
 }
 type Point = readonly [x: number, y: number];
 interface Band {
-  /** Outline of the zone over the piece. */
+  /** Outline of the zone above the piece. */
   readonly d: string;
   readonly left: number;
   readonly wide: number;
-  /** Upper and lower edge over the middle of the piece. */
+  /** Upper and lower edge above the middle of the piece. */
   readonly top: number;
   readonly low: number;
 }
-/** An edge that counts from the ground goes up and down with it, every other one is level. */
+/** An edge given above the ground follows it, every other one is level. */
 export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band {
   const edge = (which: 0 | 1, places: Piece): readonly Point[] =>
     places.map(({ metres, ground }) => [x(metres), clamp(y(roomOver(zone, ground)[which]), 0, h)]);
@@ -73,3 +70,31 @@ export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band
     low: edge(0, middle)[0]![1]
   };
 }
+
+/** Smaller bands are not drawn, and lower ones have no text, px. */
+const LEAST = 3;
+const TEXT_HIGH = 17;
+/** The name of a zone above the middle of a piece, and its width, px. */
+export function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
+  const { ground } = middleOf(piece);
+  const room = roomOver(zone, ground);
+  const text = zoneWords(zone, room, room[0] <= ground).replaceAll(',', '');
+  return { text, wide: widthOf(text, 'xs') + 6 };
+}
+function band(zone: Airspace, piece: Piece, paper: Paper): string {
+  const { d, left, wide, top, low } = bandOver(zone, piece, paper);
+  if (low - top < LEAST || wide < LEAST) return '';
+  const label = labelOver(zone, piece);
+  const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
+  const hasRoom = wide > label.wide && low - top > TEXT_HIGH;
+  return (
+    path('airspace-cut', d, { zone: zone.kind }) +
+    (hasRoom ? words('airspace-name', left + wide / 2, low - 5, label.text, look) : '')
+  );
+}
+/** Airspace that matters along a line, at its real heights. */
+export const airspaceAlong = (line: readonly Along[], zones: readonly Airspace[], paper: Paper): string =>
+  zones
+    .filter(binds)
+    .flatMap(zone => piecesIn(zone, line).map(piece => band(zone, piece, paper)))
+    .join('');

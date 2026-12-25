@@ -1,4 +1,4 @@
-/** A phone: buttons over the map, one pane, the bar of time. */
+/** The layout on a phone: the map with its buttons, one pane, and the time bar. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
 import { paneWidth } from '../core/size.ts';
@@ -34,8 +34,8 @@ const Tools = () => (
       <Fab act="board" icon="star" label="My launches" word="Mine" />
     </div>
     <div>
-      <Fab act="near" icon="near" label="Where I am" on={isHere()} word="Me" />
-      <Fab act="glide" icon="slope" label="Glide: how far from here" word="Glide" />
+      <Fab act="near" icon="near" label="My position" on={isHere()} word="Me" />
+      <Fab act="glide" icon="slope" label="Glide range from here" word="Glide" />
       <Fab act="route" icon="route" label="Draw a route" word="Route" />
       <ReliefTools />
       <ReliefButton />
@@ -43,8 +43,6 @@ const Tools = () => (
     </div>
   </>
 );
-/** Panes whose week is a row for each day under them. */
-const hasRows = (): boolean => S.pane === 'route' || S.pane === 'glide' || S.pane === 'zone';
 function Panel() {
   const { pane, page, week } = S;
   const view = paneView(pane);
@@ -64,7 +62,7 @@ function Panel() {
         <div class="pane-page" key={pane ?? 'none'} data-pane-page={pane ?? 'none'}>
           <Safe>
             {view && <view.Body w={paneWidth()} />}
-            {week && hasRows() && <WeekRows />}
+            {week && view?.weekRows && <WeekRows />}
           </Safe>
         </div>
       </div>
@@ -74,8 +72,7 @@ function Panel() {
 }
 export function Phone() {
   const { pane, page } = S;
-  const { Top = Corners, Low = pane ? null : Tools, tool = false } = paneView(pane) ?? {};
-  const hasKey = !tool && !page && pane !== 'layers' && pane !== 'board';
+  const { Top = Corners, Low = pane ? null : Tools, hidesLegend = false } = paneView(pane) ?? {};
   return (
     <>
       <Signal />
@@ -84,7 +81,7 @@ export function Phone() {
       <div class="low">
         <div class="floats">
           {Low && <Low />}
-          {hasKey && <Key />}
+          {!hidesLegend && !page && <Key />}
           {(!pane || feed().invented) && <Credit />}
         </div>
         <Panel />

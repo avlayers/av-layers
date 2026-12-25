@@ -1,22 +1,22 @@
-/** Place: what does not change with the weather. Which way it faces, how high it is, where you land, how you get there. */
+/** Facts about a launch that do not change with the weather: directions, height, landing, access. */
 import type { ComponentChildren } from 'preact';
 import { valueOf, type Landing } from '@av/feed';
 import { distance, signed, type Spot } from '@av/pilot';
 import { rose } from '@av/sky';
+import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
-import { isDark, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { clockNow, feed, hourAt, landingAt, look, nowT, runAt, U } from '../core/world.ts';
 import { nearest } from '../live/stations.ts';
-import { SOFT, text } from '../paint/text.ts';
 import { directions } from '../places/directions.ts';
 
 /* ---- the compass ---- */
 const SIZE = 112;
 const MIDDLE = SIZE / 2;
-/** Letters stand this far from the middle, px, and this much lower than their place, for the eye. */
+/** Distance of the letters from the centre, and from the middle of a letter to its baseline, px. */
 const LETTERS = 32;
 const DROP = 4.5;
 const CARDINALS = [
@@ -27,29 +27,29 @@ const CARDINALS = [
 ] as const;
 function compass(spot: Spot): string {
   const wind = look(spot, S.t).facts?.wind ?? null;
-  const style = { align: 'middle', size: 13, weight: 720, color: SOFT } as const;
   const letters = CARDINALS.map(({ name, x, y }) =>
-    text(MIDDLE + x * LETTERS, MIDDLE + DROP + y * LETTERS, name, style)
+    words('label', MIDDLE + x * LETTERS, MIDDLE + DROP + y * LETTERS, name, { size: 'sm', anchor: 'middle' })
   );
-  const art = rose(spot.sectors, wind, MIDDLE, MIDDLE, 46, isDark(), spot.guessed);
-  return `<svg viewBox="0 0 ${SIZE} ${SIZE}" width="${SIZE}" height="${SIZE}">${art}${letters.join('')}</svg>`;
+  const { sectors, guessed } = spot;
+  const art = rose(MIDDLE, MIDDLE, 46, { sectors, guessed, wind }) + letters.join('');
+  return drawing('', { width: SIZE, height: SIZE }, art);
 }
 
 /* ---- parts ---- */
 interface FactProps {
   readonly icon: IconName;
   readonly name: string;
-  /** null: nobody knows it here. */
+  /** Null: not known. */
   readonly value: string | null;
   readonly more?: string;
 }
 const Fact = ({ icon, name, value, more }: FactProps) => (
   <>
     <dt aria-label={name}>
-      <Icon id={icon} size={22} weight={2} />
+      <Icon id={icon} />
     </dt>
     <dd data-hold={name}>
-      {value ?? <Icon id="off" size={18} weight={2} />}
+      {value ?? <Icon id="off" size="sm" />}
       {more && <small>{more}</small>}
     </dd>
   </>
@@ -57,17 +57,17 @@ const Fact = ({ icon, name, value, more }: FactProps) => (
 interface TileProps {
   readonly icon: IconName;
   readonly name: string;
-  /** null: nobody knows it here. */
+  /** Null: not known. */
   readonly label: string | null;
   readonly act?: string;
   readonly href?: string;
 }
-/** A square that does one thing. Without `act` or `href` it only tells. */
+/** A tile with one action, or only a fact without `act` and `href`. */
 function Tile({ icon, label, name, act, href }: TileProps) {
   const inside: ComponentChildren = (
     <>
-      <Icon id={icon} size={25} weight={2} />
-      {label === null ? <Icon id="off" size={18} weight={2} /> : <span>{label}</span>}
+      <Icon id={icon} size="lg" />
+      {label === null ? <Icon id="off" size="sm" /> : <span>{label}</span>}
     </>
   );
   if (href)
@@ -94,7 +94,7 @@ interface Way {
   readonly landing: Landing;
   readonly metres: number;
   readonly drop: number;
-  /** Glide that reaches it in still air. */
+  /** Glide ratio to reach it in still air. */
   readonly ratio: string;
 }
 function wayDown(spot: Spot, landing: Landing | null): Way | null {
@@ -117,7 +117,7 @@ function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: Way
     </>
   );
 }
-/** The ground of the model beside the real one: a launch deep inside it, or high above it, has another wind. */
+/** The ground of the model at launch. If it is far from the real one, the forecast wind is less reliable. */
 function GroundFact({ spot }: { readonly spot: Spot }) {
   const { altitude, height } = U();
   const ground = hourAt(spot, S.t)?.ground ?? null;
@@ -125,7 +125,7 @@ function GroundFact({ spot }: { readonly spot: Spot }) {
   return (
     <Fact
       icon="pyramid"
-      name={`Ground at launch inside ${model}. Beside it: the difference to the real launch`}
+      name={`Ground at launch in ${model}, and its difference to the real launch`}
       value={ground === null ? null : altitude(ground)}
       more={ground === null ? '' : signed(ground - spot.alt, height)}
     />
@@ -141,7 +141,7 @@ function SunFact({ spot }: { readonly spot: Spot }) {
 function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
   const more = run ? `${run.gridKm} km, ${U().clock(clockNow().t(run.cycle))}` : '';
-  return <Fact icon="models" name="Where every number here comes from" value={run?.name ?? null} more={more} />;
+  return <Fact icon="models" name="Forecast model" value={run?.name ?? null} more={more} />;
 }
 
 function LiftTile({ spot }: { readonly spot: Spot }) {
@@ -149,7 +149,7 @@ function LiftTile({ spot }: { readonly spot: Spot }) {
   if (answer.state === 'blank') return <Tile icon="gondola" label={null} name="Lift station" />;
   const metres = valueOf(answer);
   if (metres === null) return null;
-  return <Tile icon="gondola" label={U().distance(metres)} name="Lift station this far from launch" />;
+  return <Tile icon="gondola" label={U().distance(metres)} name="Distance to the lift station" />;
 }
 function StationTile({ spot }: { readonly spot: Spot }) {
   const near = valueOf(nearest(spot, 1))?.[0];
@@ -157,7 +157,8 @@ function StationTile({ spot }: { readonly spot: Spot }) {
   const { station, metres } = near;
   return <Tile icon="live" label={U().distance(metres)} name={`Measured wind, ${station.name}`} act="page:live" />;
 }
-const PLACES = 5;
+/** Decimals of copied coordinates. */
+const DECIMALS = 5;
 export function PlacePage({ spot }: { readonly spot: Spot }) {
   const answer = landingAt(spot);
   const way = wayDown(spot, valueOf(answer));
@@ -183,12 +184,12 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <Tile icon="slope" label={way ? `${way.ratio}:1` : 'Glide'} name="Glide from here" act="glide" />
         <LiftTile spot={spot} />
         <StationTile spot={spot} />
-        {page && <Tile icon="globe" label="Guide" name="ParaglidingEarth: rules, access, who to ask" href={page} />}
+        {page && <Tile icon="globe" label="Guide" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"
           label="GPS"
           name={`Copy ${lat.toFixed(4)}, ${lon.toFixed(4)}`}
-          act={`copy:${lat.toFixed(PLACES)}, ${lon.toFixed(PLACES)}`}
+          act={`copy:${lat.toFixed(DECIMALS)}, ${lon.toFixed(DECIMALS)}`}
         />
       </div>
     </>

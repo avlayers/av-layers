@@ -1,4 +1,4 @@
-/** Paints the view from the side: sky, land, sheets of cloud, single clouds, and everything of flat colour the host adds. */
+/** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
 import { clamp, mix, soft } from '@av/sky/math';
 import { DEG, type Pose } from './camera.ts';
 import type { Corners } from './flat.ts';
@@ -8,7 +8,7 @@ import type { Moment, Puff, ReliefScene } from './scene.ts';
 import { SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
 
-/** One picture. */
+/** One frame. */
 interface Picture {
   readonly scene: ReliefScene;
   readonly world: World;
@@ -16,15 +16,15 @@ interface Picture {
   readonly w: number;
   readonly h: number;
 }
-/** What every program needs to know of it. */
+/** Uniforms of every program. */
 interface Shared {
   readonly camera: Mat4;
   readonly eye: Vec3;
   readonly air: Vec3;
-  /** Kilometres after which the air has swallowed everything. */
+  /** Beyond this only haze is visible, km. */
   readonly far: number;
 }
-/** A square of ground: its corners, its picture, its light and the heights that lie over it. */
+/** A square of ground: vertices, picture, light, and the heights above it. */
 interface Land {
   readonly corners: WebGLBuffer;
   order: { readonly buffer: WebGLBuffer; readonly count: number } | null;
@@ -33,13 +33,13 @@ interface Land {
   readonly heights: WebGLTexture;
 }
 
-/** The eye above the sea, m. */
+/** Height of the camera above the sea, m. */
 const heightOf = ([, y]: Vec3): number => (y / TALL) * 1000;
-/** Base and middle of a layer, seen from outside. */
+/** Base and middle of a layer, as seen from outside. */
 const SHEET_KM = 60;
-/** Clouds higher than this are thin, m. */
+/** Higher clouds are thin, m. */
 const HIGH_M = 3400;
-/** Where each kind of cloud lies in their picture: left, foot, right, top. */
+/** Position of each kind of cloud in the texture: left, foot, right, top. */
 const SPRITES: readonly (readonly [number, number, number, number])[] = [
   [0, 0.5, 0.195, 0],
   [0.195, 0.5, 0.39, 0],
@@ -48,7 +48,7 @@ const SPRITES: readonly (readonly [number, number, number, number])[] = [
   [0, 1, 0.234, 0.5]
 ];
 const TOWER = 4;
-/** Two triangles over a cloud: how far to the side and up each corner is. */
+/** Two triangles for a cloud: offsets of their corners to the side and up. */
 const QUAD = [
   [-1, 0],
   [1, 0],
@@ -57,11 +57,11 @@ const QUAD = [
   [1, 0],
   [1, 1]
 ] as const;
-/** Numbers for each corner of flat colour, and of a cloud. */
+/** Numbers per vertex of a flat shape, and of a cloud. */
 const FLAT_SIZE = 7;
 const PUFF_SIZE = 6;
 
-/** How far one sees: all the way from launch, but not out of a cloud. */
+/** Sight: unlimited from launch, except in cloud. */
 function sightOf(moment: Moment, { eye, standing, zoom }: Pose): number {
   const { deck } = moment;
   if (!standing) return 34 + zoom * 0.7;
@@ -75,15 +75,15 @@ export class Painter {
   private readonly programs: Readonly<Record<keyof typeof SHADERS, Program>>;
   private readonly fine: Land;
   private readonly wide: Land;
-  /** Corners that are new in every picture, and the whole screen. */
+  /** Vertices that change in every frame, and the full screen. */
   private readonly any: WebGLBuffer;
   private readonly screen: WebGLBuffer;
   private readonly shape: WebGLTexture;
   private readonly clouds: WebGLTexture;
-  /** What is on the chip already, by what it was made from. */
+  /** What the buffers and textures were made from. */
   private readonly made = new Map<string, readonly unknown[]>();
 
-  /** null where the phone has no WebGL. */
+  /** Null without WebGL. */
   static start(canvas: HTMLCanvasElement): Painter | null {
     const chip = startChip(canvas);
     return chip && new Painter(chip);
@@ -110,10 +110,10 @@ export class Painter {
     this.screen = chip.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
     this.shape = chip.texture();
     this.clouds = chip.texture();
-    /* no lines on the slopes out there */
+    /* no lines on distant slopes */
     chip.cells(this.wide.heights, 1, 1, new Uint8Array([255, 255, 255]), true);
   }
-  /** The picture all clouds are cut from. */
+  /** The texture of all clouds. */
   setClouds(picture: TexImageSource): void {
     const { gl } = this.chip;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -121,7 +121,7 @@ export class Painter {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
 
-  /** Paints everything but what the host adds, and answers how a point gets on the screen. */
+  /** Draws everything except the shapes of the host. Returns the projection. */
   paint(picture: Picture): Shared {
     const { scene, world, pose, w, h } = picture;
     this.prepare(scene, world);
@@ -149,7 +149,7 @@ export class Painter {
     this.puffs(picture, shared, mood);
     return shared;
   }
-  /** Triangles of flat colour, hidden behind the land or `over` it. */
+  /** Flat shapes, hidden by the land or `over` it. */
   flat(corners: Corners, shared: Shared, over: boolean): void {
     if (!corners.length) return;
     const { gl } = this.chip;
@@ -169,7 +169,7 @@ export class Painter {
     this.made.set(name, from);
     make();
   }
-  /** Builds only what changed: the shape of the land, its picture, its light. */
+  /** Uploads what changed: the shape of the land, its picture, its light. */
   private prepare(scene: ReliefScene, world: World): void {
     const { chip, fine, wide } = this;
     this.once('land', [world], () => {
@@ -240,7 +240,7 @@ export class Painter {
     }
     ground.free();
   }
-  /** Fog and closed cloud lie across the valleys; what stands out of them stands out of the picture. */
+  /** Fog and closed layers across the valleys. */
   private sheets({ scene, world, pose }: Picture, shared: Shared, { lit }: Mood): void {
     const { gl } = this.chip;
     const { sheet } = this.programs;
@@ -280,7 +280,7 @@ export class Painter {
     }
     if (storm !== null) lay(storm, [lit * 0.5, lit * 0.55, lit * 0.63], pose.standing ? 0.9 : 0.42, 0.55);
   }
-  /** Single clouds, far ones first. They float at their real base. */
+  /** Single clouds at their base, distant ones first. */
   private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Mood): void {
     const { puffs, moment } = scene;
     if (!puffs.length) return;
@@ -288,7 +288,7 @@ export class Painter {
     const { gl } = this.chip;
     const { cloud } = this.programs;
     const near = standing ? 0.8 : 1.6;
-    /* a tower that stands between the eye and the subject would hide it */
+    /* no tower between the camera and the subject */
     const nearTower = standing ? 3 : zoom * 1.12;
     const lowest = Math.min(...puffs.map(({ z }) => z));
     const isAbove = moment.storm === null && !standing && eye[1] > (lowest / 1000) * TALL + 1.2;
@@ -309,7 +309,7 @@ export class Painter {
     cloud.free();
   }
 }
-/** A cloud that faces the eye, standing on its base. */
+/** A cloud that faces the camera and stands on its base. */
 function cornersOf({ kind, wide }: Puff, [x, y, z]: Vec3, right: Vec3, alpha: number): number[] {
   const [left, foot, end, top] = SPRITES[kind]!;
   const half = wide * 0.62;

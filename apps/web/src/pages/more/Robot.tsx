@@ -1,16 +1,16 @@
-/** The way for an AI assistant to the same forecast. */
+/** The address of the MCP server for AI assistants. */
 import { Button, Icon } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
 
 const ADDRESS = 'mcp.windmark.app/mcp';
-const WHAT = 'Ask an AI assistant about a launch. It reads the same forecast you do and gives the same call.';
+const TEXT = 'AI assistants can read the forecast of a launch from this MCP server.';
 export const Robot = () => (
   <>
     <PageHead title="" />
     <div class="words" data-scroll>
-      <p>{WHAT}</p>
+      <p>{TEXT}</p>
       <Button act={`copy:https://${ADDRESS}`} label="Copy the address" wide>
-        <Icon id="copy" size={21} weight={2.1} />
+        <Icon id="copy" />
         {ADDRESS}
       </Button>
     </div>

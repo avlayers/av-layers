@@ -1,4 +1,4 @@
-/** A place that is only known by its position, until the ground there has loaded. */
+/** The pane for a position whose ground is still loading. */
 import { xy } from '@av/pilot';
 import { S } from '../core/state.ts';
 import { feed } from '../core/world.ts';

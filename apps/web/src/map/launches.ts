@@ -1,4 +1,4 @@
-/** Launches on the screen, each with its call for the hour, the most useful first. */
+/** Launches in view with their calls for the hour, most important first. */
 import { valueOf } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
@@ -7,12 +7,12 @@ import { heightOf } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { feed, judge, launchHour, lookNow, type Look } from '../core/world.ts';
 
-/** Zoomed out farther than this the map shows no launches, pixels per unit. */
+/** The map shows launches from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
 export const launchesIn = (box: Box): readonly Spot[] =>
   S.map.k < LAUNCHES_FROM ? [] : (valueOf(feed().launches(box)) ?? []);
 const MOST = 260;
-/** Launches a little outside the screen count too, so their marks do not pop in at the edge, px. */
+/** Also launches this far outside the screen, so marks slide in at the edge, px. */
 const RIM = 10;
 
 export interface Shown {
@@ -23,14 +23,14 @@ export interface Shown {
 }
 let inView: readonly Shown[] = [];
 export const launchesInView = (): readonly { readonly spot: Spot; readonly look: Look }[] => inView;
-/** Places of the last hour that was all there. While the next one loads the marks keep their size and their names. */
+/** Order of the last complete hour. Marks keep it while the next hour loads. */
 let places: ReadonlyMap<string, number> = new Map();
 
 const first = (is: boolean): number => (is ? 0 : 1);
-/** The call of a launch for its mark: from the hour the maps hold, or from the whole forecast once it is open. */
+/** From the hour of the map, or from the full forecast if the launch is open. */
 const lookAt = (spot: Spot): Look => (S.site?.id === spot.id ? lookNow(spot) : judge(spot, launchHour(spot, S.t)));
 
-/** Looks again what is in view, best first: the open one, the pilot's own, then by the call. */
+/** The open launch first, then saved ones, then by the call. */
 export function updateLaunches(stage: Stage): readonly Shown[] {
   const [right, floor] = edges(stage.size);
   const open = S.site;

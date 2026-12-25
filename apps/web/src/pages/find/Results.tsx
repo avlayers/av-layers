@@ -1,4 +1,4 @@
-/** Search results. Launches nearby show their call for the hour on screen. */
+/** Search results. Nearby launches show their verdict for the current hour. */
 import { valueOf, type Found } from '@av/feed';
 import { distance, REASONS, WAITING, warns, xy, type Spot } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
@@ -14,24 +14,23 @@ const ICONS: Readonly<Record<Found['kind'], IconName>> = {
   summit: 'pyramid',
   spot: 'pin'
 };
-/** The launch of a result, or null until the map around it has loaded. */
+/** The launch of a result; null while the map around it is loading. */
 const launchOf = ({ place: { lat, lon } }: Found): Spot | null => valueOf(launchAt(xy(lat, lon)));
-/** Metres from the pilot, or from the middle of the map. */
+/** Distance from the pilot, or from the centre of the map, m. */
 const awayOf = ({ place }: Found): number => distance(S.me?.at ?? [S.map.x, S.map.y], xy(place.lat, place.lon));
-/** Launches up to this far away show their call. Each region farther out would load map data of its own, m. */
+/** Launches show their verdict up to this distance, m. Farther ones would each load another region of map data. */
 const NEARBY_M = 100_000;
 
-/** How strong the climbs are, or why it is not on. */
 function Why({ look: { call, facts } }: { readonly look: Look }) {
   const { verdict, reason } = call;
-  if (verdict === 'ok' && facts?.climb) return <Chevrons climb={facts.climb} size={20} />;
-  return warns(verdict) && reason ? <Icon id={REASONS[reason].icon} size={20} weight={2.2} /> : null;
+  if (verdict === 'ok' && facts?.climb) return <Chevrons climb={facts.climb} />;
+  return warns(verdict) && reason ? <Icon id={REASONS[reason].icon} /> : null;
 }
 function LaunchLine({ item, look }: { readonly item: Found; readonly look: Look | null }) {
   const call = look?.call ?? WAITING;
   return (
     <button class="line" data-act={goTo('launch', item.place, item.name)}>
-      <Mark kind={kindOf(call)} size={26} soft={call.soft} />
+      <Mark kind={kindOf(call)} soft={call.soft} />
       <b>{item.name}</b>
       <span>
         {look && <Why look={look} />}
@@ -42,7 +41,7 @@ function LaunchLine({ item, look }: { readonly item: Found; readonly look: Look 
 }
 const PlaceLine = ({ item }: { readonly item: Found }) => (
   <button class="line" data-act={goTo(item.kind, item.place, item.name)}>
-    <Icon id={ICONS[item.kind]} size={24} weight={2} />
+    <Icon id={ICONS[item.kind]} size="lg" />
     <b>{item.name}</b>
     <span>{U().distance(awayOf(item))}</span>
   </button>

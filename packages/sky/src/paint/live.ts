@@ -1,15 +1,15 @@
 /**
- * One measured wind, drawn. A streamer seen from above says three things without a rainbow: which way (it points downwind), how strong
- * (its length, a gap for each 10 km/h, a thread out to the gusts) and how old (solid when fresh, hollow when ageing, a dotted ring when stale).
+ * A measured wind as a streamer: it points downwind, is longer the stronger the wind, has a gap for every 10 km/h and a thread out to the
+ * gusts. `data-fresh` tells how old it is.
  */
-import { INK } from '../ink.ts';
 import { clamp, f, KMH } from '../math.ts';
+import { circle, group, path, placed } from '../svg.ts';
 
 export interface Measured {
-  /** m/s. null means not reported, never 0. */
+  /** m/s. Null is not reported. */
   readonly speed: number | null;
   readonly gust: number | null;
-  /** Degrees it blows from; null when calm or the vane is out. */
+  /** Degrees. Null when calm or without a vane. */
   readonly from: number | null;
 }
 export type Fresh = 'live' | 'aging' | 'stale';
@@ -18,15 +18,13 @@ interface LiveLook {
   /** Stronger than the pilot allows. */
   readonly over?: boolean;
   readonly size?: number;
-  readonly ink?: string;
-  readonly paper?: string;
 }
-/** km/h beyond which the streamer grows no longer. */
+/** The streamer has its full length at this speed, km/h. */
 const LONGEST = 65;
-/** How far down the streamer a speed is, from the pole. */
+const CALM_KMH = 2;
+/** Distance of a speed from the station, px. */
 const along = (kmh: number): number => 8 + clamp(kmh, 0, LONGEST) * 0.56;
 
-/** Gaps across the streamer, one for every 10 km/h. */
 function gapsOf(kmh: number): string {
   let d = '';
   for (let v = 10; v < Math.min(kmh, LONGEST) - 2; v += 10) {
@@ -35,39 +33,32 @@ function gapsOf(kmh: number): string {
   }
   return d;
 }
-/** The mark, centred on the station. Works from 28 px on a map to a large one on a card. */
+function blowing(kmh: number, gust: number | null): string {
+  const long = along(kmh);
+  const tip = gust === null ? 0 : along(gust * KMH);
+  const body = `M0 -4.4L${f(long)} -1.9A1.9 1.9 0 0 1 ${f(long)} 1.9L0 4.4A4.4 4.4 0 1 1 0 -4.4Z`;
+  const thread = tip > long + 4 ? `M${f(long + 2)} 0H${f(tip)}` : '';
+  const gaps = gapsOf(kmh);
+  return (
+    path('streamer halo', body + thread) +
+    (thread && path('gusts', thread) + circle('gust-end', tip, 0, 1.5)) +
+    path('streamer', body) +
+    (gaps && path('streamer-gaps', gaps))
+  );
+}
+/** The mark, centred on the station. */
 export function streamer(
   x: number,
   y: number,
   { speed, gust, from }: Measured,
   fresh: Fresh,
-  { over = false, size = 1, ink: own = INK.ink, paper = INK.paper }: LiveLook = {}
+  { over = false, size = 1 }: LiveLook = {}
 ): string {
-  const ink = over ? INK.no : own;
-  const place = (art: string, turn = '') =>
-    `<g transform="translate(${f(x)} ${f(y)})${turn} scale(${f(size)})">${art}</g>`;
-  if (fresh === 'stale' || speed === null)
-    return place(
-      `<circle r="3.200" fill="${paper}" stroke="${ink}" stroke-width="1.500" stroke-opacity=".55" stroke-dasharray="1.600 1.800"/>`
-    );
-  const solid = fresh === 'live';
-  const eye = `<circle r="1.700" fill="${solid ? paper : ink}"/>`;
+  const place = (art: string, turn = 0) =>
+    group('measured', placed({ x, y, scale: size, turn }, art), { fresh, verdict: over ? 'no' : null });
+  if (fresh === 'stale' || speed === null) return place(circle('no-reading', 0, 0, 3.2));
+  const station = circle('station', 0, 0, 1.7);
   const kmh = speed * KMH;
-  if (kmh < 2 || from === null)
-    return place(`<circle r="6.500" fill="${paper}" stroke="${ink}" stroke-width="${solid ? 2.4 : 1.5}"/>${eye}`);
-  const long = along(kmh);
-  const tip = gust === null ? 0 : along(gust * KMH);
-  /* round at the station, thin downwind, a thread out to the gusts */
-  const body = `M0 -4.400L${f(long)} -1.900A1.900 1.900 0 0 1 ${f(long)} 1.900L0 4.400A4.400 4.400 0 1 1 0 -4.400Z`;
-  const thread = tip > long + 4 ? `M${f(long + 2)} 0H${f(tip)}` : '';
-  const gaps = gapsOf(kmh);
-  const parts = [
-    `<path d="${body}${thread}" fill="none" stroke="${paper}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".92"/>`,
-    thread &&
-      `<path d="${thread}" stroke="${ink}" stroke-width="1.500" stroke-linecap="round" stroke-dasharray=".5 3.200"/><circle cx="${f(tip)}" r="1.500" fill="${ink}"/>`,
-    `<path d="${body}" fill="${solid ? ink : paper}" stroke="${ink}" stroke-width="1.400" stroke-linejoin="round"/>`,
-    gaps && `<path d="${gaps}" stroke="${solid ? paper : ink}" stroke-width="1.600"/>`,
-    eye
-  ];
-  return place(parts.join(''), ` rotate(${Math.round(from + 90)})`);
+  if (kmh < CALM_KMH || from === null) return place(circle('streamer calm', 0, 0, 6.5) + station);
+  return place(blowing(kmh, gust) + station, from + 90);
 }

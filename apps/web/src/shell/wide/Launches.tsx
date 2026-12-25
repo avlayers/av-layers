@@ -1,4 +1,4 @@
-/** The left of a big screen: every launch of the pilot, day by day. */
+/** The left column of the wide layout: launches with their week. */
 import type { Spot } from '@av/pilot';
 import { Icon } from '@av/ui';
 import { barsFor } from '../../board/rows.ts';
@@ -19,9 +19,9 @@ import { YouButton } from '../YouButton.tsx';
 const WEEK_W = BIG.list - 8;
 /** Least height of a row, px. */
 const ROW_H = 58;
-/** With fewer launches of the pilot's own than this, those on the map fill the list up to `most`. */
+/** With fewer saved launches than `below`, launches on the map fill the list up to `most`. */
 const FILL = { below: 6, most: 12 };
-/** Launches on the map since it last came to rest: each in the list asks for its whole week. */
+/** The launches on the map when it last rested. Each one in the list loads a week. */
 let onMap: readonly Spot[] = [];
 function shownLaunches(): readonly Spot[] {
   const all = new Map([...S.saved, ...(S.site ? [S.site] : [])].map(spot => [spot.id, spot]));
@@ -47,7 +47,7 @@ function MapWeek({ day }: { readonly day: number }) {
   return (
     <div class="board-week">
       <b class="wide-map">
-        <Icon id="globe" size={20} weight={2.1} />
+        <Icon id="globe" />
         This map
       </b>
       <SevenDays
@@ -72,7 +72,7 @@ export function Launches() {
       <div class="wide-top">
         <YouButton />
         <button class="wide-find" data-act="show:find" aria-label="Find">
-          <Icon id="search" size={22} weight={2.2} />
+          <Icon id="search" />
         </button>
       </div>
       <Days day={day} />

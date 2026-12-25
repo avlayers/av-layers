@@ -1,30 +1,83 @@
-import { dark, layers, light, motion, sizes } from './tokens.ts';
+import { chart, layers, motion, sizes, typeScale, weights } from './sizes.ts';
+import { dark, light } from './theme.ts';
 
-const block = (selector: string, values: Readonly<Record<string, string | number>>): string =>
+type Values = Readonly<Record<string, string | number>>;
+const ROOT_PX = 16;
+const LIFT_STEPS = [1, 2, 3, 4, 5] as const;
+
+const block = (selector: string, values: Values, prefix = '--wm-'): string =>
   `${selector} {\n${Object.entries(values)
-    .map(([name, value]) => `  --wm-${name}: ${value};`)
+    .map(([name, value]) => `  ${prefix}${name}: ${value};`)
     .join('\n')}\n}`;
+/** `{ sm: 13 }` as `{ 'text-sm': '0.8125rem' }`. */
+const group = <T extends string | number>(
+  prefix: string,
+  values: Readonly<Record<string, T>>,
+  write: (value: T) => string | number = value => value
+): Values => Object.fromEntries(Object.entries(values).map(([name, value]) => [`${prefix}-${name}`, write(value)]));
+const px = (value: number): string => `${value}px`;
+/** Colours that differ between the looks. */
+const changing = (look: Readonly<Record<string, string>>): Values =>
+  Object.fromEntries(
+    Object.entries(look).filter(([name]) => dark[name as keyof typeof dark] !== light[name as keyof typeof light])
+  );
+const wm = (name: string): string => `var(--wm-${name})`;
+/** Everything that carries `data-verdict` takes its colours from here. */
+const verdict = (name: 'ok' | 'care' | 'no'): string =>
+  block(
+    `[data-verdict='${name}']`,
+    {
+      verdict: wm(name),
+      'on-verdict': wm(name === 'care' ? 'outline' : 'on-strong'),
+      'verdict-edge': wm(`${name}-edge`),
+      'verdict-line': wm(name === 'care' ? 'care-edge' : name),
+      'verdict-text': wm(`${name}-text`),
+      'verdict-tint': wm(`${name}-tint`)
+    },
+    '--'
+  );
+const unknown = block(
+  "[data-verdict='unknown']",
+  {
+    verdict: wm('tile'),
+    'on-verdict': wm('ink'),
+    'verdict-edge': wm('ink-soft'),
+    'verdict-line': wm('ink-soft'),
+    'verdict-text': wm('ink-soft'),
+    'verdict-tint': wm('tile')
+  },
+  '--'
+);
+/** And everything that carries `data-lift`, the step of a climb rate. */
+const lift = LIFT_STEPS.map(step =>
+  block(`[data-lift='${step}']`, { lift: wm(`lift-${step}`), 'lift-text': wm(`lift-text-${step}`) }, '--')
+);
 
-/** The stylesheet of all tokens. The light look sits on `:root`; `data-look` changes the colours of what is inside it, either way. */
-export function tokensCss(): string {
-  const changing = (look: Readonly<Record<string, string>>) =>
-    Object.fromEntries(
-      Object.entries(look).filter(([name]) => dark[name as keyof typeof dark] !== light[name as keyof typeof light])
-    );
-  const timing = {
-    'motion-quick': `${motion.quick}ms`,
-    'motion-move': `${motion.move}ms`,
-    'motion-slow': `${motion.slow}ms`,
-    'motion-ease': motion.ease
-  };
-  const order = Object.fromEntries(layers.map((name, i) => [`z-${name}`, i]));
-  return [
-    '/* Written by `pnpm tokens` from packages/tokens/src/tokens.ts. Change values there. */',
+/**
+ * The stylesheet of all tokens. `:root` has the light look; `data-look` switches the colours of the element it is on and of everything
+ * inside.
+ */
+export const tokensCss = (): string =>
+  [
+    '/* Written by `pnpm tokens` from packages/tokens/src. Change values there. */',
     '@layer tokens {',
-    block(':root', { ...light, ...sizes, ...timing, ...order }),
+    block(':root', {
+      ...light,
+      ...sizes,
+      ...group('text', typeScale, size => `${size / ROOT_PX}rem`),
+      ...group('drawn', typeScale, px),
+      ...group('weight', weights),
+      'chart-gutter': px(chart.gutter),
+      ...group('motion', motion),
+      ...Object.fromEntries(layers.map((name, i) => [`z-${name}`, i + 2]))
+    }),
     block("[data-look='light']", changing(light)),
     block("[data-look='dark']", changing(dark)),
+    verdict('ok'),
+    verdict('care'),
+    verdict('no'),
+    unknown,
+    ...lift,
     '}',
     ''
   ].join('\n');
-}

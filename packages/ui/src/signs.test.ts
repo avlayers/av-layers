@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { icons, type IconName } from '@av/tokens/icons';
-import { blankAt, escapeText, iconAt, iconSvg, markSvg, plainText, type MarkKind } from './signs.ts';
+import { blankAt, iconAt, iconSvg, markAt, markSvg, type MarkKind } from './signs.ts';
 
-const closed = (svg: string): boolean => {
+const isClosed = (svg: string): boolean => {
   const open: string[] = [];
   for (const [, end, name, self] of svg.matchAll(/<(\/?)([a-zA-Z]+)[^>]*?(\/?)>/g)) {
     if (self) continue;
@@ -11,23 +11,22 @@ const closed = (svg: string): boolean => {
   }
   return !open.length;
 };
-it('draws every sign whole', () => {
+it('draws every icon as valid markup', () => {
   for (const id of Object.keys(icons) as IconName[]) {
-    expect(closed(iconSvg(id)), id).toBe(true);
-    expect(closed(iconAt(id, 1, 2)), id).toBe(true);
+    expect(isClosed(iconSvg(id)), id).toBe(true);
+    expect(isClosed(iconAt(id, 1, 2)), id).toBe(true);
   }
+  expect(isClosed(blankAt('x', { x: 0, y: 0, width: 100, height: 30 }, 'flag'))).toBe(true);
 });
-it('gives every call its own shape', () => {
-  const marks = (['ok', 'care', 'no', 'unknown', 'none'] as MarkKind[]).flatMap(kind => [
+it('gives every verdict its own shape, checked or not', () => {
+  const marks = (['ok', 'care', 'no'] as MarkKind[]).flatMap(kind => [
     markSvg(kind),
-    markSvg(kind, 28, true)
+    markSvg(kind, 'md', { soft: true })
   ]);
-  expect(marks.every(closed)).toBe(true);
-  expect(new Set(marks.slice(0, 6)).size).toBe(6);
+  expect(marks.every(isClosed)).toBe(true);
+  expect(new Set(marks).size).toBe(6);
 });
-it('keeps names out of the markup, and gives them back', () => {
-  const name = '<b>"A&B" &gt; C</b>';
-  expect(escapeText(name)).toBe('&lt;b&gt;&quot;A&amp;B&quot; &amp;gt; C&lt;/b&gt;');
-  expect(plainText(escapeText(name))).toBe(name);
-  expect(closed(blankAt('x', 0, 0, 100, 30, 'flag'))).toBe(true);
+it('centres icons and marks on their point', () => {
+  expect(iconAt('flag', 50, 40, 'sm')).toContain('x="41" y="31"');
+  expect(markAt('ok', 50, 40, 'md')).toContain('x="38" y="28"');
 });

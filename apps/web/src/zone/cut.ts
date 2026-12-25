@@ -1,4 +1,4 @@
-/** A cut through the airspace over a place: the ground along a line, and where the line runs through each zone. */
+/** A cut through the airspace over a place: the ground along a line, and the parts of the line in each zone. */
 import { LOADING, ready, whole, type Airspace, type Reading } from '@av/feed';
 import { boxAround, isUnder, roomOver, step, type Box, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
@@ -6,27 +6,27 @@ import { S } from '../core/state.ts';
 import { feed, feedVersion } from '../core/world.ts';
 import { middleOf, piecesIn, type Along, type Piece } from '../paint/zones.ts';
 
-/** Half the length of the cut, m, how many pieces it is made of, and how fine the ground is, m. */
+/** Half the length of the cut, m, the number of its pieces, and the resolution of the ground, m. */
 export const HALF = 13_000;
 const PIECES = 104;
 const GRID = 150;
-/** A little more than the cut is loaded, shares of it. */
+/** The loaded area as a multiple of the cut. */
 const AROUND = 1.05;
 
-/** A zone the line runs through, and the pieces of the line inside. */
+/** A zone and the parts of the line in it. */
 export interface Crossed {
   readonly zone: Airspace;
   readonly pieces: readonly Piece[];
 }
 export interface Cut {
-  /** The ground along the line, metres from its middle. */
+  /** `metres` counts from the middle of the line. */
   readonly points: readonly Along[];
   readonly middle: Along;
-  /** The lowest first. */
+  /** Lowest first. */
   readonly zones: readonly Crossed[];
 }
 const boxOf = (at: Pos): Box => boxAround(at, HALF * AROUND);
-/** Past the edge of the known ground its last height goes on. */
+/** Where the ground is not known, its last height continues. */
 type Unknown = Omit<Along, 'ground'> & { readonly ground: number | null };
 function groundAlong(line: readonly Unknown[]): readonly Along[] {
   let last = line.find(({ ground }) => ground !== null)?.ground ?? 0;
@@ -36,7 +36,6 @@ function groundAlong(line: readonly Unknown[]): readonly Along[] {
   });
 }
 let held: { readonly key: string; readonly cut: Cut } | null = null;
-/** The cut on the screen, once the ground and the airspace under it are known. */
 export function cutNow(): Reading<Cut> {
   const { zone } = S;
   if (!zone) return LOADING;
@@ -62,7 +61,7 @@ export function cutNow(): Reading<Cut> {
   held = { key, cut };
   return ready(cut);
 }
-/** The zone the page is about: the one that was picked, else the lowest over the place. */
+/** The selected zone, or else the lowest one over the place. */
 export function zoneIn({ zones }: Cut): Crossed | null {
   const { at, id } = S.zone!;
   return zones.find(({ zone }) => zone.id === id) ?? zones.find(({ zone }) => isUnder(zone, at)) ?? zones[0] ?? null;

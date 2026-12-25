@@ -1,31 +1,30 @@
-/** The morning briefing: one launch, with words, readable from the back of the room. */
+/** The briefing: one launch in words and large type, for a wall or a projector. */
 import { sayWhy, VERDICTS, type Spot } from '@av/pilot';
+import type { IconSize } from '@av/tokens';
 import { Icon, Mark, Svg } from '@av/ui';
-import { sayDay } from '../core/bar.ts';
+import { capital, sayDay } from '../core/bar.ts';
 import { launchBars } from '../core/bars.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { awaited, dayLabel, look, U, type Look } from '../core/world.ts';
 import { picture } from '../paint/picture.ts';
-import { capital } from '../paint/text.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { limitsName } from '../share/limits.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 
-const Back = ({ size }: { readonly size: number }) => (
+const Back = ({ size = 'lg' }: { readonly size?: IconSize }) => (
   <button class="icon-button" data-act="shut" aria-label="Back">
-    <Icon id="back" size={size} weight={2.6} />
+    <Icon id="back" size={size} bold />
   </button>
 );
 function BriefHead({ spot, look: { call } }: { readonly spot: Spot; readonly look: Look }) {
   const { verdict, soft } = call;
-  const isPale = soft && verdict !== 'no';
   const { long, number } = dayLabel(dayOf(S.t));
   return (
-    <header class="head" data-tone={verdict} data-soft={isPale ? '' : undefined}>
-      <Back size={30} />
-      <Mark kind={verdict} size={92} soft={isPale} inverse={!isPale} />
+    <header class="head" data-tone={verdict} data-soft={soft ? '' : undefined}>
+      <Back size="xl" />
+      <Mark kind={verdict} size="xl" soft={soft} inverse={!soft} />
       <div>
         <h1>{VERDICTS[verdict]}</h1>
         <p>{sayWhy(call)}</p>
@@ -44,12 +43,12 @@ function BriefHead({ spot, look: { call } }: { readonly spot: Spot; readonly loo
 const PICTURE = { wide: 640, narrow: 330, h: 236 };
 export function Brief() {
   const spot = S.site;
-  if (!spot) return <Back size={26} />;
+  if (!spot) return <Back />;
   const wait = awaited(spot, true);
   if (wait)
     return (
       <div class="brief">
-        <Back size={26} />
+        <Back />
         <Nothing of={wait} />
       </div>
     );
@@ -61,7 +60,7 @@ export function Brief() {
       <div class="brief-picture">
         <Svg of={picture(spot, S.t, now, { w, h: PICTURE.h, id: 'brief' })} />
       </div>
-      <p class="brief-says">{capital(sayDay(launchBars(spot, dayOf(S.t))))}</p>
+      <p class="brief-day">{capital(sayDay(launchBars(spot, dayOf(S.t))))}</p>
       <div class="brief-bar">
         <TimeBar bar="launch" />
       </div>

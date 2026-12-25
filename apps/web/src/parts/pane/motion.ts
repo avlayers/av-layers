@@ -1,7 +1,4 @@
-/**
- * The pane hangs on a spring: a thumb pulls it, it stretches past its ends, a flick throws it to the next stop. Pulling from the picture
- * of the hour to the day unrolls the sky in step with the thumb.
- */
+/** Movement of the pane: a spring, the drag with its resistance past the ends, and the zoom of the sky that follows its height. */
 import { clamp, mix } from '@av/sky/math';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
@@ -23,37 +20,37 @@ import {
   unrolls
 } from './stops.ts';
 
-/** A pane that was thrown swings a little; one that opens by itself does not. */
+/** A pane that was dragged overshoots a little; one that opens by a tap does not. */
 const bouncy = new Spring(0);
 const soft = new Spring(0, 1, 420);
-/** Time to zoom out from the day to the week, ms. */
+/** Duration of the zoom from day to week, ms. */
 const WEEK_MS = 460;
-/** The highest the day is drawn on the full screen: a share of the screen, and px. */
+/** Greatest height of the picture of a day: as a share of the screen, and px. */
 const TALLEST = { share: 0.46, px: 400 };
-/** Closer to its goal and slower than this the pane is there, px and px/s. */
+/** The pane rests when it is closer to its goal, px, and slower, px/s, than this. */
 const THERE = 0.5;
 const STILL = 5;
 
-/** How high the pane stands right now. Beside the map it is how far it has come in. */
+/** Current height of the pane, px; in landscape its width. */
 let height = 0;
 let spring = soft;
-/** The swing the pane is in, null at rest. A new one takes over from the one before. */
+/** The running movement; null at rest. */
 let swinging: object | null = null;
-let thumb: { readonly y: number; readonly height: number; readonly speed: Speed } | null = null;
-/** 1 the day, 2 the week, and everything between while one turns into the other. */
+let held: { readonly y: number; readonly height: number; readonly speed: Speed } | null = null;
+/** 1 is the day and 2 the week; between them during the zoom. */
 let zoom = 1;
 let wasWeek = false;
 let deep = false;
 
-export const isMoving = (): boolean => swinging !== null || thumb !== null;
-/** Above the middle stop every page of a launch is there, below it only the open one. */
+export const isMoving = (): boolean => swinging !== null || held !== null;
+/** Whether the pane is above its middle stop, where all pages of a launch show. */
 export const isDeep = (): boolean => deep;
 function setDeep(is: boolean): void {
   if (is === deep) return;
   deep = is;
   render();
 }
-/** How far the sky is unrolled (0 this hour, 1 the day, 2 the week) and how high it is drawn, for the height the pane has now. */
+/** Zoom of the sky (0 the hour, 1 the day, 2 the week) and its height, px, at the current height of the pane. */
 export function unrolled(): { readonly zoom: number; readonly h: number } {
   const day = dayHeight();
   if (isWide()) return { zoom, h: day };
@@ -65,7 +62,7 @@ export function unrolled(): { readonly zoom: number; readonly h: number } {
   return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, most, above)) };
 }
 
-/** Gives the page the height the pane has now. */
+/** Writes the height to the page. */
 function put(): void {
   const body = paneBody();
   if (!body || isWide()) cover(0);
@@ -101,14 +98,14 @@ const stop = (): void => {
 };
 function swing(own: object, before: number): void {
   nextFrame(now => {
-    if (swinging !== own || thumb) return;
+    if (swinging !== own || held) return;
     const isSwinging = spring.step(clamp((now - before) / 1000, 0, 0.05));
     moveTo(spring.x);
     if (isSwinging) swing(own, now);
     else stop();
   });
 }
-/** Lets a spring pull the pane to a height, at the speed it has or the one it is thrown with, px/s. */
+/** Moves the pane to a height, starting at `speed`, px/s, or else at its current speed. */
 function go(to: number, speed = 0, by = soft): void {
   const isThere = Math.abs(to - height) < THERE && Math.abs(speed) < STILL;
   if (calm() || isThere) {
@@ -142,7 +139,7 @@ function zoomTo(week: boolean): void {
     share => 1 - (1 - share) ** 2.2
   );
 }
-/** After every draw: go where the state says, unless a finger holds the pane or a point on the map, which must not move under it. */
+/** After every draw: moves the pane to the height of the state. Not while a finger holds the pane, or a point on the map, which would move. */
 export function settle(): void {
   measureBar();
   const week = S.week && S.pane === 'launch';
@@ -155,7 +152,7 @@ export function settle(): void {
   put();
   if (isWide()) return;
   scrollIfTall();
-  if (thumb || S.route.pulling) return;
+  if (held || S.route.pulling) return;
   const to = goal();
   if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
 }
@@ -167,27 +164,27 @@ export function attachPane(el: HTMLElement | null): void {
   cover(0);
 }
 
-/* ---- a thumb on it. Heights grow upwards, the screen counts downwards ---- */
+/* ---- dragging. `y` counts downwards, heights upwards ---- */
 export function grab(y: number): void {
   stop();
   if (unrolls() && !S.page) {
     S.page = 'sky';
     render();
   }
-  thumb = { y, height, speed: new Speed() };
-  thumb.speed.add(performance.now(), -y);
+  held = { y, height, speed: new Speed() };
+  held.speed.add(performance.now(), -y);
 }
 export function drag(y: number): void {
-  if (!thumb) return;
-  thumb.speed.add(performance.now(), -y);
-  moveTo(follow(thumb.height + thumb.y - y, stops()));
+  if (!held) return;
+  held.speed.add(performance.now(), -y);
+  moveTo(follow(held.height + held.y - y, stops()));
 }
 export function drop(): void {
-  if (!thumb) return;
-  const speed = thumb.speed.now(performance.now());
+  if (!held) return;
+  const speed = held.speed.now(performance.now());
   const all = stops();
   const to = rest(height, speed, all);
-  thumb = null;
+  held = null;
   const at = all.indexOf(to);
   if (at === 0) {
     act('close');

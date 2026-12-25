@@ -1,7 +1,4 @@
-/**
- * Reads one hour of numbers the way a forecaster would: where is the lid, which clouds, does it snow, is there wave.
- * Pure functions. Thresholds live in rules.ts, formulas in air.ts, drawing somewhere else entirely.
- */
+/** What the numbers of one hour mean: inversions, clouds, rain, wave, lift. Thresholds are in rules.ts, formulas in air.ts. */
 import { cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
@@ -47,6 +44,20 @@ function veilOf({ ground, bands, cover }: Hour, levels: readonly Level[], decks:
   return all >= VEIL.all && (cover.low ?? 1) < VEIL.low && !hidden ? clamp(all) : 0;
 }
 
+type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus'>;
+function unplacedOf({ cover, bands }: Hour, { fog, layers, cumulus }: Cloud): Air['unplaced'] {
+  const known = [
+    ...(fog === null ? [] : [{ lo: -Infinity, hi: fog }]),
+    ...layers.filter(deck => deck.cover > R.coverFew),
+    ...(cumulus === null ? [] : [{ lo: cumulus, hi: Infinity }])
+  ];
+  const isUnplaced = (share: number | null, from: number, to: number): boolean =>
+    (share ?? 0) > R.coverBroken && !known.some(({ lo, hi }) => lo < to && hi > from);
+  if (cover.low === null) return isUnplaced(cover.all, -Infinity, Infinity) ? ['low'] : [];
+  const found = { low: isUnplaced(cover.low, -Infinity, bands.low), mid: isUnplaced(cover.mid, bands.low, bands.mid) };
+  return (['low', 'mid'] as const).filter(band => found[band]);
+}
+
 /** A layer closer to the ground than this does not end the lift, m: it is fog, or gone by the time there is lift. */
 const LOW_LAYER = 150;
 /** Shear tears lift where it is this many times the least shear, or runs through this share of the lift. */
@@ -90,14 +101,16 @@ function readAfresh(hour: Hour): Air {
   const decks = heap ? all.filter(deck => apart(heap, deck)) : all;
   const nose = warmNose(levels, ground);
   const shear = shearOf(hour, levels, mixed);
+  const cumulus = lift.clouds === 'cumulus' || lift.clouds === 'spread' ? lift.base : null;
   return {
     hour,
     lids: lidsOf(levels, ground, Math.max(mixed, ground + LIDS.mixed) + LIDS.over),
     decks,
     layers,
     heap,
-    cumulus: lift.clouds === 'cumulus' || lift.clouds === 'spread' ? lift.base : null,
+    cumulus,
     fog,
+    unplaced: unplacedOf(hour, { fog, layers, cumulus }),
     veil: veilOf(hour, levels, decks),
     freeze: freezingHeight(levels, ground),
     nose,

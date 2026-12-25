@@ -1,4 +1,4 @@
-/** Marks every map has beside its launches: you, the landing of the open launch, a place of your own. */
+/** Marks beside the launches on every map: your position, the landing of the open launch, a selected place. */
 import { valueOf } from '@av/feed';
 import { iconSvg, markSvg } from '@av/ui';
 import { S } from '../core/state.ts';
@@ -23,13 +23,13 @@ export function standingMarks(): readonly Extra[] {
       id: 'landing',
       at: landing.at,
       kind: 'landing',
-      art: iconSvg('flag', 17, 2.4),
+      art: iconSvg('flag', 'sm'),
       act: opening(landing.at),
       name: `Landing ${landing.name}`
     });
   if (open.kind === 'pin') {
     const { call } = lookNow(open);
-    const art = markSvg(kindOf(call), 29, call.soft);
+    const art = markSvg(kindOf(call), 'lg', { soft: call.soft });
     marks.push({ id: 'pin', at: open.at, kind: 'place', art, name: open.name, act: 'close' });
   }
   return marks;

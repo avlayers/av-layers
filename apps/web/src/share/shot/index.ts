@@ -1,7 +1,4 @@
-/**
- * A picture that explains itself. Who gets it has not learned the signs, so it carries words: the call, the reason, the place, the day.
- * One SVG, the same on the page and in the file that is sent.
- */
+/** Pictures to share. The recipient may not know the symbols, so they have the verdict, the reason, the place and the time in words. */
 import { S } from '../../core/state.ts';
 import { look } from '../../core/world.ts';
 import type { Shot } from './card.ts';
@@ -11,12 +8,11 @@ export { SHOT_W, type Shot } from './card.ts';
 export { launchShot } from './launch.ts';
 export { pngOf } from './png.ts';
 
-/** What is open, as a picture; null while there is nothing to show yet. Glides and routes bring their own parts along. */
+/** The open launch, glide or route. Null while it is loading. */
 export async function shotNow(): Promise<Shot | null> {
   if (S.pane === 'route' && S.route.points.length > 1) return (await import('./route.ts')).routeShot();
   const glide = S.pane === 'glide' ? (await import('./glide.ts')).glideShot() : null;
   const { site, t } = S;
   if (glide || !site) return glide;
-  /* a forecast on its way is not one that nobody has */
   return look(site, t).call.waiting ? null : launchShot(site, t);
 }

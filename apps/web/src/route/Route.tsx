@@ -1,7 +1,4 @@
-/**
- * The pane of a route: draw with taps, drag to change. The bar of time becomes the start: slide it and the whole flight is checked again.
- * Behind the names: every leg, a group of three wings, the wave above the ridge, the way onto an instrument, and what was kept.
- */
+/** The route pane: its picture and tools, and the pages for legs, a group, mountain wave, export and saved routes. */
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, NO_CALL, WAITING, type Flight } from '@av/pilot';
@@ -10,8 +7,8 @@ import { isWide } from '../core/size.ts';
 import { S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { U } from '../core/world.ts';
-import { axis } from '../paint/chart.ts';
-import { GUTTER } from '../paint/text.ts';
+import { hourScale } from '../paint/chart.ts';
+import { GUTTER } from '../paint/sheet.ts';
 import { ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -28,7 +25,7 @@ import { Tools } from './Tools.tsx';
 import { WavePage } from './wave/WavePage.tsx';
 
 interface PageProps {
-  /** null while the ground or the forecast loads. */
+  /** Null while the ground or the forecast is loading. */
   readonly flown: Flight | null;
   readonly w: number;
 }
@@ -37,7 +34,7 @@ const GroupPage = ({ flown, w }: PageProps) =>
   flown && (
     <>
       <Svg of={groupChart(flown, w)} />
-      {isWide() && <Svg of={axis(w)} />}
+      {isWide() && <Svg of={hourScale(w)} />}
     </>
   );
 const PAGES: readonly { readonly id: RoutePage; readonly name: string; readonly Body: ComponentType<PageProps> }[] = [
@@ -47,17 +44,17 @@ const PAGES: readonly { readonly id: RoutePage; readonly name: string; readonly 
   { id: 'send', name: 'Send', Body: Send },
   { id: 'saved', name: 'Saved', Body: Saved }
 ];
-/** Height of the picture on a big screen, px. */
+/** Height of the picture in the wide layout, px. */
 const WIDE_H = 220;
 
-/** Nothing to fly yet: a line to draw, or one of those that were kept. */
+/** Before there is a route: draw one, or open a saved one. */
 function NoLine() {
   const isOpen = S.page === 'saved';
   return (
     <>
-      <Head tone="plan" title={<Icon id="route" size={26} weight={2.2} />}>
+      <Head tone="plan" title={<Icon id="route" size="lg" />}>
         <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
-        <IconButton act="route-draw" icon="edit" label="Draw with a finger" pressed={S.route.drawing} />
+        <IconButton act="route-draw" icon="edit" label="Draw by hand" pressed={S.route.drawing} />
         {S.route.past.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
       {isOpen && <Saved flown={null} />}
@@ -80,12 +77,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
     >
       <IconButton act="route-page:send" icon="send" label="Send to an instrument" />
       {!isWide() && (
-        <IconButton
-          act={more}
-          icon={isOpen ? 'down' : 'chart'}
-          label={isOpen ? 'Less' : 'Leg by leg'}
-          weight={isOpen ? 2.6 : 2.2}
-        />
+        <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Less' : 'Leg by leg'} bold={isOpen} />
       )}
     </Head>
   );
@@ -104,7 +96,7 @@ function Picture({ flown, w }: PageProps) {
 function Route({ w }: { readonly w: number }) {
   if (S.route.points.length < 2) return <NoLine />;
   const flown = routeNow();
-  /* a big screen has room for a page and the tools at once */
+  /* the wide layout has room for a page and the tools */
   const open = PAGES.find(({ id }) => id === (S.page ?? (isWide() ? 'legs' : null)));
   return (
     <>
@@ -136,9 +128,9 @@ const Top = () => (
     <div class="corner" data-side="right">
       <ReliefButton />
       <ReliefTools />
-      {S.relief && <Fab act="ride" icon="play" label="Fly along" />}
+      {S.relief && <Fab act="ride" icon="play" label="Fly the route" />}
       <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
     </div>
   </>
 );
-export const routePane: PaneView = { Body: Route, Top, Low: () => null, tool: true };
+export const routePane: PaneView = { Body: Route, Top, Low: () => null, hidesLegend: true, weekRows: true };

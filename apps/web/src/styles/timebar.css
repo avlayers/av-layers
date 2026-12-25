@@ -57,7 +57,7 @@
   .day > svg {
     overflow: visible;
   }
-  .night {
+  .gap {
     position: absolute;
     top: 0;
     left: -26px;
@@ -103,7 +103,7 @@
   .days > .open + button {
     border-left: 0;
   }
-  /* the days are drawn above the edge of the screen, and the thumb finds them down to it */
+  /* drawn above the edge of the screen; the touch target reaches down to it */
   .days svg {
     position: absolute;
     bottom: 7px;
@@ -115,9 +115,9 @@
     right: 0;
     left: 0;
     color: var(--wm-ink-soft);
-    font-size: 0.656rem;
-    font-weight: 640;
-    letter-spacing: -0.04em;
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking-tight);
     line-height: 1.2;
     text-align: center;
     text-shadow:
@@ -127,11 +127,11 @@
   }
   .days [data-weekend] b {
     color: var(--wm-ink);
-    font-weight: 760;
+    font-weight: var(--wm-weight-strong);
   }
   .days [aria-selected='true'] b {
     color: var(--wm-ink);
-    font-weight: 800;
+    font-weight: var(--wm-weight-heavy);
     text-shadow:
       0 0 2px var(--wm-paper),
       0 0 3px var(--wm-paper);
@@ -142,9 +142,9 @@
     left: 0;
     width: var(--w);
     height: 38px;
-    border-radius: 0 0 9px 9px;
+    border-radius: 0 0 var(--wm-radius-md) var(--wm-radius-md);
     background: var(--wm-paper);
-    box-shadow: 0 1px 3px var(--wm-veil);
+    box-shadow: var(--wm-shadow-mark);
     clip-path: inset(1px -6px -6px);
     transform: translate3d(var(--x), 0, 0);
   }
@@ -154,7 +154,7 @@
     left: -1px;
     width: 2.2px;
     height: 21px;
-    border-radius: 1px;
+    border-radius: var(--wm-radius-xs);
     background: var(--wm-time);
     box-shadow: 0 0 0 1px var(--wm-paper);
     pointer-events: none;
@@ -176,7 +176,7 @@
     border-top: 6px solid currentcolor;
     border-bottom: 0;
   }
-  /* the longest name of a day leaves the arrow little room on a small phone */
+  /* on small phones the longest names of days leave little space for the arrow */
   @container (width < 50px) {
     .days b:has([data-turn]) {
       text-align: left;
@@ -191,23 +191,23 @@
     position: absolute;
     bottom: calc(100% + 9px);
     left: 0;
-    z-index: 8;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 8px;
     height: 40px;
     padding: 0 13px 0 15px;
-    border-radius: 20px;
+    border-radius: var(--wm-radius-2xl);
     background: var(--wm-ink);
     color: var(--wm-paper);
-    font-size: var(--wm-text-xl);
-    letter-spacing: -0.03em;
+    font-size: var(--wm-text-2xl);
+    letter-spacing: var(--wm-tracking-tight);
     white-space: pre;
     pointer-events: none;
     transform: translateX(calc(var(--x) - 50%));
     box-shadow: var(--wm-shadow);
   }
   .bubble b {
-    font-weight: 790;
+    font-weight: var(--wm-weight-heavy);
   }
 }

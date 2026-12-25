@@ -58,7 +58,7 @@ describe('a link from v1 in v2', () => {
       from: TURNS[0],
       to: TURNS[1],
       still: true,
-      polar: { wing: { ratio: 9.5, speed: kmh(38), sink: 0 }, extra: 50, spare: 100 }
+      polar: { wing: { ratio: 9.5, speed: kmh(38), sink: 0 }, startHeight: 50, goalHeight: 100 }
     });
   });
   it('shows the same layers', () => {
@@ -116,8 +116,8 @@ describe('a link from v2 in v1', () => {
       glide: {
         from: { kind: 'spot', at: xy(47.1451, 11.3078) },
         goal: xy(47.0608, 11.247),
-        extra: 50,
-        spare: 100,
+        startHeight: 50,
+        goalHeight: 100,
         still: true,
         back: null
       },

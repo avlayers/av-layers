@@ -1,17 +1,16 @@
-/** Leg by leg: how far, the wind along it, its climbs, and when you get there. */
+/** The legs of a route: length, wind along the leg, climb rate and arrival time. */
 import { distance, kmh, REASONS, signed, type Flight, type Verdict } from '@av/pilot';
-import { liftInk } from '@av/sky';
+import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
-import { isShort, isWide } from '../core/size.ts';
-import { isDark, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { U } from '../core/world.ts';
 
-/** From this headwind on it is amber, m/s. */
+/** A headwind has a care colour from this speed on, m/s. */
 const HEADWIND = kmh(13);
-/** The first of these on a leg is what the leg is judged by. */
+/** The first of these on a leg is its verdict. */
 const WORST: readonly Verdict[] = ['no', 'unknown', 'care'];
-/** Of what is known; null where nothing is. */
+/** Mean of the known values; null without any. */
 function mean(values: readonly (number | null)[]): number | null {
   const known = values.filter(value => value !== null);
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
@@ -20,11 +19,6 @@ const sayWind = (push: number | null, wind: (speed: number) => string): string =
   if (push === null) return 'wind not known';
   return `${push < 0 ? 'headwind' : 'tailwind'} ${wind(Math.abs(push))}`;
 };
-/** Height of the list, px. */
-function most(): string {
-  if (isWide()) return 'none';
-  return isShort() ? '170px' : '226px';
-}
 
 /** `i` counts the legs from 1. */
 function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
@@ -46,17 +40,17 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   ];
   return (
     <button class="leg" data-act={`route-pick:${i}`} aria-label={words.join(', ')}>
-      <Mark kind={worst?.verdict ?? 'ok'} size={24} />
+      <Mark kind={worst?.verdict ?? 'ok'} />
       <b>
-        {i === points.length - 1 ? <Icon id="flag" size={17} weight={2.6} /> : i}
+        {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>
       </b>
-      <span data-tone={push !== null && push < -HEADWIND ? 'care' : undefined}>
-        <Icon id="gust" size={18} weight={2.2} />
+      <span data-verdict={push !== null && push < -HEADWIND ? 'care' : undefined}>
+        <Icon id="gust" size="sm" />
         {push === null ? '?' : signed(push, wind)}
       </span>
-      <span style={{ '--c': liftInk(climb ?? 0, isDark()) }}>
-        <Icon id="lift" size={18} weight={2.3} />
+      <span data-lift={liftStep(climb ?? 0)}>
+        <Icon id="lift" size="sm" />
         {climbs}
       </span>
       <time>{arrive}</time>
@@ -64,7 +58,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   );
 }
 export const Legs = ({ flown }: { readonly flown: Flight }) => (
-  <div class="rows" data-scroll style={{ '--most': most() }}>
+  <div class="rows legs" data-scroll>
     {S.route.points.slice(1).map((_, i) => (
       <Leg key={i} i={i + 1} flown={flown} />
     ))}

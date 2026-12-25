@@ -1,4 +1,4 @@
-/** My launches, or every launch on the map: best first, one strip of hours each. By day when the week is open. */
+/** The list of launches, saved ones or those on the map, best first. By day, or by week. */
 import { Fab, Icon } from '@av/ui';
 import { SOON_BARS } from '../core/bar.ts';
 import { openPane } from '../core/cover.ts';
@@ -29,14 +29,14 @@ const Names = ({ isMine }: { readonly isMine: boolean }) => (
       </button>
     )}
     <button data-act="show:find" aria-label="Add a launch">
-      <Icon id="plus" size={21} weight={2.6} />
+      <Icon id="plus" bold />
     </button>
   </div>
 );
 const Empty = () => (
   <button class="board-none" data-act="show:find" aria-label="Add a launch">
-    <Icon id="star" size={30} />
-    <Icon id="plus" size={22} weight={2.6} />
+    <Icon id="star" size="xl" />
+    <Icon id="plus" bold />
   </button>
 );
 /** Least height of a row, px. */
@@ -84,7 +84,7 @@ define({
   pair() {
     S.pair = !S.pair;
   },
-  /** One launch on one day, from the rows of the week. */
+  /** Opens a launch on a day of the week: `id,day`. */
   cell(text) {
     const at = text.lastIndexOf(',');
     const spot = spotById(text.slice(0, at));
@@ -92,4 +92,4 @@ define({
     if (spot) openSpot(spot);
   }
 });
-export const boardPane: PaneView = { Body: Board, Low };
+export const boardPane: PaneView = { Body: Board, Low, hidesLegend: true, scrolls: true, half: true };

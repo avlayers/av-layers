@@ -22,7 +22,23 @@ export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
 export { formatter, IMPERIAL, METRIC, signed, type Format, type Units } from './units.ts';
-export { kmh, PILOT_IDS, PILOTS, toKmh, WING_IDS, WINGS, type Limits, type PilotId, type WingId } from './limits.ts';
+export {
+  GLIDE_RANGES,
+  isWithin,
+  kmh,
+  LIMIT_RANGES,
+  PILOT_IDS,
+  PILOTS,
+  ROUTE_SPEEDS,
+  toKmh,
+  WING_IDS,
+  WING_RANGES,
+  WINGS,
+  type Limits,
+  type PilotId,
+  type Range,
+  type WingId
+} from './limits.ts';
 export {
   closedDeck,
   facts,
@@ -41,6 +57,7 @@ export {
   airCall,
   airOver,
   call,
+  checkOf,
   isFlyable,
   landingVerdict,
   longest,
@@ -53,6 +70,7 @@ export {
   sayCall,
   sayWhy,
   settle,
+  strainOver,
   VERDICTS,
   WAITING,
   warns,
@@ -67,7 +85,7 @@ export {
 export { fly, isReached, loss, pathTo, reach, type Ground, type Wing, type WindAt } from './glide.ts';
 export { glideAgain, glideCall, glideMap, glideTo, margin, zoneOnWay, type Glide, type GlideMap } from './gliding.ts';
 export { sunlight } from './sunlight.ts';
-export { freshness, runsAt, witness, type Observation, type Station, type StationKind } from './live.ts';
+export { freshness, runsAt, closeness, type Observation, type Station, type StationKind } from './live.ts';
 export { flyRoute, type Flight, type RouteAir } from './route/index.ts';
 export { apart, isSendable, straightened } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';

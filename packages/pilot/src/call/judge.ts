@@ -1,14 +1,12 @@
-/** What a check says, how two of them compare, and what many of them say together. */
-import { RULES } from '@av/sky';
+/** The verdict of a check, and of several checks together. */
+import { verdictOf } from '@av/sky';
 import { leastBy } from '@av/sky/math';
 import type { Limits } from '../limits.ts';
 import { REASONS, type Reason } from './reasons.ts';
 
 export type Verdict = 'ok' | 'care' | 'no' | 'unknown';
 export type Known = Exclude<Verdict, 'unknown'>;
-/** A check that stands in the way, a little or entirely. */
 export const warns = (verdict: Verdict | undefined): verdict is 'care' | 'no' => verdict === 'care' || verdict === 'no';
-/** An hour somebody can fly. */
 export const isFlyable = (verdict: Verdict): boolean => verdict === 'ok' || verdict === 'care';
 /** Best first. */
 export const RANK: Readonly<Record<Verdict, number>> = { ok: 0, care: 1, no: 2, unknown: 3 };
@@ -22,35 +20,35 @@ export const FINE: Judgement = { verdict: 'ok', reason: null };
 export const care = (reason: Reason): Judgement => ({ verdict: 'care', reason });
 export const no = (reason: Reason): Judgement => ({ verdict: 'no', reason });
 type Blocking = 'missing' | 'unlisted';
-/** Nobody knows it, and without it there is nothing to say. */
+/** The forecast is missing, so there is no verdict. */
 export const unknown = (reason: Blocking): Judgement => ({ verdict: 'unknown', reason });
-/** Nobody could check it. The rest still counts, on a dashed edge. */
+/** This one check was not possible. The others still give a verdict. */
 export const unchecked = (reason: Exclude<Reason, Blocking>): Judgement => ({ verdict: 'unknown', reason });
 
 export interface Settled extends Judgement {
-  /** Something could not be checked, or the forecast is only a rough one. Drawn with a dashed edge. */
+  /** A check was not possible, or the forecast is a rough one. Drawn with a dashed outline. Never with a `no`. */
   readonly soft: boolean;
-  /** The forecast is still on its way: nothing to say yet, which is not the same as not known. */
+  /** The forecast is loading. */
   readonly waiting?: true;
 }
-/** One check, or what a whole part of a flight came to. */
+/** A single check, or the verdict of a part of a flight. */
 type Part = Judgement & Partial<Settled>;
 const BLOCKING: ReadonlySet<Reason | null> = new Set([null, 'missing', 'unlisted'] satisfies (Blocking | null)[]);
 const isLost = ({ verdict, reason }: Part): boolean => verdict === 'unknown' && BLOCKING.has(reason);
 const isOpen = ({ verdict, soft = false }: Part): boolean => soft || verdict === 'unknown';
 const ORDER = new Map(Object.keys(REASONS).map((reason, i) => [reason, i]));
-/** The part that decides: what forbids it, else what nobody knows, else what asks for care, else what was left open. The most telling of several. */
+/** The part that decides: a no, else a missing forecast, else a care, else an open check. Of several the first in the order of REASONS. */
 export function deciding<P extends Part>(parts: readonly P[]): P | null {
-  const tellingOf = (counts: (part: P) => boolean): P | null =>
+  const first = (counts: (part: P) => boolean): P | null =>
     leastBy(parts.filter(counts), ({ reason }) => (reason && ORDER.get(reason)) ?? ORDER.size);
   const isA = (verdict: Verdict) => (part: P) => part.verdict === verdict;
-  return tellingOf(isA('no')) ?? tellingOf(isLost) ?? tellingOf(isA('care')) ?? tellingOf(isOpen);
+  return first(isA('no')) ?? first(isLost) ?? first(isA('care')) ?? first(isOpen);
 }
-/** One answer out of many. A failed check stands however little is known about the others. */
+/** The verdict of several parts. */
 export function settle(parts: readonly Part[], isRough = false): Settled {
   const one = deciding(parts);
   const reason = one?.reason ?? (isRough ? 'rough' : null);
-  if (one?.verdict === 'no') return { verdict: 'no', reason, soft: isRough || one.soft === true };
+  if (one?.verdict === 'no') return { verdict: 'no', reason, soft: false };
   const isDecided = one !== null && (one.verdict === 'care' || isLost(one));
   const isWaiting = isDecided && one.waiting;
   return {
@@ -61,15 +59,22 @@ export function settle(parts: readonly Part[], isRough = false): Settled {
   };
 }
 
-/** Speeds and climbs are shown in steps this fine, m/s, unless the units of the pilot say otherwise. */
+/** Steps in which speeds and climb rates are shown, m/s, unless the units of the pilot give others. */
 const STEPS = { wind: 1 / 3.6, climb: 0.1 };
-/** Whether a number is over a limit as the pilot reads both: 25.4 km/h stands on the screen as 25. */
+/** Whether a value is over a limit when both are rounded as on the screen: 25.4 km/h is shown as 25. */
 export const isOver = (value: number, limit: number, { steps }: Limits, what: keyof typeof STEPS): boolean => {
   const step = (steps ?? STEPS)[what];
   return Math.round(value / step) > Math.round(limit / step);
 };
-/** Care up to `RULES.farOver` times the limit, or less far where `most` ends it. */
-export function against(speed: number, limit: number, limits: Limits, most = Infinity): Known {
-  if (!isOver(speed, limit, limits, 'wind')) return 'ok';
-  return speed <= limit * RULES.farOver && speed < most ? 'care' : 'no';
+/** Wind is a no from this multiple of the limit. */
+const FAR_OVER = 1.35;
+/** A speed relative to its limit: over it from 1 (both rounded as on the screen), a no from 2. `most` is a no for every pilot. */
+export function strain(speed: number, limit: number, { steps }: Limits, most = Infinity): number {
+  const step = (steps ?? STEPS).wind;
+  const over = (Math.round(limit / step) + 0.5) * step;
+  const no = Math.max(over, Math.min(limit * FAR_OVER, most));
+  if (speed < over) return speed / over;
+  return no === over ? 2 : 1 + (speed - over) / (no - over);
 }
+export const against = (speed: number, limit: number, limits: Limits, most?: number): Known =>
+  verdictOf(strain(speed, limit, limits, most));

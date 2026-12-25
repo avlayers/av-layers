@@ -1,24 +1,24 @@
-/** The size of the app on the screen. A phone keyboard shrinks it. */
+/** The size of the app, and the layout that follows from it. */
 import { render } from './frames.ts';
 
 export const frame = { w: 390, h: 844 };
 const WIDE = 900;
 const LOW = 480;
-/** Whatever covers less than this is no keyboard, px. */
+/** A keyboard covers at least this height, px. */
 const KEYBOARD = 120;
-/** What a phone's keyboard covers, px. The layout is that of the whole screen, or a field would lose its keyboard to a new layout. */
+/** Height of the open keyboard, px. The layout ignores it, because a change of the layout would remove the focused field. */
 let keyboard = 0;
 const height = (): number => frame.h + keyboard;
-/** A big screen shows the map, the days and a launch side by side. */
+/** The wide layout: list, map and launch side by side. */
 export const isWide = (): boolean => frame.w >= WIDE && height() >= LOW;
-/** A phone held sideways: the pane slides in beside the map. */
+/** A phone in landscape: the pane slides in beside the map. */
 export const isLow = (): boolean => height() < LOW && frame.w > height() * 1.25;
-/** The pane stands beside the map, not over its lower part. */
+/** Whether the pane is beside the map and not over its lower part. */
 export const isBeside = (): boolean => isWide() || isLow();
 export const paneWidth = (): number => (isLow() ? Math.round(Math.min(410, Math.max(320, frame.w * 0.48))) : frame.w);
-/** A big screen, px: the list and the launch beside the map, the layers over it, the line of days under all of them. */
+/** Sizes of the wide layout, px: the columns, the layer picker, and the row of days. */
 export const BIG = { list: 330, side: 390, layers: 300, days: 88 } as const;
-/** So little height that panes save it. */
+/** On short screens panes are lower. styles/plan.css has the same limit. */
 export const isShort = (): boolean => frame.h < 740;
 
 const resized = new Set<() => void>();
@@ -39,7 +39,7 @@ export function watchSize(root: HTMLElement): void {
   new ResizeObserver(measure).observe(root);
   measure();
   if (!view) return;
-  /* a keyboard covers the lower half of the page without telling the layout; what is left above it is the screen */
+  /* the keyboard covers the page without a resize event for it, so the page gets the height that is left */
   const fit = () => {
     const at = document.activeElement;
     const isTyping = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement;

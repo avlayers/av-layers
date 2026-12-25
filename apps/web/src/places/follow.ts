@@ -1,4 +1,4 @@
-/** Puts the app where a link points: the last step of a start, after the phone's own memory. What a link does not say stays as it was. */
+/** Applies a link to the state. Settings that the link does not contain are kept. */
 import { latLon, xy, type LatLon } from '@av/pilot';
 import type { Linked } from '../core/link/index.ts';
 import { act, tell } from '../core/run.ts';
@@ -6,8 +6,8 @@ import { S } from '../core/state.ts';
 import { missedText, showMoment } from '../core/world.ts';
 import { want } from './open.ts';
 
-/** How close the map comes for a link that names a place but no view, pixels per unit. */
-const CLOSE = 1.3;
+/** Scale of the map for a link that has a place but no view, px per unit. */
+const PLACE_SCALE = 1.3;
 
 function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   if (camera) {
@@ -24,29 +24,29 @@ function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>
   S.route = { ...S.route, points, overGround, speed: speed ?? S.route.speed };
   act('route');
 }
-function comeTo({ lat, lon }: LatLon): void {
+function centreOn({ lat, lon }: LatLon): void {
   [S.map.x, S.map.y] = xy(lat, lon);
-  S.map.k = CLOSE;
+  S.map.k = PLACE_SCALE;
 }
 function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
   S.glide = {
     from: { kind: 'spot', at: xy(from.lat, from.lon) },
     goal: to && xy(to.lat, to.lon),
-    extra: polar?.extra ?? S.glide.extra,
-    spare: polar?.spare ?? S.glide.spare,
+    startHeight: polar?.startHeight ?? S.glide.startHeight,
+    goalHeight: polar?.goalHeight ?? S.glide.goalHeight,
     still,
     back: null
   };
   if (polar) S.wing = polar.wing;
   S.pane = 'glide';
-  if (!camera) comeTo(from);
+  if (!camera) centreOn(from);
 }
 function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   want(site, name || undefined, page);
   S.tall = tall && page !== null;
-  if (!camera) comeTo(site);
+  if (!camera) centreOn(site);
 }
-/** A shared page uses the limits of its sender. Those of the reader return when the map opens. */
+/** A shared forecast uses the limits of its sender until the map opens. */
 function followSender({ limits, pilot }: Linked, sent: number, missed: number | null): void {
   S.sent = { ms: sent, missed, own: { pilot: S.pilot, limits: S.limits } };
   if (limits) S.limits = limits;

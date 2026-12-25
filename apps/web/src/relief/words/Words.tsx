@@ -1,8 +1,9 @@
-/** Words and signs over the picture. */
+/** All labels and marks over the 3D view. */
 import type { Rect } from '@av/map';
 import type { Kit, Puff } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
+import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../things/index.ts';
@@ -11,28 +12,28 @@ import { names } from './names.tsx';
 import { pins } from './pins.ts';
 import { Sheet } from './sheet.tsx';
 
-/** A sign that hangs over its place. */
-const hanging = (art: string) => <Svg of={`<svg width="46" height="38" viewBox="-23 -26 46 38">${art}</svg>`} />;
-const BOLT = hanging(shapes.bolt(0, -10, 1.7));
-const RIDER = hanging(wing(2));
-/** A tower closer than this stands in the face of the picture and gets no bolt: km from launch, and shares of the way to the subject. */
+/** A sign above its place. */
+const signAbove = (art: string) => <Svg of={drawing('', { width: 46, height: 38, view: [-23, -26, 46, 38] }, art)} />;
+const BOLT = signAbove(shapes.bolt(0, -10, 1.7));
+const WING = signAbove(wing(2));
+/** Closer clouds have no bolt: km in the view from launch, and shares of the distance to the subject. */
 const TOO_CLOSE = { standing: 3, outside: 1.12 };
 function bolts(sheet: Sheet, towers: readonly Puff[]): void {
   const { screen, world, standing, zoom } = sheet.kit;
   const least = standing ? TOO_CLOSE.standing : zoom * TOO_CLOSE.outside;
   towers.forEach(({ at, z }, i) => {
     const point = screen(world.at(...at, z - 250));
-    if (point && point[2] > least) sheet.word(`bolt${i}`, [point[0] - 23, point[1] - 30], 'sign', BOLT);
+    if (point && point[2] > least) sheet.label(`bolt${i}`, [point[0] - 23, point[1] - 30], 'sign', BOLT);
   });
 }
 interface WordsProps {
   readonly kit: Kit;
-  /** Places under buttons. */
+  /** Areas under buttons. */
   readonly blocked: readonly Rect[];
   readonly marks: readonly HeightMark[];
   readonly towers: readonly Puff[];
   readonly landing: Pos | null;
-  /** Position and height of the wing that flies along a line. */
+  /** Position and height of the wing during a flight along the path. */
   readonly rider: readonly [x: number, y: number, z: number] | null;
 }
 export function Words({ kit, blocked, marks, towers, landing, rider }: WordsProps) {
@@ -43,7 +44,7 @@ export function Words({ kit, blocked, marks, towers, landing, rider }: WordsProp
   if (rider) {
     const [x, y, z] = rider;
     const point = sheet.at([x, y], z);
-    if (point) sheet.word('rider', [point[0] - 23, point[1] - 30], 'sign', RIDER);
+    if (point) sheet.label('rider', [point[0] - 23, point[1] - 30], 'sign', WING);
   } else names(sheet);
   return <>{sheet.children}</>;
 }

@@ -1,11 +1,11 @@
-/** A small piece of land drawn on a canvas from heights and lines: no tiles, no network, no WebGL. For the sample region, tests and the offline demo. */
+/** Land drawn on a canvas from heights and lines, without tiles, network and WebGL. For the sample region and for tests. */
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
+import { land, type LandName, type LandTheme } from '@av/tokens';
 import { toScreen, type Size, type View } from './camera.ts';
-import { INKS, type Inks } from './inks.ts';
 import { landPicture } from './land.ts';
 import type { Name } from './names.ts';
-import type { Credit, Ground, GroundLook } from './stage.ts';
+import type { Credit, Ground } from './stage.ts';
 
 /** Lines as differences in tenths of a unit from the corner of the land. */
 type Lines = readonly (readonly number[])[];
@@ -25,7 +25,6 @@ interface SheetData {
   readonly credits: readonly Credit[];
 }
 
-/** Tenths of a unit, one step after the other. */
 function path(lines: Lines, close = false): Path2D {
   const out = new Path2D();
   for (const line of lines) {
@@ -58,8 +57,8 @@ class DrawnLand implements Ground {
   private readonly border: Path2D;
   private readonly lifts: Path2D;
   private readonly roads: readonly { readonly path: Path2D; width(k: number): number; readonly from: number }[];
-  private readonly reliefs = new Map<GroundLook, HTMLCanvasElement>();
-  private ground: GroundLook = 'stone';
+  private readonly reliefs = new Map<LandName, HTMLCanvasElement>();
+  private ground: LandName = 'stone';
   private density = 1;
 
   constructor(data: SheetData) {
@@ -86,7 +85,7 @@ class DrawnLand implements Ground {
     this.el.width = Math.round(width * density);
     this.el.height = Math.round(height * density);
   }
-  look(next: GroundLook): void {
+  look(next: LandName): void {
     this.ground = next;
   }
   names(): readonly Name[] {
@@ -107,18 +106,18 @@ class DrawnLand implements Ground {
 
   private paint(c: Pen, view: View, size: Size, density: number): void {
     const { k } = view;
-    const ink = INKS[this.ground];
+    const colors = land[this.ground];
     const [left, top] = toScreen(view, size, ...this.data.corner);
     c.setTransform(density, 0, 0, density, 0, 0);
-    c.fillStyle = ink.back;
+    c.fillStyle = colors.back;
     c.fillRect(0, 0, size.w, size.h);
     c.imageSmoothingQuality = 'high';
-    /* from here on in units of the land */
+    /* units of the land from here on */
     c.setTransform(density * k, 0, 0, density * k, density * left, density * top);
     c.drawImage(this.relief(this.ground), 0, 0, this.wide, this.high);
-    this.paintLines(c, ink, k);
+    this.paintLines(c, colors, k);
   }
-  private paintLines(c: Pen, ink: Inks, k: number): void {
+  private paintLines(c: Pen, colors: LandTheme, k: number): void {
     const stroke = (line: Path2D, color: string, width: number) => {
       c.strokeStyle = color;
       c.lineWidth = width / k;
@@ -126,24 +125,24 @@ class DrawnLand implements Ground {
     };
     c.lineJoin = 'round';
     c.lineCap = 'round';
-    c.fillStyle = ink.water;
+    c.fillStyle = colors.water;
     c.fill(this.lakes);
-    stroke(this.lakes, ink.shore, 0.8);
-    if (k > FROM.rivers) stroke(this.rivers, ink.river, clamp(k * 1.1, 0.8, 2.6));
+    stroke(this.lakes, colors.shore, 0.8);
+    if (k > FROM.rivers) stroke(this.rivers, colors.river, clamp(k * 1.1, 0.8, 2.6));
     for (const { path: road, width, from } of this.roads) {
       if (k <= from) continue;
-      stroke(road, ink.edge, width(k) + 1.2);
-      stroke(road, ink.road, width(k));
+      stroke(road, colors.roadEdge, width(k) + 1.2);
+      stroke(road, colors.road, width(k));
     }
     if (k > FROM.lifts) {
       c.setLineDash([3.2 / k, 2.6 / k]);
-      stroke(this.lifts, ink.lift, 1.3);
+      stroke(this.lifts, colors.aerialway, 1.3);
     }
     c.setLineDash([7 / k, 4 / k, 1.5 / k, 4 / k]);
-    stroke(this.border, ink.border, 1.1);
+    stroke(this.border, colors.border, 1.1);
     c.setLineDash([]);
   }
-  private relief(look: GroundLook): HTMLCanvasElement {
+  private relief(look: LandName): HTMLCanvasElement {
     const { corner, cols, rows, cell, heights } = this.data;
     const held = this.reliefs.get(look);
     if (held) return held;

@@ -1,4 +1,4 @@
-/** Every chart of the open launch side by side, over the whole screen. */
+/** All charts of the open launch in two or three columns, in place of the map. */
 import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
@@ -8,10 +8,10 @@ import { look } from '../../core/world.ts';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page, pagesOf } from '../../launch/pages.tsx';
 import { Reading } from '../../launch/reading.tsx';
-import { axis } from '../../paint/chart.ts';
+import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
 
-/** From this width on there is room for a third column, px. */
+/** Least width for three columns, px. */
 const THIRD_FROM = 1700;
 const COLUMNS: Readonly<Record<2 | 3, readonly (readonly LaunchPage[])[]>> = {
   2: [
@@ -31,11 +31,10 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
     <SaveButton spot={spot} />
     {!S.big && <GlideButton />}
     <ShareButton />
-    {S.big && <IconButton act="show:brief" icon="screen" label="Briefing, to read from the back of the room" />}
-    <IconButton act="big" icon={S.big ? 'shrink' : 'grow'} label={S.big ? 'Back to the map' : 'Every chart'} />
+    {S.big && <IconButton act="show:brief" icon="screen" label="Briefing" />}
+    <IconButton act="big" icon={S.big ? 'shrink' : 'grow'} label={S.big ? 'Back to the map' : 'All charts'} />
   </LaunchHead>
 );
-/** This hour, on top of a column. */
 export const Picture = ({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) => (
   <Svg of={picture(spot, S.t, look(spot, S.t), { w, h, id: 'wide' })} />
 );
@@ -46,7 +45,7 @@ interface ColumnProps {
   /** Above the first page. */
   readonly children?: ComponentChildren;
 }
-/** Pages under each other, over one scale of hours. */
+/** Pages above a common scale of hours. */
 export function Column({ spot, w, pages, children }: ColumnProps) {
   const has = pagesOf(spot);
   return (
@@ -58,7 +57,7 @@ export function Column({ spot, w, pages, children }: ColumnProps) {
           return page && <Page key={id} of={page} spot={spot} w={w} />;
         })}
       </div>
-      <Svg of={axis(w)} />
+      <Svg of={hourScale(w)} />
     </div>
   );
 }

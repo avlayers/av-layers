@@ -1,4 +1,4 @@
-/** Where a result leads. */
+/** Commands that go to a search result. */
 import { valueOf, type Found } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
@@ -10,7 +10,7 @@ import { flyTo } from '../../map/camera.ts';
 import { findMe } from '../../places/me.ts';
 import { want } from '../../places/open.ts';
 
-/** The command that goes to a place: `go-town:47.2,11.4,Innsbruck`. */
+/** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
 export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
   `go-${kind}:${lat},${lon},${name}`;
 interface Goal extends LatLon {
@@ -22,7 +22,7 @@ function goalIn(text: string): Goal {
   const place = { lat: Number(lat), lon: Number(lon) };
   return { ...place, at: xy(place.lat, place.lon), name: name.join(',') };
 }
-/** Names of summits sit a little beside the highest ground: this many units, looked at this finely, m. */
+/** The highest ground is searched within this distance of the name of a summit, world units, at this resolution, m. */
 const BESIDE = 4;
 const GRID = 40;
 function highestNear(at: Pos): Pos {
@@ -34,7 +34,7 @@ function highestNear(at: Pos): Pos {
   ]);
   return leastBy(around, place => -(relief?.at(...place) ?? -Infinity)) ?? at;
 }
-/** How close the map comes, pixels per unit. */
+/** Scale of the map at a result, px per unit. */
 const CLOSE = { launch: 1.3, spot: 2, town: 1.5, summit: 1.6 };
 
 define({

@@ -1,23 +1,21 @@
-/** Beside the line of time: the wind by height on one side, the wing at the top of the lift on the other. */
+/** Beside the time line: the wind by height on one side, the top of the lift on the other. */
 import { isLifting, type Blow } from '@av/pilot';
-import { liftInk } from '@av/sky';
-import { f } from '@av/sky/math';
-import { isDark } from '../../core/state.ts';
+import { placed, words } from '@av/sky/svg';
+import { liftStep } from '@av/tokens';
 import { heightText, U } from '../../core/world.ts';
 import { windBetween, type Moment } from '../moment.ts';
-import { INK, SKY_LOW, text } from '../text.ts';
 import { windChip } from '../windchip.ts';
 import { wing } from '../wing.ts';
 import { windHeights, type Paper } from './paper.ts';
 
 interface Line {
   readonly x: number;
-  /** The side of the wind: 1 right, −1 left. */
+  /** The side of the wind: 1 right, -1 left. */
   readonly side: 1 | -1;
   readonly t: number;
   readonly now: Moment;
 }
-/** Closer to the top and to the bottom of the paper a chip would be cut, px. */
+/** Least distance of a chip from the upper and the lower edge, px. */
 const MARGIN = { top: 10, bottom: 11 };
 function winds(paper: Paper, { x, side, t, now }: Line): string {
   const { spot, scale, h, y } = paper;
@@ -32,21 +30,19 @@ function winds(paper: Paper, { x, side, t, now }: Line): string {
     .map(({ art }) => art)
     .join('');
 }
-/** The base of the cloud gets a number of its own where it is this far below the top, px. */
+/** The cloud base has a number if it is this far below the top of the lift, px. */
 const OWN_BASE = 31;
 function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
   if (!isLifting(now)) return '';
   const { climb, top, base } = now;
   const at = y(top);
-  const style = { align: side > 0 ? 'end' : 'start', halo: SKY_LOW } as const;
-  const strong = { size: 15.5, weight: 800, color: liftInk(climb, isDark()) };
-  const quiet = { weight: 740, color: INK };
+  const anchor = side > 0 ? ({ anchor: 'end' } as const) : {};
   const hasBase = base !== null && y(top) - y(base) > OWN_BASE && base < scale.hi - 60;
   return (
-    `<g transform="translate(${f(x)} ${f(at - 5)})">${wing(1.25)}</g>` +
-    text(x - side * 17, at - 1, heightText(top, spot), { ...style, ...strong }) +
-    text(x - side * 17, at + 14, U().climb(climb), { ...style, ...quiet }) +
-    (hasBase ? text(x - side * 10, y(base) + 13, heightText(base, spot), { ...style, ...quiet, size: 13 }) : '')
+    placed({ x, y: at - 5 }, wing(1.25)) +
+    words('number', x - side * 17, at - 1, heightText(top, spot), { ...anchor, size: 'base', lift: liftStep(climb) }) +
+    words('number', x - side * 17, at + 14, U().climb(climb), { ...anchor, size: 'sm' }) +
+    (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(base, spot), { ...anchor, size: 'sm' }) : '')
   );
 }
 export const ladder = (paper: Paper, line: Line): string => winds(paper, line) + lift(paper, line);

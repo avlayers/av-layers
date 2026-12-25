@@ -83,10 +83,10 @@ describe('something unknown never reads as fine', () => {
     expect(checks.find(({ id }) => id === 'shear')).toMatchObject({ verdict: 'unknown', reason: 'jump-unchecked' });
     expect(soft).toBe(true);
   });
-  it('and a day only the global model reaches is dashed as a whole', () => {
+  it('a day with only the global model is unsure, except where it says no', () => {
     expect(say(noon({ rough: true }))).toBe('ok? rough');
     expect(say(noon({ rough: true, gust: kmh(35) }))).toBe('care? gust');
-    expect(say(noon({ rough: true, storm: 2 }))).toBe('no? storm');
+    expect(say(noon({ rough: true, storm: 2 }))).toBe('no storm');
   });
 });
 

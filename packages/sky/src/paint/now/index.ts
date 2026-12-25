@@ -1,25 +1,37 @@
 /**
- * One hour at one place: a true cut through the ground from the landing, over launch, to the ridge behind,
- * with that hour's weather at its real height. The picture people see first, so it carries the fewest words.
+ * One hour at one place: a cut through the ground from the landing, over launch, to the ridge behind it, with the weather of the hour at its
+ * real height.
  */
 import type { Place } from '../../hour.ts';
 import type { Air } from '../../read/index.ts';
-import { rooms } from '../../shapes/index.ts';
-import { deckNumber, decks, falling, fogNumber, fogs, freezing, haze, hill, thunder } from './before.ts';
+import { airspace } from '../../shapes/index.ts';
+import { group } from '../../svg.ts';
+import {
+  cloudNumber,
+  clouds,
+  falling,
+  fogNumber,
+  fogs,
+  freezing,
+  haze,
+  hill,
+  thunder,
+  unknownCloud
+} from './before.ts';
 import { backdrop, climbNumber, climbs, cumulus, cumulusNumber, lids, ridges, veil, wave } from './behind.ts';
 import { rose } from './dial.ts';
 import { chimney, landing, launch, lee } from './ground.ts';
 import { sceneOf, type NowFrame, type Scene } from './scene.ts';
 
-export { rose, sock } from './dial.ts';
+export { rose } from './dial.ts';
 export { nowGeo, type NowGeo } from './geo.ts';
 export type { NowFrame } from './scene.ts';
 
-const airspace = ({ place, geo, frame }: Scene): string => rooms(place.airspace, geo.y, frame.w, geo.lo, geo.hi);
-const compass = ({ frame, wind, dark }: Scene): string =>
-  frame.sectors && !frame.bare ? rose(frame.sectors, wind.own, 27, 27, 19, dark, frame.guessed) : '';
+const zones = ({ place, geo, frame }: Scene): string => airspace(place.airspace, geo.y, frame.w, geo.lo, geo.hi);
+const compass = ({ frame: { sectors, guessed = false, bare }, wind }: Scene): string =>
+  sectors && !bare ? rose(27, 27, 19, { sectors, guessed, wind: wind.own }) : '';
 
-/** From the back to the front. Heights are written over every line and cloud. */
+/** From the back to the front. Numbers are above lines and clouds. */
 const LAYERS: readonly ((scene: Scene) => string)[] = [
   backdrop,
   ridges,
@@ -29,15 +41,16 @@ const LAYERS: readonly ((scene: Scene) => string)[] = [
   cumulus,
   climbs,
   hill,
-  decks,
+  clouds,
+  unknownCloud,
   fogs,
   thunder,
   falling,
   freezing,
-  airspace,
+  zones,
   cumulusNumber,
   climbNumber,
-  deckNumber,
+  cloudNumber,
   fogNumber,
   chimney,
   landing,
@@ -48,5 +61,6 @@ const LAYERS: readonly ((scene: Scene) => string)[] = [
 ];
 export function paintNow(air: Air, place: Place, frame: NowFrame): string {
   const scene = sceneOf(air, place, frame);
-  return LAYERS.map(paint => paint(scene)).join('') + (frame.live ?? '');
+  const art = LAYERS.map(paint => paint(scene)).join('') + (frame.live ?? '');
+  return group('scene', art, { ...scene.look, grey: scene.grey && !scene.dark });
 }

@@ -1,46 +1,45 @@
-/** This hour at this place, drawn by @av/sky. Here it only learns the pilot's units, limits and call. */
+/** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
 import { roomOver, sayCall, warns, type Call, type Spot } from '@av/pilot';
-import { paintField, paintNow, type NowFrame } from '@av/sky';
-import { f } from '@av/sky/math';
-import { escapeText, iconAt } from '@av/ui';
-import { isDark } from '../core/state.ts';
+import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
+import { drawing, group, rect, words } from '@av/sky/svg';
+import { iconAt } from '@av/ui';
 import { heightText, landingWind, shutAt, U, type Look } from '../core/world.ts';
-import { airOf, placeOf, skyLimits } from './place.ts';
-import { PICTURE_H } from './text.ts';
+import { airOf, placeOf, strainAt } from './place.ts';
+import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';
-import { zoneInk, zoneWords } from './zones.ts';
+import { zoneWords } from './zones.ts';
 
 interface PictureStyle {
-  /** Tells two pictures of one place on one page apart. */
+  /** For two pictures of one place on a page. */
   readonly id?: string;
   readonly w?: number;
   readonly h?: number;
-  /** Only the scene: no numbers, no signs. */
+  /** Without numbers and signs. */
   readonly bare?: boolean;
-  /** Extra drawing on top, for example the measured wind. */
+  /** Drawn on top, for example a measured wind. */
   readonly over?: string;
 }
 
-const LETTER = 7.6;
-/** Airspace that starts at the ground: its class and its top, and a tap for the cut through it. */
-function shutChip(spot: Spot, w: number, h: number): string {
+/** Airspace that starts at the ground: its class and top. A tap opens the cut through it. */
+function closedAirspace(spot: Spot, w: number, h: number): string {
   const zone = shutAt(spot);
   if (!zone) return '';
   const room = roomOver(zone, spot.alt);
-  const words = zoneWords(zone, room, true, z => heightText(z, spot));
-  const wide = words.length * LETTER + 36;
-  const x = w / 2 - wide / 2;
-  const y = h - 29;
-  const name = escapeText(zone.name);
-  return (
-    `<g data-act="zone:${escapeText(zone.id)}" data-hold="${name}, from the ground to ${U().altitude(room[1])}" class="tap">` +
-    `<rect x="${f(x)}" y="${y}" width="${f(wide)}" height="23" rx="7" fill="${zoneInk(zone)}" stroke="#fff" stroke-width="1.500"/>` +
-    iconAt('air', x + 7, y + 3.5, 16, '#fff', 2.4) +
-    `<text x="${f(x + 27)}" y="${y + 16.5}" font-size="14" font-weight="760" fill="#fff" letter-spacing="-.2">${words}</text></g>`
-  );
+  const text = zoneWords(zone, room, true, z => heightText(z, spot));
+  const wide = shapes.widthOf(text, 'md') + 34;
+  const [x, y] = [w / 2 - wide / 2, h - 29];
+  const is = { zone: zone.kind };
+  const art =
+    rect('zone-plate', { x, y, width: wide, height: 23, round: 7 }, is) +
+    iconAt('air', x + 15, y + 11.5, 'sm') +
+    words('on-zone', x + 27, y + 16.5, text, { size: 'md' });
+  return group('zone-chip tap', art, {
+    act: `zone:${zone.id}`,
+    hold: `${zone.name}, from the ground to ${U().altitude(room[1])}`
+  });
 }
 
-/** What the call warns of is marked where it is in the scene. */
+/** Checks that failed are marked in the picture. */
 const marksOf = ({ checks }: Call): NowFrame['marks'] =>
   Object.fromEntries(checks.flatMap(({ id, verdict }) => (warns(verdict) ? [[id, verdict]] : [])));
 function frameOf(spot: Spot, t: number, { call, facts }: Look, w: number, h: number): Omit<NowFrame, 'id'> {
@@ -48,8 +47,7 @@ function frameOf(spot: Spot, t: number, { call, facts }: Look, w: number, h: num
   return {
     w,
     h,
-    limits: skyLimits(),
-    night: isDark(),
+    strain: strainAt(spot),
     height: z => heightText(z, spot),
     speed: U().wind,
     marks: marksOf(call),
@@ -59,13 +57,19 @@ function frameOf(spot: Spot, t: number, { call, facts }: Look, w: number, h: num
     ...(landing ? { landingWind: landing } : {})
   };
 }
-export function picture(spot: Spot, t: number, look: Look, style: PictureStyle = {}): string {
+/** The contents of the picture, for a drawing that includes it. */
+export function pictureArt(spot: Spot, t: number, look: Look, style: PictureStyle = {}): string {
   const { id = spot.id, w = 390, h = PICTURE_H, bare = false, over = '' } = style;
   const frame: NowFrame = { ...frameOf(spot, t, look, w, h), id: `p${id.replace(/\W/g, '')}`, bare, live: over };
   const air = airOf(spot, t);
   const place = placeOf(spot);
-  const field = { ...frame, rung: U().up, tow: look.call.verdict !== 'no', wing: wing(1.9) };
-  const art = spot.flat ? paintField(air, place, field) + over : paintNow(air, place, frame);
-  const words = `${escapeText(spot.name)}: ${sayCall(look.call)}`;
-  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${words}">${art}${bare ? '' : shutChip(spot, w, h)}</svg>`;
+  const art = spot.flat
+    ? paintField(air, place, { ...frame, rung: U().up, tow: look.call.verdict !== 'no', wing: wing(1.9) })
+    : paintNow(air, place, frame);
+  return bare ? art : art + closedAirspace(spot, w, h);
+}
+export function picture(spot: Spot, t: number, look: Look, style: PictureStyle = {}): string {
+  const { w = 390, h = PICTURE_H } = style;
+  const label = `${spot.name}: ${sayCall(look.call)}`;
+  return drawing('picture', { width: w, height: h, label }, pictureArt(spot, t, look, style));
 }

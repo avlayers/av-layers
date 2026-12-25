@@ -1,15 +1,16 @@
-/** Rain: fine lines from the cloud to the ground, leaning with the wind. */
-import { band, type Color, type Kit } from '@av/map/relief';
+/** Rain as thin lines from the cloud to the ground, slanted by the wind. */
+import { band, type Kit } from '@av/map/relief';
 import { windOver } from '@av/pilot';
 import { KMH, vector } from '@av/sky/math';
+import { objects3d } from '@av/tokens';
 import type { Weather } from '../weather/index.ts';
 import { showers } from '../weather/showers.ts';
-import type { Things } from './shared.ts';
+import { shade, type Things } from './shared.ts';
 
-const RAIN: Color = [0.2, 0.38, 0.58];
-/** The wind that leans it is read this high over the ground, m. */
+const RAIN = shade(objects3d.rain);
+/** Height above the ground of the wind that slants the rain, m. */
 const LEANS_AT = 800;
-/** Units the top stands upwind for each kilometre of height and each m/s. */
+/** Offset of the upper end, world units for each km of height and each m/s. */
 const LEAN = 0.07 * KMH;
 export function rain({ flat }: Things, { world, axes, zoom }: Kit, weather: Weather): void {
   const { hour } = weather;

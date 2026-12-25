@@ -1,24 +1,33 @@
-/** Signs that lie on the ground. */
-import { INK } from '../ink.ts';
-import { f, steady } from '../math.ts';
-import { LINE, type Pt } from './line.ts';
+/** The ground and what stands on it: fog, smoke, flag, windsock and launch. */
+import { clamp, f, KMH, steady } from '../math.ts';
+import { circle, gradient, path, placed, type Data } from '../svg.ts';
+import type { Pt } from './line.ts';
 
-/** Fog: white from the ground up, with a soft rolling top. */
-export function fog(top: readonly Pt[], ground: number, id: string): string {
+/** The ground below a line from the left to the right edge of a sheet. */
+export function ground(line: readonly Pt[], width: number, height: number): string {
+  const [first, last] = [line[0], line.at(-1)!];
+  const points = line.map(([x, y]) => `L${f(x)} ${f(y)}`).join('');
+  return path('ground', `M-3 ${f(height + 3)}V${f(first[1])}${points}L${f(width + 3)} ${f(last[1])}V${f(height + 3)}Z`);
+}
+
+/** Fog from the ground up to `top`. */
+export function fog(top: readonly Pt[], foot: number, id: string): string {
   const [x0, first] = top[0];
   const x1 = top.at(-1)![0];
-  const highest = Math.min(...top.map(([, y]) => y));
   const count = Math.max(2, Math.round((x1 - x0) / 34));
   const wide = (x1 - x0) / count;
   const heightAt = (i: number) => top[Math.min(top.length - 1, Math.round((i / count) * (top.length - 1)))][1];
-  let d = `M${f(x0)} ${f(ground)}L${f(x0)} ${f(first)}`;
+  let d = `M${f(x0)} ${f(foot)}L${f(x0)} ${f(first)}`;
   for (let i = 0; i < count; i++)
     d += `q${f(wide / 2)} ${f(-7 - 3 * steady(i))} ${f(wide)} ${f(heightAt(i + 1) - (i ? heightAt(i) : first))}`;
-  d += `L${f(x1)} ${f(ground)}Z`;
-  return `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${f(highest - 6)}" y2="${f(ground)}"><stop offset="0" stop-color="${INK.white}" stop-opacity=".78"/><stop offset=".5" stop-color="${INK.fogTop}" stop-opacity=".97"/><stop offset="1" stop-color="${INK.fogLow}"/></linearGradient></defs><path d="${d}" fill="url(#${id})" stroke="${INK.cloudEdge}" stroke-width="1" stroke-opacity=".8"/>`;
+  const shading = gradient(id, [
+    ['fog-top', 0],
+    ['fog', 1]
+  ]);
+  return shading + path('fog-bank', `${d}L${f(x1)} ${f(foot)}Z`, { fill: id });
 }
 
-/** The way smoke takes from a chimney: with the wind, straight up, or flat under a lid. */
+/** Smoke leaves a chimney with the wind, straight up, or flat below an inversion. */
 function plume(x: number, y: number, lid: number | null, blow: number): string {
   const strength = Math.min(1, Math.abs(blow));
   if (strength > 0.35) {
@@ -31,9 +40,37 @@ function plume(x: number, y: number, lid: number | null, blow: number): string {
   const middle = (y + top) / 2;
   return `M${f(x)} ${f(y)}C${f(x - 3)} ${f(middle)} ${f(x + 3)} ${f(middle)} ${f(x)} ${f(top + 4)}M${f(x - 26)} ${f(top + 1)}q13 -3 26 1.5q14 -5 32 -.5`;
 }
-/** Chimney smoke in the valley: rises, then goes flat under a lid or blows with the wind. Any pilot can read it. */
+/** A house with smoke. `lid` is the height of an inversion on the paper; `blow` is the wind from -1 to 1, positive to the right. */
 export function smoke(x: number, y: number, lid: number | null, blow: number): string {
   const d = plume(x + 1.8, y - 15, lid, blow);
-  const house = `<path d="M${f(x - 7)} ${f(y)}v-6.5l6-4.5 6 4.5v6.5z" fill="${INK.white}" stroke="${INK.deep}" stroke-width="1.3" stroke-linejoin="round"/><path d="M${f(x + 1.8)} ${f(y - 10)}v-4.5" stroke="${INK.deep}" stroke-width="2.2"/>`;
-  return `<path d="${d}" ${LINE} stroke="${INK.sink}" stroke-width="4.2" stroke-opacity=".34"/><path d="${d}" ${LINE} stroke="${INK.sink}" stroke-width="1.7" stroke-opacity=".85"/>${house}`;
+  return (
+    path('smoke-haze', d) +
+    path('smoke', d) +
+    path('house', `M${f(x - 7)} ${f(y)}v-6.5l6-4.5 6 4.5v6.5z`) +
+    path('chimney', `M${f(x + 1.8)} ${f(y - 10)}v-4.5`)
+  );
 }
+
+/** The flag of a landing field. */
+export const flag = (x: number, y: number, data: Data = {}): string =>
+  path('flag', `M${f(x)} ${f(y)}v-16l10.5 3.3-10.5 4.2`, data);
+
+/** Height of the pole of a windsock, px. */
+export const POLE = 34;
+interface Sock {
+  /** m/s */
+  readonly speed: number;
+  /** 1 blows to the right, -1 to the left. */
+  readonly side: 1 | -1;
+}
+/** A windsock on its pole. It hangs when calm; `null` leaves the pole bare. */
+export function windsock(x: number, y: number, wind: Sock | null, size = 1, data: Data = {}): string {
+  const pole = path('pole', `M0 0v${-POLE}`, data);
+  if (!wind) return placed({ x, y, scale: size }, pole);
+  const droop = 82 - 74 * clamp((wind.speed * KMH - 4) / 22);
+  const cloth = path('sock', 'M1.5 -4.5l19 2.3v4.4l-19 2.3z') + path('sock-stripes', 'M8 -3.7v7.4M14 -3v6');
+  const flying = placed({ y: 2 - POLE, side: wind.side, turn: droop }, cloth);
+  return placed({ x, y, scale: size }, pole + flying);
+}
+/** The dot that marks a launch. */
+export const launchDot = (x: number, y: number, r = 5): string => circle('launch-dot', x, y, r);

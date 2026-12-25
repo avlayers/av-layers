@@ -1,7 +1,8 @@
-/** The shape of the ground, read from any source of heights. */
+/** Heights of the ground. */
+import { bilinear } from '@av/sky/math';
 import { metresPerUnit, step, type Pos } from './geo.ts';
 
-/** Heights above sea level at world positions. null where no height is known (yet). */
+/** Heights at world positions, m above the sea. Null where they are not known, or not yet. */
 export interface Relief {
   at(x: number, y: number): number | null;
 }
@@ -21,14 +22,7 @@ export function gridRelief(grid: {
       const u = (x - x0) / size - 0.5;
       const v = (y - y0) / size - 0.5;
       if (!(u >= -0.5 && v >= -0.5 && u <= cols - 0.5 && v <= rows - 0.5)) return null;
-      const cu = Math.max(0, Math.min(cols - 1.001, u));
-      const cv = Math.max(0, Math.min(rows - 1.001, v));
-      const i = Math.floor(cu);
-      const j = Math.floor(cv);
-      const a = cu - i;
-      const b = cv - j;
-      const k = j * cols + i;
-      return (z[k]! * (1 - a) + z[k + 1]! * a) * (1 - b) + (z[k + cols]! * (1 - a) + z[k + cols + 1]! * a) * b;
+      return bilinear(z, cols, rows, u, v);
     }
   };
 }

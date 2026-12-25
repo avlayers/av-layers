@@ -1,20 +1,18 @@
-/** Wind that flows over the map. */
+/** Wind on the map as moving trails. */
 import { Flow, type Stage } from '@av/map';
+import type { MapStyle } from '@av/tokens';
 import { shownT } from '../core/clockwork.ts';
 import { calm } from '../core/motion.ts';
 import { S } from '../core/state.ts';
 import { heightKey, stamp, windNow } from './fields.ts';
-import { shownLayer } from './layers.ts';
 
 /** Pixels between two samples of the wind. */
 const CELL = 36;
 /** A move of the map smaller than this is none, px. */
 const STILL = 0.01;
-const DARK_LINES = { line: 'rgba(21,48,79,.86)', edge: 'rgba(255,255,255,.7)' };
-const PALE_LINES = { line: '#fff', edge: 'rgba(21,48,79,.42)' };
 
 type WindAt = NonNullable<ReturnType<typeof windNow>>;
-/** Where the map stood and what blew when the trails were drawn last. */
+/** View and wind of the last frame. */
 interface Seen {
   readonly x: number;
   readonly y: number;
@@ -22,18 +20,16 @@ interface Seen {
   readonly wind: string;
 }
 let flow: Flow | null = null;
-/** What the trails were made for. */
+/** Size and style the trails were made for. */
 let made = '';
 let seen: Seen | null = null;
 let frame = 0;
 
 const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
-/** Under a page, or a pane up to the top, the trails wait where they are. */
 const isCovered = (): boolean => S.full !== null || S.tall;
-/** Trails move at most this often, so they flow no faster on a screen that draws more frames, ms. */
+/** Least time between two steps, ms, so the speed does not depend on the frame rate of the screen. */
 const STEP_MS = 12;
 let stepped = 0;
-/** Moves the trails; stops by itself when nobody sees them. */
 function tick(c: CanvasRenderingContext2D, now: number): void {
   frame = 0;
   if (!isWanted() || isCovered() || !flow || calm()) return;
@@ -50,18 +46,18 @@ function stop(): void {
   seen = null;
   made = '';
 }
-/** With barbs or numbers in front of it the wind steps back. */
-function flowFor(stage: Stage, isPale: boolean): Flow {
+function flowFor(stage: Stage, style: MapStyle): Flow {
   const { w, h } = stage.size;
+  /* less prominent behind barbs or numbers */
   const isBehind = S.map.marks || S.map.numbers;
-  const key = [w, h, isPale, isBehind].join();
+  const look = isBehind ? style.flow.behind : style.flow.alone;
+  const key = [w, h, look.color, isBehind].join();
   if (flow && key === made) return flow;
   made = key;
   seen = null;
-  stage.clear('flow').canvas.style.setProperty('opacity', isBehind ? '.6' : '1');
-  return new Flow(w, h, { ...(isPale ? PALE_LINES : DARK_LINES), width: isBehind ? 1.3 : 1.7 });
+  stage.clear('flow').canvas.toggleAttribute('data-behind', isBehind);
+  return new Flow(w, h, look);
 }
-/** The map was dragged: trails move with the air they are in. */
 function shift(stage: Stage, trails: Flow, dx: number, dy: number): void {
   const { w, h } = stage.size;
   const c = stage.sheet('flow');
@@ -71,7 +67,7 @@ function shift(stage: Stage, trails: Flow, dx: number, dy: number): void {
   c.drawImage(c.canvas, dx, dy, w, h);
   c.restore();
 }
-/** The wind on a small grid of pixels; down on the screen is south. */
+/** The wind on a grid of the screen, where down is south. */
 function gridOf(stage: Stage, wind: WindAt) {
   const { w, h } = stage.size;
   const nx = Math.ceil(w / CELL) + 2;
@@ -85,7 +81,7 @@ function gridOf(stage: Stage, wind: WindAt) {
   }
   return { nx, ny, gap: CELL, u, v };
 }
-export function drawFlow(stage: Stage, isDark: boolean): void {
+export function drawFlow(stage: Stage, style: MapStyle): void {
   const wanted = isWanted();
   const wind = wanted ? windNow() : null;
   stage.show('flow', wanted);
@@ -94,7 +90,7 @@ export function drawFlow(stage: Stage, isDark: boolean): void {
     if (wanted) stage.clear('flow');
     return;
   }
-  flow = flowFor(stage, isDark || shownLayer() !== null);
+  flow = flowFor(stage, style);
   const [x, y] = stage.at(0, 0);
   const now: Seen = { x, y, k: stage.view.k, wind: [heightKey(), shownT().toFixed(2), stamp()].join() };
   const isMoved = !seen || seen.k !== now.k || Math.hypot(seen.x - x, seen.y - y) > STILL;

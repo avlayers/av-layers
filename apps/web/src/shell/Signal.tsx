@@ -59,10 +59,10 @@ export function Signal() {
       {(status || lost) && (
         <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
           <button data-act={act} aria-label={[label, lost, action].filter(Boolean).join('. ')}>
-            <Icon id={icon} size={18} weight={2.4} />
+            <Icon id={icon} size="sm" />
             {from}
             {missing.map(overlay => (
-              <Icon key={overlay.name} id={overlay.icon} size={17} weight={2.2} />
+              <Icon key={overlay.name} id={overlay.icon} size="sm" />
             ))}
           </button>
         </div>

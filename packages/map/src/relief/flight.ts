@@ -1,10 +1,10 @@
-/** Moves something through time: one flight at a time, until it lands or a newer one starts. */
+/** Animates a value over time. A new animation replaces the running one. */
 import { clamp, inOut } from '@av/sky/math';
 
 interface FlightHost {
-  /** People who ask for less motion are there at once. */
+  /** Reduced motion: jumps to the end. */
   calm(): boolean;
-  /** The picture is on the page. */
+  /** The element is on the page. */
   alive(): boolean;
   draw(): void;
 }
@@ -16,7 +16,7 @@ export class Flight {
   constructor(host: FlightHost) {
     this.host = host;
   }
-  /** `step` hears how far it is, 0 to 1. */
+  /** `step` gets the progress, 0 to 1. */
   start(ms: number, step: (share: number) => void, done: () => void = () => {}, ease = inOut): void {
     const own = ++this.now;
     if (this.host.calm()) {

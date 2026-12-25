@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshness, runsAt, witness } from './live.ts';
+import { closeness, freshness, runsAt } from './live.ts';
 
 describe('measured wind', () => {
   it('ages faster on a launch than on a mountain', () => {
@@ -31,12 +31,12 @@ describe('measured wind', () => {
     expect(runsAt([pair(5, 4), pair(7, 4), pair(6, 4), { seen: null, said: 4 }])).toBe(2);
   });
   it('speaks for a launch only from near by', () => {
-    const said = [witness(0.6, 40), witness(4, 300), witness(4, 900), witness(12, 0)];
+    const said = [closeness(0.6, 40), closeness(4, 300), closeness(4, 900), closeness(12, 0)];
     expect(said).toEqual(['here', 'near', 'far', 'far']);
-    expect([witness(1.2, -150), witness(1.3, 0), witness(1, 151)]).toEqual(['here', 'near', 'near']);
-    expect([witness(6, -500), witness(6.1, 0), witness(6, 501)]).toEqual(['near', 'far', 'far']);
+    expect([closeness(1.2, -150), closeness(1.3, 0), closeness(1, 151)]).toEqual(['here', 'near', 'near']);
+    expect([closeness(6, -500), closeness(6.1, 0), closeness(6, 501)]).toEqual(['near', 'far', 'far']);
   });
   it('from a station that does not say how high it stands, never at the launch', () => {
-    expect([witness(0, null), witness(6, null), witness(7, null)]).toEqual(['near', 'near', 'far']);
+    expect([closeness(0, null), closeness(6, null), closeness(7, null)]).toEqual(['near', 'near', 'far']);
   });
 });

@@ -1,4 +1,4 @@
-/** The thing in the air a finger points at, and the one number that says how much of it there is. */
+/** What is in the air at a height, and how strong it is. */
 import { lidAt, probe, topicOf, type Air, type Topic } from '@av/sky';
 import { U } from '../core/world.ts';
 
@@ -6,7 +6,7 @@ interface Thing {
   readonly topic: Topic;
   readonly much: string;
 }
-/** Whole tenths of the sky. */
+/** In tenths of the sky. */
 const coverText = (cover: number): string => `${Math.round(cover * 10) * 10}%`;
 
 export function thingAt(air: Air, z: number): Thing | null {

@@ -1,34 +1,43 @@
-/** Wind on launch, above it, over the ridge, along a tow line and on the landing field. */
-import { rises, RULES } from '@av/sky';
+/** Checks for the wind at launch, above it, along a tow line and at the landing. */
+import { rises, RULES, type Strain } from '@av/sky';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
-import { against, care, FINE, no, unchecked, unknown, worse, type Judgement, type Known } from './judge.ts';
+import { against, care, FINE, no, strain, unchecked, unknown, worse, type Judgement, type Known } from './judge.ts';
 
-/** Wind and gusts that end every "care": over their own limit, nobody launches in more. */
+/** Wind and gusts that are a no for every pilot. */
 export const MOST = { wind: kmh(32), gust: kmh(42) };
 const MIN_WIND = kmh(5);
 const CROSS_WIND = kmh(10);
-/** Wind above a launch in which a paraglider hardly gets forward, and in which nobody flies. */
+/** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 const ROUGH = kmh(35);
 const GALE = kmh(50);
 
-/** What a wind means beside the limits for launching, anywhere: on launch, high above it, at a station. */
+/** A wind compared with the limits for launching. */
 export const windVerdict = (limits: Limits, speed: number, gust: number | null = null): Known =>
   worse(
     against(speed, limits.wind, limits, MOST.wind),
     gust === null ? 'ok' : against(gust, limits.gust, limits, MOST.gust)
   );
-/** And beside the one for landing. */
+/** A wind compared with the limit for landing. */
 export const landingVerdict = (limits: Limits, speed: number): Known => against(speed, limits.land, limits);
 
-/** Whether the wind comes from a side the launch does not work in. */
+/** The limit for landing applies up to this far above the landing, and at least this far below launch, m. */
+const LANDING = { above: 300, below: 80 };
+/** A wind at any height relative to the limit that applies there. */
+export const strainOver =
+  (limits: Limits, launch: number, landing: number | null): Strain =>
+  (z, speed) =>
+    landing !== null && z < landing + LANDING.above && z < launch - LANDING.below
+      ? strain(speed, limits.land, limits)
+      : strain(speed, limits.wind, limits, MOST.wind);
+
+/** Whether the wind direction suits the launch. */
 function direction({ wind, fit, climb }: Facts, behind: boolean): Known {
   if (!wind || fit === null) return 'ok';
   if (wind.speed >= CROSS_WIND) return (['no', 'care', 'ok'] as const)[fit];
-  /* thermals draw air up the slope, so a light wind from behind only counts while nothing rises */
+  /* thermals draw air up the slope, so a light tailwind counts only without lift */
   return behind && fit === 0 && wind.speed >= MIN_WIND && !rises(climb) ? 'care' : 'ok';
 }
-/** Speed and direction of the wind on launch. */
 export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
   const { wind } = facts;
   if (!wind) return unknown('missing');
@@ -37,18 +46,18 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   const behind = faces !== null && Math.cos(((wind.from - faces) * Math.PI) / 180) < -0.2;
   const wrong = direction(facts, behind);
   const side = behind ? 'behind' : 'across';
-  /* a direction guessed from the ground may warn, but it does not forbid */
+  /* a direction derived from the terrain can be a care, but not a no */
   if (wrong === 'no' && !guessed) return no(side);
   if (strong === 'care') return care('wind');
   return wrong === 'ok' ? FINE : care(side);
 }
-/** Gusts nobody knows are at least as strong as the wind. */
+/** Unknown gusts are at least as strong as the wind. */
 export function gustCheck({ gust, wind }: Pick<Facts, 'gust' | 'wind'>, limits: Limits): Judgement {
   const strong = against(gust ?? wind?.speed ?? 0, limits.gust, limits, MOST.gust);
   if (strong !== 'ok') return strong === 'no' ? no('gust-far') : care('gust');
   return gust === null ? unchecked('gust-unchecked') : FINE;
 }
-/** From launch to the top of the climbs: what the column of air shows, and what the forecast itself warns of. */
+/** The strongest wind between launch and the top of the lift, and the warnings of the forecast. */
 export function aloftCheck({ above, aloft, risks }: Pick<Facts, 'above' | 'aloft' | 'risks'>): Judgement {
   const strength = above ?? 0;
   if (strength >= GALE || risks?.wind === 2) return no('aloft');

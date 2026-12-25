@@ -1,17 +1,17 @@
-/** A small still map for a card or a picture that leaves the phone: the shape of the land around one place, or around a line. */
+/** Small still maps for cards and shared pictures: the land around a place or a line. */
 import { valueOf, whole } from '@av/feed';
-import { INKS, landPicture } from '@av/map';
+import { landPicture } from '@av/map';
 import { metresPerUnit, type Pos } from '@av/pilot';
-import { f } from '@av/sky/math';
-import { light } from '@av/tokens';
+import { shapes } from '@av/sky';
+import { circle, path, placed, rect } from '@av/sky/svg';
 import { feed } from '../core/world.ts';
 
-/** Picture points for each cell of ground, a side. */
+/** Width of a sample of the ground, px. */
 const CELL_PX = 2;
-/** Pixels per unit around one place, and at most around a line. */
+/** Scale around a place, and the largest one around a line, px per unit. */
 const PLAIN_SCALE = 2.6;
 const MOST_SCALE = 3;
-/** Room beside a line, px. */
+/** Free space around a line: both sides, and top and bottom, px. */
 const ROOM = [70, 56] as const;
 const MOST_PICTURES = 6;
 interface View {
@@ -23,7 +23,7 @@ interface View {
 const cornerOf = ({ middle: [x, y], w, h, scale }: View): Pos => [x - w / 2 / scale, y - h / 2 / scale];
 
 const pictures = new Map<string, string>();
-/** The land as an address of a picture. null while its heights load, and where there is no canvas. */
+/** The land as a data URL. Null while its heights load, and in tests without a canvas. */
 function landUrl(view: View): string | null {
   const { middle, w, h, scale } = view;
   const key = [...middle, w, h, scale].join();
@@ -51,33 +51,29 @@ function landArt(view: View): string {
   const url = landUrl(view);
   return url
     ? `<image href="${url}" width="${w}" height="${h}" preserveAspectRatio="none"/>`
-    : `<rect width="${w}" height="${h}" fill="${INKS.stone.back}"/>`;
+    : rect('no-land', { width: w, height: h });
 }
-const flagArt = ({ w, h }: View): string =>
-  `<g transform="translate(${f(w / 2 - 23)} ${f(h / 2 - 54)})"><path d="M23 54C11 38 3 30 3 20a20 20 0 0 1 40 0c0 10-8 18-20 34z" fill="${light.plan}" stroke="#fff" stroke-width="3"/><path d="M17 31V11.500M17 12h14l-3.500 5 3.500 5H17" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>`;
+const pinArt = ({ w, h }: View): string =>
+  placed(
+    { x: w / 2 - 23, y: h / 2 - 54 },
+    path('map-pin', 'M23 54C11 38 3 30 3 20a20 20 0 0 1 40 0c0 10-8 18-20 34z') +
+      path('map-pin-flag', 'M17 31V11.5M17 12h14l-3.5 5 3.5 5H17')
+  );
 function lineArt(view: View, line: readonly Pos[]): string {
   const [x0, y0] = cornerOf(view);
-  const points = line.map(([x, y]) => [f((x - x0) * view.scale), f((y - y0) * view.scale)] as const);
-  const path = `M${points.map(point => point.join(' ')).join('L')}`;
-  const stroke = (color: string, width: number): string =>
-    `<path d="${path}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"/>`;
-  const turns = points.slice(0, -1);
-  return (
-    stroke('#fff', 8.5) +
-    stroke(light.plan, 4.6) +
-    turns
-      .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5.500" fill="#fff" stroke="${light.plan}" stroke-width="3"/>`)
-      .join('')
-  );
+  const points = line.map(([x, y]) => [(x - x0) * view.scale, (y - y0) * view.scale] as const);
+  const d = shapes.polyline(points);
+  const turns = points.slice(0, -1).map(([x, y]) => circle('track-turn', x, y, 5.5));
+  return path('track halo', d) + path('track', d) + turns.join('');
 }
 
-/** SVG of `w` by `h`: the land around a place, and the same with a flag on it. */
+/** SVG, `w` by `h` px: the land around a place, and the same with a pin. */
 export const miniLand = (middle: Pos, w: number, h: number, scale: number): string => landArt({ middle, w, h, scale });
 export function miniMap(middle: Pos, w: number, h: number): string {
   const view = { middle, w, h, scale: PLAIN_SCALE };
-  return landArt(view) + flagArt(view);
+  return landArt(view) + pinArt(view);
 }
-/** The same around a whole line. */
+/** The land around a line, with the line. */
 export function miniLine(points: readonly Pos[], w: number, h: number): string {
   const range = (axis: 0 | 1): readonly [least: number, most: number] => {
     const values = points.map(at => at[axis]);

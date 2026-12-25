@@ -149,13 +149,13 @@ it('keeps the days under a finger that leaves yesterday', async () => {
 });
 it('turns the grip of a glide under the finger, whatever is drawn meanwhile', async () => {
   await phone.walk(['open:elfer', 'glide']);
-  const { extra } = S.glide;
+  const { startHeight } = S.glide;
   const pull = finger(find('[data-slide="glide-start"]')).down(380, 500);
   for (const y of [490, 470, 450]) {
     pull.to(380, y);
     await phone.settle();
   }
   pull.up();
-  expect(S.glide.extra).toBeGreaterThan(extra);
-  expect(S.glide.extra).toBeLessThan(extra + 400);
+  expect(S.glide.startHeight).toBeGreaterThan(startHeight);
+  expect(S.glide.startHeight).toBeLessThan(startHeight + 400);
 });

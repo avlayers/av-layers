@@ -1,4 +1,4 @@
-/** Forecasts and sources: which models speak here, how fresh they are, and whose data the app stands on. */
+/** The models of this place with their last run, and the data sources of the app. */
 import { valueOf, type Run } from '@av/feed';
 import { Icon } from '@av/ui';
 import { hourOf } from '../../core/time.ts';
@@ -32,7 +32,7 @@ function RunLine({ run: { name, gridKm, cycle, end, late } }: { readonly run: Ru
         {name}
         <small>
           {U().clock(hourOf(clockNow().t(cycle)))}
-          {late && <Icon id="clock" size={15} weight={2.6} />}
+          {late && <Icon id="clock" size="xs" />}
         </small>
       </b>
       <span>{Math.max(1, Math.round((end - cycle) / DAY_MS))} d</span>

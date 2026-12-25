@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
-import { distance, kmh, PILOTS, xy, type Spot } from '@av/pilot';
+import { distance, kmh, LIMIT_RANGES, PILOTS, xy, type Spot } from '@av/pilot';
 import { reset, S, type State } from '../state.ts';
 import { shownHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';
@@ -79,13 +79,20 @@ describe('a link', () => {
       pane: 'glide',
       site: elfer,
       wing: { ratio: 8, speed: 10, sink: 0 },
-      glide: { from: { kind: 'site' }, goal: xy(47.13, 11.36), extra: 40, spare: 100, still: true, back: null }
+      glide: {
+        from: { kind: 'site' },
+        goal: xy(47.13, 11.36),
+        startHeight: 40,
+        goalHeight: 100,
+        still: true,
+        back: null
+      }
     });
     expect(link.glide).toMatchObject({
       from: { lat: 47.0986, lon: 11.3243 },
       to: { lat: 47.13, lon: 11.36 },
       still: true,
-      polar: { wing: { ratio: 8, speed: 10, sink: 0 }, extra: 40, spare: 100 }
+      polar: { wing: { ratio: 8, speed: 10, sink: 0 }, startHeight: 40, goalHeight: 100 }
     });
   });
   it('keeps a glide from any place', () => {
@@ -145,9 +152,11 @@ describe('a broken link', () => {
     expect(readLink('?lat=47&lon=11&z=99').camera!.k).toBeLessThan(200);
     expect(readLink('?glide=47,11&glidePolar=99,500,99999,9,9999').glide!.polar).toEqual({
       wing: { ratio: 20, speed: kmh(80), sink: 5 },
-      extra: 2000,
-      spare: 1000
+      startHeight: 3000,
+      goalHeight: 1000
     });
+    const most = Object.entries(LIMIT_RANGES).map(([name, [, greatest]]) => [name, greatest]);
+    expect(readLink('?limits=300,300,300,50,9000').limits).toEqual(Object.fromEntries(most));
     expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(shownHour(clock, ms) / 24))).toEqual([
       0, 6
     ]);

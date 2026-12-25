@@ -1,4 +1,4 @@
-/** The land as a picture for the ground in 3D, with the colours of the layer or of the reach on it. */
+/** The texture of the ground in the 3D view: the land with the colours of the layer or of the reach. */
 import { landPicture } from '@av/map';
 import type { World } from '@av/map/relief';
 import { metresPerUnit, type Box } from '@av/pilot';
@@ -7,10 +7,10 @@ import { drawnColours } from '../map/colours.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { reachOver } from './plans.ts';
 
-/** The ground of the map as a picture, where it can be asked for one; the sample can. */
+/** A picture of the ground from the map, if it offers one; the sample does. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;
 export const hasPhoto = (): boolean => S.theme === 'sat' && mapStage()?.land?.picture !== undefined;
-/** Land by height, out of the heights the view itself stands on: at half the size. */
+/** Land coloured by the heights of the 3D view, at half the resolution. */
 function painted(world: World, [x0, y0, x1]: Box, size: number): HTMLCanvasElement {
   const side = size / 2;
   const cell = (x1 - x0) / side;
@@ -28,7 +28,7 @@ function painted(world: World, [x0, y0, x1]: Box, size: number): HTMLCanvasEleme
   canvas.getContext('2d')!.drawImage(land, 0, 0, size, size);
   return canvas;
 }
-/** A picture that lies on a part of the map. */
+/** A picture over a part of the map, world units. */
 interface Overlay {
   readonly picture: CanvasImageSource;
   readonly x: number;

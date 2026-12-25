@@ -15,7 +15,7 @@ import { act, beforeDraw } from '../src/core/run.ts';
 import { reset, S, type Message } from '../src/core/state.ts';
 import { stopFlight } from '../src/map/camera.ts';
 import { warmUp } from '../src/parts/panes.ts';
-import { exorcise } from '../src/shell/ghosts.ts';
+import { removeLeaving } from '../src/shell/leaving.ts';
 import { faults } from './faults.ts';
 import { furnish } from './pens.ts';
 
@@ -117,7 +117,7 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
     said,
     async settle() {
       for (let i = 0; i < DRAWS; i++) await draw();
-      exorcise(root);
+      removeLeaving(root);
     },
     async go(...acts) {
       for (const one of acts) {

@@ -1,37 +1,37 @@
-/** The bar of time on a big screen: room for all seven days in one line, so hours and days are the same drag. */
+/** The time bar of a wide screen: all seven days in one row. */
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
+import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { blankAt, hatch, Icon, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, type Bars } from '../core/bar.ts';
 import { hoursOf } from '../core/bars.ts';
-import { firstOnBar, hoursOn, shownT, stopPlay, toward } from '../core/clockwork.ts';
-import { render } from '../core/frames.ts';
+import { endScrub, firstOnBar, hoursOn, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
-import { slider } from '../core/touch.ts';
+import { dayOf, DAYS, FIRST_HOUR, hourOf, HOURS, LAST_HOUR } from '../core/time.ts';
+import { slider, type Touch } from '../core/touch.ts';
 import { turned, type Turn } from '../core/turned.ts';
 import { dayLabel, nowT, U } from '../core/world.ts';
-import { flats, hillAt, hills, inkOn, signs, type Tall } from '../paint/hills.ts';
-import { INK, PAPER, SOFT, text, TIME } from '../paint/text.ts';
+import { flats, groundOf, hillAt, hills, signs, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
-import { bigMarkerArt } from './art.ts';
+import { markerArt } from './art.ts';
 import { placeOf } from './measures.ts';
 
-const NIGHT = 20;
+/** Gap between two days, height of the names, ground line and height of the row, px. */
+const GAP = 20;
 const TOP = 22;
 const FLOOR = TOP + 50;
 const HIGH = FLOOR + 4;
-/** Hours that get a number, on narrow and on wide days, and the width of an hour between the two, px. */
+/** Hours with a number, on narrow and on wide days, and the width of an hour between the two, px. */
 const FEW = [9, 15];
 const MANY = [6, 9, 12, 15, 18];
 const WIDE_HOUR = 8.5;
 const tall: Tall = height => (height < GLIDE_DOWN ? 12 : 15 + liftIn(height) * 30);
 
-/** The width of a day and of an hour, and the left edge of a day. */
+/** Width of a day and of an hour, and the left edge of a day, px. */
 const measuresOf = (w: number) => {
-  const day = (w - NIGHT * (DAYS - 1)) / DAYS;
-  return { day, hour: day / HOURS.length, left: (page: number) => page * (day + NIGHT) };
+  const day = (w - GAP * (DAYS - 1)) / DAYS;
+  return { day, hour: day / HOURS.length, left: (page: number) => page * (day + GAP) };
 };
 
 interface DayView {
@@ -39,38 +39,28 @@ interface DayView {
   readonly isBlank: boolean;
   readonly turn: Turn;
 }
-const nightArt = (x: number): string =>
-  `<rect x="${f(x - NIGHT)}" width="${NIGHT}" height="${HIGH}" fill="${INK}" fill-opacity=".09"/><circle cx="${f(x - NIGHT / 2)}" cy="${TOP - 9}" r="2.600" fill="${INK}" fill-opacity=".4"/>`;
-/** A small arrow behind the name of a day that got better or worse. */
+const gapArt = (x: number): string =>
+  rect('day-gap', { x: x - GAP, width: GAP, height: HIGH }) + circle('day-gap-dot', x - GAP / 2, TOP - 9, 2.6);
+/** An arrow after the name of a day that got better or worse. */
 const turnArt = (x: number, turn: Turn): string =>
-  `<path transform="translate(${f(x)} ${TOP - 12})" d="${turn > 0 ? 'M-4.500 3.500h9L0 -3.500z' : 'M-4.500 -3.500h9L0 3.500z'}" fill="${INK}"/>`;
+  placed({ x, y: TOP - 12 }, path('day-turn', turn > 0 ? 'M-4.5 3.5h9L0 -3.5z' : 'M-4.5 -3.5h9L0 3.5z'));
 function nameArt(x: number, day: number, isOpen: boolean, turn: Turn): string {
-  const { short, number } = dayLabel(day);
-  const words = `${short} ${number}`;
-  const isWeekend = short.startsWith('S');
-  const plain = isWeekend ? 740 : 600;
-  return (
-    text(x + 2, TOP - 7, words, {
-      size: 13.5,
-      weight: isOpen ? 800 : plain,
-      color: isOpen || isWeekend ? INK : SOFT
-    }) + (turn ? turnArt(x + 11 + words.length * 7.4, turn) : '')
-  );
+  const { short, number, isWeekend } = dayLabel(day);
+  const text = `${short} ${number}`;
+  const name = words('day-name', x + 2, TOP - 7, text, { size: 'sm', open: isOpen, weekend: isWeekend });
+  return turn ? name + turnArt(x + 11 + text.length * 7.4, turn) : name;
 }
 const numbersArt = (bars: Bars, x: number, hour: number): string =>
   (hour < WIDE_HOUR ? FEW : MANY)
-    .map(at =>
-      text(x + placeOf(at) * hour, FLOOR - 4, String(at), {
-        size: 12,
-        weight: 700,
-        align: 'middle',
-        color: inkOn(bars[at - FIRST_HOUR]!)
-      })
-    )
+    .map(at => {
+      const look = { size: 'xs', anchor: 'middle', ...groundOf(bars[at - FIRST_HOUR]!) } as const;
+      return words('hour-number', x + placeOf(at) * hour, FLOOR - 4, String(at), look);
+    })
     .join('');
-/** The part of today that is over is paler. */
-const goneArt = (x: number, wide: number, ground: string): string =>
-  `<rect x="${f(x)}" y="${TOP - 3}" width="${f(wide)}" height="${FLOOR - TOP + 3}" fill="${ground}" fill-opacity=".62"/><path d="M${f(x + wide - 5)} ${TOP - 4}h10l-5 7z" fill="${TIME}"/>`;
+/** Pales the part of today that is over. */
+const goneArt = (x: number, wide: number, isOpen: boolean): string =>
+  rect('gone', { x, y: TOP - 3, width: wide, height: FLOOR - TOP + 3 }, { on: isOpen ? 'card' : 'bar' }) +
+  path('now-tip', `M${f(x + wide - 5)} ${TOP - 4}h10l-5 7z`);
 
 function daysArt(days: readonly DayView[], w: number, first: number, open: number): string {
   const { day: dayW, hour, left } = measuresOf(w);
@@ -81,28 +71,28 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
       const day = first + i;
       const isOpen = day === open;
       const row = { x0: x, w: hour, floor: FLOOR, tall };
-      const card = `<rect x="${f(x - 3)}" y="-4" width="${f(dayW + 6)}" height="${HIGH + 8}" rx="9" fill="${PAPER}"/>`;
+      const card = isOpen ? rect('day-card', { x: x - 3, y: -4, width: dayW + 6, height: HIGH + 8, round: 9 }) : '';
+      const blank = { x, y: TOP + 1, width: dayW, height: 28 };
       const hours = isBlank
-        ? (isOpen ? blankAt : hatch)(`week-${i}`, x, TOP + 1, dayW, 28)
-        : weather(bars, x, hour, TOP - 2, FLOOR, false) +
-          flats(bars, { ...row, floor: FLOOR - 0.5 }, 3) +
+        ? (isOpen ? blankAt : hatch)(`week-${i}`, blank)
+        : weather(bars, x, hour, TOP - 2, FLOOR) +
+          flats(bars, { ...row, floor: FLOOR - 0.5 }) +
           hills(bars, { ...row, floor: FLOOR + 1 }) +
           signs(bars, row);
-      const isToday = day === dayOf(now);
       const over = placeOf(clamp(hourOf(now), FIRST_HOUR - 0.5, LAST_HOUR + 0.5)) * hour;
       return (
-        (i ? nightArt(x) : '') +
-        (isOpen ? card : '') +
+        (i ? gapArt(x) : '') +
+        card +
         nameArt(x, day, isOpen, turn) +
         hours +
         numbersArt(bars, x, hour) +
-        (isToday ? goneArt(x, over, isOpen ? PAPER : 'var(--wm-tile)') : '')
+        (day === dayOf(now) ? goneArt(x, over, isOpen) : '')
       );
     })
     .join('');
 }
 
-/** The days, drawn again only when one of them changed: with the hour only the marker moves. */
+/** The days, redrawn only when one of them changes. While the hour changes only the marker moves. */
 function useDays(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const drawn = useRef<{ readonly from: readonly unknown[]; readonly art: string } | null>(null);
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
@@ -125,12 +115,12 @@ export function WeekLine() {
   const t = shownT();
   const page = clamp(dayOf(t) - first, 0, DAYS - 1);
   const place = placeOf(hourOf(t));
-  const marker = bigMarkerArt(hourOf(S.t), hillAt(days[page]!.bars, place, tall), FLOOR);
+  const marker = markerArt(hourOf(S.t), { hill: hillAt(days[page]!.bars, place, tall), floor: FLOOR });
   const { long, number } = dayLabel(open);
   return (
     <div class="weekline">
       <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play the days'}>
-        <Icon id={S.play ? 'pause' : 'play'} size={24} fill="currentColor" />
+        <Icon id={S.play ? 'pause' : 'play'} size="lg" filled />
       </button>
       <div
         class="weekline-days"
@@ -143,39 +133,26 @@ export function WeekLine() {
         aria-valuetext={`${long} ${number}, ${U().clock(hourOf(S.t))}`}
       >
         <Svg
-          of={`<svg width="${w}" height="${HIGH}" viewBox="0 0 ${w} ${HIGH}" aria-hidden="true">${art}<g transform="translate(${f(left(page) + place * hour)} 0)">${marker}</g></svg>`}
+          of={drawing('strip', { width: w, height: HIGH }, art + placed({ x: left(page) + place * hour }, marker))}
         />
       </div>
     </div>
   );
 }
 
-/** The day and hour under a finger, `share` of the way along the line. */
-function read(share: number, w: number): void {
+function scrub({ x: share, arg }: Touch): void {
+  const w = Number(arg);
   const { day, hour, left } = measuresOf(w);
   const x = share * w;
-  const page = clamp(Math.floor((x + NIGHT / 2) / (day + NIGHT)), 0, DAYS - 1);
-  const at = heldToDay((x - left(page)) / hour + FIRST_HOUR - 0.5);
-  const midnight = (firstOnBar() + page) * 24;
-  /* a route starts at any quarter of an hour */
-  const steps = S.pane === 'route' ? 4 : 1;
-  const t = midnight + Math.round(at * steps) / steps;
-  toward(midnight + at);
-  if (t === S.t) return;
-  S.t = t;
-  render();
+  const page = clamp(Math.floor((x + GAP / 2) / (day + GAP)), 0, DAYS - 1);
+  scrubTo(firstOnBar() + page, (x - left(page)) / hour + FIRST_HOUR - 0.5);
 }
 slider('weekline', {
-  start({ x, arg }) {
-    stopPlay();
-    S.scrub = true;
-    read(x, Number(arg));
+  start(touch) {
+    startScrub();
+    scrub(touch);
   },
-  move: ({ x, arg }) => read(x, Number(arg)),
-  end() {
-    S.scrub = false;
-    toward(S.t);
-    render();
-  },
+  move: scrub,
+  end: endScrub,
   step: hoursOn
 });

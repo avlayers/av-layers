@@ -1,7 +1,8 @@
-/** The real land with its map library. Comes after the first draw, so the forecast never waits for it. */
+/** The land from MapLibre. Loaded after the first render, so the forecast does not wait for it. */
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import type { Ground, GroundLook } from '@av/map';
+import type { Ground } from '@av/map';
 import { createLand } from '@av/map/maplibre';
+import type { LandName } from '@av/tokens';
 import { photoTiles } from './photo.ts';
 
-export const land = (look: GroundLook): Ground => createLand({ workerUrl, look, photo: photoTiles });
+export const land = (look: LandName): Ground => createLand({ workerUrl, look, photo: photoTiles });

@@ -1,4 +1,4 @@
-/** Clouds over the square. How many there are and how high they float is the forecast; where each one stands is not. */
+/** Single clouds in the 3D view. Their number and height are from the forecast; their positions are arbitrary. */
 import { FINE, type Puff, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { RULES, type Air } from '@av/sky';
@@ -6,23 +6,22 @@ import { chance, clamp, soft } from '@av/sky/math';
 
 interface Sky {
   readonly air: Air | null;
-  /** 0 to 3: how stormy it is over a place, and how high the cloud floats there, m. */
+  /** Storm risk at a place, 0 to 3, and height of the cloud base there, m. */
   stormAt(at: Pos): number;
   baseAt(at: Pos): number;
 }
-/** One place in a loose grid, always the same one, so clouds stay where they are while time moves. */
+/** A place in an irregular grid. It is fixed, so clouds do not jump while the time moves. */
 interface Place {
   readonly at: Pos;
-  /** 0 to 1, as if by chance; another one for every `salt`. */
+  /** Pseudo-random number from 0 to 1 for each `salt`. */
   luck(salt: number): number;
 }
-/** Clouds stand this far beyond the square too, units. */
+/** Clouds continue this far beyond the area, world units. */
 const BEYOND = 30;
-/** How far a cloud stands from the middle of its cell, share of the cell. */
+/** Greatest offset of a cloud in its cell, as a share of the cell. */
 const LOOSE = 0.9;
-/** Every number of a chance has its own salt. */
 const SALT = { x: 1, y: 2, share: 3, wide: 4, tower: 5, kind: 6 };
-/** From this storminess on it is a tower. */
+/** Storm risk from which there are thunderclouds. */
 const TOWER = 1.5;
 
 function places({ middle: [x, y] }: World, gap: number): readonly Place[] {
@@ -51,7 +50,7 @@ export function puffsOver(world: World, { air, stormAt, baseAt }: Sky): readonly
   return places(world, 15).flatMap(({ at, luck }): readonly Puff[] => {
     const ground = world.ground(...at);
     if (ground === null || stormAt(at) >= TOWER) return [];
-    /* more of them over high ground, where thermals start */
+    /* more over high ground */
     const isHigh = soft(-300, 500, ground - (air?.hour.ground ?? ground) - 700);
     const strength = clamp((cover * (0.55 + 0.9 * isHigh) - luck(SALT.share) * (0.95 - 0.35 * isHigh)) * 3.4);
     if (strength < 0.15) return [];

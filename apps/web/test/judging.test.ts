@@ -44,7 +44,7 @@ it('judges a glide with nowhere to land by its launch, or by the air it starts i
     expect(tone(), `at ${FIRST_HOUR + i}`).toBe(verdict);
   }
   expect(root.querySelector('[data-act=glide-wind] b')?.textContent).not.toBe('0');
-  S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null, extra: 500 };
+  S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null, startHeight: 500 };
   await phone.settle();
   const { at, alt, spot } = glideStart()!;
   const air = HOURS.map(hour => airCallAt(at, alt, hour).verdict);
@@ -66,7 +66,7 @@ it('starts a glide from the bare map as high as one leaves the launch in its mid
     await phone.settle();
     await phone.go('glide');
     expect(S.site?.id).toBe(id);
-    return S.glide.extra;
+    return S.glide.startHeight;
   };
   expect([await startsAt('open:seegrube'), await startsAt(TOW_FIELD)]).toEqual([10, 400]);
 });

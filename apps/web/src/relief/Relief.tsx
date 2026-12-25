@@ -1,12 +1,10 @@
-/**
- * The mountains from the side. What a flat map cannot show stands up in here: which slopes the sun is on, how high you can climb against the
- * ridges, what is above the fog, how airspace hangs over the valley, the line you fly. The eye button puts you on launch.
- */
+/** The 3D view: sunlit slopes, wind, lift, clouds, airspace and the flight path, from outside or from launch. */
 import { render as renderInto } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Rect } from '@av/map';
 import { ReliefView } from '@av/map/relief';
 import { bearing } from '@av/pilot';
+import { drawing, path, placed } from '@av/sky/svg';
 import { Loading, Svg } from '@av/ui';
 import { showTime } from '../core/clockwork.ts';
 import { onBeat, render } from '../core/frames.ts';
@@ -25,28 +23,28 @@ import { flightLine, landingNow, landingOf, routeHours } from './plans.ts';
 import { sceneNow } from './scene.ts';
 import { Words } from './words/Words.tsx';
 
-/** The picture goes on this far under the round corners of the pane, and is at least this high, px. */
+/** The picture continues this far under the round corners of the pane, and has this least height, px. */
 const UNDER = 14;
 const LEAST = 120;
-/** The one view, made on the first use, and the sheet for words over it. */
+/** The view is made on first use. `labels` is the element for the labels. */
 let view: ReliefView | null = null;
-let sheet: HTMLElement | null = null;
-/** Turns the needle of the compass, while it is on the page. */
+let labels: HTMLElement | null = null;
+/** Turns the compass while it is on the page. */
 let turnNeedle: ((degrees: number) => void) | null = null;
 const redraw = (): void => view?.redraw();
 
 function sizeNow(): { readonly w: number; readonly h: number } {
-  const map = sheet?.parentElement;
+  const map = labels?.parentElement;
   if (isWide()) return { w: map?.clientWidth ?? frame.w, h: map?.clientHeight ?? frame.h };
   const [below, beside] = covered();
   return { w: frame.w - beside, h: Math.max(LEAST, frame.h - (S.tall ? barHeight() : below) + UNDER) };
 }
-/** Marks under the 3D picture are out of reach for the keyboard too. */
+/** The marks of the map below the 3D view cannot be focused. */
 function coverMarks(is: boolean): void {
   const stage = mapStage();
   if (stage) stage.marks.inert = is;
 }
-const blocked = (): readonly Rect[] => (sheet ? blockedBy(sheet) : []);
+const blocked = (): readonly Rect[] => (labels ? blockedBy(labels) : []);
 function giveUp(why: string): void {
   S.relief = false;
   S.stand = false;
@@ -60,9 +58,9 @@ const makeView = (): ReliefView =>
         yaw: view?.yaw ?? 0,
         isCovered: S.full !== null || S.tall,
         words(kit, marks, { bolts }) {
-          if (!sheet) return;
+          if (!labels) return;
           const words = { kit, marks, blocked: blocked(), landing: landingNow(), rider: view?.riding ?? null };
-          renderInto(<Words {...words} towers={bolts} />, sheet);
+          renderInto(<Words {...words} towers={bolts} />, labels);
         }
       });
     },
@@ -75,7 +73,7 @@ const makeView = (): ReliefView =>
       if (ground.state === 'ready') return ground.value;
       return ground.state === 'loading' ? 'coming' : 'lost';
     },
-    lost: () => giveUp('The mountains did not load'),
+    lost: () => giveUp('The 3D view did not load'),
     tap: ([x, y]) => act(`here:${x},${y}`),
     live: coverMarks,
     drawn: north => turnNeedle?.(Math.round(north))
@@ -86,16 +84,16 @@ function Relief() {
   useEffect(() => {
     view ??= makeView();
     const own = words.current!;
-    sheet = own;
+    labels = own;
     onCover(redraw);
     onResize(redraw);
     if (view.works3d) view.show(box.current!);
-    else giveUp('This phone cannot draw the mountains');
+    else giveUp('This device cannot show the 3D view');
     const stop = onBeat(redraw);
     return () => {
       stop();
       coverMarks(false);
-      sheet = null;
+      labels = null;
       renderInto(null, own);
     };
   }, []);
@@ -103,10 +101,12 @@ function Relief() {
   return (
     <div class="relief" ref={box}>
       <div class="map-marks" ref={words} />
-      <Loading label="The mountains are loading" />
+      <Loading label="Loading the 3D view" />
     </div>
   );
 }
+const NORTH = 'M12 2.5l4.5 9.5h-9z';
+const SOUTH = 'M12 21.5L7.5 12h9z';
 function Compass() {
   const [north, setNorth] = useState(0);
   useEffect(() => {
@@ -115,11 +115,13 @@ function Compass() {
       turnNeedle = null;
     };
   }, []);
+  const needle = placed(
+    { x: 12, y: 12, turn: north },
+    placed({ x: -12, y: -12 }, path('north', NORTH) + path('south', SOUTH))
+  );
   return (
     <button class="fab" data-act="north" aria-label="Turn north up">
-      <Svg
-        of={`<svg width="26" height="26" viewBox="0 0 24 24"><g transform="rotate(${north} 12 12)"><path d="M12 2.500l4.500 9.500h-9z" fill="var(--wm-no)"/><path d="M12 21.500L7.500 12h9z" fill="currentColor" fill-opacity=".45"/></g></svg>`}
-      />
+      <Svg of={drawing('', { width: 26, height: 26, view: [0, 0, 24, 24] }, needle)} />
     </button>
   );
 }
@@ -129,7 +131,7 @@ function open(): void {
   S.relief = true;
   S.tall = false;
 }
-/** The picture tilts back down to the map, which goes on where it was. */
+/** Tilts back to the map, which keeps the place the camera looked at. */
 function leave(): void {
   S.stand = false;
   view?.leave(middle => {
@@ -139,10 +141,10 @@ function leave(): void {
     render();
   });
 }
-/** A ride along a route and along a glide: how long it takes, ms, and how far behind the wing the eye is, km. */
+/** Duration of a flight along a route and along a glide, ms, and distance of the camera behind the wing, km. */
 const ROUTE_RIDE = { ms: 26_000, km: 1.7 };
 const GLIDE_RIDE = { ms: 11_000, km: 0.95 };
-/** Along the line behind the wing. On a route the hours go by with it, while its start stays where it was set. */
+/** Flies along the path. On a route the time moves with it; the start time stays the same. */
 function ride(): void {
   const path = flightLine();
   if (!view || !path.length) return;
@@ -163,7 +165,7 @@ function ride(): void {
 }
 define({
   relief: () => (S.relief ? leave() : open()),
-  /** Onto launch, looking to where you would land. */
+  /** The view from launch, towards the landing. */
   stand() {
     const spot = S.site;
     if (!spot) return;
@@ -174,6 +176,6 @@ define({
   },
   north: () => view?.north(),
   ride: () => (view?.riding ? view.stopRide() : ride()),
-  /** A mark that only tells. */
+  /** For a mark without a command. */
   none() {}
 });

@@ -1,4 +1,4 @@
-/** The first visits: the signs on the map say their names until the first touch, or for five seconds. */
+/** On the first visits the buttons over the map show their names for a few seconds, or until the first touch. */
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 
@@ -8,17 +8,17 @@ const AFTER_TOUCH_MS = 400;
 export function welcome(root: HTMLElement, before: number): void {
   if (before >= VISITS || S.pane || S.full) return;
   S.hello = true;
-  const fold = (): void => {
+  const hide = (): void => {
     if (S.hello) {
       S.hello = false;
       render();
     }
   };
-  setTimeout(fold, LASTS_MS);
+  setTimeout(hide, LASTS_MS);
   root.addEventListener(
     'pointerdown',
     () => {
-      setTimeout(fold, AFTER_TOUCH_MS);
+      setTimeout(hide, AFTER_TOUCH_MS);
     },
     { once: true, capture: true }
   );

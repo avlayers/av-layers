@@ -1,8 +1,8 @@
 /**
- * Flowing wind lines on a canvas of their own. Knows nothing about maps: the host hands over wind on a small grid in screen pixels and
- * calls `step` once a frame. Old trails fade by themselves, so a frame only draws new line ends.
+ * Trails that move with the wind, on a canvas of their own. The host supplies the wind on a grid in px and calls `step` for each frame.
+ * Trails fade, so a frame only adds their new ends.
  */
-import { clamp } from '@av/sky/math';
+import { bilinear, clamp } from '@av/sky/math';
 
 interface WindGrid {
   /** Columns, rows and the pixels between them. */
@@ -13,7 +13,7 @@ interface WindGrid {
   readonly u: Float32Array;
   readonly v: Float32Array;
 }
-/** What a flow draws with, few enough to be written down by a test. */
+/** The part of a canvas that is used, so a test can record it. */
 export type FlowPen = Pick<
   CanvasRenderingContext2D,
   | 'globalCompositeOperation'
@@ -30,40 +30,35 @@ export type FlowPen = Pick<
   | 'stroke'
 >;
 interface FlowLook {
-  readonly line: string;
+  readonly color: string;
   readonly edge: string;
   readonly width: number;
+  readonly edgeWidth: number;
 }
 
 type Wind = readonly [right: number, down: number];
-/** Wind at a pixel, straight between the four samples around it; null outside of the grid and beside a sample without wind. */
+/** Wind at a pixel; null outside of the grid and beside a sample without wind. */
 function windIn({ nx, ny, gap, u, v }: WindGrid, x: number, y: number): Wind | null {
-  const [column, row] = [Math.floor(x / gap), Math.floor(y / gap)];
+  const [column, row] = [x / gap, y / gap];
   if (column < 0 || row < 0 || column >= nx - 1 || row >= ny - 1) return null;
-  const [p, q] = [x / gap - column, y / gap - row];
-  const k = row * nx + column;
-  const at = (grid: Float32Array): number =>
-    grid[k]! * (1 - p) * (1 - q) + grid[k + 1]! * p * (1 - q) + grid[k + nx]! * (1 - p) * q + grid[k + nx + 1]! * p * q;
-  const right = at(u);
-  return Number.isNaN(right) ? null : [right, at(v)];
+  const right = bilinear(u, nx, ny, column, row);
+  return Number.isNaN(right) ? null : [right, bilinear(v, nx, ny, column, row)];
 }
 
-/** One line for so many square pixels, within limits. */
+/** Square pixels for each trail, and the least and most trails. */
 const AREA = 780;
 const COUNT = { least: 60, most: 1800 };
-/** Frames a line lives: at least, and up to so many more. */
+/** Frames a trail lasts, and how many more it can. */
 const LIFE = { least: 34, more: 60 };
 /** What is left of the trails after a frame. */
 const FADE = 0.94;
-/** Pixels a line moves in a frame: light wind still moves, strong wind does not race off the screen, and calm air stands. */
+/** Pixels in a frame: a least step, and more for each m/s. Calm air does not move. */
 const PACE = { least: 0.5, perMetre: 0.14 };
 const CALM = 0.4;
-/** The pale edge around a line, px. */
-const EDGE = 1.6;
-/** Frames in a picture that stands still. */
+/** Frames in a still picture. */
 const STILL_FRAMES = 46;
 
-interface Mote {
+interface Trail {
   x: number;
   y: number;
   age: number;
@@ -73,7 +68,7 @@ export class Flow {
   private readonly w: number;
   private readonly h: number;
   private readonly look: FlowLook;
-  private readonly motes: readonly Mote[];
+  private readonly trails: readonly Trail[];
   private grid: WindGrid | null = null;
   private seed = 1;
   constructor(w: number, h: number, look: FlowLook) {
@@ -81,42 +76,42 @@ export class Flow {
     this.h = h;
     this.look = look;
     const count = Math.round(clamp((w * h) / AREA, COUNT.least, COUNT.most));
-    this.motes = Array.from({ length: count }, () => ({ ...this.born(), age: this.random() * LIFE.more }));
+    this.trails = Array.from({ length: count }, () => ({ ...this.born(), age: this.random() * LIFE.more }));
   }
   setGrid(grid: WindGrid): void {
     this.grid = grid;
   }
-  /** Always the same numbers in the same order, so a picture that stands still never changes. */
+  /** The same sequence every time, so a still picture does not change. */
   private random(): number {
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
   }
-  private born(): Mote {
+  private born(): Trail {
     const [x, y] = [this.random() * this.w, this.random() * this.h];
     return { x, y, age: 0, life: LIFE.least + this.random() * LIFE.more };
   }
-  /** The map moved under the trails: they stay with the air they are in. */
+  /** After a move of the map. */
   shift(dx: number, dy: number): void {
-    for (const mote of this.motes) {
-      mote.x += dx;
-      mote.y += dy;
+    for (const trail of this.trails) {
+      trail.x += dx;
+      trail.y += dy;
     }
   }
-  /** Moves a line on, and draws the way it went. */
-  private carry(c: FlowPen, grid: WindGrid, mote: Mote): void {
-    const { x, y } = mote;
-    const wind = mote.age++ > mote.life ? null : windIn(grid, x, y);
+  /** Moves a trail on and draws the step. */
+  private carry(c: FlowPen, grid: WindGrid, trail: Trail): void {
+    const { x, y } = trail;
+    const wind = trail.age++ > trail.life ? null : windIn(grid, x, y);
     if (!wind) {
-      Object.assign(mote, this.born());
+      Object.assign(trail, this.born());
       return;
     }
     const speed = Math.hypot(...wind);
     if (speed < CALM) return;
     const pace = (PACE.least + speed * PACE.perMetre) / speed;
-    mote.x += wind[0] * pace;
-    mote.y += wind[1] * pace;
+    trail.x += wind[0] * pace;
+    trail.y += wind[1] * pace;
     c.moveTo(x, y);
-    c.lineTo(mote.x, mote.y);
+    c.lineTo(trail.x, trail.y);
   }
   step(c: FlowPen): void {
     const { grid, look } = this;
@@ -128,18 +123,18 @@ export class Flow {
     if (!grid) return;
     c.lineCap = 'round';
     c.beginPath();
-    for (const mote of this.motes) this.carry(c, grid, mote);
-    /* the edge goes under what is there already, so that a trail is one clean line and not a string of beads */
+    for (const trail of this.trails) this.carry(c, grid, trail);
+    /* below what is there already, or the edge of each step would cut the trail into beads */
     c.globalCompositeOperation = 'destination-over';
     c.strokeStyle = look.edge;
-    c.lineWidth = look.width + EDGE;
+    c.lineWidth = look.edgeWidth;
     c.stroke();
     c.globalCompositeOperation = 'source-over';
-    c.strokeStyle = look.line;
+    c.strokeStyle = look.color;
     c.lineWidth = look.width;
     c.stroke();
   }
-  /** The flow in one picture, for people who ask for less motion. */
+  /** One picture, for reduced motion. */
   still(c: FlowPen): void {
     c.clearRect(0, 0, this.w, this.h);
     for (let i = 0; i < STILL_FRAMES; i++) this.step(c);

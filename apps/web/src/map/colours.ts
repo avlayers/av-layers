@@ -1,6 +1,6 @@
 /**
- * The coloured layer. It is sampled on a grid a little larger than the view, painted once, and moved with the map until it no longer
- * covers it. While time moves two hours are blended, so nothing jumps by the hour.
+ * The coloured layer. It is sampled on a grid larger than the view, painted once, and moved with the map while it covers the view. While
+ * time is scrubbed, two hours are blended.
  */
 import { valueOf, type Field } from '@av/feed';
 import { paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
@@ -9,17 +9,15 @@ import { S } from '../core/state.ts';
 import { heightKey, layerAt, stamp } from './fields.ts';
 import { LAYERS, shownLayer, toned, type Colour } from './layers.ts';
 
-/** Pixels between samples, painted pixels for each, and how far the grid reaches over the view. */
+/** Between two samples, painted pixels for each, and the margin of the grid around the view, px. */
 const GAP = 13;
 const SIZE = 6;
 const MARGIN = 110;
-/** Steps of an hour while two are blended. */
+/** Steps between two hours. */
 const BLENDS = 24;
-/** Rain lets the land through. */
-const RAIN_ALPHA = 190;
 
 interface Sampled {
-  /** Layer, height and forecast. Only the hour and the view may be older than the ones asked for. */
+  /** Layer, height and forecast. The hour and the view can be older than the requested ones. */
   readonly kind: string;
   readonly key: string;
   readonly grid: ValueGrid;
@@ -29,14 +27,14 @@ const covers = ({ x0, y0, step, cols, rows }: ValueGrid, [left, top, right, bott
   x0 <= left && y0 <= top && x0 + (cols - 1) * step >= right && y0 + (rows - 1) * step >= bottom;
 const liesOn = (a: ValueGrid, b: ValueGrid): boolean =>
   a.x0 === b.x0 && a.y0 === b.y0 && a.cols === b.cols && a.rows === b.rows;
-/** Values as the colours count them. */
+/** Values in the units of the colour scale. */
 const tonedAt =
   (id: Colour, { at }: Field): Field['at'] =>
   (x, y) => {
     const value = at(x, y);
     return value === null ? null : toned(id, value);
   };
-/** The same places as another grid. */
+/** Samples at the places of another grid. */
 const sampleLike = (read: Field['at'], like: ValueGrid): ValueGrid => ({
   ...like,
   v: Float32Array.from(
@@ -45,7 +43,7 @@ const sampleLike = (read: Field['at'], like: ValueGrid): ValueGrid => ({
   )
 });
 
-/** A picture and the square of the world it lies on. */
+/** A picture and the area of the map it covers. */
 interface Drawn {
   /** Changes with the picture. */
   readonly key: string;
@@ -58,10 +56,10 @@ interface Drawn {
 let from: Sampled | null = null;
 let to: Sampled | null = null;
 let drawn: Drawn | null = null;
-/** The colours as they were painted last, for the view from the side. */
+/** The last picture, for the 3D view. */
 export const drawnColours = (): Drawn | null => (shownLayer() ? drawn : null);
 
-/** Brings the samples of the hour up to date, and those of the next one while time moves. */
+/** Updates the samples of the hour, and between two hours those of the next one. */
 function sample(stage: Stage, id: Colour, hour: number, share: number): void {
   const { k } = stage.view;
   const step = 2 ** Math.round(Math.log2(GAP / k));
@@ -87,7 +85,6 @@ function paint(id: Colour, { key, grid }: Sampled, next: ValueGrid | null, share
   const { w, h, pixels } = paintGrid(grid, SIZE, {
     scale,
     ...(below ? { below } : {}),
-    ...(id === 'rain' ? { alpha: RAIN_ALPHA } : {}),
     ...(next ? { next: { v: next.v, share } } : {})
   });
   const picture = drawn?.picture ?? document.createElement('canvas');
@@ -105,7 +102,7 @@ export function drawColours(stage: Stage, id: Colour): void {
     drawn = null;
     return;
   }
-  /* while an hour loads the colours of the one before stay, and the key says that it loads */
+  /* while an hour loads, the colours of the previous one stay; the key shows that it loads */
   sample(stage, id, hour, share);
   if (!from) {
     drawn = null;

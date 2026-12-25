@@ -1,4 +1,4 @@
-/** Keeps a part of the screen that fails from taking the rest with it. Its place stays blank, and it is tried again with the next draw. */
+/** An error boundary: a part that fails shows a blank and is tried again on the next draw. */
 import { Component, type ComponentChildren } from 'preact';
 import { blank } from '@av/feed';
 import { Nothing } from './Nothing.tsx';

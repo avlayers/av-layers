@@ -1,17 +1,17 @@
-/** The ground as solid shape: a fine square around the place, everything else out to the horizon, and the sun on both. Kilometres: east, up, south; the middle is the origin. */
+/** The ground: a fine square around the subject, a wide one to the horizon, and sunlight on both. Kilometres east, up and south of the subject. */
 import { metresPerUnit, squareAround, sunlight, type Box, type Pos, type Relief } from '@av/pilot';
 import type { Vec3 } from './gl.ts';
 
-/** Heights are drawn a little taller than they are. */
+/** Exaggeration of heights. */
 export const TALL = 1.15;
-/** Units across the fine square and the wide one, and corners a side of both, of the light and of the fields of the air. */
+/** Width of the fine and of the wide square, units, and samples a side of both, of the light and of the fields of the air. */
 export const FINE = 360;
 export const WIDE = 1016;
 export const LIGHT_N = 181;
 export const FIELD_N = 25;
 const FINE_N = 241;
 const WIDE_N = 128;
-/** Bytes hold heights up to this, m. */
+/** Highest height in a byte texture, m. */
 const MOST_M = 5000;
 const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / MOST_M) * 255));
 
@@ -29,7 +29,7 @@ export interface Sun {
   readonly height: number;
   readonly from: number;
 }
-/** Steady light from the north-west that keeps the shape readable at noon. */
+/** Constant light from the north-west, so the shape is visible at noon. */
 const STEADY: Sun = { height: 48, from: 315 };
 
 interface Lit {
@@ -54,25 +54,25 @@ export class World {
     return fine === this.fineRelief && wide === this.wideRelief;
   }
 
-  /** World position and metres above the sea, as a point. */
+  /** World position and metres above the sea to a point. */
   at(x: number, y: number, z: number): Vec3 {
     return [(x - this.middle[0]) * this.unit, (z / 1000) * TALL, (y - this.middle[1]) * this.unit];
   }
   back([x, y, z]: Vec3): Vec3 {
     return [x / this.unit + this.middle[0], z / this.unit + this.middle[1], (y * 1000) / TALL];
   }
-  /** Kilometres in half the fine square. */
+  /** Half the width of the fine square, km. */
   get half(): number {
     return (FINE / 2) * this.unit;
   }
-  /** Units in a kilometre. */
+  /** Units per km. */
   get units(): number {
     return 1 / this.unit;
   }
   box(size: number): Box {
     return squareAround(this.middle, size / 2);
   }
-  /** Ground, m; null where nobody knows it. */
+  /** Ground, m; null where it is not known. */
   ground(x: number, y: number): number | null {
     return this.fineRelief.at(x, y) ?? this.wideRelief.at(x, y);
   }
@@ -99,7 +99,7 @@ export class World {
   fine(): { readonly corners: Float32Array; readonly order: Uint16Array } {
     return { corners: this.mesh(FINE, FINE_N, (x, y) => this.land(x, y)), order: grid(FINE_N) };
   }
-  /** Without the square in the middle, and without land nobody has. */
+  /** Without the fine square, and without squares that have no heights. */
   wide(): { readonly corners: Float32Array; readonly order: Uint16Array } {
     const [x0, y0] = this.box(WIDE);
     const cell = WIDE / (WIDE_N - 1);
@@ -123,7 +123,7 @@ export class World {
   }
 
   private readonly squares = new Map<number, Lit>();
-  /** Heights of a square and the steady light on it. */
+  /** Heights of a square, and the constant light on it. */
   private lit(size: number): Lit {
     const held = this.squares.get(size);
     if (held) return held;
@@ -137,7 +137,7 @@ export class World {
     this.squares.set(size, square);
     return square;
   }
-  /** Three bytes a cell: the sun of this hour with its shadows, the steady light, nothing. */
+  /** Three bytes per cell: sunlight with shadows, the constant light, unused. */
   light(size: number, sun: Sun): Uint8Array {
     const own = this.lit(size);
     const now = sunlight(own, sun);
@@ -148,11 +148,11 @@ export class World {
     }
     return out;
   }
-  /** Heights of the fine square as bytes, for sheets of fog. */
+  /** Heights of the fine square as bytes, for layers of fog. */
   shape(): Uint8Array {
     return Uint8Array.from(this.lit(FINE).z, byte);
   }
-  /** Heights of the air that differ from place to place, as bytes. */
+  /** Heights in the air that vary by place, as bytes. */
   field(read: (x: number, y: number) => readonly [top: number, base: number, freeze: number]): Uint8Array {
     const [x0, y0] = this.box(FINE);
     const out = new Uint8Array(FIELD_N * FIELD_N * 3);

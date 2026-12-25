@@ -18,7 +18,7 @@ function pen() {
   };
   return { c: c as unknown as FlowPen, lines };
 }
-const LOOK = { line: '#000', edge: '#fff', width: 1.7 };
+const LOOK = { color: 'line', edge: 'edge', width: 1, edgeWidth: 2 };
 const SIDE = 11;
 /** The same wind everywhere on 300 × 300 pixels, none left of `from`. */
 const grid = (right: number, down: number, from = 0) => {

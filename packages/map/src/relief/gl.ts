@@ -1,6 +1,6 @@
-/** A thin layer over WebGL: matrices, programs, buffers, textures. Nothing in here knows what a mountain is. */
+/** WebGL helpers: matrices, programs, buffers, textures. */
 export type Vec3 = readonly [number, number, number];
-/** Column by column, as WebGL wants them. */
+/** Column-major. */
 export type Mat4 = Float32Array;
 export const times = (a: Mat4, b: Mat4): Mat4 => {
   const out = new Float32Array(16);
@@ -21,7 +21,7 @@ export const lens = (tan: number, aspect: number, near: number, far: number): Ma
     0, 0, (2 * far * near) / (near - far), 0
   ]);
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-/** Axes of a camera that looks along yaw and pitch: right, up, and back, towards the eye. */
+/** Axes of a camera with this yaw and pitch: right, up, and back towards the camera. */
 export interface Axes {
   readonly x: Vec3;
   readonly y: Vec3;
@@ -44,9 +44,9 @@ export const lookFrom = ({ x, y, z }: Axes, eye: Vec3): Mat4 =>
     x[2], y[2], z[2], 0,
     -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
   ]);
-/** Closer than this a point is behind the eye, km. */
+/** Closer points are behind the camera, km. */
 const NEAREST = 0.02;
-/** A point on the screen, −1 to 1 from the middle outwards, and how far away it is. null behind the eye. */
+/** A point on the screen, -1 to 1 from the centre, and its distance. Null behind the camera. */
 export function project(m: Mat4, [x, y, z]: Vec3): Vec3 | null {
   const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
   if (w < NEAREST) return null;
@@ -64,7 +64,7 @@ export interface Program {
   bind(buffer: WebGLBuffer): void;
   free(): void;
 }
-/** Attributes lie one after the other in the buffer. */
+/** Attributes in their order in the buffer. */
 export type Attributes = readonly (readonly [name: string, size: number])[];
 interface Source {
   readonly vertex: string;
@@ -87,7 +87,7 @@ export interface Chip {
   index(data: Uint16Array, buffer?: WebGLBuffer): { readonly buffer: WebGLBuffer; readonly count: number };
   texture(): WebGLTexture;
   picture(texture: WebGLTexture, source: TexImageSource, far?: boolean): void;
-  /** Raw bytes, one or three to a cell. */
+  /** Raw bytes, one or three per cell. */
   cells(texture: WebGLTexture, w: number, h: number, bytes: Uint8Array, three?: boolean): void;
 }
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
@@ -97,7 +97,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
   return shader;
 }
-/** Hands a value over in the form its size asks for. */
+/** Sets a uniform by the length of its value. */
 function setUniform(gl: WebGLRenderingContext, place: WebGLUniformLocation | null, value: Uniform): void {
   if (typeof value === 'number') gl.uniform1f(place, value);
   else if ('texture' in value) {
@@ -144,7 +144,7 @@ function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: 
   };
 }
 
-/** null where the phone has no WebGL. */
+/** Null without WebGL. */
 export function startChip(canvas: HTMLCanvasElement): Chip | null {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
   if (!gl) return null;
@@ -155,7 +155,7 @@ export function startChip(canvas: HTMLCanvasElement): Chip | null {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, far ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   };
-  /* a unit of its own, so that filling a texture leaves those in use alone */
+  /* a texture unit of its own, so an upload leaves the bound textures alone */
   const into = (texture: WebGLTexture): void => {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, texture);

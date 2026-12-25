@@ -1,4 +1,4 @@
-/** Colours of light and air from the height of the sun: warm and low in the morning, white at noon, blue at dusk. */
+/** Colours of light and haze by the height of the sun. */
 import { mix, soft } from '@av/sky/math';
 import { blend } from './camera.ts';
 import type { Vec3 } from './gl.ts';
@@ -7,11 +7,11 @@ import type { Moment } from './scene.ts';
 export interface Mood {
   readonly sun: Vec3;
   readonly sky: Vec3;
-  /** The air that lies between, and the sky high up. */
+  /** Haze, and the sky at the zenith. */
   readonly air: Vec3;
   readonly high: Vec3;
   readonly glow: Vec3;
-  /** How bright clouds are. */
+  /** Brightness of clouds. */
   readonly lit: number;
 }
 export const scaled = ([a, b, c]: Vec3, by: number): Vec3 => [a * by, b * by, c * by];
@@ -29,7 +29,7 @@ export function moodOf({ sun: { height }, dull, night, deck }: Moment): Mood {
   const day = soft(-6, 8, height);
   const warm = 1 - soft(4, 26, height);
   const dark = night ? 0.82 : 1;
-  /* under a layer of its own cloud the picture darkens by that layer, not by the grey of the sky */
+  /* below a closed layer the shade comes from the layer, not from the grey of the sky */
   const shine = deck ? 1 : 1 - dull * 0.85;
   const grey = deck ? 0 : dull * 0.18;
   return {

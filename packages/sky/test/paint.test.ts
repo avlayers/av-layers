@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
-  liftTone,
   paintColumn,
   paintDay,
   paintField,
@@ -15,14 +14,17 @@ import {
 import { EDGES, hill } from './make.ts';
 import { EXAMPLES } from './skies.ts';
 
-const limits = { wind: 7, gust: 11, land: 6 };
+const strain = (_: number, speed: number): number => speed / 7;
 const W = 380;
 const H = 280;
 const HOLE = /NaN|undefined|Infinity|null|\[object/;
+/** Looks belong to the stylesheet. */
+const STYLING = /[\s"](fill|stroke|color|opacity|font-[a-z]+|stroke-[a-z]+)="(?!url)|#[0-9a-f]{6}|rgba?\(/i;
 const PAIRED = /<(\/?)(g|defs|svg|text|clipPath|linearGradient|pattern)[ >]/g;
 const sound = (svg: string, what: string) => {
   const hole = svg.search(HOLE);
   assert.ok(hole < 0, `${what}: ${svg.slice(Math.max(0, hole - 60), hole + 40)}`);
+  assert.doesNotMatch(svg, STYLING, what);
   const open = new Map<string, number>();
   for (const [, close, tag] of svg.matchAll(PAIRED)) open.set(tag, (open.get(tag) ?? 0) + (close ? -1 : 1));
   for (const [tag, count] of open) assert.equal(count, 0, `${what}: <${tag}> is not closed`);
@@ -42,9 +44,9 @@ test('every day can be painted at every size, without a hole in the numbers', ()
     const day = readDay(hours);
     const place = hill(ground);
     for (const [detail, w, h] of [
-      [2, W, H],
-      [1, 200, 120],
-      [0, 50, 200]
+      ['full', W, H],
+      ['card', 200, 120],
+      ['week', 50, 200]
     ] as const) {
       const frame = {
         id: 'x',
@@ -56,13 +58,13 @@ test('every day can be painted at every size, without a hole in the numbers', ()
         hi: ground + 3400,
         floor: h - 10,
         detail,
-        limits,
+        strain,
         valley: hours.map((_, i) => (i % 5 === 4 ? null : i))
       };
       const svg = paintDay(day, place, frame);
       sound(svg, `${id} ${detail}`);
       ids(svg, id);
-      if (detail === 2)
+      if (detail === 'full')
         sound(
           paintWind(day, place, frame, {
             hours: [7, 13, 19],
@@ -83,7 +85,7 @@ test('every hour can be painted as a place, a field and a sounding', () => {
         id: 'n',
         w: W,
         h: 132,
-        limits,
+        strain,
         height: (z: number) => String(Math.round(z)),
         speed: (v: number) => String(Math.round(v * 3.6)),
         marks: {}
@@ -109,13 +111,13 @@ test('every hour can be painted as a place, a field and a sounding', () => {
       });
       sound(c.art, what);
       ids(c.art, what);
-      if (c.bubble !== null) assert.ok(c.bubble >= 44 && c.bubble <= 330);
+      if (c.thermal !== null) assert.ok(c.thermal >= 44 && c.thermal <= 330);
     }
 });
 test('rain has its width on a day whose first two hours are one forecast', () => {
   const frame = { x: (t: number) => t * 20, y: (z: number) => 270 - z / 20, from: 5, to: 21, lo: 600, hi: 4000 };
   const paint = (hours: readonly Hour[]) =>
-    paintDay(readDay(hours), hill(600), { ...frame, id: 'x', floor: 270, detail: 2, limits }).length;
+    paintDay(readDay(hours), hill(600), { ...frame, id: 'x', floor: 270, detail: 'full', strain }).length;
   const wetAt = (hours: readonly Hour[], wet: number) =>
     hours.map(hour => (hour.hour === wet ? { ...hour, rain: 4 } : hour));
   const [, day] = EDGES['far-ahead'];
@@ -134,17 +136,10 @@ test('a missing sky is hatched and never looks clear', () => {
     lo: 600,
     hi: 4000,
     floor: 280,
-    detail: 2,
-    limits
+    detail: 'full',
+    strain
   });
   assert.match(svg, /url\(#xh\)/);
-});
-test('the lift scale gets darker all the way, so it works without colour vision', () => {
-  const light = (v: number) => {
-    const [r, g, b] = liftTone(v).match(/\d+/g)!.map(Number);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  for (let v = 0.4; v < 7; v += 0.2) assert.ok(light(v) >= light(v + 0.2) - 0.5, `at ${v}`);
 });
 test('a live mark survives calm, missing gust and missing direction', () => {
   for (const r of [

@@ -1,49 +1,31 @@
-/** The handful of controls every screen is made of. `act` names a command (`open:elfer`); one listener at the root runs it (apps/web/src/shell/hands). */
+/** The controls of every screen. `act` names a command (`open:elfer`); one listener at the root runs it (apps/web/src/shell/hands). */
 import type { ComponentChildren } from 'preact';
+import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
-import { chevronsSvg, iconSvg, markSvg, type MarkKind } from './signs.ts';
+import { chevronsSvg, iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
 import { Svg } from './svg.tsx';
 
-export const Icon = ({
-  id,
-  size,
-  weight,
-  fill
-}: {
+interface IconProps extends IconLook {
   readonly id: IconName;
-  readonly size?: number;
-  readonly weight?: number;
-  readonly fill?: string;
-}) => <Svg of={iconSvg(id, size, weight, fill)} />;
-export const Mark = ({
-  kind,
-  size,
-  soft,
-  inverse,
-  label
-}: {
+  readonly size?: IconSize;
+}
+export const Icon = ({ id, size, ...look }: IconProps) => <Svg of={iconSvg(id, size, look)} />;
+interface MarkProps extends MarkLook {
   readonly kind: MarkKind;
-  readonly size?: number;
-  readonly soft?: boolean;
-  readonly inverse?: boolean;
+  readonly size?: MarkSize;
   readonly label?: string;
-}) => <Svg of={markSvg(kind, size, soft, inverse, label)} />;
-export const Chevrons = ({
-  climb,
-  size,
-  color
-}: {
-  readonly climb: number;
-  readonly size?: number;
-  readonly color?: string;
-}) => <Svg of={chevronsSvg(climb, size, color)} />;
+}
+export const Mark = ({ kind, size, label, ...look }: MarkProps) => <Svg of={markSvg(kind, size, look, label)} />;
+export const Chevrons = ({ climb, size }: { readonly climb: number; readonly size?: IconSize }) => (
+  <Svg of={chevronsSvg(climb, size)} />
+);
 
 interface Act {
   readonly act: string;
   readonly label: string;
 }
 
-/** A round button on the map. `word` is what it calls itself on a first visit. */
+/** A button on the map. `word` is its name, shown on the first visits. */
 export function Fab({
   act,
   label,
@@ -65,23 +47,14 @@ export function Fab({
   );
 }
 
-export const IconButton = ({
-  act,
-  label,
-  icon,
-  size,
-  weight,
-  fill,
-  pressed
-}: Act & {
+interface IconButtonProps extends Act, IconLook {
   readonly icon: IconName;
-  readonly size?: number;
-  readonly weight?: number;
-  readonly fill?: string;
+  readonly size?: IconSize;
   readonly pressed?: boolean;
-}) => (
+}
+export const IconButton = ({ act, label, icon, pressed, ...look }: IconButtonProps) => (
   <button class="icon-button" data-act={act} aria-label={label} aria-pressed={pressed}>
-    <Icon id={icon} size={size} weight={weight} fill={fill} />
+    <Icon id={icon} size="lg" {...look} />
   </button>
 );
 
@@ -106,7 +79,7 @@ interface Option<T extends string> {
   readonly show: ComponentChildren;
   readonly label?: string;
 }
-/** One of a few. `act` is a command that ends where the value begins: `shade:`. */
+/** One of a few options. `act` is a command up to its value: `theme:`. */
 export function Segments<T extends string>({
   act,
   value,
@@ -135,7 +108,7 @@ export function Segments<T extends string>({
   );
 }
 
-/** A number with less and more. `act` is a command that ends where the step begins: `limit:wind,`. */
+/** A number with buttons for less and more. `act` is a command up to its step: `limit:wind,`. */
 export function Stepper({
   act,
   icon,
@@ -147,14 +120,14 @@ export function Stepper({
     <div class="stepper" data-hold={label}>
       {icon}
       <button data-act={`${act}-1`} aria-label={`Less: ${label}`}>
-        <Icon id="minus" size={20} weight={2.6} />
+        <Icon id="minus" bold />
       </button>
       <output>
         {value}
         {unit && <small>{unit}</small>}
       </output>
       <button data-act={`${act}1`} aria-label={`More: ${label}`}>
-        <Icon id="plus" size={20} weight={2.6} />
+        <Icon id="plus" bold />
       </button>
     </div>
   );
@@ -172,10 +145,7 @@ export const Switch = ({
   </button>
 );
 
-/**
- * A blank spot: nothing to show here right now. It keeps the place of what is missing, with its sign and the crossed cloud of a source
- * that is out. With `act` it can be asked again.
- */
+/** An area without data: the icon of what is missing and a crossed cloud. With `act` a tap requests it again. */
 export function Blank({
   icon,
   label,
@@ -189,9 +159,9 @@ export function Blank({
 }) {
   const signs = (
     <span>
-      {icon && <Icon id={icon} size={22} weight={2} />}
-      <Icon id="off" size={22} weight={2} />
-      {act && <Icon id="loop" size={22} weight={2.2} />}
+      {icon && <Icon id={icon} />}
+      <Icon id="off" />
+      {act && <Icon id="loop" />}
     </span>
   );
   return act ? (

@@ -1,13 +1,13 @@
-/** Where the numbers come from, and how far to trust them. */
+/** The models behind the numbers, and their accuracy. */
 import { valueOf } from '@av/feed';
 import { feed, middle } from '../../core/world.ts';
 import { Line, Sign } from '../parts.tsx';
-import { CLOUDY, TRUST, UNSEEN } from '../words.ts';
+import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 
 const DAY_MS = 86_400_000;
 const Models = () => (
   <>
-    <h2>Where the numbers come from</h2>
+    <h2>Models</h2>
     {(valueOf(feed().runs(middle())) ?? []).map(({ model, name, gridKm, cycle, end }) => {
       const grid = (
         <b class="guide-number">
@@ -15,14 +15,14 @@ const Models = () => (
           <small>km</small>
         </b>
       );
-      return <Line key={model} sign={grid} name={name} said={[`${Math.round((end - cycle) / DAY_MS)} days.`]} />;
+      return <Line key={model} sign={grid} name={name} of={[`${Math.round((end - cycle) / DAY_MS)} days.`]} />;
     })}
-    <p>{TRUST.grid}</p>
+    <p>{ACCURACY.grid}</p>
   </>
 );
 const Clouds = () => (
   <>
-    <h2>Cloud when it said</h2>
+    <h2>Observed cloud by forecast</h2>
     {CLOUDY.map(([name, share]) => (
       <div key={name} class="guide-share" style={{ '--share': `${share}%` }}>
         <span>{name}</span>
@@ -30,23 +30,23 @@ const Clouds = () => (
         <b>{share} %</b>
       </div>
     ))}
-    <p class="how">{TRUST.against}</p>
+    <p class="how">{ACCURACY.against}</p>
   </>
 );
-export const TrustPage = () => (
+export const AccuracyPage = () => (
   <>
     <Models />
     <Clouds />
     <h2>Cloud base</h2>
-    <p>{TRUST.base}</p>
+    <p>{ACCURACY.base}</p>
     <h2>Storms</h2>
-    <p>{TRUST.storms}</p>
-    <h2>What no forecast here can see</h2>
-    {UNSEEN.map(([icon, ...said]) => (
-      <Line key={icon} sign={<Sign id={icon} />} said={said} />
+    <p>{ACCURACY.storms}</p>
+    <h2>Not in the forecast</h2>
+    {NOT_FORECAST.map(([icon, ...entry]) => (
+      <Line key={icon} sign={<Sign id={icon} />} of={entry} />
     ))}
     <p>
-      <b>{TRUST.last}</b>
+      <b>{ACCURACY.last}</b>
     </p>
   </>
 );

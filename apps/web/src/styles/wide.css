@@ -1,4 +1,4 @@
-/* A big screen: list, map and launch side by side, seven days in one line under them. */
+/* The wide layout: list, map and launch side by side, with seven days below. */
 @layer app {
   .wide {
     position: absolute;
@@ -55,7 +55,7 @@
     align-items: center;
     height: 44px;
     padding: 0 13px;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
     color: var(--wm-ink-soft);
   }
@@ -69,11 +69,11 @@
     padding: 4px 0 5px;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-sm);
-    font-weight: 640;
+    font-weight: var(--wm-weight-text);
   }
   .wide-days [aria-current] {
     color: var(--wm-ink);
-    font-weight: 800;
+    font-weight: var(--wm-weight-heavy);
   }
   .wide-map {
     display: flex;
@@ -82,7 +82,7 @@
     height: 26px;
     padding: 0 6px;
     font-size: var(--wm-text-md);
-    font-weight: 720;
+    font-weight: var(--wm-weight-strong);
   }
   .wide-list [data-open] {
     background: var(--wm-tile);
@@ -104,7 +104,7 @@
     width: var(--layers);
     max-height: calc(100% - 90px);
     overflow: hidden auto;
-    border-radius: 14px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     box-shadow: var(--wm-shadow);
     scrollbar-width: none;
@@ -146,7 +146,7 @@
     padding-top: 6px;
     border-top: 1px solid var(--wm-line);
   }
-  .axis {
+  .wide-column > .chart {
     flex: none;
     border-top: 1px solid var(--wm-line);
     background: var(--wm-paper);
@@ -165,7 +165,7 @@
     min-height: 0;
   }
   .wide-column + .wide-column {
-    box-shadow: -1px 0 0 var(--wm-line);
+    border-left: 1px solid var(--wm-line);
   }
   .wide[data-big] {
     grid-template-columns: var(--list) 0 minmax(0, 1fr);
@@ -174,7 +174,7 @@
     visibility: hidden;
   }
 
-  /* pages lie over the map as one narrow column; only the briefing wants the whole wall */
+  /* full pages are a narrow column over the map; the briefing uses the whole screen */
   .page-veil {
     position: absolute;
     inset: 0;

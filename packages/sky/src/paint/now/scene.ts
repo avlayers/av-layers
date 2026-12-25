@@ -1,45 +1,46 @@
-/** One hour at one place, looked at once: every part of the picture works from this. */
+/** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
+import type { TypeSize } from '@av/tokens';
 import type { Place } from '../../hour.ts';
-import { INK } from '../../ink.ts';
-import { clamp, f, turn } from '../../math.ts';
-import { windAt, type Air, type Deck } from '../../read/index.ts';
+import { clamp, turn } from '../../math.ts';
+import { windAt, type Air } from '../../read/index.ts';
 import { isStormy, RULES } from '../../rules.ts';
-import type { Limits } from '../../strain.ts';
+import { plate, plateWidth } from '../../shapes/index.ts';
+import type { Strain } from '../../strain.ts';
+import { widthOf, words, type Data } from '../../svg.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
-type Mark = 'care' | 'no';
+type Failed = 'care' | 'no';
 export interface NowFrame {
   readonly id: string;
   readonly w: number;
   readonly h: number;
-  readonly limits: Limits;
-  /** Numbers the way this pilot reads them. */
+  readonly strain: Strain;
+  /** Numbers in the units of the pilot. */
   readonly height: (m: number) => string;
   readonly speed: (ms: number) => string;
-  /** Checks that failed, so their number wears the colour of the call. */
+  /** Checks that failed. Their numbers are on a plate. */
   readonly marks: {
-    readonly wind?: Mark;
-    readonly cloud?: Mark;
-    readonly lift?: Mark;
-    readonly land?: Mark;
-    readonly lee?: Mark;
+    readonly wind?: Failed;
+    readonly cloud?: Failed;
+    readonly lift?: Failed;
+    readonly land?: Failed;
+    readonly lee?: Failed;
+    readonly shear?: Failed;
   };
-  /** Which directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
+  /** Directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
   readonly sectors?: readonly number[];
   readonly guessed?: boolean;
   /** Without numbers. */
   readonly bare?: boolean;
-  /** Wind on launch and on the landing as the host judged them. Left out, they are read from the levels. */
+  /** Wind on launch and on the landing as the host judged them. By default it is read from the levels. */
   readonly launchWind?: { readonly speed: number; readonly from: number; readonly gust: number | null };
   readonly landingWind?: { readonly speed: number; readonly from: number };
-  /** The host's own dark look: signs need their light colours. */
-  readonly night?: boolean;
-  /** Extra drawing on top, for example a measured wind. */
+  /** Drawn on top, for example a measured wind. */
   readonly live?: string;
 }
 
-/** Wind on launch, with the words that will stand beside its arrow and the room they take. */
+/** Wind on launch, and the text beside its arrow. */
 interface LaunchWind {
   readonly own: { readonly speed: number; readonly from: number } | null;
   readonly speed: number;
@@ -47,35 +48,30 @@ interface LaunchWind {
   readonly onto: boolean;
   readonly said: string;
   readonly gusts: string;
-  readonly saidWide: number;
   readonly wide: number;
-  /** Length of the arrow. */
+  /** Length of the arrow, px. */
   readonly reach: number;
 }
-/** What light the picture stands in, and the colours that read on it. */
 export interface Light {
-  readonly night: boolean;
-  readonly dusk: boolean;
   readonly storm: boolean;
-  /** Night or a storm: signs and numbers turn light. */
+  /** Night or storm. */
   readonly dark: boolean;
-  readonly ink: string;
-  /** Behind numbers. */
-  readonly paper: string;
+  /** For the stylesheet: the colours of the sky, and the dark look for everything on it. */
+  readonly look: Data;
 }
-export function lightOf({ storm: thunder, hour }: Air, { lat, lon }: Place): Light {
+export function lightOf({ storm: level, hour }: Air, { lat, lon }: Place): Light {
   const sun = solarPosition(lat, lon, hour.at).elevationDeg;
-  const night = sun < -5;
-  const storm = isStormy(thunder);
-  const dark = night || storm;
-  return {
-    night,
-    dusk: !night && sun < 7,
-    storm,
-    dark,
-    ink: dark ? INK.white : INK.ink,
-    paper: dark ? INK.nightLow : INK.skyLow
-  };
+  const storm = isStormy(level);
+  const light = sun < 7 ? 'dusk' : 'day';
+  const dark = sun < -5 ? 'night' : storm && 'storm';
+  return { storm, dark: !!dark, look: { light: dark || light, look: !!dark && 'dark' } };
+}
+/** Cloud in the picture, m above the sea. */
+interface Layer {
+  readonly lo: number;
+  readonly hi: number;
+  readonly cover: number;
+  readonly level: 'low' | 'mid';
 }
 export interface Scene extends Light {
   readonly air: Air;
@@ -84,10 +80,10 @@ export interface Scene extends Light {
   readonly geo: NowGeo;
   readonly launchY: number;
   readonly tall: boolean;
-  /** Closed cloud over the picture. */
+  /** Most of the sky is covered. */
   readonly grey: boolean;
-  /** Low and middle layers that reach into the picture, lowest first. */
-  readonly low: readonly Deck[];
+  /** Lowest first. */
+  readonly layers: readonly Layer[];
   readonly inCloud: boolean;
   readonly wind: LaunchWind;
 }
@@ -99,58 +95,62 @@ function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFra
   const said = speed(strength);
   const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
   const gusts = given === null ? '?' : gustsOf(Math.max(given, strength));
-  const saidWide = said.length * 11.6;
   return {
     own,
     speed: strength,
     onto: own && place.faces !== null ? turn(own.from, place.faces) < 90 : true,
     said,
     gusts,
-    saidWide,
-    wide: saidWide + gusts.length * 8.6 + 5,
+    wide: plateWidth(said, { size: 'xl', small: gusts }),
     reach: clamp(20 + strength * 3.6, 24, 48)
   };
 }
 
+/** A cloud base this little above a launch hides it, m. */
+const FRAYED = 25;
+/** Layers that reach into the picture. Cumulus with their base below launch surround it like one. */
+function layersOf({ decks, cumulus, heap }: Air, { launch }: Place, geo: NowGeo): readonly Layer[] {
+  const layers = decks.flatMap(({ lo, hi, cover, level }) =>
+    level !== 'high' && hi > geo.lo ? [{ lo, hi, cover, level }] : []
+  );
+  if (cumulus === null || launch <= cumulus - FRAYED) return layers;
+  return [{ lo: cumulus, hi: Math.max(heap?.hi ?? 0, launch + 150), cover: 1, level: 'low' }, ...layers];
+}
 export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
   const geo = nowGeo(place, air, frame.w, frame.h);
-  const low = air.decks.filter(({ level, hi }) => level !== 'high' && hi > geo.lo);
+  const layers = layersOf(air, place, geo);
+  const { launch } = place;
   return {
     ...lightOf(air, place),
     air,
     place,
     frame,
     geo,
-    launchY: geo.y(place.launch),
+    launchY: geo.y(launch),
     tall: isTall(frame.h),
-    grey: Math.max(0, ...low.map(({ cover }) => cover)) > 0.8,
-    low,
+    grey: air.unplaced.length > 0 || layers.some(({ cover }) => cover > 0.8),
+    layers,
     inCloud:
-      low.some(({ cover, lo, hi }) => cover > RULES.coverBroken && place.launch > lo - 25 && place.launch < hi) ||
-      (air.fog !== null && place.launch < air.fog),
+      layers.some(({ cover, lo, hi }) => cover > RULES.coverBroken && launch > lo - FRAYED && launch < hi) ||
+      (air.fog !== null && launch < air.fog),
     wind: launchWindOf(air, place, frame)
   };
 }
 
-interface Look {
-  readonly mark?: Mark;
+interface NumberLook {
+  readonly verdict?: Failed | undefined;
   readonly anchor?: 'start' | 'middle' | 'end';
-  readonly size?: number;
-  readonly ink?: string;
+  readonly size?: TypeSize;
+  /** On a surface other than the sky. */
+  readonly on?: 'cloud' | 'ground' | undefined;
+  readonly lift?: string;
 }
-/** A number. It never leaves the picture, however long it is in feet, and a check that failed puts it on a plate. */
-export function label(
-  { frame: { w }, ink: own, paper }: Scene,
-  at: number,
-  y: number,
-  text: string,
-  { mark, anchor = 'start', size = 17, ink }: Look = {}
-): string {
-  const wide = text.length * size * 0.6 + 10;
-  const from = at - { start: 0, middle: wide / 2, end: wide }[anchor];
-  const x = clamp(from, 2, Math.max(2, w - 2 - wide));
-  if (!mark)
-    return `<text x="${f(at + x - from)}" y="${f(y)}" font-size="${size}" font-weight="740" fill="${ink ?? own}" text-anchor="${anchor}" letter-spacing="-.2" stroke="${ink === INK.white ? INK.textHalo : paper}" stroke-width="3.5" stroke-opacity=".6" paint-order="stroke" stroke-linejoin="round">${text}</text>`;
-  const no = mark === 'no';
-  return `<rect x="${f(x)}" y="${f(y - size * 0.98)}" width="${f(wide)}" height="${f(size * 1.3)}" rx="${no ? 3 : 7}" fill="${no ? INK.no : INK.careFill}"/><text x="${f(x + wide / 2)}" y="${f(y)}" font-size="${size}" font-weight="760" fill="${no ? INK.white : INK.deep}" text-anchor="middle">${text}</text>`;
+/** A number, moved sideways where it would leave the picture. That of a failed check is on a plate. */
+export function number({ frame: { w } }: Scene, at: number, y: number, text: string, look: NumberLook = {}): string {
+  const { verdict, anchor = 'start', size = 'lg', on, lift } = look;
+  const wide = verdict ? plateWidth(text, { size }) : widthOf(text, size);
+  const left = at - { start: 0, middle: wide / 2, end: wide }[anchor];
+  const x = clamp(left, 4, Math.max(4, w - 4 - wide));
+  if (verdict) return plate(x, y, text, { verdict, size });
+  return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' });
 }

@@ -1,4 +1,4 @@
-/** The route, flown in time: every kilometre is checked at the hour you get there. The flying is @av/pilot's; this file gives it the air, the ground and the airspace. */
+/** The open route: calculates it with @av/pilot from the state, the forecast, the ground and the airspace, and caches the result. */
 import { known, missing, valueOf, type Along, type Reading } from '@av/feed';
 import {
   airOver,
@@ -15,28 +15,27 @@ import { S } from '../core/state.ts';
 import { chosen, feed, feedVersion, fullHour, knownZones, limitsKey, limitsNow, look } from '../core/world.ts';
 import { launchAt } from '../places/known.ts';
 
-/** How much around a line is loaded, units, and how fine the ground is, m. */
+/** Margin around a line that is loaded, world units, and resolution of the ground, m. */
 const MARGIN = 60;
 const GRID = 90;
 export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().relief(boxOf(points, MARGIN), GRID);
 export const airOf = (points: readonly Pos[]): Reading<Along> => feed().along(points, chosen(), fullHour(S.t));
-/** What a line waits for before it can be flown. */
+/** The data of a line that is still missing; null once it is complete. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
-/** Airspace around a line. */
 export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(boxOf(points, MARGIN)));
 
-/** What the launch says that a line starts from; null where it starts elsewhere, undefined while that is on its way. */
+/** The verdict of the launch at the start of a line. Null if it starts elsewhere, undefined while loading. */
 function launchCall(at: Pos, t: number): Settled | null | undefined {
   const launch = known(launchAt(at));
   const call = launch && look(launch, t).call;
   return call?.waiting ? undefined : call;
 }
 
-/** A line as a part of a key: a tenth of a unit is 7 m. */
+/** A line as part of a cache key, rounded to 0.1 units (7 m). */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
 const MOST_FLIGHTS = 500;
 const flights = new Map<string, Flight>();
-/** A line flown from an hour on. null while the ground or the forecast is on its way, or where there is none. */
+/** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number, speed = S.route.speed): Flight | null {
   if (points.length < 2) return null;
   const { overGround } = S.route;
@@ -59,7 +58,7 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
   flights.set(key, made);
   return made;
 }
-/** The route on the screen from the hour on the screen. */
+/** The open route from the current time. */
 export const routeNow = (): Flight | null => flight(S.route.points, S.t);
-/** Hour of the landing. */
+/** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

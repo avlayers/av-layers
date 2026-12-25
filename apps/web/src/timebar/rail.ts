@@ -1,10 +1,10 @@
-/** The paper with the days on it, and the wing over it: under a finger, rolling on past an edge, or gliding to where the state says. */
+/** The scrolling row of days in the time bar, and the marker on it: dragged, scrolling on at an edge, or animated to the current time. */
 import { clamp, mix } from '@av/sky/math';
 import { markSvg } from '@av/ui';
 import { bestOf, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
 import type { BarId } from '../core/bars.ts';
-import { firstOnBar, shownHour, toward } from '../core/clockwork.ts';
-import { beat, nextFrame, render } from '../core/frames.ts';
+import { firstOnBar, scrubTo, shownHour } from '../core/clockwork.ts';
+import { beat, nextFrame } from '../core/frames.ts';
 import { animate, calm, halt } from '../core/motion.ts';
 import { isBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -12,34 +12,32 @@ import { dayOf, DAYS, FIRST_HOUR, heldToDay, hourOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
 import { dayLabel, U } from '../core/world.ts';
 import { hillAt } from '../paint/hills.ts';
-import { EDGE, GUTTER } from '../paint/text.ts';
+import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';
-import { COUNT, NIGHT, placeOf, tall } from './measures.ts';
+import { COUNT, FLOOR, NIGHT, placeOf, tall } from './measures.ts';
 import { Pages } from './pages.ts';
 
-/** Time of a glide to another day, with some for every day of the way, and to rest after a finger, ms. */
+/** Duration of the scroll to another day, more for each day, and of the settling after a drag, ms. */
 const PAN_MS = 300;
 const EACH_DAY_MS = 60;
 const REST_MS = 260;
-/** A finger this near an edge, after it moved this far, rolls the days on after a moment, px and ms. */
+/** A drag of this length that ends this close to an edge scrolls the days after this time, px and ms. */
 const RIM = 9;
 const MOVED = 12;
 const ROLL_AFTER_MS = 260;
-/** Pixels a second at which the days roll, how much faster they get, and how long that takes, s. */
+/** Speed of that scroll, px/s, the most it gains, and the time to gain it, s. */
 const ROLL = { from: 250, more: 330, within: 1.6 };
-/** Size of a mark in the bubble over the finger, px. */
-const MARK = 22;
 
 type Edge = -1 | 0 | 1;
-/** Which edge of the hours a finger is at, if any. */
+/** The edge of the hours at a position: left, right or none. */
 function edgeAt(x: number, w: number): Edge {
   if (x > w - RIM) return 1;
   return x < RIM ? -1 : 0;
 }
 interface Drag {
-  /** Where the finger is, px from the left of the hours. */
+  /** Px from the left edge of the hours. */
   x: number;
-  /** Where it came down on the screen. */
+  /** Position on the screen at touch down, px. */
   readonly from: number;
   edge: Edge;
   timer: number;
@@ -47,12 +45,12 @@ interface Drag {
 interface Bubble {
   readonly x: number;
   readonly words: string;
-  /** The mark of the hour or the day. */
+  /** The verdict of the hour or the day. */
   readonly mark: string;
 }
 
 export class Rail {
-  /** Days the paper is pushed, and the hour under the wing; both run on between whole numbers. */
+  /** Scroll position in days, and the hour at the marker. Both are fractional during animations. */
   off = 0;
   mark = 12;
   bubble: Bubble | null = null;
@@ -70,11 +68,11 @@ export class Rail {
     this.pan = `pan-${id}`;
   }
 
-  /** Number of the open page. */
+  /** Index of the open page. */
   get open(): number {
     return dayOf(S.t) - firstOnBar();
   }
-  /** The hour under the wing. */
+  /** The bar of the hour at the marker. */
   get bar(): Bar {
     return this.pages.bars(this.open)[Math.round(hourOf(S.t)) - FIRST_HOUR] ?? NO_BAR;
   }
@@ -87,12 +85,12 @@ export class Rail {
   private get hourW(): number {
     return this.dayW / COUNT;
   }
-  /** Pixels of the wing from the left of the hours. */
+  /** Position of the marker, px from the left edge of the hours. */
   get x(): number {
     return this.drag ? this.drag.x : placeOf(this.mark) * this.hourW;
   }
 
-  /** Brings everything in line with the state; called on every draw. */
+  /** Runs in every render. */
   update(w: number): void {
     const isNew = w !== this.w;
     const { open } = this;
@@ -122,12 +120,13 @@ export class Rail {
     this.before = this.mark;
     return markerArt(hourOf(S.t), {
       hill: hillAt(this.pages.shape(page), placeOf(this.mark), tall),
+      floor: FLOOR,
       lean: this.lean,
       joined: S.pane === 'launch' && S.page === 'sky' && !S.week && !isBeside()
     });
   }
 
-  /* ---- fingers. Near an edge the days keep rolling, night and all, so a drag never hits a wall ---- */
+  /* ---- drag ---- */
   pull(touch: Touch): void {
     this.drag ??= { x: 0, from: touch.clientX, edge: 0, timer: 0 };
     halt(this.pan);
@@ -142,7 +141,7 @@ export class Rail {
     }
     this.read(drag);
   }
-  /** `held` counts the seconds at the edge. */
+  /** `held`: seconds at the edge. */
   private roll(before: number, held: number): void {
     nextFrame(now => {
       const { drag, off } = this;
@@ -154,7 +153,7 @@ export class Rail {
       if (this.off !== off) this.roll(now, held + seconds);
     });
   }
-  /** Page and hour under a place on the bar. The night belongs to the day it is nearer to. */
+  /** Page and hour at a position on the bar. A position in the gap belongs to the nearer day. */
   private timeAt(x: number): readonly [page: number, hour: number] {
     const step = this.dayW + NIGHT;
     const way = this.off * step + x;
@@ -165,25 +164,17 @@ export class Rail {
   }
   private read({ x }: Drag): void {
     const [page, hour] = this.timeAt(x);
-    const midnight = (firstOnBar() + page) * 24;
-    /* a route starts at any quarter of an hour */
-    const steps = S.pane === 'route' ? 4 : 1;
-    const t = midnight + heldToDay(Math.round(hour * steps) / steps);
     this.mark = hour;
-    toward(midnight + hour);
-    if (t !== S.t) {
-      S.t = t;
-      render();
-    }
+    scrubTo(firstOnBar() + page, hour);
     const { verdict, soft } = this.bar;
     this.bubble = {
       x: GUTTER + x,
       words: `${dayLabel(dayOf(S.t)).short} ${U().clock(S.t)}`,
-      mark: verdict === 'unknown' ? '' : markSvg(verdict, MARK, soft)
+      mark: verdict === 'unknown' ? '' : markSvg(verdict, 'md', { soft })
     };
     beat();
   }
-  /** The finger left. The paper may lie between two days: the finger's place moves with it onto the open one. */
+  /** The end of a drag. If the row is between two days, it scrolls to the open one, and the marker moves with it. */
   drop(): void {
     const { drag, open, off, mark } = this;
     this.bubble = null;
@@ -211,7 +202,7 @@ export class Rail {
       }
     );
   }
-  /** What the open day is like, over its tab. */
+  /** A summary of the open day above its tab. */
   sayDay(): void {
     const { open } = this;
     const { short, number } = dayLabel(dayOf(S.t));
@@ -220,13 +211,13 @@ export class Rail {
     beat();
   }
 }
-/** The best hours of a day, and their mark. */
+/** The best hours of a day, and their verdict. */
 function markOf(bars: Bars): readonly [span: string, mark: string] {
   const best = bestOf(bars);
   if (best) {
     const { from, to, bar } = best;
-    return [`  ${from === to ? from : `${from}–${to}`}`, markSvg(bar.verdict, MARK, bar.soft)];
+    return [`  ${from === to ? from : `${from}–${to}`}`, markSvg(bar.verdict, 'md', { soft: bar.soft })];
   }
   const isNo = bars.some(({ verdict }) => verdict === 'no');
-  return ['', isNo ? markSvg('no', MARK, bars[0]!.soft) : ''];
+  return ['', isNo ? markSvg('no') : ''];
 }

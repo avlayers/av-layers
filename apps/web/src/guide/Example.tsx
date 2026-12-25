@@ -1,32 +1,31 @@
-/** An example sky as a small card; open, it answers to a finger like the real one. */
+/** An example sky as a card. The open card has a readout for a touched place, like the real picture. */
 import type { ComponentChildren } from 'preact';
-import type { Limits } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
-import { light } from '@av/tokens';
+import type { Limits } from '@av/pilot';
+import { clamp } from '@av/sky/math';
+import { circle, drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { AirWords } from '../launch/reading.tsx';
+import { timeLine } from '../paint/sheet.ts';
 import { airAt, paintSky, WHOLE, type Paper, type View } from './skies/paint.ts';
 import { pointAt } from './skies/point.ts';
 
-const SMALL = { w: 172, h: 104, detail: 1 } as const;
-const LARGE = { w: 366, h: 196, detail: 2 } as const;
-/** Hours with wind barbs on the open picture, those near its edges left out. */
+const SMALL = { w: 172, h: 104, detail: 'card' } as const;
+const LARGE = { w: 366, h: 196, detail: 'full' } as const;
+/** Hours with wind barbs in the open picture, except near its edges. */
 const BARBS = [7, 10, 13, 16, 19] as const;
 const RIM = 0.6;
-/** The ring stays over the ground, share of the picture. */
+/** The marker stays above the ground, as a share of the picture. */
 const LOWEST = 0.95;
-const svg = (w: number, h: number, body: string): string =>
-  `<svg viewBox="0 0 ${w} ${h}" width="100%" preserveAspectRatio="xMidYMid slice">${body}</svg>`;
 
 interface PictureProps {
   readonly sky: string;
   readonly view: View;
-  /** What it is about: the finger points there first. */
+  /** The marker starts at this topic. */
   readonly topic: string;
-  /** What the open picture compares the wind with. The small one only shows the weather. */
+  /** Compared with the wind in the open picture. */
   readonly limits?: Limits | undefined;
 }
 function OpenPicture({ sky, view, topic, limits }: PictureProps) {
@@ -37,8 +36,8 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
   const point = probe?.id === key ? probe : pointAt(sky, paper, topic);
   const { hour, air, z } = airAt(sky, paper, point);
   const { w, h } = LARGE;
-  const [x, y] = [f(point.u * w), f(Math.min(point.v, LOWEST) * h)];
-  const finger = `<path d="M${x} 0V${h}" stroke="#fff" stroke-width="4.600" stroke-opacity=".85"/><path d="M${x} 0V${h}" stroke="${light.time}" stroke-width="2.200"/><circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="${light.time}" stroke-width="3"/>`;
+  const x = point.u * w;
+  const marker = timeLine(x, h) + circle('time-dot', x, Math.min(point.v, LOWEST) * h, 6);
   return (
     <>
       <div
@@ -46,10 +45,10 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
         data-slide={`probe:${key}`}
         role="slider"
         tabIndex={0}
-        aria-label="Touch the picture to read it"
+        aria-label="Readout of the picture"
         aria-valuenow={Math.round(hour)}
       >
-        <Svg of={svg(w, h, paintSky(sky, paper) + finger)} />
+        <Svg of={drawing('sky-art', { width: w, height: h }, paintSky(sky, paper) + marker)} />
       </div>
       <div class="guide-read">
         <time>{Math.round(hour)}</time>
@@ -58,10 +57,13 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
     </>
   );
 }
+const SmallPicture = ({ sky, view }: Pick<PictureProps, 'sky' | 'view'>) => (
+  <Svg of={drawing('sky-art', { width: SMALL.w, height: SMALL.h }, paintSky(sky, { ...view, ...SMALL }))} />
+);
 interface ExampleProps extends PictureProps {
   readonly id: string;
   readonly name: string;
-  /** The words under the open picture. */
+  /** Text below the open picture. */
   readonly children?: ComponentChildren;
 }
 export function Example({ id, name, children, ...picture }: ExampleProps) {
@@ -70,9 +72,9 @@ export function Example({ id, name, children, ...picture }: ExampleProps) {
   return (
     <div class="guide-card" data-open={isOpen ? '' : undefined}>
       <button data-act={`guide-topic:${id}`} aria-expanded={isOpen}>
-        {!isOpen && <Svg of={svg(SMALL.w, SMALL.h, paintSky(sky, { ...view, ...SMALL }))} />}
+        {!isOpen && <SmallPicture sky={sky} view={view} />}
         <b>{name}</b>
-        <Icon id={isOpen ? 'up' : 'down'} size={16} weight={2.8} />
+        <Icon id={isOpen ? 'up' : 'down'} size="sm" bold />
       </button>
       {isOpen && (
         <>
@@ -83,7 +85,7 @@ export function Example({ id, name, children, ...picture }: ExampleProps) {
     </div>
   );
 }
-/** One step of an arrow key, a share of the picture. */
+/** Step of an arrow key as a share of the picture. */
 const STEP = 1 / 12;
 const probeAt = (id: string, u: number, v: number): void => {
   S.guide = { ...S.guide, probe: { id, u: clamp(u), v: clamp(v) } };

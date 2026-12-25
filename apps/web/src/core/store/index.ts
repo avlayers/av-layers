@@ -8,7 +8,7 @@ import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
 import { PLACES } from './places.ts';
 import { lendRoute, ROUTES } from './routes.ts';
-import { lend as lendSettings, SETTINGS } from './settings.ts';
+import { borrowSettings as lendSettings, SETTINGS } from './settings.ts';
 import { fieldsIn, read, write, type Entry, type Shelf } from './shelf.ts';
 import { startAtHome, UNIT_ENTRIES, unitsAtHome } from './units.ts';
 
@@ -63,7 +63,7 @@ export function restore(shelf: Shelf | null, { language, zone, now }: Home): voi
   restoreFix(shelf, now);
 }
 /** Shows what a link says for this visit. What the pilot had there stays his. */
-export const lend = (change: () => void): void => lendSettings(() => lendRoute(change));
+export const borrowSettings = (change: () => void): void => lendSettings(() => lendRoute(change));
 
 let isStopped = false;
 /** Writes what changed in this window. False when the phone did not keep something the pilot saved. */

@@ -1,7 +1,7 @@
-/** The route on the map: its line in the colours of its hours, turnpoints to drag, and a finger that draws. */
+/** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import type { MapDrag, Stage } from '@av/map';
-import { sayWhy, straightened, type Flight, type Pos, type Verdict } from '@av/pilot';
-import { light } from '@av/tokens';
+import { sayWhy, straightened, type Flight, type Pos } from '@av/pilot';
+import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
@@ -11,14 +11,14 @@ import { tool, type Extra } from '../map/tools.ts';
 import { addPoint, halfway, pull, remember, settle } from './commands.ts';
 import { routeNow } from './flight.ts';
 
-/** Pixels between two places. */
+/** Distance on the screen, px. */
 const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) * S.map.k;
 
-/* ---- a finger that draws, or takes a turnpoint along ---- */
-/** Points of a hand-drawn line closer than this on the screen are one, and bumps smaller than that are straight, px. */
+/* ---- drags that change the line ---- */
+/** Of a line drawn by hand: least distance of two points, and smaller bumps are straightened, px. */
 const APART = 6;
 const BUMP = 14;
-/** A finger that pulls: the line follows it from its first move on, and is a route again once it lets go. */
+/** A drag that changes the line. The route is worked out at its end. */
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   return {
     move(to) {
@@ -35,7 +35,7 @@ function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): 
     }
   };
 }
-/** The pencil: a line from here on in the place of the one on the map. */
+/** Draws a new line by hand. */
 function draw(from: Pos): MapDrag {
   const line: Pos[] = [from];
   return drag(
@@ -49,7 +49,7 @@ function draw(from: Pos): MapDrag {
     }
   );
 }
-/** Moves the turnpoint between two parts of the line. */
+/** Moves a turnpoint between two parts of the line. */
 const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
   drag(
     to => [...before, to, ...after],
@@ -57,14 +57,6 @@ const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
   );
 
 /* ---- the line ---- */
-const TONES: Readonly<Record<Verdict, string>> = {
-  ok: light.plan,
-  care: light.care,
-  no: light.no,
-  unknown: '#8494a8'
-};
-const WIDTH = 5.4;
-const RIM = 9;
 function drawLine(stage: Stage, c: CanvasRenderingContext2D, points: readonly Pos[], color: string, width: number) {
   c.strokeStyle = color;
   c.lineWidth = width;
@@ -78,14 +70,14 @@ function drawLine(stage: Stage, c: CanvasRenderingContext2D, points: readonly Po
 }
 
 /* ---- the marks ---- */
-/** From this scale on turnpoints have times, pixels per unit; legs longer than that can be bent in their middle, px. */
+/** Turnpoints have times from this scale on, px per unit. Legs longer than this have a handle in the middle, px. */
 const TIMES_FROM = 0.5;
 const LONG = 70;
-/** Room for the small mark in the middle of a leg, px. */
+/** Half the size of that handle, px. */
 const MIDDLE = 9;
-/** A line that comes back this close to its start is closed, units. */
+/** A route that ends this close to its start is closed, units. */
 const CLOSED = 2;
-/** The warning stands this far beside a turnpoint, px. */
+/** Distance of the warning from a turnpoint, px. */
 const BESIDE = 34;
 
 function turnMark(i: number, flown: Flight | null): Extra {
@@ -93,11 +85,11 @@ function turnMark(i: number, flown: Flight | null): Extra {
   const time = flown?.times[i];
   const clock = time === undefined ? null : U().clock(hourOf(time));
   const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act: `route-pick:${i}`, on: selected === i } as const;
-  if (i === 0) return { ...base, art: iconSvg('glide', 17, 2.6), name: 'Start of the route' };
+  if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start of the route' };
   const isLast = i === points.length - 1;
   return {
     ...base,
-    ...(isLast ? { art: iconSvg('flag', 15, 2.8) } : { text: String(i) }),
+    ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
     ...(clock !== null && S.map.k > TIMES_FROM ? { label: clock } : {}),
     name: `Turnpoint ${i}${clock === null ? '' : `, ${clock}`}`
   };
@@ -115,12 +107,10 @@ function middleMarks(): readonly Extra[] {
     const from = points[i]!;
     if (pixels(from, to) <= LONG) return [];
     const act = `route-bend:${i}`;
-    return [
-      { id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'One more turnpoint' }
-    ];
+    return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'Add a turnpoint' }];
   });
 }
-/** Where the verdict of the route comes from. */
+/** At the stretch that decides the verdict. */
 function worstMark({ worst, reason }: Flight): readonly Extra[] {
   if (!worst || worst.verdict === 'ok') return [];
   const at = worst.middle;
@@ -132,7 +122,7 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
       at,
       kind: 'note',
       ...(shift ? { shift } : {}),
-      art: markSvg(worst.verdict, 24),
+      art: markSvg(worst.verdict),
       act: 'route-page:legs',
       name: sayWhy({ reason })
     }
@@ -153,7 +143,7 @@ tool('route', {
     if (!kind) return null;
     const { points } = S.route;
     const index = Number(number);
-    /* the middle of a leg becomes a turnpoint of its own */
+    /* the handle in the middle of a leg becomes a new turnpoint */
     return dragBetween(points.slice(0, kind === 'turn' ? index : index + 1), points.slice(index + 1));
   },
   under(stage, c) {
@@ -162,9 +152,12 @@ tool('route', {
     const flown = routeNow();
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    drawLine(stage, c, points, '#fff', RIM);
-    if (!flown) drawLine(stage, c, points, light.plan, WIDTH);
-    else for (const { from, to, verdict } of flown.stretches) drawLine(stage, c, [from, to], TONES[verdict], WIDTH);
+    const { width, haloWidth } = drawn.route;
+    drawLine(stage, c, points, drawn.halo, haloWidth);
+    if (!flown) drawLine(stage, c, points, drawn.verdict.ok, width);
+    else
+      for (const { from, to, verdict } of flown.stretches)
+        drawLine(stage, c, [from, to], drawn.verdict[verdict], width);
   },
   marks() {
     const flown = routeNow();

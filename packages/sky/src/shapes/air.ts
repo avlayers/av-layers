@@ -1,10 +1,32 @@
-/** Air that moves without a cloud, air nobody forecasts, and air with an owner. */
+/** Moving air without a cloud, inversions and airspace. */
+import { liftStep } from '@av/tokens';
 import type { Zone } from '../hour.ts';
-import { INK } from '../ink.ts';
 import { f } from '../math.ts';
-import { LINE } from './line.ts';
+import { gradient, path, rect } from '../svg.ts';
+import { strip, through, type Pt } from './line.ts';
 
-/** Air that sinks over a wide area: a few calm arrows down, never a pattern. */
+/** Spacing of the arrows of a climb, px. */
+const RUNG = { half: 7, rise: 6, step: 11 };
+/** A climb as arrows below `top`: one for each m/s, as many as fit above `foot`. Torn thermals are dashed and out of line. */
+export function climbArrows(x: number, top: number, foot: number, climb: number, torn = false): string {
+  const { half, rise, step } = RUNG;
+  const count = Math.min(Math.max(1, Math.round(climb)), Math.floor((foot - top) / step) + 1);
+  let d = '';
+  for (let i = 0; i < count; i++) {
+    const aside = i % 2 ? 3 : -3;
+    d += `M${f(x - half + (torn ? aside : 0))} ${f(top + i * step)}l${half} ${-rise} ${half} ${rise}`;
+  }
+  return d && path('climb', d, { lift: liftStep(climb), torn });
+}
+/** Two arrows into the base of a cloud that pulls. */
+export const updraft = (x: number, base: number, climb: number): string =>
+  path(
+    'updraft',
+    `M${f(x - 10)} ${f(base + 17)}q7.5 -3.5 8.5 -13M${f(x + 10)} ${f(base + 17)}q-7.5 -3.5 -8.5 -13M${f(x - 6)} ${f(base + 9)}l4.7 -5 1.8 6.5M${f(x + 6)} ${f(base + 9)}l-4.7 -5 -1.8 6.5`,
+    { lift: liftStep(climb) }
+  );
+
+/** Arrows down, for air that sinks over a wide area. */
 export function sinking(x0: number, x1: number, y0: number, y1: number, strength: number): string {
   const height = Math.min(26, (y1 - y0) * 0.6);
   if (height < 10) return '';
@@ -13,10 +35,9 @@ export function sinking(x0: number, x1: number, y0: number, y1: number, strength
   let d = '';
   for (let i = 0; i < count; i++)
     d += `M${f(x0 + ((i + 0.5) * (x1 - x0)) / count)} ${f(y)}v${f(height)}m-5 -5.5l5 5.5 5 -5.5`;
-  return `<path d="${d}" ${LINE} stroke="${INK.sink}" stroke-width="${f(1.8 + strength)}" stroke-opacity=".6"/>`;
+  return path('sinking-air', d, { strength });
 }
-
-/** Smooth wave lines. */
+/** Lines of lee waves. */
 export function waves(x0: number, x1: number, y0: number, y1: number, strength: number): string {
   let d = '';
   const count = Math.max(2, Math.min(4, Math.round((y1 - y0) / 26)));
@@ -24,41 +45,52 @@ export function waves(x0: number, x1: number, y0: number, y1: number, strength: 
     d += `M${f(x0 + 3)} ${f(y0 + ((i + 0.5) * (y1 - y0)) / count)}`;
     for (let x = x0 + 3, bow = 0; x + 23 < x1; x += 23, bow++) d += `q11.5 ${bow % 2 ? 8 : -8} 23 0`;
   }
-  return `<path d="${d}" ${LINE} stroke="${INK.wave}" stroke-width="${f(1.6 + 1.2 * strength)}" stroke-opacity="${f(0.5 + 0.35 * strength)}"/>`;
+  return path('wave-lines', d, { strength });
 }
 
-/** Pattern for "no data here": never blank, never a made-up sky. */
-export const hatch = (id: string, gap: number): string =>
-  `<pattern id="${id}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V${gap}" stroke="${INK.gap}" stroke-width="1.6" stroke-opacity=".55"/></pattern>`;
+interface Inversion {
+  /** The height that stops the air. */
+  readonly edge: readonly Pt[];
+  /** Upper edge of the glow above it, and lower edge of the air it holds. */
+  readonly above: readonly Pt[];
+  readonly below?: readonly Pt[];
+  /** 0 to 1. */
+  readonly strength: number;
+  /** Cold air on the ground of a valley. */
+  readonly onGround: boolean;
+}
+export function inversion(id: string, { edge, above, below, strength, onGround }: Inversion): string {
+  const held =
+    below &&
+    gradient(`${id}h`, [
+      ['held-air', 0, { strength, ground: onGround }],
+      ['held-air', 1, { ground: onGround, end: true }]
+    ]) + path('', strip(edge, below), { fill: `${id}h` });
+  const glow = gradient(`${id}g`, [
+    ['inversion-glow clear', 0],
+    ['inversion-glow', 1, { strength }]
+  ]);
+  return `${held ?? ''}${glow}${path('', strip(above, edge), { fill: `${id}g` })}${path('inversion', through(edge), { strength })}`;
+}
 
-/** Line, dash and tint of each kind of airspace. A full line needs permission, a broken one a radio or a look at the notices. */
-export const ZONES: Readonly<
-  Record<Zone['kind'], { readonly ink: string; readonly dash: string; readonly tint: number }>
-> = {
-  ctl: { ink: INK.air, dash: '', tint: 0.08 },
-  radio: { ink: INK.air, dash: '8 6', tint: 0.04 },
-  nogo: { ink: INK.no, dash: '', tint: 0.12 },
-  danger: { ink: INK.no, dash: '8 6', tint: 0.05 },
-  notice: { ink: INK.quiet, dash: '3 6', tint: 0.03 }
-};
-/** Airspace over a place: rooms with their floor, or with their ceiling when they start at the ground. */
-export function rooms(
+/** Airspace over a place: its floor, or its ceiling if it starts at the ground. */
+export function airspace(
   zones: readonly Zone[] = [],
   y: (z: number) => number,
   width: number,
   lo: number,
   hi: number
 ): string {
-  const room = ({ from, to, kind }: Zone): string => {
+  const zone = ({ from, to, kind }: Zone): string => {
     if (from >= hi || to <= lo) return '';
-    const { ink, dash, tint } = ZONES[kind];
     const top = Math.max(-2, y(Math.min(to, hi + 200)));
     const foot = y(Math.max(from, lo - 400));
-    const grounded = from <= lo;
-    const edge = grounded ? top : foot;
-    const fill = `<rect y="${f(top)}" width="${width}" height="${f(Math.max(0, foot - top))}" fill="${ink}" fill-opacity="${tint}"/>`;
-    if (grounded && to >= hi) return fill;
-    return `${fill}<path d="M0 ${f(edge + (grounded ? 4 : -4))}H${width}" stroke="${ink}" stroke-width="5" stroke-opacity="${tint * 3}"/><path d="M0 ${f(edge)}H${width}" stroke="${ink}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+    const isGrounded = from <= lo;
+    const edge = isGrounded ? top : foot;
+    const area = rect('airspace-area', { y: top, width, height: foot - top }, { zone: kind });
+    if (isGrounded && to >= hi) return area;
+    const band = path('airspace-band', `M0 ${f(edge + (isGrounded ? 4 : -4))}H${f(width)}`, { zone: kind });
+    return area + band + path('airspace-edge', `M0 ${f(edge)}H${f(width)}`, { zone: kind });
   };
-  return zones.map(room).join('');
+  return zones.map(zone).join('');
 }

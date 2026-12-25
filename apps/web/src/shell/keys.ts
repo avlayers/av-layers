@@ -1,13 +1,14 @@
-/** Shortcut keys: the same letters as in the old app. `pages/more/Keys.tsx` lists them for people. */
+/** Keyboard shortcuts, the same as in v1. `pages/more/Keys.tsx` lists them. */
 import { drawNow, render } from '../core/frames.ts';
 import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { sliderOf } from '../core/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
+import { paneView } from '../parts/panes.ts';
 
 const ZOOM = 1.35;
-/** What a key does: a command, or what makes one out of the state. */
+/** The command of a key, or a function that returns it. */
 const KEYS: Readonly<Record<string, string | (() => string)>> = {
   ArrowRight: 'later:1',
   ArrowLeft: 'later:-1',
@@ -45,18 +46,18 @@ const KEYS: Readonly<Record<string, string | (() => string)>> = {
   '?': () => (S.full ? 'shut' : `show:${isWide() ? 'keys' : 'guide'}`)
 };
 define({
-  /** The charts of the open launch, and back to its picture. */
+  /** Opens and closes the pages of the open launch. */
   charts() {
     if (S.pane === 'launch') act(S.page ? 'page:' : 'page:why');
   },
-  /** Every chart of the open launch, and back. */
+  /** Opens and closes all pages of the open launch at full height. */
   whole() {
     if (S.pane !== 'launch') return;
     S.tall = !S.tall;
     S.page ??= 'sky';
   },
   zoom: steps => mapStage()?.zoom(ZOOM ** Number(steps)),
-  /** One step back: the uppermost thing that is open closes. */
+  /** Closes whatever is on top. */
   back() {
     if (S.naming) return act('named');
     if (S.full) return act('shut');
@@ -71,10 +72,10 @@ define({
       S.week = false;
       return;
     }
-    act(S.pane === 'glide' ? 'glide-back' : 'close');
+    act(paneView(S.pane)?.back ?? 'close');
   }
 });
-/** The map without its colours while the space bar is held. */
+/** Hides the colours of the map while the space bar is held. */
 function peek(on: boolean): void {
   if (on === S.peek || (on && S.map.bare)) return;
   S.peek = on;
@@ -82,21 +83,21 @@ function peek(on: boolean): void {
   render();
 }
 
-/** What a key does right now; null leaves it to the browser. */
-type Meaning = (() => void) | null;
+/** Null leaves the key to the browser. */
+type Action = (() => void) | null;
 const command = (text: string) => (): void => {
   act(text);
 };
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
-function whileTyping({ key, isComposing }: KeyboardEvent): Meaning {
+function whileTyping({ key, isComposing }: KeyboardEvent): Action {
   if (isComposing) return null;
   if (key === 'Escape') return command('back');
   return key === 'Enter' && S.naming ? command('named') : null;
 }
-/** Arrow keys turn the slider they are pressed on. */
-const TURNS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
-function onSlider(key: string, focus: Element): Meaning {
-  const by = TURNS[key];
+/** Arrow keys move the focused slider. */
+const STEPS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+function onSlider(key: string, focus: Element): Action {
+  const by = STEPS[key];
   const el = focus.closest<HTMLElement>('[role=slider]');
   const [slider, arg] = (el && sliderOf(el)) ?? [];
   if (!by || !slider?.step) return null;
@@ -105,7 +106,7 @@ function onSlider(key: string, focus: Element): Meaning {
     render();
   };
 }
-function byItself(key: string, isRepeat: boolean): Meaning {
+function shortcut(key: string, isRepeat: boolean): Action {
   if (key === ' ')
     return () => {
       if (!isRepeat) peek(true);
@@ -114,19 +115,19 @@ function byItself(key: string, isRepeat: boolean): Meaning {
   if (does === undefined) return null;
   return command(typeof does === 'string' ? does : does());
 }
-/** Buttons and links handle these keys themselves, and a slider has nothing to press. */
+/** Buttons and links handle Enter and Space themselves; a slider ignores them. */
 const isPressed = (key: string, focus: Element): boolean => isPress(key) && focus.matches('button,a,[role=slider]');
-/** A drawing with a command is no native button. */
-function onDrawing(key: string, focus: Element): Meaning {
+/** Enter and Space on an element that only has the role of a button. */
+function onDrawing(key: string, focus: Element): Action {
   const { act: text } = (focus as HTMLElement).dataset;
   return isPress(key) && focus.matches('[role=button]') && text ? command(text) : null;
 }
-/** While a page covers the map only `?` works, which closes the list of keys. Letters can be turned off. */
+/** Only `?` works on a full page. Letters can be turned off in the settings. */
 const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.keysOff);
-/** The Latin letter on a key of a Cyrillic or Greek keyboard. */
+/** The Latin letter of a key on a Cyrillic or Greek keyboard. */
 const latin = ({ key, code }: KeyboardEvent): string =>
   key.length === 1 && key > '\u036f' && code.startsWith('Key') ? code.slice(3).toLowerCase() : key;
-function meaningOf(event: KeyboardEvent, root: HTMLElement): Meaning {
+function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const { repeat, altKey, metaKey, ctrlKey } = event;
   const key = latin(event);
   const target = event.target as Element;
@@ -137,11 +138,11 @@ function meaningOf(event: KeyboardEvent, root: HTMLElement): Meaning {
   if (key === 'Escape') return command('back');
   const own = isInside ? (onSlider(key, target) ?? onDrawing(key, target)) : null;
   if (own || (isInside && isPressed(key, target))) return own;
-  return isShortcut(key) ? byItself(key, repeat) : null;
+  return isShortcut(key) ? shortcut(key, repeat) : null;
 }
 export function listenKeys(root: HTMLElement): void {
   document.addEventListener('keydown', event => {
-    const does = meaningOf(event, root);
+    const does = actionOf(event, root);
     if (!does) return;
     event.preventDefault();
     does();

@@ -1,4 +1,4 @@
-/** From here, with this wing and this wind: how far do I get, and with what in hand? The flying is @av/pilot's; this file gives it the ground, the wind and the wing. */
+/** The open glide: calculates it with @av/pilot from the state, the ground and the forecast, and caches the result. */
 import { valueOf, type Airspace } from '@av/feed';
 import {
   distance,
@@ -26,13 +26,13 @@ import { S } from '../core/state.ts';
 import { airCallAt, feed, feedVersion, hourAt, knownZones, look, type KnownZones } from '../core/world.ts';
 import { fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
 
-/* ---- the wind on the way ---- */
+/* ---- wind ---- */
 const STILL_AIR = [0, 0] as const;
 const still: WindAt = () => STILL_AIR;
-/** The wind of one level holds this far up and down, m. */
+/** Height of a level with one wind, m. */
 const LEVEL = 25;
 const winds = new WeakMap<Hour, WindAt>();
-/** The column of air over the start, for the whole glide. The same function for the same hour, so one line is flown in it only once. */
+/** The wind over the start, used for the whole glide. One function per hour, so results can be cached by it. */
 function windIn(hour: Hour): WindAt {
   const held = winds.get(hour);
   if (held) return held;
@@ -49,7 +49,7 @@ function windIn(hour: Hour): WindAt {
   winds.set(hour, made);
   return made;
 }
-/** null where nobody knows the wind, undefined while it is on its way. */
+/** Null if the wind is not known, undefined while it is loading. */
 export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindAt | null | undefined {
   if (S.glide.still) return still;
   const hour = hourAt(latLon(at), t);
@@ -57,37 +57,37 @@ export function windOn({ at, alt }: Pick<Start, 'at' | 'alt'>, t: number): WindA
   return windOver(hour, alt) ? windIn(hour) : null;
 }
 
-/* ---- everything within reach ---- */
+/* ---- reach and path ---- */
 let isDragged = false;
 export const setDragged = (is: boolean): void => {
   isDragged = is;
 };
-/** A finger moves the start or the hour: a coarser map keeps up with it. */
+/** While the start or the time is dragged a coarser grid is used. */
 const isRough = (): boolean => isDragged || S.scrub;
 const MOST_MAPS = 30;
 const maps = new Map<string, GlideMap>();
-/** null while the ground is not known yet. */
+/** Null while the ground is loading. */
 export function reachNow(): GlideMap | null {
   const start = glideStart();
   if (!start) return null;
   const { at, alt } = start;
   const { ratio, speed, sink } = S.wing;
-  const { spare } = S.glide;
+  const { goalHeight } = S.glide;
   const rough = isRough();
-  const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, spare, rough];
+  const way = [...at.map(v => v.toFixed(1)), Math.round(alt), S.glide.still ? 'still' : S.t, goalHeight, rough];
   const key = [...way, ratio, speed.toFixed(2), sink, S.model, feedVersion()].join();
   const held = maps.get(key);
   if (held) return held;
   const relief = valueOf(reliefAround(at));
   const wind = windOn(start, S.t) ?? still;
-  const made = relief && glideMap(relief, at, alt, S.wing, wind, spare, rough);
+  const made = relief && glideMap(relief, at, alt, S.wing, wind, goalHeight, rough);
   if (!made) return null;
   if (maps.size > MOST_MAPS) maps.delete(maps.keys().next().value!);
   maps.set(key, made);
   return made;
 }
 const lines = new WeakMap<GlideMap, Map<string, Glide | null>>();
-/** The best way to a goal; null when it lies outside of what was looked at. */
+/** The best path to a goal; null if it is outside of the grid. */
 export function lineTo(map: GlideMap, goal: Pos): Glide | null {
   const own = lines.get(map) ?? new Map<string, Glide | null>();
   lines.set(map, own);
@@ -98,11 +98,11 @@ export function lineTo(map: GlideMap, goal: Pos): Glide | null {
   own.set(key, made);
   return made;
 }
-export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => margin(line, S.glide.spare);
+export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => margin(line, S.glide.goalHeight);
 
-/** A place this close to the start is no way to go, m. */
+/** A place this close to the start is not a goal, m. */
 const AT_START_M = 100;
-/** The goal: what was tapped, else the launch's own landing, else the field you reach with most in hand. */
+/** The goal: the tapped place, else the landing of the launch, else the field with the greatest arrival height. */
 export function glideGoal(): Pos | null {
   const start = glideStart();
   const wished = [S.glide.goal, start && ownLanding(start)];
@@ -117,18 +117,17 @@ export function glideGoal(): Pos | null {
   return leastBy(fields, ({ arrive }) => -arrive)?.at ?? null;
 }
 
-/* ---- the call ---- */
-/** What the launch says, or over any other start the air. */
+/* ---- verdict ---- */
+/** The verdict of the launch or, for a start in the air, of the air there. */
 export const startCall = ({ at, alt, spot }: Start, t: number): Settled =>
   spot ? look(spot, t).call : airCallAt(at, alt, t);
-/** Airspace the line may fly into. */
 const zonesAround = ({ at, side, cell }: GlideMap) => knownZones(feed().airspace(squareAround(at, side * cell)));
 interface Judged {
-  /** The zone the line flies into. */
+  /** Airspace on the path. */
   readonly zone: Airspace | null;
   readonly said: Settled;
 }
-/** What is said about a line in one hour. One that was flown in still air, because nobody knows the wind, says nothing itself. */
+/** The verdict of a path in one hour. Without a known wind only the start is judged. */
 export function judgeLine(
   line: Glide | null,
   { zones, hasAllZones }: KnownZones,
@@ -137,7 +136,7 @@ export function judgeLine(
 ): Judged {
   const zone = line?.ok ? zoneOnWay(line, zones) : null;
   if (!hasWind) return { zone, said: settle([start, NO_CALL]) };
-  return { zone, said: glideCall(line, S.glide.spare, zone ?? (hasAllZones ? null : undefined), start) };
+  return { zone, said: glideCall(line, S.glide.goalHeight, zone ?? (hasAllZones ? null : undefined), start) };
 }
 export interface GlideNow extends Settled, KnownZones {
   readonly start: Start;
@@ -145,10 +144,10 @@ export interface GlideNow extends Settled, KnownZones {
   readonly goal: Pos | null;
   readonly line: Glide | null;
   readonly zone: Airspace | null;
-  /** Wind at the start, m/s. null where nobody knows it. */
+  /** Wind at the start, m/s. Null if it is not known. */
   readonly wind: number | null;
 }
-/** The glide on the screen with its call. With nowhere to land yet it is what the start says. */
+/** The open glide and its verdict. Without a goal it is the verdict of the start. */
 export function glideNow(): GlideNow | null {
   const start = glideStart();
   const map = reachNow();
@@ -162,7 +161,7 @@ export function glideNow(): GlideNow | null {
   const { zone, said } = goal ? judgeLine(line, around, flow !== null, call) : { zone: null, said: call };
   return { ...said, ...around, start, map, goal, line, zone, wind };
 }
-/** Why it is not green, by the name of the airspace where that is the reason. */
+/** The reason of the verdict, with the name of the airspace if that is the reason. */
 export function whyOf({ reason, zone }: Pick<GlideNow, 'reason' | 'zone'>): string {
   if (zone && reason === 'airspace') return `Through ${zone.name}`;
   return reason ? REASONS[reason].name : '';

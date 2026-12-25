@@ -1,4 +1,4 @@
-/** A launch in the list of a day: its hours in one strip, and under it the wind at its landing when the pilot asks for that. */
+/** A launch in the list by day: its hours in a strip and, as an option, the wind at its landing below. */
 import { landingVerdict, REASONS, sayCall, type Spot } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { NO_BAR, type Bar, type Bars } from '../core/bar.ts';
@@ -6,19 +6,19 @@ import { S } from '../core/state.ts';
 import { HOURS } from '../core/time.ts';
 import { hoursThere, isNow, kindOf, landingAt, landingWindAt, limitsNow, msOf } from '../core/world.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
-import { witnessOf } from '../live/stations.ts';
+import { stationAt } from '../live/stations.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
 import { Lift, liftOf } from './Lift.tsx';
 import type { Row } from './rows.ts';
 
-/** Room for the mark of the launch, for a letter of its name, for its climbs and for the wind measured there, px. */
+/** Width of the mark, of a letter of the name, of the climb sign and of the measured wind, px. */
 const MARK = 52;
 const LETTER = 7.4;
 const LIFT = 20;
 const LIVE = 48;
 const HIGH = 42;
 const LANDING_H = 14;
-/** One hour of wind on the landing field. */
+/** The wind at the landing in one hour. */
 function landingBar(spot: Spot, ms: number): Bar {
   const wind = landingWindAt(spot, ms);
   if (!wind) return NO_BAR;
@@ -30,7 +30,7 @@ function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; 
   const bars = hoursThere(spot, day).map(ms => landingBar(spot, ms));
   const art = isBlank
     ? blankStrip(`pair-${spot.id.replace(/\W/g, '')}`, w, LANDING_H)
-    : strip(bars, w, LANDING_H, { top: 3, sky: null, thick: 2 });
+    : strip(bars, w, LANDING_H, { top: 3, sky: null });
   return (
     <i>
       <Svg of={art} />
@@ -38,18 +38,18 @@ function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; 
   );
 }
 const HOUR_MS = 3_600_000;
-/** Where the moment on the screen lies in the strip of a launch, as a share of it; null where it is another day there. */
+/** The current moment in the strip of a launch, 0 to 1; null if it is another day there. */
 function shareOf(spot: Spot, day: number): number | null {
   const [first] = hoursThere(spot, day);
   const share = ((msOf(S.t) - first!) / HOUR_MS + 0.5) / HOURS.length;
   return share >= 0 && share <= 1 ? share : null;
 }
 interface DayRowProps extends Row {
-  /** null: nobody has its hours. */
+  /** Null without data. */
   readonly bars: Bars | null;
   readonly w: number;
   readonly day: number;
-  /** Speaks for all rows below it where nobody knows their hours. */
+  /** Without data only the first row has a sign. */
   readonly isFirst: boolean;
 }
 export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
@@ -57,7 +57,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
   const { call } = look;
   const wide = w - MARK;
   const hasLanding = S.pair && !flat;
-  const isLive = isNow() && witnessOf(spot) !== null;
+  const isLive = isNow() && stationAt(spot) !== null;
   const tail = (liftOf(look) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
   const art = bars
     ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: name.length * LETTER, tail })
@@ -70,7 +70,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
       aria-label={`${name}, ${sayCall(call)}`}
       data-pair={hasLanding ? '' : undefined}
     >
-      <Mark kind={kindOf(call)} size={26} soft={call.soft} />
+      <Mark kind={kindOf(call)} soft={call.soft} />
       <span class="board-hours" style={{ '--at': `${((share ?? 0) * 100).toFixed(2)}%` }}>
         <b>
           {name}
@@ -78,7 +78,7 @@ export function DayRow({ spot, look, bars, w, day, isFirst }: DayRowProps) {
         </b>
         <em>
           {isLive && <LiveChip spot={spot} />}
-          <Lift look={look} size={18} />
+          <Lift look={look} size="sm" />
         </em>
         <Svg of={art} />
         {hasLanding && <Landing spot={spot} day={day} w={wide} />}

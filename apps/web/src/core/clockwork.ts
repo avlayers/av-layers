@@ -1,4 +1,4 @@
-/** Time in motion. What you see chases the finger instead of jumping by the hour, and `play` rolls through the days by itself. */
+/** The current time: smooth movement to a new hour, scrubbing, playing, and the days on the time bars. */
 import { clamp } from '@av/sky/math';
 import { beat, nextFrame, render } from './frames.ts';
 import { calm } from './motion.ts';
@@ -7,24 +7,24 @@ import { S } from './state.ts';
 import { dayOf, DAYS, FIRST_HOUR, firstDay, heldToDay, hourOf, LAST_HOUR, wholeHour } from './time.ts';
 import { nowT } from './world.ts';
 
-/** Milliseconds in which two thirds of the way are done. */
+/** Time constant of the movement, ms. */
 const CATCH_UP_MS = 62;
-/** Closer than this to the goal it is there, and farther than that it jumps, h. */
+/** A movement ends this close to its goal, and is skipped if the goal is farther than that, h. */
 const THERE = 0.012;
 const FAR = 9;
 const HOURS_PER_SECOND = 2.2;
-/** Longest frame, ms: after a pause time goes on where it was. */
+/** Longest frame, ms, so time continues where it was after a pause. */
 const FRAME_MS = 60;
-/** A day begins and ends this much outside its hours while it plays. */
+/** While playing, a day starts and ends this much outside its hours. */
 const MARGIN = 0.5;
 
-/** The time on the screen while it moves; null while it rests on `S.t`. */
+/** The time on the screen while it moves; null while it is `S.t`. */
 let shown: number | null = null;
 let goal = 0;
 let isChasing = false;
 /** The time on the screen, between hours while it moves. */
 export const shownT = (): number => shown ?? S.t;
-/** The same as an hour of the day, for the mark on the bar. */
+/** The same as an hour of the day. */
 export const shownHour = (): number => hourOf(shownT());
 const frameMs = (now: number, before: number): number => clamp(now - before, 0, FRAME_MS);
 
@@ -44,8 +44,9 @@ function chase(before: number): void {
     beat();
   });
 }
-/** Lets the screen flow to `t`. `from` is where it stood when a tap already changed the hour. */
-export function toward(t: number, from = shownT()): void {
+/** Moves the time on the screen to `t`. */
+function toward(t: number): void {
+  const from = shownT();
   if (calm()) {
     shown = null;
     return;
@@ -57,13 +58,13 @@ export function toward(t: number, from = shownT()): void {
   chase(performance.now());
 }
 
-/** Another time than the hour that is set, while something moves along it; null goes back. */
+/** Shows a time other than `S.t`, for an animation; null ends it. */
 export function showTime(t: number | null): void {
   shown = t;
   beat();
 }
 
-/** Counts the times somebody pressed play: an old run stops when a new one starts. */
+/** Number of the current run. An older one stops. */
 let run = 0;
 function roll(id: number, before: number): void {
   nextFrame(now => {
@@ -106,14 +107,46 @@ export function stopPlay(): void {
   toward(S.t);
 }
 
-/* ---- the days on the bars ---- */
+/* ---- scrubbing ---- */
+/** A route can start at any quarter of an hour, everything else at a full hour. */
+const stepsPerHour = (): number => (S.pane === 'route' ? 4 : 1);
+export function startScrub(): void {
+  stopPlay();
+  S.scrub = true;
+}
+/** Shows a moment between hours, and sets `S.t` to the step nearest to it. */
+export function scrubTo(day: number, hour: number): void {
+  const midnight = day * 24;
+  const held = heldToDay(hour);
+  const steps = stepsPerHour();
+  const t = midnight + heldToDay(Math.round(held * steps) / steps);
+  toward(midnight + held);
+  if (t !== S.t) {
+    S.t = t;
+    render();
+  }
+}
+export function endScrub(): void {
+  S.scrub = false;
+  toward(S.t);
+  render();
+}
+
+/* ---- the days on the time bars ---- */
 let first = 0;
 let isHeld = false;
-/** A finger is on the days: they stay where they are until it leaves. */
+/** While a finger is on the days they stay where they are. */
 export const holdDays = (is: boolean): void => {
   isHeld = is;
 };
-/** The first of the seven. The day before today is there while it is open, and until the finger that leaves it is up. */
+/** Picks the day at a position on a row of days, 0 to 1. */
+export function pickDay(x: number): void {
+  const day = firstOnBar() + Math.floor(clamp(x, 0, 0.999) * DAYS);
+  if (day === dayOf(S.t)) return;
+  setDay(day);
+  render();
+}
+/** The first of the seven days: today, or a past day while it is open. */
 export function firstOnBar(): number {
   if (!isHeld && !S.scrub) first = firstDay(dayOf(S.t));
   return first;
@@ -122,7 +155,7 @@ export function firstOnBar(): number {
 const setHour = (hour: number): void => {
   S.t = dayOf(S.t) * 24 + heldToDay(hour);
 };
-/** To the next full hour, or the one before. */
+/** To the next or the previous full hour. */
 export const hoursOn = (by: number): void => {
   const hour = hourOf(S.t);
   setHour((by > 0 ? Math.floor(hour) : Math.ceil(hour)) + by);

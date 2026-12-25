@@ -1,7 +1,4 @@
-/**
- * The glide calculator. Three things, top to bottom: the picture (the real ground from the side and the line you fly), the slope (the glide
- * you need against the glide you get), and six numbers, each a dial. Drag one sideways or tap its ends, and picture, slope, map and bar follow.
- */
+/** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { distance, inWords, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { isShort, isWide } from '../core/size.ts';
@@ -22,21 +19,17 @@ import { glideSlope } from './slope.ts';
 import { fieldNear, fieldsAround, glideGround } from './start.ts';
 import { Wings } from './Wings.tsx';
 
-/** Weaker than this there is no wind on the way, m/s. */
+/** Weaker wind along the path is shown as none, m/s. */
 const NO_WIND = 0.3;
-/** The wind on the way, or at the start while there is nowhere to go; and what a tap on it does. */
+/** The wind along the path, or at the start without a goal, and what a tap changes. */
 function windWords({ line, wind }: GlideNow): { readonly value: string; readonly say: string } {
   const { wind: speed } = U();
   if (S.glide.still) return { value: '0', say: 'Still air. Tap for the forecast wind' };
-  if (wind === null)
-    return {
-      value: '?',
-      say: 'The wind is not known here, the line is for still air. Tap to fly in still air'
-    };
+  if (wind === null) return { value: '?', say: 'Wind not known, calculated for still air. Tap for still air' };
   if (!line) return { value: speed(wind), say: 'Wind at the start. Tap for still air' };
   const { push } = line;
-  if (Math.abs(push) < NO_WIND) return { value: '0', say: 'No wind on the way. Tap for still air' };
-  return { value: signed(push, speed), say: `${push > 0 ? 'Tailwind' : 'Headwind'} on the way. Tap for still air` };
+  if (Math.abs(push) < NO_WIND) return { value: '0', say: 'No wind along the path. Tap for still air' };
+  return { value: signed(push, speed), say: `${push > 0 ? 'Tailwind' : 'Headwind'}. Tap for still air` };
 }
 function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, say } = windWords(now);
@@ -46,7 +39,7 @@ function WindButton({ now }: { readonly now: GlideNow }) {
     </button>
   );
 }
-/** How far it is, and how long it takes; without a goal, how much ground is in reach. */
+/** Distance and time to the goal, or without a goal the area in reach. */
 function Numbers({ now: { line, goal, start, map } }: { readonly now: GlideNow }) {
   const { distance: far, area } = U();
   if (line)
@@ -77,10 +70,10 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
 }
 const NoFields = () => (
   <div class="glide-blank">
-    <Blank icon="flag" label="Landing fields. Tap the map where you want to land" size="tile" />
+    <Blank icon="flag" label="No landing fields here. Tap the map to set a goal" size="tile" />
   </div>
 );
-/** Not known yet where it starts, or what the ground there is like. */
+/** While the start or its ground is loading. */
 const Waiting = () => (
   <>
     <Head tone="plain" title=" ">
@@ -98,7 +91,7 @@ function Glide({ w }: { readonly w: number }) {
     <>
       <Head {...judged(now)} title={name} words={name} say={inWords(now.verdict, whyOf(now))}>
         <Numbers now={now} />
-        <IconButton act="glide-route" icon="route" label="Turn into a route" />
+        <IconButton act="glide-route" icon="route" label="Convert to a route" />
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
@@ -112,9 +105,9 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-/** The colours of the reach: height in hand on arrival, most on top. */
+/** Legend of the reach: height above the ground on arrival. */
 const ReachKey = () => (
-  <div class="ruler" data-hold="Height in hand on arrival">
+  <div class="ruler" data-hold="Height above the ground on arrival">
     {reachKey()
       .toReversed()
       .map(({ color, from }) => (
@@ -133,7 +126,7 @@ const Top = () => (
     <div class="corner" data-side="right">
       <ReliefButton />
       <ReliefTools />
-      {S.relief && <Fab act="ride" icon="play" label="Fly along" />}
+      {S.relief && <Fab act="ride" icon="play" label="Fly the glide" />}
     </div>
     {!S.relief && <ReachKey />}
   </>
@@ -141,7 +134,7 @@ const Top = () => (
 const Low = () => (
   <>
     <div />
-    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Back to the listed landing" />}</div>
+    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Back to the landing of the launch" />}</div>
   </>
 );
-export const glidePane: PaneView = { Body: Glide, Top, Low, tool: true };
+export const glidePane: PaneView = { Body: Glide, Top, Low, hidesLegend: true, weekRows: true, back: 'glide-back' };

@@ -1,11 +1,11 @@
-/** The hour after this one loads before anybody turns to it, on the side the clock was last turned to: the marks of the map are then there at once. */
+/** Loads the hour next to the current one in advance, on the side time was last moved to. */
 import { isSparse } from '../core/net.ts';
 import { S } from '../core/state.ts';
 import { dayOf, FIRST_HOUR, hourOf, LAST_HOUR } from '../core/time.ts';
 import { chosen, feed, msOf, viewBox } from '../core/world.ts';
 
 type Step = 1 | -1;
-/** Over the edge of a day it is the last hour of the one before, or the first of the next. */
+/** Beyond the ends of a day it is the last hour of the previous day or the first of the next. */
 export function nextHour(t: number, step: Step): number {
   const hour = Math.round(hourOf(t)) + step;
   const midnight = dayOf(t) * 24;
@@ -14,7 +14,7 @@ export function nextHour(t: number, step: Step): number {
 }
 let before = NaN;
 let step: Step = 1;
-/** Called with every drawing of the map; `waits` while the hour on the screen is not all there itself. */
+/** Runs in every frame of the map. `waits`: the current hour is still loading. */
 export function lookAhead(waits: boolean): void {
   if (S.t !== before) {
     step = S.t < before ? -1 : 1;

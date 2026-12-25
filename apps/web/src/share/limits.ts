@@ -1,4 +1,4 @@
-/** Whose limits: one of the four kinds of pilots, or the pilot's own. */
+/** The name of the current limits: a pilot type, or `own`. */
 import { PILOTS } from '@av/pilot';
 import { S } from '../core/state.ts';
 import { KINDS } from '../parts/pilots.ts';

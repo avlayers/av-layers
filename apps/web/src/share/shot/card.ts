@@ -1,127 +1,96 @@
-/** The card every shared picture is laid on: a coloured head with the call in words, the drawings, and a foot that says where it comes from. */
+/** The frame of every shared picture: a head with the verdict, the content, and a foot with the forecast it is from. */
 import type { Run } from '@av/feed';
 import type { Verdict } from '@av/pilot';
-import { light } from '@av/tokens';
-import { escapeText, markSvg } from '@av/ui';
-import { S } from '../../core/state.ts';
+import { clipShape, drawing, group, placed, rect, words } from '@av/sky/svg';
+import { typeScale, type TypeSize } from '@av/tokens';
+import { markSvg } from '@av/ui';
 import { dayOf, hourOf } from '../../core/time.ts';
 import { clockNow, dayLabel, feed, U } from '../../core/world.ts';
-import { text } from '../../paint/text.ts';
 
 export const SHOT_W = 362;
-/** Free left and right of a strip or a line of words, px. */
+/** Free space at both sides, px. */
 export const INSET = 10;
 export const FOOT_H = 44;
 export interface Shot {
   readonly svg: string;
   readonly h: number;
-  /** What it shows, for screen readers and for the message it is sent with. */
-  readonly words: string;
+  /** The picture in words, for screen readers and for the message that goes with it. */
+  readonly text: string;
 }
 
-/** Another drawing at a place inside this one. */
-export function inside(svg: string, x: number, y: number, w: number, h: number): string {
-  const place = `x="${x}" y="${y}" width="${w}" height="${h}"`;
-  return svg.replace(
-    /^<svg\b([^>]*)>/,
-    (_, own: string) => `<svg ${place}${own.replace(/ (?:width|height)="[^"]*"/g, '')}>`
-  );
-}
-/** A picture for somebody else is drawn in the light look, whatever this phone wears. */
-export function inLight<T>(draw: () => T): T {
-  const { theme } = S;
-  if (theme === 'slate') S.theme = 'stone';
-  try {
-    return draw();
-  } finally {
-    S.theme = theme;
-  }
-}
-
-/* ---- the head ---- */
-interface HeadWords {
+/* ---- head ---- */
+interface HeadText {
   readonly verdict: Verdict;
-  /** Something could not be checked. */
+  /** A check was not possible. */
   readonly soft?: boolean;
   readonly title: string;
   readonly line: string;
   readonly place?: string;
   readonly time?: string;
 }
-interface Colours {
-  readonly fill: string;
-  readonly ink: string;
-  readonly tint: string;
-}
-const COLOURS: Readonly<Record<Verdict, Colours>> = {
-  ok: { fill: light.ok, ink: '#fff', tint: light['ok-tint'] },
-  care: { fill: light.care, ink: light['on-care'], tint: light['care-tint'] },
-  no: { fill: light.no, ink: '#fff', tint: light['no-tint'] },
-  unknown: { fill: light.tile, ink: light.ink, tint: light.tile }
-};
 const HEAD_H = 70;
 const HEAD_LONG = 86;
+/** The mark of a verdict in half of its largest size, px. */
 const MARK = 46;
-/** Where words begin, right of the mark, and the room they have, px. */
+/** Left edge and width of the text, px. */
 const LEFT = 68;
 const ROOM = SHOT_W - 80;
-/** Pixels for a letter of the lines and of the place. */
-const LETTER = { line: 6.6, place: 7.4 };
-/** A name wider than this never fits beside the call, px. */
+/** Mean width of a letter as a share of the type size. */
+const LETTER = 0.5;
+/** A longer name does not fit beside the verdict, px. */
 const LONG_NAME = 110;
 const MOST_TITLE = 22;
-const cut = (words: string, most: number): string =>
-  words.length > most ? `${words.slice(0, most - 1).trimEnd()}…` : words;
-/** A place with a long name gets a line of its own. */
-export function headHeight({ line, place = '', time = '' }: HeadWords): number {
-  const beside = Math.max(place.length, time.length);
-  const isLong = place.length * LETTER.place > LONG_NAME || (line.length + beside) * LETTER.place > ROOM;
-  return isLong ? HEAD_LONG : HEAD_H;
+const widthOf = (text: string): number => text.length * typeScale.md * LETTER;
+const cut = (text: string, most: number): string =>
+  text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text;
+/** A long name has a line of its own. */
+export function headHeight({ line, place = '', time = '' }: HeadText): number {
+  const beside = Math.max(widthOf(place), widthOf(time));
+  return widthOf(place) > LONG_NAME || widthOf(line) + beside > ROOM ? HEAD_LONG : HEAD_H;
 }
-/** The call and why, and on the right the place and the time. */
-export function head(words: HeadWords): string {
-  const { verdict, soft = false, title, line, place = '', time = '' } = words;
-  const { fill, ink, tint } = COLOURS[verdict];
-  const isPale = soft && verdict !== 'no';
-  const color = isPale ? light.ink : ink;
-  const h = headHeight(words);
-  const left = (y: number, said: string, size: number, weight: number): string =>
-    text(LEFT, y, escapeText(said), { size, weight, color });
-  const right = (y: number, said: string, weight: number): string =>
-    said && text(SHOT_W - 12, y, escapeText(said), { size: 14, weight, color, align: 'end' });
-  const ownLine = left(73, cut(place, Math.floor(ROOM / LETTER.place)), 14, 740);
-  const where = h === HEAD_LONG ? right(32, time, 620) + ownLine : right(32, place, 740) + right(53, time, 620);
+export function head(content: HeadText): string {
+  const { verdict, soft = false, title, line, place = '', time = '' } = content;
+  const h = headHeight(content);
+  const most = Math.floor(ROOM / (typeScale.md * LETTER));
+  const left = (y: number, text: string, size: TypeSize, strong: boolean): string =>
+    words('shot-text', LEFT, y, text, { size, verdict, soft, strong });
+  const right = (y: number, text: string, strong: boolean): string =>
+    text && words('shot-text', SHOT_W - 12, y, text, { size: 'md', anchor: 'end', verdict, soft, strong });
+  const where =
+    h === HEAD_LONG
+      ? right(32, time, false) + left(73, cut(place, most), 'md', true)
+      : right(32, place, true) + right(53, time, false);
+  const mark = placed({ x: 12, y: (h - MARK) / 2, scale: 0.5 }, markSvg(verdict, 'xl', { soft, inverse: !soft }));
   return (
-    `<rect width="${SHOT_W}" height="${h}" fill="${isPale ? tint : fill}"/>` +
-    inside(markSvg(verdict, MARK, isPale, !isPale), 12, (h - MARK) / 2, MARK, MARK) +
-    left(32, cut(title, MOST_TITLE), 21, 820) +
-    left(53, cut(line, Math.floor(ROOM / LETTER.line)), 14, 620) +
+    rect('shot-head', { width: SHOT_W, height: h }, { verdict, soft }) +
+    mark +
+    left(32, cut(title, MOST_TITLE), '2xl', true) +
+    left(53, cut(line, most), 'md', false) +
     (place ? where : '')
   );
 }
 
-/* ---- the foot and the paper ---- */
+/* ---- foot ---- */
 const FOOT_LINE = 18;
-/** What it was judged by, and which forecast it is: a picture is often looked at days later. */
-export function foot(y: number, words: string, run: Run | null): string {
-  const style = { size: 13, weight: 620 };
-  const right = { ...style, align: 'end' } as const;
-  const from = run ? `${run.name} forecast of ${stamp(clockNow().t(run.cycle))}` : '';
+/** The limits, the forecast and its time: a shared picture may be opened days later. */
+export function foot(y: number, limits: string, run: Run | null): string {
+  const text = (x: number, down: number, content: string, anchor?: 'end'): string =>
+    words('label', x, y + down, content, { size: 'sm', anchor });
   return (
-    text(INSET, y, words, style) +
-    (feed().invented ? text(SHOT_W - INSET, y, 'Sample', right) : '') +
-    text(INSET, y + FOOT_LINE, from, style) +
-    text(SHOT_W - INSET, y + FOOT_LINE, 'windmark.app', right)
+    text(INSET, 0, limits) +
+    (feed().invented ? text(SHOT_W - INSET, 0, 'Sample', 'end') : '') +
+    text(INSET, FOOT_LINE, run ? `${run.name} forecast of ${stamp(clockNow().t(run.cycle))}` : '') +
+    text(SHOT_W - INSET, FOOT_LINE, 'windmark.app', 'end')
   );
 }
-export function card(body: string, h: number, words: string): Shot {
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SHOT_W} ${h}" width="${SHOT_W}" height="${h}" font-family="Inter, system-ui, sans-serif" role="img" aria-label="${escapeText(words)}">` +
-    `<defs><clipPath id="shot-clip"><rect width="${SHOT_W}" height="${h}" rx="14"/></clipPath></defs>` +
-    `<g clip-path="url(#shot-clip)"><rect width="${SHOT_W}" height="${h}" fill="${light.paper}"/>${body}</g></svg>`;
-  return { svg, h, words };
+export function card(content: string, h: number, text: string): Shot {
+  const sheet = { width: SHOT_W, height: h };
+  const art =
+    clipShape('shot-clip', rect('', { ...sheet, round: 14 })) +
+    group('', rect('plate', sheet) + content, { clip: 'shot-clip' });
+  return { svg: drawing('shot-art', { ...sheet, label: text }, art, { look: 'light' }), h, text };
 }
-/** Sat 27, 13:00 */
+/** `Sat 27, 13:00` */
 export function stamp(t: number): string {
   const { short, number } = dayLabel(dayOf(t));
   return `${short} ${number}, ${U().clock(hourOf(t))}`;

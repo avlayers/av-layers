@@ -1,11 +1,11 @@
-/** Deletes everything either app has stored on this device and reloads. */
+/** Deletes all data of v1 and v2 on this device and reloads. */
 import { define } from '../core/run.ts';
 import { stopKeeping } from '../core/store/index.ts';
 
 async function wipe(): Promise<void> {
   stopKeeping();
   localStorage.clear();
-  /* first of all: a running worker would fill the caches again */
+  /* before the caches, because a running worker would fill them again */
   const workers = (await navigator.serviceWorker?.getRegistrations()) ?? [];
   await Promise.all(workers.map(worker => worker.unregister()));
   const names = await caches.keys();

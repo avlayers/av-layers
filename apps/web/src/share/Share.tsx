@@ -1,4 +1,4 @@
-/** What other people get to see: a picture that explains itself, a link, and one page for the driver. */
+/** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
@@ -9,7 +9,6 @@ import { clockNow, feedVersion } from '../core/world.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { pngOf, shotNow, type Shot } from './shot/index.ts';
 
-/** The picture of what is open, made again when it changes. */
 function useShot(): Shot | null {
   const [shot, set] = useState<Shot | null>(null);
   const key = [S.pane, S.site?.id, S.t, feedVersion()].join('|');
@@ -24,15 +23,15 @@ function useShot(): Shot | null {
   }, [key]);
   return shot;
 }
-interface WayProps {
+interface OptionProps {
   readonly act: string;
   readonly icon: IconName;
   readonly label: string;
   readonly isMain?: boolean;
 }
-const Way = ({ act: name, icon, label, isMain }: WayProps) => (
+const Option = ({ act: name, icon, label, isMain }: OptionProps) => (
   <button class="button" data-act={name} data-tone={isMain ? 'strong' : undefined}>
-    <Icon id={icon} size={25} weight={2} />
+    <Icon id={icon} size="lg" />
     {label}
   </button>
 );
@@ -43,28 +42,28 @@ export function Share() {
       <PageHead title="" />
       <div class="share" data-scroll>
         <div class="shot" data-wait={shot ? undefined : ''}>
-          {shot && <Svg of={shot.svg} data-look="light" />}
+          {shot && <Svg of={shot.svg} />}
         </div>
-        <div class="ways">
-          <Way act="send" icon="message" label="Send" isMain />
-          <Way act="send-link" icon="link" label="Link" />
-          <Way act="send-picture" icon="camera" label="Picture" />
-          <Way act="show:driver" icon="car" label="Driver" />
+        <div class="share-options">
+          <Option act="send" icon="message" label="Send" isMain />
+          <Option act="send-link" icon="link" label="Link" />
+          <Option act="send-picture" icon="camera" label="Picture" />
+          <Option act="show:driver" icon="car" label="Driver" />
         </div>
       </div>
     </>
   );
 }
 
-/* ---- ways out of the phone ---- */
-const linkOut = (): string => `${location.origin}${location.pathname}${writeLink(S, clockNow(), Date.now())}`;
-/** Opens the phone's own sheet. false when it does not open; a pilot who closes it has seen it. */
+/* ---- sending ---- */
+const currentLink = (): string => `${location.origin}${location.pathname}${writeLink(S, clockNow(), Date.now())}`;
+/** Opens the share sheet of the device. False if it does not open; closing it counts as shared. */
 const offer = (data: ShareData): Promise<boolean> =>
   navigator.share(data).then(
     () => true,
     (error: unknown) => error instanceof Error && error.name === 'AbortError'
   );
-/** How long the browser gets to save a file, ms. */
+/** Time for the browser to save a file, ms. */
 const SAVED_MS = 10_000;
 function save(file: File): void {
   const url = URL.createObjectURL(file);
@@ -73,16 +72,16 @@ function save(file: File): void {
 }
 define({
   async send() {
-    const url = linkOut();
+    const url = currentLink();
     const isOffered = 'share' in navigator;
-    const text = isOffered ? (await shotNow())?.words : null;
+    const text = isOffered ? (await shotNow())?.text : null;
     if (!isOffered || !(await offer({ title: 'Windmark', text: text ?? 'Windmark', url }))) act(`copy:${url}`);
   },
-  'send-link': () => act(`copy:${linkOut()}`),
+  'send-link': () => act(`copy:${currentLink()}`),
   async 'send-picture'() {
     const shot = await shotNow();
     if (!shot) {
-      sorry('camera', 'There is no picture yet');
+      sorry('camera', 'The picture is not ready');
       return;
     }
     const file = new File([await pngOf(shot)], 'windmark.png', { type: 'image/png' });

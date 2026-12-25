@@ -1,4 +1,4 @@
-/** The bar of time over a glide: this line, flown again with the wind of every hour. Height in hand is the height of the hill. */
+/** The hours of a glide on the time bar: the same path in the wind of every hour. The height at the goal is the height of the bar. */
 import { LOADING, ready, type Reading } from '@av/feed';
 import { glideAgain, latLon, type GlideMap } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
@@ -9,11 +9,10 @@ import { hourAt, limitsKey } from '../core/world.ts';
 import { glideNow, judgeLine, startCall, windOn, type GlideNow } from './model.ts';
 import { glideStart } from './start.ts';
 
-/** Arriving with this much makes a full hill, m. */
+/** Height at the goal of a full bar, m. */
 const FULL = 900;
 const heightOf = (arrive: number): number => mix(GLIDE_DOWN, 1, Math.sqrt(clamp(arrive / FULL)));
 
-/** The same line in the wind of another hour, through the airspace it meets there. */
 function barAt(now: GlideNow, t: number): Bar {
   const { start, map, goal, line } = now;
   const wind = windOn(start, t);
@@ -23,13 +22,13 @@ function barAt(now: GlideNow, t: number): Bar {
   const said = goal ? judgeLine(flown, now, wind !== null, call).said : call;
   return barFrom(said, flown ? heightOf(flown.arrive) : GLIDE_DOWN, skyIn(hourAt(latLon(start.at), t) ?? null));
 }
-/** A new map of the reach comes with every change of the start, the wing, the hour or the forecast. */
+/** The reach is a new object after every change of the start, the wing, the hour or the forecast. */
 const made = new WeakMap<GlideMap, Map<string, Bars>>();
 function barsOn(day: number): Reading<Bars> {
   const now = glideNow();
   if (!now) return LOADING;
   const { goal, map, start } = now;
-  /* nowhere to land yet: the launch speaks */
+  /* without a goal the hours are those of the launch */
   if (!goal && start.spot) return ready(launchBars(start.spot, day));
   const own = made.get(map) ?? new Map<string, Bars>();
   made.set(map, own);

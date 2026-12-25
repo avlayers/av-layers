@@ -1,4 +1,4 @@
-/** What the app knows right now. One plain object: everything on the screen is drawn from it, and every command changes only it. */
+/** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
 import type { FieldId, WindHeight } from '@av/feed';
 import {
   METRIC,
@@ -15,12 +15,12 @@ import {
 import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
-/** Pages of a launch, in the order of their names. */
+/** Pages of a launch, in the order of its tabs. */
 export const LAUNCH_PAGES = ['sky', 'why', 'sound', 'models', 'runs', 'live', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
 export const ROUTE_PAGES = ['legs', 'group', 'wave', 'send', 'saved'] as const;
 export type RoutePage = (typeof ROUTE_PAGES)[number];
-/** Pages that cover everything. */
+/** Pages that cover the whole screen. */
 export const FULL_PAGES = [
   'find',
   'you',
@@ -38,32 +38,34 @@ export const FULL_PAGES = [
   'install'
 ] as const;
 export type FullPage = (typeof FULL_PAGES)[number];
-export const GUIDE_PAGES = ['sky', 'days', 'map', 'nums', 'trust', 'hands'] as const;
+export const GUIDE_PAGES = ['sky', 'days', 'map', 'numbers', 'accuracy', 'controls'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 export type LayerId = 'call' | 'speed' | FieldId;
-/** Looks of the map, in the order one key turns through them. */
+/** Map styles, in the order of the keyboard shortcut. */
 export const THEMES = ['stone', 'slate', 'chart', 'classic', 'sat'] as const;
 export type Theme = (typeof THEMES)[number];
-/** What lies on top of the map, in the order of its buttons. */
+/** Overlays of the map, in the order of their buttons. */
 export const OVERLAYS = ['launches', 'live', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
-/** A place somebody asked for that is not on the screen yet. */
+/** A requested place that is still loading. */
 interface Wanted extends LatLon {
   readonly name?: string;
 }
 
+/** Range of the opacity of the colours. */
+export const OPACITY: Range = [0.15, 1];
 interface MapState extends Record<Overlay, boolean> {
-  /** Middle of the map in world units, and screen pixels per unit. */
+  /** Centre of the map in world units, and scale in px per unit. */
   x: number;
   y: number;
   k: number;
   layer: LayerId;
-  /** The colours are hidden, and how strong they are. */
+  /** `bare` hides the colours; `fade` is their opacity. */
   bare: boolean;
   fade: number;
   height: WindHeight;
-  /** How wind is drawn: moving lines, barbs or arrows on top, numbers. */
+  /** Styles of the wind: moving lines, marks and numbers. */
   flow: boolean;
   marks: boolean;
   mark: 'barb' | 'arrow';
@@ -71,45 +73,44 @@ interface MapState extends Record<Overlay, boolean> {
   peaks: boolean;
 }
 
-/** A glide the pilot is looking at. */
 interface GlideState {
-  /** Starts at the open launch, or at any spot. */
+  /** The open launch, or any place. */
   from: { readonly kind: 'site' } | { readonly kind: 'spot'; readonly at: Pos };
   goal: Pos | null;
-  /** Metres above the ground at the start, and metres to have left at the end. */
-  extra: number;
-  spare: number;
+  /** Height above the ground at the start, and the least height at the goal, m. */
+  startHeight: number;
+  goalHeight: number;
   still: boolean;
   back: Pane | null;
 }
 
-/** The route on the map. Distances and times are worked out from it, never stored. */
+/** The open route. Distances and times are calculated from it (route/flight.ts). */
 interface RouteState {
   points: readonly Pos[];
   name: string;
-  /** Average speed, m/s: through the air, or over the ground. */
+  /** Mean speed, m/s: airspeed, or ground speed if `overGround`. */
   speed: number;
   overGround: boolean;
-  /** The turnpoint whose numbers show. */
+  /** Index of the selected turnpoint. */
   selected: number | null;
-  /** Slowest, middle and fastest wing of a group, m/s. */
+  /** Speeds of the slowest, middle and fastest wing of a group, m/s. */
   group: readonly [number, number, number];
-  /** Drawing with one finger. */
+  /** Drawing by hand is on. */
   drawing: boolean;
-  /** A finger is drawing the line or moving a turnpoint. */
+  /** The line or a turnpoint is being dragged. */
   pulling: boolean;
-  /** What it was before each change, newest last, for undo. */
+  /** Earlier versions for undo, newest last. */
   past: readonly RouteStep[];
 }
 interface RouteStep {
   readonly points: readonly Pos[];
   readonly name: string;
-  /** A kept route that was removed. */
+  /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }
-/** What to keep in view: its points, pixels free around them, and the closest the map may come. */
+/** What the map keeps in view: points, the space around them, px, and the greatest scale, px per unit. */
 export interface Frame {
-  /** null while they are not known yet. */
+  /** Null while they are loading. */
   readonly points: () => readonly Pos[] | null;
   readonly pad: number;
   readonly most: number;
@@ -120,21 +121,21 @@ export interface SavedRoute {
   readonly points: readonly Pos[];
 }
 
-/** One short line over the map that leaves by itself: signs for the eye, words for a screen reader. */
+/** A toast: an icon and, for screen readers, words. */
 export interface Message {
   readonly icon: IconName;
   readonly words: string;
-  /** What the eye reads too, where a sign cannot say it. */
+  /** Visible text beside the icon. */
   readonly text?: string;
-  /** The command that takes it back. */
+  /** Command that undoes the change. */
   readonly undo?: string;
   readonly done: boolean;
 }
 
 export interface State {
-  /** The hour on the screen. */
+  /** The current time in hours of the app's clock (core/time.ts). */
   t: number;
-  /** A finger moves the time. */
+  /** The time is being dragged. */
   scrub: boolean;
   play: boolean;
 
@@ -144,10 +145,10 @@ export interface State {
   page: LaunchPage | RoutePage | null;
   tall: boolean;
   week: boolean;
-  /** The open page, and the pages behind it. */
+  /** The open full page, and the ones it was opened from. */
   full: FullPage | null;
   trail: readonly FullPage[];
-  /** A shared link: when it was sent, epoch ms, its moment if that day cannot be shown, and the reader's own limits. */
+  /** An opened link: when it was sent, epoch ms; its time if that day is not available; and the limits of the reader. */
   sent: {
     readonly ms: number;
     readonly missed: number | null;
@@ -158,28 +159,28 @@ export interface State {
     readonly topic: string | null;
     readonly probe: { readonly id: string; readonly u: number; readonly v: number } | null;
   };
-  /** What a report is about. */
+  /** Index of the selected topic of a report. */
   wrong: number;
-  /** Pixels a side of the square that will be kept for no signal. */
-  cut: number;
-  /** The mountains from the side, and the eye standing on launch in there. */
+  /** Side of the square to save for offline use, px. */
+  areaSize: number;
+  /** The 3D view, and in it the view from launch. */
   relief: boolean;
   stand: boolean;
   naming: boolean;
   board: 'mine' | 'view';
   pair: boolean;
-  /** On a big screen: the launch covers the map. */
+  /** Wide layout: the launch covers the map. */
   big: boolean;
   models: boolean;
-  /** A cut through the airspace: where, in which direction, and the zone it is about. */
+  /** The cut through the airspace: its place, its direction, degrees, and the selected zone. */
   zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
   query: string;
   message: Message | null;
   hello: boolean;
   peek: boolean;
-  /** Heights above launch or ground instead of above the sea. */
+  /** Heights above the launch or the ground, not above the sea. */
   above: boolean;
-  /** What the map keeps in view while the pane changes its height, until a finger moves it. */
+  /** Kept in view while the pane changes its height, until the map is moved. */
   frame: Frame | null;
   glide: GlideState;
   route: RouteState;
@@ -193,10 +194,10 @@ export interface State {
   keysOff: boolean;
   still: boolean;
   theme: Theme;
-  /** null: the best forecast for the place. */
+  /** Null selects the best model for the place. */
   model: string | null;
   saved: readonly Spot[];
-  /** Where the pilot stood, and when the phone measured it, epoch ms. */
+  /** The position of the pilot and its time, epoch ms. */
   me: { readonly at: Pos; readonly ms: number } | null;
   map: MapState;
 }
@@ -216,7 +217,7 @@ const initial = (): State => ({
   sent: null,
   guide: { page: 'sky', topic: null, probe: null },
   wrong: 0,
-  cut: 250,
+  areaSize: 250,
   relief: false,
   stand: false,
   naming: false,
@@ -231,7 +232,7 @@ const initial = (): State => ({
   peek: false,
   above: false,
   frame: null,
-  glide: { from: { kind: 'site' }, goal: null, extra: 10, spare: 50, still: false, back: null },
+  glide: { from: { kind: 'site' }, goal: null, startHeight: 10, goalHeight: 50, still: false, back: null },
   route: {
     points: [],
     name: '',

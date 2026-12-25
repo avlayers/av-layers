@@ -1,23 +1,23 @@
-/** Every reason a check can give, the most telling first: its sign from the icon set, and one to four words. */
+/** The reasons of a verdict in order of priority, with their icon and name. */
 export const REASONS = {
   closed: { icon: 'lock', name: 'Closed to paragliders' },
-  unlisted: { icon: 'lock', name: 'Maybe closed' },
+  unlisted: { icon: 'lock', name: 'Status not listed' },
   missing: { icon: 'off', name: 'No data' },
   dark: { icon: 'moon', name: 'Dark' },
   storm: { icon: 'storm', name: 'Thunderstorm' },
-  'storm-near': { icon: 'storm', name: 'Storms close' },
-  'storm-grow': { icon: 'storm', name: 'Storms may grow' },
+  'storm-near': { icon: 'storm', name: 'Storms nearby' },
+  'storm-grow': { icon: 'storm', name: 'Storms may develop' },
   'storm-unchecked': { icon: 'storm', name: 'Storms unchecked' },
   rain: { icon: 'rain', name: 'Rain' },
   showers: { icon: 'rain', name: 'Showers' },
   airspace: { icon: 'air', name: 'Airspace' },
   'air-unchecked': { icon: 'air', name: 'Airspace unchecked' },
   'too-low': { icon: 'sink', name: 'Too low' },
-  just: { icon: 'sink', name: 'Only just' },
+  just: { icon: 'sink', name: 'Very low' },
   'in-cloud': { icon: 'cloud', name: 'In cloud' },
   'over-cloud': { icon: 'cloud', name: 'Cloud below' },
   'low-cloud': { icon: 'cloud', name: 'Low cloud' },
-  'cloud-close': { icon: 'cloud', name: 'Cloud close' },
+  'cloud-close': { icon: 'cloud', name: 'Close to cloud' },
   'gust-far': { icon: 'sock', name: 'Too gusty' },
   gust: { icon: 'sock', name: 'Gusts over limit' },
   'gust-unchecked': { icon: 'sock', name: 'Gusts unchecked' },
@@ -42,5 +42,4 @@ export const REASONS = {
   'climb-unchecked': { icon: 'lift', name: 'Climbs unchecked' },
   rough: { icon: 'clock', name: 'Rough forecast' }
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
-/** Why a check is not fine. */
 export type Reason = keyof typeof REASONS;

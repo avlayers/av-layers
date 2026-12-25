@@ -1,17 +1,17 @@
-/** Turns values into a coloured picture. Values are sampled on a grid tied to the ground and coloured in between, so edges stay crisp and nothing swims. */
-import { rgb, type Scale } from '@av/tokens';
+/** A coloured layer as a picture. Values are sampled on a grid that is fixed to the map and interpolated per pixel. */
+import { drawn, rgb, type Scale } from '@av/tokens';
 
 export interface ValueGrid {
-  /** World position of the first sample and the units between samples. */
+  /** World position of the first sample, and the distance between samples. */
   readonly x0: number;
   readonly y0: number;
   readonly step: number;
   readonly cols: number;
   readonly rows: number;
-  /** NaN where nothing is known. */
+  /** NaN where there is no value. */
   readonly v: Float32Array;
 }
-/** Samples `at` over a box: about `gap` pixels apart, on a grid that doubles or halves with the zoom. */
+/** Samples `at` over a box, about `gap` px apart. The grid doubles or halves with the zoom. */
 export function sampleGrid(
   at: (x: number, y: number) => number | null,
   [x0, y0, x1, y1]: readonly [number, number, number, number],
@@ -31,21 +31,19 @@ export function sampleGrid(
 
 interface Paint {
   readonly scale: Scale;
-  /** A second scale for values below zero: air that sinks. */
+  /** A second scale for values below zero: sinking air. */
   readonly below?: Scale;
-  /** 0 to 255. */
-  readonly alpha?: number;
-  /** Blends a second grid of the same shape in: the next hour while time moves. */
+  /** A second grid of the same shape to blend in: the next hour. */
   readonly next?: { readonly v: Float32Array; readonly share: number };
 }
 type Ink = readonly [red: number, green: number, blue: number];
-/** Which step of a scale a value has reached, from its first one on. */
+/** Index of the step a value has reached, 0 below the second one. */
 function stepOf(steps: readonly number[], value: number): number {
   let step = 0;
   while (step < steps.length - 1 && value >= steps[step + 1]!) step++;
   return step;
 }
-/** The colour of a value, or null where the ground shows through. */
+/** The colour of a value, or null where the layer is transparent. */
 function inkFor(scale: Scale, below: Scale | undefined): { readonly of: (value: number) => Ink | null; clear: Range } {
   const [inks, downInks] = [scale.colors.map(rgb), below?.colors.map(rgb)];
   const low = scale.steps[0]!;
@@ -58,12 +56,12 @@ function inkFor(scale: Scale, below: Scale | undefined): { readonly of: (value: 
     }
   };
 }
-/** Values between these two have no colour. */
+/** Values in between have no colour. */
 interface Range {
   readonly from: number;
   readonly to: number;
 }
-/** The value of a sample, on its way to the next hour while time moves. Where one of the two is not known the other speaks alone. */
+/** The value of a sample, blended with the next hour. If one of them is missing, the other one counts. */
 function valuesOf(v: Float32Array, next: Paint['next']): (n: number) => number {
   if (!next) return n => v[n]!;
   return n => {
@@ -72,18 +70,19 @@ function valuesOf(v: Float32Array, next: Paint['next']): (n: number) => number {
     return Number.isNaN(then) ? now : now + (then - now) * next.share;
   };
 }
-/** RGBA pixels, `size` to each side of a sample. The picture starts at the first sample and ends at the last. */
+/** RGBA pixels, `size` for each cell of the grid. */
 export function paintGrid(
   { cols, rows, v }: ValueGrid,
   size: number,
-  { scale, below, alpha = 205, next }: Paint
+  { scale, below, next }: Paint
 ): { readonly w: number; readonly h: number; readonly pixels: Uint8ClampedArray<ArrayBuffer> } {
   const w = (cols - 1) * size;
   const h = (rows - 1) * size;
   const pixels = new Uint8ClampedArray(w * h * 4);
+  const alpha = 255 * (scale.opacity ?? drawn.layer.opacity);
   const { of: ink, clear } = inkFor(scale, below);
   const at = valuesOf(v, next);
-  /** One cell between four samples, `first` its first pixel. */
+  /** The cell between four samples; `first` is its first pixel. */
   const cell = (first: number, a: number, b: number, c: number, d: number): void => {
     for (let row = 0; row < size; row++) {
       const down = (row + 0.5) / size;

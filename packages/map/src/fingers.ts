@@ -1,66 +1,66 @@
 /**
- * Fingers on a picture: drag, pinch, tap, tap twice, tap and pull to zoom with one thumb, wait. The mouse and its wheel count as one.
- * Places are pixels from the corner of the element.
+ * Touch and mouse input on an element: drag, pinch, tap, double tap, double tap and drag, long press, wheel. Positions are px from the corner
+ * of the element.
  */
 export type Spot = readonly [x: number, y: number];
-/** Something a finger takes along. Both are told only once the finger really moves. */
+/** Something that can be dragged. Called from the first real movement on. */
 export interface Drag<T> {
   move(target: T): void;
   end?(): void;
 }
 interface Hands<T> {
-  /** What a place in the picture stands for, or null where a tap means nothing. */
+  /** The place at a position, or null where a tap has no effect. */
   aim(at: Spot): T | null;
-  /** A finger came down. Returns true if that stopped a movement; the finger can then drag, but its tap is ignored. */
+  /** Touch down. Returns true if it stopped a movement: then it can drag, but its tap is ignored. */
   begin(): boolean;
-  /** One finger moves the picture. */
+  /** Drag. */
   drag(dx: number, dy: number): void;
-  /** Two fingers: `by` times larger around their middle, which moved by `dx` and `dy`. */
+  /** Pinch: `by` is the zoom factor around the centre, which moved by `dx` and `dy`. */
   pinch(by: number, middle: Spot, dx: number, dy: number): void;
-  /** The wheel, or a thumb after two taps: larger around a place, or around the middle of the picture. */
+  /** Wheel, or double tap and drag: zooms around a position, or around the centre. */
   zoom(by: number, at: Spot | null): void;
-  /** A tap on bare ground. */
+  /** A tap outside of marks. */
   tap(target: T): void;
   /** A tap on a mark, or Enter. */
   press?(mark: HTMLElement): void;
   twice(at: Spot): void;
-  /** A finger that waits on bare ground. */
+  /** A long press outside of marks. */
   hold?(target: T): void;
-  /** What a finger can take along from a mark, or from bare ground; null lets the picture move. */
+  /** What a drag from here moves; null moves the picture. */
   take?(mark: HTMLElement | null, target: T): Drag<T> | null;
-  /** The last finger left after moving the picture, this fast, pixels a millisecond. */
+  /** The end of a drag or pinch, with its speed in px/ms. */
   release(velocity: Spot): void;
 }
 interface FingerOptions {
-  /** What can be tapped or taken along by itself. */
+  /** Selector of what can be tapped or dragged by itself. */
   readonly marks?: string;
-  /** What has an action of its own: the page hears a tap on it. */
+  /** Selector of controls whose taps the page handles. */
   readonly buttons?: string;
 }
 
-/** A finger that rests this long is a long press, ms. */
+/** Duration of a long press, ms. */
 export const HOLD_MS = 450;
-/** Within this distance of where it came down a finger is still, px. */
+/** Movements up to this far are still a tap, px. */
 const STILL_PX = 6;
-/** A second tap this soon and this close makes one of two. */
+/** Second tap of a double tap: within this time, ms, and this distance, px. */
 const TWICE_MS = 260;
 const TWICE_PX = 28;
-/** The speed of a release is taken from its last moments, ms. */
+/** The speed of a release is measured over this time, ms. */
 const TRAIL_MS = 90;
 const FRESH_MS = 50;
 const SHORTEST_MS = 12;
-/** Growth for a pixel of the thumb, for a pixel of the wheel, and for one of a pinch on a trackpad. */
+/** Zoom per px of a drag after a double tap, per px of the wheel, and per px of a pinch on a trackpad. */
 const PULL = 0.009;
 const WHEEL = 0.0016;
 const TRACKPAD = 0.01;
 
-/** What the fingers do: move the picture, pinch it, zoom with a thumb that stayed down after two taps, take something along, or wait. */
+/** What the current touch does. */
 type Mode = 'picture' | 'pinch' | 'thumb' | 'carry' | 'held';
 interface Moment {
   readonly t: number;
   readonly at: Spot;
 }
-/** Two fingers: how far apart, and what lies between them. */
+/** Distance and centre of two fingers. */
 interface Grip {
   readonly span: number;
   readonly middle: Spot;
@@ -74,17 +74,17 @@ export class Fingers<T> {
   private readonly options: FingerOptions;
   private readonly touches = new Map<number, Spot>();
   private mode: Mode = 'picture';
-  /** One finger, close to where it came down: this may still become a tap. */
+  /** The touch has not moved yet and can become a tap. */
   private isStill = true;
   private start: Spot = [0, 0];
   private grip = NO_GRIP;
   private trail: Moment[] = [];
-  /** What the first finger came down on, and what it takes along. */
+  /** The element at touch down, and what a drag moves. */
   private mark: HTMLElement | null = null;
   private isButton = false;
-  /** The finger stopped a movement when it came down. */
+  /** The touch down stopped a movement. */
   private isCatch = false;
-  /** A long press: lifting the finger is no tap. */
+  /** After a long press the release is no tap. */
   private isHeld = false;
   private carried: Drag<T> | null = null;
   private holding: ReturnType<typeof setTimeout> | undefined;
@@ -100,7 +100,7 @@ export class Fingers<T> {
     el.addEventListener('pointerup', event => this.up(event));
     el.addEventListener('pointercancel', event => this.up(event));
     el.addEventListener('wheel', event => this.wheel(event), { passive: false });
-    /* a mark reached with the keyboard */
+    /* a mark that has the keyboard focus */
     el.addEventListener('click', event => {
       const mark = event.detail ? null : this.closest(event, options.marks);
       if (mark) hands.press?.(mark);
@@ -115,7 +115,7 @@ export class Fingers<T> {
     return [(clientX - box.left) / scale, (clientY - box.top) / scale];
   }
 
-  /* ---- a finger comes down ---- */
+  /* ---- touch down ---- */
   private down(event: PointerEvent): void {
     const isCarrying = this.touches.size > 0 && this.mode === 'carry' && !this.isStill;
     if (event.button > 0 || isCarrying) return;
@@ -132,7 +132,7 @@ export class Fingers<T> {
     try {
       this.el.setPointerCapture(id);
     } catch {
-      /* the finger left already */
+      /* the pointer is gone already */
     }
   }
   private begin(event: PointerEvent, at: Spot): void {
@@ -153,7 +153,7 @@ export class Fingers<T> {
     this.mode = 'picture';
     if (!this.isButton && !this.isCatch) this.reach(at);
   }
-  /** Takes what is under the finger and waits for a long press. On a mark that shows its name, on bare ground it calls `hold`. */
+  /** Reads the element at touch down and starts the timer of the long press, which shows the name of a mark or calls `hold`. */
   private reach(at: Spot): void {
     const { hands, mark } = this;
     const target = hands.take || hands.hold ? hands.aim(at) : null;
@@ -167,7 +167,7 @@ export class Fingers<T> {
       hands.hold(target);
     }, HOLD_MS);
   }
-  /** The first two fingers have the picture from here on. */
+  /** A second finger starts a pinch. */
   private pinch(): void {
     clearTimeout(this.holding);
     this.mode = 'pinch';
@@ -179,7 +179,7 @@ export class Fingers<T> {
     return { span: apart(a, b) || 1, middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
   }
 
-  /* ---- it moves ---- */
+  /* ---- move ---- */
   private move(event: PointerEvent): void {
     const before = this.touches.get(event.pointerId);
     if (!before) return;
@@ -217,7 +217,7 @@ export class Fingers<T> {
     return [(b.at[0] - a.at[0]) / ms, (b.at[1] - a.at[1]) / ms];
   }
 
-  /* ---- it leaves ---- */
+  /* ---- release ---- */
   private up(event: PointerEvent): void {
     const at = this.touches.get(event.pointerId);
     if (!at) return;
@@ -235,7 +235,7 @@ export class Fingers<T> {
     if (this.mode === 'carry') this.carried?.end?.();
     else this.hands.release(this.mode === 'picture' ? this.velocity : [0, 0]);
   }
-  /** The finger never moved. */
+  /** A touch that did not move. */
   private touched(at: Spot): void {
     const { mode, mark, hands } = this;
     if (this.isHeld || this.isButton) return;
@@ -243,7 +243,7 @@ export class Fingers<T> {
     else if (mark) hands.press?.(mark);
     else this.tap(at);
   }
-  /** Bare ground waits a moment: a second tap means something else. */
+  /** Outside of marks a tap waits, because it can become a double tap. */
   private tap(at: Spot): void {
     const target = this.hands.aim(at);
     if (target === null) return;

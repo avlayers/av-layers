@@ -1,6 +1,7 @@
-/** A day as a small still picture, for lists, rows and shared pictures: the same hours as the bar of time. */
+/** A day as a small still picture, with the hours of the time bar, for lists and shared pictures. */
 import { clamp, f, mix } from '@av/sky/math';
-import { light } from '@av/tokens';
+import { drawing, path } from '@av/sky/svg';
+import { typeScale } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
@@ -9,30 +10,26 @@ import { flats, hills, hourNumbers, signs, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
 const COUNT = HOURS.length;
-/** A strip lower than this has little weather, px. */
+/** In a lower strip the weather is smaller, px. */
 const LOW = 28;
-const svg = (w: number, h: number, inside: string): string =>
-  `<svg viewBox="0 0 ${f(w)} ${f(h)}" width="${f(w)}" height="${f(h)}" aria-hidden="true">${inside}</svg>`;
 
 interface StripStyle {
-  /** Room left and right of the hours, above and below the hills. */
+  /** Free space around the hills, px. */
   readonly left?: number;
   readonly right?: number;
   readonly top?: number;
   readonly bottom?: number;
-  /** Where the weather hangs; `null` leaves it out. */
+  /** Upper edge of the weather, px. Null leaves it out. */
   readonly sky?: number | null;
   readonly signs?: boolean;
-  /** Pixels that words take at the start of the sky, and at its end. */
+  /** Width of text over the start of the sky, and over its end, px. */
   readonly label?: number;
   readonly tail?: number;
-  readonly line?: number;
-  readonly thick?: number;
-  /** A line at one hour. */
+  /** An hour with a line. */
   readonly at?: number;
 }
 export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}): string {
-  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5, line = 1.5, thick = 2.4, at } = style;
+  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5, at } = style;
   const hour = (w - left - right) / COUNT;
   const room = h - top;
   const row: Row = {
@@ -43,42 +40,39 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
   };
   const isSmall = h < LOW || (sky ?? 0) > 1;
   const mark = left + ((at ?? 0) - FIRST_HOUR + 0.5) * hour;
-  return svg(
-    w,
-    h,
+  const art =
     (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall)) +
-      flats(bars, row, thick) +
-      hills(bars, row, line) +
-      (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '') +
-      (at === undefined ? '' : `<path d="M${f(mark)} 0V${f(h)}" stroke="${light.time}" stroke-width="2.200"/>`)
-  );
+    flats(bars, row) +
+    hills(bars, row) +
+    (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '') +
+    (at === undefined ? '' : path('time-line', `M${f(mark)} 0V${f(h)}`));
+  return drawing('strip', { width: w, height: h }, art, { small: isSmall });
 }
-/** Letters of the hours, px. */
-const LETTERS = 12.5;
-/** A day with its hours written on it, for shared pictures, the briefing and the page for guests. */
-export function numbered(bars: Bars, w: number, h: number, marked?: number): string {
+/** A day with the numbers of its hours, for shared pictures. */
+export function numberedStrip(bars: Bars, w: number, h: number, marked?: number): string {
   const hour = w / COUNT;
+  const letters = typeScale.xs;
   const row: Row = {
     x0: 0,
     w: hour,
     floor: h - 1,
-    tall: height => LETTERS + 6 + clamp(liftIn(height)) * (h - LETTERS - 10)
+    tall: height => letters + 6 + clamp(liftIn(height)) * (h - letters - 10)
   };
-  const inside =
-    weather(bars, 0, hour, 0, row.floor, false) +
-    flats(bars, { ...row, floor: row.floor - 0.5 }, 3) +
+  const art =
+    weather(bars, 0, hour, 0, row.floor) +
+    flats(bars, { ...row, floor: row.floor - 0.5 }) +
     hills(bars, row) +
-    signs(bars, row, { label: LETTERS + 1 }) +
-    hourNumbers(bars, hour, row.floor - 4, LETTERS, marked);
-  return `<svg viewBox="0 0 ${f(w)} ${f(h)}" width="100%" height="${f(h)}" preserveAspectRatio="none" aria-hidden="true">${inside}</svg>`;
+    signs(bars, row, { label: letters + 2 }) +
+    hourNumbers(bars, hour, row.floor - 4, 'xs', marked);
+  return drawing('strip', { width: w, height: h }, art);
 }
 interface BlankStyle {
   readonly icon?: IconName | undefined;
   readonly top?: number;
   readonly sign?: boolean;
 }
-/** A strip nobody can fill yet. One sign is enough for a row of them. */
+/** A strip without data. In a column of them only one has a sign. */
 export function blankStrip(id: string, w: number, h: number, { icon, top = 1, sign = true }: BlankStyle = {}): string {
-  const room = h - top - 1;
-  return svg(w, h, sign ? blankAt(id, 0, top, w, room, icon) : hatch(id, 0, top, w, room));
+  const box = { x: 0, y: top, width: w, height: h - top - 1 };
+  return drawing('strip', { width: w, height: h }, sign ? blankAt(id, box, icon) : hatch(id, box));
 }

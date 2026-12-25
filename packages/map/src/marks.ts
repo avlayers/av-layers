@@ -1,4 +1,4 @@
-/** Where the marks of launches stand, how large, and which of them get a name. The open one, the pilot's own and the best come first. */
+/** Positions and sizes of the marks of launches, and which of them have a name. The open launch, saved ones and the best come first. */
 import { edges, type Size } from './camera.ts';
 import { Room, type Rect } from './room.ts';
 
@@ -7,11 +7,11 @@ export interface MarkWish {
   readonly x: number;
   readonly y: number;
   readonly name: string;
-  /** The open launch always shows, whatever is in its way. */
+  /** The open launch is always shown in full. */
   readonly open: boolean;
-  /** A name is wanted. */
+  /** Show the name if there is room. */
   readonly named: boolean;
-  /** On a colour layer: what the layer says here. The mark carries it. */
+  /** The value of the coloured layer at this launch. */
   readonly value?: string;
 }
 export interface PlacedMark {
@@ -20,27 +20,27 @@ export interface PlacedMark {
   readonly y: number;
   readonly form: 'full' | 'value' | 'dot';
   readonly side: 'left' | 'right' | 'below' | null;
-  /** Where the name of the open launch fits on neither side: the room it has, px. */
+  /** Width for the name of the open launch if it fits on neither side, px. */
   readonly most?: number;
 }
 interface MarkStyle {
-  /** Zoomed far out every mark is a dot. */
+  /** At small scales every mark is a dot. */
   readonly far: boolean;
-  /** Width of a text in pixels. */
+  /** Width of a text, px. */
   measure(text: string, kind: 'name' | 'value'): number;
 }
-/** Half the size of a mark in each form, px. */
+/** Half the size of each form, px. */
 const FULL = 21;
 const DOT = 9;
 const VALUE = 14;
-/** From the middle of a mark to its label, px; with a ring around the mark. `--beside` in the styles of the map puts it there. */
+/** From the centre of a mark to its label, and the same with a ring around the mark, px. The same as `--beside` in the stylesheet. */
 const BESIDE = 20;
 const BESIDE_RING = 28;
-/** A name keeps this far from the edges of the map, px. */
+/** Distance of a name from the edges of the map, px. */
 const RIM = 2;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-/** `wishes` in the order of their importance. */
+/** `wishes`: most important first. */
 export function placeMarks(
   wishes: readonly MarkWish[],
   size: Size,
@@ -76,7 +76,7 @@ export function placeMarks(
     const place = wish.value === undefined ? full(wish) : value(wish, wish.value);
     return place ? [{ id: wish.id, x: wish.x, y: wish.y, ...place, wish }] : [];
   });
-  /* a name under a number waits until every launch has its mark */
+  /* names below a value come after all marks */
   const fitsBelow = ({ x, y, name }: MarkWish): boolean => {
     const half = (measure(name, 'name') + 6) / 2;
     const under: Rect = [x - half, y + VALUE, x + half, y + VALUE + 19];
@@ -91,11 +91,11 @@ interface LabelWish {
   readonly x: number;
   readonly y: number;
   readonly wide: number;
-  /** The mark is the chosen one. */
+  /** The mark is selected. */
   readonly ring?: boolean;
   readonly leftFirst?: boolean;
 }
-/** The side of a point where its label finds room, null when there is none. */
+/** The side of a point with room for its label, or null. */
 export function placeLabel(
   { x, y, wide, ring = false, leftFirst = false }: LabelWish,
   size: Size,

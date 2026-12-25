@@ -3,7 +3,7 @@ import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts/layers';
 import { decodeLift } from '@av/contracts/wind-data';
-import { mix } from '@av/sky/math';
+import { mix4 } from '@av/sky/math';
 import { geometryOf } from '../cells.ts';
 
 export { fieldValue };
@@ -34,7 +34,7 @@ function between(box: MosaicBox, grid: Grid, valueAt: (index: number) => number 
     const c = read(column, row + 1);
     const d = read(column + 1, row + 1);
     if (a === null || b === null || c === null || d === null) return nearest;
-    return mix(mix(a, b, x - column), mix(c, d, x - column), y - row);
+    return mix4(a, b, c, d, x - column, y - row);
   };
 }
 const isValid = (flags: number): boolean => (flags & STATUS_MASK) === STATUS_VALID;

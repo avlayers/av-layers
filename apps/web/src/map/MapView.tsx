@@ -1,6 +1,7 @@
-/** Puts the map on the page and gives its fingers their meaning. */
+/** The map on the page, and its input. */
 import { useEffect, useRef } from 'preact/hooks';
-import { Stage, type Ground, type GroundLook } from '@av/map';
+import { Stage, type Ground } from '@av/map';
+import type { LandName } from '@av/tokens';
 import { onBeat, render } from '../core/frames.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -9,15 +10,16 @@ import { setScreen, stopFlight } from './camera.ts';
 import { isDarkMap, paint } from './scene.tsx';
 import { openTool } from './tools.ts';
 
-let makeGround: ((look: GroundLook) => Promise<Ground>) | null = null;
+type MakeGround = (look: LandName) => Promise<Ground>;
+let makeGround: MakeGround | null = null;
 let stage: Stage | null = null;
-/** The host says what the land is: MapLibre for the real one, a sheet for the sample. */
-export const useGround = (make: (look: GroundLook) => Promise<Ground>): void => {
+/** MapLibre for the real land, a canvas for the sample. */
+export const useGround = (make: MakeGround): void => {
   makeGround = make;
 };
 export const mapStage = (): Stage | null => stage;
 
-/** What a finger on the ground means is up to the open tool; without one it asks for the forecast there. */
+/** The open tool handles a tap or a long press. Without one it opens the forecast there. */
 function touch(kind: 'tap' | 'hold', text: string): void {
   const at = positionIn(text);
   const own = openTool()?.[kind];
@@ -31,7 +33,7 @@ define({
   },
   hold: text => touch('hold', text)
 });
-/** A pane that leaves less of the map than this covers it: the map stays as it was, px. */
+/** A pane that leaves less of the map than this, px, does not move it. */
 const LEAST_FREE = 40;
 function follow(below: number, beside: number): void {
   if (stage && below < stage.size.h - LEAST_FREE) stage.cover(below, beside);
@@ -74,12 +76,12 @@ function create(): Stage {
 
 let looked = '';
 let shown = '';
-/** What the map looks like, so a change can melt into the next instead of jumping. */
+/** When this changes, the coloured layer cross-fades. */
 const face = (): string => {
   const { map } = S;
   return [map.layer, map.bare, S.model, S.pane === 'glide', Math.floor(S.t / 24)].join();
 };
-/** After every draw of the page: the look of the land, and a frame when something changed. */
+/** Runs after every render of the page. */
 export function syncMap(): void {
   if (!stage) return;
   if (S.theme !== looked) {

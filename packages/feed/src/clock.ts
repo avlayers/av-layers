@@ -50,8 +50,15 @@ export const hourOfDay = (clock: Clock, ms: number): number => ((clock.t(ms) % 2
 const names = (length: 'short' | 'long') => new Intl.DateTimeFormat('en-GB', { weekday: length, timeZone: 'UTC' });
 const SHORT = names('short');
 const LONG = names('long');
-/** How a day is named: `Thu`, `Thursday` and the day of the month. */
-export function dayName(date: string): { readonly short: string; readonly long: string; readonly number: number } {
+interface DayName {
+  /** `Thu`, `Thursday`, and the day of the month. */
+  readonly short: string;
+  readonly long: string;
+  readonly number: number;
+  readonly isWeekend: boolean;
+}
+export function dayName(date: string): DayName {
   const at = new Date(`${date}T12:00:00Z`);
-  return { short: SHORT.format(at), long: LONG.format(at), number: at.getUTCDate() };
+  const isWeekend = at.getUTCDay() % 6 === 0;
+  return { short: SHORT.format(at), long: LONG.format(at), number: at.getUTCDate(), isWeekend };
 }

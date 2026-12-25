@@ -8,7 +8,7 @@
     background: var(--wm-paper);
     scrollbar-width: none;
   }
-  /* unrolls with the pane (parts/pane) */
+  /* opens with the pane (parts/pane) */
   [data-pane-page='launch'] > .page-names {
     height: calc(var(--wm-hit) * var(--open));
     opacity: var(--open);
@@ -19,14 +19,14 @@
     height: var(--wm-hit);
     padding: 0 4px;
     color: var(--wm-ink-soft);
-    font-size: 0.78rem;
-    font-weight: 640;
-    letter-spacing: -0.02em;
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking);
     white-space: nowrap;
   }
   .page-names [aria-selected='true'] {
     color: var(--wm-ink);
-    font-weight: 800;
+    font-weight: var(--wm-weight-heavy);
   }
   .page-names [aria-selected='true']::after {
     position: absolute;
@@ -34,7 +34,7 @@
     bottom: 0;
     left: 5px;
     height: 3px;
-    border-radius: 3px 3px 0 0;
+    border-radius: var(--wm-radius-xs) var(--wm-radius-xs) 0 0;
     background: var(--wm-ink);
     content: '';
   }
@@ -98,50 +98,50 @@
     position: fixed;
     top: 0;
     left: 0;
-    z-index: 60;
+    z-index: var(--wm-z-tip);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 9px;
     max-width: 300px;
     padding: 6px 11px;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-strap);
     color: var(--wm-on-strong);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
-    letter-spacing: -0.02em;
+    letter-spacing: var(--wm-tracking);
     pointer-events: none;
     transform: translate(calc(var(--x) - 50%), calc(var(--y) - 100%));
     box-shadow: var(--wm-shadow);
   }
   .reading b {
-    font-size: 1rem;
-    font-weight: 800;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-heavy);
   }
   .reading span {
     display: inline-flex;
     align-items: center;
     gap: 2px;
   }
-  .reading [data-over='care'] {
-    color: var(--wm-care);
+  .reading [data-verdict='care'] {
+    color: var(--wm-strap-care);
   }
-  .reading [data-over='no'] {
-    color: var(--wm-no-on-dark);
+  .reading [data-verdict='no'] {
+    color: var(--wm-strap-no);
   }
   .reading em {
-    color: var(--wm-bright);
+    color: var(--wm-strap-care);
   }
   .reading-ring {
     position: fixed;
     top: -7px;
     left: -7px;
-    z-index: 59;
+    z-index: var(--wm-z-tip);
     width: 14px;
     height: 14px;
     border: 3px solid var(--wm-time);
-    border-radius: 50%;
+    border-radius: var(--wm-radius-round);
     background: var(--wm-on-strong);
     pointer-events: none;
     transform: translate(var(--x), var(--y));
@@ -150,7 +150,7 @@
 
   .hour-row {
     display: grid;
-    grid-template-columns: var(--wm-gutter) 1fr;
+    grid-template-columns: var(--wm-chart-gutter) 1fr;
     align-items: center;
     width: 100%;
     min-height: 30px;
@@ -165,11 +165,11 @@
     justify-content: center;
     gap: 3px;
     font-size: var(--wm-text-sm);
-    font-weight: 680;
-    letter-spacing: -0.02em;
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking);
   }
   .hour-row b {
-    font-weight: 800;
+    font-weight: var(--wm-weight-heavy);
   }
   .hour-row[data-state='dim'] {
     opacity: 0.55;
@@ -183,7 +183,7 @@
   }
   .place dl {
     display: grid;
-    grid-template-columns: var(--wm-gutter) 1fr;
+    grid-template-columns: var(--wm-chart-gutter) 1fr;
     align-items: center;
   }
   .place dt {
@@ -198,7 +198,7 @@
     margin-right: 10px;
     border-bottom: 1px solid var(--wm-line);
     font-weight: var(--wm-weight-strong);
-    letter-spacing: -0.01em;
+    letter-spacing: var(--wm-tracking);
   }
   .place dd small {
     color: var(--wm-ink-soft);
@@ -219,18 +219,18 @@
     gap: 3px;
     min-height: 62px;
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
     font-size: var(--wm-text-sm);
-    font-weight: 680;
-    letter-spacing: -0.01em;
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking);
   }
   .tiles > [data-blank] {
     background: repeating-linear-gradient(135deg, var(--wm-tile) 0 6px, transparent 6px 12px);
     color: var(--wm-ink-soft);
   }
 
-  .nobody {
+  .no-station {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -246,21 +246,20 @@
     padding: 6px 12px 2px 6px;
   }
   .live-now output {
-    font-size: 1.875rem;
-    font-weight: 800;
-    letter-spacing: -0.03em;
+    font-size: var(--wm-text-3xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
     line-height: 1;
   }
   .live-now output small {
     margin-left: 5px;
     color: var(--wm-ink-soft);
-    font-size: 1.1875rem;
-    font-weight: 720;
+    font-size: var(--wm-text-xl);
+    font-weight: var(--wm-weight-strong);
   }
-  .live-now [data-over],
-  .live-rest [data-over],
-  .live-chip[data-over] {
-    color: var(--wm-no-text);
+  :is(.live-now, .live-rest) [data-verdict],
+  .live-chip[data-verdict] {
+    color: var(--verdict-text);
   }
   .live-now > div {
     display: grid;
@@ -276,7 +275,7 @@
   }
   .live-now > div b {
     font-size: var(--wm-text-md);
-    font-weight: 740;
+    font-weight: var(--wm-weight-strong);
   }
   .live-now > div span {
     color: var(--wm-ink-soft);
@@ -284,20 +283,20 @@
     font-weight: var(--wm-weight-text);
     white-space: pre;
   }
-  .ran {
+  .difference {
     display: flex;
     align-items: center;
     gap: 2px;
     height: 32px;
     padding: 0 10px 0 7px;
-    border-radius: 16px;
+    border-radius: var(--wm-radius-xl);
     background: var(--wm-tile);
-    font-size: 1rem;
-    font-weight: 780;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-heavy);
   }
-  .ran[data-ran='more'] {
+  .difference[data-more] {
     background: var(--wm-care);
-    color: var(--wm-on-care);
+    color: var(--wm-outline);
   }
   .live-rest {
     border-top: 1px solid var(--wm-line);
@@ -314,7 +313,7 @@
   }
   .live-rest b {
     font-size: var(--wm-text-base);
-    font-weight: 780;
+    font-weight: var(--wm-weight-heavy);
   }
   .live-rest b small {
     margin-left: 4px;
@@ -324,14 +323,14 @@
   .live-rest span {
     overflow: hidden;
     font-size: var(--wm-text-sm);
-    font-weight: 640;
+    font-weight: var(--wm-weight-text);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .live-rest i {
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xs);
-    font-weight: 620;
+    font-weight: var(--wm-weight-text);
     text-align: right;
   }
   .live-chip {
@@ -340,6 +339,6 @@
     gap: 1px;
     margin-right: 8px;
     font-size: var(--wm-text-md);
-    font-weight: 760;
+    font-weight: var(--wm-weight-strong);
   }
 }

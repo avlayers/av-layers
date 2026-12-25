@@ -1,4 +1,4 @@
-/** Values and wind over the view, kept between frames. */
+/** Values and wind of the view, cached between frames. */
 import {
   mapReading,
   valueOf,
@@ -15,14 +15,14 @@ import { S } from '../core/state.ts';
 import { chosen, feed, feedVersion, fullHour, msOf, viewBox } from '../core/world.ts';
 import type { Colour } from './layers.ts';
 
-/** Changes when the feed learned something, or another forecast speaks. */
+/** Changes when data arrives or another model is chosen. */
 export const stamp = (): string => `${S.model ?? ''}|${feedVersion()}`;
-/** The height the pilot chose for the wind, as part of a key. */
+/** The height of the wind, as part of a key. */
 export function heightKey(): string {
   const { height } = S.map;
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
-/** Asks once for each hour of a view and keeps the answers of the last few. */
+/** Requests each hour of a view once and keeps the last few answers. */
 function keeper<T>(most: number): (key: string, ask: () => Reading<T>) => Reading<T> {
   const held = new Map<string, Reading<T>>();
   return (key, ask) => {
@@ -49,17 +49,17 @@ const speedOf =
     const blow = wind(x, y);
     return blow && Math.hypot(...blow);
   };
-/** A layer at a whole hour. The speed of the wind is a layer too. */
+/** A layer at a full hour. Wind speed is one of them. */
 export const layerAt = (id: Colour, t: number): Reading<Field> =>
   id === 'speed' ? mapReading(windField(t), wind => ({ at: speedOf((x, y) => wind.at(x, y)) })) : fieldAt(id, t);
-/** Why a layer shows nothing, if it does. */
+/** Why a layer has no values, or null. */
 export const layerReading = (id: Colour): Reading<unknown> => layerAt(id, S.t);
 export const windReading = (): Reading<WindField> => windField(S.t);
 export const linesReading = (id: LineId): Reading<Lines> => feed().lines(id, fullHour(S.t), viewBox(), chosen());
 
-/** Shares of an hour that count as the hour itself. */
+/** Smaller shares of an hour count as the full hour. */
 const BARELY = 0.02;
-/** Wind at the moment on the screen, m/s to the east and to the north. While time moves two hours are blended, so nothing jumps. */
+/** Wind at the current moment, m/s to the east and north, blended between two hours. */
 export function windNow(): WindAt | null {
   const t = shownT();
   const hour = Math.floor(t);
@@ -74,7 +74,7 @@ export function windNow(): WindAt | null {
     return a && b ? [mix(a[0], b[0], share), mix(a[1], b[1], share)] : (a ?? b);
   };
 }
-/** The layer's own value at a place and moment, in SI units. */
+/** The value of a layer at a place and moment, SI units. */
 export function valueReader(id: Colour): Field['at'] | null {
   if (id === 'speed') {
     const wind = windNow();

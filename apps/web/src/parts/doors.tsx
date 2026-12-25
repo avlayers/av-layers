@@ -1,27 +1,26 @@
-/** Buttons on the map that every pane offers: to the layers, and to the mountains from the side. */
+/** Buttons over the map that several panes share: layers and the 3D view. */
 import type { ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { bring, later, type Later } from '../core/later.ts';
 import { OVERLAYS, S } from '../core/state.ts';
 
-/** The map shows more than launches and rain. */
+/** Whether the map shows more than launches and rain. */
 const isBusy = (): boolean =>
   S.map.layer !== 'call' || OVERLAYS.some(id => S.map[id] && id !== 'launches' && id !== 'rain');
 export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers' || isBusy()} word="Layers" />
 );
-export const ReliefButton = () => <Fab act="relief" icon="cube" label="The mountains in 3D" on={S.relief} word="3D" />;
+export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={S.relief} word="3D" />;
 
 interface ReliefParts {
   readonly Relief: ComponentType;
   readonly Compass: ComponentType;
 }
 let view: Later<ReliefParts> | null = null;
-/** The view from the side registers itself like a pane, and loads on its first use. */
+/** The 3D view registers itself here and loads on first use. */
 export const relief = (load: () => Promise<ReliefParts>): void => {
   view = later(load);
 };
-/** It lies over the map. */
 export function ReliefView() {
   if (!S.relief || !view) return null;
   const part = bring(view, () => {
@@ -30,14 +29,14 @@ export function ReliefView() {
   });
   return part && <part.Relief />;
 }
-/** What only this view has: the compass, and on a launch the eye that stands there. */
+/** Buttons of the 3D view: the compass and, at a launch, the view from the ground. */
 export function ReliefTools() {
   if (!S.relief) return null;
   const Compass = view?.value?.Compass;
   return (
     <>
       {Compass && <Compass />}
-      {S.pane === 'launch' && <Fab act="stand" icon="eye" label="Stand on launch and look around" on={S.stand} />}
+      {S.pane === 'launch' && <Fab act="stand" icon="eye" label="View from launch" on={S.stand} />}
     </>
   );
 }

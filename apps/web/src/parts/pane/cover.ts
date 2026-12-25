@@ -1,4 +1,4 @@
-/** What the pane and the bar of time cover of the map; it keeps its middle in the rest. */
+/** The part of the map under the pane and the time bar, px. The map keeps its centre in the rest. */
 export type Cover = readonly [below: number, beside: number];
 let covers: Cover = [0, 0];
 const listeners = new Set<(...cover: Cover) => void>();

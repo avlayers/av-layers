@@ -1,43 +1,42 @@
-/** Measured wind on the map: one ink, streaming downwind. On a launch it grows out of the launch's own mark. */
+/** Measured wind on the map. At a launch it starts at the edge of the launch's mark. */
 import { valueOf, type Seen } from '@av/feed';
 import type { PlacedMark, Rect, Room, Stage } from '@av/map';
 import { pointName } from '@av/pilot';
 import { streamer } from '@av/sky';
-import { f, vector } from '@av/sky/math';
-import { light } from '@av/tokens';
+import { vector } from '@av/sky/math';
+import { drawing, words } from '@av/sky/svg';
 import { S } from '../core/state.ts';
 import { feed, isNow, U } from '../core/world.ts';
 import { ageText, freshOf, isOver, minutesOld, placeOf } from '../live/stations.ts';
 import type { Extra } from './tools.ts';
 
-/** Two stations this close show as one; closer to a mark than that it belongs to the mark, px. */
+/** Stations this close to each other are shown as one, and stations this close to a launch at its mark, px. */
 const SAME_PX = 13;
 const MARK_PX = 20;
 /** Pixels per unit from which stations have numbers. */
 const NUMBERS_FROM = 1.5;
-/** From the middle of a launch's mark to its edge, where the streamer begins, px. */
+/** Radius of the mark of a launch, px. */
 const EDGE = 17;
-/** How far upwind the numbers stand, from a launch and from a bare station, px. */
+/** Distance of the numbers upwind of a launch, and of a station, px. */
 const UPWIND = { launch: 34, bare: 19 };
 const NUMBERS = [21, 9] as const;
 const ART = 96;
 
 type Point = readonly [x: number, y: number];
-/** Half of the room a station takes, px. */
+/** Half of the room for a station, px. */
 const ROOM = 12;
 const boxAt = ([x, y]: Point, halfW: number, halfH: number): Rect => [x - halfW, y - halfH, x + halfW, y + halfH];
-/** Downwind on the screen, where north is up. Calm air streams down. */
+/** Downwind on the screen; down if calm. */
 function downwind(from: number | null): Point {
   const [east, north] = vector({ speed: 1, from: from ?? 0 });
   return [east, -north];
 }
 
-function numbersArt({ now }: Seen, [x, y]: Point, isDark: boolean): string {
-  const format = U();
-  const gust = now.gust === null ? '' : format.wind(now.gust);
-  const plain = isOver(now) ? light.no : light.ink;
-  const halo = isDark ? 'rgba(11,24,38,.8)' : 'rgba(255,255,255,.92)';
-  return `<text x="${f(x)}" y="${f(y + 5)}" text-anchor="middle" font-size="13.500" font-weight="780" fill="${isDark ? '#fff' : plain}" stroke="${halo}" stroke-width="3.400" paint-order="stroke" stroke-linejoin="round" letter-spacing="-.3">${format.wind(now.speed!)}<tspan font-size="11" font-weight="700" dx="2.500">${gust}</tspan></text>`;
+function numbersArt({ now }: Seen, [x, y]: Point): string {
+  const { wind } = U();
+  const gust = now.gust === null ? '' : wind(now.gust);
+  const look = { size: 'sm', anchor: 'middle', verdict: isOver(now) ? 'no' : null } as const;
+  return words('station-number', x, y + 5, wind(now.speed!), look, gust);
 }
 function nameOf(seen: Seen): string {
   const { station, now } = seen;
@@ -47,7 +46,7 @@ function nameOf(seen: Seen): string {
   const reading = `${from} ${wind(now.speed!)}${gust} ${units.wind}`;
   return `${station.name}, ${freshOf(seen) === 'stale' ? 'no fresh reading' : reading}, ${ageText(minutesOld(now))} ago`;
 }
-function markFor(stage: Stage, seen: Seen, pin: PlacedMark | undefined, room: Room, isDark: boolean): Extra {
+function markFor(stage: Stage, seen: Seen, pin: PlacedMark | undefined, room: Room): Extra {
   const { station, now } = seen;
   const at = placeOf(station);
   const own = stage.at(...at);
@@ -61,7 +60,8 @@ function markFor(stage: Stage, seen: Seen, pin: PlacedMark | undefined, room: Ro
   const hasNumbers = fresh !== 'stale' && (S.map.k > NUMBERS_FROM || S.map.numbers) && room.open(box);
   if (hasNumbers) room.take(box);
   room.take(boxAt([x, y], ROOM, ROOM));
-  const mark = streamer(0, 0, now, fresh, { over: isOver(now), size: 1.12, ink: light.ink, paper: '#fff' });
+  const mark = streamer(0, 0, now, fresh, { over: isOver(now), size: 1.12 });
+  const sheet = { width: ART, height: ART, view: [-ART / 2, -ART / 2, ART, ART] } as const;
   return {
     id: `station-${station.id}`,
     at,
@@ -70,11 +70,11 @@ function markFor(stage: Stage, seen: Seen, pin: PlacedMark | undefined, room: Ro
     shift: [x - own[0], y - own[1]],
     room: 0,
     name: nameOf(seen),
-    art: `<svg width="${ART}" height="${ART}" viewBox="${-ART / 2} ${-ART / 2} ${ART} ${ART}" aria-hidden="true">${mark}${hasNumbers ? numbersArt(seen, numbers, isDark) : ''}</svg>`
+    art: drawing('', sheet, mark + (hasNumbers ? numbersArt(seen, numbers) : ''))
   };
 }
-/** A measurement only exists for now. `pins` are the launches that have their marks already. */
-export function stationMarks(stage: Stage, pins: readonly PlacedMark[], room: Room, isDark: boolean): readonly Extra[] {
+/** Only for the current hour. `pins` are the placed marks of launches. */
+export function stationMarks(stage: Stage, pins: readonly PlacedMark[], room: Room): readonly Extra[] {
   if (!S.map.live || !isNow()) return [];
   const used: Point[] = [];
   const marks: Extra[] = [];
@@ -84,9 +84,9 @@ export function stationMarks(stage: Stage, pins: readonly PlacedMark[], room: Ro
     if (seen.now.speed === null || used.some(at => isBeside(at, SAME_PX))) continue;
     used.push(own);
     const pin = pins.find(({ x, y }) => isBeside([x, y], MARK_PX));
-    /* an old reading does not hang on a fresh call */
+    /* an old reading would look like part of the current call */
     if (pin && freshOf(seen) === 'stale') continue;
-    marks.push(markFor(stage, seen, pin, room, isDark));
+    marks.push(markFor(stage, seen, pin, room));
   }
   return marks;
 }

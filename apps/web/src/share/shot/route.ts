@@ -1,19 +1,20 @@
-/** The open route: where, when, and the whole flight from the side. */
+/** The open route as a shared picture: on the map and from the side. */
 import { valueOf } from '@av/feed';
 import { latLon, REASONS } from '@av/pilot';
+import { drawing, placed } from '@av/sky/svg';
+import { capital } from '../../core/bar.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, hourOf } from '../../core/time.ts';
 import { dayLabel, runAt, U } from '../../core/world.ts';
 import { miniLine } from '../../map/mini.ts';
-import { capital } from '../../paint/text.ts';
 import { landsAt, reliefOf, routeNow, zonesOf } from '../../route/flight.ts';
 import { routeProfile } from '../../route/profile.ts';
 import { limitsName } from '../limits.ts';
-import { card, foot, FOOT_H, head, headHeight, inLight, inside, SHOT_W, type Shot } from './card.ts';
+import { card, foot, FOOT_H, head, headHeight, SHOT_W, type Shot } from './card.ts';
 
 const MAP_H = 214;
 const SIDE_H = 104;
-/** null while the ground or the forecast loads. */
+/** Null while the ground or the forecast is loading. */
 export function routeShot(): Shot | null {
   const { points } = S.route;
   const flown = routeNow();
@@ -24,16 +25,15 @@ export function routeShot(): Shot | null {
   const title = `${distance(metres)}, start ${clock(hourOf(S.t))}`;
   const why = reason ? `. ${REASONS[reason].name}` : '';
   const line = `Lands about ${clock(hourOf(landsAt(flown)))}, ${dayLabel(dayOf(S.t)).long}${why}`;
-  const words = { verdict, soft, title, line };
-  const top = headHeight(words);
-  const land = { points, relief, zones: zonesOf(points).zones };
-  const side = inLight(() => routeProfile(flown, land, SHOT_W, SIDE_H));
-  const map = `<svg y="${top}" width="${SHOT_W}" height="${MAP_H}" viewBox="0 0 ${SHOT_W} ${MAP_H}">${miniLine(points, SHOT_W, MAP_H)}</svg>`;
+  const text = { verdict, soft, title, line };
+  const top = headHeight(text);
+  const map = drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H));
+  const side = routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H);
   const under = top + MAP_H + SIDE_H;
-  const body =
-    head(words) +
-    map +
-    inside(side, 0, top + MAP_H, SHOT_W, SIDE_H) +
+  const content =
+    head(text) +
+    placed({ y: top }, map) +
+    placed({ y: top + MAP_H }, side) +
     foot(under + 18, capital(`${limitsName()} limits`), runAt(latLon(points[0]!), S.t));
-  return card(body, under + FOOT_H, `${title}. ${line}`);
+  return card(content, under + FOOT_H, `${title}. ${line}`);
 }

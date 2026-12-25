@@ -57,6 +57,8 @@ export interface Air {
   readonly cumulus: number | null;
   /** Top of the fog, or null. */
   readonly fog: number | null;
+  /** Height bands the forecast covers with cloud, without a level that tells how high it is. */
+  readonly unplaced: readonly ('low' | 'mid')[];
   /** High cloud above the levels the model gives us, share of sky. */
   readonly veil: number;
   /** Highest point where the air passes 0 °C, or the ground if it is freezing all the way up. */

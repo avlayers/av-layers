@@ -1,23 +1,23 @@
-/** Clouds: layers, the fair-weather ones on their base, towers and their lightning. */
+/** Cloud layers, cumulus, thunderclouds and lightning. */
 import type { Thing } from '../../day/index.ts';
-import { INK } from '../../ink.ts';
-import { clamp, f } from '../../math.ts';
+import { clamp } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
-import { bolt, cloud, flock, heightOn, layer, lens, LINE, tower, wisps, type Pt } from '../../shapes/index.ts';
+import { bolt, cirrus, cloud, flock, heightOn, layer, lens, tower, updraft, type Pt } from '../../shapes/index.ts';
 import { between, type Paper } from './paper.ts';
 
-/** A layer lies in a wave when one lifts the air at its height. */
+/** A wave lifts the air at the height of this layer. */
 const inWave = ({ things }: Paper, thing: Thing): boolean =>
   things.some(
     ({ kind, lo, hi }) => kind === 'wave' && lo.some((z, i) => z - 400 < thing.lo[0] && hi[i] + 400 > thing.hi[0])
   );
-/** A row of lens clouds, how pilots know a wave. */
 function lenses({ start, end, y, small }: Paper, thing: Thing): string {
   const size = small ? 16 : 46;
   let out = '';
   for (let x = start(thing) + size * 0.8; x < end(thing); x += size * 1.9) out += lens(x, y(thing.hi[0]) + 4, size);
   return out;
 }
+/** A layer this deep hides the sun, m. */
+const THICK = 1000;
 function deck(paper: Paper, thing: Thing, n: number): string {
   const { y, hi, floor, top, small, id, start, end, along } = paper;
   const { level, ice } = thing.fact;
@@ -26,13 +26,13 @@ function deck(paper: Paper, thing: Thing, n: number): string {
   const cover = thing.k.reduce((a, b) => a + b, 0) / thing.k.length;
   if (ice && level === 'high') {
     const head = Math.max(3, y(Math.min(hi, thing.hi[0])));
-    return wisps(start(thing), end(thing), head, Math.max(12, y(thing.lo[0]) - head), cover);
+    return cirrus(start(thing), end(thing), head, Math.max(12, y(thing.lo[0]) - head), cover);
   }
   const roof = along(thing, thing.hi).map(([x, at]): Pt => [x, Math.max(top - 4, at)]);
   const base = along(thing, thing.lo).map(([x, at]): Pt => [x, Math.max(roof[0][1] + 5, Math.min(floor, at))]);
   if (cover >= R.coverFull) {
-    const thick = Math.max(...thing.hi) - Math.min(...thing.lo);
-    return layer(roof, base, { id: `${id}d${n}`, bump: small ? 10 : 26, dark: clamp(cover * 0.6 + thick / 5000) });
+    const depth = Math.max(...thing.hi) - Math.min(...thing.lo);
+    return layer(roof, base, { id: `${id}d${n}`, bump: small ? 10 : 26, cover, thick: depth > THICK });
   }
   return flock(
     start(thing),
@@ -49,11 +49,8 @@ export const decks = (paper: Paper): string =>
     .map((thing, n) => deck(paper, thing, n))
     .join('');
 
-/** Two arrows up into the base: these clouds pull. */
-const pull = (x: number, y: number): string =>
-  `<path d="M${f(x - 9)} ${f(y + 13)}q7 -3 8 -12M${f(x + 9)} ${f(y + 13)}q-7 -3 -8 -12M${f(x - 5)} ${f(y + 5)}l4.5 -5 1.5 6M${f(x + 5)} ${f(y + 5)}l-4.5 -5 -1.5 6" ${LINE} stroke="${INK.white}" stroke-width="2"/>`;
 function row(paper: Paper, thing: Thing, n: number): string {
-  const { x, y, hi, right, start, end, small, big } = paper;
+  const { airs, x, y, hi, right, start, end, small, big } = paper;
   if (thing.lo.every(z => z > hi + 100)) return '';
   const cover = Math.max(...thing.k);
   const spread = thing.fact.kind === 'spread';
@@ -73,8 +70,9 @@ function row(paper: Paper, thing: Thing, n: number): string {
     );
   }
   if (!thing.fact.suck || !big) return out;
-  const middle = places[Math.floor(places.length / 2)];
-  return out + pull(middle, heightAt(thing.lo, middle) + 8);
+  const middle = Math.floor(places.length / 2);
+  const lift = airs.find(({ hour }) => hour.hour === thing.hours[middle])?.lift;
+  return out + updraft(places[middle], y(thing.lo[middle]) + 4, lift?.climb ?? 0);
 }
 export const cumulus = (paper: Paper): string =>
   paper
@@ -105,7 +103,7 @@ export function towers(paper: Paper): string {
     })
     .join('');
 }
-/** Lightning under the tower of the same hours, or under one of its own when the clouds do not show it. */
+/** Lightning under the tower of the same hours, or under a tower of its own if the forecast has no such cloud. */
 function storm(paper: Paper, thing: Thing, n: number): string {
   const { x, y, id, small, big, step } = paper;
   const x0 = x(thing.hours[0] - step / 2);

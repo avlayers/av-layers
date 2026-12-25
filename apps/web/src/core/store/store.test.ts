@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bareSpot, encodePoints, IMPERIAL, kmh, METRIC, PILOTS, xy } from '@av/pilot';
 import { reset, S } from '../state.ts';
-import { catchUp, isNew, keep, lend, restore, UNNAMED, visit, type Shelf } from './index.ts';
+import { borrowSettings, catchUp, isNew, keep, restore, UNNAMED, visit, type Shelf } from './index.ts';
 import { unitsAtHome } from './units.ts';
 
 const PLACES = 'av.places.v1';
@@ -144,7 +144,7 @@ describe("somebody's link", () => {
     open(shelf);
     S.route.points = KEPT;
     keep(shelf);
-    lend(() => {
+    borrowSettings(() => {
       Object.assign(S, { theme: 'slate', model: 'gfs', limits: PILOTS.student });
       S.map.airspace = true;
       S.route.points = [xy(46, 10), xy(46.1, 10.1)];

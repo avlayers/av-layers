@@ -1,11 +1,11 @@
-/** Where the eye is: around the mountains, on launch, or behind a rider. */
+/** The camera of the 3D view: around the mountains, on launch, or behind a flight. */
 import { bearing, metresPerUnit, type Pos } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { axes, type Axes, type Vec3 } from './gl.ts';
 import type { ReliefScene } from './scene.ts';
 import type { World } from './world.ts';
 
-/** Turned by yaw and pitch around a point, `d` kilometres away from it. */
+/** Looks at a point from `d` km away, turned by yaw and pitch. */
 export interface Orbit {
   readonly yaw: number;
   readonly pitch: number;
@@ -14,13 +14,13 @@ export interface Orbit {
   readonly y: number;
   readonly z: number;
 }
-/** Turning on launch. */
+/** Looks around from launch. */
 export interface Gaze {
   readonly yaw: number;
   readonly pitch: number;
   readonly zoom: number;
 }
-/** Somebody who is followed: where, looking which way (radians), and how many kilometres ahead of the camera. */
+/** A flight to follow: its position, its direction in radians, and the distance of the camera behind it, km. */
 export interface Rider {
   readonly now: Vec3;
   readonly head: number;
@@ -29,18 +29,18 @@ export interface Rider {
 export interface Pose {
   readonly axes: Axes;
   readonly eye: Vec3;
-  /** Half the height of the picture at distance one. */
+  /** Half the height of the picture at distance 1. */
   readonly tan: number;
-  /** Kilometres to what the picture is about. */
+  /** Distance to the subject, km. */
   readonly zoom: number;
   readonly standing: boolean;
 }
-/** Half the height of the picture at distance one, outside and on launch. */
+/** Half the height of the picture at distance 1, from outside and from launch. */
 const LENS = 0.447;
 const OPEN = 0.66;
 const NEAREST = 2.5;
 const FARTHEST = 40;
-/** The eye stands this high over the launch, and keeps this far from the ground outside and behind a rider, m. */
+/** Height of the camera above launch, and its least distance from the ground, from outside and behind a flight, m. */
 const EYE = 26;
 const ROOM = 160;
 const ROOM_BEHIND = 90;
@@ -60,13 +60,13 @@ export const between = (a: Orbit, b: Orbit, share: number): Orbit => ({
   y: mix(a.y, b.y, share),
   z: mix(a.z, b.z, share)
 });
-/** The yaw that looks along a compass direction, on the shorter way from the one now. */
+/** The yaw for a compass direction, the shorter way from the current one. */
 export function yawTowards(degrees: number, now: number): number {
   const yaw = -degrees / DEG;
   return yaw + TURN * Math.round((now - yaw) / TURN);
 }
 
-/** A point `far` behind the one looked at, never closer than `room` metres to the ground. */
+/** A point `far` behind the subject, at least `room` metres above the ground. */
 function eyeBehind(world: World, [x, y, z]: Vec3, { z: back }: Axes, far: number, room: number): Vec3 {
   const eye: Vec3 = [x + back[0] * far, y + back[1] * far, z + back[2] * far];
   const [east, south] = world.back(eye);
@@ -87,7 +87,7 @@ export function poseOf(world: World, orbit: Orbit, gaze: Gaze, stand: ReliefScen
   const eye = eyeBehind(world, [orbit.x, orbit.y, orbit.z], own, orbit.d, ROOM);
   return { axes: own, eye, tan: LENS, zoom: orbit.d, standing: false };
 }
-/** The orbit that shows what a flat map shows: straight down on `at`, with `k` pixels to a unit. */
+/** The camera with the view of the flat map: straight down on `at`, `k` px per unit. */
 export function flatOrbit(world: World, at: Pos, k: number, height: number, now: Orbit): Orbit {
   const middle = world.at(...at, 0);
   return {
@@ -100,14 +100,14 @@ export function flatOrbit(world: World, at: Pos, k: number, height: number, now:
   };
 }
 
-/* ---- what fingers do to it ---- */
+/* ---- input ---- */
 export const zoomed = (orbit: Orbit, by: number): Orbit => ({ ...orbit, d: clamp(orbit.d / by, NEAREST, FARTHEST) });
 export const turned = (orbit: Orbit, dx: number, dy: number): Orbit => ({
   ...orbit,
   yaw: orbit.yaw - dx * 0.006,
   pitch: clamp(orbit.pitch + dy * 0.005, 0.06, 1.45)
 });
-/** Moves over the ground with the fingers, `height` pixels of picture, and settles towards its height there. */
+/** Moves over the ground; `height` is that of the picture, px. The height of the subject follows the ground. */
 export function panned(world: World, orbit: Orbit, dx: number, dy: number, height: number): Orbit {
   const kilometres = (orbit.d * LENS * 2) / height;
   const { x: right, z: back } = axes(orbit.yaw, 0);
@@ -124,10 +124,10 @@ export const gazeTurned = (gaze: Gaze, dx: number, dy: number): Gaze => ({
   pitch: clamp(gaze.pitch - (dy * 0.0042) / gaze.zoom, -0.9, 1.1)
 });
 
-/** Metres that count for the course: this far ahead and behind. */
+/** The course is measured over this distance ahead and behind, m. */
 const AHEAD_M = 700;
 const BEHIND_M = 250;
-/** A path to ride along: where somebody is after a share of it, and which way the path runs there, radians. */
+/** A path to fly along: position and direction, radians, after a share of it. */
 export function pathOf(points: readonly Vec3[]): (share: number) => { readonly at: Vec3; readonly course: number } {
   const metres = [0];
   for (let i = 1; i < points.length; i++) {
@@ -148,6 +148,6 @@ export function pathOf(points: readonly Vec3[]): (share: number) => { readonly a
     return { at: spot(far), course: bearing([ax, ay], [bx, by]) / DEG };
   };
 }
-/** Turns a little of the way towards a course, on the shorter side. */
+/** Turns part of the way towards a course, on the shorter side. */
 export const steered = (head: number, course: number): number =>
   head + Math.atan2(Math.sin(course - head), Math.cos(course - head)) * 0.06;

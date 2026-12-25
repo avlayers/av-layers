@@ -1,4 +1,4 @@
-/** The sheet over the picture: signs and words at their places, none on another and none under a button. */
+/** The labels over the 3D view. They do not overlap each other or the buttons. */
 import type { ComponentChildren } from 'preact';
 import { Room, type Rect } from '@av/map';
 import type { Kit } from '@av/map/relief';
@@ -7,10 +7,11 @@ import { f } from '@av/sky/math';
 import { Svg } from '@av/ui';
 
 type Point = readonly [x: number, y: number];
-interface WordStyle {
+interface LabelStyle {
   readonly verdict?: Verdict | undefined;
-  readonly color?: string;
-  /** Stands around its place instead of beside it. */
+  /** Step of a climb rate, for its colour. */
+  readonly lift?: string;
+  /** Centred on its place, not right of it. */
   readonly isMiddle?: boolean;
 }
 interface Pin {
@@ -22,9 +23,9 @@ interface Pin {
   readonly act: string;
   readonly kind?: string;
 }
-/** Pins lower than this over the bottom of the picture lie under the pane, px. */
+/** Height of the strip at the bottom that is under the pane, px. */
 const FOOT = 18;
-/** Half of a pin, px. */
+/** Half the size of a pin, px. */
 const PIN = 15;
 
 export class Sheet {
@@ -35,27 +36,27 @@ export class Sheet {
     this.kit = kit;
     this.room = new Room(blocked);
   }
-  /** Where a place in the air is on the screen. */
   at(at: Pos, z: number): Point | null {
     const point = this.kit.screen(this.kit.world.at(...at, z));
     return point && [point[0], point[1]];
   }
-  word(id: string, [x, y]: Point, kind: string, words: ComponentChildren, style: WordStyle = {}): void {
-    const { verdict, color, isMiddle } = style;
+  label(id: string, [x, y]: Point, kind: string, content: ComponentChildren, style: LabelStyle = {}): void {
+    const { verdict, lift, isMiddle } = style;
     this.children.push(
       <span
         key={id}
-        class="relief-word"
+        class="relief-label"
         data-kind={kind}
-        data-tone={verdict === 'ok' ? undefined : verdict}
+        data-verdict={verdict === 'ok' || verdict === 'unknown' ? undefined : verdict}
+        data-lift={lift}
         data-middle={isMiddle ? '' : undefined}
-        style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px`, '--c': color }}
+        style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px` }}
       >
-        {words}
+        {content}
       </span>
     );
   }
-  /** A sign that can be tapped. */
+  /** A mark with a command. */
   pin({ id, at, z, art, name, act, kind }: Pin): void {
     const { kit, room } = this;
     const point = this.at(at, z);

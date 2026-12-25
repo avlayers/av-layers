@@ -1,16 +1,30 @@
-/** What a link asks for. Whatever is missing or makes no sense is null, and stays as the pilot has it. */
+/** The view and the settings in a link. Values that are missing or not valid are null, and the setting of the pilot is kept. */
 import { windHeight, type WindHeight } from '@av/feed';
-import { decodeLine, kmh, PILOT_IDS, xy, type LatLon, type Limits, type PilotId, type Pos, type Wing } from '@av/pilot';
+import {
+  decodeLine,
+  GLIDE_RANGES,
+  isWithin,
+  kmh,
+  LIMIT_RANGES,
+  PILOT_IDS,
+  ROUTE_SPEEDS,
+  WING_RANGES,
+  xy,
+  type LatLon,
+  type Limits,
+  type PilotId,
+  type Pos,
+  type Wing
+} from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
 import { layerCalled, OVERLAY_NAMES, pageCalled, themeCalled, windStyleCalled } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
-/** Zoom of a link that names a view but no zoom. */
+/** Zoom for a link that has a position but no zoom. */
 const PLAIN_ZOOM = 9;
-/** Longest name of a place, letters. */
+/** Longest name of a place, characters. */
 const LONGEST = 60;
-const SPEEDS_KMH = [5, 80] as const;
 const MOST_LAT = 85;
 
 interface LinkedRoute {
@@ -24,7 +38,7 @@ interface LinkedGlide {
   readonly from: LatLon;
   readonly to: LatLon | null;
   readonly still: boolean;
-  readonly polar: { readonly wing: Wing; readonly extra: number; readonly spare: number } | null;
+  readonly polar: { readonly wing: Wing; readonly startHeight: number; readonly goalHeight: number } | null;
 }
 export interface Linked {
   readonly camera: { readonly at: Pos; readonly k: number } | null;
@@ -41,7 +55,7 @@ export interface Linked {
   readonly theme: Theme | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
-  /** Whose limits it was checked against, and when it was sent, epoch ms. */
+  /** The limits and the pilot type of the sender, and when it was sent, epoch ms. */
   readonly limits: Limits | null;
   readonly pilot: PilotId | null;
   readonly sent: number | null;
@@ -51,7 +65,7 @@ const numberOf = (text: string | null): number | null => {
   const value = Number(text);
   return text?.trim() && Number.isFinite(value) ? value : null;
 };
-/** Numbers between commas, or null unless there are exactly `count`. */
+/** `count` numbers, separated by commas; null for any other text. */
 const numbersOf = (text: string | null, count: number): readonly number[] | null => {
   const numbers = (text ?? '').split(',').map(numberOf);
   return numbers.length === count && numbers.every(value => value !== null) ? numbers : null;
@@ -61,7 +75,7 @@ const placeOf = (text: string | null): LatLon | null => {
   if (lat === undefined || lon === undefined) return null;
   return Math.abs(lat) <= MOST_LAT && Math.abs(lon) <= 180 ? { lat, lon } : null;
 };
-/** Every link was made between these, epoch ms. */
+/** Range of valid times, epoch ms. */
 const FIRST_MS = Date.UTC(2020, 0);
 const LAST_MS = Date.UTC(2100, 0);
 const momentOf = (text: string | null): number | null => {
@@ -81,26 +95,28 @@ function modelIn(query: URLSearchParams): string | null {
 }
 function routeIn(query: URLSearchParams): LinkedRoute | null {
   const points = decodeLine(query.get('route') ?? '');
-  const speed = numberOf(query.get('routeSpeed'));
-  const [slowest, fastest] = SPEEDS_KMH;
+  const speed = kmh(numberOf(query.get('routeSpeed')) ?? NaN);
   return (
     points && {
       points,
       start: momentOf(query.get('routeAt')),
-      speed: speed !== null && speed >= slowest && speed <= fastest ? kmh(speed) : null,
+      speed: isWithin(speed, ROUTE_SPEEDS) ? speed : null,
       overGround: query.get('routeMode') === 'ground'
     }
   );
 }
-/** Held to what a wing and a pilot can do, as in the old app. */
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
   const numbers = numbersOf(query.get('glidePolar'), 5);
   if (!numbers) return null;
-  const [ratio, speed, extra, sink, spare] = numbers as [number, number, number, number, number];
+  const [ratio, speed, startHeight, sink, goalHeight] = numbers as [number, number, number, number, number];
   return {
-    wing: { ratio: clamp(ratio, 4, 20), speed: kmh(clamp(speed, 20, 80)), sink: clamp(sink, 0, 5) },
-    extra: clamp(extra, 0, 2000),
-    spare: clamp(spare, 0, 1000)
+    wing: {
+      ratio: clamp(ratio, ...WING_RANGES.ratio),
+      speed: clamp(kmh(speed), ...WING_RANGES.speed),
+      sink: clamp(sink, ...WING_RANGES.sink)
+    },
+    startHeight: clamp(startHeight, ...GLIDE_RANGES.start),
+    goalHeight: clamp(goalHeight, ...GLIDE_RANGES.goal)
   };
 }
 function glideIn(query: URLSearchParams): LinkedGlide | null {
@@ -134,9 +150,16 @@ function heightIn(query: URLSearchParams): WindHeight | null {
   return metres === null ? null : windHeight(query.get('ref') === 'msl' ? 'sea' : 'ground', metres);
 }
 function limitsIn(query: URLSearchParams): Limits | null {
-  const [wind = 0, gust = 0, land = 0, climb = 0, gap = -1] = numbersOf(query.get('limits'), 5) ?? [];
-  const isSane = [wind, gust, land, climb].every(value => value > 0) && gap >= 0;
-  return isSane ? { wind: kmh(wind), gust: kmh(gust), land: kmh(land), climb, gap } : null;
+  const numbers = numbersOf(query.get('limits'), 5);
+  if (!numbers) return null;
+  const [wind, gust, land, climb, gap] = numbers as [number, number, number, number, number];
+  return {
+    wind: clamp(kmh(wind), ...LIMIT_RANGES.wind),
+    gust: clamp(kmh(gust), ...LIMIT_RANGES.gust),
+    land: clamp(kmh(land), ...LIMIT_RANGES.land),
+    climb: clamp(climb, ...LIMIT_RANGES.climb),
+    gap: clamp(gap, ...LIMIT_RANGES.gap)
+  };
 }
 const pilotIn = (query: URLSearchParams): PilotId | null => PILOT_IDS.find(id => id === query.get('by')) ?? null;
 

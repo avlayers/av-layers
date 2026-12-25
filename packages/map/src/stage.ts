@@ -1,8 +1,9 @@
 /**
- * The map on the screen: a ground, transparent sheets over it, one camera and the fingers that move it. It draws at most once per frame and
- * only when something changed. What lies on the sheets is the host's business.
+ * The map on the screen: land, transparent canvases over it, a camera, and touch and mouse input. It draws at most once per frame, and only
+ * after a change. The host draws on the canvases.
  */
 import type { Pos } from '@av/pilot';
+import type { LandName } from '@av/tokens';
 import {
   clampView,
   edges,
@@ -18,75 +19,74 @@ import {
 import { Fingers, type Drag, type Spot } from './fingers.ts';
 import type { Name } from './names.ts';
 
-export type GroundLook = 'stone' | 'chart' | 'classic' | 'slate' | 'sat';
 export interface Credit {
   readonly name: string;
   readonly url: string;
 }
-/** The land itself. MapLibre draws the real one, a plain canvas the sample. */
+/** The land. MapLibre draws the real one, a canvas the sample. */
 export interface Ground {
   readonly el: HTMLElement;
   readonly range: Range;
   readonly credits: readonly Credit[];
   resize(width: number, height: number, density: number): void;
-  /** Puts this view on the screen before it returns, so land and sheets never drift apart. */
+  /** Synchronous, so the land and the canvases move together. */
   draw(view: View, size: Size): void;
-  look(look: GroundLook): void;
-  /** A square of the land as a picture `size` pixels wide, for the view from the side. Without it that view paints the land by height. */
+  look(look: LandName): void;
+  /** A square of the land, `size` px wide, for the 3D view. Without it that view colours the land by height. */
   picture?(box: readonly [number, number, number, number], size: number): HTMLCanvasElement;
-  /** Towns and summits around the view. */
+  /** Towns and summits near the view. */
   names(): readonly Name[];
-  /** Land that comes in pieces tells when there is more of it. */
+  /** Calls back when tiles arrive. */
   onChange?(listener: () => void): void;
   destroy(): void;
 }
 
-/** Sheets from the ground up. Names and numbers lie above the moving wind, so nothing strikes through them. */
+/** Canvases from the bottom up. Names and numbers are above the wind trails. */
 const SHEETS = ['colours', 'lines', 'flow', 'top'] as const;
 type Sheet = (typeof SHEETS)[number];
-/** Something of the map that a finger takes along. */
+/** Something on the map that can be dragged. */
 export type MapDrag = Drag<Pos>;
 interface MapHands {
-  /** A tap on bare ground. */
+  /** A tap on the map. */
   tap(at: Pos): void;
   /** A tap on a mark, or Enter. */
   press(mark: HTMLElement): void;
-  /** A finger that waits on bare ground. */
+  /** A long press on the map. */
   hold(at: Pos): void;
-  /** Something a finger can take along; null lets the map move. */
+  /** What a drag from here moves; null moves the map. */
   take?(mark: HTMLElement | null, at: Pos): MapDrag | null;
-  /** A finger or the wheel took the map: nobody else steers it now. */
+  /** Touch or mouse has taken over the map. */
   moved?(): void;
-  /** The map came to rest. */
+  /** The map is at rest. */
   settled?(): void;
 }
 
 /** The map is at rest after this long without a movement, ms. */
 const REST_MS = 90;
-/** A thrown map slows down over this time, ms, from at least this speed to that one, pixels a millisecond. */
+/** A thrown map slows down over this time, ms. The least speed of a throw, and the speed at which it stops, px/ms. */
 const GLIDE_MS = 240;
 const THROWN = 0.25;
 const STOPPED = 0.02;
-/** Longest frame of a glide, ms: after a pause it goes on where it was. */
+/** Longest frame of a glide, ms, so it continues where it was after a pause. */
 const FRAME_MS = 40;
-/** Growth for two taps. */
+/** Zoom factor of a double tap. */
 const TWICE = 1.9;
-/** One picture melts into the next in this time, ms. */
+/** Duration of a cross-fade, ms. */
 const MELT_MS = 300;
-/** Pixels on the screen for one on a sheet, at most. Names need to be the sharpest. */
+/** Device pixels per CSS pixel, at most. Names need the most. */
 const SHARP = { top: 3, others: 2 };
 const calm = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Stage {
   readonly el: HTMLElement;
-  /** Marks live here as real buttons. */
+  /** Marks are buttons in here. */
   readonly marks: HTMLElement;
   readonly view: View;
   size: Size = { w: 0, h: 0, below: 0 };
-  /** Set while a finger moves the map; marks then only follow. */
+  /** True while touch or mouse moves the map. */
   busy = false;
   private readonly sheets = {} as Record<Sheet, CanvasRenderingContext2D>;
-  /** Pixels of the phone for one of the page: on the whole, and on each sheet. */
+  /** Device pixels per CSS pixel: of the screen, and of each canvas. */
   private density = 0;
   private readonly densities = {} as Record<Sheet, number>;
   private ground: Ground | null = null;
@@ -138,7 +138,7 @@ export class Stage {
       },
       { marks: '[data-mark]' }
     );
-    /* the page around it decides how large the map is; a new size is drawn before anybody sees the old one stretched */
+    /* draw a new size before the browser shows the old one stretched */
     new ResizeObserver(() => {
       this.measure();
       this.draw();
@@ -156,7 +156,7 @@ export class Stage {
   get land(): Ground | null {
     return this.ground;
   }
-  /** Marks do not wait for the land: until it is here, or where it cannot be drawn, they stand on plain paper. */
+  /** Without land, or before it has loaded, the marks are on a plain background. */
   get range(): Range {
     return this.ground?.range ?? WHOLE_WORLD;
   }
@@ -173,7 +173,7 @@ export class Stage {
   show(name: Sheet, on: boolean): void {
     this.sheets[name].canvas.hidden = !on;
   }
-  /** Drawing in world units on a sheet; lines get their width divided by the zoom. */
+  /** Draws in world units. `k` is px per unit, for line widths. */
   world(name: Sheet, draw: (c: CanvasRenderingContext2D, k: number) => void): void {
     const c = this.sheets[name];
     const d = this.densities[name]!;
@@ -195,7 +195,7 @@ export class Stage {
     return viewBounds(this.view, this.size, margin);
   }
 
-  /** Takes the size of the page. */
+  /** Takes the size of the element. */
   measure(): void {
     const w = this.el.clientWidth;
     const h = this.el.clientHeight;
@@ -235,7 +235,7 @@ export class Stage {
     this.ground?.draw(this.view, this.size);
     this.paint(this);
   }
-  /** Lets a sheet melt from what it shows now into what it shows next. */
+  /** Cross-fades a canvas from what it shows now to what it shows next. */
   melt(name: Sheet): void {
     if (calm() || !this.size.w) return;
     const { canvas } = this.sheets[name];
@@ -267,7 +267,7 @@ export class Stage {
     this.view.y -= dy / this.view.k;
     this.redraw();
   }
-  /** Fingers have the map now. */
+  /** Stops all animations of the camera. */
   private steer(): void {
     if (this.busy) return;
     this.busy = true;
@@ -277,7 +277,7 @@ export class Stage {
     if (Math.hypot(vx, vy) > THROWN && !calm()) this.glideOn(vx, vy, performance.now());
     else this.rest();
   }
-  /** A thrown map runs on and slows down. */
+  /** A thrown map slows down. */
   private glideOn(vx: number, vy: number, before: number): void {
     this.glide = requestAnimationFrame(now => {
       const ms = Math.min(FRAME_MS, now - before);
@@ -291,7 +291,7 @@ export class Stage {
       this.rest();
     });
   }
-  /** Returns whether the map was still moving. */
+  /** Returns whether the map was moving. */
   private stop(): boolean {
     const wasGliding = this.glide !== 0;
     cancelAnimationFrame(this.glide);

@@ -1,4 +1,4 @@
-/** Airspace, one zone at a time: cut open and seen from the side, with the ground and the lift of the hour under it. */
+/** The airspace page: one zone from the side, with the ground and the lift of the hour. */
 import type { Airspace } from '@av/feed';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
@@ -16,7 +16,7 @@ import { cutPicture } from './picture.ts';
 /** Height of the picture, px. */
 const HIGH = 214;
 const WIDE_HIGH = 320;
-/** Its class, and when it is active. */
+/** Class and active hours. */
 function Facts({ zone: { cls, hours } }: { readonly zone: Airspace }) {
   const active = hours.state === 'ready' ? hours.value : null;
   return (
@@ -26,17 +26,17 @@ function Facts({ zone: { cls, hours } }: { readonly zone: Airspace }) {
           {cls}
         </b>
       )}
-      <span class="zone-hours" data-hold={active ? `Active ${active}` : 'When it is active is not known here'}>
-        <Icon id="clock" size={18} weight={2.4} />
-        {active ?? <Icon id="off" size={16} weight={2.4} />}
+      <span class="zone-hours" data-hold={active ? `Active ${active}` : 'Active hours not known'}>
+        <Icon id="clock" size="sm" />
+        {active ?? <Icon id="off" size="sm" />}
       </span>
     </>
   );
 }
 const Others = () => (
   <>
-    <IconButton act="zone-next:-1" icon="prev" label="Previous zone" weight={2.6} />
-    <IconButton act="zone-next:1" icon="next" label="Next zone" weight={2.6} />
+    <IconButton act="zone-next:-1" icon="prev" label="Previous zone" bold />
+    <IconButton act="zone-next:1" icon="next" label="Next zone" bold />
   </>
 );
 function Zone({ w }: { readonly w: number }) {
@@ -73,4 +73,4 @@ const Top = () => (
     </div>
   </>
 );
-export const zonePane: PaneView = { Body: Zone, Top, Low: () => null, tool: true };
+export const zonePane: PaneView = { Body: Zone, Top, Low: () => null, hidesLegend: true, weekRows: true };

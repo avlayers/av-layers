@@ -1,4 +1,4 @@
-/** Triangles of flat colour: bands, arrows, walls. Each corner is east, up, south, red, green, blue, opacity. */
+/** Triangles in one colour: bands, arrows, walls. A vertex is east, up, south, red, green, blue, opacity. */
 import type { Vec3 } from './gl.ts';
 
 export type Corners = number[];
@@ -7,7 +7,7 @@ export const WHITE: Color = [1, 1, 1];
 export function quad(out: Corners, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Color, alpha: number): void {
   for (const [x, y, z] of [a, b, c, c, b, d]) out.push(x, y, z, color[0], color[1], color[2], alpha);
 }
-/** A band that always shows its face to the camera; `back` is the camera's axis towards the eye. */
+/** A band that faces the camera. `back` is the axis from the subject to the camera. */
 export function band(
   out: Corners,
   a: Vec3,
@@ -24,7 +24,7 @@ export function band(
   const off = (p: Vec3, by: number): Vec3 => [p[0] + (n[0] / l) * by, p[1] + (n[1] / l) * by, p[2] + (n[2] / l) * by];
   quad(out, off(a, -wide), off(a, wide), off(b, -end), off(b, end), color, alpha);
 }
-/** An arrow lying in the wind (east, north) at one height. */
+/** A horizontal arrow with the wind (east, north). */
 export function arrow(
   out: Corners,
   from: Vec3,

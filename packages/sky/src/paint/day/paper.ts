@@ -1,10 +1,10 @@
-/** The paper one day is painted on. The host owns the frame: where an hour and a height are. Every layer of the picture measures on it here. */
+/** The paper of one day. The host sets the frame: where an hour and a height are. */
 import type { Day, Kind, Thing } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
 import type { Pt } from '../../shapes/index.ts';
-import type { Limits } from '../../strain.ts';
+import type { Strain } from '../../strain.ts';
 
 export interface Frame {
   readonly id: string;
@@ -16,17 +16,16 @@ export interface Frame {
   readonly lo: number;
   readonly hi: number;
   readonly floor: number;
-  /** 0 a week column, 1 a small card, 2 the full picture. */
-  readonly detail: 0 | 1 | 2;
-  readonly limits: Limits;
-  /** Wind on the landing field for each hour of the day, m/s: valleys have a wind of their own. */
+  readonly detail: 'week' | 'card' | 'full';
+  readonly strain: Strain;
+  /** Wind on the landing field for each hour of the day, m/s. */
   readonly valley?: readonly (number | null)[];
 }
 export interface Paper extends Frame {
   readonly airs: readonly Air[];
   readonly things: readonly Thing[];
   readonly place: Place;
-  /** A week column, and the full picture. */
+  /** `detail` is `week`, or `full`. */
   readonly small: boolean;
   readonly big: boolean;
   readonly left: number;
@@ -35,7 +34,7 @@ export interface Paper extends Frame {
   /** Paper for one hour, and hours between two forecasts. */
   readonly hourWide: number;
   readonly step: number;
-  /** The middle of an hour, kept on the paper. */
+  /** The middle of an hour, inside the edges of the paper. */
   at(hour: number): number;
   /** Edges of a thing: half a step before its first hour and after its last. */
   start(thing: Thing): number;
@@ -66,8 +65,8 @@ export function paperOf({ airs, things }: Day, place: Place, frame: Frame): Pape
     airs,
     things,
     place,
-    small: detail === 0,
-    big: detail === 2,
+    small: detail === 'week',
+    big: detail === 'full',
     left,
     right,
     top: -4,
@@ -84,7 +83,7 @@ export function paperOf({ airs, things }: Day, place: Place, frame: Frame): Pape
     }
   };
 }
-/** A value between two of a list that stands at rising positions. */
+/** A value of a list at ascending positions, interpolated. */
 export function between(positions: readonly number[], values: readonly number[], at: number): number {
   let i = 0;
   while (i < positions.length - 1 && positions[i + 1] < at) i++;

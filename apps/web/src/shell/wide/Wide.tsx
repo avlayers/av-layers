@@ -1,4 +1,4 @@
-/** Big screen: the same parts side by side. Left: every launch by day. Middle: the map. Right: what is open. Below: seven days in one line. */
+/** The wide layout: launches on the left, the map in the middle, the open launch or tool on the right, seven days below. */
 import { Fab } from '@av/ui';
 import { define } from '../../core/run.ts';
 import { BIG } from '../../core/size.ts';
@@ -13,12 +13,12 @@ import { WeekLine } from '../../timebar/WeekLine.tsx';
 import { Credit } from '../Credit.tsx';
 import { Signal } from '../Signal.tsx';
 import { Launches } from './Launches.tsx';
-import { openTool, Side } from './Side.tsx';
+import { Side, sidePane } from './Side.tsx';
 
 const Tools = () => (
   <div class="wide-tools">
-    <Fab act="near" icon="near" label="Where I am" on={isHere()} />
-    <Fab act="glide" icon="slope" label="Glide: how far from here" />
+    <Fab act="near" icon="near" label="My position" on={isHere()} />
+    <Fab act="glide" icon="slope" label="Glide range from here" />
     <Fab act="route" icon="route" label="Draw a route" />
     <ReliefButton />
     <ReliefTools />
@@ -26,10 +26,10 @@ const Tools = () => (
   </div>
 );
 export function Wide() {
-  const { Top = Tools } = openTool() ?? {};
-  const isGrown = S.big && !openTool() && S.site !== null;
+  const { Top = Tools } = sidePane() ?? {};
+  const isLarge = S.big && !sidePane() && S.site !== null;
   return (
-    <div class="wide" data-big={isGrown ? '' : undefined}>
+    <div class="wide" data-big={isLarge ? '' : undefined}>
       <aside class="wide-list">
         <Safe>
           <Launches />

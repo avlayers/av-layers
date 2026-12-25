@@ -1,7 +1,7 @@
 /** Fog, where it freezes, and what falls. */
 import { liquidRh, pressureAt, wetBulb } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
-import { RULES as R } from '../rules.ts';
+import { isWet, RULES as R } from '../rules.ts';
 import { damp } from './column.ts';
 import type { Band, Deck, Heap, Wet } from './model.ts';
 
@@ -108,7 +108,7 @@ export function wetOf(
   { decks, heap, nose }: { readonly decks: readonly Deck[]; readonly heap: Heap | null; readonly nose: Band | null }
 ): Wet | null {
   const { rain, ground, lift } = hour;
-  if (rain === null || rain < R.rainMin) return null;
+  if (!isWet(rain)) return null;
   const kind = kindOf(hour, nose);
   const layer = decks.find(({ cover, level }) => cover > RAINS.cover && level !== 'high');
   const from = Math.min(heap?.lo ?? Infinity, layer?.lo ?? Infinity, lift.base ?? Infinity);

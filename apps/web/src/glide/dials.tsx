@@ -1,5 +1,5 @@
-/** Numbers of a glide as dials: drag one sideways or tap its ends. And the start, pulled up and down on the picture. */
-import { kmh } from '@av/pilot';
+/** The settings of a glide as dials, dragged sideways or tapped at the ends, and the height at the start, dragged on the picture. */
+import { GLIDE_RANGES, WING_RANGES } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
@@ -9,7 +9,7 @@ import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { U } from '../core/world.ts';
 
-const DIAL_IDS = ['ratio', 'speed', 'sink', 'extra', 'spare'] as const;
+const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 type DialId = (typeof DIAL_IDS)[number];
 interface Dial {
   readonly icon: IconName;
@@ -22,9 +22,7 @@ const plain = (metres: number): string => U().up(metres).replace(',', '');
 const refit = (change: Partial<typeof S.wing>): void => {
   S.wing = { ...S.wing, ...change };
 };
-/** Heights to start from, above the ground, m. */
-const HIGHEST = 3000;
-/** Small steps near the ground, larger ones higher up, m. */
+/** Steps of the height at the start, m: larger ones higher up. */
 const smallStep = (): number => U().turns.height / 5;
 function stepAt(metres: number): number {
   const { height } = U().turns;
@@ -32,50 +30,50 @@ function stepAt(metres: number): number {
   return metres < 500 ? height : 2 * height;
 }
 const startAt = (metres: number): void => {
-  S.glide.extra = clamp(stepped(metres, smallStep(), 0), 0, HIGHEST);
+  S.glide.startHeight = clamp(stepped(metres, smallStep(), 0), ...GLIDE_RANGES.start);
 };
 function climbSteps(steps: number): void {
-  let metres = S.glide.extra;
+  let metres = S.glide.startHeight;
   for (let i = 0; i < Math.abs(steps); i++) metres += steps > 0 ? stepAt(metres) : -stepAt(metres - 1);
   startAt(metres);
 }
 const DIALS: Readonly<Record<DialId, Dial>> = {
   ratio: {
     icon: 'ang',
-    name: 'Glide of the wing in still air',
+    name: 'Glide ratio in still air',
     value: () => S.wing.ratio,
-    turn: steps => refit({ ratio: clamp(S.wing.ratio + steps * 0.5, 4, 16) }),
+    turn: steps => refit({ ratio: clamp(S.wing.ratio + steps * 0.5, ...WING_RANGES.ratio) }),
     say: () => [`${S.wing.ratio}:1`, '']
   },
   speed: {
     icon: 'gauge',
     name: 'Airspeed',
     value: () => S.wing.speed,
-    turn: steps => refit({ speed: clamp(stepped(S.wing.speed, U().turns.wind, steps), kmh(20), kmh(60)) }),
+    turn: steps => refit({ speed: clamp(stepped(S.wing.speed, U().turns.wind, steps), ...WING_RANGES.speed) }),
     say: () => [U().wind(S.wing.speed), U().units.wind]
   },
   sink: {
     icon: 'sink',
-    name: 'Extra sink on the way',
+    name: 'Extra sink',
     value: () => S.wing.sink,
-    turn: steps => refit({ sink: clamp(stepped(S.wing.sink, U().turns.climb, steps), 0, 1.5) }),
+    turn: steps => refit({ sink: clamp(stepped(S.wing.sink, U().turns.climb, steps), ...WING_RANGES.sink) }),
     say: () => [S.wing.sink ? `+${U().climb(S.wing.sink)}` : '0', U().units.climb]
   },
-  extra: {
+  startHeight: {
     icon: 'top',
-    name: 'Start this high above the ground',
-    value: () => S.glide.extra,
+    name: 'Height above the ground at the start',
+    value: () => S.glide.startHeight,
     turn: climbSteps,
-    say: () => [`+${plain(S.glide.extra)}`, U().units.height]
+    say: () => [`+${plain(S.glide.startHeight)}`, U().units.height]
   },
-  spare: {
+  goalHeight: {
     icon: 'flag',
-    name: 'Arrive at least this high',
-    value: () => S.glide.spare,
+    name: 'Least height at the goal',
+    value: () => S.glide.goalHeight,
     turn(steps) {
-      S.glide.spare = clamp(stepped(S.glide.spare, U().turns.height, steps), 0, 750);
+      S.glide.goalHeight = clamp(stepped(S.glide.goalHeight, U().turns.height, steps), ...GLIDE_RANGES.goal);
     },
-    say: () => [`+${plain(S.glide.spare)}`, U().units.height]
+    say: () => [`+${plain(S.glide.goalHeight)}`, U().units.height]
   }
 };
 
@@ -88,12 +86,12 @@ export const Face = ({ icon, value, unit }: FaceProps) => (
   <span>
     <b>{value}</b>
     <i>
-      <Icon id={icon} size={16} weight={2.4} />
+      <Icon id={icon} size="sm" />
       {unit && <small>{unit}</small>}
     </i>
   </span>
 );
-/** Letters of a unit between the ends of a dial. A longer one is read aloud, and stands on the button of the wind. */
+/** A longer unit does not fit between the ends of a dial. It is on the wind button, and read aloud. */
 const SHORT = 2;
 function DialView({ id }: { readonly id: DialId }) {
   const { icon, name, value, say } = DIALS[id];
@@ -109,11 +107,11 @@ function DialView({ id }: { readonly id: DialId }) {
       aria-valuetext={`${words} ${unit}`}
     >
       <button data-act={`dial:${id},-1`} aria-label={`${name}: less`} tabIndex={-1}>
-        <Icon id="prev" size={15} weight={2.8} />
+        <Icon id="prev" size="xs" />
       </button>
       <Face icon={icon} value={words} unit={unit.length > SHORT ? '' : unit} />
       <button data-act={`dial:${id},1`} aria-label={`${name}: more`} tabIndex={-1}>
-        <Icon id="next" size={15} weight={2.8} />
+        <Icon id="next" size="xs" />
       </button>
     </div>
   );
@@ -126,9 +124,9 @@ export const Dials = () => (
   </>
 );
 
-/** A finger turns a dial by one step for each of these, px. */
+/** Distance of a drag for one step, px. */
 const STEP_PX = 10;
-/** Steps turned since the finger came down. */
+/** Steps since the start of the drag. */
 let turned = 0;
 slider('dial', {
   sideways: true,
@@ -145,14 +143,14 @@ slider('dial', {
     render();
   }
 });
-/** The way of the finger is the way of the height, a little faster. */
+/** The height moves faster than the finger by this factor. */
 const PULL = 1.5;
-/** Height the start had when the finger came down, m, and the metres in one pixel of the picture then. */
+/** At the start of the drag: the height, m, and the scale of the picture, m per px. */
 let from = 0;
 let scale = 1;
 slider('glide-start', {
   start({ el }) {
-    from = S.glide.extra;
+    from = S.glide.startHeight;
     scale = Number(el.dataset['drop']) / (el.getBoundingClientRect().height || 1);
   },
   move({ dy }) {

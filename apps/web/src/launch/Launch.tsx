@@ -1,6 +1,6 @@
 /**
- * One place, told in three depths. Low: this hour as a picture. Middle: one page of the day. Full screen: every page in one long scroll, with
- * the page names as places to jump to. The pane decides how deep (parts/pane), this file says what is on it.
+ * The pane of a launch. Low: a picture of the hour. Half: one page of the day. Full screen: all pages in one scroll, with tabs to jump to them.
+ * The height is controlled by parts/pane.
  */
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
@@ -19,12 +19,11 @@ import { Page, pagesOf, type PageView } from './pages.tsx';
 import { Reading } from './reading.tsx';
 import { Wanted } from './Wanted.tsx';
 
-/** Up a step, or back down from the full screen. */
 function StepButton() {
-  const higher = S.page ? 'Everything, on the full screen' : 'The day, by height';
-  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={S.tall ? 'Lower' : higher} weight={2.6} />;
+  const higher = S.page ? 'All pages' : 'Whole day';
+  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={S.tall ? 'Smaller' : higher} bold />;
 }
-/** On a narrower phone the name needs the room of the last button, px. */
+/** Least width of the pane for the last button, px. */
 const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot} act={S.page ? 'page:' : 'page:sky'}>
@@ -34,17 +33,17 @@ const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>
 );
-interface StoryProps {
+interface PagesProps {
   readonly spot: Spot;
   readonly w: number;
   readonly pages: readonly PageView[];
   readonly open: PageView;
 }
 /**
- * At the middle stop the open page lies over the day. On the full screen all pages follow each other and the view starts at the open one;
- * the pages below it are added one per frame, so the pane keeps up with the finger.
+ * At half height the open page covers the day. On the full screen the view starts at the open page, and the pages below it are added one per
+ * frame to keep the pane responsive.
  */
-function Story({ spot, w, pages, open }: StoryProps) {
+function Pages({ spot, w, pages, open }: PagesProps) {
   const [sky, ...others] = pages;
   const deep = isDeep();
   const [added, setAdded] = useState(0);
@@ -82,15 +81,15 @@ function Launch({ w }: { readonly w: number }) {
   return (
     <>
       <PhoneHead spot={spot} />
-      {/* folded away until a page is open */}
+      {/* hidden until a page is open */}
       <div class="page-names" role="tablist" inert={!S.page}>
-        {pages.map(({ id, name, say }) => (
-          <button key={id} role="tab" aria-selected={id === open.id} aria-label={say} data-act={`page:${id}`}>
+        {pages.map(({ id, name, label }) => (
+          <button key={id} role="tab" aria-selected={id === open.id} aria-label={label} data-act={`page:${id}`}>
             {name}
           </button>
         ))}
       </div>
-      <Story spot={spot} w={w} pages={pages} open={open} />
+      <Pages spot={spot} w={w} pages={pages} open={open} />
       <Reading />
     </>
   );
@@ -117,7 +116,7 @@ const Low = () => (
 );
 
 define({
-  /** Opens a page of the launch; without a name goes back to the picture of the hour. The open page, tapped again, shows all of them. */
+  /** Opens a page of the launch, or without a name the current hour. The tab of the open page opens all pages. */
   page(name) {
     const page = name ? named(LAUNCH_PAGES, name) : null;
     if (page && isWide() && S.big) {
@@ -135,4 +134,4 @@ define({
     else if (isOpen && S.tall) scrollTo(page);
   }
 });
-export const launchPane: PaneView = { Body: Launch, Low };
+export const launchPane: PaneView = { Body: Launch, Low, scrolls: true };

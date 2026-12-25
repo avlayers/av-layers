@@ -4,129 +4,130 @@
     padding: 10px 8px 8px;
     container-type: inline-size;
   }
-  .scenes {
+  .layer-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 6px;
   }
-  .scenes button {
+  .layer-grid button {
     display: grid;
     gap: 2px;
     min-width: 0;
     font-size: var(--wm-text-sm);
-    font-weight: 660;
-    letter-spacing: -0.015em;
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking);
   }
-  .scenes i {
+  .layer-grid i {
     position: relative;
     display: block;
     width: 100%;
     aspect-ratio: 3 / 2;
     overflow: hidden;
-    border-radius: 9px;
+    border-radius: var(--wm-radius-md);
   }
-  .scenes [aria-pressed='true'] {
-    font-weight: 800;
+  .layer-grid [aria-pressed='true'] {
+    font-weight: var(--wm-weight-heavy);
   }
-  .scenes [aria-pressed='true'] > i {
+  .layer-grid [aria-pressed='true'] > i {
     outline: 4px solid var(--wm-ink);
     outline-offset: -2px;
   }
-  .scenes [data-blank] > i > svg:first-child {
+  .layer-thumb {
+    width: 100%;
+    height: 100%;
+  }
+  .layer-grid [data-blank] > i > .layer-thumb {
     opacity: 0.3;
   }
-  .scenes [data-blank] > i > svg + svg {
+  .layer-grid [data-blank] > i > .icon {
     position: absolute;
     top: 50%;
     left: 50%;
     margin: -11px 0 0 -11px;
   }
-  .and {
+  .overlay-head {
     display: grid;
     grid-template-columns: 24px 1fr;
     align-items: center;
     gap: 8px;
     height: 32px;
   }
-  .and > b {
-    font-size: var(--wm-text-xl);
-    font-weight: 700;
+  .overlay-head > b {
+    font-size: var(--wm-text-2xl);
+    font-weight: var(--wm-weight-strong);
     text-align: center;
   }
-  .fade {
+  .opacity {
     position: relative;
     height: 32px;
     cursor: ew-resize;
     touch-action: none;
   }
-  .fade::before,
-  .fade > i {
+  .opacity::before,
+  .opacity > i {
     position: absolute;
     top: 14px;
     left: 0;
     height: 4px;
-    border-radius: 2px;
+    border-radius: var(--wm-radius-xs);
     content: '';
   }
-  .fade::before {
+  .opacity::before {
     right: 0;
     background: var(--wm-line);
   }
-  .fade > i {
+  .opacity > i {
     width: var(--share);
     background: var(--wm-ink);
   }
-  .fade > b {
+  .opacity > b {
     position: absolute;
     top: 5px;
     left: var(--share);
     width: 22px;
     height: 22px;
     margin-left: -22px;
-    border-radius: 50%;
+    border-radius: var(--wm-radius-round);
     background: var(--wm-paper);
     box-shadow: 0 0 0 2px var(--wm-ink);
   }
-  .stickers {
+  .overlay-row {
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
     gap: 2px;
   }
-  .stickers button {
+  .overlay-row button {
     display: grid;
     justify-items: center;
     gap: 3px;
     min-width: 0;
     color: var(--wm-ink-soft);
-    font-size: 0.656rem;
-    font-weight: 660;
-    letter-spacing: -0.035em;
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking-tight);
     white-space: nowrap;
   }
-  .stickers i {
+  .overlay-row i {
     position: relative;
     width: 40px;
     height: 40px;
   }
-  .stickers svg {
-    border-radius: 50%;
-  }
-  .stickers i > svg {
+  .overlay-row .layer-thumb {
+    border-radius: var(--wm-radius-round);
     opacity: 0.62;
   }
-  .stickers [aria-checked='true'] {
+  .overlay-row [aria-checked='true'] {
     color: var(--wm-ink);
-    font-weight: 780;
+    font-weight: var(--wm-weight-heavy);
   }
-  .stickers [aria-checked='true'] i > svg {
+  .overlay-row [aria-checked='true'] .layer-thumb {
     opacity: 1;
-    border-radius: 50%;
     box-shadow:
       0 0 0 2px var(--wm-paper),
       0 0 0 4.5px var(--wm-ink);
   }
-  .stickers em {
+  .overlay-row em {
     position: absolute;
     right: -4px;
     bottom: -3px;
@@ -134,66 +135,66 @@
     place-items: center;
     width: 18px;
     height: 18px;
-    border-radius: 50%;
+    border-radius: var(--wm-radius-round);
     background: var(--wm-ink);
     color: var(--wm-paper);
     box-shadow: 0 0 0 1.5px var(--wm-paper);
   }
-  .stickers [data-blank] em {
+  .overlay-row [data-blank] em {
     background: var(--wm-tile);
     color: var(--wm-ink-soft);
   }
-  .drawn {
+  .wind-styles {
     display: flex;
     align-items: center;
     gap: 6px;
     height: 46px;
     margin-top: 4px;
   }
-  .drawn button {
+  .wind-styles button {
     display: flex;
     align-items: center;
     gap: 5px;
     height: 36px;
     padding: 0 9px;
-    border-radius: 10px;
+    border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
     font-size: var(--wm-text-sm);
-    font-weight: 700;
+    font-weight: var(--wm-weight-strong);
   }
-  .drawn [aria-checked='true'] {
+  .wind-styles [aria-checked='true'] {
     background: var(--wm-ink);
     color: var(--wm-paper);
   }
-  .drawn > span {
+  .wind-styles > span {
     flex: 1;
   }
-  .looks {
+  .map-styles {
     display: flex;
     align-items: center;
     gap: 4px;
     height: 48px;
     margin-top: 4px;
   }
-  .looks > button:not(.chip) {
+  .map-styles > button:not(.chip) {
     display: grid;
     place-items: center;
     width: 32px;
     height: 44px;
   }
-  .looks i {
+  .map-styles i {
     width: 24px;
     height: 24px;
-    border-radius: 50%;
+    border-radius: var(--wm-radius-round);
     background: var(--c);
     box-shadow: inset 0 0 0 1px var(--wm-veil);
   }
-  .looks [aria-pressed='true'] > i {
+  .map-styles [aria-pressed='true'] > i {
     box-shadow:
       0 0 0 2px var(--wm-paper),
       0 0 0 4.5px var(--wm-ink);
   }
-  .looks > span {
+  .map-styles > span {
     flex: 1;
   }
   .chip {
@@ -203,35 +204,35 @@
     min-width: 44px;
     height: 38px;
     padding: 0 10px;
-    border-radius: 10px;
+    border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
     font-size: var(--wm-text-md);
-    font-weight: 720;
+    font-weight: var(--wm-weight-strong);
     white-space: nowrap;
   }
   .chip[aria-pressed='true'] {
     background: var(--wm-ink);
     color: var(--wm-paper);
   }
-  /* small phones, and the panel on a big screen */
+  /* small phones, and the panel of the wide layout */
   @container (width < 364px) {
-    .stickers {
+    .overlay-row {
       grid-auto-flow: row;
       grid-template-columns: repeat(4, 1fr);
       row-gap: 8px;
     }
-    .looks {
+    .map-styles {
       flex-wrap: wrap;
       height: auto;
     }
-    .looks > button:not(.chip) {
+    .map-styles > button:not(.chip) {
       flex: 1;
     }
-    .looks > span {
+    .map-styles > span {
       flex-basis: 100%;
       height: 0;
     }
-    .looks > .chip {
+    .map-styles > .chip {
       flex: 1;
     }
   }

@@ -13,15 +13,13 @@ interface Cloud {
 interface CloudJudgement extends Judgement {
   readonly z: number | null;
 }
-/** Two eighths of the sky: from here on a layer is more than a few clouds. */
-const FEW = 0.25;
 /** A pilot this far under the base of a layer has it around the head, m. */
 const FRAYED = 25;
 
 /** Everything one could end up in. Cumulus have no top: they climb up the slope a launch stands on. */
 const cloudsIn = ({ layers, fog, cumulus }: Air): readonly Cloud[] => [
   ...(fog === null ? [] : [{ lo: -Infinity, hi: fog, cover: 1 }]),
-  ...layers.filter(({ cover }) => cover > FEW),
+  ...layers.filter(({ cover }) => cover > RULES.coverFew),
   ...(cumulus === null ? [] : [{ lo: cumulus, hi: Infinity, cover: 1 }])
 ];
 function judge({ lo, hi, cover }: Cloud, z: number, gap: number): CloudJudgement {
@@ -30,13 +28,10 @@ function judge({ lo, hi, cover }: Cloud, z: number, gap: number): CloudJudgement
   if (z > lo - FRAYED) return { ...(isBroken ? no('in-cloud') : care('in-cloud')), z: Number.isFinite(lo) ? lo : hi };
   return { ...(lo - z < gap ? care('cloud-close') : FINE), z: lo };
 }
-/** Whether the model covers the sky with cloud near this height, and nothing tells where it hangs. null without any cover. */
-function isOpen({ hour }: Air, clouds: readonly Cloud[], z: number, gap: number): boolean | null {
-  const { cover, bands } = hour;
-  const isLost = (share: number | null, from: number, to: number): boolean =>
-    share !== null && share > RULES.coverBroken && !clouds.some(({ lo, hi }) => lo < to && hi > from);
-  if (cover.low === null) return cover.all === null ? null : isLost(cover.all, -Infinity, Infinity);
-  return isLost(cover.low, -Infinity, bands.low) || (z + gap > bands.low && isLost(cover.mid, bands.low, bands.mid));
+/** Whether there is cloud near this height without a known base; null where the forecast has no cloud cover. */
+function isOpen({ hour: { cover, bands }, unplaced }: Air, z: number, gap: number): boolean | null {
+  if (cover.low === null && cover.all === null) return null;
+  return unplaced.some(band => band === 'low' || z + gap > bands.low);
 }
 
 /** Worst first; of two that weigh the same, the one a pilot is in, then the one overhead. */
@@ -50,7 +45,7 @@ export function cloudCheck(air: Air, z: number, gap: number): CloudJudgement {
   const clouds = cloudsIn(air);
   const [first] = clouds.map(cloud => judge(cloud, z, gap)).sort(by(weight, ({ z: height }) => height ?? Infinity));
   if (first && first.verdict !== 'ok') return first;
-  const open = isOpen(air, clouds, z, gap);
+  const open = isOpen(air, z, gap);
   if (open === null) return { ...unknown('missing'), z: null };
   return open || air.hour.risks?.lowCloud ? { ...care('low-cloud'), z: null } : (first ?? { ...FINE, z: null });
 }

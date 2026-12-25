@@ -1,32 +1,32 @@
-/** What a tap on a layer, an overlay or a map style does. */
+/** Commands for layers, overlays, the wind, map styles and models. */
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { openPane } from '../core/cover.ts';
 import { act, define, named } from '../core/run.ts';
-import { OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
+import { OPACITY, OVERLAYS, S, THEMES, type LayerId } from '../core/state.ts';
 import { feed, isNow, middle } from '../core/world.ts';
 import { MAIN, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
 
-/** The one `by` places on in a ring. */
+/** The item `by` places after `from`; after the last one comes the first. */
 const next = <T>(ring: readonly T[], from: T, by: number): T =>
   ring[(ring.indexOf(from) + by + ring.length) % ring.length]!;
 
-/** Colours never fade away entirely; they go in steps of a twentieth. */
+/** Sets the opacity of the colours, in steps of 0.05. */
 export const fadeTo = (share: number): void => {
-  S.map.fade = Math.round(clamp(share, 0.15) * 20) / 20;
+  S.map.fade = Math.round(clamp(share, ...OPACITY) * 20) / 20;
 };
-/** The colour before the map went plain, for one key that switches back and forth. */
+/** The last coloured layer, for the shortcut that toggles it. */
 let before: Colour = 'climb';
 function show(id: LayerId): void {
   const { map } = S;
   if (map.layer !== 'call') before = map.layer;
   map.layer = map.layer === id && !map.bare ? 'call' : id;
   map.bare = false;
-  /* wind speed reads best with the wind moving over it */
+  /* the speed layer shows with the moving lines */
   if (map.layer === 'speed' && !map.wind) Object.assign(map, { wind: true, flow: true });
 }
-/** Barbs or arrows; the kind that shows already goes away. */
+/** Selects barbs or arrows, or hides the ones that show. */
 function toggleMarks(mark: 'barb' | 'arrow'): void {
   const { map } = S;
   const isShown = map.marks && map.mark === mark;
@@ -43,7 +43,7 @@ define({
   layer: id => show(named(MAIN, id)),
   'next-layer'(by) {
     const colours = MAIN.filter(id => id !== 'call');
-    /* a plain map starts at an end of the row */
+    /* without a layer it starts at the first or the last one */
     const from = S.map.layer === 'call' ? colours.at(Number(by) > 0 ? -1 : 0)! : S.map.layer;
     show(next(colours, from, Number(by)));
   },
@@ -53,10 +53,10 @@ define({
     const key = named(OVERLAYS, id);
     map[key] = !map[key];
     if (key === 'airspace' && !map.airspace && S.pane === 'zone') act('close');
-    /* a measurement only exists for now */
+    /* measurements exist only for the present */
     if (key === 'live' && map.live && !isNow()) act('now');
   },
-  /** How it is drawn: lines that flow, marks, numbers, highest and lowest. */
+  /** Toggles moving lines, barbs, arrows, values, or the highest and lowest value. */
   drawn(id) {
     const { map } = S;
     if (id === 'barb' || id === 'arrow') toggleMarks(id);
@@ -81,12 +81,12 @@ define({
   model(id) {
     S.model = S.model === id ? null : id;
   },
-  /** Through the forecasts of the place, and back to the best one. */
+  /** Selects the next model of the place, and after the last one the best model. */
   'next-model'() {
     const runs = valueOf(feed().runs(middle())) ?? [];
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
   },
-  /** The week of the open launch is a page of it, that of another pane lies under it, and without one the list of launches has it. */
+  /** The week: a page of the open launch, rows below any other pane, or the list of launches. */
   week() {
     const { pane, page, week } = S;
     if (pane === 'launch') {

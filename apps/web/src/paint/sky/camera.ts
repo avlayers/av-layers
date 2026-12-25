@@ -1,10 +1,10 @@
-/** Where the days lie on the paper. The camera draws back from one hour that fills the screen, over one day, to the whole week. */
+/** Positions of the days while the view zooms out from one hour across the screen to one day and to the week. */
 import { mix } from '@av/sky/math';
 import { firstOnBar } from '../../core/clockwork.ts';
 import { DAYS, FIRST_HOUR, HOURS } from '../../core/time.ts';
-import { EDGE, GUTTER } from '../text.ts';
+import { EDGE, GUTTER } from '../sheet.ts';
 
-/** Where the camera comes to rest, px: how wide a day is, where the open day begins, and the night between two days. */
+/** A zoom level, px: width of a day, left edge of the open day, and the gap between two days. */
 interface Stop {
   readonly wide: number;
   readonly start: number;
@@ -12,31 +12,31 @@ interface Stop {
 }
 export interface Camera {
   readonly isWeek: boolean;
-  /** How far this half of the way is done: from the hour to the day, or from the day to the week, 0 to 1. */
+  /** Progress from the hour to the day, or from the day to the week, 0 to 1. */
   readonly way: number;
   readonly wide: number;
   readonly night: number;
-  /** Day at the left of the week. */
+  /** First day of the week. */
   readonly first: number;
-  /** Where an hour of a day is. */
+  /** Position of an hour of a day, px. */
   xOf(day: number): (hour: number) => number;
 }
 interface Shot {
-  /** 0 this hour, 1 the day, 2 the week, and everything between. */
+  /** 0 one hour, 1 the day, 2 the week. */
   readonly zoom: number;
   readonly w: number;
   readonly day: number;
   readonly hour: number;
-  /** Days the paper is pushed sideways while one slides in. */
+  /** Offset in days while another day slides in. */
   readonly pan: number;
 }
 const COUNT = HOURS.length;
-/** Middle of an hour in hours from the edge of the day. */
+/** Middle of an hour, in hours from the left edge of the day. */
 const inDay = (hour: number): number => hour - FIRST_HOUR + 0.5;
-/** An hour stands here across the picture: beside the launch. */
+/** Position of the hour in its picture, as a share of the width: beside the launch. */
 const HOUR_AT = 0.66;
 
-/** Width of the day while it fills the paper. */
+/** Width of a day that fills the screen. */
 export const dayWidth = (w: number): number => w - GUTTER - EDGE;
 export function cameraAt({ zoom, w, day, hour, pan }: Shot): Camera {
   const first = firstOnBar();
@@ -46,7 +46,7 @@ export function cameraAt({ zoom, w, day, hour, pan }: Shot): Camera {
   const [from, to]: readonly [Stop, Stop] = isWeek
     ? [aDay, { wide: slot - 5, start: 4 + (day - first) * slot + 2.5, night: 5 }]
     : [{ wide: COUNT * w, start: w * HOUR_AT - inDay(hour) * w, night: 26 }, aDay];
-  /* a camera that draws back evenly halves the width in equal steps */
+  /* an even zoom changes the width by equal factors */
   const wide = from.wide * (to.wide / from.wide) ** (isWeek ? zoom - 1 : zoom);
   const way = (from.wide - wide) / (from.wide - to.wide);
   const start = mix(from.start, to.start, way);

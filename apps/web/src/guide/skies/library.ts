@@ -1,4 +1,4 @@
-/** The example skies: twenty days the site was tested with, eight of them real, and a set of rare cases. They come with the first look at the guide. */
+/** The example skies: test days of v1, some of them recorded, and rare cases. They load with the first visit to the guide. */
 import { blank, LOADING, ready, type Reading } from '@av/feed';
 import { readDay, type Day, type Place } from '@av/sky';
 import { render } from '../../core/frames.ts';
@@ -19,7 +19,7 @@ async function load(): Promise<void> {
   }
   render();
 }
-/** The first look asks for them, and after a failure whoever asks again for what is missing. */
+/** Loads them on first use, and again after a failure and a retry. */
 export function skies(): Reading<readonly Sky[]> {
   if (!state) {
     state = LOADING;
@@ -42,17 +42,17 @@ export function dayOf(id: string): Day {
 }
 export const groundOf = (id: string): number => dayOf(id).airs[0]!.hour.ground;
 
-/** Launch over the landing, and the landing over the ground of the forecast, m. */
+/** Height of the launch above the landing, and of the landing above the ground of the forecast, m. */
 const LAUNCH = 700;
 const LANDING = 20;
-/** Points of the slope in front, and of the ridge behind; how far they reach, m. */
+/** Points and length of the slope in front of the launch and of the ridge behind it, m. */
 const FRONT = { points: 40, reach: 2600 };
 const BACK = { points: 20, reach: 1200, high: 160 };
-/** The valley floor takes this share of the front before the slope begins. */
+/** Share of the front that is flat valley. */
 const FLOOR = 0.24;
 const steps = (count: number): readonly number[] => Array.from({ length: count + 1 }, (_, i) => i / count);
 const places = new Map<string, Place>();
-/** A plain hill for all of them. */
+/** All examples have the same hill. */
 export function placeOf(id: string): Place {
   const held = places.get(id);
   if (held) return held;

@@ -1,8 +1,8 @@
-/** The air of the 3D view at one moment: sun, fog, cloud, storms, the lines on the slopes. It reads the same forecast as the flat map. */
+/** The weather of the 3D view at one moment, from the same forecast as the map. */
 import { valueOf, type Field, type FieldId } from '@av/feed';
 import { FINE, type Moment, type Puff, type World } from '@av/map/relief';
 import { latLon, type Pos } from '@av/pilot';
-import { isStormy, read, type Air, type Hour } from '@av/sky';
+import { read, type Air, type Hour } from '@av/sky';
 import { wholeHour } from '../../core/time.ts';
 import { chosen, feed, hourAt, msOf } from '../../core/world.ts';
 import { momentOf } from './moment.ts';
@@ -10,20 +10,20 @@ import { puffsOver, towersOver } from './puffs.ts';
 
 export interface Weather {
   readonly t: number;
-  /** null where nobody knows it. */
+  /** Null without a forecast. */
   readonly hour: Hour | null;
   readonly air: Air | null;
   readonly moment: Moment;
   readonly puffs: readonly Puff[];
-  /** The towers that get a bolt. */
+  /** Thunderclouds with a bolt. */
   readonly bolts: readonly Puff[];
 }
 const MOST_BOLTS = 9;
-/** A field of the map over the square, at a whole hour. */
+/** A field of the map over the area of the view, at a full hour. */
 export const fieldOver = (world: World, id: FieldId, t: number) =>
   valueOf(feed().field(id, msOf(wholeHour(t)), world.box(FINE), chosen()));
 
-/** What the weather of a moment is made from; null and undefined where nobody knows it, or not yet. */
+/** The data of a moment. Null is missing, undefined is loading. */
 interface Sources {
   readonly hour: Hour | null | undefined;
   readonly tops: Field | null;
@@ -37,12 +37,12 @@ export const sourcesAt = (world: World, t: number): Sources => ({
   storms: fieldOver(world, 'storm', t)
 });
 interface Shows {
-  /** The heights that matter are drawn on the slopes. */
+  /** Lines on the slopes for the top of the lift, cloud base and freezing level. */
   readonly hasLines: boolean;
-  /** Clouds and rain are. */
+  /** Clouds and rain. */
   readonly isShown: boolean;
 }
-/** Where the maps have no height for a place, the forecast for the middle counts. */
+/** Where the maps have no value for a place, the forecast at the centre counts. */
 export function weatherFrom(world: World, t: number, sources: Sources, { hasLines, isShown }: Shows): Weather {
   const { hour = null, tops, bases, storms } = sources;
   const air = hour && read(hour);
@@ -57,7 +57,7 @@ export function weatherFrom(world: World, t: number, sources: Sources, { hasLine
     stormAt: (at: Pos) => storms?.at(...at) ?? air?.storm ?? 0,
     baseAt: (at: Pos) => baseAt(at) ?? liftTop
   };
-  const towers = isStormy(air?.storm) ? towersOver(world, sky) : [];
+  const towers = towersOver(world, sky);
   return {
     t,
     hour,

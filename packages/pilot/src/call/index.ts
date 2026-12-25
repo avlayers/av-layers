@@ -1,7 +1,4 @@
-/**
- * The call: may this pilot launch here in this hour? One function answers for the map, the launch, the lists, the week and every share.
- * A failed check beats everything good, and something unknown never reads as fine.
- */
+/** The call: whether a pilot can launch at a place in an hour. Map, pages, lists and shared pictures all use it. */
 import type { AirZone } from '../airspace.ts';
 import type { Facts, Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
@@ -16,24 +13,22 @@ export { airCall, airOver } from './air.ts';
 export { isFlyable, RANK, settle, warns, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall } from './weather.ts';
-export { landingVerdict, MOST, windVerdict } from './wind.ts';
+export { landingVerdict, MOST, strainOver, windVerdict } from './wind.ts';
 
 export interface Around {
-  /** Wind on the landing field, m/s; undefined where no landing is known. */
+  /** Wind at the landing, m/s; undefined without a known landing. */
   readonly landing?: number | null;
-  /** Airspace that starts at the ground over a launch; undefined while nobody knows. */
+  /** Airspace that starts at the ground at the launch; undefined if it is not known. */
   readonly shut?: Pick<AirZone, 'kind'> | null;
 }
 
-/** Closed, open, or nobody says. */
 function siteCheck({ closed }: Spot): Judgement | null {
   if (closed === null) return unknown('unlisted');
   return closed ? no('closed') : null;
 }
 
-/** A judgement, or null where the check does not count at this place. */
+/** Null if the check does not apply at the place. */
 type Judge = (facts: Facts, spot: Spot, limits: Limits, around: Around) => Judgement | null;
-/** Every check at a launch. */
 const CHECKS = {
   site: (_, spot) => siteCheck(spot),
   light: ({ dark }) => (dark ? no('dark') : null),
@@ -53,7 +48,7 @@ export type CheckId = keyof typeof CHECKS;
 
 export interface Check extends Judgement {
   readonly id: CheckId;
-  /** Cloud: the height that decides, m above the sea. */
+  /** Of the cloud check: the height that decides, m above the sea. */
   readonly z?: number | null;
 }
 export interface Call extends Settled {
@@ -67,7 +62,14 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
   });
   return { ...settle(checks, facts.hour.rough), checks };
 }
-/** An hour without any forecast. */
+/** For several checks in one row: the worst one, and an open check before a passed one. */
+const WORST: readonly Verdict[] = ['no', 'care', 'unknown', 'ok'];
+export function checkOf({ checks }: Call, ids: readonly CheckId[]): Verdict | undefined {
+  const own = checks.filter(({ id }) => ids.includes(id));
+  return WORST.find(verdict => own.some(check => check.verdict === verdict));
+}
+
+/** Without a forecast, and while it is loading. */
 export const NO_CALL: Call = { verdict: 'unknown', soft: true, reason: 'missing', checks: [] };
 export const WAITING: Call = { verdict: 'unknown', soft: true, reason: null, checks: [], waiting: true };
 
@@ -77,15 +79,15 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
   no: 'No',
   unknown: 'Unknown'
 };
-/** "Care, Gusty": a verdict in words, for screen readers and pictures that leave the phone. */
+/** A verdict in words, for screen readers and shared pictures: `Care, Gusts over limit`. */
 export const inWords = (verdict: Verdict, why = ''): string => `${VERDICTS[verdict]}${why ? `, ${why}` : ''}`;
 export const sayCall = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>): string =>
   waiting ? 'Loading' : inWords(verdict, reason ? REASONS[reason].name : '');
 
-/** The line under a verdict: what stands in the way, or what nobody checked. */
+/** The reason of a verdict. */
 export const sayWhy = ({ reason }: Pick<Settled, 'reason'>): string => (reason ? REASONS[reason].name : 'No warnings');
 
-/** The longest run of hours with one verdict, first and last hour. The earlier of two equal ones. */
+/** The longest run of hours with one verdict; the earlier of two equal ones. */
 export function longest(
   hours: readonly (readonly [hour: number, call: Pick<Settled, 'verdict'>])[],
   verdict: Verdict

@@ -1,4 +1,4 @@
-/** Opening a cut, turning it, and going from zone to zone. */
+/** Commands of the airspace page. */
 import { valueOf } from '@av/feed';
 import { openPane } from '../core/cover.ts';
 import { render } from '../core/frames.ts';
@@ -11,7 +11,7 @@ const pick = (id: string): void => {
   if (S.zone) S.zone = { ...S.zone, id };
 };
 define({
-  /** The cut through a zone over the open place, from a chip in its picture. */
+  /** Opens the cut through a zone over the open place. */
   zone(id) {
     if (!S.site) return;
     S.zone = { at: S.site.at, azimuth: S.zone?.azimuth ?? 0, id };
@@ -28,7 +28,7 @@ define({
     pick(zones[(zones.indexOf(now) + Number(by) + zones.length) % zones.length]!.zone.id);
   }
 });
-/** The needle turns in steps, degrees. */
+/** The cut turns in steps of this angle, degrees. */
 const TURN = 15;
 const turnTo = (degrees: number): void => {
   if (S.zone) S.zone = { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 };

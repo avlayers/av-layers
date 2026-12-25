@@ -1,4 +1,4 @@
-/** What a bare point on the map is called: the summit it is on, else the nearest village, else where it lies. */
+/** Name of a place on the map: its summit, else the nearest village, else its coordinates. */
 import type { Name } from '@av/map';
 import { distance, latLon, type Pos } from '@av/pilot';
 import { leastBy } from '@av/sky/math';

@@ -1,29 +1,29 @@
-/** The drawing of a launch that unrolls: this hour, the day by height, the whole week. It follows the thumb on the pane, frame by frame. */
+/** The sky of a launch: an hour, the day by height, or the week. It zooms with the height of the pane. */
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { Svg } from '@av/ui';
-import { firstOnBar, holdDays, setDay, shownT, toward } from '../core/clockwork.ts';
+import { endScrub, holdDays, pickDay, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { beat, render } from '../core/frames.ts';
 import { animate, calm } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, heldToDay, hourOf, wholeHour } from '../core/time.ts';
+import { dayOf, hourOf, wholeHour } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { look } from '../core/world.ts';
 import { liveTag } from '../live/marks.ts';
-import { endScrub, hoursOn, startScrub, timeUnder, turnTo } from '../paint/chart.ts';
+import { hoursOn, hourUnder } from '../paint/chart.ts';
 import { picture } from '../paint/picture.ts';
+import { GUTTER } from '../paint/sheet.ts';
 import { heightAt, sky } from '../paint/sky/index.ts';
-import { GUTTER } from '../paint/text.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { pointAt } from './reading.tsx';
 
-/* ---- a day slides in from the side it lies on ---- */
+/* ---- a new day slides in ---- */
 const SLIDE_MS = 300;
 const PER_DAY_MS = 60;
-/** Days the paper still has to move. */
+/** Remaining offset of the drawing, in days. */
 let pan = 0;
 let lastDay: number | null = null;
 const isOnDay = (): boolean => S.pane === 'launch' && S.page !== null && !S.week && !S.play;
@@ -40,14 +40,15 @@ beforeDraw(() => {
   });
 });
 
-/* ---- on the day a finger picks the hour and reads the height ---- */
-/** A finger this far outside the drawing no longer reads it, px. */
+/* ---- a drag on the day picks the hour and shows the values at the height of the finger ---- */
+/** Farther outside of the drawing than this there are no values, px. */
 const OUTSIDE = { above: 30, below: 60 };
-/** The ring stays this far inside the drawing, px. */
+/** Least distance of the ring from the edges of the drawing, px. */
 const INSIDE = { top: 2, bottom: 9 };
-function read({ el, arg, y: down, clientX, clientY }: Touch, t: number): void {
+function read({ el, arg, y: down, clientX, clientY }: Touch): void {
   const spot = S.site;
   if (!spot) return;
+  const { t } = S;
   const w = Number(arg);
   const box = el.getBoundingClientRect();
   const scale = box.width / w;
@@ -67,9 +68,8 @@ function read({ el, arg, y: down, clientX, clientY }: Touch, t: number): void {
   });
 }
 function pick(touch: Touch): void {
-  const time = timeUnder(touch.x, Number(touch.arg));
-  turnTo(time);
-  read(touch, time.whole);
+  scrubTo(dayOf(S.t), hourUnder(touch.x, Number(touch.arg)));
+  read(touch);
   beat();
 }
 slider('sky', {
@@ -85,7 +85,7 @@ slider('sky', {
   }
 });
 
-/* ---- on the picture it turns the clock ---- */
+/* ---- a drag on the picture of the hour moves the time ---- */
 const PIXELS_PER_HOUR = 26;
 let from = 0;
 slider('turn', {
@@ -95,32 +95,18 @@ slider('turn', {
     startScrub();
     from = shownT();
   },
-  move({ dx }) {
-    const midnight = dayOf(from) * 24;
-    const between = midnight + heldToDay(from - midnight + dx / PIXELS_PER_HOUR);
-    toward(between);
-    const whole = Math.round(between);
-    if (whole === S.t) return;
-    S.t = whole;
-    render();
-  },
+  move: ({ dx }) => scrubTo(dayOf(from), hourOf(from) + dx / PIXELS_PER_HOUR),
   end: endScrub
 });
 
-/* ---- on the week it picks the day ---- */
-function pickDay({ x }: Touch): void {
-  const day = firstOnBar() + Math.floor(clamp(x, 0, 0.999) * DAYS);
-  if (day === dayOf(S.t)) return;
-  setDay(day);
-  render();
-}
+/* ---- a touch on the week picks a day ---- */
 slider('week', {
   sideways: true,
   start(touch) {
     holdDays(true);
-    pickDay(touch);
+    pickDay(touch.x);
   },
-  move: pickDay,
+  move: ({ x }) => pickDay(x),
   end() {
     holdDays(false);
     S.week = false;
@@ -128,13 +114,13 @@ slider('week', {
   }
 });
 
-/** What a finger does on the drawing, for what it shows. */
+/** The slider of the drawing at its current zoom. */
 function doesOf(isDay: boolean, w: number) {
   if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:sky', role: 'button', tabIndex: 0 } as const;
   if (S.week) return { 'data-slide': 'week', role: 'group' } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
 }
-/** Below this the pane rests on the picture of the hour. */
+/** Below this zoom only the picture of the hour is drawn. */
 const CLOSED = 0.004;
 export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   useBeat();

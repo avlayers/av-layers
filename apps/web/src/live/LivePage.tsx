@@ -1,6 +1,6 @@
 /**
- * The measured page of a launch: now, the day so far against the forecast, and who else is measuring. On a day gone by it is the debrief:
- * what was measured at the hour on the screen, and how the whole day ran.
+ * The page of measured wind of a launch: the nearest station now, its day compared with the forecast, and other stations. For a past day it
+ * shows the reading of the current hour.
  */
 import { signed, type Observation, type Spot } from '@av/pilot';
 import type { Fresh } from '@av/sky';
@@ -13,13 +13,13 @@ import { debriefChart, ranAt, seenOn, type Timed } from './debrief.ts';
 import { streamerSvg } from './marks.ts';
 import { ageText, freshOf, isOver, minutesOld, nearest, type Near } from './stations.ts';
 
-const Nobody = () => (
-  <div class="nobody" role="img" aria-label="No station measures wind within 15 km">
-    <Icon id="live" size={30} />
-    <Icon id="close" size={20} weight={2.6} />
+const NoStation = () => (
+  <div class="no-station" role="img" aria-label="No station measures wind within 15 km">
+    <Icon id="live" size="xl" />
+    <Icon id="close" bold />
   </div>
 );
-/** Mean and gust; a dash for a reading that is too old or not there. */
+/** Wind and gusts, or a dash without a recent reading. */
 function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly fresh: Fresh }) {
   const { wind } = U();
   if (!seen || seen.speed === null || fresh === 'stale')
@@ -35,47 +35,46 @@ function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly f
     </>
   );
 }
-/** Less than this is what was forecast, in the pilot's unit. */
-const AS_SAID = 2;
-/** How the day runs against the forecast. */
-function Ran({ off }: { readonly off: number }) {
+/** A smaller difference counts as accurate, in the unit of the pilot. */
+const ACCURATE = 2;
+/** The mean difference between the measured wind and the forecast of the day. */
+function Difference({ off }: { readonly off: number }) {
   const { units, wind } = U();
   const much = Math.round(Number(wind(Math.abs(off))));
-  if (much < AS_SAID)
+  if (much < ACCURATE)
     return (
-      <span class="ran" role="img" aria-label="Running as forecast">
-        <Icon id="check" size={20} weight={3} />
+      <span class="difference" role="img" aria-label="As forecast">
+        <Icon id="check" bold />
       </span>
     );
   const [icon, way] = off > 0 ? (['up', 'stronger'] as const) : (['down', 'weaker'] as const);
   return (
     <span
-      class="ran"
+      class="difference"
       role="img"
       aria-label={`${much} ${units.wind} ${way} than forecast`}
-      data-ran={off > 0 ? 'more' : 'less'}
+      data-more={off > 0 ? '' : undefined}
     >
-      <Icon id={icon} size={18} weight={3} />
+      <Icon id={icon} size="sm" bold />
       <b>{much}</b>
     </span>
   );
 }
 
-/** On a day gone by: what was measured within an hour of the one on the screen. */
+/** The reading of a past day within an hour of the current time. */
 function measuredThen(past: readonly Timed[]): Timed | null {
   const seen = leastBy(past, ({ t }) => Math.abs(t - S.t));
   return seen && Math.abs(seen.t - S.t) <= 1 ? seen : null;
 }
-/** A station at about the height of the launch does not say so, m. */
+/** A smaller difference in height from the launch is not shown, m. */
 const LEVEL = 40;
 const BIG = { w: 74, h: 52, size: 1.25, wind: 11, gust: 15 };
 interface BestProps {
   readonly near: Near;
-  /** The day's readings, when that day is over. */
+  /** The readings of a past day. */
   readonly past: readonly Timed[] | null;
   readonly off: number | null;
 }
-/** The station that speaks for the launch. */
 function Best({ near, past, off }: BestProps) {
   const { station, metres, up, now } = near;
   const { clock, distance, rise } = U();
@@ -87,14 +86,14 @@ function Best({ near, past, off }: BestProps) {
   return (
     <div class="live-now">
       <Svg of={streamerSvg(seen ?? now, seen ? fresh : 'stale', BIG)} />
-      <output data-over={isShown && isOver(seen) ? '' : undefined}>
+      <output data-verdict={isShown && isOver(seen) ? 'no' : undefined}>
         <Speeds seen={seen} fresh={fresh} />
       </output>
       <div>
         <b>{station.name}</b>
         <span>{`${when}  ${distance(metres)}${height}`}</span>
       </div>
-      {off !== null && <Ran off={off} />}
+      {off !== null && <Difference off={off} />}
     </div>
   );
 }
@@ -122,7 +121,7 @@ export function LivePage({ spot, w }: { readonly spot: Spot; readonly w: number 
     return <Blank icon="live" label="Measured wind" size="tile" act={canRetry ? 'retry' : undefined} />;
   }
   const [best, ...others] = stations.value;
-  if (!best) return <Nobody />;
+  if (!best) return <NoStation />;
   const day = dayOf(S.t);
   const today = dayOf(nowT());
   const seen = seenOn(best.station, day);

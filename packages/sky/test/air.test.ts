@@ -1,5 +1,5 @@
-import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import { test } from 'vitest';
 import { air as A, type Level } from '../src/index.ts';
 
 const near = (a: number, b: number, off: number, what = '') =>

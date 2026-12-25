@@ -1,4 +1,4 @@
-/** The four kinds of pilots, as the app shows and calls them. */
+/** Names and icons of the pilot types. */
 import type { PilotId } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 

@@ -1,4 +1,4 @@
-/** The right of a big screen: what is open. */
+/** The right column of the wide layout: the open launch, glide, route or airspace. */
 import { Icon } from '@av/ui';
 import { BIG } from '../../core/size.ts';
 import { launchPage, S, type LaunchPage, type Pane } from '../../core/state.ts';
@@ -10,34 +10,34 @@ import { paneView, type PaneView } from '../../parts/panes.ts';
 import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 
 const PICTURE_H = 150;
-/** The day of a launch, which always stands beside the map. */
+/** Pages of a launch that are always visible. */
 const DAY: readonly LaunchPage[] = ['sky', 'why', 'models'];
-/** These have a place of their own on a big screen: the list on the left, the layers over the map, the launch on this side. */
-const ELSEWHERE: ReadonlySet<Pane> = new Set(['launch', 'layers', 'board']);
-/** A glide, a route, an airspace or an area to keep. */
-export const openTool = (): PaneView | null => (S.pane && !ELSEWHERE.has(S.pane) ? paneView(S.pane) : null);
+/** Panes with their own place in the wide layout: the list on the left, the layers over the map, the launch in this column. */
+const PLACED: ReadonlySet<Pane> = new Set(['launch', 'layers', 'board']);
+/** The pane that replaces the launch in this column. */
+export const sidePane = (): PaneView | null => (S.pane && !PLACED.has(S.pane) ? paneView(S.pane) : null);
 
 const NoLaunch = () =>
   S.want ? (
     <Wanted />
   ) : (
     <div class="wide-none">
-      <Icon id="pin" size={34} weight={1.8} />
+      <Icon id="pin" size="xl" />
     </div>
   );
 export function Side() {
-  const tool = openTool();
-  if (tool)
+  const pane = sidePane();
+  if (pane)
     return (
       <div class="wide-tool" data-scroll>
-        <tool.Body w={BIG.side} />
+        <pane.Body w={BIG.side} />
       </div>
     );
   const spot = S.site;
   if (!spot) return <NoLaunch />;
   if (S.big) return <Everything spot={spot} />;
   const wait = awaited(spot, true);
-  /* a link, or a wind station on the map, asks for a page that is not part of the day: it goes on top */
+  /* a link or a wind station can open another page, which then comes first */
   const page = launchPage(S);
   const asked = page && !DAY.includes(page) ? [page] : [];
   return (

@@ -1,4 +1,4 @@
-/** A link opened by somebody new: the answer first, the app second. */
+/** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
 import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { act, define } from '../core/run.ts';
@@ -14,18 +14,17 @@ import { launchShot, SHOT_W } from './shot/index.ts';
 function Note({ of: { ms, missed } }: { readonly of: NonNullable<typeof S.sent> }) {
   return (
     <p class="driver-note">
-      <Icon id={missed === null ? 'message' : 'history'} size={21} weight={2.1} />
+      <Icon id={missed === null ? 'message' : 'history'} />
       {missed === null ? `Sent ${momentText(ms)}` : `${missedText(missed)}. Showing today`}
     </p>
   );
 }
-/** The picture as it was sent, with a bar of its own to look around the day. */
 function Picture({ spot }: { readonly spot: Spot }) {
   const wait = awaited(spot, true);
   if (wait) return <Nothing of={wait} />;
   return (
     <div class="shot">
-      <Svg of={launchShot(spot, S.t, false).svg} data-look="light" />
+      <Svg of={launchShot(spot, S.t, false).svg} />
       <div class="shot-bar" style={{ '--w': `${SHOT_W}px` }}>
         <TimeBar bar="launch" />
       </div>
@@ -41,7 +40,7 @@ function Checked() {
     </p>
   );
 }
-const Coming = () => (
+const Loading = () => (
   <>
     <PageHead />
     <Nothing of={S.want && feed().spot(S.want, S.want.name)} />
@@ -49,7 +48,7 @@ const Coming = () => (
 );
 export function Guest() {
   const { site: spot, sent } = S;
-  if (!spot || !sent) return <Coming />;
+  if (!spot || !sent) return <Loading />;
   return (
     <div class="guest" data-scroll>
       <Note of={sent} />
@@ -58,14 +57,14 @@ export function Guest() {
       <Button act="guest-open" label="Open the map" tone="strong" wide>
         Open the map
       </Button>
-      <Button act="show:guide" label="What the signs mean" wide>
-        What the signs mean
+      <Button act="show:guide" label="What the symbols mean" wide>
+        What the symbols mean
       </Button>
     </div>
   );
 }
 
-/** How close the map comes to the launch, pixels per unit. */
+/** Least scale of the map at the launch, px per unit. */
 const CLOSE = 1.3;
 function open(): void {
   act('shut:all');

@@ -269,14 +269,14 @@ interface Flown extends Passed {
 }
 /** Against a wind that wins the wing still moves on, this many metres down for each one forward. */
 const WORST = 2;
-/** Fly a path of straight legs and measure it. `spare` is the height you want to have left at the goal; `isFound`: the search found the path. */
+/** Fly a path of straight legs and measure it. `goalHeight` is the height you want to have left at the goal; `isFound`: the search found the path. */
 export function fly(
   path: readonly Corner[],
   alt: number,
   wing: Wing,
   height: (east: number, north: number) => number,
   wind: WindAt,
-  spare = 0,
+  goalHeight = 0,
   isFound = true
 ): Flown {
   const [first] = path;
@@ -297,7 +297,7 @@ export function fly(
     steps.push({ m, z, ground, east, north });
   }
   const end = steps.at(-1)!;
-  const drop = alt - end.ground - spare;
+  const drop = alt - end.ground - goalHeight;
   return {
     ...passedBy(steps, goal, isFound),
     steps,

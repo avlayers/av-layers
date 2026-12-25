@@ -1,8 +1,8 @@
-/** Layers. One picture colours the map, anything else is laid on top of it. Square scenes: pick one. Round stickers: as many as you like. */
+/** The layer picker: one coloured layer, any number of overlays, and the map style. */
+import { land } from '@av/tokens';
 import { Icon, Svg } from '@av/ui';
 import { forecastAt } from '../core/bars.ts';
 import { render } from '../core/frames.ts';
-import { isWide } from '../core/size.ts';
 import { OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { middle, runAt } from '../core/world.ts';
@@ -12,24 +12,23 @@ import { OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { fullHeight } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { fadeTo } from './commands.ts';
-import { Drawn } from './Drawn.tsx';
 import { here, type Here } from './here.ts';
 import { Models } from './Models.tsx';
-import { sceneSvg, type SceneId } from './scenes/index.ts';
-import { stickerSvg } from './stickers.ts';
+import { layerThumb, type PickedLayer } from './thumbs/layers.ts';
+import { overlayThumb } from './thumbs/overlays.ts';
+import { WindStyles } from './WindStyles.tsx';
 
-/* ---- one colour ---- */
-interface SceneProps {
-  readonly id: SceneId;
+/* ---- the coloured layer ---- */
+interface LayerProps {
+  readonly id: PickedLayer;
   readonly isOpen: boolean;
-  /** The place its picture speaks for. */
+  /** The place of its picture. */
   readonly now: Here | null;
 }
-/** A layer with nothing to show right now says so before anybody taps it. */
-function Scene({ id, isOpen, now }: SceneProps) {
+function LayerButton({ id, isOpen, now }: LayerProps) {
   const info = id === 'call' ? null : LAYERS[id];
   const isBlank = id !== 'call' && layerReading(id).state === 'blank';
-  const name = info?.name ?? 'No colour, just the map';
+  const name = info?.name ?? 'Map without colours';
   return (
     <button
       aria-pressed={isOpen}
@@ -38,8 +37,8 @@ function Scene({ id, isOpen, now }: SceneProps) {
       data-blank={isBlank ? '' : undefined}
     >
       <i>
-        {now && <Svg of={sceneSvg(id, now.look, now.spot)} />}
-        {isBlank && <Icon id="off" size={22} weight={2.2} />}
+        {now && <Svg of={layerThumb(id, now.look, now.spot)} />}
+        {isBlank && <Icon id="off" />}
       </i>
       <span>{info?.short ?? 'Plain'}</span>
     </button>
@@ -49,11 +48,11 @@ function Fade() {
   const share = Math.round(S.map.fade * 100);
   return (
     <div
-      class="fade"
+      class="opacity"
       data-slide="fade"
       role="slider"
       tabIndex={0}
-      aria-label="See through the colours"
+      aria-label="Opacity of the colours"
       aria-valuenow={share}
       style={{ '--share': `${share}%` }}
     >
@@ -71,11 +70,11 @@ slider('fade', {
   step: by => fadeTo(S.map.fade + by * FADE_STEP)
 });
 
-/* ---- and anything on top ---- */
+/* ---- overlays ---- */
 const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
-  <em>{isBlank ? <Icon id="off" size={13} weight={3} /> : <Icon id="check" size={12} weight={4} />}</em>
+  <em>{isBlank ? <Icon id="off" size="xs" /> : <Icon id="check" size="xs" bold />}</em>
 );
-function Sticker({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
+function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
   const { name, say } = OVERLAY_INFO[id];
   const isOn = S.map[id];
   const isBlank = overlayLack(id)?.state === 'blank';
@@ -83,12 +82,12 @@ function Sticker({ id, now }: { readonly id: Overlay; readonly now: Here | null 
     <button
       role="switch"
       aria-checked={isOn}
-      aria-label={isBlank ? `${say}, no data right now` : say}
+      aria-label={isBlank ? `${say}, no data for this hour` : say}
       data-act={`over:${id}`}
       data-blank={isBlank ? '' : undefined}
     >
       <i>
-        {now && <Svg of={stickerSvg(id, now.look)} />}
+        {now && <Svg of={overlayThumb(id, now.look)} />}
         {(isBlank || isOn) && <Corner isBlank={isBlank} />}
       </i>
       <span>{name}</span>
@@ -96,43 +95,43 @@ function Sticker({ id, now }: { readonly id: Overlay; readonly now: Here | null 
   );
 }
 
-/* ---- the map itself ---- */
-const LOOKS: Readonly<Record<Theme, { readonly name: string; readonly color: string }>> = {
-  stone: { name: 'Stone', color: '#dce3d6' },
-  slate: { name: 'Slate', color: '#2b3f55' },
-  chart: { name: 'Chart', color: '#f1e6c4' },
-  classic: { name: 'Classic', color: '#c3d69b' },
-  sat: { name: 'Satellite', color: '#45563a' }
+/* ---- the map ---- */
+const STYLES: Readonly<Record<Theme, string>> = {
+  stone: 'Stone',
+  slate: 'Slate',
+  chart: 'Chart',
+  classic: 'Classic',
+  sat: 'Satellite'
 };
 function ModelChip() {
   const run = runAt(forecastAt() ?? middle(), S.t);
-  const words = run ? `${run.name}, ${run.gridKm} km` : 'none here';
+  const model = run ? `${run.name}, ${run.gridKm} km` : 'none here';
   return (
-    <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model: ${words}`}>
-      {run?.name ?? <Icon id="off" size={18} weight={2.2} />}
+    <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model: ${model}`}>
+      {run?.name ?? <Icon id="off" size="sm" />}
     </button>
   );
 }
-const Looks = () => (
-  <div class="looks" role="group" aria-label="The map">
+const MapStyles = () => (
+  <div class="map-styles" role="group" aria-label="Map style">
     {THEMES.map(id => (
       <button
         key={id}
         aria-pressed={S.theme === id}
-        aria-label={`${LOOKS[id].name} map`}
+        aria-label={STYLES[id]}
         data-act={`theme:${id}`}
-        style={{ '--c': LOOKS[id].color }}
+        style={{ '--c': land[id].swatch }}
       >
         <i />
       </button>
     ))}
     <span />
-    <button class="chip" data-act="relief" aria-pressed={S.relief}>
+    <button class="chip" data-act="relief" aria-pressed={S.relief} aria-label="3D view">
       3D
     </button>
     <ModelChip />
-    <button class="chip" data-act="frame" aria-label="Save this area for no signal">
-      <Icon id="save" size={20} weight={2.3} />
+    <button class="chip" data-act="frame" aria-label="Save this area for offline use">
+      <Icon id="save" />
     </button>
   </div>
 );
@@ -140,25 +139,25 @@ function Layers({ w }: { readonly w: number }) {
   const now = here();
   const open = S.map.bare ? 'call' : S.map.layer;
   return (
-    <div class="layers" data-scroll style={{ '--most': isWide() ? 'none' : `${fullHeight()}px` }}>
-      <div class="scenes">
+    <div class="layers" data-scroll style={{ '--most': `${fullHeight()}px` }}>
+      <div class="layer-grid">
         {MAIN.map(id => (
-          <Scene key={id} id={id} isOpen={open === id} now={now} />
+          <LayerButton key={id} id={id} isOpen={open === id} now={now} />
         ))}
       </div>
-      <div class="and">
+      <div class="overlay-head">
         <b>+</b>
         {open === 'call' ? <span /> : <Fade />}
       </div>
-      <div class="stickers">
+      <div class="overlay-row">
         {OVERLAYS.map(id => (
-          <Sticker key={id} id={id} now={now} />
+          <OverlayButton key={id} id={id} now={now} />
         ))}
       </div>
-      <Drawn />
+      <WindStyles />
       {S.models && <Models w={w} />}
-      <Looks />
+      <MapStyles />
     </div>
   );
 }
-export const layersPane: PaneView = { Body: Layers };
+export const layersPane: PaneView = { Body: Layers, hidesLegend: true };

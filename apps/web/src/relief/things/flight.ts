@@ -1,8 +1,11 @@
-/** The line you fly, with a curtain down to the ground, so its height can be seen. */
-import { band, quad, WHITE, type Corners, type Kit } from '@av/map/relief';
-import { PLAN, type Things } from './shared.ts';
+/** The flight path, with an area down to the ground that shows its height. */
+import { band, quad, type Corners, type Kit } from '@av/map/relief';
+import { objects3d } from '@av/tokens';
+import { HALO, shade, type Things } from './shared.ts';
 
-/** A place on the line: its position, its height, and the ground under it, m. */
+const FLIGHT = shade(objects3d.flight);
+
+/** A place on the path: its position, its height and the ground there, m above the sea. */
 export interface FlightPoint {
   readonly at: readonly [x: number, y: number];
   readonly z: number;
@@ -11,14 +14,14 @@ export interface FlightPoint {
 export function flight({ flat }: Things, { world, axes, zoom }: Kit, path: readonly FlightPoint[]): void {
   const thick = zoom * 0.0045;
   const points = path.map(({ at, z, ground }) => ({ air: world.at(...at, z), foot: world.at(...at, ground) }));
-  /* the line lies over its curtain, and its rim under all of it */
-  const rim: Corners = [];
+  /* the line is drawn over the area, and its halo below the whole line */
+  const halo: Corners = [];
   const line: Corners = [];
   points.slice(1).forEach((to, i) => {
     const from = points[i]!;
-    quad(flat, from.foot, to.foot, from.air, to.air, PLAN, 0.2);
-    band(rim, from.air, to.air, thick * 1.9, WHITE, 0.95, axes.z);
-    band(line, from.air, to.air, thick, PLAN, 1, axes.z);
+    quad(flat, from.foot, to.foot, from.air, to.air, FLIGHT, 0.2);
+    band(halo, from.air, to.air, thick * 1.9, HALO, 0.95, axes.z);
+    band(line, from.air, to.air, thick, FLIGHT, 1, axes.z);
   });
-  for (const value of [...rim, ...line]) flat.push(value);
+  for (const value of [...halo, ...line]) flat.push(value);
 }

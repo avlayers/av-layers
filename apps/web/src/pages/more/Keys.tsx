@@ -1,4 +1,4 @@
-/** Shortcut keys (shell/keys.ts), the ones for the hour first. */
+/** The keyboard shortcuts (shell/keys.ts). */
 import { Icon, Switch } from '@av/ui';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
@@ -9,32 +9,32 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['PgUp', 'PgDn'], does: 'Day' },
   { keys: ['N'], does: 'Now' },
   { keys: ['/'], does: 'Find' },
-  { keys: ['F'], does: 'Forecast in the middle of the map' },
+  { keys: ['F'], does: 'Forecast at the centre of the map' },
   { keys: ['B'], does: 'My launches' },
-  { keys: ['Enter'], does: 'Charts for the open launch' },
-  { keys: ['C'], does: 'Every chart' },
+  { keys: ['Enter'], does: 'Charts of the launch' },
+  { keys: ['C'], does: 'All charts' },
   { keys: ['G'], does: 'Glide' },
   { keys: ['X'], does: 'Route' },
   { keys: ['Ctrl Z'], does: 'Undo in the route' },
   { keys: ['Esc'], does: 'Back' },
   { keys: ['L'], does: 'Layers' },
-  { keys: ['I'], does: 'Live wind' },
-  { keys: ['K'], does: 'Numbers on the map' },
-  { keys: ['J'], does: 'Highest and lowest' },
+  { keys: ['I'], does: 'Measured wind' },
+  { keys: ['K'], does: 'Values on the map' },
+  { keys: ['J'], does: 'Highest and lowest value' },
   { keys: ['V'], does: 'Last layer' },
   { keys: ['H'], does: 'Hide the layer' },
-  { keys: ['Space'], does: 'Bare map while held' },
-  { keys: [',', '.'], does: 'Fade the layer' },
+  { keys: ['Space'], does: 'Hide the layer while held' },
+  { keys: [',', '.'], does: 'Opacity of the layer' },
   { keys: ['S'], does: 'Rising and sinking air' },
   { keys: ['W'], does: 'Wind on the map' },
-  { keys: ['A'], does: 'Heights above sea or launch' },
+  { keys: ['A'], does: 'Heights above the sea or launch' },
   { keys: ['Z'], does: 'Airspace' },
   { keys: ['E'], does: 'Satellite' },
-  { keys: ['[', ']'], does: 'Map look' },
+  { keys: ['[', ']'], does: 'Map style' },
   { keys: ['M'], does: 'Forecast model' },
   { keys: ['+', '−'], does: 'Zoom' },
   { keys: ['U'], does: 'Metres or feet' },
-  { keys: ['?'], does: 'These keys' }
+  { keys: ['?'], does: 'This list' }
 ];
 export const Keys = () => (
   <>
@@ -52,9 +52,9 @@ export const Keys = () => (
           </div>
         ))}
       </dl>
-      <Switch act="single-keys" label="Single keys work" on={!S.keysOff}>
-        <Icon id="kbd" size={24} weight={2} />
-        Single keys
+      <Switch act="single-keys" label="Shortcuts without Ctrl" on={!S.keysOff}>
+        <Icon id="kbd" size="lg" />
+        Shortcuts
       </Switch>
     </div>
   </>

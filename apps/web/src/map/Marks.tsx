@@ -1,15 +1,15 @@
-/** Launches and other marks as real buttons over the map, so a keyboard and a screen reader reach them. */
+/** Launches and other marks as buttons over the map, for touch, keyboard and screen readers. */
 import type { PlacedMark } from '@av/map';
 import { sayCall } from '@av/pilot';
-import { markSvg, Svg } from '@av/ui';
+import { Mark, Svg } from '@av/ui';
 import { kindOf } from '../core/world.ts';
 import type { Shown } from './launches.ts';
 import { opening, type Extra } from './tools.ts';
 
-/** A launch with its mark, and what the layer on the map says there. */
 export interface LaunchMark {
   readonly shown: Shown;
   readonly placed: PlacedMark;
+  /** Of the coloured layer. */
   readonly value: string | null;
 }
 export interface PlacedExtra {
@@ -19,10 +19,8 @@ export interface PlacedExtra {
   readonly side: 'left' | 'right' | null;
 }
 const px = (value: number): string => `${value.toFixed(1)}px`;
-const FULL_PX = 29;
-const SMALL_PX = 17;
 
-/** The keyboard stops at this many launches, the most useful ones; the list of launches has them all. */
+/** The Tab key stops at this many launches. The list of launches has all of them. */
 const STOPS = 12;
 interface LaunchProps extends LaunchMark {
   readonly isOpen: boolean;
@@ -45,7 +43,7 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
     >
       <i>
-        <Svg of={markSvg(kindOf(call), form === 'full' ? FULL_PX : SMALL_PX, call.soft)} />
+        <Mark kind={kindOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />
         {form === 'value' && <b>{value}</b>}
       </i>
       {side && <span style={most === undefined ? undefined : { '--most': px(most) }}>{spot.name}</span>}
@@ -74,7 +72,7 @@ function Other({ extra: { id, act, kind, on, name, art, text, label }, x, y, sid
 interface MarksProps {
   readonly launches: readonly LaunchMark[];
   readonly extras: readonly PlacedExtra[];
-  /** The launch the pane is about. */
+  /** The launch of the open pane. */
   readonly open: string | undefined;
 }
 export const Marks = ({ launches, extras, open }: MarksProps) => (

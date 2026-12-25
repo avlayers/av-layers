@@ -1,15 +1,16 @@
-/** The real land, drawn by MapLibre. It only paints: the camera and the fingers belong to the stage. */
+/** The land drawn by MapLibre. The stage has the camera and the input. */
 import { Map as LibreMap, setWorkerUrl } from 'maplibre-gl';
 import { latLon, xy } from '@av/pilot';
+import type { LandName } from '@av/tokens';
 import { WHOLE_WORLD, zoomOf, type Size, type View } from './camera.ts';
 import type { Name } from './names.ts';
-import type { Ground, GroundLook } from './stage.ts';
+import type { Ground } from './stage.ts';
 import { landStyle, type Photo } from './style.ts';
 
 interface LandOptions {
-  /** Address of MapLibre's worker script, from the host's bundler. */
+  /** URL of MapLibre's worker script, from the bundler of the host. */
   readonly workerUrl: string;
-  readonly look: GroundLook;
+  readonly look: LandName;
   readonly photo?: Photo | null;
 }
 const RANKS: Readonly<Record<string, Name['rank']>> = {
@@ -20,12 +21,12 @@ const RANKS: Readonly<Record<string, Name['rank']>> = {
   suburb: 3,
   isolated_dwelling: 3
 };
-/** Summits lower than this step in the tiles' own ranking get their name later. */
+/** Summits below this rank of the tiles are named at a larger scale. */
 const SMALL_PEAK = 3;
 
 type Properties = Readonly<Record<string, unknown>>;
 type Kind = Pick<Name, 'rank' | 'height'>;
-/** What a point of a tile is, or null when nobody needs its name. */
+/** What a feature of a tile is; null if it gets no name. */
 const KINDS: Readonly<Record<string, (own: Properties) => Kind | null>> = {
   place: own => {
     const rank = RANKS[String(own['class'])];
@@ -36,7 +37,7 @@ const KINDS: Readonly<Record<string, (own: Properties) => Kind | null>> = {
     return { rank: Number(own['rank'] ?? 9) > SMALL_PEAK ? 5 : 4, height: Number(own['ele'] ?? 0) };
   }
 };
-/** Tiles overlap: a name twice within this many units is one, with the rank that counts more. */
+/** Tiles overlap. The same name twice within this many units is one, with the higher rank. */
 const SAME = 8;
 function namesIn(map: LibreMap): readonly Name[] {
   const found = new Map<string, Name>();
@@ -61,9 +62,9 @@ const CREDITS = [
   { name: 'MapLibre', url: 'https://maplibre.org' }
 ];
 
-/** What did not load is asked for again after these pauses, the last one over and over, ms. */
+/** Pauses before failed tiles are requested again, ms. The last one repeats. */
 const PAUSES_MS = [2000, 5000, 15_000, 30_000, 60_000];
-/** The sources of the land that can be asked again. */
+/** Sources that can be requested again. */
 interface Refillable {
   readonly url?: string;
   readonly tiles?: string[];
@@ -77,21 +78,21 @@ class Land implements Ground {
   readonly credits = CREDITS;
   private readonly photo: Photo | null;
   private readonly listeners = new Set<() => void>();
-  private ground: GroundLook;
-  /** null until the size is known, and where a phone has no WebGL: the forecast stands on plain paper then. */
+  private ground: LandName;
+  /** Null until the size is known, and without WebGL. */
   private map: LibreMap | null = null;
   private isBroken = false;
   private known: readonly Name[] = [];
-  /** New tiles came since the names were read. */
+  /** Tiles arrived since the names were read. */
   private isStale = true;
-  /** Counts what changes the picture besides the view, and what is on the screen. */
+  /** Versions of the picture: the latest one, and the one on the screen. */
   private version = 0;
   private shown = '';
-  /** Sources that lost something on the way, and how often in a row they were asked again. */
+  /** Sources with failed tiles, and how often in a row they were requested again. */
   private readonly lost = new Set<string>();
   private tries = 0;
   private waiting: ReturnType<typeof setTimeout> | undefined;
-  constructor(look: GroundLook, photo: Photo | null) {
+  constructor(look: LandName, photo: Photo | null) {
     this.ground = look;
     this.photo = photo;
     addEventListener('online', this.again);
@@ -158,7 +159,7 @@ class Land implements Ground {
     this.map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
     this.map.redraw();
   }
-  look(next: GroundLook): void {
+  look(next: LandName): void {
     if (next === this.ground) return;
     this.ground = next;
     this.version++;

@@ -79,8 +79,8 @@ describe('what falls', () => {
     return wetOf(now, now.levels, { decks: [], heap: null, nose: null, ...found });
   };
   const NOSE = { lo: 1500, hi: 2000, k: 2 };
-  it('counts from a tenth of a millimetre on', () => {
-    expect([wet({ rain: 0.1 })?.rate, wet({ rain: 0.09 }), wet({ rain: null })]).toEqual([0.1, null, null]);
+  it('starts above 0.1 mm/h', () => {
+    expect([wet({ rain: 0.11 })?.rate, wet({ rain: 0.1 }), wet({ rain: null })]).toEqual([0.11, null, null]);
   });
   it('is rain, sleet or snow by how cold wet things get', () => {
     const kind = (temp: number, dew: number | null) => wet({ temp, dew })!.kind;

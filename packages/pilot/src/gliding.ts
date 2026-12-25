@@ -20,7 +20,7 @@ export interface GlideMap {
   /** Height the glide starts at, above sea level. */
   readonly alt: number;
   readonly wing: Wing;
-  readonly spare: number;
+  readonly goalHeight: number;
   readonly reach: Reach;
   readonly ground: Ground;
   /** World units per cell, and cells to each side of the start. */
@@ -84,14 +84,14 @@ const leaves = ({ height, ground: { n } }: Reach): boolean =>
     .flat()
     .some(k => isReached(height[k]!));
 
-/** `spare` is the height to have left at the goal. null while the ground is not known yet. */
+/** `goalHeight` is the height to have left at the goal. null while the ground is not known yet. */
 export function glideMap(
   relief: Relief,
   at: Pos,
   alt: number,
   wing: Wing,
   wind: WindAt,
-  spare: number,
+  goalHeight: number,
   quick = false
 ): GlideMap | null {
   const side = quick ? QUICK_SIDE : SIDE;
@@ -99,9 +99,9 @@ export function glideMap(
   for (let wide = 1; ; wide *= 2) {
     const ground = groundAround(relief, at, side, small * wide);
     if (!ground) return null;
-    const found = reach(ground, alt, wing, wind, spare);
+    const found = reach(ground, alt, wing, wind, goalHeight);
     if (wide >= WIDEST || !leaves(found))
-      return { at, alt, wing, spare, reach: found, ground, cell: small * wide, side, wind, relief };
+      return { at, alt, wing, goalHeight, reach: found, ground, cell: small * wide, side, wind, relief };
   }
 }
 
@@ -109,12 +109,12 @@ export function glideMap(
 type Corner = readonly [east: number, north: number];
 /** Flies a line of corners over the real ground. */
 function flyOver(map: GlideMap, corners: readonly Corner[], wind: WindAt, isFound: boolean): Glide {
-  const { alt, wing, spare, relief } = map;
+  const { alt, wing, goalHeight, relief } = map;
   const [x, y] = map.at;
   const metres = metresPerUnit(y);
   const back = (east: number, north: number): Pos => [x + east / metres, y - north / metres];
   const ground = (east: number, north: number): number => relief.at(...back(east, north)) ?? WALL;
-  const { steps, low, clears, hit, ...flown } = fly(corners, alt, wing, ground, wind, spare, isFound);
+  const { steps, low, clears, hit, ...flown } = fly(corners, alt, wing, ground, wind, goalHeight, isFound);
   return {
     ...flown,
     isFound,
@@ -154,9 +154,9 @@ export function glideAgain(map: GlideMap, glide: Glide, wind: WindAt): Glide {
 }
 
 /** Height left at the goal alone: too low, only just, or fine with 100 m on top. */
-export function margin(glide: Glide | null, spare: number): Known {
-  if (!glide?.ok || glide.arrive < spare) return 'no';
-  return glide.arrive < spare + 100 ? 'care' : 'ok';
+export function margin(glide: Glide | null, goalHeight: number): Known {
+  if (!glide?.ok || glide.arrive < goalHeight) return 'no';
+  return glide.arrive < goalHeight + 100 ? 'care' : 'ok';
 }
 
 /** The airspace the line flies into: the first closed zone, or else the first of any kind. A notice changes nothing. */
@@ -178,11 +178,11 @@ export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z
 /** `start` is what its launch says, or the air there; `zone` is undefined while not all airspace around is known. */
 export function glideCall(
   glide: Glide | null,
-  spare: number,
+  goalHeight: number,
   zone: Pick<AirZone, 'kind'> | null | undefined,
   start: Settled
 ): Settled {
-  const left = margin(glide, spare);
+  const left = margin(glide, goalHeight);
   const height = { no: no('too-low'), care: care('just'), ok: FINE }[left];
   return settle([start, zoneCheck(zone), height]);
 }

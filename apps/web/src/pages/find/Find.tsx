@@ -1,4 +1,4 @@
-/** Find: launches, towns, summits and positions, spelled badly or not. Nothing typed: the launches next to you. */
+/** The search for launches, towns, summits and coordinates. Without text it lists the nearest launches. */
 import { latLon } from '@av/pilot';
 import { Blank, Button, Icon, IconButton } from '@av/ui';
 import { S } from '../../core/state.ts';
@@ -9,7 +9,7 @@ import { Results } from './Results.tsx';
 
 const Field = () => (
   <header class="page-head">
-    <IconButton act="shut" icon="back" label="Back" size={26} weight={2.6} />
+    <IconButton act="shut" icon="back" label="Back" bold />
     <input
       class="find"
       data-type="search"
@@ -26,16 +26,15 @@ const Field = () => (
 );
 const NoneFound = () => (
   <div class="empty">
-    <Icon id="search" size={40} weight={1.8} />
+    <Icon id="search" size="xl" />
     <Button act="search:" label="Clear">
-      <Icon id="close" size={20} weight={2.6} />
+      <Icon id="close" bold />
     </Button>
   </div>
 );
-/** What somebody typed is a position. */
 const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: number } }) => (
   <button class="line" data-act={goTo('spot', at)}>
-    <Icon id="pin" size={26} weight={2.1} />
+    <Icon id="pin" size="lg" />
     <b>
       {at.lat.toFixed(4)}, {at.lon.toFixed(4)}
     </b>
@@ -48,8 +47,8 @@ function Search() {
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
-      {found.state === 'blank' && <Blank icon="search" label="Search is not reachable" act="retry" size="pane" />}
-      {query && !hasSummits && <Blank icon="pyramid" label="Summits are not in the search yet" />}
+      {found.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
+      {query && !hasSummits && <Blank icon="pyramid" label="No summits in the search yet" />}
     </>
   );
 }

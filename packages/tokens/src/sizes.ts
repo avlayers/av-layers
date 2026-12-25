@@ -1,0 +1,53 @@
+/** Type, spacing, radii, layers and motion. They are the same in both looks. */
+export const fontFamily = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+
+/**
+ * Type sizes, px. Pages get them in rem (`--wm-text-md`), so they follow the text size set on the device. Drawings get them in px
+ * (`--wm-drawn-md`), because their geometry is in px, and compute the width of a label from them.
+ */
+export const typeScale = {
+  '2xs': 11,
+  xs: 12,
+  sm: 13,
+  md: 14,
+  base: 15,
+  lg: 16,
+  xl: 18,
+  '2xl': 20,
+  '3xl': 28,
+  '4xl': 34
+} as const;
+export type TypeSize = keyof typeof typeScale;
+
+export const weights = { body: 500, text: 640, strong: 740, heavy: 800 } as const;
+
+/** Icons, px. Strokes get relatively heavier as icons get smaller. */
+export const iconSizes = { xs: 14, sm: 18, md: 22, lg: 26, xl: 34 } as const;
+export type IconSize = keyof typeof iconSizes;
+/** Marks of a call, px. */
+export const markSizes = { sm: 18, md: 24, lg: 32, xl: 92 } as const;
+export type MarkSize = keyof typeof markSizes;
+
+/** Free space left and right of the hours in every chart, px: for icons and heights, and for the thumb. */
+export const chart = { gutter: 44, edge: 8 } as const;
+
+export const sizes = {
+  font: fontFamily,
+  tracking: '-.015em',
+  'tracking-tight': '-.03em',
+  /** The smallest touch target. */
+  hit: '44px',
+  'radius-xs': '3px',
+  'radius-sm': '6px',
+  'radius-md': '10px',
+  'radius-lg': '12px',
+  'radius-xl': '16px',
+  'radius-2xl': '22px',
+  'radius-round': '999px'
+} as const;
+
+/** Stacking order, from the bottom up. */
+export const layers = ['buttons', 'pane', 'page', 'toast', 'tip'] as const;
+
+/** `quick` is for the response to a touch, `move` for parts that open and close, `loop` for repeated movements while loading. */
+export const motion = { quick: '120ms', move: '260ms', loop: '1.1s', ease: 'cubic-bezier(.2, .8, .2, 1)' } as const;

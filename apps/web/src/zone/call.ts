@@ -1,4 +1,4 @@
-/** Can one fly here in this hour, and does its lift reach into the airspace? And the same question for every hour on the bar. */
+/** The verdict of the airspace page: the air at the place, and whether its lift reaches into the zone. */
 import { mapReading, type Reading } from '@av/feed';
 import { binds, isClosed, latLon, meetsGround, NO_CALL, roomOver, settle, type Reason, type Settled } from '@av/pilot';
 import { read, rises, type Hour } from '@av/sky';
@@ -11,11 +11,11 @@ import { cutNow, zoneIn, type Cut } from './cut.ts';
 
 const hourHere = (t: number): Hour | null => (S.zone && hourAt(latLon(S.zone.at), t)) ?? null;
 export interface Lift {
-  /** Where it ends, m above the sea: at its top, or under the cloud that closes the sky. null where nothing rises. */
+  /** Its top, or the base of closed cloud, m above the sea. Null without lift. */
   readonly top: number | null;
   readonly climb: number;
 }
-/** The lift over the middle of the cut; null where nobody knows it. */
+/** The lift over the middle of the cut; null if it is not known. */
 export function liftAt(t: number): Lift | null {
   const hour = hourHere(t);
   const { climb = null, top = null } = hour?.lift ?? {};
@@ -24,9 +24,9 @@ export function liftAt(t: number): Lift | null {
   return top === null ? null : { top: read(hour).lift?.top ?? null, climb };
 }
 const say = (verdict: Settled['verdict'], reason: Reason | null = null): Settled => ({ verdict, reason, soft: false });
-/** Lift this near below a zone carries into it, m. */
+/** Lift that ends this close below a zone counts as reaching it, m. */
 const NEAR = 100;
-/** Fine: the lift stays below it. Care: the lift reaches it, or it starts at the ground. No: it is closed. */
+/** OK if the lift stays below the zone, care if it reaches it or the zone starts at the ground, no if the zone is closed. */
 function zoneCall(cut: Cut, lift: Lift | null): Settled {
   const one = zoneIn(cut);
   if (!one || !binds(one.zone)) return say('ok');
@@ -38,9 +38,8 @@ function zoneCall(cut: Cut, lift: Lift | null): Settled {
   const floor = Math.min(...places.map(({ ground }) => roomOver(zone, ground)[0]));
   return lift.top !== null && lift.top > floor - NEAR ? say('care', 'airspace') : say('ok');
 }
-/** Height over the ground that has to be free of cloud, m. */
+/** The air is checked at this height above the ground, m. */
 const LOW = 200;
-/** What the air says, and what the airspace says. */
 export function callAt(cut: Cut, t: number): Settled {
   const { at, ground } = cut.middle;
   return settle([airCallAt(at, ground + LOW, t), zoneCall(cut, liftAt(t))]);

@@ -1,7 +1,8 @@
-/** Everything on the map in one frame, from the ground up. What a pane adds comes from its tool (tools.ts). */
+/** One frame of the map, from the bottom up. The open pane adds to it with its tool (tools.ts). */
 import { render as renderInto } from 'preact';
 import { placeLabel, placeMarks, Room, textWidth, writeNames, type Rect, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
+import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { speaker } from '../core/bars.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -11,10 +12,9 @@ import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { fieldAt, valueReader } from './fields.ts';
 import { drawFlow } from './flow.ts';
-import { FONT } from './font.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { LAYERS, shownLayer } from './layers.ts';
-import { drawAirspace, drawMeeting, drawPressure } from './lines.ts';
+import { drawAirspace, drawConvergence, drawPressure } from './lines.ts';
 import { Marks, type LaunchMark, type PlacedExtra } from './Marks.tsx';
 import { drawNumbers, drawPeaks } from './numbers.ts';
 import { drawShade } from './shade.ts';
@@ -24,49 +24,49 @@ import { openTool, type Extra } from './tools.ts';
 import { drawClouds, drawRain } from './weather.ts';
 import { drawWindMarks } from './windmarks.ts';
 
-const NAME = `720 14px ${FONT}`;
-const VALUE = `700 13.5px ${FONT}`;
-const LABEL = `720 14.5px ${FONT}`;
-/** Pixels per unit up to which every mark is a dot, and from which saved launches and then all of them have names. */
+/** Pixels per unit: up to the first one marks are dots, from the second one on saved launches have names, from the third one on all. */
 const DOTS_TO = 0.5;
 const SAVED_FROM = 0.7;
 const NAMES_FROM = 2.1;
-/** Room a mark that is not a launch takes, how far outside the screen it still shows, and the room of a landing, px. */
+/** Room for a mark other than a launch, how far outside the screen it is still drawn, and the room of a landing, px. */
 const EXTRA = 16;
 const OUTSIDE = 40;
 const LANDING = 9;
 
 export const isDarkMap = (): boolean => S.theme === 'slate' || S.theme === 'sat';
-/** Places under buttons, measured after every render of the page. */
+/** Areas below buttons, measured after every render of the page. */
 let blocked: readonly Rect[] = [];
 export const setBlocked = (rects: readonly Rect[]): void => {
   blocked = rects;
 };
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-/** Colours, then lines, then weather and wind. */
-function paintSheets(stage: Stage, isDark: boolean): void {
+/** Styles for what is on the land, and for what is on the coloured layer. */
+function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
+  const onLand = isDarkMap() ? mapStyle.dark : mapStyle.light;
+  return { onLand, onColours: shownLayer() ? mapStyle.dark : onLand };
+}
+function paintSheets(stage: Stage): void {
   const layer = shownLayer();
+  const { onLand, onColours } = stylesNow();
   if (layer) drawColours(stage, layer);
   else stage.clear('colours');
-  const { style } = stage.sheet('colours').canvas;
-  style.setProperty('opacity', String(S.map.fade));
-  style.setProperty('mix-blend-mode', isDark ? 'normal' : 'multiply');
+  stage.sheet('colours').canvas.style.setProperty('--fade', String(S.map.fade));
 
   const lines = stage.clear('lines');
   drawAirspace(stage);
   openTool()?.under?.(stage, lines);
-  drawMeeting(stage, lines);
+  drawConvergence(stage, lines);
   if (S.map.cloud) drawClouds(stage, lines, fieldAt('cover', S.t));
   if (S.map.rain) drawRain(stage, lines, fieldAt('rain', S.t), fieldAt('storm', S.t));
-  drawFlow(stage, isDark);
-  if (!isFlowing()) drawWindMarks(stage, lines, isDark);
-  drawShade(stage, lines, isDark);
+  drawFlow(stage, onColours);
+  if (!isFlowing()) drawWindMarks(stage, lines, onColours);
+  drawShade(stage, lines, onLand);
 }
-/** Barbs lie over moving wind, and under everything else without it. */
+/** Barbs are drawn above the trails, and without trails below everything else. */
 const isFlowing = (): boolean => S.map.flow && S.map.wind;
 
-/** Takes room for marks that are not launches: for all of them, before the first label looks for some. */
+/** Places the marks other than launches. All of them take their room before the first label is placed. */
 function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readonly PlacedExtra[] {
   const { size } = stage;
   const seen = extras.flatMap(extra => {
@@ -81,11 +81,11 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
   return seen.map(({ extra, x, y }) => {
     const { label, on: ring = false, labelLeft: leftFirst = false } = extra;
     if (!label) return { extra, x, y, side: null };
-    const wide = textWidth(stage.sheet('top'), label, LABEL) + 6;
+    const wide = textWidth(stage.sheet('top'), label, markFonts.label) + 6;
     return { extra, x, y, side: placeLabel({ x, y, wide, ring, leftFirst }, size, room) };
   });
 }
-/** What the layer on the map says at a launch: the launch itself where it knows better, else the colour under it. */
+/** The value of the coloured layer at a launch: from its own forecast if the layer has one there, else from the map. */
 function valueSayer(): (shown: Shown) => string | null {
   const layer = shownLayer();
   if (!layer) return () => null;
@@ -120,8 +120,7 @@ function placeLaunches(
     named: isNamed(spot),
     ...(value === null ? {} : { value })
   }));
-  const measure = (words: string, kind: 'name' | 'value') =>
-    textWidth(stage.sheet('top'), words, kind === 'name' ? NAME : VALUE);
+  const measure = (words: string, kind: 'name' | 'value') => textWidth(stage.sheet('top'), words, markFonts[kind]);
   return placeMarks(wishes, size, room, { far: view.k <= DOTS_TO, measure }).map(placed => ({
     placed,
     ...marks.get(placed.id)!
@@ -129,12 +128,12 @@ function placeLaunches(
 }
 export function paint(stage: Stage): void {
   const { view, size } = stage;
-  const isDark = isDarkMap();
+  const { onLand, onColours } = stylesNow();
   const tool = openTool();
   setView(stage.bounds(OUTSIDE), stage.busy || isFlying());
-  paintSheets(stage, isDark);
+  paintSheets(stage);
 
-  /* what the open pane adds takes its room first, then launches, other marks, numbers and names */
+  /* room is given to the marks of the open pane first, then to launches, other marks, numbers and names */
   const room = new Room(blocked);
   const added = placeExtras(stage, room, tool?.marks?.() ?? []);
   const inView = updateLaunches(stage);
@@ -142,18 +141,17 @@ export function paint(stage: Stage): void {
   const open = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
   const pins = launches.map(({ placed }) => placed);
-  const others = placeExtras(stage, room, [...stationMarks(stage, pins, room, isDark), ...standingMarks()]);
+  const others = placeExtras(stage, room, [...stationMarks(stage, pins, room), ...standingMarks()]);
   renderInto(<Marks launches={launches} extras={[...others, ...added]} open={open} />, stage.marks);
 
   const top = stage.clear('top');
-  if (isFlowing()) drawWindMarks(stage, top, isDark);
-  drawPressure(stage, top, isDark, room);
+  if (isFlowing()) drawWindMarks(stage, top, onColours);
+  drawPressure(stage, top, onLand, room);
   drawPeaks(stage, top, room);
-  drawNumbers(stage, top, isDark, room);
+  drawNumbers(stage, top, onLand, room);
   writeNames(top, stage.land?.names() ?? [], view.k, size, at => stage.at(...at), room, {
-    dark: isDark,
+    style: onLand.names,
     wordy: S.words,
-    family: FONT,
     height: metres => U().height(metres)
   });
   tool?.over?.(stage, top);

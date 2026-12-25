@@ -3,7 +3,7 @@
   .map-stage {
     position: absolute;
     inset: 0;
-    /* not `hidden`: a mark that gets the focus at the edge would scroll the map away */
+    /* `hidden` would let the browser scroll the map to a mark that gets the focus */
     overflow: clip;
   }
   .map {
@@ -21,6 +21,17 @@
   }
   .map-stage > canvas[data-sheet] {
     pointer-events: none;
+  }
+  .map-stage > canvas[data-sheet='colours'] {
+    mix-blend-mode: multiply;
+    opacity: var(--fade);
+  }
+  .app[data-look='dark'] .map-stage > canvas[data-sheet='colours'] {
+    mix-blend-mode: normal;
+  }
+  /* wind trails behind barbs or numbers */
+  .map-stage > canvas[data-behind] {
+    opacity: 0.6;
   }
   .map-marks {
     position: absolute;
@@ -45,10 +56,10 @@
     inset: 5px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    border-radius: var(--wm-radius-round);
     background: var(--wm-on-strong);
-    color: var(--wm-on-care);
-    box-shadow: 0 1px 4px var(--wm-veil);
+    color: var(--wm-outline);
+    box-shadow: var(--wm-shadow-mark);
   }
   .mark-pin > span {
     position: absolute;
@@ -56,8 +67,8 @@
     left: var(--beside);
     color: var(--wm-ink);
     font-size: var(--wm-text-md);
-    font-weight: 720;
-    letter-spacing: -0.01em;
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
     text-shadow:
       0 0 3px var(--wm-halo),
       0 0 3px var(--wm-halo),
@@ -94,14 +105,14 @@
     align-items: center;
     gap: 4px;
     padding: 3px 8px 3px 4px;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     font-size: var(--wm-text-sm);
     line-height: 1.3;
     transform: translate(-50%, -50%);
     white-space: nowrap;
   }
   .mark-pin b {
-    font-weight: 760;
+    font-weight: var(--wm-weight-strong);
   }
   .mark-pin[aria-current] {
     z-index: 3;
@@ -111,7 +122,7 @@
     inset: 2px;
     box-shadow:
       0 0 0 4px var(--wm-time),
-      0 2px 6px var(--wm-veil);
+      var(--wm-shadow-mark);
   }
   .mark-pin[aria-current][data-form='value'] > i {
     inset: auto;
@@ -125,11 +136,11 @@
     inset: 2px;
     box-shadow:
       0 0 0 4px var(--wm-time),
-      0 2px 6px var(--wm-veil);
+      var(--wm-shadow-mark);
   }
   .mark-pin[data-kind='landing'] > i {
     inset: 9px;
-    border-radius: 8px;
+    border-radius: var(--wm-radius-sm);
   }
   .mark-pin[data-kind='me'],
   .mark-pin[data-kind='was'] {
@@ -158,7 +169,7 @@
     height: 48px;
     margin: 0 auto;
     padding: 5px 9px;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     color: var(--wm-ink);
     pointer-events: auto;
@@ -166,7 +177,7 @@
     box-shadow: var(--wm-shadow);
   }
   .key[data-wait] > .key-colours {
-    animation: wait 700ms infinite alternate ease-in-out;
+    animation: wait var(--wm-motion-loop) infinite alternate ease-in-out;
   }
   @keyframes wait {
     to {
@@ -184,14 +195,14 @@
     justify-content: space-between;
     gap: 12px;
     font-size: var(--wm-text-sm);
-    font-weight: 780;
-    letter-spacing: -0.015em;
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking);
     line-height: 1.1;
   }
   .key small {
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xs);
-    font-weight: 620;
+    font-weight: var(--wm-weight-text);
   }
   .key-colours,
   .key-steps {
@@ -202,7 +213,7 @@
   .key-colours {
     height: 8px;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--wm-radius-xs);
   }
   .key-colours > i {
     background: var(--c);
@@ -213,9 +224,9 @@
     box-shadow: inset 0 0 0 1px var(--wm-line);
   }
   .key-steps > u {
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: -0.03em;
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking-tight);
     line-height: 1;
     text-align: left;
   }
@@ -227,7 +238,7 @@
     z-index: var(--wm-z-buttons);
     width: 44px;
     height: var(--h);
-    border-radius: 22px;
+    border-radius: var(--wm-radius-2xl);
     background: var(--wm-paper);
     cursor: ns-resize;
     touch-action: none;
@@ -245,12 +256,12 @@
     height: 32px;
     margin-top: -16px;
     padding: 0 9px 0 8px;
-    border-radius: 16px;
+    border-radius: var(--wm-radius-xl);
     background: var(--wm-ink);
     color: var(--wm-paper);
     font-size: var(--wm-text-md);
-    font-weight: 760;
-    box-shadow: 0 1px 4px var(--wm-veil);
+    font-weight: var(--wm-weight-strong);
+    box-shadow: var(--wm-shadow-mark);
   }
   .mark-pin[data-kind='station'] {
     z-index: 1;
@@ -266,7 +277,7 @@
     overflow: visible;
   }
 }
-/* The mountains from the side, over the flat map. */
+/* The 3D view, over the map. */
 @layer app {
   .relief {
     position: absolute;
@@ -279,7 +290,7 @@
     touch-action: none;
     cursor: grab;
   }
-  /* before there is a picture, and while it goes back down, the map under it has the fingers */
+  /* before the first picture and while it closes, touches go to the map below */
   .relief:not([data-live]) {
     pointer-events: none;
   }
@@ -297,75 +308,75 @@
   .relief .mark-pin[data-dim] {
     opacity: 0.42;
   }
-  .relief-word {
+  .relief-label {
     position: absolute;
     top: 0;
     left: 0;
     display: flex;
     align-items: center;
     gap: 2px;
-    color: var(--c, var(--wm-on-care));
+    color: var(--lift-text, var(--wm-ink));
     font-size: var(--wm-text-sm);
-    font-weight: 740;
-    letter-spacing: -0.02em;
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
     line-height: 1.15;
     pointer-events: none;
     text-shadow:
-      0 0 3px var(--wm-on-strong),
-      0 0 3px var(--wm-on-strong),
-      0 0 5px var(--wm-on-strong);
+      0 0 3px var(--wm-halo),
+      0 0 3px var(--wm-halo),
+      0 0 5px var(--wm-halo);
     transform: translate(var(--x), var(--y));
     white-space: nowrap;
     will-change: transform;
   }
-  .relief-word[data-middle] {
+  .relief-label[data-middle] {
     transform: translate(var(--x), var(--y)) translateX(-50%);
   }
-  .relief-word[data-kind='wind'],
-  .relief-word[data-kind='gale'] {
+  .relief-label[data-kind='wind'],
+  .relief-label[data-kind='launch'] {
     height: 20px;
     padding: 0 7px;
-    border-radius: 10px;
+    border-radius: var(--wm-radius-md);
     background: var(--wm-on-strong);
     font-size: var(--wm-text-md);
-    font-weight: 780;
+    font-weight: var(--wm-weight-heavy);
     text-shadow: none;
-    box-shadow: 0 1px 2px var(--wm-veil);
+    box-shadow: var(--wm-shadow-mark);
   }
-  .relief-word[data-kind='gale'] {
+  .relief-label[data-kind='launch'] {
     gap: 5px;
     height: 28px;
     padding: 0 11px;
-    border-radius: 14px;
-    font-size: 1.125rem;
+    border-radius: var(--wm-radius-lg);
+    font-size: var(--wm-text-xl);
   }
-  .relief-word small {
-    font-size: 0.78em;
+  .relief-label small {
+    font-size: var(--wm-text-xs);
   }
-  .relief-word[data-tone='care'] {
-    background: var(--wm-care);
+  .relief-label[data-kind='launch'] small {
+    font-size: var(--wm-text-md);
   }
-  .relief-word[data-tone='no'] {
-    background: var(--wm-no);
-    color: var(--wm-on-strong);
+  .relief-label[data-verdict] {
+    background: var(--verdict);
+    color: var(--on-verdict);
   }
-  .relief-word[data-kind='top'],
-  .relief-word[data-kind='base'],
-  .relief-word[data-kind='freeze'] {
+  .relief-label[data-kind='top'],
+  .relief-label[data-kind='base'],
+  .relief-label[data-kind='freeze'] {
     height: 22px;
-    font-size: 1rem;
-    font-weight: 800;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-heavy);
   }
-  .relief-word[data-kind='freeze'] {
-    color: var(--wm-plan);
+  .relief-label[data-kind='freeze'] {
+    color: var(--wm-plan-text);
   }
-  .relief-word[data-kind='peak'] {
+  .relief-label[data-kind='peak'] {
     display: grid;
     justify-items: center;
-    font-weight: 640;
+    font-weight: var(--wm-weight-text);
     line-height: 1.05;
   }
-  .relief-word[data-kind='peak']::after {
+  .relief-label[data-kind='peak']::after {
     width: 0;
     margin-top: 1px;
     border: 3.5px solid transparent;

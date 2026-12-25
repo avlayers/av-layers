@@ -1,6 +1,6 @@
 /** The shape of the land, from the same height tiles the map shades its hills with. */
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
-import { mix } from '@av/sky/math';
+import { mix4 } from '@av/sky/math';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import type { Asks } from './asks.ts';
 import { createOnce } from './once.ts';
@@ -61,8 +61,7 @@ function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
       const [u, v] = [held(left + i / 2 - 0.25), held(top + j / 2 - 0.25)];
       const [column, row] = [Math.floor(u), Math.floor(v)];
       const at = (east: number, south: number): number => tile[held(row + south) * TILE + held(column + east)]!;
-      const [above, below] = [mix(at(0, 0), at(1, 0), u - column), mix(at(0, 1), at(1, 1), u - column)];
-      out[j * TILE + i] = Math.round(mix(above, below, v - row));
+      out[j * TILE + i] = Math.round(mix4(at(0, 0), at(1, 0), at(0, 1), at(1, 1), u - column, v - row));
     }
   return out;
 }
@@ -86,15 +85,11 @@ function reliefOf(parts: readonly Part[], { zoom, x0, y0, x1, y1 }: Tiles): Reli
       const v = y / pixel - y0 * TILE - 0.5;
       const i = Math.floor(u);
       const j = Math.floor(v);
-      const a = u - i;
-      const b = v - j;
       const p = height(i, j);
       const q = height(i + 1, j);
       const r = height(i, j + 1);
       const s = height(i + 1, j + 1);
-      return p === null || q === null || r === null || s === null
-        ? (p ?? q ?? r ?? s)
-        : (p * (1 - a) + q * a) * (1 - b) + (r * (1 - a) + s * a) * b;
+      return p === null || q === null || r === null || s === null ? (p ?? q ?? r ?? s) : mix4(p, q, r, s, u - i, v - j);
     }
   };
 }

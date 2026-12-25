@@ -1,39 +1,38 @@
-/** The reading under a finger: how high it is, what the wind, the air and the lift do there, and what the thing under it is called. */
+/** The values at a position of the sky: height, wind, temperature, humidity, and what is there. */
 import { windVerdict, type Spot } from '@av/pilot';
-import { nowGeo, probe, shapes, WORDS, type Air } from '@av/sky';
+import { nowGeo, probe, shapes, verdictOf, WORDS, type Air } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
+import { drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { wholeHour } from '../core/time.ts';
 import { explain } from '../core/touch.ts';
 import { heightText, limitsNow, U } from '../core/world.ts';
-import { airOf, placeOf } from '../paint/place.ts';
+import { airOf, placeOf, strainAt } from '../paint/place.ts';
 import { heightAt } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { thingAt } from './thing.ts';
 
-/** What the air does at one height: the numbers a finger on the sky, or on a picture of the guide, reads out. */
+const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
+/** The air at one height. `spot` is null for the examples of the guide. */
 export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: number; readonly spot: Spot | null }) {
   const format = U();
   const { wind, temp, rh } = probe(air, z);
   const thing = thingAt(air, z);
-  const verdict = wind ? windVerdict(limitsNow(), wind.speed) : 'ok';
+  const judge = (speed: number) => (spot ? verdictOf(strainAt(spot)(z, speed)) : windVerdict(limitsNow(), speed));
+  const verdict = wind ? judge(wind.speed) : 'ok';
   return (
     <>
       <b>{heightText(z, spot)}</b>
-      <span data-over={verdict === 'ok' ? undefined : verdict}>
-        {wind && (
-          <Svg
-            of={`<svg width="20" height="20" viewBox="-10 -10 20 20">${shapes.arrow(0, 0, wind, 'currentColor', 0.8)}</svg>`}
-          />
-        )}
+      <span data-verdict={verdict === 'ok' ? undefined : verdict}>
+        {wind && <Svg of={drawing('wind-sign', ARROW, shapes.arrow(0, 0, wind, 0.8))} />}
         {wind ? format.wind(wind.speed) : '?'}
       </span>
       {temp !== null && <span>{format.degrees(temp)}</span>}
       {rh !== null && (
         <span>
-          <Icon id="rain" size={15} weight={2.4} />
+          <Icon id="rain" size="xs" />
           {Math.round(rh * 20) * 5}
         </span>
       )}
@@ -46,7 +45,7 @@ export function AirWords({ air, z, spot }: { readonly air: Air; readonly z: numb
   );
 }
 
-/** A finger on the day by height: the hour and the height under it, and where the numbers and the ring stand on the screen. */
+/** The hour and height below a finger, and the positions of the text and of the ring on the screen. */
 interface Pointed {
   readonly spot: Spot;
   readonly t: number;
@@ -58,7 +57,7 @@ let pointed: Pointed | null = null;
 export function pointAt(now: Pointed | null): void {
   pointed = now;
 }
-/** Half the width of the numbers, their distance from the finger, and the least from the top of the screen, px. */
+/** Half the width of the text, its distance from the finger, and the least from the top of the screen, px. */
 const HALF = 90;
 const OVER_FINGER = 46;
 const TOP = 48;
@@ -80,14 +79,13 @@ export function Reading() {
   );
 }
 
-/** Height for a place on the picture of the hour, which keeps its own scale. */
+/** The height at a position of the picture of the hour, which has its own scale. */
 function heightInPicture(spot: Spot, air: Air, y: number, h: number): number {
   const geo = nowGeo(placeOf(spot), air, paneWidth(), h);
   const floor = geo.y(geo.lo);
   const perMetre = (floor - geo.y(geo.lo + 100)) / 100;
   return geo.lo + (floor - y) / perMetre;
 }
-/** A finger that waits asks: what is this? */
 explain('sky', (_x, clientY, el) => {
   const spot = S.site;
   if (!spot || S.week || (spot.flat && !S.page)) return '';

@@ -1,10 +1,7 @@
-/**
- * Example skies as a small file: whole numbers in rows, so a day takes a few hundred bytes. `scripts/skies.ts` writes them with `packHour`, the
- * guide reads them with `openHour`; the tables here are the one place that knows what a row holds.
- */
+/** The compact file format of the example skies: rows of integers. `scripts/skies.ts` writes it, the guide reads it. */
 import type { Hour, Level } from '@av/sky';
 
-/** What a value is multiplied with before it is rounded. */
+/** The columns of a row, with the factor applied before rounding. */
 type Scales = Readonly<Record<string, number>>;
 type Row = readonly (number | null)[];
 const AIR = { temp: 10, dew: 10, u: 10, v: 10, gust: 10, rain: 10, cape: 0.1, sight: 0.01 } as const;
@@ -30,13 +27,13 @@ interface PackedHour {
   readonly clouds: Hour['lift']['clouds'];
   readonly air: Row;
   readonly cover: Row;
-  /** Tops of the low and the middle band over the ground, m. */
+  /** Tops of low and medium cloud, m above the ground. */
   readonly bands: readonly [low: number, mid: number];
   readonly lift: Row;
-  /** Height over the ground, m, and the values of each level. */
+  /** Height above the ground, m, and values of each level. */
   readonly levels: readonly (readonly [up: number, ...Row])[];
 }
-/** Higher levels are never drawn, m over the ground. */
+/** Higher levels are not drawn, m above the ground. */
 const HIGHEST = 9000;
 export function packHour(of: Hour): PackedHour {
   const { hour, ground, rough, storm, bands, cover, lift, levels } = of;
@@ -77,7 +74,7 @@ export function openHour(packed: PackedHour, midnight: number): Hour {
 export interface Sky {
   readonly id: string;
   readonly name: string;
-  /** A day that was, not one from a textbook. */
+  /** A recorded day. */
   readonly real: boolean;
   readonly lat: number;
   readonly lon: number;

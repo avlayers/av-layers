@@ -1,26 +1,27 @@
-/** Did the forecast for this day keep changing? The runs before the newest, laid beside it. */
+/** Comparison of the last runs of a forecast for one day. */
 import { ready, unserved, type Run } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { f } from '@av/sky/math';
+import { circle, path, words } from '@av/sky/svg';
 import { blankAt, Icon, Svg } from '@av/ui';
 import { launchBars } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 import { dayOf, noonOf } from '../core/time.ts';
 import { clockNow, look, runAt, U } from '../core/world.ts';
-import { BAR_STRONG, chart, EDGE, GUTTER, sign } from '../paint/chart.ts';
-import { INK, PAPER, SOFT, text } from '../paint/text.ts';
+import { chart, rowIcon } from '../paint/chart.ts';
+import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { HourRow } from '../parts/HourRow.tsx';
 
-/** Runs back from the newest. */
+/** Runs before the newest one. */
 const BACK = [0, 1, 2, 3, 4] as const;
 const HOUR_MS = 3_600_000;
 interface Told {
   readonly before: number;
   readonly run: Run | null;
-  /** Hours older than the newest one. */
+  /** Hours before the newest one. */
   readonly age: number | null;
-  /** Wind above launch at the hour on the screen, m/s. */
+  /** Wind above launch at the current hour, m/s. */
   readonly aloft: number | null;
 }
 function runsOf(spot: Spot, day: number): readonly Told[] {
@@ -35,9 +36,9 @@ function runsOf(spot: Spot, day: number): readonly Told[] {
 }
 
 const HIGH = 86;
-/** The chart shows at least this much wind, m/s. */
+/** The scale reaches at least this wind, m/s. */
 const LEAST_MOST = 11;
-/** The oldest run stands at the left, and at least this many hours fit, h. */
+/** The time axis covers at least this many hours. */
 const LEAST_AGE = 12;
 function windChart(w: number, told: readonly Told[]): string {
   const format = U();
@@ -47,16 +48,22 @@ function windChart(w: number, told: readonly Told[]): string {
   const x = (age: number): number => w - EDGE - 26 - (age / oldest) * (w - GUTTER - EDGE - 60);
   const y = (speed: number): number => HIGH - 22 - (speed / most) * (HIGH - 40);
   const line = points.map(({ age, aloft }) => `${f(x(age))} ${f(y(aloft))}`).join('L');
-  const dot = ({ age, aloft }: (typeof points)[number]): string =>
-    `<circle cx="${f(x(age))}" cy="${f(y(aloft))}" r="${age ? 4 : 6}" fill="${age ? PAPER : INK}" stroke="${INK}" stroke-width="2.200"/>` +
-    text(x(age), y(aloft) - 10, format.wind(aloft), { align: 'middle', size: 14, weight: 760, color: INK }) +
-    text(x(age), HIGH - 5, age ? `−${age}` : '0', { align: 'middle', color: SOFT });
+  const dot = ({ age, aloft }: (typeof points)[number]): string => {
+    const at = x(age);
+    return (
+      circle('run-dot', at, y(aloft), age ? 4 : 6, { newest: !age }) +
+      words('value', at, y(aloft) - 10, format.wind(aloft), { size: 'md', anchor: 'middle' }) +
+      words('label', at, HIGH - 5, age ? `−${age}` : '0', { size: 'xs', anchor: 'middle' })
+    );
+  };
+  const box = { x: GUTTER, y: 6, width: w - GUTTER - EDGE, height: HIGH - 12 };
+  const label = `Wind ${format.rise(RULES.aloft)} above launch in each run`;
   const draw = (): string =>
-    sign('wind', 0, HIGH - 6, `Wind ${format.rise(RULES.aloft)} above launch, in each run`) +
-    (points.length > 1 ? `<path d="M${line}" fill="none" stroke="${BAR_STRONG}" stroke-width="2.600"/>` : '') +
-    (points.length ? '' : blankAt('runs-wind', GUTTER, 6, w - GUTTER - EDGE, HIGH - 12)) +
+    rowIcon('wind', 0, HIGH - 6, label) +
+    (points.length > 1 ? path('model-line', `M${line}`) : '') +
+    (points.length ? '' : blankAt('runs-wind', box)) +
     points.map(dot).join('');
-  return chart(w, HIGH, 'Wind above launch in each run', draw, { still: true });
+  return chart(w, HIGH, draw, { label, still: true });
 }
 
 function nameOf({ before, run, age }: Told): string {
@@ -74,7 +81,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
           return (
             <HourRow
               key={before}
-              label={before ? <b>{age === null ? '−' : `−${age}`}</b> : <Icon id="check" size={18} weight={3} />}
+              label={before ? <b>{age === null ? '−' : `−${age}`}</b> : <Icon id="check" size="sm" bold />}
               w={w}
               signs
               state={before ? undefined : 'open'}

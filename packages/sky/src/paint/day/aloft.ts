@@ -1,14 +1,14 @@
-/** High up: thin cloud, wave, sinking air. */
+/** High up: cirrus, wave, sinking air. */
 import { area } from '../../contour.ts';
-import { INK } from '../../ink.ts';
 import { clamp, mix } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
-import { sinking, waves, wisps } from '../../shapes/index.ts';
+import { cirrus, sinking, waves } from '../../shapes/index.ts';
+import { clipShape, group, path } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 export const veil = ({ all, start, end, small }: Paper): string =>
   all('veil')
-    .map(thing => wisps(start(thing), end(thing), small ? 3 : 6, small ? 10 : 22, clamp(Math.max(...thing.k))))
+    .map(thing => cirrus(start(thing), end(thing), small ? 3 : 6, small ? 10 : 22, clamp(Math.max(...thing.k))))
     .join('');
 
 const ROWS = 21;
@@ -38,15 +38,15 @@ export function wave(paper: Paper): string {
   const things = all('wave').filter(({ lo }) => lo.some(z => z < hi));
   const d = things.length ? waveArea(paper) : '';
   if (!d) return '';
+  const shape = path('wave-area', d);
+  if (small) return shape;
   const foot = Math.min(...things.flatMap(({ lo }) => lo));
   const strength = clamp(Math.max(...things.flatMap(({ k }) => k)) / 2.5);
-  const lines = small
-    ? ''
-    : `<g clip-path="url(#${id}w)">${waves(left, right, Math.max(0, y(hi)), y(foot), strength)}</g>`;
-  return `<defs><clipPath id="${id}w"><path d="${d}"/></clipPath></defs><path d="${d}" fill="${INK.wave}" fill-opacity=".08"/>${lines}`;
+  const lines = waves(left, right, Math.max(0, y(hi)), y(foot), strength);
+  return shape + clipShape(`${id}w`, path('', d)) + group('', lines, { clip: `${id}w` });
 }
 
-/** Sinking air, kept above the lift of its hours. */
+/** Sinking air, above the lift of its hours. */
 export function sink({ airs, all, big, y, hi, start, end }: Paper): string {
   if (!big) return '';
   return all('sink')

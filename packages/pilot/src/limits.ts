@@ -1,21 +1,21 @@
-/** What this pilot allows, and the wing they fly. Speeds and climbs in m/s, heights in metres. */
+/** The limits of a pilot, the wing, and the ranges of all values that a pilot can set. Speeds and climbs in m/s, heights in m. */
 import { KMH } from '@av/sky/math';
 import type { Wing } from './glide.ts';
 
-/** Kilometres an hour to metres a second, and back. */
+/** From km/h to m/s, and back. */
 export const kmh = (value: number): number => value / KMH;
 export const toKmh = (value: number): number => value * KMH;
 
 export interface Limits {
-  /** Mean wind and gusts on launch, and wind on the landing field. */
+  /** Mean wind and gusts at launch, and wind at the landing field. */
   readonly wind: number;
   readonly gust: number;
   readonly land: number;
-  /** Strongest average climb that is still fun. */
+  /** Greatest mean climb. */
   readonly climb: number;
-  /** Least height of cloud above launch. */
+  /** Least height of the cloud base above launch. */
   readonly gap: number;
-  /** The steps in which the pilot reads speeds and climbs, m/s: numbers are judged as they stand on the screen. */
+  /** The steps in which speeds and climbs are displayed, m/s. Values are judged as displayed. */
   readonly steps?: Steps;
 }
 export interface Steps {
@@ -41,3 +41,22 @@ export const WINGS = {
 } as const satisfies Record<string, Wing>;
 export type WingId = keyof typeof WINGS;
 export const WING_IDS = Object.keys(WINGS) as readonly WingId[];
+
+/** Least and greatest value. */
+export type Range = readonly [least: number, most: number];
+export const LIMIT_RANGES = {
+  wind: [kmh(5), kmh(40)],
+  gust: [kmh(8), kmh(50)],
+  land: [kmh(5), kmh(40)],
+  climb: [0.5, 6],
+  gap: [0, 600]
+} as const satisfies Record<Exclude<keyof Limits, 'steps'>, Range>;
+export const WING_RANGES = {
+  ratio: [4, 20],
+  speed: [kmh(20), kmh(80)],
+  sink: [0, 5]
+} as const satisfies Record<keyof Wing, Range>;
+/** Heights above the ground at the start and at the goal of a glide. */
+export const GLIDE_RANGES = { start: [0, 3000], goal: [0, 1000] } as const satisfies Record<string, Range>;
+export const ROUTE_SPEEDS: Range = [kmh(5), kmh(80)];
+export const isWithin = (value: number, [least, most]: Range): boolean => value >= least && value <= most;

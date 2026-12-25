@@ -1,4 +1,4 @@
-/* The guide: pictures to touch, and lines of a sign with what it means. */
+/* The guide: cards with example skies, and rows of a sign and its meaning. */
 @layer app {
   .guide {
     padding: 0 14px;
@@ -6,7 +6,7 @@
   }
   .guide > *,
   .guide > section > * {
-    max-width: var(--most);
+    max-width: 720px;
     margin-right: auto;
     margin-left: auto;
   }
@@ -15,9 +15,9 @@
   }
   .guide h2 {
     padding: 22px 0 10px;
-    font-size: 1.1875rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-size: var(--wm-text-xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking);
   }
   .guide > :first-child > h2:first-child,
   .guide > h2:first-child {
@@ -26,7 +26,7 @@
   .guide > p,
   .guide > section > p {
     padding: 4px 0;
-    font-size: 1rem;
+    font-size: var(--wm-text-lg);
     line-height: 1.42;
   }
   .guide .how,
@@ -34,7 +34,7 @@
     display: block;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
-    font-weight: 500;
+    font-weight: var(--wm-weight-body);
     line-height: 1.4;
   }
   .page-head > .page-names {
@@ -49,7 +49,7 @@
   }
   .guide-card {
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
   }
   .guide-card > button {
@@ -60,15 +60,20 @@
     padding: 0 10px 0 0;
     text-align: left;
   }
-  .guide-card > button > svg:first-child {
+  .guide-card > button > .sky-art {
     grid-column: 1 / -1;
     width: calc(100% + 10px);
+    height: auto;
+  }
+  .guide-live > .sky-art {
+    width: 100%;
+    height: auto;
   }
   .guide-card > button > b {
     padding: 9px 0 9px 10px;
     font-size: var(--wm-text-base);
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
   }
   .guide-card[data-open] {
     grid-column: 1 / -1;
@@ -76,7 +81,7 @@
   }
   .guide-card > p {
     padding: 5px 12px;
-    font-size: 1rem;
+    font-size: var(--wm-text-lg);
     line-height: 1.4;
   }
   .guide-live {
@@ -94,15 +99,15 @@
     background: var(--wm-strap);
     color: var(--wm-on-strong);
     font-size: var(--wm-text-base);
-    font-weight: 640;
+    font-weight: var(--wm-weight-text);
   }
   .guide-read time {
     min-width: 27px;
     padding: 1px 5px;
-    border-radius: 6px;
+    border-radius: var(--wm-radius-sm);
     background: var(--wm-time);
-    color: var(--wm-on-care);
-    font-weight: 800;
+    color: var(--wm-outline);
+    font-weight: var(--wm-weight-heavy);
     text-align: center;
   }
   .guide-read span {
@@ -111,10 +116,13 @@
     gap: 3px;
   }
   .guide-read em {
-    color: var(--wm-bright);
+    color: var(--wm-strap-care);
   }
-  .guide-read [data-over] {
-    color: var(--wm-no-on-dark);
+  .guide-read [data-verdict='care'] {
+    color: var(--wm-strap-care);
+  }
+  .guide-read [data-verdict='no'] {
+    color: var(--wm-strap-no);
   }
 
   .guide-line {
@@ -126,7 +134,7 @@
     min-height: 56px;
     padding: 7px 0;
     border-bottom: 1px solid var(--wm-line);
-    font-size: 1rem;
+    font-size: var(--wm-text-lg);
     line-height: 1.36;
     text-align: left;
   }
@@ -141,24 +149,20 @@
   .guide-line .blank > span {
     padding: 3px 8px;
   }
-  .guide-scene {
+  .guide-thumb {
     display: block;
     width: 78px;
     height: 52px;
     overflow: hidden;
-    border-radius: 9px;
-  }
-  .guide-scene > svg {
-    width: 100%;
-    height: 100%;
+    border-radius: var(--wm-radius-md);
   }
   .guide-number {
     display: inline-flex;
     align-items: baseline;
     gap: 3px;
-    font-size: 1.25rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-size: var(--wm-text-2xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking);
   }
   .guide-number small {
     display: inline;
@@ -166,17 +170,17 @@
   }
   .guide-chip {
     padding: 3px 8px;
-    border-radius: 7px;
-    background: var(--wm-airspace-strong);
+    border-radius: var(--wm-radius-sm);
+    background: var(--wm-airspace);
     color: var(--wm-on-strong);
     font-size: var(--wm-text-md);
-    font-weight: 760;
+    font-weight: var(--wm-weight-strong);
     white-space: nowrap;
   }
-  .guide-ring {
+  .guide-color {
     width: 34px;
     height: 7px;
-    border-radius: 4px;
+    border-radius: var(--wm-radius-xs);
     background: var(--c);
   }
   .guide-row {
@@ -201,7 +205,7 @@
   }
   .guide-share > i {
     height: 12px;
-    border-radius: 6px;
+    border-radius: var(--wm-radius-sm);
     background: linear-gradient(var(--wm-bar-strong) 0 0) 0 / var(--share) 100% no-repeat var(--wm-tile);
   }
 }

@@ -1,4 +1,4 @@
-/** The address and the phone's memory follow what is on the screen, once it rests; and the screen follows what another window has kept. */
+/** Writes the view to the address and to the storage once it rests, and reads what other windows have stored. */
 import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
 import { sorry, watch } from '../core/run.ts';
@@ -9,13 +9,13 @@ import { clockNow, forget } from '../core/world.ts';
 const REST_MS = 260;
 export function writeBack(root: HTMLElement, shelf: Shelf | null): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
-  let isTold = false;
+  let hasFailed = false;
   const write = (): void => {
     waiting = undefined;
-    const isKept = keep(shelf);
-    if (!isKept && !isTold) sorry('save', 'This phone keeps nothing');
-    isTold ||= !isKept;
-    /* the address of a sent page stays as it was sent */
+    const isStored = keep(shelf);
+    if (!isStored && !hasFailed) sorry('save', 'This device does not store any data');
+    hasFailed ||= !isStored;
+    /* the address of a shared link stays as it is */
     if (S.full !== 'guest') history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
   };
   const soon = (): void => {

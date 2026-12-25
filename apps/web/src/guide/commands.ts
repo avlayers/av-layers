@@ -1,15 +1,15 @@
-/** Turning the pages of the guide. */
+/** Commands of the guide. */
 import { calm } from '../core/motion.ts';
 import { define, named } from '../core/run.ts';
 import { GUIDE_PAGES, S } from '../core/state.ts';
 
-/** An open card comes into view with the next draw, ms. */
-const AFTER_DRAW_MS = 40;
-function showOpenCard(): void {
+/** The next draw is over after this time, ms. */
+const DRAWN_MS = 40;
+function scrollToOpenCard(): void {
   setTimeout(() => {
     const card = document.querySelector('.guide-card[data-open]');
     card?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
-  }, AFTER_DRAW_MS);
+  }, DRAWN_MS);
 }
 define({
   guide(page) {
@@ -18,6 +18,6 @@ define({
   'guide-topic'(id) {
     const topic = S.guide.topic === id ? null : id;
     S.guide = { ...S.guide, topic, probe: null };
-    if (topic) showOpenCard();
+    if (topic) scrollToOpenCard();
   }
 });

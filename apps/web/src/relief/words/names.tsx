@@ -1,18 +1,18 @@
-/** What is that mountain? The high and the near ones, if you can see them; towns only from outside. */
+/** Names of visible summits and, in the view from outside, of towns. */
 import { distance, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { U } from '../../core/world.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import type { Sheet } from './sheet.tsx';
 
-/** Names of the map from this rank on are summits, below it towns, the greatest first. */
+/** Names of the map have ranks: from this one on they are summits, below it towns with the largest first. */
 const SUMMIT = 4;
-/** How far away a summit may be, m, and how many get a name, from the launch and from outside. */
+/** Range of the distance of a summit, m, and number of names, in the view from launch and from outside. */
 const FROM_LAUNCH = { near: 900, far: 60_000, most: 11 };
 const FROM_OUTSIDE = { near: -1, far: 13_500, most: 9 };
-/** Only so many are tried. */
+/** Number of summits that are checked. */
 const TRIED = 60;
-/** Half a letter, px. */
+/** Half the width of a letter, px. */
 const LETTER = { peak: 3.6, town: 3.9 };
 
 interface Summit {
@@ -21,7 +21,7 @@ interface Summit {
   readonly z: number;
   readonly metres: number;
 }
-/** The best known first: high ones that are near. Seen from launch, those that stand up in front of you. */
+/** High and near summits first; from launch those that stand out. `eyeZ` is the height of the camera, m. */
 function weightFrom(eyeZ: number | null): (summit: Summit) => number {
   if (eyeZ === null) return ({ z, metres }) => (z - 1200) / (metres + 6000);
   return ({ z, metres }) => (z - eyeZ + 600) / (metres + 1500) + (z - 1800) / 9000;
@@ -54,17 +54,17 @@ function peaks(sheet: Sheet): void {
     const isIn = y >= 22 && y <= kit.h - 40;
     if (!isIn || !room.free([x - half, y - 26, x + half, y - 6]) || kit.hidden(kit.world.at(...at, z + 20))) continue;
     room.take([x - half, y - 26, x + half, y - 4]);
-    const words = (
+    const content = (
       <>
         {text}
         {kit.standing && <small>{U().height(z)}</small>}
       </>
     );
-    sheet.word(`peak${text}${at[0]}`, [x, y - 25], 'peak', words, { isMiddle: true });
+    sheet.label(`peak${text}${at[0]}`, [x, y - 25], 'peak', content, { isMiddle: true });
     count++;
   }
 }
-/** Closer than this towns of the second size have names too, km. */
+/** Closer than this smaller towns have names too, km. */
 const CLOSE = 14;
 function towns(sheet: Sheet): void {
   const { kit, room } = sheet;
@@ -78,7 +78,7 @@ function towns(sheet: Sheet): void {
     const [x, y] = point;
     const half = text.length * LETTER.town + 4;
     if (room.claim([x - half, y - 9, x + half, y + 9]))
-      sheet.word(`town${text}`, [x, y - 9], 'town', text, { isMiddle: true });
+      sheet.label(`town${text}`, [x, y - 9], 'town', text, { isMiddle: true });
   }
 }
 export function names(sheet: Sheet): void {

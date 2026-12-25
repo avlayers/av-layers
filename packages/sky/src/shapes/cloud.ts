@@ -1,7 +1,7 @@
-/** Clouds, from one puff to a thunderstorm. */
-import { INK } from '../ink.ts';
+/** Clouds other than thunderclouds. */
 import { f, steady } from '../math.ts';
-import { heightOn, LINE, type Pt } from './line.ts';
+import { gradient, path } from '../svg.ts';
+import { heightOn, type Pt } from './line.ts';
 
 /** One lump in a unit box: middle x, middle y up from the base, half width, half height. */
 type Lump = readonly [x: number, y: number, halfWidth: number, halfHeight: number];
@@ -19,7 +19,7 @@ const HEAPED: readonly Lump[] = [
   [-0.02, 0.76, 0.23, 0.24]
 ];
 const TALL: readonly Lump[] = [
-  /* behind the others, where they leave a gap */
+  /* fills the gap between the others */
   [0, 0.5, 0.16, 0.24],
   [-0.3, 0.17, 0.21, 0.17],
   [0.03, 0.2, 0.26, 0.2],
@@ -31,21 +31,14 @@ const TALL: readonly Lump[] = [
   [-0.08, 0.82, 0.24, 0.17],
   [0.14, 0.8, 0.2, 0.15]
 ];
-/** Deeper clouds grow more storeys. */
 function lumpsFor(width: number, height: number): readonly Lump[] {
   if (height > width * 0.95) return TALL;
   return height > width * 0.58 ? HEAPED : FLAT;
 }
 const ring = (cx: number, cy: number, rx: number, ry: number): string =>
   `M${f(cx - rx)} ${f(cy)}a${f(rx)} ${f(ry)} 0 1 0 ${f(2 * rx)} 0a${f(rx)} ${f(ry)} 0 1 0 ${f(-2 * rx)} 0z`;
-/** Many lumps as one body: the outline first, then the fill on top, so inner edges disappear. */
-const body = (d: string, fill: string, edge: string): string =>
-  `<path d="${d}" fill="${edge}" stroke="${edge}" stroke-width="2.2" stroke-linejoin="round"/><path d="${d}" fill="${fill}"/>`;
 
-const FAIR = { fill: INK.cloud, edge: INK.cloudEdge, shade: INK.cloudShade };
-const GREY = { fill: INK.greyTop, edge: INK.greyEdge, shade: INK.grey };
-
-/** Fair-weather cloud with its flat base at `y`. The seed decides its shape, so it looks the same on every repaint. */
+/** A cumulus with its flat base at `y`. The seed decides its shape, so it looks the same on every repaint. */
 export function cloud(
   x: number,
   y: number,
@@ -59,16 +52,15 @@ export function cloud(
   const flip = chance > 0.5 ? -1 : 1;
   const lean = (chance - 0.5) * 0.1;
   const foot = Math.min(h * 0.34, w * 0.2);
-  const look = grey ? GREY : FAIR;
   const lumps = lumpsFor(w, h)
     .map(([a, b, c, e]) => ring(x + (a * flip + lean * b) * w, y - Math.max(b, e) * h, c * w, e * h))
     .join('');
   const base = `M${f(x - w * 0.42)} ${f(y)}h${f(w * 0.84)}a${f(foot / 2)} ${f(foot / 2)} 0 0 0 0 ${f(-foot)}h${f(-w * 0.84)}a${f(foot / 2)} ${f(foot / 2)} 0 0 0 0 ${f(foot)}z`;
   const shade = `M${f(x - w * 0.4)} ${f(y - 0.6)}q${f(w * 0.04)} ${f(-foot * 0.62)} ${f(w * 0.2)} ${f(-foot * 0.5)}q${f(w * 0.2)} ${f(-foot * 0.34)} ${f(w * 0.38)} 0q${f(w * 0.18)} ${f(-foot * 0.12)} ${f(w * 0.22)} ${f(foot * 0.5)}z`;
-  return `${body(lumps + base, look.fill, look.edge)}<path d="${shade}" fill="${look.shade}"/>`;
+  return path('cloud', lumps + base, { grey }) + path('cloud-shade', shade, { grey });
 }
 
-/** A broken layer: flat banks in rows, more of them the more sky is covered. */
+/** A broken layer: flat clouds in rows, closer together the more sky is covered. */
 export function flock(
   x0: number,
   x1: number,
@@ -100,7 +92,7 @@ export function flock(
   return out;
 }
 
-/** An edge of bumps along a line, `up` times as high as usual. */
+/** Bumps along a curve, `up` times as high as usual. */
 function bumps(line: readonly Pt[], up: number, size: number): string {
   const x0 = line[0][0];
   const x1 = line.at(-1)![0];
@@ -115,27 +107,33 @@ function bumps(line: readonly Pt[], up: number, size: number): string {
   }
   return d;
 }
-/** A layer of cloud between two curves. Bumpy on top, softly bumpy below, darker towards its base. */
-export function layer(
-  top: readonly Pt[],
-  base: readonly Pt[],
-  { id, bump, dark }: { readonly id: string; readonly bump: number; readonly dark: number }
-): string {
-  const thick = Math.max(...base.map((point, i) => point[1] - (top[i] ?? top.at(-1)!)[1]));
-  const size = Math.min(bump, Math.max(7, thick * 1.5));
+interface Layer {
+  readonly id: string;
+  /** Width of a bump, px. */
+  readonly bump: number;
+  readonly cover: number;
+  /** It hides the sun. */
+  readonly thick?: boolean;
+}
+/** A closed layer of cloud between two curves. */
+export function layer(top: readonly Pt[], base: readonly Pt[], { id, bump, cover, thick = false }: Layer): string {
+  const deepest = Math.max(...base.map((point, i) => point[1] - (top[i] ?? top.at(-1)!)[1]));
+  const size = Math.min(bump, Math.max(7, deepest * 1.5));
   const back = [...base].reverse();
   const [a, b] = [top[0], top.at(-1)!];
   const [c, e] = [back[0], base[0]];
-  const y0 = Math.min(...top.map(([, y]) => y));
-  const y1 = Math.max(y0 + 8, ...base.map(([, y]) => y));
   const d =
     `M${f(a[0])} ${f(a[1])}${bumps(top, 1, size)}Q${f(b[0] + 4)} ${f((b[1] + c[1]) / 2)} ${f(c[0])} ${f(c[1])}` +
     `${bumps(back, -0.55, size)}Q${f(a[0] - 4)} ${f((a[1] + e[1]) / 2)} ${f(a[0])} ${f(a[1])}Z`;
-  return `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${f(y0)}" y2="${f(y1)}"><stop offset="0" stop-color="${INK.greyTop}"/><stop offset="1" stop-color="${dark > 0.75 ? INK.greyEdge : INK.grey}"/></linearGradient></defs><path d="${d}" fill="url(#${id})" fill-opacity="${f(0.86 + 0.1 * dark)}" stroke="${INK.greyEdge}" stroke-width="1"/>`;
+  const shading = gradient(id, [
+    ['overcast', 0],
+    ['overcast-low', 1, { thick }]
+  ]);
+  return shading + path('cloud-layer', d, { fill: id, cover });
 }
 
-/** Thin high cloud: combed strokes with a hook. */
-export function wisps(x0: number, x1: number, y: number, height: number, cover: number): string {
+/** Cirrus: thin strokes with a hook. */
+export function cirrus(x0: number, x1: number, y: number, height: number, cover: number): string {
   let d = '';
   const count = Math.max(2, Math.round(((x1 - x0) / 44) * (0.6 + cover)));
   for (let i = 0; i < count; i++) {
@@ -144,12 +142,15 @@ export function wisps(x0: number, x1: number, y: number, height: number, cover: 
     const long = 22 + 20 * steady(i + 9);
     d += `M${f(x)} ${f(at)}q${f(long * 0.5)} ${f(-3 - 3 * cover)} ${f(long)} ${f(-1)}q5 0 6 -4M${f(x + 6)} ${f(at + 4.5)}q${f(long * 0.4)} -2 ${f(long * 0.7)} -.5`;
   }
-  return `<path d="${d}" ${LINE} stroke="${INK.cloud}" stroke-width="${f(2.2 + 2 * cover)}" stroke-opacity="${f(0.6 + 0.35 * cover)}"/><path d="${d}" ${LINE} stroke="${INK.cloudEdge}" stroke-width="1" stroke-opacity="${f(0.35 + 0.4 * cover)}"/>`;
+  return path('cirrus', d, { cover }) + path('cirrus-edge', d, { cover });
 }
 
-/** Lens cloud on a wave: smooth, stacked, sharp ends. */
+/** A lens cloud on a wave, two storeys of it. */
 export function lens(x: number, y: number, width: number): string {
-  const one = (cx: number, cy: number, w: number, opacity: number) =>
-    `<path d="M${f(cx - w / 2)} ${f(cy)}Q${f(cx)} ${f(cy - w * 0.3)} ${f(cx + w / 2)} ${f(cy)}Q${f(cx)} ${f(cy + w * 0.09)} ${f(cx - w / 2)} ${f(cy)}Z" fill="${INK.cloud}" fill-opacity="${opacity}" stroke="${INK.cloudEdge}" stroke-width="1.1" stroke-linejoin="round"/>`;
-  return one(x + width * 0.06, y - width * 0.13, width * 0.62, 0.92) + one(x, y, width, 1);
+  const storey = (cx: number, cy: number, w: number) =>
+    path(
+      'lens',
+      `M${f(cx - w / 2)} ${f(cy)}Q${f(cx)} ${f(cy - w * 0.3)} ${f(cx + w / 2)} ${f(cy)}Q${f(cx)} ${f(cy + w * 0.09)} ${f(cx - w / 2)} ${f(cy)}Z`
+    );
+  return storey(x + width * 0.06, y - width * 0.13, width * 0.62) + storey(x, y, width);
 }

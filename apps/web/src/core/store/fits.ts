@@ -1,4 +1,5 @@
-/** Reads values that anybody may have written: each one that makes no sense stays as it is now. */
+/** Readers for stored values. A value that is not valid is replaced by the current one. */
+import { isWithin, type Range } from '@av/pilot';
 import { fieldsOf } from './shelf.ts';
 
 export type Reader<T> = (value: unknown, now: T) => T;
@@ -8,10 +9,10 @@ export const oneOf =
   (value, now) =>
     known.find(one => one === value) ?? now;
 export const within =
-  (least: number, most: number): Reader<number> =>
+  (range: Range): Reader<number> =>
   (value, now) =>
-    typeof value === 'number' && value >= least && value <= most ? value : now;
-/** Every field by its own reader. */
+    typeof value === 'number' && isWithin(value, range) ? value : now;
+/** An object with a reader for every field. */
 export const each =
   <T extends object>(readers: { readonly [K in keyof T]: Reader<T[K]> }): Reader<T> =>
   (value, now) => {

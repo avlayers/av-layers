@@ -1,6 +1,6 @@
 /**
- * The mountains from the side, lit by the sun of the hour. One finger turns, two fingers zoom and move, a tap asks what it is like there.
- * What stands on the land comes from the host as a scene; this file brings camera, fingers and painter together.
+ * The 3D view with the sun of the hour. One finger turns, two fingers zoom and move, a tap selects a place. The host supplies a scene; this
+ * file connects camera, input and painter.
  */
 import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
@@ -35,22 +35,22 @@ import { FINE, WIDE, World } from './world.ts';
 interface ReliefHost {
   subject(): Subject;
   scene(world: World): ReliefScene;
-  /** Heights of a box about `cell` metres apart. The host asks for a new picture when they come. */
+  /** Heights of a box, about `cell` metres apart. The host asks for a new frame when they arrive. */
   relief(box: Box, cell: number): Relief | 'coming' | 'lost';
-  /** The ground cannot be had: there will be no picture. */
+  /** The ground could not be loaded: there is no picture. */
   lost(): void;
-  /** The flat map: the picture tilts up from exactly there. */
+  /** The view of the flat map, where the animation starts. */
   flat(): View;
   size(): { readonly w: number; readonly h: number };
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
   calm(): boolean;
-  /** The picture covers the flat map and takes its input, or no longer does. */
+  /** Whether the picture covers the flat map and takes its input. */
   live(is: boolean): void;
-  /** After every frame, with the direction of north in it, degrees clockwise from the top. */
+  /** After every frame, with the direction of north in it, degrees clockwise. */
   drawn(north: number): void;
 }
-/** Times of the movements, ms. */
+/** Durations of the animations, ms. */
 const FLIGHT_MS = 620;
 const TILT_MS = 700;
 const CLOSER_MS = 420;
@@ -58,7 +58,7 @@ const NORTH_MS = 320;
 /** Metres between heights of the fine and of the wide ground. */
 const FINE_CELL = 110;
 const WIDE_CELL = 600;
-/** A picture smaller than this has no size yet, px. */
+/** A smaller element has no size yet, px. */
 const LEAST_PX = 40;
 
 export class ReliefView {
@@ -69,13 +69,13 @@ export class ReliefView {
   private orbit: Orbit = { yaw: -0.5, pitch: 0.55, d: 13, x: 0, y: 1.4, z: 0 };
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
   private rider: Rider | null = null;
-  /** What happens when the ride ends, however it does. */
+  /** Called at the end of a flight, however it ends. */
   private afterRide: (() => void) | null = null;
   private world: World | null = null;
   private subject = '';
   private standing = false;
   private el: HTMLElement | null = null;
-  /** The first picture tilts up out of the flat map, and the last one back down into it. */
+  /** The first frame looks like the flat map, and so does the last one. */
   private isComing = false;
   private isLeaving = false;
   private frame = 0;
@@ -112,16 +112,16 @@ export class ReliefView {
       });
     return painter;
   }
-  /** The phone can show it. */
+  /** WebGL is available. */
   get works3d(): boolean {
     return this.painter !== null;
   }
-  /** The way the eye looks, radians: behind a rider, on launch, or around the subject. */
+  /** Direction of the view, radians: behind a flight, from launch, or around the subject. */
   get yaw(): number {
     if (this.rider) return -this.rider.head;
     return this.standing ? this.gaze.yaw : this.orbit.yaw;
   }
-  /** Where the rider is while somebody is followed. */
+  /** The position of the flight that is followed. */
   get riding(): Vec3 | null {
     return this.rider?.now ?? null;
   }
@@ -148,7 +148,7 @@ export class ReliefView {
       if (this.el?.isConnected) this.draw();
     });
   }
-  /** Back down to the flat map, which has its fingers again at once; then `done`. Answers where the picture was about. */
+  /** Returns to the flat map, which takes input again at once, then calls `done`. Returns the position of the subject. */
   leave(done: (middle: Pos | null) => void): void {
     this.land();
     const { world, orbit } = this;
@@ -176,11 +176,11 @@ export class ReliefView {
       else this.orbit = { ...this.orbit, yaw };
     });
   }
-  /** Looks along a compass direction from launch. */
+  /** Looks in a compass direction from launch. */
   face(degrees: number): void {
     this.gaze = { yaw: yawTowards(degrees, this.orbit.yaw), pitch: 0.16, zoom: 1 };
   }
-  /** Follows somebody along a line of positions and heights, `ms` long and `back` kilometres behind. A finger ends it; `done` comes in any case. */
+  /** Follows a line of positions and heights for `ms`, `back` km behind. Touch ends it. `done` is always called. */
   ride(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
     this.land();
     if (path.length < 3 || this.host.calm()) {
@@ -208,7 +208,7 @@ export class ReliefView {
     this.redraw();
   }
 
-  /* ---- fingers ---- */
+  /* ---- input ---- */
   private listen(el: HTMLElement): void {
     new Fingers<Pos>(
       el,
@@ -233,14 +233,14 @@ export class ReliefView {
       { buttons: '[data-act]' }
     );
   }
-  /** On launch the eye turns, outside the camera moves. */
+  /** On launch the view turns, outside the camera moves. */
   private steer(gaze: Gaze, orbit: Orbit): void {
     if (this.isLeaving) return;
     if (this.standing) this.gaze = gaze;
     else this.orbit = orbit;
     this.redraw();
   }
-  /** The ground a tap means. On launch a tap means nothing, and nothing on the way back down. */
+  /** The place under a tap. None from launch, and none on the way back to the flat map. */
   private aimAt([x, y]: Spot): Pos | null {
     return this.standing || this.isLeaving ? null : this.under(x, y);
   }
@@ -256,7 +256,7 @@ export class ReliefView {
   private fade(opacity: number): void {
     this.canvas.style.setProperty('opacity', String(opacity));
   }
-  /** Ends every movement where it is. */
+  /** Stops all animations. */
   private land(): void {
     this.flight.stop();
     this.fade(1);
@@ -269,7 +269,7 @@ export class ReliefView {
       this.orbit = between(from, to, share);
     });
   }
-  /** Between the flat map and the view from the side: the picture fades where the map takes over. */
+  /** Between the flat map and the 3D view: the picture fades where the map takes over. */
   private tilt(from: Orbit, to: Orbit, way: 'up' | 'down', done: () => void): void {
     this.orbit = from;
     this.flight.start(
@@ -311,7 +311,7 @@ export class ReliefView {
     this.moveTo(subject, this.world, old);
     return this.world;
   }
-  /** Tiles that failed may have loaded since: the same place with the ground of now. */
+  /** Loads the same ground again, because failed tiles may have loaded since. */
   private updated(world: World): World {
     const ground = this.groundAround(world.middle);
     if (typeof ground === 'string' || world.isMadeOf(...ground)) return world;
@@ -329,13 +329,13 @@ export class ReliefView {
       this.tilt(this.flatOrbit(world), goal, 'up', () => this.fade(1));
     } else if (!old || this.host.calm()) this.orbit = goal;
     else {
-      /* continue from where the camera was, in the coordinates of the new world */
+      /* continue from the current camera, in the coordinates of the new world */
       const [east, , south] = world.at(...this.middleOf(old), 0);
       this.orbit = { ...orbit, x: east, z: south };
       this.glide(this.orbit, goal, FLIGHT_MS);
     }
   }
-  /** Out of sight behind a ridge? */
+  /** Hidden by a ridge. */
   private hides(world: World, eye: Vec3, point: Vec3): boolean {
     for (let i = 1; i < 26; i++) {
       const [x, y, z] = world.back(blend(eye, point, i / 26));
@@ -344,7 +344,7 @@ export class ReliefView {
     }
     return false;
   }
-  /** The ground under a place on the screen. */
+  /** The ground at a position on the screen. */
   under(px: number, py: number): Pos | null {
     const { world } = this;
     if (!world) return null;

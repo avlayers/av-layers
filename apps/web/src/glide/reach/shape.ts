@@ -1,15 +1,16 @@
-/** The cells a wing reaches, made smooth enough to draw: how far inside each one is, and the height in hand there. */
+/** The reach smoothed for drawing: how far inside each cell is, and the height above the ground there. */
 import { isReached, type GlideMap } from '@av/pilot';
+import { bilinear } from '@av/sky/math';
 
 export interface Shape {
-  /** Cells to a side. */
+  /** Cells per side. */
   readonly n: number;
-  /** 1 well inside, 0 well outside, half at the edge. */
+  /** 1 inside, 0 outside, 0.5 at the edge. */
   readonly inside: Float32Array;
-  /** Height over the ground on arrival, m; goes on a little beyond the edge. */
+  /** Height above the ground on arrival, m. It continues a little beyond the edge. */
   readonly inHand: Float32Array;
 }
-/** Every value with its eight neighbours, the near ones counting more. The rim stays 0. */
+/** Weighted mean of each value and its eight neighbours. The outermost cells stay 0. */
 function softened(values: Float32Array, n: number): Float32Array {
   const next = new Float32Array(n * n);
   for (let row = 1; row < n - 1; row++)
@@ -20,14 +21,14 @@ function softened(values: Float32Array, n: number): Float32Array {
     }
   return next;
 }
-/** In a cell nobody reaches but the smooth edge covers: what its neighbours have, or little, m. */
+/** The height of an unreached cell inside the smoothed edge: the mean of its neighbours, or this little, m. */
 const LITTLE = 20;
 function borrowed(inHand: Float32Array, height: Float32Array, n: number, k: number): number {
   const reached = [k - 1, k + 1, k - n, k + n].filter(at => isReached(height[at]!));
   if (!reached.length) return LITTLE;
   return reached.reduce((sum, at) => sum + inHand[at]!, 0) / reached.length;
 }
-/** Cells further outside than this are not covered by the edge. */
+/** Cells farther outside than this are not covered by the smoothed edge. */
 const COVERED = 0.2;
 export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const { n, z } = ground;
@@ -37,20 +38,12 @@ export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const inHand = own.map((value, k) => (value < 0 && inside[k]! > COVERED ? borrowed(own, height, n, k) : value));
   return { n, inside, inHand };
 }
-/** Between the middles of four cells; the picture ends with the last of them. */
-export function valueAt(values: Float32Array, n: number, x: number, y: number): number {
-  const cx = Math.max(0, Math.min(n - 1.01, x - 0.5));
-  const cy = Math.max(0, Math.min(n - 1.01, y - 0.5));
-  const [column, row] = [Math.floor(cx), Math.floor(cy)];
-  const [u, v] = [cx - column, cy - row];
-  const k = row * n + column;
-  const above = values[k]! * (1 - u) + values[k + 1]! * u;
-  const below = values[k + n]! * (1 - u) + values[k + n + 1]! * u;
-  return above * (1 - v) + below * v;
-}
+/** Interpolated between the centres of the cells. */
+export const valueAt = (values: Float32Array, n: number, x: number, y: number): number =>
+  bilinear(values, n, n, x - 0.5, y - 0.5);
 
 type Cut = readonly [x: number, y: number];
-/** The line where cells turn from reached to not reached, in cells: short pieces, one or two through every square of four. */
+/** The border between reached and unreached cells: one or two short lines through each square of four, in units of cells. */
 export function edgeOf({ n, inside }: Shape): readonly (readonly [from: Cut, to: Cut])[] {
   const pieces: (readonly [Cut, Cut])[] = [];
   const isIn = (value: number): boolean => value > 0.5;

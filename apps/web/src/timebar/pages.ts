@@ -1,4 +1,4 @@
-/** The days as pictures: drawn once, kept until their hours change. The open one grows from its old shape into the new one. */
+/** Drawings of the days, cached until their hours change. The open day animates from its old shape to the new one. */
 import { mix } from '@av/sky/math';
 import { barsOf, NO_BAR, NO_BARS, type Bar, type Bars } from '../core/bar.ts';
 import { hoursOf, type BarId } from '../core/bars.ts';
@@ -10,13 +10,13 @@ import { isHill } from '../paint/hills.ts';
 import { dayArt, tabArt } from './art.ts';
 
 const GROW_MS = 340;
-/** The part of today that is over is drawn anew this many times an hour. */
+/** Today is redrawn this many times an hour. */
 const NOW_STEPS = 12;
 interface Page {
   readonly day: number;
   readonly bars: Bars;
   readonly isBlank: boolean;
-  /** Width of the hours, and the moment today was drawn for. */
+  /** Width of the hours, and for today the time it was drawn for. */
   readonly w: number;
   readonly now: number;
   readonly hours: string;
@@ -34,7 +34,7 @@ const same = (a: Bars, b: Bars): boolean => a === b || a.every((bar, i) => sameB
 export class Pages {
   private readonly bar: BarId;
   private readonly pages: Page[] = [];
-  /** Number of the open page. */
+  /** Index of the open page. */
   private open = 0;
   private first = 0;
   private w = 0;
@@ -43,7 +43,7 @@ export class Pages {
     this.bar = bar;
   }
 
-  /** Draws what changed. `first` is the day of the first page, `w` the width of a day and `tabW` that of its tab. */
+  /** Draws what changed. `first` is the day of the first page, `w` the width of a day, `tabW` that of a tab. */
   update(first: number, open: number, w: number, tabW: number): void {
     this.first = first;
     this.open = open;
@@ -82,14 +82,14 @@ export class Pages {
   bars(i: number): Bars {
     return this.pages[i]?.bars ?? NO_BARS;
   }
-  /** The hills of a page as they stand right now. */
+  /** The bars of a page, also during an animation. */
   shape(i: number): Bars {
     const { growth } = this;
     if (!growth || i !== this.open) return this.bars(i);
     const { from, to, share } = growth;
     return to.map((bar, hour) => {
       const old = from[hour] ?? NO_BAR;
-      /* a hill that goes keeps its colour until it is gone */
+      /* a hill keeps its colour while it shrinks to nothing */
       return { ...(isHill(bar) ? bar : old), height: mix(old.height, bar.height, share) };
     });
   }

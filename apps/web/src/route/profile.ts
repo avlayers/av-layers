@@ -1,21 +1,19 @@
-/** The whole flight from the side, on the same picture as a launch: hills, lift, clouds on their base, circles where you climb, turnpoints where they are. */
+/** The route from the side: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
 import { distance, warns, type Flight, type Pos, type Relief } from '@av/pilot';
-import { liftTone, shapes, sock } from '@av/sky';
+import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
-import { light } from '@av/tokens';
-import { markSvg } from '@av/ui';
+import { circle, drawing, gradient, path, placed, rect, words, type Stop } from '@av/sky/svg';
+import { liftStep } from '@av/tokens';
+import { markAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
-import { airAlong, groundPath } from '../paint/section.ts';
-import { INK, skyGradient, text } from '../paint/text.ts';
+import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
-import type { Along } from '../paint/zones.ts';
+import { airspaceAlong, type Along } from '../paint/zones.ts';
 import { flownPath, flownWay, wingOn, type Way } from './way.ts';
 
-type Point = readonly [x: number, y: number];
 type Stretch = Flight['stretches'][number];
-/** Everything a part of the picture is measured with. */
 interface Paper {
   readonly flight: Flight;
   readonly points: readonly Pos[];
@@ -24,15 +22,14 @@ interface Paper {
   readonly h: number;
   readonly lo: number;
   readonly hi: number;
-  /** Paper for one stretch. */
+  /** Width of a stretch, px. */
   readonly cell: number;
-  /** Where metres along the line and heights are. */
   x(metres: number): number;
   y(z: number): number;
 }
-/** Free at both ends of the line, px. */
+/** Free space at both ends of the line, px. */
 const EDGE = 15;
-/** Heights along the whole line, and at least this many on a leg. */
+/** Samples of the ground along the line, and at least on each leg. */
 const STEPS = 150;
 const LEG_STEPS = 4;
 function groundUnder(points: readonly Pos[], relief: Relief, metres: number): readonly Along[] {
@@ -44,7 +41,7 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
     const count = Math.max(LEG_STEPS, Math.round((STEPS * length) / metres));
     const start = before;
     before += length;
-    /* a leg begins where the one before it ended */
+    /* the first point of a leg is the last one of the previous leg */
     return Array.from({ length: count + (i ? 0 : 1) }, (_, n): Along => {
       const share = (n + (i ? 1 : 0)) / count;
       const at: Pos = [mix(from[0], to[0], share), mix(from[1], to[1], share)];
@@ -77,50 +74,39 @@ function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: numb
   };
 }
 
-/** A smooth line through points. */
-function curve(points: readonly Point[]): string {
-  const bends = points.slice(1).map((to, i) => {
-    const from = points[i]!;
-    const before = points[i - 1] ?? from;
-    const after = points[i + 2] ?? to;
-    const out: Point = [from[0] + (to[0] - before[0]) / 6, from[1] + (to[1] - before[1]) / 6];
-    const into: Point = [to[0] - (after[0] - from[0]) / 6, to[1] - (after[1] - from[1]) / 6];
-    return `C${[out, into, to].map(([x, y]) => `${f(x)} ${f(y)}`).join(' ')}`;
-  });
-  return bends.join('');
-}
-/** The hill of lift over the line. A picture to share can lie over the pane it was made from, so each has names of its own. */
+/** The top of the lift along the line. `own` makes ids unique: a picture to share can be on the page twice. */
 function liftArt({ flight: { stretches }, w, h, lo, hi, cell, x, y }: Paper, own: string): string {
   const topOf = ({ ground, top }: Stretch): number => y(ground === null ? lo : clamp(top ?? ground, ground, hi - 40));
-  const points: readonly Point[] = [
+  const points: readonly shapes.Pt[] = [
     [0, topOf(stretches[0]!)],
-    ...stretches.map((one): Point => [x(one.metres) + cell / 2, topOf(one)]),
+    ...stretches.map((one): shapes.Pt => [x(one.metres) + cell / 2, topOf(one)]),
     [w, topOf(stretches.at(-1)!)]
   ];
-  const ridge = `M0 ${f(points[0]![1])}${curve(points)}`;
-  const colours = stretches.map(
-    ({ air }, i) =>
-      `<stop offset="${((i + 0.5) / stretches.length).toFixed(3)}" stop-color="${liftTone(air?.hour.lift.climb ?? 0)}"/>`
-  );
+  const ridge = shapes.through(points);
+  const stops = stretches.map(({ air }, i): Stop => {
+    const share = (i + 0.5) / stretches.length;
+    return ['lift', share, { lift: liftStep(air?.hour.lift.climb ?? 0) }];
+  });
   return (
-    `<defs>${skyGradient(`route-sky-${own}`)}<linearGradient id="route-lift-${own}">${colours.join('')}</linearGradient></defs>` +
-    `<rect width="${w}" height="${h}" fill="url(#route-sky-${own})"/>` +
-    `<path d="${ridge}V${h}H0Z" fill="url(#route-lift-${own})" fill-opacity=".9"/><path d="${ridge}" fill="none" stroke="#7a2638" stroke-width="1.500" stroke-opacity=".5"/>`
+    skySheet(`route-sky-${own}`, w, h) +
+    gradient(`route-lift-${own}`, stops, { x2: w }) +
+    path('lift-hill', `${ridge}V${h}H0Z`, { fill: `route-lift-${own}` }) +
+    path('lift-edge', ridge)
   );
 }
-/** Heaps on their base, evenly spread, where it does not rain; and rain and storms where they are. */
+/** Cumulus at their base where it is dry, and rain and storms. */
 function cloudArt({ flight: { stretches }, w, h, hi, cell, y }: Paper): string {
   const count = Math.ceil((w - 54) / 47);
-  const heaps = Array.from({ length: count }, (_, i) => {
+  const clouds = Array.from({ length: count }, (_, i) => {
     const x = 34 + i * 47;
     const { air } = stretches[clamp(Math.floor((x - EDGE) / cell), 0, stretches.length - 1)]!;
     if (!air?.cumulus || air.cumulus >= hi - 60 || wetOf(air.hour)) return '';
     return shapes.cloud(x, y(air.cumulus), 27, 12, { grey: !!air.hour.storm, seed: x });
   });
   const wet = stretches.map(({ air }) => ({ ...NO_BAR, sky: wetOf(air?.hour ?? null) }));
-  return heaps.join('') + weather(wet, EDGE, cell, 0, h - 10, false);
+  return clouds.join('') + weather(wet, EDGE, cell, 0, h - 10);
 }
-/** The parts that stop the flight, or ask for care. */
+/** Stretches with a warning. */
 function warnings({ flight: { stretches }, w, h, cell, x }: Paper): string {
   const last = stretches.length - 1;
   return stretches
@@ -131,9 +117,10 @@ function warnings({ flight: { stretches }, w, h, cell, x }: Paper): string {
       const end = beyond < 0 ? last : beyond - 1;
       const left = i ? x(metres) : 0;
       const right = end < last ? x(stretches[end]!.metres) + cell : w;
-      const ink = verdict === 'no' ? light.no : light.care;
-      const box = `x="${f(left)}" width="${f(right - left)}"`;
-      return `<rect ${box} height="${h}" fill="${ink}" fill-opacity="${verdict === 'no' ? 0.24 : 0.15}"/><rect ${box} height="5" fill="${ink}"/>`;
+      const box = { x: left, width: right - left };
+      return (
+        rect('warning', { ...box, height: h }, { verdict }) + rect('warning-bar', { ...box, height: 5 }, { verdict })
+      );
     })
     .join('');
 }
@@ -145,41 +132,38 @@ function turnpoints({ points, h, x }: Paper): string {
       metres += distance(points[i]!, point);
       const at = x(metres);
       return (
-        `<path d="M${f(at)} 7V${h - 20}" stroke="#fff" stroke-width="1.600" stroke-opacity=".8" stroke-dasharray="1 4" stroke-linecap="round"/>` +
-        `<circle cx="${f(at)}" cy="${h - 13}" r="9.500" fill="${light.plan}" stroke="#fff" stroke-width="2"/>` +
-        text(at, h - 8.5, String(i + 1), { size: 13, weight: 800, color: '#fff', align: 'middle' })
+        path('turn-line', `M${f(at)} 7V${h - 20}`) +
+        circle('turn-dot', at, h - 13, 9.5) +
+        words('turn-number', at, h - 8.5, String(i + 1), { size: 'sm', anchor: 'middle' })
       );
     })
     .join('');
 }
-/** The launch with its sock, and the flag at the end. */
+const SOCK = 0.65;
+/** The launch with its windsock, and the flag at the end. */
 function endsArt({ flight: { stretches }, under, w, y }: Paper): string {
   const start = y(under[0]!.ground);
-  const end = y(under.at(-1)!.ground);
   const { wind } = stretches[0]!;
   return (
-    `<path d="M${EDGE} ${f(start)}v-22" stroke="${INK}" stroke-width="2.200" stroke-linecap="round"/>` +
-    (wind ? sock(EDGE, start - 20.5, wind.speed, 1, 0.74) : '') +
-    `<circle cx="${EDGE}" cy="${f(start)}" r="4.200" fill="#fff" stroke="${light.ink}" stroke-width="2"/>` +
-    `<path d="M${w - EDGE} ${f(end)}v-15l-9.500 3 9.500 3.800" stroke="${INK}" stroke-width="1.900" fill="#fff" stroke-linejoin="round"/>`
+    shapes.windsock(EDGE, start, wind && { speed: wind.speed, side: 1 }, SOCK) +
+    shapes.launchDot(EDGE, start, 4.2) +
+    placed({ x: w - EDGE, y: y(under.at(-1)!.ground), side: -1 }, shapes.flag(0, 0))
   );
 }
 function lineArt(way: Way, { x, y }: Paper): string {
-  const path = flownPath(way.map(([metres, z]): Point => [x(metres), y(z)]));
-  const line = `d="${path}" fill="none" stroke-linejoin="round" stroke-linecap="round"`;
-  return `<path ${line} stroke="#fff" stroke-width="4.600" stroke-opacity=".92"/><path ${line} stroke="${light.plan}" stroke-width="2.500"/>`;
+  const d = flownPath(way.map(([metres, z]): shapes.Pt => [x(metres), y(z)]));
+  return path('route-line halo', d) + path('route-line', d);
 }
 function wingArt(way: Way, { x, y }: Paper): string {
   const at = wingOn(way);
   if (!at) return '';
   const [metres, z] = at;
-  return `<g transform="translate(${f(x(metres))} ${f(y(z) - 5)}) rotate(6)">${wing(1.12)}</g>`;
+  return placed({ x: x(metres), y: y(z) - 5, turn: 6 }, wing(1.12));
 }
-/** Over the stretch the verdict comes from. */
+/** Above the stretch that decides the verdict. */
 function worstMark({ flight: { worst }, w, cell, x }: Paper): string {
   if (!worst || worst.verdict === 'ok') return '';
-  const left = clamp(x(worst.metres) + cell / 2 - 12, 4, w - 28);
-  return `<g transform="translate(${f(left)} 9)">${markSvg(worst.verdict, 24)}</g>`;
+  return markAt(worst.verdict, clamp(x(worst.metres) + cell / 2, 16, w - 16), 21);
 }
 
 interface Land {
@@ -194,11 +178,11 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
   const way = flownWay(flight);
   const parts = [
     liftArt(paper, `${Math.round(w)}-${Math.round(h)}`),
-    airAlong(under, zones, { x, y, h }),
+    airspaceAlong(under, zones, { x, y, h }),
     cloudArt(paper),
     warnings(paper),
-    groundPath(
-      under.map(({ metres, ground }): Point => [x(metres), y(ground)]),
+    shapes.ground(
+      under.map(({ metres, ground }): shapes.Pt => [x(metres), y(ground)]),
       w,
       h
     ),
@@ -208,5 +192,5 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
     wingArt(way, paper),
     worstMark(paper)
   ];
-  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="The route from the side">${parts.join('')}</svg>`;
+  return drawing('cut', { width: w, height: h, label: 'The route from the side' }, parts.join(''));
 }

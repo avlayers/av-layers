@@ -1,16 +1,16 @@
-/** With no signal the map outside of what the phone holds lies in the shade. */
+/** Offline, the map outside of the saved areas is shaded. */
 import { BESIDE, reaches, valueOf, type Extent } from '@av/feed';
 import type { Stage } from '@av/map';
+import type { MapStyle } from '@av/tokens';
 import { S } from '../core/state.ts';
 import { feed, msOf } from '../core/world.ts';
 
-/** Drawn at half size: its edges are soft anyway. */
+/** Drawn at half the resolution. */
 const SCALE = 0.5;
 const STRENGTH = 0.62;
 const CORNER = 10;
 let sheet: HTMLCanvasElement | null = null;
 
-/** Takes the shade away over an area. */
 function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): void {
   shade.beginPath();
   if ('line' in extent) {
@@ -25,18 +25,18 @@ function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): 
   shade.roundRect(left, top, right - left, bottom - top, CORNER);
   shade.fill();
 }
-export function drawShade(stage: Stage, c: CanvasRenderingContext2D, isDark: boolean): void {
+export function drawShade(stage: Stage, c: CanvasRenderingContext2D, style: MapStyle): void {
   const areas = feed().online ? null : valueOf(feed().areas());
   if (!areas) return;
   sheet ??= document.createElement('canvas');
   const { w, h } = stage.size;
   const ms = msOf(S.t);
   const shade = sheet.getContext('2d')!;
-  /* a new size also clears the sheet */
+  /* setting the size also clears the canvas */
   sheet.width = Math.ceil(w * SCALE);
   sheet.height = Math.ceil(h * SCALE);
   shade.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-  shade.fillStyle = isDark ? '#0b1826' : '#41536a';
+  shade.fillStyle = style.shade;
   shade.fillRect(0, 0, w, h);
   shade.globalCompositeOperation = 'destination-out';
   shade.lineCap = 'round';

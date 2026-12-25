@@ -1,16 +1,15 @@
-/** The ground and the air a picture is drawn from, kept while a place stays open. */
+/** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, groundCut, latLon, MOST, roomOver, type Relief, type Spot } from '@av/pilot';
-import { read, readDay, type Air, type Day, type Hour, type Limits, type Place } from '@av/sky';
-import { S } from '../core/state.ts';
+import { boxAround, groundCut, latLon, roomOver, strainOver, type Relief, type Spot } from '@av/pilot';
+import { read, readDay, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
 import { hourOf, HOURS, noonOf } from '../core/time.ts';
-import { feed, hourAt, landingAt, msOf, weekOf, zonesOver } from '../core/world.ts';
+import { feed, hourAt, landingAt, limitsNow, msOf, weekOf, zonesOver } from '../core/world.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m, and how fine, m. */
 const AROUND = 6500;
 const GRID = 75;
-/** Stands in while the heights of the ground are on their way: level from the valley to behind the launch. */
+/** Level ground, until the heights have loaded. */
 const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
   front: [
     [-2500, alt],
@@ -52,7 +51,7 @@ export function placeOf(spot: Spot): Place {
 }
 
 /* ---- the air ---- */
-/** An hour nobody has: every value missing, so a drawing shows a gap and not calm air. */
+/** An hour without a forecast: every value is missing, so drawings show a gap. */
 const noHour = (at: number, hour: number, ground: number): Hour => ({
   at,
   hour,
@@ -75,7 +74,6 @@ const noHour = (at: number, hour: number, ground: number): Hour => ({
   lift: { top: null, climb: null, base: null, cloudTop: null, clouds: null },
   levels: []
 });
-/** The sun stands where it stands, whether or not anybody knows the weather. */
 function missing(spot: Spot, t: number): Hour {
   const valley = Math.min(...placeOf(spot).front.map(([, z]) => z));
   return noHour(msOf(t), hourOf(t), Math.round(valley));
@@ -83,12 +81,11 @@ function missing(spot: Spot, t: number): Hour {
 /** Whether the forecast reaches the middle of a day. */
 export const dayHeld = (spot: Spot, day: number): boolean => !!hourAt(spot, noonOf(day));
 
-/** What the air does in one hour; an hour without a forecast reads as all gaps. */
 export const airOf = (spot: Spot, t: number): Air => read(hourAt(spot, t) ?? missing(spot, t));
 
-/** Days as read out of one week of one place; a new week starts over. */
+/** Days of the current week of a place. A new week empties it. */
 let days: { readonly week: unknown; readonly read: Map<string, Day> } = { week: null, read: new Map() };
-export function dayOf(spot: Spot, day: number): Day {
+export function airOfDay(spot: Spot, day: number): Day {
   const week = valueOf(weekOf(spot));
   if (days.week !== week) days = { week, read: new Map() };
   const key = [spot.id, day].join('|');
@@ -99,8 +96,8 @@ export function dayOf(spot: Spot, day: number): Day {
   return made;
 }
 
-/** What the drawings compare the wind with. */
-export const skyLimits = (): Limits => {
-  const { wind, gust, land } = S.limits;
-  return { wind, gust, land, most: MOST.wind };
-};
+/** Wind at any height over a place beside the pilot's limits. */
+export function strainAt(spot: Spot): Strain {
+  const { launch, landing } = placeOf(spot);
+  return strainOver(limitsNow(), launch, landing);
+}

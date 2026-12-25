@@ -1,11 +1,11 @@
-/** The place of an answer that is not there: on its way, not loaded, out of reach without a signal, or nowhere to be had. */
+/** Shown in place of data that is loading or missing. */
 import type { Reading } from '@av/feed';
 import { Blank, Button, Icon, Loading } from '@av/ui';
 
 const WORDS = {
   outside: 'No forecast here',
-  offline: 'No signal, and this place is not on the phone',
-  unserved: 'No server has this yet'
+  offline: 'No signal. This place is not saved on the phone',
+  unserved: 'Not available yet'
 } as const;
 export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
   if (of?.state !== 'blank')
@@ -17,9 +17,9 @@ export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
   if (of.why === 'failed')
     return (
       <div class="nothing">
-        <Button act="retry" label="It did not load. Try again" tone="strong">
-          <Icon id="off" size={26} />
-          <Icon id="loop" size={26} />
+        <Button act="retry" label="Loading failed. Try again" tone="strong">
+          <Icon id="off" size="lg" />
+          <Icon id="loop" size="lg" />
         </Button>
       </div>
     );

@@ -26,7 +26,7 @@
     right: calc(10px + env(safe-area-inset-right));
   }
 
-  /* the lower part: buttons, the pane, the bar of time */
+  /* the lower part: buttons, the pane and the time bar */
   .low {
     position: absolute;
     right: 0;
@@ -63,7 +63,7 @@
     padding: 3px;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-xs);
-    font-weight: 500;
+    font-weight: var(--wm-weight-body);
     text-shadow:
       0 0 3px var(--wm-halo),
       0 0 4px var(--wm-halo);
@@ -79,14 +79,17 @@
   .credit > b {
     margin-left: 6px;
     padding: 1px 6px;
-    border-radius: 6px;
+    border-radius: var(--wm-radius-sm);
     background: var(--wm-care);
-    color: var(--wm-on-care);
-    font-weight: 740;
+    color: var(--wm-outline);
+    font-weight: var(--wm-weight-strong);
     text-shadow: none;
   }
   [data-hello] .credit {
     display: none;
+  }
+  .direction {
+    transform: rotate(var(--turn));
   }
   .panel {
     position: relative;
@@ -115,14 +118,14 @@
     width: 38px;
     height: 4px;
     margin-left: -19px;
-    border-radius: 2px;
+    border-radius: var(--wm-radius-xs);
     background: var(--wm-on-strong);
     opacity: 0.62;
   }
   .pane-body {
     position: relative;
     height: var(--h, 0);
-    /* unlike a hidden overflow this is never scrolled to a control that gets the focus */
+    /* `hidden` would let the browser scroll to a control that gets the focus */
     overflow: clip;
     background: var(--wm-paper);
     touch-action: none;
@@ -142,7 +145,8 @@
     flex-direction: column;
     height: 100%;
   }
-  .pane-page[data-ghost] {
+  /* removed elements that fade out (shell/leaving.ts) */
+  .pane-page[data-leaving] {
     position: absolute;
     top: 0;
     right: 0;
@@ -151,6 +155,12 @@
     background: var(--wm-paper);
     pointer-events: none;
   }
+  [data-leaving] {
+    animation: fade-out var(--wm-motion-move) ease-out forwards;
+  }
+  .page[data-leaving] {
+    animation-name: page-out;
+  }
   [data-scroll] {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -158,7 +168,7 @@
     touch-action: pan-y;
   }
 
-  /* a phone held sideways: the pane slides in beside the map; `--beside` is how far it has come, `--beside-share` the same from 0 to 1 (parts/pane) */
+  /* landscape on a phone: the pane slides in beside the map. `--beside` is its visible width, `--beside-share` the same from 0 to 1 (parts/pane) */
   .app[data-low] {
     --in: var(--beside, 0px);
   }
@@ -176,7 +186,7 @@
     grid-area: 1 / 2;
     height: auto;
     pointer-events: auto;
-    /* the first shadow is the paper beside the notch */
+    /* the first shadow fills the area beside the notch */
     box-shadow:
       env(safe-area-inset-right) 0 0 var(--wm-paper),
       var(--wm-shadow);
@@ -223,7 +233,7 @@
     width: 26px;
     height: 64px;
     margin: -76px 0 0;
-    border-radius: 13px 0 0 13px;
+    border-radius: var(--wm-radius-lg) 0 0 var(--wm-radius-lg);
     background: var(--wm-paper);
     cursor: pointer;
     box-shadow: var(--wm-shadow);
@@ -255,7 +265,7 @@
     padding: 0 4px 0 12px;
     color: var(--wm-on-strong);
   }
-  /* this pane has no time bar under it */
+  /* this pane has no time bar below it */
   [data-pane-page='frame'] > .head {
     min-height: calc(50px + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
@@ -265,7 +275,7 @@
   }
   .head[data-tone='care'] {
     background: var(--wm-care);
-    color: var(--wm-on-care);
+    color: var(--wm-outline);
   }
   .head[data-tone='no'] {
     background: var(--wm-no);
@@ -283,6 +293,9 @@
   }
   .head[data-soft] {
     color: var(--wm-ink);
+  }
+  .head:not([data-soft]) .chevrons {
+    stroke: currentcolor;
   }
   .head :focus-visible {
     outline-color: currentcolor;
@@ -307,16 +320,16 @@
   .title h1 {
     min-width: 0;
     overflow: hidden;
-    font-size: 1.125rem;
-    font-weight: 760;
-    letter-spacing: -0.02em;
+    font-size: var(--wm-text-xl);
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
     line-height: 1.1;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .title h1[data-size] {
     display: -webkit-box;
-    font-size: 0.97rem;
+    font-size: var(--wm-text-lg);
     line-height: 1.08;
     overflow-wrap: anywhere;
     white-space: normal;
@@ -324,16 +337,16 @@
     -webkit-line-clamp: 2;
   }
   .title h1[data-size='xs'] {
-    font-size: clamp(0.75rem, 3.35vw, 0.8125rem);
-    letter-spacing: -0.035em;
+    font-size: clamp(var(--wm-text-xs), 3.35vw, var(--wm-text-sm));
+    letter-spacing: var(--wm-tracking-tight);
   }
   .title h1 small {
     display: block;
     margin-top: 2px;
     overflow: hidden;
     font-size: var(--wm-text-sm);
-    font-weight: 620;
-    letter-spacing: 0;
+    font-weight: var(--wm-weight-text);
+    letter-spacing: normal;
     text-overflow: ellipsis;
   }
   .title input {
@@ -342,9 +355,9 @@
     min-width: 0;
     height: 38px;
     padding: 0 11px;
-    border-radius: 10px;
+    border-radius: var(--wm-radius-md);
     background: var(--wm-on-strong);
-    color: var(--wm-on-care);
+    color: var(--wm-outline);
     font-size: var(--wm-text-lg);
     font-weight: var(--wm-weight-strong);
   }
@@ -352,7 +365,7 @@
     margin-left: -8px;
   }
 
-  /* a finger finds 44 px, however small the button looks */
+  /* the touch target is at least 44 px, also for smaller buttons */
   :is(.icon-button, .segments button, .chip) {
     position: relative;
   }
@@ -362,7 +375,7 @@
     content: '';
   }
 
-  /* pages over everything */
+  /* full pages */
   .page {
     position: absolute;
     inset: 0;
@@ -371,12 +384,12 @@
     flex-direction: column;
     padding-top: env(safe-area-inset-top);
     background: var(--wm-paper);
-    animation: page-in 240ms var(--wm-motion-ease);
+    animation: page-in var(--wm-motion-move) var(--wm-motion-ease);
   }
   .page:focus {
     outline: none;
   }
-  /* a page says with `--foot` how much room its end wants */
+  /* `--foot` is the free space at the end of a page */
   .page > [data-scroll] {
     flex: 1;
     min-height: 0;
@@ -395,9 +408,9 @@
     min-width: 0;
     overflow: hidden;
     padding-left: 8px;
-    font-size: var(--wm-text-xl);
-    font-weight: 780;
-    letter-spacing: -0.025em;
+    font-size: var(--wm-text-2xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -415,11 +428,11 @@
     gap: 8px;
     min-width: 44px;
     height: 44px;
-    /* the sign itself is lower than what a finger needs */
+    /* the transparent border makes the touch target higher than the visible chip */
     border: solid transparent;
     border-width: 6px 0;
     padding: 0 11px;
-    border-radius: 22px;
+    border-radius: var(--wm-radius-2xl);
     background: var(--wm-strap) padding-box;
     color: var(--wm-on-strong);
     font-size: var(--wm-text-md);
@@ -428,21 +441,21 @@
   }
   .signal[data-late] > button {
     background-color: var(--wm-care);
-    color: var(--wm-on-care);
+    color: var(--wm-outline);
   }
 
   .tip {
     position: fixed;
     top: 0;
     left: 0;
-    z-index: 60;
+    z-index: var(--wm-z-tip);
     max-width: 260px;
     padding: 8px 12px;
-    border-radius: 10px;
+    border-radius: var(--wm-radius-md);
     background: var(--wm-strap);
     color: var(--wm-on-strong);
     font-size: var(--wm-text-base);
-    font-weight: 640;
+    font-weight: var(--wm-weight-text);
     line-height: 1.3;
     pointer-events: none;
     transform: translate(calc(var(--x) - 50%), calc(var(--y) - 100%));
@@ -450,7 +463,7 @@
   }
 
   .story > .over {
-    animation: fade-in 200ms ease-out;
+    animation: fade-in var(--wm-motion-move) ease-out;
   }
   .app[data-still] :is(.page, .over, .key-colours, .loading > i) {
     animation: none;
@@ -461,8 +474,19 @@
       transform: translateY(26px);
     }
   }
+  @keyframes page-out {
+    to {
+      opacity: 0;
+      transform: translateY(26px);
+    }
+  }
   @keyframes fade-in {
     from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
       opacity: 0;
     }
   }

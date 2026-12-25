@@ -1,4 +1,4 @@
-/** Opening a glide and leaving it, and what it stands on. */
+/** Commands of the glide pane. */
 import { isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
 import { openPane } from '../core/cover.ts';
@@ -8,9 +8,9 @@ import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './model.ts';
 import { glideStart } from './start.ts';
 
-/** From the bare map a glide starts at a launch this close to its middle, px. */
+/** Without an open launch a glide starts at one this close to the centre of the map, px. */
 const NEAR = 150;
-/** Metres above the ground: off a slope, off a winch, and over any other place. */
+/** Heights above the ground at the start, m: from a slope, after a winch launch, and over any other place. */
 const OFF_SLOPE = 10;
 const OFF_WINCH = 400;
 const OVER_GROUND = 300;
@@ -36,14 +36,14 @@ function open(): void {
     ...S.glide,
     from: spot ? { kind: 'site' } : { kind: 'spot', at: [map.x, map.y] },
     goal: null,
-    extra: heightAt(spot),
+    startHeight: heightAt(spot),
     back: isLaunch || pane === 'route' ? pane : null
   };
   openPane('glide');
   S.frame = { points: () => edgeOf(reachNow()), pad: 26, most: 2.6 };
 }
 
-/** Every so many cells of the reach is enough to know how far it goes. */
+/** Every so many cells of the reach are enough for its extent. */
 const EVERY = 7;
 function edgeOf(map: GlideMap | null): readonly Pos[] | null {
   if (!map) return null;
@@ -56,7 +56,7 @@ function edgeOf(map: GlideMap | null): readonly Pos[] | null {
   return seen;
 }
 
-/** A route without a goal goes this far north, units. */
+/** Length of a new route without a goal, world units to the north. */
 const NORTH = 40;
 define({
   glide: open,

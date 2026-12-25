@@ -1,45 +1,65 @@
-/** How a flight goes up and down: circles where there is lift, glides in between. */
+/** The heights at which a route is flown: climbs in lift, and glides between them. */
 import type { Flight } from '@av/pilot';
-import { f } from '@av/sky/math';
+import { clamp, f, mix } from '@av/sky/math';
 
-/** Metres along the line, and height above the sea. */
+type Stretch = Flight['stretches'][number];
+/** Metres along the route, and height above the sea. */
 export type Way = readonly (readonly [metres: number, z: number])[];
-/** Over the ground at the start and at the end, m. */
+/** Height above the ground at the start and at the end, m. */
 const START = 60;
 const END = 20;
-/** Climbs end this far under the top of the lift, and the next one begins this much lower. Never closer to the ground than that, m. */
+/** A climb ends this far below the top of the lift, and the next one starts this much lower, m. */
 const UNDER_TOP = 120;
 const USED = 900;
+/** Least heights above the ground, m: at the end of a climb, at the start of one, and on the way. */
 const LEAST = { top: 150, glide: 220, line: 120 };
 const GLIDE = 9;
+/** Between these heights a pilot climbs and glides on a stretch, m above the sea. */
+function bandOf({ ground, top }: Stretch): { readonly low: number; readonly high: number } {
+  const floor = ground ?? 0;
+  const high = Math.max(floor + LEAST.top, (top ?? floor) - UNDER_TOP);
+  return { low: Math.max(floor + LEAST.glide, high - USED), high };
+}
+/** The mean height on a stretch, m above the sea. */
+export function meanHeight(stretch: Stretch): number {
+  const { low, high } = bandOf(stretch);
+  return (low + high) / 2;
+}
 export function flownWay({ stretches, metres }: Flight): Way {
   const groundAt = (i: number): number => stretches.at(i)!.ground ?? 0;
   const step = metres / stretches.length;
   let z = groundAt(0) + START;
   let isClimbing = true;
   const way: [metres: number, z: number][] = [[0, z]];
-  for (const { ground: known, top, metres: at } of stretches) {
-    const ground = known ?? 0;
-    const high = Math.max(ground + LEAST.top, (top ?? ground) - UNDER_TOP);
-    const low = Math.max(ground + LEAST.glide, high - USED);
+  for (const stretch of stretches) {
+    const { metres: at } = stretch;
+    const { low, high } = bandOf(stretch);
     if (isClimbing || z < low) {
       z = high;
       way.push([at, z]);
     }
     z -= step / GLIDE;
     isClimbing = z < low;
-    way.push([at + step, Math.max(z, ground + LEAST.line)]);
+    way.push([at + step, Math.max(z, (stretch.ground ?? 0) + LEAST.line)]);
   }
   way[way.length - 1] = [metres, groundAt(-1) + END];
   return way;
 }
 
-/** A climb goes straight up by at least this much, px. */
+/** Height above the sea at a distance along the route; after a climb there. */
+export function heightOn(way: Way, metres: number): number {
+  const next = way.findIndex(([at]) => at > metres);
+  if (next < 0) return way.at(-1)![1];
+  const [[a, low], [b, high]] = [way[Math.max(0, next - 1)]!, way[next]!];
+  return mix(low, high, clamp((metres - a) / (b - a)));
+}
+
+/** A line is a climb if it moves less than this to the side and more than this up, px. */
 const STRAIGHT = 1.5;
 const CLIMB = 9;
-/** One turn of the spiral: its height, half its width, half its depth, px, and its corners. */
+/** One turn of the spiral: its height, half its width and half its depth, px, and its number of corners. */
 const TURN = { high: 8.5, wide: 4.4, deep: 1.8, corners: 8 };
-/** The line on paper, with a spiral wherever it climbs. */
+/** The path of a way in a picture, with spirals for the climbs. */
 export function flownPath(points: readonly (readonly [x: number, y: number])[]): string {
   return points
     .map(([x, y], i) => {
@@ -59,7 +79,7 @@ export function flownPath(points: readonly (readonly [x: number, y: number])[]):
     })
     .join('');
 }
-/** Middle of a long glide in the second half of the flight, where the wing is drawn. */
+/** The place of the wing: the middle of a long glide in the second half of the route. */
 export function wingOn(way: Way): readonly [metres: number, z: number] | null {
   const from = way.findIndex(([metres, z], i) => {
     const next = way[i + 1];

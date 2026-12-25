@@ -1,10 +1,7 @@
-/**
- * One day of sky: hours to the right, height up. The same code paints a full screen, a card, one of seven week columns and every
- * step of a zoom between them.
- */
+/** The air of one day: hours to the right, height up. The same code draws the full screen, a card and a column of the week. */
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
-import { f } from '../../math.ts';
+import { clipShape, group, rect } from '../../svg.ts';
 import { sink, veil, wave } from './aloft.ts';
 import { arrivals } from './arrivals.ts';
 import { cumulus, decks, storms, towers } from './clouds.ts';
@@ -45,7 +42,8 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
 export function paintDay(day: Day, place: Place, frame: Frame): string {
   if (!day.airs.length) return '';
   const paper = paperOf(day, place, frame);
-  const { id, left, right, top, floor } = paper;
-  const sheet = `<rect x="${f(left - 0.5)}" y="${top}" width="${f(right - left + 1)}" height="${f(floor + 12)}"/>`;
-  return `<defs><clipPath id="${id}z">${sheet}</clipPath></defs><g clip-path="url(#${id}z)">${LAYERS.map(paint => paint(paper)).join('')}</g>`;
+  const { id, left, right, top, floor, detail } = paper;
+  const sheet = rect('', { x: left - 0.5, y: top, width: right - left + 1, height: floor + 12 });
+  const art = LAYERS.map(paint => paint(paper)).join('');
+  return clipShape(`${id}z`, sheet) + group('day-art', art, { clip: `${id}z`, detail });
 }

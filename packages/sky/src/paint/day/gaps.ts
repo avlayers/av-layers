@@ -1,6 +1,5 @@
-/** What the forecast does not say is hatched. It must never look like a clear and calm sky. */
-import { f } from '../../math.ts';
-import { hatch } from '../../shapes/index.ts';
+/** Hatching over the hours the forecast lacks. */
+import { hatching, rect } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 type Stretch = readonly [from: number, to: number];
@@ -25,6 +24,8 @@ export function gaps(paper: Paper): string {
   const sheet =
     (y: number, height: number) =>
     ([a, b]: Stretch) =>
-      `<rect x="${f(a)}" y="${y}" width="${f(b - a)}" height="${f(height)}" fill="url(#${id}h)"/>`;
-  return `<defs>${hatch(`${id}h`, small ? 5 : 8)}</defs>${blind.map(sheet(top, floor - top)).join('')}${cloudless.map(sheet(0, small ? 5 : 11)).join('')}`;
+      rect('', { x: a, y, width: b - a, height }, { fill: `${id}h` });
+  /* without cloud heights only the top is hatched */
+  const hatched = [...blind.map(sheet(top, floor - top)), ...cloudless.map(sheet(0, small ? 5 : 11))];
+  return hatching(`${id}h`, small ? 5 : 8, 45) + hatched.join('');
 }

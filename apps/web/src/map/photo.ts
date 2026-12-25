@@ -1,4 +1,4 @@
-/** Pictures from the air under the forecast, and whose they are. The tile server (apps/tiles) says who took what, for which part of the world. */
+/** Satellite pictures and their credits. The tile server (apps/tiles) lists the providers by area. */
 import { zoomOf } from '@av/map';
 import { latLon } from '@av/pilot';
 import { render } from '../core/frames.ts';
@@ -19,14 +19,14 @@ interface Meta {
 }
 const TEMPLATE = String(import.meta.env.VITE_SATELLITE_TILES ?? '');
 const [HOST = '', TILES] = TEMPLATE.split('/v1/satellite/');
-/** Until the server has said better: what most providers serve. */
+/** Defaults until the server has answered. */
 const SIZE = 256;
 const DEEPEST = 19;
 export const photoTiles = TEMPLATE
   ? { tiles: TEMPLATE.replaceAll('{mode}', 'base'), size: SIZE, deepest: DEEPEST }
   : null;
 
-/** Credits come as markup; only their words are shown. @internal */
+/** Credits are HTML; only their text is shown. @internal */
 export const wordsOf = (markup: string): string =>
   markup
     .replace(/<[^>]*>/g, '')
@@ -46,12 +46,12 @@ export function creditsIn(sources: readonly Source[], view: Box, zoom: number): 
 }
 
 let sources: readonly Source[] | null = null;
-/** Not asked again before this moment, epoch ms: never once it has answered. */
+/** Time of the next request, epoch ms. Never after an answer. */
 let nextAt = 0;
 const AGAIN_MS = 60_000;
 const sourcesOf = ({ sources: all = [], attribution = '' }: Meta): readonly Source[] =>
   all.length ? all : [{ attribution }];
-/** Asks the tile server once, and a minute later if it did not answer. */
+/** Asks the tile server once, and again after a minute if it did not answer. */
 async function askSources(): Promise<void> {
   if (TILES === undefined || Date.now() < nextAt) return;
   nextAt = Infinity;
@@ -64,7 +64,7 @@ async function askSources(): Promise<void> {
     nextAt = Date.now() + AGAIN_MS;
   }
 }
-/** Who took the pictures in view. */
+/** Credits of the pictures in view. */
 export function photoCredits(): readonly string[] {
   if (S.theme !== 'sat' || !photoTiles) return [];
   void askSources();

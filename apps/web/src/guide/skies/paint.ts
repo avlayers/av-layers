@@ -1,22 +1,25 @@
-/** Example skies as pictures, and what is under a finger on one. */
-import { paintDay, paintWind, type Air, type Frame, type Limits } from '@av/sky';
-import { clamp, f, leastBy } from '@av/sky/math';
-import { limitsKey, U } from '../../core/world.ts';
-import { skyGradient } from '../../paint/text.ts';
+/** Example skies as pictures, and the air at a place in one. */
+import { strainOver, type Limits } from '@av/pilot';
+import { paintDay, paintWind, type Air, type Frame, type Strain } from '@av/sky';
+import { clamp, leastBy } from '@av/sky/math';
+import { rect } from '@av/sky/svg';
+import { limitsKey, limitsNow, U } from '../../core/world.ts';
+import { skySheet } from '../../paint/sheet.ts';
 import { dayOf, groundOf, placeOf } from './library.ts';
 
-/** What of a day is shown, and how. */
+/** The visible part of a day. */
 export interface View {
-  /** Edges of the day, h, and how high the paper reaches over the ground, m. */
+  /** First and last hour, and height, m above the ground. */
   readonly from?: number;
   readonly to?: number;
   readonly up?: number;
-  readonly limits?: Limits;
-  /** Wind on the landing for each hour, m/s. */
+  /** Limits to compare the wind with, in place of those of the pilot. Without any the wind is not judged. */
+  readonly limits?: Partial<Limits>;
+  /** Wind at the landing for each hour, m/s. */
   readonly valley?: readonly number[];
-  /** Paler, as days far ahead are. */
+  /** Paler, like days far ahead. */
   readonly pale?: boolean;
-  /** Tells two views of one day apart. */
+  /** Distinguishes two views of one day. */
   readonly key?: string;
 }
 export interface Paper extends View {
@@ -26,16 +29,16 @@ export interface Paper extends View {
   /** Hours with wind barbs. */
   readonly barbs?: readonly number[];
 }
-/** No wind of an example is too much for it, m/s. */
-const NO_LIMITS: Limits = { wind: 60, gust: 70, land: 60 };
+const NO_STRAIN: Strain = () => 0;
 const FOOT = 9;
 const HEAD = 6;
-/** The edges of a whole day, h, and how high the paper reaches, m. */
+/** First and last hour of a whole day, and the usual height, m above the ground. */
 export const WHOLE = { from: 5.5, to: 20.5 };
 const UP = 3400;
 export function frameOf(id: string, paper: Paper): Frame {
-  const { w, h, detail, from = WHOLE.from, to = WHOLE.to, up = UP, limits = NO_LIMITS, valley, key = id } = paper;
+  const { w, h, detail, from = WHOLE.from, to = WHOLE.to, up = UP, limits, valley, key = id } = paper;
   const lo = groundOf(id);
+  const { launch, landing } = placeOf(id);
   const floor = h - FOOT;
   return {
     id: `g${key.replace(/\W/g, '')}`,
@@ -47,11 +50,11 @@ export function frameOf(id: string, paper: Paper): Frame {
     hi: lo + up,
     floor,
     detail,
-    limits,
+    strain: limits ? strainOver({ ...limitsNow(), ...limits }, launch, landing) : NO_STRAIN,
     ...(valley ? { valley } : {})
   };
 }
-/** Heights with wind barbs, as shares of the paper. */
+/** Heights with wind barbs, as shares of the picture. */
 const BARBS_AT = [0.12, 0.37, 0.62, 0.87];
 function paint(id: string, paper: Paper): string {
   const { w, h, barbs, pale } = paper;
@@ -59,19 +62,17 @@ function paint(id: string, paper: Paper): string {
   const day = dayOf(id);
   const place = placeOf(id);
   const heights = BARBS_AT.map(share => frame.lo + share * (frame.hi - frame.lo));
-  const wind = barbs ? paintWind(day, place, frame, { hours: barbs, heights, style: 'barb' }) : '';
-  const haze = `<rect width="${w}" height="${h}" fill="var(--wm-sky-low)" fill-opacity=".3"/>`;
   return (
-    `<defs>${skyGradient(`${frame.id}-sky`)}</defs><rect width="${w}" height="${h}" fill="url(#${frame.id}-sky)"/>` +
+    skySheet(`${frame.id}-sky`, w, h) +
     paintDay(day, place, frame) +
-    wind +
-    (pale ? haze : '') +
-    `<rect y="${f(frame.floor)}" width="${w}" height="${f(h - frame.floor + 1)}" fill="var(--wm-ground)"/>`
+    (barbs ? paintWind(day, place, frame, { hours: barbs, heights, style: 'barb' }) : '') +
+    (pale ? rect('far-ahead', { width: w, height: h }, { ahead: 1 }) : '') +
+    rect('thumb-ground', { y: frame.floor, width: w, height: h - frame.floor + 1 })
   );
 }
 const MOST = 160;
 const drawn = new Map<string, string>();
-/** One example as the inside of an SVG, `w` by `h`. */
+/** The content of a drawing, `w` by `h` px. */
 export function paintSky(id: string, paper: Paper): string {
   const { w, h, barbs, detail, limits, key = id } = paper;
   const name = [key, w, h, detail, barbs, U().units.wind, limits ? limitsKey() : ''].join('|');
@@ -83,7 +84,7 @@ export function paintSky(id: string, paper: Paper): string {
   return art;
 }
 
-/** The air under a finger on a picture: `u` across, `v` down, both 0 to 1. */
+/** The air at a position in a picture: `u` across, `v` down, from 0 to 1. */
 export function airAt(
   id: string,
   paper: Paper,

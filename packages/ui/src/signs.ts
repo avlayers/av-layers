@@ -1,99 +1,96 @@
-/** Small signs as SVG text, for drawings made of text and for `Svg`. Colours come from the tokens, so they follow the look. */
-import { f } from '@av/sky/math';
-import { light } from '@av/tokens';
+/** Icons, marks and areas without data as SVG text, for drawings and for `Svg`. Their look is in styles/signs.css. */
+import { drawing, group, hatching, path, rect, type Box, type Data } from '@av/sky/svg';
+import { iconSizes, liftStep, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconName } from '@av/tokens/icons';
 
-/** `wait` keeps the place of a call that is on its way. */
-export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'none' | 'wait';
-const ROUND = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
-
-export const iconSvg = (id: IconName, size = 24, weight = 2.1, fill = 'none'): string =>
-  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[id]}</svg>`;
-
-/** An icon inside a larger drawing, its corner at (x, y). */
-export const iconAt = (id: IconName, x: number, y: number, size = 22, color = 'var(--wm-ink)', weight = 2): string =>
-  `<svg x="${f(x)}" y="${f(y)}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" color="${color}" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">${icons[id]}</svg>`;
-
-const WHITE = 'var(--wm-on-strong)';
-const DASH = 'stroke-dasharray="5.3 3.75"';
-interface Shape {
-  /** Colours of the shape and of the sign on it. On a ground that already wears the first, they swap. */
-  readonly inks: readonly [ground: string, sign: string];
-  readonly full: (ground: string, sign: string) => string;
-  /** With a dashed edge: something was not checked. */
-  readonly soft: string;
+/** The grid of every icon. */
+const GRID = [0, 0, 24, 24] as const;
+export interface IconLook {
+  /** Heavier strokes, for arrows and plus signs. */
+  readonly bold?: boolean;
+  readonly filled?: boolean;
 }
-/** Circle, triangle, square, each with its own sign, so a call reads without colour. */
-const SHAPES: Readonly<Record<'ok' | 'care' | 'no', Shape>> = {
-  ok: {
-    inks: ['var(--wm-ok)', WHITE],
-    full: (ground, sign) =>
-      `<circle cx="17" cy="17" r="16" fill="${ground}"/><path d="M9.5 17.5l5.2 5.4L25 11.8" stroke="${sign}" stroke-width="4.4" ${ROUND}/>`,
-    soft: `<circle cx="17" cy="17" r="14.4" fill="${WHITE}" stroke="var(--wm-ok)" stroke-width="2.8" ${DASH}/><path d="M10.5 17.5l4.6 4.8L24 12.8" stroke="var(--wm-ok)" stroke-width="3.7" ${ROUND}/>`
-  },
-  care: {
-    inks: ['var(--wm-care)', light.ink],
-    full: (ground, sign) =>
-      `<path d="M17 2.8L32 30.7H2z" fill="${ground}" stroke="${ground}" stroke-width="3" stroke-linejoin="round"/><path d="M17 12v8.7M17 25.8v.5" stroke="${sign}" stroke-width="4.2" ${ROUND}/>`,
-    soft: `<path d="M17 4L31 30H3z" fill="${WHITE}" stroke="${light['care-edge']}" stroke-width="2.8" ${DASH} stroke-linejoin="round"/><path d="M17 13v7.4M17 25v.5" stroke="${light['care-edge']}" stroke-width="3.7" ${ROUND}/>`
-  },
+export const iconSvg = (id: IconName, size: IconSize = 'md', look: IconLook = {}): string =>
+  drawing('icon', { width: iconSizes[size], height: iconSizes[size], view: GRID }, icons[id], { size, ...look });
+/** An icon in a drawing, centred on a point. It has the text colour of the drawing. */
+export function iconAt(id: IconName, x: number, y: number, size: IconSize = 'md', data: Data = {}): string {
+  const wide = iconSizes[size];
+  const place = { x: x - wide / 2, y: y - wide / 2, width: wide, height: wide, view: GRID };
+  return drawing('icon', place, icons[id], { size, ...data });
+}
+
+/** `wait` keeps the place of a call that is loading. */
+export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'none' | 'wait';
+interface Shape {
+  readonly ground: string;
+  readonly sign: string;
+}
+/** A circle, a triangle and a square with a sign each, so a call reads without colour. */
+const SHAPES: Readonly<Record<MarkKind, Shape>> = {
+  ok: { ground: 'M17 1a16 16 0 1 0 0 32a16 16 0 1 0 0-32z', sign: 'M9.5 17.5l5.2 5.4L25 11.8' },
+  care: { ground: 'M17 2.8L32 30.7H2z', sign: 'M17 12v8.7M17 25.8v.5' },
   no: {
-    inks: ['var(--wm-no)', WHITE],
-    full: (ground, sign) =>
-      `<rect x="1" y="1" width="32" height="32" rx="6" fill="${ground}"/><path d="M10 10l14 14M24 10L10 24" stroke="${sign}" stroke-width="4.6" ${ROUND}/>`,
-    soft: `<rect x="2.6" y="2.6" width="28.8" height="28.8" rx="5" fill="${WHITE}" stroke="var(--wm-no)" stroke-width="2.8" ${DASH}/><path d="M11 11l12 12M23 11L11 23" stroke="var(--wm-no)" stroke-width="3.8" ${ROUND}/>`
+    ground: 'M7 1h20a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H7a6 6 0 0 1-6-6V7a6 6 0 0 1 6-6z',
+    sign: 'M10 10l14 14M24 10L10 24'
+  },
+  unknown: {
+    ground: 'M17 2.6a14.4 14.4 0 1 0 0 28.8a14.4 14.4 0 1 0 0-28.8z',
+    sign: 'M13.2 13.6a4 4 0 1 1 5.6 3.7c-1.2.6-1.8 1.3-1.8 2.7M17 24.3v.4'
+  },
+  none: { ground: '', sign: 'M9.5 17h15' },
+  wait: { ground: '', sign: '' }
+};
+/** Marks that were not checked in full are outlines, a little smaller so that their dashes stay on the paper. */
+const OUTLINES: Readonly<Partial<Record<MarkKind, Shape>>> = {
+  ok: { ground: 'M17 2.6a14.4 14.4 0 1 0 0 28.8a14.4 14.4 0 1 0 0-28.8z', sign: 'M10.5 17.5l4.6 4.8L24 12.8' },
+  care: { ground: 'M17 4L31 30H3z', sign: 'M17 13v7.4M17 25v.5' },
+  no: {
+    ground: 'M7.6 2.6h18.8a5 5 0 0 1 5 5v18.8a5 5 0 0 1-5 5H7.6a5 5 0 0 1-5-5V7.6a5 5 0 0 1 5-5z',
+    sign: 'M11 11l12 12M23 11L11 23'
   }
 };
-const PLAIN: Readonly<Record<'unknown' | 'none' | 'wait', string>> = {
-  unknown: `<circle cx="17" cy="17" r="14.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="4 4"/><path d="M13.2 13.6a4 4 0 1 1 5.6 3.7c-1.2.6-1.8 1.3-1.8 2.7M17 24.3v.4" stroke="currentColor" stroke-width="3" ${ROUND}/>`,
-  none: `<path d="M9.5 17h15" stroke="currentColor" stroke-width="4" ${ROUND}/>`,
-  wait: ''
-};
-function markArt(kind: MarkKind, soft: boolean, inverse: boolean): string {
-  if (kind === 'unknown' || kind === 'none' || kind === 'wait') return PLAIN[kind];
-  const { inks, full, soft: dashed } = SHAPES[kind];
-  const [ground, sign] = inks;
-  if (soft) return dashed;
-  return inverse ? full(sign, ground) : full(ground, sign);
+export interface MarkLook {
+  /** A check is missing. */
+  readonly soft?: boolean;
+  /** For a background in the colour of the call. */
+  readonly inverse?: boolean;
 }
-/** The call as a shape. `soft`: something was not checked. `inverse`: on a ground that already wears the colour of the call. */
-export const markSvg = (kind: MarkKind, size = 28, soft = false, inverse = false, label = ''): string =>
-  `<svg class="mark" width="${size}" height="${size}" viewBox="0 0 34 34" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${markArt(kind, soft, inverse)}</svg>`;
+const MARK_VIEW = [0, 0, 34, 34] as const;
+function markIn(place: Box, kind: MarkKind, { soft = false, inverse = false }: MarkLook, label?: string): string {
+  const { ground, sign } = (soft && OUTLINES[kind]) || SHAPES[kind];
+  const art = (ground && path('mark-ground', ground)) + (sign && path('mark-sign', sign));
+  const sheet = { ...place, view: MARK_VIEW, ...(label === undefined ? {} : { label }) };
+  return drawing('mark', sheet, art, { verdict: kind, soft, inverse: inverse && !soft });
+}
+export const markSvg = (kind: MarkKind, size: MarkSize = 'md', look: MarkLook = {}, label?: string): string =>
+  markIn({ width: markSizes[size], height: markSizes[size] }, kind, look, label);
+/** A mark in a drawing, centred on a point. */
+export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'md', look: MarkLook = {}): string {
+  const wide = markSizes[size];
+  return markIn({ x: x - wide / 2, y: y - wide / 2, width: wide, height: wide }, kind, look);
+}
 
-/** Climbs from which there is one arrow, two and three, m/s. */
+/** Climb rates from which there is one arrow, two and three, m/s. */
 const ARROWS = [0.35, 1, 2];
-/** Climb in arrows, one weak to three strong. `color` is the ink of its strength on paper. */
-export function chevronsSvg(climb: number, size = 20, color = 'currentColor'): string {
-  const arrows = ARROWS.filter(from => climb >= from).map((_, i) => `<path d="M6 ${19 - i * 6}l6-5 6 5"/>`);
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arrows.join('') || '<path d="M6 13h12"/>'}</svg>`;
+/** A climb rate as one to three arrows, in the colour of its step. */
+export function chevronsSvg(climb: number, size: IconSize = 'md'): string {
+  const arrows = ARROWS.filter(from => climb >= from).map((_, i) => `M6 ${19 - i * 6}l6-5 6 5`);
+  const sheet = { width: iconSizes[size], height: iconSizes[size], view: GRID };
+  return drawing('chevrons', sheet, path('', arrows.join('') || 'M6 13h12'), { lift: liftStep(climb) });
 }
 
-const ESCAPES = [
-  ['&', '&amp;'],
-  ['<', '&lt;'],
-  ['>', '&gt;'],
-  ['"', '&quot;']
-] as const;
-/** Text that is safe inside a drawing, and back. */
-export const escapeText = (text: string): string =>
-  ESCAPES.reduce((safe, [sign, name]) => safe.replaceAll(sign, name), text);
-export const plainText = (safe: string): string =>
-  ESCAPES.reduceRight((text, [sign, name]) => text.replaceAll(name, sign), safe);
-
-/** The ground of a blank spot. */
-export const hatch = (id: string, x: number, y: number, w: number, h: number): string =>
-  `<pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V7" stroke="var(--wm-bar)" stroke-width="1.6" stroke-opacity=".55"/></pattern><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="6" fill="url(#${id})"/>`;
-/** A blank spot inside a drawing: hatched, with the sign of what belongs there and the crossed cloud of a source that is out. */
-export function blankAt(id: string, x: number, y: number, w: number, h: number, icon?: IconName): string {
-  const size = Math.min(22, h - 4);
-  const both = icon ? size * 2 + 4 : size;
-  const left = x + (w - both) / 2;
-  const top = y + (h - size) / 2;
-  const ink = 'var(--wm-ink-soft)';
-  return (
-    hatch(id, x, y, w, h) +
-    `<rect x="${f(left - 7)}" y="${f(top - 2)}" width="${f(both + 14)}" height="${f(size + 4)}" rx="${f(size / 2 + 2)}" fill="var(--wm-paper)"/>` +
-    (icon ? iconAt(icon, left, top, size, ink, 2) : '') +
-    iconAt('off', icon ? left + size + 4 : left, top, size, ink, 2)
-  );
+/** The hatching of an area without data. */
+export const hatch = (id: string, box: Box): string =>
+  hatching(id, 7, 45) + rect('', { ...box, round: 6 }, { fill: id });
+/** An area without data in a drawing, with the icon of what is missing. */
+export function blankAt(id: string, box: Required<Omit<Box, 'round'>>, icon?: IconName): string {
+  const { x, y, width, height } = box;
+  const size: IconSize = height < iconSizes.md + 4 ? 'xs' : 'md';
+  const wide = iconSizes[size];
+  const signs: readonly IconName[] = icon ? [icon, 'off'] : ['off'];
+  const across = signs.length * (wide + 4) - 4;
+  const [middle, line] = [x + width / 2, y + height / 2];
+  const plate = { x: middle - across / 2 - 7, y: line - wide / 2 - 2, width: across + 14, height: wide + 4 };
+  const art = signs.map((sign, i) => iconAt(sign, middle - across / 2 + wide / 2 + i * (wide + 4), line, size));
+  return hatch(id, box) + group('blank-sign', rect('plate', { ...plate, round: plate.height / 2 }) + art.join(''));
 }

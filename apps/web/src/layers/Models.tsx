@@ -1,4 +1,4 @@
-/** Every forecast that reaches here with its hours; a tap takes that one for the whole app. */
+/** The forecast models that cover this place, with their hours. A tap selects a model for the whole app. */
 import { Blank } from '@av/ui';
 import { forecastAt, mapBars } from '../core/bars.ts';
 import { S } from '../core/state.ts';

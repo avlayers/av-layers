@@ -1,7 +1,6 @@
 /**
- * The bar of time over a route: each hour is a start, and a hill where the whole flight from it stays clean, as high as its lift.
- * Flying a line fifteen times takes a moment, so days are worked out one after another, the one on the screen first, and not at all while
- * a finger pulls the line.
+ * The hours of a route on the time bar: the verdict and the mean lift of a start at each hour. A day takes a noticeable time to calculate,
+ * so the open day comes first, the others follow one by one, and none is calculated while the line is dragged.
  */
 import { LOADING, ready, type Reading } from '@av/feed';
 import { barFrom, NO_BAR, NO_BARS, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
@@ -22,9 +21,9 @@ function barAt(start: number): Bar {
 
 const MOST_DAYS = 80;
 const days = new Map<string, Bars>();
-/** The last bars of each day: they stand while new ones are worked out. */
+/** The last bars of each day, shown until new ones are ready. */
 const shown = new Map<number, Bars>();
-/** Days that wait for their turn, by key. */
+/** Days to calculate, by key. */
 const waiting = new Map<string, number>();
 const keyOf = (day: number): string => {
   const { points, speed, overGround } = S.route;
@@ -37,13 +36,13 @@ function make(day: number): Bars {
   shown.set(day, bars);
   return bars;
 }
-/** Before the first of them: the open day is on the screen by then, ms. */
+/** Pause before the other days, so that the open day is on the screen first, ms. */
 const PAUSE_MS = 30;
 let timer: ReturnType<typeof setTimeout> | null = null;
 function workIn(ms: number): void {
   timer ??= setTimeout(work, ms);
 }
-/** One day, then a pause for the finger, then the next. A day whose line has changed meanwhile is left out. */
+/** Calculates one day per task, so touches are handled between them. Days of an earlier line are skipped. */
 function work(): void {
   timer = null;
   const [next] = waiting;
@@ -71,7 +70,7 @@ function barsOn(day: number): Reading<Bars> {
   return ready(shown.get(day) ?? NO_BARS);
 }
 ownHours('route', barsOn, () => S.route.points.length > 1);
-/** A new line: bars of the old one say nothing about it. */
+/** For a new line, whose hours have nothing to do with the last ones. */
 export function forgetDays(): void {
   shown.clear();
   waiting.clear();

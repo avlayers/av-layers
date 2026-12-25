@@ -1,11 +1,11 @@
-/** What stands in the 3D view: the mast of wind over the open place, lift over the launches, airspace as rooms, the line you fly, wind as streaks. */
+/** The objects in the 3D view: wind and lift over a launch, airspace, the flight path, rain and wind streaks. */
 import type { Kit } from '@av/map/relief';
 import { S } from '../../core/state.ts';
 import type { Weather } from '../weather/index.ts';
+import { airspace } from './airspace.ts';
 import { flight, type FlightPoint } from './flight.ts';
-import { gale, mast } from './mast.ts';
+import { launchWind, mast } from './mast.ts';
 import { rain } from './rain.ts';
-import { rooms } from './rooms.ts';
 import type { Things } from './shared.ts';
 import { stems } from './stems.ts';
 import { streaks } from './streaks.ts';
@@ -17,20 +17,20 @@ export type { HeightMark } from './shared.ts';
 interface Moment {
   readonly t: number;
   readonly weather: Weather;
-  /** The line of an open glide or route. */
+  /** The path of the open glide or route. */
   readonly path: readonly FlightPoint[];
-  /** Where the eye looks, radians. */
+  /** Direction of the camera, radians. */
   readonly yaw: number;
 }
-export function standing(kit: Kit, { t, weather, path, yaw }: Moment): Things {
+export function objects(kit: Kit, { t, weather, path, yaw }: Moment): Things {
   const things: Things = { flat: [], free: [], marks: [], moves: false };
   const { pane, site, map } = S;
   rain(things, kit, weather);
-  if (map.airspace) rooms(things, kit);
+  if (map.airspace) airspace(things, kit);
   streaks(things, kit);
   if (path.length > 1) flight(things, kit, path);
   if (pane === 'launch' && site) {
-    if (kit.standing) gale(things, kit, site, t, yaw);
+    if (kit.standing) launchWind(things, kit, site, t, yaw);
     else mast(things, kit, site, t, weather);
   }
   if (!pane || pane === 'layers' || pane === 'board') stems(things, kit);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Hours and winds a forecast lacks: no screen may read them as calm, dry or fine. */
+/** Missing hours and winds of a forecast are not shown as calm, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Hour } from '@av/sky';
 import { sayDay } from '../src/core/bar.ts';
@@ -26,8 +26,8 @@ const endsAt =
     t > last ? null : hour;
 
 describe('a forecast that ends in the middle of the day', () => {
-  it('has dots under the hours nobody knows on the page of the group', async () => {
-    const dots = (): number => root.querySelectorAll('.pane-page svg [stroke-dasharray="2 5"]').length;
+  it('marks the hours without data on the page of the group', async () => {
+    const dots = (): number => root.querySelectorAll('.pane-page .unknown-hours').length;
     await phone.walk(['route', 'route-load:stubai', 'route-page:group']);
     expect(dots()).toBe(0);
     connect(withHours(feed, endsAt(13)));
@@ -79,8 +79,8 @@ describe('the page for the driver', () => {
   });
   it('tells of showers and storms close by as the launch does', async () => {
     expect(await note({ risks: { ...QUIET, showers: true } }, 17)).toBe('Dry until 17:00');
-    expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 13:00. The flight may end earlier, somewhere else');
-    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms close from 13:00/);
+    expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 13:00. The flight may end earlier and elsewhere');
+    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 13:00/);
     expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 14:00/);
   });
 });
@@ -89,7 +89,7 @@ describe('words about hours that were not checked', () => {
   const said = async (more: Partial<Hour>): Promise<readonly [string, string]> => {
     dryBut(more);
     await phone.walk(['open:elfer']);
-    return [sayDay(launchBars(S.site!, 0)), launchShot(S.site!, S.t).words];
+    return [sayDay(launchBars(S.site!, 0)), launchShot(S.site!, S.t).text];
   };
   it('are not those about checked ones', async () => {
     const [day, picture] = await said({});
@@ -102,8 +102,8 @@ describe('words about hours that were not checked', () => {
   });
 });
 
-it('the checks have dots under the hours nobody knows', async () => {
-  /** Hours with dots, row by row. */
+it('the checks mark the hours without data', async () => {
+  /** Marked hours of the first three rows. */
   const dotted = async (more: Partial<Hour> | null): Promise<readonly number[]> => {
     connect(
       withHours(feed, (hour, t) =>
@@ -111,8 +111,8 @@ it('the checks have dots under the hours nobody knows', async () => {
       )
     );
     await phone.walk(['open:elfer']);
-    const rows = checksChart(S.site!, 358).split('stroke="var(--wm-line)"');
-    return rows.map(row => row.split('stroke-dasharray="2 5"').length - 1).slice(0, 3);
+    const rows = checksChart(S.site!, 358).split('class="row-line"');
+    return rows.map(row => row.split('class="unknown-hours"').length - 1).slice(0, 3);
   };
   expect(await dotted({})).toEqual([0, 0, 0]);
   expect(await dotted({ rain: null })).toEqual([0, 0, 6]);

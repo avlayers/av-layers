@@ -1,0 +1,76 @@
+/** Pictures of the layers about wind, clouds, storms and haze. */
+import { windVerdict } from '@av/pilot';
+import { shapes } from '@av/sky';
+import { clamp, f, mix } from '@av/sky/math';
+import { circle, group, path } from '@av/sky/svg';
+import { heightText, limitsNow, U } from '../../core/world.ts';
+import { HILL, line, NONE, UNKNOWN, type Draw } from './pieces.ts';
+
+/** Longer lines are stronger wind. */
+export const speedThumb: Draw = ({ facts }) => {
+  const wind = facts?.aloft ?? null;
+  const speed = wind?.speed ?? 0;
+  const long = 14 + 26 * clamp(speed / 12.5);
+  const lines = [5, 13, 21].map(
+    (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`
+  );
+  const art = HILL + line('wind', lines.join(''), { verdict: windVerdict(limitsNow(), speed) });
+  return { art, value: wind ? U().wind(speed) : UNKNOWN };
+};
+export const gustThumb: Draw = ({ facts }) => {
+  const gust = facts?.gust ?? null;
+  const speed = gust ?? facts?.wind?.speed ?? 0;
+  const art = HILL + shapes.windsock(17, 27, { speed, side: 1 }, 0.75);
+  return { art, value: gust === null ? UNKNOWN : U().wind(gust) };
+};
+export const baseThumb: Draw = ({ facts }, spot) => {
+  const base = facts?.ceiling ?? null;
+  const baseLine = (y: number, isKnown: boolean): string =>
+    path('thumb-base', `M4 ${f(y + 1.5)}h52`, { faint: !isKnown });
+  if (base === null) return { art: HILL + baseLine(16, false), value: NONE };
+  const y = mix(24, 15, clamp((base - spot.alt + 200) / 1500));
+  return { art: HILL + shapes.cloud(34, y, 38, 15, { seed: 3 }) + baseLine(y, true), value: heightText(base, spot) };
+};
+/** Storm energy of a dark cloud with a full bolt, J/kg. */
+const FULL_CAPE = 1500;
+export const capeThumb: Draw = ({ facts }) => {
+  const cape = facts?.hour.cape ?? null;
+  const share = clamp((cape ?? 0) / FULL_CAPE);
+  const bolt = group('thumb-bolt', shapes.bolt(30, 24, 1.5), { share: clamp(share * 2) });
+  const cloud = shapes.cloud(30, 19, 42, 19, { grey: share > 0.3, seed: 4 });
+  return { art: cloud + HILL + bolt, value: cape === null ? UNKNOWN : String(Math.round(cape / 10) * 10) };
+};
+/** More of these for more cloud. */
+const CLOUDS = [
+  { x: 16, y: 15, wide: 26 },
+  { x: 40, y: 18, wide: 28 },
+  { x: 27, y: 10, wide: 23 },
+  { x: 52, y: 11, wide: 22 },
+  { x: 6, y: 9, wide: 22 }
+] as const;
+export const coverThumb: Draw = ({ facts }) => {
+  const cover = facts?.hour.cover.all ?? null;
+  const count = cover ? Math.max(1, Math.round(cover * CLOUDS.length)) : 0;
+  const grey = !!facts?.deck;
+  const clouds = CLOUDS.slice(0, count).map(({ x, y, wide }, i) =>
+    shapes.cloud(x, y, wide, wide * 0.4, { grey, seed: i })
+  );
+  const value = cover === null ? UNKNOWN : `${Math.round(cover * 10) * 10}%`;
+  return { art: circle('thumb-sun', 46, 7, 6) + HILL + clouds.join(''), value };
+};
+/** Visibility of a clear picture, and the one used if it is not known, m. */
+const CLEAR = 55_000;
+const USUAL = 25_000;
+/** Farthest first: its opacity in haze, and how much clear air adds. */
+const RIDGES = [
+  { d: 'M0 22l9-7 8 4 11-11 10 9 8-5 14 9v19H0z', least: 0.18, more: 0.16 },
+  { d: 'M0 29l12-7 9 4 13-9 11 8 15-3v18H0z', least: 0.3, more: 0.34 },
+  { d: 'M0 36l14-6 12 4 14-6 20 7v5H0z', least: 0.6, more: 0.4 }
+] as const;
+export const sightThumb: Draw = ({ facts }) => {
+  const sight = facts?.hour.sight ?? null;
+  const clear = clamp((sight ?? USUAL) / CLEAR);
+  const ridges = RIDGES.map(({ d, least, more }) => path('thumb-ridge', d, { seen: least + more * clear }));
+  const sun = circle('thumb-sun', 14, 7, 5.5, { seen: 0.35 + 0.65 * clear });
+  return { art: sun + ridges.join(''), value: sight === null ? UNKNOWN : U().sight(sight) };
+};

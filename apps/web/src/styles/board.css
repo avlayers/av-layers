@@ -15,11 +15,11 @@
     padding: 0 9px;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
-    font-weight: 660;
+    font-weight: var(--wm-weight-text);
   }
   .board-names [aria-pressed='true'] {
     color: var(--wm-ink);
-    font-weight: 800;
+    font-weight: var(--wm-weight-heavy);
   }
   .board-names [aria-pressed='true']::after {
     position: absolute;
@@ -27,7 +27,7 @@
     bottom: 0;
     left: 9px;
     height: 3px;
-    border-radius: 3px 3px 0 0;
+    border-radius: var(--wm-radius-xs) var(--wm-radius-xs) 0 0;
     background: var(--wm-ink);
     content: '';
   }
@@ -65,12 +65,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--wm-text-md);
-    font-weight: 720;
-    letter-spacing: -0.015em;
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
   }
   .board-hours > b > small {
     color: var(--wm-ink-soft);
-    font-weight: 600;
+    font-weight: var(--wm-weight-text);
   }
   .board-hours > em {
     position: absolute;
@@ -92,7 +92,7 @@
     left: var(--at);
     width: 2.4px;
     margin-left: -1.2px;
-    border-radius: 2px;
+    border-radius: var(--wm-radius-xs);
     background: var(--wm-time);
     box-shadow: 0 0 0 1px var(--wm-paper);
     pointer-events: none;
@@ -117,8 +117,8 @@
     height: 30px;
     padding: 0 10px;
     font-size: var(--wm-text-md);
-    font-weight: 720;
-    letter-spacing: -0.015em;
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
   }
   .board-week > button > b {
     min-width: 0;

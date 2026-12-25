@@ -1,4 +1,4 @@
-/** The pages of a launch, in the order they are read. */
+/** The pages of a launch, in order. */
 import type { ComponentType } from 'preact';
 import type { Spot } from '@av/pilot';
 import { Svg } from '@av/ui';
@@ -22,12 +22,12 @@ interface PageProps {
 export interface PageView {
   readonly id: LaunchPage;
   readonly name: string;
-  /** The question it answers, for screen readers. */
-  readonly say: string;
+  /** For screen readers. */
+  readonly label: string;
   readonly Body: ComponentType<PageProps>;
 }
 const Checks = ({ spot, w }: PageProps) => <Svg of={checksChart(spot, w)} />;
-/** Height of the sounding on a big screen, px. */
+/** Height of the sounding in the wide layout, px. */
 const WIDE_H = 268;
 const Sounding = ({ spot, w }: PageProps) => (
   <>
@@ -36,22 +36,23 @@ const Sounding = ({ spot, w }: PageProps) => (
   </>
 );
 const PAGES: readonly PageView[] = [
-  { id: 'sky', name: 'Sky', say: 'Lift, cloud and wind by height', Body: Sky },
-  { id: 'why', name: 'Checks', say: 'Every check, every hour', Body: Checks },
-  { id: 'sound', name: 'Sounding', say: 'Temperature by height', Body: Sounding },
-  { id: 'models', name: 'Models', say: 'Do the forecasts agree?', Body: ModelsPage },
-  { id: 'runs', name: 'Runs', say: 'How the forecast changed', Body: RunsPage },
-  { id: 'live', name: 'Live', say: 'Measured wind', Body: LivePage },
-  { id: 'info', name: 'Place', say: 'Launch and landing', Body: PlacePage }
+  { id: 'sky', name: 'Sky', label: 'Lift, cloud and wind by height', Body: Sky },
+  { id: 'why', name: 'Checks', label: 'Checks for every hour', Body: Checks },
+  { id: 'sound', name: 'Sounding', label: 'Temperature by height', Body: Sounding },
+  { id: 'models', name: 'Models', label: 'Comparison of the models', Body: ModelsPage },
+  { id: 'runs', name: 'Runs', label: 'Changes between model runs', Body: RunsPage },
+  { id: 'live', name: 'Live', label: 'Measured wind', Body: LivePage },
+  { id: 'info', name: 'Place', label: 'Launch and landing', Body: PlacePage }
 ];
-/** Somebody measures here, or nobody can tell. */
-function mayMeasure(spot: Spot): boolean {
+/** False only if it is certain that no station is near. */
+function mayHaveStation(spot: Spot): boolean {
   const near = nearest(spot, 1);
   return near.state !== 'ready' || near.value.length > 0;
 }
-export const pagesOf = (spot: Spot): readonly PageView[] => PAGES.filter(({ id }) => id !== 'live' || mayMeasure(spot));
+export const pagesOf = (spot: Spot): readonly PageView[] =>
+  PAGES.filter(({ id }) => id !== 'live' || mayHaveStation(spot));
 
-/** One page. `isOver`: it lies over the day, which stays drawn below it. Beside the map it scrolls by itself, elsewhere the pane is pulled up. */
+/** One page. With `isOver` it covers the day. In landscape on a phone it scrolls; elsewhere the pane is pulled up instead. */
 export function Page({
   of: { id, Body },
   isOver = false,

@@ -1,25 +1,25 @@
-/** Wind as streaks in the air, at the height chosen on the map. */
-import { band, FINE, WHITE, type Kit, type World } from '@av/map/relief';
+/** Wind as moving streaks, at the height selected on the map. */
+import { band, FINE, type Kit, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
 import { S } from '../../core/state.ts';
 import { windNow } from '../../map/fields.ts';
 import { fieldOver } from '../weather/index.ts';
-import type { Things } from './shared.ts';
+import { HALO, type Things } from './shared.ts';
 
 const COUNT = 260;
-/** Seconds a streak lives. */
+/** Lifetime of a streak, s. */
 const LIFE = 2.6;
-/** Over the ground where the wind at launch height is asked for, m. */
+/** Height above the ground of the wind at launch height, m. */
 const LOW = 90;
 /** Length of a streak without wind, and for each km/h, km. */
 const LONG = { least: 0.35, perKmh: 0.034 };
-/** Share of the square a streak crosses in a second for each km/h. */
+/** Speed of a streak in shares of the square per second, for each km/h. */
 const RUN = 0.0021;
-/** The shortest step, so a streak grows older in a picture that stands still, s. */
+/** Least step of time, so streaks also age in a still picture, s. */
 const TICK = 0.0001;
 
-/** Where a streak begins, as shares of the square, and how long it is there, s. */
+/** A streak: its start in shares of the square, and its age, s. */
 interface Mote {
   x: number;
   y: number;
@@ -28,10 +28,10 @@ interface Mote {
 const born = (age: number): Mote => ({ x: Math.random(), y: Math.random(), age });
 const motes: Mote[] = Array.from({ length: COUNT }, () => born(Math.random() * LIFE));
 const isGone = ({ x, y, age }: Mote): boolean => age > LIFE || x < 0 || y < 0 || x > 1 || y > 1;
-/** Fades in and out. */
+/** Opacity at an age: it fades in and out. */
 const strength = (age: number): number => Math.min(1, age * 1.4, (LIFE - age) * 2);
 
-/** Tells how high the wind of the map blows over a place, m; null where nobody knows the ground. */
+/** Height of the wind of the map over a place, m above the sea; null where the ground is not known. */
 function heightOver(world: World): (at: Pos) => number | null {
   const { height } = S.map;
   const tops = height.kind === 'top' ? fieldOver(world, 'top', S.t) : null;
@@ -63,7 +63,7 @@ export function streaks(things: Things, kit: Kit): void {
     const long = (LONG.least + speed * KMH * LONG.perKmh) * strength(mote.age) * world.units;
     const to: Pos = [at[0] + (wind[0] / (speed || 1)) * long, at[1] - (wind[1] / (speed || 1)) * long];
     const end = followsGround ? world.land(...to) + LOW : z;
-    band(things.flat, world.at(...at, z), world.at(...to, end), 0, WHITE, 0.85, axes.z, zoom * 0.0021);
+    band(things.flat, world.at(...at, z), world.at(...to, end), 0, HALO, 0.85, axes.z, zoom * 0.0021);
     mote.x += wind[0] * KMH * dt * RUN;
     mote.y -= wind[1] * KMH * dt * RUN;
   }

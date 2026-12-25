@@ -42,10 +42,10 @@ export function runsAt(
     .sort((a, b) => a - b);
   return off.length < 3 ? null : off[off.length >> 1];
 }
-/** A station that does not say how high it stands is never at the launch, but may be near, m. */
+/** Assumed difference in height for a station without a height, m. It is then never `here`. */
 const UNKNOWN_HEIGHT = 400;
-/** Is a station a fair witness for a launch? Close by and at a similar height; otherwise it is only the nearest one. */
-export function witness(km: number, up: number | null): 'here' | 'near' | 'far' {
+/** How well a station represents a launch: `here` is at the launch, `near` is close and at a similar height. */
+export function closeness(km: number, up: number | null): 'here' | 'near' | 'far' {
   const height = up === null ? UNKNOWN_HEIGHT : Math.abs(up);
   if (km <= 1.2 && height <= 150) return 'here';
   return km <= 6 && height <= 500 ? 'near' : 'far';

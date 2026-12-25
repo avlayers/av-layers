@@ -1,4 +1,4 @@
-/** A launch in a list of weeks: its name, and seven little days under it. */
+/** A launch in the list by week: its name with seven days below. */
 import { sayCall } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { sayDay, type Bars } from '../core/bar.ts';
@@ -9,21 +9,20 @@ import { Lift } from './Lift.tsx';
 import type { Row } from './rows.ts';
 
 const HIGH = 27;
-const STYLE = { left: 3, right: 3, bottom: 2.5, top: 6, thick: 2, line: 1.2 };
-/** A week nobody has says so once, on its middle day. */
+const STYLE = { left: 3, right: 3, bottom: 2.5, top: 6 };
+/** The day that carries the sign of a week without data. */
 const MIDDLE = 3;
 interface SevenDaysProps {
-  /** Tells the rows of one list apart. */
+  /** Unique in the list. */
   readonly id: string;
   readonly name: string;
   readonly w: number;
-  /** The day on the screen. */
+  /** The open day. */
   readonly open: number;
-  /** null: nobody has them. */
+  /** Null without data. */
   readonly bars: (day: number) => Bars | null;
   readonly act: (day: number) => string;
 }
-/** Seven little days in a row; a tap opens one. */
 export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
   const own = (w - 8) / DAYS;
   const pattern = `seven-${id.replace(/\W/g, '')}`;
@@ -60,9 +59,9 @@ export function WeekRow({ spot, look, w, open, bars }: WeekRowProps) {
   return (
     <div class="board-week">
       <button data-act={`open:${id}`} aria-label={`${name}, ${sayCall(call)}`}>
-        <Mark kind={kindOf(call)} size={19} soft={call.soft} />
+        <Mark kind={kindOf(call)} size="sm" soft={call.soft} />
         <b>{name}</b>
-        <Lift look={look} size={17} />
+        <Lift look={look} size="sm" />
       </button>
       <SevenDays id={id} name={name} w={w} open={open} bars={bars} act={day => `cell:${id},${day}`} />
     </div>

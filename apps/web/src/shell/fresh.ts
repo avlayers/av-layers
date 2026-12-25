@@ -1,13 +1,13 @@
 /**
- * Keeps an open app on the newest version. A tab that lived through a deploy asks for files the site no longer has: it loads itself again, once. The
- * service worker (docs/decisions/0006-service-worker.md) serves the app without a signal, and hands over to its successor while nobody looks.
+ * Keeps an open app on the current version. After a deploy an open tab may request files that no longer exist; it then reloads once. The service
+ * worker (docs/decisions/0006-service-worker.md) serves the app offline and is replaced while the app is hidden.
  */
 import { isOnWifi, isSparse } from '../core/net.ts';
 
 const RELOADED = 'wm.reloaded';
-/** A second reload waits: a stale cache must not loop, ms. */
+/** Least time between two reloads, so an outdated cache cannot cause a loop, ms. */
 const AGAIN_MS = 60_000;
-/** Where v1 notes that this phone keeps forecasts. */
+/** Set by v1 if the device stores forecasts. */
 const PACKS = 'av.packs';
 
 const revisionOf = (page: ParentNode): string | null =>
@@ -17,7 +17,6 @@ async function revisionServed(): Promise<string | null> {
   if (!answer.ok || answer.redirected) return null;
   return revisionOf(new DOMParser().parseFromString(await answer.text(), 'text/html'));
 }
-/** The address brings the view back, so a reload costs a blink. */
 async function reloadIfOld(shown: string): Promise<void> {
   const served = await revisionServed();
   const last = Number(sessionStorage.getItem(RELOADED) ?? 0);
@@ -33,7 +32,7 @@ export function reloadOnDeploy(): void {
     isAsking = true;
     reloadIfOld(shown)
       .catch(() => {
-        /* no signal: the part is asked for again with the next tap */
+        /* offline: the next tap requests the file again */
       })
       .finally(() => {
         isAsking = false;
@@ -48,11 +47,11 @@ function keepsPacks(): boolean {
     return false;
   }
 }
-/** The first copy of the app is more than a megabyte: only for an app on the home screen, a phone that keeps forecasts, or on Wi-Fi. */
+/** The first copy of the app is over 1 MB, so it is stored only for an installed app, on a device that stores forecasts, or on Wi-Fi. */
 const mayDownload = (): boolean =>
   keepsPacks() || !matchMedia('(display-mode: browser)').matches || (isOnWifi() && !isSparse());
-/** The site can call all workers back. */
-async function isCalledBack(): Promise<boolean> {
+/** The site can turn all workers off. */
+async function isTurnedOff(): Promise<boolean> {
   try {
     const answer = await fetch('/sw-off.json', { cache: 'no-store' });
     return ((await answer.json()) as { readonly off?: unknown }).off === true;
@@ -60,22 +59,22 @@ async function isCalledBack(): Promise<boolean> {
     return false;
   }
 }
-/** Only the app in front has a worker: it answers at the address the other one does not have. */
+/** Only the app at `/` has a worker. */
 export async function keepWorker(): Promise<void> {
   if (!import.meta.env.PROD || location.pathname !== '/' || !('serviceWorker' in navigator)) return;
   const { serviceWorker } = navigator;
   const isFirst = !serviceWorker.controller;
-  if ((await isCalledBack()) || (isFirst && !mayDownload())) return;
+  if ((await isTurnedOff()) || (isFirst && !mayDownload())) return;
   const registration = await serviceWorker.register('/sw.js');
-  let isRuled = !isFirst;
+  let hasWorker = !isFirst;
   let isReplaced = false;
   const handOver = (): void => {
     if (document.hidden) registration.waiting?.postMessage('skip-waiting');
   };
-  /* the first worker takes over quietly; one that replaces another brings a new version with it */
+  /* a worker that replaces another one has a new version of the app */
   serviceWorker.addEventListener('controllerchange', () => {
-    isReplaced = isRuled;
-    isRuled = true;
+    isReplaced = hasWorker;
+    hasWorker = true;
   });
   registration.addEventListener('updatefound', () =>
     registration.installing?.addEventListener('statechange', handOver)

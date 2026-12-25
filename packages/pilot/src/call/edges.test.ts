@@ -15,7 +15,7 @@ const FROM_THE_SIDE = 135;
 
 type Said = readonly [before: string, after: string];
 const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, before: number, after: number, Said]>> = {
-  'showers, mm/h': [rain => noon({ rain }), 0.15, 0.16, ['ok', 'care showers']],
+  'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care showers']],
   'rain, mm/h': [rain => noon({ rain }), 0.99, 1, ['care showers', 'no rain']],
   'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.9, 10.1, ['ok', 'no across']],
   'wind from behind while nothing rises, km/h': [

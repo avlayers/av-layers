@@ -1,4 +1,4 @@
-/** The head of an open place: the call, its name, and what to do with it. */
+/** The head of an open place: the call, the name, and the buttons. */
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import { REASONS, type Pos, type Spot } from '@av/pilot';
@@ -10,21 +10,13 @@ import { isSaved } from '../places/known.ts';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
   const saved = isSaved(spot);
-  const label = keepsAreas() ? 'Saved, works without signal' : 'Saved';
-  return (
-    <IconButton
-      act="save"
-      icon="star"
-      label={saved ? label : 'Save'}
-      pressed={saved}
-      fill={saved ? 'currentColor' : 'none'}
-    />
-  );
+  const label = keepsAreas() ? 'Saved for offline use' : 'Saved';
+  return <IconButton act="save" icon="star" label={saved ? label : 'Save'} pressed={saved} filled={saved} />;
 }
 export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide from here" />;
 export const ShareButton = () => <IconButton act="show:share" icon="share" label="Share" />;
 
-/** A place of the pilot's own gets its name here. */
+/** The field for the name of a saved place. */
 function Naming({ spot }: { readonly spot: Spot }) {
   const { call } = lookNow(spot);
   const field = (
@@ -39,15 +31,15 @@ function Naming({ spot }: { readonly spot: Spot }) {
   );
   return (
     <Head {...judged(call)} title={field}>
-      <IconButton act="named" icon="check" label="Done" weight={2.8} />
+      <IconButton act="named" icon="check" label="Done" bold />
     </Head>
   );
 }
-/** Airspace over the place, for the keyboard and a screen reader: in the drawings only a finger finds it. */
+/** Buttons for the airspace over a place, for keyboards and screen readers. In the drawings only a touch finds it. */
 const Zones = ({ over }: { readonly over: Pos }) => (
   <>
     {(valueOf(zonesOver(over)) ?? []).map(({ id, name }) => (
-      <button key={id} class="for-ears" data-act={`zone:${id}`}>
+      <button key={id} class="sr-only" data-act={`zone:${id}`}>
         {name}
       </button>
     ))}
@@ -55,7 +47,7 @@ const Zones = ({ over }: { readonly over: Pos }) => (
 );
 interface LaunchHeadProps {
   readonly spot: Spot;
-  /** What a tap on the name of a launch does; that of a place of the pilot's own can be changed. */
+  /** The command of a tap on the name. A saved place is renamed instead. */
   readonly act?: string;
   /** The buttons. */
   readonly children: ComponentChildren;
@@ -65,7 +57,7 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   const { name } = spot;
   const { call, facts } = lookNow(spot);
   const { verdict, reason } = call;
-  const does = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
+  const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
       <Head
@@ -74,7 +66,7 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
         words={name}
         sub={S.words && reason ? REASONS[reason].name : undefined}
         climb={verdict === 'ok' ? (facts?.climb ?? null) : null}
-        act={does}
+        act={command}
         name={name}
       >
         {children}

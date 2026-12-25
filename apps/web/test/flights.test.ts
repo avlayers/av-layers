@@ -2,7 +2,7 @@
 /** A glide, a route and an airspace are judged by the same weather as the page of a launch, from wherever they start. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
-import { distance, kmh, type Pos } from '@av/pilot';
+import { distance, kmh, lengthOf, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Bar } from '../src/core/bar.ts';
 import { hoursOf } from '../src/core/bars.ts';
@@ -13,6 +13,7 @@ import { clockNow, connect } from '../src/core/world.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
+import { flownWay, heightOn } from '../src/route/way.ts';
 import { NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
@@ -49,8 +50,8 @@ describe('a glide', () => {
     await phone.walk(['open:elfer', 'glide']);
     return S.site!.at;
   };
-  const from = async ([x, y]: Pos, extra: number): Promise<void> => {
-    Object.assign(S.glide, { from: { kind: 'spot', at: [x, y] }, extra });
+  const from = async ([x, y]: Pos, startHeight: number): Promise<void> => {
+    Object.assign(S.glide, { from: { kind: 'spot', at: [x, y] }, startHeight });
     await phone.settle();
   };
   it('is no flight in a storm, from the launch, from the slope beside it, and from the air above', async () => {
@@ -59,12 +60,12 @@ describe('a glide', () => {
     expect([said(), bars().some(isGreen)]).toEqual(['In limits', true]);
     weather(STORM);
     const words = [];
-    for (const [aside, extra] of [
+    for (const [aside, startHeight] of [
       [0, 10],
       [0.5, 10],
       [30, 700]
     ] as const) {
-      await from([launch[0] + aside, launch[1]], extra);
+      await from([launch[0] + aside, launch[1]], startHeight);
       words.push(said(), bars().some(isGreen));
     }
     expect(words).toEqual(Array(3).fill(['No, Thunderstorm', false]).flat());
@@ -92,12 +93,14 @@ describe('a glide', () => {
       expect([said(), Math.round(glideNow()!.line!.arrive)], link).toEqual(own);
     }
   });
-  it('starts at a turnpoint as high as the route flies there, and its link says so', async () => {
+  it('from a turnpoint starts at the height of the route there, also in its link', async () => {
     weather({});
+    await phone.walk(['route', 'route-load:stubai', 'route-pick:1']);
+    const height = heightOn(flownWay(routeNow()!), lengthOf(S.route.points.slice(0, 2)));
     await phone.walk(['route', 'route-load:stubai', 'route-pick:1', 'route-glide']);
-    const { alt, ground } = glideNow()!.start;
-    expect(alt - ground).toBeGreaterThanOrEqual(400);
-    expect(alt - ground).toBeLessThanOrEqual(1200);
+    const { alt } = glideNow()!.start;
+    /* the route has the ground of a coarser grid */
+    expect(Math.abs(alt - height)).toBeLessThan(60);
     const link = writeLink(S, clockNow());
     await phone.walk([]);
     follow(readLink(link));
@@ -108,7 +111,12 @@ describe('a glide', () => {
     weather({});
     await phone.walk(['open:elfer', 'glide']);
     /* in still air the search refuses this way: it leads less than 50 m over a ridge */
-    const over = { from: { kind: 'spot', at: [196284, 129589] }, goal: [196329, 129659], extra: 400, spare: 50 };
+    const over = {
+      from: { kind: 'spot', at: [196284, 129589] },
+      goal: [196329, 129659],
+      startHeight: 400,
+      goalHeight: 50
+    };
     const both = async (still: boolean) => {
       Object.assign(S.glide, over, { still });
       await phone.settle();

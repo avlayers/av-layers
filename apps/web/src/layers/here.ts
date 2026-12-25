@@ -1,4 +1,4 @@
-/** The place the scenes speak for: the open launch, else the launch nearest the middle of the map, else the ground there. */
+/** The place for the pictures of the layers: the open launch, else the launch nearest to the centre of the map, else the ground there. */
 import { valueOf } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { leastBy } from '@av/sky/math';
@@ -15,7 +15,7 @@ export function here(): Here | null {
   if (site) return { spot: site, look: look(site, t) };
   const nearest = leastBy(launchesInView(), ({ spot }) => Math.hypot(spot.at[0] - map.x, spot.at[1] - map.y));
   if (nearest) {
-    /* the maps carry only what the marks need; the whole forecast of the place knows the rest */
+    /* map data has only what the marks need, so the forecast of the place comes first */
     const whole = look(nearest.spot, t);
     return whole.facts ? { spot: nearest.spot, look: whole } : nearest;
   }

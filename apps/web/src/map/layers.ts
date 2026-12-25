@@ -1,4 +1,4 @@
-/** What can colour the map: name, colours, and how each number is read. One row per layer; the picker, the key, the map and the marks all use it. */
+/** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
 import type { Spot } from '@av/pilot';
 import { rises } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
@@ -6,28 +6,28 @@ import { S, type LayerId } from '../core/state.ts';
 import { heightText, U, type Look } from '../core/world.ts';
 
 interface LayerInfo {
-  /** One word under its picture, and what a finger that waits on it reads. */
+  /** For the picker, and in full for a long press and screen readers. */
   readonly short: string;
   readonly name: string;
   readonly scale: () => Scale;
-  /** Colours for values below zero. */
+  /** For values below zero. */
   readonly below?: Scale;
   readonly unit: () => string;
-  /** A step in the key, and a number on the map. */
+  /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
   readonly say?: (v: number) => string;
-  /** What the layer says at a launch, where the launch knows better than the map: its own height, its own air. Otherwise the colour under it speaks. */
+  /** The value at a launch from its own forecast. Without this it is read from the map. */
   readonly at?: (look: Look, spot: Spot) => string | null;
-  /** The lowest places in view tell something too. */
+  /** Also tag the lowest places in view. */
   readonly lows: boolean;
-  /** Turns the served value into the one the colours count: haze is what is missing to a clear view. */
+  /** From the served value to the one of the colour scale. */
   readonly tone?: (v: number) => number;
 }
 export type Colour = Exclude<LayerId, 'call'>;
 
-/** Colour steps as shares of the pilot's own limit. */
+/** A scale in shares of a limit, for this limit. */
 const limited = (scale: Scale, limit: number): Scale => ({ ...scale, steps: scale.steps.map(share => share * limit) });
-/** A view this long counts as clear, m. */
+/** Visibility without haze, m. */
 const CLEAR = 140_000;
 const known = <T>(v: T | null | undefined, say: (v: T) => string): string | null => (v == null ? null : say(v));
 
@@ -57,11 +57,14 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.base,
     unit: () => U().units.height,
     step: v => U().height(v),
-    at: ({ facts }, spot) => facts && (facts.ceiling === null ? '–' : heightText(facts.ceiling, spot))
+    at: ({ facts }, spot) => {
+      if (!facts) return null;
+      return facts.ceiling === null ? (facts.isCeilingKnown ? '–' : '?') : heightText(facts.ceiling, spot);
+    }
   },
   stars: {
     short: 'Stars',
-    name: 'Lift, height and wind in one',
+    name: 'Soaring rating',
     lows: false,
     scale: () => scales.stars,
     unit: () => 'stars',
@@ -151,7 +154,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     say: v => U().sight(v)
   }
 };
-/** Main pictures of the picker, in reading order. */
+/** Order in the picker. */
 export const MAIN = [
   'call',
   'climb',
@@ -167,6 +170,6 @@ export const MAIN = [
   'sight'
 ] as const satisfies readonly LayerId[];
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
-/** The colour on the map, or null while the map is plain. */
+/** The layer on the map, or null. */
 export const shownLayer = (): Colour | null =>
   S.map.bare || S.map.layer === 'call' || S.pane === 'glide' ? null : S.map.layer;

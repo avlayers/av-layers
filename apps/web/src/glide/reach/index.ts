@@ -1,57 +1,50 @@
-/** The reach on the map: deeper blue is more height in hand, everything outside goes quiet, and over it the line to the goal. */
-import type { Stage } from '@av/map';
+/** The reach of a glide on the map, and the path to the goal. */
+import { strokeOn, type Stage } from '@av/map';
 import type { Glide } from '@av/pilot';
-import { light } from '@av/tokens';
+import { drawn } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { glideNow, reachNow } from '../model.ts';
-import { pictureOf, VEIL_STYLE } from './picture.ts';
+import { pictureOf } from './picture.ts';
 
 export { reachKey } from './picture.ts';
 
-/** North-west corner and width of the reach, units. */
+/** North-west corner and width of the picture, world units. */
 function squareOf({ at, side, cell, ground }: NonNullable<ReturnType<typeof reachNow>>) {
   const half = (side + 0.5) * cell;
   return { x: at[0] - half, y: at[1] - half, size: ground.n * cell };
 }
-/** The reach for the ground in 3D. */
+/** For the ground of the 3D view. */
 export function reachPicture() {
   const map = reachNow();
   return map && { picture: pictureOf(map).bare, ...squareOf(map) };
 }
 
-const LINE = { width: 4, rim: 7 };
-const DASH = [7, 7];
+const { dash, edge: EDGE, short: SHORT, tight, way: WAY } = drawn.glide;
 function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
   c.lineJoin = 'round';
   c.lineCap = 'round';
-  c.setLineDash(ok ? [] : DASH);
+  c.setLineDash(ok ? [] : dash);
   c.beginPath();
   path.forEach((at, i) => {
     const [x, y] = stage.at(...at);
     if (i) c.lineTo(x, y);
     else c.moveTo(x, y);
   });
-  c.lineWidth = LINE.rim;
-  c.strokeStyle = '#fff';
-  c.stroke();
-  c.lineWidth = LINE.width;
-  c.strokeStyle = ok ? '#0f3e9e' : light.no;
-  c.stroke();
+  strokeOn(c, ok ? WAY : { ...WAY, color: SHORT });
   c.setLineDash([]);
 }
-/** Lower than this over the ground on the way is worth a mark, m. */
+/** The lowest place on the way has a mark if it is lower than this above the ground, m. */
 const TIGHT = 200;
 function drawTight({ low, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
   if (!ok || !low || low.height >= TIGHT) return;
   c.beginPath();
   c.arc(...stage.at(...low.at), 5, 0, 2 * Math.PI);
-  c.fillStyle = low.height < S.glide.spare ? light.care : '#fff';
+  c.fillStyle = low.height < S.glide.goalHeight ? tight.below : tight.above;
   c.fill();
-  c.lineWidth = 2.4;
-  c.strokeStyle = light.ink;
+  c.lineWidth = tight.width;
+  c.strokeStyle = tight.rim;
   c.stroke();
 }
-const EDGE_PX = 2.6;
 export function drawReach(stage: Stage, c: CanvasRenderingContext2D): void {
   const now = glideNow();
   if (!now) return;
@@ -64,19 +57,19 @@ export function drawReach(stage: Stage, c: CanvasRenderingContext2D): void {
   const wide = square.size * k;
   c.imageSmoothingQuality = 'high';
   c.drawImage(picture, x, y, wide, wide);
-  c.fillStyle = VEIL_STYLE;
+  c.fillStyle = drawn.reach.veil;
   c.fillRect(0, 0, w, Math.max(0, y));
   c.fillRect(0, y + wide, w, Math.max(0, h - y - wide));
   c.fillRect(0, y, Math.max(0, x), wide);
   c.fillRect(x + wide, y, Math.max(0, w - x - wide), wide);
-  /* the edge is drawn in cells, from the middle of the first one */
+  /* the edge is in units of cells, from the middle of the first one */
   const cell = map.cell * k;
   c.save();
   c.translate(x + cell / 2, y + cell / 2);
   c.scale(cell, cell);
   c.lineCap = 'round';
-  c.lineWidth = EDGE_PX / cell;
-  c.strokeStyle = light.plan;
+  c.lineWidth = EDGE.width / cell;
+  c.strokeStyle = EDGE.color;
   c.stroke(edge);
   c.restore();
   if (!line) return;

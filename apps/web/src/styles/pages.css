@@ -1,17 +1,17 @@
-/* Pages that cover everything: find, settings, sharing, offline, the driver, the briefing. */
+/* Full pages: search, settings, sharing, offline areas, pick-up and briefing. */
 @layer app {
   .find {
     flex: 1;
     min-width: 0;
     height: 46px;
     padding: 0 14px;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
-    font-size: 1.0625rem;
-    font-weight: 620;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-text);
   }
   .page-head .icon-button[aria-pressed='true'] {
-    color: var(--wm-plan);
+    color: var(--wm-plan-text);
   }
   .line {
     display: grid;
@@ -30,9 +30,9 @@
   }
   .line > b {
     min-width: 0;
-    font-size: 1rem;
-    font-weight: 660;
-    letter-spacing: -0.012em;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking);
     line-height: 1.2;
   }
   .line small {
@@ -42,7 +42,7 @@
     gap: 0 7px;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
-    font-weight: 500;
+    font-weight: var(--wm-weight-body);
     line-height: 1.35;
   }
   .line small span {
@@ -53,10 +53,10 @@
   }
   .line small [data-old] {
     padding: 0 6px;
-    border-radius: 6px;
+    border-radius: var(--wm-radius-sm);
     background: var(--wm-care);
-    color: var(--wm-on-care);
-    font-weight: 680;
+    color: var(--wm-outline);
+    font-weight: var(--wm-weight-text);
   }
   .line > span {
     display: flex;
@@ -64,17 +64,18 @@
     gap: 7px;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-base);
-    font-weight: 700;
+    font-weight: var(--wm-weight-strong);
   }
   .line .grid-km {
     display: flex;
     align-items: baseline;
     justify-content: center;
     gap: 2px;
-    font-size: 1.1875rem;
+    font-size: var(--wm-text-xl);
   }
-  .line .thumb {
-    border-radius: 10px;
+  .area-thumb {
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-map);
   }
   .line .icon-button {
     width: 38px;
@@ -103,10 +104,10 @@
     align-content: center;
     gap: 5px;
     min-height: 74px;
-    border-radius: 12px;
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
     font-size: var(--wm-text-md);
-    font-weight: 680;
+    font-weight: var(--wm-weight-text);
   }
   .who [aria-pressed='true'] {
     background: var(--wm-ink);
@@ -130,7 +131,7 @@
   }
   .words p {
     margin-bottom: 14px;
-    font-size: 1rem;
+    font-size: var(--wm-text-lg);
     line-height: 1.45;
   }
 
@@ -143,7 +144,7 @@
     max-width: 420px;
     margin: 0 auto;
     overflow: hidden;
-    border-radius: 14px;
+    border-radius: var(--wm-radius-lg);
     box-shadow: var(--wm-shadow);
   }
   .shot > svg {
@@ -154,14 +155,10 @@
     min-height: 330px;
     background: var(--wm-tile);
   }
-  .shot[data-faded] {
-    filter: grayscale(0.75);
-    opacity: 0.66;
-  }
   .shot-bar {
     background: var(--wm-paper);
   }
-  .ways {
+  .share-options {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
@@ -169,7 +166,7 @@
     margin: 0 auto;
     padding: 16px 0;
   }
-  .ways .button {
+  .share-options .button {
     display: grid;
     justify-items: center;
     gap: 4px;
@@ -182,40 +179,44 @@
     padding: 0 16px;
   }
   .driver h2 {
-    font-size: 1.75rem;
-    font-weight: 800;
-    letter-spacing: -0.03em;
+    font-size: var(--wm-text-3xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
     line-height: 1.1;
   }
   .driver-when {
     margin: 4px 0 14px;
     color: var(--wm-ink-soft);
-    font-size: 1.0625rem;
-    font-weight: 600;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-text);
   }
   .driver-when b {
     margin-right: 10px;
     color: var(--wm-ink);
-    font-size: 1.375rem;
-    font-weight: 800;
+    font-size: var(--wm-text-2xl);
+    font-weight: var(--wm-weight-heavy);
   }
   .driver-map {
     overflow: hidden;
     max-width: 460px;
-    border-radius: 14px;
+    border-radius: var(--wm-radius-lg);
+  }
+  .driver-map > svg {
+    width: 100%;
+    height: auto;
   }
   .driver-note {
     display: flex;
     align-items: center;
     gap: 9px;
     padding: 12px 0;
-    font-size: 1rem;
-    font-weight: 620;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-text);
   }
   .driver .button {
     max-width: 460px;
     min-height: 58px;
-    font-size: 1.125rem;
+    font-size: var(--wm-text-xl);
   }
   .quiet {
     padding: 12px 0;
@@ -230,7 +231,7 @@
   .guest-words {
     max-width: 420px;
     margin: 14px auto;
-    font-size: 1rem;
+    font-size: var(--wm-text-lg);
     line-height: 1.4;
   }
   .guest > .button {
@@ -243,28 +244,31 @@
     margin: 4px auto 0;
   }
 
-  .room {
+  .usage {
     padding: 16px 16px 10px;
   }
-  .room > div {
+  .usage > div {
     display: flex;
     gap: 2px;
     height: 12px;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: var(--wm-radius-sm);
     background: var(--wm-tile);
   }
-  .room i {
+  .usage i {
     width: var(--w);
-    background: var(--c);
+    background: var(--wm-plan);
   }
-  .room p {
+  .usage i:nth-child(even) {
+    background: var(--wm-plan-edge);
+  }
+  .usage p {
     display: flex;
     justify-content: space-between;
     margin-top: 5px;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
-    font-weight: 640;
+    font-weight: var(--wm-weight-text);
   }
   .sizer {
     display: flex;
@@ -289,7 +293,7 @@
     align-content: center;
     gap: 22px;
     padding: 30px;
-    font-size: 1.25rem;
+    font-size: var(--wm-text-2xl);
     --foot: 30px;
   }
   .install > p {
@@ -298,7 +302,7 @@
     gap: 12px;
   }
   .install > img {
-    border-radius: 24px;
+    border-radius: var(--wm-radius-2xl);
   }
   .keys {
     padding: 0 18px;
@@ -315,7 +319,7 @@
     min-height: 43px;
     border-bottom: 1px solid var(--wm-line);
     font-size: var(--wm-text-base);
-    font-weight: 560;
+    font-weight: var(--wm-weight-body);
   }
   .keys dt {
     display: flex;
@@ -327,11 +331,11 @@
     min-width: 28px;
     height: 28px;
     padding: 0 7px;
-    border-radius: 7px;
+    border-radius: var(--wm-radius-sm);
     background: var(--wm-tile);
     font: inherit;
-    font-weight: 700;
-    box-shadow: 0 1.5px 0 var(--wm-line);
+    font-weight: var(--wm-weight-strong);
+    border-bottom: 1.5px solid var(--wm-line);
   }
 
   .brief {
@@ -357,19 +361,19 @@
     text-align: right;
   }
   .brief h1 {
-    font-size: calc(3.75rem * var(--big));
-    font-weight: 820;
-    letter-spacing: -0.04em;
+    font-size: calc(1.76 * var(--wm-text-4xl) * var(--big));
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
     line-height: 1;
   }
   .brief .head p {
-    font-size: max(0.8125rem, calc(1.5rem * var(--big)));
-    font-weight: 620;
+    font-size: max(var(--wm-text-sm), calc(1.2 * var(--wm-text-2xl) * var(--big)));
+    font-weight: var(--wm-weight-text);
   }
   .brief h2 {
-    font-size: max(1rem, calc(2.125rem * var(--big)));
-    font-weight: 780;
-    letter-spacing: -0.03em;
+    font-size: max(var(--wm-text-lg), calc(var(--wm-text-4xl) * var(--big)));
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
   }
   .brief-picture {
     min-height: 0;
@@ -379,16 +383,16 @@
     width: 100%;
     height: 100%;
   }
-  .brief-says {
+  .brief-day {
     padding: calc(14px * var(--big)) calc(44px * var(--big));
-    font-size: calc(2.5rem * var(--big));
-    font-weight: 800;
-    letter-spacing: -0.03em;
+    font-size: calc(1.18 * var(--wm-text-4xl) * var(--big));
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
   }
   .brief-bar {
     padding: 0 calc(40px * var(--big)) calc(24px * var(--big));
   }
-  /* the wall made small: a window pulled narrow, or held in the hand */
+  /* on a phone or in a narrow window */
   .app:not([data-wide]) .brief {
     --big: 0.45;
   }

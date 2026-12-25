@@ -52,7 +52,11 @@ function glideParts(state: State): Parts | null {
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
-      glidePolar: [short(wing.ratio), speed(wing.speed), ...[glide.extra, wing.sink, glide.spare].map(short)].join(),
+      glidePolar: [
+        short(wing.ratio),
+        speed(wing.speed),
+        ...[glide.startHeight, wing.sink, glide.goalHeight].map(short)
+      ].join(),
       glide: near(from),
       glideTo: glide.goal ? near(latLon(glide.goal)) : undefined
     }

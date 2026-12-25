@@ -1,4 +1,4 @@
-/** The key on the map: name, colours, numbers. Swipe it for the next layer, tap it for all of them. */
+/** The legend of the layer on the map. A tap opens the layer picker, a swipe selects the next layer. */
 import { lackOf } from '@av/feed';
 import { Icon } from '@av/ui';
 import { act } from '../core/run.ts';
@@ -7,7 +7,7 @@ import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, shownLayer, type Colour } from '../map/layers.ts';
 
-/** A finger that goes this far turns to the next layer, px. */
+/** Length of a swipe to the next layer, px. */
 const SWIPE = 52;
 let turned = 0;
 slider('key', {
@@ -22,18 +22,18 @@ slider('key', {
   }
 });
 interface Cell {
-  /** null: no colour, values around zero. */
+  /** Null for values around zero, which have no colour. */
   readonly color: string | null;
-  readonly words: string;
+  readonly text: string;
 }
-/** The steps of a layer from the least to the most; sinking air before rising air. */
+/** The steps of a scale in ascending order, with sinking air before rising air. */
 function cellsOf(id: Colour): readonly Cell[] {
   const { scale, below, step } = LAYERS[id];
   const { steps, colors } = scale();
-  const up = steps.map((value, i) => ({ color: colors[i]!, words: step(value).replace(',', '') }));
+  const up = steps.map((value, i) => ({ color: colors[i]!, text: step(value).replace(',', '') }));
   if (!below) return up;
-  const down = below.steps.map((value, i) => ({ color: below.colors[i]!, words: `−${step(value)}` }));
-  return [...down.reverse(), { color: null, words: '0' }, ...up];
+  const down = below.steps.map((value, i) => ({ color: below.colors[i]!, text: `−${step(value)}` }));
+  return [...down.reverse(), { color: null, text: '0' }, ...up];
 }
 export function Key() {
   const id = shownLayer();
@@ -52,7 +52,7 @@ export function Key() {
     >
       <b>
         {short}
-        {isBlank ? <Icon id="off" size={18} weight={2.2} /> : <small>{unit()}</small>}
+        {isBlank ? <Icon id="off" size="sm" /> : <small>{unit()}</small>}
       </b>
       <span class="key-colours" style={{ '--fade': String(S.map.fade) }}>
         {cells.map(({ color }, i) => (
@@ -60,8 +60,8 @@ export function Key() {
         ))}
       </span>
       <span class="key-steps">
-        {cells.map(({ words }, i) => (
-          <u key={i}>{words}</u>
+        {cells.map(({ text }, i) => (
+          <u key={i}>{text}</u>
         ))}
       </span>
     </button>

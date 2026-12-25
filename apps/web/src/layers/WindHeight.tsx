@@ -1,6 +1,7 @@
-/** The height of the wind on the map: drag the arrow up the hill. At its foot the wind at launch height, at its top the wind where lift ends. */
+/** A ruler for the height of the wind on the map, from launch height at the bottom to the top of the lift. */
 import type { WindHeight as Height } from '@av/feed';
 import { f } from '@av/sky/math';
+import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { isLow, isShort } from '../core/size.ts';
@@ -9,17 +10,17 @@ import { slider } from '../core/touch.ts';
 import { U } from '../core/world.ts';
 import { heightAbove, heightBeside, RANGE } from './height.ts';
 
-/** Height of the ruler, px, and the room on it over the highest and under the lowest height. */
+/** Height of the ruler, px, and free space above its highest and below its lowest height. */
 const HIGH = 190;
 const SHORT = 118;
 const HEAD = 14;
 const FOOT = 46;
-/** Above this the arrow means the top of the lift, and below that the height of the launches, px from the ends. */
+/** The ends of the ruler that select the top of the lift and launch height, px. */
 const TOP_ZONE = 7;
 const LAUNCH_ZONE = 26;
 const rulerHeight = (): number => (isLow() || (isShort() && S.pane === 'layers') ? SHORT : HIGH);
 const kindNow = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');
-/** Where a height is on the ruler, px, and back. */
+/** The position of a height on the ruler, px, and the height at a position. */
 function placeOf(metres: number, kind: keyof typeof RANGE, h: number): number {
   const { from, to } = RANGE[kind];
   return HEAD + (1 - (metres - from) / (to - from)) * (h - FOOT);
@@ -45,16 +46,15 @@ function sayHeight(height: Height): string {
   if ('metres' in height) return `${U().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
   return height.kind === 'top' ? 'Top of lift' : 'Launch height';
 }
-/** The arrow at the ends of the ruler, px from them. */
+/** Distance of the arrow from the ends of the ruler, px. */
 const AT_TOP = 4;
 const AT_LAUNCH = 16;
 function arrowAt(height: Height, h: number): number {
   if ('metres' in height) return placeOf(height.metres, height.kind, h);
   return height.kind === 'top' ? AT_TOP : h - AT_LAUNCH;
 }
-/** The number on the arrow, or a sign. */
 function Label({ of: height }: { readonly of: Height }) {
-  if (!('metres' in height)) return <Icon id={height.kind === 'top' ? 'top' : 'flag'} size={17} weight={2.4} />;
+  if (!('metres' in height)) return <Icon id={height.kind === 'top' ? 'top' : 'flag'} size="sm" />;
   return (
     <>
       {height.kind === 'ground' ? '+' : ''}
@@ -64,14 +64,12 @@ function Label({ of: height }: { readonly of: Height }) {
 }
 function Ruler({ h }: { readonly h: number }) {
   const thousands = S.above ? [1000, 2000] : [1000, 2000, 3000];
-  const ticks = thousands.map(
-    z => `<path d="M15 ${f(placeOf(z, kindNow(), h))}h14" stroke="var(--wm-ink-soft)" stroke-width="2"/>`
-  );
-  return (
-    <Svg
-      of={`<svg width="44" height="${h}" viewBox="0 0 44 ${h}"><path d="M22 14V${h - 20}" stroke="var(--wm-line)" stroke-width="5" stroke-linecap="round"/>${ticks.join('')}<path d="M4 ${h - 10}l12-15 8 8 7-6 9 13z" fill="var(--wm-ground)"/></svg>`}
-    />
-  );
+  const ticks = thousands.map(z => `M15 ${f(placeOf(z, kindNow(), h))}h14`);
+  const art =
+    path('height-scale', `M22 14V${h - 20}`) +
+    path('tick', ticks.join('')) +
+    path('thumb-ground', `M4 ${h - 10}l12-15 8 8 7-6 9 13z`);
+  return <Svg of={drawing('', { width: 44, height: h }, art)} />;
 }
 export function WindHeight() {
   const { wind, height } = S.map;
@@ -91,7 +89,7 @@ export function WindHeight() {
       <Ruler h={h} />
       <em>
         <Label of={height} />
-        <Icon id="arr" size={16} weight={2.4} />
+        <Icon id="arr" size="sm" />
       </em>
     </div>
   );

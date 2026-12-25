@@ -1,4 +1,4 @@
-/** The air between two hours, so the wing moves smoothly under a finger on the clock. Pictures of weather stay on whole hours. */
+/** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
 import { facts, windOver, type Blow, type Spot } from '@av/pilot';
 import { RULES, type Storm } from '@av/sky';
 import { mix, polar, vector } from '@av/sky/math';
@@ -28,14 +28,14 @@ function between<T>(t: number, at: (hour: number) => T): Between<T> {
   const after = share ? at(hour + 1) : before;
   return { before, after, share, nearest: share < 0.5 ? before : after };
 }
-/** One side unknown: the value of the nearest hour, known or not. */
+/** If one side is unknown, the value of the nearest hour, known or not. */
 function blend<T>({ before, after, share, nearest }: Between<T | null>, valueOf: (of: T) => number | null) {
   const value = (of: T | null): number | null => (of === null ? null : valueOf(of));
   const [a, b] = [value(before), value(after)];
   return a === null || b === null ? value(nearest) : mix(a, b, share);
 }
 
-/** Wind turns through the shorter side, and slows down where it turns round. */
+/** Interpolated as a vector: it turns the shorter way, and slows down where it reverses. */
 export function windBetween(spot: Spot, z: number, t: number): Blow | null {
   const { before, after, share, nearest } = between(t, hour => {
     const air = hourAt(spot, hour);

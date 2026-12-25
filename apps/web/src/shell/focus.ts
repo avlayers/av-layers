@@ -30,7 +30,7 @@ const findAgain = (root: HTMLElement, target: Target | null): Element | null => 
 const focusOn = (el: Element | null | undefined): void => {
   if (el instanceof HTMLElement) el.focus({ preventScroll: true });
 };
-/** The element that scrolls gets the focus, so the keys that scroll work at once. */
+/** The scrolling element gets the focus, so the scroll keys work at once. */
 function focusOnPage(opened: HTMLElement): void {
   const scroller = opened.querySelector<HTMLElement>(':scope > [data-scroll]');
   if (scroller) scroller.tabIndex = -1;
@@ -38,13 +38,13 @@ function focusOnPage(opened: HTMLElement): void {
 }
 /** The head of the open pane, or its first control. */
 function paneStart(root: HTMLElement): Element | null {
-  const body = root.querySelector('[data-pane-page]:not([data-ghost], [data-pane-page="none"])') ?? root;
+  const body = root.querySelector('[data-pane-page]:not([data-leaving], [data-pane-page="none"])') ?? root;
   return body.querySelector('.head') ?? body.querySelector(FOCUSABLE);
 }
-/** Everything beside a page is out of reach, except status messages. */
-function holdBeside(app: Element): void {
+/** While a page is open everything else is inert, except status messages. */
+function setInert(app: Element): void {
   for (const el of app.children) {
-    const isOwn = el === page || el.matches('.page-veil,[role=status],[data-ghost]');
+    const isOwn = el === page || el.matches('.page-veil,[role=status],[data-leaving]');
     if (el instanceof HTMLElement && !isOwn) el.inert = page !== null;
   }
 }
@@ -57,17 +57,17 @@ function focusOnField(root: HTMLElement): boolean {
   field.select();
   return true;
 }
-/** The open pane and what it is about. A big screen keeps its lists beside the pane, so there the focus stays in them. */
+/** The open pane and its place. In the wide layout the lists stay beside the pane and keep the focus. */
 const paneNow = (): string => (S.pane === null || isWide() ? '' : `${S.pane}|${S.site?.id ?? ''}`);
 
-/** Call it before a draw, and what it returns after. */
+/** Call it before a draw, and its result after the draw. */
 export function followFocus(root: HTMLElement): () => void {
   const before = targetOf(document.activeElement ?? document.body);
   return () => {
     const [lastPage, lastPane] = [page, pane];
-    page = root.querySelector<HTMLElement>('.page:not([data-ghost])');
+    page = root.querySelector<HTMLElement>('.page:not([data-leaving])');
     pane = paneNow();
-    holdBeside(root.firstElementChild!);
+    setInert(root.firstElementChild!);
     if (page && !lastPage) pageOpener = before;
     if (pane && !lastPane) paneOpener = before;
     const isLost = !before.el.isConnected || before.el === document.body;
@@ -82,7 +82,7 @@ export function followFocus(root: HTMLElement): () => void {
     else if (before.el !== document.body) focusOn(findAgain(root, before) ?? paneStart(root));
   };
 }
-/** A control below the edge of the pane raises it, or the browser would scroll the head away. */
+/** Focus on a control below the edge of the pane raises the pane. The browser would scroll its head away. */
 export function listenFocus(root: HTMLElement): void {
   root.addEventListener('focusin', ({ target }) => {
     if (S.tall || isBeside() || !(target as Element).closest('[data-later]')) return;

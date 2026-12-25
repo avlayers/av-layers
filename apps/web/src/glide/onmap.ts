@@ -1,4 +1,4 @@
-/** The glide on the map: its reach, start and goal to drag, and every landing field with what you arrive with. */
+/** The glide on the map: its reach, its start and goal, and landing fields with the arrival height. */
 import { valueOf, type Landing } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import { distance, signed, type GlideMap, type Pos } from '@av/pilot';
@@ -7,14 +7,14 @@ import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { U } from '../core/world.ts';
 import { tool, type Extra } from '../map/tools.ts';
-import { glideGoal, lineTo, lineTone, reachNow, setDragged } from './model.ts';
+import { glideGoal, lineTo, reachNow, setDragged } from './model.ts';
 import { drawReach } from './reach/index.ts';
 import { fieldNear, fieldsAround, glideStart } from './start.ts';
 
 const setGoal = (at: Pos): void => {
   S.glide.goal = at;
 };
-/* the goal stays where it is while the start moves away from its launch */
+/* the goal stays in place while the start is moved */
 const dragStart: MapDrag = {
   move(at) {
     if (S.glide.from.kind !== 'spot') S.glide.goal ??= glideGoal();
@@ -34,7 +34,7 @@ const dragGoal: MapDrag = {
   }
 };
 
-/** From this scale on fields say what you arrive with, pixels per unit. */
+/** Fields have their arrival height from this scale on, px per unit. */
 const NUMBERS_FROM = 1.1;
 /** A goal this close to a field is that field, m. */
 const SAME_M = 60;
@@ -50,7 +50,7 @@ function fieldMark({ at, name }: Landing, i: number, map: GlideMap, goal: Pos | 
       id: `field-${i}`,
       at,
       kind: isGoal ? 'goal' : 'landing',
-      art: iconSvg('flag', lineTone(line) === 'no' ? 16 : 17, 2.5),
+      art: iconSvg('flag', 'sm'),
       act: `glide-to:${at.join()}`,
       ...(hasNumber ? { label: signed(line.arrive, plain) } : {}),
       name: `${name}, ${line.ok ? `arrive ${altitude(line.arrive)} above ground` : 'out of reach'}`
@@ -61,15 +61,13 @@ function startMark(): readonly Extra[] {
   const start = glideStart();
   /* a launch has its own mark */
   if (!start || start.spot) return [];
-  const art = iconSvg('glide', 20, 2.3);
+  const art = iconSvg('glide');
   return [{ id: 'glide-start', at: start.at, kind: 'turn', art, act: null, name: 'Start of the glide' }];
 }
 function goalMark(): readonly Extra[] {
   const at = S.glide.goal;
   if (!at || at !== glideGoal() || fieldNear(at)) return [];
-  return [
-    { id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 18, 2.4), act: null, name: 'Where you want to arrive' }
-  ];
+  return [{ id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 'sm'), act: null, name: 'Goal' }];
 }
 
 tool('glide', {

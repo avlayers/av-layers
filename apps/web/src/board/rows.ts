@@ -1,4 +1,4 @@
-/** Launches of a list, best first, and their hours. */
+/** The launches of a list, best first, and their hours. */
 import { valueOf } from '@av/feed';
 import { viewBounds } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
@@ -18,7 +18,7 @@ export interface Row {
   readonly look: Look;
 }
 const MOST = 24;
-/** The map as it is without the pane, so the list does not change while it is pulled up. */
+/** The map without the pane, so the list does not change while the pane is pulled up. */
 function mapBox(): Box {
   const stage = mapStage();
   if (!stage || isWide()) return viewBox();
@@ -42,7 +42,7 @@ export function rows(isMine: boolean): readonly Row[] {
   for (const { spot } of best) meet(spot);
   return best;
 }
-/** Hours of a launch by its own clock: from its point forecast if it is saved, else from the launches on the map. null without data. */
+/** The hours of a launch in its time zone: from its point forecast if it is saved, else from the launches on the map. Null without data. */
 export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {
   if (isMine) return weekOf(spot).state === 'blank' ? null : ownBars(spot, day);
   const weeks = feed().launchWeeks(mapBox(), chosen());

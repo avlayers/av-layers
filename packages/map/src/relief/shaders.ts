@@ -1,4 +1,5 @@
-/** What the graphics card draws with. Places are kilometres, east, up and south of the middle; `tall` is how much taller heights are drawn. */
+/** Shaders. Positions are km east, up and south of the centre; `tall` is the exaggeration of heights. */
+import { rgb, slopeLines } from '@av/tokens';
 import type { Attributes } from './gl.ts';
 
 interface Shader {
@@ -7,7 +8,13 @@ interface Shader {
   readonly attributes: Attributes;
 }
 
-/** Distance fades into the colour of the air; after `far` kilometres almost everything is air. */
+/** A colour as a GLSL constant. */
+const vec3 = (hex: string): string =>
+  `vec3(${rgb(hex)
+    .map(byte => (byte / 255).toFixed(3))
+    .join(', ')})`;
+
+/** Haze by distance: almost opaque after `far` km. */
 const MIST = /* glsl */ `
 uniform vec3 eye, air;
 uniform float far;
@@ -16,7 +23,7 @@ vec3 mist(vec3 color, float way) {
   return mix(color, air, share * .96);
 }`;
 
-/** Land: its picture, the sun of the hour with shadows, lines at the heights that matter, air held down under a lid. */
+/** Land: its picture, sunlight with shadows, lines at the important heights, haze below an inversion. */
 const ground: Shader = {
   attributes: [
     ['corner', 3],
@@ -41,7 +48,7 @@ uniform vec3 sunlight, skylight, rings;
 uniform vec2 lid, roof;
 uniform float tall, wet;
 ${MIST}
-/* a line on the slope at one height, with a white rim; too flat a slope would smear it */
+/* a line on the slope at one height, with a white edge; left out where the slope is too flat */
 vec3 ring(vec3 color, float height, float at, vec3 ink, float strength) {
   float pixel = fwidth(height) + 1e-5;
   float off = abs(height - at);
@@ -56,15 +63,15 @@ void main() {
   vec3 color = texture2D(base, at).rgb * (.66 + .42 * lit.g) * (skylight + sunlight * lit.r * underCloud);
   color = mix(color, color * vec3(.8, .86, .92), wet);
   vec3 level = texture2D(heights, at).rgb * 5.;
-  color = ring(color, height, level.b, vec3(.12, .38, .66), rings.z);
-  color = ring(color, height, level.g, vec3(.32, .4, .5), rings.y);
-  color = ring(color, height, level.r, vec3(.9, .35, .12), rings.x);
+  color = ring(color, height, level.b, ${vec3(slopeLines.freezing)}, rings.z);
+  color = ring(color, height, level.g, ${vec3(slopeLines.base)}, rings.y);
+  color = ring(color, height, level.r, ${vec3(slopeLines.lift)}, rings.x);
   color = mix(color, vec3(.66, .71, .78), smoothstep(.0, .5, lid.x - height) * lid.y * .5);
   gl_FragColor = vec4(mist(color, length(place - eye)), 1.);
 }`
 };
 
-/** Arrows, walls, lines: a colour at every corner. */
+/** Flat shapes: a colour for each vertex. */
 const flat: Shader = {
   attributes: [
     ['corner', 3],
@@ -90,7 +97,7 @@ void main() {
 }`
 };
 
-/** Fog and closed cloud, lying across the valleys and thinning out against the slopes. */
+/** Fog and closed cloud, thinner towards the slopes. */
 const sheet: Shader = {
   attributes: [['corner', 3]],
   vertex: /* glsl */ `
@@ -131,7 +138,7 @@ void main() {
 }`
 };
 
-/** Single clouds, cut from one picture. */
+/** Single clouds from the texture. */
 const cloud: Shader = {
   attributes: [
     ['corner', 3],
@@ -158,7 +165,7 @@ void main() {
 }`
 };
 
-/** The sky behind everything, with the sun in it. */
+/** The sky with the sun. */
 const sky: Shader = {
   attributes: [['corner', 2]],
   vertex: /* glsl */ `

@@ -1,4 +1,4 @@
-/** What lies on top of the map: its name, its sign, and the answers it is drawn from. One row each; the picker and the sign for what is missing use it. */
+/** Overlays of the map: name, icon and data source, for the picker and for the sign of missing data. */
 import { lackOf, worstLack, type Reading } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { OVERLAYS, S, type Overlay } from '../core/state.ts';
@@ -7,7 +7,7 @@ import { fieldAt, linesReading, windReading } from './fields.ts';
 
 interface OverlayInfo {
   readonly name: string;
-  /** What its button reads. */
+  /** Label of its button. */
   readonly say: string;
   readonly icon: IconName;
   readonly from: () => readonly Reading<unknown>[];
@@ -42,8 +42,8 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   },
   pressure: { name: 'Pressure', say: 'Pressure lines', icon: 'iso', from: () => [linesReading('pressure')] }
 };
-/** Why an overlay shows nothing, or not everything: on its way, or not to be had. null while all of it is there. */
+/** Why an overlay is empty or incomplete: loading or not available. Null if it is complete. */
 export const overlayLack = (id: Overlay): Reading<never> | null => worstLack(OVERLAY_INFO[id].from().map(lackOf));
-/** What is switched on and does not come, or not all of it: without a sign the map would look as if there were none. */
+/** Overlays that are on but incomplete. */
 export const missingOverlays = (): readonly Overlay[] =>
   OVERLAYS.filter(id => S.map[id] && overlayLack(id)?.state === 'blank');

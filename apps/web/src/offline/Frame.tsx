@@ -1,9 +1,9 @@
-/** A frame on the map: this much, please. */
+/** Selecting an area on the map to save it for offline use. */
 import { valueOf, type Extent } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { squareAround } from '@av/pilot';
 import { clamp, leastBy } from '@av/sky/math';
-import { light } from '@av/tokens';
+import { drawn } from '@av/tokens';
 import { Fab, Icon, IconButton } from '@av/ui';
 import { cover, openPane } from '../core/cover.ts';
 import { define } from '../core/run.ts';
@@ -16,19 +16,19 @@ import { Head } from '../parts/Head.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { sizeText } from './size.ts';
 
-/** Sides of the frame, px: the least, the most, the first, and a step. */
+/** Side of the square, px: least, greatest, initial, and one step. */
 const LEAST = 130;
 const MOST = 350;
 const FIRST = 250;
 const STEP = 30;
-/** The frame keeps this far from the edges of the map, px. */
+/** Free space beside the square, px. */
 const RIM = 20;
 
 const extentNow = (): Extent => {
   const { x, y, k } = S.map;
-  return { box: squareAround([x, y], S.cut / k / 2) };
+  return { box: squareAround([x, y], S.areaSize / k / 2) };
 };
-/** The nearest town to the middle of the map, else the day. */
+/** The nearest town to the centre of the map, or else the day. */
 function nameNow(): string {
   const { x, y } = S.map;
   const towns = (mapStage()?.land?.names() ?? []).filter(({ rank }) => rank < 3);
@@ -42,14 +42,14 @@ function Frame() {
       tone="plain"
       title={
         <span class="sizer">
-          <IconButton act="cut:-1" icon="minus" label="Smaller" weight={2.6} />
+          <IconButton act="area-size:-1" icon="minus" label="Smaller" bold />
           <output class="numbers">{areas ? sizeText(areas.weigh(extentNow())) : ''}</output>
-          <IconButton act="cut:1" icon="plus" label="Larger" weight={2.6} />
+          <IconButton act="area-size:1" icon="plus" label="Larger" bold />
         </span>
       }
     >
       <button class="button" data-tone="plan" data-act="area-keep" aria-label="Save this area">
-        <Icon id="save" size={24} weight={2.3} />
+        <Icon id="save" size="lg" />
       </button>
     </Head>
   );
@@ -58,7 +58,7 @@ export const framePane: PaneView = {
   Body: Frame,
   timeless: true,
   fixed: true,
-  tool: true,
+  hidesLegend: true,
   Low: () => null,
   Top: () => (
     <div class="corner" data-side="left">
@@ -67,22 +67,23 @@ export const framePane: PaneView = {
   )
 };
 
+/** Length of the strong corners, px. */
 const ARM = 24;
-/** The map outside of the frame is darker; the frame has strong corners. */
 function drawFrame(stage: Stage, c: CanvasRenderingContext2D): void {
   const [w, h] = edges(stage.size);
-  const side = S.cut;
+  const side = S.areaSize;
   const [x0, y0] = [(w - side) / 2, (h - side) / 2];
   const [x1, y1] = [x0 + side, y0 + side];
-  c.fillStyle = 'rgba(21,48,79,.42)';
+  const { color, corner, veil, width } = drawn.frame;
+  c.fillStyle = veil;
   c.fillRect(0, 0, w, y0);
   c.fillRect(0, y1, w, h - y1);
   c.fillRect(0, y0, x0, side);
   c.fillRect(x1, y0, x0, side);
-  c.strokeStyle = light.plan;
-  c.lineWidth = 4;
+  c.strokeStyle = color;
+  c.lineWidth = width;
   c.strokeRect(x0, y0, side, side);
-  c.lineWidth = 8;
+  c.lineWidth = corner;
   c.lineCap = 'square';
   for (const [x, inwards] of [
     [x0, ARM],
@@ -108,11 +109,11 @@ define({
     }
     openPane('frame');
     S.site = null;
-    S.cut = FIRST;
+    S.areaSize = FIRST;
   },
-  cut(by) {
+  'area-size'(by) {
     const most = Math.min(MOST, (mapStage()?.size.w ?? MOST) - RIM);
-    S.cut = clamp(S.cut + Number(by) * STEP, LEAST, most);
+    S.areaSize = clamp(S.areaSize + Number(by) * STEP, LEAST, most);
   },
   'area-keep'() {
     valueOf(feed().areas())?.keep(nameNow(), extentNow());

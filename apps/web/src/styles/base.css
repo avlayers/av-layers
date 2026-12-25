@@ -74,11 +74,11 @@
     display: none;
   }
   :focus-visible {
-    border-radius: 8px;
-    outline: 3px solid var(--wm-plan);
+    border-radius: var(--wm-radius-sm);
+    outline: 3px solid var(--wm-plan-text);
     outline-offset: 1px;
   }
-  /* inside boxes that cut off what lies outside of them */
+  /* inside of boxes that clip their content */
   :is(.sky, .guide-card > button):focus-visible {
     outline-offset: -3px;
   }

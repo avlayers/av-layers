@@ -1,37 +1,42 @@
-/** Checks: every reason behind the call, for every hour of the day, with its number at the orange line. */
+/** The checks chart: every reason behind the call, for each hour of the day, with the values of the current hour. */
 import { lackOf, valueOf, type Airspace, type Landing, type Reading } from '@av/feed';
-import { roomOver, type Spot } from '@av/pilot';
-import { escapeText } from '@av/ui';
+import { checkOf, roomOver, VERDICTS, type Spot } from '@av/pilot';
+import { f } from '@av/sky/math';
+import { group, path, rect, words } from '@av/sky/svg';
 import { S } from '../../core/state.ts';
 import { dayOf } from '../../core/time.ts';
-import { dayLooks, landingAt, shutAt, zonesOver } from '../../core/world.ts';
-import { chart, EDGE, GUTTER, hoursOn, nowOn, rule, sign } from '../../paint/chart.ts';
-import { text } from '../../paint/text.ts';
-import { zoneInk, zoneWords } from '../../paint/zones.ts';
-import { blankRow, verdictOf, type Day, type Row } from './row.ts';
+import { dayLooks, landingAt, shutAt, U, zonesOver } from '../../core/world.ts';
+import { chart, failed, hoursOn, nowOn, pill, rowIcon } from '../../paint/chart.ts';
+import { EDGE, GUTTER } from '../../paint/sheet.ts';
+import { zoneWords } from '../../paint/zones.ts';
+import { blankRow, type Day, type Row, type Value } from './row.ts';
 import { climbRow, cloudRow, rainRow } from './sky.ts';
 import { launchWind, valleyWind, windAbove, windShear } from './wind.ts';
 
 const TOP = 4;
-/** Between two rows, and from a row to the line under it, px. */
+/** Between two rows, and from a row to the line below it, px. */
 const GAP = 7;
-const TO_RULE = 2.5;
+const TO_LINE = 2.5;
 
-/** Airspace that starts at the ground: the same all day, one tap shows it from the side. */
-function zoneRow(day: Day, zone: Airspace): Row {
-  const { w } = day;
+/** Airspace that starts at the ground. A tap shows it from the side. */
+function zoneRow({ w, spot }: Day, zone: Airspace): Row {
   const high = 23;
-  const name = escapeText(zone.name);
-  const heights = zoneWords(zone, roomOver(zone, day.spot.alt), true);
-  const style = { size: 13.5, color: '#fff' };
+  const heights = zoneWords(zone, roomOver(zone, spot.alt), true);
   return {
     high,
-    draw: y => ({
-      art:
-        sign('air', y, high, name, verdictOf(day, ['air'])) +
-        `<g data-act="zone:${escapeText(zone.id)}" data-hold="${name} from the side" class="tap"><rect x="${GUTTER}" y="${y + 1}" width="${w - EDGE - GUTTER}" height="${high - 2}" rx="5" fill="${zoneInk(zone)}"/>${text(GUTTER + 9, y + high / 2 + 5, name, { ...style, weight: 720 })}${text(w - EDGE - 9, y + high / 2 + 5, heights, { ...style, align: 'end', weight: 760 })}</g>`,
-      number: ''
-    })
+    icon: 'air',
+    name: zone.name,
+    ids: ['air'],
+    value: null,
+    draw(y) {
+      const box = { x: GUTTER, y: y + 1, width: w - EDGE - GUTTER, height: high - 2, round: 5 };
+      const line = y + high / 2 + 5;
+      const art =
+        rect('zone-plate', box, { zone: zone.kind }) +
+        words('on-zone', GUTTER + 9, line, zone.name, { size: 'sm' }) +
+        words('on-zone', w - EDGE - 9, line, heights, { size: 'sm', anchor: 'end' });
+      return group('zone-chip tap', art, { act: `zone:${zone.id}`, hold: `${zone.name} from the side` });
+    }
   };
 }
 function landingRow(day: Day, landing: Reading<Landing | null>): readonly Row[] {
@@ -39,7 +44,7 @@ function landingRow(day: Day, landing: Reading<Landing | null>): readonly Row[] 
   const field = valueOf(landing);
   return field ? [valleyWind(day, field)] : [];
 }
-/** A tow field has no ridge and no valley; there the wind just above the ground counts. */
+/** Flat ground has no ridge and no valley, but a tow line through the lowest air. */
 function rowsOf(day: Day): readonly Row[] {
   const { spot } = day;
   const zone = shutAt(spot);
@@ -56,24 +61,45 @@ function rowsOf(day: Day): readonly Row[] {
     climbRow(day)
   ];
 }
+
+const said = (value: Value): string => {
+  if ('icon' in value) return value.said ?? '';
+  return value.text + (value.small ? `, gusts ${value.small}` : '');
+};
+/** A row for screen readers: `Wind on launch 12, gusts 18, care`. */
+function sayRow({ call }: Day['here'], { name, ids, value }: Row): string {
+  const verdict = checkOf(call, ids);
+  return [value ? `${name} ${said(value)}`.trim() : name, verdict && VERDICTS[verdict].toLowerCase()]
+    .filter(Boolean)
+    .join(', ');
+}
 export function checksChart(spot: Spot, w: number): string {
-  const midnight = dayOf(S.t) * 24;
-  const looks = dayLooks(spot, dayOf(S.t));
+  const day = dayOf(S.t);
+  const looks = dayLooks(spot, day);
   const now = nowOn(w);
-  const rows = rowsOf({ spot, midnight, looks, here: looks[now.i]!, now, w, hours: hoursOn(w) });
+  const here = looks[now.i]!;
+  const rows = rowsOf({ spot, midnight: day * 24, looks, here, w, hours: hoursOn(w) });
   let y = TOP;
   const drawn = rows.map(row => {
+    const { high, icon, name, legend, ids, value } = row;
     const top = y;
-    y += row.high + GAP;
-    return { ...row.draw(top), line: rule(top + row.high + TO_RULE, w) };
+    y += high + GAP;
+    const verdict = failed(here.call, ids);
+    const art =
+      rowIcon(icon, top, high, legend ? `${name}. ${legend}` : name, { verdict }) +
+      row.draw(top) +
+      path('row-line', `M${GUTTER} ${f(top + high + TO_LINE)}H${w - EDGE}`);
+    if (!value) return { art, number: '' };
+    const style = { verdict: checkOf(here.call, ids) };
+    const middle = top + high / 2;
+    const number =
+      'icon' in value
+        ? pill(now.x, middle, now.side, '', { ...style, icon: value.icon })
+        : pill(now.x, middle, now.side, value.text, { ...style, ...(value.small ? { small: value.small } : {}) });
+    return { art, number };
   });
-  return chart(
-    w,
-    y - 2,
-    `Checks for ${escapeText(spot.name)}`,
-    () => drawn.map(({ art, line }) => art + line).join(''),
-    {
-      over: drawn.map(({ number }) => number).join('')
-    }
-  );
+  return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {
+    label: `Checks at ${U().clock(S.t)}: ${rows.map(row => sayRow(here, row)).join('; ')}`,
+    over: drawn.map(({ number }) => number).join('')
+  });
 }
