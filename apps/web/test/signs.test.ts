@@ -57,8 +57,11 @@ describe('the status chip', () => {
     await change({ ...runIs({ late: true, cycle: YESTERDAY }) });
     expect(root.querySelector('.signal')?.textContent).toBe('Wed 14:00');
     expect(sign()).toBe('The next run is late. Forecast from Wed 14:00. Try again');
-    await change({ ...runIs({ cycle: Date.UTC(2026, 7, 13, 6) }), online: false });
+    const TODAY = Date.UTC(2026, 7, 13, 6);
+    await change({ ...runIs({ cycle: TODAY }), online: false });
     expect(sign()).toBe('Offline. Forecast from 08:00. Try again');
+    await change(runIs({ cycle: TODAY, isStored: true }));
+    expect(sign()).toBe('Saved forecast from 08:00. Try again');
   });
   it('names the model that replaces the selected one, and a tap returns to the best model', async () => {
     await phone.walk([]);

@@ -63,8 +63,6 @@ export interface Facts extends AirAt {
   /** The lowest closed cloud layer, and the lowest cloud: that layer or the cumulus base, m above the sea. */
   readonly deck: Deck | null;
   readonly ceiling: number | null;
-  /** False if the forecast has cloud without a base, or no cloud cover. */
-  readonly isCeilingKnown: boolean;
   readonly rain: number | null;
   readonly storm: Hour['storm'];
   readonly risks: Hour['risks'];
@@ -122,7 +120,6 @@ export function facts(hour: Hour, spot: Spot): Facts {
     top: air.lift?.top ?? null,
     deck,
     ceiling: deck && air.cumulus !== null ? Math.min(deck.lo, air.cumulus) : (deck?.lo ?? air.cumulus),
-    isCeilingKnown: !air.unplaced.length && !air.missing.has('cloud'),
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,

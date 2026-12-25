@@ -3,43 +3,37 @@ import { windVerdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
-import { format, heightText } from '../../core/format.ts';
 import { limitsNow } from '../../core/limits.ts';
-import { HILL, line, NONE, UNKNOWN, type Draw } from './pieces.ts';
+import { valueReader } from '../../map/fields.ts';
+import { HILL, line, type Draw } from './pieces.ts';
 
-/** Longer lines are stronger wind. */
-export const speedThumb: Draw = ({ facts }) => {
-  const wind = facts?.aloft ?? null;
-  const speed = wind?.speed ?? 0;
+/** Longer lines are stronger wind at the height of the layer. */
+export const speedThumb: Draw = (_, spot) => {
+  const speed = valueReader('speed')?.(...spot.at) ?? 0;
   const long = 14 + 26 * clamp(speed / 12.5);
   const lines = [5, 13, 21].map(
     (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`
   );
-  const art = HILL + line('wind', lines.join(''), { verdict: windVerdict(limitsNow(), speed) });
-  return { art, value: wind ? format().wind(speed) : UNKNOWN };
+  return HILL + line('wind', lines.join(''), { verdict: windVerdict(limitsNow(), speed) });
 };
 export const gustThumb: Draw = ({ facts }) => {
-  const gust = facts?.gust ?? null;
-  const speed = gust ?? facts?.wind?.speed ?? 0;
-  const art = HILL + shapes.windsock(17, 31, { speed, side: 'front' }, { scale: 1.15, pole: 22 });
-  return { art, value: gust === null ? UNKNOWN : format().wind(gust) };
+  const speed = facts?.gust ?? facts?.wind?.speed ?? 0;
+  return HILL + shapes.windsock(17, 31, { speed, side: 'front' }, { scale: 1.15, pole: 22 });
 };
 export const baseThumb: Draw = ({ facts }, spot) => {
-  const base = facts?.ceiling ?? null;
+  const base = facts?.air.cumulus ?? null;
   const baseLine = (y: number, isKnown: boolean): string =>
     path('thumb-base', `M4 ${f(y + 1.5)}h52`, { faint: !isKnown });
-  if (base === null) return { art: HILL + baseLine(16, false), value: NONE };
+  if (base === null) return HILL + baseLine(16, false);
   const y = mix(24, 15, clamp((base - spot.alt + 200) / 1500));
-  return { art: HILL + shapes.cloud(34, y, 38, 15, { seed: 3 }) + baseLine(y, true), value: heightText(base, spot) };
+  return HILL + shapes.cloud(34, y, 38, 15, { seed: 3 }) + baseLine(y, true);
 };
 /** Storm energy of a dark cloud with a full bolt, J/kg. */
 const FULL_CAPE = 1500;
 export const capeThumb: Draw = ({ facts }) => {
-  const cape = facts?.hour.cape ?? null;
-  const share = clamp((cape ?? 0) / FULL_CAPE);
+  const share = clamp((facts?.hour.cape ?? 0) / FULL_CAPE);
   const bolt = group('thumb-bolt', shapes.bolt(30, 24, 1.5), { share: clamp(share * 2) });
-  const cloud = shapes.cloud(30, 19, 42, 19, { grey: share > 0.3, seed: 4 });
-  return { art: cloud + HILL + bolt, value: cape === null ? UNKNOWN : String(Math.round(cape / 10) * 10) };
+  return shapes.cloud(30, 19, 42, 19, { grey: share > 0.3, seed: 4 }) + HILL + bolt;
 };
 /** More of these for more cloud. */
 const CLOUDS = [
@@ -56,8 +50,7 @@ export const coverThumb: Draw = ({ facts }) => {
   const clouds = CLOUDS.slice(0, count).map(({ x, y, wide }, i) =>
     shapes.cloud(x, y, wide, wide * 0.4, { grey, seed: i })
   );
-  const value = cover === null ? UNKNOWN : `${Math.round(cover * 10) * 10}%`;
-  return { art: circle('thumb-sun', 46, 7, 6) + HILL + clouds.join(''), value };
+  return circle('thumb-sun', 46, 7, 6) + HILL + clouds.join('');
 };
 /** Visibility of a clear picture, and the one used if it is not known, m. */
 const CLEAR = 55_000;
@@ -69,9 +62,7 @@ const RIDGES = [
   { d: 'M0 36l14-6 12 4 14-6 20 7v5H0z', min: 0.6, more: 0.4 }
 ] as const;
 export const sightThumb: Draw = ({ facts }) => {
-  const sight = facts?.hour.sight ?? null;
-  const clear = clamp((sight ?? DEFAULT_VISIBILITY) / CLEAR);
+  const clear = clamp((facts?.hour.sight ?? DEFAULT_VISIBILITY) / CLEAR);
   const ridges = RIDGES.map(({ d, min, more }) => path('thumb-ridge', d, { seen: min + more * clear }));
-  const sun = circle('thumb-sun', 14, 7, 5.5, { seen: 0.35 + 0.65 * clear });
-  return { art: sun + ridges.join(''), value: sight === null ? UNKNOWN : format().sight(sight) };
+  return circle('thumb-sun', 14, 7, 5.5, { seen: 0.35 + 0.65 * clear }) + ridges.join('');
 };

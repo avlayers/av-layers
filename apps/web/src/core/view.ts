@@ -24,9 +24,9 @@ export const viewBox = (): Box => {
 
 type LaunchHours = ReadonlyMap<string, Hour | null>;
 let cached: { readonly key: string; readonly hours: LaunchHours | null | undefined } | null = null;
-/* missing hours are requested once per draw */
+/* the feed is asked again in every draw, so it knows which data are visible */
 beforeDraw(() => {
-  if (!cached?.hours) cached = null;
+  cached = null;
 });
 /** The forecast of a launch in view from map data; null if there is none, undefined while loading. */
 export function launchHour(spot: Spot, t: number): Hour | null | undefined {

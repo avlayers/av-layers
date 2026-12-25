@@ -3,15 +3,7 @@ import type { Spot } from '@av/pilot';
 import { path, type Data } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
 
-/** A picture with the value of its layer at the place; empty for layers without a number. */
-interface Thumb {
-  readonly art: string;
-  readonly value: string;
-}
-export type Draw = (assessment: Assessment, spot: Spot) => Thumb;
-/** In place of a value: there is no lift or no cloud, and it is not known. */
-export const NONE = '–';
-export const UNKNOWN = '?';
+export type Draw = (assessment: Assessment, spot: Spot) => string;
 
 export const HILL = path(
   'thumb-ground',

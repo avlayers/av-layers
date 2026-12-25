@@ -11,8 +11,6 @@ const REACH = 3;
 const OVER_SLOPE = 120;
 /** Share of the updraft that becomes climb. */
 const SOARS = 0.45;
-/** Cloud cover above which a layer has a base. */
-const CLOSED = 0.35;
 
 /** Gradient to the east and to the south, m per m. */
 function slopeAt(weather: Weather, x: number, y: number): readonly [east: number, south: number] {
@@ -65,11 +63,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
   },
   rain: (weather, x, y, t) => weather.rain(x, y, t),
   storm: (weather, x, y, t) => weather.storm(x, y, t),
-  base(weather, x, y, t) {
-    const deck = weather.deck(x, y, t);
-    if (deck && deck.cover > CLOSED) return deck.base;
-    return weather.cumulus(x, y, t) < 0.1 ? 0 : weather.base(x, y, t);
-  },
+  base: (weather, x, y, t) => (weather.cumulus(x, y, t) < 0.1 ? 0 : weather.base(x, y, t)),
   cover(weather, x, y, t) {
     const patches = 0.55 + 0.9 * noise(x / 26 - t * 0.35, y / 26 + t * 0.12, 3);
     return Math.max(weather.cumulus(x, y, t) * patches, weather.deck(x, y, t)?.cover ?? 0, dayAt(t).high * 0.75);

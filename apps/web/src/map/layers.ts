@@ -62,8 +62,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     step: v => format().height(v),
     at: ({ facts }, spot) => {
       if (!facts) return null;
-      if (facts.ceiling !== null) return heightText(facts.ceiling, spot);
-      return facts.isCeilingKnown ? '–' : '?';
+      if (facts.air.cumulus !== null) return heightText(facts.air.cumulus, spot);
+      return facts.hour.lift.clouds === null ? '?' : '–';
     }
   },
   stars: {
@@ -99,8 +99,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     lows: true,
     scale: () => limited(scales.wind, S.limits.wind),
     unit: () => format().units.wind,
-    step: v => format().wind(v),
-    at: ({ facts }) => textOrNull(facts?.wind, v => format().wind(v.speed))
+    step: v => format().wind(v)
   },
   gust: {
     short: 'Gusts',

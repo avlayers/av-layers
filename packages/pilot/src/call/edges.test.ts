@@ -122,11 +122,6 @@ describe('values of an hour at a launch', () => {
     expect(facts(cumulus(2600), slope()).ceiling).toBe(2600);
     expect(facts(noon(), slope()).ceiling).toBeNull();
   });
-  it('have no known ceiling if a cloud has no height, or if the forecast has no cloud cover', () => {
-    const isKnown = (cover: Hour['cover']): boolean => facts(noon({ cover }), slope()).isCeilingKnown;
-    const missing = { all: null, low: null, mid: null, high: null };
-    expect([isKnown(cloudy({})), isKnown(cloudy({ low: 0.9 })), isKnown(missing)]).toEqual([true, false, false]);
-  });
 });
 it('each pilot type has limits at least as high as the one before', () => {
   const kinds = PILOT_IDS.map(id => PILOTS[id]);

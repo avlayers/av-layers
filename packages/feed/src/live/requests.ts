@@ -50,6 +50,8 @@ const SKIPPED_MS = 60;
 /** Listeners are called once for all answers within this time, ms. */
 const FRAME_MS = 16;
 const MAX = 40;
+/** Answers without a reader are removed this long after a draw, ms. The page and the map are drawn in two frames. */
+const TRIM_MS = 250;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 
@@ -71,8 +73,9 @@ export class RequestCache {
   private drawStart: number | null = null;
   /** Time of the last read, ms. */
   private lastRead = -Infinity;
-  /** Kinds with a new request in this draw, and their greatest number of answers. */
+  /** Kinds with a new request, and their greatest number of answers. */
   private readonly toTrim = new Map<Kind, number>();
+  private trimTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
@@ -103,7 +106,7 @@ export class RequestCache {
     const kind = this.kindOf(name, options.atOnce);
     const { entries } = kind;
     const held = entries.get(key);
-    if (!held) this.toTrim.set(kind, options.max ?? MAX);
+    if (!held) this.trimLater(kind, options.max ?? MAX);
     /* the reads of `prefetch` do not count, because its answers are not visible */
     const lastRead = this.prefetched ? (held?.lastRead ?? -Infinity) : now;
     if (!this.prefetched) this.lastRead = now;
@@ -188,15 +191,11 @@ export class RequestCache {
   private drawTime(): number {
     if (this.drawStart === null) {
       this.drawStart = this.clock();
-      queueMicrotask(() => this.endDraw());
+      queueMicrotask(() => {
+        this.drawStart = null;
+      });
     }
     return this.drawStart;
-  }
-  /** Only after a draw is it known which answers it has read. */
-  private endDraw(): void {
-    this.drawStart = null;
-    for (const [kind, max] of this.toTrim) this.trim(kind.entries, max);
-    this.toTrim.clear();
   }
   /** The visible requests that can be repeated. Their answers stay until `prefetch` ends. */
   private visibleEntries(): readonly Entry[] {
@@ -228,6 +227,15 @@ export class RequestCache {
   }
   private isNeeded(entry: Entry): boolean {
     return this.pinned.has(entry) || this.isVisible(entry);
+  }
+  /** Only after a draw is it known which answers it has read. */
+  private trimLater(kind: Kind, max: number): void {
+    this.toTrim.set(kind, max);
+    this.trimTimer ??= setTimeout(() => {
+      this.trimTimer = undefined;
+      for (const [{ entries }, most] of this.toTrim) this.trim(entries, most);
+      this.toTrim.clear();
+    }, TRIM_MS);
   }
   /** Cancels requests without a reader, and removes the oldest answers. */
   private trim(entries: Kind['entries'], max: number): void {

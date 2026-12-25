@@ -9,14 +9,17 @@ import {
   type Reading,
   type WindField
 } from '@av/feed';
+import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
+import type { Assessment } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { shownT } from '../core/clockwork.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
+import { beforeDraw } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
-import type { Colour } from './layers.ts';
+import { LAYERS, type Colour } from './layers.ts';
 
 /** Changes when data arrives or another model is chosen. */
 export const dataKey = (): string => `${S.model ?? ''}|${dataVersion()}`;
@@ -25,8 +28,13 @@ export function heightKey(): string {
   const { height } = S.map;
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
+/* the feed is asked again in every draw, so it knows which data are visible */
 const winds = new Cache<string, Reading<WindField>>(12);
 const fields = new Cache<string, Reading<Field>>(40);
+beforeDraw(() => {
+  winds.clear();
+  fields.clear();
+});
 const viewKey = (): string => `${dataKey()}|${viewBox().map(Math.round).join()}`;
 const windField = (t: number): Reading<WindField> =>
   winds.of(`${heightKey()}|${t}|${viewKey()}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
@@ -73,4 +81,14 @@ export function valueReader(id: Colour): Field['at'] | null {
   }
   const field = valueOf(fieldAt(id, S.t));
   return field && ((x, y) => field.at(x, y));
+}
+/** The value of a layer at a launch, as text: from its own forecast if the layer has one there, else from the map. */
+export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => string | null {
+  const { at, step, ...info } = LAYERS[id];
+  if (at) return at;
+  const read = valueReader(id);
+  return (_, spot) => {
+    const value = read?.(...spot.at) ?? null;
+    return value === null ? null : (info.format ?? step)(value);
+  };
 }

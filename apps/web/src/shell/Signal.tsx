@@ -1,4 +1,4 @@
-/** Status chip over the map: offline, failed requests, a substitute model, or an outdated run. */
+/** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
 import { lackOf, type Reading, type Run } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
@@ -25,6 +25,8 @@ function statusOf(lack: Reading<never> | null, run: Run | null): Status | null {
   const name = run?.name ?? '';
   if (!feed().online)
     return { icon: 'nosignal', from: made, label: made ? `Offline. Forecast from ${made}` : 'Offline' };
+  /* the server did not answer in time, although other requests get through */
+  if (run?.isStored) return { icon: 'nosignal', from: made, label: `Saved forecast from ${made}` };
   if (lack?.state === 'blank' && lack.why === 'outside')
     return { icon: 'globe', from: '', label: 'No forecast for this area' };
   if (lack?.state === 'blank')

@@ -3,13 +3,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ready, valueOf, type Airspace, type Feed, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
-import { RANK, xy } from '@av/pilot';
+import { kmh, RANK, xy } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { compass, polar } from '@av/sky/math';
 import { drawn, mapStyle } from '@av/tokens';
+import { noon } from '../../../packages/pilot/test/noon.ts';
+import { assessHour } from '../src/core/assessment.ts';
 import { clockNow, nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
+import { textReader } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawWindMarks } from '../src/map/windmarks.ts';
@@ -158,6 +162,30 @@ describe('weather', () => {
   });
 });
 
+describe('the number of a layer', () => {
+  const numbersAt = (selector: string): readonly (string | null)[] =>
+    [...root.querySelectorAll(selector)].map(({ textContent }) => textContent);
+  it('at a launch and in the picker is the wind at the height of the layer', async () => {
+    const strongAloft: Feed['wind'] = height =>
+      ready({ at: () => [kmh('metres' in height && height.metres === 3000 ? 60 : 10), 0] });
+    await show(changed(feed, { wind: strongAloft }), { layer: 'speed', height: { kind: 'sea', metres: 3000 } });
+    const numbers = numbersAt('.mark-pin[data-form=value] b');
+    expect([numbers.length > 2, new Set(numbers)]).toEqual([true, new Set(['60'])]);
+    await phone.go('layers');
+    expect(numbersAt('[data-act="layer:speed"] .thumb-value')).toEqual(['60']);
+  });
+  it('is the base of the cumulus, like the colours, also above a lower closed layer', async () => {
+    const spot = launchesInView()[0]!.spot;
+    const hour = noon({
+      wet: [[2000, 2400]],
+      cover: { all: 1, low: 1, mid: 0, high: 0 },
+      lift: { top: 3000, climb: 1.5, base: 3000, cloudTop: null, clouds: 'cumulus' }
+    });
+    const textOf = (lift: Partial<Hour['lift']>) =>
+      textReader('base')(assessHour(spot, { ...hour, lift: { ...hour.lift, ...lift } }), spot);
+    expect([textOf({}), textOf({ clouds: 'none' }), textOf({ clouds: null })]).toEqual(['3,000', '–', '?']);
+  });
+});
 it('draws low airspace stronger than high airspace, in colours for the ground below it', async () => {
   const [zone] = valueOf(feed.airspace([0, 0, 1e6, 1e6]))!;
   const zoneFrom = (kind: Airspace['kind'], metres: number): Airspace => ({

@@ -12,10 +12,10 @@ import { keepFocus } from '../parts/keepFocus.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
-import { fieldAt, valueReader } from './fields.ts';
+import { fieldAt, textReader } from './fields.ts';
 import { drawFlow } from './flow.ts';
 import { updateLaunches, type Shown } from './launches.ts';
-import { LAYERS, shownLayer } from './layers.ts';
+import { shownLayer } from './layers.ts';
 import { drawAirspace, drawConvergence, drawPressure } from './lines.ts';
 import { Marks, type LaunchMark, type PlacedExtra } from './Marks.tsx';
 import { drawNumbers, drawPeaks } from './numbers.ts';
@@ -86,18 +86,6 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
     return { extra, x, y, label: placeLabel({ x, y, wide, ring, leftFirst }, size, room) };
   });
 }
-/** The value of the coloured layer at a launch: from its own forecast if the layer has one there, else from the map. */
-function valueFormatter(): (shown: Shown) => string | null {
-  const layer = shownLayer();
-  if (!layer) return () => null;
-  const { at, step, ...info } = LAYERS[layer];
-  if (at) return ({ assessment, spot }) => at(assessment, spot);
-  const read = valueReader(layer);
-  return ({ spot }) => {
-    const value = read?.(...spot.at) ?? null;
-    return value === null ? null : (info.format ?? step)(value);
-  };
-}
 function placeLaunches(
   stage: Stage,
   room: Room,
@@ -106,12 +94,15 @@ function placeLaunches(
 ): readonly LaunchMark[] {
   const { view, size } = stage;
   const shown = S.map.launches ? all : all.filter(({ spot }) => spot.id === openPlace(S)?.id);
-  const valueAt = valueFormatter();
+  const layer = shownLayer();
+  const valueAt = layer && textReader(layer);
   const representativeId = representative()?.id;
   const saved = new Set(S.saved.map(({ id }) => id));
   const isNamed = ({ id }: Spot): boolean =>
     S.words || id === representativeId || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
-  const marks = new Map(shown.map(one => [one.spot.id, { shown: one, value: valueAt(one) }]));
+  const marks = new Map(
+    shown.map(one => [one.spot.id, { shown: one, value: valueAt?.(one.assessment, one.spot) ?? null }])
+  );
   const requests = [...marks.values()].map(({ shown: { spot, x, y }, value }) => ({
     id: spot.id,
     x,

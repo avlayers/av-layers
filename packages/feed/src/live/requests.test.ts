@@ -249,7 +249,7 @@ describe('the cache', () => {
     requests.read('a', 'old', load, { release: drop });
     await pass(2000);
     requests.read('a', 'new', async () => 'now', { release: drop });
-    await settle();
+    await pass(300);
     expect(calls[0]!.signal.aborted).toBe(true);
     calls[0]!.done('late');
     await settle();
@@ -261,8 +261,10 @@ describe('the cache', () => {
     requests.read('a', 'old', load);
     await pass(5000);
     requests.read('a', 'new', load);
+    /* the map is drawn one frame after the page */
+    await pass(40);
     requests.read('a', 'old', load);
-    await settle();
+    await pass(300);
     expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false]);
   });
 });
