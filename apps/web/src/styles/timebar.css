@@ -13,7 +13,7 @@
     top: 0;
     right: 0;
     left: 0;
-    height: 44px;
+    height: var(--wm-hit);
     background: linear-gradient(var(--wm-sky-top), var(--wm-sky-low));
     content: '';
   }
@@ -24,16 +24,16 @@
     z-index: 1;
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: var(--wm-hit);
+    height: var(--wm-hit);
   }
 
   .hours {
     position: absolute;
     top: 0;
-    left: 44px;
+    left: var(--wm-chart-gutter);
     width: var(--w);
-    height: 44px;
+    height: var(--wm-hit);
     cursor: ew-resize;
     touch-action: none;
   }
@@ -62,7 +62,7 @@
     top: 0;
     left: -26px;
     width: 26px;
-    height: 44px;
+    height: var(--wm-hit);
     background: radial-gradient(circle at 50% 30%, var(--wm-moon) 0 3.5px, transparent 4px), var(--wm-night);
   }
   .marker {
@@ -78,7 +78,7 @@
 
   .days {
     position: absolute;
-    top: 44px;
+    top: var(--wm-hit);
     right: 4px;
     left: 4px;
     display: grid;

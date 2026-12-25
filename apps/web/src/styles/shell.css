@@ -433,8 +433,8 @@
     display: flex;
     align-items: center;
     gap: var(--wm-space-md);
-    min-width: 44px;
-    height: 44px;
+    min-width: var(--wm-hit);
+    height: var(--wm-hit);
     /* the transparent border makes the touch target higher than the visible chip */
     border: solid transparent;
     border-width: 6px 0;

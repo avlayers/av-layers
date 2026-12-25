@@ -53,7 +53,7 @@
     display: flex;
     flex: 1;
     align-items: center;
-    height: 44px;
+    height: var(--wm-hit);
     padding: 0 var(--wm-space-xl);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
@@ -217,7 +217,7 @@
     left: 4px;
     display: grid;
     place-items: center;
-    width: 44px;
+    width: var(--wm-hit);
     height: 52px;
   }
   .weekline-days {

@@ -37,7 +37,7 @@
   }
   .board-row {
     display: grid;
-    grid-template-columns: 44px 1fr;
+    grid-template-columns: var(--wm-hit) 1fr;
     align-items: center;
     width: 100%;
     padding-right: var(--wm-space-md);

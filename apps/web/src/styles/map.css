@@ -266,7 +266,7 @@
     top: 64px;
     right: 10px;
     z-index: var(--wm-z-buttons);
-    width: 44px;
+    width: var(--wm-hit);
     height: var(--h);
     border-radius: var(--wm-radius-2xl);
     background: var(--wm-paper);

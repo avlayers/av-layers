@@ -187,7 +187,7 @@
     display: grid;
     place-items: center;
     width: 100%;
-    min-height: 44px;
+    min-height: var(--wm-hit);
     border-radius: var(--wm-radius-md);
     background: repeating-linear-gradient(135deg, var(--wm-tile) 0 6px, transparent 6px 12px);
     color: var(--wm-ink-soft);

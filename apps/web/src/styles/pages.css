@@ -115,7 +115,7 @@
   }
   .setting {
     display: grid;
-    grid-template-columns: 44px 1fr;
+    grid-template-columns: var(--wm-hit) 1fr;
     align-items: center;
     min-height: 54px;
     padding: 0 var(--wm-space-xl) 0 var(--wm-space-xs);

@@ -176,7 +176,7 @@
     display: grid;
     place-items: center;
     width: 32px;
-    height: 44px;
+    height: var(--wm-hit);
   }
   .map-styles i {
     width: 24px;
@@ -197,7 +197,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 44px;
+    min-width: var(--wm-hit);
     height: 38px;
     padding: 0 var(--wm-space-lg);
     border-radius: var(--wm-radius-md);
