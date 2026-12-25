@@ -9,9 +9,9 @@ import {
   readDay,
   streamer,
   type Hour
-} from '../src/index.ts';
-import { EDGES, hill, hour as fairHour } from './make.ts';
-import { EXAMPLES } from './skies.ts';
+} from '../index.ts';
+import { EDGES, hill, hour as fairHour } from '../../test/make.ts';
+import { EXAMPLES } from '../../test/skies.ts';
 
 const strain = (_: number, speed: number): number => speed / 7;
 const W = 380;

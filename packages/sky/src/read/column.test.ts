@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hour, levelsAt } from '../../test/make.ts';
+import { RULES } from '../rules.ts';
 import { airAt, bands, bandsOver, column, jump, lapse, strongestWind, windAt } from './column.ts';
 
 describe('column of air', () => {
@@ -66,4 +67,17 @@ describe('values at a height', () => {
     expect(airAt(hour(12, { dew: null, levels: [] }), 602)).toMatchObject({ dew: null, rh: null });
     expect(airAt(windy, 3000)).toBeNull();
   });
+});
+it('has a jump in the wind for towing above calm ground, but not in steady wind', () => {
+  const calm = hour(8, {
+    knots: [
+      [60, 12, 6, 1, 0],
+      [150, 11, 6, 5, 0],
+      [300, 11, 6, 9, 0],
+      [1500, 4, -2, 10, 0]
+    ]
+  });
+  const steady = hour(13);
+  expect(jump(calm, calm.ground)).toBeGreaterThan(RULES.towJump);
+  expect(jump(steady, steady.ground)).toBeLessThan(RULES.towJump);
 });

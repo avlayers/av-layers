@@ -1,7 +1,8 @@
-/** The picture of an hour shows every cloud that the call reports. */
+/** The picture of an hour shows every cloud that the call reports, and its numbers fit in. */
 import { expect, it } from 'vitest';
-import { paintNow, read, type Hour } from '../src/index.ts';
-import { hill, hour } from './make.ts';
+import { typeScale, type TypeSize } from '@av/tokens';
+import { hill, hour } from '../../../test/make.ts';
+import { paintNow, read, type Hour } from '../../index.ts';
 
 const place = hill(600);
 const NONE = { all: 0, low: 0, mid: 0, high: 0 };
@@ -17,13 +18,14 @@ const dry = (more: Partial<Hour> = {}): Hour => ({
   storm: 0,
   ...more
 });
-const draw = (air: Hour): string =>
+const W = 390;
+const draw = (air: Hour, h = 250, height = (metres: number): string => String(Math.round(metres))): string =>
   paintNow(read(air), place, {
     id: 'p',
-    w: 390,
-    h: 250,
+    w: W,
+    h,
     strain: () => 0,
-    height: m => String(Math.round(m)),
+    height,
     speed: v => String(Math.round(v * 3.6)),
     marks: {}
   });
@@ -51,4 +53,18 @@ it('keeps fog at the landing below a closed layer', () => {
   const levels = dry().levels.map(level => (level.z === 1500 ? { ...level, dew: level.temp } : level));
   const svg = draw(dry({ levels, sight: 200, cover: { ...NONE, all: 1, low: 1 } }));
   expect(svg).toContain('class="fog-bank"');
+});
+/** The left and the right end of every text, from its size and an average width of a letter. */
+const spans = (svg: string): readonly (readonly [words: string, left: number, right: number])[] =>
+  [...svg.matchAll(/<text([^>]*) x="([-\d.]+)"[^>]*>([^<]*)</g)].map(([, tag, at, words]) => {
+    const [, size] = /data-size="([^"]+)"/.exec(tag)!;
+    const wide = words.length * typeScale[size as TypeSize] * 0.56;
+    const left = Number(at) - (tag.includes('data-anchor="middle"') ? wide / 2 : 0);
+    return [words, left, left + wide];
+  });
+const FEET = (metres: number): string => (Math.round((metres * 3.28084) / 50) * 50).toLocaleString('en-US');
+it.each([8, 11, 13, 16])('has all numbers inside of the picture at %i:00, in metres and in feet', at => {
+  const all = [undefined, FEET].flatMap(height => spans(draw(hour(at), 132, height)));
+  expect(all.length).toBeGreaterThan(2);
+  expect(all.filter(([, left, right]) => left < -1 || right > W + 1)).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { air as A, type Level } from '../src/index.ts';
+import * as A from './air.ts';
+import type { Level } from './hour.ts';
 
 const near = (a: number, b: number, off: number, what = '') =>
   expect(Math.abs(a - b), `${what} ${a} is not within ${off} of ${b}`).toBeLessThanOrEqual(off);

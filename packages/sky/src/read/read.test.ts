@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../src/index.ts';
-import { EDGES, hour } from './make.ts';
-import { readServed } from './served.ts';
-import { EXAMPLES, raw } from './skies.ts';
+import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../index.ts';
+import { EDGES, hour } from '../../test/make.ts';
+import { readServed } from '../../test/served.ts';
+import { EXAMPLES, raw } from '../../test/skies.ts';
 
 type Day = ReturnType<typeof readDay>;
 const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);
