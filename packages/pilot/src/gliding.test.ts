@@ -33,6 +33,46 @@ it('has no line to where it starts', () => {
   expect(glideTo(map, [x + 1, y])!.steps.length).toBeGreaterThan(1);
 });
 
+describe('how far it looks', () => {
+  const calm = () => [0, 0] as const;
+  const from = (alt: number, relief: Relief = plain, isQuick = false) =>
+    glideMap(relief, KREUZJOCH, alt, WINGS.std, calm, 0, isQuick);
+  const eastOf = (units: number): Pos => [x + units, y];
+  it('takes bigger cells from high up, and while a finger moves the start', () => {
+    const cells = (alt: number, isQuick = false) => from(alt, plain, isQuick)!.cell;
+    expect([cells(1600), cells(3000), cells(5000)]).toEqual([2, 4, 8]);
+    expect([cells(1600, true), cells(3000, true)]).toEqual([4, 8]);
+    expect(glideTo(from(3000)!, eastOf(250))!.ok).toBe(true);
+    expect(glideTo(from(1600)!, eastOf(250))).toBeNull();
+  });
+  it('promises nothing beyond ground it does not know', () => {
+    const known: Relief = { at: at => (at < x + 50 ? 600 : null) };
+    expect([40, 60].map(units => glideTo(from(1600, known)!, eastOf(units))!.ok)).toEqual([true, false]);
+    expect(from(1600, { at: () => null })).toBeNull();
+  });
+  it('sees a ridge that is narrower than its cells', () => {
+    const narrow: Relief = { at: at => (at > x + 30.4 && at < x + 31.6 ? 3000 : 600) };
+    const { reach, side } = from(1600, narrow)!;
+    const inReach = (cells: number): boolean => reach.height[side * (2 * side + 1) + side + cells]! > 0;
+    expect([14, 17].map(inReach)).toEqual([true, false]);
+  });
+  it('says where it comes low, and where it ends', () => {
+    /* a hill 30 units, 2.2 km, on: the wing is still 1,320 m high there */
+    const hill = (top: number): Relief => ({ at: (at, up) => (Math.hypot(at - x - 30, up - y) < 3 ? top : 600) });
+    const east = (at: Pos | undefined): number => Math.round((at?.[0] ?? 0) - x);
+    const over = glideTo(from(1600, hill(900))!, goal)!;
+    expect([over.ok, east(over.low?.at), over.low!.at[1]]).toEqual([true, 32, y]);
+    const into = glideTo({ ...map, relief: hill(1400) }, goal)!;
+    expect([into.ok, east(into.hit?.at)]).toEqual([false, 27]);
+  });
+  it('flies the same bends again', () => {
+    const wall: Relief = { at: (at, up) => (Math.abs(at - x - 20) < 4 && up > y - 12 ? 2500 : 600) };
+    const round = glideTo(from(1600, wall)!, eastOf(40))!;
+    expect([round.ok, round.path.length > 2]).toEqual([true, true]);
+    expect(glideAgain(from(1600, wall)!, round, calm).arrive).toBeCloseTo(round.arrive, 6);
+  });
+});
+
 describe('leaving a launch', () => {
   /** Metres east of the launch. */
   const eastOf = (at: number): number => (at - x) * metresPerUnit(y);
@@ -57,6 +97,12 @@ describe('leaving a launch', () => {
 });
 
 describe('the call on a glide', () => {
+  it('counts the height that is left over the height to keep', () => {
+    const glide = glideTo(map, goal)!;
+    const left = (more: number) => margin({ ...glide, arrive: 50 + more }, 50);
+    expect([left(-1), left(0), left(99), left(100)]).toEqual(['no', 'care', 'care', 'ok']);
+    expect(glideCall({ ...glide, arrive: 60 }, 50, null, null)).toEqual({ verdict: 'care', reason: 'just' });
+  });
   it('never says more than the launch it starts from', () => {
     const glide = glideTo(map, goal);
     const from = (verdict: Verdict, reason: Reason | null = null) => {
