@@ -31,6 +31,17 @@ const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 
 const DOT_FADE = 0.3;
 const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, WEATHER_HALO, WEATHER_DOT, HAZARD, UNKNOWN, BADGE, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
+const SAVED = ['==', ['get', 's'], true] as ExpressionSpecification, OWN_OFF = ['!=', ['get', 'o'], true] as ExpressionSpecification;
+/** Layers that draw saved places only. */
+const SAVED_LAYERS = [STAR, STAR_ON, BADGE];
+/** Filters of the other layers; with launches off they draw saved places only too. */
+const FILTERS: Partial<Record<string, ExpressionSpecification>> = { [DOT]: ['!=', ['get', 's'], true], [ICON]: OWN_OFF, [ICON_ON]: OWN_OFF, [LABEL]: ['has', 'n'] };
+const SWITCHED = LAYERS.filter(id => !SAVED_LAYERS.includes(id));
+function filterOf(id: string, launches: boolean): ExpressionSpecification | null {
+  if (SAVED_LAYERS.includes(id)) return SAVED;
+  const own = FILTERS[id] ?? null;
+  return launches ? own : own ? ['all', own, SAVED] : SAVED;
+}
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const TRAILING_BRACKET = /\s*(\([^()]*\)|\[[^[\]]*\])\s*$/;
 const RESTRICTION_KEYWORD = /\b(?:no[\s-]*fly|closed|do[\s-]+not[\s-]+fly|prohibited|banned|forbidden|restricted|private|permit|stengt)\b/i;
@@ -79,6 +90,8 @@ function colours(theme: MapTheme) {
 export class SitesChannel implements MapChannel {
   private theme: MapTheme;
   private peeking: boolean;
+  /** Catalog launches draw and snap; saved places draw either way. */
+  private launches: boolean;
   private destroyed = false;
   private windVisible: boolean;
   private readonly hazards: SiteHazards | null;
@@ -111,6 +124,7 @@ export class SitesChannel implements MapChannel {
     }, Date.now, weather.gust) : null;
     this.theme = view.theme;
     this.peeking = view.peeking;
+    this.launches = view.sitesVisible !== false;
     this.windVisible = view.windVisible;
     map.on('moveend', this.load); map.on('moveend', this.refit);
     map.on('style.load', this.install);
@@ -120,7 +134,7 @@ export class SitesChannel implements MapChannel {
   /** The saved place or loaded launch a click at `point` and `zoom` lands on, or null. Saved places snap at every zoom within `snapPx` and 2 km. */
   snap(point: GeoPoint, zoom: number): Site | null {
     if (this.peeking) return null;
-    const radius = snapRadius(point.lat, zoom, this.snapPx);
+    const radius = this.launches ? snapRadius(point.lat, zoom, this.snapPx) : 0;
     if (radius > 0) {
       const hit = this.catalog.nearest(point, radius);
       if (hit) return hit;
@@ -128,9 +142,9 @@ export class SitesChannel implements MapChannel {
     return this.catalog.nearestSaved(point, Math.min(this.snapPx * metresPerPixel(point.lat, zoom), SNAP_MAX_M));
   }
 
-  /** The loaded launch or saved place nearest `point` within `radiusM` metres, or null: where a fresh route starts. */
+  /** The loaded launch (while launches draw) or saved place nearest `point` within `radiusM` metres, or null: where a fresh route starts. */
   launch(point: GeoPoint, radiusM: number): Site | null {
-    return this.catalog.nearest(point, radiusM);
+    return this.launches ? this.catalog.nearest(point, radiusM) : this.catalog.nearestSaved(point, radiusM);
   }
 
   /** Syncs saved places onto the map: adds stars, updates names/badges/wind, and removes unstarred points. */
@@ -192,7 +206,11 @@ export class SitesChannel implements MapChannel {
 
   update(view: ChannelView): void {
     this.windVisible = view.windVisible;
-    const nextTheme: MapTheme = view.theme;
+    const nextTheme: MapTheme = view.theme, launches = view.sitesVisible !== false;
+    if (launches !== this.launches) {
+      this.launches = launches;
+      if (this.map.getLayer(DOT)) for (const id of SWITCHED) this.map.setFilter(id, filterOf(id, launches));
+    }
     if (nextTheme === this.theme && view.peeking === this.peeking) { this.refit(); return; }
     const repaint = nextTheme !== this.theme;
     this.theme = nextTheme; this.peeking = view.peeking;
@@ -229,6 +247,11 @@ export class SitesChannel implements MapChannel {
 
   private readonly pointer = (): void => { this.map.getCanvas().style.cursor = 'pointer'; };
   private readonly plain = (): void => { this.map.getCanvas().style.cursor = ''; };
+
+  private filter(id: string): { filter?: ExpressionSpecification } {
+    const filter = filterOf(id, this.launches);
+    return filter ? { filter } : {};
+  }
 
   private idOf(site: Site): number {
     const key = spotKey(site);
@@ -338,7 +361,7 @@ export class SitesChannel implements MapChannel {
     for (const [id, img] of [[WING, wingIcon(marker, halo)], [WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN)], [STAR_IMG, starIcon(marker, halo)], [STAR_IMG_ON, starIcon(LAUNCH_INK, LAUNCH_GREEN)]] as const) this.map.addImage(id, img, { pixelRatio: 4 });
     const shown = clear(byFit(1, 1, OFF_OPACITY, 1));
     this.map.addLayer({
-      id: DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, filter: ['!=', ['get', 's'], true], layout: { visibility },
+      id: DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, ...this.filter(DOT), layout: { visibility },
       paint: {
         'circle-color': dotColour(marker), 'circle-stroke-color': halo,
         'circle-radius': byZoom(DOT_MIN_ZOOM, 2, SITES_MIN_ZOOM, 3, ICON_MIN_ZOOM, 3.75),
@@ -349,7 +372,7 @@ export class SitesChannel implements MapChannel {
     }, before);
     // On: a green disc behind a white wing or star. Cross: a green ring around the plain icon.
     this.map.addLayer({
-      id: DISC, type: 'circle', source: SOURCE, minzoom: ICON_MIN_ZOOM, layout: { visibility },
+      id: DISC, type: 'circle', source: SOURCE, minzoom: ICON_MIN_ZOOM, ...this.filter(DISC), layout: { visibility },
       paint: {
         'circle-radius': byZoom(ICON_MIN_ZOOM, 10.5, 13, 15.5),
         'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, 0, 0),
@@ -358,12 +381,12 @@ export class SitesChannel implements MapChannel {
     }, before);
     const iconSize = byZoom(ICON_MIN_ZOOM, 1.15, 13, 1.6);
     this.map.addLayer({
-      id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, filter: ['!=', ['get', 'o'], true],
+      id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, ...this.filter(ICON),
       layout: { visibility, 'icon-image': WING, 'icon-size': iconSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': clear(byFit(0, 1, OFF_OPACITY, 1)) }
     }, before);
     this.map.addLayer({
-      id: ICON_ON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, filter: ['!=', ['get', 'o'], true],
+      id: ICON_ON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, ...this.filter(ICON_ON),
       layout: { visibility, 'icon-image': WING_ON, 'icon-size': iconSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': byFit(1, 0, 0, 0) }
     }, before);
@@ -373,17 +396,17 @@ export class SitesChannel implements MapChannel {
     const starKeep = (opacity: ExpressionSpecification) => byZoom(ICON_MIN_ZOOM, opacity, ICON_MIN_ZOOM + DOT_FADE,
       ['case', ['==', ['get', 'o'], true], opacity, 0]);
     this.map.addLayer({
-      id: STAR, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
+      id: STAR, type: 'symbol', source: SOURCE, ...this.filter(STAR),
       layout: { visibility, 'icon-image': STAR_IMG, 'icon-size': starSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': starKeep(starShown) }
     }, before);
     this.map.addLayer({
-      id: STAR_ON, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
+      id: STAR_ON, type: 'symbol', source: SOURCE, ...this.filter(STAR_ON),
       layout: { visibility, 'icon-image': STAR_IMG_ON, 'icon-size': starSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': starKeep(starOn) }
     }, before);
     this.map.addLayer({
-      id: WEATHER_HALO, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },
+      id: WEATHER_HALO, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, ...this.filter(WEATHER_HALO), layout: { visibility },
       paint: {
         'circle-radius': byZoom(DOT_MIN_ZOOM, 3, ICON_MIN_ZOOM, 5),
         'circle-opacity': 0,
@@ -392,7 +415,7 @@ export class SitesChannel implements MapChannel {
       }
     }, before);
     this.map.addLayer({
-      id: WEATHER_DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },
+      id: WEATHER_DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, ...this.filter(WEATHER_DOT), layout: { visibility },
       paint: {
         'circle-radius': byZoom(DOT_MIN_ZOOM, 3, ICON_MIN_ZOOM, 5),
         'circle-opacity': 0,
@@ -406,7 +429,7 @@ export class SitesChannel implements MapChannel {
       const hazard = state === 'hazard';
       this.map.addImage(id, weatherIcon(hazard), { pixelRatio: 4 });
       this.map.addLayer({
-        id, type: 'symbol', source: SOURCE, minzoom: hazard ? DOT_MIN_ZOOM : ICON_MIN_ZOOM,
+        id, type: 'symbol', source: SOURCE, minzoom: hazard ? DOT_MIN_ZOOM : ICON_MIN_ZOOM, ...this.filter(id),
         layout: {
           visibility,
           'icon-image': hazard ? ['step', ['zoom'], HAZARD_DOT, ICON_MIN_ZOOM, id] : id,
@@ -417,7 +440,7 @@ export class SitesChannel implements MapChannel {
       }, before);
     }
     this.map.addLayer({
-      id: BADGE, type: 'symbol', source: SOURCE, minzoom: DOT_MIN_ZOOM, filter: ['==', ['get', 's'], true],
+      id: BADGE, type: 'symbol', source: SOURCE, minzoom: DOT_MIN_ZOOM, ...this.filter(BADGE),
       layout: {
         visibility, 'icon-image': STAR_IMG, 'icon-size': byZoom(ICON_MIN_ZOOM, 0.58, 13, 0.8),
         'icon-offset': [11, -11], ...ICON_OVERLAP
@@ -426,7 +449,7 @@ export class SitesChannel implements MapChannel {
         ICON_MIN_ZOOM + DOT_FADE, ['case', ['all', ['==', WEATHER, 'clear'], ['==', ['get', 'o'], true]], 0, byFit(1, 1, OFF_OPACITY, 1)]) }
     }, before);
     this.map.addLayer({
-      id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
+      id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, ...this.filter(LABEL),
       layout: {
         visibility, 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'],
         'text-size': byZoom(11, 10, 14, 11), 'text-anchor': 'top', 'text-offset': [0, 1.3]

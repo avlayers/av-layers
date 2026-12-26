@@ -417,7 +417,7 @@ export function createPreviewApp(options: {
       },
       // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
       onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
-      onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
+      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(() => {}); },
       // The hours the Clock shows, so their pictures are prepared first.
       preview: {
         prefer(indices) { applyPreferred(indices); }
@@ -425,7 +425,7 @@ export function createPreviewApp(options: {
     });
     // The frames to prepare follow the view once it settles.
     map.on('moveend', () => live.timeline?.rewarm());
-    // The regional model's link chip to the GFS outlook shows only online.
+    // The Clock's link chip shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
     ctx.lifecycle.signal.addEventListener('abort', onNetworkChange(() => applyPreferred(preferredIndices)), { once: true });
 
@@ -625,7 +625,7 @@ export function createPreviewApp(options: {
       instant: () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? null,
       zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,
       foreground: forecastScheduler.foregroundBusy,
-      model: activeModel, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
+      model: activeModel, hint: commands.hint, launch: (at, radiusM) => catalog?.nearest(at, radiusM) ?? null,
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast,
       onOpenChange: open => ops.writeUrl(open ? 'push' : 'replace') });
     let savedReady = false, packKey = '', packNames = '';

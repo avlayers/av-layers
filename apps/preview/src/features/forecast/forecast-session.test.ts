@@ -25,7 +25,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   const intent: PreviewIntent = {
     model: 'gfs', reference: 'agl', customLayer: null, requestedLayer: null, opacity: 0.5, opacityChoices: {}, units: { system: 'metric' },
     theme: 'stone',
-    liftVisible: true, ridge: false, ridgeHatches: false, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, airspaceVisible: false, satelliteVisible: false, satelliteActive: false, satelliteSeason: 'base', terrainWave: true, peeking: false,
+    liftVisible: true, ridge: false, ridgeHatches: false, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, airspaceVisible: false, sitesVisible: true, satelliteVisible: false, satelliteActive: false, satelliteSeason: 'base', terrainWave: true, peeking: false,
     windStyle: 'trails', windVisible: true, windPaused: false,
     windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', pointViewMode: '1d', windgramTheme: 'paper', requestedTime: null
   };
@@ -308,6 +308,30 @@ describe('forecast session', () => {
     expect(await pending).toBe(false);
     expect(test.session.outlook('gfs')).toBe(true);
     expect(test.calls.at(-1)).toContain('New GFS run');
+  });
+
+  it('names the model Auto ranks first at an hour from the last catalog read, unless it is the one shown', async () => {
+    const test = harness();
+    await test.session.load('gfs');
+    const row = (model: string, latest: string) => ({ model, available: true, cycle: '2026-10-30T00:00:00Z',
+      freshness: { earliestValidTime: '2026-10-30T00:00:00Z', latestValidTime: latest } });
+    test.catalog.mockResolvedValue([row('icon-ch1', '2026-10-31T09:00:00Z'), row('icon-ch2', '2026-11-02T00:00:00Z'), row('gfs', '2026-11-02T00:00:00Z')] as never);
+    test.setCenter({ lat: 46.9, lon: 8.2 });
+    expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBeNull();
+    await test.session.checkNewRun();
+    expect(test.session.autoNext(Date.parse('2026-10-31T06:00:00Z'))).toBe('icon-ch1');
+    expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBe('icon-ch2');
+    expect(test.session.autoNext(Date.parse('2026-11-02T00:00:00Z'))).toBe('icon-ch2');
+    // Past every map, none.
+    expect(test.session.autoNext(Date.parse('2026-11-02T01:00:00Z'))).toBeNull();
+    // A refused model gives way to the next, here GFS, the one shown.
+    const shown = test.session.build!.manifest.buildId;
+    test.session.refuseNext('icon-ch2', 'another-build');
+    expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBe('icon-ch2');
+    test.session.refuseNext('icon-ch2', shown);
+    expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBeNull();
+    test.session.refuseNext('icon-ch1', shown);
+    expect(test.session.autoNext(Date.parse('2026-10-31T06:00:00Z'))).toBeNull();
   });
 
   it('notices a newer cycle of the pinned model without reloading, throttles the check and adopts it on update', async () => {

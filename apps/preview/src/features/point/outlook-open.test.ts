@@ -33,10 +33,10 @@ const MAP_FRAME = frames[0]!.id, SATURDAY = '2026-11-03', TARGET = frames.find(f
 const MONDAY = '2026-11-02', MONDAY_FRAME = frames.find(frame => frame.validTime === '2026-11-02T18:00:00.000Z')!.id;
 const CENTRE = { lat: 40, lng: -100 };
 
-function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint; zoom?: number } = {}, previous?: PointSessionOptions['previous']) {
+function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint; zoom?: number; hidden?: boolean } = {}, previous?: PointSessionOptions['previous']) {
   const base = createStartup('', null).initial;
   const store = createPreviewStore({
-    ...base, intent: { ...base.intent, model: 'gfs', windVisible: false, pointHorizon: 'day' },
+    ...base, intent: { ...base.intent, model: 'gfs', windVisible: false, pointHorizon: 'day', sitesVisible: !places.hidden },
     forecast: { ...base.forecast, build, selectedFrame: MAP_FRAME, mapReady: true }
   });
   // Each load waits for `settle`, so the tap's steps run against a deferred open.
@@ -64,7 +64,7 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint;
   const near = (at: GeoPoint | undefined) => (point: GeoPoint, radius: number) => at && Math.hypot(at.lat - point.lat, at.lon - point.lon) * 111_000 <= radius ? { name: 'x', ...at } : null;
   const ctx = {
     live: { point: wiring, map: { getCenter: () => CENTRE, getZoom: () => places.zoom ?? 10 }, sites: { nearestSaved: near(places.saved), nearest: near(places.launch ?? places.saved) } },
-    build: () => build, startup: { preferences: { recentSites: () => places.recent ? [{ name: 'r', ...places.recent }] : [] } }
+    build: () => build, intent: () => store.view.intent.value, startup: { preferences: { recentSites: () => places.recent ? [{ name: 'r', ...places.recent }] : [] } }
   } as unknown as PreviewContext;
   const hint = vi.fn();
   const commands = { openWindgramAt: (at: GeoPoint, opened?: () => void) => wiring.open(at, 'windgram', opened), hint } as unknown as PreviewCommands;
@@ -83,6 +83,7 @@ describe('openDay from an outlook chip', () => {
     ['a recent site before a nearer launch', { recent: { lat: 40.1, lon: -100 }, launch: { lat: 40.01, lon: -100 } }, { lat: 40.1, lon: -100 }],
     ['a saved place within 15 km', { saved: { lat: 40.05, lon: -100 } }, { lat: 40.05, lon: -100 }],
     ['a launch within 15 km', { launch: { lat: 39.95, lon: -100.05 } }, { lat: 39.95, lon: -100.05 }],
+    ['the map centre past a launch hidden from the map', { launch: { lat: 39.95, lon: -100.05 }, hidden: true }, { lat: 40, lon: -100 }],
     ['the map centre', { saved: { lat: 41, lon: -100 } }, { lat: 40, lon: -100 }],
     ['the map centre past a recent site 500 km away', { recent: { lat: 44.5, lon: -100 } }, { lat: 40, lon: -100 }]
   ])('opens a direct Windgram at %s on the day, after the deferred open settles', async (_name, places, at) => {

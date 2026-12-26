@@ -25,7 +25,7 @@ import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
 import type { FirstVisitArea } from './first-visit';
 
-/** The model whose point frames past its map make the 7-day outlook: the regional model's link chip opens it. */
+/** The model whose point frames past its map make the 7-day outlook: another model's Clock link chip opens it. */
 export const OUTLOOK_MODEL: ModelId = 'gfs';
 
 /**

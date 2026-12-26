@@ -40,7 +40,7 @@ function fakeMap() {
     addSource: vi.fn((id: string, spec: Spec) => { if (!map.styled) throw new Error('Style is not done loading'); sources[id] = { ...spec, updateData: vi.fn() }; }),
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
     removeLayer: vi.fn((id: string) => { delete layers[id]; }), removeSource: vi.fn((id: string) => { delete sources[id]; }),
-    setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(),
+    setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(), setFilter: vi.fn((id: string, filter: unknown) => { layers[id]!.filter = filter; }),
     states: {} as Record<number, unknown>, hazards: {} as Record<number, unknown>, getFeatureState: ({ id }: { id: number }) => ({ fit: map.states[id], hazard: map.hazards[id] }), setFeatureState: vi.fn(({ id }: { id: number }, state: { fit?: number; hazard?: string }) => { if (state.fit !== undefined) map.states[id] = state.fit; if (state.hazard !== undefined) map.hazards[id] = state.hazard; }),
     images: {} as Record<string, unknown>, addImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }), updateImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }),
     hasImage: (id: string) => id in map.images, removeImage: (id: string) => { delete map.images[id]; },
@@ -189,6 +189,37 @@ describe('SitesChannel', () => {
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ name: 'Launch', lat: 46, lon: 7, wind: 512 });
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 7)).toBeNull();
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 16)).toBeNull();
+  });
+
+  it('with launches off draws and snaps saved places only, through a style reload', async () => {
+    const map = fakeMap(), catalog = new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {}));
+    const saved = [{ name: 'My ridge', lat: 46.1, lon: 7.1, own: true as const }];
+    catalog.setSaved(saved);
+    const channel = new SitesChannel(map as unknown as Map, view(), catalog);
+    channel.setSaved(saved);
+    await settle();
+    const SAVED = ['==', ['get', 's'], true];
+    channel.update(view({ sitesVisible: false }));
+    const filtered = map.setFilter.mock.calls.length;
+    expect(map.setFilter).not.toHaveBeenCalledWith('av-sites-star', expect.anything());
+    expect(map.layers['av-sites-icon']!.filter).toEqual(['all', ['!=', ['get', 'o'], true], SAVED]);
+    expect(map.layers['av-sites-disc']!.filter).toEqual(SAVED);
+    expect(map.layers['av-sites-star']!.filter).toEqual(SAVED);
+    expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toBeNull();
+    expect(channel.snap({ lat: 46.1, lon: 7.1 }, 10)).toMatchObject({ name: 'My ridge' });
+    expect(channel.launch({ lat: 46.0, lon: 7.0 }, 2_000)).toBeNull();
+    expect(channel.launch({ lat: 46.1, lon: 7.1 }, 2_000)).toMatchObject({ name: 'My ridge' });
+    channel.update(view({ sitesVisible: false }));
+    expect(map.setFilter.mock.calls.length).toBe(filtered);
+    for (const id of Object.keys(map.layers)) delete map.layers[id];
+    map.fire('style.load');
+    expect(map.layers['av-sites-label']!.filter).toEqual(['all', ['has', 'n'], SAVED]);
+    expect(map.layers['av-sites-hazard']!.filter).toEqual(SAVED);
+    channel.update(view());
+    expect(map.layers['av-sites-disc']!.filter).toBeNull();
+    expect(map.layers['av-sites-dot']!.filter).toEqual(['!=', ['get', 's'], true]);
+    expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toMatchObject({ name: 'Launch' });
+    expect(channel.launch({ lat: 46.0, lon: 7.0 }, 2_000)).toMatchObject({ name: 'Launch' });
   });
 
   it('hides and stops snapping while peeking, and repaints on a theme change', async () => {
