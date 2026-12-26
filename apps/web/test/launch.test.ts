@@ -198,6 +198,21 @@ describe('the comparison', () => {
       undefined
     ]);
   });
+  it('of more models than fit has the one in use and the range of the others', async () => {
+    await open('open:elfer');
+    const [best] = twoRuns();
+    const others = [2, 7, 13, 28].map(gridKm => ({ ...best!, gridKm, model: `m${gridKm}`, name: `ICON-${gridKm}` }));
+    const changedHours = withHours((hour, { choice: { model } }) => {
+      const n = others.findIndex(one => one.model === model);
+      const lift = { top: 2700 - 100 * n, climb: 1.5, base: null, cloudTop: null, clouds: 'none' } as const;
+      return hour && calm(hour, { lift, gust: kmh(20 + n) });
+    });
+    use({ ...changedHours, runs: () => ready([best!, ...others]) });
+    await go('page:models');
+    expect(textsOf('.hour-row .model-name')).toHaveLength(5);
+    expect(textsIn('Top of lift')).toEqual(['2,800', 'ICON 7', '2,400–2,700', 'Others']);
+    expect(textsIn('Gusts')).toEqual(['19', 'ICON 7', '20–23', 'Others']);
+  });
   it('of runs has the hours and the wind of each one', async () => {
     use(
       withHours((hour, { choice: { before = 0 } }) => {

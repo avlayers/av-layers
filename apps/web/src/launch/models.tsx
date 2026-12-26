@@ -49,31 +49,55 @@ function shortName({ model, name, gridKm }: Run, all: readonly ModelRow[]): stri
 export const PATTERNS = 5;
 const lineStyle = ({ isUsed }: ModelRow, n: number) => ({ pattern: String(n % PATTERNS), used: isUsed });
 
-/** The value of each model beside the time line, with its name. Those without room on one side are on the other. */
+/** What a model says at an hour: a value, null for no lift, undefined if it is not known. */
+interface Answer {
+  readonly value: number | null | undefined;
+  readonly text: string;
+  readonly verdict?: Verdict;
+}
+interface Told extends Answer {
+  readonly tag: string;
+}
+/** Answers beside the time line. Those without room on one side are on the other. Null if they do not fit. */
+function besideLine(all: readonly Told[], w: number, y: number): string | null {
+  const { x: line, side } = nowOn(w);
+  /* where the next one starts on the right and on the left of the line */
+  const next = { [1]: line, [-1]: line };
+  const sides = side > 0 ? ([1, -1] as const) : ([-1, 1] as const);
+  const out: string[] = [];
+  for (const { text, tag, verdict } of all) {
+    const wide = pillWidth(text, { tag, verdict }) + 6;
+    const free = sides.find(way => (way > 0 ? next[1] + wide <= w - EDGE : next[-1] - wide >= GUTTER));
+    if (!free) return null;
+    const x = next[free];
+    next[free] = x + free * (wide - 3);
+    out.push(pill(x, y, free, text, { tag, verdict }));
+  }
+  return out.join('');
+}
+/** From the lowest value to the highest. */
+function rangeOf(all: readonly Answer[]): Told {
+  const known = all.filter(({ value }) => value !== undefined).toSorted((a, b) => (a.value ?? 0) - (b.value ?? 0));
+  const [low, high] = [known[0], known.at(-1)];
+  if (!low || !high) return { tag: 'Others', value: undefined, text: UNKNOWN };
+  const between = low.value === null ? '/' : '–';
+  return { ...high, tag: 'Others', text: low.text === high.text ? high.text : low.text + between + high.text };
+}
+/** What each model says at the open hour. If that does not fit, the one of the rest of the app and the range of the others. */
 function numbers(
   told: readonly ModelRow[],
   w: number,
   y: number,
-  textOf: (assessment: Assessment) => string,
-  verdictOf?: (assessment: Assessment) => Verdict
+  answerOf: (assessment: Assessment) => Answer
 ): string {
-  const { i, x: line, side } = nowOn(w);
-  /* where the next one starts on the right and on the left of the line */
-  const next = { [1]: line, [-1]: line };
-  const sides = side > 0 ? ([1, -1] as const) : ([-1, 1] as const);
-  return told
-    .map(({ run, assessments }) => {
-      const assessment = assessments[i]!;
-      const text = textOf(assessment);
-      const style = { tag: shortName(run, told), verdict: verdictOf?.(assessment) };
-      const wide = pillWidth(text, style) + 6;
-      const free = sides.find(way => (way > 0 ? next[1] + wide <= w - EDGE : next[-1] - wide >= GUTTER));
-      if (!free) return '';
-      const x = next[free];
-      next[free] = x + free * (wide - 3);
-      return pill(x, y, free, text, style);
-    })
-    .join('');
+  const { i } = nowOn(w);
+  const answers = told.map(({ run, assessments, isUsed }) => ({
+    ...answerOf(assessments[i]!),
+    tag: shortName(run, told),
+    isUsed
+  }));
+  const [used, others] = [answers.filter(({ isUsed }) => isUsed), answers.filter(({ isUsed }) => !isUsed)];
+  return besideLine(answers, w, y) ?? besideLine([...used, rangeOf(others)], w, y) ?? '';
 }
 
 const LIFT_H = 118;
@@ -86,10 +110,10 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
     const share = isStormy(facts.storm) ? 0 : drawnShare(facts.climb);
     return share && facts.top === null ? null : mix(lo, facts.top ?? lo, share);
   };
-  const textOf = ({ facts }: Assessment): string => {
-    if (!facts || facts.climb === null) return UNKNOWN;
-    if (!isLifting(facts)) return '–';
-    return facts.top === null ? UNKNOWN : heightText(facts.top, spot);
+  const answerOf = ({ facts }: Assessment): Answer => {
+    if (facts && facts.climb !== null && !isLifting(facts)) return { value: null, text: '–' };
+    const top = facts?.climb == null ? null : facts.top;
+    return top === null ? { value: undefined, text: UNKNOWN } : { value: top, text: heightText(top, spot) };
   };
   const width = w - GUTTER - EDGE;
   const draw = (hours: Hours): string => {
@@ -106,7 +130,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
       rect('chart-ground', { x: GUTTER, y: LIFT_H - GROUND_H, width, height: GROUND_H })
     );
   };
-  return chart(w, LIFT_H, draw, { label: 'Top of lift in each forecast', over: numbers(told, w, 16, textOf) });
+  return chart(w, LIFT_H, draw, { label: 'Top of lift in each forecast', over: numbers(told, w, 16, answerOf) });
 }
 
 const GUSTS_H = 74;
@@ -127,12 +151,12 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
     path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
     limitLine(y(limit), w) +
     told.map((one, n) => path('model-line', hourLine(gusts[n]!, hours, y), lineStyle(one, n))).join('');
-  const textOf = (assessment: Assessment): string => {
+  const answerOf = (assessment: Assessment): Answer => {
     const gust = gustOf(assessment);
-    return gust === null ? UNKNOWN : format().wind(gust);
+    if (gust === null) return { value: undefined, text: UNKNOWN };
+    return { value: gust, text: format().wind(gust), verdict: windVerdict(limitsNow(), 0, gust) };
   };
-  const verdictOf = (assessment: Assessment): Verdict => windVerdict(limitsNow(), 0, gustOf(assessment));
-  return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, textOf, verdictOf) });
+  return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, answerOf) });
 }
 
 export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
