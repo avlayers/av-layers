@@ -7,10 +7,9 @@ import { forecastPlace } from '../core/bars.ts';
 import { clockNow, dayLabel, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { extentAt, runAt, weekOf } from '../core/forecast.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { layerReading } from '../map/fields.ts';
-import { shownLayer } from '../map/layers.ts';
 import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 
 interface Status {

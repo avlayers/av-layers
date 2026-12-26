@@ -1,7 +1,7 @@
 /** The land drawn by MapLibre. The stage has the camera and the input. */
 import { Map as LibreMap, setWorkerUrl } from 'maplibre-gl';
 import { latLon, xy } from '@av/pilot';
-import type { LandName } from '@av/tokens';
+import type { LandTheme } from '@av/tokens';
 import { WHOLE_WORLD, zoomOf, type Size, type View } from './camera.ts';
 import type { Name } from './names.ts';
 import type { Credit, Ground, Photo } from './stage.ts';
@@ -10,7 +10,7 @@ import { landStyle } from './style.ts';
 interface LandOptions {
   /** URL of MapLibre's worker script, from the bundler of the host. */
   readonly workerUrl: string;
-  readonly look: LandName;
+  readonly look: LandTheme;
   /** Address of the height tiles. */
   readonly heights: string;
 }
@@ -79,7 +79,7 @@ class Land implements Ground {
   private readonly heights: string;
   private photo: Photo | null = null;
   private readonly listeners = new Set<() => void>();
-  private ground: LandName;
+  private ground: LandTheme;
   /** Null until the size is known, and without WebGL. */
   private map: LibreMap | null = null;
   private isBroken = false;
@@ -160,7 +160,7 @@ class Land implements Ground {
     this.map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
     this.map.redraw();
   }
-  look(next: LandName, photo: Photo | null = null): void {
+  look(next: LandTheme, photo: Photo | null = null): void {
     if (next === this.ground && photo === this.photo) return;
     this.ground = next;
     this.photo = photo;

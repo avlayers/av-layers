@@ -277,6 +277,7 @@
     height: 8px;
     overflow: hidden;
     border-radius: var(--wm-radius-xs);
+    background: var(--wm-under-layer);
   }
   .key-colours > i {
     background: var(--c);

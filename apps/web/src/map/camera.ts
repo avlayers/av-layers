@@ -6,9 +6,8 @@ import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
-import { assign, S, type Frame } from '../core/state.ts';
+import { assign, S, shownLayer, type Frame } from '../core/state.ts';
 import { rests } from '../parts/pane/index.ts';
-import { shownLayer } from './layers.ts';
 
 interface Screen {
   readonly size: Size;

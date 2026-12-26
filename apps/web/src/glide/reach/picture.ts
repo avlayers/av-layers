@@ -25,16 +25,9 @@ function stepsIn({ n, inside, heights }: Shape, unit: HeightUnit): Int8Array {
     return Math.max(0, stepOf(scale, valueAt(heights, n, x, y) / METRES[unit]) - 1);
   });
 }
-/** On the map without a coloured layer and over one, and in the 3D view: opacities inside and outside of the reach, 0 to 1. */
-const { opacity, opacity3d, veil: VEIL } = drawn.reach;
-const LOOKS = {
-  map: { inside: opacity, outside: VEIL.opacity },
-  over: { inside: 0, outside: VEIL.opacity },
-  relief: { inside: opacity3d, outside: 0 }
-} as const;
-type Look = keyof typeof LOOKS;
-function paint(blues: Int8Array, { colors }: Scale, look: Look): HTMLCanvasElement {
-  const { inside, outside } = LOOKS[look];
+const { opacity, veil: VEIL } = drawn.reach;
+/** `inside`: opacity inside of the reach, 0 over a coloured layer. */
+function paint(blues: Int8Array, { colors }: Scale, inside: number): HTMLCanvasElement {
   const size = Math.sqrt(blues.length);
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
@@ -47,7 +40,7 @@ function paint(blues: Int8Array, { colors }: Scale, look: Look): HTMLCanvasEleme
     image.data[at] = red;
     image.data[at + 1] = green;
     image.data[at + 2] = dark;
-    image.data[at + 3] = 255 * (blue === NOT_REACHED ? outside : inside);
+    image.data[at + 3] = 255 * (blue === NOT_REACHED ? VEIL.opacity : inside);
   });
   pen.putImageData(image, 0, 0);
   return canvas;
@@ -56,10 +49,10 @@ const shapes = new Cache<'', Shape>(1);
 const shapeNow = (map: GlideMap): Shape => shapes.of('', () => shapeOf(map), [map]);
 const steps = new Cache<HeightUnit, Int8Array>(2);
 const pictures = new Cache<string, HTMLCanvasElement>(4);
-export function pictureOf(map: GlideMap, look: Look): HTMLCanvasElement {
+export function pictureOf(map: GlideMap, isClear: boolean): HTMLCanvasElement {
   const unit = S.units.height;
   const own = () => steps.of(unit, () => stepsIn(shapeNow(map), unit), [map]);
-  return pictures.of(`${unit} ${look}`, () => paint(own(), SCALES[unit], look), [map]);
+  return pictures.of(`${unit} ${isClear}`, () => paint(own(), SCALES[unit], isClear ? 0 : opacity), [map]);
 }
 
 function pathOf(pieces: readonly Piece[]): Path2D {

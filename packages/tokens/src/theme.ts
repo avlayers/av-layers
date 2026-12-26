@@ -111,7 +111,9 @@ const scene = {
   bar: ['#9db0c4', '#4a6382'],
   'bar-strong': ['#4a6484', '#a9c0da'],
   map: ['#e6ebdf', '#22303c'],
-  'map-line': ['#9db3a2', '#4f6a72']
+  'map-line': ['#9db3a2', '#4f6a72'],
+  /* below the colours of a layer, on the map and in the legend */
+  'under-layer': both('#f6f6f3')
 } as const satisfies Record<string, Pair>;
 
 /** Clouds, precipitation, and the air. */

@@ -1,5 +1,5 @@
 /** Hill shading as a picture: light from the north-west and from the sky, on the colour of the height. */
-import { land, rgb, type LandName } from '@av/tokens';
+import { rgb, type LandTheme } from '@av/tokens';
 
 type Ink = ReturnType<typeof rgb>;
 type Inks = readonly (readonly [height: number, ink: Ink])[];
@@ -20,12 +20,12 @@ interface LandGrid {
   readonly metres: number;
   at(column: number, row: number): number;
 }
-export function landPicture({ cols, rows, metres, at }: LandGrid, look: LandName): HTMLCanvasElement {
+export function landPicture({ cols, rows, metres, at }: LandGrid, look: LandTheme): HTMLCanvasElement {
   const canvas = Object.assign(document.createElement('canvas'), { width: cols, height: rows });
   const c = canvas.getContext('2d')!;
   const image = c.createImageData(cols, rows);
   const ink: [number, number, number] = [0, 0, 0];
-  const inks = land[look].heights.map(([height, color]) => [height, rgb(color)] as const);
+  const inks = look.heights.map(([height, color]) => [height, rgb(color)] as const);
   const step = metres * 2;
   for (let j = 0, o = 0; j < rows; j++)
     for (let i = 0; i < cols; i++, o += 4) {

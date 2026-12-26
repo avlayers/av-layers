@@ -4,7 +4,7 @@
  */
 import type { Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import { durations, type LandName } from '@av/tokens';
+import { durations, type LandTheme } from '@av/tokens';
 import {
   clampView,
   edges,
@@ -40,7 +40,7 @@ export interface Ground {
   /** Synchronous, so the land and the canvases move together. */
   draw(view: View, size: Size): void;
   /** Satellite pictures belong to the look `sat`; null shows the relief below them. */
-  look(look: LandName, photo?: Photo | null): void;
+  look(look: LandTheme, photo?: Photo | null): void;
   /** A square of the land, `size` px wide, for the 3D view. Without it that view colours the land by height. */
   picture?(box: readonly [number, number, number, number], size: number): HTMLCanvasElement;
   /** Towns and summits near the view. */

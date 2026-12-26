@@ -48,8 +48,8 @@ varying vec2 at;
 varying vec3 place;
 uniform sampler2D base, light, heights, tint;
 uniform vec3 sunlight, skylight, rings;
-uniform vec2 lid, tinting, roofs[${MAX_LAYERS}];
-uniform float tall, wet;
+uniform vec2 lid, roofs[${MAX_LAYERS}];
+uniform float tall, wet, filter;
 ${MIST}
 /* a line on the slope at one height, with a white edge; left out where the slope is too flat */
 vec3 ring(vec3 color, float height, float at, vec3 ink, float strength) {
@@ -65,9 +65,9 @@ void main() {
   float underCloud = 1.;
   for (int i = 0; i < ${MAX_LAYERS}; i++)
     underCloud *= mix(roofs[i].y, 1., smoothstep(roofs[i].x, roofs[i].x + .12, height));
-  vec4 over = texture2D(tint, at) * tinting.x;
+  vec4 over = texture2D(tint, at);
   vec3 land = texture2D(base, at).rgb;
-  land = land * (1. - over.a) + (tinting.y > .5 ? land : vec3(1.)) * over.rgb;
+  land = land * (1. - over.a) + (filter > .5 ? land : vec3(1.)) * over.rgb;
   vec3 color = land * (.66 + .42 * lit.g) * (skylight + sunlight * lit.r * underCloud);
   color = mix(color, color * ${vec3(light3d.wetLand)}, wet);
   vec3 level = texture2D(heights, at).rgb * ${HIGHEST_KM};

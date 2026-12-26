@@ -1,57 +1,50 @@
-/** The picture over the ground of the 3D view: the colours of the layer or of the reach, and hatching where the map has no data. */
+/** The picture over the ground of the 3D view: the colours of the layer, the reach of a glide, and hatching where the map has no data. */
 import type { Tint, World } from '@av/map/relief';
-import { S } from '../core/state.ts';
-import type { Area } from '../core/view.ts';
+import type { Pos } from '@av/pilot';
+import { S, shownLayer } from '../core/state.ts';
 import { createColours } from '../map/colours.ts';
-import { shownLayer } from '../map/layers.ts';
 import { lostIn, lostKey, readValues } from '../map/nodata.ts';
 import { areaOf, type Part } from './ground.ts';
 import { isLandDark } from './land.ts';
 import { hatchLost } from './lost.ts';
 import { reachOver } from './open.ts';
 
-/** Side of the picture, px. */
-const SIZE = 512;
+/** Side of the picture, px: of colours, and with the edge of a reach. */
+const SIZE = { colours: 512, reach: 1024 };
 const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
   fine: createColours(),
   wide: createColours()
 };
+type Overlay = ReturnType<(typeof coloursOn)[Part]>;
 
-/** A picture over a part of the map, world units. */
-interface Overlay {
-  readonly key: unknown;
-  readonly picture: CanvasImageSource;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-function paint(overlay: Overlay | null, { box }: Area, isLost: (x: number, y: number) => boolean): HTMLCanvasElement {
-  const canvas = Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
-  const pen = canvas.getContext('2d')!;
-  const [x0, y0, x1] = box;
-  const scale = SIZE / (x1 - x0);
-  if (overlay) {
-    const { picture, x, y, w, h } = overlay;
-    pen.drawImage(picture, (x - x0) * scale, (y - y0) * scale, w * scale, h * scale);
-  }
-  hatchLost(pen, box, SIZE, isLost);
-  return canvas;
-}
 export function tintOver(world: World, redraw: () => void): Tint {
+  const layer = shownLayer();
   const reach = reachOver();
-  const layer = reach ? null : shownLayer();
-  const overlayOn = (part: Part): Overlay | null => {
-    if (reach) return { ...reach, key: reach.picture, w: reach.size, h: reach.size };
+  const colours = (part: Part): Overlay | null => {
     const area = areaOf(world, part);
     return layer && coloursOn[part](layer, { area, needed: area.box, sampled: area.box, redraw });
   };
-  const overlays = { fine: overlayOn('fine'), wide: overlayOn('wide') };
+  const overlays = { fine: colours('fine'), wide: colours('wide') };
   const ids = readValues();
+  const size = SIZE[reach ? 'reach' : 'colours'];
   return {
-    key: [overlays.fine?.key, overlays.wide?.key, lostKey(ids)],
-    paint: part => paint(overlays[part], areaOf(world, part), lostIn(ids, areaOf(world, part))),
-    opacity: reach ? 1 : S.map.opacity,
-    multiplies: !reach && !isLandDark()
+    key: [overlays.fine?.key, overlays.wide?.key, S.map.opacity, reach?.key, lostKey(ids)],
+    paint(part) {
+      const area = areaOf(world, part);
+      const [x0, y0, x1] = area.box;
+      const k = size / (x1 - x0);
+      const at = (x: number, y: number): Pos => [(x - x0) * k, (y - y0) * k];
+      const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+      const pen = canvas.getContext('2d')!;
+      const overlay = overlays[part];
+      pen.globalAlpha = S.map.opacity;
+      if (overlay) pen.drawImage(overlay.picture, ...at(overlay.x, overlay.y), overlay.w * k, overlay.h * k);
+      pen.globalAlpha = 1;
+      reach?.paint(pen, { w: size, h: size, k, at });
+      hatchLost(pen, area.box, size, lostIn(ids, area));
+      return canvas;
+    },
+    /* the blue of a reach without a layer covers the land */
+    multiplies: !isLandDark() && !(reach && !layer)
   };
 }

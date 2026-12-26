@@ -160,5 +160,3 @@ export const MAIN = [
 /** Those with colours and a legend. */
 export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
-/** The layer on the map, or null. */
-export const shownLayer = (): Colour | null => (S.map.hidesLayer || S.map.layer === 'call' ? null : S.map.layer);

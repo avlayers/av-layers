@@ -41,12 +41,12 @@ function paneBelow(): 'launch' | 'glide' | 'route' | null {
 }
 
 const glideParts = lazy(async () => {
-  const [{ glideNow }, { glideStart }, { reachPicture }] = await Promise.all([
+  const [{ glideNow }, { glideStart }, { reachPaint }] = await Promise.all([
     import('../glide/model.ts'),
     import('../glide/start.ts'),
     import('../glide/reach/index.ts')
   ]);
-  return { glideNow, glideStart, reachPicture };
+  return { glideNow, glideStart, reachPaint };
 });
 const routeParts = lazy(() => import('../route/flight.ts'));
 const nothing = (): void => {};
@@ -109,5 +109,5 @@ export function openView(): OpenView {
   if (pane === 'launch' && site) return { ...NO_FLIGHT, kind: 'launch', spot: site };
   return { ...NO_FLIGHT, kind: 'map', spot: null };
 }
-/** The reach of the open glide, drawn on the ground. */
-export const reachOver = () => glide()?.reachPicture() ?? null;
+/** The reach of the open glide, for the ground. */
+export const reachOver = () => glide()?.reachPaint() ?? null;

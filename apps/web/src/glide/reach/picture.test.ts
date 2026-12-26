@@ -26,7 +26,7 @@ it.each([
   const [{ width, data }] = imagesOn(
     pictureOf(
       reachedAt(() => height),
-      'map'
+      false
     )
   ) as [ImageData];
   const middle = ((width * width - 1) / 2) * 4;

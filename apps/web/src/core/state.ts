@@ -16,7 +16,7 @@ import {
   type Wing
 } from '@av/pilot';
 import { MINUTE_MS } from '@av/sky/math';
-import { land, plainLand, type LandName } from '@av/tokens';
+import { land, landUnderLayer, plainLand, type LandName, type LandTheme } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
@@ -375,9 +375,13 @@ export function reset(change: Partial<State> = {}): void {
   assign(map, { ...NEW_MAP, ...change.map });
   assign(S, { ...initial(), ...change, map });
 }
+/** The layer on the map, or null. */
+export const shownLayer = (): Exclude<LayerId, 'call'> | null =>
+  S.map.hidesLayer || S.map.layer === 'call' ? null : S.map.layer;
+export const landNow = (): LandTheme => (shownLayer() ? landUnderLayer : land)[S.theme];
 /** Whether the pages of the app are dark, and whether the land on the map is. */
 export const isDarkPage = (): boolean => land[S.theme].pages === 'dark';
-export const isDarkMap = (): boolean => land[S.theme].isDark;
+export const isDarkMap = (): boolean => landNow().isDark;
 /** The open pane, or the one below a picker, which is still in use. */
 export const usedPane = ({ pane, paneHistory }: State): Pane | null =>
   isPicker(pane) ? (paneHistory.at(-1)?.pane ?? null) : pane;

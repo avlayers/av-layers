@@ -3,14 +3,14 @@ import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
 import { compact } from '@av/pilot';
 import { NO_DATA } from '@av/sky';
-import { colorAt, type Scale } from '@av/tokens';
+import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { runText } from '../core/forecast.ts';
 import { act } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading, scalesOf } from '../map/fields.ts';
-import { LAYERS, shownLayer, type Colour } from '../map/layers.ts';
+import { LAYERS, type Colour } from '../map/layers.ts';
 
 /** Length of a swipe to the next layer, px. */
 const SWIPE = 52;
@@ -72,7 +72,7 @@ export function Key() {
           {short}
           <small>{isBlank ? NO_DATA : unit()}</small>
         </b>
-        <span class="key-colours" style={{ '--fade': String(S.map.opacity) }}>
+        <span class="key-colours" style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}>
           {cells.map(({ color }, i) => (
             <i key={i} data-clear={color ? undefined : ''} style={{ '--c': color ?? 'transparent' }} />
           ))}

@@ -75,7 +75,6 @@ export interface Tint {
   readonly key: readonly unknown[];
   /** For the fine and for the wide square, with a side of a power of two. */
   paint(part: 'fine' | 'wide'): TexImageSource;
-  readonly opacity: number;
   /** Darkens the land like a filter; otherwise it covers it. */
   readonly multiplies: boolean;
 }

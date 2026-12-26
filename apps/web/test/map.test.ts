@@ -14,7 +14,7 @@ import {
 import { Stage } from '@av/map';
 import { kmh, xy, type Pos } from '@av/pilot';
 import { compass, polar } from '@av/sky/math';
-import { drawn, mapStyle } from '@av/tokens';
+import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { clockNow } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
@@ -185,6 +185,18 @@ describe('the colours', () => {
     expect(drawnColours()).toBeNull();
     expect([await isDrawnAt(NOON), await isDrawnAt(NOON + 24)]).toEqual([true, false]);
   });
+  it('are over land in one colour, so they are those of the legend', async () => {
+    await open();
+    const look = vi.spyOn(mapStage()!.land!, 'look');
+    const colours = (): number => new Set(look.mock.lastCall![0].heights.map(([, color]) => color)).size;
+    for (const theme of landNames.filter(name => !land[name].photo)) {
+      await go(`theme:${theme}`, 'layer:climb');
+      expect(colours(), theme).toBe(1);
+      await go('layer:call');
+      expect(colours(), theme).toBeGreaterThan(1);
+    }
+    look.mockRestore();
+  });
   it('have a legend for every layer', async () => {
     await open();
     for (const id of COLOURS) {
@@ -208,6 +220,13 @@ describe('the colours', () => {
     expect(await isHatched({ rain: false }, { rain: west })).toBe(false);
     expect(await isHatched({ rain: true }, { rain: west })).toBe(true);
   });
+  it('are hatched where the wind is below the ground, which is not calm', async () => {
+    const isHatched = async (wind: Wind | null): Promise<boolean> => {
+      await show(inWind(wind), { layer: 'speed' });
+      return inkIn('lines').some(({ color }) => color === drawn.noData.color);
+    };
+    expect([await isHatched([0, 0]), await isHatched(null)]).toEqual([false, true]);
+  });
   it('have tags at the highest and lowest values', async () => {
     await open();
     const { x } = S.map;
@@ -220,13 +239,6 @@ describe('the colours', () => {
   it('of the wind have its speed at the selected altitude, also at the launches and in the picker', async () => {
     const strongAloft: Feed['wind'] = height =>
       ready({ at: () => [kmh('metres' in height && height.metres === 3000 ? 60 : 10), 0], from: FROM });
-  it('are hatched where the wind is below the ground, which is not calm', async () => {
-    const isHatched = async (wind: Wind | null): Promise<boolean> => {
-      await show(inWind(wind), { layer: 'speed' });
-      return inkIn('lines').some(({ color }) => color === drawn.noData.color);
-    };
-    expect([await isHatched([0, 0]), await isHatched(null)]).toEqual([false, true]);
-  });
     await show(changed({ wind: strongAloft }), { layer: 'speed', height: { kind: 'sea', metres: 3000 } });
     expect(new Set(textsOf('.mark-pin[data-form=value] b'))).toEqual(new Set(['60']));
     await go('layers');

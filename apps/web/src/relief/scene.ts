@@ -2,7 +2,7 @@
 import type { FrameContext, ReliefScene, World } from '@av/map/relief';
 import { Cache } from '@av/sky/cache';
 import { isStill } from '../core/motion.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { mapMoment } from '../map/tools.ts';
 import { hasPhoto, landUnder } from './land.ts';
 import { footOf, objects, type HeightMark } from './objects/index.ts';
@@ -49,7 +49,7 @@ export function sceneNow(world: World, { isCovered, redraw, drawLabels }: View):
   return {
     t,
     photo: hasPhoto(),
-    look: [S.theme],
+    look: [S.theme, shownLayer() !== null],
     tint: tintOver(world, redraw),
     light: [weather],
     puffs: weather.puffs,

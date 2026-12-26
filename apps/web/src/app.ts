@@ -2,7 +2,7 @@
 import { h, render as renderInto } from 'preact';
 import type { Feed } from '@av/feed';
 import type { Ground } from '@av/map';
-import type { LandName } from '@av/tokens';
+import type { LandTheme } from '@av/tokens';
 import { startHour } from './core/first.ts';
 import { beat, setDraw } from './core/frames.ts';
 import './core/install.ts';
@@ -61,7 +61,7 @@ function whenIdle(run: () => void): void {
 interface Host {
   readonly root: HTMLElement;
   readonly feed: Feed;
-  readonly ground: (look: LandName) => Promise<Ground>;
+  readonly ground: (look: LandTheme) => Promise<Ground>;
   /** Sets the first view. Runs once the feed is connected, which knows the local time. */
   readonly begin?: () => void;
   /** The other parts load after this. */

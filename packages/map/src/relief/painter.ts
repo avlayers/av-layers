@@ -240,7 +240,7 @@ export class Painter {
       lid: inversion ? [inversion.at / 1000, inversion.strength] : [0, 0],
       roofs: { pairs: roofs },
       rings: lines,
-      tinting: [over.opacity, over.multiplies ? 1 : 0]
+      filter: over.multiplies ? 1 : 0
     });
     for (const { corners, order, base, tint, light, heights } of [this.wide, this.fine]) {
       if (!order) continue;

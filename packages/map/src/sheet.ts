@@ -1,7 +1,7 @@
 /** Land drawn on a canvas from heights and lines, without tiles, network and WebGL. For the sample region and for tests. */
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import { land, plainLand, type LandName, type LandTheme } from '@av/tokens';
+import { land, plainLand, type LandTheme } from '@av/tokens';
 import { toScreen, type Size, type View } from './camera.ts';
 import { landPicture } from './land.ts';
 import type { Name } from './names.ts';
@@ -57,8 +57,8 @@ class DrawnLand implements Ground {
   private readonly border: Path2D;
   private readonly lifts: Path2D;
   private readonly roads: readonly { readonly path: Path2D; width(k: number): number; readonly from: number }[];
-  private readonly reliefs = new Map<LandName, HTMLCanvasElement>();
-  private ground: LandName = plainLand;
+  private readonly reliefs = new Map<LandTheme, HTMLCanvasElement>();
+  private ground: LandTheme = land[plainLand];
   private density = 1;
 
   constructor(data: SheetData) {
@@ -85,7 +85,7 @@ class DrawnLand implements Ground {
     this.el.width = Math.round(width * density);
     this.el.height = Math.round(height * density);
   }
-  look(next: LandName): void {
+  look(next: LandTheme): void {
     this.ground = next;
   }
   names(): readonly Name[] {
@@ -109,7 +109,7 @@ class DrawnLand implements Ground {
 
   private paint(c: Pen, view: View, size: Size, density: number): void {
     const { k } = view;
-    const colors = land[this.ground];
+    const colors = this.ground;
     const [left, top] = toScreen(view, size, ...this.data.corner);
     c.setTransform(density, 0, 0, density, 0, 0);
     c.fillStyle = colors.back;
@@ -117,7 +117,7 @@ class DrawnLand implements Ground {
     c.imageSmoothingQuality = 'high';
     /* units of the land from here on */
     c.setTransform(density * k, 0, 0, density * k, density * left, density * top);
-    c.drawImage(this.relief(this.ground), 0, 0, this.wide, this.high);
+    c.drawImage(this.relief(colors), 0, 0, this.wide, this.high);
     this.paintLines(c, colors, k);
   }
   private paintLines(c: Pen, colors: LandTheme, k: number): void {
@@ -145,7 +145,7 @@ class DrawnLand implements Ground {
     stroke(this.border, colors.border, 1.1);
     c.setLineDash([]);
   }
-  private relief(look: LandName): HTMLCanvasElement {
+  private relief(look: LandTheme): HTMLCanvasElement {
     const { corner, cols, rows, cell, heights } = this.data;
     const cached = this.reliefs.get(look);
     if (cached) return cached;

@@ -1,6 +1,5 @@
 /** Switches for the style of the wind and for values on the map. */
-import { isIn3d, S } from '../core/state.ts';
-import { shownLayer } from '../map/layers.ts';
+import { isIn3d, S, shownLayer } from '../core/state.ts';
 
 interface OptionProps {
   readonly id: string;

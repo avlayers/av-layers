@@ -18,9 +18,9 @@ import type { Assessment } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
-import { LAYERS, shownLayer, type Colour } from './layers.ts';
+import { LAYERS, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */

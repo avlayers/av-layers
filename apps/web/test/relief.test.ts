@@ -1,16 +1,20 @@
 /** The 3D view: how it opens and closes, what it shares with the flat map, and flights along a route. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
+import { World } from '@av/map/relief';
 import { distance, xy, type Pos } from '@av/pilot';
+import { drawn } from '@av/tokens';
 import { act as run } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { launchNear, spotById } from '../src/places/known.ts';
 import { isInFlight, openView } from '../src/relief/open.ts';
+import { tintOver } from '../src/relief/tint.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { changed, feed, find, findAll, go, has, NOON, open, pass, press, said, settle, use } from './app.ts';
 import { finger } from './hand.ts';
+import { inkOn } from './pens.ts';
 
 const INNSBRUCK = xy(47.26, 11.39);
 const middle = (): Pos => [S.map.x, S.map.y];
@@ -174,6 +178,20 @@ describe('has', () => {
     S.me = { at: [at[0] + 20, at[1]], ms: Date.now() };
     await go('close', 'near');
     expect([S.fromLaunch, S.relief, has('.relief [data-kind=me]')]).toEqual([false, 'open', true]);
+  });
+  it('the colours of the layer with the reach of a glide', async () => {
+    const level = { at: () => 1000 };
+    const paint = (): readonly [covers: boolean, edges: number] => {
+      const tint = tintOver(new World(spotById('elfer')!.at, level, level), () => {});
+      const inks = inkOn(tint.paint('fine') as HTMLCanvasElement);
+      return [!tint.multiplies, inks.filter(({ color }) => color === drawn.glide.edge.color).length];
+    };
+    await open('open:elfer', 'layer:climb', 'relief');
+    expect(paint()).toEqual([false, 0]);
+    await go('glide');
+    expect(paint()).toEqual([false, 1]);
+    await go('layer:call');
+    expect(paint()).toEqual([true, 1]);
   });
   it('no switches without an effect', async () => {
     const isOff = (act: string): boolean => find(`.layers [data-act="${act}"]`).hasAttribute('disabled');

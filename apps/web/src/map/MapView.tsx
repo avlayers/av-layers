@@ -1,20 +1,19 @@
 /** The map on the page, and its input. */
 import { useEffect, useRef } from 'preact/hooks';
-import { Stage, type Ground } from '@av/map';
-import type { LandName } from '@av/tokens';
+import { Stage, type Ground, type Photo } from '@av/map';
+import type { LandTheme } from '@av/tokens';
 import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { assign, isDarkMap, S } from '../core/state.ts';
+import { assign, isDarkMap, landNow, S, shownLayer } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
-import { shownLayer } from './layers.ts';
 import { photoNow } from './photo.ts';
 import { paint } from './scene.tsx';
 import { mapHour, openTool } from './tools.ts';
 
-type CreateGround = (look: LandName) => Promise<Ground>;
+type CreateGround = (look: LandTheme) => Promise<Ground>;
 let createGround: CreateGround | null = null;
 let stage: Stage | null = null;
 /** MapLibre for the real land, a canvas for the sample. */
@@ -70,29 +69,28 @@ function create(): Stage {
   });
   onCover(follow);
   onBeat(() => made.redraw());
-  void createGround?.(S.theme).then(ground => {
+  void createGround?.(landNow()).then(ground => {
     made.use(ground);
-    shownLook = '';
+    shown = null;
     render();
   });
   return made;
 }
 
 /** The look of the land, which also changes when its pictures do. */
-let shownLook = '';
-let shownColours = '';
+let shown: { readonly land: LandTheme; readonly photo: Photo | null } | null = null;
 /** When this changes, the coloured layer cross-fades. */
-const coloursKey = (): string => [shownLayer(), S.model, dayOf(mapHour())].join();
+let shownColours = '';
 /** Runs after every render of the page. */
 export function syncMap(): void {
   if (!stage) return;
   const photo = photoNow();
-  const look = [S.theme, photo?.tiles, photo?.size].join();
-  if (look !== shownLook) {
-    shownLook = look;
-    stage.land?.look(S.theme, photo);
+  const land = landNow();
+  if (land !== shown?.land || photo !== shown.photo) {
+    shown = { land, photo };
+    stage.land?.look(land, photo);
   }
-  const now = coloursKey();
+  const now = [shownLayer(), S.model, dayOf(mapHour())].join();
   if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');
   shownColours = now;
   stage.redraw();

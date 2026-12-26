@@ -16,9 +16,9 @@ import {
 import { clamp, polar, towards } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { dataKey, heightKey, scalesOf, valueReader, windNow } from './fields.ts';
-import { LAYERS, shownLayer } from './layers.ts';
+import { LAYERS } from './layers.ts';
 import { mapHour } from './tools.ts';
 import { GAP } from './windmarks.ts';
 

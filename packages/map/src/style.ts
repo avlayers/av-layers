@@ -1,6 +1,6 @@
 /** The MapLibre style: relief from height tiles, water, roads and borders from OpenStreetMap tiles. Names are written by names.ts. */
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
-import { land, type LandName, type LandTheme } from '@av/tokens';
+import type { LandTheme } from '@av/tokens';
 import type { Photo } from './stage.ts';
 
 const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
@@ -16,8 +16,8 @@ const oneOf = (field: string, ...values: string[]): ExpressionSpecification => [
   true,
   false
 ];
-const reliefColors = (look: LandName): ExpressionSpecification =>
-  ['interpolate', ['linear'], ['elevation'], ...land[look].heights.flat()] as unknown as ExpressionSpecification;
+const reliefColors = ({ heights }: LandTheme): ExpressionSpecification =>
+  ['interpolate', ['linear'], ['elevation'], ...heights.flat()] as unknown as ExpressionSpecification;
 
 const OSM = { source: 'land' } as const;
 function sourcesFor(heights: string, photo: Photo | null): StyleSpecification['sources'] {
@@ -122,15 +122,14 @@ const names: readonly LayerSpecification[] = [
 }));
 
 /** `heights` is the address of the height tiles. */
-export function landStyle(look: LandName, heights: string, photo: Photo | null): StyleSpecification {
-  const theme = land[look];
+export function landStyle(theme: LandTheme, heights: string, photo: Photo | null): StyleSpecification {
   const picture = theme.photo ? photo : null;
   return {
     version: 8,
     sources: sourcesFor(heights, picture),
     layers: [
       { id: 'back', type: 'background', paint: { 'background-color': theme.back } },
-      { id: 'heights', type: 'color-relief', source: 'heights', paint: { 'color-relief-color': reliefColors(look) } },
+      { id: 'heights', type: 'color-relief', source: 'heights', paint: { 'color-relief-color': reliefColors(theme) } },
       ...(picture
         ? [{ id: 'photo', type: 'raster' as const, source: 'photo', paint: { 'raster-fade-duration': 0 } }]
         : []),

@@ -21,6 +21,6 @@ export {
   stepOf,
   type Scale
 } from './scales.ts';
-export { land, landNames, plainLand, type LandName, type LandTheme } from './land.ts';
+export { land, landNames, landUnderLayer, plainLand, type LandName, type LandTheme } from './land.ts';
 export { drawn, mapStyle, markFonts, type Hatching, type Lettering, type MapStyle, type Stroke } from './map.ts';
 export { cloudLook, landLight, light3d, objects3d, slopeLines } from './relief.ts';

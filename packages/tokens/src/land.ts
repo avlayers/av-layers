@@ -1,5 +1,6 @@
 /** The styles of the land: colours by height, and colours of water, roads, borders and hill shading. A new style is a new entry here. */
 import { fade } from './color.ts';
+import { light } from './theme.ts';
 
 /** Colours at heights in metres above sea level, blended in between. */
 type HeightRamp = readonly (readonly [height: number, color: string])[];
@@ -139,5 +140,21 @@ const LANDS = {
 export type LandName = keyof typeof LANDS;
 export const land: Readonly<Record<LandName, LandTheme>> = LANDS;
 export const landNames = Object.keys(land) as readonly LandName[];
+const inOneColour = (own: LandTheme, color: string): LandTheme => ({
+  ...own,
+  heights: [
+    [0, color],
+    [1, color]
+  ],
+  back: color
+});
+/** The styles below a layer: bright and in one colour, so the colours over it are those of the legend. Satellite pictures stay. */
+export const landUnderLayer: Readonly<Record<LandName, LandTheme>> = {
+  stone: inOneColour(stone, light['under-layer']),
+  slate: inOneColour(stone, '#dde3e8'),
+  chart: inOneColour(LANDS.chart, '#f5ecda'),
+  classic: inOneColour(LANDS.classic, '#eef3e4'),
+  sat: LANDS.sat
+};
 /** The style at the start, and of drawings that have no pictures. */
 export const plainLand: LandName = 'stone';

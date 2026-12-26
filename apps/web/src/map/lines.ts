@@ -5,10 +5,9 @@ import type { Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { drawn, mapStyle, type MapStyle } from '@av/tokens';
 import { viewFeed } from '../core/feed.ts';
-import { isDarkMap, S } from '../core/state.ts';
+import { isDarkMap, S, shownLayer } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { linesReading } from './fields.ts';
-import { shownLayer } from './layers.ts';
 
 type Screen = readonly [x: number, y: number];
 interface Shape {
