@@ -1,6 +1,6 @@
-/** The verdict of a glide: its start, its heights, and the airspace and the weather on the way and at the landing. */
+/** The verdict of a glide: its start, its heights, and the airspace and the weather on the way and at the goal. */
 import { isClosed, isCrossed, isRestrictive, limitsOver, type AirZone } from '../airspace.ts';
-import { airChecks, landingChecks } from '../call/checks.ts';
+import { airChecks, goalChecks } from '../call/checks.ts';
 import { FINE, settle, unknown, type Settled } from '../call/judge.ts';
 import { zoneCheck } from '../call/zone.ts';
 import { windOver, type AirAt } from '../facts.ts';
@@ -74,7 +74,7 @@ export function glideCall<Z extends AirZone>(
     zoneCheck(zone ?? (hasAllZones ? null : undefined)),
     glide.hasWind ? FINE : unknown('missing'),
     ...stops.map(({ step, over }) => weatherAt(step, over, limits)),
-    ...(air ? landingChecks(air, goal.ground, limits) : [])
+    ...(air ? goalChecks(air, goal.ground, limits) : [])
   ];
   return { ...settle(parts), zone };
 }

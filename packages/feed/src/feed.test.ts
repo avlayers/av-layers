@@ -17,7 +17,7 @@ import {
 describe('a reading', () => {
   it('keeps its reason through every transformation', () => {
     expect(mapReading(ready(2), v => v * 2)).toEqual(ready(4));
-    for (const reading of [LOADING, blank('offline'), unserved('landings')])
+    for (const reading of [LOADING, blank('offline'), unserved('lifts')])
       expect(mapReading(reading, () => 1)).toBe(reading);
     expect([valueOf(ready(0)), valueOf(LOADING)]).toEqual([0, null]);
   });

@@ -1,26 +1,12 @@
-/** Wind on launch, at the landing and above, and its change along a tow line. */
-import { valueOf, type Landing } from '@av/feed';
+/** Wind on launch and above, and its change along a tow line. */
 import { checkOf, isWarning, type CheckId } from '@av/pilot';
 import { RULES, UNKNOWN } from '@av/sky';
 import { rect } from '@av/sky/svg';
-import { landingAt, landingWind } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { limitsNow } from '../../core/limits.ts';
 import { barsRow } from './bars.ts';
-import {
-  blankRow,
-  dot,
-  hourBoxes,
-  PASSED,
-  signOf,
-  NOT_KNOWN,
-  type Day,
-  type MakeRow,
-  type Row,
-  type Value
-} from './row.ts';
+import { dot, hourBoxes, PASSED, signOf, NOT_KNOWN, type Day, type MakeRow, type Value } from './row.ts';
 
-const LIMIT = 'Dotted: limit';
 const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
 /** The sign of a warning for the area, which no number of the launch explains; null without one. */
 function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
@@ -53,29 +39,6 @@ export const shearRow: MakeRow = (day, ids) =>
         textOf: jump => ({ text: speed(jump?.mean) })
       })
     : null;
-const valleyWind = (day: Day, ids: readonly CheckId[], { name }: Landing): Row =>
-  barsRow(day, {
-    high: 38,
-    icon: 'flag',
-    ids,
-    name: `Landing wind ${name}`,
-    legend: LIMIT,
-    limit: limitsNow().land,
-    windOf(_, hour) {
-      const wind = landingWind(day.spot, day.midnight + hour);
-      return wind ? { mean: wind.speed, gust: wind.speed } : null;
-    },
-    textOf: wind => ({ text: speed(wind?.mean) })
-  });
-/** Flat ground has no valley to land in. */
-export const landingRow: MakeRow = (day, ids) => {
-  if (day.spot.flat) return null;
-  const landing = landingAt(day.spot);
-  if (landing.state === 'blank') return blankRow(day, 'flag', 'Landing wind');
-  const field = valueOf(landing);
-  return field && valleyWind(day, ids, field);
-};
-
 /** Filled where the wind above launch is too strong or comes over the ridge from behind, dashed where it is not known. */
 export const aboveRow: MakeRow = (day, ids) => {
   const { spot, assessments, here, hours } = day;

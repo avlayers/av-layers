@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Hour, Wind } from '@av/sky';
+import { verdictOf, type Hour, type Wind } from '@av/sky';
 import { LOOSE } from '../../test/limits.ts';
 import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
@@ -74,15 +74,16 @@ describe('a wind that is not at launch', () => {
       'no'
     ]);
   });
-  it('is compared with the limit for landing in the valley, and with the one for launching above it', () => {
-    const [launch, valley] = [1780, 1000];
-    const speed = (limits.land + limits.wind) / 2;
-    const isOver = (z: number, landing: number | null = valley): boolean =>
-      strainOver(limits, launch, landing)(z, speed) >= 1;
-    expect([valley, valley + 299, valley + 300].map(z => isOver(z))).toEqual([true, true, false]);
-    expect(isOver(valley, null)).toBe(false);
-    /* a launch just above its landing */
-    expect([launch - 81, launch - 80].map(z => isOver(z, launch - 200))).toEqual([true, false]);
+  it('is compared with the limit of the pilot up to launch, and with fixed speeds above', () => {
+    const launch = 1780;
+    const verdicts = (speed: number) =>
+      [launch - 700, launch + 150, launch + 151].map(z => verdictOf(strainOver(limits, launch)(z, kmh(speed))));
+    expect([30, 34, 40, 51].map(verdicts)).toEqual([
+      ['care', 'care', 'ok'],
+      ['no', 'no', 'ok'],
+      ['no', 'no', 'care'],
+      ['no', 'no', 'no']
+    ]);
   });
 });
 
@@ -93,16 +94,11 @@ describe('a wind is compared as it is displayed', () => {
     ['kt', { ...METRIC, wind: 'kt' }, 24.9, 25.1],
     ['m/s', { ...METRIC, wind: 'm/s' }, 25.0, 25.2]
   ] as const)('in %s', (_name, units, under, over) => {
-    const { steps, wind } = formatter(units);
-    const limits = { ...DEFAULT_LIMITS, steps };
+    const { step, wind } = formatter(units);
+    const limits = { ...DEFAULT_LIMITS, step };
     expect(Number(wind(kmh(under)))).toBeLessThanOrEqual(Number(wind(limits.wind)));
     expect(Number(wind(kmh(over)))).toBeGreaterThan(Number(wind(limits.wind)));
     expect([windVerdict(limits, kmh(under)), windVerdict(limits, kmh(over))]).toEqual(['ok', 'care']);
-  });
-  it('a climb rate is compared as it is displayed', () => {
-    const climbs = (climb: number): string =>
-      say(noon({ lift: { ...noon().lift, climb } }), { limits: { ...LOOSE, climb: 5 } });
-    expect([climbs(5.04), climbs(5.06)]).toEqual(['ok', 'care strong']);
   });
 });
 

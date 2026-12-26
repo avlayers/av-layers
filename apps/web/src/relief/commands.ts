@@ -1,9 +1,7 @@
 /** Commands of the 3D view. */
 import type { Vec3 } from '@av/map/relief';
-import { bearing } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import { showTime } from '../core/clockwork.ts';
-import { landingOf } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
@@ -76,14 +74,12 @@ define({
     if (isIn3d()) leave();
     else if (!S.relief) enter();
   },
-  /** The view from launch, towards the landing. */
+  /** The view from launch, down the slope. */
   stand() {
     const spot = S.site;
     if (!spot) return;
     S.fromLaunch = !S.fromLaunch;
-    if (!S.fromLaunch) return;
-    const landing = landingOf(spot);
-    reliefView()?.face(landing ? bearing(spot.at, landing.at) : (spot.faces ?? 180));
+    if (S.fromLaunch) reliefView()?.face(spot.faces ?? 180);
   },
   north: () => reliefView()?.north(),
   /** Moves the camera to the subject again. */

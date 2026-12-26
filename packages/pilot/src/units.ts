@@ -2,7 +2,6 @@
 import { isCalm } from '@av/sky';
 import { FOOT, KMH, KNOTS } from '@av/sky/math';
 import { pointName } from './geo.ts';
-import type { Steps } from './limits.ts';
 
 /** The units to choose from for each quantity. */
 export const UNITS = {
@@ -89,11 +88,8 @@ export function formatter(units: Units) {
   return {
     units,
     scale: scaleIn(units),
-    /** Displayed steps of speeds and climb rates, m/s. */
-    steps: {
-      wind: windStep / PER_MS[units.wind],
-      climb: climbStep / CLIMB_PER_MS[units.climb]
-    } satisfies Steps,
+    /** The step in which speeds are displayed, m/s. */
+    step: windStep / PER_MS[units.wind],
     /** Steps of a dial: round numbers in the units of the pilot, m/s and m. */
     turns: {
       wind: (windStep < 1 ? 0.5 : windStep) / PER_MS[units.wind],

@@ -30,8 +30,7 @@ export interface Paper {
 
 export function scaleOf(spot: Spot): Scale {
   const place = placeOf(spot);
-  const valley = place.landing ?? valleyOf(place);
-  const lo = spot.flat ? spot.alt : Math.min(valley, spot.alt - 150);
+  const lo = spot.flat ? spot.alt : Math.min(valleyOf(place), spot.alt - 150);
   const days = Array.from({ length: DAYS }, (_, day) => day * 24);
   const tops = days.flatMap(midnight => MIDDAY.map(hour => hourAt(spot, midnight + hour)?.lift.top ?? 0));
   const hi = Math.max(spot.alt + 1250, Math.max(spot.alt, ...tops) + 420, lo + 2300);

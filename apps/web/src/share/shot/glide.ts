@@ -6,7 +6,6 @@ import { format } from '../../core/format.ts';
 import { glideWing, S } from '../../core/state.ts';
 import { glideNow, type GlideNow } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
-import { fieldNear } from '../../glide/start.ts';
 import { arrivalText, glideReason, lengthText } from '../../glide/texts.ts';
 import { limitsText } from '../limits.ts';
 import { shot, SHOT_W, type Shot } from './card.ts';
@@ -28,16 +27,14 @@ function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [stri
 export function glideShot(): Shot | null {
   const now = glideNow();
   if (!now) return null;
-  const { start, goal } = now;
+  const { start } = now;
   const { wind, units } = format();
-  const from = start.spot?.name || 'Glide';
-  const to = goal && fieldNear(goal)?.name;
   const { ratio, speed } = glideWing(S);
   const still = S.glide.still ? ', still air' : '';
   return shot({
     call: now,
     why: glideReason(now) || undefined,
-    place: to ? `${from} to ${to}` : from,
+    place: start.spot?.name || 'Glide',
     time: timeText(S.t),
     art: sideOf(now),
     facts: [

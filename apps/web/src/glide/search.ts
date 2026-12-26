@@ -14,13 +14,12 @@ import {
   type Pos
 } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { minBy } from '@av/sky/math';
 import { fullHour } from '../core/clock.ts';
 import { hourOver } from '../core/country.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
 import { glideWing, S } from '../core/state.ts';
-import { AROUND, fieldsAround, glideStart, ownLanding, reliefAround, type Start } from './start.ts';
+import { AROUND, glideStart, reliefAround } from './start.ts';
 
 /** The end of the glide that is dragged. */
 type End = 'start' | 'goal';
@@ -72,7 +71,7 @@ export function reachNow(): GlideMap | null {
 /* ---- the paths ---- */
 const keyOf = (goal: Pos): string => goal.map(v => v.toFixed(1)).join();
 const lines = new Cache<string, Glide>(200);
-/** The best path to a landing field in the wind over the area. */
+/** The best path to a goal in the wind over the area. */
 export function lineTo(goal: Pos): Glide | null {
   const calm = calmNow();
   const map = reachNow();
@@ -94,15 +93,9 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
 /* ---- the goal ---- */
 /** A place this close to the start is not a goal, m. */
 const AT_START_M = 100;
-const isAway = (start: Start | null, at: Pos): boolean => !start || distance(at, start.at) > AT_START_M;
-/** The goal: the tapped place, else the landing of the launch, else the field with the greatest arrival height. */
+/** The tapped place. */
 export function glideGoal(): Pos | null {
   const start = glideStart();
-  const goal = [S.glide.goal, start && ownLanding(start)].find(at => at && isAway(start, at));
-  if (goal) return goal;
-  const fields = (valueOf(fieldsAround()) ?? []).flatMap(({ at }) => {
-    const line = isAway(start, at) ? lineTo(at) : null;
-    return line?.ok ? [{ at, height: line.arrivalHeight }] : [];
-  });
-  return minBy(fields, ({ height }) => -height)?.at ?? null;
+  const { goal } = S.glide;
+  return goal && (!start || distance(goal, start.at) > AT_START_M) ? goal : null;
 }

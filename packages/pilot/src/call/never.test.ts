@@ -94,7 +94,7 @@ const WORSE: Readonly<Record<string, (one: Case) => Partial<Case>>> = {
   'a storm': ({ hour }) => ({ hour: { ...hour, storm: 2 } }),
   'lower cumulus': ({ hour }) => ({ hour: { ...hour, lift: { ...hour.lift, base: hour.lift.base! - 700 } } }),
   'stricter limits': ({ limits }) => ({
-    limits: { wind: limits.wind / 2, gust: limits.gust / 2, land: limits.land, climb: 1, gap: limits.gap + 200 }
+    limits: { wind: limits.wind / 2, gust: limits.gust / 2 }
   })
 };
 describe('worse values never improve a call', () => {

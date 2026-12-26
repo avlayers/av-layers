@@ -148,15 +148,12 @@ function heightIn(query: URLSearchParams): WindHeight | null {
   return metres === null ? null : windHeight(query.get('ref') === 'msl' ? 'sea' : 'ground', metres);
 }
 function limitsIn(query: URLSearchParams): Limits | null {
-  const numbers = numbersOf(query.get('limits'), 5);
+  const numbers = numbersOf(query.get('limits'), 2);
   if (!numbers) return null;
-  const [wind, gust, land, climb, gap] = numbers as [number, number, number, number, number];
+  const [wind, gust] = numbers as [number, number];
   return {
     wind: clamp(kmh(wind), ...LIMIT_RANGES.wind),
-    gust: clamp(kmh(gust), ...LIMIT_RANGES.gust),
-    land: clamp(kmh(land), ...LIMIT_RANGES.land),
-    climb: clamp(climb, ...LIMIT_RANGES.climb),
-    gap: clamp(gap, ...LIMIT_RANGES.gap)
+    gust: clamp(kmh(gust), ...LIMIT_RANGES.gust)
   };
 }
 

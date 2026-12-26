@@ -11,7 +11,7 @@ export type { Around, CheckId } from './checks.ts';
 export { FAR_OVER, isFlyable, RANK, settle, isWarning, openCall, type Settled, type Verdict } from './judge.ts';
 export { nameOf, REASONS, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
-export { ALOFT, HARD_LIMITS, landingVerdict, launchBounds, strainOver, windVerdict } from './wind.ts';
+export { ALOFT, HARD_LIMITS, launchBounds, strainOver, windVerdict } from './wind.ts';
 export { reachCheck } from './zone.ts';
 
 export interface Call extends Settled {
@@ -23,11 +23,6 @@ export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = 
   const checks = launchChecks({ facts, spot, limits, around });
   const isRough = facts.hour.rough;
   return { ...settle(checks, isRough), checks, isRough };
-}
-/** The call of a launch for a flight that lands elsewhere. */
-export function takeoff(launch: Call): Settled {
-  const checks = launch.checks.filter(({ id }) => id !== 'land');
-  return checks.length ? settle(checks, launch.isRough) : launch;
 }
 /** The call for a pilot in the air, `z` m above the sea. */
 export function airCall(at: AirAt, z: number, limits: Limits, airspace: InAir['airspace']): Settled {

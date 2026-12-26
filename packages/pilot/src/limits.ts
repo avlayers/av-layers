@@ -7,31 +7,21 @@ export const kmh = (value: number): number => value / KMH;
 export const toKmh = (value: number): number => value * KMH;
 
 export interface Limits {
-  /** Mean wind and gusts at launch, and wind at the landing field. */
+  /** Mean wind and gusts at launch. */
   readonly wind: number;
   readonly gust: number;
-  readonly land: number;
-  /** Greatest mean climb. */
-  readonly climb: number;
-  /** Least height of the cloud base above launch. */
-  readonly gap: number;
-  /** The steps in which speeds and climbs are displayed, m/s. Values are judged as displayed. */
-  readonly steps?: Steps;
+  /** The step in which speeds are displayed, m/s. Values are judged as displayed. */
+  readonly step?: number;
 }
-export type LimitId = Exclude<keyof Limits, 'steps'>;
-export interface Steps {
-  readonly wind: number;
-  readonly climb: number;
-}
+export type LimitId = Exclude<keyof Limits, 'step'>;
 
 /** The limits until the pilot changes one. */
-export const DEFAULT_LIMITS: Limits = { wind: kmh(25), gust: kmh(32), land: kmh(25), climb: 3, gap: 150 };
-/** The stricter one of each limit: the lower one, or the greater room below the cloud. */
-export const strictest = (a: Limits, b: Limits): Limits =>
-  Object.fromEntries(LIMIT_IDS.map(key => [key, (key === 'gap' ? Math.max : Math.min)(a[key], b[key])])) as Record<
-    LimitId,
-    number
-  >;
+export const DEFAULT_LIMITS: Limits = { wind: kmh(25), gust: kmh(32) };
+/** The lower one of each limit. */
+export const strictest = (a: Limits, b: Limits): Limits => ({
+  wind: Math.min(a.wind, b.wind),
+  gust: Math.min(a.gust, b.gust)
+});
 
 /** The wing until the pilot changes it. */
 export const DEFAULT_WING: Wing = { ratio: 8, speed: kmh(36), sink: 0 };
@@ -40,19 +30,13 @@ export const DEFAULT_WING: Wing = { ratio: 8, speed: kmh(36), sink: 0 };
 export type ValueRange = readonly [min: number, max: number];
 export const LIMIT_RANGES = {
   wind: [kmh(5), kmh(40)],
-  gust: [kmh(8), kmh(50)],
-  land: [kmh(5), kmh(40)],
-  climb: [0.5, 6],
-  gap: [0, 600]
+  gust: [kmh(8), kmh(50)]
 } as const satisfies Record<LimitId, ValueRange>;
 export const LIMIT_IDS = Object.keys(LIMIT_RANGES) as readonly LimitId[];
 /** Limits for easy, demanding and hard conditions: the green, amber and red of a slider. */
 export const LIMIT_COLOURS = {
   wind: [kmh(15), kmh(28), kmh(36)],
-  gust: [kmh(20), kmh(36), kmh(46)],
-  land: [kmh(15), kmh(28), kmh(36)],
-  climb: [1.5, 3.5, 5.5],
-  gap: [300, 120, 0]
+  gust: [kmh(20), kmh(36), kmh(46)]
 } as const satisfies Record<LimitId, readonly [easy: number, demanding: number, hard: number]>;
 export const WING_RANGES = {
   ratio: [4, 20],

@@ -8,9 +8,7 @@ import { iconAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
 import { format, heightText } from '../../core/format.ts';
-import { limitsNow } from '../../core/limits.ts';
 import { dayHours } from '../../core/time.ts';
-import { limitLine } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
 import { dot, failedRow, PASSED, NOT_KNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
@@ -125,10 +123,9 @@ export const rainRow: MakeRow = (day, ids) => {
 
 /** Climb rate at the upper edge of the row, m/s. */
 const STRONGEST = 3.7;
-export const climbRow: MakeRow = (day, ids) => {
+export const climbRow: MakeRow = day => {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
-  const limit = limitsNow().climb;
   const id = `climb-${spot.id.replace(/\W/g, '')}`;
   const climbs = assessments.map(({ facts }) => facts?.climb ?? 0);
   const climbText = (climb: number | null | undefined): string => {
@@ -139,7 +136,6 @@ export const climbRow: MakeRow = (day, ids) => {
     high,
     icon: 'lift',
     name: 'Climb rate',
-    legend: 'Dotted: limit',
     value: { text: climbText(here.facts?.climb) },
     draw(y) {
       const ground = y + high;
@@ -153,8 +149,7 @@ export const climbRow: MakeRow = (day, ids) => {
         gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +
         clipShape(`${id}-row`, rect('', { y: y - 2, width: w, height: high + 2 })) +
         path('', hill, { fill: id, clip: `${id}-row` }) +
-        unknownHours(day, ground, assessment => isChecked(assessment, ids)) +
-        (limit < STRONGEST ? limitLine(ground - (limit / STRONGEST) * high, w) : '')
+        unknownHours(day, ground, ({ facts }) => facts?.climb != null)
       );
     }
   };

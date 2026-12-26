@@ -55,9 +55,6 @@
     display: block;
     height: 42px;
   }
-  [data-pair] > .board-hours {
-    height: 58px;
-  }
   .board-hours > b {
     position: absolute;
     top: 1px;

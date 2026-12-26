@@ -3,11 +3,11 @@ import type { MapDrag, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { S, type Pane } from '../core/state.ts';
 
-/** A mark other than a launch: your position, a landing, a turnpoint. */
+/** A mark other than a launch: your position, a turnpoint, a goal. */
 export interface Extra {
   readonly id: string;
   readonly at: Pos;
-  readonly kind: 'me' | 'was' | 'landing' | 'place' | 'turn' | 'middle' | 'goal' | 'note';
+  readonly kind: 'me' | 'was' | 'place' | 'turn' | 'middle' | 'goal' | 'note';
   /** SVG, or text. */
   readonly art?: string;
   readonly text?: string;

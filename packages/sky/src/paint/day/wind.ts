@@ -1,10 +1,10 @@
-/** Wind over the pilot's limits as hatched areas, aloft and in the valley, and wind marks at chosen hours and heights. */
+/** Strong wind as hatched areas, and wind marks at chosen hours and heights. */
 import { area } from '../../contour.ts';
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
-import { flag, through, windMark, type Pt } from '../../shapes/index.ts';
+import { windMark } from '../../shapes/index.ts';
 import { verdictOf } from '../../strain.ts';
 import { hatching, path } from '../../svg.ts';
 import type { Frame, Paper } from './paper.ts';
@@ -51,46 +51,6 @@ export function strong({ airs, strain, small, big, lo, hi, x, y, left, right, to
     const d = area(value, columns, rows, columnAt, rowAt, level);
     return d && over(`${id}${verdict}`, d, small ? 5 : 7, verdict);
   }).join('');
-}
-
-interface Hump {
-  readonly tops: readonly Pt[];
-  readonly worst: number;
-}
-/** Hours with too much wind on the landing field, neighbours joined. */
-function humpsOf({ valley = [], airs, place, strain, at, floor, small }: Paper): readonly Hump[] {
-  const landing = place.landing ?? place.launch;
-  const humps: { tops: Pt[]; worst: number }[] = [];
-  let isOpen = false;
-  valley.forEach((speed, i) => {
-    const hour = airs[i]?.hour.hour;
-    const strained = speed === null || hour === undefined ? 0 : strain(landing, speed);
-    const isOver = verdictOf(strained) !== 'ok';
-    if (isOver) {
-      if (!isOpen) humps.push({ tops: [], worst: 0 });
-      const hump = humps.at(-1)!;
-      const share = clamp((strained - 1) / 2, 0.12, 1);
-      hump.tops.push([at(hour!), floor - (small ? 5 + 9 * share : 20 + 34 * share)]);
-      hump.worst = Math.max(hump.worst, strained);
-    }
-    isOpen = isOver;
-  });
-  return humps;
-}
-/** Too much wind on the landing field, as a hump on the floor with a flag. */
-export function valleyWind(paper: Paper): string {
-  const { id, hourWide, step, floor, small } = paper;
-  const half = (hourWide * step) / 2;
-  return humpsOf(paper)
-    .map(({ tops, worst }, n) => {
-      const [first, last] = [tops[0][0], tops.at(-1)![0]];
-      const d = `${through([[first - half, floor], ...tops, [last + half, floor]])}Z`;
-      const verdict = verdictOf(worst);
-      if (verdict === 'ok') return '';
-      const hump = path('valley-wind', d, { verdict }) + over(`${id}v${n}`, d, small ? 5 : 7, verdict);
-      return small ? hump : hump + flag((first + last) / 2 - 5, floor - 2, { verdict });
-    })
-    .join('');
 }
 
 interface WindMarks {

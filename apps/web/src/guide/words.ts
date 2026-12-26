@@ -17,9 +17,7 @@ import type { View } from './skies/paint.ts';
 const BASE_ERROR = `Error: 50% within {height ${CHECKED.base.half}}, 40% above {height ${CHECKED.base.far}}`;
 
 /* ---- sky: every topic with an example ---- */
-const WINDY: Partial<Limits> = { wind: 7, gust: 11, land: 5 };
-/** Wind at the landing for each hour of the day bar, m/s. */
-const VALLEY = Array.from({ length: 15 }, (_, i) => Math.max(0, 8.4 * Math.sin(((i - 4) / 10) * Math.PI)));
+const WINDY: Partial<Limits> = { wind: 7, gust: 11 };
 export type SkyTopic = readonly [topic: Topic, sky: string, view: View];
 export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly SkyTopic[]])[] = [
   [
@@ -69,7 +67,6 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
     'Wind',
     [
       ['limit', 'ridge-wind', { from: 6.5, to: 20.5, up: 3200, limits: WINDY }],
-      ['valley', 'spring-thermic', { from: 8.5, to: 20.5, up: 2200, limits: WINDY, valley: VALLEY, key: 'va' }],
       ['wave', 'mountain-wave', { from: 7.5, to: 19.5, up: 6200 }]
     ]
   ],
@@ -80,6 +77,25 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
       ['outlook', 'far-ahead', { up: 3400, pale: true }]
     ]
   ]
+];
+
+/* ---- the chart ---- */
+/** The lines of the windgram, by their class in sky.css. */
+export const CHART_LINES: readonly (readonly [name: string, title: string, ...entry: Entry])[] = [
+  ['lift-edge', 'Top of lift', 'Net climb zero, or cloud base'],
+  ['dry-top', 'Top of lift without cloud', 'Only where cloud base is lower'],
+  ['mixed-top', 'Top of thermals', 'Climb weaker than the sink rate'],
+  ['condensation', 'Condensation level', 'Cumulus where thermals reach it'],
+  ['freezing-level', 'Freezing level', '{temperature 0}'],
+  ['isotherm', 'Isotherms', 'Label: temperature']
+];
+export type ChartRow = 'climb' | 'cover' | 'ground' | 'humid' | 'barb';
+export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
+  ['climb', 'Strongest climb', 'For each hour'],
+  ['cover', 'Cloud cover', 'Dark: overcast'],
+  ['ground', 'Ground temperature', '{height 2} above the ground'],
+  ['humid', 'Humid air', 'Relative humidity from 80%'],
+  ['barb', 'Wind', 'Amber or red: strong wind']
 ];
 
 /* ---- days ---- */
@@ -99,7 +115,7 @@ export const TALL: Readonly<Record<string, number>> = {
 /** What a sign means, and details in small type. */
 export type Entry = readonly [text: string, how?: string];
 export const CALLS = {
-  ok: ['All values within the limits in Settings', 'Landing wind included where available'],
+  ok: ['Wind, gusts and weather within limits'],
   care: [
     `Wind or gusts up to ${Math.round((FAR_OVER - 1) * 100)}% over limit, light rain, thunderstorm within {distance ${R.stormAround}}`,
     'Symbol: limiting factor'
@@ -126,7 +142,6 @@ export type NumberId =
   | 'wind'
   | 'from'
   | 'aloft'
-  | 'land'
   | 'top'
   | 'jump'
   | 'climb'
@@ -165,12 +180,6 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'Wind aloft',
         `Maximum up to {height ${R.aloft}} above launch`,
         `Marginal from {wind ${ALOFT.care}}, no-go from {wind ${ALOFT.no}}`
-      ],
-      [
-        'land',
-        'Landing wind',
-        `{height ${R.overLanding}} AGL at the landing field`,
-        'Valley breeze underestimated by coarse grids. Question mark: no landing listed'
       ],
       ['top', 'Top of lift', 'Height of zero net climb, MSL', 'Tap the scale: heights above launch'],
       [
@@ -216,7 +225,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'group',
         'Group',
         `Airspeed −${SPREAD * 100}%, set value, +${SPREAD * 100}%`,
-        `Ring: landing after a start ${LATE * 60} min later`
+        `Ring: arrival after a start ${LATE * 60} min later`
       ]
     ]
   ],
@@ -335,8 +344,8 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
       ['swipe', 'Swipe the launch picture: hour', 'Drag the launch picture: hour'],
       [
         'tap',
-        'Touch the windgram: altitude, wind, temperature, humidity',
-        'Press the windgram: altitude, wind, temperature, humidity'
+        'Touch the windgram: altitude, wind, temperature, humidity, climb rate',
+        'Press the windgram: altitude, wind, temperature, humidity, climb rate'
       ],
       ['hold', 'Long press a symbol: description', 'Rest on a symbol: description']
     ]

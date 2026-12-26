@@ -19,10 +19,11 @@ it('the default limits and the default wing are within the ranges of the setting
 });
 it.each(LIMIT_IDS)('the colours of %s are in order, and its default is before amber', id => {
   const [green, amber, red] = LIMIT_COLOURS[id];
-  /* a lower cloud base is the harder limit */
-  const way = id === 'gap' ? -1 : 1;
   expect([green, amber, red].every(value => isWithin(value, LIMIT_RANGES[id]))).toBe(true);
-  expect(green * way).toBeLessThan(DEFAULT_LIMITS[id] * way);
-  expect(DEFAULT_LIMITS[id] * way).toBeLessThan(amber * way);
-  expect(amber * way).toBeLessThan(red * way);
+  expect([green, DEFAULT_LIMITS[id], amber, red].toSorted((a, b) => a - b)).toEqual([
+    green,
+    DEFAULT_LIMITS[id],
+    amber,
+    red
+  ]);
 });

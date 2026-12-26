@@ -66,20 +66,22 @@ export function settle(parts: readonly Part[], isRough = false): Settled {
 /** The verdict of a single check that was not possible. */
 export const openCall = (reason: Parameters<typeof unchecked>[0]): Settled => settle([unchecked(reason)]);
 
-/** Steps in which speeds and climb rates are shown, m/s, unless the units of the pilot give others. */
-const STEPS = { wind: 1 / KMH, climb: 0.1 };
-type Shown = keyof typeof STEPS;
-const inSteps = (value: number, { steps }: Limits, what: Shown): number => Math.round(value / (steps ?? STEPS)[what]);
+/** The step in which speeds are shown, m/s, unless the units of the pilot give another one. */
+const STEP = 1 / KMH;
+const inSteps = (speed: number, { step = STEP }: Limits): number => Math.round(speed / step);
 /** Comparisons of two values as they are rounded on the screen: 25.4 km/h is shown as 25, so it is not over 25. */
-export const isOver = (value: number, limit: number, limits: Limits, what: Shown = 'wind'): boolean =>
-  inSteps(value, limits, what) > inSteps(limit, limits, what);
+export const isOver = (speed: number, limit: number, limits: Limits): boolean =>
+  inSteps(speed, limits) > inSteps(limit, limits);
 export const isFrom = (speed: number, least: number, limits: Limits): boolean =>
-  inSteps(speed, limits, 'wind') >= inSteps(least, limits, 'wind');
+  inSteps(speed, limits) >= inSteps(least, limits);
 /** Multiple of the limit from which a wind is a no. */
 export const FAR_OVER = 1.35;
 /** The speed from which a wind is over its limit, both rounded as on the screen, and the one from which it is a no. Any speed over the limit that is over `max` is one. */
-export function overAndFar(limit: number, { steps }: Limits, max = Infinity): readonly [over: number, far: number] {
-  const step = (steps ?? STEPS).wind;
+export function overAndFar(
+  limit: number,
+  { step = STEP }: Limits,
+  max = Infinity
+): readonly [over: number, far: number] {
   const over = (Math.round(limit / step) + 0.5) * step;
   return [over, Math.max(over, Math.min(limit * FAR_OVER, max))];
 }

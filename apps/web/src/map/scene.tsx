@@ -30,10 +30,9 @@ import { drawWindMarks } from './windmarks.ts';
 const DOTS_TO = 0.5;
 const SAVED_FROM = 0.7;
 const NAMES_FROM = 2.1;
-/** Room for a mark other than a launch, how far outside the screen it is still drawn, and the room of a landing, px. */
+/** Room for a mark other than a launch, and how far outside the screen it is still drawn, px. */
 const EXTRA = 16;
 const OUTSIDE = 40;
-const LANDING = 9;
 /** Launches this far outside of the free part of the map are also in view, so their marks slide in at the edge, px. */
 const RIM = 10;
 
@@ -78,8 +77,7 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
     const [dx, dy] = extra.shift ?? [0, 0];
     const [x, y] = [px + dx, py + dy];
     const isIn = x >= -OUTSIDE && y >= -OUTSIDE && x <= size.w + OUTSIDE && y <= size.h + OUTSIDE;
-    const isUnderButton = extra.kind === 'landing' && !room.open(square(x, y, LANDING));
-    return isIn && !isUnderButton ? [{ extra, x, y }] : [];
+    return isIn ? [{ extra, x, y }] : [];
   });
   for (const { extra, x, y } of seen) if (extra.room !== 0) room.take(square(x, y, extra.room ?? EXTRA));
   return seen.map(({ extra, x, y }) => {

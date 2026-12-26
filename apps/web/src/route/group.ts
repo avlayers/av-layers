@@ -1,6 +1,6 @@
 /** Three wings of different speeds that start together, on the hours of the day, with the weather along the route. */
 import { valueOf } from '@av/feed';
-import { landingVerdict, windOnLanding, type Flight, type Pos } from '@av/pilot';
+import { windOnGround, windVerdict, type Flight, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
 import { circle, group, path, placed, rect, words } from '@av/sky/svg';
@@ -44,11 +44,11 @@ function hoursAlong({ stretches }: Flight): readonly Hour[] {
     const at = (place: Pos) => air?.at(place, fullHour(midnight + hour)) ?? null;
     const airs = stretches.map(({ middle }) => at(middle));
     const last = at(end);
-    const wind = last && ground !== null ? windOnLanding(last, ground) : null;
+    const wind = last && ground !== null ? windOnGround(last, ground) : null;
     return {
       bar: { ...NO_BAR, sky: Math.max(...airs.map(wetOf)) as Bar['sky'] },
       isUnknown: wind === null || airs.includes(null),
-      isWindy: wind !== null && landingVerdict(limitsNow(), wind.speed) !== 'ok'
+      isWindy: wind !== null && windVerdict(limitsNow(), wind.speed) !== 'ok'
     };
   });
 }

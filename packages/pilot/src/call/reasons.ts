@@ -38,17 +38,12 @@ export const REASONS = {
   lee: { icon: 'lee', name: 'Lee side' },
   'lee-maybe': { icon: 'lee', name: 'Lee side possible' },
   'lee-unchecked': { icon: 'lee', name: 'Launch sector estimated' },
-  'landing-far': { icon: 'flag', name: 'Landing wind over limit' },
-  landing: { icon: 'flag', name: 'Landing wind over limit' },
-  'landing-unchecked': { icon: 'flag', name: 'No landing wind data' },
   'slow-ground': { icon: 'wind', name: 'Low ground speed' },
   headwind: { icon: 'wind', name: 'Headwind' },
   'still-air': { icon: 'wind', name: 'Still air' },
   'no-lift': { icon: 'sink', name: 'No lift' },
   'weak-lift': { icon: 'lift', name: 'Weak lift' },
   'low-top': { icon: 'top', name: 'Low top of lift' },
-  strong: { icon: 'lift', name: 'Climb rate over limit' },
-  'climb-unchecked': { icon: 'lift', name: 'No climb rate data' },
   rough: { icon: 'clock', name: 'Outlook' }
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
 export type Reason = keyof typeof REASONS;

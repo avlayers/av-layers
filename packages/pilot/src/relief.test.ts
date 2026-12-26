@@ -99,14 +99,14 @@ describe('a place on the terrain', () => {
   it('is null while the terrain or its surroundings are unknown', () => {
     const near: Relief = { at: (x, y) => (Math.hypot(x - at[0], y - at[1]) * m < 350 ? 500 : null) };
     expect([spotOn({ at: () => null }, place), spotOn(near, place)]).toEqual([null, null]);
-    expect(groundCut(near, spotOn(flat, place)!, null)).toBeNull();
+    expect(groundCut(near, spotOn(flat, place)!)).toBeNull();
   });
   it('has no direction if the listed ones cancel out', () => {
     expect(facing([2, 0, 0, 0, 2, 0, 0, 0])).toBeNull();
     expect(facing([0, 0, 1, 2, 1, 0, 0, 0])).toBeCloseTo(135, 5);
   });
   it('has a profile from the foot to behind the ridge, with the exact height of the launch', () => {
-    const cut = groundCut(ridge, spotOn(ridge, place)!, null)!;
+    const cut = groundCut(ridge, spotOn(ridge, place)!)!;
     expect(cut.front.at(-1)).toEqual([expect.closeTo(0), expect.closeTo(1500)]);
     expect(cut.back[0]).toEqual([expect.closeTo(0), expect.closeTo(1500)]);
     expect(Math.min(...cut.front.map(([, z]) => z))).toBeLessThan(1050);

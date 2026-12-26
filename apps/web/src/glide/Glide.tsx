@@ -1,7 +1,7 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/sky';
 import { callText, signed, type Glide as Line } from '@av/pilot';
-import { Blank, Fab, IconButton, Svg } from '@av/ui';
+import { Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { isIn3d, S } from '../core/state.ts';
@@ -17,7 +17,7 @@ import './onmap.ts';
 import { glideProfile } from './profile.ts';
 import { reachKey } from './reach/index.ts';
 import { glideSlope } from './slope.ts';
-import { fieldNear, fieldsAround, glideGround } from './start.ts';
+import { glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
 
 /** Weaker wind along the path is shown as none, m/s. */
@@ -63,11 +63,6 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
     </>
   );
 }
-const NoFields = () => (
-  <div class="glide-blank">
-    <Blank icon="flag" label="No landing listed. Tap the map: goal" size="tile" />
-  </div>
-);
 /** While the start or its ground is loading. */
 const Waiting = () => (
   <>
@@ -81,16 +76,15 @@ function Glide({ w }: { readonly w: number }) {
   const now = glideNow();
   if (!now) return <Waiting />;
   const { goal, line } = now;
-  const name = (goal && fieldNear(goal)?.name) ?? '';
   return (
     <>
-      <Head {...judged(now)} title={name} text={callText(now, glideReason(now))} why={glideReason(now)}>
+      <Head {...judged(now)} title="" text={callText(now, glideReason(now))} why={glideReason(now)}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Create route" />
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
-      {!goal && fieldsAround().state === 'blank' && <NoFields />}
+      {!goal && <p class="glide-hint">Tap the map: goal</p>}
       <div class="dials">
         <Dials />
         <WindButton now={now} />
@@ -123,7 +117,7 @@ const Top = () => (
 const Low = () => (
   <>
     <div />
-    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Default landing" />}</div>
+    <div>{S.glide.goal && <Fab act="glide-goal" icon="close" label="Remove goal" />}</div>
   </>
 );
 export const glidePane: PaneView = {

@@ -46,10 +46,10 @@ describe('requests', () => {
     expect([load.mock.calls.length, told.mock.calls.length]).toEqual([1, 1]);
   });
   it('return a blank with its reason, and `failed` for an invalid response', async () => {
-    requests.read('a', 'gap', async () => unserved('landings'));
+    requests.read('a', 'gap', async () => unserved('lifts'));
     requests.read('a', 'broken', broken);
     await settle();
-    expect(requests.read('a', 'gap', broken)).toEqual(unserved('landings'));
+    expect(requests.read('a', 'gap', broken)).toEqual(unserved('lifts'));
     expect(requests.read('a', 'broken', broken)).toEqual(blank('failed'));
   });
   it('are delayed while the time is dragged, and skipped hours are never requested', async () => {

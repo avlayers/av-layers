@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 /** Glides have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapReading, ready, unserved, valueOf, type Airspace, type Feed } from '@av/feed';
+import { mapReading, ready, type Airspace } from '@av/feed';
 import { bareSpot, distance, kmh, lengthOf, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
-import { assess } from '../src/core/assessment.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
@@ -67,34 +66,27 @@ describe('a glide', () => {
     await from([launch[0] + 0.5, launch[1] + 0.5], 700);
     expect(said()).toBe('In limits');
   });
-  it('depends on the wind at its goal, and not at the landing of the launch', async () => {
+  it('depends on the wind at its goal', async () => {
     weather({});
-    await open();
-    /* a field 400 m beside the landing of the launch */
-    const own = valueOf(feed.landing(S.site!))!.at;
-    const goal: Pos = [own[0] + 4, own[1] + 4];
-    /** A strong wind in the lowest air over one place. */
-    const with60At = (windy: Pos): Feed =>
-      withHours(feed, (known, { at }) => {
-        const hour = known && calm(known);
-        if (!hour || distance(at, windy) >= 100) return hour;
-        const levels = hour.levels.map(level => (level.z < hour.ground + 200 ? { ...level, ...blow(45, 60) } : level));
-        return { ...hour, levels };
-      });
+    const launch = await open();
+    const goal: Pos = [launch[0] - 14, launch[1] + 4];
     S.glide.goal = goal;
     await phone.settle();
     expect(said()).toBe('In limits');
-    connect(with60At(goal));
+    connect(
+      withHours(feed, (known, { at }) => {
+        const hour = known && calm(known);
+        if (!hour || distance(at, goal) >= 100) return hour;
+        const levels = hour.levels.map(level => (level.z < hour.ground + 200 ? { ...level, ...blow(45, 60) } : level));
+        return { ...hour, levels };
+      })
+    );
     await phone.settle();
-    expect([said(), bars().some(isGreen)]).toEqual(['No-go, Landing wind over limit', false]);
-    connect(with60At(own));
-    await phone.settle();
-    expect([said(), assess(S.site!, S.t).call.reason]).toEqual(['In limits', 'landing-far']);
+    expect([said(), bars().some(isGreen)]).toEqual(['No-go, Wind over limit', false]);
   });
   it('has no goal within 100 m of its start', async () => {
     weather({});
-    await open();
-    const [x, y] = valueOf(feed.landing(S.site!))!.at;
+    const [x, y] = await open();
     /* one unit is 71 m */
     await from([x + 2, y], 400);
     S.glide.goal = [x, y];
@@ -131,8 +123,7 @@ describe('a glide', () => {
     weather({});
     const launch = await open();
     const zone = { ...zoneOn(square(launch, 30), { floor: sea(2400) }), id: 'high', name: 'High', cls: 'D' };
-    const none = { landing: () => unserved('landings'), landings: () => unserved('landings') } as const;
-    connect(changed(currentFeed(), { ...none, airspace: () => ready([zone as unknown as Airspace]) }));
+    connect(changed(currentFeed(), { airspace: () => ready([zone as unknown as Airspace]) }));
     await from(launch, 10);
     expect(said()).toBe('In limits');
     await from(launch, 900);

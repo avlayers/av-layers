@@ -1,5 +1,5 @@
 /** In front of the hill: cloud layers, fog, rain, storms, haze and the freezing level. */
-import { UNKNOWN } from '../../hour.ts';
+import { UNKNOWN, valleyOf } from '../../hour.ts';
 import { smoothstep } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
 import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
@@ -108,7 +108,7 @@ export function falling({ air: { precipitation }, storm, geo, frame: { w, h } }:
 }
 export function freezing({ air: { freezingLevel }, geo, place, frame: { w } }: Scene): string {
   if (freezingLevel === null || freezingLevel >= geo.hi - 40) return '';
-  if (freezingLevel <= (place.landing ?? place.launch) + 80) return flake(w - 13, 14, 6.5);
+  if (freezingLevel <= valleyOf(place) + 80) return flake(w - 13, 14, 6.5);
   const y = geo.y(freezingLevel);
   return path('freezing-level', `M0 ${Math.round(y)}H${w - 24}`) + flake(w - 13, y, 6.5);
 }

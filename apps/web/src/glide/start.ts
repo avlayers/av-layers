@@ -1,9 +1,7 @@
-/** The start of a glide, and the landing fields around it. */
-import { known, mapReading, valueOf, type Landing, type Reading } from '@av/feed';
-import { boxAround, distance, isBare, type Pos, type Relief, type Spot } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+/** The start of a glide. */
+import { known, valueOf, type Reading } from '@av/feed';
+import { boxAround, isBare, type Pos, type Relief, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { landingAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
 import { launchAt } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
@@ -52,18 +50,3 @@ export function glideStart(): Start | null {
   const isInAir = startHeight >= IN_THE_AIR;
   return { at, alt: ground + startHeight, ground, spot: isInAir && kind !== 'launch' ? null : place, isInAir };
 }
-
-/** Landing fields are searched within this distance of the start, m. */
-const SEARCH = 12_500;
-/** A place this close to a field counts as the field, m. */
-const FIELD = 60;
-export const isOnField = ({ at }: Landing, place: Pos): boolean => distance(at, place) < FIELD;
-export const fieldsAround = (): Reading<readonly Landing[]> =>
-  feed().landings(boxAround(glideStart()?.at ?? [S.map.x, S.map.y], SEARCH));
-export function fieldNear(at: Pos): Landing | null {
-  const nearest = minBy(valueOf(fieldsAround()) ?? [], field => distance(field.at, at));
-  return nearest && isOnField(nearest, at) ? nearest : null;
-}
-/** The landing of the launch. */
-export const ownLanding = ({ spot }: Start): Pos | null =>
-  (spot && valueOf(mapReading(landingAt(spot), field => field?.at ?? null))) ?? null;

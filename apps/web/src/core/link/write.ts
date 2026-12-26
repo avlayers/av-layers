@@ -76,9 +76,9 @@ function placeParts(state: State): Parts {
 /** A shared link has the limits of the sender. The address keeps them for a reader without own limits, so that they survive a reload. */
 function limitParts(state: State, sent: number | undefined): Parts {
   if (sent === undefined && (state.hasLimits || !state.senderLimits)) return {};
-  const { wind, gust, land, climb, gap } = limitsOf(state);
+  const { wind, gust } = limitsOf(state);
   return {
-    limits: [kmhText(wind), kmhText(gust), kmhText(land), rounded(climb), rounded(gap)].join(),
+    limits: `${kmhText(wind)},${kmhText(gust)}`,
     sent: sent === undefined ? undefined : `${new Date(sent).toISOString().slice(0, 16)}Z`
   };
 }

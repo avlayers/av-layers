@@ -41,7 +41,7 @@ it('opens every example of the sky at its topic', async () => {
   await phone.walk(['show:guide']);
   await phone.settle();
   /* these are not layers of the air, and high cloud is above the heights of the picture */
-  const ELSEWHERE: ReadonlySet<Topic> = new Set(['high-cloud', 'freeze', 'limit', 'valley', 'missing', 'outlook']);
+  const ELSEWHERE: ReadonlySet<Topic> = new Set(['high-cloud', 'freeze', 'limit', 'missing', 'outlook']);
   const topics = SKY_TOPICS.flatMap(([, own]) => own.map(([topic]) => topic)).filter(topic => !ELSEWHERE.has(topic));
   for (const topic of topics) {
     await phone.go(`guide-topic:${topic}`);

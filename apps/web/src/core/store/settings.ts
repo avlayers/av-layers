@@ -8,12 +8,9 @@ import { ownValue } from './borrowed.ts';
 import { each, flag, oneOf, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
 
-const limits = each<Omit<Limits, 'steps'>>({
+const limits = each<Omit<Limits, 'step'>>({
   wind: within(LIMIT_RANGES.wind),
-  gust: within(LIMIT_RANGES.gust),
-  land: within(LIMIT_RANGES.land),
-  climb: within(LIMIT_RANGES.climb),
-  gap: within(LIMIT_RANGES.gap)
+  gust: within(LIMIT_RANGES.gust)
 });
 const wing = each<Wing>({
   ratio: within(WING_RANGES.ratio),
@@ -51,7 +48,7 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
 
 type Settings = Readonly<Record<string, unknown>>;
 /** Whether all limits are stored and valid. */
-const NO_LIMITS: Limits = { wind: NaN, gust: NaN, land: NaN, climb: NaN, gap: NaN };
+const NO_LIMITS: Limits = { wind: NaN, gust: NaN };
 const isComplete = (stored: unknown): boolean => Object.values(limits(stored, NO_LIMITS)).every(Number.isFinite);
 const pilotNow = (): Settings => ({ limits: S.limits, ...pilotReader(S, S) });
 const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map) });

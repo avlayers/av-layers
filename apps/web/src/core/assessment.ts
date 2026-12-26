@@ -24,8 +24,8 @@ import type { MarkKind } from '@av/ui';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
-import { hourAt, hourAtMs, landingWindAtMs, weekOf } from './forecast.ts';
-import { launchHour, withLandings, type LaunchHour } from './launchhours.ts';
+import { hourAt, hourAtMs, weekOf } from './forecast.ts';
+import { launchHour } from './launchhours.ts';
 import { limitsKey, limitsNow } from './limits.ts';
 import { S } from './state.ts';
 import { dayHours, dayOf } from './time.ts';
@@ -48,11 +48,9 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 );
 
 const assessments = new Cache<string, Assessment>(4000);
-/** `landing` is the wind at the landing, m/s; undefined without a known landing. */
-function assessmentOf(spot: Spot, hour: Hour, landing: number | null | undefined): Assessment {
+function assessmentOf(spot: Spot, hour: Hour): Assessment {
   const values = facts(hour, spot);
-  const around = { airspace: airspaceAt(spot), ...(landing !== undefined && { landing }) };
-  return { facts: values, call: call(values, spot, limitsNow(), around) };
+  return { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceAt(spot) }) };
 }
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
@@ -62,17 +60,16 @@ export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Ass
   if (cached) return cached;
   const hour = hourAtMs(spot, ms, choice);
   if (!hour) return hour === undefined ? IS_LOADING : NO_DATA;
-  const landing = landingWindAtMs(spot, ms, choice);
-  return assessments.put(key, assessmentOf(spot, hour, landing && landing.speed));
+  return assessments.put(key, assessmentOf(spot, hour));
 }
 export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assessment =>
   assessAt(spot, fullHour(t), choice);
-/** The assessment from map data. */
-export function assessHour(spot: Spot, { hour, landing }: LaunchHour): Assessment {
+/** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
+export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (isBare(spot)) return NO_LAUNCH;
   if (!hour) return hour === undefined ? IS_LOADING : NO_DATA;
   const key = ['map', spot.id, hour.at, limitsKey()].join('|');
-  return assessments.of(key, () => assessmentOf(spot, hour, landing), [hour, landing, dataVersion()]);
+  return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
 }
 /** The assessment of a launch in view from map data. */
 export const assessSeen = (spot: Spot, t: number): Assessment => assessHour(spot, launchHour(spot, t));
@@ -90,16 +87,10 @@ export function assessAll(
   spots: readonly Spot[],
   mayLoad: (row: number) => boolean = () => false
 ): readonly Assessment[] {
-  const ms = fullHour(S.t);
-  const hours = known(feed().hoursAt(spots, ms, chosen()));
-  const all = withLandings(
-    spots,
-    spots.map((_, i) => hours && hours[i]),
-    ms
-  );
+  const hours = known(feed().hoursAt(spots, fullHour(S.t), chosen()));
   return spots.map((spot, i) => {
     const isOwn = spot.id === S.site?.id || (hours === null && mayLoad(i));
-    return isOwn ? assessNow(spot) : assessHour(spot, all[i]!);
+    return isOwn ? assessNow(spot) : assessHour(spot, hours && hours[i]);
   });
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>

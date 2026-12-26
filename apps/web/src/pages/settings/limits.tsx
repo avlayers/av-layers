@@ -10,38 +10,15 @@ import { define, named } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { slider } from '../../core/touch.ts';
 
-interface LimitInfo {
-  readonly icon: IconName;
-  readonly name: string;
-  /** Unit of its steps. */
-  readonly turn: 'wind' | 'climb' | 'height';
-  readonly display: (value: number) => readonly [value: string, unit: string];
-}
-const WIND = {
-  turn: 'wind',
-  display: value => [format().wind(value), format().units.wind]
-} as const satisfies Partial<LimitInfo>;
-const LIMITS: Readonly<Record<LimitId, LimitInfo>> = {
-  wind: { ...WIND, icon: 'sock', name: 'Max wind' },
-  gust: { ...WIND, icon: 'gust', name: 'Max gusts' },
-  land: { ...WIND, icon: 'flag', name: 'Max landing wind' },
-  climb: {
-    icon: 'lift',
-    name: 'Max climb rate',
-    turn: 'climb',
-    display: value => [format().climb(value), format().units.climb]
-  },
-  gap: {
-    icon: 'cloud',
-    name: 'Min cloud base above launch',
-    turn: 'height',
-    display: value => [`+${format().up(value)}`, format().units.height]
-  }
-};
+const LIMITS = {
+  wind: { icon: 'sock', name: 'Max wind' },
+  gust: { icon: 'gust', name: 'Max gusts' }
+} as const satisfies Record<LimitId, { readonly icon: IconName; readonly name: string }>;
 function LimitRow({ id }: { readonly id: LimitId }) {
-  const { icon, name, display } = LIMITS[id];
+  const { icon, name } = LIMITS[id];
   const now = limitsNow()[id];
-  const [value, unit] = display(now);
+  const value = format().wind(now);
+  const { wind: unit } = format().units;
   return (
     <div class="limit">
       <Icon id={icon} />
@@ -81,7 +58,7 @@ function setLimits(limits: Limits): void {
 }
 /** Rounds to a step in the units of the pilot, and moves it `by` steps. */
 function setLimit(id: LimitId, value: number, by = 0): void {
-  const next = stepped(value, format().turns[LIMITS[id].turn], by);
+  const next = stepped(value, format().turns.wind, by);
   setLimits({ ...limitsOf(S), [id]: clamp(next, ...LIMIT_RANGES[id]) });
 }
 /** The value at the start of a drag. */

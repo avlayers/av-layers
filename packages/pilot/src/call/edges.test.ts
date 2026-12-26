@@ -2,10 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { read, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
-import { blow, CLEAR, field, GROUND, noon, say, slope } from '../../test/noon.ts';
-import { facts, isDark, isLifting, windOnLanding } from '../facts.ts';
-import { DEFAULT_LIMITS, kmh } from '../limits.ts';
-import type { Around } from './index.ts';
+import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
+import { facts, isDark, isLifting, windOnGround } from '../facts.ts';
 
 const cloudy = (change: Partial<Hour['cover']>): Hour['cover'] => ({ all: 0, low: 0, mid: 0, high: 0, ...change });
 const cumulus = (base: number): Hour => noon({ lift: { ...noon().lift, base, clouds: 'cumulus' } });
@@ -31,12 +29,7 @@ const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, be
   ],
   'wind above launch, km/h': [aloft => noon({ aloft }), 34.4, 34.6, ['ok', 'care aloft']],
   'a gale above launch, km/h': [aloft => noon({ aloft }), 49.4, 49.6, ['care aloft', 'no aloft']],
-  'cumulus this far above launch, m': [
-    up => cumulus(ALT + up),
-    DEFAULT_LIMITS.gap,
-    DEFAULT_LIMITS.gap - 1,
-    ['ok', 'care cloud-close']
-  ],
+  'cumulus this far above launch, m': [up => cumulus(ALT + up), 150, 149, ['ok', 'care cloud-close']],
   'cumulus around the head, m': [up => cumulus(ALT + up), 25, 24, ['care cloud-close', 'no in-cloud']],
   'a few clouds, share of the sky': [
     low => noon({ wet: [[1700, 2100]], cover: cloudy({ low, all: low }) }),
@@ -65,16 +58,6 @@ const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, be
 };
 it.each(Object.entries(RULES))('%s', (_name, [make, before, after, said]) => {
   expect([say(make(before)), say(make(after))]).toEqual(said);
-});
-it('wind at the landing, km/h', () => {
-  const landing = (speed: number): string =>
-    say(noon(), { around: { ...CLEAR, landing: kmh(speed) } satisfies Around });
-  expect([landing(25.4), landing(25.6), landing(33.7), landing(33.8)]).toEqual([
-    'ok',
-    'care landing',
-    'care landing',
-    'no landing-far'
-  ]);
 });
 it('change in wind along a tow line between 50 and 300 m, m/s', () => {
   const crossing = (more: number): string => {
@@ -115,7 +98,7 @@ describe('values of an hour at a launch', () => {
     const hour = noon();
     const steep = { ...hour, levels: hour.levels.map(level => ({ ...level, ...blow(45, level.z / 100) })) };
     expect(facts(steep, slope()).wind).toEqual(windAt(steep, ALT + 30));
-    expect(windOnLanding(steep, 1200)).toEqual(windAt(steep, 1240));
+    expect(windOnGround(steep, 1200)).toEqual(windAt(steep, 1240));
   });
   it('have the suitability of the directions at launch and above it', () => {
     const half = slope({ sectors: [2, 2, 2, 2, 2, 0, 2, 1] });

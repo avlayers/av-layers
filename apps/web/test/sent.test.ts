@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { unserved } from '@av/feed';
 import { DEFAULT_LIMITS, kmh, latLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { LOOSE, STRICT } from '../../../packages/pilot/test/limits.ts';
@@ -16,7 +15,7 @@ import { shotNow } from '../src/share/shot/index.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { faults } from './faults.ts';
-import { changed, openPhone, quietly, withHours } from './phone.ts';
+import { openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -117,7 +116,6 @@ it('keeps an open route that is not saved when a link brings another one', async
   }
 });
 it('sends the driver to the goal of the glide', async () => {
-  connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
   const drive = (): string | null | undefined => phone.root.querySelector('.pickup a')?.getAttribute('href');
   await phone.walk(['open:elfer', 'show:pickup']);
   expect(drive()).toBeUndefined();
@@ -129,7 +127,6 @@ it('sends the driver to the goal of the glide', async () => {
   expect(drive()).toBe(`https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`);
 });
 it('sends no driver to a goal that the glide does not reach', async () => {
-  connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
   await phone.walk(['open:elfer', 'glide']);
   const [x, y] = S.site!.at;
   const drive = async (dx: number, dy: number): Promise<boolean> => {
@@ -191,7 +188,6 @@ describe('a shared picture', () => {
     expect(routeShot()!.text).toMatch(/^\p{Lu}\p{L}+ to Fulpmes, \d+ km, /u);
   });
   it('is that of the glide, also without a goal', async () => {
-    connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
     await phone.walk(['open:elfer', 'glide']);
     expect((await shotNow())!.text).toMatch(/^Elfer, Thu 13, 13:00: .*Reach \d+/);
   });

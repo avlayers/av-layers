@@ -76,10 +76,10 @@ export const RULES = {
   /** Distances of the warnings `Risks.storm` 2 and 1, m. (av) */
   stormNear: 15_000,
   stormAround: 30_000,
-  /** Heights above launch of the wind at launch and of the wind over the ridge, and height above a landing field of the wind there, m. (new) */
+  /** Heights above launch of the wind at launch and of the wind over the ridge, and height above the ground of the wind at the end of a flight, m. (new) */
   overLaunch: 30,
   aloft: 750,
-  overLanding: 40,
+  overGround: 40,
   /** New air: change of direction, degrees, with at least this wind, m/s, or this change of the wind, m/s. (new) */
   turn: 50,
   turnWind: 2.5,

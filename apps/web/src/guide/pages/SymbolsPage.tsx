@@ -72,7 +72,6 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   ),
   from: () => <Art w={48} h={48} of={rose(24, 24, 19, { sectors: EASTERLY, wind: { speed: 5, from: 70 } })} />,
   aloft: () => <Sign id="aloft" />,
-  land: () => <Sign id="flag" />,
   top: () => <b class="guide-number">{format().height(2700)}</b>,
   jump: () => <Sign id="shear" />,
   climb: () => <Svg of={chevronsSvg(3, 'xl')} />,

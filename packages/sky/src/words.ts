@@ -9,7 +9,7 @@ import type { Found } from './probe.ts';
 import { TORN } from './read/index.ts';
 import { RULES as R } from './rules.ts';
 
-export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'valley' | 'missing' | 'outlook';
+export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'missing' | 'outlook';
 interface Explanation {
   readonly name: string;
   readonly see: string;
@@ -28,7 +28,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
   lift: {
     name: 'Thermals',
     see: 'Colour: climb rate at each height. Line: top of lift',
-    means: 'Yellow: weak. Orange: good. Dark red: strong, turbulent',
+    means: 'Green: light. Yellow: moderate. Orange: good. Red: strong, turbulent',
     how: `Surface heating and boundary layer depth, {climb ${R.sink}} sink rate subtracted`
   },
   shear: {
@@ -171,15 +171,9 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
   },
   limit: {
     name: 'Wind over limit',
-    see: 'Hatching. Amber edge: marginal. Red edge: no-go',
-    means: 'Wind over your limit at that hour and height',
-    how: 'Launch limit at every height'
-  },
-  valley: {
-    name: 'Valley wind',
-    see: 'Hatching at the valley floor, with flag',
-    means: 'Over the landing limit, also with a calm launch',
-    how: 'Underestimated by 7 km grids'
+    see: 'Amber or red barbs',
+    means: 'Up to launch: over your limit. Above: strong for a paraglider',
+    how: 'Your limits up to launch, fixed thresholds above'
   },
   missing: {
     name: NO_DATA,

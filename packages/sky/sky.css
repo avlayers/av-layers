@@ -532,10 +532,6 @@
     stroke: var(--verdict-line);
     stroke-width: 1.7;
   }
-  .valley-wind {
-    fill: color-mix(in srgb, var(--verdict) 35%, var(--wm-on-strong));
-    fill-opacity: 0.85;
-  }
   .dot {
     fill: var(--wm-ink-soft);
     fill-opacity: 0.4;

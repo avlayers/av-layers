@@ -1,9 +1,8 @@
-/** Checks for the launch itself, daylight, storms, rain and climb rates. */
+/** Checks for the launch itself, daylight, storms, rain and visibility. */
 import { isWet, RULES, type Hour } from '@av/sky';
 import type { Spot } from '../facts.ts';
-import type { Limits } from '../limits.ts';
 import { seen } from '../units.ts';
-import { care, FINE, isOver, no, settle, unchecked, unknown, type Judgement, type Settled } from './judge.ts';
+import { care, FINE, no, settle, unchecked, unknown, type Judgement, type Settled } from './judge.ts';
 
 /** Null for an open launch. */
 export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
@@ -44,8 +43,3 @@ export function sightCheck({ sight, ground }: Pick<Hour, 'sight' | 'ground'>, z:
 /** Storms and rain alone, for a driver on the ground. */
 export const rainCall = (hour: Pick<Hour, 'rain' | 'storm' | 'risks' | 'rough'>): Settled =>
   settle([stormCheck(hour), rainCheck(hour)], hour.rough);
-/** Climb rates over the limit of the pilot. */
-export function climbCheck(climb: number | null, limits: Limits): Judgement {
-  if (climb === null) return unchecked('climb-unchecked');
-  return isOver(climb, limits.climb, limits, 'climb') ? care('strong') : FINE;
-}

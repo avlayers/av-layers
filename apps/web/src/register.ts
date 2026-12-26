@@ -39,7 +39,7 @@ registerRelief(relief);
 
 /* commands that may run before their part is loaded. Without an entry a command loads every part. */
 defineLazy(['page'], launch);
-defineLazy(['board', 'list', 'pair', 'cell'], board);
+defineLazy(['board', 'list', 'cell'], board);
 defineLazy(['glide', 'glide-from'], glide);
 defineLazy(['route', 'route-set', 'route-load'], route);
 defineLazy(['zone'], zone);

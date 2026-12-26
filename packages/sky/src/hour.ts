@@ -101,15 +101,14 @@ export interface Zone {
   readonly kind: 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
 }
 
-/** The terrain of a picture: a profile from the landing over the launch to the ridge behind it. */
+/** The terrain of a picture: a profile from the valley over the launch to the ridge behind it. */
 export interface Place extends Slope {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
-  /** 'slope' has a launch above a landing, 'field' is flat ground. */
+  /** 'slope' has a launch above a valley, 'field' is flat ground. */
   readonly kind: 'slope' | 'field';
   readonly launch: number;
-  readonly landing: number | null;
   /** The directions are estimated from the terrain. */
   readonly guessed?: boolean;
   /** [metres from the launch, height]: in front of it (negative, up to 0) and behind it (from 0). */

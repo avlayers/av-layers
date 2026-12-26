@@ -144,6 +144,23 @@
     display: grid;
     place-items: center;
   }
+  .guide-bands {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr) auto;
+    align-items: center;
+    padding-block: var(--wm-space-md);
+    font-weight: var(--wm-weight-strong);
+    text-align: center;
+  }
+  .guide-bands > [data-lift] {
+    padding: var(--wm-space-sm) 0;
+    background: var(--lift);
+    color: var(--on-lift);
+  }
+  .guide-bands > small {
+    padding-left: var(--wm-space-md);
+    color: var(--wm-ink-soft);
+  }
   .guide-line .blank {
     width: 76px;
     min-height: 40px;

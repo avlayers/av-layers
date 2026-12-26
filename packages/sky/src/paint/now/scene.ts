@@ -27,10 +27,9 @@ export interface NowFrame {
   readonly speed: (ms: number) => string;
   readonly climb: (ms: number) => string;
   /** Checks that failed. Their numbers are on a plate; a wrong direction (`from`) colours the arrow and the compass. */
-  readonly marks: { readonly [name in 'wind' | 'from' | 'aloft' | 'cloud' | 'lift' | 'land' | 'lee' | 'shear']?: Mark };
-  /** Wind on launch and on the landing as the host judged them; null if it is not known. By default it is read from the levels. */
+  readonly marks: { readonly [name in 'wind' | 'from' | 'aloft' | 'cloud' | 'lee' | 'shear']?: Mark };
+  /** Wind on launch as the host judged it. By default it is read from the levels. */
   readonly launchWind?: Wind & { readonly gust: number | null };
-  readonly landingWind?: Wind | null;
 }
 
 /** Wind on launch, and its numbers. */
@@ -143,27 +142,31 @@ interface NumberLook {
   /** On a surface other than the sky. */
   readonly on?: 'cloud' | 'ground' | undefined;
   readonly lift?: string;
+  /** A smaller number after it. */
+  readonly small?: string;
 }
 /** A number, moved sideways where it would leave the picture. That of a failed check is on a plate. */
 export function number({ w }: NowFrame, at: number, y: number, text: string, look: NumberLook = {}): string {
-  const { verdict, anchor = 'start', size = 'lg', on, lift } = look;
-  const wide = verdict ? plateWidth(text, { size }) : widthOf(text, size);
+  const { verdict, anchor = 'start', size = 'lg', on, lift, small } = look;
+  const wide = verdict ? plateWidth(text, { size }) : widthOf(text, size) + (small ? widthOf(small, 'sm') + 3 : 0);
   const left = at - { start: 0, middle: wide / 2, end: wide }[anchor];
   const x = clamp(left, 4, Math.max(4, w - 4 - wide));
   if (verdict) return plate(x, y, text, { verdict, size });
-  return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' });
+  return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' }, small);
 }
-/** The number of a climb: its top, or the climb rate if that is over the limit. */
-export function liftNumber(
+/** The top of the lift, with the climb rate beside it. */
+export const liftNumber = (
   frame: NowFrame,
   x: number,
   y: number,
   { climb, top }: { climb: number; top: number }
-): string {
-  const verdict = frame.marks.lift?.verdict;
-  const text = verdict ? frame.climb(climb) : frame.height(top);
-  return number(frame, x, y, text, { verdict, anchor: 'middle', size: 'md', lift: liftStep(climb) });
-}
+): string =>
+  number(frame, x, y, frame.height(top), {
+    anchor: 'middle',
+    size: 'md',
+    lift: liftStep(climb),
+    small: frame.climb(climb)
+  });
 /** The wind on launch with its gusts, from the left edge `x` on. */
 export function windNumber({ speedText, gustText }: LaunchWind, x: number, y: number, verdict?: Failed): string {
   return verdict
@@ -173,7 +176,7 @@ export function windNumber({ speedText, gustText }: LaunchWind, x: number, y: nu
 /** What the picture of a tow field has too. */
 export type Sky = Pick<Scene, 'air' | 'storm' | 'dark' | 'frame'>;
 /** Parts of a picture that have a number or a sign, so that a screen can explain them (`data-part`). */
-export type PartName = 'compass' | 'wind' | 'aloft' | 'land' | 'lift' | 'cloud' | 'cloud-top' | 'lee';
+export type PartName = 'compass' | 'wind' | 'aloft' | 'lift' | 'cloud' | 'cloud-top' | 'lee';
 export const part = (name: PartName, art: string): string => art && group('', art, { part: name });
 /** The arrow over the ridge takes the room of other numbers. A lee that is only possible has none. */
 export const isLee = ({ frame: { marks } }: Pick<Scene, 'frame'>): boolean => marks.lee?.verdict === 'no';

@@ -45,7 +45,6 @@ describe('checks of a stretch', () => {
     ['care low-cloud', over(noon({ speed: 0, risks: { ...QUIET, lowCloud: true } }))],
     ['no gust-far', over(noon({ speed: 0, gust: kmh(60) }))],
     ['care gust', over(noon({ speed: 0, gust: kmh(35) }))],
-    ['care strong', over(lift(2800, 3.2))],
     ['no no-lift', over(lift(1300, 0.1))],
     ['care weak-lift', over(lift(2800, 0.4))],
     ['care low-top', over(lift(GROUND + 300, 2))],
@@ -94,7 +93,7 @@ describe('thresholds', () => {
       say(over(noon({ speed: 0, lift: { ...lift(GROUND + base, 2).lift, base: GROUND + base, clouds: 'cumulus' } })));
     expect([under(225), under(224)]).toEqual(['care low-top', 'no in-cloud']);
   });
-  it('wind at the landing, only at the end of the route', () => {
+  it('wind on the ground, only at the end of the route', () => {
     const valley = (speed: number) => {
       const levels = noon().levels.map(one => ({ ...one, ...blow(0, one.z < 1400 ? speed : 0) }));
       const { reason, worst, stretches } = fly(over({ ...noon({ speed: 0 }), levels }));
@@ -102,8 +101,8 @@ describe('thresholds', () => {
     };
     expect([valley(25), valley(26), valley(40)]).toEqual([
       [null, expect.any(Number)],
-      ['landing', -1],
-      ['landing-far', -1]
+      ['wind', -1],
+      ['wind-far', -1]
     ]);
   });
   it('weaker climbs never make a route better', () => {

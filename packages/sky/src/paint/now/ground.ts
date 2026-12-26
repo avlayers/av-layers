@@ -1,24 +1,22 @@
-/** On the ground: the landing field, and launch with its wind. */
+/** On the ground: launch with its wind, and the valley below. */
 import { UNKNOWN } from '../../hour.ts';
 import { clamp, f, KMH, type Wind } from '../../math.ts';
 import { windAt } from '../../read/index.ts';
-import { isCalm, RULES } from '../../rules.ts';
-import { arrow, flag, launchDot, plateWidth, smoke, sockFromEnd, windsock } from '../../shapes/index.ts';
+import { RULES } from '../../rules.ts';
+import { arrow, launchDot, plateWidth, smoke, sockFromEnd, windsock } from '../../shapes/index.ts';
 import { sideOf, type Slope } from '../../slope.ts';
 import { path, type Data } from '../../svg.ts';
 import { highPlace, leeLine, SIGN, windPlace } from './rooms.ts';
 import { isLee, number, windNumber, type Scene } from './scene.ts';
 
-const landingX = ({ geo }: Scene): number => clamp(geo.launchX * 0.18, 30, 60);
-
 /** A house in the valley. Its smoke goes flat below an inversion on the ground. */
 export function chimney(scene: Scene): string {
-  const { air, geo, place, dark } = scene;
+  const { air, geo, dark } = scene;
   const held = air.inversions.find(({ onGround, lo }) => onGround && lo < geo.hi);
-  if (!held || dark || air.fog !== null || place.landing === null) return '';
+  if (!held || dark || air.fog !== null) return '';
   const limit = geo.y(held.hi);
-  const x = landingX(scene);
-  return limit < geo.ground(x) - 22 ? smoke(x + 46, geo.ground(x + 46) + 1, limit, 0) : '';
+  const x = clamp(geo.launchX * 0.18, 30, 60) + 46;
+  return limit < geo.ground(x) - 22 ? smoke(x, geo.ground(x) + 1, limit, 0) : '';
 }
 /** Directions of an arrow to the right and to the left, degrees. */
 const FROM = { front: 270, behind: 90 } as const;
@@ -27,22 +25,6 @@ function windSign(x: number, y: number, { speed, from }: Wind, slope: Slope, dat
   const side = sideOf(from, slope);
   return side === 'side' ? sockFromEnd(x, y) : arrow(x, y, { speed, from: FROM[side] }, 1, data);
 }
-/** The landing field and its wind, in the plane of the picture. A question mark if one of them is not known. */
-export function landing(scene: Scene): string {
-  const { air, geo, place, frame } = scene;
-  const x = landingX(scene);
-  const y = geo.ground(x);
-  const unknown = flag(x, y) + number(frame, x + 13, y - 4, UNKNOWN);
-  if (place.landing === null) return unknown;
-  const { landingWind: wind = windAt(air.hour, place.landing + RULES.overLanding) } = frame;
-  if (!wind) return unknown;
-  const verdict = frame.marks.land?.verdict;
-  const field = flag(x, y, { verdict });
-  if (isCalm(wind.speed)) return field;
-  const sign = windSign(x + 5, y - 28, wind, place);
-  return field + sign + number(frame, x + 17, y - 22, frame.speed(wind.speed), { verdict });
-}
-
 /** An arrow into the windsock, with the wind and its gusts beside it. The windsock alone shows calm air and a wind across the picture. */
 function launchWind(scene: Scene): string {
   const { frame, wind } = scene;

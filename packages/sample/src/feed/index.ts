@@ -105,8 +105,6 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     ...hours,
     launches: view => (outside.net === 'loading' ? LOADING : ready(places.inView(view))),
     spot: places.spot,
-    landing: places.landing,
-    landings: places.landings,
     lift: places.lift,
     find: places.find,
     get finds() {

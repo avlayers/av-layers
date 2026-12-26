@@ -102,11 +102,6 @@ export interface Airspace extends AirZone {
 export const bordersOf = ({ edges, rings }: Airspace): readonly (readonly Pos[])[] =>
   edges ?? rings.map(ring => [...ring, ring[0]!]);
 
-export interface Landing {
-  readonly name: string;
-  readonly at: Pos;
-  readonly alt: number;
-}
 export interface Found {
   readonly kind: 'launch' | 'town' | 'summit' | 'spot';
   readonly name: string;
@@ -140,11 +135,10 @@ export interface AirColumn {
   readonly humidity: readonly (number | null)[];
 }
 
-/** The forecast of a launch, and the one of its landing if that is known. */
+/** The forecast of a launch. */
 export interface LaunchWeek {
   readonly spot: Spot;
   readonly week: Week;
-  readonly landing?: { readonly alt: number; readonly week: Week };
 }
 
 /** A place with its height, if known. A launch is assessed at its own height. */
@@ -179,9 +173,6 @@ export interface Feed {
   hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
   /** Any place on the map, with its terrain. */
   spot(place: LatLon, name?: string): Reading<Spot>;
-  landing(spot: Spot): Reading<Landing | null>;
-  /** Landing fields in a box. */
-  landings(view: Box): Reading<readonly Landing[]>;
   /** Distance to the nearest lift station, m; null if there is none near. */
   lift(place: LatLon): Reading<number | null>;
   find(text: string, near: LatLon): Reading<readonly Found[]>;

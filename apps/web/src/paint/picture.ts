@@ -5,7 +5,6 @@ import { drawing, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
 import { airspaceAt } from '../core/airspace.ts';
 import type { Assessment } from '../core/assessment.ts';
-import { landingWind } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { airOf, placeOf, strainAt } from './place.ts';
@@ -40,7 +39,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
 
 type Marks = NowFrame['marks'];
 /** Checks with one number in the picture. */
-const MARKED = ['aloft', 'cloud', 'lift', 'land', 'lee', 'shear'] as const satisfies readonly (CheckId & keyof Marks)[];
+const MARKED = ['aloft', 'cloud', 'lee', 'shear'] as const satisfies readonly (CheckId & keyof Marks)[];
 function marksOf({ call: { checks }, facts }: Assessment): Marks {
   const failed = checks.flatMap(({ id, verdict, value }) =>
     isWarning(verdict) && MARKED.some(name => name === id) ? [[id, { verdict, value }] as const] : []
@@ -54,24 +53,22 @@ function marksOf({ call: { checks }, facts }: Assessment): Marks {
     ...(isWarning(direction) ? { from: { verdict: direction } } : {})
   };
 }
-function frameOf(spot: Spot, t: number, assessment: Assessment, unit: string): Omit<NowFrame, 'id' | 'w' | 'h'> {
+function frameOf(spot: Spot, assessment: Assessment, unit: string): Omit<NowFrame, 'id' | 'w' | 'h'> {
   const { facts } = assessment;
-  const landing = landingWind(spot, t);
   return {
     strain: strainAt(spot),
     height: z => heightText(z, spot) + unit,
     speed: format().wind,
     climb: format().climb,
     marks: marksOf(assessment),
-    ...(facts?.wind ? { launchWind: { ...facts.wind, gust: facts.gust } } : {}),
-    ...(landing === undefined ? {} : { landingWind: landing })
+    ...(facts?.wind ? { launchWind: { ...facts.wind, gust: facts.gust } } : {})
   };
 }
 /** The contents of the picture, for a drawing that includes it. */
 export function pictureArt(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
   const { id = spot.id, w = 390, h = PICTURE_H, hasUnits = false } = style;
   const frame: NowFrame = {
-    ...frameOf(spot, t, assessment, hasUnits ? ` ${format().units.height}` : ''),
+    ...frameOf(spot, assessment, hasUnits ? ` ${format().units.height}` : ''),
     id: `p${id.replace(/\W/g, '')}`,
     w,
     h

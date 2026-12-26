@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Hour, Risks } from '@av/sky';
 import { LOOSE, STRICT } from '../../test/limits.ts';
-import { blow, CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
+import { blow, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { airOver, facts } from '../facts.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import {
@@ -11,11 +11,8 @@ import {
   isWarning,
   longest,
   spansOf,
-  NO_CALL,
   RANK,
   REASONS,
-  takeoff,
-  WAITING,
   type CheckId,
   type Verdict
 } from './index.ts';
@@ -35,7 +32,6 @@ describe('the call', () => {
     ['no behind', noon({ from: 225, speed: 14 })],
     ['no across', noon({ from: 135, speed: 14 })],
     ['no lee', noon({ aloftFrom: 225, aloft: 30 })],
-    ['care strong', noon({ lift: { ...noon().lift, climb: 4 } })],
     ['no dark', { ...noon(), at: Date.UTC(2026, 7, 15, 22) }]
   ])('names what stops the pilot: %s', (said, hour) => {
     expect(say(hour)).toBe(said);
@@ -57,27 +53,10 @@ describe('the call', () => {
   it('is the worst verdict of all checks', () => {
     expect(say(noon({ storm: 3, rain: 0.4, gust: kmh(35) }))).toBe('no storm');
   });
-  it('includes the landing and the airspace if they are known', () => {
+  it('includes the airspace if it is known', () => {
     const around = (change: Parameters<typeof judge>[1] & object) => say(noon(), change);
-    expect(around({ around: { ...CLEAR, landing: kmh(28) } })).toBe('care landing');
-    expect(around({ around: { ...CLEAR, landing: kmh(45) } })).toBe('no landing-far');
     expect(around({ around: { airspace: { kind: 'ctl' } } })).toBe('care airspace');
     expect(around({ around: { airspace: { kind: 'nogo' } } })).toBe('no airspace');
-  });
-  it('has the limit for landing at a tow field, where the launch is the landing', () => {
-    const limits = { ...DEFAULT_LIMITS, wind: kmh(30), land: kmh(18) };
-    const at = (speed: number, spot = field()) => say(noon({ speed, gust: kmh(speed) }), { at: spot, limits });
-    expect([at(18), at(20), at(26), at(20, slope())]).toEqual(['ok', 'care landing', 'no landing-far', 'ok']);
-    const elsewhere = { around: { ...CLEAR, landing: kmh(45) }, at: field({ alt: 1300 }) };
-    expect(say(noon(), elsewhere)).toBe('ok');
-  });
-  it('leaves out the own landing of a launch for a flight that lands elsewhere', () => {
-    const windy = judge(noon({ gust: kmh(35) }), { around: { ...CLEAR, landing: kmh(45) } });
-    expect(windy).toMatchObject({ verdict: 'no', reason: 'landing-far' });
-    expect(takeoff(windy)).toEqual({ verdict: 'care', reason: 'gust', soft: false });
-    const rough = judge(noon({ rough: true }), { around: { ...CLEAR, landing: null } });
-    expect(takeoff(rough)).toEqual({ verdict: 'ok', reason: 'rough', soft: true });
-    expect([takeoff(NO_CALL), takeoff(WAITING)]).toEqual([NO_CALL, WAITING]);
   });
   it('in the air includes the airspace there', () => {
     const at = airOver(noon(), slope());
@@ -100,13 +79,11 @@ describe('the call', () => {
 
 describe('the value of a check', () => {
   type Judged = Parameters<typeof judge>[1] & object;
-  const VALLEY = { around: { ...CLEAR, landing: kmh(30) } };
   it.each<readonly [CheckId, number, Hour, Judged]>([
     ['wind', 30, noon({ speed: 30 }), {}],
     ['gust', 45, noon({ gust: kmh(45) }), {}],
     ['aloft', 55, noon({ aloft: 55 }), {}],
     ['lee', 40, noon({ aloftFrom: 225, aloft: 40 }), {}],
-    ['land', 30, noon(), VALLEY],
     [
       'shear',
       30,
@@ -145,7 +122,6 @@ describe('missing data', () => {
     ['storm-unchecked', { risks: null }],
     ['storm-unchecked', { risks: { ...QUIET, storm: null } }],
     ['storm-unchecked', { storm: null }],
-    ['climb-unchecked', { lift: { ...noon().lift, climb: null } }],
     ['aloft-unchecked', { levels: noon().levels.filter(({ z }) => z < 2000) }],
     ['aloft-unchecked', { risks: { ...QUIET, wind: null } }]
   ])('the edge is dashed and says why: %s', (reason, change) => {
@@ -153,7 +129,6 @@ describe('missing data', () => {
   });
   it('around the launch make a call incomplete', () => {
     expect(say(noon(), { around: {} })).toBe('ok? air-unchecked');
-    expect(say(noon(), { around: { ...CLEAR, landing: null } })).toBe('ok? landing-unchecked');
     expect(say(noon(), { at: slope({ guessed: true }) })).toBe('ok? lee-unchecked');
   });
   it('at a tow field include the wind along the line', () => {

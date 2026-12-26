@@ -170,7 +170,7 @@ function judged(
     ...{ over, ground, floor: heights.floor, top, wind, tailwind, isStuck },
     airspace: zoneOn(flown, grounds, heights, is, zones) ?? (hasAllZones ? null : undefined),
     isLastGlide: arriving >= needs,
-    landing: is.last ? grounds.at(-1)! : null
+    goal: is.last ? grounds.at(-1)! : null
   };
   return { ...flown, ...judge(input, limits) };
 }

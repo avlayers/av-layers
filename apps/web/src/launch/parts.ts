@@ -3,7 +3,6 @@ import { pointName, type Spot } from '@av/pilot';
 import { isCalm, RULES, sideOf, type PartName } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { assess } from '../core/assessment.ts';
-import { landingAt, landingWind } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 
 const SIDES = { front: 'headwind', side: 'crosswind', behind: 'tailwind' } as const;
@@ -26,12 +25,6 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
     return above == null
       ? null
       : `Maximum wind up to ${up(RULES.aloft)} ${units.height} above launch ${wind(above)} ${units.wind}`;
-  },
-  land(spot, t) {
-    if (landingAt(spot).state === 'blank') return 'No landing listed';
-    const wind = landingWind(spot, t);
-    if (!wind) return 'No landing wind data';
-    return isCalm(wind.speed) ? 'Landing wind calm' : `Landing wind ${format().windFrom(wind.speed, wind.from)}`;
   },
   lift(spot, t) {
     const { climb = null, top = null } = assess(spot, t).facts ?? {};

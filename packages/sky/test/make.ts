@@ -304,7 +304,7 @@ export const EDGES = {
   'one-hour': ['A single hour', [hour(13)]],
   empty: ['No hours at all', []]
 } satisfies Readonly<Record<string, readonly [string, readonly Hour[]]>>;
-/** The hill for all of them: the launch is 700 m above the landing. */
+/** The hill for all of them: the launch is 700 m above the valley. */
 export const hill = (ground: number, more: Partial<Place> = {}): Place => {
   const land = ground + 20;
   const launch = land + 700;
@@ -321,7 +321,6 @@ export const hill = (ground: number, more: Partial<Place> = {}): Place => {
     lon: 11.4,
     kind: 'slope',
     launch,
-    landing: land,
     faces: 180,
     front,
     back,

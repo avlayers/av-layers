@@ -7,7 +7,6 @@ import { assessHour } from './assessment.ts';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { msOf } from './clock.ts';
 import { chosen, dataVersion, viewFeed } from './feed.ts';
-import { joined } from './launchhours.ts';
 import { limitsKey } from './limits.ts';
 import { dayHours } from './time.ts';
 import { viewBox } from './view.ts';
@@ -66,10 +65,8 @@ function regionBar(all: readonly LaunchBar[]): Bar {
 const days = new Cache<number, Bars>(14);
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   return mapReading(viewFeed().launchWeeks(viewBox(), choice), weeks => {
-    const launchBar = ({ spot, week, landing }: LaunchWeek, hour: number): LaunchBar => {
-      const ms = msOf(day * 24 + hour);
-      const below = landing && { alt: landing.alt, hour: landing.week.at(ms) };
-      const { call, facts } = assessHour(spot, joined(week.at(ms), below));
+    const launchBar = ({ spot, week }: LaunchWeek, hour: number): LaunchBar => {
+      const { call, facts } = assessHour(spot, week.at(msOf(day * 24 + hour)));
       return { bar: barOf(call, facts, spot.alt), reason: call.reason };
     };
     const make = (): Bars => dayHours().map(hour => regionBar(weeks.map(one => launchBar(one, hour))));

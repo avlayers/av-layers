@@ -38,7 +38,7 @@ const PAGES: Readonly<Record<LaunchPage, PageView>> = {
   sounding: { name: 'Sounding', label: 'Temperature by height', Body: Sounding },
   models: { name: 'Models', label: 'Model comparison', Body: ModelsPage },
   runs: { name: 'Runs', label: 'Previous model runs', Body: RunsPage },
-  info: { name: 'Info', label: 'Launch and landing', Body: PlacePage }
+  info: { name: 'Info', label: 'Launch', Body: PlacePage }
 };
 export const pageTabs = LAUNCH_PAGES.map(id => ({ id, name: PAGES[id].name, label: PAGES[id].label }));
 

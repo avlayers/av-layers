@@ -36,7 +36,7 @@ const NOW = {
   speed: (v: number) => String(Math.round(v * 3.6)),
   climb: String
 };
-const FIELD = hill(600, { kind: 'field', launch: 600, landing: null, faces: null });
+const FIELD = hill(600, { kind: 'field', launch: 600, faces: null });
 const DAY: Frame = {
   ...{ id: 'x', x: (t: number) => t * 20, y: (z: number) => 300 - z / 20, from: 5.5, to: 20.5 },
   ...{ lo: 600, hi: 4000, floor: 280, detail: 'full', strain }
@@ -67,7 +67,7 @@ it('every day can be drawn at every size with valid numbers', () => {
         floor: h - 10,
         detail,
         strain,
-        valley: hours.map((_, i) => (i % 5 === 4 ? null : i))
+        isotherms: [-5, 0, 5].map(level => ({ level, text: `${level}°` }))
       };
       const svg = paintDay(day, place, frame);
       sound(svg, `${id} ${detail}`);

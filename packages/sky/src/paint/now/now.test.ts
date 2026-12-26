@@ -83,29 +83,26 @@ it('has a layer below its lower edge only if that decided the check', () => {
   expect(decided).toMatch(new RegExp(`data-part="cloud-top">.*>${Math.round(hi)}<`));
 });
 
-describe('the winds of launch and landing', () => {
-  /** The way each arrow points, and the number of windsocks seen from their end. */
-  const signs = (from: number) => {
-    const wind = { speed: 5, from };
-    const svg = draw(dry(), { launchWind: { ...wind, gust: 8 }, landingWind: wind });
+describe('the wind of launch', () => {
+  /** The way the arrow points, or the number of windsocks seen from their end. */
+  const sign = (from: number): string | number => {
+    const svg = draw(dry(), { launchWind: { speed: 5, from, gust: 8 } });
     const [, tail, tip] = /class="launch-wind"[^>]* d="M([\d.]+) [\d.]+H([\d.]+)M/.exec(svg) ?? [];
-    const [, turn] = /rotate\((\d+)\)[^>]*><path class="wind-arrow"/.exec(svg) ?? [];
-    const ways = [tail && (Number(tip) > Number(tail) ? 'right' : 'left'), turn && { 450: 'right', 270: 'left' }[turn]];
-    return [...ways, svg.split('class="sock-ring"').length - 1];
+    if (!tail) return svg.split('class="sock-ring"').length - 1;
+    return Number(tip) > Number(tail) ? 'right' : 'left';
   };
   const { faces } = place;
-  it('blow from the valley, from the ridge or across, as seen from the side', () => {
-    const across = [undefined, undefined, 2];
-    expect([0, 59, 60, 101, 102, 180].map(angle => signs(faces! + angle))).toEqual([
-      ['right', 'right', 0],
-      ['right', 'right', 0],
-      across,
-      across,
-      ['left', 'left', 0],
-      ['left', 'left', 0]
+  it('blows from the valley, from the ridge or across, as seen from the side', () => {
+    expect([0, 59, 60, 101, 102, 180].map(angle => sign(faces! + angle))).toEqual([
+      'right',
+      'right',
+      1,
+      1,
+      'left',
+      'left'
     ]);
   });
-  it('come through their direction on the compass', () => {
+  it('comes through its direction on the compass', () => {
     const launch = { ...place, sectors: [0, 2, 0, 0, 0, 0, 0, 0] } as const;
     const svg = draw(dry(), { launchWind: { speed: 5, from: 45, gust: null } }, launch);
     expect(svg).toMatch(/rotate\(45\)"><path class="needle" d="M0 -17V2/);
@@ -138,20 +135,9 @@ describe('a wind that failed a check', () => {
     expect(svg).toMatch(/data-part="lee">.*>50</);
   });
 });
-it('has the climb rate in place of the top if that is over the limit', () => {
+it('has the top of the lift with the climb rate beside it', () => {
   const lift = { ...hour(13).lift, climb: 4.2 };
-  const plates = (marks: NowFrame['marks']): string[] =>
-    [...draw(hour(13, { lift }), { marks }).matchAll(/class="(?:on-plate|number)"[^>]*>([\d.]+)</g)].map(
-      ([, text]) => text!
-    );
-  expect(plates({})).not.toContain('4.2');
-  expect(plates({ lift: { verdict: 'care', value: 4.2 } })).toContain('4.2');
-});
-
-it('has a question mark at a landing that is not known', () => {
-  const landingOf = (svg: string): string | undefined => /data-part="land">(.*?)<\/g>/.exec(svg)?.[1];
-  const nowhere = { ...place, landing: null };
-  expect(landingOf(paintNow(read(dry()), nowhere, frame))).toMatch(/class="flag".*>\?</);
+  expect(draw(hour(13, { lift }))).toMatch(/class="number"[^>]*>[\d,]+<tspan[^>]*>4\.2</);
 });
 describe('numbers', () => {
   type Box = readonly [words: string, left: number, right: number, top: number, bottom: number];

@@ -113,8 +113,8 @@ describe('a link', () => {
     const map = { cloud: true, pressure: true, meeting: true, airspace: true, rain: false, launches: false };
     expect(there({}, map).map).toMatchObject(map);
   });
-  it('keeps a limit of zero for the cloud base', () => {
-    expect(readLink('?limits=22,30,18,3.5,0').limits?.gap).toBe(0);
+  it('keeps the limits', () => {
+    expect(readLink('?limits=22,30').limits).toEqual({ wind: kmh(22), gust: kmh(30) });
   });
   it('keeps a route with its start and speed', () => {
     const points = [xy(47.1451, 11.3078), xy(47.0608, 11.247), xy(47.1451, 11.3078)];

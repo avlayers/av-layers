@@ -2,13 +2,13 @@
 /** Numbers and words on the pages, against a forecast with known values. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mapReading, ready, valueOf, type Extent, type Feed, type Run } from '@av/feed';
-import { distance, IMPERIAL, kmh, METRIC, type Box, type Pos, type Units } from '@av/pilot';
+import { IMPERIAL, kmh, METRIC, type Box, type Pos, type Units } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { assess } from '../src/core/assessment.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
-import { hourAt, landingAt } from '../src/core/forecast.ts';
+import { hourAt } from '../src/core/forecast.ts';
 import { limitsNow } from '../src/core/limits.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
@@ -53,11 +53,11 @@ describe('a route to the east', () => {
     expect(labelOf('.leg')).toContain('tailwind 18');
     expect(find('.leg > span').dataset['verdict']).toBeUndefined();
   });
-  it('marks the hours with too much wind for a landing', async () => {
-    const { land } = limitsNow();
+  it('marks the hours with too much wind at the goal', async () => {
+    const { wind } = limitsNow();
     const windy = withHours(
       feed,
-      (hour, { t }) => hour && { ...blown(hour, t % 24 >= 16 ? land * 1.1 : 1, 0), storm: 0 }
+      (hour, { t }) => hour && { ...blown(hour, t % 24 >= 16 ? wind * 1.1 : 1, 0), storm: 0 }
     );
     await show(windy, [...drawn.slice(0, 3), 'route-page:group']);
     expect(root.querySelectorAll('.warning[data-verdict=care]')).toHaveLength(
@@ -94,13 +94,6 @@ it('names the wind along a glide', async () => {
 });
 
 describe('a launch', () => {
-  it('has the glide ratio to its landing', async () => {
-    await phone.walk(['open:elfer', 'page:info']);
-    const spot = S.site!;
-    const landing = valueOf(landingAt(spot))!;
-    const ratio = distance(spot.at, landing.at) / (spot.alt - landing.alt);
-    expect(find('[data-hold^="Required glide ratio to the landing"]').firstChild!.textContent).toBe(ratio.toFixed(1));
-  });
   it('shows the highest lift of an hour that can be flown in the week', async () => {
     /* the best lift is while the wind is far over the limit */
     const windy = withHours(feed, (hour, { t }) => {

@@ -1,6 +1,6 @@
-/** The terrain profile through a launch: from the landing up to the launch, and on to the ridge behind it. */
+/** The terrain profile through a launch: from the foot of the slope up to the launch, and on to the ridge behind it. */
 import type { Spot } from './facts.ts';
-import { bearing, distance, type Pos } from './geo.ts';
+import { bearing, distance } from './geo.ts';
 import { along, footOf, type Relief } from './relief.ts';
 
 type Profile = readonly (readonly [metres: number, height: number])[];
@@ -37,10 +37,10 @@ function alignEnd(line: [number, number][], end: number, height: number): Profil
   return line.map(([metres, z], i) => [metres, z + off * Math.max(0, 1 - Math.abs(i - end) / 9)] as const);
 }
 
-/** The profile runs to `landing`, or down the slope to its foot. Null while the ground is not known. */
-export function groundCut(relief: Relief, spot: Spot, landing: Pos | null): Cut | null {
+/** The profile runs down the slope to its foot. Null while the ground is not known. */
+export function groundCut(relief: Relief, spot: Spot): Cut | null {
   const faces = spot.faces ?? 180;
-  const foot = landing ?? footOf(relief, spot.at, faces)?.at;
+  const foot = footOf(relief, spot.at, faces)?.at;
   if (!foot) return null;
   const reach = Math.max(500, distance(foot, spot.at));
   const out = along(relief, spot.at, bearing(spot.at, foot), 0, reach * 1.22, FRONT);

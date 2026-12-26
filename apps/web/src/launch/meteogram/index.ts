@@ -1,4 +1,4 @@
-/** The meteogram: the values that decide the verdict, for each hour of the day, with those of the current hour. */
+/** The meteogram: the climb rate and the values that decide the verdict, for each hour of the day, with those of the current hour. */
 import { checkOf, VERDICTS, type CheckId, type Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { path } from '@av/sky/svg';
@@ -11,7 +11,7 @@ import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { lightRow, siteRow, zoneRow } from './place.ts';
 import type { Day, MakeRow, Row, Value } from './row.ts';
 import { climbRow, cloudRow, rainRow, sightRow } from './sky.ts';
-import { aboveRow, landingRow, shearRow, windRow } from './wind.ts';
+import { aboveRow, shearRow, windRow } from './wind.ts';
 
 const TOP = 4;
 /** Between two rows, and from a row to the line below it, px. */
@@ -31,12 +31,14 @@ const ROWS: Readonly<Record<CheckId, MakeRow>> = {
   shear: shearRow,
   air: zoneRow,
   aloft: aboveRow,
-  lee: aboveRow,
-  land: landingRow,
-  lift: climbRow
+  lee: aboveRow
 };
 const CHECKS = Object.keys(ROWS) as CheckId[];
-const MAKERS = [...new Set(Object.values(ROWS))].map(make => ({ make, ids: CHECKS.filter(id => ROWS[id] === make) }));
+/** The climb rate comes first. No check depends on it. */
+const MAKERS = [climbRow, ...new Set(Object.values(ROWS))].map(make => ({
+  make,
+  ids: CHECKS.filter(id => ROWS[id] === make)
+}));
 type OwnRow = Row & { readonly ids: readonly CheckId[] };
 
 const said = (value: Value): string => {

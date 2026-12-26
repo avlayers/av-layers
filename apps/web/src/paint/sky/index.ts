@@ -21,7 +21,7 @@ import { hill, hillSigns } from './hill.ts';
 import { dayMarks, slidingMarks, weekLine, weekMarks } from './marks.ts';
 import { paperOf, type Paper } from './paper.ts';
 
-export { climbRow, coverRow, warmthRow } from './edges.ts';
+export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 export { heightAt, paperOf, scaleOf, windHeights } from './paper.ts';
 export { axisButton } from './axis.ts';
 

@@ -6,7 +6,7 @@ import { Cache } from '@av/sky/cache';
 import { zonesOver } from '../core/airspace.ts';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { hourAt, landingAt, weekOf } from '../core/forecast.ts';
+import { hourAt, weekOf } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
 import { dayHours, hourOf, noonOf } from '../core/time.ts';
 import { limitsAround } from './zones.ts';
@@ -28,7 +28,6 @@ const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
 });
 const places = new Cache<string, Place>(60);
 export function placeOf(spot: Spot): Place {
-  const landing = valueOf(landingAt(spot));
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat, sectors, guessed } = spot;
@@ -36,18 +35,15 @@ export function placeOf(spot: Spot): Place {
     const [from, to] = limitsAround(zone, spot);
     return { name: zone.name, kind: zone.kind, from, to };
   });
-  const key = [name, alt, faces, flat, sectors, guessed, landing?.name, landing?.alt, JSON.stringify(airspace)].join(
-    '|'
-  );
+  const key = [name, alt, faces, flat, sectors, guessed, JSON.stringify(airspace)].join('|');
   const make = (): Place => ({
     name,
     ...latLon(spot.at),
     kind: flat ? 'field' : 'slope',
     launch: alt,
-    landing: flat ? null : (landing?.alt ?? null),
     faces,
     ...(flat ? {} : { sectors, guessed }),
-    ...((relief && !flat && groundCut(relief, spot, landing?.at ?? null)) || level(alt)),
+    ...((relief && !flat && groundCut(relief, spot)) || level(alt)),
     airspace
   });
   return places.of(spot.id, make, [key, relief]);
@@ -96,7 +92,4 @@ export function airOfDay(spot: Spot, day: number): Day {
 }
 
 /** Wind at any height over a place beside the pilot's limits. */
-export function strainAt(spot: Spot): Strain {
-  const { launch, landing } = placeOf(spot);
-  return strainOver(limitsNow(), launch, landing);
-}
+export const strainAt = ({ alt }: Spot): Strain => strainOver(limitsNow(), alt);

@@ -16,8 +16,10 @@
   .glide-picture {
     line-height: 0;
   }
-  .glide-blank {
+  .glide-hint {
     padding: var(--wm-space-lg) var(--wm-space-lg) var(--wm-space-sm);
+    color: var(--wm-ink-soft);
+    text-align: center;
   }
   .grip {
     cursor: grab;

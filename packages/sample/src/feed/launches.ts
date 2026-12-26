@@ -1,6 +1,6 @@
 /** The hours and weeks of the launches in view, and the hours of a list of places. */
-import { mapReading, ready, unserved, valueOf, type Choice, type Feed, type LaunchWeek } from '@av/feed';
-import { latLon, type Box, type LatLon, type Spot } from '@av/pilot';
+import { mapReading, ready, unserved, type Choice, type Feed, type LaunchWeek } from '@av/feed';
+import type { Box, LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import type { Maps } from './maps.ts';
@@ -25,11 +25,6 @@ export function createLaunchHours({ outside, maps, places, weeks }: Sources): Do
   const hourAt = (place: LatLon, ms: number, choice: Choice): Hour | null =>
     isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
   const { clock } = outside;
-  const weekOf = (spot: Spot, choice: Choice): LaunchWeek => {
-    const landing = valueOf(places.landing(spot));
-    const below = landing && { landing: { alt: landing.alt, week: weeks.at(latLon(landing.at), choice) } };
-    return { spot, week: weeks.at(spot, choice), ...below };
-  };
   const launchesIn = (view: Box) => {
     const spots = places.inView(view);
     return { spots, ids: spots.map(({ id }) => id).join() };
@@ -52,7 +47,7 @@ export function createLaunchHours({ outside, maps, places, weeks }: Sources): Do
       if (outside.gaps) return unserved('launch-weeks');
       const { spots, ids } = launchesIn(view);
       const { model, before = 0 } = choice;
-      const make = () => spots.map(spot => weekOf(spot, choice));
+      const make = () => spots.map((spot): LaunchWeek => ({ spot, week: weeks.at(spot, choice) }));
       return outside.shut() ?? ready(weeksInView.of([model, before, ids].join('|'), make));
     },
     clear() {

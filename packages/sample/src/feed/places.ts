@@ -1,5 +1,5 @@
-/** Launches, landings, lifts and names of the region. */
-import { blank, ready, unserved, type Found, type Landing, type Reading } from '@av/feed';
+/** Launches, lifts and names of the region. */
+import { blank, ready, unserved, type Found, type Reading } from '@av/feed';
 import {
   distance,
   latLon,
@@ -14,14 +14,11 @@ import {
   type Spot
 } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { minBy } from '@av/sky/math';
+
 import { ORIGIN, pointsOf, type SampleMap } from '../ground.ts';
-import { LANDINGS, LAUNCHES, sectorsOf } from '../region.ts';
+import { LAUNCHES, sectorsOf } from '../region.ts';
 import { isInside, local, type Outside } from './outside.ts';
 
-/** Greatest difference in height and distance between a launch and its landing, m. */
-const MIN_DROP = 150;
-const LANDING_REACH = 9000;
 /** Greatest distance to a lift, m. */
 const LIFT_REACH = 1500;
 const MAX_FOUND = 24;
@@ -38,11 +35,6 @@ const inBox =
   ([x0, y0, x1, y1]: Box) =>
   ({ at: [x, y] }: { readonly at: Pos }): boolean =>
     x >= x0 && x <= x1 && y >= y0 && y <= y1;
-/** The nearest one of a list within `reach` metres. */
-const nearest = <T extends { readonly at: Pos }>(list: readonly T[], at: Pos, reach: number): T | null => {
-  const item = minBy(list, one => distance(one.at, at));
-  return item && distance(item.at, at) < reach ? item : null;
-};
 type NamedPoint = readonly [x: number, y: number, name: string, ...rest: number[]];
 const namesOf = (kind: Found['kind'], rows: readonly NamedPoint[]): readonly Found[] =>
   rows.map(([x, y, name]) => ({ kind, name, area: '', place: latLon([ORIGIN[0] + x, ORIGIN[1] + y]) }));
@@ -62,23 +54,13 @@ function viewOf<T extends { readonly id: string; readonly at: Pos }>(items: read
   };
 }
 export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
-  const launches: readonly Spot[] = LAUNCHES.flatMap(([id, name, area, lat, lon, alt, sectors, guessed, , tow]) => {
+  const launches: readonly Spot[] = LAUNCHES.flatMap(([id, name, area, lat, lon, alt, sectors, guessed, tow]) => {
     const place = { id, name, area, lat, lon, alt, kind: 'launch', sectors: sectorsOf(sectors), guessed: !!guessed };
     return spotOn(relief, { ...place, kind: 'launch', ...(tow && { flat: true }) }) ?? [];
   });
-  const landingOf = new Map(LAUNCHES.map(([id, , , , , , , , landing]) => [id, landing]));
-  const landings = Object.entries(LANDINGS).map(([id, [name, lat, lon, alt]]) => ({ id, name, alt, at: xy(lat, lon) }));
   const lifts = map.lifts.flatMap(pointsOf);
 
-  const landingFor = (spot: Spot): Landing | null => {
-    if (spot.flat) return null;
-    const listed = landingOf.get(spot.id);
-    if (listed !== undefined) return landings.find(({ id }) => id === listed) ?? null;
-    const below = landings.filter(({ alt }) => spot.alt - alt > MIN_DROP);
-    return nearest(below, spot.at, LANDING_REACH);
-  };
   const launchesIn = viewOf(launches);
-  const landingsIn = viewOf(landings);
   const pins = new Cache<string, Spot>(MAX);
 
   const entries: readonly Entry[] = [
@@ -100,9 +82,6 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
   const answers = new Cache<string, readonly Found[]>(MAX);
   return {
     inView: launchesIn,
-    landing: (spot: Spot): Reading<Landing | null> => (outside.gaps ? unserved('landings') : ready(landingFor(spot))),
-    landings: (view: Box): Reading<readonly Landing[]> =>
-      outside.gaps ? unserved('landings') : ready(landingsIn(view)),
     /** Any place on the map. */
     spot(place: LatLon, name = ''): Reading<Spot> {
       if (!isInside(place)) return blank('outside');

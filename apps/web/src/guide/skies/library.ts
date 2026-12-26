@@ -42,9 +42,9 @@ export function dayOf(id: string): Day {
 }
 export const groundOf = (id: string): number => dayOf(id).airs[0]!.hour.ground;
 
-/** Height of the launch above the landing, and of the landing above the ground of the forecast, m. */
+/** Height of the launch above the valley, and of the valley above the ground of the forecast, m. */
 const LAUNCH = 700;
-const LANDING = 20;
+const VALLEY = 20;
 /** Points and length of the slope in front of the launch and of the ridge behind it, m. */
 const FRONT = { points: 40, reach: 2600 };
 const BACK = { points: 20, reach: 1200, high: 160 };
@@ -57,8 +57,8 @@ export function placeOf(id: string): Place {
   const cached = places.get(id);
   if (cached) return cached;
   const { lat, lon } = all.get(id)!;
-  const landing = groundOf(id) + LANDING;
-  const launch = landing + LAUNCH;
+  const valley = groundOf(id) + VALLEY;
+  const launch = valley + LAUNCH;
   const slope = (share: number): number => Math.max(0, (share - FLOOR) / (1 - FLOOR)) ** 1.25;
   const place: Place = {
     name: '',
@@ -66,9 +66,8 @@ export function placeOf(id: string): Place {
     lon,
     kind: 'slope',
     launch,
-    landing,
     faces: 180,
-    front: steps(FRONT.points).map(share => [-FRONT.reach * (1 - share), landing + LAUNCH * slope(share)]),
+    front: steps(FRONT.points).map(share => [-FRONT.reach * (1 - share), valley + LAUNCH * slope(share)]),
     back: steps(BACK.points).map(share => [BACK.reach * share, launch + BACK.high * Math.sin(share * Math.PI * 0.8)])
   };
   places.set(id, place);

@@ -75,10 +75,6 @@ define({
   'glide-goal'() {
     S.glide.goal = null;
   },
-  'glide-to'(text) {
-    const at = positionIn(text);
-    if (at) S.glide.goal = at;
-  },
   'glide-route'() {
     const start = glideStart();
     if (!start) return;

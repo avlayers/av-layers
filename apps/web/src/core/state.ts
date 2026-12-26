@@ -208,7 +208,6 @@ export interface State {
   looksAt: Pos | null;
   naming: boolean;
   board: 'saved' | 'view';
-  sideBySide: boolean;
   /** Wide layout: the launch covers the map. */
   isLarge: boolean;
   models: boolean;
@@ -299,7 +298,6 @@ const initial = (): State => ({
   looksAt: null,
   naming: false,
   board: 'saved',
-  sideBySide: false,
   isLarge: false,
   models: false,
   zone: null,

@@ -1,11 +1,10 @@
 /** The page for the driver: where and when to pick up the pilot. */
-import { valueOf } from '@av/feed';
 import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos, type Settled } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
 import { timeText } from '../core/clock.ts';
-import { hourAt, landingAt } from '../core/forecast.ts';
+import { hourAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
@@ -20,8 +19,7 @@ import { linkTo, sendLink } from './send.ts';
 
 interface End {
   readonly at: Pos;
-  /** Time of the landing; null if it is not planned. */
-  readonly t: number | null;
+  readonly t: number;
   /** Where the time is from. */
   readonly source: string;
 }
@@ -43,12 +41,7 @@ function glideEnd(): End | null {
   const hasWind = !S.glide.still && now.wind !== null;
   return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
 }
-/** The landing of the open launch, without a time. */
-function launchEnd(): End | null {
-  const landing = S.site && valueOf(landingAt(S.site));
-  return landing ? { at: landing.at, t: null, source: 'No ETA. Wait for a call' } : null;
-}
-const endNow = (): End | null => routeEnd() ?? glideEnd() ?? launchEnd();
+const endNow = (): End | null => routeEnd() ?? glideEnd();
 
 interface Note {
   readonly icon: IconName;
@@ -98,13 +91,7 @@ const EARLY = 0.35;
 const LATE = 0.5;
 /** A time in steps of ten minutes. */
 const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
-const When = ({ t }: { readonly t: number | null }) => {
-  if (t === null)
-    return (
-      <p class="pickup-when">
-        after <b>{timeText(inTens(S.t))}</b>
-      </p>
-    );
+const When = ({ t }: { readonly t: number }) => {
   const { clock } = format();
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
@@ -126,7 +113,7 @@ const NoEnd = () => (
 );
 const MAP = { width: 358, height: 250 };
 function Meeting({ at, t, source }: End) {
-  const note = weatherNote(at, t ?? S.t);
+  const note = weatherNote(at, t);
   return (
     <>
       <h2>{endName(at)}</h2>
@@ -169,8 +156,6 @@ define({
   'send-driver': () =>
     sendLink(linkTo({ toDriver: true }), async () => {
       const end = endNow();
-      if (!end) return undefined;
-      const when = end.t === null ? `after ${timeText(inTens(S.t))}` : timeText(inTens(end.t));
-      return `Pickup at ${endName(end.at)}, ${when}`;
+      return end ? `Pickup at ${endName(end.at)}, ${timeText(inTens(end.t))}` : undefined;
     })
 });

@@ -24,11 +24,6 @@ const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
       In view
     </button>
     <span />
-    {!S.week && (
-      <button aria-pressed={S.sideBySide} data-act="pair" aria-label="Landing wind">
-        Landing
-      </button>
-    )}
     <button data-act="show:search" aria-label="Add launch">
       <Icon id="plus" bold />
     </button>
@@ -101,9 +96,6 @@ define({
   },
   list(which) {
     S.board = which === 'view' ? 'view' : 'saved';
-  },
-  pair() {
-    S.sideBySide = !S.sideBySide;
   },
   /** Opens a launch on a day of the week: `id,day`. */
   cell(text) {

@@ -97,16 +97,16 @@ describe('the wind', () => {
     const input = { airAt: () => air(CALM), goalHeight: 50, zones: [], hasAllZones: true, start: FIRM };
     expect(glideCall(flown, input, DEFAULT_LIMITS)).toMatchObject({ verdict: 'unknown', reason: 'missing' });
   });
-  it('at the landing is compared with its limit, whatever height is wanted there', () => {
-    const { land } = DEFAULT_LIMITS;
+  it('at the goal is compared with the limit at launch, whatever height is wanted there', () => {
+    const { wind } = DEFAULT_LIMITS;
     /** This wind from the east in the lowest 100 m, and none above. */
     const windy = (speed: number): Hour => ({
       ...{ ...CALM, ...blow(90, speed * 3.6), gust: 0, ground: 600 },
       levels: [700, 900, 2100].map(z => ({ ...CALM.levels[0]!, z, ...blow(90, z === 700 ? speed * 3.6 : 0) }))
     });
     const at = (speed: number, goalHeight = 50): string => say({ goalHeight, over: onlyThere(windy(speed)) });
-    expect([land, land + kmh(2), land * 2].map(speed => at(speed))).toEqual(['ok', 'care landing', 'no landing-far']);
-    expect(at(land * 2, 350)).toBe('no landing-far');
+    expect([wind, wind + kmh(2), wind * 2].map(speed => at(speed))).toEqual(['ok', 'care wind', 'no wind-far']);
+    expect(at(wind * 2, 350)).toBe('no wind-far');
     const unknown = { ...CALM, u: null, v: null, levels: CALM.levels.filter(({ z }) => z > GROUND + 200) };
     expect(callOf({ over: onlyThere(unknown) }).verdict).toBe('unknown');
   });

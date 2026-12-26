@@ -2,7 +2,7 @@
 import { rises, type Wind } from '@av/sky';
 import { by } from '@av/sky/math';
 import { isCrossed, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
-import { airChecks, landingChecks } from '../call/checks.ts';
+import { airChecks, goalChecks } from '../call/checks.ts';
 import { care, FINE, no, settle, unknown, type Judgement, type Settled } from '../call/judge.ts';
 import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
@@ -75,13 +75,13 @@ interface StretchInput {
   readonly isStuck: boolean;
   /** Undefined while airspace is still loading. */
   readonly airspace: AirZone | null | undefined;
-  /** The wing reaches the landing without another climb. */
+  /** The wing reaches the goal without another climb. */
   readonly isLastGlide: boolean;
-  /** Height of the landing, m above the sea; null before the last stretch. */
-  readonly landing: number | null;
+  /** Height of the goal, m above the sea; null before the last stretch. */
+  readonly goal: number | null;
 }
 export function judge(
-  { over, ground, floor, top, wind, tailwind, isStuck, airspace, isLastGlide, landing }: StretchInput,
+  { over, ground, floor, top, wind, tailwind, isStuck, airspace, isLastGlide, goal }: StretchInput,
   limits: Limits
 ): Settled {
   const { hour } = over.air;
@@ -89,7 +89,7 @@ export function judge(
     ...airChecks({ at: over, z: floor, wind, airspace, limits }),
     progressCheck(tailwind, isStuck),
     isLastGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground),
-    ...(landing === null ? [] : landingChecks(over, landing, limits))
+    ...(goal === null ? [] : goalChecks(over, goal, limits))
   ];
   return settle(checks, hour.rough);
 }

@@ -4,11 +4,11 @@ import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
 import { circle, rect } from '@av/sky/svg';
-import { hourAt, landingWind } from '../../core/forecast.ts';
+import { hourAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { limitsKey } from '../../core/limits.ts';
 import { S } from '../../core/state.ts';
-import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
+import { DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { dayWidth, type Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
@@ -20,11 +20,6 @@ export function edgesOf(x: (hour: number) => number): readonly [left: number, ri
   return [x(from), x(to)];
 }
 
-/** Wind on the landing field for each hour, m/s; null without a landing. */
-function valleyOf(spot: Spot, day: number): readonly (number | null)[] | null {
-  const winds = dayHours().map(hour => landingWind(spot, day * 24 + hour));
-  return winds[0] === undefined ? null : winds.map(wind => wind?.speed ?? null);
-}
 export function frameOf(
   { spot, scale, y }: Paper,
   day: number,
@@ -32,17 +27,15 @@ export function frameOf(
   { id, detail }: Pick<Frame, 'id' | 'detail'>
 ): Frame {
   const { lo, hi } = scale;
-  const valley = valleyOf(spot, day);
   const { isotherms } = format();
-  const base = { id, detail, x, y, ...edges(), lo, hi, floor: y(lo), strain: strainAt(spot), isotherms };
-  return valley ? { ...base, valley } : base;
+  return { id, detail, x, y, ...edges(), lo, hi, floor: y(lo), strain: strainAt(spot), isotherms };
 }
 
 /** Days painted at rest, cached for scrubbing. */
 const painted = new Cache<string, string>(30);
 /** Everything the picture of a frame depends on. */
-const keyOf = ({ id, detail, x, y, from, to, lo, hi, valley }: Frame): string =>
-  [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, limitsKey(), S.units.temp, valley].join('|');
+const keyOf = ({ id, detail, x, y, from, to, lo, hi }: Frame): string =>
+  [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, limitsKey(), S.units.temp].join('|');
 function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): string {
   const air = airOfDay(spot, day);
   const place = placeOf(spot);

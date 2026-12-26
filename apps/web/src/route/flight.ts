@@ -5,7 +5,6 @@ import {
   flyRoute,
   NO_CALL,
   settle,
-  takeoff,
   openCall,
   WAITING,
   type Flight,
@@ -53,7 +52,7 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   const { call } = assessAt(place, msOf(weatherTime(t)));
   if (call.waiting) return undefined;
   /* without the list there can be a launch that is closed */
-  return launch.state === 'ready' ? takeoff(call) : settle([takeoff(call), openCall('start-unchecked')]);
+  return launch.state === 'ready' ? call : settle([call, openCall('start-unchecked')]);
 }
 
 /** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */

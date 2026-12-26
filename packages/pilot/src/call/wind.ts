@@ -1,4 +1,4 @@
-/** Checks for the wind at launch, above it, along a tow line and at the landing. */
+/** Checks for the wind at launch, above it, along a tow line and at the end of a flight. */
 import { RULES, sideOf, type Strain, type Wind } from '@av/sky';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
@@ -40,18 +40,15 @@ export const windVerdict = (limits: Limits, speed: number, gust: number | null =
 /** The speeds from which wind or gusts at launch are a care, and a no, m/s. */
 export const launchBounds = (limits: Limits, what: keyof typeof HARD_LIMITS): readonly [care: number, no: number] =>
   overAndFar(limits[what], limits, HARD_LIMITS[what]);
-/** A wind compared with the limit for landing. */
-export const landingVerdict = (limits: Limits, speed: number): Known => compare(speed, limits.land, limits);
-
-/** The limit for landing applies up to this far above the landing, and at least this far below launch, m. */
-const LANDING = { above: 300, below: 80 };
-/** A wind at any height relative to the limit that applies there. */
+/** Up to this far above launch the wind counts as wind at launch, m. */
+const AT_LAUNCH = 150;
+/** A wind at any height relative to what applies there: the limit of the pilot up to launch, above it the strong winds of `ALOFT`. */
 export const strainOver =
-  (limits: Limits, launch: number, landing: number | null): Strain =>
+  (limits: Limits, launch: number): Strain =>
   (z, speed) =>
-    landing !== null && z < landing + LANDING.above && z < launch - LANDING.below
-      ? strain(speed, limits.land, limits)
-      : strain(speed, limits.wind, limits, HARD_LIMITS.wind);
+    z <= launch + AT_LAUNCH
+      ? strain(speed, limits.wind, limits, HARD_LIMITS.wind)
+      : strain(speed, ALOFT.care, limits, ALOFT.no);
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit }: Facts): Known {
@@ -121,9 +118,10 @@ export function shearCheck({ jump: value }: Facts, limits: Limits): Judgement {
   if (value === null) return unchecked('jump-unchecked');
   return { ...(isFrom(value, RULES.towJump, limits) ? care('jump') : FINE), value };
 }
-export function landingCheck(value: number | null, limits: Limits): Judgement {
-  if (value === null) return unchecked('landing-unchecked');
-  const verdict = landingVerdict(limits, value);
+export function groundWindCheck(wind: Wind | null, limits: Limits): Judgement {
+  if (!wind) return unknown('missing');
+  const { speed: value } = wind;
+  const verdict = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (verdict === 'ok') return { ...FINE, value };
-  return { ...(verdict === 'no' ? no('landing-far') : care('landing')), value };
+  return { ...(verdict === 'no' ? no('wind-far') : care('wind')), value };
 }

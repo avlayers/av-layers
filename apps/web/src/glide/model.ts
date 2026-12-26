@@ -7,7 +7,6 @@ import {
   latLon,
   NO_CALL,
   settle,
-  takeoff,
   openCall,
   WAITING,
   windOver,
@@ -44,7 +43,7 @@ export function lowPlace({ ok, lowest, arrivalHeight }: Glide) {
 /** The verdict of the start: of the launch, and of the air if the start is in it. */
 function startCall({ at, alt, ground, spot, isInAir }: Start, t: number): Settled {
   return settle([
-    ...(spot ? [takeoff(assess(spot, t).call)] : []),
+    ...(spot ? [assess(spot, t).call] : []),
     ...(isInAir ? [airCallAt(at, ground, [alt, alt], t)] : []),
     ...(S.glide.still ? [openCall('still-air')] : [])
   ]);

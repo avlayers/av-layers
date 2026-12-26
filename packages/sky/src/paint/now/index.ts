@@ -1,5 +1,5 @@
 /**
- * One hour at one place: a cut through the ground from the landing, over launch, to the ridge behind it, with the weather of the hour at its
+ * One hour at one place: a cut through the ground from the valley, over launch, to the ridge behind it, with the weather of the hour at its
  * real height.
  */
 import type { Place } from '../../hour.ts';
@@ -30,7 +30,7 @@ import {
   wave
 } from './behind.ts';
 import { rose } from './dial.ts';
-import { aloft, chimney, landing, launch, lee } from './ground.ts';
+import { aloft, chimney, launch, lee } from './ground.ts';
 import { part, sceneOf, type NowFrame, type Scene } from './scene.ts';
 
 export { rose } from './dial.ts';
@@ -64,7 +64,6 @@ const LAYERS: readonly ((scene: Scene) => string)[] = [
   cloudNumber,
   fogNumber,
   chimney,
-  scene => part('land', landing(scene)),
   scene => part('wind', launch(scene)),
   scene => part('lee', lee(scene)),
   scene => part('aloft', aloft(scene)),

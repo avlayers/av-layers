@@ -18,8 +18,6 @@ export interface View {
   readonly up?: number;
   /** Limits to compare the wind with, in place of those of the pilot. Without any the wind is not judged. */
   readonly limits?: Partial<Limits>;
-  /** Wind at the landing for each hour, m/s. */
-  readonly valley?: readonly number[];
   /** Paler, like days far ahead. */
   readonly pale?: boolean;
   /** Distinguishes two views of one day. */
@@ -43,9 +41,9 @@ const SPACE = {
 export const WHOLE = { from: 5.5, to: 20.5 };
 const UP = 3400;
 export function frameOf(id: string, paper: Paper): Frame {
-  const { w, h, detail, from = WHOLE.from, to = WHOLE.to, up = UP, limits, valley, key = id } = paper;
+  const { w, h, detail, from = WHOLE.from, to = WHOLE.to, up = UP, limits, key = id } = paper;
   const lo = groundOf(id);
-  const { launch, landing } = placeOf(id);
+  const { launch } = placeOf(id);
   const { head, foot } = SPACE[detail];
   const floor = h - foot;
   return {
@@ -59,8 +57,7 @@ export function frameOf(id: string, paper: Paper): Frame {
     floor,
     detail,
     isotherms: format().isotherms,
-    strain: limits ? strainOver({ ...limitsNow(), ...limits }, launch, landing) : NO_STRAIN,
-    ...(valley ? { valley } : {})
+    strain: limits ? strainOver({ ...limitsNow(), ...limits }, launch) : NO_STRAIN
   };
 }
 /** Heights with wind barbs, as shares of the picture. */

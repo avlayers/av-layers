@@ -1,7 +1,7 @@
 /** The feed of v2 with the real API and a build of the batch job: the same values as in the charts of v1, and the same on the map as in a week. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assessHour, type PointFrame } from '@av/client';
-import { lackOf, type FieldId, type Reading } from '@av/feed';
+import { lackOf, type FieldId } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
 import { call, DEFAULT_LIMITS, facts, latLon, limitsOver, xy, type Pos } from '@av/pilot';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
@@ -193,10 +193,5 @@ it('has the same object as its answer until the data change', async () => {
   expect(madeAnew(questions)).toEqual([]);
 }, 90_000);
 it('is blank, with the name of the gap, for data that no server has', async () => {
-  const spot = (await alps.launches())[0]!;
-  for (const [gap, ask] of [
-    ['landings', () => feed.landing(spot)],
-    ['lifts', () => feed.lift(ELFER)]
-  ] as const)
-    expect(await settled(ask as () => Reading<unknown>), gap).toMatchObject({ state: 'blank', gap });
+  expect(await settled(() => feed.lift(ELFER))).toMatchObject({ state: 'blank', gap: 'lifts' });
 });

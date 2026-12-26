@@ -11,17 +11,11 @@ describe('numbers in the units of the pilot', () => {
   it('have a symbol for an unlimited ceiling', () => {
     expect([metric.height(Infinity), imperial.altitude(Infinity)]).toEqual(['∞', '∞ ft']);
   });
-  it('have steps that are the smallest difference in the display', () => {
+  it('have a step that is the smallest difference in the display of a speed', () => {
     const difference = (show: (ms: number) => string, step: number): number =>
       Number(show(11 * step)) - Number(show(10 * step));
     const winds = UNITS.wind.map(wind => formatter({ ...METRIC, wind }));
-    expect(winds.map(({ wind, steps }) => difference(wind, steps.wind))).toEqual([1, 1, 1, expect.closeTo(0.1)]);
-    const climbs = UNITS.climb.map(climb => formatter({ ...METRIC, climb }));
-    expect(climbs.map(({ climb, steps }) => difference(climb, steps.climb))).toEqual([
-      expect.closeTo(0.1),
-      10,
-      expect.closeTo(0.1)
-    ]);
+    expect(winds.map(({ wind, step }) => difference(wind, step))).toEqual([1, 1, 1, expect.closeTo(0.1)]);
   });
   it('support every unit of wind and climb rate', () => {
     expect([

@@ -13,7 +13,7 @@ import { light } from './light.ts';
 import { paperOf, type Frame, type Paper } from './paper.ts';
 import { humid, isotherms } from './temperature.ts';
 import { falling, fogs, freezing, icing } from './water.ts';
-import { strong, valleyWind } from './wind.ts';
+import { strong } from './wind.ts';
 
 export type { Frame } from './paper.ts';
 export { paintWind } from './wind.ts';
@@ -29,7 +29,6 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   lift,
   isotherms,
   strong,
-  valleyWind,
   haze,
   inversions,
   torn,

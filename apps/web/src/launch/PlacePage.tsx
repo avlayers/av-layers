@@ -1,6 +1,6 @@
-/** Facts about a launch that do not change with the weather: directions, height, landing, access. */
-import { valueOf, type Landing } from '@av/feed';
-import { distance, signed, type Spot } from '@av/pilot';
+/** Facts about a launch that do not change with the weather: directions, height, access. */
+import { valueOf } from '@av/feed';
+import { signed, type Spot } from '@av/pilot';
 import { NO_DATA, rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
@@ -9,7 +9,7 @@ import { Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { clockNow, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { hourAt, landingAt, runAt } from '../core/forecast.ts';
+import { hourAt, runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
@@ -58,33 +58,6 @@ const Fact = ({ icon, name, value, more }: FactProps) => (
   </>
 );
 /* ---- the page ---- */
-interface LandingPath {
-  readonly landing: Landing;
-  readonly metres: number;
-  readonly drop: number;
-  /** Glide ratio to reach it in still air. */
-  readonly ratio: string;
-}
-function landingPath(spot: Spot, landing: Landing | null): LandingPath | null {
-  if (!landing) return null;
-  const metres = distance(landing.at, spot.at);
-  const drop = spot.alt - landing.alt;
-  return { landing, metres, drop, ratio: (metres / Math.max(drop, 1)).toFixed(1) };
-}
-function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: LandingPath }) {
-  const { altitude, distance: far, height } = format();
-  return (
-    <>
-      <Fact icon="flag" name={`Landing ${landing.name}`} value={altitude(landing.alt)} more={landing.name} />
-      <Fact
-        icon="ang"
-        name="Required glide ratio to the landing, still air"
-        value={ratio}
-        more={`${far(metres)}, −${height(drop)}`}
-      />
-    </>
-  );
-}
 /** The ground of the model at launch. If it is far from the real one, the forecast wind is less reliable. */
 function GroundFact({ spot }: { readonly spot: Spot }) {
   const { altitude, height } = format();
@@ -122,9 +95,7 @@ function LiftTile({ spot }: { readonly spot: Spot }) {
 /** Decimals of copied coordinates. */
 const DECIMALS = 5;
 export function PlacePage({ spot }: { readonly spot: Spot }) {
-  const reading = landingAt(spot);
-  const way = landingPath(spot, valueOf(reading));
-  const { lat, lon, page, flat, guessed } = spot;
+  const { lat, lon, page, guessed } = spot;
   return (
     <>
       <div class="place">
@@ -132,16 +103,13 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <dl>
           <Fact icon="sock" name="Launch altitude" value={format().altitude(spot.alt)} />
           <GroundFact spot={spot} />
-          {!flat && reading.state === 'blank' && <Fact icon="flag" name="Landing" value={null} />}
-          {way && <WayFacts way={way} />}
           <SunFact spot={spot} />
           <SourceFact spot={spot} />
         </dl>
       </div>
       <div class="tiles">
         <Tile icon="car" label="Launch" name="Directions to the launch" href={directions(spot.at)} />
-        {way && <Tile icon="car" label="Landing" name="Directions to the landing" href={directions(way.landing.at)} />}
-        <Tile icon="slope" label={way ? `${way.ratio}:1` : 'Glide'} name="Glide" act="glide" />
+        <Tile icon="slope" label="Glide" name="Glide" act="glide" />
         <LiftTile spot={spot} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
