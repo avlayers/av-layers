@@ -1,6 +1,6 @@
 /**
  * The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their
- * content, and some of them also rest with their head only.
+ * content, and some of them also rest with their head only. The list has half of the screen whatever is in it, so its tabs stay in place.
  */
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
@@ -94,8 +94,9 @@ export function stops(): readonly number[] {
   const max = Math.min(content, fullHeight());
   const { half, folds } = paneView(S.pane) ?? {};
   if (folds && content > HEAD + 40) return [0, HEAD, max];
+  if (!half) return [0, max];
   const middle = Math.round(frame.h * HALF);
-  return half && content > middle + 40 ? [0, middle, max] : [0, max];
+  return max > middle + 40 ? [0, middle, max] : [0, middle];
 }
 function stopNow(): number {
   if (!unrolls()) return S.tall ? 2 : 1;

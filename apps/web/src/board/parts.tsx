@@ -1,5 +1,5 @@
 /** Above and below the rows of a list of launches, on the pane of a phone and beside the map. */
-import { Button, Icon, Segments } from '@av/ui';
+import { Button, Segments } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { DAYS } from '../core/time.ts';
@@ -17,26 +17,18 @@ export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
       Saved
     </button>
     <span />
-    {/* the wide layout always has seven days, and the search above the list */}
-    {!isWide() && (
-      <>
-        <Segments act="list-days:" value={String(S.week ? DAYS : 1)} options={DAY_OPTIONS} label="Days" />
-        <button data-act="show:search" aria-label="Add launch">
-          <Icon id="plus" bold />
-        </button>
-      </>
-    )}
+    {/* the wide layout always has seven days */}
+    {!isWide() && <Segments act="list-days:" value={String(S.week ? DAYS : 1)} options={DAY_OPTIONS} label="Days" />}
   </div>
 );
 function Empty({ isSaved }: { readonly isSaved: boolean }) {
   const here = launchesHere();
   if (!isSaved && here.state !== 'ready') return <Nothing of={here} />;
-  const [text, label] = isSaved ? ['No saved launches', 'Add launch'] : ['No launches in view', 'Search'];
   return (
     <div class="board-none">
-      {text}
-      <Button act="show:search" label={label}>
-        {label}
+      {isSaved ? 'No saved launches' : 'No launches in view'}
+      <Button act="show:search" label="Search">
+        Search
       </Button>
     </div>
   );
