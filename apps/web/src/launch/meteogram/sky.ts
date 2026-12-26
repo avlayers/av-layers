@@ -131,7 +131,7 @@ export const rainRow: MakeRow = (day, ids) => {
     name: 'Rain and thunderstorms',
     value: rainValue(here, ids),
     draw: y =>
-      weather(wet, GUTTER, hours.wide, y, y + high + 1, true) +
+      weather(wet, GUTTER, hours.wide, y, y + high + 1, 'small') +
       assessments.map((assessment, i) => hour(assessment, i, y)).join('') +
       unknownHours(day, y + high, assessment => isChecked(assessment, ids))
   };

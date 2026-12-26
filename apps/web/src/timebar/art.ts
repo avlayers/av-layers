@@ -35,7 +35,7 @@ export function tabArt(bars: Bars, w: number, blank: string | null): string {
   const row: Row = { x0: TAB_EDGE, w: hour, floor: TAB_FLOOR, tall: small };
   const art = blank
     ? hatch(`${blank}-tab`, { x: TAB_EDGE, y: 17, width: w - 2 * TAB_EDGE, height: TAB_H - 20 })
-    : weather(bars, TAB_EDGE, hour, 14, TAB_FLOOR, true) + hills(bars, row) + verdicts(bars, row, 1, 0);
+    : weather(bars, TAB_EDGE, hour, 14, TAB_FLOOR, 'small') + hills(bars, row) + verdicts(bars, row, 1, 0);
   return drawing('strip', { width: w, height: TAB_H }, art, { small: true });
 }
 

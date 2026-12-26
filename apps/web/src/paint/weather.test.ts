@@ -14,3 +14,7 @@ it('has rain for a wet hour, and bolts as well for a storm', () => {
     ['storm', true, true]
   ]);
 });
+it('has no rain in a list, where the clouds show it', () => {
+  const art = weather([{ ...NO_BAR, sky: 2 }], 0, 60, 0, 25, 'list');
+  expect([art.includes('data-sky="rain"'), art.includes('class="rain')]).toEqual([true, false]);
+});

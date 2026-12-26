@@ -8,13 +8,18 @@ import { runsOf } from './runs.ts';
 interface Look {
   /** Height of the clouds, px. */
   readonly bank: number;
-  /** Between streaks of rain, px. */
-  readonly gap: number;
+  /** Between streaks of rain, px. Null leaves them out. */
+  readonly gap: number | null;
   /** The most bolts, and their distance, height and size. */
   readonly bolts: { readonly max: number; readonly apart: number; readonly drop: number; readonly size: number };
 }
-const LARGE: Look = { bank: 9, gap: 9, bolts: { max: 3, apart: 34, drop: 15, size: 0.95 } };
 const SMALL: Look = { bank: 6, gap: 6, bolts: { max: 1, apart: 60, drop: 11, size: 0.62 } };
+/** In a list the rain of every row would draw more attention than the hills, so only the grey of the clouds shows it. */
+const LOOKS = {
+  large: { bank: 9, gap: 9, bolts: { max: 3, apart: 34, drop: 15, size: 0.95 } },
+  small: SMALL,
+  list: { ...SMALL, gap: null }
+} as const satisfies Record<string, Look>;
 const SKIES = { 0: null, 1: 'cloud', 2: 'rain', 3: 'storm' } as const satisfies Record<Bar['sky'], string | null>;
 
 function bank(a: number, b: number, y: number, h: number, sky: string): string {
@@ -35,17 +40,27 @@ function bolts(a: number, b: number, top: number, { max, apart, drop, size }: Lo
 }
 
 /** `x0` is the left edge and `w` the width of an hour. */
-export function weather(bars: Bars, x0: number, w: number, top: number, bottom: number, isSmall = false): string {
-  const look = isSmall ? SMALL : LARGE;
+export function weather(
+  bars: Bars,
+  x0: number,
+  w: number,
+  top: number,
+  bottom: number,
+  size: keyof typeof LOOKS = 'large'
+): string {
+  const look: Look = LOOKS[size];
+  const rain = (a: number, b: number): string =>
+    look.gap === null
+      ? ''
+      : shapes.fall(a, b, top + look.bank - 1, bottom - 3, { kind: 'rain', rate: 1, melt: null, gap: look.gap });
   return runsOf(bars, bar => bar.sky)
     .map(({ from, to, first }) => {
       const sky = SKIES[first.sky];
       if (!sky) return '';
       const a = x0 + from * w;
       const b = x0 + (to + 1) * w;
-      const rain = { kind: 'rain', rate: 1, melt: null, gap: look.gap } as const;
       return (
-        (sky === 'cloud' ? '' : shapes.fall(a, b, top + look.bank - 1, bottom - 3, rain)) +
+        (sky === 'cloud' ? '' : rain(a, b)) +
         bank(a, b, top, look.bank, sky) +
         (sky === 'storm' ? bolts(a, b, top, look.bolts) : '')
       );

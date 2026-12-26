@@ -38,7 +38,7 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
     tall: height => (floor - top) * mix(0.18, 1, liftIn(height))
   };
   const art =
-    (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall)) +
+    (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall ? 'list' : 'large')) +
     hills(bars, row) +
     verdicts(bars, row, line / 2) +
     (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '');
