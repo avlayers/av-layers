@@ -40,8 +40,8 @@ const SCREENS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
 };
-/** Days in the list without a forecast: GFS leaves out Russia, 5 km from Kazbegi, and the finer models end after three days. */
-const NOT_SERVED: Readonly<Record<string, number>> = { Gudauri: 4 };
+/** GFS leaves out Russia, 5 km from this launch, and the finer models end after three days. */
+const NOT_SERVED = 'Kazbegi, ';
 /** Greatest number of launches in a line. */
 const NAMED = 4;
 const DAYS = 7;
@@ -161,7 +161,7 @@ async function look(browser: Browser, address: string, name: string, screen: key
     ];
     say(
       `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
-      blank.length > (NOT_SERVED[name] ?? 0)
+      !blank.every(label => label.startsWith(NOT_SERVED))
     );
   }
   for (let day = 0; day < DAYS; day++) {
@@ -174,7 +174,7 @@ async function look(browser: Browser, address: string, name: string, screen: key
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
       /* the hour can be before the first one of the newest run */
-      blank.length > 0 && !status.startsWith('Forecast starts')
+      !status.startsWith('Forecast starts') && !blank.every(label => isOver && label.startsWith(NOT_SERVED))
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
