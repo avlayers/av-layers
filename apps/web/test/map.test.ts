@@ -251,6 +251,19 @@ it('is shaded outside of the saved areas while there is no signal', () => {
   expect([shadesWith(true), shadesWith(false)]).toEqual([0, 1]);
 });
 
+it('has a picture of the land for the 3D view, on which others draw in px', () => {
+  const { x, y } = S.map;
+  const picture = mapStage()!.land!.picture!([x - 50, y - 50, x + 50, y + 50], 200) as HTMLCanvasElement;
+  const pen = picture.getContext('2d')!;
+  pen.beginPath();
+  pen.moveTo(10, 20);
+  pen.lineTo(30, 40);
+  pen.stroke();
+  expect(inkOn(picture).at(-1)!.points).toEqual([
+    [10, 20],
+    [30, 40]
+  ]);
+});
 it('gives the launches in limits their marks first', async () => {
   await phone.walk([]);
   const ranks = launchesInView().map(({ assessment }) => RANK[assessment.call.verdict]);

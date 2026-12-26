@@ -3,6 +3,7 @@
  * after a change. The host draws on the canvases.
  */
 import type { Pos } from '@av/pilot';
+import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
 import {
   clampView,
@@ -289,7 +290,8 @@ export class Stage {
   /** A thrown map slows down. */
   private continueGlide(vx: number, vy: number, before: number): void {
     this.glide = requestAnimationFrame(now => {
-      const ms = Math.min(FRAME_MS, now - before);
+      /* the time of a frame can be earlier than that of the touch before it */
+      const ms = clamp(now - before, 0, FRAME_MS);
       const left = Math.exp(-ms / GLIDE_MS);
       this.pan(vx * ms, vy * ms);
       if (Math.hypot(vx, vy) * left > MIN_SPEED) {

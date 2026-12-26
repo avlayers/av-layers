@@ -99,8 +99,11 @@ class DrawnLand implements Ground {
   }
   picture([x0, y0, x1, y1]: readonly [number, number, number, number], px: number): HTMLCanvasElement {
     const own = Object.assign(document.createElement('canvas'), { width: px, height: px });
+    const pen = own.getContext('2d', { alpha: false })!;
     const view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k: px / (x1 - x0) };
-    this.paint(own.getContext('2d', { alpha: false })!, view, { w: px, h: px, below: 0 }, 1);
+    this.paint(pen, view, { w: px, h: px, below: 0 }, 1);
+    /* others draw on it, in px */
+    pen.resetTransform();
     return own;
   }
 

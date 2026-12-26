@@ -15,7 +15,7 @@ import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
 import { blockedBy } from './map/blocked.ts';
 import { keepFrame } from './map/camera.ts';
-import { setGround, syncMap } from './map/MapView.tsx';
+import { mapStage, setGround, syncMap } from './map/MapView.tsx';
 import { setBlocked } from './map/scene.tsx';
 import { settle } from './parts/pane/index.ts';
 import { warmUp } from './parts/panes.ts';
@@ -41,6 +41,8 @@ function drawApp(root: HTMLElement): void {
   settle();
   follow();
   fadeOutMissing(root, before);
+  /* another layout gives the map another size */
+  mapStage()?.measure();
   keepFrame();
   const map = root.querySelector<HTMLElement>('.map');
   if (map) setBlocked(blockedBy(map));

@@ -99,6 +99,18 @@ describe('the second tap of a double tap', () => {
     expect(S.pane).toBeNull();
   });
 });
+it('scrolls to the next days while the hour is held at the edge of the bar', async () => {
+  /* frames that are earlier than the timer before them, as in Chrome */
+  const nextFrame = requestAnimationFrame;
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => nextFrame(now => run(now - 20)));
+  await phone.walk([]);
+  const hand = finger(find('.timebar [data-slide]')).down(200, 800).to(300, 800).to(389, 800);
+  await eventually(() => {
+    expect(dayOf(S.t)).toBeGreaterThan(1);
+  });
+  hand.to(200, 800).up();
+  vi.unstubAllGlobals();
+});
 it('accepts a tap that moves by a few pixels', async () => {
   await phone.walk(['layer:climb']);
   finger(find('.key')).down(80, 700).to(86, 704).up();

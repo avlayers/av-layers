@@ -52,6 +52,19 @@ it('continues to move after a fast release, and comes to rest', () => {
   vi.advanceTimersByTime(3000);
   expect([stage.busy, handlers.settled.mock.calls.length]).toEqual([false, 1]);
 });
+it('never jumps back, also if the time of a frame is earlier than that of the touch', () => {
+  const nextFrame = requestAnimationFrame;
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => nextFrame(now => run(now - 30)));
+  const { view, throwIt } = openMap();
+  throwIt();
+  const seen = [view.x];
+  for (let i = 0; i < 12; i++) {
+    vi.advanceTimersByTime(16);
+    seen.push(view.x);
+  }
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(seen.at(-1)).toBeGreaterThan(seen[0]!);
+});
 it('stops at a touch, which is then not a tap', () => {
   const { handlers, view, stage, finger, throwIt } = openMap();
   throwIt();

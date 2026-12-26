@@ -142,16 +142,17 @@ export class Rail {
     }
     this.read(drag);
   }
-  /** `held`: seconds at the edge. */
+  /** Up to the first or the last day. `held`: seconds at the edge. */
   private roll(before: number, held: number): void {
     nextFrame(now => {
-      const { drag, off } = this;
+      const { drag } = this;
       if (!drag?.edge) return;
+      /* the time of a frame can be earlier than that of the timer before it */
       const seconds = clamp(now - before, 0, 50) / 1000;
       const speed = ROLL.from + ROLL.more * clamp((held + seconds) / ROLL.within);
-      this.off = clamp(off + (drag.edge * speed * seconds) / (this.dayW + NIGHT), 0, DAYS - 1);
+      this.off = clamp(this.off + (drag.edge * speed * seconds) / (this.dayW + NIGHT), 0, DAYS - 1);
       this.read(drag);
-      if (this.off !== off) this.roll(now, held + seconds);
+      if (this.off !== (drag.edge > 0 ? DAYS - 1 : 0)) this.roll(now, held + seconds);
     });
   }
   /** Page and hour at a position on the bar. A position in the gap belongs to the nearer day. */

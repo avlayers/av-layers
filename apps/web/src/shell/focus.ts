@@ -89,8 +89,10 @@ export function followFocus(root: HTMLElement): () => void {
     if (page && !lastPage) pageOpener = before;
     if (pane && !lastPane) paneOpener = before;
     if (focusOnField(root)) return;
+    /* a search result opens a pane in place of the page */
+    const opensPane = pane !== '' && pane !== lastPane;
     if (page && page !== lastPage) focusOnPage(page);
-    else if (!page && lastPage) focusOn(findAgain(root, pageOpener) ?? paneStart(root));
+    else if (!page && lastPage) focusOn((opensPane ? null : findAgain(root, pageOpener)) ?? paneStart(root));
     else if (!page) focusInPane(root, before, lastPane);
   };
 }

@@ -73,6 +73,24 @@ it('selects a launch by its position, by touch and with the keyboard', async () 
   }
 });
 
+it('ignores the second tap of a double tap on a mark, and on a button that opens a pane', async () => {
+  /** 100 ms after the first one, however long the draws in between take. */
+  const tapTwice = async (first: HTMLElement, second: () => HTMLElement): Promise<void> => {
+    finger(first).down(200, 700).up();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 100);
+    await phone.settle();
+    finger(second()).down(200, 700).up();
+    clock.mockRestore();
+    await phone.settle();
+  };
+  await phone.walk([]);
+  await tapTwice(mark('elfer'), () => root.querySelector<HTMLElement>('.head [data-act=save]')!);
+  expect([S.pane, S.saved]).toEqual(['launch', []]);
+  await phone.walk([]);
+  await tapTwice(root.querySelector<HTMLElement>('.fab[data-act=route]')!, map);
+  await new Promise(done => setTimeout(done, 400));
+  expect([S.pane, line()]).toEqual(['route', []]);
+});
 it('follows a dragged turnpoint and is calculated again at the end', async () => {
   await phone.walk(drawn);
   const { history } = S.route;

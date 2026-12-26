@@ -123,12 +123,13 @@ describe('in the search', () => {
     expect([press('g').defaultPrevented, S.full]).toEqual([false, 'find']);
     expect([press('Esc').defaultPrevented, S.full]).toEqual([true, null]);
   });
-  it('Enter opens the first result, or the typed position', async () => {
+  it('Enter opens the first result with the focus, or the typed position', async () => {
     await phone.walk(['show:find']);
     await type('Seegrube');
     press('Enter');
     await phone.settle();
     expect([S.full, S.site?.id]).toEqual([null, 'seegrube']);
+    expect(document.activeElement?.closest('[data-pane-page]')).not.toBeNull();
     await phone.walk(['show:find']);
     await type('47.1, 11.32');
     press('Enter');

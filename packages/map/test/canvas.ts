@@ -106,6 +106,9 @@ export function recordingCanvas(canvas: unknown = null): Recorded {
     setTransform(...by: Matrix) {
       matrix = by;
     },
+    resetTransform() {
+      matrix = UNCHANGED;
+    },
     translate: (x: number, y: number) => change([1, 0, 0, 1, x, y]),
     scale: (x: number, y: number) => change([x, 0, 0, y, 0, 0]),
     rotate: (by: number) => change([Math.cos(by), Math.sin(by), -Math.sin(by), Math.cos(by), 0, 0]),

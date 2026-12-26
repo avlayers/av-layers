@@ -7,7 +7,7 @@ import { act, isCommand } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
-import { isStray, rememberTap } from './doubletap.ts';
+import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
 import { endHold, hideSoon, moveHold, startHold, wasHold } from './hold.ts';
 import { PaneGesture } from './panegesture.ts';
@@ -59,6 +59,8 @@ function move(event: PointerEvent): void {
 }
 function up(event: PointerEvent): void {
   endHold();
+  /* places on the map open at touch up, before the click */
+  if (isOnMap(event)) rememberTap(event);
   if (gesture?.id === event.pointerId) finish(event);
   hideSoon();
 }
@@ -73,7 +75,7 @@ function click(event: MouseEvent): void {
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
   if (!text || !isCommand(text)) return;
-  if (isFinger) rememberTap(event, text);
+  if (isFinger) rememberTap(event);
   act(text);
   drawNow();
 }
@@ -102,7 +104,13 @@ function type({ target }: Event): void {
   if (name) act(`${name}:${value}`);
 }
 
+/** The map has gestures of its own (`Gestures` in @av/map), which do not get the stray half of a double tap. */
+function keepFromMap(event: PointerEvent): void {
+  if (isOnMap(event) && isStray(event)) event.stopPropagation();
+}
+
 export function listen(root: HTMLElement): void {
+  root.addEventListener('pointerdown', keepFromMap, true);
   root.addEventListener('pointerdown', down);
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);

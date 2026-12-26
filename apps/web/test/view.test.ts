@@ -4,10 +4,16 @@ import { afterEach, expect, it } from 'vitest';
 import { LOADING } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
+import { drawNow, render } from '../src/core/frames.ts';
+import { beforeDraw } from '../src/core/run.ts';
+import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
+import { mapStage } from '../src/map/MapView.tsx';
 import { barHeight } from '../src/parts/pane/index.ts';
-import { changed, openPhone, quietly } from './phone.ts';
+import { isMoving } from '../src/parts/pane/motion.ts';
+import { furnish } from './pens.ts';
+import { changed, eventually, openPhone, quietly } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -63,6 +69,36 @@ it('keeps the open launch in view while its pane grows', async () => {
   expect([inSight(at), view()]).toEqual([true, his]);
   await phone.go('page:sky');
   expect(inSight(at)).toBe(true);
+});
+it('brings the open launch into view when the phone is turned', async () => {
+  const turn = (w: number, h: number): void => {
+    furnish(w, h);
+    Object.assign(frame, { w, h });
+    render();
+    drawNow();
+  };
+  await phone.walk([]);
+  S.still = true;
+  await phone.go('open:elfer');
+  const { at } = S.site!;
+  /* in the upper part of the map */
+  S.map.y = at[1] + 120 / S.map.k;
+  await phone.settle();
+  expect(inSight(at)).toBe(true);
+  turn(844, 390);
+  expect([mapStage()!.size.w, inSight(at)]).toEqual([844, true]);
+  turn(390, 844);
+  expect([mapStage()!.size.w, inSight(at)]).toEqual([390, true]);
+});
+it('draws once more when the pane has come to rest, because its buttons have moved', async () => {
+  await phone.walk([]);
+  const wereMoving: boolean[] = [];
+  beforeDraw(() => wereMoving.push(isMoving()));
+  await phone.go('open:elfer');
+  expect(wereMoving.at(-1)).toBe(true);
+  await eventually(() => {
+    expect(wereMoving.at(-1)).toBe(false);
+  });
 });
 it('points to the open launch while it is outside of the map', async () => {
   await phone.walk([]);

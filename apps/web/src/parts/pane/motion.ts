@@ -102,8 +102,13 @@ function swing(own: object, before: number): void {
     if (swinging !== own || held) return;
     const isSwinging = spring.step(clamp((now - before) / 1000, 0, 0.05));
     moveTo(spring.x);
-    if (isSwinging) swing(own, now);
-    else stop();
+    if (isSwinging) {
+      swing(own, now);
+      return;
+    }
+    stop();
+    /* the buttons that move with the pane cover another part of the map */
+    render();
   });
 }
 /** Moves the pane to a height, starting at `speed`, px/s, or else at its current speed. */
