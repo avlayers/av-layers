@@ -111,13 +111,13 @@ const AT_START_M = 100;
 /** The goal: the tapped place, else the landing of the launch, else the field with the greatest arrival height. */
 export function glideGoal(): Pos | null {
   const start = glideStart();
-  const candidates = [S.glide.goal, start && ownLanding(start)];
-  const goal = candidates.find(at => at && (!start || distance(at, start.at) > AT_START_M));
+  const isAway = (at: Pos): boolean => !start || distance(at, start.at) > AT_START_M;
+  const goal = [S.glide.goal, start && ownLanding(start)].find(at => at && isAway(at));
   if (goal) return goal;
   const map = reachNow();
   if (!map) return null;
   const fields = (valueOf(fieldsAround()) ?? []).flatMap(({ at }) => {
-    const line = lineTo(map, at);
+    const line = isAway(at) ? lineTo(map, at) : null;
     return line?.ok ? [{ at, height: line.arrivalHeight }] : [];
   });
   return minBy(fields, ({ height }) => -height)?.at ?? null;

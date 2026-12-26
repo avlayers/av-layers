@@ -32,8 +32,8 @@ export function windReader(
 }
 /** The wind exactly at a place. */
 function windOver(source: WindDataSource, lat: number, lon: number, height: Height): Wind | null {
-  const { status, u, v } = source.sample(lat, lon, height);
-  return status !== 'valid' || u === null || v === null ? null : [u, v];
+  const { u, v } = source.sample(lat, lon, height);
+  return u === null || v === null ? null : [u, v];
 }
 /** Interpolates between two winds. */
 export const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0], share), mix(a[1], b[1], share)];

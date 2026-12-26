@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt, LOWEST_WIND } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, pilotOf, PILOTS, xy, type Spot } from '@av/pilot';
+import { frame } from '../size.ts';
 import { reset, S, type State } from '../state.ts';
 import { exactHour, shownHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';
@@ -125,6 +126,23 @@ describe('a link', () => {
     const link = there({ t, pane: 'route', route: { ...S.route, points } });
     expect(exactHour(clock, link.route!.start!)).toBe(t);
     expect(shownHour(clock, link.at!)).toBe(t < 11.5 ? 11 : 12);
+  });
+  it('has the hour of the forecast in a time zone with half hours', () => {
+    /* the forecast at noon is the one of 07:00 UTC, which is 12:30 there */
+    const delhi = clockAt('Asia/Kolkata', Date.UTC(2026, 7, 13, 8));
+    const again = [11.4, 11.6, 12].map(t => {
+      reset({ t });
+      return shownHour(delhi, readLink(writeLink(S, delhi)).at!);
+    });
+    expect(again).toEqual([11, 12, 12]);
+  });
+  it('has the launch beside the map in the wide layout', () => {
+    const { w, h } = frame;
+    const phone = there({ site: elfer }).site;
+    Object.assign(frame, { w: 1280, h: 800 });
+    const wide = there({ site: elfer }).site;
+    Object.assign(frame, { w, h });
+    expect([phone, wide]).toEqual([null, { lat: 47.0986, lon: 11.3243 }]);
   });
   it('tells the best model apart from none', () => {
     expect(['?model=auto', '?model=icon-eu', '?model=!', '?'].map(link => readLink(link).model)).toEqual([

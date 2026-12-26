@@ -7,6 +7,7 @@ import type { Settled } from '../call/index.ts';
 import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, PILOTS } from '../limits.ts';
+import { flyingHeights } from './heights.ts';
 import { flyRoute, type Country, type Flight, type RouteOptions } from './index.ts';
 
 const GROUND = 1200;
@@ -242,6 +243,11 @@ describe('flight along a route', () => {
   });
 });
 
+it('has climbs of at least 100 m, 200 m above the ground', () => {
+  expect(flyingHeights(GROUND, GROUND + 250)).toEqual({ floor: 1400, low: 1400, high: 1500 });
+  expect(flyingHeights(GROUND, null)).toEqual(flyingHeights(GROUND, GROUND));
+  expect(flyingHeights(GROUND, 2800)).toEqual({ floor: 1400, low: 1800, high: 2700 });
+});
 describe('missing data', () => {
   it('make a route unknown if the air is missing', () => {
     expect(say(null)).toBe('unknown missing');
@@ -312,6 +318,14 @@ describe('airspace along the route', () => {
     expect(through(KREUZJOCH, { kind: 'nogo', ceiling: ground(300) })).toBe('no airspace');
     expect(through(KREUZJOCH, { kind: 'nogo', floor: ground(100), ceiling: ground(300) })).toBe('no airspace');
     expect(through(KREUZJOCH, { kind: 'nogo', floor: ground(200), ceiling: ground(300) })).toBe('ok');
+  });
+  it('is met by a pilot on the ground at the start, at its own height', () => {
+    const [x, y] = KREUZJOCH;
+    /* the launch is at 1,500 m, over a valley at 1,200 m */
+    const groundAt: Country['groundAt'] = ([at]) => (at - x < 1 ? 1500 : GROUND);
+    const zones = [zoneOn(square(KREUZJOCH, 1), { floor: sea(1450), ceiling: sea(1600), kind: 'nogo' })];
+    const { reason } = flyRoute([KREUZJOCH, [x + 60, y]], 11, { ...options, zones }, country(FINE, groundAt));
+    expect(reason).toBe('airspace');
   });
   it('counts overlapping zones once', () => {
     const [low, high] = [sea(GROUND + 300), sea(GROUND + 1000)];

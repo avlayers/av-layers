@@ -146,8 +146,8 @@ export interface LaunchWeek {
   readonly landing?: { readonly alt: number; readonly week: Week };
 }
 
-/** A place with its height and kind, if known. A launch is assessed at its own height. */
-export type Standing = LatLon & Partial<Pick<Spot, 'alt' | 'flat'>>;
+/** A place with its height, if known. A launch is assessed at its own height. */
+export type Standing = LatLon & Partial<Pick<Spot, 'alt'>>;
 
 export interface Feed {
   /** Whether the data are invented. Views and exported pictures are then marked as a sample. */

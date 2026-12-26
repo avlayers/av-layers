@@ -33,7 +33,7 @@ function hoursBelow(spots: readonly Spot[], ms: number): ReadonlyMap<string, Bel
     return landing ? [{ spot, landing }] : [];
   });
   if (!landings.length) return new Map();
-  const places = landings.map(({ landing: { at, alt } }) => ({ ...latLon(at), alt, flat: true }));
+  const places = landings.map(({ landing: { at, alt } }) => ({ ...latLon(at), alt }));
   const hours = known(feed().hoursAt(places, ms, chosen()));
   return new Map(landings.map(({ spot, landing: { alt } }, i) => [spot.id, { alt, hour: hours && hours[i] }]));
 }

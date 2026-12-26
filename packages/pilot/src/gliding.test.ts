@@ -123,6 +123,16 @@ describe('the grid of a glide', () => {
     const into = glideTo({ ...map, relief: wall }, goal)!;
     expect([into.ok, east(into.contact?.at)]).toEqual([false, 27]);
   });
+  it('has a contact also on the last 500 m, where it may be low', () => {
+    /* a wall 200 m before the goal, higher than the wing */
+    const wall: Relief = { at: at => (Math.abs(at - goal[0] + 3) < 1 ? 1400 : 600) };
+    const glide = glideTo({ ...map, relief: wall }, goal)!;
+    expect([glide.ok, glide.isLow, glide.contact !== null]).toEqual([false, false, true]);
+  });
+  it('sinks by a limited height in a wind that is stronger than the airspeed', () => {
+    const { arrivalHeight, metres } = glideInWind(map, glideTo(map, goal)!, () => [-20, 0]);
+    expect(arrivalHeight).toBeCloseTo(1000 - 2 * metres, 0);
+  });
   it('can be flown again along the same path', () => {
     const wall: Relief = { at: (at, up) => (Math.abs(at - x - 20) < 4 && up > y - 12 ? 2500 : 600) };
     const round = glideTo(from(1600, wall)!, eastOf(40))!;
@@ -219,6 +229,12 @@ describe('the call of a glide', () => {
       { verdict: 'ok', reason: null, zone: null }
     ]);
   });
+  it('has no airspace if the ground is in the way', () => {
+    const wall: Relief = { at: at => (Math.abs(at - x - 30) < 3 ? 1400 : 600) };
+    const closed = zoneOn(square([x + 15, y], 4), { kind: 'nogo' });
+    const said = callOf(glideTo({ ...map, relief: wall }, goal), { zones: [closed] });
+    expect(said).toMatchObject({ verdict: 'no', reason: 'terrain', zone: null });
+  });
   it('is a no for a closed zone behind an open one', () => {
     const line = glideTo(map, goal)!;
     const open = zoneOn(square([x + 15, y], 4));
@@ -236,19 +252,22 @@ describe('the call of a glide', () => {
 
 describe('a ridge that is higher between the cells of the search than in them', () => {
   /** The wing is 70 m above the cells of the ridge 1.5 km away, and at the height of its crest. It ends some units to the north. */
-  const crest = (end: number, top: number): Relief => ({
+  const crest = (end: number, top: number, cells = 1345): Relief => ({
     at(a, b) {
       const [east, north] = [a - x, y - b];
       if (east < 19 || east > 23 || north > end) return 600;
       const isBetween = Math.abs(((east + 1) % 2) - 1) > 0.8;
-      return isBetween ? top : 1345;
+      return isBetween ? top : cells;
     }
   });
-  const over = (end: number, top = 1415) => glideTo(glideMap(crest(end, top), KREUZJOCH, setup(1600, 50))!, goal)!;
+  const over = (end: number, top?: number, cells?: number) =>
+    glideTo(glideMap(crest(end, top ?? 1415, cells), KREUZJOCH, setup(1600, 50))!, goal)!;
   it('is flown around with a second search', () => {
     const glide = over(16);
     expect([glide.ok, glide.path.length > 2]).toEqual([true, true]);
     expect(callOf(glide).verdict).toBe('ok');
+    /* also if its cells are 95 m below the wing */
+    expect(over(16, 1415, 1320).ok).toBe(true);
   });
   it('is a reason of its own without a way around', () => {
     const glide = over(1000);

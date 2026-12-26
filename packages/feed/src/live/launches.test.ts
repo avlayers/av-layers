@@ -72,14 +72,16 @@ it('waits for the ground of a launch, and gives none to one that has no ground',
   expect([found, hours.mock.lastCall![0].places.length]).toEqual([{ lost: null, low: hourOf('icon-eu') }, 1]);
   expect(byId(hoursOver([bare, lost]).launchHours(VIEW, 7, BEST))).toEqual({ lost: null });
 });
-it('reads places that are more than 75 km apart one by one, because a wide view has averaged winds', () => {
+it('reads a list in squares of 75 km, because a wide view has averaged winds', () => {
   const { hoursAt, hours } = hoursOver([]);
-  const near = spotAt('near', 47.12);
-  const south = spotAt('south', 47.1, { lon: 12.2 });
-  hoursAt([low, near, south], 7, BEST);
+  hoursAt(
+    [12.1, 12.2, 13.1].map(lon => spotAt(`at ${lon}`, 47.1, { lon })),
+    7,
+    BEST
+  );
   expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([2, 1]);
 });
-it('reads a list in squares, in the order of the list', () => {
+it('returns a list in its order, without the places that are still loading', () => {
   const far = spotAt('far', 47.1, { lon: 30 });
   const { hoursAt, hours } = hoursOver([], {
     answer: run => ready(({ lon }) => (lon === 30 ? undefined : hourOf(run)))

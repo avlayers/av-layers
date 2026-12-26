@@ -53,12 +53,11 @@ export function settle(parts: readonly Part[], isRough = false): Settled {
   const reason = one?.reason ?? (isRough ? 'rough' : null);
   if (one?.verdict === 'no') return { verdict: 'no', reason, soft: false };
   const isDecided = one !== null && (one.verdict === 'care' || isMissing(one));
-  const isWaiting = isDecided && one.waiting;
   return {
     verdict: isDecided ? one.verdict : 'ok',
     reason,
     soft: isRough || parts.some(isOpen),
-    ...(isWaiting ? { waiting: true } : {})
+    ...(one?.waiting && { waiting: true })
   };
 }
 

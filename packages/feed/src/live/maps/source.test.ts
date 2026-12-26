@@ -147,6 +147,16 @@ it('returns the answer of a neighbouring view while the exact one is loading', a
   await vi.advanceTimersByTimeAsync(200);
   expect(mapView(at(197_000), broken)).toEqual(ready('west', blank('failed')));
 });
+it('loads views one after another without skipping any', async () => {
+  const read = openDoor();
+  const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
+  const load = vi.fn(async (): Promise<string> => 'winds');
+  read('noon', load, at(195_000));
+  await vi.advanceTimersByTimeAsync(80);
+  read('noon', load, at(205_000));
+  await vi.advanceTimersByTimeAsync(200);
+  expect(load).toHaveBeenCalledTimes(2);
+});
 it('shows an answer without tiles that the phone does not have, and requests it again', async () => {
   let missed = 0;
   let hasSignal = false;

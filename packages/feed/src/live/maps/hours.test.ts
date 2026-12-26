@@ -135,13 +135,6 @@ describe('the hours of a view', () => {
   it('tell what is missing in the columns', async () => {
     expect(await answered({}, { ...NO_COLUMNS, lack: blank('failed') })).toMatchObject({ rest: blank('failed') });
   });
-  it('fail if the run has no grids', () => {
-    const { maps } = mapSourceWith({});
-    const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
-    Object.assign(frame.run.build.manifest, { surfaces: [] });
-    const hours = createHours(maps, () => NO_COLUMNS);
-    expect(hours({ box, frame, places: [], repeat() {} })).toEqual(blank('failed'));
-  });
   it('are still loading at places outside of the view that is shown in the meantime', () => {
     const { maps } = mapSourceWith({});
     const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
@@ -155,8 +148,9 @@ describe('the hours of a view', () => {
       [undefined, null, null]
     );
   });
-  it('fail without winds', async () => {
+  it('fail without winds, or if the run has no grids', async () => {
     expect(await answered({ state: 'unavailable' })).toEqual(blank('failed'));
+    expect(await answered({ surfaces: [] })).toEqual(blank('failed'));
   });
 });
 

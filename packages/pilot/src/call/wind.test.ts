@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Hour } from '@av/sky';
+import type { Hour, Wind } from '@av/sky';
 import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
 import { kmh, PILOTS } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
-import { flyingWindCheck, strainOver, windVerdict } from './wind.ts';
+import { strain } from './judge.ts';
+import { flyingWindCheck, gustCheck, strainOver, windVerdict } from './wind.ts';
 
 /** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
@@ -27,6 +28,19 @@ describe('wind and gusts at launch', () => {
   it('ignore gusts that are weaker than the wind', () => {
     expect(say(noon({ speed: 22, gust: kmh(12) }))).toBe('ok? gust-unchecked');
     expect(facts(noon({ speed: 22, gust: kmh(12) }), slope()).gust).toBeNull();
+  });
+  it('have gusts at least as strong as the wind', () => {
+    const { wind } = facts(noon({ speed: 45, gust: null }), slope());
+    const unknown = { gust: null, risks: null };
+    const of = (own: Wind | null) => gustCheck({ ...unknown, wind: own }, PILOTS.local);
+    expect([of(wind), of(null)]).toMatchObject([
+      { verdict: 'no', reason: 'gust-far' },
+      { verdict: 'unknown', reason: 'gust-unchecked' }
+    ]);
+  });
+  it('are a no from the limit on, if that is the greatest one', () => {
+    const [limit, limits] = [kmh(36), PILOTS.local];
+    expect([36.4, 36.6].map(speed => strain(kmh(speed), limit, limits, limit))).toEqual([expect.closeTo(1, 1), 2]);
   });
   it('have at most a care for a direction derived from the terrain', () => {
     expect(say(noon({ from: 135, speed: 14 }), { at: slope({ guessed: true }) })).toBe('care? across');

@@ -4,15 +4,17 @@ import { expect, it } from 'vitest';
 import { blank, mapReading, valueOf } from '@av/feed';
 import { bareSpot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
+import { blow } from '../../../packages/pilot/test/noon.ts';
 import { airCallAt, assess } from '../src/core/assessment.ts';
 import { dayBars, launchBars, representative } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour } from '../src/core/time.ts';
+import { setView, viewBox } from '../src/core/view.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { faults } from './faults.ts';
-import { changed, NOON, openPhone, quietly, sampleFeed } from './phone.ts';
+import { changed, DRY, NOON, openPhone, quietly, sampleFeed, withHours } from './phone.ts';
 import { TOW_FIELD } from './screens.ts';
 
 quietly();
@@ -31,6 +33,33 @@ it('uses and names the central launch if no server has all launches', async () =
   const { spot } = minBy(launchesInView(), one => Math.hypot(one.spot.at[0] - x, one.spot.at[1] - y))!;
   expect([representative()?.id, names()]).toEqual([spot.id, [spot.name]]);
   expect(dayBars('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
+  connect(feed);
+});
+it('keeps the central launch while the map moves', async () => {
+  connect(sampleFeed({ gaps: true }));
+  await phone.walk([]);
+  const { id } = representative()!;
+  const next = launchesInView().find(({ spot }) => spot.id !== id)!.spot;
+  const view = viewBox();
+  [S.map.x, S.map.y] = next.at;
+  setView(view, true);
+  expect(representative()!.id).toBe(id);
+  setView(view, false);
+  expect(representative()!.id).toBe(next.id);
+  connect(feed);
+});
+it('assesses the air at the greater one of two heights', async () => {
+  await phone.walk(['open:elfer']);
+  const { at } = S.site!;
+  connect(
+    withHours(feed, hour => {
+      if (!hour) return hour;
+      const levels = hour.levels.map(level => ({ ...level, ...blow(45, level.z > 2300 ? 80 : 5) }));
+      return { ...hour, ...DRY, gust: 1, levels, lift: { ...hour.lift, base: null, clouds: 'none' } };
+    })
+  );
+  const upTo = (z: number): string | null => airCallAt(at, 1800, [1800, z], NOON).reason;
+  expect([upTo(1900), upTo(2600)]).toEqual([null, 'wind-far']);
   connect(feed);
 });
 it('assesses a glide without a landing by its launch, or by the air at its start', async () => {

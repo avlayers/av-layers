@@ -73,8 +73,8 @@ export interface RouteOptions {
 const STRETCH_M = 900;
 /** Distance between two samples of the ground, m. */
 const GROUND_M = 100;
-/** Share of the mean speed for a climb rate. Weak climbs cost time; from 2.25 m/s the share is full. */
-const paceIn = (climb: number): number => Math.max(0.5, Math.min(1.15, 0.55 + climb * 0.2));
+/** Share of the mean speed for a climb rate: 1 at 2.25 m/s. */
+const paceIn = (climb: number): number => Math.min(1.15, 0.55 + climb * 0.2);
 const DEFAULT_CLIMB = 2;
 /** The last stretches are the final glide. */
 const FINAL_STRETCHES = 2;

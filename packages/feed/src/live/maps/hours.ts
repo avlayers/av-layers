@@ -10,7 +10,7 @@ import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
 import { bandsFrom, baseOver, shareOf } from '../air.ts';
-import { fineGrid, nativeGrid } from '../cells.ts';
+import { nativeGrid } from '../cells.ts';
 import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
 import type { Column } from './column.ts';
@@ -104,7 +104,7 @@ async function loadReaders(
   optional: Optional
 ): Promise<Loaded | Blank> {
   const { build } = mapView.frame.run;
-  const native = nativeGrid(build)!;
+  const native = nativeGrid(build);
   const layer = (id: LayerId): Promise<FieldMosaic | null> => optional(maps.layer(id, mapView, signal, hold));
   const [rain, gust, cover, lowCover, lift, winds] = await Promise.all([
     layer('precip-rate'),
@@ -114,7 +114,7 @@ async function loadReaders(
     loadLift(maps, mapView, signal, hold, optional),
     maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true }, signal, hold)
   ]);
-  if (!winds || !lift) return blank('failed');
+  if (!winds || !lift || !native) return blank('failed');
   const read = (mosaic: FieldMosaic | null, id: LayerId): Reader => (mosaic ? numbers(mosaic, native, id) : NOTHING);
   const share = (mosaic: FieldMosaic | null, id: LayerId): Reader => converted(read(mosaic, id), shareOf);
   return {
@@ -158,8 +158,6 @@ export function createHours(maps: MapSource, columns: Columns) {
     };
   };
   return ({ box, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
-    const { build } = frame.run;
-    if (!nativeGrid(build) || !fineGrid(build)) return blank('failed');
     const view = viewOf(box);
     const { of, since, lack } = columns(frame, places, view.key);
     const answer = maps.read<Loaded>({

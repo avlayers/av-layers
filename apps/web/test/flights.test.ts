@@ -2,7 +2,18 @@
 /** Glides, routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, mapReading, ready, unserved, valueOf, type Airspace, type Feed, type Week } from '@av/feed';
-import { distance, isDark, kmh, latLon, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
+import {
+  bareSpot,
+  distance,
+  isDark,
+  kmh,
+  latLon,
+  lengthOf,
+  WAITING,
+  xy,
+  type LatLon,
+  type Pos
+} from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
@@ -14,9 +25,10 @@ import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, dayOf, hourIndex, lastHour } from '../src/core/time.ts';
-import { glideNow, lowPlace } from '../src/glide/model.ts';
+import { glideGoal, glideNow, lowPlace } from '../src/glide/model.ts';
+import { glideStart } from '../src/glide/start.ts';
 import { follow } from '../src/places/follow.ts';
-import { flight, reliefOf, routeNow } from '../src/route/flight.ts';
+import { flight, reliefOf, routeNow, verdictAlong } from '../src/route/flight.ts';
 import { routeProfile } from '../src/route/profile.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
@@ -113,6 +125,35 @@ describe('a glide', () => {
     connect(with60AtOneOf(own));
     await phone.settle();
     expect([said(), assess(S.site!, S.t).call.reason]).toEqual(['In limits', 'landing-far']);
+  });
+  it('has no goal within 100 m of its start', async () => {
+    weather({});
+    await open();
+    const [x, y] = valueOf(feed.landing(S.site!))!.at;
+    /* one unit is 71 m */
+    await from([x + 2, y], 400);
+    S.glide.goal = [x, y];
+    expect(glideGoal()).toEqual([x, y]);
+    await from([x + 1, y], 400);
+    expect(glideGoal()).not.toEqual([x, y]);
+  });
+  it('has the height of the slope at a launch whose ground did not load', async () => {
+    weather({});
+    const launch = await open();
+    await from(launch, 10);
+    const { ground } = glideStart()!;
+    connect(
+      changed(currentFeed(), {
+        launches: view => mapReading(feed.launches(view), all => all.map(spot => bareSpot(spot)))
+      })
+    );
+    expect(Math.abs(glideStart()!.ground - ground)).toBeLessThan(30);
+  });
+  it('has empty bars for hours that are still loading', async () => {
+    connect(withHours(feed, (hour, t) => (t < 16 ? hour && calm(hour) : undefined)));
+    await open();
+    const isSoon = bars().map(({ soon }) => soon ?? false);
+    expect(isSoon).toEqual(dayHours().map(hour => hour >= 16));
   });
   it('from high above a launch depends on the air there too', async () => {
     weather({ lift: { ...LIFT, top: 2600, base: 2600, clouds: 'cumulus' } });
@@ -266,6 +307,19 @@ describe('a route', () => {
     expect(routeNow()!.stretches.length).toBeGreaterThan(3);
     expect(routeNow()).toMatchObject({ reason: 'start-unchecked', soft: true });
     S.route.isDragged = false;
+  });
+  it('has no result while the weather on its way is loading', async () => {
+    weather({});
+    expect(await fly()).not.toBeNull();
+    connect(
+      changed(currentFeed(), {
+        along: (...how) =>
+          mapReading(feed.along(...how), ({ at }) => ({
+            at: (place, ms) => (clockNow().t(ms) > NOON ? undefined : at(place, ms))
+          }))
+      })
+    );
+    expect([routeNow(), verdictAlong(S.route.points)]).toEqual([null, WAITING]);
   });
   it('is a no with gusts far over the limit', async () => {
     weather({ gust: kmh(60) });

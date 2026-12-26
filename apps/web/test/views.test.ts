@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 /** A launch has the same verdict wherever it is shown: on its page, as a mark, in a list and on the time bar. */
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { blank, mapReading, valueOf, type Feed, type LaunchWeek, type Week } from '@av/feed';
 import { distance, kmh, latLon, xy, type LatLon, type Verdict } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { assess, assessAll, assessSeen } from '../src/core/assessment.ts';
+import { assess, assessAll, assessHour, assessSeen } from '../src/core/assessment.ts';
 import { viewBars } from '../src/core/bars.ts';
+import { msOf } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { landingAt } from '../src/core/forecast.ts';
+import { launchHour } from '../src/core/launchhours.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour } from '../src/core/time.ts';
 import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
@@ -65,6 +67,29 @@ it('has the wind at the landing in every verdict', async () => {
   };
   expect(await verdicts(1)).toEqual(['ok', 'ok', 'ok', 'ok']);
   expect(await verdicts(kmh(60))).toEqual(['no', 'no', 'no', 'no']);
+});
+it('has another verdict for another wind at the landing in the same hour', () => {
+  const hour = blowing(valueOf(feed.week(elfer, { model: null }))!.at(msOf(NOON)), 0.6)!;
+  const verdictWith = (landing: number): Verdict => assessHour(elfer, { hour, landing }).call.verdict;
+  expect([1, kmh(60), 1].map(verdictWith)).toEqual(['ok', 'no', 'ok']);
+});
+it('asks for the launches in view once in every draw, and for another model at once', async () => {
+  await phone.walk([]);
+  const launchHours = vi.fn(feed.launchHours);
+  connect(changed(feed, { launchHours }));
+  const asks = (): number => {
+    launchHour(elfer, NOON);
+    launchHour(elfer, NOON);
+    return launchHours.mock.calls.length;
+  };
+  expect(asks()).toBe(1);
+  await phone.settle();
+  const drawn = asks();
+  expect(drawn).toBeGreaterThan(1);
+  S.model = 'gfs';
+  expect([asks(), launchHours.mock.lastCall![2]]).toEqual([drawn + 1, { model: 'gfs' }]);
+  /* a launch beside the view is not one without a forecast */
+  expect(launchHour({ ...elfer, id: 'beside' }, NOON)).toEqual({ hour: undefined });
 });
 it('keeps the verdict of its mark if its own forecast does not load', async () => {
   const stormy = (hour: Known): Known => hour && { ...hour, storm: 3 };

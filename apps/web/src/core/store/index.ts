@@ -7,7 +7,7 @@ import { latLon, validPosition, xy } from '@av/pilot';
 import { DAY_MS, MINUTE_MS } from '@av/sky/math';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
-import { borrow, endBorrowing } from './borrowed.ts';
+import { borrow } from './borrowed.ts';
 import { PLACES } from './places.ts';
 import { ROUTES, routesNow } from './routes.ts';
 import { SETTINGS, settingsNow } from './settings.ts';
@@ -63,7 +63,6 @@ interface Device {
 }
 /** Reads all entries into the state. Values that are not valid are left out. */
 export function restore(store: Store | null, { language, zone, now }: Device): void {
-  endBorrowing();
   useDefaultUnits(defaultUnits(language, zone));
   const texts = ENTRIES.map(({ key }) => read(store, key));
   const formerText = ({ formerKey }: Entry): string | null => (formerKey === undefined ? null : read(store, formerKey));

@@ -14,7 +14,6 @@ export function borrow(now: () => Values, change: () => void): void {
   for (const [name, link] of Object.entries(now()))
     if (!isSame(link, before[name])) borrowed.set(name, { own: before[name], link });
 }
-export const endBorrowing = (): void => borrowed.clear();
 /** The pilot has chosen this setting, perhaps with the value of the link. */
 export const choose = (name: string): void => {
   borrowed.delete(name);

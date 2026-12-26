@@ -59,6 +59,8 @@ interface Air {
   readonly samples?: ApiClient['samples'];
   /** Height of the ground, m. */
   readonly ground?: number;
+  /** The grids of the run. */
+  readonly surfaces?: readonly (typeof SURFACES)[number][];
   /** The tiles are those of a wide view. */
   readonly isWide?: boolean;
   /** Response for a request of winds. */
@@ -70,10 +72,10 @@ interface Air {
 }
 const NOON = { id: 'f012', shown: true };
 /** A frame of a build with these layers. */
-function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['frame'] {
+function frameOf(at: number, { layers = {}, descriptors = {}, surfaces = SURFACES }: Air): MapView['frame'] {
   const hour = { ...NOON, at };
   const manifest = {
-    surfaces: SURFACES,
+    surfaces,
     layers: ['usable-lift-msl', ...Object.keys(layers)],
     descriptors: { layers: descriptors }
   };
