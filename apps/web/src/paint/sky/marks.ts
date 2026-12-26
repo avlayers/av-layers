@@ -19,7 +19,7 @@ import type { Camera } from './camera.ts';
 import { edgesOf, frameOf } from './days.ts';
 import { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 import { ladder } from './ladder.ts';
-import { windHeights, type Paper } from './paper.ts';
+import { hourStep, windHeights, type Paper } from './paper.ts';
 import { roofs } from './roofs.ts';
 
 export interface Now {
@@ -34,17 +34,15 @@ export const lineAt = ({ h }: Paper, x: number): string => timeLine(x, h);
 export const cursor = ({ spot, y }: Paper, x: number): string =>
   circle('cursor', x, y(cursorOver(spot) ?? spot.alt), 5);
 
-/** Least distance between two wind marks, across and up, px. */
-const APART = { hours: 30, heights: 30 };
 /** The wind at every hour and height that has room. The first hours have the labels of the isotherms. */
 function windsOf(paper: Paper, camera: Camera, id: string, day: number, isFree: (hour: number) => boolean): string {
   const { spot } = paper;
   const x = camera.xOf(day);
-  const every = Math.ceil(APART.hours / (x(1) - x(0)));
+  const every = hourStep(x(1) - x(0));
   const hours = dayHours().filter((hour, i) => i > 1 && i % every === 0 && isFree(hour));
   return paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, day, x, { id, detail: 'full' }), {
     hours,
-    heights: windHeights(paper, APART.heights)
+    heights: windHeights(paper)
   });
 }
 /** Up to this hour the wind is on the right of the time line, later on the left. */
@@ -87,9 +85,8 @@ function bestOf(spot: Spot, day: number): Best | null {
   const highest = minBy(lifts, ({ top }) => -top);
   return highest && { ...highest, climb: Math.max(...lifts.map(({ climb }) => climb)) };
 }
-/** The hour of the wind on three days, and the least distance of its marks from each other and from the number, px. */
+/** The hour of the wind on three days, and the least distance of its marks from the number, px. */
 const MIDDAY = 13;
-const WIND_APART = 40;
 const WIND_BESIDE = 16;
 /** Baseline of the name of a day, and its distance and that of the climb rate from the edges of the day, px. */
 const NAME = { y: 15, beside: 4 };
@@ -112,7 +109,7 @@ function dayBeside(paper: Paper, camera: Camera, id: string, day: number): strin
   const isFree = (z: number): boolean => !best || Math.abs(y(z) - topAt(paper, best)) > WIND_BESIDE;
   const winds = paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, day, x, { id, detail: 'days' }), {
     hours: [MIDDAY],
-    heights: windHeights(paper, WIND_APART).filter(isFree)
+    heights: windHeights(paper).filter(isFree)
   });
   const name = words('day-name', left + NAME.beside, NAME.y, `${short} ${number}`, { size: 'sm' });
   if (!best) return winds + name;

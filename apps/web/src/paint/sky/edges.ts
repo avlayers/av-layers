@@ -3,10 +3,10 @@ import { shapes, type Air } from '@av/sky';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../../core/format.ts';
-import { spread, TEXT_GAP } from '../texts.ts';
+import { spread } from '../texts.ts';
 
-/** The rows above the weather, px from the top. */
-const CHIP = { y: 3, height: 15 };
+/** The rows above the weather, px from the top, and the space beside the text of a chip. */
+const CHIP = { y: 3, height: 15, beside: 3 };
 const COVER = { y: 21, height: 4 };
 /** The hours of a day, and the position of an hour. */
 interface Hours {
@@ -24,7 +24,8 @@ export function climbRow({ airs, x }: Hours): string {
 }
 /** `room` is the most that a chip may be wide with the space beside it, px. */
 export function climbChip(x: number, text: string, climb: number, room: number): string {
-  const wide = Math.min(shapes.widthOf(text, 'xs') + 2 * TEXT_GAP, Math.max(room - 1.5, shapes.widthOf(text, 'xs')));
+  const own = shapes.widthOf(text, 'xs');
+  const wide = Math.min(own + 2 * CHIP.beside, Math.max(room - 1.5, own));
   const is = { lift: liftStep(climb) };
   return (
     rect('climb-chip', { x: x - wide / 2, y: CHIP.y, width: wide, height: CHIP.height, round: 4 }, is) +

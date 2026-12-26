@@ -58,12 +58,16 @@ export function heightAt(spot: Spot, y: number, h: number): number {
 /** Heights above flat ground with a wind mark, m. */
 const TOW = [50, 150, 300, 500, 900, 1400] as const;
 /** Round distances between two heights, m. */
-const STEPS = [100, 200, 250, 500, 1000] as const;
-/** Heights with a wind mark, at least `apart` px from each other. */
-export function windHeights({ spot, scale: { lo, hi, flat }, h }: Paper, apart: number): readonly number[] {
+const STEPS = [100, 200, 500, 1000] as const;
+/** Least distance between two wind marks, across and up, px. */
+const APART = { hours: 30, heights: 40 };
+/** Every so many hours have marks and numbers. `wide` is the width of an hour, px. */
+export const hourStep = (wide: number): number => Math.ceil(APART.hours / wide);
+/** Heights with a wind mark. */
+export function windHeights({ spot, scale: { lo, hi, flat }, h }: Paper): readonly number[] {
   if (flat) return TOW.map(up => spot.alt + up);
   const metres = (hi - lo) / (h - FOOT - HEAD);
-  const every = STEPS.find(step => step >= metres * apart) ?? 1000;
+  const every = STEPS.find(step => step >= metres * APART.heights) ?? 1000;
   const first = Math.ceil((lo + metres * 8) / every) * every;
   return Array.from({ length: Math.max(0, Math.floor((hi - first) / every) + 1) }, (_, i) => first + i * every);
 }

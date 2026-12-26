@@ -19,8 +19,7 @@ import { wing } from '../paint/wing.ts';
 
 /** Width of the column of winds, px. */
 const WINDS = 62;
-/** Least distance between two heights with a wind, px. */
-const APART = 40;
+/** Least distance of a wind from the one of the launch, px. */
 const FROM_LAUNCH = 23;
 
 /** The top of the lift, with its height on the side that has room. */
@@ -63,7 +62,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
     degrees: format().degrees
   });
   const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;
-  const winds = [...windHeights(paper, APART).filter(isFree), ...(scale.flat ? [] : [spot.alt])].map(z => {
+  const winds = [...windHeights(paper).filter(isFree), ...(scale.flat ? [] : [spot.alt])].map(z => {
     const at = y(z);
     const wind = windBetween(spot, z === spot.alt ? z + RULES.overLaunch : z, S.t);
     return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind) : '';
