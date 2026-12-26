@@ -156,7 +156,7 @@ it('warns of showers nearby only where the rain at the place does not show them'
   );
   const column = await answered(columns, frame('f1'));
   const showersWith = (rain: number) => column!.checks({ rain, gust: null }).risks?.showers;
-  expect([showersWith(0), showersWith(2)]).toEqual([true, false]);
+  expect([showersWith(0), showersWith(2)]).toEqual([2, 0]);
 });
 it('warns of gusts nearby only where the gusts at the place do not show them', async () => {
   const reason = starReasonCode({ status: 'valid', stars: 0.5, factor: 'gusts', flags: 0, checks: 0 })!;
@@ -178,7 +178,7 @@ it('knows the rain at the place also if only the earlier frame is rated', async 
   );
   const column = await answered(start(samples), frame('f1', { next: 'f2' }));
   const showersWith = (rain: number) => column!.checks({ rain, gust: null }).risks?.showers;
-  expect([showersWith(0), showersWith(2)]).toEqual([true, false]);
+  expect([showersWith(0), showersWith(2)]).toEqual([2, 0]);
 });
 it('requests an hour again after it was removed', async () => {
   const columns = start(served());

@@ -20,8 +20,9 @@ const KINDS = {
   ok: calm,
   unsure: { ...calm, rough: true },
   care: { ...calm, rain: 0.25 },
-  no: { ...calm, storm: 2 }
-} as const satisfies Record<string, Hour>;
+  no: { ...calm, storm: 2 },
+  none: null
+} as const satisfies Record<string, Hour | null>;
 type Kind = keyof typeof KINDS;
 /** The bar of noon for launches like these. */
 function barOf(...kinds: readonly Kind[]): Bar {
@@ -47,6 +48,11 @@ it('is flyable from the same share of green and of amber launches', () => {
 it('is unsure if none of the launches that make it flyable is sure', () => {
   expect(barOf('unsure', 'unsure', 'care')).toMatchObject({ verdict: 'ok', soft: true });
   expect(barOf('unsure', 'ok', 'care')).toMatchObject({ verdict: 'ok', soft: false });
+});
+it('is unsure if the launches without a forecast could change it', () => {
+  expect(barOf('ok', ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: true });
+  expect(barOf(...many('ok', 3), ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: false });
+  expect(barOf(...many('no', 3), ...many('none', 14))).toMatchObject({ verdict: 'no', soft: false });
 });
 it('a place without a forecast has blank hours', async () => {
   connect(changed(feed, { week: () => blank('outside') }));

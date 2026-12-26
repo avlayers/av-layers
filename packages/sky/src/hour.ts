@@ -25,12 +25,12 @@ export interface Risks {
   readonly storm: 0 | 1 | 2 | null;
   /** Cumulus have the energy and the space to grow into storms. */
   readonly grows: boolean;
-  /** Showers from unstable air. */
-  readonly showers: boolean;
+  /** Rain nearby: 1 light, 2 heavier or from unstable air. */
+  readonly showers: 0 | 1 | 2;
   /** Gusts in the grid cell of the place: 1 strong, 2 too strong for every pilot. */
   readonly gust: 0 | 1 | 2;
-  /** Wind between launch and the top of the lift: 1 strong, 2 too strong for every pilot. */
-  readonly wind: 0 | 1 | 2;
+  /** Wind between launch and the top of the lift: 1 strong, 2 too strong for every pilot. Null if a part of it was not checked. */
+  readonly wind: 0 | 1 | 2 | null;
   /** A closed layer of low cloud. */
   readonly lowCloud: boolean;
 }

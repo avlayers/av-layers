@@ -17,7 +17,7 @@ const NEAR = 100;
  */
 export function reachCheck(zone: AirZone, grounds: readonly number[], top: number | null | undefined): Judgement {
   if (!isRestrictive(zone)) return FINE;
-  if (isClosed(zone) || grounds.some(ground => meetsGround(zone, ground))) return zoneCheck(zone);
+  if (grounds.some(ground => meetsGround(zone, ground))) return zoneCheck(zone);
   if (top === undefined) return unknown('missing');
   const floor = Math.min(...grounds.map(ground => limitsOver(zone, ground)[0]));
   return top !== null && top > floor - NEAR ? zoneCheck(zone) : FINE;

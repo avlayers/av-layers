@@ -76,3 +76,13 @@ export const unknownHours = (
     })
     .join('');
 export const verdictAt = (day: Day, i: number, ids: readonly CheckId[]) => failed(day.assessments[i]!.call, ids);
+/** Height of a row without a scale, px. */
+export const HIGH = 23;
+/** The row of a check only for a day on which it fails: a box for every hour that does. */
+export function failedRow(day: Day, ids: readonly CheckId[], row: Pick<Row, 'icon' | 'name' | 'value'>): Row | null {
+  const { assessments, hours } = day;
+  const fails = assessments.map((_, i) => verdictAt(day, i, ids) !== null);
+  if (!fails.includes(true)) return null;
+  const passed = (y: number): string => fails.map((is, i) => (is ? '' : dot(hours.nth(i), y))).join('');
+  return { ...row, high: HIGH, draw: y => hourBoxes(day, ids, y, HIGH) + passed(y) };
+}

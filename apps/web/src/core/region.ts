@@ -50,11 +50,12 @@ function regionBar(all: readonly LaunchBar[]): Bar {
     share(bar => bar.verdict === 'care')
   );
   const reason = verdict === 'ok' ? null : mainReason(launches);
-  /* those that make the region flyable */
+  /* those that make the region flyable. It is sure if they are enough whatever the forecast of the others is */
   const flyable = launches.filter(({ bar }) => (verdict === 'ok' ? bar.verdict === 'ok' : isFlyable(bar.verdict)));
+  const isSure = flyable.some(({ bar }) => !bar.soft) && flyable.length >= FLYABLE * all.length;
   return {
     verdict,
-    soft: verdict !== 'no' && flyable.every(({ bar }) => bar.soft),
+    soft: verdict !== 'no' && !isSure,
     height: verdict === 'no' ? 0 : clamp(lift('ok') + 0.5 * lift('care'), 0.16, 1),
     sky: regionSky(share),
     sign: reason ? REASONS[reason].icon : null,

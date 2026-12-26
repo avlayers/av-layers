@@ -4,7 +4,7 @@ import { latLon, windOnLanding, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
-import { landingAt } from './forecast.ts';
+import { landingOf } from './forecast.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
 import { viewBox } from './view.ts';
@@ -20,27 +20,25 @@ export interface LaunchHour {
 interface Below extends Pick<Landing, 'alt'> {
   readonly hour: Known;
 }
-/** Joins the hours of a launch and of its landing, if that is known. The launch is loading until both are there. */
-export function joined(hour: Known, below: Below | undefined): LaunchHour {
-  if (!below || !hour) return { hour };
+/** Joins the hours of a launch and of its landing. The launch is loading until both are there. The landing is null if it did not load. */
+export function joined(hour: Known, below: Below | null | undefined): LaunchHour {
+  if (!hour || below === undefined) return { hour };
+  if (!below) return { hour, landing: null };
   if (below.hour === undefined) return { hour: undefined };
   return { hour, landing: (below.hour && windOnLanding(below.hour, below.alt)?.speed) ?? null };
 }
-/** The hour at the known landings of some launches, by launch. */
-function hoursBelow(spots: readonly Spot[], ms: number): ReadonlyMap<string, Below> {
-  const landings = spots.flatMap(spot => {
-    const landing = valueOf(landingAt(spot));
-    return landing ? [{ spot, landing }] : [];
-  });
-  if (!landings.length) return new Map();
-  const places = landings.map(({ landing: { at, alt } }) => ({ ...latLon(at), alt }));
-  const hours = known(feed().hoursAt(places, ms, chosen()));
-  return new Map(landings.map(({ spot, landing: { alt } }, i) => [spot.id, { alt, hour: hours && hours[i] }]));
+/** The hours at the landings of some launches, in their order. */
+function hoursBelow(spots: readonly Spot[], ms: number): readonly (Below | null | undefined)[] {
+  const landings = spots.map(landingOf);
+  const found = landings.filter(landing => landing != null);
+  const places = found.map(({ at, alt }) => ({ ...latLon(at), alt }));
+  const hours = found.length ? known(feed().hoursAt(places, ms, chosen())) : null;
+  return landings.map(landing => landing && { alt: landing.alt, hour: hours && hours[found.indexOf(landing)] });
 }
 /** Adds the wind at their landings to the hours of some launches. */
 export function withLandings(spots: readonly Spot[], hours: readonly Known[], ms: number): readonly LaunchHour[] {
   const below = hoursBelow(spots, ms);
-  return spots.map(({ id }, i) => joined(hours[i], below.get(id)));
+  return hours.map((hour, i) => joined(hour, below[i]));
 }
 
 /** The launches of a view at an hour. */

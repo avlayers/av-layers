@@ -27,6 +27,8 @@ export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly 
 /** Smallest displayed step of a climb rate, m/s. */
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KNOTS };
 /** Displayed steps of a visibility below a distance, km or miles. */
+/** A visibility without the error of its encoding in the tiles, up to one percent too little, m. */
+export const seen = (sight: number): number => 1.01 * sight;
 const SIGHT_STEPS = [
   { below: 2, step: 0.1 },
   { below: 5, step: 0.5 },
@@ -125,9 +127,9 @@ export function formatter(units: Units) {
     },
     /** An area, from square kilometres. */
     area: (km2: number): string => (units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`),
-    /** A visibility, without its unit: rounded down, but not for a missing percent. */
+    /** A visibility, without its unit: rounded down. */
     sight: (m: number): string => {
-      const far = (1.01 * m) / (units.distance === 'mi' ? MILE : 1000);
+      const far = seen(m) / (units.distance === 'mi' ? MILE : 1000);
       const step = SIGHT_STEPS.find(({ below }) => far < below)?.step ?? 5;
       return String(Number((Math.floor(far / step) * step).toFixed(1)));
     },

@@ -100,6 +100,20 @@ describe('low cloud without a known height', () => {
     expect(said({ high: null }, { levels })).toEqual(['ok', 'ok']);
   });
 });
+describe('cloud that the forecast does not tell', () => {
+  const lift = noon().lift;
+  it('leaves the call open: the kind of the cumulus', () => {
+    expect(say(noon({ lift: { ...lift, clouds: null } }))).toBe('ok? cloud-unchecked');
+    /* without thermals there are none */
+    expect(say(noon({ lift: { ...lift, clouds: null, climb: 0 } }))).toBe('ok');
+  });
+  it('leaves the call open: the middle cloud, for a launch at its height', () => {
+    const high = { at: slope({ alt: 3500 }) };
+    const unknown = { all: null, low: 0, mid: null, high: null };
+    expect([say(noon({ cover: unknown }), high), say(noon({ cover: unknown }))]).toEqual(['ok? cloud-unchecked', 'ok']);
+    expect(say(noon({ cover: { ...unknown, all: 0 } }), high)).toBe('ok');
+  });
+});
 it('returns the height that decided', () => {
   const heightAt = (hour: Hour, alt: number): number | undefined => cloudCheck(read(hour), alt, 150).value;
   expect(heightAt(noon({ lift: cumulus(2600) }), 1780)).toBe(2600);

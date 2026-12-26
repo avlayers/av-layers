@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { read, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
-import { blow, CLEAR, field, noon, say, slope } from '../../test/noon.ts';
+import { blow, CLEAR, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts, isDark, isLifting, windOnLanding } from '../facts.ts';
 import { kmh, PILOT_IDS, PILOTS } from '../limits.ts';
 import type { Around } from './index.ts';
@@ -16,16 +16,17 @@ const FROM_THE_SIDE = 135;
 type Said = readonly [before: string, after: string];
 const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, before: number, after: number, Said]>> = {
   'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care showers']],
-  /* 0.95 is shown as 1.0, and 4.5 km/h as 5 */
+  /* 0.95 is shown as 1.0, and 34.5 km/h as 35 */
   'rain, mm/h': [rain => noon({ rain }), 0.94, 0.96, ['care showers', 'no rain']],
-  'light wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 4.4, 4.6, ['ok', 'care across']],
-  'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.4, 9.6, ['care across', 'no across']],
-  'light wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 4.4, 4.6, ['ok', 'care behind']],
-  'wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 9.4, 9.6, ['care behind', 'no behind']],
+  /* these are not on the screen, so they are the same in every unit */
+  'light wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 4.9, 5.1, ['ok', 'care across']],
+  'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.9, 10.1, ['care across', 'no across']],
+  'light wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 4.9, 5.1, ['ok', 'care behind']],
+  'wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 9.9, 10.1, ['care behind', 'no behind']],
   'wind over the ridge from behind, km/h': [
     aloft => noon({ aloftFrom: FROM_BEHIND, aloft }),
-    19.4,
-    19.6,
+    19.9,
+    20.1,
     ['ok', 'no lee']
   ],
   'wind above launch, km/h': [aloft => noon({ aloft }), 34.4, 34.6, ['ok', 'care aloft']],
@@ -81,7 +82,25 @@ it('change in wind along a tow line between 50 and 300 m, m/s', () => {
     const levels = noon().levels.map(level => ({ ...level, ...(level.z > 1200 ? blow(45, more * 3.6) : still) }));
     return say(noon({ ...still, gust: 0, levels }), { at: field({ alt: 1000 }) });
   };
-  expect([crossing(3.9), crossing(5)]).toEqual(['ok', 'care jump']);
+  /* 3.9 m/s is shown as 14 km/h, like the threshold in the guide */
+  expect([crossing(3.7), crossing(3.9)]).toEqual(['ok', 'care jump']);
+});
+it('visibility near the ground, m', () => {
+  const said = (sight: number | null, alt = GROUND + 200): string => say(noon({ sight }), { at: slope({ alt }) });
+  expect([5000, 4900, 1500, 1480, 1000].map(sight => said(sight))).toEqual([
+    'ok',
+    'care sight',
+    'care sight',
+    'no sight',
+    'no sight'
+  ]);
+  /* high above it the pilot can see farther, and fog is cloud */
+  expect([said(1480, ALT), said(900, GROUND + 100), said(900, ALT), said(null)]).toEqual([
+    'care sight',
+    'no in-cloud',
+    'care over-cloud',
+    'ok'
+  ]);
 });
 it('daylight until the sun is 6° below the horizon', () => {
   const place = slope();

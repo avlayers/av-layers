@@ -1,5 +1,5 @@
 /** The cloud check at a height. Every cloud layer is checked, and the worst result decides. */
-import { isCeiling, RULES, type Air } from '@av/sky';
+import { isCeiling, RULES, type Air, type Hour } from '@av/sky';
 import { by } from '@av/sky/math';
 import { care, FINE, no, unchecked, unknown, type Judgement } from './judge.ts';
 
@@ -28,6 +28,9 @@ function judge({ lo, hi, cover }: Cloud, z: number, gap: number): Judgement {
 function unplacedNear({ hour: { cover }, unplaced }: Air, z: number, gap: number): Air['unplaced'] | null {
   return cover.low === null && cover.all === null ? null : unplaced.filter(({ from }) => z + gap > from);
 }
+/** Whether the forecast does not tell if there is any cumulus, or middle cloud up to this height. */
+const canHideCloud = ({ cover, bands, lift }: Hour, z: number): boolean =>
+  (lift.clouds === null && lift.climb !== 0) || (cover.all === null && cover.mid === null && z > bands.low);
 
 /** Worst first. Of two equal ones the layer that contains the pilot comes first, then the one above. */
 const WORST = ['no', 'care', 'ok'] as const;
@@ -44,5 +47,5 @@ export function cloudCheck(air: Air, z: number, gap: number): Judgement {
   if (unplaced === null) return unknown('missing');
   const isNear = unplaced.some(({ canBeHigh, cover }) => !canBeHigh && isCeiling(cover));
   if (isNear || air.hour.risks?.lowCloud) return care('low-cloud');
-  return unplaced.length ? unchecked('cloud-unchecked') : (first ?? FINE);
+  return unplaced.length || canHideCloud(air.hour, z + gap) ? unchecked('cloud-unchecked') : (first ?? FINE);
 }

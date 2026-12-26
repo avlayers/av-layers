@@ -1,4 +1,4 @@
-/** Cloud above launch, rain and storms, and the climb rate. */
+/** Cloud above launch, visibility, rain and storms, and the climb rate. */
 import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
 import { isWet, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
@@ -13,7 +13,7 @@ import { dayHours } from '../../core/time.ts';
 import { limitLine } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
-import { dot, PASSED, UNKNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
+import { dot, failedRow, PASSED, UNKNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
 
 /** Whether the forecast has what a check needs. */
 const isChecked = ({ call }: Assessment, ids: readonly CheckId[]): boolean =>
@@ -70,6 +70,17 @@ export const cloudRow: MakeRow = (day, ids) => {
       );
     }
   };
+};
+
+/** Only for a day with poor visibility. */
+export const sightRow: MakeRow = (day, ids) => {
+  const { sight, units } = format();
+  const { value } = checkOf(day.here.call, ids) ?? {};
+  return failedRow(day, ids, {
+    icon: 'haze',
+    name: `Visibility near the ground, ${units.distance}`,
+    value: value === undefined ? UNKNOWN : { text: sight(value) }
+  });
 };
 
 /** `sky` of an hour with a storm. */

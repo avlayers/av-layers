@@ -112,7 +112,8 @@ function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: R
   const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
   const isCloudy = overdeveloped || cloudCapped || (base !== null && reach >= base - ALMOST_M);
   if (base === null || !velocity || !isCloudy) {
-    const clouds = velocity === null ? null : 'none';
+    /* without the condensation level thermals can have clouds */
+    const clouds = velocity === null || (velocity > 0 && base === null) ? null : 'none';
     return { ...usable({ ...thermals, base: null }), base, cloudTop: null, clouds };
   }
   return {

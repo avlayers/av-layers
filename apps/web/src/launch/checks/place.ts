@@ -6,9 +6,8 @@ import { airspaceAt, zonesOver } from '../../core/airspace.ts';
 import { heightText } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneWords } from '../../paint/zones.ts';
-import { blankRow, dot, hourBoxes, PASSED, signOf, verdictAt, type Day, type MakeRow, type Row } from './row.ts';
+import { blankRow, failedRow, HIGH, PASSED, signOf, type Day, type MakeRow, type Row } from './row.ts';
 
-const HIGH = 23;
 /** Only for a launch that is closed, or whose status is not listed. */
 export const siteRow: MakeRow = ({ here, w }, ids) => {
   const { verdict, reason } = checkOf(here.call, ids) ?? {};
@@ -32,18 +31,8 @@ export const siteRow: MakeRow = ({ here, w }, ids) => {
 };
 /** Only for a day with dark hours on the time bar. */
 export const lightRow: MakeRow = (day, ids) => {
-  const { assessments, here, hours } = day;
-  const isDark = assessments.map((_, i) => verdictAt(day, i, ids) !== null);
-  if (!isDark.includes(true)) return null;
-  const dots = (y: number): string => isDark.map((dark, i) => (dark ? '' : dot(hours.nth(i), y))).join('');
-  const reason = checkOf(here.call, ids)?.reason;
-  return {
-    high: HIGH,
-    icon: 'moon',
-    name: 'Daylight',
-    value: reason ? signOf(reason) : PASSED,
-    draw: y => hourBoxes(day, ids, y, HIGH) + dots(y)
-  };
+  const reason = checkOf(day.here.call, ids)?.reason;
+  return failedRow(day, ids, { icon: 'moon', name: 'Daylight', value: reason ? signOf(reason) : PASSED });
 };
 
 /** A tap shows it from the side. */

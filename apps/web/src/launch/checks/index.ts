@@ -10,7 +10,7 @@ import { chart, failed, hoursOn, nowOn, pill, rowIcon } from '../../paint/chart.
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { lightRow, siteRow, zoneRow } from './place.ts';
 import type { Day, MakeRow, Row, Value } from './row.ts';
-import { climbRow, cloudRow, rainRow } from './sky.ts';
+import { climbRow, cloudRow, rainRow, sightRow } from './sky.ts';
 import { aboveRow, landingRow, shearRow, windRow } from './wind.ts';
 
 const TOP = 4;
@@ -25,6 +25,7 @@ const ROWS: Readonly<Record<CheckId, MakeRow>> = {
   wind: windRow,
   gust: windRow,
   cloud: cloudRow,
+  sight: sightRow,
   storm: rainRow,
   rain: rainRow,
   shear: shearRow,

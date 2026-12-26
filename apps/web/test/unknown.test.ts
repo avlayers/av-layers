@@ -91,7 +91,7 @@ describe('the page for the driver', () => {
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
   });
   it('reports showers and storms nearby like the launch, from the start of the first wet hour', async () => {
-    expect(await note({ risks: { ...QUIET, showers: true } }, 17)).toBe('Dry until 16:00');
+    expect(await note({ risks: { ...QUIET, showers: 2 } }, 17)).toBe('Dry until 16:00');
     expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 12:00, early or other landing possible');
     expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 12:00/);
     expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 13:00/);

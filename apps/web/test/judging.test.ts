@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 /** What the time bar and the marks use while data is missing. */
 import { expect, it } from 'vitest';
-import { blank, mapReading, valueOf } from '@av/feed';
+import { blank, LOADING, mapReading, ready, unserved, valueOf, type Feed } from '@av/feed';
 import { bareSpot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { blow } from '../../../packages/pilot/test/noon.ts';
-import { airCallAt, assess } from '../src/core/assessment.ts';
+import { airCallAt, assess, assessSeen } from '../src/core/assessment.ts';
 import { dayBars, launchBars, representative } from '../src/core/bars.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
@@ -14,6 +14,7 @@ import { setView, viewBox } from '../src/core/view.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { faults } from './faults.ts';
+import { calmWeek } from './flying.ts';
 import { changed, DRY, NOON, openPhone, quietly, sampleFeed, withHours } from './phone.ts';
 import { TOW_FIELD } from './screens.ts';
 
@@ -33,6 +34,19 @@ it('uses and names the central launch if no server has all launches', async () =
   const { spot } = minBy(launchesInView(), one => Math.hypot(one.spot.at[0] - x, one.spot.at[1] - y))!;
   expect([representative()?.id, names()]).toEqual([spot.id, [spot.name]]);
   expect(dayBars('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
+  connect(feed);
+});
+it('checks a landing that is listed, and is unsure while it is not loaded', async () => {
+  await phone.walk(['open:elfer']);
+  const dry = calmWeek(feed, {});
+  const reasonWith = (landing: ReturnType<Feed['landing']>) => {
+    connect(changed(dry, { landing: () => landing }));
+    const [own, seen] = [assess(S.site!, NOON), assessSeen(S.site!, NOON)];
+    expect(seen.call.reason).toBe(own.call.reason);
+    return own.call.reason;
+  };
+  expect([ready(null), unserved('landings')].map(reasonWith)).toEqual([null, null]);
+  expect([LOADING, blank('failed')].map(reasonWith)).toEqual(['landing-unchecked', 'landing-unchecked']);
   connect(feed);
 });
 it('keeps the central launch while the map moves', async () => {

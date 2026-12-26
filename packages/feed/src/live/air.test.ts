@@ -8,8 +8,10 @@ import {
   STAR_CHECK_HAZARD_INPUT_MISSING,
   STAR_CHECK_WIND_ALOFT,
   STAR_CHECK_WIND_LOW,
+  STAR_CHECK_WIND_PROFILE_MISSING,
   STAR_FLAG_STORM,
   STAR_FLAG_UNSTABLE,
+  STAR_FLAG_WET,
   STAR_RATING_PARAMETERS,
   starReasonCode,
   type StarFactor
@@ -71,6 +73,13 @@ describe('an hour from the API', () => {
     const { stormDilationRadiusM, stormRingRadiusM } = STAR_RATING_PARAMETERS;
     const { sink, stormNear, stormAround } = RULES;
     expect([sink, stormNear, stormAround]).toEqual([SINK_RATE_MPS, stormDilationRadiusM, stormRingRadiusM]);
+  });
+  it('has thermals with or without clouds if the condensation level is missing', () => {
+    const none = { status: 'unavailable', value: null } as const;
+    const kindOf = (velocity: number, lcl = none) =>
+      hourOf(frameOf('f1', { 'surface-lcl-msl': lcl, 'thermal-velocity': valid(velocity) }, { derived: null }))!.lift
+        .clouds;
+    expect([kindOf(2), kindOf(0)]).toEqual([null, 'none']);
   });
   it('has null for missing values', () => {
     const none = {
@@ -148,18 +157,24 @@ describe('an hour from the API', () => {
       });
     };
     const hourWith = (rating: Rating, more = {}) => hourOf(frameWith(rating, more), rated)!;
-    const NONE: Risks = { storm: 0, grows: false, showers: false, gust: 0, wind: 0, lowCloud: false };
+    const NONE: Risks = { storm: 0, grows: false, showers: 0, gust: 0, wind: 0, lowCloud: false };
     it.each<readonly [string, Rating, Partial<Risks>]>([
       ['nothing', { stars: 4, factor: 'climb' }, {}],
       ['a storm within 30 km', { stars: 1, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 1 }],
       ['a storm within 15 km', { stars: null, factor: 'storm-nearby', flags: STAR_FLAG_STORM }, { storm: 2 }],
-      ['showers', { stars: null, factor: 'showers', flags: STAR_FLAG_STORM }, { showers: true }],
-      ['rain next source, on a fine grid', { stars: null, factor: 'rain' }, { showers: true }],
+      ['showers', { stars: null, factor: 'showers', flags: STAR_FLAG_STORM }, { showers: 2 }],
+      ['rain next source, on a fine grid', { stars: null, factor: 'rain' }, { showers: 2 }],
+      ['light rain nearby', { stars: 1, factor: 'rain', flags: STAR_FLAG_WET }, { showers: 1 }],
       ['little to grow a storm', { stars: 4, factor: 'storms' }, {}],
       ['enough to grow one', { stars: 2.5, factor: 'storms' }, { grows: true }],
       ['unstable air', { stars: 1, factor: 'climb', flags: STAR_FLAG_UNSTABLE }, { grows: true }],
       ['too much wind above', { stars: null, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT }, { wind: 2 }],
       ['strong wind above', { stars: 3, factor: 'climb', checks: STAR_CHECK_WIND_LOW }, { wind: 1 }],
+      [
+        'wind that is partly unknown',
+        { stars: 3, factor: 'climb', checks: STAR_CHECK_WIND_PROFILE_MISSING },
+        { wind: null }
+      ],
       ['too strong gusts', { stars: null, factor: 'gusts', checks: STAR_CHECK_GUSTS }, { gust: 2 }],
       ['strong gusts', { stars: 3, factor: 'climb', checks: STAR_CHECK_GUSTS }, { gust: 1 }],
       ['the edge of the grid', { stars: 4, factor: 'climb', checks: STAR_CHECK_BOUNDARY_INCOMPLETE }, { storm: null }],
@@ -184,7 +199,7 @@ describe('an hour from the API', () => {
       const between = (now: PointFrame, next: PointFrame) => hourOf(now, rated, next)!.risks;
       expect(between(wind, gusts)).toEqual({ ...NONE, wind: 2, gust: 2 });
       expect(between(gusts, wind)).toEqual(NONE);
-      expect(between(unrated, gusts)).toEqual({ ...NONE, gust: 2 });
+      expect(between(unrated, gusts)).toEqual({ ...NONE, gust: 2, wind: null });
       expect(between(wind, unrated)).toEqual({ ...NONE, wind: 2, storm: null });
     });
     it('keeps a hazard if the next frame has no rating', () => {

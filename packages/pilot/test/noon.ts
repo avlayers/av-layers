@@ -9,7 +9,7 @@ const NOON = Date.UTC(2026, 7, 15, 11);
 /** The ground of the model, m. */
 export const GROUND = 1000;
 const HEIGHTS = [1100, 1300, 1500, 1700, 1900, 2100, 2450, 2800, 3300, 4000, 5000, 6000, 7000];
-export const QUIET: Risks = { storm: 0, grows: false, showers: false, gust: 0, wind: 0, lowCloud: false };
+export const QUIET: Risks = { storm: 0, grows: false, showers: 0, gust: 0, wind: 0, lowCloud: false };
 /** No airspace unless a test adds some. */
 export const CLEAR: Around = { airspace: null };
 

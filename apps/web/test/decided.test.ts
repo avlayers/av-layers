@@ -69,6 +69,11 @@ it('the lee side has the wind that decided, above the ground of the model', asyn
   expect(rows).toMatchObject({ [ABOVE]: '40, no' });
   expect(plates()).toEqual(['40 no']);
 });
+it('poor visibility has a row, and good visibility has none', async () => {
+  const ROW = 'Visibility near the ground, km';
+  expect(await show(() => ({ sight: 3200 }))).toMatchObject({ [ROW]: '3, care' });
+  expect(await show(() => ({ sight: 12_000 }))).not.toHaveProperty(ROW);
+});
 it('a closed launch and dark hours have a row', async () => {
   await show(() => ({}));
   S.site = { ...S.site!, id: 'elfer-closed', closed: true };

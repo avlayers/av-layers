@@ -247,7 +247,8 @@ describe('an app that stays open', () => {
     const first = texts();
     await phone.settle();
     const later = new Set(texts());
-    expect(first.filter(text => !later.has(text))).toEqual([]);
+    /* the hours of a route on the new last day take a moment */
+    expect(first.filter(text => !later.has(text) && !text.includes('loading'))).toEqual([]);
   });
   it('keeps the exact start of a route at midnight', async () => {
     await run(NIGHT, NIGHT + HOUR, 24 + 11.25, () => phone.go('route', 'route-load:stubai'));

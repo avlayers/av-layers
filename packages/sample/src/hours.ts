@@ -176,7 +176,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     risks: {
       storm: weather.isStormNear(x, y, t) ? 1 : 0,
       grows: cape >= GROWS && cumulus > SOME_CUMULUS,
-      showers: false,
+      showers: 0,
       gust: 0,
       wind: 0,
       lowCloud: false

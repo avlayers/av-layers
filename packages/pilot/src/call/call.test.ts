@@ -42,7 +42,8 @@ describe('the call', () => {
     ['no storm-near', { storm: 2 }],
     ['care storm-near', { storm: 1 }],
     ['care storm-grow', { grows: true }],
-    ['no showers', { showers: true, grows: true }],
+    ['no showers', { showers: 2, grows: true }],
+    ['care showers', { showers: 1 }],
     ['no aloft', { wind: 2 }],
     ['care aloft', { wind: 1 }],
     ['no gust-near', { gust: 2 }],
@@ -143,7 +144,8 @@ describe('missing data', () => {
     ['storm-unchecked', { risks: { ...QUIET, storm: null } }],
     ['storm-unchecked', { storm: null }],
     ['climb-unchecked', { lift: { ...noon().lift, climb: null } }],
-    ['aloft-unchecked', { levels: noon().levels.filter(({ z }) => z < 2000) }]
+    ['aloft-unchecked', { levels: noon().levels.filter(({ z }) => z < 2000) }],
+    ['aloft-unchecked', { risks: { ...QUIET, wind: null } }]
   ])('the edge is dashed and says why: %s', (reason, change) => {
     expect(say(noon(change))).toBe(`ok? ${reason}`);
   });

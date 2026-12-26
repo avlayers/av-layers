@@ -20,10 +20,16 @@ export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run 
   valueOf(weekOf(place, choice))?.run(fullHour(t)) ?? null;
 
 export const landingAt = (spot: Spot): Reading<Landing | null> => feed().landing(spot);
-/** Wind at the landing field of a launch; undefined without a known landing field. */
+/** The landing of a launch. Undefined if none is listed or no server has landings, null if it did not load, or not yet. */
+export function landingOf(spot: Spot): Landing | null | undefined {
+  const answer = landingAt(spot);
+  const isNone = answer.state === 'ready' || (answer.state === 'blank' && answer.why === 'unserved');
+  return valueOf(answer) ?? (isNone ? undefined : null);
+}
+/** Wind at the landing of a launch. Undefined without a landing, null if it is not known. */
 export function landingWindAtMs(spot: Spot, ms: number, choice: Choice = chosen()): Wind | null | undefined {
-  const landing = valueOf(landingAt(spot));
-  if (!landing) return undefined;
+  const landing = landingOf(spot);
+  if (!landing) return landing;
   const hour = hourAtMs(latLon(landing.at), ms, choice);
   return hour ? windOnLanding(hour, landing.alt) : null;
 }

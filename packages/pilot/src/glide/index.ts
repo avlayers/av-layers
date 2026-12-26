@@ -1,6 +1,6 @@
 /** Glides: the range of a wing over terrain, the best path to a goal, and its verdict. */
 export { glideCall } from './call.ts';
-export { arrivalVerdict, flownSteps, type Glide } from './glide.ts';
+export { arrivalVerdict, flownSteps, heightCheck, type Glide } from './glide.ts';
 export { bestGlide, glideMap, type GlideMap, type GlideStart } from './map.ts';
 export { CLEARANCE, isReached, reach, type Ground, type Wing } from './search.ts';
 export { windFromColumns, type AreaWind } from './wind.ts';

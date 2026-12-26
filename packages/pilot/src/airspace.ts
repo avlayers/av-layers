@@ -6,7 +6,7 @@ import { boxOf, doMeet, inRing, type Box, type Pos } from './geo.ts';
 export interface Bound {
   readonly metres: number;
   readonly overGround: boolean;
-  /** The published flight level, if there is one. `metres` is then the least height it can have. */
+  /** The published flight level, if there is one. Its height changes with the pressure: `metres` is the least one of a floor, the greatest of a ceiling. */
   readonly level?: number;
 }
 export interface AirZone {

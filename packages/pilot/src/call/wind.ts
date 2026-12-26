@@ -54,9 +54,9 @@ export const strainOver =
       : strain(speed, limits.wind, limits, HARD_LIMITS.wind);
 
 /** Whether the wind direction suits the launch. */
-function direction({ wind, fit }: Facts, limits: Limits): Known {
-  if (!wind || fit === null || fit === 2 || !isFrom(wind.speed, LIGHT, limits)) return 'ok';
-  const isStrong = isFrom(wind.speed, CROSS_WIND, limits);
+function direction({ wind, fit }: Facts): Known {
+  if (!wind || fit === null || fit === 2 || wind.speed < LIGHT) return 'ok';
+  const isStrong = wind.speed >= CROSS_WIND;
   if (fit === 1) return isStrong ? 'care' : 'ok';
   return isStrong ? 'no' : 'care';
 }
@@ -66,7 +66,7 @@ export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits
   const { speed: value } = wind;
   const strong = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return { ...no('wind-far'), value };
-  const wrong = direction(facts, limits);
+  const wrong = direction(facts);
   const side = sideOf(wind.from, faces) === 'behind' ? 'behind' : 'across';
   /* a direction derived from the terrain can be a care, but not a no */
   if (wrong === 'no' && !guessed) return { ...no(side), value };
@@ -102,19 +102,20 @@ export function aloftCheck(
   const strong = isFrom(value, ALOFT.no, limits) ? no('aloft') : own;
   const warned = WARNED[risks?.wind ?? 0]!;
   if (RANK[warned] > RANK[strong.verdict]) return { verdict: warned, reason: 'aloft' };
-  return strong.verdict === 'ok' && !aloft ? unchecked('aloft-unchecked') : { ...strong, value };
+  const isUnknown = !aloft || risks?.wind === null;
+  return strong.verdict === 'ok' && isUnknown ? unchecked('aloft-unchecked') : { ...strong, value };
 }
 /** The wind above comes from behind the launch and is strong enough for a rotor. */
-export function leeCheck({ aloft, aloftFit }: Facts, { guessed }: Spot, limits: Limits): Judgement {
+export function leeCheck({ aloft, aloftFit }: Facts, { guessed }: Spot): Judgement {
   if (!aloft) return unchecked('lee-unchecked');
   const { speed: value } = aloft;
-  const isLee = aloftFit === 0 && isFrom(value, LEE, limits);
+  const isLee = aloftFit === 0 && value >= LEE;
   if (!isLee) return guessed ? unchecked('lee-unchecked') : { ...FINE, value };
   return { ...(guessed ? care('lee-maybe') : no('lee')), value };
 }
 export function shearCheck({ jump: value }: Facts, limits: Limits): Judgement {
   if (value === null) return unchecked('jump-unchecked');
-  return { ...(isOver(value, RULES.towJump, limits) ? care('jump') : FINE), value };
+  return { ...(isFrom(value, RULES.towJump, limits) ? care('jump') : FINE), value };
 }
 export function landingCheck(value: number | null, limits: Limits): Judgement {
   if (value === null) return unchecked('landing-unchecked');

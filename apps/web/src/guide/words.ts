@@ -3,7 +3,7 @@
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
-import { ALOFT, CLEARANCE, OVER_LANDING, type Limits } from '@av/pilot';
+import { ALOFT, CLEARANCE, OVER_LANDING, SIGHT, type Limits } from '@av/pilot';
 import { CHECKED, RULES as R, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import { KMH, KNOTS } from '@av/sky/math';
@@ -237,7 +237,10 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   gust: ['{height 10} up, next three days', 'Exposed launches: more'],
   cape: ['Energy for storms (CAPE), J/kg', `Under ${R.stormCape}: storms rare. Over 1000: fast growth`],
   cover: ['Share of the sky covered'],
-  sight: [`No colour: over {distance ${R.haze}}`, 'Only in GFS and RRFS']
+  sight: [
+    `No colour: over {distance ${R.haze}}`,
+    `Care under {distance ${SIGHT.care}}, no under {distance ${SIGHT.no}}. Only in GFS and RRFS`
+  ]
 };
 export const WIND = {
   barbs: 'Points into the wind. Half feather 5 kt, full 10, flag 50',

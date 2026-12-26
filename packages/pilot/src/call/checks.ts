@@ -5,7 +5,7 @@ import { windOnLanding, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { cloudCheck } from './cloud.ts';
 import type { Judgement } from './judge.ts';
-import { climbCheck, lightCheck, rainCheck, siteCheck, stormCheck } from './weather.ts';
+import { climbCheck, lightCheck, rainCheck, sightCheck, siteCheck, stormCheck } from './weather.ts';
 import { aloftCheck, flyingWindCheck, gustCheck, landingCheck, leeCheck, shearCheck, windCheck } from './wind.ts';
 import { zoneCheck } from './zone.ts';
 
@@ -53,6 +53,8 @@ const CHECKS = {
     launch: ({ facts, spot, limits }) => cloudCheck(facts.air, spot.alt, limits.gap),
     air: ({ at, z }) => cloudCheck(at.air, z, 0)
   },
+  /* it is the one near the ground, so for a flight it counts at the landing */
+  sight: { launch: ({ facts, spot }) => sightCheck(facts.hour, spot.alt), air: never },
   gust: {
     launch: ({ facts, limits }) => gustCheck(facts, limits),
     air: ({ at, limits }) => gustCheck({ ...at.air.hour, wind: null }, limits)
@@ -67,7 +69,7 @@ const CHECKS = {
       aloftCheck({ above: wind && wind.speed, aloft: wind, risks: at.air.hour.risks }, limits)
   },
   shear: { launch: ({ facts, spot, limits }) => (spot.flat ? shearCheck(facts, limits) : null), air: never },
-  lee: { launch: ({ facts, spot, limits }) => (spot.flat ? null : leeCheck(facts, spot, limits)), air: never },
+  lee: { launch: ({ facts, spot }) => (spot.flat ? null : leeCheck(facts, spot)), air: never },
   /* on flat ground the launch is the landing; glides and routes check the one at their end */
   land: {
     launch({ facts, spot, limits, around: { landing } }) {
@@ -92,6 +94,7 @@ const checksOf = (judge: (rule: Rule) => Judgement | null): readonly Check[] =>
 /** At the place and the time of a landing, for glides and routes. */
 export const landingChecks = ({ air }: AirAt, ground: number, limits: Limits): readonly Judgement[] => [
   cloudCheck(air, ground, 0),
+  sightCheck(air.hour, ground),
   landingCheck(windOnLanding(air.hour, ground)?.speed ?? null, limits)
 ];
 export const launchChecks = (launch: AtLaunch): readonly Check[] => checksOf(rule => rule.launch(launch));

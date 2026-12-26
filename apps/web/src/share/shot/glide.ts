@@ -16,8 +16,8 @@ const SIDE_H = 150;
 function reachText(now: GlideNow): string {
   const { line, goal, wind } = now;
   if (!goal) return `Reach ${lengthText(now)}`;
-  /* without a wind the arrival is not known */
-  return line && wind !== null ? `${lengthText(now)}, ${arrivalText(line)}` : lengthText(now);
+  /* the verdict says why a glide does not arrive, and without a wind the arrival is not known */
+  return line?.ok && wind !== null ? `${lengthText(now)}, ${arrivalText(line)}` : lengthText(now);
 }
 function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [string, number])[] {
   if (!line) return [];

@@ -14,6 +14,7 @@ import { dayHours } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { glideGoal } from '../src/glide/search.ts';
 import { glideStart } from '../src/glide/start.ts';
+import { arrivalText } from '../src/glide/texts.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { heightOn } from '../src/route/way.ts';
@@ -229,11 +230,32 @@ describe('a glide', () => {
     );
     await phone.settle();
     expect(arrivalHeight - glideNow()!.line!.arrivalHeight).toBeGreaterThan(40);
+    /* below the ground of a coarse model, which has no winds there, it is the lowest one */
+    connect(
+      withHours(feed, known => {
+        const hour = known && calm(known);
+        const ground = S.site!.alt + 200;
+        return hour && { ...hour, ...against, ground, levels: hour.levels.filter(({ z }) => z > ground) };
+      })
+    );
+    await phone.settle();
+    const { line, verdict } = glideNow()!;
+    expect([arrivalHeight - line!.arrivalHeight > 40, line!.hasWind, verdict]).toEqual([true, true, 'no']);
   });
 });
 
+type Flown = Parameters<typeof lowPlace>[0];
+it('names the height at the goal, or why it is not reached', async () => {
+  await phone.walk([]);
+  S.glide.goalHeight = 50;
+  const textOf = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
+  expect([textOf(true, 304), textOf(false, 304), textOf(false, -20)]).toEqual([
+    'arrives 300 m above the ground',
+    'terrain in the way',
+    'too low'
+  ]);
+});
 describe('the lowest place of a glide', () => {
-  type Flown = Parameters<typeof lowPlace>[0];
   const marked = (height: number, more: Partial<Flown> = {}) => {
     const lowest = { height, metres: 900, at: [0, 0] as const };
     return lowPlace({ ok: true, arrivalHeight: 600, lowest, ...more } as Flown)?.verdict;

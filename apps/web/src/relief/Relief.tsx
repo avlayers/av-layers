@@ -8,6 +8,7 @@ import { drawing, path, placed } from '@av/sky/svg';
 import { Loading, Svg } from '@av/ui';
 import { showTime } from '../core/clockwork.ts';
 import { feed } from '../core/feed.ts';
+import { landingOf } from '../core/forecast.ts';
 import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, toastError } from '../core/run.ts';
@@ -20,7 +21,7 @@ import { barHeight, covered, onCover } from '../parts/pane/index.ts';
 import { startOverMap, subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { Labels } from './labels/Labels.tsx';
-import { landingOf, openView } from './open.ts';
+import { openView } from './open.ts';
 import { sceneNow } from './scene.ts';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */
@@ -178,7 +179,7 @@ define({
     S.fromLaunch = !S.fromLaunch;
     if (!S.fromLaunch) return;
     const landing = landingOf(spot);
-    view?.face(landing ? bearing(spot.at, landing) : (spot.faces ?? 180));
+    view?.face(landing ? bearing(spot.at, landing.at) : (spot.faces ?? 180));
   },
   north: () => view?.north(),
   'relief-zoom': by => view?.zoom(Number(by)),

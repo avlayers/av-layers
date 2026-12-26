@@ -1,7 +1,5 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
-import { valueOf } from '@av/feed';
 import { flownSteps, meanHeight, type Pos, type Spot } from '@av/pilot';
-import { landingAt } from '../core/forecast.ts';
 import { lazy, loaded } from '../core/lazy.ts';
 import { S } from '../core/state.ts';
 
@@ -58,7 +56,6 @@ function routeFlight(): Flight {
   );
   return { points, path, hours: parts.landsAt(flown) - S.t };
 }
-export const landingOf = (spot: Spot): Pos | null => valueOf(landingAt(spot))?.at ?? null;
 export function openView(): OpenView {
   const { pane, site } = S;
   if (pane === 'glide') return { kind: 'glide', spot: site, ...glideFlight() };
