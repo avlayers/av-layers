@@ -6,7 +6,8 @@ import { airspaceAt, zonesOver } from '../../core/airspace.ts';
 import { heightText } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneChip, zoneWords } from '../../paint/zones.ts';
-import { blankRow, failedRow, HIGH, PASSED, signOf, type Day, type MakeRow, type Row } from './row.ts';
+import { blankRow, failedRow, HIGH, type Day, type MakeRow, type Row } from './row.ts';
+import { PASSED, signOf } from './value.ts';
 
 /** Only for a launch that is closed, or whose status is not listed. */
 export const siteRow: MakeRow = ({ here, w }, ids) => {
@@ -18,6 +19,7 @@ export const siteRow: MakeRow = ({ here, w }, ids) => {
     icon,
     name,
     value: null,
+    base: 0,
     draw(y) {
       const isKnown = verdict !== 'unknown';
       const box = { x: GUTTER, y: y + 1, width: w - EDGE - GUTTER, height: HIGH - 2, round: 4 };
@@ -43,6 +45,7 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
     icon: 'air',
     name: zone.name,
     value: null,
+    base: 0,
     draw(y) {
       const box = { x: GUTTER, y: y + 1, width: w - EDGE - GUTTER, height: HIGH - 2, round: 5 };
       const line = y + HIGH / 2 + 5;

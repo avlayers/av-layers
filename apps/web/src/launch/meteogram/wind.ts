@@ -5,7 +5,8 @@ import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { limitsNow } from '../../core/limits.ts';
 import { barsRow } from './bars.ts';
-import { hourBoxes, hourNumbers, NUMBERS, signOf, NOT_KNOWN, type Day, type MakeRow, type Value } from './row.ts';
+import { hourBoxes, hourNumbers, middleOf, type Day, type MakeRow } from './row.ts';
+import { LINE, NOT_KNOWN, signOf, type Value } from './value.ts';
 
 const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
 /** The sign of a warning for the area, which no number of the launch explains; null without one. */
@@ -13,18 +14,18 @@ function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
   const check = checkOf(here.call, ids);
   return check?.reason && isWarning(check.verdict) && check.value === undefined ? signOf(check.reason) : null;
 }
-const withGusts = (text: string, small: string): Value => ({ text, small, said: `${text}, gusts ${small}` });
+const withGusts = (text: string, below: string): Value => ({ text, below, said: `${text}, gusts ${below}` });
 /** Height of the arrows above the bars, px. */
 const ARROWS = 16;
 const ARROW_SCALE = 0.62;
-/** Mean wind and gusts as bars, with the direction above and the speed below every hour. */
+/** Mean wind and gusts as bars, with the direction above and both speeds below every hour. */
 export const windRow: MakeRow = (day, ids) => {
   const { assessments, hours } = day;
   const winds = assessments.map(({ facts }) => facts?.wind ?? null);
   const bars = barsRow(day, {
-    high: 72,
+    high: 86,
     head: ARROWS,
-    foot: NUMBERS,
+    foot: 2 * LINE,
     icon: 'sock',
     ids,
     name: 'Wind at launch',
@@ -36,8 +37,13 @@ export const windRow: MakeRow = (day, ids) => {
   });
   const arrows = (y: number): string =>
     winds.map((wind, i) => (wind ? shapes.arrow(hours.nth(i), y + ARROWS / 2, wind, ARROW_SCALE) : '')).join('');
-  const speeds = winds.map(wind => wind && speed(wind.speed));
-  return { ...bars, draw: y => arrows(y) + bars.draw(y) + hourNumbers(day, y + bars.high - 2, speeds) };
+  const base = bars.high - LINE - 2;
+  const means = winds.map(wind => wind && speed(wind.speed));
+  const gusts = assessments.map(({ facts }) => (facts?.gust == null ? null : speed(facts.gust)));
+  const { value } = bars;
+  const numbers = (y: number): string =>
+    hourNumbers(day, y + base, means, { value }) + hourNumbers(day, y + base + LINE, gusts, { value, isSecond: true });
+  return { ...bars, base, draw: y => arrows(y) + bars.draw(y) + numbers(y) };
 };
 /** Only over flat ground, for a tow line through the lowest air. */
 export const shearRow: MakeRow = (day, ids) =>
@@ -65,18 +71,21 @@ export const aboveRow: MakeRow = (day, ids) => {
   };
   const { value } = checkOf(here.call, ids) ?? {};
   const known = value === undefined ? here.facts?.above : value;
+  const shown = warningOf(day, ids) ?? (known == null ? NOT_KNOWN : { text: speed(known) });
   return {
     high,
     ...(spot.flat ? { icon: 'aloft', name: 'Wind aloft' } : { icon: 'lee', name: 'Wind aloft or lee' }),
     legend: `Maximum up to ${format().rise(RULES.aloft)} AGL`,
-    value: warningOf(day, ids) ?? (known == null ? NOT_KNOWN : { text: speed(known) }),
+    value: shown,
+    base: middleOf(high),
     draw: y =>
       hourBoxes(day, ids, y, high) +
       values.map((_, i) => unknown(i, y)).join('') +
       hourNumbers(
         day,
-        y + high / 2 + 4.5,
-        values.map(one => (one === null ? null : speed(one)))
+        y + middleOf(high),
+        values.map(one => (one === null ? null : speed(one))),
+        { value: shown }
       )
   };
 };

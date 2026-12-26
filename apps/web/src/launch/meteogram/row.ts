@@ -1,6 +1,6 @@
 /** The rows of the checks chart. */
-import { REASONS, type CheckId, type Reason, type Spot } from '@av/pilot';
-import { NO_DATA, UNKNOWN } from '@av/sky';
+import type { CheckId, Spot } from '@av/pilot';
+import { NO_DATA, shapes } from '@av/sky';
 import { circle, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
@@ -9,6 +9,7 @@ import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { spread } from '../../paint/texts.ts';
+import { valueWidth, type Value } from './value.ts';
 
 export interface Day {
   readonly spot: Spot;
@@ -20,19 +21,6 @@ export interface Day {
   readonly w: number;
   readonly hours: Hours;
 }
-/** The value of the current hour: an icon, or a number with a smaller one beside it. */
-export type Value = ({ readonly text: string; readonly small?: string } | { readonly icon: IconName }) & {
-  /** For screen readers, where the signs do not say it. */
-  readonly said?: string;
-};
-export const NOT_KNOWN: Value = { text: UNKNOWN };
-export const PASSED: Value = { icon: 'check' };
-/** The sign of a check, in place of a number that does not explain it. */
-export const signOf = (reason: Reason): Value => {
-  const { icon, name } = REASONS[reason];
-  return { icon, said: name.toLowerCase() };
-};
-
 export interface Row {
   readonly high: number;
   readonly icon: IconName;
@@ -40,6 +28,8 @@ export interface Row {
   /** What lines and colours mean, for a long press on the icon. */
   readonly legend?: string;
   readonly value: Value | null;
+  /** The baseline of the value, px from the upper edge. */
+  readonly base: number;
   /** Draws the hours, with the upper edge at `y`. */
   draw(y: number): string;
 }
@@ -52,6 +42,7 @@ export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
   icon,
   name: `${name}, ${NO_DATA.toLowerCase()}`,
   value: null,
+  base: 0,
   draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 })
 });
 /** The hours that failed as boxes, with their upper edge at `y`. */
@@ -65,14 +56,33 @@ export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: nu
   });
   return boxes.join('');
 }
-/** Height of a line of numbers below a row, px. */
-export const NUMBERS = 14;
-/** A number for every hour that has room, with its baseline at `y`. */
-export function hourNumbers({ hours }: Day, y: number, texts: readonly (string | null)[]): string {
+/** The baseline of a value in a row without numbers. */
+export const middleOf = (high: number): number => high / 2 + 5;
+/** Between a value and the next number, px. */
+const BESIDE = 2;
+interface NumbersStyle {
+  /** The value of the current hour in this line. */
+  readonly value: Value | null;
+  /** The numbers are less important than those of the line above. */
+  readonly isSecond?: boolean;
+}
+/** A number for every hour that has room beside the others and beside the value, with its baseline at `y`. */
+export function hourNumbers(
+  { hours, assessments, here }: Day,
+  y: number,
+  texts: readonly (string | null)[],
+  { value, isSecond = false }: NumbersStyle
+): string {
   const shown = spread(texts, hours.wide);
+  const now = assessments.indexOf(here);
+  const half = value ? valueWidth(value) / 2 + BESIDE : 0;
+  const isBeside = (text: string, i: number): boolean =>
+    Math.abs(i - now) * hours.wide >= half + shapes.widthOf(text, 'xs') / 2;
   return texts
     .map((text, i) =>
-      text && shown[i] ? words('number', hours.nth(i), y, text, { size: 'xs', anchor: 'middle' }) : ''
+      text && shown[i] && isBeside(text, i)
+        ? words('number', hours.nth(i), y, text, { size: 'xs', anchor: 'middle', second: isSecond })
+        : ''
     )
     .join('');
 }
@@ -102,5 +112,5 @@ export function failedRow(day: Day, ids: readonly CheckId[], row: Pick<Row, 'ico
   const passed = (y: number): string =>
     assessments.map((one, i) => (fails[i] || !isKnown(one) ? '' : dot(hours.nth(i), y))).join('');
   const draw = (y: number): string => hourBoxes(day, ids, y, HIGH) + passed(y) + unknownHours(day, y + HIGH, isKnown);
-  return { ...row, high: HIGH, draw };
+  return { ...row, high: HIGH, base: middleOf(HIGH), draw };
 }

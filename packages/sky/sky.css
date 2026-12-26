@@ -60,6 +60,9 @@
   .number[data-lift] {
     fill: var(--lift-text);
   }
+  .number[data-second] {
+    fill: var(--wm-ink-soft);
+  }
   .axis-number {
     fill: var(--wm-ink-soft);
     paint-order: stroke;

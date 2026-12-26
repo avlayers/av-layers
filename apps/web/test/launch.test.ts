@@ -5,7 +5,7 @@ import { IMPERIAL, kmh, METRIC, type Verdict } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { assess, assessAll, assessSeen } from '../src/core/assessment.ts';
+import { assess, assessAll, assessDay, assessSeen } from '../src/core/assessment.ts';
 import { viewBars } from '../src/core/bars.ts';
 import { hourAt } from '../src/core/forecast.ts';
 import { limitsNow } from '../src/core/limits.ts';
@@ -63,6 +63,14 @@ describe('the verdict', () => {
 
 describe('the meteogram', () => {
   const [LAUNCH, ALOFT, RAIN] = ['Wind at launch', 'Wind aloft or lee', 'Rain and thunderstorms'] as const;
+  it('has the gusts of every hour, the ones of the open hour on the time line', async () => {
+    await open('open:elfer', 'page:meteogram');
+    const gusts = assessDay(S.site!, 0).filter(({ facts }) => facts?.gust != null);
+    const [beside, onLine] = ['.number[data-second]', '.on-plate[data-size=xs]'].map(kind =>
+      findAll(`[data-section=meteogram] ${kind}`)
+    );
+    expect([gusts.length > 10, beside!.length, onLine!.length]).toEqual([true, gusts.length - 1, 1]);
+  });
   it('has the value that decided a check in its row', async () => {
     expect(await rowsIn({ speed: 12, gust: kmh(18) })).toMatchObject({ [LAUNCH]: '12, gusts 18, in limits' });
     expect(await rowsIn({ speed: 12, gust: kmh(50) })).toMatchObject({ [LAUNCH]: '12, gusts 50, no-go' });

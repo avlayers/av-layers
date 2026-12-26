@@ -109,29 +109,22 @@ export const windScale = (limit: number, speeds: readonly (number | null)[]): nu
 
 /* ---- values beside the time line ---- */
 interface PillStyle {
-  readonly verdict?: Verdict | undefined;
-  /** After the value, smaller: gusts. */
-  readonly small?: string;
-  /** Before the value: the grid size of a model. */
-  readonly tag?: string;
-  readonly icon?: IconName;
+  readonly verdict: Verdict | undefined;
+  /** Before the value: the name of a model. */
+  readonly tag: string;
 }
-const ICON = 17;
-const plateOf = ({ verdict, small, tag, icon }: PillStyle): shapes.PlateLook => {
-  const tagWide = tag ? 5 + shapes.widthOf(tag, 'xs') : 0;
-  return { verdict: isWarning(verdict) ? verdict : null, small, lead: icon ? ICON : tagWide };
-};
-export const pillWidth = (text: string, style: PillStyle = {}): number => shapes.plateWidth(text, plateOf(style));
+const plateOf = ({ verdict, tag }: PillStyle): shapes.PlateLook => ({
+  verdict: isWarning(verdict) ? verdict : null,
+  lead: 5 + shapes.widthOf(tag, 'xs')
+});
+export const pillWidth = (text: string, style: PillStyle): number => shapes.plateWidth(text, plateOf(style));
 /** A value on a plate, right (1) or left (-1) of `x`. */
-export function pill(x: number, y: number, side: 1 | -1, text: string, style: PillStyle = {}): string {
-  const { verdict, tag, icon } = style;
+export function pill(x: number, y: number, side: 1 | -1, text: string, style: PillStyle): string {
   const look = plateOf(style);
   const left = side > 0 ? x + 6 : x - 6 - shapes.plateWidth(text, look);
-  const start = left + shapes.ROOM;
   return (
     shapes.plate(left, y + 5, text, look) +
-    (tag ? words('on-plate label', start, y + 4.5, tag, { size: 'xs', verdict: look.verdict }) : '') +
-    (icon ? iconAt(icon, start + 6, y, 'xs', { on: 'plate', verdict }) : '')
+    words('on-plate label', left + shapes.ROOM, y + 4.5, style.tag, { size: 'xs', verdict: look.verdict })
   );
 }
 

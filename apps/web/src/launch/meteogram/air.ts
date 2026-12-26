@@ -8,7 +8,8 @@ import { format, heightText } from '../../core/format.ts';
 import { dayHours } from '../../core/time.ts';
 import { hourLine } from '../../paint/chart.ts';
 import { airOf } from '../../paint/place.ts';
-import { blankRow, hourNumbers, NOT_KNOWN, NUMBERS, type Day, type MakeRow, type Value } from './row.ts';
+import { blankRow, hourNumbers, type Day, type MakeRow } from './row.ts';
+import { LINE, NOT_KNOWN, type Value } from './value.ts';
 
 /** The air at the ground of the model counts for a launch within this height, m. */
 const NEAR = 150;
@@ -32,17 +33,20 @@ function linesRow(day: Day, { icon, name, high, least, lines, textOf, value }: L
   if (!known.length) return blankRow(day, icon, name);
   const [lo, hi] = [Math.min(...known), Math.max(...known)];
   const now = assessments.indexOf(here);
+  const shown = value(lines.map(({ values }) => values[now] ?? null));
+  const base = high - 2;
   return {
     high,
     icon,
     name,
-    value: value(lines.map(({ values }) => values[now] ?? null)),
+    value: shown,
+    base,
     draw(y: number) {
-      const room = high - NUMBERS - 6;
+      const room = high - LINE - 6;
       const at = (one: number): number => y + 3 + room / 2 - ((one - (lo + hi) / 2) / Math.max(hi - lo, least)) * room;
       const art = lines.map(({ id, values }) => path('day-line', hourLine(values, hours, at), { of: id }));
       const texts = lines[0].values.map(one => (one === null ? null : textOf(one)));
-      return art.join('') + hourNumbers(day, y + high - 2, texts);
+      return art.join('') + hourNumbers(day, y + base, texts, { value: shown });
     }
   };
 }

@@ -6,12 +6,13 @@ import { assessDay } from '../../core/assessment.ts';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { dayOf } from '../../core/time.ts';
-import { chart, failed, hoursOn, nowOn, pill, rowIcon } from '../../paint/chart.ts';
+import { chart, failed, hoursOn, nowOn, rowIcon } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { freezingRow, pressureRow, temperatureRow } from './air.ts';
 import { lightRow, siteRow, zoneRow } from './place.ts';
-import type { Day, MakeRow, Row, Value } from './row.ts';
+import type { Day, MakeRow, Row } from './row.ts';
 import { climbRow, cloudRow, rainRow, sightRow } from './sky.ts';
+import { valueAt, type Value } from './value.ts';
 import { aboveRow, shearRow, windRow } from './wind.ts';
 
 const TOP = 4;
@@ -61,7 +62,7 @@ export function meteogram(spot: Spot, w: number): string {
   });
   let y = TOP;
   const drawn = rows.map(row => {
-    const { high, icon, name, legend, ids, value } = row;
+    const { high, icon, name, legend, ids, value, base } = row;
     const top = y;
     y += high + GAP;
     const verdict = failed(here.call, ids);
@@ -69,14 +70,8 @@ export function meteogram(spot: Spot, w: number): string {
       rowIcon(icon, top, high, legend ? `${name}. ${legend}` : name, { verdict }) +
       row.draw(top) +
       path('row-line', `M${GUTTER} ${f(top + high + TO_LINE)}H${w - EDGE}`);
-    if (!value) return { art, number: '' };
-    const style = { verdict: checkOf(here.call, ids)?.verdict };
-    const middle = top + high / 2;
-    const number =
-      'icon' in value
-        ? pill(now.x, middle, now.side, '', { ...style, icon: value.icon })
-        : pill(now.x, middle, now.side, value.text, { ...style, ...(value.small ? { small: value.small } : {}) });
-    return { art, number };
+    const style = { verdict: checkOf(here.call, ids)?.verdict, w };
+    return { art, number: value ? valueAt(now.x, top + base, value, style) : '' };
   });
   return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {
     label: `Meteogram at ${format().clock(S.t)}: ${rows.map(row => rowText(here, row)).join('; ')}`,

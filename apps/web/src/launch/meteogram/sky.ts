@@ -11,17 +11,8 @@ import { format, heightText } from '../../core/format.ts';
 import { dayHours } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
-import {
-  dot,
-  failedRow,
-  hourNumbers,
-  NOT_KNOWN,
-  NUMBERS,
-  PASSED,
-  unknownHours,
-  type MakeRow,
-  type Value
-} from './row.ts';
+import { dot, failedRow, hourNumbers, middleOf, unknownHours, type MakeRow } from './row.ts';
+import { LINE, NOT_KNOWN, PASSED, type Value } from './value.ts';
 
 /** Whether the forecast has what a check needs. */
 const isChecked = ({ call }: Assessment, ids: readonly CheckId[]): boolean =>
@@ -65,11 +56,14 @@ export const cloudRow: MakeRow = (day, ids) => {
   const known = value === undefined ? null : { text: heightText(value, spot) };
   /* above a layer and in fog the top decides */
   const isTop = reason === 'over-cloud' || (value !== undefined && value === here.facts?.air.fog);
+  const shown = known ?? (verdict === 'ok' ? PASSED : NOT_KNOWN);
+  const base = high + LINE - 2;
   return {
-    high: high + NUMBERS,
+    high: high + LINE,
     icon: 'cloud',
     name: isTop ? 'Cloud top' : 'Cloud base',
-    value: known ?? (verdict === 'ok' ? PASSED : NOT_KNOWN),
+    value: shown,
+    base,
     draw(y) {
       const yAt = (height: number): number => y + high - share(height) * (high - 12);
       const ground = yAt(spot.alt);
@@ -80,8 +74,9 @@ export const cloudRow: MakeRow = (day, ids) => {
         shapes.launchDot(GUTTER, ground, 4.2) +
         hourNumbers(
           day,
-          y + high + NUMBERS - 2,
-          bases.map(base => (base === null ? null : heightText(base, spot)))
+          y + base,
+          bases.map(z => (z === null ? null : heightText(z, spot))),
+          { value: shown }
         )
       );
     }
@@ -130,6 +125,7 @@ export const rainRow: MakeRow = (day, ids) => {
     icon: 'rain',
     name: 'Rain and thunderstorms',
     value: rainValue(here, ids),
+    base: middleOf(high),
     draw: y =>
       weather(wet, GUTTER, hours.wide, y, y + high + 1, 'small') +
       assessments.map((assessment, i) => hour(assessment, i, y)).join('') +
@@ -148,11 +144,14 @@ export const climbRow: MakeRow = day => {
     if (climb == null) return UNKNOWN;
     return rises(climb) ? format().climb(climb) : '0';
   };
+  const value = { text: climbText(here.facts?.climb) };
+  const base = high + LINE - 2;
   return {
-    high: high + NUMBERS,
+    high: high + LINE,
     icon: 'lift',
     name: 'Climb rate',
-    value: { text: climbText(here.facts?.climb) },
+    value,
+    base,
     draw(y) {
       const ground = y + high;
       const points = climbs.map((climb, i): shapes.Pt => [
@@ -168,8 +167,9 @@ export const climbRow: MakeRow = day => {
         unknownHours(day, ground, ({ facts }) => facts?.climb != null) +
         hourNumbers(
           day,
-          ground + NUMBERS - 2,
-          climbs.map(climb => (rises(climb) ? format().climb(climb) : null))
+          y + base,
+          climbs.map(climb => (rises(climb) ? format().climb(climb) : null)),
+          { value }
         )
       );
     }

@@ -4,7 +4,8 @@ import { rect } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
 import { dayHours } from '../../core/time.ts';
 import { limitLine, windScale } from '../../paint/chart.ts';
-import { unknownHours, verdictAt, type Day, type Row, type Value } from './row.ts';
+import { middleOf, unknownHours, verdictAt, type Day, type Row } from './row.ts';
+import type { Value } from './value.ts';
 
 interface Blow {
   readonly mean: number;
@@ -35,6 +36,7 @@ export function barsRow(day: Day, { limit, windOf, textOf, ids, head = 0, foot: 
   return {
     ...row,
     value: textOf(winds[assessments.indexOf(here)] ?? null),
+    base: middleOf(high),
     draw(y) {
       const foot = y + high - below;
       const bars = winds.map((wind, i) => {
