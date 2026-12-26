@@ -18,9 +18,10 @@ const [X, Y] = [195_400, 129_400];
 const CHOICE = { model: null };
 
 describe('the wind on the map', () => {
-  /** Increases by 1 m/s per 100 m and turns to the north. */
-  const slanted = (height: number | 'surface', datum: string): Wind => {
+  /** Increases by 1 m/s per 100 m and turns to the north. The server has another one for the top of the lift. */
+  const slanted = (height: number | 'surface' | 'lift', datum: string): Wind => {
     if (height === 'surface') return [1, 0];
+    if (height === 'lift') return [33, 0];
     return datum === 'msl' ? [height / 1000, 0] : [height / 100, -height / 200];
   };
   const at = async (
@@ -37,11 +38,17 @@ describe('the wind on the map', () => {
   it('is found at the top of the lift, or at the cloud base below it', async () => {
     const [height, ground] = [{ kind: 'top' }, 1200] as const;
     const lift = evenLift(2400, 1200);
-    expect(await at(height, { ground, lift })).toEqual([expect.closeTo(12), expect.closeTo(-6)]);
-    const layers = { 'surface-lcl-msl': evenly(1800, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) };
-    expect(await at(height, { ground, lift, layers })).toEqual([expect.closeTo(6), expect.closeTo(-3)]);
-    /* above the highest served wind, and without lift */
-    expect(await at(height, { ground, lift: evenLift(5900, 4700) })).toEqual([40, -20]);
+    expect(await at(height, { ground, lift })).toEqual([33, 0]);
+    const cloudsFrom = (base: number) => ({ 'surface-lcl-msl': evenly(base, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) });
+    expect(await at(height, { ground, lift, layers: cloudsFrom(1800) })).toEqual([
+      expect.closeTo(6),
+      expect.closeTo(-3)
+    ]);
+    expect(await at(height, { ground, lift, layers: cloudsFrom(3000) })).toEqual([33, 0]);
+    /* over a desert: only the top itself is higher than the winds of the server */
+    const high = evenLift(5900, 4700);
+    expect(await at(height, { ground, lift: high })).toEqual([33, 0]);
+    expect(await at(height, { ground, lift: high, layers: cloudsFrom(5400) })).toBeUndefined();
     expect(await at(height, { ground, lift: evenLift(1200, 0, STATUS_NO_LIFT) })).toBeNull();
   });
   it('is loaded at both served heights around it', async () => {

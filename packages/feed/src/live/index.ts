@@ -129,7 +129,7 @@ export function createLiveFeed({
     finds: ['launch', 'town'],
 
     relief,
-    field: (id, ms, view, choice) => maps?.field(id, ms, view, choice) ?? LOADING,
+    field: (id, ms, view, choice, step) => maps?.field(id, ms, view, choice, step) ?? LOADING,
     wind: (height, ms, view, choice) => maps?.wind(height, ms, view, choice) ?? LOADING,
     winds: (ms, view, choice) => maps?.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => maps?.lines(id, ms, view, choice) ?? LOADING,

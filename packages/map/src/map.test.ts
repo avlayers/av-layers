@@ -189,7 +189,7 @@ describe('values of a layer', () => {
 describe('a coloured picture', () => {
   const scale = { steps: [1, 2, 3], colors: ['#102030', '#405060', '#708090'] } as never;
   it('is transparent below the first step and without data', () => {
-    const grid = sampleGrid(x => (x > 200 ? null : x / 50), [0, 0, 300, 100], 1, 32);
+    const grid = sampleGrid(x => (x > 200 ? null : x / 50), [0, 0, 300, 100], 32);
     const { w, pixels } = paintGrid(grid, 8, { scale });
     const ink = (x: number) => {
       const at = Math.floor(((x - grid.x0) / grid.step) * 8) * 4 + w * 4 * 4;
@@ -204,7 +204,7 @@ describe('a coloured picture', () => {
     ]);
   });
   it('blends with the next hour', () => {
-    const grid = sampleGrid(() => 1.5, [0, 0, 64, 64], 1, 32);
+    const grid = sampleGrid(() => 1.5, [0, 0, 64, 64], 32);
     const next = { v: grid.v.map(() => 3.5), share: 1 };
     expect([...paintGrid(grid, 4, { scale, next }).pixels.slice(0, 3)]).toEqual([112, 128, 144]);
   });

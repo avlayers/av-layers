@@ -7,7 +7,7 @@ const LOOK = { color: 'grey', width: 1, gap: 10 };
 
 it('joins the cells of a row', () => {
   /* samples 10 apart, with a value on the right of the diagonal and none in the first row */
-  const grid = sampleGrid((x, y) => (y > 0 && x > y ? 1 : null), [0, 0, 39, 19], 1, 8);
+  const grid = sampleGrid((x, y) => (y > 0 && x > y ? 1 : null), [0, 0, 39, 19], 8);
   expect(cellsWith(grid)).toEqual([
     [12, 4, 44, 12],
     [20, 12, 44, 20],

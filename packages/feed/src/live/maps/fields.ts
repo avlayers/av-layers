@@ -7,8 +7,9 @@ import { latLon, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, isBlank, unserved, type Blank, type Reading } from '../../reading.ts';
-import { capeFactor, shareOf } from '../air.ts';
+import { shareOf } from '../air.ts';
 import { nativeGrid } from '../cells.ts';
+import { leveled } from './level.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
 import { cloudBase, cloudsOf, loadLift, topOf } from './thermals.ts';
@@ -22,6 +23,8 @@ interface Recipe {
   /** A model without this layer does not have the field. */
   readonly layer: LayerId;
   readonly load: Load;
+  /** No cell may lie between two places of the map. */
+  readonly isWhole?: true;
   readonly strongest?: (build: PinnedBuild) => number | undefined;
 }
 const known =
@@ -63,14 +66,14 @@ export const RECIPES: Readonly<Record<MapField, Recipe>> = {
     return (lat, lon) => (isForbidden(lat, lon) ? 0 : stars(lat, lon));
   }),
   vertical: { ...fromLayer('bl-w', plain), strongest: strongestMotion },
-  cape: fromLayer('cape-jkg', (tiles, build) => {
-    const factor = capeFactor(build);
-    return known(converted(numbers(tiles), energy => energy * factor));
-  }),
+  cape: fromLayer('cape-jkg', plain),
   sight: fromLayer('visibility', tiles => known(lowest(tiles))),
   gust: fromLayer('wind-gust-10m', plain),
   rain: fromLayer('precip-rate', plain),
-  storm: fromLayer('precip-rate', tiles => known(bits(tiles, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT))),
+  storm: {
+    ...fromLayer('precip-rate', tiles => known(bits(tiles, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT))),
+    isWhole: true
+  },
   /* a cloud base only where there are clouds */
   base: fromLayer('surface-lcl-msl', tiles => {
     const { base, tier } = cloudBase(tiles);
@@ -90,12 +93,18 @@ const asField = (value: ValueAt, strongest: number | undefined): Field => ({
   },
   strongest
 });
-export function fieldAt(maps: MapSource, id: MapField, ms: number, box: Box, choice: Choice): Reading<Field> {
-  const seen = maps.viewAt(box, ms, choice);
+/** Where the map reads a field: the area, and the distance between two places in it, world units. */
+interface Places {
+  readonly box: Box;
+  readonly step: number;
+}
+export function fieldAt(maps: MapSource, id: MapField, ms: number, places: Places, choice: Choice): Reading<Field> {
+  const seen = maps.viewAt(places.box, ms, choice);
   if (seen.state !== 'ready') return seen;
-  const mapView = seen.value;
-  const { build } = mapView.frame.run;
+  const { frame, view } = seen.value;
+  const { build } = frame.run;
   const recipe = RECIPES[id];
+  const mapView: MapView = { frame, view: leveled(view, places.step, recipe.isWhole ?? false) };
   /* some models have no visibility, or lack other layers */
   if (!build.manifest.layers.includes(recipe.layer)) return unserved(id === 'sight' ? 'sight' : 'layer');
   return maps.read<Field>({
@@ -107,6 +116,6 @@ export function fieldAt(maps: MapSource, id: MapField, ms: number, box: Box, cho
       return isBlank(value) ? value : asField(value, recipe.strongest?.(build));
     },
     max: 36,
-    repeat: () => fieldAt(maps, id, ms, box, choice)
+    repeat: () => fieldAt(maps, id, ms, places, choice)
   });
 }

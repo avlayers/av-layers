@@ -4,6 +4,7 @@ import { blow, inWords, noon, QUIET } from '../../test/noon.ts';
 import { country, FIRM, fly, GROUND, lift, options, over, say, type Weather } from '../../test/routes.ts';
 import { KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { Settled } from '../call/index.ts';
+import type { Country } from '../country.ts';
 import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh } from '../limits.ts';

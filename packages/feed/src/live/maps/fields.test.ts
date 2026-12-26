@@ -3,7 +3,6 @@ import type { FieldMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
-import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { FieldId } from '../../feed.ts';
 import { blank, unserved, valueOf } from '../../reading.ts';
@@ -16,11 +15,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-const BOX: Box = [195_000, 129_000, 196_000, 130_000];
+const PLACES: { box: Box; step: number } = { box: [195_000, 129_000, 196_000, 130_000], step: 0 };
 type Map = Exclude<FieldId, 'ridge'>;
 const read = async (id: Map, layers: Readonly<Record<string, FieldMosaic | Error>>, descriptors = {}) => {
   const { maps } = mapSourceWith({ layers, descriptors, lift: evenLift(2900, 1400) });
-  const answer = await answerOf(() => fieldAt(maps, id, 0, BOX, { model: null }));
+  const answer = await answerOf(() => fieldAt(maps, id, 0, PLACES, { model: null }));
   return answer.state === 'ready' ? valueOf(answer)!.at(195_400, 129_400) : answer;
 };
 
@@ -54,11 +53,9 @@ it('has no stars where a hazard rules them out', async () => {
   const ruledOut = { ...stars, flags: stars.flags.map(() => STATUS_NO_LIFT) };
   expect(await read('stars', { 'star-rating': ruledOut })).toBe(0);
 });
-it('has the same storm energy for every kind of parcel', async () => {
-  const energy = { 'cape-jkg': evenly(800) };
-  const parcel = (kind: string) => ({ 'cape-jkg': { definition: { kind: 'cape', parcel: kind } } });
-  expect(await read('cape', energy, parcel('most-unstable'))).toBe(800);
-  expect(await read('cape', energy, parcel('mixed-layer'))).toBe(800 * STAR_RATING_PARAMETERS.mixedLayerCapeFactor);
+it('has the energy for storms that the server has', async () => {
+  const parcel = { 'cape-jkg': { definition: { kind: 'cape', parcel: 'mixed-layer' } } };
+  expect(await read('cape', { 'cape-jkg': evenly(800) }, parcel)).toBe(800);
 });
 it('has cloud cover as a share, and storms from the tiles of the rain', async () => {
   expect(await read('cover', { 'cloud-cover-total': evenly(40) })).toBeCloseTo(0.4);
@@ -74,13 +71,13 @@ it('tells a place without a value from one without lift or cloud', async () => {
   expect(await read('base', { 'surface-lcl-msl': holed })).toBeUndefined();
   expect(await read('gust', { 'wind-gust-10m': lost })).toEqual(unserved('layer'));
   const { maps } = mapSourceWith({ layers: thermals(0), lift: evenLift(1200, 0, STATUS_NO_LIFT) });
-  const top = await answerOf(() => fieldAt(maps, 'top', 0, BOX, { model: null }));
+  const top = await answerOf(() => fieldAt(maps, 'top', 0, PLACES, { model: null }));
   expect(valueOf(top)!.at(195_400, 129_400)).toBeNull();
 });
 it('tells how strong the mean motion of a cell can be on the grid of the model', async () => {
   const { maps } = mapSourceWith({ layers: { 'bl-w': evenly(0), 'wind-gust-10m': evenly(7) } });
   const strongest = async (id: Map) => {
-    const field = await answerOf(() => fieldAt(maps, id, 0, BOX, { model: null }));
+    const field = await answerOf(() => fieldAt(maps, id, 0, PLACES, { model: null }));
     return valueOf(field)!.strongest;
   };
   expect([await strongest('vertical'), await strongest('gust')]).toEqual([0.2, undefined]);

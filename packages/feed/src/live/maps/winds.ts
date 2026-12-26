@@ -33,7 +33,7 @@ export function windReader(
   };
 }
 /** The wind exactly at a place. */
-function windOver(source: WindDataSource, lat: number, lon: number, height: Height): Wind | null {
+function windOver(source: WindDataSource, lat: number, lon: number, height: Height | 'lift'): Wind | null {
   const { u, v } = source.sample(lat, lon, height);
   return u === null || v === null ? null : [u, v];
 }
@@ -92,6 +92,8 @@ export function windsOver(maps: MapSource, ms: number, box: Box, choice: Choice)
 }
 
 /* ---- on the map ---- */
+/** Greatest served height above the ground, m. */
+const HIGHEST = WIND_HEIGHTS.at(-1)!;
 /** The two served heights around a height, and the position between them, 0 to 1. */
 interface Heights {
   readonly low: number;
@@ -126,21 +128,25 @@ const loadAt =
       }
     };
   };
-/** At the top of the lift, which is at the cloud base if that is lower. */
+/** At the top of the lift, for which the server has the wind. If the lift ends lower, at a cloud base, it is between two heights. */
 const loadAtTop: Load = async (maps, mapView, signal, hold) => {
-  const [source, lift] = await Promise.all([
+  const [source, liftAt] = await Promise.all([
     maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true }, signal, hold),
     loadLift(maps, mapView, signal, hold)
   ]);
   if (!source) return blank('failed');
+  await source.loadHeight('lift', signal, false);
   return {
     at(x, y) {
       const { lat, lon } = latLon([x, y]);
-      const top = topOf(lift(lat, lon));
+      const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
+      const lift = liftAt(lat, lon);
+      const top = topOf(lift);
+      if (top == null) return top;
+      if (top !== lift.base) return at('lift');
       const ground = source.groundAt(lat, lon);
-      if (top == null || ground === null) return top === null ? null : undefined;
+      if (ground === null || top - ground > HIGHEST) return undefined;
       const { low, high, share } = heightsFor(top - ground, WIND_HEIGHTS);
-      const at = (height: number): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
       return high === null ? at(low) : mixed(at(low), at(high), share);
     }
   };

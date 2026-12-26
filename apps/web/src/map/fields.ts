@@ -9,6 +9,7 @@ import {
   type Reading,
   type WindField
 } from '@av/feed';
+import { gridStep, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
@@ -19,9 +20,12 @@ import { shownT } from '../core/clockwork.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
+import { viewBox, viewStep } from '../core/view.ts';
 import { LAYERS, type Colour } from './layers.ts';
 
+/** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
+const SAMPLES = 12;
+export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES);
 /** Changes when data arrives or another model is chosen. */
 export const dataKey = (): string => `${S.model ?? ''}|${dataVersion()}`;
 /** The height of the wind, as part of a key. */
@@ -36,11 +40,11 @@ beforeDraw(() => {
   winds.clear();
   fields.clear();
 });
-const viewKey = (): string => `${dataKey()}|${viewBox().map(Math.round).join()}`;
+const viewKey = (): string => [dataKey(), ...viewBox().map(Math.round), viewStep()].join('|');
 const windField = (t: number): Reading<WindField> =>
   winds.of(`${heightKey()}|${t}|${viewKey()}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
 export const fieldAt = (id: FieldId, t: number): Reading<Field> =>
-  fields.of(`${id}|${t}|${viewKey()}`, () => feed().field(id, msOf(t), viewBox(), chosen()));
+  fields.of(`${id}|${t}|${viewKey()}`, () => feed().field(id, msOf(t), viewBox(), chosen(), viewStep()));
 
 type WindAt = WindField['at'];
 const speedOf =

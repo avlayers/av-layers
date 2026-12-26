@@ -138,14 +138,14 @@ describe('the map', () => {
   it('has the values of the launch page in its layers', async () => {
     const spot = (await alps.launches())[0]!;
     const own = (await alps.weekAt(spot)).at(noon())!;
-    const value = async (id: FieldId) => (await known(() => feed.field(id, noon(), VIEW, CHOICE))).at(...spot.at);
+    const value = async (id: FieldId) => (await known(() => feed.field(id, noon(), VIEW, CHOICE, 0))).at(...spot.at);
     expect(await value('climb')).toBeCloseTo(own.lift.climb!, 0);
     expect(Math.abs((await value('gust'))! - own.gust!)).toBeLessThan(1.2);
     expect(Math.abs((await value('cover'))! - own.cover.all!)).toBeLessThan(0.2);
     expect(await value('rain')).toBeCloseTo(own.rain!, 0);
     expect(await value('top')).toBeGreaterThan(spot.alt - 600);
     for (const id of ['stars', 'cape', 'base', 'low-cloud', 'vertical'] as const)
-      expect(await settled(() => feed.field(id, noon(), VIEW, CHOICE)), id).toMatchObject({ state: 'ready' });
+      expect(await settled(() => feed.field(id, noon(), VIEW, CHOICE, 0)), id).toMatchObject({ state: 'ready' });
     expect(climbOf(0.4)).toBe(0);
   });
   it('has a wind at every height', async () => {
@@ -158,7 +158,7 @@ describe('the map', () => {
     }
   });
   it('has ridge lift at slopes, in proportion to the wind', async () => {
-    const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE));
+    const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE, 0));
     const wind = await known(() => feed.wind(LOWEST_WIND, noon(), VIEW, CHOICE));
     const places = Array.from({ length: 900 }, (_, i) => [VIEW[0] + (i % 30) * 20, VIEW[1] + Math.floor(i / 30) * 20]);
     const climbs = places.map(([x, y]) => field.at(x!, y!));

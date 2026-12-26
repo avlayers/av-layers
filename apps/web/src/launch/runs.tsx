@@ -1,5 +1,5 @@
 /** Comparison of the last runs of a forecast for one day. */
-import { ready, unserved, type Run } from '@av/feed';
+import { ready, unserved, type Choice, type Run } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { f, HOUR_MS } from '@av/sky/math';
@@ -8,6 +8,7 @@ import { blankAt, Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { launchBars } from '../core/bars.ts';
 import { momentText } from '../core/clock.ts';
+import { chosen } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -20,21 +21,27 @@ import { HourRow } from '../parts/HourRow.tsx';
 const BACK = [0, 1, 2, 3, 4] as const;
 interface RunRow {
   readonly before: number;
+  readonly choice: Choice;
   readonly run: Run | null;
   /** Hours before the newest one. */
   readonly age: number | null;
   /** Wind above launch at the current hour, m/s. */
   readonly aloft: number | null;
 }
+/** The newest forecast of a day, and the earlier runs of its model. */
 function runsOf(spot: Spot, day: number): readonly RunRow[] {
-  const runs = BACK.map(before => runAt(spot, noonOf(day), { model: S.model, before }));
-  const newest = runs[0]?.cycle ?? null;
-  return runs.map((run, before) => ({
-    before,
-    run,
-    age: run && newest !== null ? Math.round((newest - run.cycle) / HOUR_MS) : null,
-    aloft: run ? (assess(spot, S.t, { model: S.model, before }).facts?.aloft?.speed ?? null) : null
-  }));
+  const newest = runAt(spot, noonOf(day));
+  return BACK.map(before => {
+    const choice = before && newest ? { model: newest.model, before } : chosen();
+    const run = before ? newest && runAt(spot, noonOf(day), choice) : newest;
+    return {
+      before,
+      choice,
+      run,
+      age: run && newest ? Math.round((newest.cycle - run.cycle) / HOUR_MS) : null,
+      aloft: run ? (assess(spot, S.t, choice).facts?.aloft?.speed ?? null) : null
+    };
+  });
 }
 
 const HIGH = 86;
@@ -80,7 +87,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
     <>
       <div class="rows">
         {told.map(one => {
-          const { before, run, age } = one;
+          const { before, choice, run, age } = one;
           return (
             <HourRow
               key={before}
@@ -89,7 +96,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
               signs
               state={before ? undefined : 'open'}
               blank="history"
-              bars={run ? ready(launchBars(spot, day, { model: S.model, before })) : unserved('archive')}
+              bars={run ? ready(launchBars(spot, day, choice)) : unserved('archive')}
               name={nameOf(one)}
             />
           );

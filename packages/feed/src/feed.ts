@@ -38,11 +38,12 @@ export interface Week {
   run(ms: number): Run | null;
 }
 
-/** The selected forecast: the best one for the place, or one model. `before` counts runs back from the newest. */
-export interface Choice {
-  readonly model: string | null;
-  readonly before?: number;
-}
+/**
+ * The selected forecast: the best one for each place and hour, or one model. Only a model has earlier runs, because the best one can change
+ * from one run to the next: `before` counts them back from the newest.
+ */
+export type Choice =
+  { readonly model: string | null; readonly before?: undefined } | { readonly model: string; readonly before: number };
 
 /** Fields for the colours of the map. */
 export type FieldId =
@@ -186,7 +187,8 @@ export interface Feed {
 
   /** Heights in a box, about `cell` metres apart. */
   relief(view: Box, cell: number): Reading<Relief>;
-  field(id: FieldId, ms: number, view: Box, choice: Choice): Reading<Field>;
+  /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
+  field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
   wind(height: WindHeight, ms: number, view: Box, choice: Choice): Reading<WindField>;
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;

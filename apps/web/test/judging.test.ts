@@ -56,9 +56,9 @@ it('keeps the central launch while the map moves', async () => {
   const next = launchesInView().find(({ spot }) => spot.id !== id)!.spot;
   const view = viewBox();
   [S.map.x, S.map.y] = next.at;
-  setView(view, true);
+  setView(view, true, 0);
   expect(representative()!.id).toBe(id);
-  setView(view, false);
+  setView(view, false, 0);
   expect(representative()!.id).toBe(next.id);
   connect(feed);
 });

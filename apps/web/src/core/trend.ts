@@ -5,7 +5,6 @@ import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
 import { launchBars, type BarId } from './bars.ts';
 import { clockNow } from './clock.ts';
-import { chosen } from './feed.ts';
 import { runAt, weekOf } from './forecast.ts';
 import { limitsKey } from './limits.ts';
 import { isSavingData } from './net.ts';
@@ -24,6 +23,8 @@ interface Job {
   readonly key: string;
   readonly spot: Spot;
   readonly day: number;
+  /** The model of the newest forecast on that day. */
+  readonly model: string;
 }
 const trends = new Cache<string, Trend>(100);
 const jobs: Job[] = [];
@@ -36,11 +37,11 @@ const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no:
 const isTemporary = (lack: Reading<never> | null): boolean =>
   lack?.state === 'blank' && (lack.why === 'failed' || lack.why === 'offline');
 /** The change in flyable hours, for hours that both runs have. Null while one of them is loading or has failed, or if another place is open. */
-function changeOn({ spot, day }: Job): number | null {
+function changeOn({ spot, day, model }: Job): number | null {
   if (spot.id !== S.site?.id) return null;
   /* sets the daylight hours of the open place, which have to be the same for both runs */
   clockNow();
-  const earlier = { ...chosen(), before: 1 };
+  const earlier = { model, before: 1 };
   const now = launchBars(spot, day);
   const before = launchBars(spot, day, earlier);
   if ([...now, ...before].some(({ soon }) => soon) || isTemporary(lackOf(weekOf(spot, earlier)))) return null;
@@ -77,7 +78,7 @@ export function trendOf(what: BarId, day: number): Trend {
   ].join();
   const known = trends.get(key);
   if (known === undefined && !jobs.some(job => job.key === key)) {
-    jobs.push({ key, spot, day });
+    jobs.push({ key, spot, day, model: run.model });
     if (jobs.length === 1) setTimeout(work, S.still ? 0 : FIRST_MS);
   }
   return known ?? 0;

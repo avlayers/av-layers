@@ -13,8 +13,8 @@ export const isExcluded = (frames: readonly Pick<FrameSample, 'layers'>[]): bool
   frames.length > 0 &&
   frames.every(({ layers }) => Object.values(layers).every(cell => cell?.status === 'outside-domain'));
 
-/** A layer that every run has wherever it has data. */
-const PROBE_LAYER: LayerId = 'usable-lift-msl';
+/** Every run has this layer, and at every place with data: it is on the grid of the model. The finer grid of the lift has gaps at coasts. */
+const PROBE_LAYER: LayerId = 'sfc-temp-c';
 const MAX = 400;
 
 export function createReach(api: Pick<ApiClient, 'sample'>, requests: RequestCache) {

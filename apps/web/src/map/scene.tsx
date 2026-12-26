@@ -12,7 +12,7 @@ import { keepFocus } from '../parts/keepFocus.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
-import { fieldAt, textReader } from './fields.ts';
+import { fieldAt, sampleStep, textReader } from './fields.ts';
 import { drawFlow } from './flow.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { shownLayer } from './layers.ts';
@@ -123,7 +123,7 @@ function placeLaunches(
 export function paint(stage: Stage): void {
   const { onLand, onColours } = stylesNow();
   const tool = openTool();
-  setView(stage.bounds(OUTSIDE), stage.busy || isFlying());
+  setView(stage.bounds(OUTSIDE), stage.busy || isFlying(), sampleStep(stage));
   paintSheets(stage);
 
   /* room is given to the marks of the open pane first, then to launches, other marks, numbers and names */

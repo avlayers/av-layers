@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForecastCapacityError, WindDataCache, type ApiClient } from '@av/client';
 import { WindCapacityError } from '@av/client/wind';
-import type { Box } from '@av/pilot';
+import { latLon, xy, type Box } from '@av/pilot';
 import { mapSourceWith } from '../../../test/mapsource.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
@@ -100,15 +100,16 @@ it('forgets failed tiles of both frames of the hour before it loads', async () =
   forget.mockRestore();
 });
 describe('the run of a place', () => {
-  const sourceOf = (...runs: readonly LiveRun[]) =>
+  const sourceWith = (chain: Runs['chain']) =>
     createMapSource({
       api: {} as ApiClient,
       requests: new RequestCache(),
-      runs: { chain: () => ready(runs) } as unknown as Runs,
+      runs: { chain } as unknown as Runs,
       clockOf: () => clockAt('Europe/Vienna', NOW),
       source: { baseUrl: 'https://api.test', cache: new WindDataCache() },
       missedTiles: () => 0
     });
+  const sourceOf = (...runs: readonly LiveRun[]) => sourceWith(() => ready(runs));
   const run = (shown: number, isStored = false): LiveRun => {
     const build = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: firstHours(48), shown });
     return { ...runFrom(build, () => NOW), isStored };
@@ -118,6 +119,18 @@ describe('the run of a place', () => {
     expect(valueOf(frameAt(run(12), 11.7))?.moment.next.id).toBe('f12');
     /* the nearer frame has tiles, the one that ends the hour has none */
     expect(frameAt(run(12), 12.2)).toEqual(unserved('map-days'));
+  });
+  it('is the one at the middle of a view, or at another place in it if there is none, such as over the sea', () => {
+    const [x, y] = xy(PLACE.lat, PLACE.lon);
+    const isShown = (coast: number, box: Box): string => {
+      const maps = sourceWith(({ lon }) => (lon < coast ? ready([run(48)]) : blank('outside')));
+      const seen = maps.viewAt(box, CYCLE + 9 * HOUR, { model: null });
+      return seen.state === 'ready' ? seen.value.frame.run.model : JSON.stringify(seen);
+    };
+    const box: Box = [x - 450, y - 450, x + 450, y + 450];
+    /* land in the whole view, in its western third, and none */
+    const coasts = [PLACE.lon + 5, latLon([x - 250, y]).lon, PLACE.lon - 5];
+    expect(coasts.map(coast => isShown(coast, box))).toEqual(['gfs', 'gfs', JSON.stringify(blank('outside'))]);
   });
   it('has another name on the phone, which can lack some of its tiles', () => {
     const [served, stored] = [run(48), run(48, true)].map(one => valueOf(frameAt(one, 9))!.name);

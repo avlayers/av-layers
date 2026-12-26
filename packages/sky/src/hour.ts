@@ -55,6 +55,7 @@ export interface Hour {
   readonly rain: number | null;
   readonly storm: Storm | null;
   readonly risks: Risks | null;
+  /** Energy for storms, J/kg, on the scale of the most unstable air. */
   readonly cape: number | null;
   /** Star rating of the forecast, 0 to 5. */
   readonly stars: number | null;

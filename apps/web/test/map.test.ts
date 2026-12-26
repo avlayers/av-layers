@@ -152,6 +152,21 @@ describe('weather', () => {
     expect(await colours(2)).toEqual([true, false, true, false]);
     expect(await colours(3)).toEqual([false, true, true, false]);
   });
+  it('has a sign for every storm that is as wide as the step that the feed gets', async () => {
+    const field = vi.fn(feed.field);
+    await show(changed(feed, { field }), { layer: 'climb', rain: true, k: 0.9 });
+    const [, , , , step] = field.mock.lastCall!;
+    expect([step * S.map.k > 8, step * S.map.k < 17]).toEqual([true, true]);
+    const { x: cx, y: cy, k } = S.map;
+    for (let n = 0; n < 40; n++) {
+      /* one cell somewhere in the middle of the map */
+      const [x, y] = [cx + ((n * 37) % 90) / k, cy - ((n * 53) % 150) / k];
+      const isThere = (at: number, up: number): boolean => at >= x && at < x + step && up >= y && up < y + step;
+      await show(withFields({ storm: (at, up) => (isThere(at, up) ? 2 : 0), rain: () => 0 }), { k, launches: false });
+      const bolts = inkIn('lines').filter(({ kind, color }) => kind === 'fill' && color === drawn.storm.bolt);
+      expect(bolts, `cell ${n}`).toHaveLength(1);
+    }
+  });
   it('has clouds where the forecast has them', () => {
     const { stage, c } = sheetOf(47);
     const [middle] = xy(47, 11);

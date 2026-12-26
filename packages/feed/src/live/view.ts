@@ -1,5 +1,5 @@
 /** Rounds views to steps, so a small movement of the map needs no request and every answer is larger than the screen. */
-import type { GeographicBounds } from '@av/contracts/geometry';
+import type { GeographicBounds, Grid } from '@av/contracts/geometry';
 import { latLon, metresPerUnit, WORLD, type Box, type LatLon } from '@av/pilot';
 
 export interface View {
@@ -8,8 +8,8 @@ export interface View {
   /** West, south, east, north. West is greater than east if the view crosses the date line. */
   readonly bounds: GeographicBounds;
   readonly middle: LatLon;
-  /** Resolution of the data for a screen with this view. */
-  readonly metresPerPixel: number;
+  /** Resolution of the data on a grid, for the tiles of the client. */
+  readonly metresPerPixel: (grid: Grid) => number;
 }
 /** Assumed width of the screen, px. */
 const SCREEN = 900;
@@ -30,11 +30,12 @@ export function viewOf([x0, y0, x1, y1]: Box): View {
   const south = latLon([0, box[3]]).lat;
   const all = box[2] - box[0] >= WORLD;
   const middle: readonly [number, number] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+  const metresPerPixel = (Math.max(box[2] - box[0], box[3] - box[1]) * metresPerUnit(middle[1])) / SCREEN;
   return {
     key: box.join(),
     box,
     middle: { lat: round(latLon(middle).lat), lon: turn(middle[0] / 1024 - 180) },
     bounds: [all ? -180 : turn(box[0] / 1024 - 180), round(south), all ? 180 : turn(box[2] / 1024 - 180), round(north)],
-    metresPerPixel: (Math.max(box[2] - box[0], box[3] - box[1]) * metresPerUnit(middle[1])) / SCREEN
+    metresPerPixel: () => metresPerPixel
   };
 }

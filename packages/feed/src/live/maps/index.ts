@@ -21,8 +21,8 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
   const slopesOver = createSlopes({ requests, base: source.baseUrl, fetchImpl: fetchFile });
   return {
     frameAt: (place: LatLon, ms: number, choice: Choice) => maps.frameAt(place, ms, choice),
-    field: (id: FieldId, ms: number, box: Box, choice: Choice): Reading<Field> =>
-      id === 'ridge' ? ridgeAt(maps, slopesOver, ms, box, choice) : fieldAt(maps, id, ms, box, choice),
+    field: (id: FieldId, ms: number, box: Box, choice: Choice, step: number): Reading<Field> =>
+      id === 'ridge' ? ridgeAt(maps, slopesOver, ms, box, choice) : fieldAt(maps, id, ms, { box, step }, choice),
     wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
       windAtHeight(maps, height, ms, box, choice),
     winds: (ms: number, box: Box, choice: Choice): Reading<AreaWind> => windsOver(maps, ms, box, choice),

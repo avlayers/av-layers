@@ -1,7 +1,8 @@
 /** The basis of all map answers: the run and the frame of an hour, the view, and the entry in the request cache. */
 import { ForecastCapacityError, type ApiClient, type WindDataCache } from '@av/client';
 import { WindCapacityError } from '@av/client/wind';
-import type { Box, LatLon } from '@av/pilot';
+import { latLon, type Box, type LatLon } from '@av/pilot';
+import { mix } from '@av/sky/math';
 import { hourOfDay, type Clock } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
 import { blank, isBlank, mapReading, ready, unserved, type Blank, type Reading } from '../../reading.ts';
@@ -51,6 +52,12 @@ export interface MapSourceOptions {
   /** Number of tiles that neither the server nor the phone had so far. */
   readonly missedTiles: () => number;
 }
+
+/** The middle of a box, and the middles of its ninths. */
+const SHARES = [1 / 2, 1 / 6, 5 / 6];
+const placesIn = ([x0, y0, x1, y1]: Box): readonly LatLon[] =>
+  SHARES.flatMap(down => SHARES.map(across => latLon([mix(x0, x1, across), mix(y0, y1, down)])));
+const isOutside = (answer: Reading<unknown>): boolean => answer.state === 'blank' && answer.why === 'outside';
 
 /** Delay before a request while the time is dragged, ms. */
 const DELAY_MS = 90;
@@ -116,10 +123,12 @@ export function createMapSource(options: MapSourceOptions) {
     frameAt,
     /** The hour of the day at a place. */
     hourOf: (place: LatLon, ms: number): number => hourOfDay(clockOf(place), ms),
-    /** The view for a box, and the run at its centre. */
+    /** The view for a box, and its run: the one at the middle, or at another place in it if no forecast has the middle, such as the sea. */
     viewAt(box: Box, ms: number, choice: Choice): Reading<MapView> {
       const view = viewOf(box);
-      return mapReading(frameAt(view.middle, ms, choice, true), frame => ({ view, frame }));
+      const isIn = (place: LatLon): boolean => !isOutside(runs.chain(place, choice, true));
+      const place = isIn(view.middle) ? view.middle : (placesIn(box).find(isIn) ?? view.middle);
+      return mapReading(frameAt(place, ms, choice, true), frame => ({ view, frame }));
     },
     /** The answer for a view. While it is loading, the answer of a neighbouring view is used. */
     read<T>(request: MapRequest<T>): Reading<T> {

@@ -148,8 +148,8 @@ const levelsFrom = (served: readonly Served[], ground: number): Level[] =>
       return z !== null && z >= ground - 5 ? [{ z, temp, dew, u, v, up: rise(level) }] : [];
     })
     .sort((a, b) => a.z - b.z);
-/** Energy of a mixed-layer parcel, weighted as in the star rating. */
-export function capeFactor({ manifest }: PinnedBuild): number {
+/** The energy of mixed air is less than the one of the most unstable air. The factor is the one of the star rating. */
+function capeFactor({ manifest }: PinnedBuild): number {
   const parcel = manifest.descriptors.layers['cape-jkg']?.definition;
   return parcel?.kind === 'cape' && parcel.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
 }

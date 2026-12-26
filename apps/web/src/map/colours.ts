@@ -7,11 +7,10 @@ import { isCovering, paintGrid, sampleGrid, type Stage, type ValueGrid } from '@
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { dataKey, heightKey, layerAt, scalesOf } from './fields.ts';
+import { dataKey, heightKey, layerAt, sampleStep, scalesOf } from './fields.ts';
 import { shownLayer, toned, type Colour } from './layers.ts';
 
-/** Between two samples, painted pixels for each, and the margin of the grid around the view, px. */
-const GAP = 13;
+/** Painted pixels for each sample, and the margin of the grid around the view, px. */
 const SIZE = 6;
 const MARGIN = 110;
 /** Steps between two hours. */
@@ -62,14 +61,13 @@ export const drawnColours = (): Drawn | null => (shownLayer() ? drawn : null);
 
 /** Updates the samples of the hour, and between two hours those of the next one. */
 function sample(stage: Stage, id: Colour, hour: number, share: number): void {
-  const { k } = stage.view;
-  const step = 2 ** Math.round(Math.log2(GAP / k));
+  const step = sampleStep(stage);
   const kind = [id, id === 'speed' ? heightKey() : '', S.model].join('|');
   const keyOf = (at: number) => [kind, at, dataKey(), step].join('|');
   if (from?.kind !== kind) from = null;
   const field = valueOf(layerAt(id, hour));
   if (field && !(from?.key === keyOf(hour) && isCovering(from.grid, stage.bounds()))) {
-    from = { kind, hour, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), k, GAP) };
+    from = { kind, hour, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), step) };
     to = null;
   }
   if (!from || !share) return;

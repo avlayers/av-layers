@@ -51,7 +51,7 @@ describe('a week', () => {
     })
   } as unknown as ApiClient;
   /** Reads until the last run has loaded. */
-  const loaded = ({ weeks }: ReturnType<typeof weeksOver>, choice = BEST) =>
+  const loaded = ({ weeks }: ReturnType<typeof weeksOver>, choice: Choice = BEST) =>
     vi.waitFor(() => {
       const week = valueOf(weeks.week(PLACE, choice));
       expect(week?.at(ms(100))?.gust ?? week?.at(ms(30))?.gust).toBeTruthy();

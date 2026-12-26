@@ -1,9 +1,10 @@
 /** Clouds, rain and storms on the map, as signs over any layer. */
 import { valueOf, type Field, type Reading } from '@av/feed';
-import { strokeOn, type Stage } from '@av/map';
+import { gridStep, strokeOn, type Stage } from '@av/map';
 import { isStormy, isWet, RULES, shapes } from '@av/sky';
 import { by, cellRandom, clamp } from '@av/sky/math';
 import { drawn } from '@av/tokens';
+import { sampleStep } from './fields.ts';
 
 const PUFF = 'M-25 0a8 8 0 0 1 3 -14a12 12 0 0 1 21 -7a11 11 0 0 1 20 7a8 8 0 0 1 3 14z';
 /** Made on first use, because tests without a canvas have no Path2D. */
@@ -26,9 +27,8 @@ interface Cell {
   readonly y: number;
   readonly step: number;
 }
-/** Cells of a grid of about `gap` px that is fixed to the map. */
-function* cells(stage: Stage, gap: number): Generator<Cell> {
-  const step = 2 ** Math.round(Math.log2(gap / stage.view.k));
+/** Cells of a grid that is fixed to the map. */
+function* cells(stage: Stage, step: number): Generator<Cell> {
   const [x0, y0, x1, y1] = stage.bounds(60);
   for (let j = Math.floor(y0 / step); j <= y1 / step; j++)
     for (let i = Math.floor(x0 / step); i <= x1 / step; i++) yield { i, j, x: i * step, y: j * step, step };
@@ -43,7 +43,7 @@ interface Place {
 /** Irregular places about `gap` px apart. */
 function* scatter(stage: Stage, gap: number): Generator<Place> {
   const inside = (i: number, j: number, salt: number) => 0.5 + (2 * cellRandom(i, j, salt) - 1) * LOOSE;
-  for (const { i, j, x, y, step } of cells(stage, gap))
+  for (const { i, j, x, y, step } of cells(stage, gridStep(stage.view.k, gap)))
     yield {
       x: x + inside(i, j, 1) * step,
       y: y + inside(i, j, 2) * step,
@@ -101,8 +101,7 @@ function drawStreaks(stage: Stage, c: CanvasRenderingContext2D, rain: Field): vo
   strokeOn(c, drawn.rain.near, streaks.near);
   strokeOn(c, drawn.rain.far, streaks.far);
 }
-/** Storms are looked for this close together, and their signs are this far apart, px. */
-const SCAN = 11;
+/** Between two signs of storms, px. */
 const STORM_GAP = 88;
 interface StormSign {
   readonly at: readonly [x: number, y: number];
@@ -112,7 +111,7 @@ interface StormSign {
 /** Every storm in view has a sign. The strongest place in reach has it. */
 function stormSigns(stage: Stage, storm: Field): readonly StormSign[] {
   const found: StormSign[] = [];
-  for (const { i, j, x, y } of cells(stage, SCAN)) {
+  for (const { i, j, x, y } of cells(stage, sampleStep(stage))) {
     const level = storm.at(x, y) ?? 0;
     if (level >= RULES.stormDry) found.push({ at: stage.at(x, y), level, order: cellRandom(i, j, 5) });
   }

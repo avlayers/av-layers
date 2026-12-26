@@ -60,7 +60,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
       const [grid, reduction] = [nativeGrid(build), reductionOf(build, layer)];
       if (!grid || !reduction) return null;
       const { id } = sideOf(layer, frame.moment, build);
-      const where = { frame: id, bounds, metresPerPixel };
+      const where = { frame: id, bounds, metresPerPixel: metresPerPixel(grid) };
       const mosaic = held(await fields.load({ build, layer, ...where, priority: 'foreground', signal }), hold);
       return mosaic && { mosaic, grid, reduction };
     },
@@ -77,7 +77,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
         reductionOf(build, 'usable-lift-agl')
       ];
       if (!grid || !top || !depth) return null;
-      const where = { frame: frame.moment.now.id, bounds, metresPerPixel };
+      const where = { frame: frame.moment.now.id, bounds, metresPerPixel: metresPerPixel(grid) };
       const mosaic = held(await lifts.load({ build, ...where, priority: 'foreground', signal }), hold);
       return mosaic && { mosaic, grid, top, depth };
     },

@@ -11,7 +11,7 @@ export {
   type Size,
   type View
 } from './camera.ts';
-export { isCovering, paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
+export { gridStep, isCovering, paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
 export { DOUBLE_TAP_PX, HOLD_MS, TAP_PX } from './gestures.ts';
 export { Flow } from './flow.ts';
 export { cellsWith, hatch } from './hatch.ts';

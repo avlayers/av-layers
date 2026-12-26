@@ -47,7 +47,7 @@ export function evenLift(top: number, depth: number, status = STATUS_VALID): Lif
   return { ...box, msl: values, mslFlags: flagged, agl: values.map(() => encodeLift(depth)), aglFlags: flagged };
 }
 
-type Height = number | 'surface';
+type Height = number | 'surface' | 'lift';
 interface Air {
   /** The wind by height and its reference: null below the ground, undefined without a value. */
   readonly wind?: (height: Height, datum: string) => Wind | null | undefined;

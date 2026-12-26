@@ -23,7 +23,7 @@ export interface Weather {
 const MAX_BOLTS = 9;
 /** A field of the map over the area of the view, at a full hour. */
 export const fieldOver = (world: World, id: FieldId, t: number) =>
-  valueOf(feed().field(id, msOf(wholeHour(t)), world.box(FINE), chosen()));
+  valueOf(feed().field(id, msOf(wholeHour(t)), world.box(FINE), chosen(), 0));
 
 /** The data of a moment. Null is missing, undefined is loading. */
 interface Sources {

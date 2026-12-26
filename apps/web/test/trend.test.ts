@@ -75,6 +75,17 @@ it('waits for the run before if that did not load at first', async () => {
     expect(trends().slice(0, 4)).toEqual([1, 1, 1, 1]);
   });
 });
+it('compares runs of one model: the one of the newest forecast on that day', async () => {
+  const week = vi.fn(feed.week);
+  connect(changed(feed, { week }));
+  await open();
+  const asked = (): ReadonlySet<string | null> =>
+    new Set(week.mock.calls.flatMap(([, { model, before }]) => (before ? [model] : [])));
+  await eventually(() => {
+    trends();
+    expect(asked()).toEqual(new Set(['icon-eu', 'gfs']));
+  });
+});
 it('counts a change of three hours, a care as half an hour, and no hour that one run does not have', async () => {
   /* by day: hours with rain or showers before, and hours without a forecast now */
   const days = [
