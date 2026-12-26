@@ -15,8 +15,9 @@ pnpm speed:web                                                # first forecast a
 ```
 
 `/demo.html` uses the [sample week](../../packages/sample/README.md) and needs no
-server. `?gaps` leaves out the data that no server supplies yet. `?net=off`,
-`?net=late` and `?net=failed` simulate a bad connection.
+server. It has the same [gaps](../../packages/feed/src/gaps.ts) as the server;
+`?full` fills them. `?net=off`, `?net=late` and `?net=failed` simulate a bad
+connection.
 
 ## Structure
 

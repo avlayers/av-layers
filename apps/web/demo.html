@@ -9,9 +9,9 @@
   <div id="app" class="app-root"></div>
   <script type="module">
     import { startDemo } from '/src/demo.ts';
-    /* ?gaps leaves blank what the server does not have yet; ?net=off, late, loading or failed is a bad connection */
+    /* ?full has the data that the server does not have yet; ?net=off, late, loading or failed is a bad connection */
     const query = new URLSearchParams(location.search), net = query.get('net');
-    await startDemo(document.getElementById('app'), { gaps: query.has('gaps'), ...(net && { net }) });
+    await startDemo(document.getElementById('app'), { gaps: !query.has('full'), ...(net && { net }) });
   </script>
 </body>
 </html>
