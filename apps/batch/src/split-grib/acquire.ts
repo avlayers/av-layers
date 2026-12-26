@@ -2,7 +2,7 @@ import { MAX_SPLIT_OBJECT_BYTES, SPLIT_GRIB_USER_AGENT, type SplitGribNormalizat
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
 import { createHash } from 'node:crypto';
-import { access, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,8 +25,7 @@ import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.
 import { runConcurrent } from '../concurrent.js';
 import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
 import { prepareNativeMapping } from './native-grid.js';
-import { parseFields, parseProduct } from '@azohra/meteo.grib';
-import { createStacResolver, readAllMessages, readUniformMessages, stacAssetKey } from './stac.js';
+import { createStacStager } from './stac-stage.js';
 
 const DEFAULT_CONCURRENCY = 8;
 const MAX_CONCURRENCY = 32;
@@ -92,6 +91,8 @@ interface SplitGribTransportStats {
   resumes: number;
   /** Primary tries that could not connect and waited `CONNECT_RETRY_MS` without spending one of the object's tries. */
   connectWaits: number;
+  /** Summed wall time of MeteoSwiss STAC URL lookups (searches and asset listings). */
+  stacSearchMs: number;
 }
 
 /** A field object's canonical URL (receipts and cache key) and the hosts to read it from, fastest first. */
@@ -150,9 +151,6 @@ export function splitGribCachePath(cacheDir: string, url: string): string {
   return join(cacheDir, 'objects', `${keyHash.slice(0, 16)}-${name.replace(/[^\w.-]/g, '_')}`);
 }
 
-/** MeteoSwiss reads in flight per session: each holds up to one object's selected levels (about 100 MB for ICON-CH1). */
-const STAC_OBJECT_CONCURRENCY = 2;
-
 async function loadSplitGribField(
   location: SplitGribObjectLocation,
   cacheDir: string,
@@ -176,8 +174,9 @@ async function loadSplitGribField(
     options.signal?.throwIfAborted();
     const decoded = await timedDecode(cached);
     options.signal?.throwIfAborted();
-    if (options.countCacheHit !== false) stats.cacheHits += 1;
-    return { decoded, compressedBytes: cached.byteLength, sha256: sha256(cached), cacheHit: true };
+    const cacheHit = options.countCacheHit !== false;
+    if (cacheHit) stats.cacheHits += 1;
+    return { decoded, compressedBytes: cached.byteLength, sha256: sha256(cached), cacheHit };
   } catch (error) {
     options.signal?.throwIfAborted();
     if (options.readOnlyCache || options.offline) {
@@ -486,7 +485,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     mirrorDownloads: 0,
     mirrorFallbacks: 0,
     resumes: 0,
-    connectWaits: 0
+    connectWaits: 0,
+    stacSearchMs: 0
   };
   // A test or fixture base URL replaces every host, so mirrors apply only to the configured upstream.
   const mirrors = baseUrl ? [] : (source.upstream.mirrorUrlTemplates ?? []).map(template => ({ template, health: { tries: 0, failures: 0 } }));
@@ -548,75 +548,9 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     return { cos, sin };
   })() : null;
 
-  // MeteoSwiss: each object is read once per session, split into its messages, and cached per message key, so the
-  // per-level loads below always read the cache. Reads queue behind STAC_OBJECT_CONCURRENCY to bound memory.
-  const stac = source.upstream.stac;
-  const stacResolver = stac ? createStacResolver(source, cycle, { fetchImpl: options.fetchImpl, signal }) : undefined;
-  const stacReads = new Map<string, Promise<void>>(), stacFetched = new Set<string>();
-  let stacSlots = STAC_OBJECT_CONCURRENCY;
-  const stacWaiters: (() => void)[] = [];
-  const withStacSlot = async <T>(work: () => Promise<T>): Promise<T> => {
-    while (stacSlots === 0) await new Promise<void>(resolve => stacWaiters.push(resolve));
-    stacSlots -= 1;
-    try { return await work(); } finally { stacSlots += 1; stacWaiters.shift()?.(); }
-  };
-  const keepStacMessage = async (key: string, message: Uint8Array): Promise<void> => {
-    const path = splitGribCachePath(options.cacheDir, key);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFileAtomic(path, message, signal);
-    stacFetched.add(key);
-  };
-  const readStacObject = async (field: string, hour: number, objectKey: string): Promise<void> => {
-    const started = performance.now();
-    let bytes: number;
-    if (source.specs[field]!.kind === 'time-invariant') {
-      const vertical = objectKey === stacAssetKey(stac!, stac!.verticalConstants);
-      const read = await readAllMessages(await stacResolver!.asset(vertical ? stac!.verticalConstants : stac!.horizontalConstants), { fetchImpl: options.fetchImpl, signal });
-      bytes = read.bytes;
-      const constants = Object.values(source.specs).filter(spec => spec.kind === 'time-invariant');
-      const needed = new Set((vertical ? source.halfLevels.map(level => ({ field: source.fields.halfLevelHeight!, level }))
-        : constants.filter(spec => spec.field !== source.fields.halfLevelHeight).map(spec => ({ field: spec.field, level: null })))
-        .map(({ field, level }) => splitGribFieldUrl(source, field, cycle, { level })));
-      const written = new Set<string>();
-      for (const message of read.messages) {
-        const [parsed] = parseFields(message), product = parsed && parseProduct(parsed.section4);
-        const spec = product && constants.find(candidate => candidate.discipline === parsed.discipline
-          && candidate.parameterCategory === product.parameterCategory && candidate.parameterNumber === product.parameterNumber
-          && candidate.firstFixedSurfaceType === product.typeOfFirstFixedSurface);
-        if (!spec) continue;
-        const level = spec.field === source.fields.halfLevelHeight ? product.scaledValueOfFirstFixedSurface : null;
-        if (level !== null && !source.halfLevels.includes(level!)) continue;
-        const key = splitGribFieldUrl(source, spec.field, cycle, { level: level ?? null });
-        if (!needed.has(key)) continue;
-        if (written.has(key)) throw new Error(`MeteoSwiss constants hold two messages for ${key}`);
-        await keepStacMessage(key, message);
-        written.add(key);
-      }
-      const absent = [...needed].filter(key => !written.has(key));
-      if (absent.length) throw new Error(`MeteoSwiss constants lack ${absent.slice(0, 3).join(', ')}`);
-    } else {
-      const kind = source.specs[field]!.kind;
-      const levels = kind === 'model-level' ? source.modelLevels : kind === 'half-level' ? source.halfLevels : [null];
-      const count = kind === 'model-level' ? stac!.levelCount : kind === 'half-level' ? stac!.levelCount + 1 : 1;
-      const read = await readUniformMessages(await stacResolver!.object(field, hour), count, levels.map(level => level === null ? 0 : level - 1),
-        { fetchImpl: options.fetchImpl, signal });
-      bytes = read.bytes;
-      for (const level of levels) await keepStacMessage(splitGribFieldUrl(source, field, cycle, { hour, level }), read.messages.get(level === null ? 0 : level - 1)!);
-    }
-    stats.downloads += 1;
-    stats.downloadedBytes += bytes;
-    stats.downloadMs += performance.now() - started;
-  };
-  const stageStacField = async (field: string, hour: number, key: string): Promise<void> => {
-    if (options.readOnlyCache || options.offline || await access(splitGribCachePath(options.cacheDir, key)).then(() => true, () => false)) return;
-    const objectKey = key.split('#')[0]!;
-    let pending = stacReads.get(objectKey);
-    if (!pending) {
-      pending = withStacSlot(() => readStacObject(field, hour, objectKey)).catch(error => { stacReads.delete(objectKey); throw error; });
-      stacReads.set(objectKey, pending);
-    }
-    await pending;
-  };
+  const stager = source.upstream.stac && !options.readOnlyCache && !options.offline
+    ? createStacStager(source, cycle, { fetchImpl: options.fetchImpl, signal, stats, cachePath: key => splitGribCachePath(options.cacheDir, key) })
+    : undefined;
 
   const loadDecodedField = async (
     field: string,
@@ -627,7 +561,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
   ): Promise<{ readonly decoded: DecodedSplitGribField; readonly receipt: SplitGribObjectReceipt }> => {
     const selected = indices ?? (source.upstream.nativeGrid ? (await getNativeMapping()).indices : activeIndices);
     const url = splitGribFieldUrl(source, field, cycle, { hour, level, baseUrl });
-    if (stac) await stageStacField(field, hour, url);
+    await stager?.stage(field, hour, url);
     const location: SplitGribObjectLocation = { url, mirrors: mirrors.map(({ template, health }) => ({
       url: splitGribFieldUrl(source, field, cycle, { hour, level, urlTemplate: template }), mirror: health })) };
     const spec = source.specs[field]!;
@@ -638,8 +572,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       location,
       options.cacheDir,
       stats,
-      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache || Boolean(stac), offline: options.offline, timing: options.transferTiming, connection,
-        countCacheHit: !stacFetched.has(url) },
+      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache || Boolean(source.upstream.stac), offline: options.offline, timing: options.transferTiming, connection,
+        countCacheHit: !stager?.fetched(url) },
       async bytes => {
         const decoded = await decodeSplitGribFieldAsync(source, bytes, selected, target, {
           sentinel: spec.sentinel,
@@ -664,7 +598,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
         compressedBytes,
         expandedBytes: decoded.expandedBytes,
         sha256,
-        cacheHit: stac ? !stacFetched.has(url) : cacheHit,
+        cacheHit,
         ...(normalization ? { normalization } : {})
       }
     };
@@ -805,6 +739,10 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       ...auxiliaryRequests,
       ...halfLevelRequests
     ];
+    // MeteoSwiss: start every object of the frame at once, so the read slots fetch different objects while the queue
+    // below waits on one; a failed read is tried again by the load that needs it.
+    const staged = stager && Promise.allSettled(requests.map(({ field, hour, level }) =>
+      stager.stage(field, hour, splitGribFieldUrl(source, field, cycle, { hour, level, baseUrl }))));
     const fields = await runConcurrent(requests, concurrency, request => {
       const isStatisticalWindow = ((request.field === source.fields.sensibleHeatFlux || request.field === source.fields.latentHeatFlux) && !instantaneousFluxes) || request.field === precipitationField;
       if (isStatisticalWindow && (request.hour === previousHour || retainCompanion)) {
@@ -823,6 +761,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
           : { values: target.pressurePa![index]!, missing: target.missing.pressure![index]! };
       })() : undefined));
     });
+    await staged;
     const [psRes, t2mRes, qv2mRes, ashflCurr, alhflCurr] = fields;
     if (source.upstream.fields.specificHumidity2m.conversion === 'dewpoint-to-specific-humidity') {
       const humidity = qv2mRes.decoded, pressure = psRes.decoded;

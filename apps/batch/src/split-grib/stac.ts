@@ -1,6 +1,7 @@
 import pRetry, { AbortError } from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../http-body.js';
+import { runConcurrent } from '../concurrent.js';
 import { retriable } from '../retriable.js';
 import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
 
@@ -62,7 +63,7 @@ export function stacAssetKey(stac: StacConfig, assetId: string): string {
 
 const withoutQuery = (href: string): string => { const url = new URL(href); return `${url.origin}${url.pathname}`; };
 
-interface StacOptions { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal }
+export interface StacOptions { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal }
 
 async function stacJson(url: string, init: RequestInit, options: StacOptions): Promise<unknown> {
   return await pRetry(async () => { try {
@@ -204,13 +205,27 @@ async function readRange(href: string, start: number, end: number | undefined, o
   { retries: OBJECT_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal });
 }
 
+/** Ranges read at once per object: one stream from MeteoSwiss runs at about 14 MB/s, four at about 40 MB/s. */
+const RANGE_PARTS = 4;
+
+/** Sorted `indices` as contiguous [first, last] runs, each cut to at most `size` messages. */
+function messageRuns(indices: readonly number[], size: number): [number, number][] {
+  const runs: [number, number][] = [];
+  for (const index of [...new Set(indices)].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run && run[1] === index - 1 && run[1] - run[0] + 1 < size) run[1] = index;
+    else runs.push([index, index]);
+  }
+  return runs;
+}
+
 /**
- * Messages `indices` (0-based) of an object of `count` equal-length messages, read with one range from the first
- * index to the last. A different object size fails: equal lengths are what make the offsets known.
+ * Messages `indices` (0-based) of an object of `count` equal-length messages. Only the selected messages are read, as
+ * contiguous ranges of at most a quarter of them, RANGE_PARTS at a time. A different object size fails: equal lengths
+ * are what make the offsets known.
  */
 export async function readUniformMessages(href: string, count: number, indices: readonly number[], options: StacOptions = {}): Promise<{ messages: Map<number, Uint8Array>; bytes: number }> {
-  const first = Math.min(...indices), last = Math.max(...indices);
-  if (!indices.length || first < 0 || last >= count) throw new RangeError('Invalid GRIB message selection');
+  if (!indices.length || Math.min(...indices) < 0 || Math.max(...indices) >= count) throw new RangeError('Invalid GRIB message selection');
   if (count === 1) {
     const whole = await readRange(href, 0, undefined, options), messages = splitGribMessages(whole.bytes);
     if (messages.length !== 1) throw new Error(`MeteoSwiss object ${withoutQuery(href)} holds ${messages.length} messages, not 1`);
@@ -221,11 +236,18 @@ export async function readUniformMessages(href: string, count: number, indices: 
   if (head.bytes.readUInt32BE(0) !== 0x47524942 || length < 16 || head.total !== length * count) {
     throw new Error(`MeteoSwiss object ${withoutQuery(href)} is ${head.total} B, not ${count} messages of ${length} B`);
   }
-  if (length * (last - first + 1) > MAX_STAC_OBJECT_BYTES) throw new Error('MeteoSwiss message range out of bounds');
-  const { bytes } = await readRange(href, first * length, (last + 1) * length - 1, options);
-  const all = splitGribMessages(bytes);
-  if (all.some(message => message.byteLength !== length)) throw new Error(`MeteoSwiss object ${withoutQuery(href)} has unequal messages`);
-  return { messages: new Map(indices.map(index => [index, all[index - first]!])), bytes: bytes.byteLength + head.bytes.byteLength };
+  const runs = messageRuns(indices, Math.ceil(new Set(indices).size / RANGE_PARTS));
+  if (length * Math.max(...runs.map(([first, last]) => last - first + 1)) > MAX_STAC_OBJECT_BYTES) throw new Error('MeteoSwiss message range out of bounds');
+  const messages = new Map<number, Uint8Array>();
+  let bytes = head.bytes.byteLength;
+  await runConcurrent(runs, RANGE_PARTS, async ([first, last]) => {
+    const part = await readRange(href, first * length, (last + 1) * length - 1, options);
+    const read = splitGribMessages(part.bytes);
+    if (read.length !== last - first + 1 || read.some(message => message.byteLength !== length)) throw new Error(`MeteoSwiss object ${withoutQuery(href)} has unequal messages`);
+    read.forEach((message, offset) => messages.set(first + offset, message));
+    bytes += part.bytes.byteLength;
+  });
+  return { messages, bytes };
 }
 
 /** Every message of an object read whole: the constants files, whose messages differ in length. */

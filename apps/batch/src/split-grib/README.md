@@ -47,8 +47,10 @@ pnpm test apps/batch/src/split-grib
   reads it through the pre-signed URL. Receipts, cache keys and errors use the
   stable object path; a resolved URL must point at it.
 - Multi-level objects hold every level as equal-length messages, top level
-  first. A session reads each object once: a 16-byte header, then one range
-  over the selected levels, cached per message as `<object>#L<level>`.
+  first. A session reads each object once ([stac-stage.ts](stac-stage.ts)): a
+  16-byte header, then only the selected levels as contiguous ranges, four at a
+  time, cached per message as `<object>#L<level>`. A frame starts all its
+  objects at once, two in flight.
   Constants files (`CLAT`, `CLON`, `HSURF`, `HHL`) are read whole and split;
   MeteoSwiss re-stamps them every cycle, so they match on the native grid UUID
   instead of the reference time. Forecast planning stages them for the shards

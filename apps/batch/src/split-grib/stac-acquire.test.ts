@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { admitSplitGribRun } from './discover.js';
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
-import { stacCycleMissing } from './stac.js';
+import { createStacResolver, readUniformMessages, stacCycleMissing } from './stac.js';
+import { readFile } from 'node:fs/promises';
 import { decodeSplitGribField } from './grib.js';
 import { gribMessage, gribSection, gribSurface, signed16, type GribField } from '~tests/sources-grib.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
@@ -244,4 +245,41 @@ it.each([
     { bytes: s4 }, s5, gribSection(6, 6, [[5, 1, 255]]), s7]);
   const { product } = decodeSplitGribField(source, bytes, activeIndices);
   expect(product).toMatchObject({ templateNumber: template, startHour: start, endHour: end, statisticalProcessCode: process });
+});
+
+it('reads only the selected messages, as contiguous ranges at most four at a time', async () => {
+  // Ten equal 32-byte messages; message i carries byte i after its header.
+  const message = (i: number) => { const m = Buffer.alloc(32); m.write('GRIB'); m[7] = 2; m.writeBigUInt64BE(32n, 8); m[16] = i; m.write('7777', 28); return m; };
+  const object = Buffer.concat(Array.from({ length: 10 }, (_, i) => message(i)));
+  const ranges: string[] = [];
+  let open = 0, peak = 0;
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    const range = new Headers(init?.headers).get('range')!, [start, end] = range.slice(6).split('-').map(Number) as [number, number];
+    ranges.push(range); open += 1; peak = Math.max(peak, open);
+    await new Promise(resolve => setTimeout(resolve, 5)); open -= 1;
+    return new Response(new Uint8Array(object.subarray(start, end + 1)), { status: 206, headers: { 'content-range': `bytes ${start}-${end}/${object.length}` } });
+  };
+  const read = await readUniformMessages('https://objects.test/x.grib2?sig', 10, [9, 0, 2, 4, 5, 6, 7, 8], { fetchImpl });
+  expect([...read.messages.keys()].sort((a, b) => a - b)).toEqual([0, 2, 4, 5, 6, 7, 8, 9]);
+  for (const [index, bytes] of read.messages) expect(bytes[16]).toBe(index);
+  // Messages 1 and 3 are skipped; runs are cut at ceil(8 / 4) = 2 messages.
+  expect(ranges.sort()).toEqual(['bytes=0-15', 'bytes=0-31', 'bytes=128-191', 'bytes=192-255', 'bytes=256-319', 'bytes=64-95']);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(read.bytes).toBe(16 + 8 * 32);
+});
+
+it('reads a recorded MeteoSwiss search page at the stable keys av-clock probes', async () => {
+  // The same file is av-clock test/fixtures/meteoswiss-stac-search.json: CH2 T, 26 Dec 12Z, trimmed, signatures redacted.
+  const page = await readFile(new URL('./fixtures/meteoswiss-stac-search.json', import.meta.url), 'utf8');
+  const ch2 = splitSource(getProduct('icon-ch2')!);
+  const bodies: Record<string, unknown>[] = [];
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    bodies.push(JSON.parse(String(init!.body)));
+    return bodies.length === 1 ? new Response(page) : Response.json({ type: 'FeatureCollection', features: [], links: [] });
+  };
+  const resolver = createStacResolver(ch2, '2026-12-26T12:00:00Z', { fetchImpl });
+  expect(await resolver.object('T', 120)).toMatch(/^https:\/\/rgw\.cscs\.ch\/cscs\.meteoswiss\.ogd\.nwp\/icon-ch2-eps-202612261200-120-t-ctrl\.grib2\?/);
+  expect(bodies[1]).toMatchObject({ cursor: 'cD02NjA1OTA1OA==', 'forecast:variable': 'T' });
+  expect(await resolver.object('T', 33)).toContain('/icon-ch2-eps-202612261200-33-t-ctrl.grib2?');
+  expect(bodies).toHaveLength(2);
 });
