@@ -3,6 +3,7 @@
  * day, with a plain map and without animations. Time stands still until `settle` lets it pass.
  */
 import { readFileSync } from 'node:fs';
+import { render as renderInto } from 'preact';
 import { vi } from 'vitest';
 import { mapReading, valueOf, type Choice, type Feed, type Week } from '@av/feed';
 import { createSheet } from '@av/map';
@@ -180,6 +181,11 @@ export const resize = (size: { readonly w: number; readonly h: number }): void =
 /** Connects a feed. The app then calculates everything again, so it does nothing if this is the current one. */
 export function use(source: Feed): void {
   if (currentFeed() !== source) connect(source);
+}
+/** Removes everything from the page, which an error in the middle of a draw leaves in pieces. The next draw starts anew. */
+export function clear(): void {
+  renderInto(null, root);
+  root.replaceChildren();
 }
 /** Puts the feed and the size back. Runs after every test. */
 export function restore(): void {
