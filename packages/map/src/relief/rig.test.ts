@@ -95,6 +95,19 @@ it('comes back to a subject as it was left, until the next time in 3D', () => {
   rig.rise(SUBJECT, world);
   expect(turnAt()).toEqual(first.map(value => expect.closeTo(value, 6)));
 });
+it('comes back to where it was going when a flight was cut short', () => {
+  const { rig, world, pose } = openRig();
+  const glide = { ...SUBJECT, id: 'glide', far: 14, along: 10 };
+  const fly = (subject: Subject, ms: number): number => {
+    rig.goTo(subject, world, world);
+    vi.advanceTimersByTime(ms);
+    return pose().zoom;
+  };
+  rig.goTo(SUBJECT, world, null);
+  expect([fly(glide, 100) < 13, fly(SUBJECT, 100) > SUBJECT.far]).toEqual([true, true]);
+  expect(fly(glide, 2000)).toBeCloseTo(14, 9);
+  expect(fly(SUBJECT, 2000)).toBeCloseTo(SUBJECT.far, 9);
+});
 it('turns the camera outside, and the view on launch', () => {
   const { rig, world, pose } = openRig();
   rig.goTo(SUBJECT, world, null);

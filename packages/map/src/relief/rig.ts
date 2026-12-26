@@ -50,6 +50,8 @@ export class Rig {
   private readonly host: RigHost;
   private readonly animation: Animation;
   private orbit: Orbit = { yaw: -0.5, pitch: 0.55, d: 13, x: 0, y: 1.4, z: 0 };
+  /** Where the last animation ends. */
+  private end = this.orbit;
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
   private isOnLaunch = false;
   /** The subject by its id, and the camera at the ones before it. */
@@ -71,8 +73,8 @@ export class Rig {
     return poseOf(world, this.orbit, this.gaze, launchView);
   }
   /** The place it looks at from outside. */
-  middleIn(world: World): Pos {
-    const [x, y] = world.fromPoint([this.orbit.x, 0, this.orbit.z]);
+  middleIn(world: World, orbit = this.orbit): Pos {
+    const [x, y] = world.fromPoint([orbit.x, 0, orbit.z]);
     return [x, y];
   }
   /** Ends every movement. */
@@ -106,7 +108,7 @@ export class Rig {
     const from = this.yaw;
     const to = TURN * Math.round(from / TURN);
     const { isOnLaunch } = this;
-    this.animation.start(durations.north, share => {
+    this.start(isOnLaunch ? this.orbit : { ...this.orbit, yaw: to }, durations.north, share => {
       const yaw = mix(from, to, share);
       if (isOnLaunch) this.gaze = { ...this.gaze, yaw };
       else this.orbit = { ...this.orbit, yaw };
@@ -116,16 +118,17 @@ export class Rig {
   face(degrees: number): void {
     this.gaze = { yaw: yawTowards(degrees, this.orbit.yaw), pitch: 0.16, zoom: 1 };
   }
-  /** The camera for a subject: as it was left, or a new one. */
+  /** The camera for a subject: as it was left, or a new one, also if it is aimed at the same one again. */
   private goalAt(subject: Subject, world: World): Orbit {
-    const before = this.left.get(subject.id);
+    const before = subject.id === this.subject ? undefined : this.left.get(subject.id);
     if (!before) return orbitOf(subject, world, this.orbit);
     const [x, , z] = world.toPoint(...before.at, 0);
     return over(world, before.orbit, x, z);
   }
   /** Moves to another subject, or back to one. `old` is the world of the current position. */
   goTo(subject: Subject, world: World, old: World | null): void {
-    if (old) this.left.set(this.subject, { orbit: this.orbit, at: this.middleIn(old) });
+    const orbit = this.animation.isRunning ? this.end : this.orbit;
+    if (old) this.left.set(this.subject, { orbit, at: this.middleIn(old, orbit) });
     const goal = this.goalAt(subject, world);
     this.subject = subject.id;
     if (!old || this.host.isStill()) {
@@ -155,16 +158,21 @@ export class Rig {
       }
     );
   }
+  private start(end: Orbit, ms: number, step: (share: number) => void, done?: () => void): void {
+    this.end = end;
+    this.animation.start(ms, step, done);
+  }
   private fly(from: Orbit, to: Orbit, ms: number): void {
     this.orbit = from;
-    this.animation.start(ms, share => {
+    this.start(to, ms, share => {
       this.orbit = between(from, to, share);
     });
   }
   /** Between the flat map and the 3D view. The picture is transparent at the end of the flat map. */
   private tilt(from: Orbit, to: () => Orbit, way: 'up' | 'down', done?: () => void): void {
     this.orbit = from;
-    this.animation.start(
+    this.start(
+      to(),
       durations.tilt,
       share => {
         this.orbit = between(from, to(), share);
