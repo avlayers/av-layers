@@ -115,5 +115,8 @@ export function placeNow(): RoutePlace | null {
   if (!at) return null;
   return { t: startNow(), z: null, ...(flown && passingAt(flown, metresNow()!)), at };
 }
+/** Distance of the middle of a part of the route from the start, m. */
+export const middleOf = ({ metres, length }: { readonly metres: number; readonly length: number }): number =>
+  metres + length / 2;
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

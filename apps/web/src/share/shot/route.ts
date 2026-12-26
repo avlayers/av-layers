@@ -1,6 +1,6 @@
 /** The open route as a shared picture: on the map and from the side. */
 import { valueOf } from '@av/feed';
-import { latLon, type Pos } from '@av/pilot';
+import { latLon, wayReason, type Pos } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
@@ -34,6 +34,7 @@ export function routeShot(): Shot | null {
   const { distance, clock, wind, units } = format();
   return shot({
     call: flown,
+    why: flown.worst ? wayReason(flown.worst) : '',
     place: `${nameOf(points)}, ${distance(flown.metres)}`,
     time: `${timeText(S.t)}–${clock(hourOf(landsAt(flown)))}`,
     art: [

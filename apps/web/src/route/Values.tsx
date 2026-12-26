@@ -1,6 +1,6 @@
 /** The line of values above the side view of a route: at the selected place, or without one what decides the verdict. */
 import { valueOf } from '@av/feed';
-import { isWarning, nameOf, passingAt, type Flight } from '@av/pilot';
+import { isWarning, nameOf, passingAt, wayReason, type Flight } from '@av/pilot';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
@@ -8,7 +8,7 @@ import { useBeat } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { Climb } from './cells.tsx';
-import { metresNow, reliefOf, zonesOf } from './flight.ts';
+import { metresNow, middleOf, reliefOf, zonesOf } from './flight.ts';
 
 type Place = ReturnType<typeof passingAt>;
 function AtPlace({ place, metres }: { readonly place: Place; readonly metres: number }) {
@@ -43,12 +43,12 @@ function AtPlace({ place, metres }: { readonly place: Place; readonly metres: nu
 function Worst({ flown }: { readonly flown: Flight }) {
   const { worst } = flown;
   if (!worst?.reason) return <AtPlace place={passingAt(flown, 0)} metres={0} />;
-  const { reason, verdict, metres, length } = worst;
-  const middle = metres + length / 2;
+  const { verdict } = worst;
+  const middle = middleOf(worst);
   const { clock, distance } = format();
   return (
     <button data-act={`route-at:${Math.round(middle)}`}>
-      <em data-verdict={isWarning(verdict) ? verdict : undefined}>{nameOf(reason)}</em>
+      <em data-verdict={isWarning(verdict) ? verdict : undefined}>{wayReason(worst)}</em>
       <span>{clock(hourOf(passingAt(flown, middle).t))}</span>
       <span>{distance(middle)}</span>
     </button>

@@ -48,3 +48,11 @@ export const REASONS = {
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
 export type Reason = keyof typeof REASONS;
 export const nameOf = (reason: Reason | null): string => (reason ? REASONS[reason].name : '');
+interface OnTheWay {
+  readonly reason: Reason | null;
+  /** The airspace that is met. */
+  readonly zone: { readonly name: string } | null;
+}
+/** The reason against a glide or a route, with the name of the airspace if that is the reason. */
+export const wayReason = ({ reason, zone }: OnTheWay): string =>
+  reason === 'airspace' && zone ? `Through ${zone.name}` : nameOf(reason);

@@ -4,11 +4,6 @@ import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import type { GlideNow } from './model.ts';
 
-/** The reason of the verdict, with the name of the airspace if that is the reason. */
-export function glideReason({ reason, zone }: Pick<GlideNow, 'reason' | 'zone'>): string {
-  if (zone && reason === 'airspace') return `Through ${zone.name}`;
-  return nameOf(reason);
-}
 /** The height at the goal, or why the glide does not reach it. */
 export function arrivalText(line: Glide): string {
   const { verdict, reason } = heightCheck(line, S.glide.goalHeight);

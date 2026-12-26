@@ -6,6 +6,7 @@ import { inWords, noon } from '../../test/noon.ts';
 import { country, GROUND, lift, options, over, say, type Weather } from '../../test/routes.ts';
 import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { AirZone } from '../airspace.ts';
+import { wayReason } from '../call/index.ts';
 import type { Country } from '../country.ts';
 import type { Pos } from '../geo.ts';
 import { heightOn } from './heights.ts';
@@ -42,8 +43,8 @@ describe('airspace along the route', () => {
     /* the launch is at 1,500 m, over a valley at 1,200 m */
     const groundAt: Country['groundAt'] = ([at]) => (at - x < 1 ? 1500 : GROUND);
     const zones = [zoneOn(square(KREUZJOCH, 1), { floor: sea(1450), ceiling: sea(1600), kind: 'nogo' })];
-    const { reason } = flyRoute([KREUZJOCH, [x + 60, y]], 11, { ...options, zones }, country(FINE, groundAt));
-    expect(reason).toBe('airspace');
+    const { worst } = flyRoute([KREUZJOCH, [x + 60, y]], 11, { ...options, zones }, country(FINE, groundAt));
+    expect(wayReason(worst!)).toBe('Through CTR');
   });
   describe('that leaves enough height', () => {
     const [x, y] = KREUZJOCH;

@@ -12,6 +12,7 @@ import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
+import { middleOf } from './flight.ts';
 import { flownPath } from './way.ts';
 
 type Stretch = Flight['stretches'][number];
@@ -75,7 +76,6 @@ function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: numb
   };
 }
 
-const middleOf = ({ metres, length }: Pick<Stretch, 'metres' | 'length'>): number => metres + length / 2;
 const endOf = ({ metres, length }: Stretch): number => metres + length;
 /** Neighbouring stretches that are alike. */
 interface Group<K> {

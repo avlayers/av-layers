@@ -1,6 +1,6 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { metresTo, reasonText, simplified, type Flight, type Pos } from '@av/pilot';
+import { metresTo, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -12,7 +12,7 @@ import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
 import { WING_MARK } from '../paint/wing.ts';
 import { addPlace, addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
-import { placeNow, routeNow, wingNow } from './flight.ts';
+import { middleOf, placeNow, routeNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -153,8 +153,8 @@ function middleMarks(): readonly Extra[] {
     return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'Add turnpoint' }];
   });
 }
-/** At the stretch that decides the verdict. */
-function worstMark({ worst, reason }: Flight): readonly Extra[] {
+/** At the stretch that decides the verdict. A tap moves the wing there. */
+function worstMark({ worst }: Flight): readonly Extra[] {
   if (!worst || worst.verdict === 'ok') return [];
   const at = worst.middle;
   const under = S.route.points.find(point => pixels(point, at) < BESIDE);
@@ -166,8 +166,8 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
       kind: 'note',
       ...(shift ? { shift } : {}),
       art: markSvg(worst.verdict, 'md', { soft: worst.soft }),
-      act: 'route-page:legs',
-      name: reasonText({ reason })
+      act: `route-at:${Math.round(middleOf(worst))}`,
+      name: wayReason(worst)
     }
   ];
 }

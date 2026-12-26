@@ -107,7 +107,7 @@ interface ShotContent {
 export function shot(content: ShotContent): Shot {
   const { call, place, time, art, facts } = content;
   const { verdict, soft } = call;
-  const why = content.why ?? reasonText(call);
+  const why = content.why || reasonText(call);
   const text = { place, time, verdict, soft, why };
   let y = headHeight(text);
   let inside = head(text);

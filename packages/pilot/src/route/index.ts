@@ -33,6 +33,8 @@ interface RoutePart extends Settled {
   /** Distance of its beginning from the start, and its length, m. The stretches of a leg are equal, those of two legs are not. */
   readonly metres: number;
   readonly length: number;
+  /** The airspace that it goes through, or starts or lands in. */
+  readonly zone: AirZone | null;
 }
 /** A piece as it is flown. */
 interface Flown extends Omit<Piece, 'east' | 'north'> {
@@ -168,7 +170,7 @@ function zoneOn(
   ];
   return worstZone(met.filter(one => one !== null));
 }
-const NOTHING = { air: null, top: null, wind: null, tailwind: 0, ...MISSING, soft: true };
+const NOTHING = { air: null, top: null, wind: null, tailwind: 0, zone: null, ...MISSING, soft: true };
 /** The verdict of a piece. `needs` is the least height at its beginning from which the landing is in reach. */
 function judged(
   { over, grounds, zone, arriving, isStuck, ...flown }: InFlight,
@@ -178,13 +180,14 @@ function judged(
 ): Stretch {
   const { heights, ground, top, wind, tailwind } = flown;
   if (!over || !grounds || !heights || ground === null) return { ...flown, ...NOTHING };
+  const met = zoneOn({ ...flown, zone }, grounds, is, zones);
   const input = {
     ...{ over, ground, floor: heights.floor, top, wind, tailwind, isStuck },
-    airspace: zoneOn({ ...flown, zone }, grounds, is, zones) ?? (hasAllZones ? null : undefined),
+    airspace: met ?? (hasAllZones ? null : undefined),
     isLastGlide: arriving >= needs,
     goal: is.last ? grounds.at(-1)! : null
   };
-  return { ...flown, ...judge(input, limits) };
+  return { ...flown, zone: met, ...judge(input, limits) };
 }
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, country: Country): Flight {
@@ -196,7 +199,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
   const stretches = flown.map((one, i) =>
     judged(one, needs[i]!, { first: i === 0, last: i === flown.length - 1 }, own)
   );
-  const places = [{ ...options.launch, middle: points[0]!, metres: 0, length: 0 }, ...stretches];
+  const places = [{ ...options.launch, middle: points[0]!, metres: 0, length: 0, zone: null }, ...stretches];
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const turns = flown.filter(({ leg }, i) => leg !== flown[i - 1]?.leg);

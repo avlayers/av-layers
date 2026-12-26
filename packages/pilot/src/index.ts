@@ -85,6 +85,7 @@ export {
   openCall,
   VERDICTS,
   WAITING,
+  wayReason,
   isWarning,
   windVerdict,
   type Call,
