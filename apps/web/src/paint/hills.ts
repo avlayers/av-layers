@@ -109,7 +109,7 @@ export function signs(bars: Bars, row: Row, { label = 0, tail = 0, foot = 0 }: S
     const icon = signOf(first);
     const own = bars.slice(from, to + 1);
     const enough = (icon && SHOWN[icon]) ?? Infinity;
-    if (!icon || own.every(({ sky }) => sky >= enough)) return '';
+    if (!icon || own.some(({ sky }) => sky >= enough)) return '';
     const x = x0 + ((from + to) / 2 + 0.5) * w;
     const isUnderText = x - size / 2 < label || (tail > 0 && x + size / 2 > end);
     const top = Math.max(...own.map(bar => (isHill(bar) ? tall(bar.height) : 0)));

@@ -178,14 +178,6 @@
   .day-card {
     fill: var(--wm-paper);
   }
-  .day-gap {
-    fill: var(--wm-ink);
-    fill-opacity: 0.09;
-  }
-  .day-gap-dot {
-    fill: var(--wm-ink);
-    fill-opacity: 0.4;
-  }
   .day-turn {
     fill: var(--wm-ink);
   }

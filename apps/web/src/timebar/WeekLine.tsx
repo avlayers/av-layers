@@ -1,7 +1,7 @@
 /** The time bar of a wide screen: all seven days in one row. */
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
-import { asSlider, circle, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
+import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText, passingT } from '../core/bars.ts';
@@ -51,8 +51,6 @@ interface DayView {
   readonly isBlank: boolean;
   readonly turn: Trend;
 }
-const gapArt = (x: number): string =>
-  rect('day-gap', { x: x - GAP, width: GAP, height: HIGH }) + circle('day-gap-dot', x - GAP / 2, TOP - 9, 2.6);
 /** An arrow after the name of a day that got better or worse. */
 const turnArt = (x: number, turn: Trend): string =>
   placed({ x, y: TOP - 12 }, path('day-turn', turn > 0 ? 'M-4.5 3.5h9L0 -3.5z' : 'M-4.5 -3.5h9L0 3.5z'));
@@ -89,19 +87,12 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
       const blank = { x, y: TOP + 1, width: dayW, height: 28 };
       const hours = isBlank
         ? (isOpen ? blankAt : hatch)(`week-${i}`, blank)
-        : weather(bars, x, hour, TOP - 2, FLOOR) +
-          hills(bars, row) +
-          verdicts(bars, row, LINE) +
-          signs(bars, row, { foot: NUMBERS });
+        : weather(bars, x, hour, TOP - 2, FLOOR) + hills(bars, row) + verdicts(bars, row, LINE);
       const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
-      return (
-        (i ? gapArt(x) : '') +
-        card +
-        nameArt(x, day, isOpen, turn) +
-        hours +
-        numbersArt(bars, x, hour) +
-        (day === dayOf(now) ? goneArt(x, over, isOpen) : '')
-      );
+      /* reasons and hours only for the open day */
+      const more = isOpen && !isBlank ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour) : '';
+      const gone = day === dayOf(now) ? goneArt(x, over, isOpen) : '';
+      return card + nameArt(x, day, isOpen, turn) + hours + more + gone;
     })
     .join('');
 }
