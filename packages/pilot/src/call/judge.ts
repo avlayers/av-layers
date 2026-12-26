@@ -64,7 +64,7 @@ export function settle(parts: readonly Part[], isRough = false): Settled {
 }
 
 /** The verdict of a single check that was not possible. */
-export const unsure = (reason: Parameters<typeof unchecked>[0]): Settled => settle([unchecked(reason)]);
+export const openCall = (reason: Parameters<typeof unchecked>[0]): Settled => settle([unchecked(reason)]);
 
 /** Steps in which speeds and climb rates are shown, m/s, unless the units of the pilot give others. */
 const STEPS = { wind: 1 / KMH, climb: 0.1 };

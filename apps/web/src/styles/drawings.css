@@ -352,21 +352,6 @@
   .run-dot[data-newest] {
     fill: var(--wm-ink);
   }
-  .forecast-range {
-    fill: var(--wm-bar);
-    fill-opacity: 0.5;
-  }
-  .forecast-winds {
-    opacity: 0.5;
-  }
-  .reading-gusts {
-    stroke: var(--wm-ink);
-    stroke-opacity: 0.7;
-    stroke-width: 1.7;
-  }
-  .reading-dot {
-    fill: var(--wm-ink);
-  }
 
   /* ---- glides and routes from the side ---- */
   .direct-line {

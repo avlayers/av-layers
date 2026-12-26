@@ -80,7 +80,7 @@
     stroke-dasharray: 4 4;
     stroke-width: 2.6;
   }
-  .mark:is([data-verdict='unknown'], [data-verdict='none']) > .mark-sign {
+  .mark[data-verdict='unknown'] > .mark-sign {
     stroke: currentcolor;
     stroke-width: 3;
   }

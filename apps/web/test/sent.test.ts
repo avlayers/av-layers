@@ -113,7 +113,7 @@ it('keeps an open route that is not saved when a link brings another one', async
     follow(readLink(theirs));
     await phone.settle();
     expect(S.route.points).not.toEqual(own);
-    expect(S.routes.map(({ name, points }) => ({ name, points }))).toEqual([{ name: 'My route', points: own }]);
+    expect(S.routes.map(({ name, points }) => ({ name, points }))).toEqual([{ name: 'Unnamed route', points: own }]);
   }
 });
 it('sends the driver to the goal of the glide', async () => {
@@ -147,7 +147,7 @@ it('sends a route to the driver, who sees the end of it', async () => {
   phone.root.querySelector<HTMLElement>('.head [data-act="show:share"]')!.click();
   await phone.settle();
   await phone.go('show:pickup');
-  const page = (): string | undefined => phone.root.querySelector('.driver')?.textContent;
+  const page = (): string | undefined => phone.root.querySelector('.pickup')?.textContent;
   const own = page();
   expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Landing, with forecast wind$/);
   await phone.go('send-driver');
@@ -177,15 +177,15 @@ describe('a shared picture', () => {
   it('says in words what it shows and what it was checked against', async () => {
     await phone.walk(['open:elfer']);
     expect(launchShot(S.site!, S.t).text).toBe(
-      'Elfer, Thu 13, 13:00: In limits. In limits 10 to 14, 18 to 19. Limits: wind 25, gusts 32, landing 25 km/h, climb 3.0 m/s, cloud base +150 m.'
+      'Elfer, Thu 13, 13:00: In limits. In limits 10–14, 18–19. Limits: wind 25, gusts 32, landing 25 km/h, climb 3.0 m/s, cloud base +150 m.'
     );
     const stormy = (hour: Hour | null | undefined) => hour && { ...hour, storm: 3 as const, rain: 8 };
     expect((await glide(stormy)).text).toMatch(
-      /^Elfer to Neustift, Thu 13, 13:00: No, Thunderstorm\. [\d.]+ km, arrives/
+      /^Elfer to Neustift, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/
     );
     await phone.walk(['route', 'route-load:stubai']);
     expect(routeShot()!.text).toMatch(
-      /^Stubai and back, \d+ km, Thu 13, 13:00–\d\d:\d\d: No, Thunderstorm\. Mean airspeed 24 km\/h\. Limits: wind/
+      /^Stubai and back, \d+ km, Thu 13, 13:00–\d\d:\d\d: No-go, Thunderstorm\. Mean airspeed 24 km\/h\. Limits: wind/
     );
     S.route.name = '';
     expect(routeShot()!.text).toMatch(/^\p{Lu}\p{L}+ to Fulpmes, \d+ km, /u);
@@ -203,7 +203,7 @@ describe('a shared picture', () => {
   });
   it('has no arrival height without a wind', async () => {
     expect((await glide(() => null)).text).toMatch(
-      /^Elfer to Neustift, Thu 13, 13:00: Unknown, No data\. [\d.]+ km\. Glide ratio/
+      /^Elfer to Neustift, Thu 13, 13:00: No forecast\. [\d.]+ km\. Glide ratio/
     );
   });
 });

@@ -189,7 +189,7 @@ describe('a mark on the map', () => {
   it('has the same call as the page of the launch on a calm day', () => {
     expect([onMap(noon(), slope()), callOf(noon(), slope())]).toEqual(['ok', 'ok']);
   });
-  it('is unsure for a launch that is in cloud on its page', () => {
+  it('is incomplete for a launch that is in cloud on its page', () => {
     const days = [1100, 1500, 1780, 2200].flatMap(alt =>
       [1050, 1400, 1700, 2100].flatMap(lo =>
         [0.3, 0.55, 0.8, 1].flatMap(cover => [null, 1900, 2600].map(base => ({ alt, lo, cover, base })))

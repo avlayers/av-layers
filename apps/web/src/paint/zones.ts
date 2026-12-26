@@ -2,7 +2,7 @@
 import type { Airspace } from '@av/feed';
 import { compact, isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
-import { path, widthOf, words } from '@av/sky/svg';
+import { group, path, widthOf, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
 
 /** Class and height of a zone: `D to 2,900` from the ground up, `D 2,900` for its floor. */
@@ -12,6 +12,12 @@ export const zoneWords = (
   isOnGround: boolean,
   height = format().height
 ): string => (cls ? `${cls} ` : '') + (isOnGround ? `to ${height(high)}` : height(low));
+/** The label of a zone in a drawing. A tap opens its vertical section. */
+export function zoneChip({ id, name }: Airspace, [low, high]: Heights, isOnGround: boolean, art: string): string {
+  const { altitude } = format();
+  const reach = isOnGround ? `GND–${altitude(high)}` : `from ${altitude(low)}`;
+  return group('zone-chip tap', art, { act: `zone:${id}`, hold: `${name}, ${reach} MSL` });
+}
 /** The limits of a zone in a picture of a launch. One that starts at the ground includes the lower ground below the launch. */
 export function limitsAround(zone: Airspace, { alt }: Spot): Heights {
   const [low, high] = limitsOver(zone, alt);

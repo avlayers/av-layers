@@ -6,7 +6,7 @@ import { assess } from '../core/assessment.ts';
 import { landingAt, landingWind } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 
-const SIDES = { front: 'from the front', side: 'from the side', behind: 'from behind' } as const;
+const SIDES = { front: 'headwind', side: 'crosswind', behind: 'tailwind' } as const;
 /** What a drawn height is. */
 const cloudAt = (edge: 'base' | 'top', drawn: string): string =>
   /\d/.test(drawn) ? `Cloud ${edge} ${drawn} ${format().units.height}` : 'No cloud base data';

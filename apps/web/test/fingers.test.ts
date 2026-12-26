@@ -22,7 +22,7 @@ const wait = (ms: number): Promise<void> => new Promise(done => setTimeout(done,
 
 it('selects an hour with a tap and a horizontal drag, and moves the pane with a vertical one', async () => {
   await phone.walk(['open:elfer', 'page:meteogram']);
-  const chart = (): HTMLElement => find('[data-section=why] [data-slide^=chart]');
+  const chart = (): HTMLElement => find('[data-section=meteogram] [data-slide^=chart]');
   finger(chart()).down(330, 200).up();
   const tapped = hourOf(S.t);
   expect(tapped).toBeGreaterThan(NOON);
@@ -154,7 +154,7 @@ it('turns the cut through the airspace to the side of the compass that is touche
 });
 it('ends a drag when its pane closes', async () => {
   await phone.walk(['open:elfer', 'page:meteogram']);
-  finger(find('[data-section=why] [data-slide^=chart]')).down(180, 200).to(200, 202);
+  finger(find('[data-section=meteogram] [data-slide^=chart]')).down(180, 200).to(200, 202);
   await phone.go('close');
   const { t } = S;
   pointer(root, 'pointermove', 220, 202);

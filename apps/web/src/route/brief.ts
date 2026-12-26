@@ -9,7 +9,7 @@ import {
   NO_CALL,
   stopsOn,
   takeoff,
-  unsure,
+  openCall,
   WAITING,
   type Country,
   type Pos,
@@ -55,7 +55,7 @@ function judge(points: readonly Pos[]): Settled {
       return hour ? airOver({ ...hour, rough: true }, latLon(near)) : null;
     }
   };
-  const start = launch ? takeoff(assessHour(launch, { hour: stops[0]!.hour }).call) : unsure('start-unchecked');
+  const start = launch ? takeoff(assessHour(launch, { hour: stops[0]!.hour }).call) : openCall('start-unchecked');
   const options = { speed, overGround, wing: S.wing, limits: limitsNow(), launch: start, ...zonesOf(points) };
   return flyRoute(points, S.t, options, country);
 }

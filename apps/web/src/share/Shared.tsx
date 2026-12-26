@@ -58,8 +58,8 @@ export function Shared() {
       <Button act="shared-open" label="Open the map" tone="strong" wide>
         Open the map
       </Button>
-      <Button act="guide:symbols" label="Symbols explained" wide>
-        Symbols explained
+      <Button act="guide:symbols" label="Symbols" wide>
+        Symbols
       </Button>
     </div>
   );

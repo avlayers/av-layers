@@ -1,7 +1,7 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
 import { callText, isWarning, limitsOver, signed, windVerdict, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
-import { drawing, group, rect, words } from '@av/sky/svg';
+import { drawing, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
 import { airspaceAt } from '../core/airspace.ts';
 import type { Assessment } from '../core/assessment.ts';
@@ -11,7 +11,7 @@ import { limitsNow } from '../core/limits.ts';
 import { airOf, placeOf, strainAt } from './place.ts';
 import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';
-import { zoneWords } from './zones.ts';
+import { zoneChip, zoneWords } from './zones.ts';
 
 interface PictureStyle {
   /** For two pictures of one place on a page. */
@@ -35,10 +35,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
     rect('zone-plate', { x, y, width: wide, height: 23, round: 7 }, is) +
     iconAt('air', x + 15, y + 11.5, 'sm') +
     words('on-zone', x + 27, y + 16.5, text, { size: 'md' });
-  return group('zone-chip tap', art, {
-    act: `zone:${zone.id}`,
-    hold: `${zone.name}, from the ground to ${format().altitude(room[1])} above the sea`
-  });
+  return zoneChip(zone, room, true, art);
 }
 
 type Marks = NowFrame['marks'];

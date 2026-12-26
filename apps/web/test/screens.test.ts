@@ -20,7 +20,7 @@ it('opens every screen', async () => {
   expect([open(), S.route.points.length]).toEqual([['Wave'], 4]);
   await phone.walk(SCREENS['meteogram']!);
   expect([open(), phone.root.querySelector('.head h1')?.textContent]).toEqual([
-    ['Checks'],
+    ['Meteogram'],
     expect.stringContaining('Elfer')
   ]);
   await phone.walk(SCREENS['on launch in 3D']!);

@@ -12,6 +12,12 @@ and v2 ([apps/web](../apps/web/README.md)). `FRONT` in
 `/launches`, `/sites`, `/airspace`, the icons and `_headers` are shared. An
 address of an app that is not in the deploy redirects to `/` with its query.
 
+**Settings → Version** in each app opens the same view in the other one. It lists
+`/versions.json`, which `fronts.ts` writes with every deploy
+([@av/versions](../packages/versions/README.md)). A later version added there
+appears in the settings of all of them. The choice is not stored: `/` opens
+`FRONT`.
+
 While v1 is in front, the tests, budgets and build of v2 cannot stop a deploy or
 a publication. They run in [web.yml](../.github/workflows/web.yml), for pull
 requests only. If the build of v2 fails, the site deploys without v2 and
@@ -37,8 +43,7 @@ pnpm smoke:web        # both apps against a local API, the swap, and the way bac
 `build:site` takes the address of the API from `AV_API_BASE`. Without it the
 site asks a local one.
 
-- Links work in both apps. `/v2` before the `?` opens a link in v2; **You → v1**
-  opens the view of v2 in v1.
+- Links work in both apps. `/v2` before the `?` opens a link in v2.
 - Saved places, the open route, the last view and the units have the same
   storage keys in both. Settings of v2 have keys with `wm.`.
 - [apps/web/test/parity](../apps/web/test/parity/links.test.ts) compares v2 with
@@ -50,11 +55,11 @@ site asks a local one.
 ## Intended differences
 
 - Verdict: v2 compares the wind, gusts, direction, storms and rain of an hour
-  with the limits of the pilot, and names what is over. It asks for the limits
-  when the first launch opens. v1 rates hours with stars, the same for everyone.
-- Storm risk: a care in v2 up to three stars, where storm energy limits the
+  with the limits in the settings, and names what is over. v1 rates hours with
+  stars, the same for everyone.
+- Storm risk: marginal in v2 up to three stars, where storm energy limits the
   day. v1 marks it with more stars too.
-- Visibility: below 5 km a care in v2, and below 1.5 km near the ground a no.
+- Visibility: below 5 km marginal in v2, and below 1.5 km near the ground a no-go.
   v1 marks both as a caution.
 - Units: v2 uses those of the settings. v1 uses those of a link if none are
   saved.
@@ -78,15 +83,15 @@ site asks a local one.
 - Models: v2 compares the hours, the top of the lift and the gusts of one day. v1
   has a table of all days with climb, top, wind and hazards.
 - Keys with another function in v2: N now, L layer list, C all pages of a launch,
-  M next model, S rising air, 3 the 3D view.
+  M next model, S vertical velocity, 3 the 3D view.
 - Links with `driver=1` open the pickup page of v2. v1 ignores it.
 - Browser translation is off in v2, because it replaces text nodes that the app
   updates.
 
 ## Not in v2
 
-- The field Convergence. v2 has its lines and the whole vertical motion
-  (**Rising**), which a link to the field opens.
+- The field Convergence. v2 has its lines and the vertical velocity, which a link
+  to the field opens.
 - Satellite pictures of a season. v2 has the cloud-free ones, the default of v1.
 - Fields for temperature, dew point, pressure and heat flux.
 - Links to other forecasts open Windy and Meteoblue with the wind at launch, not

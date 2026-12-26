@@ -37,7 +37,7 @@ export interface Assessment {
 const NO_DATA: Assessment = { call: NO_CALL, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
-/** Order of launches: by the verdict, a sure one before an unsure one, then by the rating of the forecast and the top of the lift. */
+/** Order of launches: by the verdict, a complete one before an incomplete one, then by the rating of the forecast and the top of the lift. */
 export const bestFirst = by<{ readonly assessment: Assessment }>(
   ({ assessment }) => RANK[assessment.call.verdict],
   ({ assessment }) => Number(assessment.call.soft),

@@ -1,13 +1,13 @@
 # `@av/ui`
 
-Buttons, icons, marks and the movement of a pane.
+Buttons, sliders, icons, marks and the movement of a pane.
 
 ```tsx
 import { Blank, Fab, Mark } from '@av/ui';
 
 <Fab act="layers" icon="layers" label="Layers" />
 <Mark kind="ok" soft />
-<Blank icon="flag" label="Landings not available" />
+<Blank icon="flag" label="No landing listed" />
 ```
 
 - [controls.tsx](src/controls.tsx): components. `act` is a command of the app.

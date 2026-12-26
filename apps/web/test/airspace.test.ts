@@ -38,7 +38,7 @@ const zone = (own: Partial<Airspace> = {}): Airspace => ({
   hours: unserved('airspace-hours'),
   ...own
 });
-/** The verdict of the head, with `?` if it is unsure. */
+/** The verdict of the head, with `?` if it is incomplete. */
 const head = (): { readonly tone: string | undefined; readonly isSoft: boolean } => {
   const { tone, soft } = root.querySelector<HTMLElement>('.head')!.dataset;
   return { tone, isSoft: soft !== undefined };
@@ -66,8 +66,8 @@ describe('while airspace is loading', () => {
     airspaceIs(() => ready([], blank('failed')));
     expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([undefined, true]);
   });
-  it('the checks have an empty row and the section is loading', async () => {
-    const box = (): Element | null => root.querySelector('[data-section=why] [id^=air-blank]');
+  it('the meteogram has an empty row and the section is loading', async () => {
+    const box = (): Element | null => root.querySelector('[data-section=meteogram] [id^=air-blank]');
     await phone.walk(['open:elfer', 'page:meteogram']);
     expect(box()).toBeNull();
     airspaceIs(() => blank('failed'));

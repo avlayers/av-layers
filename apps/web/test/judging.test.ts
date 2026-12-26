@@ -36,7 +36,7 @@ it('uses and names the central launch if no server has all launches', async () =
   expect(dayBars('main', 2)).toEqual({ state: 'ready', value: launchBars(spot, 2) });
   connect(feed);
 });
-it('checks a landing that is listed, and is unsure while it is not loaded', async () => {
+it('checks a landing that is listed, and is incomplete while it is not loaded', async () => {
   await phone.walk(['open:elfer']);
   const dry = calmWeek(feed, {});
   const reasonWith = (landing: ReturnType<Feed['landing']>) => {
@@ -132,7 +132,7 @@ it('does not assess places without terrain', async () => {
   expect([S.site, S.requested?.name]).toEqual([null, elfer.name]);
   expect(root.querySelector('.nothing [data-act=retry]')).not.toBeNull();
   const hour = (): string | null => root.querySelector('.timebar [role=slider]')!.getAttribute('aria-valuetext');
-  expect(hour()).toBe('Thursday 13, 13:00, Unknown, No data');
+  expect(hour()).toBe('Thursday 13, 13:00, No data');
   expect(faults(root)).toEqual([]);
   connect(feed);
   await phone.settle();

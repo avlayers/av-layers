@@ -19,7 +19,7 @@ beforeEach(async () => {
 });
 const dayOf = (bar: (hour: number) => Partial<Bar>): Bars =>
   dayHours().map(hour => ({ ...NO_BAR, verdict: 'ok', name: '', ...bar(hour) }));
-/** Shows a day and returns its bubble: the words, and whether its mark is unsure. */
+/** Shows a day and returns its bubble: the words, and whether its mark is dashed. */
 function bubble(hours: Bars): readonly [words: string, isSoft: boolean] {
   bars = hours;
   rail.update(390);
@@ -28,17 +28,18 @@ function bubble(hours: Bars): readonly [words: string, isSoft: boolean] {
   return [words, mark.includes('data-soft')];
 }
 
-it('a day is unsure if one of its flyable hours is, in the bubble and for a screen reader', () => {
-  const day = (unsure: number): Bars =>
-    dayOf(hour => (hour >= 10 && hour <= 13 ? { soft: hour === unsure } : { verdict: 'no' }));
+it('a day is incomplete if one of its flyable hours is, in the bubble and for a screen reader', () => {
+  const lacking = { soft: true, name: 'No gust data' };
+  const day = (incomplete: number): Bars =>
+    dayOf(hour => ({ verdict: hour >= 10 && hour <= 13 ? 'ok' : 'no', ...(hour === incomplete && lacking) }));
   expect([bubble(day(12)), dayVerdictText(bars)]).toEqual([
     [expect.stringMatching(/ 10–13$/), true],
-    'in limits 10 to 13, unsure'
+    'In limits 10–13: No gust data'
   ]);
-  /* an hour of 16 is not flyable, so its doubt does not count */
+  /* the hour of 16 is not flyable, so its data do not count */
   expect([bubble(day(16)), dayVerdictText(bars)]).toEqual([
     [expect.stringMatching(/ 10–13$/), false],
-    'in limits 10 to 13'
+    'In limits 10–13'
   ]);
 });
 it('has the new reason of an hour, also if its icon stays the same', () => {

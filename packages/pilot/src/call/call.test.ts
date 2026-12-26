@@ -89,7 +89,7 @@ describe('the call', () => {
       { verdict: 'ok', reason: 'air-unchecked', soft: true }
     ]);
   });
-  it('is a no for a closed launch, and unsure if that is not known', () => {
+  it('is a no for a closed launch, and incomplete if that is not known', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');
     expect(say(noon(), { at: slope({ closed: null }) })).toBe('unknown unlisted');
   });
@@ -151,7 +151,7 @@ describe('missing data', () => {
   ])('the edge is dashed and says why: %s', (reason, change) => {
     expect(say(noon(change))).toBe(`ok? ${reason}`);
   });
-  it('around the launch make a call unsure', () => {
+  it('around the launch make a call incomplete', () => {
     expect(say(noon(), { around: {} })).toBe('ok? air-unchecked');
     expect(say(noon(), { around: { ...CLEAR, landing: null } })).toBe('ok? landing-unchecked');
     expect(say(noon(), { at: slope({ guessed: true }) })).toBe('ok? lee-unchecked');
@@ -161,7 +161,7 @@ describe('missing data', () => {
     expect(checks.find(({ id }) => id === 'shear')).toMatchObject({ verdict: 'unknown', reason: 'jump-unchecked' });
     expect(soft).toBe(true);
   });
-  it('with only the global model make a call unsure, unless it is a no', () => {
+  it('with only the global model make a call incomplete, unless it is a no', () => {
     expect(say(noon({ rough: true }))).toBe('ok? rough');
     expect(say(noon({ rough: true, gust: kmh(35) }))).toBe('care? gust');
     expect(say(noon({ rough: true, storm: 2 }))).toBe('no storm');

@@ -11,7 +11,8 @@ of stylesheets for months.
 ## Decision
 
 - v2 is a separate app, [apps/web](../../apps/web/README.md), on new packages.
-  `apps/preview/src` does not change. Imports go in one direction: `tokens` →
+  `apps/preview/src` gets only the switch between the versions, in its settings.
+  Imports go in one direction: `tokens` →
   `sky` → `pilot` → `feed` → `map`, `ui` → `web`.
 - One Pages deployment contains both apps. `FRONT` in
   [fronts.ts](../../scripts/fronts.ts) selects the one at `/`; the other is at

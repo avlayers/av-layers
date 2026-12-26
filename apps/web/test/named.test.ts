@@ -61,7 +61,7 @@ describe('a number beside a sign', () => {
     const differenceAt = async (metres: number): Promise<string | undefined> => {
       connect(withHours(feed, hour => hour && { ...hour, ground: S.site!.alt + metres }));
       await phone.walk(['open:elfer', 'page:info']);
-      return root.querySelector('.place dt[aria-label^="Ground height in"] + dd small')?.textContent;
+      return root.querySelector('.place dt[aria-label^="Model terrain in"] + dd small')?.textContent;
     };
     await phone.walk(['open:elfer']);
     expect([await differenceAt(100), await differenceAt(-200)]).toEqual(['+100', '−200']);
@@ -69,12 +69,12 @@ describe('a number beside a sign', () => {
   it('is the pressure at sea level', async () => {
     connect(withHours(feed, hour => hour && { ...hour, pressure: 900, ground: 980 }));
     await phone.walk(['open:elfer', 'page:sounding']);
-    expect(throughTheDay(S.site!, 358)).toMatch(/QNH\), hPa 101[1-3]"/);
+    expect(throughTheDay(S.site!, 358)).toMatch(/QNH, hPa 101[1-3]"/);
   });
   it('is the ratio of the wing at the wing, and the needed one at the flag', async () => {
     await phone.walk(['open:elfer', 'glide']);
-    const slope = root.querySelector('svg[aria-label^="Glide ratio"]')!;
-    const [, needed, available] = /needed ([\d.]+), available ([\d.]+)/.exec(slope.getAttribute('aria-label')!)!;
+    const slope = root.querySelector('svg[aria-label^="Required glide ratio"]')!;
+    const [, needed, available] = /ratio ([\d.]+), achievable ([\d.]+)/.exec(slope.getAttribute('aria-label')!)!;
     const texts = [...slope.querySelectorAll('text')].sort(
       (a, b) => Number(a.getAttribute('x')) - Number(b.getAttribute('x'))
     );

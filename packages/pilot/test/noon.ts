@@ -93,7 +93,7 @@ interface Judged {
 }
 export const judge = (hour: Hour, { at = slope(), around = CLEAR, limits = DEFAULT_LIMITS }: Judged = {}): Call =>
   call(facts(hour, at), at, limits, around);
-/** A verdict in one line: `no in-cloud`, `ok`, `ok? lee-unchecked`. The question mark means unsure. */
+/** A verdict in one line: `no in-cloud`, `ok`, `ok? lee-unchecked`. The question mark means incomplete. */
 export const inWords = ({ verdict, soft, reason }: Settled): string =>
   [verdict + (soft && verdict !== 'unknown' ? '?' : ''), reason ?? ''].join(' ').trim();
 export const say = (hour: Hour, judged?: Judged): string => inWords(judge(hour, judged));

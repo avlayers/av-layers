@@ -45,8 +45,9 @@ describe('the flat map below it', () => {
   it('moves to the place that the camera looks at, for everything that starts there', async () => {
     await open();
     const before = middle();
-    await phone.go('relief-step:0,400');
+    const moving = phone.go('relief-step:0,400');
     expect(middle()).toEqual(before);
+    await moving;
     await rest();
     expect(distance(middle(), before)).toBeGreaterThan(1000);
     const [x, y] = middle();
@@ -171,7 +172,7 @@ describe('the view from launch', () => {
 });
 describe('switches', () => {
   const isOff = (act: string): boolean => find(`.layers [data-act="${act}"]`)!.hasAttribute('disabled');
-  const NOT_IN_3D = ['over:live', 'over:meeting', 'over:pressure', 'drawn:barb', 'drawn:numbers'];
+  const NOT_IN_3D = ['over:meeting', 'over:pressure', 'drawn:barb', 'drawn:numbers'];
   it('without an effect are off', async () => {
     await phone.walk(['layers', 'over:wind']);
     expect(NOT_IN_3D.map(isOff)).toEqual(NOT_IN_3D.map(() => false));

@@ -4,11 +4,11 @@ import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { airChecks, launchChecks, type Around, type Check, type CheckId, type InAir } from './checks.ts';
 import { settle, type Settled, type Verdict } from './judge.ts';
-import { REASONS } from './reasons.ts';
+import { nameOf } from './reasons.ts';
 
 export type { Around, CheckId } from './checks.ts';
-export { FAR_OVER, isFlyable, RANK, settle, isWarning, unsure, type Settled, type Verdict } from './judge.ts';
-export { REASONS, type Reason } from './reasons.ts';
+export { FAR_OVER, isFlyable, RANK, settle, isWarning, openCall, type Settled, type Verdict } from './judge.ts';
+export { nameOf, REASONS, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
 export { ALOFT, HARD_LIMITS, landingVerdict, launchBounds, strainOver, windVerdict } from './wind.ts';
 export { reachCheck } from './zone.ts';
@@ -56,14 +56,11 @@ export const verdictText = (verdict: Verdict, why = ''): string => {
   if (!why) return VERDICTS[verdict];
   return verdict === 'unknown' ? why : `${VERDICTS[verdict]}, ${why}`;
 };
-export const callText = (
-  { verdict, reason, waiting }: Omit<Settled, 'soft'>,
-  why = reason ? REASONS[reason].name : ''
-): string => (waiting ? 'Loading' : verdictText(verdict, why));
+export const callText = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>, why = nameOf(reason)): string =>
+  waiting ? 'Loading' : verdictText(verdict, why);
 
 /** The reason of a verdict. */
-export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string =>
-  reason ? REASONS[reason].name : 'No warnings';
+export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string => nameOf(reason) || 'No warnings';
 
 export type Span = readonly [first: number, last: number];
 type Hours = readonly (readonly [hour: number, call: Pick<Settled, 'verdict'>])[];

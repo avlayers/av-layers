@@ -2,11 +2,11 @@
 import { valueOf, type Airspace } from '@av/feed';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
-import { group, path, rect, words } from '@av/sky/svg';
+import { path, rect, words } from '@av/sky/svg';
 import { zonesOver } from '../../core/airspace.ts';
-import { format, heightText } from '../../core/format.ts';
+import { heightText } from '../../core/format.ts';
 import { GUTTER } from '../sheet.ts';
-import { limitsAround, zoneWords } from '../zones.ts';
+import { limitsAround, zoneChip, zoneWords } from '../zones.ts';
 import type { Paper } from './paper.ts';
 
 /** A zone has to reach at least this far above the lower edge and below the upper one, m. */
@@ -15,7 +15,6 @@ function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string 
   const room = limitsAround(zone, spot);
   const [low, high] = room;
   if (low >= hi - MIN.under || high <= lo + MIN.over) return '';
-  const { altitude } = format();
   /* from above for a zone on the ground, from below for every other one */
   const isOnGround = low <= lo + MIN.over;
   const top = Math.max(0, y(Math.min(high, hi)));
@@ -23,7 +22,6 @@ function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string 
   const edge = isOnGround ? top : bottom;
   const is = { zone: zone.kind };
   const text = zoneWords(zone, room, isOnGround, z => heightText(z, spot));
-  const reach = `${isOnGround ? `from the ground to ${altitude(high)}` : `from ${altitude(low)}`} above the sea`;
   const wide = shapes.widthOf(text, 'sm') + 14;
   const chip = isOnGround ? Math.min(edge + 5, bottom - 26) : edge - 25;
   const isOpen = isOnGround && high >= hi;
@@ -36,7 +34,7 @@ function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace): string 
   return (
     rect('airspace-area', { x: GUTTER, y: top, width: w - GUTTER, height: bottom - top }, is) +
     (isOpen ? '' : line) +
-    group('zone-chip tap', name, { act: `zone:${zone.id}`, hold: `${zone.name}, ${reach}` })
+    zoneChip(zone, room, isOnGround, name)
   );
 }
 export const roofs = (paper: Paper): string =>

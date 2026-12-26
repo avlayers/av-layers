@@ -54,16 +54,16 @@ describe('a glide', () => {
       await from([launch[0] + aside, launch[1]], startHeight);
       words.push(said(), bars().some(isGreen));
     }
-    expect(words).toEqual(Array(3).fill(['No, Thunderstorm', false]).flat());
+    expect(words).toEqual(Array(3).fill(['No-go, Thunderstorm', false]).flat());
   });
   it('depends on the wind at the slope it starts from, but not from high above', async () => {
     weather({ from: 225, speed: 20 });
     const launch = await open();
-    expect(said()).toBe('No, Tailwind');
+    expect(said()).toBe('No-go, Tailwind');
     await from([launch[0] + 0.5, launch[1] + 0.5], 10);
-    expect(said()).toMatch(/^(No|Care), (Tailwind|Crosswind)/);
+    expect(said()).toMatch(/^(No-go|Marginal), (Tailwind|Crosswind)/);
     await from(launch, 700);
-    expect(said()).toBe('No, Tailwind');
+    expect(said()).toBe('No-go, Tailwind');
     await from([launch[0] + 0.5, launch[1] + 0.5], 700);
     expect(said()).toBe('In limits');
   });
@@ -86,7 +86,7 @@ describe('a glide', () => {
     expect(said()).toBe('In limits');
     connect(with60At(goal));
     await phone.settle();
-    expect([said(), bars().some(isGreen)]).toEqual(['No, Landing too windy', false]);
+    expect([said(), bars().some(isGreen)]).toEqual(['No-go, Landing wind over limit', false]);
     connect(with60At(own));
     await phone.settle();
     expect([said(), assess(S.site!, S.t).call.reason]).toEqual(['In limits', 'landing-far']);
@@ -125,7 +125,7 @@ describe('a glide', () => {
     const launch = await open();
     expect(said()).toBe('In limits');
     await from(launch, 900);
-    expect([said(), barNow().verdict]).toEqual(['No, In cloud', 'no']);
+    expect([said(), barNow().verdict]).toEqual(['No-go, In cloud', 'no']);
   });
   it('without a goal depends on the airspace at its start', async () => {
     weather({});
@@ -136,7 +136,7 @@ describe('a glide', () => {
     await from(launch, 10);
     expect(said()).toBe('In limits');
     await from(launch, 900);
-    expect(said()).toBe('Care, Airspace');
+    expect(said()).toBe('Marginal, Airspace');
   });
   it('says that it is calculated in still air, and the next one has wind again', async () => {
     weather({});
@@ -250,9 +250,9 @@ it('names the height at the goal, or why it is not reached', async () => {
   S.glide.goalHeight = 50;
   const textOf = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
   expect([textOf(true, 304), textOf(false, 304), textOf(false, -20)]).toEqual([
-    'arrives 300 m above the ground',
-    'terrain in the way',
-    'too low'
+    'arrival 300 m AGL',
+    'terrain conflict',
+    'goal out of reach'
   ]);
 });
 describe('the lowest place of a glide', () => {

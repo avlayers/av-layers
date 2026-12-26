@@ -134,11 +134,11 @@ describe('thresholds', () => {
     ];
     expect([to(north!, 18.9), to(north!, 19.1)]).toEqual([
       ['care', 'headwind', true],
-      ['no', 'wind-far', true]
+      ['no', 'slow-ground', true]
     ]);
     expect([to(east!, 23.4), to(east!, 23.5)]).toEqual([
       ['ok', null, true],
-      ['no', 'wind-far', true]
+      ['no', 'slow-ground', true]
     ]);
   });
   it('airspace that leaves too little height', () => {
@@ -322,7 +322,7 @@ describe('missing data', () => {
     expect(say(over({ ...noon(), u: null, v: null, levels: [], storm: 3 }))).toBe('no storm');
     expect(say(over(lift(null, 0)))).toBe('no no-lift');
   });
-  it('make it unsure if airspace, hazard checks or gusts are missing, with the reason', () => {
+  it('make it incomplete if airspace, hazard checks or gusts are missing, with the reason', () => {
     expect(say(FINE, { hasAllZones: false })).toBe('ok? air-unchecked');
     expect(say(over(noon({ speed: 0, risks: null })))).toBe('ok? storm-unchecked');
     expect(say(over(noon({ speed: 0, gust: null })))).toBe('ok? gust-unchecked');
@@ -340,7 +340,7 @@ describe('the launch at the start', () => {
     const { verdict, reason, worst } = from({ verdict: 'no', reason: 'behind' }, over(noon({ speed: 0, storm: 3 })));
     expect([verdict, reason, worst!.middle, worst!.metres]).toEqual(['no', 'behind', KREUZJOCH, 0]);
   });
-  it('adds its warnings, and is as unsure as on its own page', () => {
+  it('adds its warnings, and is as incomplete as on its own page', () => {
     const words = (launch: Partial<Settled>) => {
       const { verdict, reason, soft } = from(launch);
       return [verdict, reason, soft];

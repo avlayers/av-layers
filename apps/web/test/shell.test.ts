@@ -61,12 +61,6 @@ describe('the keyboard focus', () => {
     await phone.settle();
     expect(document.activeElement).toBe(find(`[data-act="${opens}"]`));
   });
-  it('raises the pane for a control below its edge', async () => {
-    await phone.walk(['open:elfer', 'glide']);
-    expect(S.tall).toBe(false);
-    focus('[data-later] button');
-    expect(S.tall).toBe(true);
-  });
   it('leaves scroll keys to a page', async () => {
     await phone.walk(['show:guide']);
     const { t } = S;

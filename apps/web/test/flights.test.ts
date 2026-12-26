@@ -57,7 +57,7 @@ describe('a route', () => {
     await phone.settle();
     expect(routeNow()).toMatchObject({ verdict: 'ok', reason: 'start-unchecked', soft: true });
   });
-  it('is unsure about its start while that is dragged', async () => {
+  it('is incomplete while its start is dragged', async () => {
     weather({ from: 225, speed: 12 });
     expect((await fly()).reason).toBe('behind');
     const { points } = S.route;
@@ -113,10 +113,10 @@ describe('a route', () => {
       S.t = t;
       await phone.settle();
       const slider = root.querySelector('.hours')!.getAttribute('aria-valuetext')!;
-      return [routeNow()!.verdict, / (In limits|No, Rain)$/.exec(slider)?.[1]];
+      return [routeNow()!.verdict, / (In limits|No-go, Rain)$/.exec(slider)?.[1]];
     };
     expect([await both(12), await both(12.25)]).toEqual([
-      ['no', 'No, Rain'],
+      ['no', 'No-go, Rain'],
       ['ok', 'In limits']
     ]);
   });
@@ -233,9 +233,9 @@ describe('an airspace section', () => {
     };
     weather({ lift: { ...LIFT, top: null, climb: 0 } });
     expect(await page(NOON)).toMatch(/^In limits|Airspace$/);
-    expect(await page(22)).toBe('No, Dark');
+    expect(await page(22)).toBe('No-go, Night');
     weather(STORM);
-    expect(await page(NOON)).toBe('No, Thunderstorm');
+    expect(await page(NOON)).toBe('No-go, Thunderstorm');
     expect(bars().some(isGreen)).toBe(false);
   });
 });

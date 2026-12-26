@@ -93,7 +93,7 @@ describe('the page for the driver', () => {
   it('reports showers and storms nearby like the launch, from the start of the first wet hour', async () => {
     expect(await note({ risks: { ...QUIET, showers: 2 } }, 17)).toBe('Dry until 16:00');
     expect(await note({ rain: 0.25 }, 13)).toBe('Light rain from 12:00, early or other landing possible');
-    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 12:00/);
+    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Thunderstorms nearby from 12:00/);
     expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 13:00/);
     /* it began hours ago, or before the first hour */
     expect(await note({ rain: 0.25 }, 8)).toBe('Light rain from 07:00, early or other landing possible');
@@ -104,7 +104,7 @@ describe('the page for the driver', () => {
     connect(withHours(feed, (hour, { t }) => hour && { ...hour, ...DRY, risks: risksAt(t) }));
     await phone.walk(['open:elfer', 'show:pickup']);
     expect(root.querySelector('p.pickup-note')!.textContent).toBe(
-      'Storms nearby from 12:00, early or other landing possible'
+      'Thunderstorms nearby from 12:00, early or other landing possible'
     );
   });
 });
@@ -117,12 +117,15 @@ describe('texts for hours that were not checked in full', () => {
     const [, message] = /13:00: ([^.]*)\./.exec(launchShot(S.site!, S.t).text) ?? [];
     return [dayVerdictText(launchBars(S.site!, 0)), message];
   };
-  it('say so', async () => {
+  it('name what is missing', async () => {
     const [day, message] = await said({});
     /* the valley wind is too strong in the afternoon */
-    expect([day, message]).toEqual(['in limits 8 to 14, 18 to 19', 'In limits']);
-    expect(await said({ rough: true })).toEqual([`${day}, unsure`, 'In limits, Outlook']);
-    expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, 'In limits, Storms unchecked']);
+    expect([day, message]).toEqual(['In limits 8–14, 18–19', 'In limits']);
+    expect(await said({ rough: true })).toEqual([`${day}: Outlook`, 'In limits, Outlook']);
+    expect(await said({ storm: null, risks: null })).toEqual([
+      `${day}: No thunderstorm data`,
+      'In limits, No thunderstorm data'
+    ]);
   });
 });
 
@@ -162,7 +165,7 @@ describe('the region in view', () => {
     expect([barWith(0.4, STORM, {}).sky, barWith(0.3, STORM, {}).sky]).toEqual([3, 0]);
   });
 });
-it('a region is unsure if every flyable launch is, also with others out of limits', async () => {
+it('a region is incomplete if every flyable launch is, also with others out of limits', async () => {
   await phone.walk([]);
   const flyable = valueOf(regionBars(6))!.filter(({ verdict }) => verdict === 'ok' || verdict === 'care');
   expect(flyable.length).toBeGreaterThan(5);

@@ -92,7 +92,7 @@ function lineOf(speed: number, y: number, w: number, { wide, at }: Hours): strin
   const line = `M${f(start)} ${y}H${f(lands)}`;
   return (
     group('', lateLine, {
-      hold: `${wind(speed)} ${units.wind}, started ${LATE * 60} minutes later: lands at ${clock(landsAt(late))}`
+      hold: `${wind(speed)} ${units.wind}, start +${LATE * 60} min: landing ${clock(landsAt(late))}`
     }) +
     path('group-line halo', line) +
     path('group-line', line, { verdict, soft }) +

@@ -1,11 +1,11 @@
 /** The launch itself: whether it is open, its daylight, and the airspace that starts at its ground. */
 import { lackOf, type Airspace } from '@av/feed';
 import { checkOf, limitsOver, REASONS } from '@av/pilot';
-import { group, rect, words } from '@av/sky/svg';
+import { rect, words } from '@av/sky/svg';
 import { airspaceAt, zonesOver } from '../../core/airspace.ts';
 import { heightText } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
-import { zoneWords } from '../../paint/zones.ts';
+import { zoneChip, zoneWords } from '../../paint/zones.ts';
 import { blankRow, failedRow, HIGH, PASSED, signOf, type Day, type MakeRow, type Row } from './row.ts';
 
 /** Only for a launch that is closed, or whose status is not listed. */
@@ -35,9 +35,9 @@ export const lightRow: MakeRow = (day, ids) => {
   return failedRow(day, ids, { icon: 'moon', name: 'Daylight', value: reason ? signOf(reason) : PASSED });
 };
 
-/** A tap shows it from the side. */
 function chipRow({ w, spot }: Day, zone: Airspace): Row {
-  const heights = zoneWords(zone, limitsOver(zone, spot.alt), true, z => heightText(z, spot));
+  const room = limitsOver(zone, spot.alt);
+  const heights = zoneWords(zone, room, true, z => heightText(z, spot));
   return {
     high: HIGH,
     icon: 'air',
@@ -50,7 +50,7 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
         rect('zone-plate', box, { zone: zone.kind }) +
         words('on-zone', GUTTER + 9, line, zone.name, { size: 'sm' }) +
         words('on-zone', w - EDGE - 9, line, heights, { size: 'sm', anchor: 'end' });
-      return group('zone-chip tap', art, { act: `zone:${zone.id}`, hold: `${zone.name} from the side` });
+      return zoneChip(zone, room, true, art);
     }
   };
 }

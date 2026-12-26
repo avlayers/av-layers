@@ -56,9 +56,9 @@ it('the row of a model says whether it is loading, did not load, or ends before 
   await phone.settle();
   seen.push(rowsIn()[1]!);
   expect(seen).toEqual([
-    expect.stringMatching(new RegExp(`^${row}, (in limits|care|no)`)),
-    `${row}, loading`,
-    `${row}, not known`,
+    expect.stringMatching(new RegExp(`^${row}, (In limits|Marginal|No-go)`)),
+    `${row}, Loading`,
+    `${row}, No data`,
     `${row}, ends before this day`
   ]);
 });
@@ -73,7 +73,7 @@ it('an earlier run that is loading is not shown as one that the server no longer
     seen.push([rowsIn()[2], hatched() > 0]);
   }
   expect(seen).toEqual([
-    ['Older run, loading', false],
-    ['Older run, not known', true]
+    ['Older run, Loading', false],
+    ['Older run, No data', true]
   ]);
 });

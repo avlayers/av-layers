@@ -8,10 +8,10 @@ import { limitsNow } from '../core/limits.ts';
 import { S, type LayerId } from '../core/state.ts';
 import { paneView } from '../parts/panes.ts';
 
-interface LayerInfo {
-  /** For the picker, and in full for a long press and screen readers. */
-  readonly short: string;
+export interface LayerInfo {
   readonly name: string;
+  /** For the picker and the legend, where `name` does not fit. A part of it. */
+  readonly short?: string;
   /** `strongest` is that of the field on the map. */
   readonly scale: (strongest: number) => Scale;
   /** For values below zero. */
@@ -42,8 +42,7 @@ const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): strin
 
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {
-    short: 'Thermals',
-    name: 'Thermal strength',
+    name: 'Thermals',
     lows: false,
     scale: () => scales.climb,
     unit: () => format().units.climb,
@@ -51,7 +50,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }) => textOrNull(facts?.climb, v => format().climb(v))
   },
   top: {
-    short: 'Top of lift',
     name: 'Top of lift',
     lows: true,
     scale: () => scales.top,
@@ -63,7 +61,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     }
   },
   base: {
-    short: 'Cloud base',
     name: 'Cloud base',
     lows: true,
     scale: () => scales.base,
@@ -76,8 +73,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     }
   },
   stars: {
-    short: 'Star rating',
-    name: 'Star rating for soaring',
+    name: 'Star rating',
     lows: false,
     scale: () => scales.stars,
     unit: () => 'stars',
@@ -85,7 +81,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`
   },
   ridge: {
-    short: 'Ridge lift',
     name: 'Ridge lift',
     lows: false,
     scale: () => scales.ridge,
@@ -94,8 +89,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => (v > 0 ? format().climb(v) : '–')
   },
   vertical: {
-    short: 'Vertical',
     name: 'Vertical velocity',
+    short: 'Vertical',
     lows: true,
     scale: strongest => upTo(strongest, scales.rising),
     below: strongest => upTo(strongest, scales.sinking),
@@ -104,16 +99,14 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => signed(v, format().drift)
   },
   speed: {
-    short: 'Wind speed',
-    name: 'Wind speed aloft',
+    name: 'Wind speed',
     lows: true,
     scale: () => windColours('wind'),
     unit: () => format().units.wind,
     step: v => format().wind(v)
   },
   gust: {
-    short: 'Gusts',
-    name: 'Surface gusts',
+    name: 'Gusts',
     lows: true,
     scale: () => windColours('gust'),
     unit: () => format().units.wind,
@@ -121,7 +114,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
   },
   cape: {
-    short: 'CAPE',
     name: 'CAPE',
     lows: false,
     scale: () => scales.cape,
@@ -130,7 +122,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => String(Math.round(v / 10) * 10)
   },
   cover: {
-    short: 'Cloud cover',
     name: 'Cloud cover',
     lows: false,
     scale: () => scales.cover,
@@ -139,8 +130,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => `${Math.round(v * 20) * 5}%`
   },
   sight: {
-    short: 'Visibility',
-    name: 'Surface visibility',
+    name: 'Visibility',
     lows: false,
     tone: v => RULES.haze - v,
     scale: () => scales.haze,

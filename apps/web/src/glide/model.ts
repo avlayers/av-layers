@@ -8,7 +8,7 @@ import {
   NO_CALL,
   settle,
   takeoff,
-  unsure,
+  openCall,
   WAITING,
   windOver,
   type Glide,
@@ -46,7 +46,7 @@ function startCall({ at, alt, ground, spot, isInAir }: Start, t: number): Settle
   return settle([
     ...(spot ? [takeoff(assess(spot, t).call)] : []),
     ...(isInAir ? [airCallAt(at, ground, [alt, alt], t)] : []),
-    ...(S.glide.still ? [unsure('still-air')] : [])
+    ...(S.glide.still ? [openCall('still-air')] : [])
   ]);
 }
 /** The airspace over all the ground that is loaded. No path leaves it. */

@@ -24,7 +24,7 @@ it('has the weather at its place, also between legs of different lengths', () =>
   const [, left, width] = /class="warning" data-verdict="no" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/.exec(svg)!;
   expect(Number(left) + Number(width)).toBeCloseTo(end, 0);
 });
-it('has an outline as the mark of a stretch that is unsure', () => {
+it('has an outline as the mark of an incomplete stretch', () => {
   const START = xy(47.1, 11.3);
   const points = [START, step(START, 90, 30_000)];
   const markOf = (rough: boolean): string => {

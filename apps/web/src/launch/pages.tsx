@@ -34,7 +34,7 @@ const Sounding = ({ spot, w }: PageProps) => (
 );
 const PAGES: Readonly<Record<LaunchPage, PageView>> = {
   windgram: { name: 'Windgram', label: 'Wind, thermals and cloud by height', Body: Sky },
-  meteogram: { name: 'Meteogram', label: 'Weather by hour against your limits', Body: Meteogram },
+  meteogram: { name: 'Meteogram', label: 'Hourly values and limits', Body: Meteogram },
   sounding: { name: 'Sounding', label: 'Temperature by height', Body: Sounding },
   models: { name: 'Models', label: 'Model comparison', Body: ModelsPage },
   runs: { name: 'Runs', label: 'Previous model runs', Body: RunsPage },

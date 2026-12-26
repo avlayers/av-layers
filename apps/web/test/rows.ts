@@ -1,5 +1,5 @@
 /** The rows of the meteogram as text, by name. */
-export function checksOf(root: HTMLElement): Readonly<Record<string, string>> {
+export function rowsOf(root: HTMLElement): Readonly<Record<string, string>> {
   const label = root
     .querySelector('[data-section=meteogram] svg[aria-label^="Meteogram at"]')!
     .getAttribute('aria-label')!;

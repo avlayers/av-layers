@@ -21,7 +21,7 @@ export function iconAt(id: IconName, x: number, y: number, size: IconSize = 'md'
 }
 
 /** `wait` keeps the place of a call that is loading. */
-export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'none' | 'wait';
+export type MarkKind = 'ok' | 'care' | 'no' | 'unknown' | 'wait';
 interface Shape {
   readonly ground: string;
   readonly sign: string;
@@ -38,7 +38,6 @@ const SHAPES: Readonly<Record<MarkKind, Shape>> = {
     ground: 'M17 2.6a14.4 14.4 0 1 0 0 28.8a14.4 14.4 0 1 0 0-28.8z',
     sign: 'M13.2 13.6a4 4 0 1 1 5.6 3.7c-1.2.6-1.8 1.3-1.8 2.7M17 24.3v.4'
   },
-  none: { ground: '', sign: 'M9.5 17h15' },
   wait: { ground: '', sign: '' }
 };
 /** Marks that were not checked in full are outlines, a little smaller so that their dashes stay on the paper. */

@@ -18,7 +18,7 @@ await phone.walk(['open:elfer']);
 const calm: Hour = { ...hourAt(S.site!, NOON)!, ...DRY, u: 0, v: 0, gust: 1 };
 const KINDS = {
   ok: calm,
-  unsure: { ...calm, rough: true },
+  rough: { ...calm, rough: true },
   care: { ...calm, rain: 0.25 },
   no: { ...calm, storm: 2 },
   none: null
@@ -45,11 +45,11 @@ it('is flyable from the same share of green and of amber launches', () => {
     ['no', 'care']
   ]);
 });
-it('is unsure if none of the launches that make it flyable is sure', () => {
-  expect(barOf('unsure', 'unsure', 'care')).toMatchObject({ verdict: 'ok', soft: true });
-  expect(barOf('unsure', 'ok', 'care')).toMatchObject({ verdict: 'ok', soft: false });
+it('is incomplete if every launch that makes it flyable is', () => {
+  expect(barOf('rough', 'rough', 'care')).toMatchObject({ verdict: 'ok', soft: true });
+  expect(barOf('rough', 'ok', 'care')).toMatchObject({ verdict: 'ok', soft: false });
 });
-it('is unsure if the launches without a forecast could change it', () => {
+it('is incomplete if the launches without a forecast could change it', () => {
   expect(barOf('ok', ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: true });
   expect(barOf(...many('ok', 3), ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: false });
   expect(barOf(...many('no', 3), ...many('none', 14))).toMatchObject({ verdict: 'no', soft: false });

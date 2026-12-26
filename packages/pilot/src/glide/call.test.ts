@@ -140,7 +140,7 @@ describe('the airspace', () => {
     const closed = zoneOn(square(eastOf(15), 4), { kind: 'nogo' });
     expect(callOf({ relief: wall, zones: [closed] })).toMatchObject({ verdict: 'no', reason: 'terrain', zone: null });
   });
-  it('is a no for a closed zone behind an open one, and unsure while it is loading', () => {
+  it('is a no for a closed zone behind an open one, and incomplete while it is loading', () => {
     const open = zoneOn(square(eastOf(15), 4));
     const closed = zoneOn(square(eastOf(40), 4), { name: 'R', kind: 'nogo' });
     expect(callOf({ zones: [open, closed] })).toMatchObject({ verdict: 'no', zone: closed });

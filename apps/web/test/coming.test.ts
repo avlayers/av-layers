@@ -16,7 +16,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { airOf, airOfDay } from '../src/paint/place.ts';
 import { follow, tellMissed } from '../src/places/follow.ts';
 import { landsAt, routeNow } from '../src/route/flight.ts';
-import { checksOf } from './checks.ts';
+import { rowsOf } from './rows.ts';
 import { changed, eventually, NOON, openPhone, quietly, withHours } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
@@ -109,7 +109,7 @@ describe('while a forecast is loading', () => {
     expect(said()).toBe('Loading');
     connect(withHours(feed, () => null));
     await phone.settle();
-    expect(said()).toBe('Unknown, No data');
+    expect(said()).toBe('No forecast');
   });
   it('the shared picture appears with the forecast', async () => {
     change({ week: () => LOADING });
@@ -175,7 +175,7 @@ describe('an hour without data', () => {
     expect(note()).toBeUndefined();
   });
   it('has daylight but no passed checks', async () => {
-    const passed = (): number => Object.values(checksOf(root)).filter(row => row.endsWith('in limits')).length;
+    const passed = (): number => Object.values(rowsOf(root)).filter(row => row.endsWith('in limits')).length;
     await phone.walk(['open:elfer', 'page:meteogram']);
     expect(passed()).toBeGreaterThan(4);
     connect(withHours(feed, () => null));
@@ -248,7 +248,7 @@ describe('an app that stays open', () => {
     await phone.settle();
     const later = new Set(texts());
     /* the hours of a route on the new last day take a moment */
-    expect(first.filter(text => !later.has(text) && !text.includes('loading'))).toEqual([]);
+    expect(first.filter(text => !later.has(text) && !/loading/i.test(text))).toEqual([]);
   });
   it('keeps the exact start of a route at midnight', async () => {
     await run(NIGHT, NIGHT + HOUR, 24 + 11.25, () => phone.go('route', 'route-load:stubai'));

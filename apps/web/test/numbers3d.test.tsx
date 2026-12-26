@@ -100,7 +100,7 @@ it('has bolts below the nearest nine thunderclouds in the picture', () => {
 });
 it.each([
   ['forecast', 'No forecast'],
-  ['cloud', 'Cloud unchecked']
+  ['cloud', 'No cloud base data']
 ] as const)('says that the %s is missing', (lacks, name) => {
   show({ over: weather({ lacks }) });
   expect(page.querySelector('.relief-lack')!.getAttribute('aria-label')).toBe(name);

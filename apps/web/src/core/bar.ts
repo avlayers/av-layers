@@ -3,6 +3,7 @@ import type { Reading } from '@av/feed';
 import {
   closedDeck,
   longest,
+  nameOf,
   REASONS,
   spansOf,
   VERDICTS,
@@ -68,7 +69,7 @@ export const skyIn = (hour: Hour | null): Bar['sky'] => skyOf(hour && { ...hour,
 /** `height` counts if the hour is flyable. */
 export function barFrom({ verdict, soft, reason, waiting }: Settled, height: number, sky: Bar['sky']): Bar {
   if (waiting) return SOON_BAR;
-  const name = reason ? REASONS[reason].name : '';
+  const name = nameOf(reason);
   if (verdict === 'unknown') return { ...NO_BAR, name: name || NO_BAR.name };
   const sign = reason && verdict !== 'ok' ? REASONS[reason].icon : null;
   return { verdict, soft, height: verdict === 'no' ? 0 : height, sky, sign, name };

@@ -26,10 +26,10 @@ it('names every number that the picture shows', async () => {
   });
   expect([...new Set(said)].toSorted()).toEqual([
     expect.stringMatching(/^Cloud base [\d,]+ m$/),
-    expect.stringMatching(/^Thermals up to [\d,]+ m, climbs [\d.]+ m\/s$/),
-    expect.stringMatching(/^Wind at launch \d+, gusts \d+ km\/h, from the front$/),
-    expect.stringMatching(/^Wind at the landing NE \d+ km\/h$/),
-    expect.stringMatching(/^Wind from NE\. Green: directions the launch takes$/)
+    expect.stringMatching(/^Landing wind NE \d+ km\/h$/),
+    expect.stringMatching(/^Top of lift [\d,]+ m, climb rate [\d.]+ m\/s$/),
+    expect.stringMatching(/^Wind at launch \d+, gusts \d+ km\/h, headwind$/),
+    'Wind from NE. Green: launch sectors'
   ]);
 });
 it('names the top of a layer below the launch', async () => {
@@ -74,13 +74,13 @@ it('has the wind from the side that the launch directions say', async () => {
   for (const { spot, t, assessment } of allCases()) {
     const { fit, wind: blows } = assessment.facts ?? {};
     if (spot.flat || !blows || blows.speed < 2) continue;
-    const [, side] = /from (?:the )?(\w+)$/.exec(partText(wind, spot, t)!)!;
+    const [, side] = /(\w+)$/.exec(partText(wind, spot, t)!)!;
     const [, tail, tip] =
       /class="launch-wind"[^>]* d="M([\d.]+) [\d.]+H([\d.]+)M/.exec(pictureArt(spot, t, assessment)) ?? [];
-    if (tail) expect(Number(tip) > Number(tail), `${spot.name} ${t}`).toBe(side === 'front');
+    if (tail) expect(Number(tip) > Number(tail), `${spot.name} ${t}`).toBe(side === 'headwind');
     seen.add(`${fit} ${side}`);
   }
-  expect([...seen].toSorted()).toEqual(['0 behind', '0 side', '1 front', '1 side', '2 front']);
+  expect([...seen].toSorted()).toEqual(['0 crosswind', '0 tailwind', '1 crosswind', '1 headwind', '2 headwind']);
 });
 it('marks the wind that decided: its number for a speed, its arrow for a direction', async () => {
   await phone.walk([]);

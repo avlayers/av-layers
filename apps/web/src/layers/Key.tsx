@@ -48,7 +48,7 @@ function sourceText(isBlank: boolean, model: string | undefined): string {
 export function Key() {
   const id = shownLayer();
   if (!id) return null;
-  const { name, short, unit } = LAYERS[id];
+  const { name, short = name, unit } = LAYERS[id];
   const cells = cellsOf(id);
   const reading = layerReading(id);
   const lack = lackOf(reading);

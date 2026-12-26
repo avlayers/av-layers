@@ -41,6 +41,7 @@ export const REASONS = {
   'landing-far': { icon: 'flag', name: 'Landing wind over limit' },
   landing: { icon: 'flag', name: 'Landing wind over limit' },
   'landing-unchecked': { icon: 'flag', name: 'No landing wind data' },
+  'slow-ground': { icon: 'wind', name: 'Low ground speed' },
   headwind: { icon: 'wind', name: 'Headwind' },
   'still-air': { icon: 'wind', name: 'Still air' },
   'no-lift': { icon: 'sink', name: 'No lift' },
@@ -51,3 +52,4 @@ export const REASONS = {
   rough: { icon: 'clock', name: 'Outlook' }
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
 export type Reason = keyof typeof REASONS;
+export const nameOf = (reason: Reason | null): string => (reason ? REASONS[reason].name : '');

@@ -8,7 +8,7 @@ import { render } from '../core/frames.ts';
 import { isIn3d, middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
-import { LAYERS, MAIN } from '../map/layers.ts';
+import { LAYERS, MAIN, type LayerInfo } from '../map/layers.ts';
 import { canDraw, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { mapStyles } from '../map/photo.ts';
 import { LayersButton } from '../parts/doors.tsx';
@@ -28,15 +28,14 @@ interface LayerProps {
   /** The place of its picture. */
   readonly now: Here | null;
 }
+const NO_LAYER: Pick<LayerInfo, 'name' | 'short'> = { name: 'None' };
 function LayerButton({ id, isOpen, now }: LayerProps) {
-  const info = id === 'call' ? null : LAYERS[id];
+  const { name, short = name } = id === 'call' ? NO_LAYER : LAYERS[id];
   const isBlank = id !== 'call' && layerReading(id).state === 'blank';
-  const short = info?.short ?? 'None';
-  const label = spoken(short, info?.name ?? 'No layer');
   return (
     <button
       aria-pressed={isOpen}
-      aria-label={isBlank ? `${label}, no data for this hour` : label}
+      aria-label={isBlank ? `${name}, no data for this hour` : name}
       data-act={`layer:${id}`}
       data-blank={isBlank ? '' : undefined}
     >

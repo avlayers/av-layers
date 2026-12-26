@@ -42,9 +42,9 @@ describe('the status chip', () => {
   it('names overlays that failed', async () => {
     await phone.walk(['over:airspace', 'over:cloud']);
     await change({ airspace: () => blank('failed'), ...layersAre(['storm', 'cover'], blank('failed')) });
-    expect(sign()).toBe('Missing on the map: rain, cloud, airspace. Try again');
+    expect(sign()).toBe('Missing on the map: rain, clouds, airspace. Retry');
     await phone.go('over:cloud');
-    expect(sign()).toBe('Missing on the map: rain, airspace. Try again');
+    expect(sign()).toBe('Missing on the map: rain, airspace. Retry');
   });
   it('says that a wide map has no airspace, and a tap goes closer', async () => {
     connect(changed(phone.feed, { airspace: () => blank('outside') }));
@@ -56,12 +56,12 @@ describe('the status chip', () => {
     expect(S.map.k).toBeGreaterThan(k * 2);
     connect(changed(phone.feed, { airspace: () => blank('outside'), field: () => blank('failed') }));
     await phone.settle();
-    expect(sign()).toBe('Missing on the map: rain. Zoom in for airspace. Try again');
+    expect(sign()).toBe('Missing on the map: rain. Zoom in for airspace. Retry');
   });
   it('names the launches if their hours failed, also in part', async () => {
     await phone.walk([]);
     await change({ launchHours: (...how) => ready(valueOf(feed.launchHours(...how))!, blank('failed')) });
-    expect(sign()).toBe('Missing on the map: launches. Try again');
+    expect(sign()).toBe('Missing on the map: launches. Retry');
   });
   it('shows progress on the map and in the legend while a layer loads', async () => {
     await phone.walk(['layer:climb']);
@@ -73,14 +73,14 @@ describe('the status chip', () => {
     const YESTERDAY = Date.UTC(2026, 7, 12, 12);
     await change({ ...runIs({ late: true, cycle: YESTERDAY }) });
     expect(root.querySelector('.signal')?.textContent).toBe('Wed 14:00');
-    expect(sign()).toBe('New forecast late. Showing Wed 14:00. Try again');
+    expect(sign()).toBe('New forecast late. Showing Wed 14:00. Retry');
     const TODAY = Date.UTC(2026, 7, 13, 6);
     await change({ ...runIs({ cycle: TODAY }), online: false });
-    expect(sign()).toBe('Offline. Forecast from 08:00. Try again');
+    expect(sign()).toBe('Offline. Forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isStored: true }));
-    expect(sign()).toBe('Saved forecast from 08:00. Try again');
+    expect(sign()).toBe('Saved forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isBehind: true }));
-    expect(sign()).toBe('Newer forecast not loaded. Showing 08:00. Try again');
+    expect(sign()).toBe('Newer forecast not loaded. Showing 08:00. Retry');
   });
   it('says that times are those of the phone if the time zone of the place is not known', async () => {
     await phone.walk([]);
@@ -88,7 +88,7 @@ describe('the status chip', () => {
     await zoneIs(LOADING);
     expect([isLoading(), sign()]).toEqual([true, null]);
     await zoneIs(blank('failed'));
-    expect([isLoading(), sign()]).toEqual([false, 'Time zone not loaded. Times of this phone. Try again']);
+    expect([isLoading(), sign()]).toEqual([false, 'Time zone not loaded. Times in the time zone of the device. Retry']);
   });
   it('names the model that replaces the selected one, and a tap returns to the best model', async () => {
     await phone.walk([]);
@@ -96,7 +96,7 @@ describe('the status chip', () => {
     await change(runIs({ name: 'GFS', model: 'gfs' }));
     expect([root.querySelector('.signal')?.textContent, sign()]).toEqual([
       'GFS',
-      'Chosen model not available here. Showing GFS. Use the best model'
+      'Selected model not available here. Showing GFS. Best model'
     ]);
     root.querySelector<HTMLElement>('.signal button')!.click();
     await phone.settle();
@@ -107,12 +107,12 @@ describe('the status chip', () => {
     await change(runIs({ name: 'GFS' }, blank('failed')));
     expect(root.querySelector('.signal')?.textContent).toBe('GFS');
     await change({ week: () => blank('failed') });
-    expect(sign()).toBe('Forecast not loaded. Try again');
+    expect(sign()).toBe('Forecast not loaded. Retry');
   });
 });
 it('is the same in the wide layout', async () => {
   Object.assign(frame, { w: 1400, h: 900 });
   await phone.walk(['over:airspace']);
   await change({ airspace: () => blank('failed') });
-  expect([root.querySelector('.wide') !== null, sign()]).toEqual([true, 'Missing on the map: airspace. Try again']);
+  expect([root.querySelector('.wide') !== null, sign()]).toEqual([true, 'Missing on the map: airspace. Retry']);
 });

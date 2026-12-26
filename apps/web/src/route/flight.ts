@@ -6,7 +6,7 @@ import {
   NO_CALL,
   settle,
   takeoff,
-  unsure,
+  openCall,
   WAITING,
   type Flight,
   type Pos,
@@ -45,7 +45,7 @@ export const zonesOf = (points: readonly Pos[]) => knownZones(feed().airspace(bo
 function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   const { isDragged, history } = S.route;
   /* a start that is dragged passes many places, each with its own forecast */
-  if (isDragged && at !== history.at(-1)?.points[0]) return unsure('start-unchecked');
+  if (isDragged && at !== history.at(-1)?.points[0]) return openCall('start-unchecked');
   const launch = launchOfTurnpoint(at);
   if (launch.state === 'loading') return undefined;
   const place = valueOf(launch) ?? slopeAt(at, relief);
@@ -53,7 +53,7 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   const { call } = assessAt(place, msOf(weatherTime(t)));
   if (call.waiting) return undefined;
   /* without the list there can be a launch that is closed */
-  return launch.state === 'ready' ? takeoff(call) : settle([takeoff(call), unsure('start-unchecked')]);
+  return launch.state === 'ready' ? takeoff(call) : settle([takeoff(call), openCall('start-unchecked')]);
 }
 
 /** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */

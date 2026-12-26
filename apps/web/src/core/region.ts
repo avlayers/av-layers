@@ -1,6 +1,6 @@
 /** All launches in view as one bar per hour: the share that is flyable, the lift, the weather, and the main reason against it. */
 import { mapReading, type Choice, type LaunchWeek, type Reading } from '@av/feed';
-import { isFlyable, REASONS, type Reason, type Verdict } from '@av/pilot';
+import { isFlyable, nameOf, REASONS, type Reason, type Verdict } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { clamp } from '@av/sky/math';
 import { assessHour } from './assessment.ts';
@@ -50,16 +50,16 @@ function regionBar(all: readonly LaunchBar[]): Bar {
     share(bar => bar.verdict === 'care')
   );
   const reason = verdict === 'ok' ? null : mainReason(launches);
-  /* those that make the region flyable. It is sure if they are enough whatever the forecast of the others is */
+  /* those that make the region flyable; complete if they are enough whatever the forecast of the others is */
   const flyable = launches.filter(({ bar }) => (verdict === 'ok' ? bar.verdict === 'ok' : isFlyable(bar.verdict)));
-  const isSure = flyable.some(({ bar }) => !bar.soft) && flyable.length >= FLYABLE * all.length;
+  const isComplete = flyable.some(({ bar }) => !bar.soft) && flyable.length >= FLYABLE * all.length;
   return {
     verdict,
-    soft: verdict !== 'no' && !isSure,
+    soft: verdict !== 'no' && !isComplete,
     height: verdict === 'no' ? 0 : clamp(lift('ok') + 0.5 * lift('care'), 0.16, 1),
     sky: regionSky(share),
     sign: reason ? REASONS[reason].icon : null,
-    name: reason ? REASONS[reason].name : ''
+    name: nameOf(reason)
   };
 }
 

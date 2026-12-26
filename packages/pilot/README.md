@@ -3,17 +3,18 @@
 Compares the air with the limits of a pilot: calls, glides and routes.
 
 ```ts
-import { call, facts, PILOTS } from '@av/pilot';
+import { call, DEFAULT_LIMITS, facts } from '@av/pilot';
 
-const { verdict, reason, soft } = call(facts(hour, spot), spot, PILOTS.local);
+const { verdict, reason, soft } = call(facts(hour, spot), spot, DEFAULT_LIMITS);
 // verdict: 'ok' | 'care' | 'no' | 'unknown'
 ```
 
 [call/](src/call/index.ts) makes every call in the app: marks, lists, the time
-bar, glides, routes and shared pictures. The worst check decides. A missing
-value makes a call `unknown` or `soft` (unsure).
+bar, glides, routes and shared pictures. The worst check decides. Without a
+forecast a call is `unknown`; `soft` means that one check had no data.
 
-- [limits.ts](src/limits.ts): pilot types, wings, and the range of each setting.
+- [limits.ts](src/limits.ts): the default limits and wing, and the range of each
+  setting.
 - [spot.ts](src/spot.ts): height, slope and wind directions of a place, from the
   list of launches or from the terrain.
 - [glide/](src/glide/index.ts): the range of a wing over terrain in wind, and
@@ -35,5 +36,5 @@ value makes a call `unknown` or `soft` (unsure).
    that decided.
 3. Add it to `CHECKS` in [call/checks.ts](src/call/checks.ts), at launch and in
    the air. Glides and routes use the same table.
-4. The compiler then asks for its row on the checks page of the
-   [app](../../apps/web/src/launch/checks/index.ts).
+4. The compiler then asks for its row in the
+   [meteogram](../../apps/web/src/launch/meteogram/index.ts).

@@ -1,6 +1,6 @@
 /** The coloured head of a pane with the verdict, the name and the actions, and the head of a full page. */
 import type { ComponentChildren } from 'preact';
-import { callText, isWarning, REASONS, VERDICTS, type Settled } from '@av/pilot';
+import { callText, isWarning, nameOf, REASONS, VERDICTS, type Settled } from '@av/pilot';
 import { rises } from '@av/sky';
 import { emsOf } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
@@ -37,14 +37,14 @@ export const judged = (call: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' 
   soft: call.soft,
   sign: isWarning(call.verdict) && call.reason ? REASONS[call.reason].icon : null,
   text: callText(call),
-  why: call.reason ? REASONS[call.reason].name : ''
+  why: nameOf(call.reason)
 });
 
 /** Width of the longest word, em. The stylesheet chooses the size of a name by it and by the width of the whole. */
 const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).map(emsOf));
 
 /** Marks in words. */
-const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing', wait: 'Loading' };
+const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, wait: 'Loading' };
 
 export function Head({ tone, soft = false, title, tools, climb, sign, children, ...rest }: HeadProps) {
   const { act, name = title } = rest;

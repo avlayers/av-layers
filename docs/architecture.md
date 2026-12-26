@@ -48,6 +48,8 @@ flowchart LR
   velocity, convergence, and star ratings.
 - [packages/windgram](../packages/windgram/README.md): Windgram, Sounding,
   Meteogram, and route profile charts.
+- [packages/versions](../packages/versions/README.md): the list of deployed
+  versions of the web app.
 
 Packages of `apps/web`. Each imports only from those above it:
 
@@ -55,12 +57,12 @@ Packages of `apps/web`. Each imports only from those above it:
   scales and icons.
 - [packages/sky](../packages/sky/README.md): lift, clouds and wind of a forecast
   hour, and their drawings.
-- [packages/pilot](../packages/pilot/README.md): calls for the limits of a pilot,
-  glides and routes.
+- [packages/pilot](../packages/pilot/README.md): verdicts against the limits of a
+  pilot, glides and routes.
 - [packages/feed](../packages/feed/README.md): forecasts, map layers, launches,
-  terrain, airspace and stations behind one interface.
+  terrain and airspace behind one interface.
 - [packages/map](../packages/map/README.md): map, gestures and 3D view.
-- [packages/ui](../packages/ui/README.md): buttons, marks and panes.
+- [packages/ui](../packages/ui/README.md): buttons, sliders, marks and panes.
 - [packages/sample](../packages/sample/README.md): an invented week for tests and
   the demo.
 

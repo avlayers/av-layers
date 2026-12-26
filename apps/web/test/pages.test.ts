@@ -14,7 +14,7 @@ import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { throughTheDay } from '../src/launch/through.ts';
 import { momentOf } from '../src/paint/moment.ts';
-import { checksOf } from './checks.ts';
+import { rowsOf } from './rows.ts';
 import { finger } from './hand.ts';
 import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
 import { SCREENS } from './screens.ts';
@@ -99,7 +99,7 @@ describe('a launch', () => {
     const spot = S.site!;
     const landing = valueOf(landingAt(spot))!;
     const ratio = distance(spot.at, landing.at) / (spot.alt - landing.alt);
-    expect(find('[data-hold^="Glide to reach the landing"]').firstChild!.textContent).toBe(ratio.toFixed(1));
+    expect(find('[data-hold^="Required glide ratio to the landing"]').firstChild!.textContent).toBe(ratio.toFixed(1));
   });
   it('shows the highest lift of an hour that can be flown in the week', async () => {
     /* the best lift is while the wind is far over the limit */
@@ -126,7 +126,7 @@ describe('a launch', () => {
     };
     expect([await numbers(METRIC), await numbers(IMPERIAL)]).toEqual([['+1000'], ['+3k', '+6k']]);
   });
-  it('has the wind above launch in the checks, not that on launch', async () => {
+  it('has the wind above launch in the meteogram, not that on launch', async () => {
     const gale = withHours(
       feed,
       hour =>
@@ -141,7 +141,7 @@ describe('a launch', () => {
     await show(gale, ['open:elfer', 'page:meteogram']);
     const { above, wind } = assess(S.site!, S.t).facts!;
     expect(above! / wind!.speed).toBeGreaterThan(3);
-    expect(checksOf(root)['Wind above, or over the ridge from behind']).toContain(String(Math.round(above! * 3.6)));
+    expect(rowsOf(root)['Wind aloft or lee']).toContain(String(Math.round(above! * 3.6)));
   });
   it('draws the limit for gusts at the top of a bar with such gusts', async () => {
     await show(inWind(limitsNow().gust, 0), ['open:elfer', 'page:meteogram']);
@@ -157,7 +157,7 @@ describe('a launch', () => {
       hour => hour && { ...hour, levels: hour.levels.map(level => ({ ...level, u: level.z / 300, v: 0 })) }
     );
     await show(sheared, ['open:elfer', 'page:sounding']);
-    const speeds = [...root.querySelectorAll('[data-section=sound] .on-plate')].map(({ textContent }) =>
+    const speeds = [...root.querySelectorAll('[data-section=sounding] .on-plate')].map(({ textContent }) =>
       Number(textContent)
     );
     expect(new Set(speeds.filter(speed => speed > 10)).size).toBeGreaterThan(3);
