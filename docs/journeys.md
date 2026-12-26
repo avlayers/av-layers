@@ -58,7 +58,7 @@ pnpm vitest run --project web-app journeys -u
 | How far does the glide reach? | 3 | 2 |
 | Thermals over the range? | 3 | 2 |
 | Cloud base over the range? | 5 | 2 |
-| Which line, and when am I where? | 4 | 1 |
+| Which line, and when am I where? | 5 | 1 |
 | How is the air where I will be? | 8 | 1 |
 | Is there airspace on the way? | 5 | 1 |
 | Which hill is this, and does it glide out? | 2 | 2 |
@@ -274,8 +274,9 @@ flowchart LR
 | Start on the map | Map › Route |  |  |
 | Turnpoint on the map | Map › Route | Side view, time at every turnpoint, reasons on the line |  |
 | Turnpoint on the map | Map › Route |  |  |
+| Play | Map › Route | The wing flies the route, with time, height, wind and climb at every place |  |
 
-4 taps, 1 tap back: Map.
+5 taps, 1 tap back: Map.
 
 ### How is the air where I will be?
 

@@ -109,7 +109,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
   'Tactical plan': {
     'How far does the glide reach?': [
       ELFER,
-      press('Glide', 'The range on the map, with arrival heights', /^Start height AGL$/),
+      press('Glide', 'The range on the map, with arrival heights', /^Start altitude$/),
       move(
         'Landing field on the map',
         `tap:${LANDING}`,
@@ -127,9 +127,12 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Glide'),
       press('Layers', 'The range stays on the map', /^Cloud base$/),
       press('Cloud base'),
-      press('Back', 'The glide as it was, over the new layer', /^Start height AGL$/)
+      press('Back', 'The glide as it was, over the new layer', /^Start altitude$/)
     ],
-    'Which line, and when am I where?': DRAW,
+    'Which line, and when am I where?': [
+      ...DRAW,
+      press('Play', 'The wing flies the route, with time, height, wind and climb at every place', /^Stop$/)
+    ],
     'How is the air where I will be?': [
       ...DRAW,
       move(
@@ -148,7 +151,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'Which hill is this, and does it glide out?': [
       move('Long press on the map', `here:${at(47.09, 11.19)}`, 'Forecast of any place', /: /),
-      press('Glide', 'The range from there', /^Start height AGL$/)
+      press('Glide', 'The range from there', /^Start altitude$/)
     ],
     'Where are the ridges and the lee?': [
       ELFER,
