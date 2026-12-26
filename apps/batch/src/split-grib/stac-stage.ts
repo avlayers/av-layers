@@ -12,7 +12,7 @@ const STAC_OBJECT_CONCURRENCY = 2;
 /** STAC lookups in flight per session, so a frame's burst stays gentle on the MeteoSwiss API across 24 shards. */
 const STAC_LOOKUP_CONCURRENCY = 4;
 
-export interface StacStageStats { downloads: number; downloadedBytes: number; downloadMs: number; stacSearchMs: number }
+interface StacStageStats { downloads: number; downloadedBytes: number; downloadMs: number; stacSearchMs: number }
 
 /**
  * Stages MeteoSwiss objects into the split-GRIB message cache: each object is read once per session, split into its
@@ -107,5 +107,3 @@ export function createStacStager(source: SplitSource, cycle: string, options: St
     fetched: (key: string): boolean => fetched.has(key)
   };
 }
-
-export type StacStager = ReturnType<typeof createStacStager>;
