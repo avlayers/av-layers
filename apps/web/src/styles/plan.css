@@ -172,11 +172,15 @@
     text-align: left;
   }
   .leg > b {
-    display: flex;
+    display: grid;
+    grid-template-columns: 18px 1fr;
     align-items: baseline;
     gap: var(--wm-space-md);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-text);
+  }
+  .leg > b > svg {
+    align-self: center;
   }
   .leg small {
     color: var(--wm-ink-soft);
