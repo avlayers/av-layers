@@ -54,7 +54,7 @@ export const DRY = {
   cover: { all: 0, low: 0, mid: 0, high: 0 }
 } satisfies Partial<Hour>;
 /** Waits until a check passes. */
-export const eventually = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 8000 });
+export const eventually = <T>(check: () => T): Promise<T> => vi.waitFor(check, { timeout: 8000 });
 /** Fails a test that logs an error or a warning. */
 export function quietly(): void {
   const complaints: unknown[][] = [];

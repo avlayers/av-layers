@@ -324,6 +324,21 @@
     color: var(--wm-ink-soft);
   }
 
+  .zone-row {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-lg);
+    min-height: var(--wm-hit);
+    padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
+  }
+  .zone-row > h2 {
+    flex: 1;
+    overflow: hidden;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .zone-class {
     padding: 0 var(--wm-space-sm);
     border: 2px solid currentcolor;

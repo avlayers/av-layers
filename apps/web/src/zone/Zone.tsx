@@ -1,4 +1,5 @@
 /** The airspace page: one zone from the side, with the ground and the lift of the hour. */
+import type { ComponentChildren } from 'preact';
 import type { Airspace } from '@av/feed';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
@@ -14,23 +15,29 @@ import './onmap.ts';
 import { cutPicture } from './picture.ts';
 
 /** Height of the picture, px. */
-const HIGH = 214;
+const HIGH = 196;
 const WIDE_HIGH = 320;
-/** Class and active hours. */
-function Facts({ zone: { cls, hours } }: { readonly zone: Airspace }) {
+interface ZoneRowProps {
+  readonly zone: Airspace;
+  readonly children: ComponentChildren;
+}
+/** Class, name and active hours. The verdict above is about the air at the place, so it is not beside the name. */
+function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
   const active = hours.state === 'ready' ? hours.value : null;
   return (
-    <>
+    <div class="zone-row">
       {cls && (
         <b class="zone-class" data-hold={`Class ${cls}`}>
           {cls}
         </b>
       )}
+      <h2>{name}</h2>
       <span class="zone-hours" data-hold={active ? `Active ${active}` : 'Active hours not known'}>
         <Icon id="clock" size="sm" />
         {active ?? <Icon id="off" size="sm" />}
       </span>
-    </>
+      {children}
+    </div>
   );
 }
 const Others = () => (
@@ -49,14 +56,11 @@ function Zone({ w }: { readonly w: number }) {
       </>
     );
   const cut = reading.value;
-  const zone = zoneIn(cut)?.zone ?? null;
-  const name = zone?.name ?? '';
+  const zone = zoneIn(cut)?.zone;
   return (
     <>
-      <Head {...judged(callAt(cut, S.t))} title={name}>
-        {zone && <Facts zone={zone} />}
-        {cut.zones.length > 1 && <Others />}
-      </Head>
+      <Head {...judged(callAt(cut, S.t))} title={S.site?.name ?? ''} />
+      {zone && <ZoneRow zone={zone}>{cut.zones.length > 1 && <Others />}</ZoneRow>}
       <Svg of={cutPicture(cut, w, isWide() ? WIDE_HIGH : HIGH)} />
     </>
   );

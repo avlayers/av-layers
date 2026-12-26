@@ -3,6 +3,7 @@
 import { expect, it } from 'vitest';
 import { rows } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
+import { dayBars, launchBars } from '../src/core/bars.ts';
 import { act } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -81,6 +82,14 @@ it('opens the first launch of the list if none is open, also beside a saved one 
   const grounded = spotById('habicht')!;
   expect(assess(grounded, 12).call.verdict).toBe('no');
   expect(await openedAt(12, [grounded])).toBe(best());
+});
+it('has the hours of the open launch on the time bar, whatever else is open', async () => {
+  await phone.walk(['open:elfer']);
+  const bars = launchBars(S.site!, 0);
+  for (const act of [null, 'close', 'board', 'layers']) {
+    if (act) await phone.go(act);
+    expect([S.site?.id, dayBars('main', 0)], String(act)).toEqual(['elfer', { state: 'ready', value: bars }]);
+  }
 });
 it('names the place that is loading', async () => {
   await phone.walk(['here:196000,131000']);

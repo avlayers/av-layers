@@ -94,7 +94,10 @@ describe('limits', () => {
   it('start at the ground in the pictures, also below the launch', async () => {
     const drawn = async (floor: Airspace['floor']) => {
       airspaceIs(() => ready([zone({ floor, ceiling: { metres: 3000, overGround: false } })]));
-      await phone.walk(['open:elfer', 'page:sky']);
+      await phone.walk([]);
+      /* the page opens without an animation */
+      S.still = true;
+      await phone.go('open:elfer', 'page:sky');
       const chip = root.querySelector('.pane-page .zone-chip')!;
       const area = root.querySelector('.pane-page .airspace-area')!;
       const [top, high] = ['y', 'height'].map(name => Number(area.getAttribute(name)));
