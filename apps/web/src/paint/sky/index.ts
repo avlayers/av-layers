@@ -8,6 +8,7 @@ import { mix, smoothstep } from '@av/sky/math';
 import { clipShape, drawing, group, placed, rect } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';
+import { format } from '../../core/format.ts';
 import { dayOf, hourOf, wholeHour } from '../../core/time.ts';
 import { momentOf } from '../moment.ts';
 import { pictureArt } from '../picture.ts';
@@ -92,8 +93,9 @@ export function sky(spot: Spot, { zoom, t, w, h: full, pan }: SkyView): string {
   }
   parts.push(fading(paper, whole, zoom));
   if (zoom > 0.98 && !isWeek && !spot.flat) parts.push(axisButton(paper, GUTTER - 3));
-  const span = isWeek ? 'the week' : dayLabel(day).long;
-  const label = `${spot.name}, ${span}: ${callText(assess(spot, whole).call)}`;
+  const span = isWeek ? 'the week' : 'the day';
+  const when = `${dayLabel(day).long}, ${format().clock(whole)}`;
+  const label = `${spot.name}, ${span}. ${when}: ${callText(assess(spot, whole).call)}`;
   return drawing('sky-art', { width: w, height: h, label }, parts.join(''));
 }
 

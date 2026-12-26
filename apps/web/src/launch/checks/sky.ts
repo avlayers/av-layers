@@ -1,9 +1,10 @@
 /** Cloud above launch, rain and storms, and the climb rate. */
-import { checkOf, isWarning, type CheckId } from '@av/pilot';
+import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
 import { isWet, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
 import { liftBlend } from '@av/tokens';
+import { iconAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
 import { format, heightText } from '../../core/format.ts';
@@ -12,20 +13,25 @@ import { dayHours } from '../../core/time.ts';
 import { limitLine } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
-import { dot, PASSED, UNKNOWN, unknownHours, type Day, type Row, type Value } from './row.ts';
+import { dot, PASSED, UNKNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
 
 /** Whether the forecast has what a check needs. */
 const isChecked = ({ call }: Assessment, ids: readonly CheckId[]): boolean =>
   (checkOf(call, ids)?.verdict ?? 'unknown') !== 'unknown';
 
-const CLOUD: readonly CheckId[] = ['cloud'];
 /** Heights of the row around the launch, m. */
 const BELOW = 450;
 const ABOVE = 1500;
 /** The clouds of an hour around the launch. The one that decides the check has its colour. */
-function cloudsIn(assessment: Assessment, x: number, wide: number, yAt: (z: number) => number): string {
+function cloudsIn(
+  assessment: Assessment,
+  ids: readonly CheckId[],
+  x: number,
+  wide: number,
+  yAt: (z: number) => number
+): string {
   const { air } = assessment.facts ?? {};
-  const { verdict, value } = checkOf(assessment.call, CLOUD) ?? {};
+  const { verdict, value } = checkOf(assessment.call, ids) ?? {};
   if (!air) return '';
   const { fog, layers, thermalCloud } = air;
   const failed = isWarning(verdict) ? verdict : null;
@@ -42,72 +48,72 @@ function cloudsIn(assessment: Assessment, x: number, wide: number, yAt: (z: numb
     group('check-cloud', cumulus, { verdict: value !== undefined && value === thermalCloud?.lo ? failed : null })
   );
 }
-export function cloudRow(day: Day): Row {
+export const cloudRow: MakeRow = (day, ids) => {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
   const share = (z: number): number => clamp((z - spot.alt + BELOW) / (ABOVE + BELOW));
-  const { verdict, value } = checkOf(here.call, CLOUD) ?? {};
+  const { verdict, value } = checkOf(here.call, ids) ?? {};
   const known = value === undefined ? null : { text: heightText(value, spot) };
   return {
     high,
     icon: 'cloud',
     name: 'Cloud above launch',
-    ids: CLOUD,
     value: known ?? (verdict === 'ok' ? PASSED : UNKNOWN),
     draw(y) {
       const yAt = (height: number): number => y + high - share(height) * (high - 12);
       const ground = yAt(spot.alt);
       return (
-        assessments.map((assessment, i) => cloudsIn(assessment, hours.nth(i), hours.wide, yAt)).join('') +
-        unknownHours(day, y + high, assessment => isChecked(assessment, CLOUD)) +
+        assessments.map((assessment, i) => cloudsIn(assessment, ids, hours.nth(i), hours.wide, yAt)).join('') +
+        unknownHours(day, y + high, assessment => isChecked(assessment, ids)) +
         path('launch-level', `M${GUTTER} ${f(ground)}H${w - EDGE}`) +
         shapes.launchDot(GUTTER, ground, 4.2)
       );
     }
   };
-}
+};
 
-const WET: readonly CheckId[] = ['storm', 'rain'];
+/** `sky` of an hour with a storm. */
+const STORM = 3;
 const hasStorm = ({ call }: Assessment): boolean => isWarning(checkOf(call, ['storm'])?.verdict);
-function rainValue(assessment: Assessment): Value {
+function rainValue(assessment: Assessment, ids: readonly CheckId[]): Value {
   const rain = assessment.facts?.rain ?? null;
-  const verdict = checkOf(assessment.call, WET)?.verdict;
+  const verdict = checkOf(assessment.call, ids)?.verdict;
   if (hasStorm(assessment)) return { icon: 'storm', said: 'storm' };
   if (isWet(rain)) return { text: rain.toFixed(1) };
   if (isWarning(verdict)) return { icon: 'rain', said: 'rain' };
   return verdict === 'ok' ? PASSED : UNKNOWN;
 }
-export function rainRow(day: Day): Row {
+export const rainRow: MakeRow = (day, ids) => {
   const { assessments, here, hours } = day;
   const high = 22;
   const wet = assessments.map(({ facts }): Bar => {
     const sky = skyOf(facts);
     return { ...NO_BAR, sky: sky >= 2 ? sky : 0 };
   });
-  /* a possible storm has a hollow bolt, a forecast one is in the clouds of the row */
   const hour = (assessment: Assessment, i: number, y: number): string => {
     const x = hours.nth(i);
-    if (hasStorm(assessment) && wet[i]!.sky !== 3) return shapes.bolt(x, y + 11, 0.8, true);
-    return wet[i]!.sky || !isChecked(assessment, WET) ? '' : dot(x, y);
+    const { verdict, reason } = checkOf(assessment.call, ['storm']) ?? {};
+    /* a forecast storm is in the clouds of the row, a nearby or possible one has a sign */
+    if (reason && isWarning(verdict) && wet[i]!.sky !== STORM)
+      return iconAt(REASONS[reason].icon, x, y + 11, 'xs', { verdict, on: 'sky' });
+    return wet[i]!.sky || !isChecked(assessment, ids) ? '' : dot(x, y);
   };
   return {
     high,
     icon: 'rain',
     name: 'Rain and storms',
-    ids: WET,
-    value: rainValue(here),
+    value: rainValue(here, ids),
     draw: y =>
       weather(wet, GUTTER, hours.wide, y, y + high + 1, true) +
       assessments.map((assessment, i) => hour(assessment, i, y)).join('') +
-      unknownHours(day, y + high, assessment => isChecked(assessment, WET))
+      unknownHours(day, y + high, assessment => isChecked(assessment, ids))
   };
-}
+};
 
-const CLIMB: readonly CheckId[] = ['lift'];
 /** Climb rate at the upper edge of the row, and the least one that is shown, m/s. */
 const STRONGEST = 3.7;
 const WEAKEST = 0.2;
-export function climbRow(day: Day): Row {
+export const climbRow: MakeRow = (day, ids) => {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
   const limit = limitsNow().climb;
@@ -122,7 +128,6 @@ export function climbRow(day: Day): Row {
     icon: 'lift',
     name: 'Climb rate',
     legend: 'Dotted: your limit',
-    ids: CLIMB,
     value: { text: climbText(here.facts?.climb) },
     draw(y) {
       const ground = y + high;
@@ -136,9 +141,9 @@ export function climbRow(day: Day): Row {
         gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +
         clipShape(`${id}-row`, rect('', { y: y - 2, width: w, height: high + 2 })) +
         path('', hill, { fill: id, clip: `${id}-row` }) +
-        unknownHours(day, ground, assessment => isChecked(assessment, CLIMB)) +
+        unknownHours(day, ground, assessment => isChecked(assessment, ids)) +
         (limit < STRONGEST ? limitLine(ground - (limit / STRONGEST) * high, w) : '')
       );
     }
   };
-}
+};

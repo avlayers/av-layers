@@ -3,7 +3,7 @@ import { windVerdict, type Spot } from '@av/pilot';
 import { nowGeo, probe, shapes, verdictOf, WORDS, type Air } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
-import { Icon, Svg } from '@av/ui';
+import { Svg } from '@av/ui';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { paneWidth } from '../core/size.ts';
@@ -33,8 +33,8 @@ export function AirValues({ air, z, spot }: { readonly air: Air; readonly z: num
       {temp !== null && <span>{format().degrees(temp)}</span>}
       {rh !== null && (
         <span>
-          <Icon id="rain" size="xs" />
-          {Math.round(rh * 20) * 5}
+          <span class="sr-only">Humidity </span>
+          {Math.round(rh * 20) * 5}%
         </span>
       )}
       {finding && (

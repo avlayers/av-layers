@@ -1,4 +1,5 @@
 /** Wind as bars beside a limit. Gusts are the lighter upper part. */
+import type { CheckId } from '@av/pilot';
 import { rect } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
 import { dayHours } from '../../core/time.ts';
@@ -10,15 +11,17 @@ interface Blow {
   /** The same as the mean without gusts. */
   readonly gust: number;
 }
-interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'ids' | 'name' | 'legend'> {
+interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'name' | 'legend'> {
+  /** The checks that decide the colour. */
+  readonly ids: readonly CheckId[];
   readonly limit: number;
   /** The wind of an hour, m/s; null if it is not known. */
   readonly windOf: (assessment: Assessment, hour: number) => Blow | null;
   readonly textOf: (blow: Blow | null) => Value;
 }
-export function barsRow(day: Day, { limit, windOf, textOf, ...row }: BarsStyle): Row {
+export function barsRow(day: Day, { limit, windOf, textOf, ids, ...row }: BarsStyle): Row {
   const { assessments, here, w, hours } = day;
-  const { high, ids } = row;
+  const { high } = row;
   const winds = assessments.map((assessment, i) => windOf(assessment, dayHours()[i]!));
   const max = Math.max(limit * 1.45, ...winds.map(wind => wind?.gust ?? 0));
   const tall = (speed: number): number => (speed / max) * (high - 3);

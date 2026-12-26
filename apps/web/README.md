@@ -64,6 +64,8 @@ tokens in TypeScript. Text from users, links or servers goes through `escapeText
 2. A pane exports a `PaneView` ([parts/panes.ts](src/parts/panes.ts)), a page a
    component. Add it to [register.ts](src/register.ts), or a tab to `PAGES` of its
    pane. The compiler reports a name without one.
+   Commands that may run before the pane has loaded go into `defineLazy` there,
+   at least the one that opens it.
 3. Optional for a pane: `provideBars` ([core/bars.ts](src/core/bars.ts)) for its hours on the
    time bar, and `tool` ([map/tools.ts](src/map/tools.ts)) for its drawings and
    gestures on the map.

@@ -35,19 +35,18 @@ export interface Row {
   readonly name: string;
   /** What lines and colours mean, for a long press on the icon. */
   readonly legend?: string;
-  /** The checks that decide the colour. */
-  readonly ids: readonly CheckId[];
   readonly value: Value | null;
   /** Draws the hours, with the upper edge at `y`. */
   draw(y: number): string;
 }
+/** Makes the row of some checks, which decide its colour. Null if there is nothing to show at the place. */
+export type MakeRow = (day: Day, ids: readonly CheckId[]) => Row | null;
 const BLANK_HIGH = 38;
 /** A check without data. */
 export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
   high: BLANK_HIGH,
   icon,
   name,
-  ids: [],
   value: null,
   draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 }, icon)
 });

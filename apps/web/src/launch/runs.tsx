@@ -60,7 +60,8 @@ function windChart(w: number, told: readonly RunRow[]): string {
   const box = { x: GUTTER, y: 6, width: w - GUTTER - EDGE, height: HIGH - 12 };
   const label = `Wind ${format().rise(RULES.aloft)} above launch in each run`;
   const draw = (): string =>
-    rowIcon('wind', 0, HIGH - 6, label) +
+    rowIcon('aloft', 0, HIGH - 26, label) +
+    words('axis-number', GUTTER / 2, HIGH / 2 + 14, `+${format().up(RULES.aloft)}`, { size: 'xs', anchor: 'middle' }) +
     (points.length > 1 ? path('model-line', `M${line}`) : '') +
     (points.length ? '' : blankAt('runs-wind', box)) +
     points.map(dot).join('');

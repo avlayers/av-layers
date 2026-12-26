@@ -6,19 +6,18 @@ import { airspaceAt, zonesOver } from '../../core/airspace.ts';
 import { heightText } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneWords } from '../../paint/zones.ts';
-import { blankRow, dot, hourBoxes, PASSED, signOf, verdictAt, type Day, type Row } from './row.ts';
+import { blankRow, dot, hourBoxes, PASSED, signOf, verdictAt, type Day, type MakeRow, type Row } from './row.ts';
 
 const HIGH = 23;
 /** Only for a launch that is closed, or whose status is not listed. */
-export function siteRow({ here, w }: Day): Row | null {
-  const { verdict, reason } = checkOf(here.call, ['site']) ?? {};
+export const siteRow: MakeRow = ({ here, w }, ids) => {
+  const { verdict, reason } = checkOf(here.call, ids) ?? {};
   if (!reason) return null;
   const { icon, name } = REASONS[reason];
   return {
     high: HIGH,
     icon,
     name,
-    ids: ['site'],
     value: null,
     draw(y) {
       const isKnown = verdict !== 'unknown';
@@ -30,23 +29,22 @@ export function siteRow({ here, w }: Day): Row | null {
       );
     }
   };
-}
+};
 /** Only for a day with dark hours on the time bar. */
-export function lightRow(day: Day): Row | null {
+export const lightRow: MakeRow = (day, ids) => {
   const { assessments, here, hours } = day;
-  const isDark = assessments.map((_, i) => verdictAt(day, i, ['light']) !== null);
+  const isDark = assessments.map((_, i) => verdictAt(day, i, ids) !== null);
   if (!isDark.includes(true)) return null;
   const dots = (y: number): string => isDark.map((dark, i) => (dark ? '' : dot(hours.nth(i), y))).join('');
-  const reason = checkOf(here.call, ['light'])?.reason;
+  const reason = checkOf(here.call, ids)?.reason;
   return {
     high: HIGH,
     icon: 'moon',
     name: 'Daylight',
-    ids: ['light'],
     value: reason ? signOf(reason) : PASSED,
-    draw: y => hourBoxes(day, ['light'], y, HIGH) + dots(y)
+    draw: y => hourBoxes(day, ids, y, HIGH) + dots(y)
   };
-}
+};
 
 /** A tap shows it from the side. */
 function chipRow({ w, spot }: Day, zone: Airspace): Row {
@@ -55,7 +53,6 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
     high: HIGH,
     icon: 'air',
     name: zone.name,
-    ids: ['air'],
     value: null,
     draw(y) {
       const box = { x: GUTTER, y: y + 1, width: w - EDGE - GUTTER, height: HIGH - 2, round: 5 };
@@ -68,8 +65,8 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
     }
   };
 }
-export function zoneRow(day: Day): Row | null {
+export const zoneRow: MakeRow = day => {
   const zone = airspaceAt(day.spot);
   if (zone) return chipRow(day, zone);
   return lackOf(zonesOver(day.spot.at))?.state === 'blank' ? blankRow(day, 'air', 'Airspace') : null;
-}
+};

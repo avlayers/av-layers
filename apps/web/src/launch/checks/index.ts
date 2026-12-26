@@ -9,7 +9,7 @@ import { dayOf } from '../../core/time.ts';
 import { chart, failed, hoursOn, nowOn, pill, rowIcon } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { lightRow, siteRow, zoneRow } from './place.ts';
-import type { Day, Row, Value } from './row.ts';
+import type { Day, MakeRow, Row, Value } from './row.ts';
 import { climbRow, cloudRow, rainRow } from './sky.ts';
 import { aboveRow, landingRow, shearRow, windRow } from './wind.ts';
 
@@ -18,8 +18,8 @@ const TOP = 4;
 const GAP = 7;
 const TO_LINE = 2.5;
 
-/** The row of each check, in the order of the page. Some checks share one; null if there is nothing to show at a place. */
-const ROWS: Readonly<Record<CheckId, (day: Day) => Row | null>> = {
+/** The row of each check, in the order of the page. Some checks share one. */
+const ROWS: Readonly<Record<CheckId, MakeRow>> = {
   site: siteRow,
   light: lightRow,
   wind: windRow,
@@ -34,14 +34,16 @@ const ROWS: Readonly<Record<CheckId, (day: Day) => Row | null>> = {
   land: landingRow,
   lift: climbRow
 };
-const MAKERS = [...new Set(Object.values(ROWS))];
+const CHECKS = Object.keys(ROWS) as CheckId[];
+const MAKERS = [...new Set(Object.values(ROWS))].map(make => ({ make, ids: CHECKS.filter(id => ROWS[id] === make) }));
+type OwnRow = Row & { readonly ids: readonly CheckId[] };
 
 const said = (value: Value): string => {
   if ('icon' in value) return value.said ?? '';
   return value.text + (value.small ? `, gusts ${value.small}` : '');
 };
 /** A row for screen readers: `Wind on launch: 12, gusts 18, care`. */
-function rowText({ call }: Day['here'], { name, ids, value }: Row): string {
+function rowText({ call }: Day['here'], { name, ids, value }: OwnRow): string {
   const verdict = checkOf(call, ids)?.verdict;
   const words = [value && said(value), verdict && VERDICTS[verdict].toLowerCase()].filter(Boolean);
   return words.length ? `${name}: ${words.join(', ')}` : name;
@@ -52,7 +54,10 @@ export function checksChart(spot: Spot, w: number): string {
   const now = nowOn(w);
   const here = assessments[now.i]!;
   const input = { spot, midnight: day * 24, assessments, here, w, hours: hoursOn(w) };
-  const rows = MAKERS.map(make => make(input)).filter(row => row !== null);
+  const rows = MAKERS.flatMap(({ make, ids }): OwnRow[] => {
+    const row = make(input, ids);
+    return row ? [{ ...row, ids }] : [];
+  });
   let y = TOP;
   const drawn = rows.map(row => {
     const { high, icon, name, legend, ids, value } = row;
