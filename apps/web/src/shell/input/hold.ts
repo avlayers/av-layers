@@ -5,6 +5,8 @@ import { hideTip, showTip } from './tip.ts';
 
 /** Time until the text is hidden after the release, ms. */
 const HIDE_MS = 900;
+/** The mouse rests this long on a drawing before it is explained, ms: the explanation covers a part of it. */
+const REST_MS = 1500;
 /** Distance of an explanation above the touch, px. */
 const OVER_TOUCH = 26;
 /** The start of the hold, or where the mouse came to rest. */
@@ -12,6 +14,15 @@ let from: PointerEvent | null = null;
 /** Until the text is shown, and after the release until it is hidden. */
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isShown = false;
+/** The drawing that the mouse was used on. It is not explained until the mouse has left it. */
+let used: Element | null = null;
+const drawingAt = (at: Element): HTMLElement | null => at.closest<HTMLElement>('[data-explain]');
+/** The visible text of a control. Its word is hidden, unless labels are on. */
+const ownText = (el: Element): string =>
+  el.textContent!.replace(el.querySelector('.word')?.textContent ?? '', '').trim();
+/** With the mouse only signs have a name. What has a text or is a chart says more itself. */
+const isSign = (el: Element): boolean =>
+  el.matches('[data-hold],[data-explain],.mark,.mark-pin') || !(ownText(el) || el.querySelector('svg:not(.icon)'));
 
 /** Shows `data-hold`, or the explanation of the drawing, or the label for screen readers. */
 function show(element: HTMLElement, drawing: HTMLElement | null, x: number, y: number): void {
@@ -22,20 +33,31 @@ function show(element: HTMLElement, drawing: HTMLElement | null, x: number, y: n
   isShown = true;
   showTip(text, explain ? { x, y: y - OVER_TOUCH } : element);
 }
+const isMouse = ({ pointerType }: PointerEvent): boolean => pointerType === 'mouse';
 function start(event: PointerEvent): void {
   cancelHold();
   const at = event.target as Element;
   const element = at.closest<HTMLElement>('[data-hold],[aria-label],[data-explain]');
-  if (!element || element.matches('[data-map]')) return;
-  const drawing = at.closest<HTMLElement>('[data-explain]');
+  if (!element || element.matches('[data-map]') || (isMouse(event) && !isSign(element))) return;
+  const drawing = drawingAt(at);
   from = event;
-  timer = setTimeout(() => show(element, drawing, event.clientX, event.clientY), HOLD_MS);
+  const wait = isMouse(event) && drawing ? REST_MS : HOLD_MS;
+  timer = setTimeout(() => show(element, drawing, event.clientX, event.clientY), wait);
 }
-const isMouse = ({ pointerType }: PointerEvent): boolean => pointerType === 'mouse';
 /** The mouse button is for clicks only. */
-export const startHold = (event: PointerEvent): void => (isMouse(event) ? cancelHold() : start(event));
+export function startHold(event: PointerEvent): void {
+  if (!isMouse(event)) {
+    start(event);
+    return;
+  }
+  used = drawingAt(event.target as Element);
+  cancelHold();
+}
 export function hover(event: PointerEvent): void {
-  if (isMouse(event) && !event.buttons) start(event);
+  if (!isMouse(event) || event.buttons) return;
+  if (used && drawingAt(event.target as Element) === used) return;
+  used = null;
+  start(event);
 }
 export const endHold = (): void => clearTimeout(timer);
 export function cancelHold(): void {
@@ -52,7 +74,7 @@ export function leaveHold(event: PointerEvent): void {
 export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;
   if (Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) < TAP_PX) return;
-  if (isMouse(event)) start(event);
+  if (isMouse(event)) hover(event);
   else if (!isShown) cancelHold();
 }
 export const isTipShown = (): boolean => isShown;

@@ -122,11 +122,11 @@ function DialView({ id }: { readonly id: DialId }) {
       data-slide={`dial:${id}`}
       {...asSlider({ label: name, now: Math.round(value() * 10) / 10, range, text: `${words} ${unit}` })}
     >
-      <button data-act={`dial:${id},-1`} aria-label={`${name}: less`} tabIndex={-1}>
+      <button data-act={`dial:${id},-1`} data-hold="" aria-label={`${name}: less`} tabIndex={-1}>
         <Icon id="prev" size="xs" />
       </button>
       <Face name={short} value={words} unit={unit} />
-      <button data-act={`dial:${id},1`} aria-label={`${name}: more`} tabIndex={-1}>
+      <button data-act={`dial:${id},1`} data-hold="" aria-label={`${name}: more`} tabIndex={-1}>
         <Icon id="next" size="xs" />
       </button>
     </div>
