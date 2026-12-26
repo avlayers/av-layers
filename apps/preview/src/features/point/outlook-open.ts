@@ -14,6 +14,8 @@ const SNAP_M = 15_000;
 const PROMPT_ZOOM = 8;
 /** The latest tap: a step that runs after an await acts only for it, so a newer tap always wins. */
 let latest = 0;
+/** An Auto link press in flight: a second press waits it out, so the hour to return to stays the first press's. */
+let pressing = false;
 
 /**
  * Opens the Windgram on local `day` (an outlook chip) at its frame nearest 13:00, past the
@@ -85,16 +87,24 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
 
 /**
  * Auto's link chip: moves Auto's hour to `day` (`linkMs`), where Auto loads the next model of the area's chain. When Auto
- * stays on the model shown (the next one has no usable answer here), the hour goes back and `day` opens in the GFS outlook.
+ * stays on the build shown (the next model has no usable answer here), the map returns to its hour, the chip stops naming
+ * that model (`refuseNext`), and `day` opens in the GFS outlook. A pan or scrub meanwhile takes over.
  */
 export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
-  const build = ctx.build();
-  if (!build) return;
-  const from = build.manifest.model, requestedTime = ctx.intent().requestedTime;
+  const build = ctx.build(), frame = ctx.selectedFrame(), requestedTime = ctx.intent().requestedTime;
+  if (!build || pressing) return;
+  const at = linkMs(day, Date.parse(renderedFrames(build.manifest).at(-1)!.validTime), ctx.forecast().timeZone);
+  const next = ctx.forecastSession.autoNext(at), target = new Date(at).toISOString();
   ctx.history.cancelRestore();
-  ctx.store.writer.intent({ requestedTime: new Date(linkMs(day, Date.parse(renderedFrames(build.manifest).at(-1)!.validTime), ctx.forecast().timeZone)).toISOString() });
-  if (!await ctx.forecastSession.loadAuto() || ctx.intent().model !== AUTO_MODEL_ID || ctx.build()?.manifest.model !== from) return;
+  ctx.store.writer.intent({ requestedTime: target });
+  pressing = true;
+  let settled: boolean;
+  try { settled = await ctx.forecastSession.loadAuto(); } finally { pressing = false; }
+  if (ctx.intent().model !== AUTO_MODEL_ID || ctx.build() !== build || (!settled && ctx.intent().requestedTime !== target)) return;
+  if (frame) commands.selectFrameId(frame, 'replace');
   ctx.store.writer.intent({ requestedTime });
+  if (!settled) return;
+  if (next) ctx.forecastSession.refuseNext(next);
   await openLinkDay(ctx, commands, day);
 }
 

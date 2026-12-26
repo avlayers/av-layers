@@ -76,8 +76,10 @@ interface ForecastSession {
   checkNewRun(): Promise<boolean>;
   /** Whether the last catalog read lists frames past `model`'s map (`outlookFrames`): GFS publishes its outlook. */
   outlook(model: ModelId): boolean;
-  /** The model the last catalog read ranks first for Auto's view at `atMs` (`rankCatalogModels`), unless it is the one shown. */
+  /** The model the last catalog read ranks first for Auto's view at `atMs` (`rankCatalogModels`), unless it is the one shown or refused. */
   autoNext(atMs: number): ModelId | null;
+  /** Leaves `model` out of `autoNext` while the build shown stays: Auto found no usable answer from it here. */
+  refuseNext(model: ModelId): void;
   /** Adopts the newest run of the current model or Auto, keeping the requested time where the new run covers it; never steps back to an older run. */
   updateRun(): Promise<void>;
   commitFrame(frameId: string, requestedTime: string): void;
@@ -128,6 +130,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let failed = false;
   const reportFailure = (message: string) => hooks.onCleared(failed && globalThis.navigator?.onLine === false ? 'Offline' : message);
   let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null, catalog: CatalogModelEntry[] | null = null;
+  /** The model `autoNext` leaves out while build `buildId` is shown (`refuseNext`). */
+  let refused: { buildId: string; model: ModelId } | null = null;
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
   let handoff = options.handoff ?? null;
   /** The handed-off request for `model`, once; a different first request aborts it. */
@@ -541,9 +545,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, outlook: model => !!catalog?.find(entry => entry.model === model)?.outlookFrames,
     autoNext(atMs) {
       const raw = options.center(), point = Number.isFinite(raw.lat) && Number.isFinite(raw.lon) ? normalizePoint(raw.lat, raw.lon) : {};
-      const next = catalog && build && rankCatalogModels({ models: catalog, ...point, bounds: options.bounds?.() ?? null, validTimeMs: atMs, nowMs: options.now(), globe: options.globe?.() ?? false })[0]?.model.model;
+      const skip = refused?.buildId === build?.manifest.buildId ? refused!.model : null;
+      const next = catalog && build && rankCatalogModels({ models: catalog, ...point, bounds: options.bounds?.() ?? null, validTimeMs: atMs, nowMs: options.now(), globe: options.globe?.() ?? false })
+        .find(candidate => candidate.model.model !== skip)?.model.model;
       return next && next !== build!.manifest.model ? next : null;
     },
+    refuseNext(model) { if (build) refused = { buildId: build.manifest.buildId, model }; },
     updateRun, commitFrame, ensureLive, expire,
     retry() {
       if (!failed || destroyed || build || pendingModel !== null || autoAbort) return;

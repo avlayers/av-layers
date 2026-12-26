@@ -177,7 +177,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         freshness: (ctx.intent().model === AUTO_MODEL_ID ? `${current.manifest.model} · ` : '') + formatBuildFreshness(current.manifest, current.expiresAtMs, now),
         runAge: formatRunAge(runCycle(current.manifest), now)
       });
-      // A first catalog read can say GFS publishes its outlook, which adds the regional model's link chip.
+      // A first catalog read names Auto's next model, or says GFS publishes its outlook: either adds the Clock's link chip.
       void ctx.forecastSession.checkNewRun().then(read => { if (read) ops.updateTimeUi(); });
     },
 
