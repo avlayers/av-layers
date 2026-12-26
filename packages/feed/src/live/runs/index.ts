@@ -81,16 +81,18 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
   const isServed = (id: string): boolean =>
     valueOf(listed())?.entries.some(({ model, available }) => model === id && available) ?? true;
   /**
-   * The runs for a choice. If the selected model is out of service or has no data there, the best one is used, but not in place of an earlier
-   * run. `isSure` asks the server whether the place is excluded, if that is not known yet.
+   * The runs for a choice. After the last hour of the selected model the best ones follow, and they replace it if it is out of service or has
+   * no data there. `isSure` asks the server whether the place is excluded, if that is not known yet.
    */
   const chain = (place: LatLon, { model, before }: Choice, isSure = false): Reading<readonly LiveRun[]> => {
     const has = isSure ? reach.hasForSure : reach.has;
-    if (model && (before || isServed(model))) {
-      const own = run(model as ModelId, before);
-      if (before || own.state !== 'ready' || has(own.value, place)) return mapReading(own, only => [only]);
-    }
-    return covering(place, has);
+    const own = model && (before !== undefined || isServed(model)) ? run(model as ModelId, before) : null;
+    if (own && (before !== undefined || own.state !== 'ready')) return mapReading(own, only => [only]);
+    const best = covering(place, has);
+    const first = own && valueOf(own);
+    if (!first || !has(first, place)) return best;
+    const later = (valueOf(best) ?? []).filter(({ end }) => end > first.end + MIN_EXTENSION_MS);
+    return ready([first, ...later], lackOf(best));
   };
   return { over, chain, renew, leaveOut: reach.leaveOut };
 }

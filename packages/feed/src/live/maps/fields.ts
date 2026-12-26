@@ -4,7 +4,6 @@ import { gridSpacingM } from '@av/contracts/geometry';
 import { convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
-import type { Hour } from '@av/sky';
 import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, isBlank, unserved, type Blank, type Reading } from '../../reading.ts';
 import { shareOf } from '../air.ts';
@@ -12,7 +11,7 @@ import { nativeGrid } from '../cells.ts';
 import { leveled } from './level.ts';
 import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView } from './source.ts';
-import { cloudBase, cloudsOf, loadLift, topOf } from './thermals.ts';
+import { cloudBase, cloudsOf, loadLift, riseOf, topOf, type Rising } from './thermals.ts';
 import { bits, converted, hasValues, isEmptyIn, lowest, numbers, type LayerTiles, type Reader } from './tiles.ts';
 
 type MapField = Exclude<FieldId, 'ridge'>;
@@ -41,7 +40,7 @@ const fromLayer = (layer: LayerId, read: Read): Recipe => ({
     return hasValues(tiles) ? read(tiles, mapView.frame.run.build) : unserved('layer');
   }
 });
-const fromLift = (layer: LayerId, value: (lift: Hour['lift']) => number | null | undefined): Recipe => ({
+const fromLift = (layer: LayerId, value: (lift: Rising) => number | null | undefined): Recipe => ({
   layer,
   async load(maps, mapView, signal, hold) {
     const lift = await loadLift(maps, mapView, signal, hold);
@@ -61,6 +60,7 @@ const HAZARDS = { shift: STAR_HAZARD_SHIFT, all: 15 };
 /** @internal */
 export const RECIPES: Readonly<Record<MapField, Recipe>> = {
   top: fromLift('usable-lift-msl', topOf),
+  rise: fromLift('usable-lift-agl', riseOf),
   climb: fromLift('thermal-velocity', ({ climb }) => climb ?? undefined),
   stars: fromLayer('star-rating', tiles => {
     const stars = known(numbers(tiles));
@@ -93,12 +93,12 @@ export const RECIPES: Readonly<Record<MapField, Recipe>> = {
   'low-cloud': fromLayer('cloud-cover-low', share)
 };
 
-const asField = (value: ValueAt, { run, isSubstitute }: MapFrame, { strongest }: Recipe): Field => ({
+const asField = (value: ValueAt, { run }: MapFrame, { strongest }: Recipe): Field => ({
   at: (x, y) => {
     const { lat, lon } = latLon([x, y]);
     return value(lat, lon);
   },
-  model: isSubstitute ? run.name : undefined,
+  from: run,
   strongest: strongest?.(run.build)
 });
 /** Where the map reads a field: the area, and the distance between two places in it, world units. */

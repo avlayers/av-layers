@@ -2,7 +2,7 @@
  * The feed with sample data. With `gaps: true` the data that no server supplies yet are missing, as in the live feed; without it all
  * data are there, so a view can be checked both ways.
  */
-import { LOADING, mapReading, ready, unserved, type AirColumn, type Airspace, type Feed } from '@av/feed';
+import { choiceKey, LOADING, mapReading, ready, unserved, type AirColumn, type Airspace, type Feed } from '@av/feed';
 import { xy } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { createAreas } from '../areas.ts';
@@ -62,7 +62,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   });
   const runs = createRuns(outside);
   const weeks = createWeeks({ outside, runs, areas: () => phone.now(now), weather });
-  const maps = createMaps(outside, weather);
+  const maps = createMaps(outside, runs, weather);
   const places = createPlaces(outside, relief, assets.map);
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
   const cuts = new Cache<string, readonly AirColumn[]>(MAX_CUTS);
@@ -97,8 +97,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
       const t = clock.t(ms);
       const over = maps.over(t, choice);
       if (over.state === 'ready' && outside.gaps) return unserved('wave');
-      const { model, before = 0 } = choice;
-      const key = [t, model, before, ...from, ...to].join('|');
+      const key = [t, choiceKey(choice), ...from, ...to].join('|');
       return mapReading(over, air => cuts.of(key, () => waveCut(air, relief, from, to, t)));
     },
 

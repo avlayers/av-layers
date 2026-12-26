@@ -47,6 +47,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
     if (!rises(weather.climb(x, y, t))) return 0;
     return weather.top(x, y, t) - 210 + 0.3 * clamp(weather.ground(x, y) - 900, 0, 1500);
   },
+  rise: (weather, x, y, t) => Math.max(0, VALUES.top(weather, x, y, t) - weather.ground(x, y)),
   stars: (weather, x, y, t) => weather.stars(x, y, t),
   ridge(weather, x, y, t) {
     const isGale = windSpeed(weather, x, y, OVER_SLOPE, t) >= toKmh(HARD_LIMITS.wind);
@@ -79,7 +80,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
   }
 };
 /** Layers of heights in which a lower value means "none": no thermals or no cumulus, m. */
-export const HEIGHTS: ReadonlySet<FieldId> = new Set(['top', 'base']);
+export const HEIGHTS: ReadonlySet<FieldId> = new Set(['top', 'rise', 'base']);
 export const MIN_HEIGHT = 100;
 /** Layers that depend on slopes. */
 export const SLOPES: ReadonlySet<FieldId> = new Set(['ridge', 'vertical', 'climb']);

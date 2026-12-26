@@ -41,16 +41,19 @@ export interface Week {
 }
 
 /**
- * The selected forecast: the best one for each place and hour, or one model. Only a model has earlier runs, because the best one can change
- * from one run to the next: `before` counts them back from the newest.
+ * The selected forecast: the best one for each place and hour, or one model, with the best ones after its last hour. With `before` it is a
+ * single run of a model and nothing else: 0 is the newest one, 1 the one before it.
  */
 export type Choice =
   { readonly model: string | null; readonly before?: undefined } | { readonly model: string; readonly before: number };
+/** For keys of cached answers. */
+export const choiceKey = ({ model, before }: Choice): string => `${model ?? 'best'}/${before ?? 'all'}`;
 
 /** Fields for the colours of the map. */
 export type FieldId =
   | 'climb'
   | 'top'
+  | 'rise'
   | 'stars'
   | 'ridge'
   | 'vertical'
@@ -64,12 +67,14 @@ export type FieldId =
   | 'low-cloud';
 /** Ridge lift: the wind this far above the ground, m, minus the sink rate of a glider in straight flight close to its least sink, m/s. */
 export const RIDGE = { above: 50, sink: 1 } as const;
+/** The run that an answer over a view is from: that of the finest model here that has these values. */
+interface FromRun {
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle'>;
+}
 /** Values over a view, in SI units. */
-export interface Field {
+export interface Field extends FromRun {
   /** Null where there is nothing, such as the top of the lift without lift. Undefined where the model has no value. */
   at(x: number, y: number): number | null | undefined;
-  /** Name of the model, if it is not the finest one here, which does not have these values. */
-  readonly model?: string | undefined;
   /** The strongest value that the grid of the model can show, if it depends on the grid: for `vertical`. */
   readonly strongest?: number | undefined;
 }
@@ -85,7 +90,7 @@ const WIND_TOP = { sea: 5500, ground: 4000 };
 /** A height in metres above the sea or the ground; null out of range. */
 export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
   metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;
-export interface WindField {
+export interface WindField extends FromRun {
   /** m/s to the east and to the north. Null below the ground or without lift, undefined where the model has no value. */
   at(x: number, y: number): readonly [number, number] | null | undefined;
 }

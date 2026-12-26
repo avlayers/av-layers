@@ -170,26 +170,23 @@ describe('the run of a place', () => {
       /* the others do not reach later days than the finest one */
       const maps = sourceWith(() => ready(all.slice(0, 1)), ready(all, lack));
       const seen = maps.viewAt(BOX, CYCLE + 9 * HOUR, { model }, layer);
-      return seen.state === 'ready' ? [seen.value.frame.run.model, seen.value.frame.isSubstitute] : seen;
+      return seen.state === 'ready' ? seen.value.frame.run.model : seen;
     };
     it('is the finest one that has it, with cells up to twice as large', () => {
       const canada = ['hrdps', 'rrfs', 'gfs'];
-      expect(isFrom('cloud-cover-total', canada)).toEqual(['hrdps', false]);
-      expect(isFrom('cloud-cover-low', canada)).toEqual(['rrfs', true]);
+      expect(isFrom('cloud-cover-total', canada)).toBe('hrdps');
+      expect(isFrom('cloud-cover-low', canada)).toBe('rrfs');
       expect(isFrom('cloud-cover-low', ['hrdps', 'gfs'])).toEqual(unserved('layer'));
       expect(isFrom('cloud-cover-low', canada, null, 'hrdps')).toEqual(unserved('layer'));
     });
     it('is any one for the visibility, which few models have', () => {
-      expect(isFrom('visibility', ['icon-eu', 'gfs'])).toEqual(['gfs', true]);
+      expect(isFrom('visibility', ['icon-eu', 'gfs'])).toBe('gfs');
       expect(isFrom('visibility', ['icon-eu'])).toEqual(unserved('layer'));
     });
     it('is awaited while another one is loading, and fails with it', () => {
       const lacks = [LOADING, blank('failed')];
       expect(lacks.map(lack => isFrom('visibility', ['icon-eu'], lack))).toEqual(lacks);
-      expect(lacks.map(lack => isFrom('wind-10m-u', ['icon-eu'], lack))).toEqual([
-        ['icon-eu', false],
-        ['icon-eu', false]
-      ]);
+      expect(lacks.map(lack => isFrom('wind-10m-u', ['icon-eu'], lack))).toEqual(['icon-eu', 'icon-eu']);
     });
   });
   it('has another name on the phone, which can lack some of its tiles', () => {

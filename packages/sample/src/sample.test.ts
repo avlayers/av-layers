@@ -82,7 +82,7 @@ it('takes the visibility from GFS where the finest model has none', () => {
   const { ms } = feed.clock(launches[0]!);
   const gaps = createSampleFeed({ assets: sampleAssets(), gaps: true });
   const [own, other] = [feed, gaps].map(from => valueOf(from.field('sight', ms(13), EVERYWHERE, { model: null }, 0))!);
-  expect([own!.model, other!.model]).toEqual([undefined, 'GFS']);
+  expect([own!.from.name, other!.from.name]).toEqual(['ICON-EU', 'GFS']);
   const [x, y] = launches[0]!.at;
   expect(other!.at(x, y)).toBeGreaterThan(1000);
   expect(gaps.field('sight', ms(13), EVERYWHERE, { model: 'icon-eu' }, 0)).toEqual(unserved('layer'));

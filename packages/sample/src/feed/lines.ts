@@ -1,5 +1,5 @@
 /** The forecast along lines: one for every 2 km. */
-import { ready, type Along, type Choice, type Reading } from '@av/feed';
+import { choiceKey, ready, type Along, type Choice, type Reading } from '@av/feed';
 import { latLon, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { isInside, type Outside } from './outside.ts';
@@ -16,11 +16,10 @@ export function createLines(outside: Outside, weeks: ReturnType<typeof createWee
     along(points: readonly Pos[], choice: Choice): Reading<Along> {
       const way = points.map(latLon);
       const shut = outside.shut(way.find(place => !isInside(place)) ?? way[0]);
-      const { model, before = 0 } = choice;
       const make = (): Along => ({
         at: (point, ms) => (isInside(latLon(point)) ? (weeks.at(latLon(onGrid(point)), choice).at(ms) ?? null) : null)
       });
-      return shut ?? ready(known.of([model, before, ...points].join('|'), make));
+      return shut ?? ready(known.of([choiceKey(choice), ...points].join('|'), make));
     },
     clear: () => known.clear()
   };

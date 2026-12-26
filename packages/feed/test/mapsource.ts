@@ -75,7 +75,7 @@ function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['f
   const hour = { ...NOON, at };
   const manifest = {
     surfaces: SURFACES,
-    layers: ['usable-lift-msl', ...Object.keys(layers)],
+    layers: ['usable-lift-msl', 'usable-lift-agl', ...Object.keys(layers)],
     descriptors: { layers: descriptors }
   };
   const run = { build: { manifest } };
@@ -83,8 +83,7 @@ function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['f
     name: 'noon',
     moment: { now: hour, next: hour },
     at,
-    run,
-    isSubstitute: false
+    run
   } as unknown as MapView['frame'];
 }
 export function mapSourceWith(air: Air) {

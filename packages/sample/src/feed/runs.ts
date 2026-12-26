@@ -22,10 +22,11 @@ const MAX_BEFORE = 4;
 const HOUR_MS = 3_600_000;
 
 export const isOutlook = (day: number): boolean => day > MODELS['icon-eu'].reach;
-/** The model of a day for a choice. */
-export function modelOn(day: number, { model }: Choice): ModelId | null {
+/** The model of a day for a choice: the selected one, and after its last day the best one. A single run has only its own days. */
+export function modelOn(day: number, { model, before }: Choice): ModelId | null {
   const chosen = IDS.filter(id => id === model);
-  return (chosen.length ? chosen : IDS).find(id => day <= MODELS[id].reach) ?? null;
+  const others = before === undefined || !chosen.length ? IDS : [];
+  return [...chosen, ...others].find(id => day <= MODELS[id].reach) ?? null;
 }
 /** The version of the weather for a day of a model. GFS has other weather than ICON-EU on the days of both. */
 export function versionOf(id: ModelId, day: number, { before = 0 }: Choice): Version {

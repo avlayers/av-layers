@@ -2,7 +2,7 @@
 import { isOnlyNamed, xy, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import type { Choice, Standing } from '../feed.ts';
+import { choiceKey, type Choice, type Standing } from '../feed.ts';
 import { known, lackOf, LOADING, mapReading, ready, worstLack, type Reading } from '../reading.ts';
 import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
@@ -58,7 +58,7 @@ const isEvery = (answers: readonly Reading<unknown>[], state: Reading<unknown>['
 const lackIn = (answers: readonly Reading<unknown>[]): Reading<never> | null =>
   worstLack(answers.map(lackOf).filter(lack => !(lack?.state === 'blank' && lack.why === 'outside')));
 
-const momentOf = (ms: number, { model, before = 0 }: Choice): string => `${ms}|${model}|${before}`;
+const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choice)}`;
 /** Number of cached answers of each kind. */
 const MAX = 20;
 export function createLaunchHours(places: Places, maps: () => Maps | null) {

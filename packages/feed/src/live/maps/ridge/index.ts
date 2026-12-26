@@ -141,5 +141,5 @@ export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box
     const meets = air.value(lat, lon);
     return meets && climbAt(slopes.value, x, y, meets);
   };
-  return ready({ at }, worstLack([lackOf(slopes), lackOf(air)]));
+  return ready({ at, from: frame.run }, worstLack([lackOf(slopes), lackOf(air)]));
 }

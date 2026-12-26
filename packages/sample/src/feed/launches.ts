@@ -1,5 +1,5 @@
 /** The hours and weeks of the launches in view, and the hours of a list of places. */
-import { mapReading, ready, unserved, type Choice, type Feed, type LaunchWeek } from '@av/feed';
+import { choiceKey, mapReading, ready, unserved, type Choice, type Feed, type LaunchWeek } from '@av/feed';
 import type { Box, LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -33,22 +33,19 @@ export function createLaunchHours({ outside, maps, places, weeks }: Sources): Do
     launchHours: (view, ms, choice) =>
       mapReading(maps.over(clock.t(ms), choice), () => {
         const { spots, ids } = launchesIn(view);
-        const { model, before = 0 } = choice;
-        const key = [ms, model, before, ids].join('|');
+        const key = [ms, choiceKey(choice), ids].join('|');
         return inView.of(key, () => new Map(spots.map(spot => [spot.id, hourAt(spot, ms, choice)])));
       }),
     hoursAt: (list, ms, choice) =>
       mapReading(maps.over(clock.t(ms), choice), () => {
-        const { model, before = 0 } = choice;
-        const key = [ms, model, before, ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
+        const key = [ms, choiceKey(choice), ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
         return ofList.of(key, () => list.map(place => hourAt(place, ms, choice)));
       }),
     launchWeeks(view, choice) {
       if (outside.gaps) return unserved('launch-weeks');
       const { spots, ids } = launchesIn(view);
-      const { model, before = 0 } = choice;
       const make = () => spots.map((spot): LaunchWeek => ({ spot, week: weeks.at(spot, choice) }));
-      return outside.shut() ?? ready(weeksInView.of([model, before, ids].join('|'), make));
+      return outside.shut() ?? ready(weeksInView.of([choiceKey(choice), ids].join('|'), make));
     },
     clear() {
       for (const kept of [inView, ofList, weeksInView]) kept.clear();

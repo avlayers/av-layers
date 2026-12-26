@@ -6,7 +6,7 @@ import { latLon, windFromColumns, type AreaWind, type Box } from '@av/pilot';
 import type { Level } from '@av/sky';
 import { mix } from '@av/sky/math';
 import type { Choice, WindField, WindHeight } from '../../feed.ts';
-import { blank, type Blank, type Reading } from '../../reading.ts';
+import { blank, isBlank, type Blank, type Reading } from '../../reading.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
 import { loadLift, topOf } from './thermals.ts';
@@ -112,7 +112,8 @@ function mixed(below: MaybeWind, above: MaybeWind, share: number): MaybeWind {
   if (below && above) return between(below, above, share);
   return share > 0.5 ? above : below;
 }
-type Load = (maps: MapSource, mapView: MapView, signal: AbortSignal, hold: Hold) => Promise<WindField | Blank>;
+type WindAt = WindField['at'];
+type Load = (maps: MapSource, mapView: MapView, signal: AbortSignal, hold: Hold) => Promise<WindAt | Blank>;
 const loadAt =
   ({ low, high, share }: Heights, datum: Datum): Load =>
   async (maps, mapView, signal, hold) => {
@@ -121,11 +122,9 @@ const loadAt =
     if (high !== null) await source.loadHeight(high, signal, false, datum);
     const below = windReader(source, low, datum);
     const above = high === null ? null : windReader(source, high, datum);
-    return {
-      at(x, y) {
-        const { lat, lon } = latLon([x, y]);
-        return above ? mixed(below(lat, lon), above(lat, lon), share) : below(lat, lon);
-      }
+    return (x, y) => {
+      const { lat, lon } = latLon([x, y]);
+      return above ? mixed(below(lat, lon), above(lat, lon), share) : below(lat, lon);
     };
   };
 /** At the top of the lift, for which the server has the wind. If the lift ends lower, at a cloud base, it is between two heights. */
@@ -136,19 +135,17 @@ const loadAtTop: Load = async (maps, mapView, signal, hold) => {
   ]);
   if (!source) return blank('failed');
   await source.loadHeight('lift', signal, false);
-  return {
-    at(x, y) {
-      const { lat, lon } = latLon([x, y]);
-      const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
-      const lift = liftAt(lat, lon);
-      const top = topOf(lift);
-      if (top == null) return top;
-      if (top !== lift.base) return at('lift');
-      const ground = source.groundAt(lat, lon);
-      if (ground === null || top - ground > HIGHEST) return undefined;
-      const { low, high, share } = heightsFor(top - ground, WIND_HEIGHTS);
-      return high === null ? at(low) : mixed(at(low), at(high), share);
-    }
+  return (x, y) => {
+    const { lat, lon } = latLon([x, y]);
+    const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
+    const lift = liftAt(lat, lon);
+    const top = topOf(lift);
+    if (top == null) return top;
+    if (top !== lift.base) return at('lift');
+    const ground = source.groundAt(lat, lon);
+    if (ground === null || top - ground > HIGHEST) return undefined;
+    const { low, high, share } = heightsFor(top - ground, WIND_HEIGHTS);
+    return high === null ? at(low) : mixed(at(low), at(high), share);
   };
 };
 function loadOf(height: WindHeight): { readonly what: string; readonly load: Load } {
@@ -173,7 +170,10 @@ export function windAtHeight(
     kind: 'wind',
     ...seen.value,
     what,
-    load: (signal, hold) => load(maps, seen.value, signal, hold),
+    load: async (signal, hold) => {
+      const at = await load(maps, seen.value, signal, hold);
+      return isBlank(at) ? at : { at, from: seen.value.frame.run };
+    },
     max: MAX_CACHED,
     repeat: () => windAtHeight(maps, height, ms, box, choice)
   });

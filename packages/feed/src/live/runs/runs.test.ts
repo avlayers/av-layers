@@ -119,6 +119,21 @@ describe('the runs for a place', () => {
   });
 });
 
+describe('the runs for a selected model', () => {
+  const short = buildAt('icon-eu');
+  const long = buildOf({ model: 'gfs', id: 'long', cycle: CYCLE, hours: firstHours(120) });
+  it('are its newest one, and after its last hour the best ones', async () => {
+    const { becomes, best } = server(short, long);
+    await becomes(['icon-eu-100', 'long']);
+    await becomes(['icon-eu-100', 'long'], PLACE, { model: 'icon-eu' });
+    expect(best(PLACE, { model: 'gfs' })).toEqual(['long']);
+  });
+  it('are a single one for the comparison of runs', async () => {
+    const { becomes } = server(short, long);
+    await becomes(['icon-eu-100'], PLACE, { model: 'icon-eu', before: 0 });
+  });
+});
+
 describe('over time', () => {
   it('an outdated run keeps its place until its successor has loaded', async () => {
     const { state, best, becomes, runs } = server(buildAt('icon-eu'), buildAt('gfs', 24));

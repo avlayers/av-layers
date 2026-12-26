@@ -29,9 +29,9 @@ const read = async (id: Map, layers: Readonly<Record<string, FieldMosaic | Error
   return answer.state === 'ready' ? valueOf(answer)!.at(195_400, 129_400) : answer;
 };
 
-it('every field of the map is read from a layer with tiles', () => {
+it('every field of the map is read from a layer with tiles, or worked out from the lift', () => {
   const layers = Object.values(RECIPES).map(({ layer }) => layer);
-  expect(layers.filter(layer => !FIELD_ENCODINGS[layer])).toEqual(['usable-lift-msl']);
+  expect(layers.filter(layer => !FIELD_ENCODINGS[layer])).toEqual(['usable-lift-msl', 'usable-lift-agl']);
 });
 /** Thermals of 2 m/s, and a condensation level at 2,100 m. */
 const thermals = (tier: number) => ({
@@ -45,6 +45,8 @@ it('has a cloud base only where there are cumulus', async () => {
 it('has lift up to the base of cumulus', async () => {
   const top = (tier: number) => read('top', thermals(tier));
   expect([await top(CLOUD_CUMULUS), await top(CLOUD_CUMULUS - 1)]).toEqual([2100, 2900]);
+  /* above the ground at 1,500 m */
+  expect(await read('rise', thermals(CLOUD_CUMULUS))).toBe(600);
   expect(await read('climb', thermals(CLOUD_CUMULUS - 1))).toBeCloseTo(climbOf(2));
   const low = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': evenly(1650, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) };
   expect(await read('climb', low)).toBeLessThan(climbOf(2) - 0.5);

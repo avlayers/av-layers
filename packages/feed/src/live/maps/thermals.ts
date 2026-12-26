@@ -9,6 +9,9 @@ import { bits, dryLift, lowest, numbers, type DryLift, type LayerTiles, type Rea
 type Lift = Hour['lift'];
 /** `cloudTop` is not known. The top is null without lift, and also if it is not known; the climb rate is then 0 or null. */
 export type LiftAt = (lat: number, lon: number) => Lift;
+/** Lift with the ground that it starts from, m above the sea. */
+export type Rising = Lift & { readonly ground: number | null };
+type RisingAt = (lat: number, lon: number) => Rising;
 
 /** The kind of cumulus from its number in the API. */
 export function cloudsOf(tier: number | null): Lift['clouds'] {
@@ -28,7 +31,7 @@ export interface Thermals {
 }
 /** @internal */
 export const liftFrom =
-  ({ dry, velocity, base: baseAt, tier }: Thermals): LiftAt =>
+  ({ dry, velocity, base: baseAt, tier }: Thermals): RisingAt =>
   (lat, lon) => {
     const base = baseAt(lat, lon);
     const clouds = cloudsOf(tier(lat, lon));
@@ -40,10 +43,17 @@ export const liftFrom =
       velocity: isKnown ? velocity(lat, lon) : null,
       base: hasCumulus ? base : null
     });
-    return { ...lift, base, cloudTop: null, clouds };
+    const { top, depth } = inClearAir;
+    return { ...lift, base, cloudTop: null, clouds, ground: top === null || depth === null ? null : top - depth };
   };
 /** The top for the map: null without lift, undefined if it is not known. */
 export const topOf = ({ top, climb }: Lift): number | null | undefined => top ?? (climb === 0 ? null : undefined);
+/** The same height above the ground. */
+export function riseOf(lift: Rising): number | null | undefined {
+  const top = topOf(lift);
+  if (top == null) return top;
+  return lift.ground === null ? undefined : top - lift.ground;
+}
 export const cloudBase = (tiles: LayerTiles | null): Pick<Thermals, 'base' | 'tier'> => ({
   base: lowest(tiles),
   tier: bits(tiles, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT)
@@ -55,7 +65,7 @@ export async function loadLift(
   signal: AbortSignal,
   hold: Hold,
   optional: Optional = part => part
-): Promise<LiftAt> {
+): Promise<RisingAt> {
   const [tops, thermal, cloud] = await Promise.all([
     optional(maps.lift(mapView, signal, hold)),
     optional(maps.layer('thermal-velocity', mapView, signal, hold)),

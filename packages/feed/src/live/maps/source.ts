@@ -33,8 +33,6 @@ export interface MapFrame {
   readonly at: number;
   /** Key of the run and its frames. */
   readonly name: string;
-  /** The finest run lacks the layer. */
-  readonly isSubstitute: boolean;
 }
 export interface MapView {
   readonly view: View;
@@ -130,10 +128,10 @@ async function loadAnswer<T>(
 
 export function createMapSource(options: MapSourceOptions) {
   const { api, requests, runs, clockOf, source } = options;
-  const frameOf = ({ run, moment }: RunAtMoment, ms: number, isSubstitute = false): MapFrame => {
+  const frameOf = ({ run, moment }: RunAtMoment, ms: number): MapFrame => {
     /* the phone can lack tiles of the same run, so its answers are not used for those of the server */
     const name = [run.build.manifest.buildId, run.isStored ? 'stored' : '', moment.now.id, moment.next.id].join('|');
-    return { run, moment, at: ms, name, isSubstitute };
+    return { run, moment, at: ms, name };
   };
   /** The finest run with maps for a moment. Runs that have the whole day come first. If it lacks the layer, another one that has it. */
   function frameAt(
@@ -154,7 +152,7 @@ export function createMapSource(options: MapSourceOptions) {
     const all = runs.over(place);
     const others = runsWith(valueOf(all) ?? [], ms, clock).filter(isShown);
     const other = others.find(({ run }) => canReplace(run, finest.run, layer));
-    return other ? ready(frameOf(other, ms, true)) : (lackOf(all) ?? unserved('layer'));
+    return other ? ready(frameOf(other, ms)) : (lackOf(all) ?? unserved('layer'));
   }
   return {
     api,

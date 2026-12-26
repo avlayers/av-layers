@@ -1,6 +1,7 @@
 /** Fields, winds and lines over the region. */
 import {
   blank,
+  choiceKey,
   mapReading,
   ready,
   SURFACE_M,
@@ -23,7 +24,7 @@ import { dayOf, pressureAt, type Version } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { HEIGHT, WIDTH } from '../weather/terrain.ts';
 import { isInside, local, type Outside } from './outside.ts';
-import { LAST_MAP, modelOn, versionOf } from './runs.ts';
+import { LAST_MAP, modelOn, versionOf, type Runs } from './runs.ts';
 import { HEIGHTS, MIN_HEIGHT, SLOPES, STRONGEST, VALUES } from './values.ts';
 import { slotOf } from './weeks.ts';
 
@@ -70,7 +71,7 @@ function gridded<T>(size: number, value: (x: number, y: number) => T): Place<T> 
     return made;
   };
 }
-function fieldOf(id: FieldId, from: Weather, t: number): Field {
+function fieldOf(id: FieldId, from: Weather, t: number): Omit<Field, 'from'> {
   const size = SLOPES.has(id) ? FINE : COARSE;
   const cells = gridded(size, (x, y) => VALUES[id](from, x, y, t));
   const at = smoothed(cells, size);
@@ -83,7 +84,7 @@ function fieldOf(id: FieldId, from: Weather, t: number): Field {
   };
 }
 
-export function createMaps(outside: Outside, weather: (version: Version) => Weather) {
+export function createMaps(outside: Outside, runs: Runs, weather: (version: Version) => Weather) {
   /** The weather of an hour: for every day, or only as far as the map data of the servers reach. */
   const over = (t: number, choice: Choice): Reading<Weather> => {
     const shut = outside.shut();
@@ -98,7 +99,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
   const winds = new Cache<string, WindField>(MAX);
   const areas = new Cache<string, AreaWind>(MAX);
   const lines = new Cache<string, Lines>(MAX);
-  const keyOf = (name: string, t: number, { model, before = 0 }: Choice) => [name, t, model, before].join('|');
+  const keyOf = (name: string, t: number, choice: Choice) => [name, t, choiceKey(choice)].join('|');
 
   return {
     over,
@@ -109,7 +110,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
       const slot = slotOf(t);
       const key = keyOf(isSubstitute ? `${id} of another model` : id, slot, own);
       return mapReading(over(t, own), from =>
-        fields.of(key, () => ({ ...fieldOf(id, from, slot), ...(isSubstitute && { model: 'GFS' }) }))
+        fields.of(key, () => ({ ...fieldOf(id, from, slot), from: runs.on(dayOf(t), own)! }))
       );
     },
     wind(height: WindHeight, t: number, choice: Choice): Reading<WindField> {
@@ -122,7 +123,8 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
             if (z < from.ground(x, y) - 30) return null;
             const [east, south] = from.wind(x, y, z, slot);
             return [east / KMH, -south / KMH] as const;
-          })
+          }),
+          from: runs.on(dayOf(t), choice)!
         }))
       );
     },

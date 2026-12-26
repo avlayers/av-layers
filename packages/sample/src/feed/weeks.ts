@@ -1,5 +1,5 @@
 /** The hours of one place through the week. */
-import { covers, reaches, type Areas, type Choice, type Week } from '@av/feed';
+import { choiceKey, covers, reaches, type Areas, type Choice, type Week } from '@av/feed';
 import { xy, type LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -55,8 +55,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
   const kept = new Cache<string, Week>(MAX);
   return {
     at(place: LatLon, choice: Choice): Week {
-      const { model, before = 0 } = choice;
-      const key = [place.lat.toFixed(4), place.lon.toFixed(4), model, before, outside.net === 'off'].join('|');
+      const key = [place.lat.toFixed(4), place.lon.toFixed(4), choiceKey(choice), outside.net === 'off'].join('|');
       return kept.of(key, () => weekAt(place, choice));
     },
     clear: () => kept.clear()
