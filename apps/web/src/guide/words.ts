@@ -233,7 +233,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
   [
     'Model comparison',
     [
-      ['models', 'Models', 'Grid spacing in km. Bold: active', 'Large spread: low confidence'],
+      ['models', 'Models', 'Name and grid spacing. Pale: not active', 'Large spread: low confidence'],
       ['runs', 'Runs', 'Previous runs by age in hours', 'Large change between runs: low confidence']
     ]
   ],
@@ -263,7 +263,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
     `Wind {height ${RIDGE.above}} AGL, {climb ${RIDGE.sink}} sink rate subtracted. No colour: lee, strong wind, stable air, night. Validated at one site`
   ],
   vertical: ['Warm: rising. Brown: sinking', 'Grid-cell mean: convergence, terrain, wave. Thermals not resolved'],
-  speed: ['Height set on the ruler', 'Amber: marginal. Red: no-go'],
+  speed: ['At the altitude of the slider', 'Amber: marginal. Red: no-go'],
   gust: ['{height 10} AGL', 'Underestimated at exposed launches'],
   cape: [
     'Convective available potential energy, J/kg',
@@ -355,6 +355,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     'Map',
     [
       ['tap', 'Tap: forecast for the point. Tap its mark: close', 'Click: forecast for the point'],
+      ['move', 'Drag the altitude slider: wind at that altitude'],
       ['swipe', 'Swipe the legend: next layer', 'Drag the legend: next layer']
     ]
   ],
