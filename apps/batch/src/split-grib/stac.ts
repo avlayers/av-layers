@@ -237,7 +237,7 @@ export async function readUniformMessages(href: string, count: number, indices: 
     throw new Error(`MeteoSwiss object ${withoutQuery(href)} is ${head.total} B, not ${count} messages of ${length} B`);
   }
   const runs = messageRuns(indices, Math.ceil(new Set(indices).size / RANGE_PARTS));
-  if (length * Math.max(...runs.map(([first, last]) => last - first + 1)) > MAX_STAC_OBJECT_BYTES) throw new Error('MeteoSwiss message range out of bounds');
+  if (length * new Set(indices).size > MAX_STAC_OBJECT_BYTES) throw new Error('MeteoSwiss message selection out of bounds');
   const messages = new Map<number, Uint8Array>();
   let bytes = head.bytes.byteLength;
   await runConcurrent(runs, RANGE_PARTS, async ([first, last]) => {

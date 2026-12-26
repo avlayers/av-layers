@@ -80,7 +80,8 @@ pnpm test apps/batch/src/split-grib
   and run discovery use the primary URL.
 - `fetchConcurrency` caps in-flight reads per frame; JPEG 2000 decodes share the
   decoder pool. Shard logs emit `downloadMs`, `decodeMs`, bytes, retries,
-  `resumes`, `connectWaits`, and mirror counts beside `phasesMs`.
+  `resumes`, `connectWaits`, mirror counts, and `stacSearchMs` (summed waits on
+  STAC lookups, four at a time per session) beside `phasesMs`.
 
 See [science](../../../../docs/science.md#input-fields) for midpoint heights and
 flux recovery, and [third-party notices](../../../../THIRD_PARTY_NOTICES.txt).

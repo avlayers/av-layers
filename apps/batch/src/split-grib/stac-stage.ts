@@ -8,13 +8,26 @@ import { createStacResolver, readAllMessages, readUniformMessages, stacAssetKey,
 
 /** MeteoSwiss objects in flight per session: each holds up to one object's selected levels (about 85 MB for ICON-CH1). */
 const STAC_OBJECT_CONCURRENCY = 2;
+/** STAC lookups in flight per session, so a frame's burst stays gentle on the MeteoSwiss API across 24 shards. */
+const STAC_LOOKUP_CONCURRENCY = 4;
+
+/** At most `count` calls of the returned wrapper run at once; the rest wait in order. */
+function limiter(count: number) {
+  let free = count;
+  const waiters: (() => void)[] = [];
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    while (free === 0) await new Promise<void>(resolve => waiters.push(resolve));
+    free -= 1;
+    try { return await work(); } finally { free += 1; waiters.shift()?.(); }
+  };
+}
 
 export interface StacStageStats { downloads: number; downloadedBytes: number; downloadMs: number; stacSearchMs: number }
 
 /**
  * Stages MeteoSwiss objects into the split-GRIB message cache: each object is read once per session, split into its
  * messages, and written per message key, so the per-level loads read the cache as for any other source. At most
- * STAC_OBJECT_CONCURRENCY objects are read at once to bound memory; URL lookups wait outside that limit.
+ * STAC_OBJECT_CONCURRENCY objects are read at once to bound memory; URL lookups have their own limit.
  */
 export function createStacStager(source: SplitSource, cycle: string, options: StacOptions & {
   readonly cachePath: (key: string) => string;
@@ -24,13 +37,7 @@ export function createStacStager(source: SplitSource, cycle: string, options: St
   const { cachePath, stats, ...read } = options;
   const resolver = createStacResolver(source, cycle, read);
   const reads = new Map<string, Promise<void>>(), fetched = new Set<string>();
-  let slots = STAC_OBJECT_CONCURRENCY;
-  const waiters: (() => void)[] = [];
-  const withSlot = async <T>(work: () => Promise<T>): Promise<T> => {
-    while (slots === 0) await new Promise<void>(resolve => waiters.push(resolve));
-    slots -= 1;
-    try { return await work(); } finally { slots += 1; waiters.shift()?.(); }
-  };
+  const withSlot = limiter(STAC_OBJECT_CONCURRENCY), withLookup = limiter(STAC_LOOKUP_CONCURRENCY);
   const keep = async (key: string, message: Uint8Array): Promise<void> => {
     const path = cachePath(key);
     await mkdir(dirname(path), { recursive: true });
@@ -39,7 +46,7 @@ export function createStacStager(source: SplitSource, cycle: string, options: St
   };
   const lookup = async (href: () => Promise<string>): Promise<string> => {
     const started = performance.now();
-    try { return await href(); } finally { stats.stacSearchMs += performance.now() - started; }
+    try { return await withLookup(href); } finally { stats.stacSearchMs += performance.now() - started; }
   };
   const transfer = async (work: () => Promise<{ bytes: number }>): Promise<void> => {
     const started = performance.now();

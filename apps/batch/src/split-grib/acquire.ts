@@ -740,7 +740,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       ...halfLevelRequests
     ];
     // MeteoSwiss: start every object of the frame at once, so the read slots fetch different objects while the queue
-    // below waits on one; a failed read is tried again by the load that needs it.
+    // below waits on one. The frame waits for its prefetch even when a load fails, so no write outlives it.
     const staged = stager && Promise.allSettled(requests.map(({ field, hour, level }) =>
       stager.stage(field, hour, splitGribFieldUrl(source, field, cycle, { hour, level, baseUrl }))));
     const fields = await runConcurrent(requests, concurrency, request => {
@@ -760,8 +760,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
         return request.field === source.fields.temperature ? { values: target.tempK[index]!, missing: target.missing.temp[index]! }
           : { values: target.pressurePa![index]!, missing: target.missing.pressure![index]! };
       })() : undefined));
-    });
-    await staged;
+    }).finally(() => staged);
     const [psRes, t2mRes, qv2mRes, ashflCurr, alhflCurr] = fields;
     if (source.upstream.fields.specificHumidity2m.conversion === 'dewpoint-to-specific-humidity') {
       const humidity = qv2mRes.decoded, pressure = psRes.decoded;
