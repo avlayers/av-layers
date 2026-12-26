@@ -147,7 +147,8 @@ export function createStacResolver(source: SplitSource, cycleIso: string, option
     async object(field: string, hour: number): Promise<string> {
       const search = () => { const steps = once(searchStacVariable(stac, field, cycleIso, options), () => variables.delete(field)); variables.set(field, steps); return steps; };
       // A step posted after this session's search is looked up once more.
-      const href = (await (variables.get(field) ?? search())).get(hour) ?? (await search()).get(hour);
+      const cached = variables.get(field);
+      const href = (await (cached ?? search())).get(hour) ?? (cached ? (await search()).get(hour) : undefined);
       if (!href) throw new Error(`MeteoSwiss STAC has no ${field} f${hour} for ${cycleIso}`);
       return href;
     },
