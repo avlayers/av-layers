@@ -380,6 +380,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* beside its icon */
+  .why {
+    --room: calc(100cqi - 22px);
+    font-size: clamp(var(--wm-drawn-xs), calc(var(--room) / var(--ems)), var(--wm-text-sm));
+  }
   .why > svg {
     display: inline-block;
     margin-right: var(--wm-space-xs);

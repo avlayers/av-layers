@@ -67,7 +67,7 @@ describe('the meteogram', () => {
     expect(await rowsIn({ speed: 12, gust: kmh(18) })).toMatchObject({ [LAUNCH]: '12, gusts 18, in limits' });
     expect(await rowsIn({ speed: 12, gust: kmh(50) })).toMatchObject({ [LAUNCH]: '12, gusts 50, no-go' });
     expect(await rowsIn({ risks: { ...QUIET, wind: 2 } })).toMatchObject({ [ALOFT]: 'strong wind aloft, no-go' });
-    expect(await rowsIn({ risks: { ...QUIET, gust: 2 } })).toMatchObject({ [LAUNCH]: 'strong gusts nearby, no-go' });
+    expect(await rowsIn({ risks: { ...QUIET, gust: 2 } })).toMatchObject({ [LAUNCH]: 'gusts nearby, no-go' });
     /* a storm, not the rain that comes with it */
     expect(await rowsIn({ rain: 8 })).toMatchObject({ [RAIN]: '8.0, no-go' });
     expect(await rowsIn(STORM)).toMatchObject({ [RAIN]: 'storm, no-go' });
@@ -91,7 +91,7 @@ describe('the meteogram', () => {
     expect(await rowsIn(({ at }) => ({ at: at + 9 * 3_600_000 }))).toMatchObject({ Daylight: 'night, no-go' });
     S.site = { ...S.site!, id: 'elfer-closed', closed: true };
     await settle();
-    expect(meteogramRows()).toMatchObject({ 'Closed to paragliders': 'no-go' });
+    expect(meteogramRows()).toMatchObject({ 'Closed to PG': 'no-go' });
   });
   it('has the limit for gusts at the top of a bar with such gusts', async () => {
     await rowsIn({ speed: limitsNow().gust * 3.6, gust: limitsNow().gust });

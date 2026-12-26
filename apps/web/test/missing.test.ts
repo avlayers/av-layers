@@ -313,10 +313,7 @@ describe('an hour that is not known', () => {
     const [day] = await said({});
     expect(day).toMatch(/^In limits \d+–\d+$/);
     expect(await said({ rough: true })).toEqual([`${day}: Outlook`, 'In limits, Outlook']);
-    expect(await said({ storm: null, risks: null })).toEqual([
-      `${day}: No thunderstorm data`,
-      'In limits, No thunderstorm data'
-    ]);
+    expect(await said({ storm: null, risks: null })).toEqual([`${day}: No storm data`, 'In limits, No storm data']);
   });
 });
 
@@ -334,7 +331,7 @@ describe('the page for the driver', () => {
   it('reports showers and storms from the start of the first wet hour', async () => {
     expect(await note({ risks: { ...QUIET, showers: 2 } }, 17)).toBe('Dry until 16:00');
     expect(await note({ rain: 0.25 }, 13)).toBe('Light rain from 12:00, early or other landing possible');
-    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Thunderstorms nearby from 12:00/);
+    expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 12:00/);
     expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 13:00/);
     /* it began before the first hour */
     expect(await note({ rain: 0.25 })).toBe('Light rain, early or other landing possible');

@@ -35,6 +35,8 @@ const STILL = 5;
 
 /** Current height of the pane, px; in landscape its width. */
 let height = 0;
+/** The goal for which the buttons on the map are drawn. */
+let drawnFor = 0;
 let spring = soft;
 /** The running movement; null at rest. */
 let swinging: object | null = null;
@@ -117,10 +119,7 @@ function go(to: number, speed = 0, by = soft): void {
   const isThere = Math.abs(to - height) < THERE && Math.abs(speed) < STILL;
   if (isStill() || isThere) {
     stop();
-    if (to === height) return;
-    moveTo(to);
-    /* another number of buttons has room on the map */
-    render();
+    if (to !== height) moveTo(to);
     return;
   }
   const isRunning = swinging !== null;
@@ -165,6 +164,10 @@ export function settle(): void {
   if (held || S.route.isDragged) return;
   const to = goal();
   if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
+  if (to === drawnFor) return;
+  /* the content of a new pane is measured after it is drawn, and then another number of buttons has room */
+  drawnFor = to;
+  render();
 }
 export function attachPane(el: HTMLElement | null): void {
   setBody(el);

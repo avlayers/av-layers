@@ -55,7 +55,7 @@ const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).ma
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, wait: 'Loading' };
 
 const Reason = ({ icon, name, verdict }: Why) => (
-  <small class="why" data-verdict={verdict}>
+  <small class="why" data-verdict={verdict} style={{ '--ems': emsOf(name) }}>
     <Icon id={icon} size="xs" />
     {name}
   </small>
