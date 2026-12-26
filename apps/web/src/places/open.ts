@@ -5,7 +5,9 @@ import { bestFirst } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
 import { openPane, type Opening } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
-import { assign, launchPage, S } from '../core/state.ts';
+import { act } from '../core/run.ts';
+import { assign, isIn3d, launchPage, S } from '../core/state.ts';
+import { isInView } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
@@ -31,8 +33,10 @@ export function openSpot(spot: Spot, opening?: Opening): void {
     return;
   }
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
+  const isAside = isIn3d() && !isInView(spot.at);
   openLaunch(here);
   S.site = register(spot);
+  if (isAside) act('relief-aim');
   if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
   else if (!inSight(spot.at)) flyTo(spot.at, S.map.k);
 }

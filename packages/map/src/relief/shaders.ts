@@ -1,6 +1,7 @@
 /** Shaders. Positions are km east, up and south of the centre; `tall` is the exaggeration of heights. */
 import { light3d, rgb, slopeLines } from '@av/tokens';
 import type { Attributes } from './gl.ts';
+import { HIGHEST_M } from './world.ts';
 
 interface Shader {
   readonly vertex: string;
@@ -11,7 +12,11 @@ interface Shader {
 /** Constants in GLSL: shares of red, green and blue, and a colour. */
 const vec3 = (shares: readonly number[]): string => `vec3(${shares.map(share => share.toFixed(3)).join(', ')})`;
 const color3 = (hex: string): string => vec3(rgb(hex).map(byte => byte / 255));
+/** The height of a full byte in the textures. */
+const HIGHEST_KM = (HIGHEST_M / 1000).toFixed(1);
 
+/** Greatest number of cloud layers that shade the ground. */
+export const MAX_LAYERS = 4;
 /** Haze by distance: almost opaque after `far` km. */
 const MIST = /* glsl */ `
 uniform vec3 eye, air;
@@ -21,7 +26,7 @@ vec3 mist(vec3 color, float way) {
   return mix(color, air, share * .96);
 }`;
 
-/** Land: its picture, sunlight with shadows, lines at the important heights, haze below an inversion. */
+/** Land: its picture with the colours of the layer, sunlight with shadows, lines at the important heights, haze below an inversion. */
 const ground: Shader = {
   attributes: [
     ['corner', 3],
@@ -41,9 +46,9 @@ void main() {
   fragment: /* glsl */ `
 varying vec2 at;
 varying vec3 place;
-uniform sampler2D base, light, heights;
+uniform sampler2D base, light, heights, tint;
 uniform vec3 sunlight, skylight, rings;
-uniform vec2 lid, roof;
+uniform vec2 lid, tinting, roofs[${MAX_LAYERS}];
 uniform float tall, wet;
 ${MIST}
 /* a line on the slope at one height, with a white edge; left out where the slope is too flat */
@@ -57,10 +62,15 @@ vec3 ring(vec3 color, float height, float at, vec3 ink, float strength) {
 void main() {
   vec3 lit = texture2D(light, at).rgb;
   float height = place.y / tall;
-  float underCloud = mix(roof.y, 1., smoothstep(roof.x, roof.x + .12, height));
-  vec3 color = texture2D(base, at).rgb * (.66 + .42 * lit.g) * (skylight + sunlight * lit.r * underCloud);
+  float underCloud = 1.;
+  for (int i = 0; i < ${MAX_LAYERS}; i++)
+    underCloud *= mix(roofs[i].y, 1., smoothstep(roofs[i].x, roofs[i].x + .12, height));
+  vec4 over = texture2D(tint, at) * tinting.x;
+  vec3 land = texture2D(base, at).rgb;
+  land = land * (1. - over.a) + (tinting.y > .5 ? land : vec3(1.)) * over.rgb;
+  vec3 color = land * (.66 + .42 * lit.g) * (skylight + sunlight * lit.r * underCloud);
   color = mix(color, color * ${vec3(light3d.wetLand)}, wet);
-  vec3 level = texture2D(heights, at).rgb * 5.;
+  vec3 level = texture2D(heights, at).rgb * ${HIGHEST_KM};
   color = ring(color, height, level.b, ${color3(slopeLines.freezing)}, rings.z);
   color = ring(color, height, level.g, ${color3(slopeLines.base)}, rings.y);
   color = ring(color, height, level.r, ${color3(slopeLines.lift)}, rings.x);
@@ -127,7 +137,7 @@ float noise(vec2 p) {
 void main() {
   vec2 at = place.xz / reach * .5 + .5;
   float known = step(0., min(min(at.x, at.y), min(1. - at.x, 1. - at.y)));
-  float ground = mix(.7, texture2D(land, clamp(at, 0., 1.)).r * 5., known);
+  float ground = mix(.7, texture2D(land, clamp(at, 0., 1.)).r * ${HIGHEST_KM}, known);
   float height = place.y / tall;
   float wool = noise(place.xz * 1.1 + drift) * .5 + noise(place.xz * 2.7 - drift) * .3 + noise(place.xz * 6.1) * .2;
   float cover = mix(1., smoothstep(.25, .62, wool), rough);

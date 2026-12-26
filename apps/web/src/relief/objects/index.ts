@@ -18,20 +18,18 @@ interface Shown {
   readonly t: number;
   readonly weather: Weather;
   readonly open: OpenView;
-  /** Direction of the camera, radians. */
-  readonly yaw: number;
 }
-export function objects(context: FrameContext, { t, weather, open, yaw }: Shown): SceneObjects {
+export function objects(context: FrameContext, { t, weather, open }: Shown): SceneObjects {
   const out: SceneObjects = { flat: [], free: [], marks: [], moves: false };
   const { kind, spot, path } = open;
-  rain(out, context, weather);
+  if (S.map.rain || kind !== 'map') rain(out, context, weather);
   if (S.map.airspace) airspace(out, context);
   streaks(out, context);
   if (path.length > 1) flight(out, context, path);
   if (kind === 'launch' && spot) {
-    if (context.isFromLaunch) launchWind(out, context, spot, t, yaw);
+    if (context.isFromLaunch) launchWind(out, context, spot, t);
     else mast(out, context, spot, t, weather);
   }
-  if (kind === 'map') stems(out, context);
+  if (kind === 'map' && S.map.launches) stems(out, context);
   return out;
 }

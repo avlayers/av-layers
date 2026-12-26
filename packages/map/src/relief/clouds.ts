@@ -1,5 +1,5 @@
-/** The texture of the clouds. The host draws one cloud into each box, standing on the lower edge. */
-export const CLOUD_SHEET = { w: 1024, h: 512 } as const;
+/** The texture of the clouds. The host draws one cloud into each box, with its base `foot` px above the lower edge, for the soft edge below it. */
+export const CLOUD_SHEET = { w: 1024, h: 512, foot: 20 } as const;
 /** A small cloud of one of four shapes, or a thundercloud. */
 export type CloudKind = 0 | 1 | 2 | 3 | 'tower';
 interface Box {

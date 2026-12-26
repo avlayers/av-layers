@@ -7,6 +7,7 @@ export {
   airAt,
   jump,
   read,
+  stormCloud,
   strongestWind,
   windAt,
   type Air,

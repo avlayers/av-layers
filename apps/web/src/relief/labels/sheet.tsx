@@ -15,10 +15,13 @@ interface LabelStyle {
   /** Centred on its place, not right of it. */
   readonly isMiddle?: boolean;
 }
-interface Pin extends Pick<Extra, 'id' | 'at' | 'art' | 'text' | 'name' | 'on'> {
+interface Pin extends Pick<Extra, 'id' | 'at' | 'art' | 'text' | 'name' | 'on' | 'act'> {
   readonly z: number;
-  readonly act: string;
   readonly kind?: Extra['kind'];
+  /** A dot, or the round mark. */
+  readonly form?: 'dot' | undefined;
+  /** The Tab key passes it. */
+  readonly isPassed?: boolean;
 }
 /** Height of the strip at the bottom that is under the pane, px. */
 const FOOT = 18;
@@ -37,12 +40,14 @@ export class LabelSheet {
     const point = this.context.toScreen(this.context.world.toPoint(...at, z));
     return point && [point[0], point[1]];
   }
+  /** Not for screen readers: the open pane has the same values with their names. */
   label(id: string, [x, y]: Point, kind: string, content: ComponentChildren, style: LabelStyle = {}): void {
     const { verdict, lift, isMiddle } = style;
     this.children.push(
       <span
         key={id}
         class="relief-label"
+        aria-hidden="true"
         data-kind={kind}
         data-verdict={verdict === 'ok' || verdict === 'unknown' ? undefined : verdict}
         data-lift={lift}
@@ -53,8 +58,8 @@ export class LabelSheet {
       </span>
     );
   }
-  /** A mark with a command. */
-  pin({ id, at, z, art, text, name, act, kind, on }: Pin): void {
+  /** A mark, as on the flat map. */
+  pin({ id, at, z, art, text, name, act, kind, on, form, isPassed = false }: Pin): void {
     const { context, room } = this;
     const point = this.at(at, z);
     if (!point || point[1] > context.h - FOOT) return;
@@ -63,19 +68,23 @@ export class LabelSheet {
     /* a note about a place with a mark stands left of it */
     const x = kind === 'note' && !room.free(around(middle)) ? middle - 2 * PIN - 4 : middle;
     room.take(around(x));
+    const Tag = act === null ? 'span' : 'button';
     this.children.push(
-      <button
+      <Tag
         key={id}
         class="mark-pin"
-        data-act={act}
+        role={act === null ? 'img' : undefined}
+        tabIndex={isPassed ? -1 : undefined}
+        data-act={act ?? undefined}
         data-kind={kind}
+        data-form={form}
         data-dim={context.isHidden(context.world.toPoint(...at, z)) ? '' : undefined}
         aria-current={on ? 'true' : undefined}
         aria-label={name}
         style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px` }}
       >
         <i>{art ? <Svg of={art} /> : text}</i>
-      </button>
+      </Tag>
     );
   }
 }

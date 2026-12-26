@@ -2,6 +2,8 @@
 import type { ComponentChildren, ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
+import { isStill } from '../core/motion.ts';
+import { isWide } from '../core/size.ts';
 import { isIn3d, NEW_MAP, OVERLAYS, S } from '../core/state.ts';
 
 /** Whether the map shows more than a new one. */
@@ -10,6 +12,9 @@ export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers' || isBusy()} word="Layers" />
 );
 export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={isIn3d()} word="3D" />;
+
+/** A flight along the line, which would be a jump with reduced motion. */
+export const canRide = (): boolean => isIn3d() && !isStill();
 
 interface ReliefParts {
   readonly Relief: ComponentType;
@@ -35,7 +40,9 @@ export function ReliefTools() {
   return (
     <>
       {Compass && <Compass />}
-      {S.pane === 'launch' && <Fab act="stand" icon="eye" label="View from launch" on={S.fromLaunch} />}
+      {S.site && (S.pane === 'launch' || isWide()) && (
+        <Fab act="stand" icon="eye" label="View from launch" on={S.fromLaunch} />
+      )}
     </>
   );
 }

@@ -42,6 +42,6 @@ defineLazy(['glide', 'glide-from'], glide);
 defineLazy(['route', 'route-set', 'route-load'], route);
 defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
-defineLazy(['relief', 'stand', 'north', 'ride', 'relief-zoom', 'relief-turn', 'relief-tap'], relief);
+defineLazy(['relief', 'stand', 'north', 'ride', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
 defineLazy(['big'], () => import('./shell/wide/Wide.tsx'));
 defineLazy(['units', 'words'], you);

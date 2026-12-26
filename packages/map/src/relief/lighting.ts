@@ -29,14 +29,14 @@ export function towardsSun({ height, from }: Sun): Vec3 {
   return [east, Math.sin(above), -north];
 }
 
-export function lightingOf({ sun: { height }, overcast, night, deck }: Conditions): Lighting {
+export function lightingOf({ sun: { height }, overcast, night, layers }: Conditions): Lighting {
   const { sun, glow, night: dusk, clear, overcast: closed, warmAir } = light3d;
   const day = smoothstep(-6, 8, height);
   const warm = 1 - smoothstep(4, 26, height);
   const dark = night ? 0.82 : 1;
-  /* below a closed layer the shade comes from the layer, not from the grey of the sky */
-  const shine = deck ? 1 : 1 - overcast * 0.85;
-  const grey = deck ? 0 : overcast * 0.18;
+  /* below a layer the shade comes from the layer, not from the grey of the sky */
+  const shine = layers.length ? 1 : 1 - overcast * 0.85;
+  const grey = layers.length ? 0 : overcast * 0.18;
   return {
     sun: scaled(blend(sun.high, sun.low, warm), smoothstep(-1, 5, height) * shine * dark),
     sky: scaled(blend(dusk.sky, blend(clear.sky, closed.sky, overcast), day), dark),

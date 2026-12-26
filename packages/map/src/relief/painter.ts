@@ -15,8 +15,8 @@ import {
   type Vec3
 } from './gl.ts';
 import { lightingOf, scaled, tinted, towardsSun, type Lighting } from './lighting.ts';
-import type { Conditions, Puff, ReliefScene } from './scene.ts';
-import { SHADERS } from './shaders.ts';
+import type { Conditions, Layer, Puff, ReliefScene } from './scene.ts';
+import { MAX_LAYERS, SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
 
 /** One frame. */
@@ -35,11 +35,12 @@ interface Shared {
   /** Beyond this only haze is visible, km. */
   readonly far: number;
 }
-/** A square of ground: vertices, picture, light, and the heights above it. */
+/** A square of ground: vertices, picture, the picture over it, light, and the heights above it. */
 interface Land {
   readonly corners: WebGLBuffer;
   order: { readonly buffer: WebGLBuffer; readonly count: number } | null;
   readonly base: WebGLTexture;
+  readonly tint: WebGLTexture;
   readonly light: WebGLTexture;
   readonly heights: WebGLTexture;
 }
@@ -65,11 +66,10 @@ const PUFF_SIZE = 6;
 
 /** Sight: unlimited from launch, except in cloud. */
 function visibilityOf(conditions: Conditions, { eye, isFromLaunch, zoom }: Pose): number {
-  const { deck } = conditions;
   if (!isFromLaunch) return 34 + zoom * 0.7;
   const height = heightOf(eye);
-  const inCloud = deck !== null && deck.cover > 0.6 && height > deck.base && height < deck.top + 60;
-  return inCloud ? 1.1 : 46;
+  const isInside = ({ base, top, cover }: Layer): boolean => cover > 0.6 && height > base && height < top + 60;
+  return conditions.layers.some(isInside) ? 1.1 : 46;
 }
 
 export class Painter {
@@ -85,10 +85,14 @@ export class Painter {
   /** What the buffers and textures were made from. */
   private readonly made = new Map<string, readonly unknown[]>();
 
-  /** Null without WebGL. */
+  /** Null without WebGL, and if the device cannot compile a shader. */
   static start(canvas: HTMLCanvasElement): Painter | null {
     const chip = createGl(canvas);
-    return chip && new Painter(chip);
+    try {
+      return chip && new Painter(chip);
+    } catch {
+      return null;
+    }
   }
   private constructor(chip: GlContext) {
     this.chip = chip;
@@ -103,6 +107,7 @@ export class Painter {
       corners: chip.buffer(),
       order: null,
       base: chip.texture(),
+      tint: chip.texture(),
       light: chip.texture(),
       heights: chip.texture()
     });
@@ -117,10 +122,7 @@ export class Painter {
   }
   /** The texture of all clouds. */
   setClouds(picture: TexImageSource): void {
-    const { gl } = this.chip;
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    this.chip.picture(this.clouds, picture);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this.chip.picture(this.clouds, picture, { clear: true });
   }
 
   /** Draws everything except the shapes of the host. Returns the projection. */
@@ -186,8 +188,12 @@ export class Painter {
       chip.cells(this.shape, LIGHT_N, LIGHT_N, world.shape());
     });
     this.once('look', [world, ...scene.look], () => {
-      chip.picture(fine.base, scene.paint(world.box(FINE), 1024), true);
+      chip.picture(fine.base, scene.paint(world.box(FINE), 1024), { far: true });
       chip.picture(wide.base, scene.paint(world.box(WIDE), 512));
+    });
+    this.once('tint', [world, ...scene.tint.key], () => {
+      for (const part of ['fine', 'wide'] as const)
+        chip.picture(this[part].tint, scene.tint.paint(part), { far: true, clear: true });
     });
     this.once('light', [world, ...scene.light], () => {
       const { sun } = scene.conditions;
@@ -215,10 +221,15 @@ export class Painter {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     sky.free();
   }
-  private ground({ photo, conditions }: ReliefScene, shared: Shared, mood: Lighting): void {
+  private ground({ photo, conditions, tint: over }: ReliefScene, shared: Shared, mood: Lighting): void {
     const { gl } = this.chip;
     const { ground } = this.programs;
-    const { inversion, deck, isRaining, lines } = conditions;
+    const { inversion, layers, isRaining, lines } = conditions;
+    /* top of each layer, km, and the share of the sunlight that is left below it */
+    const roofs = Array.from({ length: MAX_LAYERS }, (_, i) => {
+      const layer = layers[i];
+      return layer ? [layer.top / 1000, 1 - layer.cover * 0.9] : [0, 1];
+    });
     ground.use();
     ground.set({
       ...shared,
@@ -227,15 +238,17 @@ export class Painter {
       tall: TALL,
       wet: isRaining ? 0.5 : 0,
       lid: inversion ? [inversion.at / 1000, inversion.strength] : [0, 0],
-      roof: deck ? [deck.top / 1000, 1 - deck.cover * 0.9] : [0, 1],
-      rings: lines
+      roofs: roofs.flat(),
+      rings: lines,
+      tinting: [over.opacity, over.multiplies ? 1 : 0]
     });
-    for (const { corners, order, base, light, heights } of [this.wide, this.fine]) {
+    for (const { corners, order, base, tint, light, heights } of [this.wide, this.fine]) {
       if (!order) continue;
       ground.set({
         base: { texture: base, unit: 0 },
         light: { texture: light, unit: 1 },
-        heights: { texture: heights, unit: 2 }
+        heights: { texture: heights, unit: 2 },
+        tint: { texture: tint, unit: 3 }
       });
       ground.bind(corners);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, order.buffer);
@@ -247,8 +260,8 @@ export class Painter {
   private sheets({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
     const { gl } = this.chip;
     const { sheet } = this.programs;
-    const { deck, storm } = scene.conditions;
-    const { layer } = light3d;
+    const { layers, storm } = scene.conditions;
+    const { layer: look } = light3d;
     const lay = (z: number, color: Vec3, alpha: number, rough: number): void => {
       const y = (z / 1000) * TALL;
       const [a, b] = [-SHEET_KM, SHEET_KM];
@@ -267,13 +280,15 @@ export class Painter {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       sheet.free();
     };
-    if (deck) {
-      const { base, top, cover } = deck;
-      const bright = tinted(layer.top, lit);
-      const shade = tinted(layer.base, lit);
+    const eye = heightOf(pose.eye);
+    const away = ({ base, top }: Layer): number => Math.abs((base + top) / 2 - eye);
+    /* the farthest one first */
+    for (const { base, top, cover } of layers.toSorted((a, b) => away(b) - away(a))) {
+      const bright = tinted(look.top, lit);
+      const shade = tinted(look.base, lit);
       const alpha = top > HIGH_M ? 0.5 : 0.9 * clamp(cover * 1.15);
       const rough = 1 - cover;
-      if (heightOf(pose.eye) > (base + top) / 2) {
+      if (eye > (base + top) / 2) {
         lay(base, shade, alpha * 0.7, rough);
         lay(mix(base, top, 0.55), bright, alpha * 0.75, rough);
         lay(top, bright, alpha, rough);
@@ -282,7 +297,7 @@ export class Painter {
         lay(base, shade, alpha * 0.82, rough);
       }
     }
-    if (storm !== null) lay(storm, tinted(layer.storm, lit), pose.isFromLaunch ? 0.9 : 0.42, 0.55);
+    if (storm !== null) lay(storm, tinted(look.storm, lit), pose.isFromLaunch ? 0.9 : 0.42, 0.55);
   }
   /** Single clouds at their base, distant ones first. */
   private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
@@ -320,9 +335,10 @@ function cornersOf({ kind, wide }: Puff, [x, y, z]: Vec3, right: Vec3, alpha: nu
   const [top, foot] = [box.y / CLOUD_SHEET.h, (box.y + box.h) / CLOUD_SHEET.h];
   const half = wide * 0.62;
   const height = wide * (kind === 'tower' ? 1.25 : 0.72);
+  const lowest = y - height * (CLOUD_SHEET.foot / box.h);
   return QUAD.flatMap(([side, up]) => [
     x + right[0] * half * side,
-    y + height * up,
+    lowest + height * up,
     z + right[2] * half * side,
     side < 0 ? left : end,
     up ? top : foot,

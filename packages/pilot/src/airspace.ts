@@ -14,7 +14,7 @@ export interface AirZone {
   readonly kind: Zone['kind'];
   readonly floor: Bound;
   readonly ceiling: Bound;
-  /** Outlines, and the holes in them. */
+  /** Outlines, each followed by the holes in it, which turn the other way round. */
   readonly rings: readonly (readonly Pos[])[];
 }
 
@@ -30,6 +30,21 @@ function isNear(ring: readonly Pos[], from: Pos, to: Pos): boolean {
 /** A place inside of a hole is in two rings, so an odd number of rings means inside. */
 export const isUnder = ({ rings }: Pick<AirZone, 'rings'>, at: Pos): boolean =>
   rings.filter(ring => isNear(ring, at, at) && inRing(at, ring)).length % 2 === 1;
+/** Twice the area of a ring: negative if it turns the other way round. */
+const signedArea = (ring: readonly Pos[]): number =>
+  ring.reduce((sum, [x, y], i) => sum + ring.at(i - 1)![0] * y - x * ring.at(i - 1)![1], 0);
+/** The parts of a zone: each is an outline with its holes. */
+export function areasOf({ rings }: Pick<AirZone, 'rings'>): readonly (readonly (readonly Pos[])[])[] {
+  const areas: (readonly Pos[])[][] = [];
+  const [first] = rings;
+  if (!first) return areas;
+  const turns = Math.sign(signedArea(first));
+  for (const ring of rings) {
+    if (Math.sign(signedArea(ring)) === turns) areas.push([ring]);
+    else areas.at(-1)!.push(ring);
+  }
+  return areas;
+}
 /** Whether the straight line between two places crosses a zone. */
 export const isCrossed = (zone: Pick<AirZone, 'rings'>, from: Pos, to: Pos): boolean =>
   isUnder(zone, from) ||

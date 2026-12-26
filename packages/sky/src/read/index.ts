@@ -147,3 +147,10 @@ export function read(hour: Hour): Air {
   cache.set(hour, air);
   return air;
 }
+/** Assumed base of a storm cloud that the forecast does not have, and least height of its top, above the ground, m. */
+const STORM_CLOUD = { base: 1500, top: 6000 };
+/** The cloud of a storm: the one above the thermals, or else the one that it rains from. */
+export const stormCloud = ({ thermalCloud, precipitation, hour: { ground } }: Air): Pick<Band, 'lo' | 'hi'> => ({
+  lo: thermalCloud?.lo ?? precipitation?.from ?? ground + STORM_CLOUD.base,
+  hi: Math.max(thermalCloud?.hi ?? 0, ground + STORM_CLOUD.top)
+});

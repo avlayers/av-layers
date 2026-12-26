@@ -1,6 +1,7 @@
 /** The ground: a fine square around the subject, a wide one to the horizon, and sunlight on both. Kilometres east, up and south of the subject. */
 import { metresPerUnit, squareAround, sunlight, type Box, type Pos, type Relief } from '@av/pilot';
 import type { Vec3 } from './gl.ts';
+import type { Conditions } from './scene.ts';
 
 /** Exaggeration of heights. */
 export const TALL = 1.15;
@@ -11,9 +12,9 @@ export const LIGHT_N = 181;
 export const FIELD_N = 25;
 const FINE_N = 241;
 const WIDE_N = 128;
-/** Highest height in a byte texture, m. */
-const MAX_M = 5000;
-const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / MAX_M) * 255));
+/** Height of a full byte in a texture, m: above all land but the highest summits, and so without a line on the slopes. */
+export const HIGHEST_M = 8500;
+const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / HIGHEST_M) * 255));
 
 const grid = (n: number, keep?: (column: number, row: number) => boolean): Uint16Array => {
   const out: number[] = [];
@@ -152,14 +153,14 @@ export class World {
   shape(): Uint8Array {
     return Uint8Array.from(this.lit(FINE).z, byte);
   }
-  /** Heights in the air that vary by place, as bytes. */
-  field(read: (x: number, y: number) => readonly [top: number, base: number, freeze: number]): Uint8Array {
+  /** Heights in the air that vary by place, as bytes. Where there is none it is the highest one. */
+  field(read: Conditions['heights']): Uint8Array {
     const [x0, y0] = this.box(FINE);
     const out = new Uint8Array(FIELD_N * FIELD_N * 3);
     for (let j = 0, k = 0; j < FIELD_N; j++)
       for (let i = 0; i < FIELD_N; i++, k += 3)
         read(x0 + (i / (FIELD_N - 1)) * FINE, y0 + (j / (FIELD_N - 1)) * FINE).forEach((z, n) => {
-          out[k + n] = byte(z);
+          out[k + n] = byte(z ?? HIGHEST_M);
         });
     return out;
   }

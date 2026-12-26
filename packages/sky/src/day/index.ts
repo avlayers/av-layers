@@ -1,6 +1,6 @@
 /** Joins hours into features with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use them. */
 import type { Hour } from '../hour.ts';
-import { read, type Air } from '../read/index.ts';
+import { read, stormCloud, type Air } from '../read/index.ts';
 import { RULES } from '../rules.ts';
 import { arrivals } from './arrivals.ts';
 import { follow, type Follow } from './follow.ts';
@@ -31,8 +31,8 @@ const cumulus = (isTower: boolean, reach: number): Rule =>
   });
 /** Least cover of high cloud, 0 to 1. */
 const HIGH_CLOUD = 0.3;
-/** Assumed depth of high cloud and of haze without lift, and assumed base and least height of a storm without a cloud in the forecast, m. */
-const DEPTH = { highCloud: 2000, haze: 800, stormBase: 1500, storm: 6000 };
+/** Assumed depth of high cloud, and of haze without lift, m. */
+const DEPTH = { highCloud: 2000, haze: 800 };
 /** The features that are followed through the day. */
 const FOLLOWED: readonly Rule[] = [
   rule('high-cloud', {
@@ -55,11 +55,7 @@ const FOLLOWED: readonly Rule[] = [
   falling('snow'),
   falling('freezing-rain'),
   rule('storm', {
-    layers({ storm, thermalCloud: cloud, precipitation, hour }) {
-      if (!storm) return [];
-      const lo = cloud?.lo ?? precipitation?.from ?? hour.ground + DEPTH.stormBase;
-      return [{ lo, hi: Math.max(cloud?.hi ?? 0, hour.ground + DEPTH.storm), value: storm }];
-    },
+    layers: air => (air.storm ? [{ ...stormCloud(air), value: air.storm }] : []),
     reach: ANY_DISTANCE
   }),
   rule('fog', { layers: ({ fog, hour }) => (fog === null ? [] : [{ lo: hour.ground, hi: fog, value: 1 }]) }),

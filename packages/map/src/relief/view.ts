@@ -1,12 +1,12 @@
 /**
- * The 3D view with the sun of the hour. One finger turns, two fingers zoom and move, a tap selects a place. The host supplies a scene; this
+ * The 3D view with the sun of the hour. One finger turns, two fingers zoom and move, as does the right mouse button; a tap selects a place. The host supplies a scene; this
  * file connects camera, input and painter.
  */
 import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, RAD } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
-import type { Pose } from './camera.ts';
+import { scaleOf, type Pose } from './camera.ts';
 import { project, type Mat4, type Vec3 } from './gl.ts';
 import { Painter } from './painter.ts';
 import { groundAt, isHidden } from './pick.ts';
@@ -14,6 +14,16 @@ import { Rig } from './rig.ts';
 import type { FrameContext, ReliefScene, Subject } from './scene.ts';
 import { FINE, WIDE, World } from './world.ts';
 
+/** What the picture shows. */
+export interface Sight {
+  /** The place it looks at, and the scale there, px per unit. */
+  readonly middle: Pos;
+  readonly scale: number;
+  /** Direction of north, degrees clockwise. */
+  readonly north: number;
+  /** Whether a place is in the picture. */
+  has(at: Pos): boolean;
+}
 interface ReliefHost {
   subject(): Subject;
   scene(world: World): ReliefScene;
@@ -27,10 +37,8 @@ interface ReliefHost {
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
   isStill(): boolean;
-  /** Whether the picture covers the flat map and takes its input. */
-  setLive(is: boolean): void;
-  /** After every frame, with the direction of north in it, degrees clockwise. */
-  drawn(north: number): void;
+  /** After every frame in which the picture covers the flat map. Null when it does not any more: then the flat map takes the input. */
+  shows(sight: Sight | null): void;
 }
 /** Metres between heights of the fine and of the wide ground. */
 const FINE_CELL = 110;
@@ -70,7 +78,7 @@ export class ReliefView {
       event.preventDefault();
       this.painter = null;
       this.canvas.hidden = true;
-      this.setLive(false);
+      this.tell(null);
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       this.painter = this.startPainter();
@@ -92,21 +100,13 @@ export class ReliefView {
   get works3d(): boolean {
     return this.painter !== null;
   }
-  /** Direction of the view, radians. */
-  get yaw(): number {
-    return this.rig.yaw;
-  }
   /** The position of the flight that is followed. */
   get flightPosition(): Vec3 | null {
     return this.rig.flightPosition;
   }
-  /** The place it looks at from outside; null without a picture. */
-  get middle(): Pos | null {
-    return this.world && this.rig.middleIn(this.world);
-  }
-  private setLive(is: boolean): void {
-    this.el?.toggleAttribute('data-live', is);
-    this.host.setLive(is);
+  private tell(sight: Sight | null): void {
+    this.el?.toggleAttribute('data-live', sight !== null);
+    this.host.shows(sight);
   }
 
   show(el: HTMLElement): void {
@@ -127,18 +127,23 @@ export class ReliefView {
       if (this.el?.isConnected) this.draw();
     });
   }
-  /** Returns to the flat map, which takes input again at once, then calls `done`. Returns the position of the subject. */
-  leave(done: (middle: Pos | null) => void): void {
+  /** Tilts back to the flat map, which takes input again at once, then calls `done`. */
+  leave(done: () => void): void {
     this.rig.stop();
-    const { world, middle } = this;
+    const { world } = this;
     this.isClosing = true;
-    this.setLive(false);
+    this.tell(null);
     const end = (): void => {
       this.el = null;
-      done(middle);
+      done();
     };
     if (world && this.el?.isConnected && !this.host.isStill()) this.rig.sink(world, end);
     else end();
+  }
+  /** Moves the camera to the subject again. */
+  aim(): void {
+    this.subject = '';
+    this.redraw();
   }
   north(): void {
     this.rig.north();
@@ -147,8 +152,11 @@ export class ReliefView {
   face(degrees: number): void {
     this.rig.face(degrees);
   }
-  /** Follows a line of positions and heights for `ms`, `back` km behind. Touch ends it. `done` is always called. */
-  followPath(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
+  /**
+   * Follows a line of positions and heights for `ms`, `back` km behind. Touch ends it. `step` gets the place in the list of points, `done` is
+   * always called.
+   */
+  followPath(path: readonly Vec3[], ms: number, back: number, step: (point: number) => void, done: () => void): void {
     this.rig.follow(path, ms, back, step, () => {
       done();
       this.redraw();
@@ -160,6 +168,12 @@ export class ReliefView {
   /** Turns like a finger that moves by this distance, px. */
   turn(dx: number, dy: number): void {
     this.move(() => this.rig.turn(dx, dy));
+  }
+  /** Moves over the land like a finger that moves it by this distance, px. */
+  pan(dx: number, dy: number): void {
+    this.move(() => {
+      if (this.world) this.rig.pan(this.world, dx, dy);
+    });
   }
   zoom(by: number): void {
     this.move(() => this.rig.zoom(by));
@@ -177,17 +191,17 @@ export class ReliefView {
           return wasFlying;
         },
         drag: (dx, dy) => this.turn(dx, dy),
-        pinch: (by, _, dx, dy) =>
-          this.move(() => {
-            this.rig.zoom(by);
-            if (this.world) this.rig.pan(this.world, dx, dy);
-          }),
+        slide: (dx, dy) => this.pan(dx, dy),
+        pinch: (by, _, dx, dy) => {
+          this.zoom(by);
+          this.pan(dx, dy);
+        },
         zoom: by => this.zoom(by),
         tap: at => this.host.tap(at),
         doubleTap: spot => {
           const { world } = this;
           const at = this.placeAt(spot);
-          if (world && at) this.rig.closer(world.toPoint(...at, world.land(...at)));
+          if (world && at) this.rig.closer(world, at);
         },
         release: () => {}
       },
@@ -264,9 +278,17 @@ export class ReliefView {
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
     scene.drawLabels(context);
-    this.setLive(!this.isClosing);
-    this.host.drawn(this.yaw / RAD);
+    if (!this.isClosing) this.tell(this.sightOf(world, pose, context));
     if (moves && !this.host.isStill()) this.redraw();
+  }
+  private sightOf(world: World, pose: Pose, { h, toScreen }: FrameContext): Sight {
+    const [x, y] = pose.isFromLaunch ? world.fromPoint(pose.eye) : this.rig.middleIn(world);
+    return {
+      middle: [x, y],
+      scale: scaleOf(pose, h) / world.units,
+      north: this.rig.yaw / RAD,
+      has: at => world.ground(...at) !== null && toScreen(world.toPoint(...at, world.land(...at))) !== null
+    };
   }
   private contextFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): FrameContext {
     const now = performance.now();

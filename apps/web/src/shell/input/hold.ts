@@ -43,6 +43,10 @@ export function cancelHold(): void {
   from = null;
   isShown = false;
 }
+/** The mouse has left the page. A finger leaves it at every touch up, and its text stays for a moment. */
+export function leaveHold(event: PointerEvent): void {
+  if (isMouse(event)) cancelHold();
+}
 /** A movement cancels the hold of a finger, unless the text is already visible. The mouse has to rest again. */
 export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;

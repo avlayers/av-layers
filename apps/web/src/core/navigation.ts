@@ -32,12 +32,19 @@ export interface Opening {
 /** Only a route can start between two full hours. */
 const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
+/** These panes draw on the flat map, so the 3D view closes. */
+const ON_THE_MAP: ReadonlySet<Pane | null> = new Set(['zone', 'frame']);
 function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
+  if (ON_THE_MAP.has(pane)) closeRelief();
   const t = showsRoute(pane, paneHistory) ? at : wholeHour(at);
   const closed = { week: false, tall: false, models: false, frame: null, requested: null, looksAt: null };
   assign(S, { pane, page, paneHistory, t, ...closed });
 }
+/** Closes the 3D view at once. */
+export const closeRelief = (): void => {
+  assign(S, { relief: null, fromLaunch: false });
+};
 /** Opens a pane in its initial state, or none. */
 export function openPane(pane: Pane | null, { page = null, over = false, t }: Opening = {}): void {
   const { pane: before, paneHistory } = S;

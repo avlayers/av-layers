@@ -4,7 +4,7 @@ import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { isIn3d, S } from '../core/state.ts';
-import { LineCorners } from '../parts/doors.tsx';
+import { canRide, LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -116,7 +116,7 @@ const ReachKey = () => (
 const Top = () => (
   <>
     <LineCorners back={<Fab act="leave" icon="back" label="Back" />}>
-      {isIn3d() && <Fab act="ride" icon="play" label="Fly the glide" />}
+      {canRide() && <Fab act="ride" icon="play" label="Fly the glide" />}
     </LineCorners>
     {!isIn3d() && <ReachKey />}
   </>

@@ -9,7 +9,7 @@ import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
-import { cancelHold, endHold, hideSoon, hover, moveHold, startHold, wasHold } from './hold.ts';
+import { endHold, hideSoon, hover, leaveHold, moveHold, startHold, wasHold } from './hold.ts';
 import { PaneGesture } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 
@@ -67,11 +67,11 @@ function up(event: PointerEvent): void {
 /** `detail` is 0 for a click made with the keyboard. */
 function click(event: MouseEvent): void {
   const isFinger = event.detail > 0;
-  if (isFinger && wasHold()) {
+  if (isFinger && (wasHold() || isIgnored)) {
+    /* also not a link */
     event.preventDefault();
     return;
   }
-  if (isFinger && isIgnored) return;
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
   if (!text || !isCommand(text)) return;
@@ -113,7 +113,7 @@ export function listen(root: HTMLElement): void {
   root.addEventListener('pointerdown', keepFromMap, true);
   root.addEventListener('pointerdown', down);
   root.addEventListener('pointerover', hover);
-  root.addEventListener('pointerleave', cancelHold);
+  root.addEventListener('pointerleave', leaveHold);
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);

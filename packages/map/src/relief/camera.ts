@@ -97,6 +97,8 @@ export function poseOf(
   const eye = eyeBehind(world, [orbit.x, orbit.y, orbit.z], own, orbit.d, CLEARANCE);
   return { axes: own, eye, tan: LENS, zoom: orbit.d, isFromLaunch: false };
 }
+/** Scale of the picture at the subject, px per km. `height` is that of the picture, px. */
+export const scaleOf = ({ tan, zoom }: Pose, height: number): number => height / 2 / tan / zoom;
 /** The camera with the view of the flat map: straight down on `at`, `k` px per unit. */
 export function flatOrbit(world: World, at: Pos, k: number, height: number, now: Orbit): Orbit {
   const middle = world.toPoint(...at, 0);
@@ -120,15 +122,21 @@ export const turned = (orbit: Orbit, dx: number, dy: number): Orbit => ({
   yaw: orbit.yaw - dx * 0.006,
   pitch: clamp(orbit.pitch + dy * 0.005, 0.06, 1.45)
 });
-/** Moves over the ground; `height` is that of the picture, px. The height of the subject follows the ground. */
+/** The orbit over another point of the fine ground, km, and at most this share of it away from its middle. */
+const REACH = 0.8;
+export function over(world: World, orbit: Orbit, east: number, south: number): Orbit {
+  const rim = world.half * REACH;
+  const [x, z] = [clamp(east, -rim, rim), clamp(south, -rim, rim)];
+  const [across, down] = world.fromPoint([x, 0, z]);
+  return { ...orbit, x, z, y: world.toPoint(across, down, world.land(across, down))[1] };
+}
+/** Moves over the ground; `height` is that of the picture, px. The height of the subject follows the ground slowly. */
 export function panned(world: World, orbit: Orbit, dx: number, dy: number, height: number): Orbit {
   const kilometres = (orbit.d * LENS * 2) / height;
   const { x: right, z: back } = axes(orbit.yaw, 0);
-  const rim = world.half * 0.8;
-  const moved = (i: 0 | 2, from: number) => clamp(from - (right[i] * dx + back[i] * dy * 1.4) * kilometres, -rim, rim);
-  const [x, z] = [moved(0, orbit.x), moved(2, orbit.z)];
-  const [east, south] = world.fromPoint([x, 0, z]);
-  return { ...orbit, x, z, y: mix(orbit.y, world.toPoint(east, south, world.land(east, south))[1], 0.2) };
+  const moved = (i: 0 | 2, from: number) => from - (right[i] * dx + back[i] * dy * 1.4) * kilometres;
+  const goal = over(world, orbit, moved(0, orbit.x), moved(2, orbit.z));
+  return { ...goal, y: mix(orbit.y, goal.y, 0.2) };
 }
 export const gazeZoomed = (gaze: Gaze, by: number): Gaze => ({ ...gaze, zoom: clamp(gaze.zoom * by, 0.8, 4) });
 export const gazeTurned = (gaze: Gaze, dx: number, dy: number): Gaze => ({
@@ -140,25 +148,36 @@ export const gazeTurned = (gaze: Gaze, dx: number, dy: number): Gaze => ({
 /** The course is measured over this distance ahead and behind, m. */
 const AHEAD_M = 700;
 const BEHIND_M = 250;
-/** A path to fly along: position and direction, radians, after a share of it. */
-export function pathOf(points: readonly Vec3[]): (share: number) => { readonly at: Vec3; readonly course: number } {
+/** A place on a path: its position, its direction, radians, and its place in the list of points: 1.5 is halfway from the second to the third. */
+interface PathPlace {
+  readonly at: Vec3;
+  readonly course: number;
+  readonly point: number;
+}
+/** A path to fly along: the place after a share of its length. */
+export function pathOf(points: readonly Vec3[]): (share: number) => PathPlace {
   const metres = [0];
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1]!, points[i]!];
     metres.push(metres[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]) * metresPerUnit(b[1]));
   }
   const all = metres.at(-1)!;
-  const spot = (far: number): Vec3 => {
+  const pointAt = (far: number): number => {
     let i = 1;
     while (i < metres.length - 1 && metres[i]! < far) i++;
     const [from, to] = [metres[i - 1]!, metres[i]!];
-    return blend(points[i - 1]!, points[i]!, clamp((far - from) / (to - from || 1)));
+    return i - 1 + clamp((far - from) / (to - from || 1));
+  };
+  const placeOf = (point: number): Vec3 => {
+    const i = Math.min(points.length - 2, Math.floor(point));
+    return blend(points[i]!, points[i + 1]!, point - i);
   };
   return share => {
     const far = share * all;
-    const [ax, ay] = spot(Math.max(0, far - BEHIND_M));
-    const [bx, by] = spot(Math.min(all, far + AHEAD_M));
-    return { at: spot(far), course: bearing([ax, ay], [bx, by]) * RAD };
+    const point = pointAt(far);
+    const [ax, ay] = placeOf(pointAt(Math.max(0, far - BEHIND_M)));
+    const [bx, by] = placeOf(pointAt(Math.min(all, far + AHEAD_M)));
+    return { at: placeOf(point), course: bearing([ax, ay], [bx, by]) * RAD, point };
   };
 }
 /** Turns part of the way towards a course, on the shorter side. */

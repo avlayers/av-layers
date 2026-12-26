@@ -77,10 +77,10 @@ define({
     if (isIn3d()) act(`relief-zoom:${by}`);
     else mapStage()?.zoom(by);
   },
-  /** Moves the map, or turns the 3D view. */
+  /** Moves the map. The 3D view turns to the side, and moves ahead. */
   drag(text) {
     const [dx = 0, dy = 0] = text.split(',').map(Number);
-    if (isIn3d()) act(`relief-turn:${text}`);
+    if (isIn3d()) act(`relief-step:${text}`);
     else mapStage()?.drag(dx, dy);
   },
   /** Closes the topmost part. */

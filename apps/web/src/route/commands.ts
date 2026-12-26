@@ -13,7 +13,7 @@ import {
 } from '@av/pilot';
 import { clamp, minBy, mix } from '@av/sky/math';
 import { format } from '../core/format.ts';
-import { openPane } from '../core/navigation.ts';
+import { closeRelief, openPane } from '../core/navigation.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
 import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
@@ -146,8 +146,10 @@ define({
     S.routes = S.routes.filter(one => one !== route);
     toast('trash', `${route.name} removed`, { undo: 'route-undo' });
   },
+  /** The pencil needs the flat map. */
   'route-draw'() {
     S.route.drawing = !S.route.drawing;
+    if (S.route.drawing) closeRelief();
   },
   'route-undo': undo,
   'route-loop'() {

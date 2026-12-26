@@ -26,7 +26,7 @@ let seen: Seen | null = null;
 let frame = 0;
 
 const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
-const isCovered = (): boolean => S.full !== null || S.tall;
+const isCovered = (): boolean => S.full !== null || S.tall || S.isLarge;
 /** Least time between two steps, ms, so the speed does not depend on the frame rate of the screen. */
 const STEP_MS = 12;
 let stepped = 0;

@@ -1,4 +1,5 @@
 /** Flat shapes as triangles: areas, lines and arrows. A vertex is east, up, south, red, green, blue, opacity. */
+import earcut, { flatten } from 'earcut';
 import type { Pose } from './camera.ts';
 import type { Vec3 } from './gl.ts';
 
@@ -25,6 +26,12 @@ export function quad(
   { color: [red, green, blue], opacity }: Ink
 ): void {
   for (const [x, y, z] of [a, b, c, c, b, d]) out.push(x, y, z, red, green, blue, opacity);
+}
+/** A horizontal area: its outline, then the holes in it. */
+export function area(out: Corners, rings: readonly (readonly Vec3[])[], { color, opacity }: Ink): void {
+  const corners = rings.flat();
+  const { vertices, holes } = flatten(rings.map(ring => ring.map(([x, , z]) => [x, z])));
+  for (const i of earcut(vertices, holes)) out.push(...corners[i]!, ...color, opacity);
 }
 /** Faces the camera. `back` is the axis from the subject to the camera, `half` the widths at both ends to each side, km. */
 function band(out: Corners, a: Vec3, b: Vec3, half: readonly [number, number], ink: Ink, back: Vec3): void {

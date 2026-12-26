@@ -40,6 +40,11 @@ function cellsOf(id: Colour): readonly Cell[] {
   const below = cells(down, value => `−${bare(step(value))}`).reverse();
   return [...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))];
 }
+/** Where the values are from, for the name of the button. */
+function sourceText(isBlank: boolean, model: string | undefined): string {
+  if (isBlank) return ', no data';
+  return model ? `, from ${model}` : '';
+}
 export function Key() {
   const id = shownLayer();
   if (!id) return null;
@@ -49,14 +54,13 @@ export function Key() {
   const lack = lackOf(reading);
   const isBlank = lack?.state === 'blank';
   const model = valueOf(reading)?.model;
-  const from = isBlank ? ', no data' : model ? `, from ${model}` : '';
   return (
     <button
       class="key"
       data-wait={lack?.state === 'loading' ? '' : undefined}
       data-slide="key"
       data-act="layers"
-      aria-label={`${name}, ${unit()}${from}. Tap for all layers, swipe for the next`}
+      aria-label={`${name}, ${unit()}${sourceText(isBlank, model)}. Tap for all layers, swipe for the next`}
     >
       <b>
         {short}

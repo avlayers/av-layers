@@ -20,7 +20,7 @@ import { shownT } from '../core/clockwork.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { viewBox, viewStep } from '../core/view.ts';
+import { viewArea, viewBox, type Area } from '../core/view.ts';
 import { LAYERS, type Colour } from './layers.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
@@ -40,11 +40,11 @@ beforeDraw(() => {
   winds.clear();
   fields.clear();
 });
-const viewKey = (): string => [dataKey(), ...viewBox().map(Math.round), viewStep()].join('|');
-const windField = (t: number): Reading<WindField> =>
-  winds.of(`${heightKey()}|${t}|${viewKey()}`, () => feed().wind(S.map.height, msOf(t), viewBox(), chosen()));
-export const fieldAt = (id: FieldId, t: number): Reading<Field> =>
-  fields.of(`${id}|${t}|${viewKey()}`, () => feed().field(id, msOf(t), viewBox(), chosen(), viewStep()));
+const keyOf = ({ box, step }: Area): string => [dataKey(), ...box.map(Math.round), step].join('|');
+const windField = (t: number, area = viewArea()): Reading<WindField> =>
+  winds.of(`${heightKey()}|${t}|${keyOf(area)}`, () => feed().wind(S.map.height, msOf(t), area.box, chosen()));
+export const fieldAt = (id: FieldId, t: number, area = viewArea()): Reading<Field> =>
+  fields.of(`${id}|${t}|${keyOf(area)}`, () => feed().field(id, msOf(t), area.box, chosen(), area.step));
 
 type WindAt = WindField['at'];
 const speedOf =
@@ -56,8 +56,10 @@ const speedOf =
 /** A field of the feed, or the wind speed. */
 export type Values = 'speed' | FieldId;
 /** Values at a full hour. */
-export const layerAt = (id: Values, t: number): Reading<Field> =>
-  id === 'speed' ? mapReading(windField(t), wind => ({ at: speedOf((x, y) => wind.at(x, y)) })) : fieldAt(id, t);
+export const layerAt = (id: Values, t: number, area = viewArea()): Reading<Field> =>
+  id === 'speed'
+    ? mapReading(windField(t, area), wind => ({ at: speedOf((x, y) => wind.at(x, y)) }))
+    : fieldAt(id, t, area);
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
 let strongest = 1;
 /** The colours of a layer, and those for values below zero. */

@@ -3,24 +3,27 @@ import type { FrameContext, ReliefScene, World } from '@av/map/relief';
 import { Cache } from '@av/sky/cache';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
-import { drawnColours } from '../map/colours.ts';
 import { hasPhoto, landUnder } from './land.ts';
 import { footOf, objects, type HeightMark } from './objects/index.ts';
-import { openView, reachOver, type OpenView } from './open.ts';
+import { openView, type OpenView } from './open.ts';
+import { tintOver } from './tint.ts';
 import { sourcesAt, weatherFrom, type Weather } from './weather/index.ts';
 
 /** The weather changes in steps of 5 minutes while the time moves. */
 const STEPS_PER_HOUR = 12;
 const weathers = new Cache<string, Weather>(1);
-/** The weather of a moment. */
+/** The weather of a moment. A launch, a glide and a route always have it, the map as far as it is on. */
 function weatherNow(world: World, t: number, { kind }: OpenView): Weather {
   const { map } = S;
   const sources = sourcesAt(world, t);
-  /* a launch and a route have lines on the slopes for the top of the lift, cloud base and freezing level */
-  const hasLines = kind === 'route' || kind === 'launch';
-  const isShown = map.cloud || map.rain || kind !== 'map';
-  const inputs = [world, t, hasLines, isShown, S.theme, ...Object.values(sources)];
-  return weathers.of('now', () => weatherFrom(world, t, sources, { hasLines, isShown }), inputs);
+  const shows = {
+    /* lines on the slopes for the top of the lift, cloud base and freezing level */
+    hasLines: kind === 'route' || kind === 'launch',
+    hasClouds: map.cloud || kind !== 'map',
+    hasStorms: map.rain || kind !== 'map'
+  };
+  const inputs = [world, t, S.theme, ...Object.values(shows), ...Object.values(sources)];
+  return weathers.of('now', () => weatherFrom(world, t, sources, shows), inputs);
 }
 /** What the labels refer to. */
 interface LabelledScene {
@@ -29,15 +32,13 @@ interface LabelledScene {
   readonly open: OpenView;
 }
 interface View {
-  /** Direction of the camera, radians. */
-  readonly yaw: number;
   /** Something covers the picture, so nothing moves in it. */
   readonly isCovered: boolean;
+  redraw(): void;
   drawLabels(context: FrameContext, scene: LabelledScene): void;
 }
-export function sceneNow(world: World, { yaw, isCovered, drawLabels }: View): ReliefScene {
+export function sceneNow(world: World, { isCovered, redraw, drawLabels }: View): ReliefScene {
   const t = shownT();
-  const { map, theme } = S;
   const open = openView();
   const weather = weatherNow(world, Math.round(t * STEPS_PER_HOUR) / STEPS_PER_HOUR, open);
   const launch = S.fromLaunch && open.kind === 'launch' ? open.spot : null;
@@ -45,14 +46,15 @@ export function sceneNow(world: World, { yaw, isCovered, drawLabels }: View): Re
   return {
     t,
     photo: hasPhoto(),
-    look: [theme, map.opacity, drawnColours()?.key, reachOver()?.picture],
+    look: [S.theme],
+    tint: tintOver(world, redraw),
     light: [weather],
     puffs: weather.puffs,
     conditions: weather.conditions,
     launchView: launch && { at: launch.at, z: footOf({ world }, launch) },
     paint: (box, size) => landUnder(world, box, size),
     build(context) {
-      const built = objects(context, { t, weather, open, yaw });
+      const built = objects(context, { t, weather, open });
       marks = built.marks;
       return { ...built, moves: built.moves && !isCovered };
     },

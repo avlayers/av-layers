@@ -7,9 +7,9 @@ import type { World } from './world.ts';
 
 /** Range of a line of sight, km, the growth of its steps, and how often the last step is halved. */
 const SIGHT = { from: 0.15, to: 60, growth: 1.02, halvings: 8 };
-/** A ridge must rise this far over the line to hide a point, m. */
+/** A ridge must rise this far over the line to hide a point, m, and it is found if it is wider than this, km. */
 const COVER_M = 45;
-const COVER_STEPS = 26;
+const COVER_STEP_KM = 0.15;
 
 /** The ground at a point of the picture, px. Null for the sky and beyond the known land. */
 export function groundAt(
@@ -47,8 +47,9 @@ export function groundAt(
 }
 /** Whether a ridge covers a point. */
 export function isHidden(world: World, eye: Vec3, point: Vec3): boolean {
-  for (let i = 1; i < COVER_STEPS; i++) {
-    const [x, y, z] = world.fromPoint(blend(eye, point, i / COVER_STEPS));
+  const steps = Math.ceil(Math.hypot(point[0] - eye[0], point[2] - eye[2]) / COVER_STEP_KM);
+  for (let i = 1; i < steps; i++) {
+    const [x, y, z] = world.fromPoint(blend(eye, point, i / steps));
     const ground = world.ground(x, y);
     if (ground !== null && ground > z + COVER_M) return true;
   }

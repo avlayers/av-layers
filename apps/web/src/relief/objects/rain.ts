@@ -14,8 +14,8 @@ const LEANS_AT = 800;
 const LEAN = 0.07 * KMH;
 export function rain({ flat }: SceneObjects, context: FrameContext, weather: Weather): void {
   const { world } = context;
-  const { hour } = weather;
-  const wind = hour && windOver(hour, (hour.ground ?? 0) + LEANS_AT);
+  const hour = weather.air?.hour;
+  const wind = hour && windOver(hour, hour.ground + LEANS_AT);
   const [east, north] = wind ? vector(wind) : [0, 0];
   for (const { at, ground, top } of showers(world, weather)) {
     const lean = ((top - ground) / 1000) * LEAN;

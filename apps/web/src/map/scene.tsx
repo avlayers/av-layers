@@ -1,13 +1,13 @@
 /** One frame of the map, from the bottom up. The open pane adds to it with its tool (tools.ts). */
 import { render as renderInto } from 'preact';
-import { placeLabel, placeMarks, Room, textWidth, writeNames, type Rect, type Stage } from '@av/map';
-import type { Spot } from '@av/pilot';
+import { edges, placeLabel, placeMarks, Room, textWidth, writeNames, type Rect, type Stage } from '@av/map';
+import type { Pos, Spot } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S } from '../core/state.ts';
-import { setView } from '../core/view.ts';
+import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
@@ -35,6 +35,8 @@ const NAMES_FROM = 2.1;
 const EXTRA = 16;
 const OUTSIDE = 40;
 const LANDING = 9;
+/** Launches this far outside of the free part of the map are also in view, so their marks slide in at the edge, px. */
+const RIM = 10;
 
 /** Areas below buttons, measured after every render of the page. */
 let blocked: readonly Rect[] = [];
@@ -105,31 +107,46 @@ function placeLaunches(
   const marks = new Map(
     shown.map(one => [one.spot.id, { shown: one, value: valueAt?.(one.assessment, one.spot) ?? null }])
   );
-  const requests = [...marks.values()].map(({ shown: { spot, x, y }, value }) => ({
-    id: spot.id,
-    x,
-    y,
-    name: spot.name,
-    open: spot.id === open,
-    named: isNamed(spot),
-    ...(value === null ? {} : { value })
-  }));
+  const requests = [...marks.values()].map(({ shown: { spot }, value }) => {
+    const [x, y] = stage.at(...spot.at);
+    return {
+      ...{ id: spot.id, x, y, name: spot.name },
+      open: spot.id === open,
+      named: isNamed(spot),
+      ...(value === null ? {} : { value })
+    };
+  });
   const measure = (words: string, kind: 'name' | 'value') => textWidth(stage.sheet('top'), words, markFonts[kind]);
   return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => ({
     placed,
     ...marks.get(placed.id)!
   }));
 }
+/** Whether a place is on the free part of the map. */
+function isOn(stage: Stage, at: Pos): boolean {
+  const [x, y] = stage.at(...at);
+  const [right, floor] = edges(stage.size);
+  return x > -RIM && y > 4 && x < right + RIM && y < floor + RIM;
+}
 export function paint(stage: Stage): void {
+  setView('map', {
+    box: stage.bounds(OUTSIDE),
+    step: sampleStep(stage),
+    scale: stage.view.k,
+    north: 0,
+    isMoving: stage.busy || isFlying(),
+    isDark: isDarkMap(),
+    has: at => isOn(stage, at)
+  });
+  if (isMapCovered()) return;
   const { onLand, onColours } = stylesNow();
   const tool = openTool();
-  setView(stage.bounds(OUTSIDE), stage.busy || isFlying(), sampleStep(stage));
   paintSheets(stage);
 
   /* room is given to the marks of the open pane first, then to launches, other marks, numbers and names */
   const room = new Room(blocked);
   const added = placeExtras(stage, room, tool?.marks?.() ?? []);
-  const inView = updateLaunches(stage);
+  const inView = updateLaunches(at => isOn(stage, at));
   const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
   /* after a failure no mark has a forecast */
   if (S.map.launches) lookAhead(!isWaiting && inView.some(({ assessment }) => assessment.facts));

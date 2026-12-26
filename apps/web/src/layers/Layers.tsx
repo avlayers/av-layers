@@ -75,6 +75,8 @@ slider('fade', {
 const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
   <em>{isBlank ? <Icon id="off" size="xs" /> : <Icon id="check" size="xs" bold />}</em>
 );
+/** The 3D view does not draw these. */
+const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['live', 'meeting', 'pressure']);
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
   const { name, label: long } = OVERLAY_INFO[id];
   const label = spoken(name, long);
@@ -84,6 +86,7 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
     <button
       role="switch"
       aria-checked={isOn}
+      disabled={isIn3d() && ONLY_FLAT.has(id)}
       aria-label={isBlank ? `${label}, no data for this hour` : label}
       data-act={`over:${id}`}
       data-blank={isBlank ? '' : undefined}

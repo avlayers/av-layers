@@ -6,7 +6,7 @@ import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
-import { S, type Frame } from '../core/state.ts';
+import { assign, S, type Frame } from '../core/state.ts';
 import { rests } from '../parts/pane/index.ts';
 
 interface Screen {
@@ -65,7 +65,7 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): voi
 }
 /** Moves the map to a place that is not open, and the 3D view as well. */
 export function lookAt(at: Pos, k: number): void {
-  if (S.relief) S.looksAt = at;
+  if (S.relief) assign(S, { looksAt: at, fromLaunch: false });
   flyTo(at, k);
 }
 /** Shows all points above the pane at its next height. */
@@ -85,6 +85,10 @@ const isSame = (a: Free, b: Free): boolean => Math.abs(a.covered - b.covered) < 
 /** The subject of the last render, and the free part of the map then. */
 let framed: (Free & { readonly frame: Frame }) | null = null;
 let seen: (Free & { readonly id: string }) | null = null;
+/** The next render shows the subject of the pane again, also if nothing has changed. */
+export const frameAgain = (): void => {
+  framed = null;
+};
 /** Runs after every render: keeps the subject of the pane in view when the pane has a new height or the phone is turned. */
 export function keepFrame(): void {
   const [below, beside] = rests();

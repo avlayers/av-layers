@@ -79,6 +79,12 @@ precision mediump float;
 #endif
 `;
 
+interface PictureLook {
+  /** Seen from far away and at an angle: needs a side of a power of two. */
+  readonly far?: boolean;
+  /** Has clear parts: its colours are multiplied with their opacity. */
+  readonly clear?: boolean;
+}
 export interface GlContext {
   readonly gl: WebGLRenderingContext;
   program(source: Source): Program;
@@ -86,7 +92,7 @@ export interface GlContext {
   fill(buffer: WebGLBuffer, data: Float32Array, often?: boolean): WebGLBuffer;
   index(data: Uint16Array, buffer?: WebGLBuffer): { readonly buffer: WebGLBuffer; readonly count: number };
   texture(): WebGLTexture;
-  picture(texture: WebGLTexture, source: TexImageSource, far?: boolean): void;
+  picture(texture: WebGLTexture, source: TexImageSource, look?: PictureLook): void;
   /** Raw bytes, one or three per cell. */
   cells(texture: WebGLTexture, w: number, h: number, bytes: Uint8Array, three?: boolean): void;
 }
@@ -97,7 +103,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
   return shader;
 }
-/** Sets a uniform by the length of its value. */
+/** Sets a uniform by the length of its value; more than four numbers are pairs. */
 function setUniform(gl: WebGLRenderingContext, place: WebGLUniformLocation | null, value: Uniform): void {
   if (typeof value === 'number') gl.uniform1f(place, value);
   else if ('texture' in value) {
@@ -107,7 +113,8 @@ function setUniform(gl: WebGLRenderingContext, place: WebGLUniformLocation | nul
   } else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
   else if (value.length === 2) gl.uniform2fv(place, value as number[]);
   else if (value.length === 3) gl.uniform3fv(place, value as number[]);
-  else gl.uniform4fv(place, value as number[]);
+  else if (value.length === 4) gl.uniform4fv(place, value as number[]);
+  else gl.uniform2fv(place, value as number[]);
 }
 const FLOAT_BYTES = 4;
 function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: Source): Program {
@@ -179,9 +186,11 @@ export function createGl(canvas: HTMLCanvasElement): GlContext | null {
       return { buffer, count: data.length };
     },
     texture: () => gl.createTexture()!,
-    picture(texture, source, far = false) {
+    picture(texture, source, { far = false, clear = false } = {}) {
       into(texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, clear);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       wrap(far);
       if (!far) return;
       gl.generateMipmap(gl.TEXTURE_2D);

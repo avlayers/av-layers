@@ -19,6 +19,7 @@ export {
   type Pos
 } from './geo.ts';
 export {
+  areasOf,
   isRestrictive,
   isUnder,
   limitsOver,

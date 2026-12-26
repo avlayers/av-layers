@@ -1,7 +1,7 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
 import { windVerdict, type Spot } from '@av/pilot';
-import { isCalm, rises, type Wind } from '@av/sky';
+import { isCalm, isStormy, rises, type Wind } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';
@@ -47,9 +47,9 @@ export function mast(
   { air }: Weather
 ): void {
   const { world, zoom } = context;
-  const { climb, top: liftTop, base } = momentOf(spot, t);
+  const { climb, top: liftTop, base, storm } = momentOf(spot, t);
   const foot = footOf(context, spot);
-  const lifts = rises(climb);
+  const lifts = rises(climb) && !isStormy(storm);
   const top = Math.max(foot + MIN, lifts ? liftTop + OVER_LIFT : 0);
   const put = (z: number): Vec3 => world.toPoint(...spot.at, z);
   for (const ink of [INK.halo, INK.line]) line(flat, put(foot), put(top), ink, context);
@@ -76,18 +76,15 @@ const AHEAD = 0.42;
 const UNDER = 0.085;
 const LAUNCH_ARROW = { min: 0.08, perKmh: 0.0022, max: 50 };
 /** The wind at launch as one arrow ahead of the camera. */
-export function launchWind(
-  { free, marks }: SceneObjects,
-  context: FrameContext,
-  spot: Spot,
-  t: number,
-  yaw: number
-): void {
+export function launchWind({ free, marks }: SceneObjects, context: FrameContext, spot: Spot, t: number): void {
   const { wind, gust } = momentOf(spot, t);
   if (!wind) return;
   const { speed } = wind;
-  const { eye } = context;
-  const at: Vec3 = [eye[0] - Math.sin(yaw) * AHEAD, eye[1] - UNDER, eye[2] - Math.cos(yaw) * AHEAD];
+  const { eye, axes } = context;
+  /* on the same level as the camera, also if it looks up or down */
+  const [backEast, , backSouth] = axes.z;
+  const level = Math.hypot(backEast, backSouth) || 1;
+  const at: Vec3 = [eye[0] - (backEast / level) * AHEAD, eye[1] - UNDER, eye[2] - (backSouth / level) * AHEAD];
   const verdict = windVerdict(limitsNow(), speed, gust);
   if (!isCalm(speed)) {
     const [east, north] = vector({ ...wind, speed: 1 });

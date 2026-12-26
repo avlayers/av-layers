@@ -1,48 +1,53 @@
 /** Marks with a command: launches with their verdict, and the other marks of the flat map. */
 import { callText, type Spot } from '@av/pilot';
-import type { MarkSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
-import { assessNow, markOf, type Assessment } from '../../core/assessment.ts';
-import { launchesInView } from '../../map/launches.ts';
+import { assessNow, markOf } from '../../core/assessment.ts';
+import { S } from '../../core/state.ts';
+import { launchesInView, type Shown } from '../../map/launches.ts';
 import { standingMarks } from '../../map/standing.ts';
-import { openTool } from '../../map/tools.ts';
+import { openTool, opening } from '../../map/tools.ts';
 import { footOf } from '../objects/index.ts';
 import type { OpenView } from '../open.ts';
 import type { LabelSheet } from './sheet.tsx';
 
-function launch(sheet: LabelSheet, spot: Spot, { call }: Assessment, size: MarkSize): void {
+const LOOKS = { open: { size: 'lg' }, near: { size: 'md' }, far: { size: 'sm', form: 'dot' } } as const;
+function launch(sheet: LabelSheet, { spot, assessment: { call } }: Shown, look: keyof typeof LOOKS, isPassed = false) {
+  const { size, ...form } = { form: undefined, ...LOOKS[look] };
   sheet.pin({
-    id: spot.id,
-    at: spot.at,
+    ...{ id: spot.id, at: spot.at, isPassed, ...form },
     z: footOf(sheet.context, spot),
     art: markSvg(markOf(call), size, { soft: call.soft }),
     name: `${spot.name}, ${callText(call)}`,
-    act: `pin:${spot.id}`
+    act: opening(spot.at, `pin:${spot.id}`)
   });
 }
 /** Half the space of a launch, px. */
 const ROOM = 12;
-function launches(sheet: LabelSheet): void {
+/** The Tab key stops at this many launches. The list of launches has all of them. */
+const STOPS = 12;
+function launches(sheet: LabelSheet, open: Spot | null): void {
   const { context, room } = sheet;
-  for (const { spot, assessment } of launchesInView()) {
-    if (!context.world.inside(...spot.at)) continue;
-    const point = sheet.at(spot.at, footOf(context, spot));
+  let count = 0;
+  for (const shown of launchesInView()) {
+    const { spot } = shown;
+    const point = spot.id === open?.id ? null : sheet.at(spot.at, footOf(context, spot));
     if (!point) continue;
     const [x, y] = point;
-    if (room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) launch(sheet, spot, assessment, 'md');
+    if (!room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) continue;
+    launch(sheet, shown, context.world.inside(...spot.at) ? 'near' : 'far', count >= STOPS);
+    count++;
   }
 }
 /** All except the handles that only a drag uses. */
 function others(sheet: LabelSheet): void {
   const { world } = sheet.context;
-  for (const { act, ...mark } of [...(openTool()?.marks?.() ?? []), ...standingMarks()])
-    if (mark.kind !== 'middle' && world.inside(...mark.at))
-      sheet.pin({ ...mark, z: world.land(...mark.at), act: act ?? 'none' });
+  for (const mark of [...(openTool()?.marks?.() ?? []), ...standingMarks()])
+    if (mark.kind !== 'middle' && world.ground(...mark.at) !== null) sheet.pin({ ...mark, z: world.land(...mark.at) });
 }
 export function pins(sheet: LabelSheet, { kind, spot }: OpenView): void {
   others(sheet);
-  if (spot?.kind === 'launch') {
-    /* in the view from launch the camera is at the mark */
-    if (!sheet.context.isFromLaunch) launch(sheet, spot, assessNow(spot), 'lg');
-  } else if (!spot && kind !== 'route') launches(sheet);
+  const open = spot?.kind === 'launch' ? spot : null;
+  /* in the view from launch the camera is at the mark */
+  if (open && !sheet.context.isFromLaunch) launch(sheet, { spot: open, assessment: assessNow(open) }, 'open');
+  if (S.map.launches && kind === 'map') launches(sheet, open);
 }

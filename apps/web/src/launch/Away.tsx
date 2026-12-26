@@ -1,21 +1,16 @@
-/** The button back to the open place, with an arrow to it, while the place is outside of the map. */
-import { edges } from '@av/map';
-import { compass } from '@av/sky/math';
+/** The button back to the open place, with an arrow to it, while the place is outside of the picture. */
+import { bearing, type Pos } from '@av/pilot';
 import { Fab, Icon } from '@av/ui';
-import { S } from '../core/state.ts';
+import { isIn3d, S } from '../core/state.ts';
+import { isInView, viewNorth } from '../core/view.ts';
 import { inSight } from '../map/camera.ts';
-import { mapStage } from '../map/MapView.tsx';
 
-/** A mark counts as visible at this distance from the edge, px. */
-const RIM = 6;
+/** Whether a place is in the picture, or will be when the pane has its next height. */
+const isSeen = (at: Pos): boolean => isInView(at) || (!isIn3d() && inSight(at));
 export function Away() {
   const spot = S.site;
-  const stage = mapStage();
-  if (!spot || !stage || S.naming || S.tall || inSight(spot.at)) return null;
-  const [x, y] = stage.at(...spot.at);
-  const [w, h] = edges(stage.size);
-  if (x > RIM && x < w - RIM && y > RIM && y < h - RIM) return null;
-  const turn = Math.round(compass(x - w / 2, h / 2 - y));
+  if (!spot || S.naming || S.tall || S.fromLaunch || isSeen(spot.at)) return null;
+  const turn = Math.round(bearing([S.map.x, S.map.y], spot.at) + viewNorth());
   return (
     <Fab act={`open:${spot.id}`} label={`Back to ${spot.name}`}>
       <span class="direction" style={{ '--turn': `${turn}deg` }}>

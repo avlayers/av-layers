@@ -93,7 +93,7 @@
   .button[data-wide] + .button[data-wide] {
     margin-top: var(--wm-space-md);
   }
-  .button:disabled {
+  button:disabled {
     opacity: 0.45;
   }
 

@@ -15,10 +15,10 @@ export interface Size {
   /** And on the right. */
   readonly beside?: number;
 }
-/** Right and lower edge of the free part of the map. */
+/** Right and lower edge of the free part of the map. When the screen turns, the pane can be higher than the map for a moment. */
 export const edges = ({ w, h, below, beside = 0 }: Size): readonly [right: number, floor: number] => [
-  w - beside,
-  h - below
+  Math.max(0, w - beside),
+  Math.max(0, h - below)
 ];
 /** The box a map stays in, and its smallest and largest scale. */
 export interface Range {

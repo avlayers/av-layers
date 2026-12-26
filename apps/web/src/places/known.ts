@@ -4,6 +4,7 @@ import { distance, squareAround, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
+import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 
 /** Places that were opened, for commands with an id. */
@@ -27,7 +28,7 @@ export function launchNear([x, y]: Pos): Spot | null {
     launchesInView().map(({ spot }) => spot),
     away
   );
-  return nearest && away(nearest) < TOUCH_PX / S.map.k ? nearest : null;
+  return nearest && away(nearest) < TOUCH_PX / viewScale() ? nearest : null;
 }
 
 /** Half the side of the box in which launches are searched, units: at least 100 m. */

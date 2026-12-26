@@ -15,6 +15,8 @@ interface GestureHandlers<T> {
   touchStart(): boolean;
   /** Drag. */
   drag(dx: number, dy: number): void;
+  /** Drag with the right mouse button, or with Shift. Without it Shift changes nothing. */
+  slide?(dx: number, dy: number): void;
   /** Pinch: `by` is the zoom factor around the centre, which moved by `dx` and `dy`. */
   pinch(by: number, middle: Point, dx: number, dy: number): void;
   /** Wheel, or double tap and drag: zooms around a position, or around the centre. */
@@ -42,6 +44,8 @@ interface GestureOptions {
 export const HOLD_MS = 450;
 /** Movements up to this far are still a tap, px. */
 export const TAP_PX = 8;
+/** Number of the right mouse button. */
+const RIGHT = 2;
 /** Second tap of a double tap: within this time, ms, and this distance, px. */
 const DOUBLE_TAP_MS = 260;
 export const DOUBLE_TAP_PX = 28;
@@ -55,7 +59,7 @@ const WHEEL_ZOOM = 0.0016;
 const TRACKPAD_ZOOM = 0.01;
 
 /** What the current touch does. */
-type Mode = 'pan' | 'pinch' | 'zoom' | 'object' | 'held';
+type Mode = 'pan' | 'slide' | 'pinch' | 'zoom' | 'object' | 'held';
 interface Moment {
   readonly t: number;
   readonly at: Point;
@@ -118,7 +122,7 @@ export class Gestures<T> {
   /* ---- touch down ---- */
   private down(event: PointerEvent): void {
     const isCarrying = this.touches.size > 0 && this.mode === 'object' && !this.isStill;
-    if (event.button > 0 || isCarrying) return;
+    if ((event.button > 0 && !this.slides(event)) || isCarrying) return;
     const hasStopped = this.handlers.touchStart();
     const at = this.pointOf(event);
     this.touches.set(event.pointerId, at);
@@ -127,6 +131,9 @@ export class Gestures<T> {
       this.begin(event, at);
     } else this.pinch();
     if (!this.isButton) this.capture(event.pointerId);
+  }
+  private slides({ button, shiftKey }: PointerEvent): boolean {
+    return this.handlers.slide !== undefined && (button === RIGHT || (button === 0 && shiftKey));
   }
   private capture(id: number): void {
     try {
@@ -143,6 +150,10 @@ export class Gestures<T> {
     this.trail = [{ t: now, at }];
     this.mark = this.closest(event, this.options.marks);
     this.isButton = this.closest(event, this.options.buttons) !== null;
+    if (this.slides(event)) {
+      this.mode = 'slide';
+      return;
+    }
     const { firstTap } = this;
     if (firstTap && !this.mark && now - firstTap.t < DOUBLE_TAP_MS && distance(at, firstTap.at) < DOUBLE_TAP_PX) {
       clearTimeout(firstTap.timer);
@@ -192,6 +203,7 @@ export class Gestures<T> {
     this.touches.set(event.pointerId, at);
     const [dx, dy] = [at[0] - before[0], at[1] - before[1]];
     if (this.mode === 'pinch') this.movePinch();
+    else if (this.mode === 'slide') this.handlers.slide!(dx, dy);
     else if (this.mode === 'zoom') this.handlers.zoom(Math.exp(dy * DRAG_ZOOM), null);
     else if (this.mode === 'pan') {
       this.handlers.drag(dx, dy);
@@ -240,7 +252,7 @@ export class Gestures<T> {
   /** A touch that did not move. */
   private endTap(at: Point): void {
     const { mode, mark, handlers } = this;
-    if (this.isHeld || this.isButton) return;
+    if (this.isHeld || this.isButton || mode === 'slide') return;
     if (mode === 'zoom') handlers.doubleTap(at);
     else if (mark) {
       clearTimeout(this.firstTap?.timer);

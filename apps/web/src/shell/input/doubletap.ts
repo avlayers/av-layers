@@ -1,4 +1,7 @@
-/** The first tap of a double tap can move another element under the finger. The second one counts only for the element of the first. */
+/**
+ * The first tap of a double tap can move another element under the finger, so the second one counts only for the element of the first. On a mark
+ * it never counts: it would close what the first one has opened.
+ */
 import { DOUBLE_TAP_PX } from '@av/map';
 
 /** Longest time between the two taps, ms. */
@@ -20,9 +23,10 @@ const subjectOf = (event: Event): string | null =>
 export function rememberTap(event: MouseEvent): void {
   last = { ms: event.timeStamp, x: event.clientX, y: event.clientY, on: subjectOf(event) };
 }
-/** Whether a touch is the second tap of a double tap, on something that the first one brought here. */
+const isOnMark = ({ target }: Event): boolean => (target as Element).closest('.mark-pin') !== null;
+/** Whether a touch is the second tap of a double tap, on a mark or on something that the first one brought here. */
 export function isStray(event: PointerEvent): boolean {
   if (!last || event.timeStamp - last.ms > WITHIN_MS) return false;
   if (Math.hypot(event.clientX - last.x, event.clientY - last.y) > DOUBLE_TAP_PX) return false;
-  return subjectOf(event) !== last.on;
+  return isOnMark(event) || subjectOf(event) !== last.on;
 }

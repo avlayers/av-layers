@@ -10,6 +10,7 @@ import {
   gazeTurned,
   gazeZoomed,
   orbitOf,
+  over,
   panned,
   pathOf,
   poseOf,
@@ -98,9 +99,12 @@ export class Rig {
   }
 
   /* ---- animated ---- */
-  closer([x, y, z]: Vec3): void {
+  /** Closer to a place, or as near to it as the ground of the picture allows. */
+  closer(world: World, at: Pos): void {
     const { orbit } = this;
-    this.fly(orbit, { ...orbit, x, y, z, d: Math.max(CLOSER.min, orbit.d * CLOSER.by) }, durations.closer);
+    const [x, , z] = world.toPoint(...at, 0);
+    const goal = { ...over(world, orbit, x, z), d: Math.max(CLOSER.min, orbit.d * CLOSER.by) };
+    this.fly(orbit, goal, durations.closer);
   }
   north(): void {
     const from = this.yaw;
@@ -139,8 +143,10 @@ export class Rig {
       done();
     });
   }
-  /** Follows a line of positions and heights for `ms`, `back` km behind. `done` is always called. */
-  follow(path: readonly Vec3[], ms: number, back: number, step: (share: number) => void, done: () => void): void {
+  /**
+   * Follows a line of positions and heights for `ms`, `back` km behind. `step` gets the place in the list of points, `done` is always called.
+   */
+  follow(path: readonly Vec3[], ms: number, back: number, step: (point: number) => void, done: () => void): void {
     this.stop();
     if (path.length < 3 || this.host.isStill()) {
       done();
@@ -154,9 +160,9 @@ export class Rig {
       ms,
       share => {
         if (!this.chase) return;
-        const { at, course } = along(share);
+        const { at, course, point } = along(share);
         this.chase = { at, heading: steered(this.chase.heading, course), distance: back };
-        step(share);
+        step(point);
       },
       () => this.stop(),
       linear

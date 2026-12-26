@@ -15,6 +15,13 @@ export interface Subject {
   readonly pitch: number;
   readonly up?: number;
 }
+/** Fog or a cloud layer over the whole ground, m above the sea. */
+export interface Layer {
+  readonly base: number;
+  readonly top: number;
+  /** 0 to 1. */
+  readonly cover: number;
+}
 /** Light and weather at one moment. */
 export interface Conditions {
   readonly sun: Sun;
@@ -23,12 +30,14 @@ export interface Conditions {
   readonly night: boolean;
   readonly isRaining: boolean;
   readonly inversion: { readonly at: number; readonly strength: number } | null;
-  readonly deck: { readonly base: number; readonly top: number; readonly cover: number } | null;
+  /** At most `MAX_LAYERS`. */
+  readonly layers: readonly Layer[];
   /** Base of a thunderstorm over the subject, m. */
   readonly storm: number | null;
   /** Strength of the lines on the slopes: top of the lift, cloud base, freezing level. */
   readonly lines: Vec3;
-  heights(x: number, y: number): readonly [top: number, base: number, freeze: number];
+  /** Heights at a place, m above the sea: null for none. */
+  heights(x: number, y: number): readonly [top: number | null, base: number | null, freeze: number | null];
 }
 export interface Puff {
   readonly at: Pos;
@@ -53,7 +62,18 @@ export interface FrameContext {
   /** Hidden by a ridge. */
   isHidden(point: Vec3): boolean;
 }
+/** A picture over the ground that changes more often than the land: the colours of a layer. */
+export interface Tint {
+  /** Changes with the pictures. */
+  readonly key: readonly unknown[];
+  /** For the fine and for the wide square, with a side of a power of two. */
+  paint(part: 'fine' | 'wide'): TexImageSource;
+  readonly opacity: number;
+  /** Darkens the land like a filter; otherwise it covers it. */
+  readonly multiplies: boolean;
+}
 export interface ReliefScene {
+  readonly tint: Tint;
   /** Keys of the picture of the land and of the light. They change with their content. */
   readonly look: readonly unknown[];
   readonly light: readonly unknown[];

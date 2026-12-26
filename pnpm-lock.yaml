@@ -522,6 +522,9 @@ importers:
       '@av/tokens':
         specifier: workspace:*
         version: link:../tokens
+      earcut:
+        specifier: 3.2.4
+        version: 3.2.4
       maplibre-gl:
         specifier: 6.16.0
         version: 6.16.0
