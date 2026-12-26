@@ -22,7 +22,8 @@ import { Page, pageTabs } from './pages.tsx';
 
 function StepButton() {
   const higher = S.page ? 'All charts' : 'Windgram';
-  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={S.tall ? 'Collapse' : higher} bold />;
+  const [label, word] = S.tall ? ['Collapse', 'Less'] : [higher, 'Charts'];
+  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={label} word={word} bold />;
 }
 /** Least width of the pane for the last button, px. */
 const ROOMY = 350;

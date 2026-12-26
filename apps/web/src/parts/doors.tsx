@@ -2,7 +2,6 @@
 import type { ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { isStill } from '../core/motion.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
 import { isIn3d, S, usedPane } from '../core/state.ts';
@@ -11,9 +10,6 @@ export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers'} word="Layers" />
 );
 export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={isIn3d()} word="3D" />;
-
-/** A flight along the line in 3D. With reduced motion it would be a jump. */
-export const RideButton = () => (isIn3d() && !isStill() ? <Fab act="ride" icon="play" label="3D fly-through" /> : null);
 
 interface ReliefParts {
   readonly Relief: ComponentType;
@@ -37,7 +33,7 @@ export function ReliefTools() {
     <>
       {Compass && <Compass />}
       {S.site && (usedPane(S) === 'launch' || isWide()) && (
-        <Fab act="stand" icon="eye" label="View from launch" on={S.fromLaunch} />
+        <Fab act="stand" icon="eye" label="View from launch" word="View" on={S.fromLaunch} />
       )}
     </>
   );

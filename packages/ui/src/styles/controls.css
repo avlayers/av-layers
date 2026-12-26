@@ -23,8 +23,20 @@
     background: var(--wm-ink);
     color: var(--wm-paper);
   }
-  /* the name of the button, visible on the first visits */
-  .fab em {
+  .icon-button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 41px;
+    height: 46px;
+  }
+
+  /* the name of a button */
+  .word {
+    display: none;
+  }
+  /* beside the buttons of the map on the first visits */
+  .fab .word {
     position: absolute;
     top: 0;
     right: calc(100% - 1px);
@@ -45,33 +57,44 @@
       max-width var(--wm-motion-move) var(--wm-motion-ease),
       opacity var(--wm-motion-quick);
   }
-  .fab em::before {
+  .fab .word::before {
     width: var(--wm-space-lg);
     content: '';
   }
-  [data-side='left'] .fab em {
+  [data-side='left'] .fab .word {
     right: auto;
     left: calc(100% - 1px);
     flex-direction: row-reverse;
     border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;
   }
-  [data-hello] .fab em {
+  [data-hello] .fab .word {
     max-width: 120px;
     opacity: 1;
   }
-  [data-hello] .fab:has(em) {
+  [data-hello] .fab:has(.word) {
     border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;
   }
-  [data-hello] [data-side='left'] .fab:has(em) {
+  [data-hello] [data-side='left'] .fab:has(.word) {
     border-radius: var(--wm-radius-lg) 0 0 var(--wm-radius-lg);
   }
-
-  .icon-button {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 41px;
-    height: 46px;
+  /* below the icon with labels on */
+  [data-words] :is(.word, .fab .word) {
+    all: unset;
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking-tight);
+    line-height: 1.1;
+  }
+  [data-words] .fab .word::before {
+    content: none;
+  }
+  [data-words] button:has(> .word) {
+    flex-direction: column;
+    align-content: center;
+    gap: 0;
+  }
+  [data-words] .icon-button:has(.word) {
+    width: 50px;
   }
 
   .button {

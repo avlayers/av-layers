@@ -27,7 +27,15 @@ interface Act {
 export const spoken = (word: string, label: string): string =>
   label.toLowerCase().includes(word.toLowerCase()) ? label : `${word}: ${label}`;
 
-/** A button on the map. `word` is its name, shown on the first visits. */
+/** The name below the icon of a button, with labels on (`data-words`). On the first visits it is beside the buttons of the map (`data-hello`). */
+export const Word = ({ is }: { readonly is: string }) =>
+  is ? (
+    <em class="word" aria-hidden="true">
+      {is}
+    </em>
+  ) : null;
+
+/** A button on the map. */
 export function Fab({
   act,
   label,
@@ -44,7 +52,7 @@ export function Fab({
   return (
     <button class="fab" data-act={act} aria-label={spoken(word, label)} aria-pressed={on}>
       {children ?? <Icon id={icon!} />}
-      {word && <em aria-hidden="true">{word}</em>}
+      <Word is={word} />
     </button>
   );
 }
@@ -53,10 +61,13 @@ interface IconButtonProps extends Act, IconLook {
   readonly icon: IconName;
   readonly size?: IconSize;
   readonly pressed?: boolean;
+  /** '' for none. The default is the label. */
+  readonly word?: string;
 }
-export const IconButton = ({ act, label, icon, pressed, ...look }: IconButtonProps) => (
-  <button class="icon-button" data-act={act} aria-label={label} aria-pressed={pressed}>
+export const IconButton = ({ act, label, icon, pressed, word = label, ...look }: IconButtonProps) => (
+  <button class="icon-button" data-act={act} aria-label={spoken(word, label)} aria-pressed={pressed}>
     <Icon id={icon} size="lg" {...look} />
+    <Word is={word} />
   </button>
 );
 

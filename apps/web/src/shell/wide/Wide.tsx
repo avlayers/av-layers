@@ -17,9 +17,9 @@ import { Side, sidePane } from './Side.tsx';
 
 const Starts = () => (
   <>
-    <Fab act="near" icon="near" label="Current location" on={hasPosition()} />
-    <Fab act="glide" icon="slope" label="Glide range" />
-    <Fab act="route" icon="route" label="Route planner" />
+    <Fab act="near" icon="near" label="Current location" word="Location" on={hasPosition()} />
+    <Fab act="glide" icon="slope" label="Glide range" word="Glide" />
+    <Fab act="route" icon="route" label="Route planner" word="Route" />
   </>
 );
 const Tools = ({ of }: { readonly of: PaneView | null }) => (

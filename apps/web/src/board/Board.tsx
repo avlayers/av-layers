@@ -47,7 +47,7 @@ function Board({ w }: { readonly w: number }) {
     </>
   );
 }
-const Left = () => <Fab act="board" icon="list" label="Launches" on />;
+const Left = () => <Fab act="board" icon="list" label="Launches" word="Launches" on />;
 define({
   board() {
     if (S.pane === 'board') act('dismiss');

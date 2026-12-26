@@ -41,9 +41,9 @@ function Frame() {
     <Head
       tools={
         <span class="sizer">
-          <IconButton act="area-size:-1" icon="minus" label="Smaller" bold />
+          <IconButton act="area-size:-1" icon="minus" label="Smaller" word="" bold />
           <output class="numbers">{areas ? sizeText(areas.weigh(extentNow())) : ''}</output>
-          <IconButton act="area-size:1" icon="plus" label="Larger" bold />
+          <IconButton act="area-size:1" icon="plus" label="Larger" word="" bold />
         </span>
       }
     >

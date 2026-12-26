@@ -15,13 +15,22 @@ import { isSaved } from '../places/known.ts';
 export function SaveButton({ spot }: { readonly spot: Spot }) {
   const saved = isSaved(spot);
   const label = canSaveAreas() ? 'Saved for offline use' : 'Saved';
-  return <IconButton act="save" icon="star" label={saved ? label : 'Save'} pressed={saved} filled={saved} />;
+  return (
+    <IconButton
+      act="save"
+      icon="star"
+      label={saved ? label : 'Save'}
+      word={saved ? 'Saved' : 'Save'}
+      pressed={saved}
+      filled={saved}
+    />
+  );
 }
 export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide" />;
 /** Gives the place to the pane below, for example as a turnpoint. */
 export function OfferButton() {
   const offer = offerBelow();
-  return offer && <IconButton act="offer" icon={offer.icon} label={offer.label} />;
+  return offer && <IconButton act="offer" icon={offer.icon} label={offer.label} word="Add" />;
 }
 export const ShareButton = () => <IconButton act="show:share" icon="share" label="Share" />;
 

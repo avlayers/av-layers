@@ -34,8 +34,8 @@ export const Settings = () => (
       <section>
         <h2>Display</h2>
         <Appearance />
-        <Switch act="words" label="Button labels" on={S.words}>
-          Button labels
+        <Switch act="words" label="Labels" on={S.words}>
+          Labels
         </Switch>
       </section>
       <Pages />

@@ -31,7 +31,12 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
     {!S.isLarge && <GlideButton />}
     <ShareButton />
     {S.isLarge && <IconButton act="show:briefing" icon="screen" label="Briefing" />}
-    <IconButton act="big" icon={S.isLarge ? 'shrink' : 'grow'} label={S.isLarge ? 'Back to the map' : 'All charts'} />
+    <IconButton
+      act="big"
+      icon={S.isLarge ? 'shrink' : 'grow'}
+      label={S.isLarge ? 'Back to the map' : 'All charts'}
+      word={S.isLarge ? 'Map' : 'Charts'}
+    />
   </LaunchHead>
 );
 export const Picture = ({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) => (

@@ -1,4 +1,17 @@
 export { blankAt, hatch, iconAt, iconSvg, markAt, markSvg, noDataAt, type MarkKind } from './signs.ts';
 export { Svg } from './svg.tsx';
-export { Blank, Button, Fab, Icon, IconButton, Loading, Mark, Segments, Slider, spoken, Switch } from './controls.tsx';
+export {
+  Blank,
+  Button,
+  Fab,
+  Icon,
+  IconButton,
+  Loading,
+  Mark,
+  Segments,
+  Slider,
+  spoken,
+  Switch,
+  Word
+} from './controls.tsx';
 export { follow, rest, Speed, Spring } from './pane.ts';

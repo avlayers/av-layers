@@ -22,6 +22,7 @@ import {
   settle,
   tap,
   textOf,
+  textsOf,
   undefinedCommands,
   use
 } from './app.ts';
@@ -322,6 +323,16 @@ it('the back button closes pages and panes one after another', async () => {
   await go('open:elfer', 'close');
   expect(left).toHaveBeenCalledTimes(1);
 });
+it('every button of the map and of a pane has its name with labels on', async () => {
+  const names = (): readonly string[] => textsOf(':is(.fab, .icon-button, .route-tools button) .word');
+  await open('words');
+  expect([has('.app[data-words]'), names()]).toEqual([true, expect.arrayContaining(['Search', 'Launches', 'Layers'])]);
+  await go('open:elfer');
+  expect(names()).toEqual(expect.arrayContaining(['Save', 'Glide', 'Share', 'Charts']));
+  await open('words', 'route', 'route-load:stubai');
+  expect(names()).toEqual(expect.arrayContaining(['Export', 'Legs', 'Undo', 'Close', 'Reverse', 'Clear']));
+});
+
 it('a message has words for screen readers, and an undo button if possible', async () => {
   await open('route', 'route-load:stubai');
   const count = S.routes.length;
