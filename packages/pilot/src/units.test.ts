@@ -87,9 +87,6 @@ describe('numbers in the units of the pilot', () => {
     ]);
     expect([1500, 5000, 8000, 10_000].map(imperial.sight)).toEqual(['0.9', '3', '5', '6']);
   });
-  it('have areas in square kilometres or square miles', () => {
-    expect([metric.area(1234.4), imperial.area(1234.4)]).toEqual(['1,234 km²', '477 mi²']);
-  });
   it('have round steps for dials', () => {
     const knots = formatter({ ...METRIC, wind: 'kt', climb: 'kt' });
     expect([metric.wind(5 * metric.turns.wind), knots.wind(5 * knots.turns.wind)]).toEqual(['5', '5']);

@@ -5,6 +5,7 @@ import { distance, metresPerUnit, type Pos } from '../geo.ts';
 import type { Relief } from '../relief.ts';
 import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
 import { bestGlide, flyAlong, glideMap, glideTo, type GlideMap } from './map.ts';
+import { isReached } from './search.ts';
 import type { AreaWind } from './wind.ts';
 
 const map = mapFrom(1600);
@@ -80,7 +81,7 @@ it('has the same range over land below sea level', () => {
   const over = (level: number) => {
     const own = mapFrom(level + 350, { at: () => level });
     const { ok, arrivalHeight } = glideTo(own, eastOf(15))!;
-    return [own.reach.area, ok, Math.round(arrivalHeight)];
+    return [own.reach.height.filter(isReached).length, ok, Math.round(arrivalHeight)];
   };
   expect(over(-430)).toEqual(over(600));
   expect(over(-430)[1]).toBe(true);

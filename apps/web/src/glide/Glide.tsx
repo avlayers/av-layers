@@ -82,7 +82,7 @@ function Glide({ w }: { readonly w: number }) {
   return (
     <>
       <Head {...judged(now, glideReason(now))} title={start.spot?.name ?? 'Glide'}>
-        <Numbers now={now} />
+        {goal && <Numbers now={now} />}
         {!hasRoute() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>

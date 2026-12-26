@@ -13,12 +13,12 @@ import { shot, SHOT_W, type Shot } from './card.ts';
 const SIDE_H = 150;
 /** Position of the wing on the path, as a share. */
 const WING_AT = 0.5;
-/** The length of the glide, or without a goal the area in reach. */
-function reachText(now: GlideNow): string {
-  const { line, goal, wind } = now;
-  if (!goal) return `Reach ${lengthText(now)}`;
-  /* the verdict says why a glide does not arrive, and without a wind the arrival is not known */
-  return line?.ok && wind !== null ? `${lengthText(now)}, ${arrivalText(line)}` : lengthText(now);
+/** The length of the glide, and the height at its goal. The verdict says why it does not arrive, and without a wind the height is not known. */
+function pathTexts(now: GlideNow): readonly string[] {
+  const { line, wind } = now;
+  const length = lengthText(now);
+  if (!length) return [];
+  return [line?.ok && wind !== null ? `${length}, ${arrivalText(line)}` : length];
 }
 function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [string, number])[] {
   if (!line) return [];
@@ -40,7 +40,7 @@ export function glideShot(): Shot | null {
     time: timeText(S.t),
     art: sideOf(now),
     facts: [
-      reachText(now),
+      ...pathTexts(now),
       `Glide ratio ${ratio}:1 at ${wind(speed)} ${units.wind}${still}`,
       `Limits: ${limitsText()}`
     ],

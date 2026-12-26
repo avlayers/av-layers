@@ -30,13 +30,12 @@ describe('the glide ratio', () => {
 
 describe('the range', () => {
   it('is a circle over flat ground', () => {
-    const { height, area } = reach(FLAT, from(500));
+    const { height } = reach(FLAT, from(500));
     const way = [-1, 0, 1].flatMap(x => [-1, 0, 1].map(y => [x * 2100, y * 2100] as const));
     for (const [x, y] of way)
       expect(Math.abs(height[cell(x, y)] - (500 - Math.hypot(x, y) / 8)), `${x},${y}`).toBeLessThan(2);
     expect(height[cell(3900, 0)]).toBeLessThan(15);
     expect(height[cell(4500, 0)]).toBeLessThan(0);
-    expect(Math.abs(Math.sqrt(area / Math.PI) - 3.6)).toBeLessThan(0.3);
   });
   it('is shifted by the wind', () => {
     const { height } = reach(

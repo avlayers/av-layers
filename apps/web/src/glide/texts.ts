@@ -15,8 +15,6 @@ export function arrivalText(line: Glide): string {
   if (verdict === 'no') return nameOf(reason).toLowerCase();
   return `arrival ${format().altitude(line.arrivalHeight)} AGL`;
 }
-/** Distance to the goal, or without one the area in reach. */
-export function lengthText({ line, goal, start, map }: GlideNow): string {
-  const { distance: far, area } = format();
-  return goal ? far(line?.metres ?? distance(start.at, goal)) : area(map.reach.area);
-}
+/** Distance to the goal, null without one. */
+export const lengthText = ({ line, goal, start }: GlideNow): string | null =>
+  goal && format().distance(line?.metres ?? distance(start.at, goal));

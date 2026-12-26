@@ -62,8 +62,6 @@ export interface Reach {
   readonly height: Float32Array;
   /** The previous cell of the path to every cell. */
   readonly from: Int32Array;
-  /** km². */
-  readonly area: number;
 }
 
 /** A heap of cells, highest first. */
@@ -152,7 +150,7 @@ class Search {
   }
   run(): Reach {
     const { ground, height, from, start, queue } = this;
-    const { n, cell } = ground;
+    const { n } = ground;
     const steps = [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1];
     this.settle(start, this.setup.alt, start);
     while (queue.size) {
@@ -161,8 +159,7 @@ class Search {
       const corner = this.distance(c, from[c]) > STRAIGHT ? c : from[c];
       for (const step of steps) this.visit(c + step, c, corner);
     }
-    const cells = height.reduce((sum, one) => sum + Number(isReached(one)), 0);
-    return { ground, height, from, area: (cells * cell * cell) / 1e6 };
+    return { ground, height, from };
   }
   private settle(k: number, h: number, from: number): void {
     this.height[k] = h;

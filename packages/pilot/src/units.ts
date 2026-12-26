@@ -17,8 +17,6 @@ export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', clim
 
 export const FT = 1 / FOOT;
 export const MILE = 1609.344;
-/** Square kilometres per square mile. */
-const MILE_2 = 2.589988;
 export const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
 export const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60, kt: KNOTS };
 export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly offset: number }> = {
@@ -132,8 +130,6 @@ export function formatter(units: Units) {
     },
     /** Rain in mm/h, in every country. */
     rain: (rate: number): string => rate.toFixed(1),
-    /** An area, from square kilometres. */
-    area: (km2: number): string => (units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`),
     /** A visibility, without its unit: rounded down. */
     sight: (m: number): string => {
       const far = seen(m) / (units.distance === 'mi' ? MILE : 1000);
