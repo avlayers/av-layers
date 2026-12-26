@@ -34,7 +34,7 @@ server. `?gaps` leaves out the data that no server supplies yet. `?net=off`,
   changes to a new version.
 
 Folders of `src`, lowest layer first. A folder imports only from those above it
-(`WEB_FOLDERS` in [eslint.config.mjs](../../eslint.config.mjs)).
+([lint-layers.ts](../../scripts/lint-layers.ts)).
 
 | Folder | Content |
 |---|---|

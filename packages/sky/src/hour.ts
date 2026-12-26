@@ -21,7 +21,7 @@ export interface Level {
 export type Storm = 0 | 1 | 2 | 3;
 /** Warnings of the forecast that a single column of air does not show. */
 export interface Risks {
-  /** Storms nearby: 1 within 30 km, 2 within 15 km. Null if not all of that area was checked. */
+  /** Storms nearby: 1 within `stormAround`, 2 within `stormNear` (rules.ts). Null if not all of that area was checked. */
   readonly storm: 0 | 1 | 2 | null;
   /** Cumulus have the energy and the space to grow into storms. */
   readonly grows: boolean;

@@ -39,7 +39,7 @@ export default {
     }
   },
   overrides: [
-    { files: ['apps/web/src/styles/*.css', 'packages/{sky,ui}/**/*.css'], rules: {
+    { files: ['apps/web/src/**/*.css', 'packages/{sky,ui}/**/*.css'], rules: {
       'declaration-property-value-allowed-list': { ...COLOURS, ...TOKENS },
       'declaration-property-value-disallowed-list': LITERALS
     } },

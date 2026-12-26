@@ -1,5 +1,5 @@
 /**
- * The texts of the guide, with quantities in SI units, such as `{height 300}`, for `fill` in @av/pilot. Those about the sky are in
+ * The texts of the guide, with quantities in SI units, such as `{height 300}`, for `fillQuantities` in @av/pilot. Those about the sky are in
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
@@ -100,8 +100,8 @@ export const TALL: Readonly<Record<string, number>> = {
 export type Entry = readonly [text: string, how?: string];
 export const CALLS = {
   ok: ['All checks in your limits', 'Landing included if known'],
-  care: ['Borderline, sign shows why', 'Wind just over limit, light rain, storm within {distance 30000}'],
-  no: ["Don't fly", 'Storm within {distance 15000}, showers, cloud, lee side, wind far over limit'],
+  care: ['Borderline, sign shows why', `Wind just over limit, light rain, storm within {distance ${R.stormAround}}`],
+  no: ["Don't fly", `Storm within {distance ${R.stormNear}}, showers, cloud, lee side, wind far over limit`],
   soft: ['In limits, checks missing', 'Gusts after day three, launch directions unknown'],
   unknown: ['No forecast', 'Offline, place or day not saved']
 } as const satisfies Record<string, Entry>;

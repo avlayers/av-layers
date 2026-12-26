@@ -75,13 +75,17 @@ export const isFrom = (value: number, least: number, limits: Limits, what: Shown
   inSteps(value, limits, what) >= inSteps(least, limits, what);
 /** Multiple of the limit from which a wind is a no. */
 const FAR_OVER = 1.35;
-/** A speed relative to its limit: from 1 it is over the limit (both rounded as on the screen), from 2 it is a no. Any speed over the limit that is over `max` is one. */
-export function strain(speed: number, limit: number, { steps }: Limits, max = Infinity): number {
+/** The speed from which a wind is over its limit, both rounded as on the screen, and the one from which it is a no. Any speed over the limit that is over `max` is one. */
+export function overAndFar(limit: number, { steps }: Limits, max = Infinity): readonly [over: number, far: number] {
   const step = (steps ?? STEPS).wind;
   const over = (Math.round(limit / step) + 0.5) * step;
-  const farOver = Math.max(over, Math.min(limit * FAR_OVER, max));
+  return [over, Math.max(over, Math.min(limit * FAR_OVER, max))];
+}
+/** A speed relative to its limit: from 1 it is over the limit, from 2 it is a no. */
+export function strain(speed: number, limit: number, limits: Limits, max?: number): number {
+  const [over, far] = overAndFar(limit, limits, max);
   if (speed < over) return speed / over;
-  return farOver === over ? 2 : 1 + (speed - over) / (farOver - over);
+  return far === over ? 2 : 1 + (speed - over) / (far - over);
 }
 export const compare = (speed: number, limit: number, limits: Limits, max?: number): Known =>
   verdictOf(strain(speed, limit, limits, max));

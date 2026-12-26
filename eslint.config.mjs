@@ -1,5 +1,6 @@
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import { layers, V2_PACKAGES } from './scripts/lint-layers.ts';
 
 // UI copy is glanced at, not read: no disclaimers and no "X, not Y" contrasts (AGENTS.md, UI text).
 const COPY_NODES = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[value'];
@@ -51,7 +52,7 @@ const STYLE_RULES = STYLES.flatMap(pattern =>
 );
 
 // Size and complexity of v2 and its packages (docs/decisions/0012-two-front-ends.md).
-const V2 = ['apps/web/**/*.{ts,tsx}', 'packages/{tokens,sky,pilot,feed,map,ui,sample}/**/*.{ts,tsx}'];
+const V2 = ['apps/web/**/*.{ts,tsx}', `packages/{${V2_PACKAGES.flat().join(',')}}/**/*.{ts,tsx}`];
 const READABLE = {
   complexity: ['error', 20],
   eqeqeq: ['error', 'always', { null: 'ignore' }],
@@ -69,65 +70,14 @@ const READABLE = {
   'one-var': ['error', 'never'],
   '@typescript-eslint/no-shadow': 'error'
 };
-// Folders of apps/web/src, from the lowest layer up. A folder imports only from the lines above its own.
-const WEB_FOLDERS = [
-  ['core'],
-  ['paint'],
-  ['parts'],
-  ['live'],
-  ['map'],
-  ['places'],
-  ['timebar'],
-  ['layers'],
-  ['launch', 'glide', 'route', 'zone', 'board'],
-  ['relief'],
-  ['share'],
-  ['pages', 'guide', 'offline'],
-  ['shell']
-];
 // The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
-const NO_V1_LATER = {
-  selector: 'ImportExpression[source.value=/\\bpreview\\//]',
-  message: 'v2 uses no code of v1 (docs/swap.md).'
-};
-// The packages of v2, from the lowest layer up. A package imports only from the lines above its own.
-const V2_PACKAGES = [['tokens'], ['sky'], ['pilot'], ['feed'], ['map', 'ui', 'sample']];
 const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
-const v2Packages = V2_PACKAGES.flatMap((line, i) =>
-  line.map(name => {
-    const closed = [...line.filter(other => other !== name), ...V2_PACKAGES.slice(i + 1).flat()].join('|');
-    const message = `${name} is a lower layer than this package (V2_PACKAGES in eslint.config.mjs).`;
-    const higher = closed ? [{ regex: `^@av/(${closed})(/|$)`, message }] : [];
-    return {
-      files: [`packages/${name}/src/**/*.{ts,tsx}`],
-      ignores: ['**/*.test.ts'],
-      rules: { 'no-restricted-imports': ['error', { patterns: [{ group: NOT_FROM_PACKAGES }, ...higher] }] }
-    };
-  })
-);
 const STATE_WRITES = {
   selector:
     'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:matches([arguments.0.name="S"], [arguments.0.object.name="S"])',
   message: 'Use assign() from core/state.ts, which checks the types.'
 };
-const webFolders = WEB_FOLDERS.flatMap((line, i) =>
-  line.map(folder => {
-    const closed = [...line.filter(other => other !== folder), ...WEB_FOLDERS.slice(i + 1).flat()].join('|');
-    const message = `${folder}/ is a lower layer than this folder (WEB_FOLDERS in eslint.config.mjs).`;
-    const patterns = [{ group: NO_V1 }, ...(closed ? [{ regex: `^(\\.\\./)+(${closed})/`, message }] : [])];
-    /* also for dynamic imports */
-    const later = { selector: `ImportExpression[source.value=/^(\\.\\.\\/)+(${closed})\\//]`, message };
-    return {
-      files: [`apps/web/src/${folder}/**/*.{ts,tsx}`],
-      ignores: ['**/*.test.ts'],
-      rules: {
-        'no-restricted-imports': ['error', { patterns }],
-        'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES, NO_V1_LATER, ...(closed ? [later] : [])]
-      }
-    };
-  })
-);
 
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
@@ -156,7 +106,12 @@ export default tseslint.config(
       'no-restricted-imports': ['error', { patterns: NOT_FROM_PACKAGES }]
     }
   },
-  ...v2Packages,
+  {
+    files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    plugins: { av: { rules: { layers } } },
+    rules: { 'av/layers': 'error' }
+  },
   {
     files: ['packages/{client,windgram}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
@@ -176,9 +131,9 @@ export default tseslint.config(
     }
   },
   {
-    files: ['apps/web/src/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    files: ['apps/web/src/**/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
-    rules: { 'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES] }
+    rules: { 'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES] }
   },
   {
     // `svg.ts` writes the attributes of all drawings.
@@ -194,7 +149,6 @@ export default tseslint.config(
     ignores: ['apps/web/test/parity/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: NO_V1 }] }
   },
-  ...webFolders,
   {
     files: ['apps/preview/**/*.{ts,tsx}'],
     ignores: ['apps/preview/src/**'],

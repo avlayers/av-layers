@@ -71,6 +71,9 @@ export const RULES = {
   /** Storm level with rain, and the one without usable lift. Level 1 is dry lightning. (av) */
   storm: 2,
   stormOver: 3,
+  /** Distances of the warnings `Risks.storm` 2 and 1, m. (av) */
+  stormNear: 15_000,
+  stormAround: 30_000,
   /** Heights above launch of the wind at launch and of the wind over the ridge, m. (new) */
   overLaunch: 30,
   aloft: 750,

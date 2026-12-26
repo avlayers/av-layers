@@ -77,6 +77,7 @@ export {
   checkOf,
   isFlyable,
   landingVerdict,
+  launchBounds,
   longest,
   HARD_LIMITS,
   NO_CALL,

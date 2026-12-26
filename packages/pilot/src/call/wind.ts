@@ -9,6 +9,7 @@ import {
   isFrom,
   isOver,
   no,
+  overAndFar,
   RANK,
   strain,
   unchecked,
@@ -36,6 +37,9 @@ export const windVerdict = (limits: Limits, speed: number, gust: number | null =
     compare(speed, limits.wind, limits, HARD_LIMITS.wind),
     gust === null ? 'ok' : compare(gust, limits.gust, limits, HARD_LIMITS.gust)
   );
+/** The speeds from which wind or gusts at launch are a care, and a no, m/s. */
+export const launchBounds = (limits: Limits, what: keyof typeof HARD_LIMITS): readonly [care: number, no: number] =>
+  overAndFar(limits[what], limits, HARD_LIMITS[what]);
 /** A wind compared with the limit for landing. */
 export const landingVerdict = (limits: Limits, speed: number): Known => compare(speed, limits.land, limits);
 

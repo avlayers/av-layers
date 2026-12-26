@@ -1,7 +1,7 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
-import { signed, type Spot } from '@av/pilot';
+import { launchBounds, signed, type Spot } from '@av/pilot';
 import { rises, RULES } from '@av/sky';
-import { scales, type Scale } from '@av/tokens';
+import { overLimit, scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
@@ -31,6 +31,12 @@ export type Colour = Exclude<LayerId, 'call'>;
 
 /** A scale in shares of a value, for this value. */
 const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
+/** A scale of wind: blue up to the limit of the pilot, then the colours of a care and of a no at launch. */
+function windColours(what: 'wind' | 'gust'): Scale {
+  const [care, no] = launchBounds(limitsNow(), what);
+  const { steps, colors } = upTo(care, scales[what]);
+  return { steps: [...steps, care, no], colors: [...colors, overLimit.care, overLimit.no] };
+}
 const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): string | null =>
   v == null ? null : textOf(v);
 
@@ -101,7 +107,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'Speed',
     name: 'Wind speed at a height',
     lows: true,
-    scale: () => upTo(limitsNow().wind, scales.wind),
+    scale: () => windColours('wind'),
     unit: () => format().units.wind,
     step: v => format().wind(v)
   },
@@ -109,7 +115,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'Gusts',
     name: 'Gusts near the ground',
     lows: true,
-    scale: () => upTo(limitsNow().gust, scales.gust),
+    scale: () => windColours('gust'),
     unit: () => format().units.wind,
     step: v => format().wind(v),
     at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))

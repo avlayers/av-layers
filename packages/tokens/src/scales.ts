@@ -9,8 +9,8 @@ export interface Scale {
 
 /** Pale for weak lift, dark red for strong lift. The luminance decreases with every step, so the scale does not depend on colour vision. */
 const LIFT = [light['lift-1'], light['lift-2'], light['lift-3'], light['lift-4'], light['lift-5']] as const;
-/** Blue within the limit of the pilot, then amber and red. */
-const LIMIT = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0', light.care, '#c5463b'] as const;
+/** Blue within the limit of the pilot. */
+const WITHIN = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0'] as const;
 /** Pale for a small height, dark for a large one. */
 const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
 
@@ -33,14 +33,17 @@ export const scales = {
   /** Cloud cover, 0 to 1. */
   cover: { steps: [0.15, 0.35, 0.55, 0.75, 0.9], colors: ['#f4f7fa', '#d3dce6', '#afbcca', '#8696a9', '#5d6f85'] },
   /** Wind and gusts relative to the limit of the pilot. */
-  wind: { steps: [0.2, 0.4, 0.6, 0.8, 1, 1.4], colors: LIMIT },
-  gust: { steps: [0.3, 0.5, 0.7, 0.85, 1, 1.3], colors: LIMIT },
+  wind: { steps: [0.2, 0.4, 0.6, 0.8], colors: WITHIN },
+  gust: { steps: [0.3, 0.5, 0.7, 0.85], colors: WITHIN },
   /** Haze: difference between the visibility and 10 km, m. */
   haze: { steps: [0, 2000, 5000, 8500], colors: ['#b4c0ce', '#8796a9', '#5c6d83', '#394a60'] },
   /** Height above the ground on a glide, in round numbers of each unit. */
   reachMetres: { steps: [0, 100, 300, 600, 1000], colors: REACH },
   reachFeet: { steps: [0, 300, 1000, 2000, 3000], colors: REACH }
 } as const satisfies Record<string, Scale>;
+
+/** Colours over the limit: of a care, and of a no. */
+export const overLimit = { care: light.care, no: '#c5463b' } as const;
 
 /** Number of the step a value has reached, from 1. 0 below the scale. */
 export function stepOf({ steps }: Scale, value: number): number {

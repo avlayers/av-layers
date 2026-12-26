@@ -67,8 +67,10 @@ describe('an hour from the API', () => {
     /* −1 Pa/s is about 10 cm/s upwards */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
   });
-  it('has climb rates without the sink rate that the guide names', () => {
-    expect(RULES.sink).toBe(SINK_RATE_MPS);
+  it('has the sink rate and the distances of storms that the guide names', () => {
+    const { stormDilationRadiusM, stormRingRadiusM } = STAR_RATING_PARAMETERS;
+    const { sink, stormNear, stormAround } = RULES;
+    expect([sink, stormNear, stormAround]).toEqual([SINK_RATE_MPS, stormDilationRadiusM, stormRingRadiusM]);
   });
   it('has null for missing values', () => {
     const none = {

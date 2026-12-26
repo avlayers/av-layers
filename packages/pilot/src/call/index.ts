@@ -10,7 +10,7 @@ export type { Around, CheckId } from './checks.ts';
 export { isFlyable, RANK, settle, isWarning, unsure, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall } from './weather.ts';
-export { ALOFT, HARD_LIMITS, landingVerdict, strainOver, windVerdict } from './wind.ts';
+export { ALOFT, HARD_LIMITS, landingVerdict, launchBounds, strainOver, windVerdict } from './wind.ts';
 export { reachCheck } from './zone.ts';
 
 export interface Call extends Settled {

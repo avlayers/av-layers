@@ -1,0 +1,28 @@
+import { beforeEach, expect, it } from 'vitest';
+import { IMPERIAL, kmh, METRIC, PILOT_IDS, PILOTS, windVerdict, type Verdict } from '@av/pilot';
+import { overLimit, stepOf } from '@av/tokens';
+import { limitsNow } from '../core/limits.ts';
+import { reset, S } from '../core/state.ts';
+import { LAYERS } from './layers.ts';
+
+beforeEach(() => {
+  reset();
+});
+
+const PEOPLE = [...PILOT_IDS.map(id => PILOTS[id]), { ...PILOTS.xc, wind: kmh(36), gust: kmh(44) }];
+const SPEEDS = Array.from({ length: 1700 }, (_, i) => 2 + i * 0.013);
+/** The verdict that the colour of a speed stands for. */
+function shown(what: 'speed' | 'gust', speed: number): Verdict {
+  const scale = LAYERS[what].scale(1);
+  const colour = scale.colors[stepOf(scale, speed) - 1];
+  if (colour === overLimit.no) return 'no';
+  return colour === overLimit.care ? 'care' : 'ok';
+}
+
+it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch, %o', units => {
+  for (const limits of PEOPLE) {
+    Object.assign(S, { units, limits });
+    expect(SPEEDS.filter(speed => shown('speed', speed) !== windVerdict(limitsNow(), speed))).toEqual([]);
+    expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
+  }
+});
