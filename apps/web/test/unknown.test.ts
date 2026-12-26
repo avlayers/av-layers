@@ -2,6 +2,7 @@
 /** Missing hours and winds of a forecast are not shown as calm, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOADING, ready, valueOf, type Feed } from '@av/feed';
+import { kmh } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { noon, QUIET, slope } from '../../../packages/pilot/test/noon.ts';
 import { dayVerdictText, type Bar } from '../src/core/bar.ts';
@@ -135,10 +136,14 @@ describe('the region in view', () => {
     return valueOf(regionBars(0))![dayHours().indexOf(NOON)]!;
   };
   const STORM: Partial<Hour> = { storm: 2, risks: { ...QUIET, storm: 2 } };
-  it('is in limits from two launches in ten', async () => {
+  it('is flyable if two launches in ten are', async () => {
     await phone.walk([]);
-    expect([barWith(0.2, {}, STORM).verdict, barWith(0.1, {}, STORM).verdict]).toEqual(['ok', 'care']);
-    expect(barWith(0, {}, STORM).verdict).toBe('no');
+    const windy = { gust: kmh(35) };
+    const verdicts = [0.2, 0.1].map(share => [barWith(share, {}, STORM), barWith(share, windy, STORM)]);
+    expect(verdicts.map(both => both.map(({ verdict }) => verdict))).toEqual([
+      ['ok', 'care'],
+      ['no', 'no']
+    ]);
   });
   it('has a storm from four launches in ten', async () => {
     await phone.walk([]);

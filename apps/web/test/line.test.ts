@@ -74,20 +74,20 @@ it('selects a launch by its position, by touch and with the keyboard', async () 
 });
 
 it('ignores the second tap of a double tap on a mark, and on a button that opens a pane', async () => {
-  /** 100 ms after the first one, however long the draws in between take. */
-  const tapTwice = async (first: HTMLElement, second: () => HTMLElement): Promise<void> => {
-    finger(first).down(200, 700).up();
+  /** 100 ms after the first one, however long the draws in between take. Other taps are at another height, `y`. */
+  const tapTwice = async (y: number, first: HTMLElement, second: () => HTMLElement): Promise<void> => {
+    finger(first).down(200, y).up();
     const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 100);
     await phone.settle();
-    finger(second()).down(200, 700).up();
+    finger(second()).down(200, y).up();
     clock.mockRestore();
     await phone.settle();
   };
   await phone.walk([]);
-  await tapTwice(mark('elfer'), () => root.querySelector<HTMLElement>('.head [data-act=save]')!);
+  await tapTwice(700, mark('elfer'), () => root.querySelector<HTMLElement>('.head [data-act=save]')!);
   expect([S.pane, S.saved]).toEqual(['launch', []]);
   await phone.walk([]);
-  await tapTwice(root.querySelector<HTMLElement>('.fab[data-act=route]')!, map);
+  await tapTwice(300, root.querySelector<HTMLElement>('.fab[data-act=route]')!, map);
   await new Promise(done => setTimeout(done, 400));
   expect([S.pane, line()]).toEqual(['route', []]);
 });
