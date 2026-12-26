@@ -1,13 +1,15 @@
 /** What is below a route: airspace, and the ground. */
 import { describe, expect, it } from 'vitest';
 import type { Hour } from '@av/sky';
+import { mix } from '@av/sky/math';
 import { inWords, noon } from '../../test/noon.ts';
-import { country, GROUND, lift, options, over, say } from '../../test/routes.ts';
+import { country, GROUND, lift, options, over, say, type Weather } from '../../test/routes.ts';
 import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { AirZone } from '../airspace.ts';
 import type { Country } from '../country.ts';
 import type { Pos } from '../geo.ts';
-import { flyRoute } from './index.ts';
+import { heightOn } from './heights.ts';
+import { flyRoute, type Flight } from './index.ts';
 
 const FINE = over();
 describe('airspace along the route', () => {
@@ -42,6 +44,35 @@ describe('airspace along the route', () => {
     const zones = [zoneOn(square(KREUZJOCH, 1), { floor: sea(1450), ceiling: sea(1600), kind: 'nogo' })];
     const { reason } = flyRoute([KREUZJOCH, [x + 60, y]], 11, { ...options, zones }, country(FINE, groundAt));
     expect(reason).toBe('airspace');
+  });
+  describe('that leaves enough height', () => {
+    const [x, y] = KREUZJOCH;
+    /** 3 km wide, on a way of 13 km to the east. */
+    const [WEST, EAST] = [70, 112];
+    const past = (change: Partial<AirZone>, air: Weather = FINE) => {
+      const zones = [zoneOn(square([x + (WEST + EAST) / 2, y], (EAST - WEST) / 2), { kind: 'nogo', ...change })];
+      return flyRoute([KREUZJOCH, [x + 180, y]], 11, { ...options, zones }, country(air));
+    };
+    /** The heights that are drawn inside the zone. */
+    const inside = ({ way, metres }: Flight): readonly number[] =>
+      Array.from({ length: 200 }, (_, i) => mix(WEST, EAST, i / 199)).map(at => heightOn(way, (at / 180) * metres));
+    it('is passed below it, 100 m away', () => {
+      const flown = past({ floor: sea(2000), ceiling: sea(5000) });
+      expect(flown.verdict).toBe('ok');
+      expect(Math.max(...inside(flown))).toBeCloseTo(1900, 0);
+      expect(Math.max(...flown.way.map(([, z]) => z))).toBeGreaterThan(2400);
+    });
+    it('is passed above it', () => {
+      const flown = past({ ceiling: sea(2000) });
+      expect(flown.verdict).toBe('ok');
+      expect(Math.min(...inside(flown))).toBeGreaterThanOrEqual(2000);
+    });
+    it('ends the last glide earlier', () => {
+      /* lift only before the zone: from 2,800 m the landing is in reach, from below the zone it is not */
+      const air: Weather = ([at]) => over(lift(at - x < WEST - 10 ? 2900 : null, at - x < WEST - 10 ? 2 : 0));
+      expect(inWords(past({ floor: sea(4000), ceiling: sea(5000) }, air))).toBe('ok');
+      expect(inWords(past({ floor: sea(1900), ceiling: sea(5000) }, air))).toBe('no no-lift');
+    });
   });
   it('counts overlapping zones once', () => {
     const [low, high] = [sea(GROUND + 300), sea(GROUND + 1000)];
