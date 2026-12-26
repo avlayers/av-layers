@@ -1,12 +1,11 @@
 /** The wide layout: launches on the left, the map in the middle, the open launch or tool on the right, seven days below. */
-import { Fab } from '@av/ui';
 import { define } from '../../core/run.ts';
 import { BIG } from '../../core/size.ts';
-import { hasPosition, isAside, S, usedPane } from '../../core/state.ts';
+import { isAside, S, usedPane } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
-import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../../parts/doors.tsx';
+import { LayersButton, ReliefButton, ReliefTools, Starts, WayOut } from '../../parts/doors.tsx';
 import type { PaneView } from '../../parts/panes.ts';
 import { Safe } from '../../parts/Safe.tsx';
 import { WeekLine } from '../../timebar/WeekLine.tsx';
@@ -15,19 +14,18 @@ import { Signal } from '../Signal.tsx';
 import { Launches } from './Launches.tsx';
 import { Side, sidePane } from './Side.tsx';
 
-const Starts = () => (
-  <>
-    <Fab act="near" icon="near" label="Current location" word="Location" on={hasPosition()} />
-    <Fab act="glide" icon="slope" label="Glide range" word="Glide" />
-    <Fab act="route" icon="route" label="Route planner" word="Route" />
-  </>
-);
-const Tools = ({ of }: { readonly of: PaneView | null }) => (
+/** Every button stays in place whatever is open: those of one pane are before the others, those of the 3D view below them. */
+const Tools = ({ side }: { readonly side: PaneView | null }) => (
   <div class="wide-tools">
-    {of ? of.Corner && <of.Corner /> : <Starts />}
-    <ReliefButton />
-    <ReliefTools />
-    <LayersButton />
+    <div>
+      {side?.Corner && <side.Corner />}
+      <Starts />
+      <ReliefButton />
+      <LayersButton />
+    </div>
+    <div>
+      <ReliefTools />
+    </div>
   </div>
 );
 export function Wide() {
@@ -49,7 +47,7 @@ export function Wide() {
             <WayOut />
           </div>
         )}
-        {!side?.isAlone && <Tools of={side} />}
+        {!side?.isAlone && <Tools side={side} />}
         {pane === 'layers' && (
           <div class="wide-layers" data-pane-page={pane}>
             <layersPane.Body w={BIG.layers} />

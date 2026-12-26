@@ -93,6 +93,11 @@
     top: 12px;
     right: 12px;
     z-index: var(--wm-z-buttons);
+    display: grid;
+    justify-items: end;
+    gap: var(--wm-space-md);
+  }
+  .wide-tools > div {
     display: flex;
     gap: var(--wm-space-md);
   }

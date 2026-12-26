@@ -1,11 +1,31 @@
-/** Buttons over the map that all panes share: the way out, the layers and the 3D view. */
+/** Buttons over the map that the layouts and panes share. */
 import type { ComponentType } from 'preact';
+import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
-import { isIn3d, S, usedPane } from '../core/state.ts';
+import { hasPosition, isIn3d, S, usedPane } from '../core/state.ts';
 
+interface ToolProps {
+  readonly pane: 'glide' | 'route';
+  readonly icon: IconName;
+  readonly label: string;
+  readonly word: string;
+}
+/** Opens a tool, and leaves it while it is open. */
+const ToolButton = ({ pane, ...look }: ToolProps) => {
+  const isOpen = usedPane(S) === pane;
+  return <Fab act={isOpen ? 'leave' : pane} on={isOpen} {...look} />;
+};
+/** What can be opened from the map. */
+export const Starts = () => (
+  <>
+    <Fab act="near" icon="near" label="Current location" on={hasPosition()} word="Location" />
+    <ToolButton pane="glide" icon="slope" label="Glide range" word="Glide" />
+    <ToolButton pane="route" icon="route" label="Route planner" word="Route" />
+  </>
+);
 export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers'} word="Layers" />
 );

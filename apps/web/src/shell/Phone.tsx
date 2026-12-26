@@ -3,10 +3,10 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
 import { feed } from '../core/feed.ts';
 import { paneWidth } from '../core/size.ts';
-import { hasPosition, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
-import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
+import { LayersButton, ReliefButton, ReliefTools, Starts, WayOut } from '../parts/doors.tsx';
 import { attachPane, buttonRows } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
@@ -37,14 +37,6 @@ const Corners = ({ view }: { readonly view: View }) => {
     </>
   );
 };
-/** What can be opened from the map. */
-const Starts = () => (
-  <>
-    <Fab act="near" icon="near" label="Current location" on={hasPosition()} word="Location" />
-    <Fab act="glide" icon="slope" label="Glide range" word="Glide" />
-    <Fab act="route" icon="route" label="Route planner" word="Route" />
-  </>
-);
 function Floats({ view }: { readonly view: View }) {
   const { pane } = S;
   const rows = buttonRows();

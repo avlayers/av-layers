@@ -270,6 +270,20 @@ describe('a pane', () => {
     await open('open:elfer', 'glide', 'layers', 'close');
     expect([S.pane, S.paneHistory]).toEqual([null, []]);
   });
+  it('is left with the button that opened it, and no button of the wide layout moves', async () => {
+    resize(DESKTOP);
+    await open('open:elfer');
+    const tools = (): readonly (string | null)[] => namesOf('.wide-tools > :first-child button').slice(-5);
+    const inPlace = tools();
+    expect(inPlace).toEqual(['Current location', 'Glide range', 'Route planner', '3D view', 'Layers']);
+    for (const name of inPlace.slice(1)) {
+      const button = `.wide-tools [aria-label="${name}"]`;
+      await tap(button);
+      expect([has(`${button}[aria-pressed=true]`), tools()]).toEqual([true, inPlace]);
+      await tap(button);
+      expect([has(`${button}[aria-pressed=true]`), S.pane]).toEqual([false, 'launch']);
+    }
+  });
   it('has a full hour, except for a route', async () => {
     const startAtHalfPast = async (...then: readonly string[]): Promise<number> => {
       await open('open:elfer', 'route', 'route-load:stubai');

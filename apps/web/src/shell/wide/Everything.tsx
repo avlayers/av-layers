@@ -5,7 +5,7 @@ import { IconButton, Svg } from '@av/ui';
 import { assess } from '../../core/assessment.ts';
 import { BIG, frame } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
-import { GlideButton, LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
+import { LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
 import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
@@ -28,7 +28,6 @@ const PICTURE_H = 160;
 export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot}>
     <SaveButton spot={spot} />
-    {!S.isLarge && <GlideButton />}
     <ShareButton />
     <IconButton
       act="big"
