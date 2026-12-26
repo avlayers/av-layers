@@ -286,7 +286,7 @@ export async function prepareAlpsData(changes: Changes = {}) {
   return {
     root,
     persistTo: seeded.persistTo,
-    worker: 'alps-fixture-worker.ts',
+    worker: '../../../scripts/fixtures/alps-worker.mjs',
     model: seeded.manifest.model,
     buildId: seeded.manifest.buildId,
     now,

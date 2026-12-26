@@ -58,12 +58,13 @@ it('the page of the runs has the hours and the wind of each one, and its age', a
 });
 describe('a number beside a sign', () => {
   it('is the difference of the ground of the model from the launch', async () => {
+    await phone.walk(['open:elfer']);
+    const { alt } = S.site!;
     const differenceAt = async (metres: number): Promise<string | undefined> => {
-      connect(withHours(feed, hour => hour && { ...hour, ground: S.site!.alt + metres }));
+      connect(withHours(feed, hour => hour && { ...hour, ground: alt + metres }));
       await phone.walk(['open:elfer', 'page:info']);
       return root.querySelector('.place dt[aria-label^="Model terrain in"] + dd small')?.textContent;
     };
-    await phone.walk(['open:elfer']);
     expect([await differenceAt(100), await differenceAt(-200)]).toEqual(['+100', '−200']);
   });
   it('is the pressure at sea level', async () => {

@@ -55,7 +55,7 @@ describe('a forecast that ends in the middle of the day', () => {
     connect(withHours(feed, endsAt(10)));
     await phone.walk(['route', 'route-load:stubai', 'route-page:legs']);
     const last = [...root.querySelectorAll('.leg')].at(-1)!;
-    expect(last.getAttribute('aria-label')).toMatch(/wind not known, climbs not known/);
+    expect(last.getAttribute('aria-label')).toMatch(/no wind data, no lift data/);
   });
 });
 
