@@ -13,7 +13,7 @@ import {
   type Span,
   type Verdict
 } from '@av/pilot';
-import { isStormy, isWet, read, rises, type Hour } from '@av/sky';
+import { isStormy, isWet, NO_DATA, read, rises, type Hour } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { dayHours, firstHour } from './time.ts';
@@ -33,7 +33,7 @@ export interface Bar {
 }
 export type Bars = readonly Bar[];
 
-export const NO_BAR: Bar = { verdict: 'unknown', soft: false, height: 0, sky: 0, sign: null, name: 'No data' };
+export const NO_BAR: Bar = { verdict: 'unknown', soft: false, height: 0, sky: 0, sign: null, name: NO_DATA };
 const SOON_BAR: Bar = { ...NO_BAR, name: 'Loading', soon: true };
 /** A day of equal bars. It stays the same object, so drawings can compare it. */
 function dayOfBars(bar: Bar): () => Bars {

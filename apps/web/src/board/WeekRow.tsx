@@ -1,5 +1,6 @@
 /** A launch in the list by week: its name with seven days below. */
 import { callText } from '@av/pilot';
+import { NO_DATA } from '@av/sky';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { dayVerdictText, type Bars } from '../core/bar.ts';
@@ -11,8 +12,6 @@ import type { Row } from './rows.ts';
 
 const HIGH = 27;
 const STYLE = { left: 3, right: 3, bottom: 2.5, top: 6 };
-/** The day that carries the sign of a week without data. */
-const MIDDLE = 3;
 interface SevenDaysProps {
   /** Unique in the list. */
   readonly id: string;
@@ -32,10 +31,8 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
     <div class="seven">
       {weekDays(open).map((day, i) => {
         const hours = bars(day);
-        const art = hours
-          ? strip(hours, own, HIGH, STYLE)
-          : blankStrip(`${pattern}-${i}`, own, HIGH, { sign: i === MIDDLE });
-        const dayText = hours ? dayVerdictText(hours) : 'No data';
+        const art = hours ? strip(hours, own, HIGH, STYLE) : blankStrip(`${pattern}-${i}`, own, HIGH);
+        const dayText = hours ? dayVerdictText(hours) : NO_DATA;
         return (
           <button
             key={i}

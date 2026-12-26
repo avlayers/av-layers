@@ -27,11 +27,11 @@ function landingBar(spot: Spot, ms: number): Bar {
   const verdict = landingVerdict(limitsNow(), wind.speed);
   return { ...NO_BAR, verdict, height: verdict === 'no' ? 0 : 0.6 };
 }
-function Landing({ spot, day, w }: { readonly spot: Spot; readonly day: number; readonly w: number }) {
+function Landing({ spot, day, w, isFirst }: Pick<DayRowProps, 'spot' | 'day' | 'w' | 'isFirst'>) {
   const isBlank = landingAt(spot).state === 'blank';
   const bars = hoursThere(spot, day).map(ms => landingBar(spot, ms));
   const art = isBlank
-    ? blankStrip(`pair-${spot.id.replace(/\W/g, '')}`, w, LANDING_H)
+    ? blankStrip(`pair-${spot.id.replace(/\W/g, '')}`, w, LANDING_H, { isLabelled: isFirst })
     : strip(bars, w, LANDING_H, { top: 3, sky: null });
   return (
     <i>
@@ -50,7 +50,7 @@ interface DayRowProps extends Row {
   readonly bars: Bars | null;
   readonly w: number;
   readonly day: number;
-  /** Without data only the first row has a sign. */
+  /** Without data only the first row has a label. */
   readonly isFirst: boolean;
 }
 export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps) {
@@ -61,7 +61,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const tail = liftOf(assessment) === null ? 0 : LIFT;
   const art = bars
     ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md') * textScale(), tail })
-    : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, sign: isFirst });
+    : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, isLabelled: isFirst });
   const share = shareOf(spot, day);
   return (
     <button
@@ -80,7 +80,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
           <Lift assessment={assessment} size="sm" />
         </em>
         <Svg of={art} />
-        {hasLanding && <Landing spot={spot} day={day} w={wide} />}
+        {hasLanding && <Landing spot={spot} day={day} w={wide} isFirst={isFirst} />}
         {bars && share !== null && <s />}
       </span>
     </button>

@@ -95,7 +95,6 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
               w={w}
               signs
               state={before ? undefined : 'open'}
-              blank="history"
               bars={readBars(spot, day, choice)}
               name={nameOf(one)}
             />

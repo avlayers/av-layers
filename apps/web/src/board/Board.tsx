@@ -1,5 +1,5 @@
 /** The list of launches, saved ones or those on the map, best first. By day, or by week. */
-import { Fab, Icon } from '@av/ui';
+import { Button, Fab, Icon } from '@av/ui';
 import { soonBars } from '../core/bar.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
@@ -37,11 +37,14 @@ const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
 function Empty({ isSaved }: { readonly isSaved: boolean }) {
   const here = launchesHere();
   if (!isSaved && here.state !== 'ready') return <Nothing of={here} />;
+  const [text, label] = isSaved ? ['No saved launches', 'Add launch'] : ['No launches in view', 'Search'];
   return (
-    <button class="board-none" data-act="show:search" aria-label="Add launch">
-      <Icon id="star" size="xl" />
-      <Icon id="plus" bold />
-    </button>
+    <div class="board-none">
+      {text}
+      <Button act="show:search" label={label}>
+        {label}
+      </Button>
+    </div>
   );
 }
 /** Least height of a row, px. */

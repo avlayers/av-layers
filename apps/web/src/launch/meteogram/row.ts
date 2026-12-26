@@ -49,7 +49,7 @@ export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
   icon,
   name,
   value: null,
-  draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 }, icon)
+  draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 })
 });
 /** The hours that failed as boxes, with their upper edge at `y`. */
 export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: number): string {

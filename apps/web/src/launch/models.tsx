@@ -135,7 +135,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
 
 export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const runs = feed().runs(spot);
-  if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" size="tile" />;
+  if (runs.state !== 'ready') return <Blank icon="models" label="No model data" size="tile" />;
   const day = dayOf(S.t);
   const used = runAt(spot, noonOf(day))?.model ?? S.model;
   const all = runs.value.map((run): ModelRow => {

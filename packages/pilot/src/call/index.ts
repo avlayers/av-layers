@@ -1,4 +1,5 @@
 /** The call: whether a pilot can launch at a place in an hour. Map, pages, lists and shared pictures all use it. */
+import { NO_DATA } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
@@ -49,7 +50,7 @@ export const VERDICTS: Readonly<Record<Verdict, string>> = {
   ok: 'In limits',
   care: 'Marginal',
   no: 'No-go',
-  unknown: 'No data'
+  unknown: NO_DATA
 };
 /** A verdict in words, for screen readers and shared pictures: `Marginal, Gusts over limit`. Without data only what is missing. */
 export const verdictText = (verdict: Verdict, why = ''): string => {

@@ -35,11 +35,12 @@
   .layer-grid [data-blank] > i > .layer-thumb {
     opacity: 0.3;
   }
-  .layer-grid [data-blank] > i > .icon {
+  .layer-grid em {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-style: normal;
   }
   .overlay-head {
     display: flex;

@@ -1,4 +1,5 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
+import { NO_DATA, UNKNOWN } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Slider, spoken, Svg } from '@av/ui';
@@ -41,7 +42,7 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
     >
       <i>
         {now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}
-        {isBlank && <Icon id="off" />}
+        {isBlank && <em>{NO_DATA}</em>}
       </i>
       <span>{short}</span>
     </button>
@@ -65,7 +66,7 @@ slider('fade', {
 
 /* ---- overlays ---- */
 const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
-  <em>{isBlank ? <Icon id="off" size="xs" /> : <Icon id="check" size="xs" bold />}</em>
+  <em>{isBlank ? UNKNOWN : <Icon id="check" size="xs" bold />}</em>
 );
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
   const { name, label: long } = OVERLAY_INFO[id];
@@ -103,7 +104,7 @@ function ModelChip() {
   const model = run ? `${run.name}, ${run.gridKm} km` : 'none here';
   return (
     <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model: ${model}`}>
-      {run?.name ?? <Icon id="off" size="sm" />}
+      {run?.name ?? NO_DATA}
     </button>
   );
 }

@@ -104,7 +104,7 @@ describe('limits', () => {
       return { text: chip.textContent, label: chip.getAttribute('data-hold'), foot: top! + high! };
     };
     const [ground, sea] = [await drawn(fromGround(0)), await drawn({ metres: 0, overGround: false })];
-    const said = { text: 'D to 3,000', label: 'Stubai, from the ground to 3,000 m above the sea' };
+    const said = { text: 'D to 3,000', label: 'Stubai, GND–3,000 m MSL' };
     expect([ground, sea]).toMatchObject([said, said]);
     const above = await drawn(fromGround(400));
     expect(above).toMatchObject({ text: 'D 2,190' });

@@ -7,8 +7,9 @@
  */
 import type { Slope } from './slope.ts';
 
-/** Shown in place of a value that the source does not have. */
+/** Shown in place of a value that the source does not have, and in place of several. */
 export const UNKNOWN = '?';
+export const NO_DATA = 'No data';
 
 /** The air at one height. Levels are in ascending order. */
 export interface Level {

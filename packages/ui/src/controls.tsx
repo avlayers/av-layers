@@ -158,7 +158,7 @@ export const Switch = ({
   </button>
 );
 
-/** An area without data: the icon of what is missing, a crossed cloud, and the reason where there is room. With `act` a tap requests it again. */
+/** An area without data. With `act` a tap requests it again. */
 export function Blank({
   icon,
   label,
@@ -173,17 +173,16 @@ export function Blank({
   const plate = (
     <span>
       {icon && <Icon id={icon} />}
-      <Icon id="off" />
-      {size !== 'row' && label}
+      {label}
       {act && <Icon id="loop" />}
     </span>
   );
   return act ? (
-    <button class="blank" data-size={size} data-act={act} aria-label={label}>
+    <button class="blank" data-size={size} data-act={act}>
       {plate}
     </button>
   ) : (
-    <div class="blank" data-size={size} role="img" aria-label={label} data-hold={label}>
+    <div class="blank" data-size={size}>
       {plate}
     </div>
   );

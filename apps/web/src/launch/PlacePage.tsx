@@ -1,7 +1,7 @@
 /** Facts about a launch that do not change with the weather: directions, height, landing, access. */
 import { valueOf, type Landing } from '@av/feed';
 import { distance, signed, type Spot } from '@av/pilot';
-import { rose } from '@av/sky';
+import { NO_DATA, rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
@@ -52,7 +52,7 @@ const Fact = ({ icon, name, value, more }: FactProps) => (
       <Icon id={icon} />
     </dt>
     <dd data-hold={name}>
-      {value ?? <Icon id="off" size="sm" />}
+      {value ?? NO_DATA}
       {more && <small>{more}</small>}
     </dd>
   </>

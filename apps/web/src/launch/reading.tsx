@@ -1,6 +1,6 @@
 /** The values at a position of the sky: height, wind, temperature, humidity, and what is there. */
 import { windVerdict, type Spot } from '@av/pilot';
-import { nowGeo, probe, shapes, UNKNOWN, verdictOf, WORDS, type Air, type Day, type Topic } from '@av/sky';
+import { NO_DATA, nowGeo, probe, shapes, UNKNOWN, verdictOf, WORDS, type Air, type Day, type Topic } from '@av/sky';
 import { clamp, f, minBy } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
@@ -101,7 +101,7 @@ explain('sky', (clientX, clientY, el) => {
   const spot = S.site;
   if (!spot || S.week) return '';
   const part = partAt(el, clientX, clientY);
-  if (part) return partText(part, spot, wholeHour(S.t)) ?? 'No data';
+  if (part) return partText(part, spot, wholeHour(S.t)) ?? NO_DATA;
   if (spot.flat && !S.page) return '';
   const box = el.getBoundingClientRect();
   const scale = box.width / (Number(el.dataset['w']) || paneWidth());

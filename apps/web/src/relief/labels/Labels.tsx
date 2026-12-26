@@ -2,10 +2,10 @@
 import type { Rect } from '@av/map';
 import { nearestTower, type FrameContext, type Puff } from '@av/map/relief';
 import { REASONS } from '@av/pilot';
-import { UNKNOWN, shapes } from '@av/sky';
+import { shapes } from '@av/sky';
 import { by } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
-import { Icon, Svg } from '@av/ui';
+import { Svg } from '@av/ui';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../objects/index.ts';
 import type { OpenView } from '../open.ts';
@@ -32,19 +32,7 @@ function bolts(sheet: LabelSheet, puffs: readonly Puff[]): void {
     sheet.label(id, [x - 23, y - 30], 'sign', BOLT);
 }
 /** What the sky of the picture does not show. */
-const LACKS = {
-  forecast: { icon: 'off', name: 'No forecast', sign: '' },
-  cloud: { icon: REASONS['cloud-unchecked'].icon, name: REASONS['cloud-unchecked'].name, sign: UNKNOWN }
-} as const;
-const Lack = ({ of }: { readonly of: keyof typeof LACKS }) => {
-  const { icon, name, sign } = LACKS[of];
-  return (
-    <span class="relief-lack" role="img" aria-label={name}>
-      <Icon id={icon} size="sm" />
-      {sign}
-    </span>
-  );
-};
+const LACKS = { forecast: REASONS.missing.name, cloud: REASONS['cloud-unchecked'].name } as const;
 interface LabelsProps {
   readonly context: FrameContext;
   /** Areas under buttons. */
@@ -67,7 +55,7 @@ export function Labels({ context, blocked, marks, weather, open, flight }: Label
   } else names(sheet);
   return (
     <>
-      {weather.lacks && <Lack of={weather.lacks} />}
+      {weather.lacks && <span class="relief-lack">{LACKS[weather.lacks]}</span>}
       {sheet.children}
     </>
   );

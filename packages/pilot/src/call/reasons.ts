@@ -2,7 +2,7 @@
 export const REASONS = {
   closed: { icon: 'lock', name: 'Closed to paragliders' },
   unlisted: { icon: 'help', name: 'Site status not listed' },
-  missing: { icon: 'off', name: 'No forecast' },
+  missing: { icon: 'help', name: 'No forecast' },
   dark: { icon: 'moon', name: 'Night' },
   storm: { icon: 'storm', name: 'Thunderstorm' },
   'storm-near': { icon: 'storm', name: 'Thunderstorms nearby' },

@@ -4,6 +4,7 @@
  * for `fillQuantities` in @av/pilot.
  */
 import type { Kind } from './day/index.ts';
+import { NO_DATA } from './hour.ts';
 import type { Found } from './probe.ts';
 import { TORN } from './read/index.ts';
 import { RULES as R } from './rules.ts';
@@ -181,7 +182,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     how: 'Underestimated by 7 km grids'
   },
   missing: {
-    name: 'No data',
+    name: NO_DATA,
     see: 'Grey hatching',
     means: 'Parameter not available. Cloud or wind not excluded',
     how: 'Cloud heights, visibility or gusts missing in some models'

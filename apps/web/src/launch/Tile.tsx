@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { NO_DATA } from '@av/sky';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken } from '@av/ui';
 
@@ -12,11 +13,11 @@ interface TileProps {
 }
 /** A tile with one action, or only a fact without `act` and `href`. */
 export function Tile({ icon, label, name: long, act, href }: TileProps) {
-  const name = spoken(label ?? '', long);
+  const name = spoken(label ?? NO_DATA, long);
   const inside: ComponentChildren = (
     <>
       <Icon id={icon} size="lg" />
-      {label === null ? <Icon id="off" size="sm" /> : <span>{label}</span>}
+      <span>{label ?? NO_DATA}</span>
     </>
   );
   if (href)

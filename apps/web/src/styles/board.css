@@ -105,12 +105,11 @@
     transform: translateX(-50%);
   }
   .board-none {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--wm-space-xs);
-    width: 100%;
-    height: 92px;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: var(--wm-space-md);
+    min-height: 112px;
     color: var(--wm-ink-soft);
   }
   .board-more {

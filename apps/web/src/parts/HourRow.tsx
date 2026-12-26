@@ -2,7 +2,6 @@
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
 import type { Reading } from '@av/feed';
-import type { IconName } from '@av/tokens/icons';
 import { Svg } from '@av/ui';
 import { barsOf, dayVerdictText, type Bars } from '../core/bar.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -18,16 +17,14 @@ interface HourRowProps {
   readonly act?: string;
   readonly state?: 'open' | 'dim' | undefined;
   readonly signs?: boolean;
-  /** Icon of a row without data. */
-  readonly blank?: IconName;
 }
-export function HourRow({ label, name, bars, w, h = 26, act, state, signs = false, blank }: HourRowProps) {
+export function HourRow({ label, name, bars, w, h = 26, act, state, signs = false }: HourRowProps) {
   const id = useId();
   const wide = w - GUTTER - EDGE;
   /* a model that ends before this day is not a failure, so its row is empty and not hatched */
   const isOver = bars.state === 'blank' && bars.why === 'outside';
   const isBlank = bars.state === 'blank' && !isOver;
-  const art = isBlank ? blankStrip(`row-${id}`, wide, h, { icon: blank }) : strip(barsOf(bars), wide, h, { signs });
+  const art = isBlank ? blankStrip(`row-${id}`, wide, h) : strip(barsOf(bars), wide, h, { signs });
   const inside = (
     <>
       <span>{label}</span>

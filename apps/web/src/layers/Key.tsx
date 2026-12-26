@@ -1,8 +1,8 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe selects the next layer. */
 import { lackOf, valueOf } from '@av/feed';
 import { compact } from '@av/pilot';
+import { NO_DATA } from '@av/sky';
 import type { Scale } from '@av/tokens';
-import { Icon } from '@av/ui';
 import { act } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
@@ -65,7 +65,7 @@ export function Key() {
       <b>
         {short}
         {model && <small>{model}</small>}
-        {isBlank ? <Icon id="off" size="sm" /> : <small>{unit()}</small>}
+        <small>{isBlank ? NO_DATA : unit()}</small>
       </b>
       <span class="key-colours" style={{ '--fade': String(S.map.opacity) }}>
         {cells.map(({ color }, i) => (

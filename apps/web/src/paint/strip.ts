@@ -2,7 +2,6 @@
 import { clamp, mix } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
-import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
 import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from './hills.ts';
@@ -61,12 +60,11 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
   return drawing('strip', { width: w, height: h }, art);
 }
 interface BlankStyle {
-  readonly icon?: IconName | undefined;
   readonly top?: number;
-  readonly sign?: boolean;
+  readonly isLabelled?: boolean;
 }
-/** A strip without data. In a column of them only one has a sign. */
-export function blankStrip(id: string, w: number, h: number, { icon, top = 1, sign = true }: BlankStyle = {}): string {
+/** A strip without data. In a column of them only one has a label. */
+export function blankStrip(id: string, w: number, h: number, { top = 1, isLabelled = true }: BlankStyle = {}): string {
   const box = { x: 0, y: top, width: w, height: h - top - 1 };
-  return drawing('strip', { width: w, height: h }, sign ? blankAt(id, box, icon) : hatch(id, box));
+  return drawing('strip', { width: w, height: h }, isLabelled ? blankAt(id, box) : hatch(id, box));
 }

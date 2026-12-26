@@ -111,7 +111,6 @@ export const CALLS = {
   soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
   unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
 } as const satisfies Record<string, Entry>;
-export const BLANK: Entry = ['Value not in the forecast', 'Loop symbol: reload'];
 export const BAR = {
   hill: ['Height: top of lift above launch', 'Red: no-go'],
   turned: ['Change since the previous run', `From ${MIN_CHANGE} flyable hours. Marginal hours count half`]

@@ -1,6 +1,6 @@
 /** Icons, marks and areas without data as SVG text, for drawings and for `Svg`. Their look is in styles/signs.css. */
-import { rises } from '@av/sky';
-import { drawing, group, hatching, path, rect, type Box, type Data } from '@av/sky/svg';
+import { NO_DATA, rises } from '@av/sky';
+import { drawing, hatching, path, rect, widthOf, words, type Box, type Data } from '@av/sky/svg';
 import { iconSizes, liftArrows, liftStep, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconName } from '@av/tokens/icons';
 
@@ -83,15 +83,15 @@ export function chevronsSvg(climb: number, size: IconSize = 'md'): string {
 /** The hatching of an area without data. */
 export const hatch = (id: string, box: Box): string =>
   hatching(id, 7, 45) + rect('', { ...box, round: 6 }, { fill: id });
-/** An area without data in a drawing, with the icon of what is missing. */
-export function blankAt(id: string, box: Required<Omit<Box, 'round'>>, icon?: IconName): string {
-  const { x, y, width, height } = box;
-  const size: IconSize = height < iconSizes.md + 4 ? 'xs' : 'md';
-  const wide = iconSizes[size];
-  const signs: readonly IconName[] = icon ? [icon, 'off'] : ['off'];
-  const across = signs.length * (wide + 4) - 4;
-  const [middle, line] = [x + width / 2, y + height / 2];
-  const plate = { x: middle - across / 2 - 7, y: line - wide / 2 - 2, width: across + 14, height: wide + 4 };
-  const art = signs.map((sign, i) => iconAt(sign, middle - across / 2 + wide / 2 + i * (wide + 4), line, size));
-  return hatch(id, box) + group('blank-sign', rect('plate', { ...plate, round: plate.height / 2 }) + art.join(''));
+/** Height of the plate below its words, px. */
+const PLATE = 18;
+/** An area without data in a drawing. It has a label if that fits. */
+export function blankAt(id: string, box: Required<Omit<Box, 'round'>>, label = NO_DATA): string {
+  const wide = widthOf(label, 'sm') + PLATE;
+  if (wide > box.width) return hatch(id, box);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const plate = { x: x - wide / 2, y: y - PLATE / 2, width: wide, height: PLATE, round: PLATE / 2 };
+  return (
+    hatch(id, box) + rect('plate', plate) + words('blank-label', x, y + 4, label, { size: 'sm', anchor: 'middle' })
+  );
 }

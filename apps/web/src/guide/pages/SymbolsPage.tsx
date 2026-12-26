@@ -3,14 +3,14 @@ import type { ComponentType } from 'preact';
 import { VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { circle, path } from '@av/sky/svg';
-import { Blank, chevronsSvg, markSvg, Svg, type MarkKind } from '@av/ui';
+import { chevronsSvg, markSvg, Svg, type MarkKind } from '@av/ui';
 import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
 import { isWide } from '../../core/size.ts';
 import { wing } from '../../paint/wing.ts';
 import { flownPath } from '../../route/way.ts';
 import { Art, Line, Sign, Text } from '../parts.tsx';
-import { BAR, BLANK, CALLS, NUMBERS, ON_MAP, type NumberId } from '../words.ts';
+import { BAR, CALLS, NUMBERS, ON_MAP, type NumberId } from '../words.ts';
 
 const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
   <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
@@ -23,7 +23,6 @@ const Calls = () => (
     ))}
     <Line sign={<Call kind="ok" isSoft />} title="Incomplete" of={CALLS.soft} />
     <Line sign={<Call kind="unknown" />} title={VERDICTS.unknown} of={CALLS.unknown} />
-    <Line sign={<Blank icon="wind" label="Not available" />} title="Not available" of={BLANK} />
   </>
 );
 const HILL =

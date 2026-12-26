@@ -11,7 +11,7 @@ export function Models({ w }: { readonly w: number }) {
   const day = dayOf(S.t);
   const at = forecastPlace() ?? middle();
   const runs = feed().runs(at);
-  if (runs.state !== 'ready') return <Blank icon="models" label="Forecast models" />;
+  if (runs.state !== 'ready') return <Blank icon="models" label="No model data" />;
   const used = runAt(at, noonOf(day))?.model ?? S.model;
   return (
     <div class="rows">
@@ -23,7 +23,6 @@ export function Models({ w }: { readonly w: number }) {
           act={`model:${model}`}
           state={model === used ? 'open' : 'dim'}
           name={`${name}, ${gridKm} km grid`}
-          blank="models"
           bars={viewBars(day, { model })}
         />
       ))}
