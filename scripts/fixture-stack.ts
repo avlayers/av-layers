@@ -101,7 +101,7 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
     clearTimeout(force);
   };
   try {
-    const [apiPort, webPort] = await Promise.all([freePort(), freePort()]);
+    const apiPort = await freePort();
     const apiDir = join(repoRoot, 'apps', 'api'), previewDir = join(repoRoot, 'apps', 'preview');
     const wranglerJs = join(repoRoot, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
     children.push(spawn(process.execPath, [
@@ -116,6 +116,8 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
       const exit = await new Promise<number | null>(done => spawn(process.execPath, [viteJs, 'build', '--outDir', outDir, '--logLevel', 'error'], vite).once('close', done));
       if (exit !== 0) throw new Error(`Preview build failed with exit code ${exit}`);
     }
+    /* chosen after the build: by then another program can use an earlier one */
+    const webPort = await freePort();
     children.push(spawn(process.execPath, [viteJs, ...(built ? ['preview', '--outDir', outDir] : []), '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], vite));
     const deadline = Date.now() + 30_000;
     await Promise.all([
