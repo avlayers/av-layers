@@ -1279,6 +1279,18 @@ it('chooses CAPE from Layers with its own overlays, leaves it by V or a dock Fie
   expect(stored().last).toBe('lift');
 });
 
+it('stores the Launches switch in the browser, out of the link, and opens with it', async () => {
+  const test = await harness();
+  const stored = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}').more;
+  expect(test.app.store.view.intent.value.sitesVisible).toBe(true);
+  test.app.commands.setLaunches(false);
+  expect(test.app.store.view.intent.value.sitesVisible).toBe(false);
+  expect(stored().launches).toBe(false);
+  expect(test.location.search).not.toMatch(/launch|sites/);
+  const reopened = await harness(false, undefined, true, undefined, { stored: { 'av.fields.v1': JSON.stringify({ more: { launches: false } }) } });
+  expect(reopened.app.store.view.intent.value.sitesVisible).toBe(false);
+});
+
 it('keeps the Layers switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
   const test = await harness(true, '?model=auto&wind=0&clouds=1&rain=1&isobars=0&convlines=1&ascent=1&lat=40&lon=-100&z=6');
   const intent = () => test.app.store.view.intent.value, more = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}').more;
@@ -1298,7 +1310,7 @@ it('keeps the Layers switches for every Field, through Back, and draws Convergen
     expect(switches(), field).toEqual([true, true, false, false]);
   }
   expect(intent().requestedLayer).toBe('bl-convergence');
-  expect(more()).toEqual({ isobars: true, convergenceLines: true, terrainWave: false, ascentOnly: false, ridgeHatches: false, airspace: false, satellite: false });
+  expect(more()).toEqual({ isobars: true, convergenceLines: true, terrainWave: false, ascentOnly: false, ridgeHatches: false, airspace: false, launches: true, satellite: false });
   // Back to an entry drawn with terrain and wave brings back its Field, drawn as the switch says now.
   test.location.search = test.location.search.replace(/layer=[^&]+/, 'layer=bl-w').replace('isobars=1', 'isobars=0');
   window.dispatchEvent(new Event('popstate'));

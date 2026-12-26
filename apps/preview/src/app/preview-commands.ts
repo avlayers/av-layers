@@ -57,6 +57,8 @@ export interface PreviewCommands {
   setPeeking(peeking: boolean): void;
   setAscentOnly(ascentOnly: boolean): void;
   setAirspace(airspace: boolean): void;
+  /** Catalog launches on the map; stored in the browser, not the link. */
+  setLaunches(launches: boolean): void;
   setSatellite(satellite: boolean): void;
   setSatelliteSeason?(season: SatelliteChoice): void;
   /** Convergence draws terrain flow and wave in; held for every Field. */

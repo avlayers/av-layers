@@ -45,6 +45,8 @@ export interface PreviewIntent {
   readonly terrainWave: boolean;
   /** Airspace draws on the map (`features/airspace`). */
   readonly airspaceVisible: boolean;
+  /** Catalog launches draw and snap on the map (`features/sites`); saved places draw either way. Stored in the browser, not the link. */
+  readonly sitesVisible: boolean;
   /** Satellite imagery requested by the pilot (`features/map/basemap`). */
   readonly satelliteVisible: boolean;
   /** Satellite imagery is currently drawing (configured, switched on, and online). */
@@ -67,7 +69,7 @@ export interface PreviewIntent {
   readonly requestedRun?: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer' | 'units'>
   & { readonly units: DisplayUnits }
   & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
@@ -268,6 +270,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     ascentOnly: true,
     terrainWave: true,
     airspaceVisible: false,
+    sitesVisible: true,
     satelliteVisible: false,
     satelliteActive: false,
     satelliteSeason: 'base' as SatelliteChoice,

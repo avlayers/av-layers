@@ -625,7 +625,7 @@ export function createPreviewApp(options: {
       instant: () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? null,
       zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,
       foreground: forecastScheduler.foregroundBusy,
-      model: activeModel, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
+      model: activeModel, hint: commands.hint, launch: (at, radiusM) => catalog?.nearest(at, radiusM) ?? null,
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast,
       onOpenChange: open => ops.writeUrl(open ? 'push' : 'replace') });
     let savedReady = false, packKey = '', packNames = '';
