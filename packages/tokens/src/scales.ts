@@ -70,8 +70,9 @@ export function stepOf({ steps }: Scale, value: number): number {
   while (step < steps.length && value >= steps[step]!) step++;
   return step;
 }
-/** The step of a climb rate, `1` to `6`, for `data-lift`. */
-export const liftStep = (climb: number): string => String(Math.max(1, stepOf(scales.climb, climb)));
+/** The step of a climb rate, `1` to `6`, for `data-lift`: of the rounded value, so equal numbers have equal colours. */
+export const liftStep = (climb: number): string =>
+  String(Math.max(1, stepOf(scales.climb, Math.round(climb * 10) / 10)));
 /** The number of arrows of a climb: one for each m/s, as far as there is room. */
 export const liftArrows = (climb: number, most: number): number => Math.min(most, Math.max(1, Math.round(climb)));
 /** The climb rate in the middle of each step, m/s. The last one is open, and counts as 2 m/s wide. */

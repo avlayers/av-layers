@@ -41,3 +41,21 @@ it('has an outline as the mark of an incomplete stretch', () => {
   };
   expect([false, true].map(rough => markOf(rough).includes('data-soft'))).toEqual([false, true]);
 });
+it('is hatched where there is no forecast, without the line of a flight', () => {
+  const START = xy(47.1, 11.3);
+  const points = [START, step(START, 90, 30_000)];
+  const middle = (points[0]![0] + points[1]![0]) / 2;
+  const partsOf = (isKnown: (east: number) => boolean): readonly number[] => {
+    const flown = flyRoute(
+      points,
+      13,
+      options,
+      country(([east]) => (isKnown(east) ? over() : null))
+    );
+    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W);
+    return ['class="route-line"', 'fill="url(#route-blank', 'No data'].map(part => svg.split(part).length - 1);
+  };
+  expect(partsOf(() => true)).toEqual([1, 0, 0]);
+  expect(partsOf(east => east < middle)).toEqual([1, 1, 1]);
+  expect(partsOf(() => false)).toEqual([0, 1, 1]);
+});

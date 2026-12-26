@@ -3,7 +3,7 @@ import type { Way } from '@av/pilot';
 import { clamp, f, mix } from '@av/sky/math';
 
 /** Sums of the same lengths in another order differ by less than this, m. */
-const SAME = 1;
+export const SAME = 1;
 /** Height above the sea at a distance along the route; after a climb there. */
 export function heightOn(way: Way, metres: number): number {
   const next = way.findIndex(([at]) => at > metres + SAME);
