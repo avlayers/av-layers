@@ -2,7 +2,7 @@
 import { windAt, type Air, type Wind } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { isRestrictive, worstZone, zoneOnGround, type AirZone, type Heights } from '../airspace.ts';
-import { decisive, settle, unknown, type Settled } from '../call/judge.ts';
+import { decisive, MISSING, settle, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';
 import { SLOWEST, speedOver } from '../drift.ts';
 import type { AirAt } from '../facts.ts';
@@ -161,7 +161,7 @@ function zoneOn(
   ];
   return worstZone(met.filter(zone => zone !== null));
 }
-const NOTHING = { air: null, top: null, wind: null, tailwind: 0, ...unknown('missing'), soft: true };
+const NOTHING = { air: null, top: null, wind: null, tailwind: 0, ...MISSING, soft: true };
 /** The verdict of a piece. `needs` is the least height at its beginning from which the landing is in reach. */
 function judged(
   { over, grounds, arriving, isStuck, ...flown }: InFlight,

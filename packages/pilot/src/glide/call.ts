@@ -1,7 +1,7 @@
 /** The verdict of a glide: its start, its heights, and the airspace and the weather on the way and at the goal. */
 import { isClosed, isCrossed, isRestrictive, limitsOver, type AirZone } from '../airspace.ts';
 import { airChecks, goalChecks } from '../call/checks.ts';
-import { FINE, settle, unknown, type Settled } from '../call/judge.ts';
+import { FINE, MISSING, settle, type Settled } from '../call/judge.ts';
 import { zoneCheck } from '../call/zone.ts';
 import { windOver, type AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
@@ -41,7 +41,7 @@ function stopsOn({ steps, metres }: Glide): readonly GlideStep[] {
   return [...middles, steps.at(-1)!];
 }
 function weatherAt({ z }: GlideStep, over: AirAt | null, limits: Limits): Settled {
-  if (!over) return settle([unknown('missing')]);
+  if (!over) return settle([MISSING]);
   const { hour } = over.air;
   /* airspace is checked on the whole path */
   return settle(airChecks({ at: over, z, wind: windOver(hour, z), airspace: null, limits }), hour.rough);
@@ -72,7 +72,7 @@ export function glideCall<Z extends AirZone>(
     start,
     heights,
     zoneCheck(zone ?? (hasAllZones ? null : undefined)),
-    glide.hasWind ? FINE : unknown('missing'),
+    glide.hasWind ? FINE : MISSING,
     ...stops.map(({ step, over }) => weatherAt(step, over, limits)),
     ...(air ? goalChecks(air, goal.ground, limits) : [])
   ];

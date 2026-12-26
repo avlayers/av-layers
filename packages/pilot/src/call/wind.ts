@@ -8,12 +8,12 @@ import {
   FINE,
   isFrom,
   isOver,
+  MISSING,
   no,
   overAndFar,
   RANK,
   strain,
   unchecked,
-  unknown,
   worse,
   type Judgement,
   type Known
@@ -59,7 +59,7 @@ function direction({ wind, fit }: Facts): Known {
 }
 export function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
   const { wind } = facts;
-  if (!wind) return unknown('missing');
+  if (!wind) return MISSING;
   const { speed: value } = wind;
   const strong = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return { ...no('wind-far'), value };
@@ -72,7 +72,7 @@ export function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
 }
 /** The wind at flying height. */
 export function flyingWindCheck(wind: Wind | null, limits: Limits): Judgement {
-  if (!wind) return unknown('missing');
+  if (!wind) return MISSING;
   const { speed: value } = wind;
   if (isOver(value, limits.gust + IN_AIR.gust, limits)) return { ...no('wind-far'), value };
   return { ...(isOver(value, limits.wind + IN_AIR.wind, limits) ? care('wind') : FINE), value };
@@ -119,7 +119,7 @@ export function shearCheck({ jump: value }: Facts, limits: Limits): Judgement {
   return { ...(isFrom(value, RULES.towJump, limits) ? care('jump') : FINE), value };
 }
 export function groundWindCheck(wind: Wind | null, limits: Limits): Judgement {
-  if (!wind) return unknown('missing');
+  if (!wind) return MISSING;
   const { speed: value } = wind;
   const verdict = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (verdict === 'ok') return { ...FINE, value };

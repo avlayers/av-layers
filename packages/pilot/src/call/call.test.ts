@@ -69,9 +69,10 @@ describe('the call', () => {
       { verdict: 'ok', reason: 'air-unchecked', soft: true }
     ]);
   });
-  it('is a no for a closed launch, and incomplete if that is not known', () => {
+  it('is a no for a closed launch, and that of the weather, incomplete, if this is not known', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');
-    expect(say(noon(), { at: slope({ closed: null }) })).toBe('unknown unlisted');
+    expect(say(noon(), { at: slope({ closed: null }) })).toBe('ok? unlisted');
+    expect(say(noon({ storm: 3 }), { at: slope({ closed: null }) })).toBe('no storm');
   });
   it('has at most four words for every reason', () => {
     for (const { name } of Object.values(REASONS)) expect(name.split(' ').length, name).toBeLessThanOrEqual(4);

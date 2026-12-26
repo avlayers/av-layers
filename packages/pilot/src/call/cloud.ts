@@ -1,7 +1,7 @@
 /** The cloud check at a height. Every cloud layer is checked, and the worst result decides. */
 import { isCeiling, RULES, type Air, type Hour } from '@av/sky';
 import { by } from '@av/sky/math';
-import { care, FINE, no, unchecked, unknown, type Judgement } from './judge.ts';
+import { care, FINE, MISSING, no, unchecked, type Judgement } from './judge.ts';
 
 /** A cloud layer, m above the sea, and its cover, 0 to 1. */
 interface Cloud {
@@ -44,7 +44,7 @@ export function cloudCheck(air: Air, z: number, gap: number): Judgement {
   const [first] = clouds.map(cloud => judge(cloud, z, gap)).sort(by(weight, ({ value }) => value ?? Infinity));
   if (first && first.verdict !== 'ok') return first;
   const unplaced = unplacedNear(air, z, gap);
-  if (unplaced === null) return unknown('missing');
+  if (unplaced === null) return MISSING;
   const isNear = unplaced.some(({ canBeHigh, cover }) => !canBeHigh && isCeiling(cover));
   if (isNear || air.hour.risks?.lowCloud) return care('low-cloud');
   return unplaced.length || canHideCloud(air.hour, z + gap) ? unchecked('cloud-unchecked') : (first ?? FINE);

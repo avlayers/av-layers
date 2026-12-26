@@ -2,11 +2,11 @@
 import { isWet, RULES, type Hour } from '@av/sky';
 import type { Spot } from '../facts.ts';
 import { seen } from '../units.ts';
-import { care, FINE, no, settle, unchecked, unknown, type Judgement, type Settled } from './judge.ts';
+import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
 
 /** Null for an open launch. */
 export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
-  if (closed === null) return unknown('unlisted');
+  if (closed === null) return unchecked('unlisted');
   return closed ? no('closed') : null;
 }
 export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
@@ -25,7 +25,7 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
 /** Rain here or close by, and showers from unstable air nearby. */
 export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {
   if (risks?.showers === 2) return no('showers');
-  if (rain === null) return unknown('missing');
+  if (rain === null) return MISSING;
   if (tenths(rain) >= tenths(RAIN)) return no('rain');
   return isWet(rain) || risks?.showers ? care('light-rain') : FINE;
 }

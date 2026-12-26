@@ -3,7 +3,7 @@ import { rises, type Wind } from '@av/sky';
 import { by } from '@av/sky/math';
 import { isCrossed, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
 import { airChecks, goalChecks } from '../call/checks.ts';
-import { care, FINE, no, settle, unknown, type Judgement, type Settled } from '../call/judge.ts';
+import { care, FINE, MISSING, no, settle, type Judgement, type Settled } from '../call/judge.ts';
 import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
@@ -52,9 +52,9 @@ const TIGHT = 500;
 const CLOSED = 150;
 /** Lift for a route: strong enough, and high enough above the ground. */
 function liftCheck(climb: number | null, room: number | null): Judgement {
-  if (climb === null) return unknown('missing');
+  if (climb === null) return MISSING;
   if (!rises(climb)) return no('no-lift');
-  if (room === null) return unknown('missing');
+  if (room === null) return MISSING;
   if (room < CLOSED) return no('low-top');
   if (climb < WEAK) return care('weak-lift');
   return room < TIGHT ? care('low-top') : FINE;

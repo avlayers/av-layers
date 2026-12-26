@@ -1,6 +1,6 @@
 /** Checks for airspace: at a place, on the way, and in reach of the lift. */
 import { isClosed, isRestrictive, limitsOver, meetsGround, type AirZone } from '../airspace.ts';
-import { care, FINE, no, unchecked, unknown, type Judgement } from './judge.ts';
+import { care, FINE, MISSING, no, unchecked, type Judgement } from './judge.ts';
 
 /** Airspace that is met: closed, with permission only, none, or not known. */
 export function zoneCheck(zone: Pick<AirZone, 'kind'> | null | undefined): Judgement {
@@ -18,7 +18,7 @@ const NEAR = 100;
 export function reachCheck(zone: AirZone, grounds: readonly number[], top: number | null | undefined): Judgement {
   if (!isRestrictive(zone)) return FINE;
   if (grounds.some(ground => meetsGround(zone, ground))) return zoneCheck(zone);
-  if (top === undefined) return unknown('missing');
+  if (top === undefined) return MISSING;
   const floor = Math.min(...grounds.map(ground => limitsOver(zone, ground)[0]));
   return top !== null && top > floor - NEAR ? zoneCheck(zone) : FINE;
 }

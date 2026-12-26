@@ -345,7 +345,7 @@ describe('the launch at the start', () => {
       return [verdict, reason, soft];
     };
     expect(words({ verdict: 'care', reason: 'across' })).toEqual(['care', 'across', false]);
-    expect(words({ verdict: 'unknown', reason: 'unlisted', soft: true })).toEqual(['unknown', 'unlisted', true]);
+    expect(words({ verdict: 'unknown', reason: 'missing', soft: true })).toEqual(['unknown', 'missing', true]);
     expect(words({ reason: 'lee-unchecked', soft: true })).toEqual(['ok', 'lee-unchecked', true]);
     expect(words({})).toEqual(['ok', null, false]);
   });
