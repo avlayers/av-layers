@@ -39,7 +39,7 @@ export function runFrom(build: PinnedBuild, now: () => number, isBehind = false)
 
 /** A run has a whole day if it reaches this hour. */
 const AFTERNOON = 14;
-interface RunAtMoment {
+export interface RunAtMoment {
   readonly run: LiveRun;
   readonly moment: Moment;
 }

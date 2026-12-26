@@ -82,7 +82,6 @@ it('tells how strong the mean motion of a cell can be on the grid of the model',
   };
   expect([await strongest('vertical'), await strongest('gust')]).toEqual([0.2, undefined]);
 });
-it('says which field the model does not have', async () => {
+it('is not served by a model without its layer', async () => {
   expect(await read('gust', {})).toEqual(unserved('layer'));
-  expect(await read('sight', {})).toEqual(unserved('sight'));
 });

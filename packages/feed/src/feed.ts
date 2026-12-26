@@ -66,6 +66,8 @@ export const RIDGE = { above: 50, sink: 1 } as const;
 export interface Field {
   /** Null where there is nothing, such as the top of the lift without lift. Undefined where the model has no value. */
   at(x: number, y: number): number | null | undefined;
+  /** Name of the model, if it is not the finest one here, which does not have these values. */
+  readonly model?: string | undefined;
   /** The strongest value that the grid of the model can show, if it depends on the grid: for `vertical`. */
   readonly strongest?: number | undefined;
 }

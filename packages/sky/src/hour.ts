@@ -39,6 +39,8 @@ export interface Hour {
   /** Epoch ms, and the local hour of the day. */
   readonly at: number;
   readonly hour: number;
+  /** Time of the values, epoch ms: the nearest one of the forecast, so several hours have the same one if it has only every third hour. */
+  readonly validAt: number;
   /** A rough forecast: several days ahead, or with estimated parts. */
   readonly rough: boolean;
   /** Ground of the model. The real height of the place is in `Place`. */

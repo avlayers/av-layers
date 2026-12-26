@@ -11,7 +11,7 @@ import type { Wind } from '../src/live/maps/winds.ts';
 import { RequestCache } from '../src/live/requests.ts';
 import type { Runs } from '../src/live/runs/index.ts';
 import { viewOf } from '../src/live/view.ts';
-import { ready, type Reading } from '../src/reading.ts';
+import { ready, unserved, type Reading } from '../src/reading.ts';
 
 /** The grid of the model: cells of half a degree over the Alps. */
 const GRID = {
@@ -79,7 +79,13 @@ function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['f
     descriptors: { layers: descriptors }
   };
   const run = { build: { manifest } };
-  return { name: 'noon', moment: { now: hour, next: hour }, at, run } as unknown as MapView['frame'];
+  return {
+    name: 'noon',
+    moment: { now: hour, next: hour },
+    at,
+    run,
+    isSubstitute: false
+  } as unknown as MapView['frame'];
 }
 export function mapSourceWith(air: Air) {
   const {
@@ -131,7 +137,10 @@ export function mapSourceWith(air: Air) {
   const frame = frameOf(at, air);
   const own: MapSource = {
     ...maps,
-    viewAt: box => ready({ view: viewOf(box), frame }),
+    viewAt: (box, _ms, _choice, layer) =>
+      !layer || frame.run.build.manifest.layers.includes(layer)
+        ? ready({ view: viewOf(box), frame })
+        : unserved('layer'),
     winds: async (_view, _height, _signal, hold) => {
       const made = take(source, hold);
       return state === 'ready' ? made : null;

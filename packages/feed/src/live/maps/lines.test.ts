@@ -35,8 +35,7 @@ it('draws an isobar for every second hPa, where the pressure has this value', as
     for (const point of points) expect(Math.abs(point[1] - y)).toBeLessThan(20);
   }
 });
-it('says that a model has no pressure, or a grid too coarse for convergence lines', () => {
-  const { maps } = mapSourceWith({});
-  expect(linesAt(maps, 'pressure', 0, BOX, { model: null })).toEqual(unserved('layer'));
+it('has no convergence lines on a grid that is too coarse for them', () => {
+  const { maps } = mapSourceWith({ layers: { 'bl-convergence': evenly(0) } });
   expect(linesAt(maps, 'meeting', 0, BOX, { model: null })).toEqual(unserved('meeting'));
 });

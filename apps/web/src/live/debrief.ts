@@ -60,6 +60,7 @@ const ARROW = 0.74;
 const AT_HOUR = 0.2;
 type KnownReading = TimedReading & { readonly speed: number };
 const isKnown = (one: TimedReading): one is KnownReading => one.speed !== null;
+const peakOf = ({ speed, gust }: KnownReading): number => gust ?? speed;
 
 /** The forecast, from the mean wind up to the gusts. */
 function bandArt(said: readonly ForecastWind[], w: number, { at }: Hours, y: (speed: number) => number): string {
@@ -68,11 +69,22 @@ function bandArt(said: readonly ForecastWind[], w: number, { at }: Hours, y: (sp
   const means = said.map(({ t, wind }) => `${f(at(hourOf(t)))} ${f(y(wind.speed))}`);
   return path('forecast-range', `M${[...gusts, ...means.reverse()].join('L')}Z`);
 }
-/** The readings: a dot for the mean, with a line up to the gust. */
+/** Radius of a dot, and least distance between two, px. */
+const DOT = { r: 2.7, apart: 6 };
+/** The readings: a dot for the mean, with a line up to the gust. Where they are too close, the strongest one is drawn. */
 function dotsArt(seen: readonly KnownReading[], { at }: Hours, y: (speed: number) => number): string {
-  const lines = seen.map(({ t, speed, gust }) => `M${f(at(hourOf(t)))} ${f(y(speed))}V${f(y(gust ?? speed))}`);
-  const dots = seen.map(({ t, speed }) => circle('reading-dot', at(hourOf(t)), y(speed), 2.7));
-  return path('reading-gusts', lines.join('')) + dots.join('');
+  const drawn = new Map<number, KnownReading>();
+  for (const one of seen) {
+    const place = Math.floor(at(hourOf(one.t)) / DOT.apart);
+    const other = drawn.get(place);
+    if (!other || peakOf(one) > peakOf(other)) drawn.set(place, one);
+  }
+  const all = [...drawn.values()].map(one => ({ ...one, x: at(hourOf(one.t)) }));
+  const lines = all.map(one => `M${f(one.x)} ${f(y(one.speed))}V${f(y(peakOf(one)))}`);
+  return (
+    path('reading-gusts', lines.join('')) +
+    all.map(({ x, speed }) => circle('reading-dot', x, y(speed), DOT.r)).join('')
+  );
 }
 /** Wind directions, forecast ones paler. */
 function arrowsArt(said: readonly ForecastWind[], seen: readonly KnownReading[], { at }: Hours): string {
@@ -89,16 +101,15 @@ export function debriefChart(station: Station, w: number, day: number, all: read
   const limit = limitsNow().gust;
   const seen = all.filter(isKnown);
   const said = dayHours().flatMap(hour => forecastAt(station, day * 24 + hour) ?? []);
-  const max = windScale(limit, [...said.map(({ gust }) => gust), ...seen.map(({ speed, gust }) => gust ?? speed)]);
+  const max = windScale(limit, [...said.map(({ gust }) => gust), ...seen.map(peakOf)]);
   const y = (speed: number): number => HIGH - FOOT - (speed / max) * (HIGH - FOOT - HEAD);
-  const dots = seen.filter(isByDay).filter((_, i) => i % 2 === 0);
   const label = 'Measured wind and forecast';
   const legend = 'Band: forecast, from wind to gusts. Dots: measured, with a line up to the gust. Dotted: your limit';
   const draw = (hours: Hours): string =>
     rowIcon('sock', 0, HIGH - ARROWS, legend) +
     bandArt(said, w, hours, y) +
     limitLine(y(limit), w) +
-    dotsArt(dots, hours, y) +
+    dotsArt(seen.filter(isByDay), hours, y) +
     path('row-line', `M${GUTTER} ${HIGH - ARROWS}H${w - EDGE}`) +
     arrowsArt(said, seen, hours);
   return chart(w, HIGH, draw, { label });

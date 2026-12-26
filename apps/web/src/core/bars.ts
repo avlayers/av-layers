@@ -33,7 +33,8 @@ function nearest(): Spot | null {
     near = minBy(valueOf(feed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   return near;
 }
-const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
+/** The bars of a launch, or why they are missing. */
+export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
   mapReading(weekOf(spot, choice), () => launchBars(spot, day, choice));
 /** The bars of the open launch in the wide layout. On a phone those of all launches in view, or of one of them if the feed cannot serve all. */
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {

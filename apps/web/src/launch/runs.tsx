@@ -1,12 +1,12 @@
 /** Comparison of the last runs of a forecast for one day. */
-import { ready, unserved, type Choice, type Run } from '@av/feed';
+import type { Choice, Run } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { RULES } from '@av/sky';
 import { f, HOUR_MS } from '@av/sky/math';
 import { circle, path, words } from '@av/sky/svg';
 import { blankAt, Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
-import { launchBars } from '../core/bars.ts';
+import { readBars } from '../core/bars.ts';
 import { momentText } from '../core/clock.ts';
 import { chosen } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
@@ -87,7 +87,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
     <>
       <div class="rows">
         {told.map(one => {
-          const { before, choice, run, age } = one;
+          const { before, choice, age } = one;
           return (
             <HourRow
               key={before}
@@ -96,7 +96,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
               signs
               state={before ? undefined : 'open'}
               blank="history"
-              bars={run ? ready(launchBars(spot, day, choice)) : unserved('archive')}
+              bars={readBars(spot, day, choice)}
               name={nameOf(one)}
             />
           );

@@ -65,6 +65,17 @@ describe('a week', () => {
     expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: false });
     expect(week.at(ms(86))?.rough).toBe(true);
   });
+  it('has the time of the values of an hour, which is the nearest one of the forecast', async () => {
+    const sparse = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE, hours: [3, 6, 9, 12, 100] });
+    const alone = { catalog: async () => [modelRow('gfs', 25_000)], latest: async () => sparse };
+    const { weeks } = weeksOver({ ...api, ...alone } as unknown as ApiClient);
+    const hours = [3, 4, 5, 6, 7];
+    await vi.waitFor(() => {
+      const week = valueOf(weeks.week(PLACE, BEST));
+      const times = hours.map(after => (week!.at(CYCLE + after * HOUR)!.validAt - CYCLE) / HOUR);
+      expect(times).toEqual([3, 3, 6, 6, 6]);
+    });
+  });
   it('uses one selected model, or an earlier run', async () => {
     expect((await loaded(weeksOver(api), { model: 'gfs' })).at(ms(14))?.gust).toBe(9);
     expect((await loaded(weeksOver(api), { model: 'gfs', before: 1 })).at(ms(14))?.gust).toBe(3);

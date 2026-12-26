@@ -49,7 +49,7 @@ describe('the frames of a moment', () => {
 
 describe('an hour from the API', () => {
   const build = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [1] });
-  const when = { at: CYCLE, hour: 14, rough: false };
+  const when = { at: CYCLE, hour: 14, validAt: CYCLE, rough: false };
   /** The hour from a single frame, or between two. */
   const hourOf = (now: PointFrame, of = build, next = now) => hourFrom({ now, next }, of, when);
   it('is converted to m and m/s', () => {

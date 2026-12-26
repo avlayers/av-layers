@@ -1,5 +1,5 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe selects the next layer. */
-import { lackOf } from '@av/feed';
+import { lackOf, valueOf } from '@av/feed';
 import { compact } from '@av/pilot';
 import type { Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
@@ -45,18 +45,22 @@ export function Key() {
   if (!id) return null;
   const { name, short, unit } = LAYERS[id];
   const cells = cellsOf(id);
-  const lack = lackOf(layerReading(id));
+  const reading = layerReading(id);
+  const lack = lackOf(reading);
   const isBlank = lack?.state === 'blank';
+  const model = valueOf(reading)?.model;
+  const from = isBlank ? ', no data' : model ? `, from ${model}` : '';
   return (
     <button
       class="key"
       data-wait={lack?.state === 'loading' ? '' : undefined}
       data-slide="key"
       data-act="layers"
-      aria-label={`${name}, ${unit()}${isBlank ? ', no data' : ''}. Tap for all layers, swipe for the next`}
+      aria-label={`${name}, ${unit()}${from}. Tap for all layers, swipe for the next`}
     >
       <b>
         {short}
+        {model && <small>{model}</small>}
         {isBlank ? <Icon id="off" size="sm" /> : <small>{unit()}</small>}
       </b>
       <span class="key-colours" style={{ '--fade': String(S.map.opacity) }}>

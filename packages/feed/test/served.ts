@@ -1,7 +1,7 @@
 /** Runs and frames of the forecast API, with the fields that the feed reads. */
 import type { PinnedBuild, PointFrame } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
-import { DEFAULT_PRODUCT } from '@av/contracts/models';
+import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 
 export const HOUR = 3_600_000;
 export const NOW = Date.UTC(2026, 7, 13, 8);
@@ -43,7 +43,7 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = 
       createdAt: new Date(cycle + 4 * HOUR).toISOString(),
       expiresAt: new Date(NOW + 48 * HOUR).toISOString(),
       mapFrameCount: shown,
-      layers: DEFAULT_PRODUCT.layers,
+      layers: (PRODUCTS.find(({ modelId }) => modelId === model) ?? DEFAULT_PRODUCT).layers,
       method: { id: 'm', hash: 'h' },
       frames: hours.map((h, i) => ({
         id: `f${h}`,

@@ -55,6 +55,7 @@ export function placeOf(spot: Spot): Place {
 const noHour = (at: number, hour: number, ground: number): Hour => ({
   at,
   hour,
+  validAt: at,
   ground,
   rough: false,
   pressure: null,

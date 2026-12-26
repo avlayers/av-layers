@@ -11,7 +11,7 @@ import { shareOf } from '../air.ts';
 import { nativeGrid } from '../cells.ts';
 import { leveled } from './level.ts';
 import type { Hold } from './retained.ts';
-import type { MapSource, MapView } from './source.ts';
+import type { MapFrame, MapSource, MapView } from './source.ts';
 import { cloudBase, cloudsOf, loadLift, topOf } from './thermals.ts';
 import { bits, converted, hasValues, isEmptyIn, lowest, numbers, type LayerTiles, type Reader } from './tiles.ts';
 
@@ -86,12 +86,13 @@ export const RECIPES: Readonly<Record<MapField, Recipe>> = {
   'low-cloud': fromLayer('cloud-cover-low', share)
 };
 
-const asField = (value: ValueAt, strongest: number | undefined): Field => ({
+const asField = (value: ValueAt, { run, isSubstitute }: MapFrame, { strongest }: Recipe): Field => ({
   at: (x, y) => {
     const { lat, lon } = latLon([x, y]);
     return value(lat, lon);
   },
-  strongest
+  model: isSubstitute ? run.name : undefined,
+  strongest: strongest?.(run.build)
 });
 /** Where the map reads a field: the area, and the distance between two places in it, world units. */
 interface Places {
@@ -99,21 +100,18 @@ interface Places {
   readonly step: number;
 }
 export function fieldAt(maps: MapSource, id: MapField, ms: number, places: Places, choice: Choice): Reading<Field> {
-  const seen = maps.viewAt(places.box, ms, choice);
+  const recipe = RECIPES[id];
+  const seen = maps.viewAt(places.box, ms, choice, recipe.layer);
   if (seen.state !== 'ready') return seen;
   const { frame, view } = seen.value;
-  const { build } = frame.run;
-  const recipe = RECIPES[id];
   const mapView: MapView = { frame, view: leveled(view, places.step, recipe.isWhole ?? false) };
-  /* some models have no visibility, or lack other layers */
-  if (!build.manifest.layers.includes(recipe.layer)) return unserved(id === 'sight' ? 'sight' : 'layer');
   return maps.read<Field>({
     kind: 'field',
     ...mapView,
     what: id,
     load: async (signal, hold) => {
       const value = await recipe.load(maps, mapView, signal, hold);
-      return isBlank(value) ? value : asField(value, recipe.strongest?.(build));
+      return isBlank(value) ? value : asField(value, frame, recipe);
     },
     max: 36,
     repeat: () => fieldAt(maps, id, ms, places, choice)

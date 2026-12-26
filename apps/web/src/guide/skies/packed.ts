@@ -55,9 +55,11 @@ export function packHour(of: Hour): PackedHour {
 /** `midnight` is that of the day, epoch ms. */
 export function openHour(packed: PackedHour, midnight: number): Hour {
   const { hour, ground, rough, storm, clouds, air, cover, bands, lift, levels } = packed;
+  const at = midnight + hour * HOUR_MS;
   return {
-    at: midnight + hour * HOUR_MS,
+    at,
     hour,
+    validAt: at,
     rough,
     ground,
     storm,

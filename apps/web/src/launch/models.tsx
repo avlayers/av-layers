@@ -1,19 +1,19 @@
 /** Comparison of the forecast models: a row of hours for each, and their lift and gusts in one chart each. */
-import { blank, ready, type Run } from '@av/feed';
+import { blank, type Run } from '@av/feed';
 import { isLifting, isWarning, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { isStormy } from '@av/sky';
 import { f, mix, smoothstep } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { Blank, Svg } from '@av/ui';
 import { assessDay, type Assessment } from '../core/assessment.ts';
-import { launchBars } from '../core/bars.ts';
+import { readBars } from '../core/bars.ts';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { dayHours, dayOf, noonOf } from '../core/time.ts';
+import { dayHours, dayOf, firstHour, noonOf } from '../core/time.ts';
 import {
   chart,
   hourBand,
@@ -37,8 +37,6 @@ interface ModelRow {
   readonly assessments: readonly Assessment[];
   /** The model of the rest of the app. */
   readonly isUsed: boolean;
-  /** Has data for this day. */
-  readonly isKnown: boolean;
 }
 /** Models are told apart by the dashes of their lines. The stylesheet has this many patterns. @internal */
 export const PATTERNS = 5;
@@ -77,31 +75,27 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
   const { lo, hi } = scaleOf(spot);
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
   /* weak lift is drawn lower, so a line has no steps */
-  const topOf = ({ facts }: Assessment): number => {
-    const share = isStormy(facts?.storm) ? 0 : smoothstep(0.2, 0.5, facts?.climb ?? 0);
-    return mix(lo, facts?.top ?? lo, share);
+  const topOf = ({ facts }: Assessment): number | null => {
+    if (!facts || facts.climb === null) return null;
+    const share = isStormy(facts.storm) ? 0 : smoothstep(0.2, 0.5, facts.climb);
+    return share && facts.top === null ? null : mix(lo, facts.top ?? lo, share);
   };
-  const lineOf = (assessments: readonly Assessment[], { nth }: Hours): string =>
-    assessments.reduce((d, assessment, i) => {
-      const [x, now] = [nth(i), f(y(topOf(assessment)))];
-      if (i === 0) return `M${f(x)} ${now}`;
-      const from = nth(i - 1);
-      const middle = f((from + x) / 2);
-      return `${d}C${middle} ${f(y(topOf(assessments[i - 1]!)))} ${middle} ${now} ${f(x)} ${now}`;
-    }, '');
   const textOf = ({ facts }: Assessment): string => {
     if (!facts || facts.climb === null) return '?';
-    return isLifting(facts) && facts.top !== null ? heightText(facts.top, spot) : '–';
+    if (!isLifting(facts)) return '–';
+    return facts.top === null ? '?' : heightText(facts.top, spot);
   };
   const width = w - GUTTER - EDGE;
   const draw = (hours: Hours): string => {
-    const lines = told.map(({ assessments }) => lineOf(assessments, hours));
-    const first = f(hours.nth(0));
+    const tops = told.map(({ assessments }) => assessments.map(topOf));
+    const below = (values: readonly (number | null)[]) => values.map(top => (top === null ? null : lo));
     return (
       rect('chart-sky', { x: GUTTER, width, height: LIFT_H }) +
       rowIcon('top', 0, LIFT_H, 'Top of lift in each forecast') +
-      lines.map(d => path('model-lift', `${d}V${f(y(lo))}H${first}Z`)).join('') +
-      lines.map((d, n) => path('model-line lift-line', d, lineStyle(told[n]!, n))).join('') +
+      tops.map(values => path('model-lift', hourBand(below(values), values, hours, y))).join('') +
+      tops
+        .map((values, n) => path('model-line lift-line', hourLine(values, hours, y), lineStyle(told[n]!, n)))
+        .join('') +
       path('launch-line', `M${GUTTER} ${f(y(spot.alt))}H${w - EDGE}`) +
       rect('chart-ground', { x: GUTTER, y: LIFT_H - GROUND_H, width, height: GROUND_H })
     );
@@ -110,34 +104,31 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
 }
 
 const GUSTS_H = 74;
-/** Gusts are not forecast beyond the third day. Then the chart shows the mean wind, against the limit for it. */
 function gustChart(w: number, told: readonly ModelRow[]): string {
-  const hasGusts = told.some(({ assessments }) => assessments.some(({ facts }) => facts?.gust != null));
-  const what = hasGusts ? 'gust' : 'wind';
-  const limit = limitsNow()[what];
-  const speedOf = ({ facts }: Assessment): number | null => (hasGusts ? facts?.gust : facts?.wind?.speed) ?? null;
-  const label = hasGusts ? 'Gusts in each forecast' : 'Wind at launch in each forecast, without gusts';
-  const speeds = told.map(({ assessments }) => assessments.map(speedOf));
-  const max = windScale(limit, speeds.flat());
+  const limit = limitsNow().gust;
+  const gustOf = ({ facts }: Assessment): number | null => facts?.gust ?? null;
+  const label = 'Gusts in each forecast';
+  const gusts = told.map(({ assessments }) => assessments.map(gustOf));
+  const max = windScale(limit, gusts.flat());
   const y = (speed: number): number => GUSTS_H - 6 - (speed / max) * (GUSTS_H - 14);
   const edge = (pick: (...values: number[]) => number) =>
     dayHours().map((_, i) => {
-      const known = speeds.map(ofModel => ofModel[i]!).filter(speed => speed !== null);
+      const known = gusts.map(ofModel => ofModel[i]!).filter(gust => gust !== null);
       return known.length ? pick(...known) : null;
     });
   const draw = (hours: Hours): string =>
-    rowIcon(hasGusts ? 'gust' : 'sock', 0, GUSTS_H, `${label}. Dotted: your limit`) +
+    rowIcon('gust', 0, GUSTS_H, `${label}. Dotted: your limit`) +
     path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
     limitLine(y(limit), w) +
-    told.map((one, n) => path('model-line', hourLine(speeds[n]!, hours, y), lineStyle(one, n))).join('');
+    told.map((one, n) => path('model-line', hourLine(gusts[n]!, hours, y), lineStyle(one, n))).join('');
   const textOf = (assessment: Assessment): string => {
-    const speed = speedOf(assessment);
-    return speed === null ? '?' : format().wind(speed);
+    const gust = gustOf(assessment);
+    return gust === null ? '?' : format().wind(gust);
   };
   const verdictOf = (assessment: Assessment): Verdict => {
-    const speed = speedOf(assessment);
-    if (speed === null) return 'unknown';
-    const verdict = hasGusts ? windVerdict(limitsNow(), 0, speed) : windVerdict(limitsNow(), speed);
+    const gust = gustOf(assessment);
+    if (gust === null) return 'unknown';
+    const verdict = windVerdict(limitsNow(), 0, gust);
     return isWarning(verdict) ? verdict : 'ok';
   };
   return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, textOf, verdictOf) });
@@ -149,26 +140,28 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   const day = dayOf(S.t);
   const used = runAt(spot, noonOf(day))?.model ?? S.model;
   const all = runs.value.map((run): ModelRow => {
-    const assessments = assessDay(spot, day, { model: run.model });
-    return { run, assessments, isUsed: run.model === used, isKnown: assessments.some(({ facts }) => facts) };
+    return { run, assessments: assessDay(spot, day, { model: run.model }), isUsed: run.model === used };
   });
-  const told = all.filter(({ isKnown }) => isKnown);
+  const told = all.filter(({ assessments }) => assessments.some(({ facts }) => facts));
   return (
     <>
       <div class="rows">
-        {all.map(({ run: { model, name, gridKm }, isUsed, isKnown }) => (
-          <HourRow
-            key={model}
-            label={gridKm}
-            w={w}
-            h={28}
-            act={`model:${model}`}
-            state={isUsed ? 'open' : 'dim'}
-            signs
-            bars={isKnown ? ready(launchBars(spot, day, { model })) : blank('outside')}
-            name={`${name}, ${gridKm} km grid${isKnown ? '' : ', ends before this day'}`}
-          />
-        ))}
+        {all.map(({ run: { model, name, gridKm, end }, isUsed }) => {
+          const isOver = end < msOf(day * 24 + firstHour());
+          return (
+            <HourRow
+              key={model}
+              label={gridKm}
+              w={w}
+              h={28}
+              act={`model:${model}`}
+              state={isUsed ? 'open' : 'dim'}
+              signs
+              bars={isOver ? blank('outside') : readBars(spot, day, { model })}
+              name={`${name}, ${gridKm} km grid${isOver ? ', ends before this day' : ''}`}
+            />
+          );
+        })}
       </div>
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />

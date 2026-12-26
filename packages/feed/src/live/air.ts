@@ -44,13 +44,8 @@ export const shareOf = (percent: number): number => clamp(percent / 100);
 const share = (percent: number | null): number | null => percent && shareOf(percent);
 
 export type Frames = Pair<PointFrame>;
-interface When {
-  /** Epoch ms, and the hour of the day at the place. */
-  readonly at: number;
-  readonly hour: number;
-  /** Beyond the range of the maps. */
-  readonly rough: boolean;
-}
+/** `rough` is a time beyond the range of the maps. */
+type When = Pick<Hour, 'at' | 'hour' | 'validAt' | 'rough'>;
 type ReadLayer = (layer: LayerId) => number | null;
 const readerOf =
   (frames: Frames, build: PinnedBuild): ReadLayer =>

@@ -32,7 +32,7 @@ describe('an hour from the tiles', () => {
     lift: () => LIFT
   };
   const COLUMN: Column = { ground: 1200, sight: 9000, mid: 0.6, checks: () => ({ risks: null, stars: 3 }) };
-  const when = { at: 7, hour: 13 };
+  const when = { at: 7, hour: 13, validAt: 6 };
   const read = (more: Partial<Readers> = {}, place: Partial<Standing> = {}, column: Column | null = COLUMN) =>
     hourAt({ ...TILES, ...more }, when, { lat: 47, lon: 11, ...place }, column)!;
   it('has the values of the tiles and of the column, and null for values that they do not have', () => {

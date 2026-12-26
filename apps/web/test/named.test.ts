@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Each row and number comes from the model, the run or the hour that it names. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { ready, valueOf, type Feed } from '@av/feed';
+import { ready, valueOf, type Feed, type Field } from '@av/feed';
 import { kmh } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { connect } from '../src/core/feed.ts';
@@ -94,6 +94,14 @@ describe('a number beside a sign', () => {
     await phone.walk(['layer:vertical']);
     expect(legend()).toEqual(['−.04', '−.01', '', '.01', '.04', '.08', '.1', '.2']);
   });
+});
+it('the key names the model of a layer that the finest one lacks', async () => {
+  const nameOf = async (field: Partial<Field>): Promise<string | null> => {
+    connect(changed(feed, { field: () => ready({ at: () => 8000, ...field }) }));
+    await phone.walk(['layer:sight']);
+    return root.querySelector('.key b')!.textContent;
+  };
+  expect([await nameOf({}), await nameOf({ model: 'GFS' })]).toEqual(['Visibilitykm', 'VisibilityGFSkm']);
 });
 it('a saved area with a forecast from before today is marked as old', async () => {
   const areas = valueOf(feed.areas())!;

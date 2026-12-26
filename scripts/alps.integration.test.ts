@@ -12,6 +12,13 @@ import { CHOICE, ELFER, known, openAlps, settled, VIEW, whole, type Alps } from 
 let alps: Alps;
 let feed: LiveFeed;
 const noon = (): number => alps.tomorrow(13);
+/** The hour of a frame. */
+const whenOf = (validTime: string) => ({
+  at: Date.parse(validTime),
+  hour: 12,
+  validAt: Date.parse(validTime),
+  rough: false
+});
 beforeAll(async () => {
   alps = await openAlps();
   feed = alps.feed;
@@ -31,11 +38,7 @@ describe('a week at one place', () => {
     v1.hours.forEach((hour, i) => {
       const frame = loaded.get(build.manifest.frames[i]!.id)!;
       const before = readServedHour(hour, 12, v1.semantics.capeFactor);
-      const now = hourFrom({ now: frame, next: frame }, build, {
-        at: Date.parse(hour.validAt),
-        hour: 12,
-        rough: false
-      });
+      const now = hourFrom({ now: frame, next: frame }, build, whenOf(hour.validAt));
       const { status, stars } = assessHour(frame, build);
       /* the charts of v1 have no visibility and no storms nearby */
       expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual({
@@ -51,11 +54,7 @@ describe('a week at one place', () => {
     for (const spot of (await alps.launches()).slice(0, 12))
       for (const frame of await alps.framesAt(spot)) {
         const { hazards, advisories } = assessHour(frame, build);
-        const hour = hourFrom({ now: frame, next: frame }, build, {
-          at: Date.parse(frame.validTime),
-          hour: 12,
-          rough: false
-        })!;
+        const hour = hourFrom({ now: frame, next: frame }, build, whenOf(frame.validTime))!;
         const { verdict } = call(facts(hour, spot), spot, PILOTS.xc);
         const isDanger = hazards.some(({ id }) => id !== 'storm-ring');
         const isWarning = hazards.length > 0 || advisories.includes('unstable');

@@ -75,8 +75,31 @@ it('is drawn against the forecast at the station, not the one at the launch', as
   const dots = [...chart.querySelectorAll('.reading-dot')].map(
     dot => `${dot.getAttribute('cx')} ${dot.getAttribute('cy')}`
   );
-  expect(dots.length).toBeGreaterThan(2);
+  expect(dots.length).toBe(hours.length);
   expect(dots.filter(dot => !band.includes(dot))).toEqual([]);
+});
+it('is thinned out where the dots are too close, without losing the strongest gust', async () => {
+  await phone.walk(['open:elfer']);
+  const spot = S.site!;
+  const station: Station = { ...spot, name: 'Elfer', z: spot.alt, kind: 'freeflight' };
+  /** The number of dots, and the longest line up to a gust, px. */
+  const drawn = (strong: number): readonly number[] => {
+    const every10Minutes = Array.from({ length: 36 }, (_, i) => {
+      return { ...reading({ gust: kmh(i === strong ? 60 : 20) }), t: 10 + i / 6 };
+    });
+    const chart = document.createElement('div');
+    chart.innerHTML = debriefChart(station, 360, 0, every10Minutes);
+    const lines = chart
+      .querySelector('.reading-gusts')!
+      .getAttribute('d')!
+      .matchAll(/ ([\d.]+)V([\d.]+)/g);
+    const longest = Math.max(...[...lines].map(([, from, to]) => Number(from) - Number(to)));
+    return [chart.querySelectorAll('.reading-dot').length, Math.round(longest)];
+  };
+  const strong = [12, 13, 14, 15].map(drawn);
+  expect(strong[0]![0]).toBeLessThan(30);
+  expect(new Set(strong.map(([, longest]) => longest)).size).toBe(1);
+  expect(strong[0]![1]).toBeGreaterThan(50);
 });
 it('marks the value that is over the limit', async () => {
   const marks = async (speed: number, gust: number): Promise<readonly (string | null)[]> => {

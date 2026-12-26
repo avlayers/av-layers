@@ -58,7 +58,7 @@ const SHORTEST_M = 6000;
 function meetings({ mosaic, grid }: LayerTiles): Lines['lines'] {
   const { stride, originX, originY, width: cols, height: rows } = mosaic;
   const geometry = geometryOf(grid);
-  /* half of the greatest value on the scale of this layer */
+  /* a third of the greatest value on the scale of this layer */
   const min = (0.49 * convergenceTopMps(gridSpacingM(grid))) / CONVERGENCE_SWATCH_TOP;
   const v = Float64Array.from({ length: cols * rows }, (_, i) => fieldValue(mosaic, i) ?? 0);
   const place = ([i, j]: Dot): Pos[] => {
@@ -73,9 +73,7 @@ function meetings({ mosaic, grid }: LayerTiles): Lines['lines'] {
 
 const REQUEST = { kind: 'lines', max: 12 } as const;
 function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Lines> {
-  const { frame, view } = mapView;
-  if (!frame.run.build.manifest.layers.includes(PRESSURE)) return unserved('layer');
-  const [x0, y0, x1, y1] = view.box;
+  const [x0, y0, x1, y1] = mapView.view.box;
   const at = ([i, j]: Dot): Pos => [x0 + ((x1 - x0) * i) / (POINTS - 1), y0 + ((y1 - y0) * j) / (POINTS - 1)];
   return maps.read<Lines>({
     ...REQUEST,
@@ -86,11 +84,9 @@ function pressureLines(maps: MapSource, mapView: MapView, repeat: () => unknown)
   });
 }
 function meetingLines(maps: MapSource, mapView: MapView, repeat: () => unknown): Reading<Lines> {
-  const { build } = mapView.frame.run;
-  const grid = nativeGrid(build);
+  const grid = nativeGrid(mapView.frame.run.build);
   /* a coarse model does not resolve them */
-  const isFine = grid !== undefined && gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
-  if (!isFine || !build.manifest.layers.includes(MEETING)) return unserved('meeting');
+  if (!grid || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return unserved('meeting');
   return maps.read<Lines>({
     ...REQUEST,
     ...mapView,
@@ -102,9 +98,13 @@ function meetingLines(maps: MapSource, mapView: MapView, repeat: () => unknown):
     repeat
   });
 }
-const LINES: Readonly<Record<LineId, typeof pressureLines>> = { pressure: pressureLines, meeting: meetingLines };
+const LINES = {
+  pressure: { layer: PRESSURE, read: pressureLines },
+  meeting: { layer: MEETING, read: meetingLines }
+} as const;
 export function linesAt(maps: MapSource, id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> {
-  const seen = maps.viewAt(box, ms, choice);
+  const { layer, read } = LINES[id];
+  const seen = maps.viewAt(box, ms, choice, layer);
   if (seen.state !== 'ready') return seen;
-  return LINES[id](maps, seen.value, () => linesAt(maps, id, ms, box, choice));
+  return read(maps, seen.value, () => linesAt(maps, id, ms, box, choice));
 }

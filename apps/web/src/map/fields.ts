@@ -66,8 +66,8 @@ export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale
   const { scale, below } = LAYERS[id];
   return { up: scale(strongest), down: below?.(strongest) ?? null };
 }
-/** Why a layer has no values, or null. */
-export const layerReading = (id: Colour): Reading<unknown> => layerAt(id, S.t);
+/** The values of a layer at the current time, or why it has none. */
+export const layerReading = (id: Colour): Reading<Field> => layerAt(id, S.t);
 export const windReading = (): Reading<WindField> => windField(S.t);
 export const linesReading = (id: LineId): Reading<Lines> => feed().lines(id, fullHour(S.t), viewBox(), chosen());
 

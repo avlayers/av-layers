@@ -163,6 +163,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
   return {
     at,
     hour: air.hour,
+    validAt: at,
     rough,
     ground,
     pressure: null,
@@ -170,7 +171,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     dew: dew2,
     u,
     v,
-    gust: rough ? null : gust / KMH,
+    gust: gust / KMH,
     rain: weather.rain(x, y, t),
     storm: weather.storm(x, y, t),
     risks: {

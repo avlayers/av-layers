@@ -85,13 +85,15 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
   return {
     over,
     field(id: FieldId, t: number, choice: Choice): Reading<Field> {
-      if (outside.gaps && id === 'sight' && dayOf(t) <= LAST_MAP && choice.model !== 'gfs') return unserved('sight');
+      const isSubstitute = outside.gaps && id === 'sight' && modelOn(dayOf(t), choice) === 'icon-eu';
+      if (isSubstitute && choice.model) return unserved('layer');
+      const own: Choice = isSubstitute ? { model: 'gfs' } : choice;
       const slot = slotOf(t);
       const size = SLOPES.has(id) ? FINE : COARSE;
-      return mapReading(over(t, choice), from => {
-        const cells = gridded(keyOf(id, slot, choice), size, (x, y) => VALUES[id](from, x, y, slot));
+      return mapReading(over(t, own), from => {
+        const cells = gridded(keyOf(id, slot, own), size, (x, y) => VALUES[id](from, x, y, slot));
         const at = smoothed(cells, size);
-        if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id] };
+        if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id], ...(isSubstitute && { model: 'GFS' }) };
         return {
           at(x, y) {
             const height = at(x, y);

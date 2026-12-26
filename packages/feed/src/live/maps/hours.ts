@@ -52,7 +52,7 @@ function windBelow({ low, levels: [first] }: Winds, { alt }: Standing): readonly
 /** Without a column the ground of the model is not known, and the result is rough. @internal */
 export function hourAt(
   read: Readers,
-  { at, hour }: Pick<Hour, 'at' | 'hour'>,
+  when: Pick<Hour, 'at' | 'hour' | 'validAt'>,
   place: Standing,
   column: Column | null
 ): Hour | null {
@@ -66,8 +66,7 @@ export function hourAt(
   const { risks, stars } = column?.checks(here) ?? { risks: null, stars: null };
   const lift = read.lift(lat, lon);
   return {
-    at,
-    hour,
+    ...when,
     rough: read.isAveraged || known === null,
     ground,
     pressure: null,
@@ -88,8 +87,8 @@ export function hourAt(
   };
 }
 
-/** The tiles of a view as they were loaded, and the key of the view. */
-interface Loaded {
+/** The tiles of a view as they were loaded, their time, and the key of the view. */
+interface Loaded extends Pick<Hour, 'validAt'> {
   readonly read: Readers;
   readonly key: string;
 }
@@ -114,6 +113,7 @@ async function loadReaders(
   if (!winds) return blank('failed');
   return {
     key: mapView.view.key,
+    validAt: mapView.frame.moment.now.at,
     read: {
       /* the winds of a wide view, and most winds that are stored on the phone */
       isAveraged: winds.overviewStride !== null,
@@ -140,11 +140,12 @@ interface HoursRequest {
 export function createHours(maps: MapSource, columns: Columns) {
   /* returns the same hour for the same tiles and columns, so its assessment stays cached */
   const once = createPairCache();
-  const readerOf = ({ read }: Loaded, of: ReturnType<Columns>['of']) => {
+  const readerOf = ({ read, validAt }: Loaded, of: ReturnType<Columns>['of']) => {
     const made = new Map<string, Hour | null | undefined>();
     const make = (place: Standing, ms: number): Hour | null | undefined => {
       const column = of(place);
-      return column === undefined ? undefined : hourAt(read, { at: ms, hour: maps.hourOf(place, ms) }, place, column);
+      if (column === undefined) return undefined;
+      return hourAt(read, { at: ms, hour: maps.hourOf(place, ms), validAt }, place, column);
     };
     return (place: Standing, ms: number): Hour | null | undefined => {
       const key = `${ms},${place.lat},${place.lon},${place.alt}`;

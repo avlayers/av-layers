@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForecastCapacityError, WindDataCache, type ApiClient } from '@av/client';
 import { WindCapacityError } from '@av/client/wind';
+import type { LayerId } from '@av/contracts/layers';
 import { latLon, xy, type Box } from '@av/pilot';
 import { mapSourceWith } from '../../../test/mapsource.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
@@ -100,11 +101,11 @@ it('forgets failed tiles of both frames of the hour before it loads', async () =
   forget.mockRestore();
 });
 describe('the run of a place', () => {
-  const sourceWith = (chain: Runs['chain']) =>
+  const sourceWith = (chain: Runs['chain'], over: Reading<readonly LiveRun[]> = ready([])) =>
     createMapSource({
       api: {} as ApiClient,
       requests: new RequestCache(),
-      runs: { chain } as unknown as Runs,
+      runs: { chain, over: () => over } as unknown as Runs,
       clockOf: () => clockAt('Europe/Vienna', NOW),
       source: { baseUrl: 'https://api.test', cache: new WindDataCache() },
       missedTiles: () => 0
@@ -131,6 +132,41 @@ describe('the run of a place', () => {
     /* land in the whole view, in its western third, and none */
     const coasts = [PLACE.lon + 5, latLon([x - 250, y]).lon, PLACE.lon - 5];
     expect(coasts.map(coast => isShown(coast, box))).toEqual(['gfs', 'gfs', JSON.stringify(blank('outside'))]);
+  });
+  describe('for a layer', () => {
+    const named = (model: string): LiveRun =>
+      runFrom(buildOf({ model, id: model, cycle: CYCLE, hours: firstHours(48) }), () => NOW);
+    const isFrom = (
+      layer: LayerId,
+      models: readonly string[],
+      lack: Reading<never> | null = null,
+      model: string | null = null
+    ) => {
+      const all = models.map(named);
+      /* the others do not reach later days than the finest one */
+      const maps = sourceWith(() => ready(all.slice(0, 1)), ready(all, lack));
+      const seen = maps.viewAt(BOX, CYCLE + 9 * HOUR, { model }, layer);
+      return seen.state === 'ready' ? [seen.value.frame.run.model, seen.value.frame.isSubstitute] : seen;
+    };
+    it('is the finest one that has it, with cells up to twice as large', () => {
+      const canada = ['hrdps', 'rrfs', 'gfs'];
+      expect(isFrom('cloud-cover-total', canada)).toEqual(['hrdps', false]);
+      expect(isFrom('cloud-cover-low', canada)).toEqual(['rrfs', true]);
+      expect(isFrom('cloud-cover-low', ['hrdps', 'gfs'])).toEqual(unserved('layer'));
+      expect(isFrom('cloud-cover-low', canada, null, 'hrdps')).toEqual(unserved('layer'));
+    });
+    it('is any one for the visibility, which few models have', () => {
+      expect(isFrom('visibility', ['icon-eu', 'gfs'])).toEqual(['gfs', true]);
+      expect(isFrom('visibility', ['icon-eu'])).toEqual(unserved('layer'));
+    });
+    it('is awaited while another one is loading, and fails with it', () => {
+      const lacks = [LOADING, blank('failed')];
+      expect(lacks.map(lack => isFrom('visibility', ['icon-eu'], lack))).toEqual(lacks);
+      expect(lacks.map(lack => isFrom('wind-10m-u', ['icon-eu'], lack))).toEqual([
+        ['icon-eu', false],
+        ['icon-eu', false]
+      ]);
+    });
   });
   it('has another name on the phone, which can lack some of its tiles', () => {
     const [served, stored] = [run(48), run(48, true)].map(one => valueOf(frameAt(one, 9))!.name);

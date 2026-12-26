@@ -1,7 +1,7 @@
 /** New air at the ground: the wind changes, or the temperature falls more than the time of day explains. */
 import { at } from '../air.ts';
 import type { Hour } from '../hour.ts';
-import { angleBetween, clamp, isNum, polar, type Wind } from '../math.ts';
+import { angleBetween, clamp, HOUR_MS, isNum, polar, type Wind } from '../math.ts';
 import { windAt, type Air, type FullWind } from '../read/index.ts';
 import { isStormy, RULES as R } from '../rules.ts';
 import { featureOf } from './follow.ts';
@@ -69,7 +69,10 @@ function nameOf(change: Change): Arrival | null {
   return change.cooler >= BREEZE.cooler && change.depth < BREEZE.deepest ? 'breeze' : null;
 }
 
-/** Greatest gap between two forecasts for a comparison, and least time between two arrivals of the same kind, h. */
+/**
+ * Greatest time between the values of two hours for a comparison, and least time between two arrivals of the same kind, h. In three hours an
+ * ordinary evening changes as much as a front.
+ */
 const APART = { max: 1.5, again: 4 };
 /** Drawn heights above the ground: at least this for a front, between the other two for other air, m. */
 const HEIGHT = { front: 1800, min: 250, max: 1100 };
@@ -80,7 +83,7 @@ export function arrivals(airs: readonly Air[]): Feature<Arrival>[] {
     const before = airs[i - 1].hour;
     const now = airs[i].hour;
     const [was, is] = [windOf(before), windOf(now)];
-    if (!was || !is || now.hour - before.hour > APART.max || !isShift(was, is)) continue;
+    if (!was || !is || (now.validAt - before.validAt) / HOUR_MS > APART.max || !isShift(was, is)) continue;
     const top = depthOf(before, now);
     const cooler = coolingOf(airs[i - 2]?.hour, before, now, airs[i + 1]?.hour ?? now);
     const kind = nameOf({

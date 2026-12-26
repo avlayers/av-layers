@@ -22,12 +22,13 @@ type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Cl
 /** Caches the calculated hour for its frames, moment and time zone. */
 function createHourOf(): HourOf {
   const once = createPairCache();
-  return ({ build }, frames, { next }, ms, clock) => {
+  return ({ build }, frames, { now, next }, ms, clock) => {
     const made = once(frames.now, frames.next, () => new Map<string, Hour | null>());
     const key = `${ms}|${clock.zone}`;
     const cached = made.get(key);
     if (cached !== undefined) return cached;
-    const hour = hourFrom(frames, build, { at: ms, hour: hourOfDay(clock, ms), rough: !next.shown });
+    const when = { at: ms, hour: hourOfDay(clock, ms), validAt: now.at, rough: !next.shown };
+    const hour = hourFrom(frames, build, when);
     made.set(key, hour);
     return hour;
   };

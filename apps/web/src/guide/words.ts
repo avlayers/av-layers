@@ -234,7 +234,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   ],
   vertical: ['Warm colours up, brown down', 'Mean of a grid cell: convergence, terrain, wave. No single thermals'],
   speed: ['Height on the ruler', 'Amber, red: over your limit'],
-  gust: ['{height 10} up, next three days', 'Exposed launches: more'],
+  gust: ['{height 10} up', 'Exposed launches: more'],
   cape: ['Energy for storms (CAPE), J/kg', `Under ${R.stormCape}: storms rare. Over 1000: fast growth`],
   cover: ['Share of the sky covered'],
   sight: [

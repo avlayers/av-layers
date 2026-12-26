@@ -73,6 +73,12 @@ describe('arrival of new air', () => {
     expect(kinds(...WARM, cool, back, back)).toEqual(['breeze']);
     expect(kinds(...WARM, cool, warm, warm, warm, cool, cool)).toEqual(['breeze', 'breeze']);
   });
+  it('is not reported between values three hours apart: an ordinary evening changes as much', () => {
+    const cool = { from: 60, temp: 20, deep: 500 };
+    const hourly = [warm, warm, warm, cool, cool, cool].map((air, i) => hourOf(10 + i, air));
+    const everyThird = hourly.map((one, i) => ({ ...one, validAt: hourly[i < 3 ? 1 : 4]!.at }));
+    expect([hourly, everyThird].map(hours => arrivals(hours.map(read)).length)).toEqual([1, 0]);
+  });
   it('is not reported without wind data', () => {
     const [before, now] = [hourOf(10, warm), hourOf(11, { from: 60, temp: 20, deep: 500 })];
     expect(arrivals([before, { ...now, u: null }].map(read))).toEqual([]);
