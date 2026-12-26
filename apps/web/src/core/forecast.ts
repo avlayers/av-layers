@@ -44,5 +44,5 @@ export const hourAt = (place: LatLon, t: number, choice: Choice = chosen()): Hou
 /** The model run of an hour. */
 export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run | null =>
   valueOf(weekOf(place, choice))?.run(fullHour(t)) ?? null;
-/** A run in words: `ICON-EU 08:00`. */
-export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} ${momentText(cycle)}`;
+/** A run in words: `ICON-EU run 08:00`. */
+export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;
