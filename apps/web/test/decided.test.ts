@@ -9,6 +9,7 @@ import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { LAYERS } from '../src/map/layers.ts';
 import { picture } from '../src/paint/picture.ts';
+import { windChip } from '../src/paint/windchip.ts';
 import { rowsOf } from './rows.ts';
 import { DRY, openPhone, quietly, withHours } from './phone.ts';
 
@@ -102,4 +103,44 @@ it('a closed launch and dark hours have a row', async () => {
   await phone.settle();
   expect(rowsOf(phone.root)).toMatchObject({ 'Closed to paragliders': 'no-go' });
   expect(await show(({ at }) => ({ at: at + 9 * 3_600_000 }))).toMatchObject({ Daylight: 'night, no-go' });
+});
+it('a storm is the value of its row, not the rain that comes with it', async () => {
+  const row = async (storm: Hour['storm']) => (await show(() => ({ storm, rain: 8 })))['Rain and thunderstorms'];
+  expect([await row(0), await row(3)]).toEqual(['8.0, no-go', 'storm, no-go']);
+});
+it('gusts below the mean wind are drawn as strong as the wind', async () => {
+  const bars = async (gust: number): Promise<readonly string[]> => {
+    await show(() => ({ ...blow(45, 20), gust: kmh(gust) }));
+    const first = [...phone.root.querySelectorAll('.wind-bar, .gust-bar')].slice(0, 2);
+    return first.map(bar => bar.getAttribute('class')!);
+  };
+  expect([await bars(30), await bars(5)]).toEqual([
+    ['gust-bar', 'wind-bar below'],
+    ['wind-bar', 'wind-bar']
+  ]);
+});
+it('a wind from behind colours its arrow, not its number', async () => {
+  const wind = await show(({ levels }) => ({ levels: levels.map(level => ({ ...level, ...blow(225, 12) })) }));
+  expect(wind['Wind at launch']).toMatch(/no-go$/);
+  expect(plates()).toEqual([]);
+  const art = document.createElement('div');
+  art.innerHTML = picture(S.site!, S.t, assess(S.site!, S.t));
+  expect(art.querySelector<SVGElement>('.launch-wind')!.dataset['verdict']).toBe('no');
+});
+it('a wind on a plate has the colour of its gusts', () => {
+  const verdictOf = (gust: number | null) =>
+    /data-verdict="(\w+)"/.exec(windChip(100, 50, 1, { from: 45, speed: kmh(12) }, gust))?.[1];
+  expect([kmh(18), null, kmh(60)].map(verdictOf)).toEqual([undefined, undefined, 'no']);
+});
+it('the wind at launch is the same in the sounding', async () => {
+  /* the wind grows by 1 km/h every 10 m */
+  const wind = await show(({ levels }) => ({
+    levels: levels.map(level => ({ ...level, ...blow(45, (level.z - 1500) / 10) }))
+  }));
+  const own = /^\d+/.exec(wind['Wind at launch']!)![0];
+  await phone.walk(['open:elfer', 'page:sounding']);
+  const numbers = [...phone.root.querySelectorAll('[aria-label^="Sounding"] .on-plate')].map(
+    ({ textContent }) => textContent
+  );
+  expect(numbers).toContain(own);
 });

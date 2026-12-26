@@ -9,6 +9,7 @@ AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live data, /de
 pnpm test apps/web
 TAPS=400 ROUNDS=12 pnpm test apps/web/test/taps.test.ts       # a longer run of random taps
 pnpm verify:web                                               # build, tests and browser checks
+pnpm speed:web                                                # first forecast and drawing times beside v1
 ```
 
 `/demo.html` uses the [sample week](../../packages/sample/README.md) and needs no

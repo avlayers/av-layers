@@ -1,6 +1,6 @@
 /** Comparison of the forecast models: a row of hours for each, and their lift and gusts in one chart each. */
 import { blank, type Run } from '@av/feed';
-import { isLifting, isWarning, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { isLifting, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { drawnShare, isStormy, UNKNOWN } from '@av/sky';
 import { f, mix } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
@@ -48,7 +48,7 @@ function numbers(
   w: number,
   y: number,
   textOf: (assessment: Assessment) => string,
-  verdictOf: (assessment: Assessment) => Verdict = () => 'ok'
+  verdictOf?: (assessment: Assessment) => Verdict
 ): string {
   const { i, x: line, side } = nowOn(w);
   /* where the next one starts on the right and on the left of the line */
@@ -58,7 +58,7 @@ function numbers(
     .map(({ run, assessments }) => {
       const assessment = assessments[i]!;
       const text = textOf(assessment);
-      const style = { tag: String(run.gridKm), verdict: verdictOf(assessment) };
+      const style = { tag: String(run.gridKm), verdict: verdictOf?.(assessment) };
       const wide = pillWidth(text, style) + 6;
       const free = sides.find(way => (way > 0 ? next[1] + wide <= w - EDGE : next[-1] - wide >= GUTTER));
       if (!free) return '';
@@ -124,12 +124,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
     const gust = gustOf(assessment);
     return gust === null ? UNKNOWN : format().wind(gust);
   };
-  const verdictOf = (assessment: Assessment): Verdict => {
-    const gust = gustOf(assessment);
-    if (gust === null) return 'unknown';
-    const verdict = windVerdict(limitsNow(), 0, gust);
-    return isWarning(verdict) ? verdict : 'ok';
-  };
+  const verdictOf = (assessment: Assessment): Verdict => windVerdict(limitsNow(), 0, gustOf(assessment));
   return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, textOf, verdictOf) });
 }
 

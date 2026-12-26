@@ -38,6 +38,7 @@ pnpm build:site       # both apps in one site
 pnpm build:site v2    # with v2 in front
 pnpm compare          # both apps side by side at the same place and hour
 pnpm smoke:web        # both apps against a local API, the swap, and the way back
+pnpm speed:web        # first forecast and drawing times of both on a slow phone
 ```
 
 `build:site` takes the address of the API from `AV_API_BASE`. Without it the
@@ -69,8 +70,8 @@ site asks a local one.
 - Time bar without an open place: v2 shows the launch closest to the centre of
   the map, with its name on the map. v1 shows the centre of the map.
 - Hours: a day of v2 has the hours with light, a day of v1 all 24.
-- Launches without a known height have a name but no verdict until the height is
-  loaded.
+- Launches without a listed height or direction get them from the terrain. Until
+  that is loaded, and in views wider than about 50 km, they have no verdict.
 - Wind at a launch: v2 reads it at the height of the launch, v1 at 10 m above
   the ground of the model.
 - Lowest wind on the map: 100 m above the ground in v2, 10 m in v1.
@@ -110,8 +111,8 @@ site asks a local one.
       there.
 - [ ] Choose the name of the installed app and of link previews. The manifest and
       the preview image say `AV Layers`, v2 says `Windmark`.
-- [ ] Run `pnpm sites:build` once, so the launch files have heights and closed
-      launches.
+- [ ] Run `pnpm sites:build` once, so the launch files have closed launches and
+      the last heights.
 
 ## The swap
 

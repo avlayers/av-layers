@@ -43,7 +43,7 @@ interface When {
   readonly choice: Choice;
   readonly at: Pos;
 }
-/** The forecast with other hours, at a place and along a line. */
+/** The forecast with other hours, at a place, along a line and in a list. */
 export function withHours(feed: SampleFeed, change: (hour: Known, when: When) => Known): Feed {
   const again = (week: Week, { lat, lon }: LatLon, choice: Choice): Week => ({
     ...week,
@@ -54,7 +54,14 @@ export function withHours(feed: SampleFeed, change: (hour: Known, when: When) =>
     along: (points, choice, first) =>
       mapReading(feed.along(points, choice, first), week => ({
         at: (at, ms) => change(week.at(at, ms), { t: feed.clock(latLon(at)).t(ms), choice, at })
-      }))
+      })),
+    hoursAt: (places, ms, choice) =>
+      mapReading(feed.hoursAt(places, ms, choice), hours =>
+        hours.map((hour, i) => {
+          const { lat, lon } = places[i]!;
+          return change(hour, { t: feed.clock(places[i]!).t(ms), choice, at: xy(lat, lon) });
+        })
+      )
   });
 }
 /** The changes that make an hour dry and clear, with all of its checks made. */

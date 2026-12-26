@@ -101,10 +101,10 @@ const STYLES: Readonly<Record<LandName, string>> = {
 };
 function ModelChip() {
   const run = runAt(forecastPlace() ?? middle(), S.t);
-  const model = run ? `${run.name}, ${run.gridKm} km` : 'none here';
+  const used = run ? `: ${run.name}, ${run.gridKm} km` : '';
   return (
-    <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model: ${model}`}>
-      {run?.name ?? NO_DATA}
+    <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model${used}`}>
+      {run?.name ?? 'Model'}
     </button>
   );
 }

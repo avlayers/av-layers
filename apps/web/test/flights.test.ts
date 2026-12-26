@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Routes and airspace sections have the same weather as the page of a launch. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blank, mapReading, valueOf, type Airspace, type Feed } from '@av/feed';
 import { distance, isDark, kmh, latLon, pointName, WAITING, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -10,6 +10,7 @@ import { clockNow, msOf } from '../src/core/clock.ts';
 import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, lastHour } from '../src/core/time.ts';
+import { mapStage } from '../src/map/MapView.tsx';
 import { flight, reliefOf, routeNow, verdictAlong } from '../src/route/flight.ts';
 import { routeProfile } from '../src/route/profile.ts';
 import { waveThrough, windAt } from '../src/route/wave/cut.ts';
@@ -47,6 +48,43 @@ describe('a route', () => {
     const { verdict, reason, worst } = await fly();
     expect([verdict, reason, distance(worst!.middle, S.route.points[0]!)]).toEqual(['no', 'behind', 0]);
     expect(barNow()).toMatchObject({ verdict: 'no', name: 'Tailwind' });
+  });
+  it('is judged again when the limits change', async () => {
+    weather({ speed: 20 });
+    expect((await fly()).verdict).toBe('ok');
+    const { limits } = S;
+    S.limits = { ...limits, wind: kmh(10) };
+    await phone.settle();
+    expect(routeNow()!.verdict).toBe('no');
+    S.limits = limits;
+  });
+  it('is dashed on the map where a check was not possible', async () => {
+    const dashes = async (change: Weather): Promise<boolean> => {
+      weather(change);
+      await fly();
+      const setLineDash = vi.fn();
+      const stage = mapStage()!;
+      Object.assign(stage.sheet('lines'), { setLineDash });
+      stage.draw();
+      return setLineDash.mock.calls.some(([dash]) => (dash as readonly number[]).length > 0);
+    };
+    expect([await dashes({}), await dashes({ risks: null })]).toEqual([false, true]);
+  });
+  it('in the list has the weather of every place on its way at the hour it is reached', async () => {
+    const markWith = async (isStormy: (at: Pos, t: number) => boolean): Promise<string | undefined> => {
+      connect(withHours(feed, (hour, { at, t }) => hour && calm(hour, isStormy(at, t) ? STORM : {})));
+      await phone.walk(['route', 'route-page:saved']);
+      return root.querySelector<HTMLElement>('.route-row .mark')?.dataset['verdict'];
+    };
+    await phone.walk([]);
+    const [start] = S.routes[0]!.points;
+    const isFarther = (at: Pos): boolean => distance(at, start!) > 5000;
+    expect([
+      await markWith(() => false),
+      await markWith(isFarther),
+      await markWith((at, t) => isFarther(at) && t === NOON),
+      await markWith((_, t) => t > NOON)
+    ]).toEqual(['ok', 'no', 'no', 'no']);
   });
   it('starts at the launch that its first point is meant for, or else from the slope there', async () => {
     weather({ from: 225, speed: 12 });
@@ -222,6 +260,24 @@ describe('a route', () => {
 });
 
 describe('an airspace section', () => {
+  it('has the wind above the ground of its place', async () => {
+    const [x, y] = [196_100, 129_300];
+    const windy = async (from: number): Promise<string> => {
+      connect(
+        withHours(feed, hour => {
+          const quiet = hour && calm(hour);
+          const levels = quiet?.levels.map(level => ({ ...level, ...(level.z > from ? blow(45, 60) : {}) }));
+          return quiet && { ...quiet, levels: levels! };
+        })
+      );
+      await phone.walk([`here:${x},${y}`]);
+      await phone.go('zone:');
+      return said();
+    };
+    const ground = valueOf(feed.relief([x - 50, y - 50, x + 50, y + 50], 100))!.at(x, y)!;
+    expect(await windy(ground + 200)).toMatch(/^No-go, (Strong wind|Wind)/);
+    expect(await windy(ground + 3000)).not.toMatch(/^No-go/);
+  });
   it('is a no at night and in a storm', async () => {
     const page = async (t: number) => {
       await phone.walk(['open:elfer']);

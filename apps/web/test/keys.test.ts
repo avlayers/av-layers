@@ -149,3 +149,16 @@ describe('in the search', () => {
     expect(document.activeElement === field()).toBe(true);
   });
 });
+it('the space bar hides the layer until it is released, or until the window loses the focus', async () => {
+  await phone.walk([]);
+  const ends: readonly (() => void)[] = [
+    () => document.body.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true })),
+    () => dispatchEvent(new Event('blur'))
+  ];
+  for (const end of ends) {
+    press('Space');
+    expect(S.map.hidesLayer).toBe(true);
+    end();
+    expect(S.map.hidesLayer).toBe(false);
+  }
+});

@@ -75,7 +75,7 @@ export const linesReading = (id: LineId): Reading<Lines> => viewFeed().lines(id,
 
 /** Smaller shares of an hour count as the full hour. */
 const BARELY = 0.02;
-/** Wind at the current moment, m/s to the east and north, blended between two hours. */
+/** Wind at the current moment, m/s to the east and north, blended between two hours. Where one is unknown, the nearest hour counts. */
 export function windNow(): WindAt | null {
   const t = shownT();
   const hour = Math.floor(t);
@@ -87,7 +87,8 @@ export function windNow(): WindAt | null {
   return (x, y) => {
     const a = from.at(x, y);
     const b = to.at(x, y);
-    return a && b ? [mix(a[0], b[0], share), mix(a[1], b[1], share)] : (a ?? b);
+    if (!a || !b) return share < 0.5 ? a : b;
+    return [mix(a[0], b[0], share), mix(a[1], b[1], share)];
   };
 }
 /** The value of a layer at a place and moment, SI units. */

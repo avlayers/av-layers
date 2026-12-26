@@ -80,8 +80,9 @@ describe('declarative workflows', () => {
 
   it('tests v2 as it ships, and with v1 in front no other workflow waits for it (docs/swap.md)', () => {
     const envOf = (file: string, job: string, command: string) => {
-      const step = steps(record(workflow(file).jobs)[job]).find(({ run }) => run === command);
-      return record(step?.env);
+      const { env, jobs } = workflow(file);
+      const step = steps(record(jobs)[job]).find(({ run }) => run === command);
+      return { ...record(env ?? {}), ...record(step?.env ?? {}) };
     };
     expect(envOf('web.yml', 'web', 'pnpm verify:web')).toEqual(envOf('ci.yml', 'verify', 'pnpm verify:ci'));
     const callers = files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === './.github/workflows/web.yml'));

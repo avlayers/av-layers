@@ -2,6 +2,8 @@
 /** The comparison of models and of runs with a forecast that ends, is loading, or did not load. */
 import { afterEach, expect, it } from 'vitest';
 import { blank, LOADING, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
+import { kmh } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour } from '../src/core/time.ts';
@@ -76,4 +78,30 @@ it('an earlier run that is loading is not shown as one that the server no longer
     ['Older run, Loading', false],
     ['Older run, No data', true]
   ]);
+});
+it('gusts have the colour of the limit, and a question mark if a model has none', async () => {
+  const plates = async (gust: number | null) => {
+    connect(withHours(feed, hour => hour && { ...hour, gust }));
+    await phone.walk(['open:elfer', 'page:models']);
+    const numbers = root.querySelectorAll<SVGElement>('[aria-label="Gusts in each forecast"] .on-plate:not(.label)');
+    return new Set([...numbers].map(({ dataset, textContent }) => `${textContent} ${dataset['verdict'] ?? ''}`));
+  };
+  expect([await plates(kmh(20)), await plates(kmh(90)), await plates(null)]).toEqual([
+    new Set(['20 ']),
+    new Set(['90 no']),
+    new Set(['? '])
+  ]);
+});
+it('a storm has no lift', async () => {
+  const highest = async (storm: Hour['storm']): Promise<number> => {
+    connect(withHours(feed, hour => hour && { ...hour, storm, lift: { ...hour.lift, top: 3600, climb: 2 } }));
+    await phone.walk(['open:elfer', 'page:models']);
+    const heights = root
+      .querySelector('.lift-line')!
+      .getAttribute('d')!
+      .matchAll(/[ML ][\d.]+[ ,]([\d.]+)/g);
+    return Math.min(...[...heights].map(([, y]) => Number(y)));
+  };
+  const [dry, stormy] = [await highest(0), await highest(3)];
+  expect(stormy - dry).toBeGreaterThan(50);
 });

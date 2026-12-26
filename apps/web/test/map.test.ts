@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** What is drawn on the map: directions, colours and order. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LOADING, ready, valueOf, type Airspace, type Feed, type Field, type FieldId } from '@av/feed';
+import { LOADING, mapReading, ready, valueOf, type Airspace, type Feed, type Field, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
 import { kmh, RANK, xy } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -13,7 +13,7 @@ import { clockNow } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
-import { textReader } from '../src/map/fields.ts';
+import { textReader, windNow } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -98,6 +98,16 @@ describe('wind', () => {
     const [[x0, y0], [x1, y1]] = [points[0]!, points[1]!];
     expect(compass(x1 - x0, y0 - y1)).toBeCloseTo((polar(...wind).from + 180) % 360, 4);
   });
+  it('between two hours is that of the nearest one where the other is not known', () => {
+    const at = (t: number) => {
+      S.t = t;
+      return windNow()!(S.map.x, S.map.y);
+    };
+    const { t } = S;
+    connect(changed(feed, { wind: (_, ms) => ready({ at: () => (ms === clockNow().ms(14) ? null : [4, 0]) }) }));
+    expect([13.4, 13.6, 14.4, 14.6].map(at)).toEqual([[4, 0], null, null, [4, 0]]);
+    S.t = t;
+  });
   it('has the feathers on the other side south of the equator', () => {
     connect(inWind([0, -5]));
     Object.assign(S.map, MARKS, { mark: 'barb' });
@@ -148,6 +158,18 @@ describe('weather', () => {
       const bolts = inkIn('lines').filter(({ kind, color }) => kind === 'fill' && color === drawn.storm.bolt);
       expect(bolts, `cell ${n}`).toHaveLength(1);
     }
+  });
+  it('has the sign of a storm at its strongest place', async () => {
+    const { x, y, k } = S.map;
+    /* severe within 20 px of the middle, a storm within 60 px */
+    const storm = (at: number, up: number): number => {
+      const away = Math.hypot(at - x, up - y) * k;
+      if (away < 20) return 3;
+      return away < 60 ? 2 : 0;
+    };
+    await show(withFields({ storm, rain: () => 0 }), { launches: false });
+    const clouds = inkIn('lines').filter(({ kind, color }) => kind === 'fill' && color === drawn.storm.severe);
+    expect(clouds).toHaveLength(1);
   });
   it('has clouds where the forecast has them', () => {
     const { stage, c } = sheetOf(47);
@@ -285,4 +307,39 @@ it('gives the launches in limits their marks first', async () => {
   const ranks = launchesInView().map(({ assessment }) => RANK[assessment.call.verdict]);
   expect(new Set(ranks).size).toBeGreaterThan(1);
   expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+});
+it('is clear without a signal only over areas that reach the hour', () => {
+  const { stage } = sheetOf(47);
+  const at = vi.spyOn(stage, 'at');
+  const area = { ...valueOf(feed.areas())!.list[0]!, share: 1, made: clockNow().ms(0), days: 2 };
+  connect(changed(feed, { online: false, areas: () => ready({ ...valueOf(feed.areas())!, list: [area] }) }));
+  const cutsAt = (t: number): number => {
+    S.t = t;
+    at.mockClear();
+    drawShade(stage, mapStyle.light);
+    return at.mock.calls.length;
+  };
+  expect([cutsAt(NOON) > 0, cutsAt(4 * 24 + NOON)]).toEqual([true, 0]);
+});
+it('has the open launch first, then saved ones, then the others by their call', async () => {
+  await phone.walk([]);
+  const names = (): readonly string[] => launchesInView().map(({ spot }) => spot.id);
+  const [best, second, ...others] = names();
+  S.saved = [launchesInView().find(({ spot }) => spot.id === others.at(-1))!.spot];
+  await phone.go(`open:${second}`);
+  expect(names().slice(0, 3)).toEqual([second, others.at(-1), best]);
+  /* also if the list of launches does not have it any more */
+  const all = feed.launches;
+  connect(changed(feed, { launches: view => mapReading(all(view), list => list.filter(({ id }) => id !== second)) }));
+  await phone.settle();
+  expect(names()[0]).toBe(second);
+  S.saved = [];
+});
+it('a tap ends the naming of a place, and opens no other one', async () => {
+  const { x, y } = S.map;
+  await phone.walk([`here:${x},${y}`, 'save', 'rename']);
+  const site = S.site!;
+  expect(S.naming).toBe(true);
+  await phone.go(`tap:${x + 60},${y + 60}`);
+  expect([S.naming, S.site?.id]).toEqual([false, site.id]);
 });

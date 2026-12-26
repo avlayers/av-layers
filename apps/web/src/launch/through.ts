@@ -1,6 +1,6 @@
 /** Temperature on launch, freezing level and pressure through the day, each with its own scale. */
 import type { Spot } from '@av/pilot';
-import { air, airAt } from '@av/sky';
+import { air, airAt, NO_DATA } from '@av/sky';
 import { path, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
@@ -79,7 +79,7 @@ export function throughTheDay(spot: Spot, w: number): string {
   };
   const values = lines.map(({ line: { name, textOf }, values: all }) => {
     const here = all[now.i] ?? null;
-    return `${name} ${here === null ? 'unknown' : textOf(here)}`;
+    return `${name} ${here === null ? NO_DATA.toLowerCase() : textOf(here)}`;
   });
   return chart(w, ROW * lines.length + 5, hours => lines.map((line, n) => row(line, n, hours)).join(''), {
     label: `${spot.name} at ${format().clock(S.t)}: ${values.join(', ')}`

@@ -1,7 +1,7 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
-import { windVerdict, type Spot } from '@av/pilot';
-import { isCalm, isStormy, rises, type Wind } from '@av/sky';
+import { isLifting, windVerdict, type Spot } from '@av/pilot';
+import { isCalm, type Wind } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';
@@ -40,9 +40,10 @@ function blow({ flat, marks }: SceneObjects, context: FrameContext, at: Vec3, z:
 export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: number, { air }: Weather): void {
   const { flat, marks } = out;
   const { world } = context;
-  const { climb, top: liftTop, base, storm } = momentOf(spot, t);
+  const moment = momentOf(spot, t);
+  const { climb, top: liftTop, base } = moment;
   const foot = footOf(context, spot);
-  const lifts = rises(climb) && !isStormy(storm);
+  const lifts = isLifting(moment);
   const top = Math.max(foot + MIN, lifts ? liftTop + OVER_LIFT : 0);
   const put = (z: number): Vec3 => world.toPoint(...spot.at, z);
   for (const ink of [INK.halo, INK.line]) line(flat, put(foot), put(top), ink, context);

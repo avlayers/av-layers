@@ -2,7 +2,7 @@
 /** Missing hours and winds of a forecast are not shown as calm, dry or in limits. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOADING, ready, valueOf, type Feed } from '@av/feed';
-import { kmh } from '@av/pilot';
+import { kmh, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { noon, QUIET, slope } from '../../../packages/pilot/test/noon.ts';
 import { dayVerdictText, type Bar } from '../src/core/bar.ts';
@@ -12,12 +12,18 @@ import { regionBars } from '../src/core/region.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { meteogram } from '../src/launch/meteogram/index.ts';
+import { throughTheDay } from '../src/launch/through.ts';
+import { momentOf, windBetween } from '../src/paint/moment.ts';
 import { launchShot } from '../src/share/shot/index.ts';
 import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
 const { feed, root } = phone;
+async function openElfer(): Promise<Spot> {
+  await phone.walk(['open:elfer']);
+  return S.site!;
+}
 afterEach(() => {
   connect(feed);
 });
@@ -188,4 +194,25 @@ it('the checks mark the hours without data', async () => {
   const later = dayHours().filter(hour => hour >= 15).length;
   expect(await dotted({ rain: null })).toEqual([0, 0, later]);
   expect(await dotted(null)).toEqual([later, later, later]);
+});
+it('the minutes next to a missing hour have the values of the nearest hour, known or not', async () => {
+  const { alt } = await openElfer();
+  connect(withHours(feed, (hour, { t }) => (t % 24 === 14 ? null : hour && { ...hour, ...DRY, gust: 5 })));
+  const at = (t: number): readonly boolean[] => {
+    const { wind, gust } = momentOf(S.site!, t);
+    return [wind !== null, gust !== null, windBetween(S.site!, alt + 500, t) !== null];
+  };
+  expect([13.4, 13.6, 14, 14.4, 14.6].map(at)).toEqual(
+    [true, false, false, false, true].map(isKnown => Array(3).fill(isKnown))
+  );
+});
+it('the temperature at launch is not that of a valley far below it', async () => {
+  const { alt } = await openElfer();
+  const drawn = async (ground: number): Promise<boolean> => {
+    const levels = (hour: Hour): Hour['levels'] => hour.levels.map(level => ({ ...level, temp: null }));
+    connect(withHours(feed, hour => hour && { ...hour, ground, temp: 24, levels: levels(hour) }));
+    await phone.settle();
+    return throughTheDay(S.site!, 390).includes('24°');
+  };
+  expect([await drawn(alt - 100), await drawn(alt - 900)]).toEqual([true, false]);
 });

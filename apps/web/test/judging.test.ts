@@ -125,8 +125,9 @@ it('does not assess places without terrain', async () => {
   await phone.walk([]);
   S.saved = [bareSpot({ ...elfer, kind: 'launch' })];
   await phone.go('board');
-  expect(root.querySelectorAll('.mark-pin').length).toBeGreaterThan(3);
-  expect(launchesInView().every(({ assessment: { call } }) => call.verdict === 'unknown')).toBe(true);
+  const marks = [...root.querySelectorAll('.mark-pin')].map(mark => mark.getAttribute('aria-label'));
+  expect(marks.length).toBeGreaterThan(3);
+  expect(marks.every(name => name?.endsWith(', No launch data'))).toBe(true);
   expect(assess(S.saved[0]!, NOON).call.verdict).toBe('unknown');
   await phone.go(`open:${elfer.id}`);
   expect([S.site, S.requested?.name]).toEqual([null, elfer.name]);

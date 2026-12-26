@@ -175,3 +175,11 @@ it('reports an unknown result for a zone if the lift is unknown', async () => {
   await phone.walk(['open:elfer', 'zone:one']);
   expect(head().tone).toBe('unknown');
 });
+it('the section opens the zone over the place, before a lower one beside it', async () => {
+  const [x, y] = elfer.at;
+  const beside = zone({ id: 'beside', name: 'Beside', rings: [squareOver([x + 40, y], 20)] });
+  const over = zone({ id: 'over', name: 'Over', floor: { metres: 2900, overGround: false } });
+  airspaceIs(() => ready([beside, over]));
+  await phone.walk(['open:elfer', 'zone:']);
+  expect(root.querySelector('.zone-row h2')?.textContent).toBe('Over');
+});

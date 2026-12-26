@@ -95,4 +95,21 @@ describe('the storage of the device', () => {
       expect(saved()).toContain('47.0986');
     });
   });
+  it('has the last change if the page closes at once', async () => {
+    await phone.go('open:kreuzjoch', 'save');
+    dispatchEvent(new Event('pagehide'));
+    expect(store.getItem(PLACES)).toContain(S.site!.lat.toFixed(4));
+  });
+  it('leaves the address of an opened link as it is', async () => {
+    const saveNow = async (): Promise<string> => {
+      await phone.go('layer:climb');
+      dispatchEvent(new Event('pagehide'));
+      return location.search;
+    };
+    history.replaceState(null, '', '?their=link');
+    S.full = 'pickup';
+    expect(await saveNow()).toBe('?their=link');
+    S.full = null;
+    expect(await saveNow()).not.toBe('?their=link');
+  });
 });
