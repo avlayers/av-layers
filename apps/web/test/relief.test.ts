@@ -136,8 +136,28 @@ it('turns the compass with the picture', async () => {
   await phone.settle();
   expect(needle() - before).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
 });
+const INNSBRUCK = xy(47.26, 11.39);
+it.each([
+  ['a route', ['route', 'route-load:stubai'], ['turn', 'note']],
+  ['a glide', ['open:elfer', 'glide'], ['landing', 'goal']],
+  ['a launch', ['open:elfer'], ['landing']],
+  ['a place', [`here:${INNSBRUCK.join()}`], ['place']]
+])('has the marks of the map for %s', async (_name, acts, kinds) => {
+  const marks = (under: string): readonly string[] =>
+    [...root.querySelectorAll(`${under} .mark-pin`)]
+      .filter(pin => kinds.includes(pin.getAttribute('data-kind') ?? ''))
+      .map(pin => pin.getAttribute('aria-label')!)
+      .sort();
+  await phone.walk(acts);
+  S.still = true;
+  const flat = marks('.map');
+  await phone.go('relief');
+  await phone.settle();
+  const shown = marks('.relief');
+  expect(shown.length).toBeGreaterThan(0);
+  expect(flat).toEqual(expect.arrayContaining([...shown]));
+});
 describe('commands that move the map', () => {
-  const INNSBRUCK = xy(47.26, 11.39);
   const press = async (key: string, shiftKey = false): Promise<void> => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }));
     await phone.settle();

@@ -1,7 +1,7 @@
 /** Single clouds in the 3D view. Their number and height are from the forecast; their positions are arbitrary. */
 import { FINE, type Puff, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
-import { isCeiling, RULES, type Air } from '@av/sky';
+import { isCeiling, isStormy, RULES, type Air } from '@av/sky';
 import { cellRandom, clamp, smoothstep } from '@av/sky/math';
 
 interface Sky {
@@ -21,8 +21,6 @@ const BEYOND = 30;
 /** Greatest offset of a cloud in its cell, as a share of the cell. */
 const LOOSE = 0.9;
 const SALT = { x: 1, y: 2, share: 3, wide: 4, tower: 5, kind: 6 };
-/** Storm risk from which there are thunderclouds. */
-const TOWER = 1.5;
 
 function places({ middle: [x, y] }: World, gap: number): readonly Place[] {
   const half = FINE / 2 + BEYOND;
@@ -40,8 +38,8 @@ function places({ middle: [x, y] }: World, gap: number): readonly Place[] {
 }
 export const towersOver = (world: World, { stormAt, baseAt }: Sky): readonly Puff[] =>
   places(world, 58)
-    .filter(({ at, random }) => stormAt(at) >= TOWER && random(SALT.tower) < 0.62)
-    .map(({ at, random }) => ({ at, z: baseAt(at), wide: 2.1 + 0.8 * random(SALT.wide), kind: 4, strength: 1 }));
+    .filter(({ at, random }) => isStormy(stormAt(at)) && random(SALT.tower) < 0.62)
+    .map(({ at, random }) => ({ at, z: baseAt(at), wide: 2.1 + 0.8 * random(SALT.wide), kind: 'tower', strength: 1 }));
 
 export function puffsOver(world: World, { air, stormAt, baseAt }: Sky): readonly Puff[] {
   const cover = air?.thermalCloud?.cover ?? 0;
@@ -49,7 +47,7 @@ export function puffsOver(world: World, { air, stormAt, baseAt }: Sky): readonly
   if (cover <= RULES.coverMin || isClosed) return [];
   return places(world, 15).flatMap(({ at, random }): readonly Puff[] => {
     const ground = world.ground(...at);
-    if (ground === null || stormAt(at) >= TOWER) return [];
+    if (ground === null || isStormy(stormAt(at))) return [];
     /* more over high ground */
     const isHigh = smoothstep(-300, 500, ground - (air?.hour.ground ?? ground) - 700);
     const strength = clamp((cover * (0.55 + 0.9 * isHigh) - random(SALT.share) * (0.95 - 0.35 * isHigh)) * 3.4);

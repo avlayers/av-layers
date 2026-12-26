@@ -771,10 +771,6 @@
     fill: var(--wm-on-strong);
     fill-opacity: 0.85;
   }
-  .pin-number {
-    fill: currentcolor;
-    font-weight: var(--wm-weight-heavy);
-  }
 
   /* ---- shared pictures ---- */
   .shot-head {

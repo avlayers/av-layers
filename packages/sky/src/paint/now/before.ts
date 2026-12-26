@@ -92,7 +92,7 @@ export function fogNumber(scene: Scene): string {
 
 export function thunder({ air, storm, frame: { w }, wind }: Scene): string {
   if (storm) return stormCeiling(w) + bolt(w * (wind.side === 'behind' ? 0.27 : 0.79), 50, 3.2);
-  return air.storm === 1 ? bolt(w * 0.9, 24, 1.9, true) : '';
+  return air.storm === R.stormDry ? bolt(w * 0.9, 24, 1.9, true) : '';
 }
 export function falling({ air: { precipitation }, storm, geo, frame: { w, h } }: Scene): string {
   if (!precipitation && !storm) return '';

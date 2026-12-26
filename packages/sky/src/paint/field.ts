@@ -169,7 +169,7 @@ function fogs({ air, y, ground, frame: { id, w, h } }: Field): string {
 }
 function thunder({ air, storm, frame: { w } }: Field): string {
   if (storm) return stormCeiling(w) + bolt(w * 0.32, 48, 3);
-  return air.storm === 1 ? bolt(w * 0.32, 24, 1.9, true) : '';
+  return air.storm === RULES.stormDry ? bolt(w * 0.32, 24, 1.9, true) : '';
 }
 function falling({ air: { precipitation }, storm, foot, y, ground, frame: { w } }: Field): string {
   if (!precipitation && !storm) return '';

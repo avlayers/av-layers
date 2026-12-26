@@ -1,5 +1,6 @@
 /** What the host supplies for the 3D view. */
 import type { Box, Pos } from '@av/pilot';
+import type { CloudKind } from './clouds.ts';
 import type { Corners } from './flat.ts';
 import type { Axes, Vec3 } from './gl.ts';
 import type { Sun, World } from './world.ts';
@@ -28,12 +29,11 @@ export interface Moment {
   readonly lines: Vec3;
   heights(x: number, y: number): readonly [top: number, base: number, freeze: number];
 }
-/** A cloud. Kinds 0 to 3 are small, 4 is a tower. */
 export interface Puff {
   readonly at: Pos;
   readonly z: number;
   readonly wide: number;
-  readonly kind: 0 | 1 | 2 | 3 | 4;
+  readonly kind: CloudKind;
   readonly strength: number;
 }
 export interface FrameContext {

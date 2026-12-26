@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 /** What the 3D view shows of the weather: storms and rain where the map has them, fog, and everything that the wind moves. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { blank, ready, type Field, type FieldId } from '@av/feed';
+import { blank, ready, type Airspace, type Field, type FieldId } from '@av/feed';
 import { World, type FrameContext, type Vec3 } from '@av/map/relief';
-import { kmh, type Pos } from '@av/pilot';
+import { kmh, type Bound, type Pos } from '@av/pilot';
 import { read, type Hour } from '@av/sky';
 import { noon, slope } from '../../../packages/pilot/test/noon.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
+import { airspace } from '../src/relief/objects/airspace.ts';
 import { launchWind, mast } from '../src/relief/objects/mast.ts';
 import { rain } from '../src/relief/objects/rain.ts';
 import type { SceneObjects } from '../src/relief/objects/shared.ts';
@@ -41,7 +42,7 @@ function withRain(field: Field | null): void {
 }
 
 describe('thunderclouds', () => {
-  const towers = ({ puffs }: Weather) => puffs.filter(({ kind }) => kind === 4);
+  const towers = ({ puffs }: Weather) => puffs.filter(({ kind }) => kind === 'tower');
   it('are where the map has storms', () => {
     const weather = weatherOf(noon({ storm: 0 }), { storms: inTheWest(3) });
     expect(towers(weather).length).toBeGreaterThan(5);
@@ -89,23 +90,68 @@ it('has fog as a closed layer from the ground to its top', () => {
   expect(weatherOf(hour).moment.deck).toEqual({ base: GROUND, top: fog, cover: 1 });
 });
 
+const context: FrameContext = {
+  world,
+  axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0.6, 0.8] },
+  eye: [0, 2, 3],
+  zoom: 1,
+  isFromLaunch: false,
+  dt: 0.02,
+  w: 390,
+  h: 500,
+  toScreen: () => null,
+  isHidden: () => false
+};
+const emptyObjects = (): SceneObjects => ({ flat: [], free: [], marks: [], moves: false });
+const cornersOf = (flat: readonly number[]): readonly Vec3[] =>
+  Array.from({ length: flat.length / 7 }, (_, i) => [flat[i * 7]!, flat[i * 7 + 1]!, flat[i * 7 + 2]!]);
+
+describe('airspace', () => {
+  const [x, y] = elfer.at;
+  const RING: readonly Pos[] = [
+    [x - 9, y - 9],
+    [x + 9, y - 9],
+    [x + 9, y + 9]
+  ];
+  const sea = (metres: number): Bound => ({ metres, overGround: false });
+  const overGround = (metres: number): Bound => ({ metres, overGround: true });
+  /** The corners of everything that is drawn for a zone. */
+  function drawnFor(floor: Bound, ceiling: Bound): readonly Vec3[] {
+    const zone: Airspace = {
+      id: 'a',
+      name: 'A',
+      kind: 'ctl',
+      cls: 'D',
+      floor,
+      ceiling,
+      rings: [RING],
+      hours: blank('outside')
+    };
+    connect(changed(phone.feed, { airspace: () => ready([zone]) }));
+    const out = emptyObjects();
+    airspace(out, context);
+    return cornersOf(out.flat);
+  }
+  /** The lowest and the highest place, m, without the width of the lines. */
+  function heightsFor(floor: Bound, ceiling: Bound): readonly number[] {
+    const heights = drawnFor(floor, ceiling).map(corner => world.fromPoint(corner)[2]);
+    return [Math.min(...heights), Math.max(...heights)].map(height => Math.round(height / 20) * 20);
+  }
+  it('has walls from its floor to its ceiling', () => {
+    expect(heightsFor(sea(1500), sea(3000))).toEqual([1500, 3000]);
+    expect(heightsFor(overGround(300), overGround(800))).toEqual([1300, 1800]);
+    expect(heightsFor(sea(0), sea(2000))).toEqual([GROUND, 2000]);
+  });
+  it('is not drawn below the ground or far above the picture', () => {
+    expect(drawnFor(sea(0), sea(GROUND - 100))).toEqual([]);
+    expect(drawnFor(sea(5900), sea(7600))).toEqual([]);
+  });
+  it('has no upper edge if it continues above the picture', () => {
+    expect(drawnFor(sea(1500), sea(9000)).length).toBeLessThan(drawnFor(sea(1500), sea(4500)).length);
+  });
+});
 describe('the wind', () => {
   const [EAST, SOUTH] = [0, 2];
-  const context: FrameContext = {
-    world,
-    axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0.6, 0.8] },
-    eye: [0, 2, 3],
-    zoom: 1,
-    isFromLaunch: false,
-    dt: 0.02,
-    w: 390,
-    h: 500,
-    toScreen: () => null,
-    isHidden: () => false
-  };
-  const emptyObjects = (): SceneObjects => ({ flat: [], free: [], marks: [], moves: false });
-  const cornersOf = (flat: readonly number[]): readonly Vec3[] =>
-    Array.from({ length: flat.length / 7 }, (_, i) => [flat[i * 7]!, flat[i * 7 + 1]!, flat[i * 7 + 2]!]);
   const west = (own: Partial<Hour> = {}): Hour => noon({ from: 270, speed: 25, ...own });
   const north = (): Hour => noon({ from: 0, speed: 25 });
   const blows = (hour: Hour): void => connect(withHours(phone.feed, () => hour));

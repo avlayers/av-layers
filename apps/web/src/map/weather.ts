@@ -1,7 +1,7 @@
 /** Clouds, rain and storms on the map, as signs over any layer. */
 import { valueOf, type Field, type Reading } from '@av/feed';
 import { strokeOn, type Stage } from '@av/map';
-import { isWet, shapes } from '@av/sky';
+import { isStormy, isWet, RULES, shapes } from '@av/sky';
 import { by, cellRandom, clamp } from '@av/sky/math';
 import { drawn } from '@av/tokens';
 
@@ -101,10 +101,6 @@ function drawStreaks(stage: Stage, c: CanvasRenderingContext2D, rain: Field): vo
   strokeOn(c, drawn.rain.near, streaks.near);
   strokeOn(c, drawn.rain.far, streaks.far);
 }
-/** Levels of the storm layer. */
-const DRY = 1;
-const STORM = 2;
-const SEVERE = 3;
 /** Storms are looked for this close together, and their signs are this far apart, px. */
 const SCAN = 11;
 const STORM_GAP = 88;
@@ -118,7 +114,7 @@ function stormSigns(stage: Stage, storm: Field): readonly StormSign[] {
   const found: StormSign[] = [];
   for (const { i, j, x, y } of cells(stage, SCAN)) {
     const level = storm.at(x, y) ?? 0;
-    if (level >= DRY) found.push({ at: stage.at(x, y), level, order: cellRandom(i, j, 5) });
+    if (level >= RULES.stormDry) found.push({ at: stage.at(x, y), level, order: cellRandom(i, j, 5) });
   }
   const kept: StormSign[] = [];
   const isFar = ([x, y]: StormSign['at']) => kept.every(({ at }) => Math.hypot(at[0] - x, at[1] - y) > STORM_GAP);
@@ -137,9 +133,9 @@ function drawStorms(stage: Stage, c: CanvasRenderingContext2D, storm: Field): vo
   for (const { at, level, order } of stormSigns(stage, storm)) {
     const size = 0.72 + 0.3 * order;
     drawAt(c, ...at, size, size, () => {
-      if (level >= STORM) {
+      if (isStormy(level)) {
         c.lineWidth = look.width;
-        c.fillStyle = level >= SEVERE ? look.severe : look.cloud;
+        c.fillStyle = level >= RULES.stormOver ? look.severe : look.cloud;
         c.strokeStyle = look.edge;
         c.fill(puff);
         c.stroke(puff);
@@ -149,7 +145,7 @@ function drawStorms(stage: Stage, c: CanvasRenderingContext2D, storm: Field): vo
       c.lineWidth = look.boltWidth;
       c.strokeStyle = look.boltEdge;
       c.stroke(bolt);
-      c.fillStyle = level >= STORM ? look.bolt : look.dryBolt;
+      c.fillStyle = isStormy(level) ? look.bolt : look.dryBolt;
       c.fill(bolt);
     });
   }

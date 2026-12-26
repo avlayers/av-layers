@@ -8,7 +8,7 @@ import { feed } from '../../core/feed.ts';
 import { airspaceInks } from '../../map/lines.ts';
 import { inked, type SceneObjects } from './shared.ts';
 
-/** Walls end at this height, m above the sea. */
+/** The picture of the airspace ends at this height, m above the sea. */
 const HIGHEST = 4600;
 /** A zone has a visible floor if it starts higher than this, m above the sea. */
 const FLOATS = 1000;
@@ -26,7 +26,16 @@ interface Shown extends ReturnType<typeof inksOf> {
 function endsAt(at: Pos, zone: Airspace, { world }: FrameContext) {
   const land = world.land(...at);
   const [low, high] = limitsOver(zone, land);
-  return { foot: world.toPoint(...at, Math.max(low, land)), top: world.toPoint(...at, Math.min(high, HIGHEST)) };
+  const from = Math.max(low, land);
+  const to = Math.min(high, HIGHEST);
+  return {
+    foot: world.toPoint(...at, from),
+    top: world.toPoint(...at, Math.max(from, to)),
+    /** Higher ground, or a zone above the picture. */
+    isEmpty: from >= to,
+    /** The zone continues above the picture. */
+    isCut: high > HIGHEST
+  };
 }
 /** One side of a zone in short pieces. */
 function wall(flat: Corners, edges: Corners, context: FrameContext, shown: Shown, from: Pos, to: Pos): void {
@@ -38,9 +47,10 @@ function wall(flat: Corners, edges: Corners, context: FrameContext, shown: Shown
   });
   corners.slice(1).forEach((next, i) => {
     const before = corners[i]!;
+    if (before.isEmpty && next.isEmpty) return;
     quad(flat, [before.foot, next.foot, before.top, next.top], area);
     line(edges, before.foot, next.foot, edge, context);
-    line(edges, before.top, next.top, edge, context);
+    if (!before.isCut) line(edges, before.top, next.top, edge, context);
   });
 }
 function walls(flat: Corners, edges: Corners, context: FrameContext, shown: Shown): void {
@@ -48,8 +58,8 @@ function walls(flat: Corners, edges: Corners, context: FrameContext, shown: Show
   const isNear = (at: Pos): boolean => Math.abs(at[0] - x) <= FINE && Math.abs(at[1] - y) <= FINE;
   for (const border of bordersOf(shown.zone).filter(points => points.some(isNear)))
     border.forEach((at, i) => {
-      const { foot, top } = endsAt(at, shown.zone, context);
-      line(edges, foot, top, shown.edge, context);
+      const { foot, top, isEmpty } = endsAt(at, shown.zone, context);
+      if (!isEmpty) line(edges, foot, top, shown.edge, context);
       const next = border[i + 1];
       if (next) wall(flat, edges, context, shown, at, next);
     });
@@ -57,7 +67,7 @@ function walls(flat: Corners, edges: Corners, context: FrameContext, shown: Show
 /** The floor as triangles around the middle of the border. */
 function floors(flat: Corners, { world }: FrameContext, { zone, area: { color, opacity } }: Shown): void {
   const { metres, overGround } = zone.floor;
-  if (overGround || metres <= FLOATS) return;
+  if (overGround || metres <= FLOATS || metres >= HIGHEST) return;
   for (const ring of zone.rings) {
     const mean = (axis: 0 | 1): number => ring.reduce((sum, at) => sum + at[axis], 0) / ring.length;
     const middle: Pos = [mean(0), mean(1)];

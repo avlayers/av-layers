@@ -2,7 +2,6 @@
  * Thresholds that decide what counts as lift, an inversion, cloud, fog, wave or a storm. Thresholds of a single reader are in its file.
  * `av`: the same as in v1 (packages/windgram, packages/soaring). `new`: chosen here, not yet checked against flights.
  */
-import type { Storm } from './hour.ts';
 
 export const RULES = {
   /** Least net climb rate that is drawn, m/s. (av: without the sink rate) */
@@ -68,7 +67,8 @@ export const RULES = {
   /** Wet-bulb temperature below which it snows, and up to which it is sleet, °C. (av) */
   snow: 0.75,
   sleet: 1.65,
-  /** Storm level with rain, and the one without usable lift. Level 1 is dry lightning. (av) */
+  /** Storm levels: dry lightning, storm with rain, and severe, which has no usable lift. (av) */
+  stormDry: 1,
   storm: 2,
   stormOver: 3,
   /** Distances of the warnings `Risks.storm` 2 and 1, m. (av) */
@@ -96,4 +96,4 @@ export const isCeiling = (cover: number): boolean => cover > RULES.coverBroken;
 /** Whether lift is strong enough to climb. */
 export const rises = (climb: number | null | undefined): climb is number => (climb ?? 0) >= RULES.climbMin;
 export const isWet = (rain: number | null | undefined): rain is number => (rain ?? 0) > RULES.rainMin;
-export const isStormy = (storm: Storm | null | undefined): boolean => (storm ?? 0) >= RULES.storm;
+export const isStormy = (storm: number | null | undefined): boolean => (storm ?? 0) >= RULES.storm;

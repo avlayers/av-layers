@@ -21,8 +21,6 @@ export interface OpenView {
   readonly path: readonly FlightPoint[];
   /** Duration of the flight, h. 0 for a glide, which is over within the hour. */
   readonly hours: number;
-  /** The landing of the launch, or the goal of the glide. */
-  readonly landing: Pos | null;
 }
 
 const glideParts = lazy(async () => {
@@ -38,7 +36,7 @@ const nothing = (): void => {};
 /** The parts of the open glide; null without one, and while its code is loading. */
 const glide = () => (S.pane === 'glide' ? loaded(glideParts, nothing) : null);
 
-const NO_FLIGHT = { points: [], path: [], hours: 0, landing: null } as const;
+const NO_FLIGHT = { points: [], path: [], hours: 0 } as const;
 type Flight = Omit<OpenView, 'kind' | 'spot'>;
 /** The path ends where it is this far below the ground of the 3D view, m. */
 const GRAZES = 20;
@@ -46,10 +44,10 @@ function glideFlight(): Flight {
   const parts = glide();
   const start = parts?.glideStart();
   if (!parts || !start) return NO_FLIGHT;
-  const landing = parts.glideGoal();
+  const goal = parts.glideGoal();
   const line = parts.glideNow()?.line;
   const path = line ? flownSteps(line, GRAZES) : [];
-  return { points: landing ? [start.at, landing] : [start.at], path, hours: 0, landing };
+  return { points: goal ? [start.at, goal] : [start.at], path, hours: 0 };
 }
 function routeFlight(): Flight {
   const { points } = S.route;
@@ -59,14 +57,14 @@ function routeFlight(): Flight {
   const path = flown.stretches.flatMap(({ middle, ground, heights }) =>
     ground === null || !heights ? [] : [{ at: middle, z: meanHeight(heights), ground }]
   );
-  return { points, path, hours: parts.landsAt(flown) - S.t, landing: null };
+  return { points, path, hours: parts.landsAt(flown) - S.t };
 }
 export const landingOf = (spot: Spot): Pos | null => valueOf(landingAt(spot))?.at ?? null;
 export function openView(): OpenView {
   const { pane, site } = S;
   if (pane === 'glide') return { kind: 'glide', spot: site, ...glideFlight() };
   if (pane === 'route') return { kind: 'route', spot: null, ...routeFlight() };
-  if (pane === 'launch' && site) return { ...NO_FLIGHT, kind: 'launch', spot: site, landing: landingOf(site) };
+  if (pane === 'launch' && site) return { ...NO_FLIGHT, kind: 'launch', spot: site };
   return { ...NO_FLIGHT, kind: 'map', spot: null };
 }
 /** The reach of the open glide, drawn on the ground. */

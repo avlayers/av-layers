@@ -5,6 +5,7 @@ import type { FrameContext } from '@av/map/relief';
 import type { Pos, Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { Svg } from '@av/ui';
+import type { Extra } from '../../map/tools.ts';
 
 type Point = readonly [x: number, y: number];
 interface LabelStyle {
@@ -14,14 +15,10 @@ interface LabelStyle {
   /** Centred on its place, not right of it. */
   readonly isMiddle?: boolean;
 }
-interface Pin {
-  readonly id: string;
-  readonly at: Pos;
+interface Pin extends Pick<Extra, 'id' | 'at' | 'art' | 'text' | 'name' | 'on'> {
   readonly z: number;
-  readonly art: string;
-  readonly name: string;
   readonly act: string;
-  readonly kind?: string;
+  readonly kind?: Extra['kind'];
 }
 /** Height of the strip at the bottom that is under the pane, px. */
 const FOOT = 18;
@@ -57,12 +54,15 @@ export class LabelSheet {
     );
   }
   /** A mark with a command. */
-  pin({ id, at, z, art, name, act, kind }: Pin): void {
+  pin({ id, at, z, art, text, name, act, kind, on }: Pin): void {
     const { context, room } = this;
     const point = this.at(at, z);
     if (!point || point[1] > context.h - FOOT) return;
-    const [x, y] = point;
-    room.take([x - PIN, y - PIN, x + PIN, y + PIN]);
+    const [middle, y] = point;
+    const around = (px: number): Rect => [px - PIN, y - PIN, px + PIN, y + PIN];
+    /* a note about a place with a mark stands left of it */
+    const x = kind === 'note' && !room.free(around(middle)) ? middle - 2 * PIN - 4 : middle;
+    room.take(around(x));
     this.children.push(
       <button
         key={id}
@@ -70,12 +70,11 @@ export class LabelSheet {
         data-act={act}
         data-kind={kind}
         data-dim={context.isHidden(context.world.toPoint(...at, z)) ? '' : undefined}
+        aria-current={on ? 'true' : undefined}
         aria-label={name}
         style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px` }}
       >
-        <i>
-          <Svg of={art} />
-        </i>
+        <i>{art ? <Svg of={art} /> : text}</i>
       </button>
     );
   }

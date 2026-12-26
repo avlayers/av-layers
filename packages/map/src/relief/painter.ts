@@ -2,6 +2,7 @@
 import { clamp, mix, smoothstep } from '@av/sky/math';
 import { light3d } from '@av/tokens';
 import type { Pose } from './camera.ts';
+import { CLOUD_BOXES, CLOUD_SHEET } from './clouds.ts';
 import type { Corners } from './flat.ts';
 import {
   createGl,
@@ -49,15 +50,6 @@ const heightOf = ([, y]: Vec3): number => (y / TALL) * 1000;
 const SHEET_KM = 60;
 /** Higher clouds are thin, m. */
 const HIGH_M = 3400;
-/** Position of each kind of cloud in the texture: left, foot, right, top. */
-const SPRITES: readonly (readonly [number, number, number, number])[] = [
-  [0, 0.5, 0.195, 0],
-  [0.195, 0.5, 0.39, 0],
-  [0.39, 0.5, 0.586, 0],
-  [0.586, 0.5, 0.78, 0],
-  [0, 1, 0.234, 0.5]
-];
-const TOWER = 4;
 /** Two triangles for a cloud: offsets of their corners to the side and up. */
 const QUAD = [
   [-1, 0],
@@ -309,7 +301,7 @@ export class Painter {
         const at = world.toPoint(...puff.at, puff.z);
         return { puff, at, far: Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) };
       })
-      .filter(({ puff, far }) => far > (puff.kind === TOWER ? nearTower : near))
+      .filter(({ puff, far }) => far > (puff.kind === 'tower' ? nearTower : near))
       .sort((a, b) => b.far - a.far)
       .flatMap(({ puff, at, far }) =>
         cornersOf(puff, at, pose.axes.x, puff.strength * (isAbove ? 0.62 : 0.94) * smoothstep(near, near * 2.1, far))
@@ -323,9 +315,11 @@ export class Painter {
 }
 /** A cloud that faces the camera, with its base at its place. */
 function cornersOf({ kind, wide }: Puff, [x, y, z]: Vec3, right: Vec3, alpha: number): number[] {
-  const [left, foot, end, top] = SPRITES[kind]!;
+  const box = CLOUD_BOXES[kind];
+  const [left, end] = [box.x / CLOUD_SHEET.w, (box.x + box.w) / CLOUD_SHEET.w];
+  const [top, foot] = [box.y / CLOUD_SHEET.h, (box.y + box.h) / CLOUD_SHEET.h];
   const half = wide * 0.62;
-  const height = wide * (kind === TOWER ? 1.25 : 0.72);
+  const height = wide * (kind === 'tower' ? 1.25 : 0.72);
   return QUAD.flatMap(([side, up]) => [
     x + right[0] * half * side,
     y + height * up,

@@ -1,33 +1,15 @@
-/** Marks with a command: launches with their verdict, turnpoints, and the landing. */
-import { callText, type Pos, type Spot } from '@av/pilot';
-import { drawing, words } from '@av/sky/svg';
+/** Marks with a command: launches with their verdict, and the other marks of the flat map. */
+import { callText, type Spot } from '@av/pilot';
 import type { MarkSize } from '@av/tokens';
-import { iconSvg, markSvg } from '@av/ui';
+import { markSvg } from '@av/ui';
 import { assessNow, markOf, type Assessment } from '../../core/assessment.ts';
 import { launchesInView } from '../../map/launches.ts';
+import { standingMarks } from '../../map/standing.ts';
+import { openTool } from '../../map/tools.ts';
 import { footOf } from '../objects/index.ts';
 import type { OpenView } from '../open.ts';
 import type { LabelSheet } from './sheet.tsx';
 
-const numberSvg = (i: number): string =>
-  drawing('', { width: 17, height: 17 }, words('pin-number', 8.5, 13.5, String(i), { size: 'md', anchor: 'middle' }));
-function turnSvg(i: number, last: number): string {
-  if (i === 0) return iconSvg('glide', 'sm');
-  return i === last ? iconSvg('flag', 'xs') : numberSvg(i);
-}
-function turnpoints(sheet: LabelSheet, points: readonly Pos[]): void {
-  points.forEach((at, i) =>
-    sheet.pin({
-      id: `turn${i}`,
-      at,
-      z: sheet.context.world.land(...at),
-      art: turnSvg(i, points.length - 1),
-      name: `Turnpoint ${i}`,
-      act: `route-pick:${i}`,
-      kind: 'turn'
-    })
-  );
-}
 function launch(sheet: LabelSheet, spot: Spot, { call }: Assessment, size: MarkSize): void {
   sheet.pin({
     id: spot.id,
@@ -50,14 +32,17 @@ function launches(sheet: LabelSheet): void {
     if (room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) launch(sheet, spot, assessment, 'md');
   }
 }
-export function pins(sheet: LabelSheet, { kind, spot, points, landing }: OpenView): void {
-  if (kind === 'route') turnpoints(sheet, points);
-  else if (spot) {
+/** All except the handles that only a drag uses. */
+function others(sheet: LabelSheet): void {
+  const { world } = sheet.context;
+  for (const { act, ...mark } of [...(openTool()?.marks?.() ?? []), ...standingMarks()])
+    if (mark.kind !== 'middle' && world.inside(...mark.at))
+      sheet.pin({ ...mark, z: world.land(...mark.at), act: act ?? 'none' });
+}
+export function pins(sheet: LabelSheet, { kind, spot }: OpenView): void {
+  others(sheet);
+  if (spot?.kind === 'launch') {
     /* in the view from launch the camera is at the mark */
     if (!sheet.context.isFromLaunch) launch(sheet, spot, assessNow(spot), 'lg');
-  } else launches(sheet);
-  if (!landing) return;
-  const z = sheet.context.world.land(...landing);
-  const art = iconSvg('flag', 'sm');
-  sheet.pin({ id: 'goal', at: landing, z, art, name: 'Landing', act: 'none', kind: 'landing' });
+  } else if (!spot && kind !== 'route') launches(sheet);
 }

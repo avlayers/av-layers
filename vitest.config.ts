@@ -1,13 +1,17 @@
 import { fileURLToPath } from 'node:url';
 import { availableParallelism } from 'node:os';
 import { configDefaults, defineConfig } from 'vitest/config';
+import { V2_PACKAGES } from './scripts/lint-layers.ts';
 
 const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts'
 ];
 // v2 and the packages that only v2 uses. Their failures do not stop a deploy (docs/swap.md).
-const web = ['{apps/web,packages/{tokens,sky,pilot,feed,map,ui,sample}}/**/*.test.{ts,tsx}', 'scripts/{lint-layers,skies}.test.ts'];
+const web = [
+  `{apps/web,packages/{${V2_PACKAGES.flat().join(',')}}}/**/*.test.{ts,tsx}`,
+  'scripts/{lint-layers,skies}.test.ts'
+];
 const webIntegration = ['scripts/alps*.integration.test.ts'];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 // Tests of v2 run the whole app, which takes longer beside other work.
