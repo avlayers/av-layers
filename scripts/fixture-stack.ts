@@ -105,7 +105,8 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
     const apiDir = join(repoRoot, 'apps', 'api'), previewDir = join(repoRoot, 'apps', 'preview');
     const wranglerJs = join(repoRoot, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
     children.push(spawn(process.execPath, [
-      wranglerJs, 'dev', join(apiDir, 'test', data.worker ?? 'fixture-worker.ts'), '--local', '--var', 'AV_LOCAL_DEVELOPMENT:true',
+      wranglerJs, 'dev', join(apiDir, 'test', data.worker ?? 'fixture-worker.ts'), '--config', join(apiDir, 'wrangler.json'),
+      '--local', '--var', 'AV_LOCAL_DEVELOPMENT:true',
       '--ip', '127.0.0.1', '--port', String(apiPort), '--persist-to', data.persistTo, '--log-level', 'error', '--show-interactive-dev-session=false'
     ], { cwd: apiDir, stdio: 'inherit', detached: process.platform !== 'win32' }));
     const viteJs = join(previewDir, 'node_modules', 'vite', 'bin', 'vite.js'), outDir = join(data.root, 'preview-dist');

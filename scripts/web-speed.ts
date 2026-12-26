@@ -1,6 +1,7 @@
 /**
- * `pnpm speed:web [--url <site>]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a table. Without `--url` it serves the
- * site of `pnpm build:site`. The forecasts come from the API that the site was built for.
+ * `pnpm speed:web [--url <site>] [--requests]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a table. Without `--url`
+ * it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests` lists what v2 has received
+ * before the first forecast.
  */
 import { appendFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -38,12 +39,19 @@ interface Slow {
   readonly tools: CDPSession;
   readonly close: () => Promise<void>;
 }
+interface Received {
+  readonly url: string;
+  /** Seconds after the first request. */
+  readonly start: number;
+  readonly end: number;
+  readonly bytes: number;
+}
 interface Visit {
   /** First paint and first forecast, ms after the start. */
   readonly painted: number;
   readonly shown: number;
-  /** Received until the first forecast, bytes. */
-  readonly received: number;
+  /** Until the first forecast. */
+  readonly received: readonly Received[];
 }
 /** Opens an address for the first time. */
 async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
@@ -51,9 +59,16 @@ async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
   await context.addInitScript(watchForecast);
   const page = await context.newPage();
   const tools = await context.newCDPSession(page);
-  let bytes = 0;
-  tools.on('Network.loadingFinished', ({ encodedDataLength }) => {
-    bytes += encodedDataLength;
+  const sent = new Map<string, { readonly url: string; readonly at: number }>();
+  let first = 0;
+  const received: Received[] = [];
+  tools.on('Network.requestWillBeSent', ({ requestId, request, timestamp }) => {
+    first ||= timestamp;
+    sent.set(requestId, { url: request.url, at: timestamp });
+  });
+  tools.on('Network.loadingFinished', ({ requestId, timestamp, encodedDataLength }) => {
+    const own = sent.get(requestId);
+    if (own) received.push({ url: own.url, start: own.at - first, end: timestamp - first, bytes: encodedDataLength });
   });
   await tools.send('Network.enable');
   await tools.send('Network.emulateNetworkConditions', NETWORK);
@@ -63,11 +78,18 @@ async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
     polling: 100,
     timeout: TIMEOUT_MS
   });
-  const received = bytes;
+  const untilShown = [...received];
   const painted = await page.evaluate(
     () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN
   );
-  return { page, tools, close: () => context.close(), painted, shown: (await shown.jsonValue()) ?? NaN, received };
+  return {
+    page,
+    tools,
+    close: () => context.close(),
+    painted,
+    shown: (await shown.jsonValue()) ?? NaN,
+    received: untilShown
+  };
 }
 /** Clicks a control in the page. Returns the time until its result is drawn, ms. */
 const click = (page: Page, control: string, result: string): Promise<number> =>
@@ -104,6 +126,19 @@ type Row = readonly [what: string, values: Readonly<Partial<Record<AppId, string
 const median = (values: readonly number[]): number => values.toSorted((a, b) => a - b)[values.length >> 1]!;
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 const millis = (ms: number): string => `${Math.round(ms)} ms`;
+const kilobytes = (of: readonly Received[]): number => of.reduce((sum, { bytes }) => sum + bytes, 0) / 1000;
+
+const { values: options } = parseArgs({
+  options: { url: { type: 'string' }, requests: { type: 'boolean', default: false } }
+});
+function printRequests(place: string, { received }: Visit): void {
+  const lines = received
+    .toSorted((a, b) => a.start - b.start)
+    .map(({ url, start, end, bytes }) =>
+      [start.toFixed(2), end.toFixed(2), Math.round(bytes / 1000), url.slice(0, 150)].join('\t')
+    );
+  console.log([`${place}: from, to (s), kB`, ...lines].join('\n'));
+}
 
 async function visitRows(browser: Browser, site: string, place: string, query: string): Promise<readonly Row[]> {
   const told = async (id: AppId): Promise<readonly string[]> => {
@@ -113,8 +148,13 @@ async function visitRows(browser: Browser, site: string, place: string, query: s
       all.push(slow);
       await slow.close();
     }
-    const of = (what: keyof Visit): number => median(all.map(one => one[what]));
-    return [seconds(of('painted')), seconds(of('shown')), `${Math.round(of('received') / 1000)} kB`];
+    if (options.requests && id === 'v2') printRequests(place, all[0]!);
+    const of = (value: (one: Visit) => number): number => median(all.map(value));
+    return [
+      seconds(of(({ painted }) => painted)),
+      seconds(of(({ shown }) => shown)),
+      `${Math.round(of(({ received }) => kilobytes(received)))} kB`
+    ];
   };
   const [v1, v2] = [await told('v1'), await told('v2')];
   const names = ['first paint', 'first forecast on the map', 'received until then'];
@@ -163,7 +203,6 @@ async function serve() {
   const server = await preview({ root: ROOT, configFile: false, appType: 'mpa', preview: { host: '127.0.0.1' } });
   return { site: server.resolvedUrls!.local[0]!.replace(/\/$/, ''), close: () => server.close() };
 }
-const { values: options } = parseArgs({ options: { url: { type: 'string' } } });
 const { site, close } = options.url ? { site: options.url.replace(/\/$/, ''), close: async () => {} } : await serve();
 const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
