@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Stage } from './stage.ts';
+import { Stage, type Ground } from './stage.ts';
 
 /** A pen that draws nothing. */
 const penOn = (canvas: HTMLCanvasElement) =>
@@ -66,6 +66,25 @@ it('shows only the canvases that have a drawing', () => {
     ['colours', 'top'],
     []
   ]);
+});
+it('sets the scale of a canvas that nobody clears again when the land arrives, which resets it', () => {
+  const scaled: (string | undefined)[] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    const { dataset } = this;
+    return { canvas: this, clearRect() {}, setTransform: () => scaled.push(dataset['sheet']) } as never;
+  });
+  const { stage } = openMap({ paint: map => void map.sheet('flow') });
+  stage.draw();
+  stage.draw();
+  expect(scaled).toEqual(['flow']);
+  stage.use({
+    el: document.createElement('div'),
+    range: stage.range,
+    resize() {},
+    draw() {}
+  } as Partial<Ground> as Ground);
+  stage.draw();
+  expect(scaled).toEqual(['flow', 'flow']);
 });
 it('continues to move after a fast release, and comes to rest', () => {
   const { handlers, view, stage, throwIt } = openMap();

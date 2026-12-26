@@ -213,6 +213,8 @@ export class Stage {
         this.densities[name] = sharp;
         canvas.width = Math.round(w * sharp);
         canvas.height = Math.round(h * sharp);
+        /* a new size empties a canvas and resets its scale, which `sheet` sets */
+        this.blank.add(name);
       }
       this.ground?.resize(w, h, Math.min(MAX_DENSITY.others, density));
     }
