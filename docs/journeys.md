@@ -30,10 +30,10 @@ pnpm vitest run --project web-app journeys -u
 | Task | Conflict | In v2 | Left |
 |---|---|---|---|
 | Choosing a day | Seven days at many launches, but the map shows one hour | Curves of seven days in the time bar for one place, and in the list for every launch | |
-| The day at one launch | The windgram has the whole day, the map one hour | The windgram opens over the map, up to the full screen. A drag on it moves the hour of the map | One day at a time |
+| The day at one launch | The windgram has the whole day, the map one hour | The windgram opens over the map, up to the full screen, with 1, 3 or 7 days. A drag on it moves the hour of the map. The values at the finger stay above it | |
 | Comparing launches | One pane has one launch | The list has all of them at the same hour, the best first. ‹ returns to the launch before | No two windgrams side by side |
 | Flying a route | Every point has its own time, the map has one | The map has the time of the wing. A drag on the side view moves both | |
-| Another layer during a glide or a route | Layers and map need the same space | Layers keeps the range and the line on the map and gives the pane back as it was. Dragged down, a pane keeps only its head | Two taps more than on the bare map |
+| Another layer during a glide or a route | Layers and map need the same space | The legend stays on the map with every pane, and its arrows change the layer. Layers keeps the range and the line on the map and gives the pane back as it was. Dragged down, a pane keeps only its head | |
 | Launch and landing | Two places at the same hour | The landing opens over the launch, ‹ goes back | Not side by side |
 | Models and runs | Curves of several models, but the map shows one | Both have a page. The model chosen there is the one of the map | |
 | The forecast of yesterday | Two forecasts of the same day | The time bar marks days that are better or worse than in the last run | |
@@ -44,6 +44,7 @@ pnpm vitest run --project web-app journeys -u
 |---|---|---|
 | Which day is good here? | 1 | 0 |
 | Where is it good on that day? | 3 | 2 |
+| Which of three days is better here? | 3 | 1 |
 | Did the forecast change? | 2 | 1 |
 | Do the models agree? | 2 | 1 |
 | Can I launch now? | 1 | 1 |
@@ -51,9 +52,11 @@ pnpm vitest run --project web-app journeys -u
 | From when until when? | 1 | 1 |
 | How strong is the wind higher up? | 3 | 1 |
 | How does the day develop? | 3 | 1 |
+| What is the air like at that height and hour? | 3 | 1 |
 | Is there an inversion? | 2 | 1 |
 | Launch and landing at the same hour? | 3 | 1 |
 | How far does the glide reach? | 3 | 2 |
+| Thermals over the range? | 3 | 2 |
 | Cloud base over the range? | 5 | 2 |
 | Which line, and when am I where? | 4 | 1 |
 | How is the air where I will be? | 8 | 1 |
@@ -71,10 +74,10 @@ flowchart LR
   s0["Map"]
   s1["Launches"]
   s2["Launch"]
-  s3["Launch: Runs"]
-  s4["Launch: Models"]
-  s5["Layers"]
-  s6["Launch: Windgram"]
+  s3["Launch: Windgram"]
+  s4["Launch: Runs"]
+  s5["Launch: Models"]
+  s6["Layers"]
   s7["Launch: Sounding"]
   s8["Glide"]
   s9["Route"]
@@ -84,14 +87,14 @@ flowchart LR
   s0 -->|Launches| s1
   s1 -->|Seegrube| s2
   s0 -->|Elfer on the map| s2
-  s2 -->|Previous model runs| s3
-  s2 -->|Models| s4
-  s0 -->|Layers| s5
-  s2 -->|Windgram| s6
+  s2 -->|Windgram| s3
+  s2 -->|Previous model runs| s4
+  s2 -->|Models| s5
+  s0 -->|Layers| s6
   s2 -->|Sounding| s7
   s2 -->|Glide| s8
-  s8 -->|Layers| s5
-  s5 -->|Back| s8
+  s8 -->|Layers| s6
+  s6 -->|Back| s8
   s0 -->|Route planner| s9
   s9 -->|Forecast here| s2
   s7 -->|Back| s9
@@ -121,6 +124,16 @@ flowchart LR
 | Seegrube | Map › Launches › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Seegrube |
 
 3 taps, 2 taps back: Launches, Map.
+
+### Which of three days is better here?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Windgram | Map › Launch: Windgram |  |  |
+| 3 days | Map › Launch: Windgram | Three days side by side, on one scale |  |
+
+3 taps, 1 tap back: Map.
 
 ### Did the forecast change?
 
@@ -190,6 +203,16 @@ flowchart LR
 
 3 taps, 1 tap back: Map.
 
+### What is the air like at that height and hour?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Windgram | Map › Launch: Windgram |  |  |
+| Hour and height on the windgram | Map › Launch: Windgram | Height, wind, temperature, dew point and climb, also after the touch | time 15:00 |
+
+3 taps, 1 tap back: Map.
+
 ### Is there an inversion?
 
 | Tap | Screen | Answer | Changes |
@@ -218,6 +241,16 @@ flowchart LR
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
 | Glide | Map › Launch › Glide | The range on the map, with arrival heights |  |
 | Landing field on the map | Map › Launch › Glide | Arrival height and the terrain below the path |  |
+
+3 taps, 2 taps back: Launch, Map.
+
+### Thermals over the range?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Glide | Map › Launch › Glide |  |  |
+| Next layer | Map › Launch › Glide | The range over the next layer, and its scale | layer climb |
 
 3 taps, 2 taps back: Launch, Map.
 
