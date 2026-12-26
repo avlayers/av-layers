@@ -10,7 +10,7 @@ const RUNG = { half: 7, rise: 6, step: 11 };
 /** A climb as arrows below `top`, as many as fit above `foot`. Torn thermals are dashed and out of line. */
 export function climbArrows(x: number, top: number, foot: number, climb: number, torn = false): string {
   const { half, rise, step } = RUNG;
-  const count = Math.min(liftArrows(climb), Math.floor((foot - top) / step) + 1);
+  const count = liftArrows(climb, Math.floor((foot - top) / step) + 1);
   let d = '';
   for (let i = 0; i < count; i++) {
     const aside = i % 2 ? 3 : -3;

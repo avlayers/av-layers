@@ -62,20 +62,18 @@ export const callText = (
 export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string =>
   reason ? REASONS[reason].name : 'No warnings';
 
-/** The longest run of hours with one verdict; the earlier of two equal ones. */
-export function longest(
-  hours: readonly (readonly [hour: number, call: Pick<Settled, 'verdict'>])[],
-  verdict: Verdict
-): readonly [first: number, last: number] | null {
-  let best: readonly [number, number] | null = null;
-  let start: number | null = null;
-  for (const [hour, { verdict: is }] of hours) {
-    if (is !== verdict) {
-      start = null;
-      continue;
-    }
-    start ??= hour;
-    if (!best || hour - start > best[1] - best[0]) best = [start, hour];
-  }
-  return best;
+export type Span = readonly [first: number, last: number];
+type Hours = readonly (readonly [hour: number, call: Pick<Settled, 'verdict'>])[];
+/** Every run of hours with one verdict. */
+export function spansOf(hours: Hours, verdict: Verdict): readonly Span[] {
+  const spans: Span[] = [];
+  hours.forEach(([hour, { verdict: is }], i) => {
+    if (is !== verdict) return;
+    const start = i > 0 && hours[i - 1]![1].verdict === verdict ? spans.pop()![0] : hour;
+    spans.push([start, hour]);
+  });
+  return spans;
 }
+/** The longest one; the earlier of two equal ones. */
+export const longest = (hours: Hours, verdict: Verdict): Span | null =>
+  minBy(spansOf(hours, verdict), ([first, last]) => first - last);

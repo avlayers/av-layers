@@ -1,7 +1,7 @@
 /** A dry and calm noon in August above the Stubai valley, at a north-east slope at 1,780 m, with the changes of a test. */
-import type { Hour, Level, Risks } from '@av/sky';
+import type { Fit, Hour, Level, Risks } from '@av/sky';
 import { call, type Around, type Call, type Settled } from '../src/call/index.ts';
-import { facts, type Fit, type Spot } from '../src/facts.ts';
+import { facts, type Spot } from '../src/facts.ts';
 import { xy } from '../src/geo.ts';
 import { kmh, PILOTS, type Limits } from '../src/limits.ts';
 

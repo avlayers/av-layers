@@ -43,7 +43,7 @@ function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly 
 }
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
-  assign(S, { relief: null, fromLaunch: false });
+  assign(S, { relief: null, fromLaunch: false, looksAt: null });
 };
 /** Opens a pane in its initial state, or none. */
 export function openPane(pane: Pane | null, { page = null, over = false, t }: Opening = {}): void {

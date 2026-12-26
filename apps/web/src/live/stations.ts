@@ -1,4 +1,5 @@
 /** Wind stations: the nearest ones to a place, the age of a reading, and its verdict. */
+import { UNKNOWN } from '@av/sky';
 import { mapReading, valueOf, type Reading, type Seen } from '@av/feed';
 import {
   boxAround,
@@ -30,7 +31,7 @@ export function minutesOld({ at }: Observation): number | null {
 export const freshOf = ({ station, now }: Seen): Fresh => freshness(station.kind, minutesOld(now));
 /** `4′`, `2 h`, `3 d`. */
 export function ageText(minutes: number | null): string {
-  if (minutes === null) return '?';
+  if (minutes === null) return UNKNOWN;
   if (minutes < 60) return `${Math.round(minutes)}′`;
   const hours = minutes / 60;
   return hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} d`;

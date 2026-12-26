@@ -86,7 +86,7 @@ describe('the page for the driver', () => {
     return root.querySelector('p.driver-note')?.textContent;
   };
   it('reports a dry day only if every hour was checked', async () => {
-    expect(await note({})).toBe('Dry from 10:00');
+    expect(await note({})).toBe('No rain or storms');
     for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: true }] as const)
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
   });
@@ -95,6 +95,17 @@ describe('the page for the driver', () => {
     expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 12:00, early or other landing possible');
     expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 12:00/);
     expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 13:00/);
+    /* it began hours ago, or before the first hour */
+    expect(await note({ rain: 0.25 }, 8)).toBe('Showers from 07:00, early or other landing possible');
+    expect(await note({ rain: 0.25 })).toBe('Showers, early or other landing possible');
+  });
+  it('reports the thunderstorm rather than the storms that may develop before it', async () => {
+    const risksAt = (t: number) => ({ ...QUIET, grows: t >= 11, storm: t >= 13 ? 2 : 0 }) as const;
+    connect(withHours(feed, (hour, { t }) => hour && { ...hour, ...DRY, risks: risksAt(t) }));
+    await phone.walk(['open:elfer', 'show:driver']);
+    expect(root.querySelector('p.driver-note')!.textContent).toBe(
+      'Storms nearby from 12:00, early or other landing possible'
+    );
   });
 });
 
@@ -108,7 +119,8 @@ describe('texts for hours that were not checked in full', () => {
   };
   it('say so', async () => {
     const [day, message] = await said({});
-    expect([day, message]).toEqual([expect.stringMatching(/^in limits \d+ to \d+$/), 'In limits']);
+    /* the valley wind is too strong in the afternoon */
+    expect([day, message]).toEqual(['in limits 8 to 14, 18 to 19', 'In limits']);
     expect(await said({ rough: true })).toEqual([`${day}, unsure`, 'In limits, Outlook']);
     expect(await said({ storm: null, risks: null })).toEqual([`${day}, unsure`, 'In limits, Storms unchecked']);
   });

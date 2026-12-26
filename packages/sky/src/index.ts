@@ -2,7 +2,7 @@
  * The air over a place and its pictures: `Hour` → `read` (the air of one hour) → `readDay` (layers and events) → `paint…` (SVG text,
  * styled by sky.css). Without network and DOM.
  */
-export { valleyOf, type Hour, type Level, type Place, type Risks, type Storm, type Zone } from './hour.ts';
+export { UNKNOWN, valleyOf, type Hour, type Level, type Place, type Risks, type Storm, type Zone } from './hour.ts';
 export {
   airAt,
   jump,
@@ -15,16 +15,16 @@ export {
   type Deck,
   type WindColumn
 } from './read/index.ts';
-export { readDay, type Day, type Kind } from './day/index.ts';
+export { readDay, type Day, type Feature, type Kind } from './day/index.ts';
 export { paintDay, paintWind, type Frame } from './paint/day/index.ts';
 export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } from './paint/now/index.ts';
 export { paintField } from './paint/field.ts';
 export { paintColumn, type Column } from './paint/column.ts';
 export { streamer, type Fresh, type Measured } from './paint/live.ts';
-export { inversionAt, probe } from './probe.ts';
+export { featuresAt, probe, type Found } from './probe.ts';
 export { isCalm, isCeiling, isStormy, isWet, rises, RULES } from './rules.ts';
 export type { Wind } from './math.ts';
-export { sideOf } from './slope.ts';
+export { sideOf, type Fit } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';
 export { CHECKED, topicOf, WORDS, type Topic } from './words.ts';
 export * as shapes from './shapes/index.ts';

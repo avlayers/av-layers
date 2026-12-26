@@ -62,11 +62,9 @@ export {
   facts,
   isDark,
   isLifting,
-  OVER_LANDING,
   windOnLanding,
   windOver,
   type Facts,
-  type Fit,
   type Spot
 } from './facts.ts';
 export { bareSpot, isBare } from './bare.ts';
@@ -80,6 +78,7 @@ export {
   landingVerdict,
   launchBounds,
   longest,
+  spansOf,
   HARD_LIMITS,
   NO_CALL,
   rainCall,
@@ -102,6 +101,7 @@ export {
   type CheckId,
   type Reason,
   type Settled,
+  type Span,
   type Verdict
 } from './call/index.ts';
 export {

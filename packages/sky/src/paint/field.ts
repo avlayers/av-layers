@@ -1,5 +1,5 @@
 /** One hour over flat ground: the air above a tow strip or a landing field, with the wind at each height. */
-import type { Place } from '../hour.ts';
+import { UNKNOWN, type Place } from '../hour.ts';
 import { clamp, f } from '../math.ts';
 import { windAt, type Air, type Deck } from '../read/index.ts';
 import { RULES } from '../rules.ts';
@@ -26,7 +26,6 @@ import { haze, unknownCloud } from './now/before.ts';
 import { backdrop } from './now/behind.ts';
 import { isTall } from './now/geo.ts';
 import type { NowFrame } from './now/index.ts';
-import { UNKNOWN } from './now/rooms.ts';
 import { launchWindOf, liftNumber, lightOf, part, windNumber, type LaunchWind, type Light } from './now/scene.ts';
 
 interface FieldFrame extends NowFrame {
@@ -89,7 +88,7 @@ const inversions = ({ air, ground, roof, foot, y, frame: { id, w } }: Field): st
 
 /** A low layer has the room of the cumulus. */
 const lowLayer = ({ air }: Field): Deck | undefined =>
-  air.decks.find(({ level, cover }) => level === 'low' && cover > RULES.coverSeen);
+  air.decks.find(({ level, cover }) => level === 'low' && cover > RULES.coverFew);
 /** The base of a layer, px; null above the picture. */
 const baseOf = ({ ground, y }: Field, { lo }: Deck): number | null =>
   lo - ground < 2500 ? Math.max(16, y(lo - ground)) : null;
@@ -157,7 +156,7 @@ function climbs({ air: { lift }, storm, frame, foot }: Field): string {
 }
 function sock({ frame: { marks }, foot, wind }: Field): string {
   const [x, y] = [76, foot - 12];
-  if (!wind.own) return words('number', x + 10, y, '?', { size: 'xl' });
+  if (!wind.own) return words('number', x + 10, y, UNKNOWN, { size: 'xl' });
   const art = windsock(x, foot, { speed: wind.speed, side: 'behind' }, { scale: 0.9 });
   return art + windNumber(wind, x + 4, y, marks.wind?.verdict);
 }
@@ -196,7 +195,7 @@ function winds({ air, ground, y, frame, rungs: heights }: Field): string {
     .map(metres => {
       const at = y(metres);
       const wind = windAt(air.hour, ground + metres);
-      if (!wind) return words('number', w - 34, at + 5, '?', { size: 'md', anchor: 'middle' });
+      if (!wind) return words('number', w - 34, at + 5, UNKNOWN, { size: 'md', anchor: 'middle' });
       const judged = verdictOf(strain(ground + metres, wind.speed));
       const verdict = judged === 'ok' ? null : judged;
       return (

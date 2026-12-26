@@ -71,6 +71,22 @@ describe('cumulus and layers', () => {
       ['tower', 1]
     ]);
   });
+  it('have one base where the humidity rises to it', () => {
+    /* 2° between temperature and dew point: humid, but not saturated */
+    const HUMID = 2;
+    const basesOf = (low: number, layer: readonly [number, number, number?]) => {
+      const { layers, cloudBase } = read(hour(12, { lift: LIFT, cover: { ...COVER, low }, levels: airWith([layer]) }));
+      return [layers[0]!.lo, cloudBase].map(height => Math.round(height! / 50) * 50);
+    };
+    expect(basesOf(0.5, [1950, 2400])).toEqual([2100, 2100]);
+    expect(basesOf(0.5, [1800, 2400])).toEqual([1800, 1800]);
+    expect(basesOf(0.5, [1750, 2400, HUMID])).toEqual([2100, 2100]);
+    expect(basesOf(0.5, [1600, 2400, HUMID])).toEqual([1600, 1600]);
+    /* its upper edge may be a little below the base */
+    expect(basesOf(0.5, [1950, 2050])).toEqual([2100, 2100]);
+    /* a closed layer keeps its own */
+    expect(basesOf(0.9, [1950, 2300])).toEqual([1950, 1950]);
+  });
 });
 
 describe('low cloud of the forecast', () => {

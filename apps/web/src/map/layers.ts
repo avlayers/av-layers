@@ -1,6 +1,6 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
 import { launchBounds, signed, type Spot } from '@av/pilot';
-import { rises, RULES } from '@av/sky';
+import { UNKNOWN, rises, RULES } from '@av/sky';
 import { overLimit, scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
@@ -72,7 +72,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }, spot) => {
       if (!facts) return null;
       if (facts.air.cumulus !== null) return heightText(facts.air.cumulus, spot);
-      return facts.hour.lift.clouds === null ? '?' : '–';
+      return facts.hour.lift.clouds === null ? UNKNOWN : '–';
     }
   },
   stars: {

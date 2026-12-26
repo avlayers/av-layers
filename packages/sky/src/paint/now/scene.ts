@@ -1,7 +1,7 @@
 /** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
 import { liftStep, type TypeSize } from '@av/tokens';
-import type { Place } from '../../hour.ts';
+import { UNKNOWN, type Place } from '../../hour.ts';
 import { by, clamp, type Wind } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { isCeiling, isStormy, RULES } from '../../rules.ts';
@@ -28,12 +28,9 @@ export interface NowFrame {
   readonly climb: (ms: number) => string;
   /** Checks that failed. Their numbers are on a plate; a wrong direction (`from`) colours the arrow and the compass. */
   readonly marks: { readonly [name in 'wind' | 'from' | 'aloft' | 'cloud' | 'lift' | 'land' | 'lee' | 'shear']?: Mark };
-  /** Directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
-  readonly sectors?: readonly number[];
-  readonly guessed?: boolean;
-  /** Wind on launch and on the landing as the host judged them. By default it is read from the levels. */
+  /** Wind on launch and on the landing as the host judged them; null if it is not known. By default it is read from the levels. */
   readonly launchWind?: Wind & { readonly gust: number | null };
-  readonly landingWind?: Wind;
+  readonly landingWind?: Wind | null;
   /** Drawn on top, for example a measured wind. */
   readonly live?: string;
 }
@@ -91,11 +88,11 @@ export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }:
   const given = launchWind ? launchWind.gust : hour.gust;
   const speedText = speed(strength);
   const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
-  const gustText = given === null ? '?' : gustsOf(Math.max(given, strength));
+  const gustText = given === null ? UNKNOWN : gustsOf(Math.max(given, strength));
   return {
     own,
     speed: strength,
-    side: own ? sideOf(own.from, place.faces) : 'front',
+    side: own ? sideOf(own.from, place) : 'front',
     speedText,
     gustText,
     width: plateWidth(speedText, { size: 'xl', small: gustText }),
@@ -103,10 +100,15 @@ export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }:
   };
 }
 
-/** Layers that reach into the picture. Cumulus with their base below launch surround it like one. */
-function layersOf({ decks, cumulus, thermalCloud }: Air, { launch }: Place, geo: NowGeo): readonly Layer[] {
+/** Layers that reach into the picture, or decided the check. Cumulus with their base below launch surround it like one. */
+function layersOf(
+  { decks, cumulus, thermalCloud }: Air,
+  { launch }: Place,
+  geo: NowGeo,
+  { marks: { cloud } }: NowFrame
+): readonly Layer[] {
   const layers = decks.flatMap(({ lo, hi, cover, level }) =>
-    level !== 'high' && hi > geo.lo ? [{ lo, hi, cover, level }] : []
+    level !== 'high' && (hi > geo.lo || hi === cloud?.value) ? [{ lo, hi, cover, level }] : []
   );
   const around: Layer[] =
     cumulus === null || launch <= cumulus - RULES.baseMargin
@@ -116,7 +118,7 @@ function layersOf({ decks, cumulus, thermalCloud }: Air, { launch }: Place, geo:
 }
 export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
   const geo = nowGeo(place, air, frame.w, frame.h);
-  const layers = layersOf(air, place, geo);
+  const layers = layersOf(air, place, geo, frame);
   const { launch } = place;
   return {
     ...lightOf(air, place),

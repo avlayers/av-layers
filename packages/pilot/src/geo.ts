@@ -2,7 +2,7 @@
  * Positions, distances and directions. Positions are in world units: 1/1024 of a degree of longitude on a Web Mercator map, x to the east,
  * y to the south. One unit is about 73 m at 47° north, and one pixel at zoom 9.5.
  */
-import { compass, RAD, towards } from '@av/sky/math';
+import { compass, octant, RAD, towards } from '@av/sky/math';
 
 export type Pos = readonly [x: number, y: number];
 export interface LatLon {
@@ -77,6 +77,4 @@ export const doMeet = (a: Pos, b: Pos, c: Pos, d: Pos): boolean =>
   sideOf(a, b, c) * sideOf(a, b, d) <= 0 && sideOf(c, d, a) * sideOf(c, d, b) <= 0;
 
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
-/** The nearest of eight directions: 0 north, 2 east, 4 south, 6 west. */
-export const octant = (degrees: number): number => Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
 export const pointName = (degrees: number): string => POINTS[octant(degrees)]!;

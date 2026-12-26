@@ -1,9 +1,10 @@
 /** On the ground: the landing field, and launch with its wind. */
+import { UNKNOWN } from '../../hour.ts';
 import { clamp, f, KMH, type Wind } from '../../math.ts';
 import { windAt } from '../../read/index.ts';
 import { isCalm, RULES } from '../../rules.ts';
 import { arrow, flag, launchDot, plateWidth, smoke, sockFromEnd, windsock } from '../../shapes/index.ts';
-import { sideOf } from '../../slope.ts';
+import { sideOf, type Slope } from '../../slope.ts';
 import { path, type Data } from '../../svg.ts';
 import { highPlace, leeLine, SIGN, windPlace } from './rooms.ts';
 import { isLee, number, windNumber, type Scene } from './scene.ts';
@@ -22,21 +23,23 @@ export function chimney(scene: Scene): string {
 /** Directions of an arrow to the right and to the left, degrees. */
 const FROM = { front: 270, behind: 90 } as const;
 /** A wind in the plane of the picture. Across it is a windsock seen from its end. */
-function windSign(x: number, y: number, { speed, from }: Wind, faces: number | null, data: Data = {}): string {
-  const side = sideOf(from, faces);
+function windSign(x: number, y: number, { speed, from }: Wind, slope: Slope, data: Data = {}): string {
+  const side = sideOf(from, slope);
   return side === 'side' ? sockFromEnd(x, y) : arrow(x, y, { speed, from: FROM[side] }, 1, data);
 }
-/** The landing field and its wind, in the plane of the picture. A landing that is not known has a question mark. */
+/** The landing field and its wind, in the plane of the picture. A question mark if one of them is not known. */
 export function landing(scene: Scene): string {
   const { air, geo, place, frame } = scene;
   const x = landingX(scene);
   const y = geo.ground(x);
-  if (place.landing === null) return flag(x, y) + number(frame, x + 13, y - 4, '?');
+  const unknown = flag(x, y) + number(frame, x + 13, y - 4, UNKNOWN);
+  if (place.landing === null) return unknown;
+  const { landingWind: wind = windAt(air.hour, place.landing + RULES.overLanding) } = frame;
+  if (!wind) return unknown;
   const verdict = frame.marks.land?.verdict;
   const field = flag(x, y, { verdict });
-  const wind = frame.landingWind ?? windAt(air.hour, place.landing + 40);
-  if (!wind || isCalm(wind.speed)) return field;
-  const sign = windSign(x + 5, y - 28, wind, place.faces);
+  if (isCalm(wind.speed)) return field;
+  const sign = windSign(x + 5, y - 28, wind, place);
   return field + sign + number(frame, x + 17, y - 22, frame.speed(wind.speed), { verdict });
 }
 
@@ -58,7 +61,7 @@ export function launch(scene: Scene): string {
   const sock = windsock(x, launchY, wind.own && !inCloud ? wind : null, { data: { hidden: inCloud } });
   const dot = launchDot(x, launchY);
   if (!wind.own) {
-    return sock + number(frame, x - 14, launchY - 12, '?', { anchor: 'end', size: 'xl' }) + dot;
+    return sock + number(frame, x - 14, launchY - 12, UNKNOWN, { anchor: 'end', size: 'xl' }) + dot;
   }
   return sock + (inCloud ? '' : launchWind(scene)) + dot;
 }
@@ -91,6 +94,6 @@ export function aloft(scene: Scene): string {
   const wide = text && plateWidth(text, { size: 'lg' });
   const { verdict } = mark;
   const wind = windAt(air.hour, place.launch + RULES.aloft);
-  const sign = wind ? windSign(right - Number(wide) - SIGN / 2, y - 6, wind, place.faces, { verdict }) : '';
+  const sign = wind ? windSign(right - Number(wide) - SIGN / 2, y - 6, wind, place, { verdict }) : '';
   return sign + (text && number(frame, right, y, text, { verdict, anchor: 'end' }));
 }

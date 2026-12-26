@@ -29,7 +29,8 @@ const frame: NowFrame = {
   climb: v => v.toFixed(1),
   marks: {}
 };
-const draw = (air: Hour, more: Partial<NowFrame> = {}): string => paintNow(read(air), place, { ...frame, ...more });
+const draw = (air: Hour, more: Partial<NowFrame> = {}, own = place): string =>
+  paintNow(read(air), own, { ...frame, ...more });
 
 it('has no clouds in a clear sky', () => {
   expect(draw(dry())).not.toMatch(/class="(cloud|cloud-layer|fog-bank|hatch)"/);
@@ -70,6 +71,18 @@ it.each([8, 11, 13, 16])('has all numbers inside of the picture at %i:00, in met
   expect(all.filter(([, left, right]) => left < -1 || right > W + 1)).toEqual([]);
 });
 
+it('has a layer below its lower edge only if that decided the check', () => {
+  const low = place.front[0][1] - 500;
+  const { levels } = dry();
+  const under = [0, 100, 200].map(up => ({ ...levels[0]!, z: low + up, dew: levels[0]!.temp }));
+  const air = dry({ ground: low - 300, levels: [...under, ...levels], cover: { ...NONE, all: 1, low: 1 } });
+  const [{ hi } = { hi: 0 }] = read(air).decks;
+  expect(draw(air)).not.toContain('class="cloud-layer"');
+  const decided = draw(air, { marks: { cloud: { verdict: 'care', value: hi } } });
+  expect(decided).toContain('class="cloud-layer"');
+  expect(decided).toMatch(new RegExp(`data-part="cloud-top">.*>${Math.round(hi)}<`));
+});
+
 describe('the winds of launch and landing', () => {
   /** The way each arrow points, and the number of windsocks seen from their end. */
   const signs = (from: number) => {
@@ -93,17 +106,19 @@ describe('the winds of launch and landing', () => {
     ]);
   });
   it('come through their direction on the compass', () => {
-    const svg = draw(dry(), { sectors: [0, 2, 0, 0, 0, 0, 0, 0], launchWind: { speed: 5, from: 45, gust: null } });
+    const launch = { ...place, sectors: [0, 2, 0, 0, 0, 0, 0, 0] } as const;
+    const svg = draw(dry(), { launchWind: { speed: 5, from: 45, gust: null } }, launch);
     expect(svg).toMatch(/rotate\(45\)"><path class="needle" d="M0 -17V2/);
   });
 });
 describe('a wind that failed a check', () => {
-  const behind = { launchWind: { speed: 4, from: place.faces! + 180, gust: 6 }, sectors: [2, 2, 2, 2, 2, 2, 2, 2] };
+  const launch = { ...place, sectors: [0, 0, 0, 1, 2, 1, 0, 0] } as const;
+  const behind = { launchWind: { speed: 4, from: place.faces! + 180, gust: 6 } };
   const verdictOf = (svg: string, name: string): string | undefined =>
     new RegExp(`class="${name}"[^>]*data-verdict="(\\w+)"`).exec(svg)?.[1];
   it('from the wrong direction colours the arrow and the compass, and only a strong one its number', () => {
     const look = (marks: NowFrame['marks']) => {
-      const svg = draw(dry(), { ...behind, marks });
+      const svg = draw(dry(), { ...behind, marks }, launch);
       return ['launch-wind', 'needle', 'on-plate'].map(name => verdictOf(svg, name));
     };
     expect(look({ from: { verdict: 'no' } })).toEqual(['no', 'no', undefined]);

@@ -38,7 +38,7 @@ export { nowGeo, type NowGeo } from './geo.ts';
 export type { NowFrame, PartName } from './scene.ts';
 
 const zones = ({ place, geo, frame }: Scene): string => airspace(place.airspace, geo.y, frame.w, geo.lo, geo.hi);
-const compass = ({ frame: { sectors, guessed = false, marks }, wind }: Scene): string =>
+const compass = ({ place: { sectors, guessed = false }, frame: { marks }, wind }: Scene): string =>
   sectors ? rose(27, 27, 19, { sectors, guessed, wind: wind.own, verdict: marks.from?.verdict }) : '';
 
 /** From the back to the front. Numbers are above lines and clouds. */

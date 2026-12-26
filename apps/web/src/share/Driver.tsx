@@ -1,6 +1,6 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { valueOf } from '@av/feed';
-import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
+import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos, type Settled } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
@@ -57,26 +57,40 @@ interface Note {
 /** Weather counts from this long before the landing. Until this long after it, it may end the flight early, h. */
 const BEFORE = 3;
 const AFTER = 1.5;
+interface HourOfRain extends Settled {
+  readonly hour: number;
+}
+function hoursAt(at: Pos, midnight: number): readonly HourOfRain[] {
+  return dayHours().map(hour => {
+    const air = hourAt(latLon(at), midnight + hour);
+    return { hour, ...(air ? rainCall(air) : NO_CALL) };
+  });
+}
+const isWet = ({ verdict }: HourOfRain): boolean => isWarning(verdict);
 /** Rain or storms at the landing on that day; null if the forecast is incomplete. */
 function weatherNote(at: Pos, t: number): Note | null {
   const midnight = dayOf(t) * 24;
-  const hours = dayHours()
-    .filter(hour => midnight + hour >= t - BEFORE)
-    .map(hour => {
-      const air = hourAt(latLon(at), midnight + hour);
-      return { hour, call: air ? rainCall(air) : NO_CALL };
-    });
-  const isKnown = hours.every(({ call }) => !call.soft);
-  const wet = hours.find(({ call }) => isWarning(call.verdict));
-  const { clock } = format();
-  if (!wet) return isKnown && hours[0] ? { icon: 'sun', text: `Dry from ${clock(hours[0].hour)}` } : null;
-  const { icon, name } = REASONS[wet.call.reason!];
+  const day = hoursAt(at, midnight);
+  const left = day.filter(({ hour }) => midnight + hour >= t - BEFORE);
+  const isKnown = left.length > 0 && left.every(({ soft }) => !soft);
   /* the rain of an hour falls before it */
-  const start = wet.hour - 1;
-  const from = clock(start);
-  const falls = `${name} from ${from}`;
-  if (midnight + start < t + AFTER) return { icon, text: `${falls}, early or other landing possible` };
-  return { icon, text: isKnown ? `Dry until ${from}` : falls };
+  const startOf = ({ hour }: HourOfRain): number => hour - 1;
+  const isNear = (one: HourOfRain): boolean => midnight + startOf(one) < t + AFTER;
+  const wet = left.filter(isWet);
+  const near = wet.filter(isNear);
+  const worst = near.find(({ verdict }) => verdict === 'no') ?? near[0];
+  const { clock } = format();
+  if (worst) {
+    const { icon, name } = REASONS[worst.reason!];
+    const before = day.findLast(({ hour, reason }) => hour < worst.hour && reason !== worst.reason);
+    const from = before ? ` from ${clock(before.hour)}` : '';
+    return { icon, text: `${name}${from}, early or other landing possible` };
+  }
+  const [next] = wet;
+  if (!next) return isKnown ? { icon: 'sun', text: 'No rain or storms' } : null;
+  const { icon, name } = REASONS[next.reason!];
+  const from = clock(startOf(next));
+  return { icon, text: isKnown ? `Dry until ${from}` : `${name} from ${from}` };
 }
 
 /** The driver arrives this much before the landing and waits this much after it, h. */

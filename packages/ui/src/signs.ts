@@ -75,7 +75,7 @@ export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'm
 const MOST = 3;
 /** A climb rate as arrows in the colour of its step. A dash is no lift. */
 export function chevronsSvg(climb: number, size: IconSize = 'md'): string {
-  const count = rises(climb) ? Math.min(liftArrows(climb), MOST) : 0;
+  const count = rises(climb) ? liftArrows(climb, MOST) : 0;
   const arrows = Array.from({ length: count }, (_, i) => `M6 ${19 - i * 6}l6-5 6 5`);
   const sheet = { width: iconSizes[size], height: iconSizes[size], view: GRID };
   return drawing('chevrons', sheet, path('', arrows.join('') || 'M6 13h12'), { lift: liftStep(climb) });

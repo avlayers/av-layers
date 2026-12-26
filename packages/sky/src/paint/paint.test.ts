@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { airWith, EDGES, hill, hour as fairHour } from '../../test/make.ts';
+import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../test/make.ts';
 import { EXAMPLES } from '../../test/skies.ts';
 import type { Feature } from '../day/index.ts';
 import {
+  airAt,
   paintColumn,
   paintDay,
   paintField,
@@ -130,21 +131,41 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
         ids(svg, what);
       }
       const y = (z: number) => 270 - ((z - h.ground) / 3400) * 262;
-      const c = paintColumn(air, h.ground + 720, {
-        id: 'c',
-        x0: 44,
-        x1: 330,
-        y,
-        lo: h.ground,
-        hi: h.ground + 3400,
-        degrees: t => String(t)
-      });
+      const c = paintColumn(
+        air,
+        { ...place, launch: h.ground + 720 },
+        {
+          id: 'c',
+          x0: 44,
+          x1: 330,
+          y,
+          lo: h.ground,
+          hi: h.ground + 3400,
+          degrees: t => String(t)
+        }
+      );
       sound(c.art, what);
       ids(c.art, what);
       if (c.thermal === null) continue;
       expect(c.thermal).toBeGreaterThanOrEqual(44);
       expect(c.thermal).toBeLessThanOrEqual(330);
     }
+});
+it('the trigger temperature is that of the valley, whatever ground the model has', () => {
+  const VALLEY = 600;
+  const morning = (ground: number): Hour => {
+    const air = fairHour(8, { ground: VALLEY, temp: 12 });
+    const at = airAt(air, ground)!;
+    return { ...air, ground, temp: at.temp, dew: at.dew, levels: air.levels.filter(({ z }) => z > ground) };
+  };
+  const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
+  const trigger = (ground: number): number => {
+    const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: VALLEY, hi: 4000, degrees: String };
+    return paintColumn(read({ ...morning(ground), lift: NO_LIFT }), hill(VALLEY, { launch: 1500 }), frame).trigger!
+      .temp;
+  };
+  expect(trigger(VALLEY)).toBeGreaterThan(12);
+  expect(trigger(1000)).toBeCloseTo(trigger(VALLEY), 0);
 });
 it('the wind over a field is against the tow, with its gusts', () => {
   for (const from of [0, 90, 180, 270]) {
@@ -166,6 +187,36 @@ it('rain has the right width on a day with one forecast for its first two hours'
   const rain = (hours: readonly Hour[]) => paint(wetAt(hours, 15)) - paint(hours);
   expect(rain(day)).toBeGreaterThan(0);
   expect(rain([day[0], ...day])).toBe(rain(day));
+});
+it('cold air is blue down to the ground until its inversion lifts off', () => {
+  /* the foot of the warm air: on the ground until 8, 400 m above it from 9 on */
+  const morning = (h: number): Hour => {
+    const foot = h < 9 ? 610 : 1000;
+    const knots = [
+      [600, foot === 610 ? -2 : 4],
+      [foot, foot === 610 ? -2 : 1],
+      [foot + 300, 5],
+      [4000, -15]
+    ] as const;
+    return fairHour(h, {
+      levels: levelsAt(...knots.map(([z, temp]) => [z, temp, temp - 8] as const)),
+      temp: knots[0][1]
+    });
+  };
+  const day = readDay([6, 7, 8, 9, 10, 11].map(morning));
+  const found = day.features.filter((one): one is Feature<'inversion'> => one.kind === 'inversion');
+  expect(found.map(({ hours, layers }) => [hours, layers.map(({ onGround }) => onGround)])).toEqual([
+    [
+      [6, 7, 8],
+      [true, true, true]
+    ],
+    [
+      [9, 10, 11],
+      [false, false, false]
+    ]
+  ]);
+  const svg = paintDay(day, hill(600), DAY);
+  expect([...svg.matchAll(/class="held-air"[^>]*data-ground/g)].length / 2).toBe(1);
 });
 it('missing sky is hatched', () => {
   const day = readDay(EDGES['levels-from-noon'][1]);

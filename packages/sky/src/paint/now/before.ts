@@ -1,9 +1,10 @@
 /** In front of the hill: cloud layers, fog, rain, storms, haze and the freezing level. */
+import { UNKNOWN } from '../../hour.ts';
 import { smoothstep } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
 import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
-import { freePlace, UNKNOWN, unknownPlace } from './rooms.ts';
+import { freePlace, unknownPlace } from './rooms.ts';
 import { cloudVerdict, number, part, type Scene, type Sky } from './scene.ts';
 
 export const hill = ({ geo, frame: { w, h } }: Scene): string => ground(geo.line, w, h);
@@ -13,12 +14,14 @@ const shown = ({ layers, storm, geo, air }: Scene): Scene['layers'] =>
   storm ? [] : layers.filter(({ lo, level }) => geo.y(lo) >= -4 && !(level === 'mid' && air.wave[0]));
 /** From edge to edge. */
 const across = (w: number, y: number): readonly Pt[] => flat(-8, w + 8, y);
+/** A layer below the picture shows this much of its top at the lower edge, px. */
+const PEEK = 12;
 export function clouds(scene: Scene): string {
   const { geo, frame, tall } = scene;
-  const { id, w } = frame;
+  const { id, w, h } = frame;
   return shown(scene)
     .map(({ lo, hi, cover }, n) => {
-      const top = geo.y(Math.min(hi, geo.hi + 400));
+      const top = Math.min(h - PEEK, geo.y(Math.min(hi, geo.hi + 400)));
       const base = geo.y(lo);
       if (cover >= R.coverFull)
         return layer(across(w, Math.max(-9, top)), across(w, base), { id: `${id}d${n}`, bump: 30, cover });
@@ -45,7 +48,7 @@ export function unknownCloud({ air, storm, frame: { id, w } }: Sky): string {
 }
 /** The edge of the layer that decided the check, or else the base of the lowest layer. */
 export function cloudNumber(scene: Scene): string {
-  const { air, storm, geo, layers, frame } = scene;
+  const { air, storm, geo, frame } = scene;
   const { w, h, marks } = frame;
   if (storm) return '';
   const [first] = shown(scene);
@@ -63,7 +66,7 @@ export function cloudNumber(scene: Scene): string {
     const { x, y } = unknownPlace(scene);
     return part('cloud', number(frame, x, y, UNKNOWN, { verdict, anchor: 'middle' }));
   }
-  if (!first || first !== layers[0] || first.cover <= R.coverSeen) return '';
+  if (!first || first.lo !== air.cloudBase) return '';
   return part('cloud', heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined));
 }
 

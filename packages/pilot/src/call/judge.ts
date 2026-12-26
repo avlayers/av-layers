@@ -18,6 +18,8 @@ export interface Judgement {
   readonly reason: Reason | null;
   /** What decides, if it is known: the height of a cloud, m above the sea, or a wind, m/s. */
   readonly value?: number;
+  /** A part of the check was not possible. */
+  readonly soft?: boolean;
 }
 export const FINE: Judgement = { verdict: 'ok', reason: null };
 export const care = (reason: Reason): Judgement => ({ verdict: 'care', reason });

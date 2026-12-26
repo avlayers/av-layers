@@ -95,7 +95,7 @@ export function cumulusNumber(scene: Scene): string {
   const { w, h } = frame;
   const base = cumulusBase(scene);
   if (!thermalCloud || base === null) return '';
-  if (layers.some(({ cover, lo }) => cover > R.coverSeen && lo <= thermalCloud.lo)) return '';
+  if (layers.some(({ cover, lo }) => cover > R.coverFew && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
   const text = frame.height(thermalCloud.lo);
   const isInAir = (x: number) => [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
@@ -116,10 +116,10 @@ interface Climb {
   /** The smallest `x` beside the compass in the corner. */
   readonly edge: number;
 }
-function climbOf({ air: { lift }, storm, inCloud, geo, frame, tall }: Scene): Climb | null {
+function climbOf({ air: { lift }, storm, inCloud, geo, place, tall }: Scene): Climb | null {
   if (!lift || storm || inCloud) return null;
   const top = Math.max(24, geo.y(lift.top));
-  const edge = frame.sectors && top < 74 ? 86 : 30;
+  const edge = place.sectors && top < 74 ? 86 : 30;
   return {
     climb: lift.climb,
     height: lift.top,

@@ -2,7 +2,8 @@
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
-import { WORLD, xy, type Box, type Fit, type Listed, type Pos } from '@av/pilot';
+import { WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
+import type { Fit } from '@av/sky';
 import { lackOf, ready, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 

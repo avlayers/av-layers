@@ -20,6 +20,7 @@ const CASES = {
     'snow-showers',
     'dry-lightning',
     'outflow',
+    'spreading',
     'storming',
     'high-cloud',
     'high-pressure',

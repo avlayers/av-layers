@@ -72,9 +72,18 @@ const LINE = 18;
 /** Space above the first line and below the last one, px. */
 const FOOT_TOP = 18;
 const FOOT_END = 8;
-const footHeight = ({ facts }: ShotContent): number => FOOT_TOP + facts.length * LINE + FOOT_END;
+/** Letters in a line of the foot. */
+const PER_LINE = Math.floor((SHOT_W - INSET * 2) / (typeScale.sm * LETTER));
+/** Breaks a text at its commas where it is too long for a line. */
+const linesOf = (text: string): readonly string[] =>
+  text.split(', ').reduce<readonly string[]>((lines, part) => {
+    const last = lines.at(-1);
+    const longer = `${last}, ${part}`;
+    return last !== undefined && longer.length < PER_LINE ? [...lines.slice(0, -1), longer] : [...lines, part];
+  }, []);
+const footHeight = (facts: readonly string[]): number => FOOT_TOP + facts.length * LINE + FOOT_END;
 /** The facts, then the forecast and its time: a shared picture may be opened days later. */
-function foot(y: number, { facts, run }: ShotContent): string {
+function foot(y: number, facts: readonly string[], run: ShotContent['run']): string {
   const label = (line: number, text: string, anchor?: 'end'): string =>
     words('label', anchor ? SHOT_W - INSET : INSET, y + FOOT_TOP + line * LINE, text, { size: 'sm', anchor });
   const source = run ? `${run.name} forecast of ${timeText(clockNow().t(run.cycle))}` : '';
@@ -110,8 +119,9 @@ export function shot(content: ShotContent): Shot {
     y += height;
   }
   if (facts.length) {
-    inside += foot(y, content);
-    y += footHeight(content);
+    const lines = facts.flatMap(linesOf);
+    inside += foot(y, lines, content.run);
+    y += footHeight(lines);
   }
   const sheet = { width: SHOT_W, height: y };
   const clipped =

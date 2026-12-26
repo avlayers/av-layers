@@ -12,7 +12,7 @@ function DayCard({ of: { id, name: title } }: { readonly of: Sky }) {
   const [name = '', model] = title.split(' · ');
   const view = { up: TALL[id] ?? UP, key: `day${id}` };
   return (
-    <Example id={`day-${id}`} name={name} sky={id} view={view} topic={id} limits={limitsNow()}>
+    <Example id={`day-${id}`} name={name} sky={id} view={view} limits={limitsNow()}>
       {model && <p class="how">{model}</p>}
     </Example>
   );

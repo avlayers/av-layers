@@ -3,7 +3,7 @@
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
-import { ALOFT, CLEARANCE, OVER_LANDING, SIGHT, type Limits } from '@av/pilot';
+import { ALOFT, CLEARANCE, SIGHT, type Limits } from '@av/pilot';
 import { CHECKED, RULES as R, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import { KMH, KNOTS } from '@av/sky/math';
@@ -28,7 +28,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
       ['lift', 'spring-thermic', { from: 8.5, to: 20.5, up: 3000 }],
       ['shear', 'shear-no-lift', { from: 8.5, to: 20.5, up: 3000 }],
       ['cumulus', 'cumulus-streets', { from: 8.5, to: 20.5, up: 3200 }],
-      ['spread', 'spread-out', { from: 8.5, to: 20.5, up: 3200 }]
+      ['spread', 'spreading', { from: 8.5, to: 20.5, up: 3200 }]
     ]
   ],
   [
@@ -102,7 +102,7 @@ export const CALLS = {
   ok: ['All checks in your limits', 'Landing included if known'],
   care: ['Borderline, sign shows why', `Wind just over limit, light rain, storm within {distance ${R.stormAround}}`],
   no: ["Don't fly", `Storm within {distance ${R.stormNear}}, showers, cloud, lee side, wind far over limit`],
-  soft: ['In limits, checks missing', 'Gusts after day three, launch directions unknown'],
+  soft: ['In limits, checks missing', 'Always from day four on, and with guessed launch directions'],
   unknown: ['No forecast', 'Offline, place or day not saved']
 } as const satisfies Record<string, Entry>;
 export const BLANK: Entry = ['No data', 'With loop: tap to retry'];
@@ -159,7 +159,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
       [
         'land',
         'Landing',
-        `Wind {height ${OVER_LANDING}} above the field`,
+        `Wind {height ${R.overLanding}} above the field`,
         'Question mark: no landing known. Sunny afternoon: expect more'
       ],
       ['top', 'Top of lift', 'Above sea level', 'Higher up: climb below your sink. Tap the scale: above launch'],
@@ -169,7 +169,12 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         `Between {height ${R.towLow}} and {height ${R.towHigh}}`,
         `Amber from {wind ${R.towJump}}`
       ],
-      ['climb', 'Climb rate', 'One arrow per m/s', `Core updraft minus {climb ${R.sink}} sink, like a vario`],
+      [
+        'climb',
+        'Climb rate',
+        'One arrow per m/s, three at most',
+        `Core updraft minus {climb ${R.sink}} sink, like a vario`
+      ],
       ['base', 'Cloud base', 'Above sea level', BASE_ERROR],
       ['freeze', 'Freezing level', 'Above sea level', 'Several: the highest']
     ]
@@ -230,7 +235,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   stars: ['Climb, height, wind. Up to 5 stars', 'For comparing areas'],
   ridge: [
     'Slopes facing the wind',
-    `Wind {height ${RIDGE.above}} up minus {climb ${RIDGE.sink}} sink. No colour: lee, too windy. Checked at one site`
+    `Wind {height ${RIDGE.above}} up minus {climb ${RIDGE.sink}} sink. No colour: lee, too windy, stable air, night. Checked at one site`
   ],
   vertical: ['Warm colours up, brown down', 'Mean of a grid cell: convergence, terrain, wave. No single thermals'],
   speed: ['Height on the ruler', 'Amber, red: over your limit'],
@@ -305,7 +310,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     [
       ['swipe', 'Drag hours or days. Past the edge: next day', 'Drag: hour'],
       ['tap', 'Tap the open day: whole week', 'Click the name of a day: that day'],
-      ['play', 'Play the day']
+      ['play', 'Play the days']
     ]
   ],
   [

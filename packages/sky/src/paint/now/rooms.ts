@@ -1,4 +1,5 @@
 /** The places of the wind on launch and of the wind over the ridge. The other numbers keep clear of them. */
+import { UNKNOWN } from '../../hour.ts';
 import { clamp } from '../../math.ts';
 import { isCalm } from '../../rules.ts';
 import { plateWidth, type Pt } from '../../shapes/index.ts';
@@ -102,7 +103,6 @@ function windRooms(scene: Scene): readonly Room[] {
   return rooms;
 }
 /** The question mark for cloud without a known height, near the upper right corner: its middle and its baseline, px. */
-export const UNKNOWN = '?';
 export function unknownPlace(scene: Scene): { readonly x: number; readonly y: number } {
   const { w } = scene.frame;
   const y = 32;

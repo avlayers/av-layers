@@ -2,6 +2,7 @@
 import type { FieldId } from '@av/feed';
 import { HARD_LIMITS, metresPerUnit, toKmh } from '@av/pilot';
 import { clamp, KMH, towards } from '@av/sky/math';
+import { ORIGIN } from '../ground.ts';
 import { dayAt, hourOfDay } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { noise } from '../weather/random.ts';
@@ -15,9 +16,9 @@ const SOARS = 0.45;
 const IN_MEAN = 0.4;
 export const STRONGEST: Partial<Record<FieldId, number>> = { vertical: 1.5 };
 
-/** Gradient to the east and to the south, m per m. */
+/** Gradient to the east and to the south, m per m. Places of the sample are counted from its corner. */
 function slopeAt(weather: Weather, x: number, y: number): readonly [east: number, south: number] {
-  const across = metresPerUnit(y) * REACH * 2;
+  const across = metresPerUnit(ORIGIN[1] + y) * REACH * 2;
   return [
     (weather.ground(x + REACH, y) - weather.ground(x - REACH, y)) / across,
     (weather.ground(x, y + REACH) - weather.ground(x, y - REACH)) / across

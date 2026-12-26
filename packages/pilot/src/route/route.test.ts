@@ -123,7 +123,7 @@ describe('thresholds', () => {
     expect([against(12.9), against(13.1)]).toEqual([null, 'headwind']);
   });
   it('wind that lets the wing make no progress, from ahead or from the side', () => {
-    /* 22.8 km/h in still air, with climbs of 2 m/s */
+    /* 24 km/h in still air, and at least 5 over the ground */
     const to = (goal: Pos, speed: number) => {
       const { verdict, reason, stretches } = flyRoute([KREUZJOCH, goal], 11, options, country(wind(speed)));
       return [verdict, reason, Number.isFinite(stretches[0]!.speed)];
@@ -132,11 +132,11 @@ describe('thresholds', () => {
       [x, y - 60],
       [x + 60, y]
     ];
-    expect([to(north!, 17.7), to(north!, 17.8)]).toEqual([
+    expect([to(north!, 18.9), to(north!, 19.1)]).toEqual([
       ['care', 'headwind', true],
       ['no', 'wind-far', true]
     ]);
-    expect([to(east!, 22.2), to(east!, 22.3)]).toEqual([
+    expect([to(east!, 23.4), to(east!, 23.5)]).toEqual([
       ['ok', null, true],
       ['no', 'wind-far', true]
     ]);
@@ -209,11 +209,11 @@ describe('flight along a route', () => {
     expect(windy!.stretches[0]!.speed).toBeCloseTo(Math.sqrt(speed ** 2 - cross ** 2), 6);
     expect(minutesOf(windy!)).toBeGreaterThan(minutesOf(calm!));
   });
-  it('is slower in weak climbs and slightly faster in strong ones', () => {
-    const minutes = (climb: number): number => minutesOf(oneWay(WAYS['east']!, over(lift(2800, climb))));
-    expect(minutes(1) / minutes(2.25)).toBeCloseTo(1 / 0.75, 3);
-    expect(minutes(2.25) / minutes(3)).toBeCloseTo(1.15, 3);
-    expect(minutes(5)).toBeCloseTo(minutes(3), 6);
+  it('has the mean speed that the pilot has set, whatever the climbs', () => {
+    for (const climb of [0.5, 1, 3]) {
+      const flight = oneWay(WAYS['east']!, over(lift(2800, climb)));
+      expect(flight.metres / 1000 / (minutesOf(flight) / 60)).toBeCloseTo(24, 1);
+    }
   });
 });
 

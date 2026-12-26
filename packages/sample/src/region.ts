@@ -1,5 +1,6 @@
 /** Real launches (ParaglidingEarth, OpenStreetMap) and wind stations (Holfuy, av-stations catalogue) of the sample region. Landings, airspace and routes are invented. */
-import type { Fit, StationKind } from '@av/pilot';
+import type { StationKind } from '@av/pilot';
+import type { Fit } from '@av/sky';
 
 type LaunchRow = readonly [
   id: string,

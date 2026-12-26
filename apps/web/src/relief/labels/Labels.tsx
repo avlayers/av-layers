@@ -2,7 +2,7 @@
 import type { Rect } from '@av/map';
 import type { FrameContext, Puff } from '@av/map/relief';
 import { REASONS } from '@av/pilot';
-import { shapes } from '@av/sky';
+import { UNKNOWN, shapes } from '@av/sky';
 import { by } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
@@ -36,7 +36,7 @@ function bolts(sheet: LabelSheet, puffs: readonly Puff[]): void {
 /** What the sky of the picture does not show. */
 const LACKS = {
   forecast: { icon: 'off', name: 'No forecast', sign: '' },
-  cloud: { icon: REASONS['cloud-unchecked'].icon, name: REASONS['cloud-unchecked'].name, sign: '?' }
+  cloud: { icon: REASONS['cloud-unchecked'].icon, name: REASONS['cloud-unchecked'].name, sign: UNKNOWN }
 } as const;
 const Lack = ({ of }: { readonly of: keyof typeof LACKS }) => {
   const { icon, name, sign } = LACKS[of];

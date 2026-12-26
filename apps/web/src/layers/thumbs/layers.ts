@@ -1,6 +1,6 @@
 /** Pictures of the layers for the picker: the current hour at one place, with the value of the layer. */
 import type { Spot } from '@av/pilot';
-import { isStormy } from '@av/sky';
+import { UNKNOWN, isStormy } from '@av/sky';
 import { drawing, path, words } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
 import type { LayerId } from '../../core/state.ts';
@@ -48,7 +48,7 @@ function lightOf({ facts }: Assessment): 'storm' | 'dusk' | null {
 const PLAIN: ReadonlySet<LayerId> = new Set(['stars', 'ridge', 'vertical']);
 function numberOf(id: LayerId, assessment: Assessment, spot: Spot): string {
   if (id === 'call' || PLAIN.has(id)) return '';
-  const value = textReader(id)(assessment, spot) ?? '?';
+  const value = textReader(id)(assessment, spot) ?? UNKNOWN;
   return words('thumb-value', 57, 37.5, value, { size: 'xs', anchor: 'end' });
 }
 /** The picture of a layer with its value at the place. */

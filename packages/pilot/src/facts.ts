@@ -10,15 +10,14 @@ import {
   windAt,
   type Air,
   type Deck,
+  type Fit,
   type Hour,
   type Wind
 } from '@av/sky';
-import { minBy } from '@av/sky/math';
+import { minBy, octant } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
-import { octant, type LatLon, type Pos } from './geo.ts';
+import type { LatLon, Pos } from './geo.ts';
 
-/** How well a wind direction suits a launch: 2 good, 1 possible, 0 no. */
-export type Fit = 0 | 1 | 2;
 export interface Spot {
   readonly id: string;
   readonly name: string;
@@ -66,9 +65,8 @@ export interface Facts extends AirAt {
   /** Mean climb rate, and the top of the lift. */
   readonly climb: number | null;
   readonly top: number | null;
-  /** The lowest closed cloud layer, and the lowest cloud: that layer or the cumulus base, m above the sea. */
+  /** The lowest closed cloud layer. */
   readonly deck: Deck | null;
-  readonly ceiling: number | null;
   readonly rain: number | null;
   readonly storm: Hour['storm'];
   readonly risks: Hour['risks'];
@@ -98,13 +96,10 @@ export const isLifting = <F extends Pick<Facts, 'climb' | 'storm'>>(air: F): air
 
 /** Wind at a height above the sea, m/s. */
 export const windOver = (hour: Hour, z: number): Wind | null => windAt(hour, z);
-/** Height above a landing field at which its wind is read, m. */
-export const OVER_LANDING = 40;
-export const windOnLanding = (hour: Hour, ground: number): Wind | null => windOver(hour, ground + OVER_LANDING);
+export const windOnLanding = (hour: Hour, ground: number): Wind | null => windOver(hour, ground + RULES.overLanding);
 
 export function facts(hour: Hour, spot: Spot): Facts {
   const { air, dark } = airOver(hour, spot);
-  const deck = closedDeck(air);
   const wind = windAt(hour, spot.alt + RULES.overLaunch);
   /* the ground of a coarse model can be above the launch */
   const ground = Math.max(spot.alt, hour.ground);
@@ -121,8 +116,7 @@ export function facts(hour: Hour, spot: Spot): Facts {
     aloftFit: fitOf(aloft),
     climb: hour.lift.climb,
     top: air.lift?.top ?? null,
-    deck,
-    ceiling: deck && air.cumulus !== null ? Math.min(deck.lo, air.cumulus) : (deck?.lo ?? air.cumulus),
+    deck: closedDeck(air),
     rain: hour.rain,
     storm: hour.storm,
     risks: hour.risks,

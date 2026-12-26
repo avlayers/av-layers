@@ -4,7 +4,8 @@
  * for `fill` in @av/pilot.
  */
 import type { Kind } from './day/index.ts';
-import { TORN, type ThermalCloud } from './read/index.ts';
+import type { Found } from './probe.ts';
+import { TORN } from './read/index.ts';
 import { RULES as R } from './rules.ts';
 
 export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'valley' | 'missing' | 'outlook';
@@ -33,7 +34,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Sheared thermals',
     see: 'Broken arrows',
     means: 'Thermals lean over and break up. Cores hard to hold',
-    how: `Wind change of {wind ${R.shear * TORN.times}} per {height 1000}, or {wind ${R.shear}} through half of the lift`
+    how: `Wind change per {height 1000}: {wind ${R.shear * TORN.times}}, or {wind ${R.shear}} through half of the lift`
   },
   inversion: {
     name: 'Inversion',
@@ -75,7 +76,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Thunderstorm',
     see: 'Yellow bolt',
     means: "Don't fly. Gusts many kilometres ahead of the storm",
-    how: `Rain with ${R.stormCape} J/kg of storm energy (CAPE) or more. ${CHECKED.storms}`
+    how: `Rain with ${R.stormCape} J/kg of storm energy (CAPE) or more, ${R.stormCapeFine} in models with fine grids. ${CHECKED.storms}`
   },
   dry: {
     name: 'Dry thunderstorm',
@@ -99,7 +100,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Sleet',
     see: 'Flakes and streaks together',
     means: 'Half snow, half rain. Only snow a little higher',
-    how: 'Wet-bulb temperature around {temperature 0} at the ground'
+    how: `Wet-bulb temperature around {temperature ${Math.round((R.snow + R.sleet) / 2)}} at the ground`
   },
   'freezing-rain': {
     name: 'Freezing rain',
@@ -153,7 +154,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Front',
     see: 'Sloping blue line with teeth',
     means: 'Colder air coming. Wind can turn and pick up within minutes',
-    how: `Wind turning ${R.turn}° or more, air cooling and staying cool`
+    how: `Wind turning ${R.turn}° or changing by {wind ${R.turnJump}}, air cooling and staying cool`
   },
   breeze: {
     name: 'Sea or valley breeze',
@@ -188,10 +189,22 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
   outlook: {
     name: 'Outlook',
     see: 'Paler from the fourth day on',
-    means: 'For picking a day. Hours uncertain, gusts unchecked',
+    means: 'For picking a day. Hours uncertain',
     how: 'Global model only, in 3-hour steps. Short showers smeared out, thermals slightly weak and 1.5 hours late'
   }
 };
-/** The topic of a feature in a picture. A cumulus has its kind. */
-export const topicOf = (kind: Kind, cloud?: ThermalCloud['kind']): Topic =>
-  kind === 'cumulus' && cloud ? cloud : kind;
+/** The topic of a feature in a picture. */
+export function topicOf({ kind, layer }: Found): Topic {
+  switch (kind) {
+    case 'cumulus':
+      return layer.kind;
+    case 'inversion':
+      return layer.onGround ? 'cold' : kind;
+    case 'lift':
+      return layer.torn ? 'shear' : kind;
+    case 'storm':
+      return layer.value === R.stormDry ? 'dry' : kind;
+    default:
+      return kind;
+  }
+}

@@ -2,7 +2,7 @@
 import { TAP_PX } from '@av/map';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing } from '@av/sky/svg';
-import { Icon, Svg } from '@av/ui';
+import { Svg } from '@av/ui';
 import { dayVerdictText } from '../core/bar.ts';
 import { BAR_IDS, openHourText, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
@@ -16,6 +16,7 @@ import { slider, type Touch } from '../core/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { HIGH, NIGHT } from './measures.ts';
+import { PlayButton } from './PlayButton.tsx';
 import { Rail } from './rail.ts';
 
 /** The bar below the pane, and the one on a page over the map. */
@@ -129,9 +130,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
   const { bubble } = rail;
   return (
     <div class="timebar" ref={ref}>
-      <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play the day'}>
-        <Icon id={S.play ? 'pause' : 'play'} filled={!S.play} />
-      </button>
+      <PlayButton />
       <div
         class="hours"
         data-slide={`bar:${bar}`}

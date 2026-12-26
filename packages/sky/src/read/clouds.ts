@@ -11,8 +11,8 @@ const isIce = (levels: readonly Level[], top: number): boolean => (at(levels, 't
 const isDeep = ({ lo, hi }: Band): boolean => hi - lo > R.stormDepth;
 const hasEnergy = ({ storm, cape }: Hour): boolean => isStormy(storm) || (cape ?? 0) >= R.stormCape;
 
-/** Least depth of a part of a layer, m. */
-const THIN = 15;
+/** Least depth of a part of a layer, m. The levels of the models are farther apart, so a thinner one comes from the interpolation. */
+const THIN = 50;
 type Part = Deck & { readonly saturated: boolean };
 /** A deep layer can be in more than one height band of the model. Each part gets the cover of its own band. */
 function partsOf(hour: Hour, levels: readonly Level[], band: Band, saturated: boolean): Part[] {
@@ -44,8 +44,8 @@ function partsOf(hour: Hour, levels: readonly Level[], band: Band, saturated: bo
   }
   return parts;
 }
-/** Two parts at most this far apart, m, and with the same cover are one layer. */
-const SAME_LAYER = { gap: 60, cover: 0.2 };
+/** Two parts at most this far apart, m, and with the same cover are one layer. The levels of the models are no closer. */
+const SAME_LAYER = { gap: 120, cover: 0.2 };
 /** Joins the parts of a layer that a height band has split. */
 function joined(parts: readonly Deck[]): Deck[] {
   const out: Deck[] = [];
@@ -63,6 +63,22 @@ function joined(parts: readonly Deck[]): Deck[] {
     else out.push(part);
   }
   return out;
+}
+/** Least drawn depth of a cumulus. It belongs to a layer that starts at most this far above its base or ends at most this far below it, m. */
+const CUMULUS = { min: 80, over: 180, under: 80 };
+/** The base of the cumulus of the forecast, null without any. */
+export const cumulusOf = ({ lift: { clouds, base } }: Hour): number | null =>
+  clouds === 'cumulus' || clouds === 'spread' ? base : null;
+/**
+ * Up to the base of the cumulus the humidity rises. It has the one at the edge of a saturated layer, and of a humid one, up to this far below
+ * that base, m.
+ */
+const HUMID_BELOW = { saturated: 200, humid: 400 };
+/** A broken layer around the base of the cumulus is the cumulus, so it starts there. */
+function fromBase({ saturated, ...deck }: Part, base: number | null): Deck {
+  if (base === null || deck.cover >= R.coverFull || deck.lo >= base || deck.hi < base - CUMULUS.under) return deck;
+  const isMixedAir = deck.lo > base - HUMID_BELOW[saturated ? 'saturated' : 'humid'];
+  return isMixedAir ? { ...deck, lo: base, hi: Math.max(deck.hi, base + CUMULUS.min) } : deck;
 }
 /** The mixed air is humid up to this height above its top, m. */
 const HUMID_TOP = 150;
@@ -83,7 +99,7 @@ export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): De
   const top = Math.max(mixed, hour.lift.base ?? 0) + HUMID_TOP;
   const beside = ({ level }: Part) => parts.some(part => part.saturated && part.level === level);
   const real = parts.filter(part => part.saturated || (part.hi > top && !beside(part)));
-  return joined(real.map(({ saturated: _, ...deck }) => deck));
+  return joined(real.map(part => fromBase(part, cumulusOf(hour))));
 }
 
 /** Cover of thermal clouds: at least the first value if they spread; otherwise the cover of the model, or a share that grows with their depth, m. */
@@ -100,8 +116,6 @@ function thermalKind(clouds: Hour['lift']['clouds'], storm: boolean, depth: numb
 }
 /** Height range for the base of a storm cloud, and least height for the base of a cumulus above the ground, m. */
 const BASE = { storm: 300, stormMax: 3000, min: 150 };
-/** Least drawn depth of a cumulus. It belongs to a layer that starts at most this far above its base or ends at most this far below it, m. */
-const CUMULUS = { min: 80, over: 180, under: 80 };
 /** The clouds above the thermals, or a storm cloud without thermals. */
 export function thermalCloudOf(hour: Hour, levels: readonly Level[], decks: readonly Deck[]): ThermalCloud | null {
   const { base, cloudTop, clouds, climb } = hour.lift;

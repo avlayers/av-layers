@@ -1,7 +1,7 @@
 /** Wind on launch, at the landing and above, and its change along a tow line. */
 import { valueOf, type Landing } from '@av/feed';
 import { checkOf, isWarning, type CheckId } from '@av/pilot';
-import { RULES } from '@av/sky';
+import { RULES, UNKNOWN } from '@av/sky';
 import { rect } from '@av/sky/svg';
 import { landingAt, landingWind } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
@@ -13,7 +13,7 @@ import {
   hourBoxes,
   PASSED,
   signOf,
-  UNKNOWN,
+  NOT_KNOWN,
   type Day,
   type MakeRow,
   type Row,
@@ -21,7 +21,7 @@ import {
 } from './row.ts';
 
 const LIMIT = 'Dotted: your limit';
-const speed = (ms: number | null | undefined): string => (ms == null ? '?' : format().wind(ms));
+const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
 /** The sign of a warning for the area, which no number of the launch explains; null without one. */
 function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
   const check = checkOf(here.call, ids);
@@ -89,7 +89,7 @@ export const aboveRow: MakeRow = (day, ids) => {
     return rect('hour-box unknown', box);
   };
   const { verdict, value } = checkOf(here.call, ids) ?? {};
-  const known = value === undefined ? UNKNOWN : { text: speed(value) };
+  const known = value === undefined ? NOT_KNOWN : { text: speed(value) };
   return {
     high,
     ...(spot.flat

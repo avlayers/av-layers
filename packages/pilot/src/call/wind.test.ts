@@ -29,14 +29,17 @@ describe('wind and gusts at launch', () => {
     expect(say(noon({ speed: 22, gust: kmh(12) }))).toBe('ok? gust-unchecked');
     expect(facts(noon({ speed: 22, gust: kmh(12) }), slope()).gust).toBeNull();
   });
-  it('have gusts at least as strong as the wind', () => {
+  it('have gusts at least as strong as the wind, which is the reason while they are not known', () => {
     const { wind } = facts(noon({ speed: 45, gust: null }), slope());
     const unknown = { gust: null, risks: null };
     const of = (own: Wind | null) => gustCheck({ ...unknown, wind: own }, PILOTS.local);
-    expect([of(wind), of(null)]).toMatchObject([
-      { verdict: 'no', reason: 'gust-far' },
+    expect([of(wind), of(null)]).toEqual([
+      { verdict: 'no', reason: 'wind-far' },
       { verdict: 'unknown', reason: 'gust-unchecked' }
     ]);
+    const steady = { ...PILOTS.xc, wind: kmh(28), gust: kmh(28) };
+    expect(say(noon({ speed: 30, gust: null }), { limits: steady })).toBe('care? wind');
+    expect(say(noon({ speed: 45, gust: null }))).toBe('no wind-far');
   });
   it('are a no from the limit on, if that is the greatest one', () => {
     const [limit, limits] = [kmh(36), PILOTS.local];

@@ -38,7 +38,7 @@ interface RigHost {
   /** Sets the opacity of the picture over the flat map. */
   fade(opacity: number): void;
 }
-/** A double tap reduces the distance by this factor, down to `min` km. */
+/** A double tap reduces the distance by this factor, down to `min` km. Two fingers can go closer. */
 const CLOSER = { by: 0.55, min: 3.5 };
 /** The picture is opaque after this part of a tilt. */
 const FADE = 1 / 14;
@@ -103,7 +103,7 @@ export class Rig {
   closer(world: World, at: Pos): void {
     const { orbit } = this;
     const [x, , z] = world.toPoint(...at, 0);
-    const goal = { ...over(world, orbit, x, z), d: Math.max(CLOSER.min, orbit.d * CLOSER.by) };
+    const goal = { ...over(world, orbit, x, z), d: Math.min(orbit.d, Math.max(CLOSER.min, orbit.d * CLOSER.by)) };
     this.fly(orbit, goal, durations.closer);
   }
   north(): void {

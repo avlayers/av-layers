@@ -7,7 +7,7 @@ import { iconAt } from '@av/ui';
 import { format, heightText } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { windBetween } from '../paint/moment.ts';
-import { airOf } from '../paint/place.ts';
+import { airOf, placeOf } from '../paint/place.ts';
 import { GUTTER } from '../paint/sheet.ts';
 import { axisButton, emptySky, paperOf, windHeights } from '../paint/sky/index.ts';
 import { windChip } from '../paint/windchip.ts';
@@ -46,7 +46,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
   const { behind, before } = emptySky(paper, S.t, 'sounding');
   const right = w - WINDS;
   const { lo, hi } = scale;
-  const { art, thermal, trigger } = paintColumn(air, spot.alt, {
+  const { art, thermal, trigger } = paintColumn(air, placeOf(spot), {
     id: 'sounding',
     x0: GUTTER + 4,
     x1: right,

@@ -62,6 +62,8 @@ export interface Air {
   readonly thermalCloud: ThermalCloud | null;
   /** Cumulus base of the forecast at any height; null for none. */
   readonly cumulus: number | null;
+  /** Base of the lowest cloud: the cumulus, or a layer of more than a few clouds. Fog and high cloud do not count. Null for none. */
+  readonly cloudBase: number | null;
   /** Top of the fog, or null. */
   readonly fog: number | null;
   readonly unplaced: readonly Unplaced[];

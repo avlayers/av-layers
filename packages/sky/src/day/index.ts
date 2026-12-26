@@ -6,7 +6,7 @@ import { arrivals } from './arrivals.ts';
 import { follow, type Follow } from './follow.ts';
 import type { Day, Feature, Kind } from './model.ts';
 
-export type { Arrival, Day, Feature, Kind } from './model.ts';
+export type { Arrival, Day, Feature, Kind, Layers } from './model.ts';
 
 type Rule = (airs: readonly Air[]) => Feature[];
 const rule =
@@ -29,6 +29,12 @@ const cumulus = (isTower: boolean, reach: number): Rule =>
     layers: ({ thermalCloud: cloud }) => (cloud && (cloud.kind === 'tower') === isTower ? [cloud] : []),
     reach
   });
+/** An inversion that lifts off the ground leaves no cold air there, so it is another one from then on. */
+const inversion = (isOnGround: boolean): Rule =>
+  rule('inversion', {
+    layers: ({ inversions }) => inversions.filter(({ onGround }) => onGround === isOnGround),
+    reach: 180
+  });
 /** Least cover of high cloud, 0 to 1. */
 const HIGH_CLOUD = 0.3;
 /** Assumed depth of high cloud, and of haze without lift, m. */
@@ -41,7 +47,8 @@ const FOLLOWED: readonly Rule[] = [
   }),
   rule('sink', { layers: ({ sink }) => sink, reach: 1500 }),
   rule('wave', { layers: ({ wave }) => wave, reach: 1500 }),
-  rule('inversion', { layers: ({ inversions }) => inversions, reach: 180 }),
+  inversion(true),
+  inversion(false),
   rule('lift', {
     layers: ({ lift, hour }) => (lift ? [{ ...lift, lo: hour.ground, hi: lift.top, value: lift.climb }] : [])
   }),

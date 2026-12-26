@@ -6,7 +6,7 @@ import { Loading, Svg } from '@av/ui';
 import { onBeat } from '../core/frames.ts';
 import { onResize } from '../core/size.ts';
 import { onCover } from '../parts/pane/index.ts';
-import { giveUp, openedView, redraw, setLabels, setNeedle, uncover } from './host.tsx';
+import { giveUp, openedView, redraw, setLabels, setNeedle } from './host.tsx';
 
 function Relief() {
   const box = useRef<HTMLDivElement>(null);
@@ -21,7 +21,7 @@ function Relief() {
     const stop = onBeat(redraw);
     return () => {
       stop();
-      uncover();
+      view.hide();
       setLabels(null);
     };
   }, []);

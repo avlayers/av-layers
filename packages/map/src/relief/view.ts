@@ -133,12 +133,14 @@ export class ReliefView {
     const { world } = this;
     this.isClosing = true;
     this.tell(null);
-    const end = (): void => {
-      this.el = null;
-      done();
-    };
-    if (world && this.el?.isConnected && !this.host.isStill()) this.rig.sink(world, end);
-    else end();
+    if (world && this.el?.isConnected && !this.host.isStill()) this.rig.sink(world, done);
+    else done();
+  }
+  /** Its element leaves the page: every movement ends. */
+  hide(): void {
+    this.rig.stop();
+    this.tell(null);
+    this.el = null;
   }
   /** Moves the camera to the subject again. */
   aim(): void {

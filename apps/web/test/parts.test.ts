@@ -2,8 +2,9 @@
 /** A long press on a number of the picture of an hour explains that number. */
 import { expect, it, vi } from 'vitest';
 import { valueOf } from '@av/feed';
-import { checkOf, type Reason } from '@av/pilot';
+import { checkOf, kmh, type Reason } from '@av/pilot';
 import { assess, type Assessment } from '../src/core/assessment.ts';
+import { heightText } from '../src/core/format.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { partAt, partText } from '../src/launch/parts.ts';
@@ -38,6 +39,49 @@ it('names the top of a layer below the launch', async () => {
   const cloud = partsOf().find(el => el.dataset['part'] === 'cloud-top')!;
   expect(partText(cloud, S.site!, S.t)).toBe(`Cloud top ${cloud.textContent} m`);
 });
+/** Every launch around the Stubai valley in every hour of the first four days. */
+function allCases() {
+  const hours = [0, 1, 2, 3].flatMap(day => dayHours().map(hour => day * 24 + hour));
+  const all = valueOf(phone.feed.launches([190_000, 120_000, 200_000, 135_000]))!;
+  return all.flatMap(spot => hours.map(t => ({ spot, t, assessment: assess(spot, t) })));
+}
+it('has the cloud base of the check and of the lists', async () => {
+  await phone.walk([]);
+  let count = 0;
+  for (const { spot, t, assessment } of allCases()) {
+    const { air, storm } = assessment.facts ?? {};
+    if (!air || spot.flat || (storm ?? 0) >= 2) continue;
+    const art = pictureArt(spot, t, assessment);
+    const numbers = (part: string): readonly string[] =>
+      [...art.matchAll(new RegExp(`data-part="${part}">(.*?)</g>`, 'g'))].flatMap(
+        ([, body]) => /[\d,]{3,}(?=<)/.exec(body!) ?? []
+      );
+    const check = checkOf(assessment.call, ['cloud'])!;
+    const text = (height: number): string => heightText(height, spot);
+    const shown = [...numbers('cloud'), ...numbers('cloud-top')];
+    if (check.verdict !== 'ok' && check.value !== undefined)
+      expect(shown, `${spot.name} ${t}`).toContain(text(check.value));
+    else if (numbers('cloud').length) expect(shown, `${spot.name} ${t}`).toEqual([text(air.cloudBase!)]);
+    count += shown.length;
+  }
+  expect(count).toBeGreaterThan(100);
+});
+it('has the wind from the side that the launch directions say', async () => {
+  await phone.walk([]);
+  const wind = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  wind.dataset['part'] = 'wind';
+  const seen = new Set<string>();
+  for (const { spot, t, assessment } of allCases()) {
+    const { fit, wind: blows } = assessment.facts ?? {};
+    if (spot.flat || !blows || blows.speed < 2) continue;
+    const [, side] = /from (?:the )?(\w+)$/.exec(partText(wind, spot, t)!)!;
+    const [, tail, tip] =
+      /class="launch-wind"[^>]* d="M([\d.]+) [\d.]+H([\d.]+)M/.exec(pictureArt(spot, t, assessment)) ?? [];
+    if (tail) expect(Number(tip) > Number(tail), `${spot.name} ${t}`).toBe(side === 'front');
+    seen.add(`${fit} ${side}`);
+  }
+  expect([...seen].toSorted()).toEqual(['0 behind', '0 side', '1 front', '1 side', '2 front']);
+});
 it('marks the wind that decided: its number for a speed, its arrow for a direction', async () => {
   await phone.walk([]);
   const MARKS: Partial<Record<Reason, RegExp>> = {
@@ -49,17 +93,22 @@ it('marks the wind that decided: its number for a speed, its arrow for a directi
     lee: /data-part="lee"/,
     aloft: /data-part="aloft"/
   };
-  const hours = [0, 1, 2, 3].flatMap(day => dayHours().map(hour => day * 24 + hour));
-  const all = valueOf(phone.feed.launches([190_000, 120_000, 200_000, 135_000]))!;
   /* a cloud around the launch hides its wind */
   const isInCloud = ({ call }: Assessment): boolean => checkOf(call, ['cloud'])?.verdict === 'no';
-  const cases = all
-    .flatMap(spot => hours.map(t => ({ spot, t, assessment: assess(spot, t) })))
-    .filter(({ assessment }) => !isInCloud(assessment));
-  for (const [reason, mark] of Object.entries(MARKS)) {
-    const { spot, t, assessment } = cases.find(one => one.assessment.call.reason === reason)!;
-    expect(pictureArt(spot, t, assessment), `${spot.name} ${t}: ${reason}`).toMatch(mark);
+  const { limits } = S;
+  /* the gusts of the sample are over the limit only for a careful pilot */
+  for (const [gust, reasons] of [
+    [limits.gust, Object.keys(MARKS).filter(reason => reason !== 'gust-far')],
+    [kmh(12), ['gust-far']]
+  ] as const) {
+    S.limits = { ...limits, gust };
+    const cases = allCases().filter(({ assessment }) => !isInCloud(assessment));
+    for (const reason of reasons) {
+      const { spot, t, assessment } = cases.find(one => one.assessment.call.reason === reason)!;
+      expect(pictureArt(spot, t, assessment), `${spot.name} ${t}: ${reason}`).toMatch(MARKS[reason as Reason]!);
+    }
   }
+  S.limits = limits;
 });
 it('takes the part nearest to the finger', async () => {
   await phone.walk(['open:elfer']);

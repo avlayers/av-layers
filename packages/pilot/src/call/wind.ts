@@ -60,16 +60,16 @@ function direction({ wind, fit }: Facts): Known {
   if (fit === 1) return isStrong ? 'care' : 'ok';
   return isStrong ? 'no' : 'care';
 }
-export function windCheck(facts: Facts, { faces, guessed }: Spot, limits: Limits): Judgement {
+export function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
   const { wind } = facts;
   if (!wind) return unknown('missing');
   const { speed: value } = wind;
   const strong = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return { ...no('wind-far'), value };
   const wrong = direction(facts);
-  const side = sideOf(wind.from, faces) === 'behind' ? 'behind' : 'across';
+  const side = sideOf(wind.from, spot) === 'behind' ? 'behind' : 'across';
   /* a direction derived from the terrain can be a care, but not a no */
-  if (wrong === 'no' && !guessed) return { ...no(side), value };
+  if (wrong === 'no' && !spot.guessed) return { ...no(side), value };
   if (strong === 'care') return { ...care('wind'), value };
   return { ...(wrong === 'ok' ? FINE : care(side)), value };
 }
@@ -89,8 +89,12 @@ export function gustCheck({ gust, wind, risks }: Pick<Facts, 'gust' | 'wind' | '
   const own = compare(value, limits.gust, limits, HARD_LIMITS.gust);
   const near = WARNED[risks?.gust ?? 0]!;
   if (RANK[near] > RANK[own]) return { verdict: near, reason: 'gust-near' };
-  if (own !== 'ok') return { ...(own === 'no' ? no('gust-far') : care('gust')), value };
-  return gust === null ? unchecked('gust-unchecked') : { ...FINE, value };
+  if (gust === null) {
+    if (own === 'ok') return unchecked('gust-unchecked');
+    return own === 'no' ? no('wind-far') : { ...care('wind'), soft: true };
+  }
+  if (own === 'ok') return { ...FINE, value };
+  return { ...(own === 'no' ? no('gust-far') : care('gust')), value };
 }
 /** The strongest wind up to 750 m above launch, and the warnings of the forecast for the wind up to the top of the lift. */
 export function aloftCheck(

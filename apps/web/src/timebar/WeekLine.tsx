@@ -2,7 +2,7 @@
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, circle, drawing, path, placed, rect, words } from '@av/sky/svg';
-import { blankAt, hatch, Icon, Svg } from '@av/ui';
+import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText } from '../core/bars.ts';
 import { dayLabel, nowT } from '../core/clock.ts';
@@ -25,6 +25,7 @@ import { flats, groundOf, hillAt, hills, NUMBERS, signs, type Tall } from '../pa
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { markerArt } from './art.ts';
+import { PlayButton } from './PlayButton.tsx';
 
 /** Gap between two days, height of the names, ground line and height of the row, px. */
 const GAP = 20;
@@ -130,9 +131,7 @@ export function WeekLine() {
   const marker = markerArt(hourOf(S.t), { hill: hillAt(days[page]!.bars, place, tall), floor: FLOOR });
   return (
     <div class="weekline">
-      <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play the days'}>
-        <Icon id={S.play ? 'pause' : 'play'} size="lg" filled />
-      </button>
+      <PlayButton size="lg" />
       <div
         class="weekline-days"
         ref={ref}

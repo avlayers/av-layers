@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
 import { IMPERIAL, METRIC, type Units } from '@av/pilot';
-import { WORDS } from '@av/sky';
+import { WORDS, type Topic } from '@av/sky';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { written } from '../src/guide/parts.tsx';
+import { SKY_TOPICS } from '../src/guide/words.ts';
 import { openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -34,6 +35,20 @@ it('has weather in its example days, and no forecasts with gaps', async () => {
   expect(names.length).toBeGreaterThan(30);
   expect(names).toEqual(expect.arrayContaining(['Annecy, France', 'Cold front', 'Freezing rain']));
   expect(names.filter(name => /data|Outlook/.test(name))).toEqual([]);
+});
+it('opens every example of the sky at its topic', async () => {
+  const phone = await openPhone();
+  await phone.walk(['show:guide']);
+  await phone.settle();
+  /* these are not layers of the air, and high cloud is above the heights of the picture */
+  const ELSEWHERE: ReadonlySet<Topic> = new Set(['high-cloud', 'freeze', 'limit', 'valley', 'missing', 'outlook']);
+  const topics = SKY_TOPICS.flatMap(([, own]) => own.map(([topic]) => topic)).filter(topic => !ELSEWHERE.has(topic));
+  for (const topic of topics) {
+    await phone.go(`guide-topic:${topic}`);
+    const readout = phone.root.querySelector('.guide-card[data-open] .guide-read em')?.textContent;
+    expect(readout, topic).toContain(WORDS[topic].name);
+  }
+  expect(topics.length).toBeGreaterThan(20);
 });
 it('has all quantities in the units of the pilot', async () => {
   const phone = await openPhone();

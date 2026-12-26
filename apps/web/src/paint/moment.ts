@@ -56,7 +56,7 @@ export function momentOf(spot: Spot, t: number): Moment {
     gust: blend(known, ({ gust }) => gust),
     climb: blend(known, ({ climb }) => climb) ?? 0,
     top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,
-    base: blend(known, ({ ceiling }) => ceiling),
+    base: blend(known, ({ air }) => air.cloudBase),
     storm: known.nearest?.storm ?? 0
   };
 }

@@ -4,9 +4,20 @@ import { readServed } from '../../test/served.ts';
 import { EXAMPLES, raw } from '../../test/skies.ts';
 import type { Feature } from '../day/index.ts';
 import type { Hour } from '../hour.ts';
-import { probe, read, readDay, topicOf, windAt, WORDS, type Kind } from '../index.ts';
+import {
+  featuresAt,
+  probe,
+  read,
+  readDay,
+  topicOf,
+  windAt,
+  WORDS,
+  type Day,
+  type Found,
+  type Kind,
+  type Topic
+} from '../index.ts';
 
-type Day = ReturnType<typeof readDay>;
 const example = (id: string): Day => readDay(EXAMPLES.find(one => one.id === id)!.hours);
 const edge = (id: keyof typeof EDGES): Day => readDay(EDGES[id][1]);
 const ofKind = <K extends Kind>({ features }: Day, kind: K) =>
@@ -102,15 +113,11 @@ it('three-hour steps are joined, a gap of half a day is not', () => {
   expect(ofKind(edge('far-ahead'), 'lift')).toHaveLength(1);
   expect(ofKind(readDay([hour(9), hour(10), hour(16), hour(17)]), 'lift')).toHaveLength(2);
 });
-it('a probe returns what is drawn at its position', () => {
-  const noon = read(hour(13));
-  const { kinds, wind, temp, rh } = probe(noon, 1500);
-  expect(kinds).toContain('lift');
+it('a probe has the wind and the air at its height', () => {
+  const { wind, temp, rh } = probe(read(hour(13)), 1500);
   expect([wind, temp]).not.toContain(null);
   expect(rh).toBeGreaterThan(0);
   expect(rh).toBeLessThanOrEqual(1);
-  const above = probe(noon, 5000);
-  expect(above.kinds).not.toContain('lift');
   expect(probe(read(EDGES['no-levels'][1][5]), 3000).temp).toBeNull();
 });
 const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
@@ -121,11 +128,23 @@ const CLOSED: Partial<Hour> = {
   cover: { all: 1, low: 1, mid: 0, high: 0 },
   levels: airWith([[1500, 1900]])
 };
-it('a probe names the cloud at its height, and none below or above it', () => {
-  const layer = read(hour(12, CLOSED));
-  expect([1300, 1700, 2200].map(z => probe(layer, z).kinds.includes('deck'))).toEqual([false, true, false]);
-  const stormy = read(hour(16, { storm: 2, lift: TOWER }));
-  expect([1500, 3000].map(z => probe(stormy, z).kinds[0])).toEqual(['lift', 'storm']);
+/** The topics at a position, most important first. */
+const topicsAt = (day: Day, at: number, z: number): readonly Topic[] => featuresAt(day, at, z).map(topicOf);
+it('a position has the cloud at its height and hour, and none below, above or beside it', () => {
+  const layer = readDay([hour(12, CLOSED), hour(13, { ...CLOSED, cover: { all: 0, low: 0, mid: 0, high: 0 } })]);
+  expect([1300, 1700, 2200].map(z => topicsAt(layer, 12, z).includes('deck'))).toEqual([false, true, false]);
+  expect([12.5, 12.6].map(at => topicsAt(layer, at, 1700).includes('deck'))).toEqual([true, false]);
+  const stormy = readDay([hour(16, { storm: 2, lift: TOWER })]);
+  expect([1500, 3000].map(z => topicsAt(stormy, 16, z)[0])).toEqual(['lift', 'storm']);
+});
+it('a position on a front, in a breeze or in a gust front names it, although thermals or rain are there too', () => {
+  const near = (id: string, kind: Kind): readonly Topic[] => {
+    const day = readDay(EXAMPLES.find(one => one.id === id)!.hours);
+    const { hours, lo, hi } = day.features.find(feature => feature.kind === kind)!;
+    return topicsAt(day, hours[0]!, (lo[0]! + hi[0]!) / 2).slice(0, 2);
+  };
+  expect(near('cold-front', 'front')).toContain('front');
+  expect(near('sea-breeze', 'breeze')[0]).toBe('breeze');
 });
 it('a storm starts at its cloud, at the rain, or at an assumed height', () => {
   const lowest = (more: Partial<Hour>) => ofKind(readDay([hour(16, { storm: 2, ...more })]), 'storm')[0]!.lo[0];
@@ -135,7 +154,11 @@ it('a storm starts at its cloud, at the rain, or at an assumed height', () => {
 });
 it('every topic has a name and an explanation', () => {
   const days = [...EXAMPLES.map(({ hours }) => hours), ...Object.values(EDGES).map(([, hours]) => hours)];
-  const topics = new Set(days.flatMap(hours => readDay(hours).features.map(({ kind }) => topicOf(kind))));
+  const topics = new Set(
+    days.flatMap(hours =>
+      readDay(hours).features.flatMap(({ kind, layers }) => layers.map(layer => topicOf({ kind, layer } as Found)))
+    )
+  );
   expect(topics.size).toBeGreaterThan(18);
   for (const topic of topics) {
     const { name, see, means, how } = WORDS[topic];

@@ -5,8 +5,9 @@ import { mix } from '@av/sky/math';
 import { showTime } from '../core/clockwork.ts';
 import { landingOf } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
+import { closeRelief } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
-import { assign, isIn3d, S } from '../core/state.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { dayOf, hourOf, lastHour } from '../core/time.ts';
 import { isInView } from '../core/view.ts';
 import { frameAgain } from '../map/camera.ts';
@@ -24,7 +25,7 @@ function enter(): void {
   S.tall = false;
 }
 function close(): void {
-  assign(S, { relief: null, looksAt: null });
+  closeRelief();
   render();
 }
 /** Tilts back to the map, which keeps the place that the camera looked at, or shows the whole line again. */

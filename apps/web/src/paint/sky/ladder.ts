@@ -20,7 +20,7 @@ interface Line {
 const MARGIN = { top: 10, bottom: 11 };
 function winds(paper: Paper, { x, side, t, now }: Line): string {
   const { spot, scale, h, y } = paper;
-  const chip = (z: number, wind: Wind | null, gust: number | null = null): string => {
+  const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
     const at = y(z);
     return wind && at >= MARGIN.top && at <= h - MARGIN.bottom ? windChip(x, at, side, wind, gust) : '';
   };

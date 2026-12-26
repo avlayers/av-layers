@@ -1,51 +1,58 @@
-/** The air at one height, for the values at a touch. */
-import type { Kind } from './day/index.ts';
+/** What the pictures of a day show at a position, for the readout of a touch. */
+import type { Day, Kind, Layers } from './day/index.ts';
 import type { Wind } from './math.ts';
-import { airAt, windAt, type Air, type Band, type Inversion } from './read/index.ts';
-import { isStormy } from './rules.ts';
+import { airAt, windAt, type Air } from './read/index.ts';
 
-interface Probe {
-  readonly wind: Wind | null;
-  readonly temp: number | null;
-  /** Relative humidity, 0 to 1. */
-  readonly rh: number | null;
-  /** Features at this height, most important first. */
-  readonly kinds: readonly Kind[];
-}
-/** An inversion is drawn as a line, so a touch this close to it counts, m. */
-const INVERSION_MARGIN = 60;
-export const inversionAt = ({ inversions }: Air, z: number): Inversion | null =>
-  inversions.find(({ lo, hi }) => z >= lo - INVERSION_MARGIN && z <= hi + INVERSION_MARGIN) ?? null;
-
-/** The features at a height, most important first. */
-function kindsAt(air: Air, z: number): Kind[] {
-  const { storm, thermalCloud, fog, icing, decks, wave, shear, lift, sink, precipitation } = air;
-  const has = (list: readonly Band[]) => list.some(({ lo, hi }) => z >= lo && z <= hi);
-  const climbing = lift !== null && z <= lift.top;
-  const found: Partial<Record<Kind, boolean>> = {
-    storm: isStormy(storm) && thermalCloud !== null && z >= thermalCloud.lo,
-    fog: fog !== null && z <= fog,
-    icing: has(icing),
-    cumulus: thermalCloud !== null && has([thermalCloud]),
-    deck: has(decks),
-    inversion: inversionAt(air, z) !== null,
-    wave: has(wave),
-    shear: climbing && has(shear),
-    lift: climbing,
-    sink: has(sink)
-  };
-  const kinds = (Object.keys(found) as Kind[]).filter(kind => found[kind]);
-  if (!precipitation || z > precipitation.from) return kinds;
-  return [...kinds, precipitation.melts !== null && z > precipitation.melts ? 'snow' : precipitation.kind];
-}
-export function probe(air: Air, z: number): Probe {
-  const { hour } = air;
+/** The wind and the air at a height; null where the forecast has none. */
+export function probe({ hour }: Air, z: number): Values {
   const wind = windAt(hour, z);
   const at = airAt(hour, z);
   return {
     wind: wind && { speed: wind.speed, from: wind.from },
     temp: at?.temp ?? null,
-    rh: at?.rh ?? null,
-    kinds: kindsAt(air, z)
+    rh: at?.rh ?? null
   };
+}
+interface Values {
+  readonly wind: Wind | null;
+  readonly temp: number | null;
+  /** Relative humidity, 0 to 1. */
+  readonly rh: number | null;
+}
+
+/** A feature with its layer in one hour. */
+export type Found = { readonly [K in Kind]: { readonly kind: K; readonly layer: Layers[K] } }[Kind];
+/** The more important one of two at the same position comes first. */
+const ORDER = [
+  'storm',
+  'front',
+  'outflow',
+  'breeze',
+  'fog',
+  'freezing-rain',
+  'sleet',
+  'snow',
+  'rain',
+  'icing',
+  'cumulus',
+  'deck',
+  'inversion',
+  'wave',
+  'shear',
+  'lift',
+  'sink',
+  'haze',
+  'high-cloud'
+] as const satisfies readonly Kind[];
+/** A touch this close to a feature still counts: h, and m for an inversion, which is drawn as a line. */
+const NEAR = { hours: 0.5, inversion: 60 };
+/** The features at an hour and a height, m above the sea, most important first. */
+export function featuresAt({ features }: Day, hour: number, z: number): readonly Found[] {
+  const found = features.flatMap(({ kind, hours, layers }): Found[] => {
+    const layer = layers[hours.findIndex(own => Math.abs(own - hour) <= NEAR.hours)];
+    const margin = kind === 'inversion' ? NEAR.inversion : 0;
+    if (!layer || z < layer.lo - margin || z > layer.hi + margin) return [];
+    return [{ kind, layer } as Found];
+  });
+  return ORDER.flatMap(kind => found.filter(one => one.kind === kind));
 }

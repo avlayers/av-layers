@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearing, distance, inRing, latLon, metresPerUnit, octant, pointName, step, WORLD, xy } from './geo.ts';
+import { bearing, distance, inRing, latLon, metresPerUnit, pointName, step, WORLD, xy } from './geo.ts';
 
 describe('world units', () => {
   it('convert to degrees and back', () => {
@@ -30,8 +30,7 @@ describe('world units', () => {
   });
 });
 it('have the eight wind directions', () => {
-  expect([0, 44, 46, 181, 359, -90].map(pointName)).toEqual(['N', 'NE', 'NE', 'S', 'N', 'W']);
-  expect(octant(337)).toBe(7);
+  expect([0, 44, 46, 181, 337, 359, -90].map(pointName)).toEqual(['N', 'NE', 'NE', 'S', 'NW', 'N', 'W']);
 });
 it('detect points inside of a ring', () => {
   const ring = [

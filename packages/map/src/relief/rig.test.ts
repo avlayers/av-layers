@@ -115,6 +115,15 @@ it('goes closer to a place, and not beyond the fine ground', () => {
   rig.pan(world, 0, 0);
   expect(rig.middleIn(world)).toEqual([x, y].map(value => expect.closeTo(value, 6)));
 });
+it('does not go away from a place that two fingers have brought close', () => {
+  const { rig, world, pose } = openRig();
+  rig.goTo(SUBJECT, world, null);
+  rig.zoom(100);
+  const { zoom } = pose();
+  rig.closer(world, AT);
+  vi.advanceTimersByTime(700);
+  expect(pose().zoom).toBe(zoom);
+});
 it('turns north up on the shorter side', () => {
   const { rig, world } = openRig();
   rig.goTo({ ...SUBJECT, along: 200 }, world, null);
@@ -122,6 +131,15 @@ it('turns north up on the shorter side', () => {
   rig.north();
   vi.advanceTimersByTime(400);
   expect(Math.cos(rig.yaw)).toBeCloseTo(1, 9);
+  /* from launch the pilot turns, the camera outside stays */
+  const outside = rig.poseIn(world, null).axes;
+  rig.poseIn(world, LAUNCH);
+  rig.turn(300, 0);
+  expect(Math.cos(rig.yaw)).toBeLessThan(0.99);
+  rig.north();
+  vi.advanceTimersByTime(400);
+  expect(Math.cos(rig.yaw)).toBeCloseTo(1, 9);
+  expect(rig.poseIn(world, null).axes).toEqual(outside);
 });
 
 const PATH = Array.from({ length: 20 }, (_, i): Vec3 => [AT[0] + i * 6, AT[1], 2200 - i * 20]);

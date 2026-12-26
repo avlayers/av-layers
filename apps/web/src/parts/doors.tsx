@@ -3,6 +3,7 @@ import type { ComponentChildren, ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { isStill } from '../core/motion.ts';
+import { closeRelief } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
 import { isIn3d, NEW_MAP, OVERLAYS, S } from '../core/state.ts';
 
@@ -27,10 +28,7 @@ export const registerRelief = (load: () => Promise<ReliefParts>): void => {
 };
 export function ReliefView() {
   if (!S.relief || !view) return null;
-  const part = loaded(view, () => {
-    S.relief = null;
-    S.fromLaunch = false;
-  });
+  const part = loaded(view, closeRelief);
   return part && <part.Relief />;
 }
 /** Buttons of the 3D view: the compass and, at a launch, the view from the ground. */

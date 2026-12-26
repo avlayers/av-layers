@@ -1,8 +1,8 @@
-/** Example skies as pictures, and the air at a place in one. */
+/** Example skies as pictures, and the hour and height at a place in one. */
 import { strainOver, type Limits } from '@av/pilot';
-import { paintDay, paintWind, type Air, type Frame, type Strain } from '@av/sky';
+import { paintDay, paintWind, type Frame, type Strain } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import { clamp, minBy } from '@av/sky/math';
+import { clamp } from '@av/sky/math';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { limitsKey, limitsNow } from '../../core/limits.ts';
@@ -79,14 +79,13 @@ export function paintSky(id: string, paper: Paper): string {
   return drawn.of(name, () => paint(id, paper));
 }
 
-/** The air at a position in a picture: `u` across, `v` down, from 0 to 1. */
-export function airAt(
+/** The hour and the height, m above the sea, at a position in a picture: `u` across, `v` down, from 0 to 1. */
+export function placeIn(
   id: string,
   paper: Paper,
   { u, v }: { readonly u: number; readonly v: number }
-): { readonly hour: number; readonly air: Air; readonly z: number } {
+): { readonly hour: number; readonly z: number } {
   const { from, to, lo, hi, floor } = frameOf(id, paper);
   const hour = clamp(from + u * (to - from), from, to);
-  const air = minBy(dayOf(id).airs, one => Math.abs(one.hour.hour - hour))!;
-  return { hour, air, z: Math.max(lo, lo + ((floor - v * paper.h) / (floor - HEAD)) * (hi - lo)) };
+  return { hour, z: Math.max(lo, lo + ((floor - v * paper.h) / (floor - HEAD)) * (hi - lo)) };
 }

@@ -27,8 +27,7 @@ export const RULES = {
   coverFew: 0.25,
   coverBroken: 0.5,
   coverFull: 0.85,
-  /** Cover from which a layer counts in the picture of an hour, and from which its cloud is grey. (new) */
-  coverSeen: 0.35,
+  /** Cover from which the cloud of a layer is grey. (new) */
   coverGrey: 0.8,
   /** Least depth of fog, m. Cloud with a base below `fogBase` above the ground is fog. (new) */
   fogMin: 90,
@@ -36,10 +35,12 @@ export const RULES = {
   /** Air that is saturated from the ground to above this height is a rain cloud, m. Its base is then at `lowBase` above the ground. (new) */
   fogDeep: 1200,
   lowBase: 150,
-  /** Depth of a towering cloud, m, and the energy with which it is a storm cloud, J/kg. (new) */
+  /** Depth of a towering cloud, and of a storm cloud, m. (new) */
   towerDepth: 3000,
   stormDepth: 4500,
+  /** Energy with which rain is a storm, J/kg: with most models, and with grids of 4.5 km or finer. (av) */
   stormCape: 400,
+  stormCapeFine: 600,
   /** Vertical wind of the model above the thermals, m/s, with less rain than this, mm/h. (av; rain is new) */
   waveUp: 0.6,
   sinkDown: 0.35,
@@ -74,9 +75,10 @@ export const RULES = {
   /** Distances of the warnings `Risks.storm` 2 and 1, m. (av) */
   stormNear: 15_000,
   stormAround: 30_000,
-  /** Heights above launch of the wind at launch and of the wind over the ridge, m. (new) */
+  /** Heights above launch of the wind at launch and of the wind over the ridge, and height above a landing field of the wind there, m. (new) */
   overLaunch: 30,
   aloft: 750,
+  overLanding: 40,
   /** New air: change of direction, degrees, with at least this wind, m/s, or this change of the wind, m/s. (new) */
   turn: 50,
   turnWind: 2.5,

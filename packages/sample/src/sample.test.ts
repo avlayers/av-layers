@@ -52,6 +52,21 @@ it('has the same wind over an area as at each of its places', () => {
     expect(Math.hypot(east - u!, north - v!), `${z} m`).toBeLessThan(1.5);
   }
 });
+it('has less lift at a ridge than the wind that causes it', () => {
+  const { ms } = feed.clock(launches[0]!);
+  let strongest = 0;
+  for (let t = 9; t < 7 * 24; t += 3) {
+    const lift = valueOf(feed.field('ridge', ms(t), EVERYWHERE, { model: null }, 0))!;
+    const wind = valueOf(feed.winds(ms(t), EVERYWHERE, { model: null }))!;
+    for (const { at, alt, name } of launches) {
+      const value = lift.at(...at)!;
+      strongest = Math.max(strongest, value);
+      /* a slope of 45 degrees turns the whole wind upwards */
+      expect(value, `${name} at ${t}`).toBeLessThanOrEqual(Math.hypot(...wind.at(...at, alt + 120)!) + 0.5);
+    }
+  }
+  expect(strongest).toBeGreaterThan(1);
+});
 it('takes the visibility from GFS where the finest model has none', () => {
   const { ms } = feed.clock(launches[0]!);
   const gaps = createSampleFeed({ assets: sampleAssets(), gaps: true });

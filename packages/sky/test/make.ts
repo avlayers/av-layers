@@ -178,6 +178,34 @@ export const EDGES = {
       })
     )
   ],
+  spreading: [
+    'Spreading cumulus',
+    hours(6, 20, h => {
+      /* two tenths of the sky at 10, all of it from 15 on */
+      const cover = Math.min(1, Math.max(0.05, (h - 9) * 0.17));
+      return hour(h, {
+        knots: [
+          [60, 20, 11, 2, 0],
+          [1350, 7.5, 6, 3, 1],
+          [1750, 5, 4.7, 3, 1],
+          [1900, 8, -6, 4, 1],
+          [3500, -3, -22, 6, 2],
+          [6500, -25, -46, 10, 4]
+        ],
+        cover: { all: cover, low: cover, mid: 0, high: 0 },
+        lift:
+          h < 9 || h > 18
+            ? NONE
+            : {
+                top: 2000,
+                climb: 2.4 - cover * 1.7,
+                base: 2000,
+                cloudTop: 2350,
+                clouds: cover > 0.5 ? 'spread' : 'cumulus'
+              }
+      });
+    })
+  ],
   outflow: [
     'Storm outflow',
     hours(6, 20, h => {

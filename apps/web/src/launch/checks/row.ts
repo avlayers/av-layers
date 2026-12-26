@@ -1,5 +1,6 @@
 /** The rows of the checks chart. */
 import { REASONS, type CheckId, type Reason, type Spot } from '@av/pilot';
+import { UNKNOWN } from '@av/sky';
 import { circle, rect } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
@@ -21,7 +22,7 @@ export interface Day {
 /** The value of the current hour: a number, with gusts if there are any, or an icon with its name. */
 export type Value =
   { readonly text: string; readonly small?: string } | { readonly icon: IconName; readonly said?: string };
-export const UNKNOWN: Value = { text: '?' };
+export const NOT_KNOWN: Value = { text: UNKNOWN };
 export const PASSED: Value = { icon: 'check' };
 /** The sign of a check, in place of a number that does not explain it. */
 export const signOf = (reason: Reason): Value => {

@@ -17,7 +17,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
     if (!wind) return null;
     const { wind: speed, units } = format();
     const gusts = gust == null ? '' : `, gusts ${speed(gust)}`;
-    const side = spot.flat ? `from ${pointName(wind.from)}` : SIDES[sideOf(wind.from, spot.faces)];
+    const side = spot.flat ? `from ${pointName(wind.from)}` : SIDES[sideOf(wind.from, spot)];
     return `Wind at launch ${speed(wind.speed)}${gusts} ${units.wind}${isCalm(wind.speed) ? '' : `, ${side}`}`;
   },
   aloft(spot, t) {

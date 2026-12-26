@@ -1,4 +1,5 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
+import { UNKNOWN } from '@av/sky';
 import { distance, isHeadwind, REASONS, settle, signed, type Flight } from '@av/pilot';
 import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
@@ -23,7 +24,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const own = flown.stretches.filter(({ leg }) => leg === i);
   const push = mean(own.map(one => (one.wind ? one.tailwind : null)));
   const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
-  const climbs = climb === null ? '?' : rate(climb);
+  const climbs = climb === null ? UNKNOWN : rate(climb);
   const { verdict, reason, soft } = settle(own);
   const metres = far(distance(points[i - 1]!, points[i]!));
   const arrive = clock(hourOf(flown.times[i]!));
@@ -43,7 +44,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
       </b>
       <span data-verdict={push !== null && isHeadwind(push) ? 'care' : undefined}>
         <Icon id="wind" size="sm" />
-        {push === null ? '?' : signed(push, wind)}
+        {push === null ? UNKNOWN : signed(push, wind)}
       </span>
       <span data-lift={liftStep(climb ?? 0)}>
         <Icon id="lift" size="sm" />

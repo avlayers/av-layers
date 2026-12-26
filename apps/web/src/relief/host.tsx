@@ -6,6 +6,7 @@ import type { Pos } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
+import { closeRelief } from '../core/navigation.ts';
 import { act, toastError } from '../core/run.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -44,8 +45,7 @@ export function returnFocus(): void {
     document.querySelector<HTMLElement>('[data-act=relief]')?.focus({ preventScroll: true });
 }
 export function giveUp(why: string): void {
-  S.relief = null;
-  S.fromLaunch = false;
+  closeRelief();
   toastError('cube', why);
 }
 
@@ -81,7 +81,7 @@ function follow(at: Pos): void {
   }, REST_MS);
 }
 /** The flat map is the view of the app again. */
-export function uncover(): void {
+function uncover(): void {
   setView('relief', null);
   mapStage()?.setCovered(false);
 }

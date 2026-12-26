@@ -3,7 +3,7 @@ import { cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
 import { isCeiling, rises, RULES as R } from '../rules.ts';
-import { decksOf, thermalCloudOf } from './clouds.ts';
+import { cumulusOf, decksOf, thermalCloudOf } from './clouds.ts';
 import { column, moistureOf } from './column.ts';
 import type { Air, Band, Deck, ThermalCloud } from './model.ts';
 import { icingOf, inversionsOf, shearOf, waveAndSink } from './motion.ts';
@@ -45,6 +45,11 @@ function highCloudOf({ ground, bands, cover }: Hour, levels: readonly Level[], d
   return all >= HIGH_CLOUD.all && (cover.low ?? 1) < HIGH_CLOUD.low && !hidden ? clamp(all) : 0;
 }
 
+function lowestBase(decks: readonly Deck[], cumulus: number | null): number | null {
+  const layers = decks.filter(({ cover, level }) => cover > R.coverFew && level !== 'high');
+  const bases = [...layers.map(({ lo }) => lo), ...(cumulus === null ? [] : [cumulus])];
+  return bases.length ? Math.min(...bases) : null;
+}
 type Cloud = Pick<Air, 'fog' | 'layers' | 'cumulus' | 'highCloud'>;
 type Unplaced = Air['unplaced'];
 /** Cloud in the cover of the model that none of the known clouds explains. */
@@ -117,7 +122,7 @@ function airOf(hour: Hour): Air {
   const thermalCloud = thermal && isAbsorbed(thermal, all) ? null : thermal;
   const decks = thermalCloud ? all.filter(deck => isSeparate(thermalCloud, deck)) : all;
   const shear = shearOf(hour, levels, mixed);
-  const cumulus = lift.clouds === 'cumulus' || lift.clouds === 'spread' ? lift.base : null;
+  const cumulus = cumulusOf(hour);
   const highCloud = highCloudOf(hour, levels, decks);
   return {
     hour,
@@ -126,6 +131,7 @@ function airOf(hour: Hour): Air {
     layers,
     thermalCloud,
     cumulus,
+    cloudBase: lowestBase(decks, cumulus),
     fog,
     unplaced: unplacedOf(hour, { fog, layers, cumulus, highCloud }),
     highCloud,

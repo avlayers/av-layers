@@ -5,6 +5,10 @@
  * - Heights are in m above the sea. Wind `u` is to the east and `v` to the north, m/s.
  * - An `Hour` does not depend on a model or an API. A new source needs only a new adapter.
  */
+import type { Slope } from './slope.ts';
+
+/** Shown in place of a value that the source does not have. */
+export const UNKNOWN = '?';
 
 /** The air at one height. Levels are in ascending order. */
 export interface Level {
@@ -94,7 +98,7 @@ export interface Zone {
 }
 
 /** The terrain of a picture: a profile from the landing over the launch to the ridge behind it. */
-export interface Place {
+export interface Place extends Slope {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
@@ -102,8 +106,8 @@ export interface Place {
   readonly kind: 'slope' | 'field';
   readonly launch: number;
   readonly landing: number | null;
-  /** Direction of the slope, degrees; null on flat ground. */
-  readonly faces: number | null;
+  /** The directions are estimated from the terrain. */
+  readonly guessed?: boolean;
   /** [metres from the launch, height]: in front of it (negative, up to 0) and behind it (from 0). */
   readonly front: readonly (readonly [number, number])[];
   readonly back: readonly (readonly [number, number])[];

@@ -31,12 +31,14 @@ export function placeOf(spot: Spot): Place {
   const landing = valueOf(landingAt(spot));
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
   const zones = valueOf(zonesOver(spot.at)) ?? [];
-  const { name, alt, faces, flat } = spot;
+  const { name, alt, faces, flat, sectors, guessed } = spot;
   const airspace = zones.map(zone => {
     const [from, to] = limitsAround(zone, spot);
     return { name: zone.name, kind: zone.kind, from, to };
   });
-  const key = [name, alt, faces, flat, landing?.name, landing?.alt, JSON.stringify(airspace)].join('|');
+  const key = [name, alt, faces, flat, sectors, guessed, landing?.name, landing?.alt, JSON.stringify(airspace)].join(
+    '|'
+  );
   const make = (): Place => ({
     name,
     ...latLon(spot.at),
@@ -44,6 +46,7 @@ export function placeOf(spot: Spot): Place {
     launch: alt,
     landing: flat ? null : (landing?.alt ?? null),
     faces,
+    ...(flat ? {} : { sectors, guessed }),
     ...((relief && !flat && groundCut(relief, spot, landing?.at ?? null)) || level(alt)),
     airspace
   });

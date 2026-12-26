@@ -1,6 +1,16 @@
 /** An hour as a bar: its verdict, its lift and its weather. For launches, glides, routes, airspace and all launches in view. */
 import type { Reading } from '@av/feed';
-import { closedDeck, longest, REASONS, verdictText, type Facts, type Settled, type Verdict } from '@av/pilot';
+import {
+  closedDeck,
+  longest,
+  REASONS,
+  spansOf,
+  verdictText,
+  type Facts,
+  type Settled,
+  type Span,
+  type Verdict
+} from '@av/pilot';
 import { isStormy, isWet, read, rises, type Hour } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
@@ -71,34 +81,35 @@ export function barsOf(reading: Reading<Bars>): Bars {
 }
 
 export const barText = ({ verdict, name, soon }: Bar): string => (soon ? name : verdictText(verdict, name));
-type Span = readonly [from: number, to: number];
-const fromTo = ([from, to]: Span): string => (from === to ? `at ${from}` : `${from} to ${to}`);
-const longestOf = (bars: Bars, verdict: 'ok' | 'care'): Span | null =>
-  longest(
-    bars.map((bar, i) => [dayHours()[i]!, bar] as const),
-    verdict
-  );
-interface Best extends Pick<Bar, 'verdict' | 'soft'> {
+const fromTo = ([from, to]: Span): string => (from === to ? String(from) : `${from} to ${to}`);
+const callsOf = (bars: Bars) => bars.map((bar, i) => [dayHours()[i]!, bar] as const);
+/** The verdict of the flyable hours of a day: the better one that it has. */
+const flyableOf = (bars: Bars): 'ok' | 'care' | null =>
+  (['ok', 'care'] as const).find(verdict => bars.some(bar => bar.verdict === verdict)) ?? null;
+/** Whether one of these hours is unsure. */
+const isUnsure = (bars: Bars, [from, to]: Span): boolean =>
+  bars.slice(from - firstHour(), to - firstHour() + 1).some(({ soft }) => soft);
+interface Best extends Pick<Bar, 'soft'> {
+  readonly verdict: 'ok' | 'care';
   readonly from: number;
   readonly to: number;
 }
-/** The longest flyable span of a day. It is unsure if one of its hours is. */
+/** The longest flyable span of a day. */
 export function bestOf(bars: Bars): Best | null {
-  const span = longestOf(bars, 'ok') ?? longestOf(bars, 'care');
-  if (!span) return null;
-  const [from, to] = span;
-  const hours = bars.slice(from - firstHour(), to - firstHour() + 1);
-  return { from, to, verdict: hours[0]!.verdict, soft: hours.some(({ soft }) => soft) };
+  const verdict = flyableOf(bars);
+  const span = verdict && longest(callsOf(bars), verdict);
+  return span && { from: span[0], to: span[1], verdict, soft: isUnsure(bars, span) };
 }
-/** A day in words: `in limits 10 to 13`, with `, unsure` if a check was not possible. */
+/** A day in words, with all its flyable hours: `in limits 10 to 13, 16`, with `, unsure` if a check was not possible. */
 export function dayVerdictText(bars: Bars): string {
   if (bars.some(({ soon }) => soon)) return 'loading';
-  const best = bestOf(bars);
-  if (best) {
-    const { from, to, verdict, soft } = best;
-    return `${verdict === 'ok' ? 'in limits' : 'care'} ${fromTo([from, to])}${soft ? ', unsure' : ''}`;
+  const verdict = flyableOf(bars);
+  if (verdict) {
+    const spans = spansOf(callsOf(bars), verdict);
+    const unsure = spans.some(span => isUnsure(bars, span)) ? ', unsure' : '';
+    return `${verdict === 'ok' ? 'in limits' : 'care'} ${spans.map(fromTo).join(', ')}${unsure}`;
   }
-  if (bars.every(({ verdict }) => verdict === 'no')) return 'no all day';
-  return bars.some(({ verdict }) => verdict === 'no') ? 'no, as far as known' : 'not known';
+  if (bars.every(bar => bar.verdict === 'no')) return 'no all day';
+  return bars.some(bar => bar.verdict === 'no') ? 'no, as far as known' : 'not known';
 }
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

@@ -79,10 +79,6 @@ export interface RouteOptions {
   readonly launch: Settled;
 }
 
-/** Share of the mean speed for a climb rate: 1 at 2.25 m/s. */
-const paceIn = (climb: number): number => Math.min(1.15, 0.55 + climb * 0.2);
-const DEFAULT_CLIMB = 2;
-
 /** The first `no` or unknown stretch decides. Otherwise the strongest warning on the route does. */
 const worstOf = (places: readonly RoutePart[]): RoutePart | null =>
   places.find(({ verdict }) => verdict === 'no') ??
@@ -116,7 +112,7 @@ function flyPiece(
   const heights = ground === null ? null : flyingHeights(ground, top, arriving, length / wing.ratio);
   const wind = air && heights && windAt(air.hour, meanHeight(heights));
   const [u, v] = wind ? [wind.u, wind.v] : [0, 0];
-  const made = overGround ? speed : speedOver(speed * paceIn(air?.hour.lift.climb ?? DEFAULT_CLIMB), u, v, east, north);
+  const made = overGround ? speed : speedOver(speed, u, v, east, north);
   return {
     ...{ from, to, middle, leg, length, metres, t, speed: made || SLOWEST },
     ...{ air, ground, top, heights, wind, tailwind: u * east + v * north },

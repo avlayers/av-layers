@@ -1,6 +1,6 @@
 /** Cloud above launch, visibility, rain and storms, and the climb rate. */
 import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
-import { isWet, shapes } from '@av/sky';
+import { isWet, shapes, UNKNOWN } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
 import { liftBlend } from '@av/tokens';
@@ -13,7 +13,7 @@ import { dayHours } from '../../core/time.ts';
 import { limitLine } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
-import { dot, failedRow, PASSED, UNKNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
+import { dot, failedRow, PASSED, NOT_KNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
 
 /** Whether the forecast has what a check needs. */
 const isChecked = ({ call }: Assessment, ids: readonly CheckId[]): boolean =>
@@ -52,13 +52,15 @@ export const cloudRow: MakeRow = (day, ids) => {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
   const share = (z: number): number => clamp((z - spot.alt + BELOW) / (ABOVE + BELOW));
-  const { verdict, value } = checkOf(here.call, ids) ?? {};
+  const { verdict, reason, value } = checkOf(here.call, ids) ?? {};
   const known = value === undefined ? null : { text: heightText(value, spot) };
+  /* above a layer and in fog the top decides */
+  const isTop = reason === 'over-cloud' || (value !== undefined && value === here.facts?.air.fog);
   return {
     high,
     icon: 'cloud',
-    name: 'Cloud base',
-    value: known ?? (verdict === 'ok' ? PASSED : UNKNOWN),
+    name: isTop ? 'Cloud top' : 'Cloud base',
+    value: known ?? (verdict === 'ok' ? PASSED : NOT_KNOWN),
     draw(y) {
       const yAt = (height: number): number => y + high - share(height) * (high - 12);
       const ground = yAt(spot.alt);
@@ -79,7 +81,7 @@ export const sightRow: MakeRow = (day, ids) => {
   return failedRow(day, ids, {
     icon: 'haze',
     name: `Visibility near the ground, ${units.distance}`,
-    value: value === undefined ? UNKNOWN : { text: sight(value) }
+    value: value === undefined ? NOT_KNOWN : { text: sight(value) }
   });
 };
 
@@ -92,7 +94,7 @@ function rainValue(assessment: Assessment, ids: readonly CheckId[]): Value {
   if (hasStorm(assessment)) return { icon: 'storm', said: 'storm' };
   if (isWet(rain)) return { text: rain.toFixed(1) };
   if (isWarning(verdict)) return { icon: 'rain', said: 'rain' };
-  return verdict === 'ok' ? PASSED : UNKNOWN;
+  return verdict === 'ok' ? PASSED : NOT_KNOWN;
 }
 export const rainRow: MakeRow = (day, ids) => {
   const { assessments, here, hours } = day;
@@ -131,7 +133,7 @@ export const climbRow: MakeRow = (day, ids) => {
   const id = `climb-${spot.id.replace(/\W/g, '')}`;
   const climbs = assessments.map(({ facts }) => facts?.climb ?? 0);
   const climbText = (climb: number | null | undefined): string => {
-    if (climb == null) return '?';
+    if (climb == null) return UNKNOWN;
     return climb < WEAKEST ? '0' : format().climb(climb);
   };
   return {

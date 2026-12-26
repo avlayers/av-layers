@@ -3,6 +3,7 @@
  * straight up until its line crosses that of the temperature.
  */
 import { liftStep } from '@av/tokens';
+import { valleyOf, type Place } from '../hour.ts';
 import { clamp, f } from '../math.ts';
 import { airAt, type Air } from '../read/index.ts';
 import { RULES as R } from '../rules.ts';
@@ -24,7 +25,7 @@ export interface Column {
   readonly art: string;
   /** Where the thermal rises, px. */
   readonly thermal: number | null;
-  /** Temperature at the ground from which thermals reach `launch`, °C, and its place there, px. Null if they already do, or cannot today. */
+  /** Temperature in the valley from which thermals reach launch, °C, and its place at the foot of the curve, px. Null if they already do, or cannot today. */
   readonly trigger: { readonly temp: number; readonly at: Pt } | null;
 }
 
@@ -150,9 +151,11 @@ function thermal({ air: { lift }, frame, foot }: Sounding, x: number | null): st
   const d = `M${f(x - wide * 0.55)} ${f(base)}L${f(x - wide)} ${f(top + 13)}q0 -13 ${wide} -13t${wide} 13L${f(x + wide * 0.55)} ${f(base)}Z`;
   return path('thermal', d, { lift: liftStep(lift.climb) }) + climbArrows(x, top + 23, base + 5, lift.climb, lift.torn);
 }
-/** The temperature at the ground from which thermals rise well above launch. */
-function triggerOf({ air, frame, foot, lean, x }: Sounding, launch: number): Column['trigger'] {
+type Slope = Pick<Place, 'launch' | 'front'>;
+/** The temperature in the valley from which thermals rise well above launch. The ground of the model can be higher than the valley, or lower. */
+function triggerOf({ air, frame, foot, lean, x }: Sounding, place: Slope): Column['trigger'] {
   const { hour, lift } = air;
+  const { launch } = place;
   const goal = launch + 250;
   if (lift || launch <= foot || hour.temp === null || !airAt(hour, goal)) return null;
   let need = -99;
@@ -161,7 +164,9 @@ function triggerOf({ air, frame, foot, lean, x }: Sounding, launch: number): Col
     if (at) need = Math.max(need, lean(at.temp, z));
   }
   const isPossible = need > hour.temp + 0.3 && need < hour.temp + 25;
-  return isPossible ? { temp: need, at: [inside(frame, x(need, foot)), frame.y(foot)] } : null;
+  if (!isPossible) return null;
+  const inValley = need + (DRY * (foot - valleyOf(place))) / 1000;
+  return { temp: inValley, at: [inside(frame, x(need, foot)), frame.y(foot)] };
 }
 
 /** One curve, with a gap where data is missing. */
@@ -181,7 +186,7 @@ function curve(name: string, { samples, step, frame, x }: Sounding, pick: (sampl
   return path('curve halo', d) + path(`curve ${name}`, d);
 }
 
-export function paintColumn(air: Air, launch: number, frame: ColumnFrame): Column {
+export function paintColumn(air: Air, place: Slope, frame: ColumnFrame): Column {
   const sounding = soundingOf(air, frame);
   if (!sounding) return { art: '', thermal: null, trigger: null };
   const x = thermalX(sounding);
@@ -195,5 +200,5 @@ export function paintColumn(air: Air, launch: number, frame: ColumnFrame): Colum
     curve('temperature', sounding, ({ temp }) => temp),
     ...warmth.map(({ label }) => label)
   ];
-  return { art: group('sounding-art', art.join('')), thermal: x, trigger: triggerOf(sounding, launch) };
+  return { art: group('sounding-art', art.join('')), thermal: x, trigger: triggerOf(sounding, place) };
 }

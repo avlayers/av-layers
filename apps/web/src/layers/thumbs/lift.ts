@@ -2,15 +2,14 @@
 import { rises } from '@av/sky';
 import { clamp, f, RAD } from '@av/sky/math';
 import { path, placed } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
+import { liftArrows, liftStep } from '@av/tokens';
 import { wing } from '../../paint/wing.ts';
 import { HILL, line, type Draw } from './pieces.ts';
 
 const FOUR = [0, 1, 2, 3] as const;
-/** One arrow for each m/s. */
 export const climbThumb: Draw = ({ facts }) => {
   const climb = facts?.climb ?? null;
-  const count = rises(climb) ? clamp(Math.round(climb), 1, 4) : 0;
+  const count = rises(climb) ? liftArrows(climb, FOUR.length) : 0;
   const arrows = FOUR.map(i => {
     const d = `M20 ${f(30 - i * 6.8)}l10 -7.5 10 7.5`;
     return i < count ? line('climb', d, { lift: liftStep(climb!) }) : path('thumb-line', d, { line: 'missing' });

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { World } from '@av/map/relief';
 import { distance, xy, type Pos } from '@av/pilot';
+import { shownT } from '../src/core/clockwork.ts';
 import { S } from '../src/core/state.ts';
 import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -10,12 +11,13 @@ import { createColours } from '../src/map/colours.ts';
 import { launchNear, spotById } from '../src/places/known.ts';
 import { subjectNow } from '../src/relief/aim.ts';
 import { areaOf } from '../src/relief/ground.ts';
+import { reliefView } from '../src/relief/host.tsx';
 import { landUnder } from '../src/relief/land.ts';
 import { openView } from '../src/relief/open.ts';
 import { sceneNow } from '../src/relief/scene.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { finger } from './hand.ts';
-import { openPhone, quietly } from './phone.ts';
+import { eventually, openPhone, quietly } from './phone.ts';
 import { inkOn } from './pens.ts';
 
 quietly();
@@ -209,6 +211,21 @@ describe('a route', () => {
     expect([path[0]!.t, path.at(-1)!.t]).toEqual([flight.times[0], flight.times.at(-1)]);
     const times = path.map(({ t }) => t);
     expect(times).toEqual(times.toSorted((a, b) => a - b));
+  });
+  it('is not flown on when a command closes the view', async () => {
+    for (const act of ['route-draw', 'frame']) {
+      await phone.walk(['route', 'route-load:stubai', 'relief']);
+      await eventually(() => {
+        expect(isMapCovered()).toBe(true);
+      });
+      const { t } = S;
+      await phone.go('ride');
+      await eventually(() => {
+        expect(shownT()).toBeGreaterThan(t);
+      });
+      await phone.go(act);
+      expect([S.relief, shownT(), reliefView()!.flightPosition], act).toEqual([null, S.t, null]);
+    }
   });
 });
 

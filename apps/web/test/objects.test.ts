@@ -65,7 +65,7 @@ describe('thunderclouds', () => {
     });
     const weather = weatherOf(hour);
     const { lo } = stormCloud(read(hour));
-    expect(lo).toBeCloseTo(facts(hour, elfer).ceiling!, 0);
+    expect(lo).toBeCloseTo(facts(hour, elfer).air.cloudBase!, 0);
     expect(new Set(towers(weather).map(({ z }) => z))).toEqual(new Set([lo]));
     expect(weather.conditions.storm).toBe(lo);
   });
@@ -129,7 +129,7 @@ describe('cloud layers', () => {
         .map(({ base }) => base)
         .sort((a, b) => a - b)
     ).toEqual(decks.map(({ lo }) => lo).sort((a, b) => a - b));
-    expect(Math.min(...layersOf(TWO).map(({ base }) => base))).toBeCloseTo(facts(noon(TWO), elfer).ceiling!, 0);
+    expect(Math.min(...layersOf(TWO).map(({ base }) => base))).toBeCloseTo(facts(noon(TWO), elfer).air.cloudBase!, 0);
   });
   it('are drawn over fog', () => {
     const layers = layersOf({ sight: 200, wet: [[4900, 6100]], cover: { all: 1, low: 0.2, mid: 1, high: 0 } });

@@ -1,6 +1,7 @@
 /** An example sky as a card. The open card has a readout for a touched place, like the real picture. */
 import type { ComponentChildren } from 'preact';
 import type { Limits } from '@av/pilot';
+import type { Topic } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { asSlider, circle, drawing } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
@@ -9,7 +10,8 @@ import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { AirValues } from '../launch/reading.tsx';
 import { timeLine } from '../paint/sheet.ts';
-import { airAt, paintSky, WHOLE, type Paper, type View } from './skies/paint.ts';
+import { dayOf } from './skies/library.ts';
+import { paintSky, placeIn, WHOLE, type Paper, type View } from './skies/paint.ts';
 import { pointAt } from './skies/point.ts';
 
 const SMALL = { w: 172, h: 104, detail: 'card' } as const;
@@ -23,8 +25,8 @@ const LOWEST = 0.95;
 interface PictureProps {
   readonly sky: string;
   readonly view: View;
-  /** The marker starts at this topic. */
-  readonly topic: string;
+  /** The marker starts at this topic, or in the middle. */
+  readonly topic?: Topic;
   /** Compared with the wind in the open picture. */
   readonly limits?: Limits | undefined;
 }
@@ -33,8 +35,9 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
   const barbs = BARBS.filter(hour => hour > from + RIM && hour < to - RIM);
   const paper: Paper = { ...view, ...LARGE, barbs, key: `${key}-open`, ...(limits ? { limits } : {}) };
   const { probe } = S.guide;
-  const point = probe?.id === key ? probe : pointAt(sky, paper, topic);
-  const { hour, air, z } = airAt(sky, paper, point);
+  const isMoved = probe?.id === key;
+  const point = isMoved ? probe : pointAt(sky, paper, topic);
+  const { hour, z } = placeIn(sky, paper, point);
   const { w, h } = LARGE;
   const x = point.u * w;
   const marker = timeLine(x, h) + circle('time-dot', x, Math.min(point.v, LOWEST) * h, 6);
@@ -49,7 +52,7 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
       </div>
       <div class="guide-read">
         <time>{Math.round(hour)}</time>
-        <AirValues air={air} z={z} spot={null} />
+        <AirValues day={dayOf(sky)} hour={hour} z={z} spot={null} topic={isMoved ? undefined : topic} />
       </div>
     </>
   );

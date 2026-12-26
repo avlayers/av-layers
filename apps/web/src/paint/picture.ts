@@ -68,10 +68,8 @@ function frameOf(spot: Spot, t: number, assessment: Assessment, unit: string): O
     speed: format().wind,
     climb: format().climb,
     marks: marksOf(assessment),
-    guessed: spot.guessed,
-    ...(spot.flat ? {} : { sectors: spot.sectors }),
     ...(facts?.wind ? { launchWind: { ...facts.wind, gust: facts.gust } } : {}),
-    ...(landing ? { landingWind: landing } : {})
+    ...(landing === undefined ? {} : { landingWind: landing })
   };
 }
 /** The contents of the picture, for a drawing that includes it. */

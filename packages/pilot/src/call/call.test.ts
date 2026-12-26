@@ -9,6 +9,7 @@ import {
   isFlyable,
   isWarning,
   longest,
+  spansOf,
   NO_CALL,
   RANK,
   REASONS,
@@ -175,13 +176,16 @@ it('the day ends with the daylight at the place', () => {
   const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).dark;
   expect([evening(17), evening(19)]).toEqual([false, true]);
 });
-it('finds the longest run of hours, the first of two equal ones', () => {
+it('finds every run of hours, and the longest one, the first of two equal ones', () => {
   const verdicts = { o: 'ok', c: 'care', n: 'no' } as const;
-  const longestOf = (letters: string, of: Verdict = 'ok') =>
-    longest(
-      [...letters].map((letter, i) => [6 + i, { verdict: verdicts[letter as keyof typeof verdicts] }] as const),
-      of
-    );
+  const hoursOf = (letters: string) =>
+    [...letters].map((letter, i) => [6 + i, { verdict: verdicts[letter as keyof typeof verdicts] }] as const);
+  const longestOf = (letters: string, of: Verdict = 'ok') => longest(hoursOf(letters), of);
+  expect(spansOf(hoursOf('onoocooo'), 'ok')).toEqual([
+    [6, 6],
+    [8, 9],
+    [11, 13]
+  ]);
   expect(longestOf('nnoocoooon')).toEqual([11, 14]);
   expect(longestOf('ooonoocoo')).toEqual([6, 8]);
   expect(longestOf('nnooco', 'unknown')).toBeNull();

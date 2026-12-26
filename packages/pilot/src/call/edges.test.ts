@@ -133,12 +133,15 @@ describe('values of an hour at a launch', () => {
   it('have the lowest cloud of any kind', () => {
     const overcast = { wet: [[2400, 2900]] as const, cover: cloudy({ low: 0.9, all: 0.9 }) };
     const base = facts(noon(overcast), slope()).deck!.lo;
-    const ceiling = (change: Partial<Hour>): number | null => facts(noon({ ...overcast, ...change }), slope()).ceiling;
-    expect(ceiling({})).toBe(base);
-    expect(ceiling({ lift: { ...noon().lift, base: 2100, clouds: 'cumulus' } })).toBe(2100);
-    expect(ceiling({ lift: { ...noon().lift, base: 2900, clouds: 'cumulus' } })).toBe(base);
-    expect(facts(cumulus(2600), slope()).ceiling).toBe(2600);
-    expect(facts(noon(), slope()).ceiling).toBeNull();
+    const baseIn = (hour: Hour): number | null => facts(hour, slope()).air.cloudBase;
+    const under = (change: Partial<Hour>): number | null => baseIn(noon({ ...overcast, ...change }));
+    expect(under({})).toBe(base);
+    expect(under({ lift: { ...noon().lift, base: 2100, clouds: 'cumulus' } })).toBe(2100);
+    expect(under({ lift: { ...noon().lift, base: 2900, clouds: 'cumulus' } })).toBe(base);
+    expect([baseIn(cumulus(2600)), baseIn(noon())]).toEqual([2600, null]);
+    /* a few clouds are less than two eighths */
+    expect(under({ cover: cloudy({ low: 0.25, all: 0.25 }) })).toBeNull();
+    expect(under({ cover: cloudy({ low: 0.3, all: 0.3 }) })).toBe(base);
   });
 });
 it('each pilot type has limits at least as high as the one before', () => {
