@@ -52,6 +52,7 @@ const HELP_GROUPS: readonly (readonly [title: string, rows: readonly Row[]])[] =
     channel('isobars'), channel('convergenceLines'),
     ...SATELLITE_TILES ? [['Satellite', 'satellite', 'E'] as const] : [],
     ...AIRSPACE_TAG ? [['Airspace', 'airspace', 'Z'] as const] : [],
+    ['Launches', 'launch'],
     ['Ascent only', 'ascent', 'S']
   ]],
   ['Wind', [
