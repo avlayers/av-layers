@@ -1,5 +1,6 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FieldMapSource, LiftMapSource, WindDataCache, type FieldMosaic, type LiftMosaic } from '@av/client';
+import { WindDataSource } from '@av/client/wind';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
 import type { Box } from '@av/pilot';
 import { buildOf, CYCLE } from '../../../test/served.ts';
@@ -59,4 +60,30 @@ it('has no tiles of a layer that is not in the build', async () => {
   const run = { build: { manifest: { ...build.manifest, layers: [] } } };
   const other = { ...mapView, frame: { run, moment } } as unknown as MapView;
   expect([await layer('cape-jkg', other, signal, () => {}), await lift(other, signal, () => {})]).toEqual([null, null]);
+});
+
+describe('the winds', () => {
+  const { surfaceWinds } = createLoaders({ baseUrl: 'https://api.test', cache: new WindDataCache() });
+  type Use = Omit<Parameters<typeof surfaceWinds>[1], 'heights'>;
+  /** What is requested for a use. */
+  async function requested(use: Use) {
+    const load = vi.spyOn(WindDataSource.prototype, 'load').mockResolvedValue('unavailable');
+    expect(await surfaceWinds(mapView, { heights: [], ...use }, signal, () => {})).toBeNull();
+    const { detailGrids, overview } = load.mock.lastCall![0];
+    return { places: detailGrids?.length ?? null, overview };
+  }
+  /** 20 places, this many cells of the grid apart. */
+  const spread = (cells: number) =>
+    Array.from({ length: 20 }, (_, i) => {
+      const { dx, dy } = native!.grid as { dx: number; dy: number };
+      return { lat: 10 + (i % 5) * cells * Math.abs(dy), lon: 10 + Math.floor(i / 5) * cells * dx };
+    });
+  it('are loaded where the places are, or for the whole view if that is about as much', async () => {
+    expect(await requested({})).toEqual({ places: null, overview: false });
+    expect(await requested({ places: spread(1) })).toEqual({ places: 20, overview: false });
+    expect(await requested({ places: spread(17) })).toEqual({ places: null, overview: false });
+  });
+  it('are averages where that is enough', async () => {
+    expect(await requested({ isAveraged: true })).toEqual({ places: null, overview: true });
+  });
 });

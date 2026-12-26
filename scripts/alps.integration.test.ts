@@ -152,7 +152,7 @@ describe('the map', () => {
   it('has a wind at every height', async () => {
     const spot = (await alps.launches())[0]!;
     const wind = async (height: Parameters<LiveFeed['wind']>[0]) =>
-      (await known(() => feed.wind(height, noon(), VIEW, CHOICE))).at(...spot.at)!;
+      (await known(() => feed.wind(height, noon(), VIEW, CHOICE, 0))).at(...spot.at)!;
     for (const height of [
       { kind: 'surface' },
       { kind: 'sea', metres: 3000 },
@@ -162,11 +162,24 @@ describe('the map', () => {
       expect(Math.hypot(u, v), height.kind).toBeLessThan(30);
     }
   });
+  it('has averages that are close to the winds, for places far apart', async () => {
+    for (const height of [{ kind: 'surface' }, { kind: 'sea', metres: 3000 }, { kind: 'top' }] as const) {
+      const [exact, averaged] = await Promise.all(
+        [0, 100_000].map(step => known(() => feed.wind(height, noon(), VIEW, CHOICE, step)))
+      );
+      const apart = (await alps.launches()).flatMap(({ at }) => {
+        const [own, mean] = [exact!.at(...at), averaged!.at(...at)];
+        return own && mean ? [Math.hypot(own[0] - mean[0], own[1] - mean[1])] : [];
+      });
+      expect(apart.length, height.kind).toBeGreaterThan(5);
+      expect(apart.reduce((sum, one) => sum + one, 0) / apart.length, height.kind).toBeLessThan(2);
+    }
+  });
   it('has ridge lift at slopes, in proportion to the wind', async () => {
     const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE, 0));
     /* it uses the wind between these two heights */
-    const surface = await known(() => feed.wind({ kind: 'surface' }, noon(), VIEW, CHOICE));
-    const above = await known(() => feed.wind({ kind: 'ground', metres: 100 }, noon(), VIEW, CHOICE));
+    const surface = await known(() => feed.wind({ kind: 'surface' }, noon(), VIEW, CHOICE, 0));
+    const above = await known(() => feed.wind({ kind: 'ground', metres: 100 }, noon(), VIEW, CHOICE, 0));
     const places = Array.from({ length: 900 }, (_, i) => [VIEW[0] + (i % 30) * 20, VIEW[1] + Math.floor(i / 30) * 20]);
     const climbs = places.map(([x, y]) => field.at(x!, y!));
     expect(climbs.filter(climb => climb !== null).length).toBeGreaterThan(500);

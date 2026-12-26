@@ -31,7 +31,7 @@ export function questionsTo(feed: Feed, { place, spot, ms }: Subject): Questions
     find: () => feed.find('el', place),
     relief: () => feed.relief(view, 200),
     field: () => feed.field('top', ms, view, CHOICE, 0),
-    wind: () => feed.wind({ kind: 'top' }, ms, view, CHOICE),
+    wind: () => feed.wind({ kind: 'top' }, ms, view, CHOICE, 0),
     winds: () => feed.winds(ms, view, CHOICE),
     lines: () => feed.lines('pressure', ms, view, CHOICE),
     airspace: () => feed.airspace(view),

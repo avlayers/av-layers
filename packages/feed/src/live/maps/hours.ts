@@ -92,13 +92,12 @@ interface Loaded extends Pick<Hour, 'validAt'> {
   readonly read: Readers;
   readonly key: string;
 }
-/** A value whose tiles failed is not known. Without winds there is no assessment. */
+/** A value whose tiles failed is not known. Without winds there is no assessment. The winds are those of the places only. */
 async function loadReaders(
   maps: MapSource,
   mapView: MapView,
-  signal: AbortSignal,
-  hold: Hold,
-  optional: Optional
+  places: readonly Standing[],
+  [signal, hold, optional]: readonly [AbortSignal, Hold, Optional]
 ): Promise<Loaded | Blank> {
   const { build } = mapView.frame.run;
   const layer = (id: LayerId): Promise<LayerTiles | null> => optional(maps.layer(id, mapView, signal, hold));
@@ -108,7 +107,7 @@ async function loadReaders(
     layer('cloud-cover-total'),
     layer('cloud-cover-low'),
     loadLift(maps, mapView, signal, hold, optional),
-    maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true }, signal, hold)
+    maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true, places }, signal, hold)
   ]);
   if (!winds) return blank('failed');
   return {
@@ -129,6 +128,11 @@ async function loadReaders(
   };
 }
 
+const placesKey = (places: readonly Standing[]): string =>
+  places
+    .map(({ lat, lon }) => `${lat},${lon}`)
+    .toSorted()
+    .join(' ');
 /** A request for the hour at `places` in a box, from one run. */
 interface HoursRequest {
   readonly box: Box;
@@ -154,20 +158,21 @@ export function createHours(maps: MapSource, columns: Columns) {
     };
   };
   return ({ box, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
-    const view = viewOf(box);
-    const { of, since, lack } = columns(frame, places, view.key);
+    const area = viewOf(box);
+    const view = { ...area, key: `${area.key}/${placesKey(places)}` };
+    const { of, since, lack } = columns(frame, places, area.key);
     const answer = maps.read<Loaded>({
       kind: 'hours',
       frame,
       view,
-      load: (signal, hold, optional) => loadReaders(maps, { frame, view }, signal, hold, optional),
+      load: (...how) => loadReaders(maps, { frame, view }, places, how),
       max: 10,
       repeat
     });
     if (answer.state !== 'ready') return answer;
     const loaded = answer.value;
     const at = once(loaded, since, () => readerOf(loaded, of));
-    /* places outside of a view that is used in place of this one */
+    /* other places than those of an answer that is used in place of this one */
     const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;
     const hourOver: HourAt = place => {
       const hour = at(place, frame.at);

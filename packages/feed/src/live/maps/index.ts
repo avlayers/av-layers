@@ -23,8 +23,8 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
     frameAt: (place: LatLon, ms: number, choice: Choice) => maps.frameAt(place, ms, choice),
     field: (id: FieldId, ms: number, box: Box, choice: Choice, step: number): Reading<Field> =>
       id === 'ridge' ? ridgeAt(maps, slopesOver, ms, box, choice) : fieldAt(maps, id, ms, { box, step }, choice),
-    wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
-      windAtHeight(maps, height, ms, box, choice),
+    wind: (height: WindHeight, ms: number, box: Box, choice: Choice, step: number): Reading<WindField> =>
+      windAtHeight(maps, height, ms, box, choice, step),
     winds: (ms: number, box: Box, choice: Choice): Reading<AreaWind> => windsOver(maps, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(maps, id, ms, box, choice),
     hours: createHours(maps, createColumns(api, requests, runs.leaveOut)),

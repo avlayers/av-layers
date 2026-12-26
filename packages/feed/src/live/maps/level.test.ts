@@ -3,7 +3,7 @@ import type { Grid } from '@av/contracts/geometry';
 import { metresPerUnit, xy, type Box } from '@av/pilot';
 import { fineCellMetres, selectLiftStride } from '../../../../client/src/client-numeric-mosaic.ts';
 import { viewOf } from '../view.ts';
-import { leveled } from './level.ts';
+import { leveled, mayAverage } from './level.ts';
 
 const DEGREES = { kind: 'regular-latlon', lon0: -20, lat0: 70, width: 1100, height: 700 } as const;
 const [EARTH, STRIDES] = [6_371_229, [1, 2, 4, 8, 16, 32]];
@@ -50,4 +50,9 @@ it('does not depend on the level of the last request', () => {
   for (const step of [16, 64, 256])
     for (const isWhole of [true, false])
       expect(new Set(STRIDES.map(before => strideFor(47, step, isWhole, before))).size).toBe(1);
+});
+it('has averaged winds only where two cells are closer together than two places', () => {
+  /* a cell is about 78 units wide */
+  const from = [0, 100, 150, 160, 400].map(step => mayAverage(GRID, viewOf(over(47)), step));
+  expect(from).toEqual([false, false, false, true, true]);
 });

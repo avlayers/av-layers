@@ -145,7 +145,7 @@ describe('the hours of a view', () => {
       const hours = createHours({ ...maps, read, hourOf: () => 13 }, () => NO_COLUMNS);
       return valueOf(hours({ box, frame, places: [], repeat() {} }))!(PLACE);
     };
-    expect([at('beside', LOADING), at('beside', blank('failed')), at(viewOf(box).key, LOADING)]).toEqual([
+    expect([at('beside', LOADING), at('beside', blank('failed')), at(`${viewOf(box).key}/`, LOADING)]).toEqual([
       undefined,
       null,
       null

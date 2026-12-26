@@ -19,8 +19,8 @@ import { fullHour, msOf } from '../core/clock.ts';
 import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { viewArea, viewBox, type Area } from '../core/view.ts';
-import { LAYERS, type Colour } from './layers.ts';
+import { viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
+import { LAYERS, shownLayer, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
@@ -41,8 +41,17 @@ beforeDraw(() => {
   fields.clear();
 });
 const keyOf = ({ box, step }: Area): string => [dataKey(), ...box.map(Math.round), step].join('|');
-const windField = (t: number, area = viewArea()): Reading<WindField> =>
-  winds.of(`${heightKey()}|${t}|${keyOf(area)}`, () => viewFeed().wind(S.map.height, msOf(t), area.box, chosen()));
+/** Least distance of two winds in a drawing, px: trails, barbs and numbers. */
+const WINDS = 36;
+/** The view for the drawn winds. With the speed as the coloured layer they are the ones of the colours. */
+function windArea(): Area {
+  const area = viewArea();
+  return shownLayer() === 'speed' ? area : { ...area, step: gridStep(viewScale(), WINDS) };
+}
+const windField = (t: number, area = windArea()): Reading<WindField> =>
+  winds.of(`${heightKey()}|${t}|${keyOf(area)}`, () =>
+    viewFeed().wind(S.map.height, msOf(t), area.box, chosen(), area.step)
+  );
 export const fieldAt = (id: FieldId, t: number, area = viewArea()): Reading<Field> =>
   fields.of(`${id}|${t}|${keyOf(area)}`, () => viewFeed().field(id, msOf(t), area.box, chosen(), area.step));
 

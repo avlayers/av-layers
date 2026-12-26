@@ -3,7 +3,7 @@ import { Flow, type Stage } from '@av/map';
 import type { MapStyle } from '@av/tokens';
 import { isStill } from '../core/motion.ts';
 import { S } from '../core/state.ts';
-import { dataKey, heightKey, windNow } from './fields.ts';
+import { dataKey, heightKey, windNow, windReading } from './fields.ts';
 import { mapMoment } from './tools.ts';
 
 /** Pixels between two samples of the wind. */
@@ -38,6 +38,17 @@ function tick(c: CanvasRenderingContext2D, now: number): void {
     stepped = now;
   }
   frame = requestAnimationFrame(next => tick(c, next));
+}
+/** The trails of another hour or height stay for this long while the wind loads, ms. */
+const STAY_MS = 300;
+let staysUntil = 0;
+function mayStay(stage: Stage): boolean {
+  if (!flow || !isWanted() || windReading().state !== 'loading') return false;
+  if (!staysUntil) {
+    staysUntil = performance.now() + STAY_MS;
+    setTimeout(() => stage.redraw(), STAY_MS);
+  }
+  return performance.now() < staysUntil;
 }
 function stop(): void {
   cancelAnimationFrame(frame);
@@ -82,24 +93,36 @@ function gridOf(stage: Stage, wind: WindAt) {
   }
   return { nx, ny, gap: CELL, u, v };
 }
+/** Moves the trails with the map, or clears them after a zoom. Returns whether the map moved. */
+function follow(stage: Stage, trails: Flow, { x, y, k }: Seen): boolean {
+  if (!seen) return true;
+  if (seen.k !== k) {
+    stage.clear('flow');
+    return true;
+  }
+  const [dx, dy] = [x - seen.x, y - seen.y];
+  if (Math.hypot(dx, dy) <= STILL) return false;
+  shift(stage, trails, dx, dy);
+  return true;
+}
 export function drawFlow(stage: Stage, style: MapStyle): void {
   const wind = isWanted() ? windNow() : null;
-  if (!wind || !stage.size.w) {
+  if (!stage.size.w || !(wind || mayStay(stage))) {
     stop();
     stage.clear('flow');
     return;
   }
   flow = flowFor(stage, style);
   const [x, y] = stage.at(0, 0);
-  const now: Seen = { x, y, k: stage.view.k, wind: [heightKey(), mapMoment().toFixed(2), dataKey()].join() };
-  const isMoved = !seen || seen.k !== now.k || Math.hypot(seen.x - x, seen.y - y) > STILL;
-  if (seen && seen.k !== now.k) stage.clear('flow');
-  else if (seen && isMoved) shift(stage, flow, x - seen.x, y - seen.y);
+  const key = wind ? [heightKey(), mapMoment().toFixed(2), dataKey()].join() : '';
+  const now: Seen = { x, y, k: stage.view.k, wind: key };
+  const isMoved = follow(stage, flow, now);
   const c = stage.sheet('flow');
-  if (isMoved || seen?.wind !== now.wind) {
+  if (wind && (isMoved || seen?.wind !== key)) {
     flow.setGrid(gridOf(stage, wind));
     if (isStill()) flow.still(c);
   }
+  if (wind) staysUntil = 0;
   seen = now;
   if (!isStill() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(c, at));
 }

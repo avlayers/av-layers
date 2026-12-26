@@ -93,6 +93,21 @@ describe('the wind', () => {
       expect(directionOf(points)).toBeCloseTo((polar(...wind).from + 180) % 360, 4);
     }
   });
+  it('keeps its lines for a moment while another hour loads', async () => {
+    const wind = inWind([5, 0]);
+    const noonOnly = changed({
+      wind: (height, ms, ...how) => (ms === clockNow().ms(NOON) ? wind.wind(height, ms, ...how) : LOADING)
+    });
+    await show(noonOnly, { ...MARKS, marks: false, flow: true });
+    const cleared = vi.spyOn(mapStage()!, 'clear');
+    const isCleared = (): boolean => cleared.mock.calls.some(([sheet]) => sheet === 'flow');
+    S.t = NOON + 1;
+    await settle();
+    expect(isCleared()).toBe(false);
+    await pass(400);
+    expect(isCleared()).toBe(true);
+    cleared.mockRestore();
+  });
   it('has its feathers on the other side south of the equator', async () => {
     await show(inWind([0, -5]), { ...MARKS, mark: 'barb' });
     const feathers = (lat: number): number => {

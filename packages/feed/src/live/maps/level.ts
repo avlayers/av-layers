@@ -20,9 +20,15 @@ function sidesAt(grid: Grid, { lat, lon }: View['middle']): readonly [narrow: nu
  * it always takes the same.
  */
 const PER_PIXEL = 0.7;
+const metresOf = (step: number, { middle: { lat, lon } }: View): number => step * metresPerUnit(xy(lat, lon)[1]);
+/** Side of the first averages of the winds, in cells. */
+const AVERAGED = 2;
+/** Whether averages of the winds are enough for places `step` world units apart. The winds of the cells are the largest tiles of the map. */
+export const mayAverage = (grid: Grid, view: View, step: number): boolean =>
+  AVERAGED * sidesAt(grid, view.middle)[1] <= metresOf(step, view);
 /** The view for places `step` world units apart. With `isWhole` every cell contains one of them, else about as many cells as places are loaded. */
 export function leveled(view: View, step: number, isWhole: boolean): View {
-  const metres = step * metresPerUnit(xy(view.middle.lat, view.middle.lon)[1]);
+  const metres = metresOf(step, view);
   return {
     ...view,
     key: `${view.key}/${step}`,

@@ -29,7 +29,7 @@ describe('the wind on the map', () => {
     more: Parameters<typeof mapSourceWith>[0] = {}
   ): Promise<Wind | null | undefined> => {
     const { maps } = mapSourceWith({ wind: slanted, ...more });
-    const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE));
+    const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE, 0));
     return valueOf(answer)?.at(X, Y);
   };
   it('at the surface is the one at 10 m', async () => {
@@ -54,8 +54,8 @@ describe('the wind on the map', () => {
   });
   it('is loaded at both served heights around it', async () => {
     const { maps, loadHeight } = mapSourceWith({ wind: slanted });
-    await answerOf(() => windAtHeight(maps, { kind: 'sea', metres: 2750 }, 0, BOX, CHOICE));
-    await answerOf(() => windAtHeight(maps, { kind: 'ground', metres: 500 }, 0, BOX, CHOICE));
+    await answerOf(() => windAtHeight(maps, { kind: 'sea', metres: 2750 }, 0, BOX, CHOICE, 0));
+    await answerOf(() => windAtHeight(maps, { kind: 'ground', metres: 500 }, 0, BOX, CHOICE, 0));
     expect(loadHeight.mock.calls.map(([height, , isAlone, datum]) => [height, isAlone, datum])).toEqual([
       [3000, false, 'msl']
     ]);
@@ -92,7 +92,7 @@ describe('the wind on the map', () => {
   });
   it('fails if the run has none, and releases its memory', async () => {
     const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
-    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'surface' }, 0, BOX, CHOICE));
+    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'surface' }, 0, BOX, CHOICE, 0));
     expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
   });
 });

@@ -191,7 +191,8 @@ export interface Feed {
   relief(view: Box, cell: number): Reading<Relief>;
   /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
   field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
-  wind(height: WindHeight, ms: number, view: Box, choice: Choice): Reading<WindField>;
+  /** The same. For places farther apart than the cells of the model it can be the mean of some cells. */
+  wind(height: WindHeight, ms: number, view: Box, choice: Choice, step: number): Reading<WindField>;
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
