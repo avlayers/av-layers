@@ -184,7 +184,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const beforeNumeric = options.cache.allocatedBytes, beforeShared = sharedBytes();
     options.cache.evictUnreferenced?.();
     if (!numeric) trimHistory();
-    const prior = parked.entries().next().value;
+    // Free a parked field that is off screen first; the one on screen goes only when nothing else can.
+    const prior = [...parked].find(([, job]) => job !== installed) ?? parked.entries().next().value;
     const selectedReady = usableAt(selected());
     if (sharedBytes() >= beforeShared && (prior || frame === state().selectedFrame || !selectedReady)) {
       const distant = [...ordered()].reverse().map(key => jobs.get(key)).find(job => job && job.frame !== frame && job !== installed && job.status === 'ready');
@@ -757,8 +758,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (preparing?.job === job) cancelPreparation();
       if (job.status === 'ready' && job.build === s.build && !restored.has(frame)) {
         const previous = parked.get(frame);
-        // The field on screen keeps its slot until the new view's field replaces it; a job a pan skipped past goes instead.
-        if (previous && previous !== job && previous === installed) dispose(job);
+        // The field on screen keeps its slot until the new view's field installs; a newer, never-shown job is dropped.
+        if (previous === installed) dispose(job);
         else {
           if (previous && previous !== job) dispose(previous);
           parked.set(frame, job);

@@ -421,6 +421,21 @@ describe('wind session acquisition and presentation status', () => {
     expect(test.session.displayed).toBe(true);
   });
 
+  it('frees an off-screen parked hour before the one on screen when the new view hits the memory cap', async () => {
+    const test = harness(5, 3);
+    await ready(test);
+    show(test);
+    await until(() => expect(test.session.ready.size).toBeGreaterThan(1));
+    const shown = test.session.installed?.source;
+    wind.capacity.add(test.framesA[0]!.id);
+    wind.bytes = 4096;
+    test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
+    test.session.update();
+    await until(() => expect(wind.sources.some(source => source !== (shown as unknown) && source.dispose.mock.calls.length > 0)).toBe(true));
+    expect(test.clear).not.toHaveBeenCalled();
+    expect(test.session.installed?.source).toBe(shown);
+  });
+
   it('reports unavailable when a replacement request fails, and clears once the clock reaches the failed hour', async () => {
     const test = harness();
     await ready(test);
