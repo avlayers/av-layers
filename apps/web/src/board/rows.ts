@@ -8,10 +8,11 @@ import { localBars } from '../core/bars.ts';
 import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, noonOf } from '../core/time.ts';
+import { dayOf } from '../core/time.ts';
 import { isMapMoving, viewBox } from '../core/view.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
+import { mapHour } from '../map/tools.ts';
 import { barHeight } from '../parts/pane/index.ts';
 import { register } from '../places/known.ts';
 
@@ -30,13 +31,15 @@ function mapBox(): Box {
 }
 /** The order of the rows by launch. */
 let order: ReadonlyMap<string, number> = new Map();
-/** The best first in the middle of the open day, so no row moves when the hour changes, and none while days are dragged or played. */
+/** The hour that stands for a day: the middle of the lift. */
+const PEAK = 14;
+/** The best first at the peak of the open day, so no row moves when the hour changes, and none while days are dragged or played. */
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order.get(spot.id) ?? all.length;
   if (S.scrub || S.play) return all.toSorted((a, b) => last(a) - last(b));
   const spots = all.map(({ spot }) => spot);
-  const atNoon = assessAll(spots, noonOf(dayOf(S.t))).map((assessment, i) => ({ assessment, row: all[i]! }));
-  const sorted = atNoon.toSorted(bestFirst).map(({ row }) => row);
+  const atPeak = assessAll(spots, dayOf(S.t) * 24 + PEAK).map((assessment, i) => ({ assessment, row: all[i]! }));
+  const sorted = atPeak.toSorted(bestFirst).map(({ row }) => row);
   order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
   return sorted;
 }
@@ -54,10 +57,10 @@ export interface Rows {
   /** Number of further launches on the map. */
   readonly more: number;
 }
-/** `isSaved`: saved launches, else those on the map. */
+/** `isSaved`: saved launches, else those on the map. At the hour of the map, which on a route is that of the wing. */
 export function rows(isSaved: boolean): Rows {
   const spots = isSaved ? S.saved : (valueOf(launchesHere()) ?? []);
-  const assessments = assessAll(spots);
+  const assessments = assessAll(spots, mapHour());
   const all = spots.map((spot, i) => ({ spot, assessment: assessments[i]! }));
   const shown = inOrder(all).slice(0, isSaved ? undefined : MAX);
   for (const { spot } of shown) register(spot);

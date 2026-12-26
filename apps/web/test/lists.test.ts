@@ -17,7 +17,6 @@ import {
   go,
   has,
   namesOf,
-  NOON,
   open,
   resize,
   settle,
@@ -25,6 +24,7 @@ import {
   use,
   withHours
 } from './app.ts';
+import { calm } from './weather.ts';
 
 let elfer: Spot;
 beforeEach(async () => {
@@ -45,15 +45,16 @@ async function scrollTo(list: HTMLElement, top: number): Promise<void> {
 }
 
 describe('the launches', () => {
-  /** At noon of the first day the last copy is better, on the next day the first one. At other hours it is the other way round. */
+  const PEAK = 14;
+  /** At the peak of the first day the last copy is better, on the next day the first one. At other hours it is the other way round. */
   const turning = (): Feed =>
     withHours((hour, { t, at }) => {
       const isFirst = at[1] === copies(1)[0]!.at[1];
-      const isTurned = t >= 24 !== (t % 24 !== NOON);
+      const isTurned = t >= 24 !== (t % 24 !== PEAK);
       return hour && { ...noon({ stars: isFirst === isTurned ? 4 : 1 }), at: hour.at, hour: hour.hour };
     });
   const order = (): readonly string[] => rows(true).shown.map(({ spot }) => spot.id);
-  it('are listed by the middle of the day, and stay in place while the hour changes or days are dragged', async () => {
+  it('are listed by the peak of the day, and stay in place while the hour changes or days are dragged', async () => {
     use(turning());
     S.saved = copies(2);
     await go('board', 'list:saved');
@@ -67,6 +68,12 @@ describe('the launches', () => {
     S.scrub = false;
     await settle();
     expect(order()).toEqual(first.toReversed());
+  });
+  it('are last if they cannot be flown then, whatever their stars', async () => {
+    use(withHours((hour, { at }) => hour && calm(hour, at[1] === copies(1)[0]!.at[1] ? { speed: 90, stars: 5 } : {})));
+    S.saved = copies(2);
+    await go('board', 'list:saved');
+    expect(order()).toEqual(['copy-1', 'copy-0']);
   });
   it('load their forecast when their row is scrolled into view', async () => {
     const week = vi.fn(feed.week);

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
 import { distance, isDark, kmh, latLon, lengthOf, passingAt, pointName, WAITING, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
+import { rows, type Row } from '../src/board/rows.ts';
+import { assessNow } from '../src/core/assessment.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
 import { S } from '../src/core/state.ts';
@@ -26,6 +28,7 @@ import {
   NOON,
   open,
   pass,
+  press,
   said,
   settle,
   textOf,
@@ -214,6 +217,9 @@ describe('the line', () => {
     expect(line()).toEqual([A, B, C]);
     await go('route-loop', 'route-loop', 'route-turn', 'route-bend:0');
     expect(line()).toHaveLength(5);
+    /* redo in other apps */
+    await press('z', { metaKey: true, shiftKey: true });
+    expect(line()).toHaveLength(5);
     const kept = S.routes.length;
     await go('route-clear', 'route-load:stubai', 'route-forget:stubai');
     expect([S.route.name === '', S.routes.length]).toEqual([false, kept - 1]);
@@ -238,9 +244,9 @@ describe('the line', () => {
       (pin: HTMLElement): void => finger(pin).down(3, 5).up(),
       (pin: HTMLElement): void => void pin.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
     ];
-    for (const press of ways) {
+    for (const pick of ways) {
       await open('route');
-      press(mark('elfer'));
+      pick(mark('elfer'));
       await settle();
       expect([S.pane, line()]).toEqual(['route', [at]]);
     }
@@ -353,7 +359,7 @@ describe('the wing', () => {
     await settle();
     expect([S.play, S.route.along / metres]).toEqual([false, expect.closeTo(0.5, 2)]);
   });
-  it('takes the map with it: the colours are those of the hour at its place', async () => {
+  it('takes the map and the list with it: they have the hour at its place', async () => {
     await open('route', 'route-load:rofan');
     await go('layer:top');
     expect(drawnColours()!.key).toContain(`|${NOON}|`);
@@ -362,6 +368,8 @@ describe('the wing', () => {
     const hour = Math.floor(wingNow()!.t);
     expect(hour).toBeGreaterThan(NOON);
     expect(drawnColours()!.key).toContain(`|${hour}|`);
+    const [{ spot, assessment }] = rows(false).shown as [Row];
+    expect(assessment).toEqual(assessNow(spot, hour));
   });
   it('has the values of a turnpoint too, and of a leg with the table still open', async () => {
     await fly();
