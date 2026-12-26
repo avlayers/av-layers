@@ -2,6 +2,7 @@ import { sourceIntervalHours } from '@av/contracts';
 import type { SplitSource } from './source.js';
 import { sourceCycle, sourceCycleParts, sourceUrl, sourceWindowStart } from '../source.js';
 import type { DecodedSplitGribField } from './grib.js';
+import { stacAssetKey, stacObjectKey } from './stac.js';
 
 export function validateSplitGribCycle(source: SplitSource, cycleIso: string): string {
   return sourceCycle(cycleIso, source.model.forecast.cycleHoursUtc);
@@ -39,7 +40,15 @@ export function splitGribFieldUrl(source: SplitSource,
   const hour = options.hour ?? 0;
   if (!Number.isInteger(hour) || hour < 0 || hour > 120) throw new Error(`Source forecast hour out of range: ${hour}`);
   const normalizedCycle = validateSplitGribCycle(source, cycleIso);
-  let template = options.urlTemplate ?? source.upstream.urlTemplate;
+  const stac = source.upstream.stac;
+  if (stac) {
+    // A message of a multi-message object is keyed `#L<level>`; a constant is keyed by field inside its asset.
+    if (spec.kind === 'time-invariant') {
+      return `${stacAssetKey(stac, isHalfLevel ? stac.verticalConstants : stac.horizontalConstants)}#${field}${levelRequired ? `/L${level}` : ''}`;
+    }
+    return `${stacObjectKey(stac, field, normalizedCycle, hour)}${levelRequired ? `#L${level}` : ''}`;
+  }
+  let template = options.urlTemplate ?? source.upstream.urlTemplate!;
   if (options.baseUrl) {
     const suffixIndex = template.includes('/{field}') ? template.indexOf('/{field}') : template.indexOf('/{date}');
     template = options.baseUrl.replace(/\/+$/, '') + (suffixIndex >= 0 ? template.slice(suffixIndex) : '');
@@ -83,7 +92,8 @@ export function verifySplitGribFieldMetadata(source: SplitSource,
   const cycleMs = Date.parse(validateSplitGribCycle(source, cycleIso));
   const id = decoded.identification;
   const actualRefMs = Date.UTC(id.year, id.month - 1, id.day, id.hour, id.minute, id.second);
-  if (actualRefMs !== cycleMs) {
+  // MeteoSwiss re-uploads its constants each cycle stamped with that cycle; the native grid UUID identifies them.
+  if (actualRefMs !== cycleMs && !(source.upstream.stac && spec.kind === 'time-invariant')) {
     throw new Error(
       `Split GRIB ${field} reference time mismatch: expected ${new Date(cycleMs).toISOString()}, got ${new Date(actualRefMs).toISOString()}`
     );

@@ -1,7 +1,7 @@
 # Split GRIB2 input
 
 Fetches single-field GRIB2 objects and normalizes model-level or isobaric
-columns for ICON-EU, ICON, and HRDPS.
+columns for ICON-EU, ICON, MeteoSwiss ICON-CH, and HRDPS.
 
 ```sh
 pnpm input:proof --model icon-eu
@@ -38,6 +38,25 @@ pnpm test apps/batch/src/split-grib
 - Native U/V are Earth-relative. ICON converts `TD_2M` to 2 m specific humidity
   (`dewpoint-to-specific-humidity`) and derives `pblHeightM` via bulk Richardson
   number.
+
+## MeteoSwiss ICON-CH (STAC)
+
+- `upstream.stac` replaces `urlTemplate`: [stac.ts](stac.ts) finds each
+  object by a per-variable [STAC](https://data.geo.admin.ch/api/stac/v1)
+  search (every step of a cycle in one or two pages) or a collection asset, and
+  reads it through the pre-signed URL. Receipts, cache keys and errors use the
+  stable object path; a resolved URL must point at it.
+- Multi-level objects hold every level as equal-length messages, top level
+  first. A session reads each object once: a 16-byte header, then one range
+  over the selected levels, cached per message as `<object>#L<level>`.
+  Constants files (`CLAT`, `CLON`, `HSURF`, `HHL`) are read whole and split;
+  MeteoSwiss re-stamps them every cycle, so they match on the native grid UUID
+  instead of the reference time. Forecast planning stages them for the shards
+  (`cacheStatics`).
+- [grib.ts](grib.ts) reads ensemble templates 4.1 and 4.11 (generating process
+  4) for the control member only, and gathers 16-bit simple packing straight
+  from the payload.
+- Admission and discovery wait until every needed field step is listed.
 
 ## HRDPS (ECCC MSC Datamart)
 

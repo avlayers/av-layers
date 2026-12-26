@@ -332,7 +332,9 @@ async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, 
   return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();
 }
 
-const forecastCache = (model: string) => model === 'hrdps' ? 'output/source' : `.cache/${model}`;
+/** HRDPS and MeteoSwiss models stage their constants at plan time; the plan artifact carries them to every shard. */
+const stagesSource = (model: string) => model === 'hrdps' || Boolean((getProduct(model)?.upstream as { stac?: unknown } | undefined)?.stac);
+const forecastCache = (model: string) => stagesSource(model) ? 'output/source' : `.cache/${model}`;
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
 export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): Promise<BuildPlan | null> {
@@ -368,14 +370,20 @@ export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): P
     if (!numericWind) throw new Error('Forecast publication requires numeric map-data');
     const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
     await assertCompatibleApiReader(apiUrl, product, 'plan', signal);
-    if (model === 'hrdps') {
+    if (stagesSource(model)) {
       const { splitSource } = await import('../apps/batch/src/split-grib/source.js');
       const { createSplitGribAcquisitionSession } = await import('../apps/batch/src/split-grib/acquire.js');
-      // One cell validates the object. Each shard still decodes its own cells and records the source digest.
+      // One cell validates each object. Each shard still decodes its own cells and records the source digest.
       const session = await createSplitGribAcquisitionSession(splitSource(product), { cycle, cacheDir, signal, activeIndices: Uint32Array.of(0) });
       try {
-        const { compressedBytes, sha256 } = await session.cacheTerrain();
-        console.log(JSON.stringify({ phase: 'surface-analysis', model, cycle, compressedBytes, sha256 }));
+        if (model === 'hrdps') {
+          const { compressedBytes, sha256 } = await session.cacheTerrain();
+          console.log(JSON.stringify({ phase: 'surface-analysis', model, cycle, compressedBytes, sha256 }));
+        } else {
+          const receipts = await session.cacheStatics();
+          console.log(JSON.stringify({ phase: 'source-constants', model, cycle, objects: receipts.length,
+            compressedBytes: receipts.reduce((sum, receipt) => sum + receipt.compressedBytes, 0), downloadedBytes: session.stats.downloadedBytes }));
+        }
       } finally { await session.close(); }
     }
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, numericWind,

@@ -1,0 +1,212 @@
+import { expect, it, vi } from 'vitest';
+import { getProduct } from '@av/contracts/models';
+import { createNormalizedFrameTarget } from '../provider.js';
+import { createSplitGribAcquisitionSession } from './acquire.js';
+import { admitSplitGribRun } from './discover.js';
+import { splitGribFieldUrl } from './fields.js';
+import { splitSource, type SplitSource } from './source.js';
+import { stacCycleMissing } from './stac.js';
+import { decodeSplitGribField } from './grib.js';
+import { gribMessage, gribSection, gribSurface, signed16, type GribField } from '~tests/sources-grib.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
+
+// A four-cell MeteoSwiss-shaped source: STAC-resolved signed URLs, multi-level objects of three full levels (four half
+// levels), ensemble control templates 4.1/4.11, and constants stamped with another cycle.
+const cycle = '2026-11-13T06:00:00.000Z';
+const product = getProduct('icon-eu')!;
+const configured = splitSource(product);
+const UUID = '17643da2574959b644d254a3cd6e2bc0';
+const stac = {
+  endpoint: 'https://stac.test/api/stac/v1', collection: 'ch.test.icon', objectBaseUrl: 'https://objects.test/nwp/',
+  staticBaseUrl: 'https://objects.test/static/', objectPrefix: 'icon-test', horizontalConstants: 'horizontal.grib2',
+  verticalConstants: 'vertical.grib2', levelCount: 3
+};
+const { urlTemplate: _url, discoveryLagHours, ...dwd } = configured.upstream;
+const source = splitSource({ ...product,
+  grid: { kind: 'regular-latlon', width: 2, height: 2, lat0: 50, lon0: 10, dx: 0.0625, dy: -0.0625, earthRadiusM: 6371229, wrapLongitude: false },
+  capabilities: { ...product.capabilities, maxVerticalLevels: 1 },
+  upstream: { ...dwd, discoveryLagHours, provider: 'MeteoSwiss', centre: 215, stac, modelLevels: [2],
+    nativeGrid: { ...configured.upstream.nativeGrid!, number: 1, uuid: UUID, pointCount: 4 },
+    auxSurface: { u10mMps: configured.upstream.auxSurface!.u10mMps!, v10mMps: configured.upstream.auxSurface!.v10mMps! },
+    auxLevels: { uWindMps: configured.upstream.auxLevels!.uWindMps!, vWindMps: configured.upstream.auxLevels!.vWindMps!, omegaPaS: configured.upstream.auxLevels!.omegaPaS! } }
+});
+const activeIndices = Uint32Array.of(0, 1, 2, 3);
+const temp = useTempDirs(), cacheDirectory = () => temp.dir('stac-acquire-');
+
+type Request = { field: string; hour: number; level: number | null };
+
+function values({ field, hour, level }: Request): readonly number[] {
+  if (field === 'CLAT') return [49.9375, 50, 49.9375, 50];
+  if (field === 'CLON') return [10.0625, 10, 10, 10.0625];
+  const offset = { HSURF: 100, HHL: level === 3 ? 100 : 120, T_2M: 280, QV_2M: 1 / 256, QV: 1 / 256,
+    PS: 100000, T: 270 + (level ?? 0), P: 99000, U: -2, V: 4, U_10M: -2, V_10M: 4, W: level === 3 ? 3 : 1 }[field];
+  return Array.from({ length: 4 }, (_, cell) => {
+    if (field === 'ASHFL_S') return -10 * (hour - 1) - cell;
+    if (field === 'ALHFL_S') return -10 * (hour + 1) - cell;
+    if (field === 'TOT_PREC') return hour * (cell + 1);
+    if (offset === undefined) throw new Error(`Unexpected fixture field ${field}`);
+    return offset + (field === 'QV_2M' || field === 'QV' ? 0 : field === 'V' || field === 'V_10M' ? -cell : field === 'HSURF' || field === 'HHL' ? 10 * cell : cell);
+  });
+}
+
+/** One message in MeteoSwiss's encoding: centre 215, generating process 4, control member of an 11-member ensemble. */
+function fieldBytes(spec: SplitSource['specs'][string], selected: Request, data: readonly number[], options: { perturbation?: number; stampHour?: number } = {}): Buffer {
+  const statistical = spec.templateNumber === 8, e = 3, reference = Math.min(...data);
+  const scale = selected.field === 'CLAT' || selected.field === 'CLON' ? -4 : 0;
+  const s3 = gribSection(3, 35, [[6, 4, 4], [12, 2, 101], [14, 1, 6], [17, 1, 1], [18, 1, 1]]);
+  s3.bytes.set(Buffer.from(UUID, 'hex'), 19);
+  const level = spec.kind === 'model-level' || spec.kind === 'half-level' || spec.field === 'HHL' ? selected.level! : spec.firstFixedSurfaceValue ?? 0;
+  const s4 = gribSection(4, statistical ? 61 : 37, [[7, 2, statistical ? 11 : 1], [9, 1, spec.parameterCategory], [10, 1, spec.parameterNumber], [11, 1, 4], [17, 1, 1],
+    [18, 4, statistical ? 0 : selected.hour], [22, 1, spec.firstFixedSurfaceType], [24, 4, level],
+    ...gribSurface(28, spec.secondFixedSurfaceType, spec.secondFixedSurfaceType === 255 ? null
+      : spec.kind === 'model-level' ? selected.level! + 1 : spec.secondFixedSurfaceValue ?? 0),
+    [34, 1, 192], [35, 1, options.perturbation ?? 0], [36, 1, 11],
+    ...(statistical ? [[34 + e, 2, 2026], [36 + e, 1, 11], [37 + e, 1, 13], [38 + e, 1, 6 + selected.hour], [41 + e, 1, 1], [46 + e, 1, spec.statisticalProcessCode!],
+      [47 + e, 1, 2], [48 + e, 1, 1], [49 + e, 4, selected.hour], [53 + e, 1, 255]] as GribField[] : [])]);
+  const s5 = gribSection(5, 21, [[5, 4, data.length], [15, 2, signed16(scale)], [19, 1, 8]]);
+  s5.view.setFloat32(11, reference);
+  const s7 = gribSection(7, 5 + data.length);
+  data.forEach((value, index) => { s7.bytes[5 + index] = (value - reference) / 2 ** scale; });
+  return Buffer.from(gribMessage([gribSection(1, 21, [[5, 2, 215], [12, 2, 2026], [14, 1, 11], [15, 1, 13], [16, 1, options.stampHour ?? 6]]),
+    s3, s4, s5, gribSection(6, 6, [[5, 1, 255]]), s7]));
+}
+
+function objectBytes(path: string, change?: (selected: Request, bytes: Buffer) => Buffer): Buffer {
+  const message = (selected: Request) => {
+    const bytes = fieldBytes(source.specs[selected.field]!, selected, values(selected), { stampHour: selected.hour === 0 && /static/.test(path) ? 9 : 6 });
+    return change ? change(selected, bytes) : bytes;
+  };
+  if (path === '/static/horizontal.grib2') return Buffer.concat(['FR_LAND', 'CLAT', 'HSURF', 'CLON'].filter(field => source.specs[field])
+    .map(field => message({ field, hour: 0, level: null })));
+  if (path === '/static/vertical.grib2') return Buffer.concat([1, 2, 3, 4].map(level => message({ field: 'HHL', hour: 0, level })));
+  const match = /^\/nwp\/icon-test-202611130600-(\d+)-([a-z0-9_]+)-ctrl\.grib2$/.exec(path);
+  if (!match) throw new Error(`Unexpected object ${path}`);
+  const field = match[2]!.toUpperCase(), hour = Number(match[1]), kind = source.specs[field]!.kind;
+  const levels = kind === 'model-level' ? [1, 2, 3] : kind === 'half-level' ? [1, 2, 3, 4] : [null];
+  return Buffer.concat(levels.map(level => message({ field, hour, level })));
+}
+
+const horizon = (hour: number) => `P${Math.floor(hour / 24)}DT${String(hour % 24).padStart(2, '0')}H00M00S`;
+
+function transport(options: { change?: (selected: Request, bytes: Buffer) => Buffer; missing?: (field: string, hour: number) => boolean } = {}) {
+  return vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.href === `${stac.endpoint}/search`) {
+      const body = JSON.parse(String(init!.body)) as Record<string, unknown>, field = String(body['forecast:variable']);
+      const hours = source.model.forecast.hours.filter(hour => !options.missing?.(field, hour));
+      // Two pages: the cursor carries the second half.
+      const half = Math.ceil(hours.length / 2), second = body.cursor === 'next';
+      const features = (second ? hours.slice(half) : hours.slice(0, half)).map(hour => ({
+        properties: { 'forecast:reference_datetime': '2026-11-13T06:00:00Z', 'forecast:horizon': horizon(hour), 'forecast:variable': field, 'forecast:perturbed': false },
+        assets: { a: { href: `https://objects.test/nwp/icon-test-202611130600-${hour}-${field.toLowerCase()}-ctrl.grib2?Signature=x` } } }));
+      return Response.json({ features, links: second ? [] : [{ rel: 'next', body: { cursor: 'next' } }] });
+    }
+    if (url.href === `${stac.endpoint}/collections/${stac.collection}/assets`) {
+      return Response.json({ assets: ['horizontal.grib2', 'vertical.grib2'].map(id => ({ id, href: `https://objects.test/static/${id}?Signature=x` })) });
+    }
+    if (url.searchParams.get('Signature') !== 'x') return new Response(null, { status: 404 });
+    const bytes = objectBytes(url.pathname, options.change);
+    const range = /^bytes=(\d+)-(\d*)$/.exec(new Headers(init?.headers).get('range') ?? '');
+    if (!range) return new Response(new Uint8Array(bytes));
+    const start = Number(range[1]), end = range[2] ? Number(range[2]) : bytes.length - 1;
+    return new Response(new Uint8Array(bytes.subarray(start, end + 1)), { status: 206, headers: { 'content-range': `bytes ${start}-${end}/${bytes.length}` } });
+  });
+}
+
+it('keys MeteoSwiss objects on stable paths, one message per level', () => {
+  expect(splitGribFieldUrl(source, 'T', cycle, { hour: 3, level: 2 })).toBe('https://objects.test/nwp/icon-test-202611130600-3-t-ctrl.grib2#L2');
+  expect(splitGribFieldUrl(source, 'T_2M', cycle, { hour: 3 })).toBe('https://objects.test/nwp/icon-test-202611130600-3-t_2m-ctrl.grib2');
+  expect(splitGribFieldUrl(source, 'HHL', cycle, { level: 3 })).toBe('https://objects.test/static/vertical.grib2#HHL/L3');
+  expect(splitGribFieldUrl(source, 'CLAT', cycle)).toBe('https://objects.test/static/horizontal.grib2#CLAT');
+});
+
+it('reads each object once, keeps the selected levels, and replays the cache offline', async () => {
+  const cacheDir = await cacheDirectory(), fetchImpl = transport();
+  const session = await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl });
+  try {
+    const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
+    expect([...frame.terrainM]).toEqual([110, 130, 120, 100]); expect([...frame.hgtM[0]!]).toEqual([120, 140, 130, 110]);
+    expect([...frame.tempK[0]!]).toEqual([273, 275, 274, 272]);
+    expect([...frame.sensibleHeatFluxWm2]).toEqual([41, 43, 42, 40]); expect([...frame.precipitationMmPerHour!]).toEqual([2, 4, 3, 1]);
+    expect(frame.receipt.objects).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'T', level: 2, url: 'https://objects.test/nwp/icon-test-202611130600-3-t-ctrl.grib2#L2', cacheHit: false }),
+      expect.objectContaining({ field: 'HHL', level: 3, url: 'https://objects.test/static/vertical.grib2#HHL/L3' })]));
+    const reads = fetchImpl.mock.calls.map(([url, init]) => `${new URL(String(url)).pathname} ${new Headers(init?.headers).get('range') ?? ''}`);
+    // T holds three 1-level messages; level 2 alone is read after the 16-byte header.
+    const t = reads.filter(read => read.includes('-3-t-ctrl'));
+    expect(t).toHaveLength(2); expect(t[0]).toMatch(/bytes=0-15$/);
+    expect(reads.filter(read => read.startsWith('/static/'))).toHaveLength(2);
+    // Each variable is searched once (two pages) and serves both frames.
+    await session.acquire(4);
+    const searches = fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/search')).map(([, init]) => JSON.parse(String(init!.body))['forecast:variable']);
+    expect(searches.filter(field => field === 'T')).toHaveLength(2);
+  } finally { await session.close(); }
+  const offlineFetch = vi.fn<typeof fetch>();
+  const offline = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl: offlineFetch, offline: true }));
+  expect([...(await offline.acquire(3)).tempK[0]!]).toEqual([273, 275, 274, 272]);
+  expect(offlineFetch).not.toHaveBeenCalled();
+});
+
+it('stages every constant on one cell so shards read them from the cache', async () => {
+  const cacheDir = await cacheDirectory(), fetchImpl = transport();
+  const planner = await createSplitGribAcquisitionSession(source, { cycle, activeIndices: Uint32Array.of(0), cacheDir, fetchImpl });
+  try { expect((await planner.cacheStatics()).map(receipt => receipt.field).sort()).toEqual(['CLAT', 'CLON', 'HHL', 'HHL', 'HSURF']); }
+  finally { await planner.close(); }
+  fetchImpl.mockClear();
+  const shard = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl }));
+  await shard.acquire(3);
+  expect(fetchImpl.mock.calls.some(([url]) => String(url).includes('/static/') || String(url).endsWith('/assets'))).toBe(false);
+});
+
+it.each([
+  { failure: 'a perturbed member', change: (selected: Request, bytes: Buffer) => selected.field === 'T' ? fieldBytes(source.specs.T!, selected, values(selected), { perturbation: 3 }) : bytes, error: /not the control member/ },
+  { failure: 'unequal messages', change: (selected: Request, bytes: Buffer) => selected.field === 'P' && selected.level === 3 ? Buffer.concat([bytes.subarray(0, 8), Buffer.from([0, 0, 0, 0, 0, 0, 0, bytes.length + 1]), bytes.subarray(16), Buffer.from('7')]) : bytes, error: /not 3 messages|unequal messages|Invalid GRIB2 message/ },
+  { failure: 'a weather field from another cycle', change: (selected: Request, bytes: Buffer) => selected.field === 'PS' ? fieldBytes(source.specs.PS!, selected, values(selected), { stampHour: 9 }) : bytes, error: /reference time mismatch/ }
+])('rejects $failure', async ({ change, error }) => {
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir: await cacheDirectory(), fetchImpl: transport({ change }) }));
+  await expect(session.acquire(3)).rejects.toThrow(error);
+});
+
+it('rejects a search item whose object is not the requested field and step', async () => {
+  const fetchImpl = transport();
+  const wrong = vi.fn<typeof fetch>(async (input, init) => {
+    const response = await fetchImpl(input, init);
+    if (!String(input).endsWith('/search')) return response;
+    const body = await response.json() as { features: { assets: { a: { href: string } } }[] };
+    for (const feature of body.features) feature.assets.a.href = feature.assets.a.href.replace('-ctrl', '-pert');
+    return Response.json(body);
+  });
+  await expect(stacCycleMissing(source, cycle, { fetchImpl: wrong })).rejects.toThrow(/is not/);
+});
+
+it('lists every missing field step, and admission waits on them', async () => {
+  expect(await stacCycleMissing(source, cycle, { fetchImpl: transport() })).toEqual([]);
+  const missing = await stacCycleMissing(source, cycle, { fetchImpl: transport({ missing: (field, hour) => field === 'W' && hour === 5 }) });
+  expect(missing).toEqual(['W f005']);
+  await expect(admitSplitGribRun(source, cycle, { fetchImpl: transport() })).resolves.toBe(cycle);
+});
+
+// Section 4 of live ICON-CH1 control objects (2026-12-26 09Z, +7 h): templates 4.11 and 4.1, times in minutes.
+const LIVE_SECTION_4 = {
+  TOT_PREC: '0000003d040000000b013404008d0000000000000000010000000000ffffffffffffc0000b07ea0c1a1000000100000000010200000001a4ff00000000',
+  VMAX_10M: '0000003d040000000b021604008d000000000000016867000000000affffffffffffc0000b07ea0c1a10000001000000000202000000003cff00000000',
+  ASHFL_S: '0000003d040000000b000b04008d0000000000000000010000000000ffffffffffffc0000b07ea0c1a1000000100000000000200000001a4ff00000000',
+  P: '0000003d0400060001030004008d00000000000001a4960000000001960000000002c0000b42a20000408000006fa9e9b58ad45b2a947c0e86aadb2de0'
+};
+
+it.each([
+  { field: 'TOT_PREC', template: 8, start: 0, end: 7, process: 1 },
+  { field: 'VMAX_10M', template: 8, start: 6, end: 7, process: 2 },
+  { field: 'ASHFL_S', template: 8, start: 0, end: 7, process: 0 },
+  { field: 'P', template: 0, start: 7, end: 7, process: null }
+])('reads the live ICON-CH1 $field window and statistic', ({ field, template, start, end, process }) => {
+  const s3 = gribSection(3, 35, [[6, 4, 4], [12, 2, 101], [14, 1, 6], [17, 1, 1], [18, 1, 1]]);
+  s3.bytes.set(Buffer.from(UUID, 'hex'), 19);
+  const s4 = Buffer.from(LIVE_SECTION_4[field as keyof typeof LIVE_SECTION_4], 'hex');
+  const s5 = gribSection(5, 21, [[5, 4, 4], [19, 1, 8]]);
+  const s7 = gribSection(7, 9);
+  const bytes = gribMessage([gribSection(1, 21, [[5, 2, 215], [12, 2, 2026], [14, 1, 12], [15, 1, 26], [16, 1, 9]]), s3,
+    { bytes: s4 }, s5, gribSection(6, 6, [[5, 1, 255]]), s7]);
+  const { product } = decodeSplitGribField(source, bytes, activeIndices);
+  expect(product).toMatchObject({ templateNumber: template, startHour: start, endHour: end, statisticalProcessCode: process });
+});

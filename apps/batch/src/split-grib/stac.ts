@@ -1,0 +1,221 @@
+import pRetry, { AbortError } from 'p-retry';
+import * as z from 'zod';
+import { readBoundedBody } from '../http-body.js';
+import { retriable } from '../retriable.js';
+import { SPLIT_GRIB_USER_AGENT } from './discover.js';
+import type { SplitSource } from './source.js';
+
+/**
+ * MeteoSwiss Open Data (STAC on data.geo.admin.ch) lookups. Each object's only readable URL is a pre-signed one from a
+ * search item or a collection asset, so a session resolves URLs here and keys everything else on the stable object path.
+ */
+
+/** A search page holds at most 100 items; one variable of one cycle is at most 121 steps. */
+const PAGE_LIMIT = 100;
+const MAX_PAGES = 4;
+const MAX_STAC_BYTES = 4 * 1024 * 1024;
+const STAC_TIMEOUT_MS = 30_000;
+const STAC_ATTEMPTS = 4;
+
+type StacConfig = NonNullable<SplitSource['upstream']['stac']>;
+
+const asset = z.object({ href: z.string().url().startsWith('https://') });
+const item = z.object({
+  properties: z.object({
+    'forecast:reference_datetime': z.string(),
+    'forecast:horizon': z.string(),
+    'forecast:variable': z.string(),
+    'forecast:perturbed': z.boolean()
+  }),
+  assets: z.record(z.string(), asset)
+});
+const page = z.object({
+  features: z.array(item),
+  links: z.array(z.object({ rel: z.string(), body: z.record(z.string(), z.unknown()).optional() })).optional()
+});
+const assetList = z.object({ assets: z.array(asset.extend({ id: z.string() })) });
+
+/** `P1DT09H00M00S` → 33. Only whole hours are accepted. */
+function stacHorizonHours(horizon: string): number {
+  const match = /^P(\d+)DT(\d{2})H00M00S$/.exec(horizon);
+  if (!match) throw new Error(`Unsupported STAC forecast horizon ${horizon}`);
+  return Number(match[1]) * 24 + Number(match[2]);
+}
+
+/** The run stamp in MeteoSwiss object names: `YYYYMMDDHHMM`. */
+function stacRunStamp(cycleIso: string): string {
+  return cycleIso.slice(0, 16).replace(/[-T:]/g, '');
+}
+
+/** The stable path of a field object: `{objectBaseUrl}{objectPrefix}-{run}-{hour}-{field}-ctrl.grib2`. */
+export function stacObjectKey(stac: StacConfig, field: string, cycleIso: string, hour: number): string {
+  return `${stac.objectBaseUrl}${stac.objectPrefix}-${stacRunStamp(cycleIso)}-${hour}-${field.toLowerCase()}-ctrl.grib2`;
+}
+
+/** The stable path of a collection asset. */
+export function stacAssetKey(stac: StacConfig, assetId: string): string {
+  return `${stac.staticBaseUrl}${assetId}`;
+}
+
+const withoutQuery = (href: string): string => { const url = new URL(href); return `${url.origin}${url.pathname}`; };
+
+interface StacOptions { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal }
+
+async function stacJson(url: string, init: RequestInit, options: StacOptions): Promise<unknown> {
+  return await pRetry(async () => { try {
+    const signal = AbortSignal.any([AbortSignal.timeout(STAC_TIMEOUT_MS), ...options.signal ? [options.signal] : []]);
+    const response = await (options.fetchImpl ?? fetch)(url, { ...init, headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT, ...init.headers }, signal });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      const error = new Error(`HTTP ${response.status} for ${url}`);
+      throw [408, 429, 500, 502, 503, 504].includes(response.status) ? error : new AbortError(error);
+    }
+    const body = await readBoundedBody(response, MAX_STAC_BYTES, reason => new AbortError(`STAC response ${reason} from ${url}`), signal);
+    return JSON.parse(body.toString('utf8')) as unknown;
+  } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
+  { retries: STAC_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal });
+}
+
+/**
+ * Every published control step of one variable for one cycle, by forecast hour, with its signed URL. Each item must
+ * name the requested cycle, variable and control run, and its asset path must be the object's stable key.
+ */
+async function searchStacVariable(stac: StacConfig, field: string, cycleIso: string, options: StacOptions = {}): Promise<Map<number, string>> {
+  const steps = new Map<number, string>();
+  let body: Record<string, unknown> = {
+    collections: [stac.collection], 'forecast:reference_datetime': cycleIso, 'forecast:variable': field, 'forecast:perturbed': false, limit: PAGE_LIMIT
+  };
+  for (let pages = 0; ; pages++) {
+    if (pages === MAX_PAGES) throw new Error(`STAC search for ${field} ${cycleIso} exceeded ${MAX_PAGES} pages`);
+    const parsed = page.parse(await stacJson(`${stac.endpoint}/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, options));
+    for (const feature of parsed.features) {
+      const p = feature.properties, assets = Object.values(feature.assets);
+      if (Date.parse(p['forecast:reference_datetime']) !== Date.parse(cycleIso) || p['forecast:variable'] !== field || p['forecast:perturbed'] || assets.length !== 1) {
+        throw new Error(`STAC search for ${field} ${cycleIso} returned an item for another object`);
+      }
+      const hour = stacHorizonHours(p['forecast:horizon']), href = assets[0]!.href;
+      if (withoutQuery(href) !== stacObjectKey(stac, field, cycleIso, hour)) throw new Error(`STAC asset ${withoutQuery(href)} is not ${field} f${hour} of ${cycleIso}`);
+      steps.set(hour, href);
+    }
+    const next = parsed.links?.find(link => link.rel === 'next')?.body;
+    if (!next || !parsed.features.length) return steps;
+    body = { ...body, ...next };
+  }
+}
+
+/** Signed URLs of the collection's static assets (constants files), by asset id. */
+async function stacCollectionAssets(stac: StacConfig, options: StacOptions = {}): Promise<Map<string, string>> {
+  const parsed = assetList.parse(await stacJson(`${stac.endpoint}/collections/${stac.collection}/assets`, { method: 'GET' }, options));
+  const assets = new Map<string, string>();
+  for (const { id, href } of parsed.assets) {
+    if (withoutQuery(href) !== stacAssetKey(stac, id)) throw new Error(`STAC asset ${id} is served from ${withoutQuery(href)}`);
+    assets.set(id, href);
+  }
+  return assets;
+}
+
+/** The time-dependent fields a source reads; constants are collection assets, not search items. */
+function stacSearchFields(source: SplitSource): string[] {
+  return Object.values(source.specs).filter(spec => spec.kind !== 'time-invariant').map(spec => spec.field).sort();
+}
+
+/** `field fNNN` for every needed step not yet published, so admission and discovery read the same answer. */
+export async function stacCycleMissing(source: SplitSource, cycleIso: string, options: StacOptions = {}): Promise<string[]> {
+  const stac = source.upstream.stac!;
+  const missing: string[] = [];
+  for (const field of stacSearchFields(source)) {
+    const steps = await searchStacVariable(stac, field, cycleIso, options);
+    for (const hour of source.model.forecast.hours) if (!steps.has(hour)) missing.push(`${field} f${String(hour).padStart(3, '0')}`);
+  }
+  return missing;
+}
+
+/** One session's URL lookups: one search per variable and one asset listing, each shared by every reader. */
+export function createStacResolver(source: SplitSource, cycleIso: string, options: StacOptions) {
+  const stac = source.upstream.stac!;
+  const variables = new Map<string, Promise<Map<number, string>>>();
+  let assets: Promise<Map<string, string>> | undefined;
+  const once = <T>(promise: Promise<T>, drop: () => void): Promise<T> => promise.catch(error => { drop(); throw error; });
+  return {
+    async object(field: string, hour: number): Promise<string> {
+      let steps = variables.get(field);
+      if (!steps) { steps = once(searchStacVariable(stac, field, cycleIso, options), () => variables.delete(field)); variables.set(field, steps); }
+      const href = (await steps).get(hour);
+      if (!href) throw new Error(`MeteoSwiss STAC has no ${field} f${hour} for ${cycleIso}`);
+      return href;
+    },
+    async asset(assetId: string): Promise<string> {
+      assets ??= once(stacCollectionAssets(stac, options), () => { assets = undefined; });
+      const href = (await assets).get(assetId);
+      if (!href) throw new Error(`MeteoSwiss STAC collection ${stac.collection} has no asset ${assetId}`);
+      return href;
+    }
+  };
+}
+
+/** Upper bound on one read: CH1's largest multi-level object is 81 messages of 2.3 MB; its constants file is 172 MB. */
+const MAX_STAC_OBJECT_BYTES = 256 * 1024 * 1024;
+const OBJECT_TIMEOUT_MS = 360_000;
+const OBJECT_ATTEMPTS = 5;
+
+/** Whole GRIB2 messages of `bytes`, each checked for its `GRIB` and `7777` marks and edition 2. */
+function splitGribMessages(bytes: Uint8Array): Uint8Array[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), messages: Uint8Array[] = [];
+  for (let offset = 0; offset < bytes.byteLength;) {
+    const length = offset + 16 <= bytes.byteLength ? Number(view.getBigUint64(offset + 8)) : 0;
+    if (length < 16 || offset + length > bytes.byteLength || view.getUint32(offset) !== 0x47524942 || bytes[offset + 7] !== 2
+        || view.getUint32(offset + length - 4) !== 0x37373737) throw new Error(`Invalid GRIB2 message at byte ${offset}`);
+    messages.push(bytes.subarray(offset, offset + length));
+    offset += length;
+  }
+  return messages;
+}
+
+/** One ranged read with retries; a 206 must carry exactly the asked range. */
+async function readRange(href: string, start: number, end: number | undefined, options: StacOptions): Promise<{ bytes: Buffer; total: number }> {
+  return await pRetry(async () => { try {
+    const signal = AbortSignal.any([AbortSignal.timeout(OBJECT_TIMEOUT_MS), ...options.signal ? [options.signal] : []]);
+    const range = `bytes=${start}-${end ?? ''}`;
+    const response = await (options.fetchImpl ?? fetch)(href, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT, Range: range }, signal });
+    const where = withoutQuery(href);
+    if (response.status !== 206) {
+      await response.body?.cancel().catch(() => {});
+      const error = new Error(`HTTP ${response.status} for ${where} ${range}`);
+      throw [408, 429, 500, 502, 503, 504].includes(response.status) ? error : new AbortError(error);
+    }
+    const parts = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
+    const total = parts ? Number(parts[3]) : NaN, last = end ?? total - 1;
+    if (!parts || Number(parts[1]) !== start || Number(parts[2]) !== last || response.headers.has('content-encoding')) {
+      await response.body?.cancel().catch(() => {});
+      throw new AbortError(`Unusable range response for ${where} ${range}`);
+    }
+    const bytes = await readBoundedBody(response, MAX_STAC_OBJECT_BYTES, reason => new Error(`MeteoSwiss object ${where} ${reason}`), signal, last - start + 1);
+    return { bytes, total };
+  } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
+  { retries: OBJECT_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal });
+}
+
+/**
+ * Messages `indices` (0-based) of an object of `count` equal-length messages, read with one range from the first
+ * index to the last. A different object size fails: equal lengths are what make the offsets known.
+ */
+export async function readUniformMessages(href: string, count: number, indices: readonly number[], options: StacOptions = {}): Promise<{ messages: Map<number, Uint8Array>; bytes: number }> {
+  const first = Math.min(...indices), last = Math.max(...indices);
+  if (!indices.length || first < 0 || last >= count) throw new RangeError('Invalid GRIB message selection');
+  const head = await readRange(href, 0, 15, options);
+  const length = Number(head.bytes.readBigUInt64BE(8));
+  if (head.bytes.readUInt32BE(0) !== 0x47524942 || length < 16 || head.total !== length * count) {
+    throw new Error(`MeteoSwiss object ${withoutQuery(href)} is ${head.total} B, not ${count} messages of ${length} B`);
+  }
+  if (length * (last - first + 1) > MAX_STAC_OBJECT_BYTES) throw new Error('MeteoSwiss message range out of bounds');
+  const { bytes } = await readRange(href, first * length, (last + 1) * length - 1, options);
+  const all = splitGribMessages(bytes);
+  if (all.some(message => message.byteLength !== length)) throw new Error(`MeteoSwiss object ${withoutQuery(href)} has unequal messages`);
+  return { messages: new Map(indices.map(index => [index, all[index - first]!])), bytes: bytes.byteLength + head.bytes.byteLength };
+}
+
+/** Every message of an object read whole: the constants files, whose messages differ in length. */
+export async function readAllMessages(href: string, options: StacOptions = {}): Promise<{ messages: Uint8Array[]; bytes: number }> {
+  const { bytes } = await readRange(href, 0, undefined, options);
+  return { messages: splitGribMessages(bytes), bytes: bytes.byteLength };
+}

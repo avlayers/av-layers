@@ -19,7 +19,17 @@ const auxSurfaceSchema = z.partialRecord(z.enum(Object.keys(AUX_SURFACE_UNITS) a
 const auxLevelsSchema = z.partialRecord(z.enum(Object.keys(AUX_LEVEL_UNITS) as [keyof typeof AUX_LEVEL_UNITS, ...Array<keyof typeof AUX_LEVEL_UNITS>]),
   auxiliary.extend({ kind: z.enum(['model-level', 'isobaric-level', 'half-level']) }));
 const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: z.string().min(1), centre: z.number().int().nonnegative(),
-  urlTemplate: z.string().url(),
+  urlTemplate: z.string().url().optional(),
+  /** MeteoSwiss Open Data: objects are found by STAC search and read through pre-signed URLs, keyed on their stable paths. */
+  stac: z.object({ endpoint: z.string().url().startsWith('https://'), collection: z.string().min(1),
+    /** Stable object path prefixes; each resolved asset must sit under them. */
+    objectBaseUrl: z.string().url().startsWith('https://').endsWith('/'), staticBaseUrl: z.string().url().startsWith('https://').endsWith('/'),
+    /** Object names start `{objectPrefix}-{YYYYMMDDHHMM}-`. */
+    objectPrefix: z.string().regex(/^[a-z0-9-]+$/),
+    /** Collection assets holding the horizontal constants (coordinates, terrain) and the half-level heights. */
+    horizontalConstants: z.string().min(1), verticalConstants: z.string().min(1),
+    /** Full levels in a multi-level object; half-level objects hold one more. */
+    levelCount: z.number().int().positive().max(256) }).strict().optional(),
   /** Hosts that serve the same objects at the same path, tried before `urlTemplate` for object reads. Discovery uses `urlTemplate` only. */
   mirrorUrlTemplates: z.array(z.string().url().startsWith('https://')).min(1).max(4).optional(),
   /** Object reads in flight per frame; JPEG 2000 decodes stay capped by the decoder pool. */
@@ -59,7 +69,11 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
     const url = authority ? new URL(`https://${authority[1]}/`) : undefined;
     return url && !url.username && !url.password && url.port === '' ? { host: url.hostname, path: authority![2]! } : undefined;
   };
-  const primary = templateParts(upstream.urlTemplate);
+  if ((upstream.urlTemplate === undefined) === (upstream.stac === undefined)) throw new Error('Split GRIB source requires exactly one of urlTemplate and stac');
+  if (upstream.stac && (upstream.mirrorUrlTemplates || !upstream.nativeGrid || !upstream.modelLevels || Math.max(...upstream.modelLevels) > upstream.stac.levelCount)) {
+    throw new Error('STAC Split GRIB input requires a native grid, model levels within levelCount, and no mirrors');
+  }
+  const primary = upstream.urlTemplate === undefined ? undefined : templateParts(upstream.urlTemplate);
   const mirrorHosts = new Set<string>();
   for (const mirror of upstream.mirrorUrlTemplates ?? []) {
     const parts = templateParts(mirror);
