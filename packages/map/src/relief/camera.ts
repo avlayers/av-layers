@@ -1,7 +1,7 @@
 /** The camera of the 3D view: around a point on the land or a wing, or on launch. */
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { clamp, mix, RAD } from '@av/sky/math';
-import { axes, type Axes, type Vec3 } from './gl.ts';
+import { axes, dot, type Axes, type Vec3 } from './gl.ts';
 import type { Chase, ReliefScene, Subject } from './scene.ts';
 import type { World } from './world.ts';
 
@@ -36,7 +36,7 @@ export const nearestTower = ({ isFromLaunch, zoom }: Pick<Pose, 'isFromLaunch' |
 const LENS = 0.447;
 const LAUNCH_LENS = 0.66;
 const MIN_DISTANCE = 2.5;
-const MAX_DISTANCE = 40;
+const MAX_DISTANCE = 60;
 /** Height of the camera above launch, and its least distance from the ground from outside, m. */
 const LAUNCH_EYE = 26;
 const CLEARANCE = 160;
@@ -60,10 +60,29 @@ export function yawTowards(degrees: number, now: number): number {
   const yaw = -degrees * RAD;
   return yaw + TURN * Math.round((now - yaw) / TURN);
 }
+/** Of the picture, px. */
+export interface Size {
+  readonly w: number;
+  readonly h: number;
+}
+/** Share of the picture that is free of buttons. */
+const FREE = 0.7;
+/** The distance from which a place is in the free part of the picture around `middle`, km. */
+function distanceFor(place: Vec3, middle: Vec3, { x, y, z }: Axes, { w, h }: Size): number {
+  const way: Vec3 = [place[0] - middle[0], place[1] - middle[1], place[2] - middle[2]];
+  const aside = Math.max((Math.abs(dot(way, x)) * h) / w, Math.abs(dot(way, y)));
+  return dot(way, z) + aside / (LENS * FREE);
+}
 /** The orbit around a subject, seen from the current one. */
-export function orbitOf({ at, far, along, pitch, up = 0 }: Subject, world: World, now: Orbit): Orbit {
-  const [x, y, z] = world.toPoint(...at, world.land(...at));
-  return { yaw: along === null ? now.yaw : yawTowards(along, now.yaw), pitch, d: far, x, y: y + up, z };
+export function orbitOf(subject: Subject, world: World, now: Orbit, size: Size): Orbit {
+  const { at, far, along, pitch, up = 0, places = [] } = subject;
+  const onLand = (place: Pos): Vec3 => world.toPoint(...place, world.land(...place));
+  const [x, ground, z] = onLand(at);
+  const y = ground + up;
+  const yaw = along === null ? now.yaw : yawTowards(along, now.yaw);
+  const own = axes(yaw, pitch);
+  const from = places.map(place => distanceFor(onLand(place), [x, y, z], own, size));
+  return { yaw, pitch, d: Math.min(MAX_DISTANCE, Math.max(far, ...from)), x, y, z };
 }
 /** Pitch of the camera behind a wing, radians. */
 const CHASE_PITCH = 0.3;

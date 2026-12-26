@@ -20,7 +20,8 @@ import {
   zoomed,
   type Gaze,
   type Orbit,
-  type Pose
+  type Pose,
+  type Size
 } from './camera.ts';
 import type { ReliefScene, Subject } from './scene.ts';
 import type { World } from './world.ts';
@@ -28,7 +29,7 @@ import type { World } from './world.ts';
 interface RigHost {
   /** The view of the flat map, where the 3D view starts and ends. */
   flat(): View;
-  size(): { readonly h: number };
+  size(): Size;
   isStill(): boolean;
   isOnPage(): boolean;
   draw(): void;
@@ -121,10 +122,13 @@ export class Rig {
   face(degrees: number): void {
     this.gaze = { yaw: yawTowards(degrees, this.orbit.yaw), pitch: 0.16, zoom: 1 };
   }
+  private around(subject: Subject, world: World): Orbit {
+    return orbitOf(subject, world, this.orbit, this.host.size());
+  }
   /** The camera for a subject: as it was left, or a new one, also if it is aimed at the same one again. */
   private goalAt(subject: Subject, world: World): Orbit {
     const before = subject.id === this.subject ? undefined : this.left.get(subject.id);
-    if (!before) return orbitOf(subject, world, this.orbit);
+    if (!before) return this.around(subject, world);
     const [x, , z] = world.toPoint(...before.at, 0);
     return over(world, before.orbit, x, z);
   }
@@ -145,7 +149,7 @@ export class Rig {
   rise(subject: Subject, world: World): void {
     this.subject = subject.id;
     this.left.clear();
-    const goal = orbitOf(subject, world, this.orbit);
+    const goal = this.around(subject, world);
     this.tilt(this.flatIn(world), () => goal, 'up');
   }
   /** Tilts to the flat map, which can still move. Yaw and pitch stay for the next time. */

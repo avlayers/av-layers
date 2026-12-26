@@ -14,6 +14,8 @@ export interface Subject {
   readonly along: number | null;
   readonly pitch: number;
   readonly up?: number;
+  /** What has to be in the picture. The camera is farther away than `far` if they need it. */
+  readonly places?: readonly Pos[];
 }
 /** A wing that the camera flies behind: its position, x, y and m above the sea, its direction, degrees, and the distance of the camera, km. */
 export interface Chase {
