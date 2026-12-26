@@ -1,7 +1,7 @@
 /** The 3D view of the app: the engine of @av/map with its size, its scene and its labels. The flat map below follows it. */
 import { render as renderInto } from 'preact';
 import type { Covers } from '@av/map';
-import { ReliefView, type Sight, type World } from '@av/map/relief';
+import { ReliefView, type PictureSize, type Sight, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
@@ -33,10 +33,10 @@ export function setLabels(element: HTMLElement | null): void {
   if (labels && !element) renderInto(null, labels);
   labels = element;
 }
-function sizeNow(): { readonly w: number; readonly h: number } {
+function sizeNow(): PictureSize {
   const map = labels?.parentElement;
-  if (isWide()) return { w: map?.clientWidth ?? frame.w, h: map?.clientHeight ?? frame.h };
-  const [below, beside] = covered();
+  const { below, beside, behind } = covered();
+  if (isWide()) return { w: map?.clientWidth ?? frame.w, h: map?.clientHeight ?? frame.h, behind };
   return { w: frame.w - beside, h: Math.max(MIN, frame.h - (S.tall ? barHeight() : below) + UNDER) };
 }
 const covers = (): Covers => (labels ? coversOf(labels) : [[], []]);
@@ -69,10 +69,15 @@ function rest(): void {
   clearTimeout(resting);
   resting = undefined;
 }
+/** How far the middle of the map is from the middle of its free part, in units of the map. */
+function aside(): number {
+  const { left, right } = covered().behind;
+  return (right - left) / 2 / S.map.k;
+}
 /** Moves the flat map to the place that the camera looks at. */
 export function followNow(): void {
   rest();
-  [S.map.x, S.map.y] = middle;
+  [S.map.x, S.map.y] = [middle[0] + aside(), middle[1]];
 }
 function follow(at: Pos): void {
   if (Math.hypot(at[0] - middle[0], at[1] - middle[1]) < 0.01) return;
@@ -150,7 +155,7 @@ const makeView = (): ReliefView =>
     size: sizeNow,
     clouds: cloudSheet,
     isStill,
-    flat: () => S.map,
+    flat: () => ({ x: S.map.x - aside(), y: S.map.y, k: S.map.k }),
     relief(box, cell) {
       const ground = feed().relief(box, cell);
       if (ground.state === 'ready') return ground.value;

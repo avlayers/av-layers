@@ -6,7 +6,6 @@ import { NO_DATA } from '@av/sky';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { S } from '../src/core/state.ts';
-import { inSight } from '../src/map/camera.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import {
   changed,
@@ -103,32 +102,45 @@ describe('the launches', () => {
   });
 });
 
-describe('the wide layout', () => {
+describe('the list of the wide layout', () => {
   beforeEach(async () => {
     resize(DESKTOP);
     await open();
   });
+  it('is closed at first, and loads nothing until it opens', async () => {
+    const week = vi.fn(feed.week);
+    use(changed({ week, launchWeeks: () => unserved('launch-weeks') }));
+    await settle();
+    /* the launch at the centre has the hours of the time bar */
+    const places = (): number => new Set(week.mock.calls.map(([{ lat }]) => lat)).size;
+    expect([has('.wide-list'), S.pane, places()]).toEqual([false, null, 1]);
+    await go('board');
+    expect([has('.wide-list'), S.pane, places() > 8]).toEqual([true, null, true]);
+    /* Telfs is under the list */
+    const names = textsOf('.wide-list .board-week > button > b');
+    expect(['Telfs', 'Seegrube'].map(name => names.includes(name))).toEqual([false, true]);
+    await go('board');
+    expect(has('.wide-list')).toBe(false);
+  });
+  it('is where the pane was if the window gets wide', async () => {
+    resize({ w: 800, h: DESKTOP.h });
+    await open('board', 'open:elfer');
+    resize(DESKTOP);
+    await settle();
+    expect([has('.wide-list'), S.pane, S.site?.id]).toEqual([true, 'launch', elfer.id]);
+    await go('back');
+    expect(S.pane).toBeNull();
+  });
   it('has the week of every launch, also if the server has no file for all of them', async () => {
     use(changed({ launchWeeks: () => unserved('launch-weeks') }));
-    await settle();
+    await go('board');
     const days = namesOf('.wide-list .seven button');
     expect(days.length).toBeGreaterThan(50);
     expect(days.filter(day => day!.endsWith(NO_DATA))).toEqual([]);
   });
-  it('lists the launches on the map first, and every saved one in its own list', async () => {
-    S.saved = copies(30);
-    const listed = async (): Promise<readonly number[]> => {
-      await settle();
-      return ['', '[aria-label^=Copy]'].map(name => findAll(`.wide-list .board-week > button${name}`).length);
-    };
-    const [all, copied] = await listed();
-    expect([all! > 8, copied]).toEqual([true, 0]);
-    S.board = 'saved';
-    expect(await listed()).toEqual([30, 30]);
-  });
   it('keeps its rows when the app moves the map, until the pilot does', async () => {
     const names = (): readonly string[] => textsOf('.wide-list .board-week > button > b').toSorted();
-    await settle();
+    await go('board', 'open:elfer');
     const all = names();
     await go('glide');
     expect([S.map.k > 2, names()]).toEqual([true, all]);
@@ -138,6 +150,7 @@ describe('the wide layout', () => {
     expect(names().length).toBeLessThan(all.length);
   });
   it('keeps its rows while the map moves', async () => {
+    await go('board');
     const stage = mapStage()!;
     const rowsWith = async (view: Partial<typeof S.map>, busy: boolean): Promise<readonly string[]> => {
       Object.assign(S.map, view);
@@ -151,10 +164,6 @@ describe('the wide layout', () => {
     const x = S.map.x - 200;
     expect(await rowsWith({ x }, true)).toEqual(before);
     expect(await rowsWith({ x }, false)).not.toEqual(before);
-  });
-  it('opens the best launch that is not under a button if none is open', async () => {
-    const inOrder = rows(false).shown.map(({ spot }) => spot);
-    expect(S.site?.id).toBe(inOrder.find(({ at }) => inSight(at))!.id);
   });
 });
 

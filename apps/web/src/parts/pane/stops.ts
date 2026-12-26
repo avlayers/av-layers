@@ -5,17 +5,18 @@
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
 import { findPresent } from '../../core/present.ts';
-import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
-import { PICTURE_H } from '../../paint/sheet.ts';
+import { frame, isLandscape, isPaneBeside, isShort, isWide, listWidth, paneWidth } from '../../core/size.ts';
+import { S, usedPane } from '../../core/state.ts';
+import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
-import { leavesNoMap, type Cover } from './cover.ts';
+import { leavesNoMap, NOTHING, type Cover } from './cover.ts';
 
 /** Height of the time bar before it is measured, of the head of a launch, of its tabs and of the values above a chart, px. */
 const BAR = 88;
 const { head: HEAD, hit: TABS, values: VALUES } = heights;
-/** Least height of a picture beside the map, px. */
+/** Least height of a picture beside the map in landscape, and least and greatest height of a day in the wide layout, px. */
 const MIN_PICTURE = 120;
+const WIDE_DAY = { min: 240, max: 540 };
 /** Height of a button on the map with the space to the next one, and the space above and below all of them, px. */
 const BUTTON = 52;
 const AROUND = 12;
@@ -61,9 +62,11 @@ function fullHeight(): number {
   const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
 }
-/** Height of the picture of a day at the middle stop. */
+/** Height of the picture of a day at the middle stop, or beside the map in the room that is left. */
 export function dayHeight(): number {
-  if (isLandscape()) return Math.max(MIN_PICTURE, fullHeight() - HEAD - TABS - VALUES);
+  const room = fullHeight() - HEAD - TABS - VALUES;
+  if (isLandscape()) return Math.max(MIN_PICTURE, room);
+  if (isWide()) return clamp(room - PICTURE_H - SCALE_H, WIDE_DAY.min, WIDE_DAY.max);
   return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
 }
 /** Height of the picture of an hour. */
@@ -92,9 +95,9 @@ export const launchStops = (): readonly [gone: number, picture: number, day: num
   fullHeight()
 ];
 export function stops(): readonly number[] {
+  /* a pane beside the map comes from the right and has one width; the picker of the wide layout is on the map */
+  if (isPaneBeside()) return (isWide() ? usedPane(S) : S.pane) ? [0, paneWidth()] : [0];
   if (!S.pane) return [0];
-  /* in landscape the pane comes from the right and has one width */
-  if (isLandscape()) return [0, paneWidth()];
   if (unrolls()) return launchStops();
   const content = contentHeight();
   const max = Math.min(content, fullHeight());
@@ -112,7 +115,7 @@ function stopNow(): number {
 /** Height of the pane in the current state. */
 export function goal(): number {
   const all = stops();
-  if (paneView(S.pane)?.folds && !isLandscape()) return S.folded ? all[1]! : all.at(-1)!;
+  if (paneView(S.pane)?.folds && !isPaneBeside()) return S.folded ? all[1]! : all.at(-1)!;
   return all[Math.min(stopNow(), all.length - 1)]!;
 }
 /** Sets the state for a stop above 0 where a drag has ended. */
@@ -122,14 +125,16 @@ export function restAt(stop: number): void {
   S.folded = folds === true && stop === 1 && stops().length > 2;
   S.tall = !folds && stop === (unrolls() ? 3 : 2);
 }
-/** The covered part of the map at that height. */
-export function rests(): Cover {
-  if (isWide()) return [0, 0];
-  if (isLandscape()) return [barHeight(), goal()];
-  return [coverOf(goal()), 0];
+/** The part of the map under a pane beside it at a width, px. In the wide layout the time bar is below the map. */
+export function coverBeside(width: number): Cover {
+  const wide = Math.round(width);
+  if (isWide()) return { ...NOTHING, behind: { left: listWidth(), right: wide } };
+  return { ...NOTHING, below: barHeight(), beside: wide };
 }
+/** The covered part of the map in the current state. */
+export const rests = (): Cover => (isPaneBeside() ? coverBeside(goal()) : { ...NOTHING, below: coverOf(goal()) });
 /** Whether the pane covers the whole map. */
-export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);
+export const hidesMap = (): boolean => leavesNoMap(rests().below, frame.h);
 /** How many buttons have room below each other on the map above the pane. Beside the pane they are in a row. */
 export const buttonRows = (): number =>
   isPaneBeside() ? Infinity : Math.floor((frame.h - goal() - barHeight() - AROUND) / BUTTON);

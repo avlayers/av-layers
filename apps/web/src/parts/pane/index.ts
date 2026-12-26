@@ -1,4 +1,4 @@
-export { covered, leavesNoMap, onCover } from './cover.ts';
+export { covered, leavesNoMap, onCover, type Cover } from './cover.ts';
 export { attachPane, drag, drop, grab, isDeep, settle, unrolled } from './motion.ts';
 export { barHeight, buttonRows, dayHeight, hidesMap, pickerHeight, pictureHeight, rests } from './stops.ts';
 export { onStoryScroll, scrollTo, showPage } from './story.ts';

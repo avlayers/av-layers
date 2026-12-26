@@ -77,6 +77,29 @@ describe.each<[string, Size]>([
   });
 });
 
+describe('a map behind two columns', () => {
+  const [left, right] = [330, 1280 - 390];
+  const size: Size = { w: 1280, h: 712, below: 0, behind: { left, right: 390 } };
+  it('shows all points between them', () => {
+    const points: Pos[] = [
+      [195_700, 130_800],
+      [196_100, 131_300]
+    ];
+    const view = fitView(points, size, alps);
+    const [from, to] = points.map(at => toScreen(view, size, ...at)[0]) as [number, number];
+    expect([from > left + 30, to < right - 30]).toEqual([true, true]);
+    expect(from + to).toBeCloseTo(left + right, 6);
+  });
+  it.each([
+    [0, 195_000, left],
+    [400_000, 197_000, right]
+  ])('can have its edge beside a column', (x, edge, at) => {
+    const view: View = { x, y: 131_000, k: 2 };
+    clampView(view, size, alps);
+    expect(toScreen(view, size, edge, 131_000)[0]).toBeCloseTo(at, 6);
+  });
+});
+
 describe('marks of launches', () => {
   const wish = (id: string, x: number, y: number, more: Partial<MarkRequest> = {}): MarkRequest => ({
     id,

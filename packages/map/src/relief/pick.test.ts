@@ -19,6 +19,9 @@ it('has the place the camera looks at in the middle of the picture', () => {
   expect([x > AT[0] + 5, Math.abs(y - AT[1]) < 3]).toEqual([true, true]);
   expect(groundAt(world, pose, [200, 200], SIZE)![1]).toBeLessThan(AT[1] - 10);
 });
+it('has that place in the middle of what columns at the sides leave free', () => {
+  expect(groundAt(world, pose, [170, 300], { ...SIZE, behind: { left: 40, right: 100 } })).toEqual(closeTo(AT));
+});
 it('has no place in the sky and none beyond the known land', () => {
   const low = poseOf(world, { ...orbit, pitch: 0.1 }, { yaw: 0, pitch: 0, zoom: 1 }, null);
   expect(groundAt(world, low, [200, 10], SIZE)).toBeNull();

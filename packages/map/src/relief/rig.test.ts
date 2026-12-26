@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { xy, type Pos } from '@av/pilot';
+import { asideOf, type PictureSize } from './camera.ts';
 import { multiply, perspective, project, viewMatrix, type Vec3 } from './gl.ts';
 import { Rig } from './rig.ts';
 import type { Subject } from './scene.ts';
@@ -22,14 +23,14 @@ const LAUNCH = { launchView: { at: AT, z: 1800 }, chase: null };
 const DT = 1 / 60;
 const SIZE = { w: 400, h: 600 };
 
-function openRig({ isStill = false } = {}) {
+function openRig({ isStill = false, size = SIZE as PictureSize } = {}) {
   const world = worldAt(AT);
   const fades: number[] = [];
   /** For every frame, whether the camera flies. */
   const flights: boolean[] = [];
   const rig: Rig = new Rig({
     flat: () => ({ x: AT[0], y: AT[1], k: 1.5 }),
-    size: () => SIZE,
+    size: () => size,
     isStill: () => isStill,
     isOnPage: () => true,
     draw() {
@@ -225,8 +226,13 @@ it('jumps with reduced motion', () => {
   rig.north();
   expect(Math.cos(rig.yaw)).toBeCloseTo(1, 9);
 });
-it('has every place of a subject in the picture, from any side', () => {
-  const { rig, world } = openRig();
+it.each<[string, PictureSize]>([
+  ['in the picture', SIZE],
+  ['between two columns', { w: 700, h: 600, behind: { left: 100, right: 200 } }]
+])('has every place of a subject %s, from any side', (_where, size) => {
+  const { rig, world } = openRig({ size });
+  const aside = asideOf(size);
+  const free = size.w - (size.behind ? size.behind.left + size.behind.right : 0);
   const [x, y] = AT;
   const places: readonly Pos[] = [
     [x - 120, y + 20],
@@ -236,10 +242,11 @@ it('has every place of a subject in the picture, from any side', () => {
   for (const along of [0, 70, 200]) {
     rig.goTo({ ...SUBJECT, id: `round ${along}`, along, pitch: 0.55, places }, world, null);
     const { axes, eye, tan, zoom } = rig.poseIn(world, OUTSIDE, DT);
-    const seen = multiply(perspective(tan, SIZE.w / SIZE.h, 0.1, 200), viewMatrix(axes, eye));
+    const seen = multiply(perspective(tan, size.w / size.h, 0.1, 200, aside), viewMatrix(axes, eye));
     for (const place of places) {
       const [right, up] = project(seen, world.toPoint(...place, 1000))!;
-      expect(Math.max(Math.abs(right), Math.abs(up)), `${along}: ${place.join()}`).toBeLessThan(0.75);
+      const fromMiddle = (Math.abs(right + aside) * size.w) / free;
+      expect(Math.max(fromMiddle, Math.abs(up)), `${along}: ${place.join()}`).toBeLessThan(0.75);
     }
     expect(zoom).toBeGreaterThan(SUBJECT.far);
   }

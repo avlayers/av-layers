@@ -1,5 +1,5 @@
 /** The left column of the wide layout: launches with their week. */
-import { Icon } from '@av/ui';
+import { Fab, Icon } from '@av/ui';
 import { Foot, Names } from '../../board/parts.tsx';
 import { barsFor, isSavedList, rows } from '../../board/rows.ts';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
@@ -8,10 +8,9 @@ import { hasRegion } from '../../core/bars.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
+import { S, usedPane } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
 import { useLoadedRows } from '../../parts/loadedRows.ts';
-import { SettingsButton } from '../SettingsButton.tsx';
 
 /** Width of a week in the list, px. */
 const WEEK_W = BIG.list - 8;
@@ -41,26 +40,25 @@ function MapWeek({ day }: { readonly day: number }) {
     </div>
   );
 }
+/** Opens and closes the list. It is in the corner of the window in both states. */
+export const ListButton = () => <Fab act="board" icon="list" label="Launches" word="Launches" on={S.hasList} />;
 export function Launches() {
   const day = dayOf(S.t);
-  const { site, pane } = S;
+  const { site } = S;
   const isSaved = isSavedList();
   const { list, isLoaded } = useLoadedRows(ROW_H);
   const all = rows(isSaved);
   return (
     <>
       <div class="wide-top">
-        <SettingsButton />
-        <button class="wide-find" data-act="show:search" aria-label="Search">
-          <Icon id="search" />
-        </button>
+        <ListButton />
+        <Names isSaved={isSaved} />
       </div>
-      <Names isSaved={isSaved} />
       <Days day={day} />
-      <div data-scroll data-pane-page={pane === 'board' ? pane : undefined} ref={list}>
+      <div data-scroll ref={list}>
         {!isSaved && hasRegion() && <MapWeek day={day} />}
         {all.shown.map(({ spot, assessment }, i) => {
-          const isOpen = spot.id === site?.id && pane !== 'route';
+          const isOpen = spot.id === site?.id && usedPane(S) === 'launch';
           const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>

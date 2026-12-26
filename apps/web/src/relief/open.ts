@@ -35,9 +35,7 @@ export const showsLaunches = ({ kind }: OpenView): boolean =>
 /** The pane with the subject: the open one, or the one that it was opened from, such as a launch below the layers. */
 function paneBelow(): 'launch' | 'glide' | 'route' | null {
   const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane];
-  const subject = panes.findLast(pane => pane === 'launch' || pane === 'glide' || pane === 'route');
-  /* the wide layout shows a launch without a pane */
-  return subject ?? (isWide() && S.site ? 'launch' : null);
+  return panes.findLast(pane => pane === 'launch' || pane === 'glide' || pane === 'route') ?? null;
 }
 
 const glideParts = lazy(async () => {

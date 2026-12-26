@@ -1,16 +1,13 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
 import { isBare, latLon, placeId, type LatLon, type Pos, type Spot } from '@av/pilot';
-import { bestFirst } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
 import { closeAll, closePane, dismissPane, openPane, type Opening } from '../core/navigation.ts';
 import { launchAt, requestedPlace } from '../core/placeat.ts';
-import { isWide } from '../core/size.ts';
 import { act } from '../core/run.ts';
 import { assign, isIn3d, launchPage, S, usedPane, type RequestedPlace } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
-import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
 import { mapHour } from '../map/tools.ts';
 import { isSaved, launchNear, register } from './known.ts';
@@ -70,23 +67,15 @@ function findLaunch(site: Spot): void {
   const launch = site.kind === 'pin' && !isSaved(site) ? valueOf(launchAt(site.at)) : null;
   if (launch && !isBare(launch)) S.site = register(launch);
 }
-/** The wide layout opens the best launch in view, once all are assessed: one whose mark is not under the buttons, if there is one. */
-function showBest(): void {
-  const launches = launchesInView();
-  if (launches.some(({ assessment }) => assessment.call.waiting)) return;
-  const best = launches.filter(({ spot }) => !isBare(spot)).toSorted(bestFirst);
-  S.site = (best.find(({ spot }) => inSight(spot.at)) ?? best[0])?.spot ?? null;
-}
 /** Updates the open place with new data. Called before every draw. */
 export function updatePlace(): void {
   if (S.requested) openRequested(S.requested);
   else if (S.site) findLaunch(S.site);
-  else if (isWide()) showBest();
 }
 
 /** Adds the ground and the wind directions to saved places, which are stored with name and position only. Only their list needs them. */
 export function completeSaved(): void {
-  if (S.pane !== 'board' && !isWide()) return;
+  if (S.pane !== 'board' && !S.hasList) return;
   if (S.saved.some(isBare)) S.saved = S.saved.map(place => (isBare(place) ? completed(place) : place));
 }
 /** Keeps the saved name and position, also if the launch is not in the list any more. */

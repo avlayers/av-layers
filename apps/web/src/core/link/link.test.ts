@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, xy, type Spot } from '@av/pilot';
 import { STRICT } from '../../../../../packages/pilot/test/limits.ts';
-import { frame } from '../size.ts';
 import { reset, S, type State } from '../state.ts';
 import { exactHour, roundedHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';
@@ -141,13 +140,11 @@ describe('a link', () => {
     });
     expect(again).toEqual([11, 12, 12]);
   });
-  it('has the launch beside the map in the wide layout', () => {
-    const { w, h } = frame;
-    const phone = there({ site: elfer }).site;
-    Object.assign(frame, { w: 1280, h: 800 });
-    const wide = there({ site: elfer }).site;
-    Object.assign(frame, { w, h });
-    expect([phone, wide]).toEqual([null, { lat: 47.0986, lon: 11.3243 }]);
+  it('has a launch only while it is open', () => {
+    expect([there({ site: elfer }).site, there({ site: elfer, pane: 'launch' }).site]).toEqual([
+      null,
+      { lat: 47.0986, lon: 11.3243 }
+    ]);
   });
   it('tells the best model apart from none', () => {
     expect(['?model=auto', '?model=icon-eu', '?model=!', '?'].map(link => readLink(link).model)).toEqual([

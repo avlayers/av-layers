@@ -1,4 +1,4 @@
-/** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. The wide layout always has an open launch. */
+/** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. */
 import { mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
 import { latLon, type LatLon, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
@@ -10,7 +10,6 @@ import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
 import { regionBars } from './region.ts';
-import { isWide } from './size.ts';
 import { middle, S, usedPane, type Pane } from './state.ts';
 import { dayOf, hourIndex } from './time.ts';
 import { isMapMoving, wholeBox } from './view.ts';
@@ -40,16 +39,14 @@ function nearest(): Reading<Spot> {
   near = launch ? ready(launch) : centre();
   return near;
 }
-const wideSite = (): Spot | null => (isWide() ? S.site : null);
 /** The bars of a launch, or why they are missing. */
 export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
   mapReading(weekOf(spot, choice), () => launchBars(spot, day, choice));
-/** The bars of the open launch in the wide layout. On a phone those of all launches in view, or of one place if the feed cannot serve all. */
+/** The bars of all launches in view, or of one place if the feed cannot serve all. */
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  const all = isWide() ? null : regionBars(day, choice);
-  if (all && all.state !== 'blank') return all;
-  const site = wideSite();
-  const place = site ? ready(site) : nearest();
+  const all = regionBars(day, choice);
+  if (all.state !== 'blank') return all;
+  const place = nearest();
   return place.state === 'ready' ? readBars(place.value, day, choice) : place;
 }
 
@@ -90,8 +87,7 @@ export const dayBars = (id: BarId, day: number): Reading<Bars> =>
 export const hasRegion = (): boolean => viewFeed().launchWeeks(wholeBox(), chosen()).state !== 'blank';
 /** The place whose bars stand for the view; null if the bars are those of all launches or of a pane. */
 export function representative(): Spot | null {
-  if (paneProvider() || (hasRegion() && !isWide())) return null;
-  return wideSite() ?? valueOf(nearest());
+  return paneProvider() || hasRegion() ? null : valueOf(nearest());
 }
 const viewName = (): string => representative()?.name ?? 'In view';
 /** What the bars are the hours of. */

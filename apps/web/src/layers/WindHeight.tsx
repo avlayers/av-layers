@@ -23,7 +23,7 @@ const AROUND = 64 + 88;
 /** As high as there is room on the map; null if there is none. */
 function columnHeight(): number | null {
   if (isLandscape()) return SHORT;
-  const room = frame.h - rests()[0] - AROUND;
+  const room = frame.h - rests().below - AROUND;
   return [HIGH, SHORT].find(h => h <= room) ?? null;
 }
 /** The position of an altitude, px, and the altitude at a position. */

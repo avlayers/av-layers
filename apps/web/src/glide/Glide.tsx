@@ -69,9 +69,7 @@ const hasRoute = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route
 /** While the start or its ground is loading. */
 const Waiting = () => (
   <>
-    <Head>
-      <IconButton act="leave" icon="close" label="Back" />
-    </Head>
+    <Head />
     <Nothing of={glideGround()} />
   </>
 );

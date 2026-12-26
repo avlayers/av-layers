@@ -2,6 +2,7 @@
 import { render as renderInto } from 'preact';
 import {
   edges,
+  NO_SIDES,
   placeLabel,
   placeMarks,
   Room,
@@ -139,14 +140,14 @@ function placeLaunches(
 function isOn(stage: Stage, at: Pos): boolean {
   const [x, y] = stage.at(...at);
   const [right, floor] = edges(stage.size);
-  return x > -RIM && y > 4 && x < right + RIM && y < floor + RIM;
+  const { left, right: covered } = stage.size.behind ?? NO_SIDES;
+  return x > left - RIM && y > 4 && x < right - covered + RIM && y < floor + RIM;
 }
 export function paint(stage: Stage): void {
   const { w, h } = stage.size;
-  const box = stage.bounds(OUTSIDE);
   setView('map', {
-    box,
-    whole: isWide() ? box : viewBounds(stage.view, { w, h, below: barHeight() }),
+    box: stage.bounds(OUTSIDE),
+    whole: viewBounds(stage.view, { w, h, below: isWide() ? 0 : barHeight() }),
     step: sampleStep(stage),
     scale: stage.view.k,
     north: 0,
@@ -167,7 +168,7 @@ export function paint(stage: Stage): void {
   const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
   if (S.map.launches) lookAhead(!isWaiting && launchHoursReading(mapHour()).state === 'ready');
   const used = usedPane(S);
-  const open = used === 'launch' || (isWide() && !used) ? S.site?.id : undefined;
+  const open = used === 'launch' ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
   const others = placeExtras(stage, room, standingMarks());
   const marks = <Marks launches={launches} extras={[...others, ...added]} open={open} />;

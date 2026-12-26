@@ -5,7 +5,7 @@ import { lengthOf, type Flight } from '@av/pilot';
 import { Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
+import { ROUTE_PAGES, S, usedPage, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
@@ -47,7 +47,7 @@ function hintNow(): string {
 }
 /** Before there is a route: draw one, or open a saved one. */
 function NoLine() {
-  const isOpen = S.page === 'saved';
+  const isOpen = usedPage(S) === 'saved';
   return (
     <>
       <Head title="Route" sub={hintNow()}>
@@ -112,7 +112,7 @@ function Route({ w }: { readonly w: number }) {
   if (S.route.points.length < 2) return <NoLine />;
   const flown = routeNow();
   /* the wide layout has room for a page and the tools */
-  const open = ROUTE_PAGES.find(id => id === (S.page ?? (isWide() ? 'legs' : null)));
+  const open = ROUTE_PAGES.find(id => id === (usedPage(S) ?? (isWide() ? 'legs' : null)));
   return (
     <>
       <RouteHead flown={flown} isOpen={open !== undefined} />

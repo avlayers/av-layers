@@ -155,6 +155,8 @@ async function look(browser: Browser, address: string, name: string, screen: key
   await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
   if (!(await settle(page))) say('still loading', true);
   if (screen === 'desktop') {
+    await page.locator('[data-act="board"]').click();
+    await settle(page);
     const [weeks, blank] = [
       page.locator('.wide-list .seven button:not([aria-label$="Loading"])'),
       await blanksOn(page, '.wide-list .seven')

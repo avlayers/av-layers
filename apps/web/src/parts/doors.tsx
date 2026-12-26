@@ -4,8 +4,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { closeRelief } from '../core/navigation.ts';
-import { isWide } from '../core/size.ts';
-import { hasPosition, isIn3d, S, usedPane } from '../core/state.ts';
+import { hasPosition, isIn3d, openPlace, S, usedPane } from '../core/state.ts';
 
 interface ToolProps {
   readonly pane: 'glide' | 'route';
@@ -52,9 +51,7 @@ export function ReliefTools() {
   return (
     <>
       {Compass && <Compass />}
-      {S.site && (usedPane(S) === 'launch' || isWide()) && (
-        <Fab act="stand" icon="eye" label="View from launch" word="View" on={S.fromLaunch} />
-      )}
+      {openPlace(S) && <Fab act="stand" icon="eye" label="View from launch" word="View" on={S.fromLaunch} />}
     </>
   );
 }

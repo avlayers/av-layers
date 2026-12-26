@@ -5,12 +5,12 @@ import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { animate, isStill } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
-import { frame, isLandscape, isWide, paneWidth } from '../../core/size.ts';
+import { frame, isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
 import { S, type Span } from '../../core/state.ts';
 import { ZOOM } from '../../paint/sky/zoom.ts';
-import { cover } from './cover.ts';
+import { cover, NOTHING } from './cover.ts';
 import {
-  barHeight,
+  coverBeside,
   coverOf,
   dayHeight,
   goal,
@@ -70,8 +70,8 @@ export function unrolled(): { readonly zoom: number; readonly h: number } {
 /** Writes the height to the page. */
 function put(): void {
   const body = paneBody();
-  if (!body || isWide()) cover(0);
-  else if (isLandscape()) putBeside(body);
+  if (!body) cover(NOTHING);
+  else if (isPaneBeside()) putBeside(body);
   else putBelow(body);
 }
 function moveTo(to: number): void {
@@ -84,9 +84,9 @@ function putBeside(body: HTMLElement): void {
   const { style } = body.closest<HTMLElement>('.app')!;
   style.setProperty('--beside', px(height));
   style.setProperty('--beside-share', (height / paneWidth()).toFixed(3));
-  body.style.setProperty('--open', S.page ? '1' : '0');
+  body.style.setProperty('--open', S.page || isWide() ? '1' : '0');
   setDeep(S.page !== null && S.tall);
-  cover(barHeight(), Math.round(height));
+  cover(coverBeside(height));
 }
 function putBelow(body: HTMLElement): void {
   body.style.setProperty('--h', px(height));
@@ -95,7 +95,7 @@ function putBelow(body: HTMLElement): void {
     body.style.setProperty('--open', clamp((height - picture) / (middle - picture)).toFixed(3));
     setDeep(S.page !== null && height > middle + 3);
   } else deep = false;
-  cover(coverOf(height));
+  cover({ ...NOTHING, below: coverOf(height) });
 }
 
 const stop = (): void => {
@@ -153,14 +153,8 @@ export function settle(): void {
   measure();
   const span = S.pane === 'launch' || isWide() ? S.span : 1;
   if (span !== zoomedTo) zoomTo(span);
-  if (isWide()) {
-    stop();
-    deep = false;
-    height = 0;
-  }
   put();
-  if (isWide()) return;
-  scrollIfTall();
+  if (!isWide()) scrollIfTall();
   if (held || S.route.isDragged) return;
   const to = goal();
   if (!swinging || Math.abs(spring.to - to) >= 1) go(to);
@@ -174,7 +168,7 @@ export function attachPane(el: HTMLElement | null): void {
   if (el) return;
   stop();
   height = 0;
-  cover(0);
+  cover(NOTHING);
 }
 
 /* ---- dragging. `y` counts downwards, heights upwards ---- */

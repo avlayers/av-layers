@@ -5,10 +5,10 @@ import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { weekOf } from '../core/forecast.ts';
-import { isWide } from '../core/size.ts';
+import { isWide, listWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { isMapMoving, wholeBox } from '../core/view.ts';
+import { isMapCovered, isMapMoving, viewScale, wholeBox } from '../core/view.ts';
 import { isOwnSection } from '../map/camera.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapHour } from '../map/tools.ts';
@@ -21,11 +21,21 @@ export interface Row {
 /** Most launches of the map in the list. */
 const MAX = 24;
 let section: Box | null = null;
+/** A list that opens has the launches that are on the map then. */
+export function startList(): void {
+  section = null;
+}
+/** The map with what is under a pane, but without what is under this list in the wide layout. */
+function besideList(): Box {
+  const box = wholeBox();
+  const [x0, y0, x1, y1] = box;
+  return isMapCovered() ? box : [x0 + listWidth() / viewScale(), y0, x1, y1];
+}
 /** The section of the list. Beside the map it stays while the app shows something that was opened in it. */
 function sectionNow(): Box {
   const { x, y } = S.map;
   const stays = isWide() && isOwnSection() && section !== null && isInBox(section, [x, y]);
-  if (!stays) section = wholeBox();
+  if (!stays) section = besideList();
   return section!;
 }
 /** The order of the rows by launch. */
@@ -50,7 +60,7 @@ export function launchesHere(): Reading<readonly Spot[]> {
   return rested;
 }
 /** Whether the list has the saved launches. Beside the map it starts with those on the map. */
-export const isSavedList = (): boolean => (S.board ?? (S.saved.length && !isWide() ? 'saved' : 'view')) === 'saved';
+export const isSavedList = (): boolean => (S.board ?? (S.saved.length ? 'saved' : 'view')) === 'saved';
 export interface Rows {
   readonly shown: readonly Row[];
   /** Number of further launches on the map. */

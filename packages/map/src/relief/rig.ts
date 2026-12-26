@@ -21,7 +21,7 @@ import {
   type Gaze,
   type Orbit,
   type Pose,
-  type Size
+  type PictureSize
 } from './camera.ts';
 import type { ReliefScene, Subject } from './scene.ts';
 import type { World } from './world.ts';
@@ -29,7 +29,7 @@ import type { World } from './world.ts';
 interface RigHost {
   /** The view of the flat map, where the 3D view starts and ends. */
   flat(): View;
-  size(): Size;
+  size(): PictureSize;
   isStill(): boolean;
   isOnPage(): boolean;
   draw(): void;

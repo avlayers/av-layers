@@ -1,7 +1,7 @@
-/** Areas of the map below buttons, and below the scale and the sources. */
+/** Areas of the map below buttons and the columns of the wide layout, and below the scale and the sources. */
 import type { Covers, Rect } from '@av/map';
 
-const BUTTONS = '.fab, .key, .wind-altitude, .wind-height > em, .signal';
+const BUTTONS = '.fab, .key, .wind-altitude, .wind-height > em, .signal, .wide-side, .wide-list';
 /** Around each area, px. */
 const RIM = 3;
 /** In coordinates of the element below the buttons. */

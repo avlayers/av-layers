@@ -1,11 +1,21 @@
 /** Animated movements of the camera, one at a time. Touch on the map stops them. */
-import { edges, fitView, toScreen, WHOLE_WORLD, type Insets, type Range, type Size, type View } from '@av/map';
+import {
+  edges,
+  fitView,
+  NO_SIDES,
+  toScreen,
+  WHOLE_WORLD,
+  type Insets,
+  type Range,
+  type Size,
+  type View
+} from '@av/map';
 import type { Pos } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
-import { frame, isWide } from '../core/size.ts';
+import { frame } from '../core/size.ts';
 import { assign, S, shownLayer, type Frame } from '../core/state.ts';
 import { rests } from '../parts/pane/index.ts';
 
@@ -37,20 +47,19 @@ const insets = (): Insets => ({
   left: S.map.wind ? 58 : 0
 });
 
-/** The size of the map once the pane has its next height. */
-const settled = (): Size => {
-  const [below, beside] = rests();
-  return { ...screen.size, below, beside };
-};
+/** The size of the map once the pane has its next one. */
+const settled = (): Size => ({ ...screen.size, ...rests() });
 export function inSight([x, y]: Pos): boolean {
   const size = settled();
   const [px, py] = toScreen(S.map, size, x, y);
   const [right, floor] = edges(size);
+  const { behind = NO_SIDES } = size;
   const { top, bottom, left } = insets();
-  return px > left + SIDE && px < right - SIDE && py > top + 8 && py < floor - Math.max(bottom, SIDE);
+  const isBetween = px > behind.left + left + SIDE && px < right - behind.right - SIDE;
+  return isBetween && py > top + 8 && py < floor - Math.max(bottom, SIDE);
 }
 
-export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): void {
+function move({ x, y, k }: View, ms: number): void {
   isOwn = true;
   const view = S.map;
   const from = { x: view.x, y: view.y, k: view.k };
@@ -58,7 +67,6 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): voi
   if (isStill() || S.relief) {
     stopAnimation('camera');
     Object.assign(view, { x, y, k });
-    screen.redraw();
     render();
     return;
   }
@@ -78,6 +86,11 @@ export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): voi
     easeInOut
   );
 }
+/** Moves a place to the middle of the free part of the map. */
+export function flyTo([x, y]: Pos, k = S.map.k): void {
+  const { left, right } = rests().behind;
+  move({ x: x + (right - left) / 2 / k, y, k }, durations.fly);
+}
 /** Moves the map to a place that is not open, and the 3D view as well. */
 export function lookAt(at: Pos, k: number): void {
   if (S.relief) assign(S, { looksAt: at, fromLaunch: false });
@@ -89,7 +102,7 @@ function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>)
   const to: View = fitView(points, settled(), screen.range, { pad, max, over: insets() });
   const { x, y, k } = S.map;
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
-  flyTo([to.x, to.y], to.k, durations.fit);
+  move(to, durations.fit);
 }
 /** What the pane covers at its next height, and the width of the screen. */
 interface Free {
@@ -106,8 +119,8 @@ export const frameAgain = (): void => {
 };
 /** Runs after every render: shows the subject of the pane, and again when the pane has a new height and covers it. */
 export function keepFrame(): void {
-  const [below, beside] = rests();
-  const free: Free = { covered: below + beside, w: frame.w };
+  const { below, beside, behind } = rests();
+  const free: Free = { covered: below + beside + behind.left + behind.right, w: frame.w };
   goBack();
   keepLaunch(free);
   const { frame: now } = S;
@@ -133,11 +146,11 @@ function goBack(): void {
   const { returnsTo: to, pane } = S;
   if (!to) return;
   S.returnsTo = null;
-  if (pane || isStillIn(to)) flyTo([to.x, to.y], to.k, durations.fit);
+  if (pane || isStillIn(to)) move(to, durations.fit);
 }
 function keepLaunch(free: Free): void {
   const { site, pane } = S;
-  const open = site && (pane === 'launch' || isWide()) ? site : null;
+  const open = pane === 'launch' ? site : null;
   const isIn = open !== null && inSight(open.at);
   if (open && !isIn && seen?.id === open.id && !isSame(seen, free)) flyTo(open.at);
   seen = open && isIn ? { ...free, id: open.id } : null;

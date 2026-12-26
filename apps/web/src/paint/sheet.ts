@@ -5,8 +5,9 @@ import { chart } from '@av/tokens';
 
 /** Free space left and right of the hours, px. */
 export const { gutter: GUTTER, edge: EDGE } = chart;
-/** Height of the picture of an hour, px. */
+/** Height of the picture of an hour, and of a row with the hours, px. */
 export const PICTURE_H = 132;
+export const SCALE_H = 27;
 
 /** The sky behind a drawing. */
 export const skySheet = (id: string, width: number, height: number): string =>

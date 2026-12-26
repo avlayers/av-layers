@@ -3,8 +3,10 @@ import type { ComponentChildren } from 'preact';
 import { callText, isWarning, nameOf, REASONS, VERDICTS, type Settled, type Verdict } from '@av/pilot';
 import { emsOf } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
-import { Icon, Mark, type MarkKind } from '@av/ui';
+import { Icon, IconButton, Mark, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
+import { hasBelow } from '../core/navigation.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { nameOfPage } from './panes.ts';
 
@@ -74,8 +76,12 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
       )}
     </>
   );
+  /* in the wide layout the way out is here, on a phone it is over the map */
+  const isColumn = isWide() && !S.isLarge;
+  const isBack = hasBelow();
   return (
     <header class="head" tabIndex={-1}>
+      {isColumn && isBack && <IconButton act="leave" icon="back" label="Back" word="" />}
       {mark && <Mark kind={mark} size="lg" soft={soft} {...(act ? {} : { label: verdictLabel! })} />}
       {act ? (
         <button class="title" data-act={act} aria-label={[name, verdictLabel].filter(Boolean).join(', ')}>
@@ -85,6 +91,7 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
         <div class="title">{inside}</div>
       )}
       {children}
+      {isColumn && !isBack && <IconButton act="close" icon="close" label="Close" />}
     </header>
   );
 }

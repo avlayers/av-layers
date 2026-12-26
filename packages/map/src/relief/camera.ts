@@ -1,6 +1,7 @@
 /** The camera of the 3D view: around a point on the land or a wing, or on launch. */
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { clamp, mix, RAD } from '@av/sky/math';
+import { NO_SIDES, type Sides } from '../camera.ts';
 import { axes, dot, type Axes, type Vec3 } from './gl.ts';
 import type { Chase, ReliefScene, Subject } from './scene.ts';
 import type { World } from './world.ts';
@@ -61,20 +62,25 @@ export function yawTowards(degrees: number, now: number): number {
   return yaw + TURN * Math.round((now - yaw) / TURN);
 }
 /** Of the picture, px. */
-export interface Size {
+export interface PictureSize {
   readonly w: number;
   readonly h: number;
+  /** Pixels behind columns at the sides. The camera looks at the middle of the rest. */
+  readonly behind?: Sides;
 }
+/** How far that middle is to the left of the one of the picture, in halves of its width. */
+export const asideOf = ({ w, behind = NO_SIDES }: PictureSize): number => (behind.right - behind.left) / w;
 /** Share of the picture that is free of buttons. */
 const FREE = 0.7;
 /** The distance from which a place is in the free part of the picture around `middle`, km. */
-function distanceFor(place: Vec3, middle: Vec3, { x, y, z }: Axes, { w, h }: Size): number {
+function distanceFor(place: Vec3, middle: Vec3, { x, y, z }: Axes, { w, h, behind = NO_SIDES }: PictureSize): number {
   const way: Vec3 = [place[0] - middle[0], place[1] - middle[1], place[2] - middle[2]];
-  const aside = Math.max((Math.abs(dot(way, x)) * h) / w, Math.abs(dot(way, y)));
+  const free = w - behind.left - behind.right;
+  const aside = Math.max((Math.abs(dot(way, x)) * h) / free, Math.abs(dot(way, y)));
   return dot(way, z) + aside / (LENS * FREE);
 }
 /** The orbit around a subject, seen from the current one. */
-export function orbitOf(subject: Subject, world: World, now: Orbit, size: Size): Orbit {
+export function orbitOf(subject: Subject, world: World, now: Orbit, size: PictureSize): Orbit {
   const { at, far, along, pitch, up = 0, places = [] } = subject;
   const onLand = (place: Pos): Vec3 => world.toPoint(...place, world.land(...place));
   const [x, ground, z] = onLand(at);

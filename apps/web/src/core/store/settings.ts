@@ -32,10 +32,11 @@ const pilotReader = each<Pick<State, 'hasLimits' | 'wing' | 'words' | 'hasNoLett
   words: flag,
   hasNoLetterKeys: flag
 });
-const lookReader = each<Pick<State, 'theme' | 'model' | 'above'>>({
+const lookReader = each<Pick<State, 'theme' | 'model' | 'above' | 'hasList'>>({
   theme: oneOf(landNames),
   model: (value, now) => (value === null || typeof value === 'string' ? value : now),
-  above: flag
+  above: flag,
+  hasList: flag
 });
 type Map = State['map'];
 const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({

@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { assess } from '../../core/assessment.ts';
-import { BIG, frame } from '../../core/size.ts';
+import { frame, listWidth } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
@@ -47,6 +47,8 @@ interface ColumnProps {
   /** Above the first page. */
   readonly children?: ComponentChildren;
 }
+/** Pages with a time axis. */
+const HOURLY: readonly LaunchPage[] = ['windgram', 'meteogram', 'models'];
 /** Pages above a common scale of hours. */
 export function Column({ spot, w, pages, children }: ColumnProps) {
   return (
@@ -57,13 +59,13 @@ export function Column({ spot, w, pages, children }: ColumnProps) {
           <Page key={id} id={id} spot={spot} w={w} />
         ))}
       </div>
-      <Svg of={hourScale(w)} />
+      {pages.some(id => HOURLY.includes(id)) && <Svg of={hourScale(w)} />}
     </div>
   );
 }
 export function Everything({ spot }: { readonly spot: Spot }) {
   const count = frame.w >= THIRD_FROM ? 3 : 2;
-  const w = Math.floor((frame.w - BIG.list - 1) / count);
+  const w = Math.floor((frame.w - listWidth()) / count);
   return (
     <>
       <WideHead spot={spot} />

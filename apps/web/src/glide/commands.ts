@@ -3,8 +3,7 @@ import { distance, isBare, isReached, type GlideMap, type Pos, type Spot } from 
 import { minBy } from '@av/sky/math';
 import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
-import { NEW_GLIDE, S } from '../core/state.ts';
+import { NEW_GLIDE, openPlace, S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './search.ts';
@@ -51,9 +50,8 @@ function openGlide({ at, spot, height, t }: Start): void {
 /** Two starts this close together are the same, m. */
 const SAME_M = 20;
 function open(): void {
-  const { pane, site, map, glide } = S;
-  const isOpen = site !== null && (pane === 'launch' || isWide());
-  const spot = isOpen ? site : launchInMiddle();
+  const { map, glide } = S;
+  const spot = openPlace(S) ?? launchInMiddle();
   const at: Pos = spot?.at ?? [map.x, map.y];
   /* the same glide again, with its goal and its settings */
   const isAgain = glide.from !== null && !glide.wing && distance(glide.from.at, at) < SAME_M;

@@ -220,12 +220,10 @@ export class Stage {
     }
     this.redraw();
   }
-  /** Pixels a pane covers at the bottom and on the right. */
-  cover(below: number, beside = 0): void {
-    if (below !== this.size.below || beside !== (this.size.beside ?? 0)) {
-      this.size = { ...this.size, below, beside };
-      this.redraw();
-    }
+  /** Pixels a pane covers. */
+  cover(by: Pick<Size, 'below' | 'beside' | 'behind'>): void {
+    this.size = { ...this.size, ...by };
+    this.redraw();
   }
 
   /** Below another view its marks cannot get the focus, and it follows that view also out of its range. */

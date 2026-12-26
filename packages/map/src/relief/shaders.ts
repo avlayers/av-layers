@@ -186,9 +186,9 @@ void main() {
   fragment: /* glsl */ `
 varying vec2 at;
 uniform vec3 right, up, back, sun, low, high, glow;
-uniform vec2 lens;
+uniform vec3 lens;
 void main() {
-  vec3 way = normalize(right * at.x * lens.x + up * at.y * lens.y - back);
+  vec3 way = normalize(right * (at.x + lens.z) * lens.x + up * at.y * lens.y - back);
   vec3 color = mix(low, high, smoothstep(-.02, .5, way.y));
   float toSun = max(dot(way, sun), 0.);
   color += glow * (pow(toSun, 900.) * 1.2 + pow(toSun, 24.) * .28);

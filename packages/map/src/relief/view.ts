@@ -6,7 +6,7 @@ import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, RAD } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
-import { scaleOf, type Pose } from './camera.ts';
+import { scaleOf, type Pose, type PictureSize } from './camera.ts';
 import { project, type Mat4 } from './gl.ts';
 import { Painter } from './painter.ts';
 import { groundAt, isHidden } from './pick.ts';
@@ -33,7 +33,7 @@ interface ReliefHost {
   failed(): void;
   /** The view of the flat map, where the animation starts. */
   flat(): View;
-  size(): { readonly w: number; readonly h: number };
+  size(): PictureSize;
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
   /** Ends a flight at the touch of a finger. False without one. */
@@ -252,7 +252,8 @@ export class ReliefView {
   }
   private draw(): void {
     const { painter } = this;
-    const { w, h } = this.host.size();
+    const size = this.host.size();
+    const { w, h } = size;
     if (!painter || w < MIN_PX || h < MIN_PX) return;
     const world = this.prepareWorld();
     this.el?.toggleAttribute('data-waits', !world);
@@ -262,7 +263,7 @@ export class ReliefView {
     const dt = this.tick();
     const pose = this.rig.poseIn(world, scene, dt);
     this.pose = pose;
-    const shared = painter.paint({ scene, world, pose, w, h });
+    const shared = painter.paint({ scene, world, pose, size });
     const context = this.contextFor(world, pose, shared.camera, { w, h, dt });
     const { flat, free, moves } = scene.build(context);
     painter.flat(flat, shared, false);

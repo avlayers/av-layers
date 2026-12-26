@@ -1,55 +1,47 @@
-/** The right column of the wide layout: the open launch, glide, route or airspace. */
-import { Icon } from '@av/ui';
+/** The column of the wide layout: the open launch, glide, route or airspace. */
 import { stillLoading } from '../../core/assessment.ts';
-import { BIG } from '../../core/size.ts';
-import { isAside, launchPage, S, usedPane, type LaunchPage } from '../../core/state.ts';
+import { paneWidth } from '../../core/size.ts';
+import { launchPage, S, usedPane } from '../../core/state.ts';
 import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
+import { pageTabs } from '../../launch/pages.tsx';
+import { PICTURE_H } from '../../paint/sheet.ts';
 import { Nothing } from '../../parts/Nothing.tsx';
-import { paneView, type PaneView } from '../../parts/panes.ts';
+import { paneView } from '../../parts/panes.ts';
+import { Tabs } from '../../parts/Tabs.tsx';
 import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 
-const PICTURE_H = 150;
-/** Pages of a launch that are always visible. */
-const DAY: readonly LaunchPage[] = ['windgram', 'meteogram', 'models'];
-/** The pane that replaces the launch in this column. */
-export function sidePane(): PaneView | null {
-  const pane = usedPane(S);
-  return isAside(pane) ? paneView(pane) : null;
-}
-
-const NoLaunch = () =>
-  S.requested ? (
-    <LoadingPlace />
-  ) : (
-    <div class="wide-none">
-      <Icon id="pin" size="xl" />
-    </div>
-  );
-export function Side() {
-  const pane = sidePane();
-  if (pane)
-    return (
-      <div class="wide-tool" data-scroll>
-        <pane.Body w={BIG.side} />
-      </div>
-    );
-  const spot = S.site;
-  if (!spot) return <NoLaunch />;
-  if (S.isLarge) return <Everything spot={spot} />;
+/** The picture of the hour, and one page. */
+function LaunchSide() {
+  const { site: spot, isLarge } = S;
+  if (!spot) return <LoadingPlace />;
+  if (isLarge) return <Everything spot={spot} />;
+  const w = paneWidth();
+  const page = launchPage(S) ?? 'windgram';
   const wait = stillLoading(spot, true);
-  /* a link can open another page, which then comes first */
-  const page = launchPage(S);
-  const asked = page && !DAY.includes(page) ? [page] : [];
   return (
     <>
       <WideHead spot={spot} />
       {wait ? (
         <Nothing of={wait} />
       ) : (
-        <Column key={asked[0]} spot={spot} w={BIG.side} pages={[...asked, ...DAY]}>
-          <Picture spot={spot} w={BIG.side} h={PICTURE_H} />
-        </Column>
+        <>
+          <Picture spot={spot} w={w} h={PICTURE_H} />
+          <Tabs of={pageTabs} open={page} act="page" />
+          <Column key={page} spot={spot} w={w} pages={[page]} />
+        </>
       )}
     </>
+  );
+}
+export function Side() {
+  const pane = usedPane(S);
+  if (pane === 'launch') return <LaunchSide />;
+  const view = paneView(pane);
+  return (
+    view && (
+      <div class="wide-tool" data-scroll>
+        <view.Body w={paneWidth()} />
+      </div>
+    )
   );
 }

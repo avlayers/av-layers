@@ -6,7 +6,6 @@ import { path } from '@av/sky/svg';
 import { markSvg, Svg, type MarkKind } from '@av/ui';
 import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
-import { isWide } from '../../core/size.ts';
 import { wing } from '../../paint/wing.ts';
 import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
@@ -40,7 +39,7 @@ const TimeBar = () => (
     <h2>Timeline</h2>
     <Line sign={<Art w={72} h={30} of={HILLS} />} title="Lift" of={BAR.hill} />
     <Line sign={<Art w={72} h={30} of={LINE} />} title="Launch" of={BAR.line} />
-    {!isWide() && <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />}
+    <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />
     <Line
       sign={
         <b class="guide-number">

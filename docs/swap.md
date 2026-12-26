@@ -78,7 +78,8 @@ site asks a local one.
 - Heights at a tow field: v2 counts from the field, v1 from the sea.
 - Ridge lift: v2 has no colour where v1 has hatching (lee side, stable air, wind
   above 32 km/h), and no finer tiles at high zoom.
-- Layout: v2 has lists beside the map from 1,180 px, v1 from 761 px.
+- Layout: v2 has the list beside the map from 1,180 px, closed at first. v1 has
+  it from 761 px, open.
 - Search without text: v2 lists the saved places and the nearest launches, v1
   recent ones too.
 - Models: v2 compares the hours, the top of the lift and the gusts of one day. v1

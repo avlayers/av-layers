@@ -1,7 +1,7 @@
 /** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
 import { clamp, mix, smoothstep } from '@av/sky/math';
 import { cloudLook, landLight, light3d } from '@av/tokens';
-import { nearestTower, type Pose } from './camera.ts';
+import { asideOf, nearestTower, type Pose, type PictureSize } from './camera.ts';
 import { CLOUD_BOXES, CLOUD_SHEET } from './clouds.ts';
 import type { Corners } from './flat.ts';
 import {
@@ -24,8 +24,7 @@ interface Picture {
   readonly scene: ReliefScene;
   readonly world: World;
   readonly pose: Pose;
-  readonly w: number;
-  readonly h: number;
+  readonly size: PictureSize;
 }
 /** Uniforms of every program. */
 interface Shared {
@@ -127,13 +126,13 @@ export class Painter {
 
   /** Draws everything except the shapes of the host. Returns the projection. */
   paint(picture: Picture): Shared {
-    const { scene, world, pose, w, h } = picture;
+    const { scene, world, pose, size } = picture;
     this.prepare(scene, world);
     const mood = lightingOf(scene.conditions);
     const { gl } = this.chip;
     const shared: Shared = {
       camera: multiply(
-        perspective(pose.tan, w / h, pose.isFromLaunch ? 0.02 : 0.05, 130),
+        perspective(pose.tan, size.w / size.h, pose.isFromLaunch ? 0.02 : 0.05, 130, asideOf(size)),
         viewMatrix(pose.axes, pose.eye)
       ),
       eye: pose.eye,
@@ -203,7 +202,7 @@ export class Painter {
       chip.cells(fine.heights, FIELD_N, FIELD_N, heights, true);
     });
   }
-  private sky({ scene, pose, w, h }: Picture, mood: Lighting): void {
+  private sky({ scene, pose, size }: Picture, mood: Lighting): void {
     const { gl } = this.chip;
     const { sky } = this.programs;
     sky.use();
@@ -216,7 +215,7 @@ export class Painter {
       low: mood.air,
       high: mood.high,
       glow: mood.glow,
-      lens: [(pose.tan * w) / h, pose.tan]
+      lens: [(pose.tan * size.w) / size.h, pose.tan, asideOf(size)]
     });
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     sky.free();

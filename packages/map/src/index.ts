@@ -2,6 +2,7 @@
 export {
   edges,
   fitView,
+  NO_SIDES,
   scaleOf,
   toScreen,
   viewBounds,

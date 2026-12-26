@@ -1,10 +1,15 @@
-/* The wide layout: list, map and launch side by side, with seven days below. */
+/* The wide layout: the map with seven days below. The list and the pane lie over its sides. */
 @layer app {
   .wide {
+    /* visible width of the pane (parts/pane), distance of the buttons from the edges, and the space below them */
+    --in: var(--beside, 0px);
+    --rim: 12px;
+    --second: calc(var(--rim) + var(--wm-hit) + var(--wm-space-md));
+
     position: absolute;
     inset: 0;
     display: grid;
-    grid-template: minmax(0, 1fr) auto / var(--list) minmax(0, 1fr) var(--side);
+    grid-template: minmax(0, 1fr) auto / var(--list) minmax(0, 1fr);
     pointer-events: none;
   }
   .wide > * {
@@ -12,6 +17,7 @@
   }
   .wide > main {
     position: relative;
+    grid-area: 1 / 2;
     pointer-events: none;
   }
   .wide > main > * {
@@ -19,9 +25,9 @@
   }
   .app[data-wide] > .map,
   .app[data-wide] > .relief {
-    right: var(--side);
+    right: 0;
     bottom: var(--days);
-    left: var(--list);
+    left: 0;
     width: auto;
     height: auto;
   }
@@ -35,29 +41,33 @@
     background: var(--wm-paper);
     box-shadow: 0 0 0 1px var(--wm-line);
   }
-  .wide-list > [data-scroll],
-  .wide-tool {
+  /* as high as its content, so the map is visible below it */
+  .wide-side {
+    grid-area: 1 / 2;
+    align-self: start;
+    justify-self: end;
+    width: var(--side);
+    max-height: 100%;
+    overflow: hidden;
+    border-bottom-left-radius: var(--wm-radius-xl);
+    box-shadow: var(--wm-shadow);
+    transform: translateX(calc(var(--side) - var(--in)));
+  }
+  .wide-list > [data-scroll] {
     flex: 1;
     min-height: 0;
+  }
+  .wide-tool {
+    min-height: 0;
+    padding-bottom: var(--wm-space-md);
   }
   .wide-top {
     display: flex;
     gap: var(--wm-space-md);
-    padding: var(--wm-space-xl) var(--wm-space-xl) var(--wm-space-md);
+    margin: var(--wm-space-xl) var(--wm-space-xl) var(--wm-space-sm);
   }
-  .wide-top .fab {
-    background: var(--wm-tile);
-    box-shadow: none;
-  }
-  .wide-find {
-    display: flex;
+  .wide-top > .board-names {
     flex: 1;
-    align-items: center;
-    height: var(--wm-hit);
-    padding: 0 var(--wm-space-xl);
-    border-radius: var(--wm-radius-lg);
-    background: var(--wm-tile);
-    color: var(--wm-ink-soft);
   }
   .wide-days {
     display: grid;
@@ -90,8 +100,8 @@
 
   .wide-tools {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    top: var(--rim);
+    right: calc(var(--rim) + var(--in));
     z-index: var(--wm-z-buttons);
     display: grid;
     justify-items: end;
@@ -103,11 +113,11 @@
   }
   .wide-layers {
     position: absolute;
-    top: 64px;
-    right: 12px;
+    top: var(--second);
+    right: calc(var(--rim) + var(--in));
     z-index: var(--wm-z-buttons);
     width: var(--layers);
-    max-height: calc(100% - 90px);
+    max-height: calc(100% - var(--second) - var(--rim));
     overflow: hidden auto;
     border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
@@ -116,16 +126,25 @@
   }
   .wide-key {
     position: absolute;
-    right: 12px;
+    right: calc(var(--rim) + var(--in));
     bottom: 10px;
     z-index: var(--wm-z-buttons);
   }
-  .wide main > .wind-altitude {
-    top: 12px;
-    left: 12px;
+  .wide main > .corner {
+    top: var(--rim);
+    left: var(--rim);
+    display: flex;
+    gap: var(--wm-space-md);
   }
-  .wide main > .corner ~ .wind-altitude {
-    top: calc(12px + var(--wm-hit) + var(--wm-space-lg));
+  /* below the buttons, which have no room between them on a narrow map */
+  .wide main > :is(.wind-altitude, .signal) {
+    top: var(--second);
+  }
+  .wide main > .wind-altitude {
+    left: var(--rim);
+  }
+  .wide main > .signal {
+    left: calc((100% - var(--in)) / 2);
   }
   .wide main > .credit {
     left: 10px;
@@ -145,7 +164,6 @@
   }
   .wide-column > [data-scroll] {
     position: relative;
-    flex: 1;
     min-height: 0;
   }
   .wide-column section + section {
@@ -160,12 +178,6 @@
     cursor: ew-resize;
     touch-action: none;
   }
-  .wide-none {
-    display: grid;
-    flex: 1;
-    place-items: center;
-    color: var(--wm-ink-soft);
-  }
   .wide-columns {
     display: flex;
     flex: 1;
@@ -174,11 +186,14 @@
   .wide-column + .wide-column {
     border-left: 1px solid var(--wm-line);
   }
-  .wide[data-big] {
-    grid-template-columns: var(--list) 0 minmax(0, 1fr);
-  }
   .wide[data-big] > main {
     visibility: hidden;
+  }
+  .wide[data-big] > .wide-side {
+    align-self: stretch;
+    width: 100%;
+    border-radius: 0;
+    transform: none;
   }
 
   /* full pages are a narrow column over the map */

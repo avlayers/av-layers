@@ -1,8 +1,11 @@
 /** The keyboard, the back button, panes over panes, messages, and parts that fail. */
 import { describe, expect, it, vi } from 'vitest';
+import { barsName } from '../src/core/bars.ts';
 import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
+import { inSight } from '../src/map/camera.ts';
+import { launchesInView } from '../src/map/launches.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
 import {
@@ -63,13 +66,21 @@ describe('the focus', () => {
     resize(DESKTOP);
     for (const [key, where] of [
       ['g', '.wide-side'],
-      ['l', '.wide-layers'],
-      ['b', '.wide-list']
+      ['l', '.wide-layers']
     ] as const) {
       await open();
       (focused() as HTMLElement | null)?.blur();
       await press(key);
       expect(focused()!.closest(where), key).not.toBeNull();
+    }
+  });
+  it('stays on the button of the list, which moves with it', async () => {
+    resize(DESKTOP);
+    await open();
+    focus('[data-act="board"]');
+    for (const where of ['.wide-list', '.corner']) {
+      await go('board');
+      expect(focused()).toBe(find(`${where} [data-act="board"]`));
     }
   });
   it('stays on a slider while keys move it', async () => {
@@ -283,6 +294,29 @@ describe('a pane', () => {
       await tap(button);
       expect([has(`${button}[aria-pressed=true]`), S.pane]).toEqual([false, 'launch']);
     }
+  });
+  it('slides over the map of the wide layout, which only moves for a place behind the pane or the list', async () => {
+    resize(DESKTOP);
+    await open();
+    const fromWest = launchesInView()
+      .map(({ spot }) => spot)
+      .toSorted((a, b) => a.at[0] - b.at[0]);
+    const { x } = S.map;
+    const moves = [];
+    for (const spot of [fromWest[2]!, fromWest.at(-2)!]) {
+      await open();
+      await go(`open:${spot.id}`);
+      expect(inSight(spot.at), spot.name).toBe(true);
+      moves.push(S.map.x !== x);
+      await go('close');
+      expect(S.map.x, spot.name).toBeCloseTo(x, 6);
+    }
+    expect(moves).toEqual([false, true]);
+    const hours = barsName('main');
+    await go('board');
+    expect([S.map.x, barsName('main')]).toEqual([x, hours]);
+    await go(`open:${fromWest[2]!.id}`);
+    expect([S.map.x < x, inSight(fromWest[2]!.at)]).toEqual([true, true]);
   });
   it('has a full hour, except for a route', async () => {
     const startAtHalfPast = async (...then: readonly string[]): Promise<number> => {

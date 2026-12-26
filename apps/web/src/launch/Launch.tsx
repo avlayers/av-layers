@@ -112,7 +112,7 @@ define({
       return;
     }
     const isOpen = S.pane === 'launch';
-    if (isOpen && page && S.page === page && !S.tall) {
+    if (isOpen && page && S.page === page && !S.tall && !isWide()) {
       S.tall = true;
       return;
     }

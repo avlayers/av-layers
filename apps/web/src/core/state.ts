@@ -21,8 +21,6 @@ import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
 interface PanePlace {
-  /** In the wide layout it takes the place of the launch, in the column beside the map. */
-  readonly isAside?: true;
   /** It draws on the flat map, so the 3D view closes. */
   readonly drawsOnMap?: true;
   /** It changes the map of the pane below, which stays on it and gets its taps. */
@@ -32,13 +30,12 @@ const PANES: Readonly<Record<Pane, PanePlace>> = {
   launch: {},
   board: {},
   layers: { isPicker: true },
-  glide: { isAside: true },
-  route: { isAside: true },
-  zone: { isAside: true, drawsOnMap: true },
-  frame: { isAside: true, drawsOnMap: true }
+  glide: {},
+  route: {},
+  zone: { drawsOnMap: true },
+  frame: { drawsOnMap: true }
 };
-const isPane = (pane: Pane | null, is: keyof PanePlace): pane is Pane => pane !== null && PANES[pane][is] === true;
-export const isAside = (pane: Pane | null): pane is Pane => isPane(pane, 'isAside');
+const isPane = (pane: Pane | null, is: keyof PanePlace): boolean => pane !== null && PANES[pane][is] === true;
 export const drawsOnMap = (pane: Pane | null): boolean => isPane(pane, 'drawsOnMap');
 export const isPicker = (pane: Pane | null): boolean => isPane(pane, 'isPicker');
 /** Pages of a launch, in the order of its tabs. */
@@ -228,6 +225,8 @@ export interface State {
   naming: boolean;
   /** The open list; null until the pilot selects one. */
   board: 'saved' | 'view' | null;
+  /** Wide layout: the list of launches is open beside the map. */
+  hasList: boolean;
   /** Wide layout: the launch covers the map. */
   isLarge: boolean;
   models: boolean;
@@ -325,6 +324,7 @@ const initial = (): State => ({
   looksAt: null,
   naming: false,
   board: null,
+  hasList: false,
   isLarge: false,
   models: false,
   zone: null,
@@ -387,11 +387,14 @@ export const isDarkMap = (): boolean => landNow().isDark;
 /** The open pane, or the one below a picker, which is still in use. */
 export const usedPane = ({ pane, paneHistory }: State): Pane | null =>
   isPicker(pane) ? (paneHistory.at(-1)?.pane ?? null) : pane;
+/** Its page. */
+export const usedPage = ({ pane, page, paneHistory }: State): State['page'] =>
+  isPicker(pane) ? (paneHistory.at(-1)?.shown.page ?? null) : page;
 /** The place with an open pane. */
 export const openPlace = (state: State): Spot | null => (usedPane(state) === 'launch' ? state.site : null);
 /** The open page of the launch, null while its first one or another pane is open. */
-export const launchPage = ({ pane, page }: State): LaunchPage | null =>
-  (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
+export const launchPage = (state: State): LaunchPage | null =>
+  (usedPane(state) === 'launch' && LAUNCH_PAGES.find(id => id === usedPage(state))) || null;
 
 /** The wing of the open glide. */
 export const glideWing = ({ glide, wing }: State): Wing => glide.wing ?? wing;

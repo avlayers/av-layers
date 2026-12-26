@@ -56,7 +56,7 @@ function openerOf(pane: Pane, t: number | null): Opener {
 const SINGLE: readonly Pane[] = ['board', 'route'];
 /** Most places that stay below the open one. */
 const MAX_PLACES = 8;
-/** The places below a new one, which is not among them. The wide layout has all of them in its list. */
+/** The places below a new one, which is not among them. In the wide layout, where all marks stay visible, a launch replaces the last one. */
 function placesBelow(all: readonly Opener[], id: string | undefined): readonly Opener[] {
   const start = all.findLastIndex(({ pane }) => pane !== 'launch') + 1;
   if (isWide()) return all.slice(0, start);
@@ -86,6 +86,8 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   show(pane, under(pane, opening), opening.t ?? S.t);
   S.page = opening.page ?? null;
 }
+/** Whether a pane is below the used one. */
+export const hasBelow = (): boolean => S.paneHistory.length > (isPicker(S.pane) ? 1 : 0);
 /** The time of a pane, also while another one with its own time is open over it. */
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** Closes the pane and returns to the one below, or to the place that was open before. */
@@ -106,6 +108,13 @@ export function dismissPane(): void {
   const { pane, paneHistory } = S;
   S.paneHistory = paneHistory.slice(0, paneHistory.findLastIndex(opener => opener.pane !== pane) + 1);
   closePane();
+}
+/** In the wide layout the list is beside the map, so its pane closes. */
+export function moveList(): void {
+  const isList = ({ pane }: Pick<Opener, 'pane'>): boolean => pane === 'board';
+  if (!isWide() || !(S.pane === 'board' || S.paneHistory.some(isList))) return;
+  if (S.pane === 'board') closePane();
+  assign(S, { hasList: true, paneHistory: S.paneHistory.filter(opener => !isList(opener)) });
 }
 /** Closes all panes. The map returns to its section from before them. */
 export function closeAll(): void {

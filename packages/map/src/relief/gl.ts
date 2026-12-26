@@ -12,12 +12,13 @@ export const multiply = (a: Mat4, b: Mat4): Mat4 => {
     }
   return out;
 };
-export const perspective = (tan: number, aspect: number, near: number, far: number): Mat4 =>
+/** `aside` moves the middle of the view to the left, in halves of the width. */
+export const perspective = (tan: number, aspect: number, near: number, far: number, aside = 0): Mat4 =>
   // prettier-ignore
   new Float32Array([
     1 / (tan * aspect), 0, 0, 0,
     0, 1 / tan, 0, 0,
-    0, 0, (far + near) / (near - far), -1,
+    aside, 0, (far + near) / (near - far), -1,
     0, 0, (2 * far * near) / (near - far), 0
   ]);
 export const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

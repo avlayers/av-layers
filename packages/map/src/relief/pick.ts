@@ -1,7 +1,7 @@
 /** The land along a line of sight: what is at a point of the picture, and what a ridge hides. */
 import type { Pos } from '@av/pilot';
 import type { Point } from '../gestures.ts';
-import { blend, type Pose } from './camera.ts';
+import { asideOf, blend, type Pose, type PictureSize } from './camera.ts';
 import type { Vec3 } from './gl.ts';
 import type { World } from './world.ts';
 
@@ -12,13 +12,9 @@ const COVER_M = 45;
 const COVER_STEP_KM = 0.15;
 
 /** The ground at a point of the picture, px. Null for the sky and beyond the known land. */
-export function groundAt(
-  world: World,
-  { axes, eye, tan }: Pose,
-  [px, py]: Point,
-  { w, h }: { readonly w: number; readonly h: number }
-): Pos | null {
-  const right = ((px / w) * 2 - 1) * tan * (w / h);
+export function groundAt(world: World, { axes, eye, tan }: Pose, [px, py]: Point, size: PictureSize): Pos | null {
+  const { w, h } = size;
+  const right = ((px / w) * 2 - 1 + asideOf(size)) * tan * (w / h);
   const up = (1 - (py / h) * 2) * tan;
   const way = ([0, 1, 2] as const).map(i => axes.x[i] * right + axes.y[i] * up - axes.z[i]);
   const length = Math.hypot(...way);

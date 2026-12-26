@@ -16,7 +16,9 @@ pnpm vitest run --project web-app journeys -u
   The test fails for a pane or a page that no question needs, so a new one starts
   with its question in [journeys.ts](../apps/web/test/journeys.ts).
 - One map, one time bar, one pane. The pane is over the lower part of the map,
-  and beside it on a wide screen or in landscape.
+  and on its right side on a wide screen or in landscape.
+- A wide screen starts with the map and the time bar. The list of launches opens
+  and closes on the left, and loads nothing while it is closed.
 - A pane opens over the one below it. ‹ goes back one step, X to the map. The
   back gesture of the phone, Escape and dragging the pane down go back too.
 - A pane comes back as it was left: page, height, place, time and section of the
@@ -24,7 +26,9 @@ pnpm vitest run --project web-app journeys -u
 - Layers, altitude, hour, day and search work in every pane. The line of a route,
   its turnpoints and the range of a glide stay on the map under the next pane.
 - Buttons are at the same places in every pane: way out top left, search top
-  right, 3D and layers bottom right.
+  right, 3D and layers bottom right. On a wide screen launches, settings and
+  search are top left, everything else top right, and the way out is in the head
+  of the pane.
 - Place, time, layer, altitude and model change only with a tap that is for them,
   as listed under "Changes".
 

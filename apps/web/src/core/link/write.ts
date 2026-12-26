@@ -4,7 +4,6 @@ import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf } from '../limits.ts';
-import { isWide } from '../size.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, usedPane, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -62,10 +61,9 @@ function glideParts(state: State): Parts | null {
     }
   );
 }
-/** The wide layout has a launch beside every pane. */
 function placeParts(state: State): Parts {
   const { site, tall } = state;
-  if (!site || (usedPane(state) !== 'launch' && !isWide())) return {};
+  if (!site || usedPane(state) !== 'launch') return {};
   const page = launchPage(state);
   return {
     view: page ?? undefined,

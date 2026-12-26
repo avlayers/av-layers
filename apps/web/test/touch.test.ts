@@ -32,10 +32,10 @@ describe('a chart', () => {
     finger(chart()).down(330, 200).to(200, 204).to(120, 204).up();
     expect(hourOf(S.t)).toBeLessThan(tapped);
     await settle();
-    const [low] = rests();
+    const low = rests().below;
     finger(chart()).down(200, 600).to(200, 580).to(200, 300).up();
     await settle();
-    expect([S.tall, rests()[0] > low]).toEqual([true, true]);
+    expect([S.tall, rests().below > low]).toEqual([true, true]);
   });
   it('has the values of the last touch above it, by height and hour', async () => {
     await open('open:elfer', 'page:windgram');

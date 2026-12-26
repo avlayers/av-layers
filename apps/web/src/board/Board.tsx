@@ -1,8 +1,9 @@
 /** The list of launches, saved ones or those on the map, best first, with the hours of the open day or with seven days. */
 import { Fab } from '@av/ui';
 import { soonBars } from '../core/bar.ts';
-import { openPane } from '../core/navigation.ts';
-import { act, define } from '../core/run.ts';
+import { moveList, openPane } from '../core/navigation.ts';
+import { act, beforeDraw, define } from '../core/run.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, DAYS, hourOf } from '../core/time.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
@@ -11,7 +12,7 @@ import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { DayRow } from './DayRow.tsx';
 import { Foot, Names } from './parts.tsx';
-import { barsFor, isSavedList, rows } from './rows.ts';
+import { barsFor, isSavedList, rows, startList } from './rows.ts';
 import { WeekRow } from './WeekRow.tsx';
 
 /** Least height of a row, px. */
@@ -48,9 +49,17 @@ function Board({ w }: { readonly w: number }) {
   );
 }
 const Left = () => <Fab act="board" icon="list" label="Launches" word="Launches" on />;
+/* a window with the open pane can get wide */
+beforeDraw(moveList);
 define({
+  /** Opens and closes the list: a pane on a phone, and beside the map in the wide layout. */
   board() {
-    if (S.pane === 'board') act('dismiss');
+    if (S.pane === 'board') {
+      act('dismiss');
+      return;
+    }
+    startList();
+    if (isWide()) S.hasList = !S.hasList;
     else openPane('board');
   },
   list(which) {

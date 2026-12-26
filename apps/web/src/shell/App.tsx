@@ -6,7 +6,7 @@ import { render } from '../core/frames.ts';
 import { lazy, loaded } from '../core/lazy.ts';
 import { isStill } from '../core/motion.ts';
 import { isLoadingCommand } from '../core/run.ts';
-import { BIG, isLandscape, isShort, isWide, paneWidth } from '../core/size.ts';
+import { BIG, isLandscape, isShort, isWide, listWidth, paneWidth } from '../core/size.ts';
 import { isDarkPage, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
@@ -69,11 +69,12 @@ export function App() {
       data-words={flag(S.words)}
       data-still={flag(isStill())}
       /* sizes that drawings and stylesheets share */
-      style={
-        isBig
-          ? { '--list': px(BIG.list), '--side': px(BIG.side), '--layers': px(BIG.layers), '--days': px(BIG.days) }
-          : { '--side': px(paneWidth()) }
-      }
+      style={{
+        '--side': px(paneWidth()),
+        '--list': px(listWidth()),
+        '--layers': px(BIG.layers),
+        '--days': px(BIG.days)
+      }}
     >
       <MapView />
       <ReliefView />

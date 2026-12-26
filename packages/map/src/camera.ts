@@ -14,7 +14,14 @@ export interface Size {
   readonly below: number;
   /** And on the right. */
   readonly beside?: number;
+  /** Pixels behind columns at the sides. The map stays in place for them. */
+  readonly behind?: Sides;
 }
+export interface Sides {
+  readonly left: number;
+  readonly right: number;
+}
+export const NO_SIDES: Sides = { left: 0, right: 0 };
 /** Right and lower edge of the free part of the map. When the screen turns, the pane can be higher than the map for a moment. */
 export const edges = ({ w, h, below, beside = 0 }: Size): readonly [right: number, floor: number] => [
   Math.max(0, w - beside),
@@ -50,15 +57,16 @@ export function viewBounds(view: View, size: Size, margin = 0): [number, number,
 }
 
 const hold = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
-/** Moves a view back into its range. */
+/** Moves a view back into its range. Behind a column the map may end, so that a place at its edge can be beside the column. */
 export function clampView(view: View, size: Size, range: Range): void {
   const { min, max, over = 0 } = range;
+  const { behind = NO_SIDES } = size;
   const [x0, y0, x1, y1] = range.box;
   const [right, floor] = edges(size);
   view.k = hold(view.k, Math.max(min, right / (x1 - x0), floor / (y1 - y0)), max);
   const w = right / 2 / view.k;
   const h = floor / 2 / view.k;
-  view.x = hold(view.x, x0 + w, x1 - w);
+  view.x = hold(view.x, x0 + w - behind.left / view.k, x1 - w + behind.right / view.k);
   view.y = hold(view.y, y0 + h - over / view.k, y1 - h);
 }
 /** Zooms by `factor` and keeps the place under a pixel. */
@@ -95,12 +103,14 @@ export function fitView(
     x1 = Math.max(x1, x);
     y1 = Math.max(y1, y);
   }
+  const { behind = NO_SIDES } = size;
   const [right, floor] = edges(size);
-  const wide = Math.max(right - over.left - over.right - pad * 2, right * LEAST);
+  const free = right - behind.left - behind.right;
+  const wide = Math.max(free - over.left - over.right - pad * 2, free * LEAST);
   const high = Math.max(floor - over.top - over.bottom - pad * 1.3, floor * LEAST);
   const k = Math.min(wide / Math.max(x1 - x0, 1), high / Math.max(y1 - y0, 1), max, range.max);
   const view = { x: 0, y: 0, k: Math.max(k, range.min) };
-  view.x = (x0 + x1) / 2 + (over.right - over.left) / 2 / view.k;
+  view.x = (x0 + x1) / 2 + (behind.right + over.right - behind.left - over.left) / 2 / view.k;
   view.y = (y0 + y1) / 2 - (over.top - over.bottom) / 2 / view.k;
   clampView(view, size, range);
   return view;

@@ -10,7 +10,7 @@ import { S } from '../core/state.ts';
 import { barHour, dayHours, dayOf, hourAtOffset, hourIndex, hourOf, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { runsOf, type Run } from './runs.ts';
-import { EDGE, GUTTER } from './sheet.ts';
+import { EDGE, GUTTER, SCALE_H } from './sheet.ts';
 
 /** Where the hours are on a chart `w` px wide: the width of one, the middle of one, and the middle of the one with an index. */
 export interface Hours {
@@ -77,7 +77,7 @@ export function hourScale(w: number): string {
     const chip = isNow ? rect('time-chip', { x: x - 14, y: 4, width: 28, height: 19, round: 6 }) : '';
     return chip + words('hour-number', x, 18.5, String(hour), { size: 'sm', anchor: 'middle', now: isNow });
   };
-  const sheet = { width: w, height: 27, label: 'Hours' };
+  const sheet = { width: w, height: SCALE_H, label: 'Hours' };
   return drawing('chart', sheet, dayHours().map(number).join(''), { slide: `chart:${w}` });
 }
 

@@ -7,7 +7,7 @@ import { isStill } from '../core/motion.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { assign, isDarkMap, landNow, S, shownLayer } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { covered, leavesNoMap, onCover } from '../parts/pane/index.ts';
+import { covered, leavesNoMap, onCover, type Cover } from '../parts/pane/index.ts';
 import { handOver, setScreen } from './camera.ts';
 import { photoNow } from './photo.ts';
 import { paint } from './scene.tsx';
@@ -36,8 +36,8 @@ define({
   }
 });
 /** The map keeps its place below a pane that covers it. */
-function follow(below: number, beside: number): void {
-  if (stage && !leavesNoMap(below, stage.size.h)) stage.cover(below, beside);
+function follow(cover: Cover): void {
+  if (stage && !leavesNoMap(cover.below, stage.size.h)) stage.cover(cover);
 }
 function create(): Stage {
   const made = new Stage(
@@ -102,7 +102,7 @@ export function MapView() {
     stage ??= create();
     ref.current!.append(stage.el);
     stage.measure();
-    follow(...covered());
+    follow(covered());
   }, []);
   return <div class="map" data-look={isDarkMap() ? 'dark' : 'light'} ref={ref} />;
 }
