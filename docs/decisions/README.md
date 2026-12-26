@@ -19,3 +19,4 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0010](0010-mcp-server.md) | Serve assistant tools from a separate MCP Worker under a spend cap |
 | [0011](0011-satellite-tile-proxy.md) | Route satellite imagery through a separate tile Worker |
 | [0012](0012-point-reads-trust-immutable-keys.md) | Point reads trust immutable keys and stored SHA-256, not R2 ETags |
+| [0013](0013-two-front-ends.md) | Build the redesign as a second web app and deploy both until the swap |

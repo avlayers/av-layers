@@ -1,0 +1,37 @@
+/** The altitudes of the wind on the map: the surface, steps above the ground or above the sea, and the top of the lift. */
+import type { WindHeight } from '@av/feed';
+import { clamp } from '@av/sky/math';
+import { S } from '../core/state.ts';
+
+/** The altitudes of the slider between its two ends, m. */
+export const RANGE = {
+  ground: { from: 50, to: 3000, step: 50 },
+  sea: { from: 800, to: 3800, step: 100 }
+} as const;
+/** What the pilot measures altitudes from. */
+export const reference = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');
+/** The nearest step to an altitude in this reference. */
+export function heightAbove(metres: number): WindHeight {
+  const kind = reference();
+  const { from, to, step } = RANGE[kind];
+  return { kind, metres: clamp(Math.round(metres / step) * step, from, to) };
+}
+/** The next altitude up or down. */
+export function heightBeside(height: WindHeight, by: 1 | -1): WindHeight {
+  const { from, to, step } = RANGE[reference()];
+  if (height.kind === 'top') return by > 0 ? height : heightAbove(to);
+  if (height.kind === 'surface') return by > 0 ? heightAbove(from) : height;
+  const metres = height.metres + by * step;
+  if (metres < from) return { kind: 'surface' };
+  return metres > to ? { kind: 'top' } : heightAbove(metres);
+}
+/** Height of the ground without an open place, m. */
+const USUAL_GROUND = 1000;
+/** Switches between altitudes above the ground and above the sea. The wind on the map stays the same. */
+export function turnHeights(): void {
+  S.above = !S.above;
+  const { height } = S.map;
+  if (height.kind === 'top' || height.kind === 'surface') return;
+  const ground = S.site?.alt ?? USUAL_GROUND;
+  S.map.height = heightAbove(height.metres + (S.above ? -ground : ground));
+}

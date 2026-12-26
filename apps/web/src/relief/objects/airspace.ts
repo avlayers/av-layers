@@ -1,0 +1,98 @@
+/** Airspace in the 3D view: walls that follow the ground, and floors above it. */
+import { bordersOf, valueOf, type Airspace } from '@av/feed';
+import { area as fill, FINE, line, quad, type Corners, type FrameContext, type Vec3, type World } from '@av/map/relief';
+import { areasOf, limitsOver, type Pos } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
+import { mix } from '@av/sky/math';
+import { objects3d } from '@av/tokens';
+import { feed } from '../../core/feed.ts';
+import { airspaceInks } from '../../map/lines.ts';
+import { inked, type SceneObjects } from './shared.ts';
+
+/** The picture of the airspace ends at this height, m above the sea. */
+const HIGHEST = 4600;
+/** A zone has a visible floor if it starts higher than this, m above the sea. */
+const FLOATS = 1000;
+/** Length of one piece of a wall, world units. */
+const PIECE = 14;
+function inksOf({ kind }: Airspace) {
+  const { color } = airspaceInks()[kind];
+  const { area, edge } = objects3d.airspace;
+  return { area: inked({ ...area, color }), edge: inked({ ...edge, color }) };
+}
+
+/** The lower and the upper end of a wall over a place. */
+function endsAt(at: Pos, zone: Airspace, world: World) {
+  const land = world.land(...at);
+  const [low, high] = limitsOver(zone, land);
+  const from = Math.max(low, land);
+  const to = Math.min(high, HIGHEST);
+  return {
+    foot: world.toPoint(...at, from),
+    top: world.toPoint(...at, Math.max(from, to)),
+    /** Higher ground, or a zone above the picture. */
+    isEmpty: from >= to,
+    /** The zone continues above the picture. */
+    isCut: high > HIGHEST
+  };
+}
+type Edge = readonly [from: Vec3, to: Vec3];
+/** What a zone looks like from every side: its areas, and its edges, which are lines and so depend on the camera. */
+interface Shape {
+  readonly areas: Corners;
+  readonly edges: readonly Edge[];
+}
+type Ends = ReturnType<typeof endsAt>;
+/** Along a border in short pieces, with the ends of the wall at each. */
+const wallAlong = (border: readonly Pos[], zone: Airspace, world: World): readonly Ends[] =>
+  border.flatMap((from, i): readonly Ends[] => {
+    const to = border[i + 1];
+    if (!to) return [endsAt(from, zone, world)];
+    const pieces = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / PIECE));
+    return Array.from({ length: pieces }, (_, n) =>
+      endsAt([mix(from[0], to[0], n / pieces), mix(from[1], to[1], n / pieces)], zone, world)
+    );
+  });
+function shapeOf(zone: Airspace, world: World): Shape {
+  const { area } = inksOf(zone);
+  const areas: Corners = [];
+  const edges: Edge[] = [];
+  const [x, y] = world.middle;
+  const isNear = (at: Pos): boolean => Math.abs(at[0] - x) <= FINE && Math.abs(at[1] - y) <= FINE;
+  for (const border of bordersOf(zone).filter(points => points.some(isNear))) {
+    const wall = wallAlong(border, zone, world);
+    wall.forEach((now, i) => {
+      const before = wall[i - 1];
+      if (!before || (before.isEmpty && now.isEmpty)) return;
+      quad(areas, [before.foot, now.foot, before.top, now.top], area);
+      edges.push([before.foot, now.foot]);
+      if (!before.isCut) edges.push([before.top, now.top]);
+    });
+    for (const corner of border) {
+      const { foot, top, isEmpty } = endsAt(corner, zone, world);
+      if (!isEmpty) edges.push([foot, top]);
+    }
+  }
+  const { metres, overGround } = zone.floor;
+  if (!overGround && metres > FLOATS)
+    for (const rings of areasOf(zone)) {
+      const inAir = rings.map(ring => ring.map(at => world.toPoint(...at, metres)));
+      fill(areas, inAir, area);
+    }
+  return { areas, edges };
+}
+const shapes = new Cache<string, Shape>(200);
+export function airspace({ flat }: SceneObjects, context: FrameContext): void {
+  const { world } = context;
+  const zones = valueOf(feed().airspace(world.box(FINE * 1.4))) ?? [];
+  /* edges are drawn over all areas */
+  const lines: Corners = [];
+  for (const zone of zones) {
+    if (!zone.floor.overGround && zone.floor.metres >= HIGHEST) continue;
+    const { areas, edges } = shapes.of(zone.id, () => shapeOf(zone, world), [zone, world, airspaceInks()]);
+    const { edge } = inksOf(zone);
+    for (const value of areas) flat.push(value);
+    for (const [from, to] of edges) line(lines, from, to, edge, context);
+  }
+  for (const value of lines) flat.push(value);
+}

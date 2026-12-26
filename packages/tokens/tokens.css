@@ -1,0 +1,329 @@
+/* Written by `pnpm tokens` from packages/tokens/src. Change values there. */
+@layer tokens {
+:root {
+  --wm-ink: #15304f;
+  --wm-ink-soft: #4b5c70;
+  --wm-line: #d3dbe4;
+  --wm-tile: #e9eff5;
+  --wm-paper: #ffffff;
+  --wm-outline: #15304f;
+  --wm-on-strong: #ffffff;
+  --wm-strap: #15304f;
+  --wm-strap-care: #ffda80;
+  --wm-strap-no: #ff9a90;
+  --wm-veil: rgb(21 48 79 / 0.38);
+  --wm-halo: rgb(255 255 255 / 0.94);
+  --wm-ok: #0b6b3a;
+  --wm-ok-edge: #06492a;
+  --wm-ok-text: #0b6b3a;
+  --wm-ok-tint: #e2f1e8;
+  --wm-care: #f5b324;
+  --wm-care-edge: #a86c00;
+  --wm-care-text: #7d4c00;
+  --wm-care-line: #a86c00;
+  --wm-care-tint: #fff2d2;
+  --wm-no: #b3261e;
+  --wm-no-edge: #7e1510;
+  --wm-no-text: #b3261e;
+  --wm-no-tint: #fbe8e6;
+  --wm-time: #f97316;
+  --wm-on-time: #101e30;
+  --wm-plan: #1d5bd6;
+  --wm-plan-edge: #0f3e9e;
+  --wm-plan-text: #1d5bd6;
+  --wm-airspace: #5a3e9b;
+  --wm-airspace-line: #5a3e9b;
+  --wm-notam: #2b7a78;
+  --wm-notam-line: #2b7a78;
+  --wm-convergence: #b5397f;
+  --wm-here: #2f6fe4;
+  --wm-here-glow: rgb(47 111 228 / 0.22);
+  --wm-lift-1: #ffda80;
+  --wm-lift-2: #fbae5c;
+  --wm-lift-3: #f07a56;
+  --wm-lift-4: #d64654;
+  --wm-lift-5: #8a1644;
+  --wm-lift-text-1: #8a5a00;
+  --wm-lift-text-2: #ac4a0c;
+  --wm-lift-text-3: #bc4214;
+  --wm-lift-text-4: #b81e44;
+  --wm-lift-text-5: #8a1644;
+  --wm-lift-edge: #7a2638;
+  --wm-sink: #8a5a34;
+  --wm-sky-top: #d3e2f0;
+  --wm-sky-low: #f3f8fc;
+  --wm-sky-grey: #9db0c4;
+  --wm-sky-storm-top: #3d4a5c;
+  --wm-sky-storm-low: #8996a6;
+  --wm-sky-dawn: #f2b27c;
+  --wm-sky-dusk: #f3d3b4;
+  --wm-sky-night-top: #0b1826;
+  --wm-sky-night-low: #24405e;
+  --wm-night: #1b3049;
+  --wm-moon: #f3e6b3;
+  --wm-sun: #ffd54a;
+  --wm-ground: #476659;
+  --wm-ground-edge: #2f4a40;
+  --wm-ridge-far: #7e9cb8;
+  --wm-bar: #9db0c4;
+  --wm-bar-strong: #4a6484;
+  --wm-map: #e6ebdf;
+  --wm-map-line: #9db3a2;
+  --wm-cloud: #ffffff;
+  --wm-cloud-edge: #8fa5bc;
+  --wm-cloud-shade: #d3dee9;
+  --wm-overcast: #c4d0dc;
+  --wm-overcast-low: #8696a9;
+  --wm-overcast-edge: #64768b;
+  --wm-storm: #33404f;
+  --wm-storm-top: #66788d;
+  --wm-storm-edge: #1e2833;
+  --wm-lightning: #ffd54a;
+  --wm-rain: #2f7ec0;
+  --wm-rain-pale: #c6d8ea;
+  --wm-ice: #2b6cb0;
+  --wm-fog: #dce5ed;
+  --wm-haze: #c9c2b4;
+  --wm-smog: #8c7b6b;
+  --wm-inversion: #7a4423;
+  --wm-inversion-glow: #ebc9a4;
+  --wm-cold-air: #5e7fa6;
+  --wm-sinking-air: #5f7891;
+  --wm-wave: #8e3b9e;
+  --wm-front: #1d5bd6;
+  --wm-breeze: #0b7f93;
+  --wm-no-data: #7d8fa3;
+  --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / 0.14), 0 -5px 18px rgb(21 48 79 / 0.12);
+  --wm-shadow: 0 1px 2px rgb(21 48 79 / 0.32), 0 3px 10px rgb(21 48 79 / 0.14);
+  --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / 0.38);
+  --wm-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --wm-tracking: -.015em;
+  --wm-tracking-tight: -.03em;
+  --wm-hit: 44px;
+  --wm-head: 50px;
+  --wm-radius-xs: 3px;
+  --wm-radius-sm: 6px;
+  --wm-radius-md: 10px;
+  --wm-radius-lg: 12px;
+  --wm-radius-xl: 16px;
+  --wm-radius-2xl: 22px;
+  --wm-radius-round: 999px;
+  --wm-space-2xs: 2px;
+  --wm-space-xs: 4px;
+  --wm-space-sm: 6px;
+  --wm-space-md: 8px;
+  --wm-space-lg: 10px;
+  --wm-space-xl: 12px;
+  --wm-space-2xl: 16px;
+  --wm-space-3xl: 24px;
+  --wm-text-2xs: 0.6875rem;
+  --wm-text-xs: 0.75rem;
+  --wm-text-sm: 0.8125rem;
+  --wm-text-md: 0.875rem;
+  --wm-text-base: 0.9375rem;
+  --wm-text-lg: 1rem;
+  --wm-text-xl: 1.125rem;
+  --wm-text-2xl: 1.25rem;
+  --wm-text-3xl: 1.75rem;
+  --wm-text-4xl: 2.125rem;
+  --wm-drawn-2xs: 11px;
+  --wm-drawn-xs: 12px;
+  --wm-drawn-sm: 13px;
+  --wm-drawn-md: 14px;
+  --wm-drawn-base: 15px;
+  --wm-drawn-lg: 16px;
+  --wm-drawn-xl: 18px;
+  --wm-drawn-2xl: 20px;
+  --wm-weight-body: 500;
+  --wm-weight-text: 640;
+  --wm-weight-strong: 740;
+  --wm-weight-heavy: 800;
+  --wm-chart-gutter: 44px;
+  --wm-motion-quick: 120ms;
+  --wm-motion-move: 260ms;
+  --wm-motion-loop: 1.1s;
+  --wm-motion-ease: cubic-bezier(.2, .8, .2, 1);
+  --wm-z-buttons: 2;
+  --wm-z-pane: 3;
+  --wm-z-page: 4;
+  --wm-z-toast: 5;
+  --wm-z-tip: 6;
+}
+[data-look='light'] {
+  --wm-ink: #15304f;
+  --wm-ink-soft: #4b5c70;
+  --wm-line: #d3dbe4;
+  --wm-tile: #e9eff5;
+  --wm-paper: #ffffff;
+  --wm-strap: #15304f;
+  --wm-veil: rgb(21 48 79 / 0.38);
+  --wm-halo: rgb(255 255 255 / 0.94);
+  --wm-ok-text: #0b6b3a;
+  --wm-ok-tint: #e2f1e8;
+  --wm-care-text: #7d4c00;
+  --wm-care-line: #a86c00;
+  --wm-care-tint: #fff2d2;
+  --wm-no-text: #b3261e;
+  --wm-no-tint: #fbe8e6;
+  --wm-plan-text: #1d5bd6;
+  --wm-airspace-line: #5a3e9b;
+  --wm-notam-line: #2b7a78;
+  --wm-here: #2f6fe4;
+  --wm-here-glow: rgb(47 111 228 / 0.22);
+  --wm-lift-text-1: #8a5a00;
+  --wm-lift-text-2: #ac4a0c;
+  --wm-lift-text-3: #bc4214;
+  --wm-lift-text-4: #b81e44;
+  --wm-lift-text-5: #8a1644;
+  --wm-sky-top: #d3e2f0;
+  --wm-sky-low: #f3f8fc;
+  --wm-night: #1b3049;
+  --wm-ground: #476659;
+  --wm-bar: #9db0c4;
+  --wm-bar-strong: #4a6484;
+  --wm-map: #e6ebdf;
+  --wm-map-line: #9db3a2;
+  --wm-ice: #2b6cb0;
+  --wm-inversion: #7a4423;
+  --wm-wave: #8e3b9e;
+  --wm-front: #1d5bd6;
+  --wm-breeze: #0b7f93;
+  --wm-shadow-up: 0 -1px 0 rgb(21 48 79 / 0.14), 0 -5px 18px rgb(21 48 79 / 0.12);
+  --wm-shadow: 0 1px 2px rgb(21 48 79 / 0.32), 0 3px 10px rgb(21 48 79 / 0.14);
+  --wm-shadow-mark: 0 1px 4px rgb(21 48 79 / 0.38);
+}
+[data-look='dark'] {
+  --wm-ink: #eaf1f8;
+  --wm-ink-soft: #a9b9ca;
+  --wm-line: #2c425b;
+  --wm-tile: #1f344d;
+  --wm-paper: #101e30;
+  --wm-strap: #2c4866;
+  --wm-veil: rgb(0 0 0 / 0.5);
+  --wm-halo: rgb(16 30 48 / 0.9);
+  --wm-ok-text: #66d19a;
+  --wm-ok-tint: #113b29;
+  --wm-care-text: #ffc94d;
+  --wm-care-line: #ffc94d;
+  --wm-care-tint: #3d2f0b;
+  --wm-no-text: #ff9a90;
+  --wm-no-tint: #451c1a;
+  --wm-plan-text: #8fb4ff;
+  --wm-airspace-line: #b9a2f2;
+  --wm-notam-line: #6fc3bf;
+  --wm-here: #8fb4ff;
+  --wm-here-glow: rgb(143 180 255 / 0.25);
+  --wm-lift-text-1: #ffd470;
+  --wm-lift-text-2: #ffb274;
+  --wm-lift-text-3: #ff9682;
+  --wm-lift-text-4: #ff8c98;
+  --wm-lift-text-5: #ff96b6;
+  --wm-sky-top: #1b3049;
+  --wm-sky-low: #29425f;
+  --wm-night: #0b1826;
+  --wm-ground: #5e8172;
+  --wm-bar: #4a6382;
+  --wm-bar-strong: #a9c0da;
+  --wm-map: #22303c;
+  --wm-map-line: #4f6a72;
+  --wm-ice: #cfe3f5;
+  --wm-inversion: #e0996c;
+  --wm-wave: #d892e6;
+  --wm-front: #8fb4ff;
+  --wm-breeze: #5cc4d6;
+  --wm-shadow-up: 0 -1px 0 rgb(0 0 0 / 0.5), 0 -5px 18px rgb(0 0 0 / 0.4);
+  --wm-shadow: 0 1px 2px rgb(0 0 0 / 0.6), 0 3px 12px rgb(0 0 0 / 0.4);
+  --wm-shadow-mark: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+[data-verdict='ok'] {
+  --verdict: var(--wm-ok);
+  --on-verdict: var(--wm-on-strong);
+  --verdict-edge: var(--wm-ok-edge);
+  --verdict-mark: var(--wm-ok);
+  --verdict-line: var(--wm-ok-text);
+  --verdict-text: var(--wm-ok-text);
+  --verdict-tint: var(--wm-ok-tint);
+}
+[data-verdict='care'] {
+  --verdict: var(--wm-care);
+  --on-verdict: var(--wm-outline);
+  --verdict-edge: var(--wm-care-edge);
+  --verdict-mark: var(--wm-care-edge);
+  --verdict-line: var(--wm-care-line);
+  --verdict-text: var(--wm-care-text);
+  --verdict-tint: var(--wm-care-tint);
+}
+[data-verdict='no'] {
+  --verdict: var(--wm-no);
+  --on-verdict: var(--wm-on-strong);
+  --verdict-edge: var(--wm-no-edge);
+  --verdict-mark: var(--wm-no);
+  --verdict-line: var(--wm-no-text);
+  --verdict-text: var(--wm-no-text);
+  --verdict-tint: var(--wm-no-tint);
+}
+[data-verdict='unknown'] {
+  --verdict: var(--wm-tile);
+  --on-verdict: var(--wm-ink);
+  --verdict-edge: var(--wm-ink-soft);
+  --verdict-mark: var(--wm-ink-soft);
+  --verdict-line: var(--wm-ink-soft);
+  --verdict-text: var(--wm-ink-soft);
+  --verdict-tint: var(--wm-tile);
+}
+[data-lift='1'] {
+  --lift: var(--wm-lift-1);
+  --lift-next: var(--wm-lift-2);
+  --lift-text: var(--wm-lift-text-1);
+}
+[data-lift='2'] {
+  --lift: var(--wm-lift-2);
+  --lift-next: var(--wm-lift-3);
+  --lift-text: var(--wm-lift-text-2);
+}
+[data-lift='3'] {
+  --lift: var(--wm-lift-3);
+  --lift-next: var(--wm-lift-4);
+  --lift-text: var(--wm-lift-text-3);
+}
+[data-lift='4'] {
+  --lift: var(--wm-lift-4);
+  --lift-next: var(--wm-lift-5);
+  --lift-text: var(--wm-lift-text-4);
+}
+[data-lift='5'] {
+  --lift: var(--wm-lift-5);
+  --lift-next: var(--wm-lift-5);
+  --lift-text: var(--wm-lift-text-5);
+}
+[data-zone='ctl'] {
+  --zone: var(--wm-airspace);
+  --zone-line: var(--wm-airspace-line);
+  --zone-dash: none;
+  --zone-tint: 0.08;
+}
+[data-zone='radio'] {
+  --zone: var(--wm-airspace);
+  --zone-line: var(--wm-airspace-line);
+  --zone-dash: 8 6;
+  --zone-tint: 0.04;
+}
+[data-zone='nogo'] {
+  --zone: var(--wm-no);
+  --zone-line: var(--wm-no-text);
+  --zone-dash: none;
+  --zone-tint: 0.12;
+}
+[data-zone='danger'] {
+  --zone: var(--wm-no);
+  --zone-line: var(--wm-no-text);
+  --zone-dash: 8 6;
+  --zone-tint: 0.05;
+}
+[data-zone='notice'] {
+  --zone: var(--wm-notam);
+  --zone-line: var(--wm-notam-line);
+  --zone-dash: 3 6;
+  --zone-tint: 0.03;
+}
+}

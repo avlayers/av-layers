@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STATUS_UNAVAILABLE } from '@av/contracts/layers';
+import { STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
+import { kmh, type Box } from '@av/pilot';
+import { answerOf, evenly, mapSourceWith } from '../../../../test/mapsource.ts';
+import { ridgeIndex, ridgeTile } from '../../../../test/ridge.ts';
+import { blank, lackOf, LOADING, ready, unserved, valueOf, type Reading } from '../../../reading.ts';
+import { RequestCache } from '../../requests.ts';
+import type { Wind } from '../winds.ts';
+import { climbAt, ridgeAt } from './index.ts';
+import { CELL, createSlopes, PIXELS, type Slopes } from './slopes.ts';
+import { SIDE, WIDE, type Face } from './tile.ts';
+
+/** A slope with an updraft of `east` times an easterly component of the wind. */
+const face = (east: number, more: Partial<Face> = {}): Face => ({ east, north: 0, relief: 300, steep: 0, ...more });
+const [X, Y] = [544, 358];
+/** The climb rate on land with one slope. The ground upwind rises by `rises` in each cell, the nearest first, m per m. */
+function climbOn(slope: Face, air: Parameters<typeof climbAt>[3], rises: readonly number[] = []): number | null {
+  const place = [(X + 0.5) * WIDE, (Y + 0.5) * WIDE] as const;
+  const own = Math.floor((place[0] * PIXELS) / CELL);
+  return climbAt({ at: () => slope, rise: column => rises[Math.abs(column - own)] ?? 0 }, ...place, air);
+}
+
+describe('ridge lift at a slope', () => {
+  const air = { wind: [6, 0], gust: 7, stability: STABLE_NONE } as const;
+  it('is the updraft minus the sink rate of a glider', () => {
+    expect(climbOn(face(0.5), air)).toBeCloseTo(2);
+    expect(climbOn(face(0.3, { north: 0.2 }), { ...air, wind: [6, 3] })).toBeCloseTo(1.4);
+    expect(climbOn(face(-0.5), air)).toBe(0);
+    /* in steep terrain the flow separates */
+    expect(climbOn(face(0.5, { steep: 0.5 }), air)).toBeCloseTo(3 * Math.exp(-0.5) - 1);
+  });
+  it('is zero between low hills, and on a gentle slope without a continuous rise', () => {
+    const strong = { ...air, wind: [8, 0] } as const;
+    expect(climbOn(face(0.5, { relief: 28 }), air)).toBe(0);
+    expect(climbOn(face(0.17), strong)).toBe(0);
+    expect(climbOn(face(0.17), strong, [0.17, 0.17])).toBeCloseTo(0.36);
+  });
+  it('is zero behind a hill, up to 6 km downwind of its foot', () => {
+    /* a hill of 100 m whose lee side ends after `cells` cells of 103 m */
+    const behind = (cells: number, height = 100) => {
+      const fall = height / 5 / 103;
+      return climbOn(face(0.5), air, [...Array<number>(cells).fill(0), ...Array<number>(5).fill(-fall)]);
+    };
+    expect([behind(0), behind(3)]).toEqual([0, 0]);
+    /* the wake sinks by 1 m in 5: that of a hill of 100 m reaches the ground after 500 m */
+    expect(behind(6)).toBeCloseTo(2);
+    expect([behind(50, 1500), behind(62, 1500)]).toEqual([0, expect.closeTo(2)]);
+    /* light wind has no lee */
+    expect(climbOn(face(0.5), { ...air, wind: [4, 0] }, Array<number>(5).fill(-0.2))).toBeCloseTo(1);
+  });
+  it('is zero if the wind is too strong', () => {
+    const inWind = (wind: number, gust: number) =>
+      climbOn(face(0.5), { ...air, wind: [kmh(wind), 0], gust: kmh(gust) });
+    expect([inWind(32, 40), inWind(25, 42), inWind(31, 41)! > 2]).toEqual([0, 0, true]);
+  });
+  it('is zero if stable air flows around the hill, in light wind only', () => {
+    const climbIn = (stability: number | null, wind: number) =>
+      climbOn(face(0.5), { wind: [wind, 0], gust: 9, stability });
+    const inAir = (stability: number, wind: number) => climbIn(stability, wind)! > 0;
+    expect([inAir(STABLE_SLIGHT, 5.7), inAir(STABLE_SLIGHT, 5.8)]).toEqual([false, true]);
+    expect([inAir(STABLE_STRONG, 8.1), inAir(STABLE_STRONG, 8.2)]).toEqual([false, true]);
+    expect([inAir(STABLE_NONE, 3), inAir(STABLE_UNKNOWN, 3)]).toEqual([true, true]);
+    /* a gap in the tile: not known where some stability would block the wind */
+    expect([climbIn(null, 8.1), climbIn(null, 8.2)]).toEqual([null, climbIn(STABLE_NONE, 8.2)]);
+  });
+  it('is unknown at cliffs, without gusts, and without the ground upwind', () => {
+    expect(climbOn(face(0.7, { north: 0.6 }), air)).toBeNull();
+    expect(climbOn(face(0.5), { ...air, gust: null })).toBeNull();
+    expect(climbOn(face(0.5), air, [0, 0, NaN])).toBeNull();
+  });
+});
+
+/* two tiles side by side: slopes in the left one, flat land in the right one */
+const BOX: Box = [(X + 0.2) * WIDE, (Y + 0.2) * WIDE, (X + 1.8) * WIDE, (Y + 0.8) * WIDE];
+const INDEX = ridgeIndex(
+  (_x, y) => y > 100,
+  (x, y) => x === X && y > 100
+);
+const SLOPES = ridgeTile(X, Y, column => face(column < SIDE / 2 ? 0.5 : -0.25, { relief: 414, steep: 0.2 }));
+type Files = Readonly<Record<string, Uint8Array<ArrayBuffer>>>;
+const FILES: Files = { manifest: INDEX, [`10/${X}/${Y}`]: SLOPES };
+function slopesFrom(files: Files) {
+  const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+    const [, name] = /\/v1\/terrain\/ridge\/ridge-v2-[^/]+\/(.+)$/.exec(String(url)) ?? [];
+    return name && files[name] ? new Response(files[name]) : new Response(null, { status: 404 });
+  });
+  return { slopesOver: createSlopes({ requests: new RequestCache(), base: 'https://api.test', fetchImpl }), fetchImpl };
+}
+
+describe('slopes of a view', () => {
+  /** Reads a view until everything has loaded. */
+  const settled = ({ slopesOver }: ReturnType<typeof slopesFrom>, box: Box): Promise<Reading<Slopes>> =>
+    vi.waitFor(() => {
+      const answer = slopesOver(box);
+      expect(lackOf(answer)?.state).not.toBe('loading');
+      return answer;
+    });
+  it('are read at every place and requested once', async () => {
+    const land = slopesFrom(FILES);
+    expect(land.slopesOver(BOX)).toBe(LOADING);
+    const slopes = valueOf(await settled(land, BOX))!;
+    const place = (share: number) => slopes.at((X + share) * WIDE, (Y + 0.5) * WIDE);
+    expect([place(0.49), place(0.51), place(1.5)]).toEqual([
+      { east: 0.5, north: 0, relief: 414, steep: 51 / 255 },
+      { east: -0.25, north: 0, relief: 414, steep: 51 / 255 },
+      'flat'
+    ]);
+    expect([place(-0.1), land.fetchImpl.mock.calls.length]).toEqual([null, 2]);
+  });
+  it('have gaps for tiles that are missing or outside of the data', async () => {
+    const land = slopesFrom({ manifest: INDEX });
+    const answer = await settled(land, BOX);
+    const place = (x: number, y: number) => valueOf(answer)!.at(x * WIDE, y * WIDE);
+    expect([place(X + 0.5, Y + 0.5), place(X + 1.5, Y + 0.5), lackOf(answer)]).toEqual([null, 'flat', blank('failed')]);
+    const polar: Box = [X * WIDE, 40.2 * WIDE, (X + 0.5) * WIDE, 40.8 * WIDE];
+    expect(valueOf(land.slopesOver(polar))!.at((X + 0.2) * WIDE, 40.5 * WIDE)).toBeNull();
+  });
+  it('are not loaded for a view that is too large, or from an API without the files', async () => {
+    const wide: Box = [X * WIDE, Y * WIDE, (X + 6) * WIDE, (Y + 6) * WIDE];
+    expect(await settled(slopesFrom(FILES), wide)).toEqual(blank('outside'));
+    expect(await settled(slopesFrom({}), BOX)).toEqual(blank('failed'));
+  });
+});
+
+describe('the ridge layer', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const [NOON, NIGHT] = [Date.UTC(2026, 7, 13, 11), Date.UTC(2026, 7, 13, 22)];
+  const GUSTY = { 'wind-gust-10m': evenly(9) };
+  const slopesEverywhere = (one: ReturnType<Slopes['at']>, rest?: ReturnType<typeof blank>): Reading<Slopes> =>
+    ready({ at: () => one, rise: () => 0 }, rest);
+  /** The layer in the middle of the view, over one slope, in a wind that doubles between 10 and 100 m. */
+  const layer = async (
+    options: Parameters<typeof mapSourceWith>[0] = {},
+    land: Reading<Slopes> = slopesEverywhere(face(0.5))
+  ) => {
+    const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
+    const { maps, held } = mapSourceWith({ wind, layers: GUSTY, at: NOON, ...options });
+    const answer = await answerOf(() => ridgeAt(maps, () => land, 0, BOX, { model: null }));
+    return { answer, held, climb: valueOf(answer)?.at((X + 0.5) * WIDE, (Y + 0.5) * WIDE) };
+  };
+  it('uses the wind at 50 m, interpolated between 10 and 100 m', async () => {
+    expect((await layer()).climb).toBeCloseTo((4 + 4 * 0.699) * 0.5 - 1, 3);
+  });
+  it('reads the ground upwind of the view', async () => {
+    const boxes: Box[] = [];
+    const { maps } = mapSourceWith({ wind: () => [8, -5], layers: GUSTY, at: NOON });
+    const slopesOver = (box: Box): Reading<Slopes> => {
+      boxes.push(box);
+      return slopesEverywhere(face(0.5));
+    };
+    await answerOf(() => ridgeAt(maps, slopesOver, 0, BOX, { model: null }));
+    const [west, north, east, south] = boxes.at(-1)!;
+    expect([west < BOX[0] - 100, north < BOX[1] - 100, east, south]).toEqual([true, true, BOX[2], BOX[3]]);
+  });
+  it('uses the cloud base for the stability of the air', async () => {
+    const stable = evenly(2000, STABLE_STRONG << STABLE_SHIFT);
+    expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': stable } })).climb).toBe(0);
+    const holed = { ...stable, flags: stable.flags.map(() => STATUS_UNAVAILABLE) };
+    expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': holed } })).climb).toBeNull();
+  });
+  it('is zero on flat land and at night, and unknown without data', async () => {
+    const over = async (at: number, land: ReturnType<Slopes['at']>) =>
+      (await layer({ at }, slopesEverywhere(land))).climb;
+    expect([await over(NOON, 'flat'), await over(NIGHT, face(0.5)), await over(NOON, null)]).toEqual([0, 0, null]);
+    expect((await layer({ wind: () => null })).climb).toBeNull();
+  });
+  it('waits for the slopes and reports missing parts', async () => {
+    expect((await layer({}, LOADING)).answer).toEqual(LOADING);
+    expect((await layer({}, blank('outside'))).answer).toEqual(blank('outside'));
+    expect(lackOf((await layer({}, slopesEverywhere(null, blank('failed')))).answer)).toEqual(blank('failed'));
+  });
+  it('is blank without gusts or winds, and releases its memory', async () => {
+    const [calm, still] = [await layer({ layers: {} }), await layer({ state: 'unavailable' })];
+    expect([calm.answer, calm.held, still.answer, still.held]).toEqual([
+      unserved('layer'),
+      { taken: 1, back: 1 },
+      blank('failed'),
+      { taken: 2, back: 2 }
+    ]);
+  });
+});

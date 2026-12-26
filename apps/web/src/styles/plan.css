@@ -1,0 +1,329 @@
+/* Glide, route and airspace. */
+@layer app {
+  .numbers {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-sm);
+    font-size: var(--wm-text-xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking);
+    white-space: nowrap;
+  }
+  .numbers small {
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-text);
+  }
+  .glide-picture {
+    line-height: 0;
+  }
+  .glide-blank {
+    padding: var(--wm-space-lg) var(--wm-space-lg) var(--wm-space-sm);
+  }
+  .grip {
+    cursor: grab;
+    touch-action: none;
+  }
+  .dials {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: var(--wm-space-xs);
+    padding: var(--wm-space-2xs) var(--wm-space-md) var(--wm-space-sm);
+  }
+  .dial {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    height: 46px;
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-tile);
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .dial > button {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    display: grid;
+    align-content: end;
+    justify-items: start;
+    width: 50%;
+    padding: 0 var(--wm-space-2xs) var(--wm-space-xs);
+    color: var(--wm-ink-soft);
+  }
+  .dial > button:first-child {
+    left: 0;
+  }
+  .dial > button:last-child {
+    right: 0;
+    justify-items: end;
+  }
+  .dial > span {
+    display: grid;
+    flex: 1;
+    justify-items: center;
+    gap: var(--wm-space-2xs);
+    min-width: 0;
+  }
+  .dial b {
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .dial small {
+    margin-left: var(--wm-space-2xs);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: normal;
+  }
+  .dial i {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+  }
+  .dial[role='switch'] {
+    justify-content: center;
+    cursor: pointer;
+  }
+  .dial[aria-checked='true'] {
+    background: var(--wm-ink);
+    color: var(--wm-paper);
+  }
+  .dial[aria-checked='true'] i {
+    color: inherit;
+    opacity: 0.8;
+  }
+  /* six in a row on the narrowest phones */
+  @container (width < 22rem) {
+    .dial small {
+      display: none;
+    }
+  }
+  .ruler {
+    position: absolute;
+    top: 64px;
+    left: calc(10px + env(safe-area-inset-left));
+    z-index: var(--wm-z-buttons);
+    display: grid;
+    grid-template-columns: 12px auto;
+    color: var(--wm-on-strong);
+  }
+  .ruler > i {
+    width: 12px;
+    height: 22px;
+    background: var(--c);
+    box-shadow: 0 0 0 1.5px var(--wm-on-strong);
+  }
+  .ruler > i:first-of-type {
+    border-radius: var(--wm-radius-sm) var(--wm-radius-sm) 0 0;
+  }
+  .ruler > i:last-of-type {
+    border-radius: 0 0 var(--wm-radius-sm) var(--wm-radius-sm);
+  }
+  .ruler > u {
+    align-self: end;
+    padding-left: var(--wm-space-sm);
+    font-size: var(--wm-text-sm);
+    font-weight: var(--wm-weight-strong);
+    text-shadow:
+      0 0 3px var(--wm-strap),
+      0 0 3px var(--wm-strap),
+      0 0 4px var(--wm-strap);
+    transform: translateY(8px);
+  }
+  .corner ~ .ruler {
+    top: 118px;
+  }
+
+  .route-tools {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: var(--wm-space-sm);
+    padding: var(--wm-space-md) var(--wm-space-md) var(--wm-space-2xs);
+  }
+  .route-tools > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--wm-space-2xs);
+    height: 46px;
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-tile);
+  }
+  .route-tools > .speed {
+    background: none;
+    font-size: var(--wm-text-xl);
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
+  }
+  .rows {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  /* lists below a picture leave space for the map */
+  .legs {
+    max-height: 226px;
+  }
+  .rows[data-scroll]:not(.legs) {
+    max-height: 236px;
+  }
+  .app[data-short] .legs {
+    max-height: 170px;
+  }
+  .app[data-wide] .rows {
+    max-height: none;
+  }
+  .leg {
+    display: grid;
+    grid-template-columns: 28px 1fr auto auto auto;
+    align-items: center;
+    gap: var(--wm-space-md);
+    width: 100%;
+    min-height: 46px;
+    padding: var(--wm-space-xs) var(--wm-space-lg) var(--wm-space-xs) var(--wm-space-2xl);
+    border-bottom: 1px solid var(--wm-line);
+    text-align: left;
+  }
+  .leg > b {
+    display: flex;
+    align-items: baseline;
+    gap: var(--wm-space-md);
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-text);
+  }
+  .leg small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-text);
+  }
+  .leg > span {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-xs);
+    min-width: 50px;
+    color: var(--lift-text, var(--wm-ink-soft));
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-strong);
+  }
+  .leg > span[data-verdict] {
+    color: var(--verdict-text);
+  }
+  .leg > time {
+    min-width: 44px;
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-strong);
+    text-align: right;
+  }
+  .route-row {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-lg);
+    min-height: var(--row);
+    padding-right: var(--wm-space-md);
+    border-bottom: 1px solid var(--wm-line);
+  }
+  .route-row[data-here] {
+    background: var(--wm-tile);
+  }
+  .route-row > svg {
+    margin-left: var(--wm-space-2xl);
+  }
+  .route-row > b,
+  .route-row > button > b {
+    flex: 1;
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-text);
+    text-align: left;
+  }
+  .route-row > button:first-child {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--wm-space-lg);
+    min-height: 54px;
+    padding-left: var(--wm-space-2xl);
+  }
+  .route-row span {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-strong);
+  }
+  .route-side {
+    line-height: 0;
+  }
+  .wave-blank {
+    display: grid;
+    place-items: center;
+    min-height: 160px;
+    padding: var(--wm-space-lg);
+  }
+  .send {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--wm-space-xl);
+    padding: var(--wm-space-xl);
+  }
+  .send > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: var(--wm-space-md);
+  }
+  .send .button {
+    gap: var(--wm-space-md);
+    min-height: 48px;
+    padding: 0 var(--wm-space-sm);
+    text-decoration: none;
+  }
+  .send-none {
+    display: grid;
+    place-items: center;
+    width: var(--code);
+    height: var(--code);
+    border-radius: var(--wm-radius-lg);
+    background: var(--wm-tile);
+    color: var(--wm-ink-soft);
+  }
+
+  .zone-row {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-lg);
+    min-height: var(--wm-hit);
+    padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
+  }
+  .zone-row > h2 {
+    flex: 1;
+    overflow: hidden;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .zone-class {
+    padding: 0 var(--wm-space-sm);
+    border: 2px solid currentcolor;
+    border-radius: var(--wm-radius-sm);
+    font-size: var(--wm-text-base);
+    line-height: 1.35;
+  }
+  .zone-hours {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-xs);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-strong);
+  }
+}

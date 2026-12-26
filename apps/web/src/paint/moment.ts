@@ -1,0 +1,62 @@
+/** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
+import { facts, windOver, type Spot } from '@av/pilot';
+import { RULES, type Storm, type Wind } from '@av/sky';
+import { mix, polar, vector } from '@av/sky/math';
+import { hourAt } from '../core/forecast.ts';
+
+export interface Moment {
+  readonly wind: Wind | null;
+  readonly gust: number | null;
+  /** 0 where nothing rises. */
+  readonly climb: number;
+  readonly top: number;
+  /** The lowest cloud. */
+  readonly base: number | null;
+  readonly storm: Storm;
+}
+interface Between<T> {
+  readonly before: T;
+  readonly after: T;
+  /** 0 at the hour before, 1 at the one after. */
+  readonly share: number;
+  readonly nearest: T;
+}
+function between<T>(t: number, at: (hour: number) => T): Between<T> {
+  const hour = Math.floor(t);
+  const share = t - hour;
+  const before = at(hour);
+  const after = share ? at(hour + 1) : before;
+  return { before, after, share, nearest: share < 0.5 ? before : after };
+}
+/** If one side is unknown, the value of the nearest hour, known or not. */
+function blend<T>({ before, after, share, nearest }: Between<T | null>, valueOf: (of: T) => number | null) {
+  const value = (of: T | null): number | null => (of === null ? null : valueOf(of));
+  const [a, b] = [value(before), value(after)];
+  return a === null || b === null ? value(nearest) : mix(a, b, share);
+}
+
+/** Interpolated as a vector: it turns the shorter way, and slows down where it reverses. */
+export function windBetween(spot: Spot, z: number, t: number): Wind | null {
+  const { before, after, share, nearest } = between(t, hour => {
+    const air = hourAt(spot, hour);
+    return air ? windOver(air, z) : null;
+  });
+  if (!before || !after) return nearest;
+  const [east, north] = vector(before);
+  const [nextEast, nextNorth] = vector(after);
+  return polar(mix(east, nextEast, share), mix(north, nextNorth, share));
+}
+export function momentOf(spot: Spot, t: number): Moment {
+  const known = between(t, hour => {
+    const air = hourAt(spot, hour);
+    return air ? facts(air, spot) : null;
+  });
+  return {
+    wind: windBetween(spot, spot.alt + RULES.overLaunch, t),
+    gust: blend(known, ({ gust }) => gust),
+    climb: blend(known, ({ climb }) => climb) ?? 0,
+    top: blend(known, ({ top }) => top ?? spot.alt) ?? spot.alt,
+    base: blend(known, ({ air }) => air.cloudBase),
+    storm: known.nearest?.storm ?? 0
+  };
+}

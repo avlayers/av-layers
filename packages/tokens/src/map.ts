@@ -1,0 +1,158 @@
+/**
+ * Colours, line widths in px and fonts for the canvases of the map, which cannot use stylesheets.
+ * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
+ */
+import { fade } from './color.ts';
+import { fontFamily, drawnScale, weights, type DrawnSize } from './sizes.ts';
+import { dark, light } from './theme.ts';
+import { zones, type ZoneName } from './zones.ts';
+
+/** A line with a wider one below it, so it is visible on any ground. */
+export interface Stroke {
+  readonly color: string;
+  readonly width: number;
+  readonly halo: string;
+  readonly haloWidth: number;
+}
+/** Diagonal lines over an area without data. */
+export interface Hatching {
+  readonly color: string;
+  readonly width: number;
+  readonly gap: number;
+}
+/** Text with a halo. */
+export interface Lettering {
+  readonly font: string;
+  readonly color: string;
+  readonly halo: string;
+  readonly haloWidth: number;
+}
+const font = (weight: keyof typeof weights, size: DrawnSize): string =>
+  `${weights[weight]} ${drawnScale[size]}px ${fontFamily}`;
+
+const { outline: NAVY, 'on-strong': WHITE, 'sky-night-top': MIDNIGHT } = light;
+/** Halos on pale and on dark land. */
+const PALE = fade(WHITE, 0.87);
+const DEEP = fade(MIDNIGHT, 0.75);
+/** Lines on a coloured layer have a thinner edge. */
+const DEEP_SOFT = fade(NAVY, 0.6);
+
+const wind = (color: string, halo: string) => ({
+  barb: { color, width: 1.6, halo, haloWidth: 4 },
+  arrow: { color, width: 2.1, halo, haloWidth: 4.6 }
+});
+/** Wind trails, and thinner ones behind barbs or numbers. */
+const trails = (color: string, edge: string) => ({
+  alone: { color, edge, width: 1.7, edgeWidth: 3.3 },
+  behind: { color, edge, width: 1.3, edgeWidth: 2.9 }
+});
+const lettering = (color: string, halo: string, summit: string) => ({
+  /** Names by rank: city, town, village and hamlet, summits. */
+  city: { font: font('strong', 'lg'), color, halo, haloWidth: 3.6 },
+  town: { font: font('text', 'md'), color, halo, haloWidth: 3.6 },
+  village: { font: font('body', 'sm'), color, halo, haloWidth: 3.6 },
+  summit: { font: font('body', 'sm'), color: summit, halo, haloWidth: 3.6 }
+});
+const isobar = (color: string, ground: string) => ({
+  isobar: { color, width: 1.6 },
+  isobarNumber: { font: font('strong', 'xs'), color, halo: ground, haloWidth: 5 }
+});
+
+interface ZoneInk {
+  readonly color: string;
+  readonly dash: readonly number[];
+}
+function airspaceIn(look: typeof light): { readonly airspace: Readonly<Record<ZoneName, ZoneInk>> } {
+  const inkOf = (name: ZoneName): ZoneInk => ({ color: look[zones[name].line], dash: zones[name].dash });
+  return {
+    airspace: {
+      ctl: inkOf('ctl'),
+      radio: inkOf('radio'),
+      nogo: inkOf('nogo'),
+      danger: inkOf('danger'),
+      notice: inkOf('notice')
+    }
+  };
+}
+
+export const mapStyle = {
+  light: {
+    ...airspaceIn(light),
+    ...wind(NAVY, PALE),
+    flow: trails(fade(NAVY, 0.86), fade(WHITE, 0.7)),
+    names: lettering('#43566a', PALE, '#5b5148'),
+    number: { font: font('strong', 'xs'), color: NAVY, halo: PALE, haloWidth: 3.4 },
+    ...isobar('#33475c', '#eff1ea'),
+    shade: '#41536a'
+  },
+  dark: {
+    ...airspaceIn(dark),
+    ...wind(WHITE, DEEP_SOFT),
+    flow: trails(WHITE, fade(NAVY, 0.42)),
+    names: lettering('#c9d6e3', DEEP, '#afc0d1'),
+    number: { font: font('strong', 'xs'), color: WHITE, halo: DEEP, haloWidth: 3.4 },
+    ...isobar('#dce6f0', '#1b2b3c'),
+    shade: MIDNIGHT
+  }
+} as const;
+export type MapStyle = (typeof mapStyle)['light' | 'dark'];
+
+/** Fonts for measuring names and values beside marks. They match the stylesheet of the marks. */
+export const markFonts = {
+  name: font('strong', 'md'),
+  value: font('strong', 'sm'),
+  label: font('strong', 'md')
+} as const;
+
+/** The same on every ground. */
+export const drawn = {
+  halo: WHITE,
+  /** The coloured layer. A scale can set its own. */
+  layer: { opacity: 0.8 },
+  noData: { color: fade(light['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
+  verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
+  cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },
+  rain: {
+    near: { color: '#1f62a8', width: 2, halo: fade(WHITE, 0.55), haloWidth: 3.8 },
+    far: { color: '#4f97d1', width: 1.7, halo: fade(WHITE, 0.55), haloWidth: 3.5 }
+  },
+  storm: {
+    cloud: '#7c8b9c',
+    severe: '#4a5768',
+    edge: '#26313f',
+    width: 1.4,
+    bolt: light.lightning,
+    dryBolt: light.paper,
+    boltEdge: NAVY,
+    boltWidth: 1.6
+  },
+  convergence: { color: light.convergence, width: 7.4, halo: fade(WHITE, 0.75), haloWidth: 12, opacity: 0.85 },
+  /** Airspace close to the ground is stronger, high airspace is weaker. */
+  zone: {
+    low: { fill: 0.15, line: 1, width: 2.2 },
+    high: { fill: 0.05, line: 0.55, width: 1.6 },
+    open: { fill: 0.16, width: 4 }
+  },
+  peak: {
+    font: font('heavy', 'md'),
+    ink: NAVY,
+    paper: WHITE,
+    high: light.lightning,
+    low: light.rain,
+    width: 1.8
+  },
+  /** The dashes are for parts whose checks were not possible. */
+  route: { width: 5.4, haloWidth: 9, dash: [1, 9] },
+  glide: {
+    way: { color: light['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
+    short: light.no,
+    dash: [7, 7],
+    edge: { color: light.plan, width: 2.6 },
+    /** The lowest place on the way. */
+    low: { plain: WHITE, care: light.care, no: light.no, rim: NAVY, width: 2.4 }
+  },
+  /** The range of a glide: opacity of its colours on the map and in the 3D view, and the veil over the area out of range. */
+  reach: { opacity: 0.52, opacity3d: 0.69, veil: { color: NAVY, opacity: 0.33 } },
+  cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5 },
+  frame: { color: light.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
+} as const;

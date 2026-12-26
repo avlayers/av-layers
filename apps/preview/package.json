@@ -13,6 +13,7 @@
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/solar": "workspace:*",
+    "@av/versions": "workspace:*",
     "@av/windgram": "workspace:*",
     "@deck.gl/core": "9.4.1",
     "@deck.gl/layers": "9.4.1",

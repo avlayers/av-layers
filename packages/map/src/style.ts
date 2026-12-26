@@ -1,0 +1,144 @@
+/** The MapLibre style: relief from height tiles, water, roads and borders from OpenStreetMap tiles. Names are written by names.ts. */
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import { land, type LandName, type LandTheme } from '@av/tokens';
+import type { Photo } from './stage.ts';
+
+const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
+/** Deeper height tiles are not worth their size. */
+const HEIGHT_ZOOM = 14;
+
+const grow = (...stops: number[]): ExpressionSpecification =>
+  ['interpolate', ['exponential', 1.4], ['zoom'], ...stops] as unknown as ExpressionSpecification;
+const oneOf = (field: string, ...values: string[]): ExpressionSpecification => [
+  'match',
+  ['get', field],
+  values,
+  true,
+  false
+];
+const reliefColors = (look: LandName): ExpressionSpecification =>
+  ['interpolate', ['linear'], ['elevation'], ...land[look].heights.flat()] as unknown as ExpressionSpecification;
+
+const OSM = { source: 'land' } as const;
+function sourcesFor(heights: string, photo: Photo | null): StyleSpecification['sources'] {
+  const picture = photo && {
+    type: 'raster' as const,
+    tiles: [photo.tiles],
+    tileSize: photo.size,
+    maxzoom: photo.deepest
+  };
+  return {
+    heights: {
+      type: 'raster-dem',
+      tiles: [heights],
+      tileSize: 512,
+      maxzoom: HEIGHT_ZOOM,
+      encoding: 'terrarium'
+    },
+    land: { type: 'vector', url: VECTOR_TILES },
+    ...(picture ? { photo: picture } : {})
+  };
+}
+const shade = ({ shading, shadow, highlight, accent }: LandTheme): LayerSpecification => ({
+  id: 'shade',
+  type: 'hillshade',
+  source: 'heights',
+  paint: {
+    'hillshade-illumination-direction': 315,
+    'hillshade-exaggeration': shading,
+    'hillshade-shadow-color': shadow,
+    'hillshade-highlight-color': highlight,
+    'hillshade-accent-color': accent
+  }
+});
+const waters = ({ water, shore, river }: LandTheme): LayerSpecification[] => [
+  {
+    id: 'water',
+    type: 'fill',
+    ...OSM,
+    'source-layer': 'water',
+    paint: { 'fill-color': water, 'fill-outline-color': shore }
+  },
+  {
+    id: 'rivers',
+    type: 'line',
+    ...OSM,
+    'source-layer': 'waterway',
+    filter: oneOf('class', 'river', 'canal'),
+    minzoom: 8,
+    paint: { 'line-color': river, 'line-width': grow(8, 0.6, 14, 3) }
+  }
+];
+
+/** Roads from the small ones up: their classes, the zoom they appear at, and the widths of road and edge there and at zoom 15. */
+const ROADS = [
+  { id: 'small', classes: ['minor', 'service'], from: 12, road: [0.7, 4.6], edge: [1.6, 6] },
+  { id: 'middle', classes: ['secondary', 'tertiary'], from: 9, road: [0.8, 7.2], edge: [1.6, 9] },
+  { id: 'main', classes: ['motorway', 'trunk', 'primary'], from: 7, road: [0.9, 9], edge: [1.6, 11] }
+] as const;
+/** All edges below all roads. */
+const roads = ({ road, roadEdge }: LandTheme): LayerSpecification[] =>
+  (['edge', 'road'] as const).flatMap(part =>
+    ROADS.map(({ id, classes, from, [part]: [narrow, wide] }) => ({
+      id: part === 'edge' ? `${id}-edge` : id,
+      type: 'line' as const,
+      ...OSM,
+      'source-layer': 'transportation',
+      filter: oneOf('class', ...classes),
+      minzoom: from,
+      layout: { 'line-cap': 'round' as const, 'line-join': 'round' as const },
+      paint: { 'line-color': part === 'edge' ? roadEdge : road, 'line-width': grow(from, narrow, 15, wide) }
+    }))
+  );
+const lines = ({ aerialway, border }: LandTheme): LayerSpecification[] => [
+  {
+    id: 'lifts',
+    type: 'line',
+    ...OSM,
+    'source-layer': 'transportation',
+    filter: oneOf('class', 'aerialway'),
+    minzoom: 11,
+    paint: { 'line-color': aerialway, 'line-width': 1.3, 'line-dasharray': [2.4, 2] }
+  },
+  {
+    id: 'borders',
+    type: 'line',
+    ...OSM,
+    'source-layer': 'boundary',
+    filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]],
+    paint: { 'line-color': border, 'line-width': 1.1, 'line-dasharray': [6, 3.4, 1.2, 3.4] }
+  }
+];
+/** Invisible: they keep the places and summits loaded for names.ts. */
+const names: readonly LayerSpecification[] = [
+  { id: 'places', layer: 'place' },
+  { id: 'summits', layer: 'mountain_peak' }
+].map(({ id, layer }) => ({
+  id,
+  type: 'circle',
+  ...OSM,
+  'source-layer': layer,
+  paint: { 'circle-radius': 0, 'circle-opacity': 0 }
+}));
+
+/** `heights` is the address of the height tiles. */
+export function landStyle(look: LandName, heights: string, photo: Photo | null): StyleSpecification {
+  const theme = land[look];
+  const picture = theme.photo ? photo : null;
+  return {
+    version: 8,
+    sources: sourcesFor(heights, picture),
+    layers: [
+      { id: 'back', type: 'background', paint: { 'background-color': theme.back } },
+      { id: 'heights', type: 'color-relief', source: 'heights', paint: { 'color-relief-color': reliefColors(look) } },
+      ...(picture
+        ? [{ id: 'photo', type: 'raster' as const, source: 'photo', paint: { 'raster-fade-duration': 0 } }]
+        : []),
+      shade(theme),
+      ...waters(theme),
+      ...roads(theme),
+      ...lines(theme),
+      ...names
+    ]
+  };
+}

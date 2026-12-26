@@ -1,0 +1,241 @@
+/* The wide layout: list, map and launch side by side, with seven days below. */
+@layer app {
+  .wide {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / var(--list) minmax(0, 1fr) var(--side);
+    pointer-events: none;
+  }
+  .wide > * {
+    pointer-events: auto;
+  }
+  .wide > main {
+    position: relative;
+    pointer-events: none;
+  }
+  .wide > main > * {
+    pointer-events: auto;
+  }
+  .app[data-wide] > .map,
+  .app[data-wide] > .relief {
+    right: var(--side);
+    bottom: var(--days);
+    left: var(--list);
+    width: auto;
+    height: auto;
+  }
+  .wide-list,
+  .wide-side {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--wm-paper);
+    box-shadow: 0 0 0 1px var(--wm-line);
+  }
+  .wide-list > [data-scroll],
+  .wide-tool {
+    flex: 1;
+    min-height: 0;
+  }
+  .wide-top {
+    display: flex;
+    gap: var(--wm-space-md);
+    padding: var(--wm-space-xl) var(--wm-space-xl) var(--wm-space-md);
+  }
+  .wide-top .fab {
+    background: var(--wm-tile);
+    box-shadow: none;
+  }
+  .wide-find {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    height: var(--wm-hit);
+    padding: 0 var(--wm-space-xl);
+    border-radius: var(--wm-radius-lg);
+    background: var(--wm-tile);
+    color: var(--wm-ink-soft);
+  }
+  .wide-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    padding: 0 var(--wm-space-xs);
+    border-bottom: 1px solid var(--wm-line);
+  }
+  .wide-days button {
+    padding: var(--wm-space-xs) 0 var(--wm-space-sm);
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-sm);
+    font-weight: var(--wm-weight-text);
+  }
+  .wide-days [aria-current] {
+    color: var(--wm-ink);
+    font-weight: var(--wm-weight-heavy);
+  }
+  .wide-map {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    height: 26px;
+    padding: 0 var(--wm-space-sm);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-strong);
+  }
+  .wide-list [data-open] {
+    background: var(--wm-tile);
+  }
+
+  .wide-tools {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: var(--wm-z-buttons);
+    display: flex;
+    gap: var(--wm-space-md);
+  }
+  .wide-layers {
+    position: absolute;
+    top: 64px;
+    right: 12px;
+    z-index: var(--wm-z-buttons);
+    width: var(--layers);
+    max-height: calc(100% - 90px);
+    overflow: hidden auto;
+    border-radius: var(--wm-radius-lg);
+    background: var(--wm-paper);
+    box-shadow: var(--wm-shadow);
+    scrollbar-width: none;
+  }
+  .wide-key {
+    position: absolute;
+    right: 62px;
+    bottom: 10px;
+    left: 90px;
+    z-index: var(--wm-z-buttons);
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .wide-key > * {
+    pointer-events: auto;
+  }
+  .wide main > .wind-altitude {
+    top: 12px;
+    left: 12px;
+  }
+  .wide main > .credit {
+    left: 10px;
+    bottom: 8px;
+    z-index: var(--wm-z-buttons);
+  }
+
+  .wide-side > .head {
+    flex: none;
+  }
+  .wide-column {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .wide-column > [data-scroll] {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .wide-column section + section {
+    margin-top: var(--wm-space-sm);
+    padding-top: var(--wm-space-sm);
+    border-top: 1px solid var(--wm-line);
+  }
+  .wide-column > .chart {
+    flex: none;
+    border-top: 1px solid var(--wm-line);
+    background: var(--wm-paper);
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .wide-none {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    color: var(--wm-ink-soft);
+  }
+  .wide-columns {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .wide-column + .wide-column {
+    border-left: 1px solid var(--wm-line);
+  }
+  .wide[data-big] {
+    grid-template-columns: var(--list) 0 minmax(0, 1fr);
+  }
+  .wide[data-big] > main {
+    visibility: hidden;
+  }
+
+  /* full pages are a narrow column over the map; the briefing uses the whole screen */
+  .page-veil {
+    position: absolute;
+    inset: 0;
+    z-index: var(--wm-z-page);
+    background: var(--wm-veil);
+  }
+  .app[data-wide] > .page:not([data-page='briefing']) {
+    inset: 5% auto auto 50%;
+    width: var(--page-w);
+    max-height: 90%;
+    margin-left: calc(var(--page-w) / -2);
+    overflow: hidden;
+    border-radius: var(--wm-radius-xl);
+    box-shadow: var(--wm-shadow);
+    --page-w: 460px;
+  }
+  .app[data-wide] > .page[data-page='search'],
+  .app[data-wide] > .page[data-page='guide'] {
+    height: 90%;
+  }
+  .app[data-wide] > .page[data-page='keys'] {
+    --page-w: 860px;
+  }
+
+  .weekline {
+    position: relative;
+    z-index: 3;
+    grid-column: 1 / -1;
+    height: var(--days);
+    background: var(--wm-tile);
+    box-shadow:
+      0 -1px 0 var(--wm-line),
+      var(--wm-shadow-up);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .weekline > .play {
+    position: absolute;
+    top: 22px;
+    left: 4px;
+    display: grid;
+    place-items: center;
+    width: var(--wm-hit);
+    height: 52px;
+  }
+  .weekline-days {
+    position: absolute;
+    top: 5px;
+    right: 14px;
+    bottom: 4px;
+    left: 52px;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .weekline svg {
+    overflow: visible;
+  }
+}

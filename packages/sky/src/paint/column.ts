@@ -1,0 +1,204 @@
+/**
+ * The sounding: temperature and dew point by height at one hour. The temperature scale is skewed along the dry adiabat, so a thermal rises
+ * straight up until its line crosses that of the temperature.
+ */
+import { liftStep } from '@av/tokens';
+import { valleyOf, type Place } from '../hour.ts';
+import { clamp, f } from '../math.ts';
+import { airAt, type Air } from '../read/index.ts';
+import { RULES as R } from '../rules.ts';
+import { climbArrows, flake, flat, flock, fog, inversion, layer, polyline, type Pt } from '../shapes/index.ts';
+import { group, path, words } from '../svg.ts';
+
+interface ColumnFrame {
+  readonly id: string;
+  /** Edges of the curves, px, the scale of heights, and its ends, m. */
+  readonly x0: number;
+  readonly x1: number;
+  readonly y: (height: number) => number;
+  readonly lo: number;
+  readonly hi: number;
+  /** °C in the unit of the pilot, without its name. */
+  readonly degrees: (celsius: number) => string;
+}
+export interface Column {
+  readonly art: string;
+  /** Where the thermal rises, px. */
+  readonly thermal: number | null;
+  /** Temperature in the valley from which thermals reach launch, °C, and its place at the foot of the curve, px. Null if they already do, or cannot today. */
+  readonly trigger: { readonly temp: number; readonly at: Pt } | null;
+}
+
+/** Cooling of rising dry air, °C per km. */
+const DRY = 9.8;
+interface Sample {
+  readonly z: number;
+  readonly temp: number;
+  readonly dew: number | null;
+}
+interface Sounding {
+  readonly air: Air;
+  readonly frame: ColumnFrame;
+  readonly foot: number;
+  /** Metres between two samples. */
+  readonly step: number;
+  readonly samples: readonly Sample[];
+  /** A temperature brought down to the ground along the dry adiabat, °C. */
+  readonly lean: (temp: number, z: number) => number;
+  readonly x: (temp: number, z: number) => number;
+}
+
+/** Null without enough data to draw. */
+function soundingOf(air: Air, frame: ColumnFrame): Sounding | null {
+  const { hour } = air;
+  const { lo, hi, x0, x1 } = frame;
+  const foot = Math.max(lo, hour.ground);
+  const step = Math.max(20, (hi - foot) / 90);
+  const samples: Sample[] = [];
+  for (let z = foot; z <= hi; z += step) {
+    const at = airAt(hour, z);
+    if (at) samples.push({ z, temp: at.temp, dew: at.dew });
+  }
+  if (samples.length < 3) return null;
+  const lean = (temp: number, z: number) => temp + (DRY * (z - foot)) / 1000;
+  const temps = samples.map(({ temp, z }) => lean(temp, z));
+  const dews = samples.flatMap(({ dew, z }) => (dew === null ? [] : [lean(dew, z)]));
+  /* the dew point of very dry air is cut off on the left, or everything else would be too narrow */
+  const coldest = Math.min(...temps);
+  const left = Math.min(coldest, Math.max(Math.min(...dews, coldest), coldest - 14)) - 1.5;
+  const right = Math.max(...temps) + 1.5;
+  const x = (temp: number, z: number) => x0 + ((lean(temp, z) - left) / (right - left)) * (x1 - x0);
+  return { air, frame, foot, step, samples, lean, x };
+}
+const inside = ({ x0, x1 }: ColumnFrame, x: number): number => clamp(x, x0, x1);
+
+function clouds({ air, frame, foot }: Sounding): string {
+  const { id, x0, x1, y, hi } = frame;
+  const across = (z: number): readonly Pt[] => flat(x0, x1, y(z));
+  const banks = (band: { readonly lo: number; readonly hi: number }, cover: number, seed: number) =>
+    flock(
+      x0,
+      x1,
+      () => y(Math.min(band.hi, hi + 200)),
+      () => y(band.lo),
+      cover,
+      { size: 44, seed }
+    );
+  const decks = air.decks.map((deck, i) => {
+    if (deck.lo > hi) return '';
+    if (deck.cover < R.coverFull) return banks(deck, deck.cover, i * 5);
+    const top = across(Math.min(deck.hi, hi + 200));
+    return layer(top, across(deck.lo), { id: `${id}k${i}`, bump: 26, cover: deck.cover });
+  });
+  const cumulus =
+    air.thermalCloud && air.thermalCloud.lo < hi ? banks(air.thermalCloud, air.thermalCloud.cover, 3) : '';
+  const art = decks.join('') + cumulus + (air.fog === null ? '' : fog(across(air.fog), y(foot), `${id}g`));
+  return group('clouds', art);
+}
+
+interface Isotherm {
+  readonly line: string;
+  readonly label: string;
+}
+/** A line of equal temperature. That of 0 °C is the freezing level. */
+function isotherm({ frame, foot, x }: Sounding, temp: number): Isotherm | null {
+  const { x0, x1, y, hi, degrees } = frame;
+  const low: Pt = [x(temp, foot), y(foot)];
+  const high: Pt = [x(temp, hi), y(hi)];
+  if (high[0] < x0 || low[0] > x1) return null;
+  const cut = (at: number): Pt => [at, low[1] + ((high[1] - low[1]) * (at - low[0])) / (high[0] - low[0] || 1)];
+  const from = low[0] < x0 ? cut(x0) : low;
+  const to = high[0] > x1 ? cut(x1) : high;
+  const d = `M${f(from[0])} ${f(from[1])}L${f(to[0])} ${f(to[1])}`;
+  const at = clamp(to[0], x0 + 12, x1 - 10);
+  const height = to[1] < 16 ? 13 : to[1] + 4;
+  if (temp === 0) return { line: path('freezing-level', d), label: flake(at, Math.max(11, height - 4), 6.5) };
+  return {
+    line: path('grid-line', d),
+    label: words('axis-number', at, height, degrees(temp), { size: 'xs', anchor: 'middle' })
+  };
+}
+const isotherms = (sounding: Sounding): readonly Isotherm[] =>
+  Array.from({ length: 12 }, (_, i) => isotherm(sounding, i * 10 - 60)).filter(one => one !== null);
+
+const inversions = ({ air, frame, foot }: Sounding): string =>
+  air.inversions
+    .map(({ lo, hi, strength, onGround }, i) => {
+      const { id, x0, x1, y } = frame;
+      if (lo > frame.hi) return '';
+      const base = y(Math.max(lo, foot));
+      const top = Math.min(y(Math.min(hi, frame.hi)), base - 6);
+      const across = (at: number): readonly Pt[] => flat(x0, x1, at);
+      const [edge, above, below] = onGround
+        ? [across(top), across(top - 12), across(base)]
+        : [across(base), across(top), undefined];
+      return inversion(`${id}l${i}`, { edge, above, ...(below && { below }), strength, onGround });
+    })
+    .join('');
+
+function thermalX({ air, frame, x }: Sounding): number | null {
+  if (!air.lift) return null;
+  const { top } = air.lift;
+  const temp = (airAt(air.hour, top) ?? airAt(air.hour, Math.min(top, frame.hi)))?.temp;
+  return temp === undefined ? null : inside(frame, x(temp, top));
+}
+/** The thermal, from the ground to the top of the lift. */
+function thermal({ air: { lift }, frame, foot }: Sounding, x: number | null): string {
+  if (!lift || x === null) return '';
+  const wide = 15;
+  const top = frame.y(Math.min(lift.top, frame.hi));
+  const base = frame.y(foot);
+  const d = `M${f(x - wide * 0.55)} ${f(base)}L${f(x - wide)} ${f(top + 13)}q0 -13 ${wide} -13t${wide} 13L${f(x + wide * 0.55)} ${f(base)}Z`;
+  return path('thermal', d, { lift: liftStep(lift.climb) }) + climbArrows(x, top + 23, base + 5, lift.climb, lift.torn);
+}
+type Slope = Pick<Place, 'launch' | 'front'>;
+/** The temperature in the valley from which thermals rise well above launch. The ground of the model can be higher than the valley, or lower. */
+function triggerOf({ air, frame, foot, lean, x }: Sounding, place: Slope): Column['trigger'] {
+  const { hour, lift } = air;
+  const { launch } = place;
+  const goal = launch + 250;
+  if (lift || launch <= foot || hour.temp === null || !airAt(hour, goal)) return null;
+  let need = -99;
+  for (let z = foot; z <= goal; z += 50) {
+    const at = airAt(hour, z);
+    if (at) need = Math.max(need, lean(at.temp, z));
+  }
+  const isPossible = need > hour.temp + 0.3 && need < hour.temp + 25;
+  if (!isPossible) return null;
+  const inValley = need + (DRY * (foot - valleyOf(place))) / 1000;
+  return { temp: inValley, at: [inside(frame, x(need, foot)), frame.y(foot)] };
+}
+
+/** One curve, with a gap where data is missing. */
+function curve(name: string, { samples, step, frame, x }: Sounding, pick: (sample: Sample) => number | null): string {
+  const runs: Pt[][] = [[]];
+  let last = -Infinity;
+  for (const sample of samples) {
+    const temp = pick(sample);
+    if (temp === null || sample.z - last > step * 1.5) runs.push([]);
+    if (temp !== null) runs.at(-1)!.push([inside(frame, x(temp, sample.z)), frame.y(sample.z)]);
+    last = sample.z;
+  }
+  const d = runs
+    .filter(run => run.length > 1)
+    .map(polyline)
+    .join('');
+  return path('curve halo', d) + path(`curve ${name}`, d);
+}
+
+export function paintColumn(air: Air, place: Slope, frame: ColumnFrame): Column {
+  const sounding = soundingOf(air, frame);
+  if (!sounding) return { art: '', thermal: null, trigger: null };
+  const x = thermalX(sounding);
+  const warmth = isotherms(sounding);
+  const art = [
+    clouds(sounding),
+    ...warmth.map(({ line }) => line),
+    inversions(sounding),
+    thermal(sounding, x),
+    curve('dew', sounding, ({ dew }) => dew),
+    curve('temperature', sounding, ({ temp }) => temp),
+    ...warmth.map(({ label }) => label)
+  ];
+  return { art: group('sounding-art', art.join('')), thermal: x, trigger: triggerOf(sounding, place) };
+}

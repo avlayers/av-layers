@@ -1,0 +1,216 @@
+/**
+ * `pnpm speed:web [--url <site>] [--requests]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a table. Without `--url`
+ * it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests` lists what v2 has received
+ * before the first forecast.
+ */
+import { appendFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
+import { preview } from 'vite';
+
+/** 5 Mbit/s and 100 ms, and a CPU four times slower than this one. */
+const NETWORK = { offline: false, latency: 100, downloadThroughput: 625_000, uploadThroughput: 125_000 };
+const SLOWDOWN = 4;
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+const PLACES = { Utah: 'lat=40.4800&lon=-111.9000&z=10', Stubai: 'lat=47.1200&lon=11.3300&z=10.6' };
+/** Visits of which the median counts. */
+const VISITS = 3;
+const TIMEOUT_MS = 90_000;
+
+type AppId = 'v1' | 'v2';
+const PATHS: Readonly<Record<AppId, string>> = { v1: '/', v2: '/v2/' };
+/** Runs in the page. Stores when the first forecast was on the map: in v1 its layer, in v2 the verdict of every launch in view. */
+function watchForecast(): void {
+  const page = globalThis as { shownAt?: number };
+  new PerformanceObserver(list => {
+    page.shownAt ??= list.getEntriesByName('av:presented')[0]?.startTime;
+  }).observe({ type: 'mark', buffered: true });
+  new MutationObserver(() => {
+    const marks = [...document.querySelectorAll('.mark-pin .mark')];
+    if (marks.length && marks.every(mark => mark.getAttribute('data-verdict') !== 'wait'))
+      page.shownAt ??= performance.now();
+  }).observe(document, { subtree: true, childList: true, attributeFilter: ['data-verdict'] });
+}
+
+/* ---- one page ---- */
+interface Slow {
+  readonly page: Page;
+  readonly tools: CDPSession;
+  readonly close: () => Promise<void>;
+}
+interface Received {
+  readonly url: string;
+  /** Seconds after the first request. */
+  readonly start: number;
+  readonly end: number;
+  readonly bytes: number;
+}
+interface Visit {
+  /** First paint and first forecast, ms after the start. */
+  readonly painted: number;
+  readonly shown: number;
+  /** Until the first forecast. */
+  readonly received: readonly Received[];
+}
+/** Opens an address for the first time. */
+async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
+  const context = await browser.newContext(PHONE);
+  await context.addInitScript(watchForecast);
+  const page = await context.newPage();
+  const tools = await context.newCDPSession(page);
+  const sent = new Map<string, { readonly url: string; readonly at: number }>();
+  let first = 0;
+  const received: Received[] = [];
+  tools.on('Network.requestWillBeSent', ({ requestId, request, timestamp }) => {
+    first ||= timestamp;
+    sent.set(requestId, { url: request.url, at: timestamp });
+  });
+  tools.on('Network.loadingFinished', ({ requestId, timestamp, encodedDataLength }) => {
+    const own = sent.get(requestId);
+    if (own) received.push({ url: own.url, start: own.at - first, end: timestamp - first, bytes: encodedDataLength });
+  });
+  await tools.send('Network.enable');
+  await tools.send('Network.emulateNetworkConditions', NETWORK);
+  await tools.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
+  await page.goto(url, { waitUntil: 'commit' });
+  const shown = await page.waitForFunction(() => (globalThis as { shownAt?: number }).shownAt, undefined, {
+    polling: 100,
+    timeout: TIMEOUT_MS
+  });
+  const untilShown = [...received];
+  const painted = await page.evaluate(
+    () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN
+  );
+  return {
+    page,
+    tools,
+    close: () => context.close(),
+    painted,
+    shown: (await shown.jsonValue()) ?? NaN,
+    received: untilShown
+  };
+}
+/** Clicks a control in the page. Returns the time until its result is drawn, ms. */
+const click = (page: Page, control: string, result: string): Promise<number> =>
+  page.evaluate(
+    async ([target, sign, limit]) => {
+      const start = performance.now();
+      document.querySelector<HTMLElement>(target)!.click();
+      while (!document.querySelector(sign)) {
+        if (performance.now() - start > limit) throw new Error(`No ${sign}`);
+        await new Promise(requestAnimationFrame);
+      }
+      await new Promise(requestAnimationFrame);
+      return performance.now() - start;
+    },
+    [control, result, TIMEOUT_MS] as const
+  );
+/** Main-thread time of one press of a key, ms. */
+async function perPress({ page, tools }: Slow, key: string, times: number): Promise<number> {
+  const busy = async (): Promise<number> => {
+    const { metrics } = await tools.send('Performance.getMetrics');
+    return metrics.find(({ name }) => name === 'TaskDuration')!.value * 1000;
+  };
+  await tools.send('Performance.enable');
+  const before = await busy();
+  for (let i = 0; i < times; i++) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(60);
+  }
+  return ((await busy()) - before) / times;
+}
+
+/* ---- the table ---- */
+type Row = readonly [what: string, values: Readonly<Partial<Record<AppId, string>>>];
+const median = (values: readonly number[]): number => values.toSorted((a, b) => a - b)[values.length >> 1]!;
+const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+const millis = (ms: number): string => `${Math.round(ms)} ms`;
+const kilobytes = (of: readonly Received[]): number => of.reduce((sum, { bytes }) => sum + bytes, 0) / 1000;
+
+const { values: options } = parseArgs({
+  options: { url: { type: 'string' }, requests: { type: 'boolean', default: false } }
+});
+function printRequests(place: string, { received }: Visit): void {
+  const lines = received
+    .toSorted((a, b) => a.start - b.start)
+    .map(({ url, start, end, bytes }) =>
+      [start.toFixed(2), end.toFixed(2), Math.round(bytes / 1000), url.slice(0, 150)].join('\t')
+    );
+  console.log([`${place}: from, to (s), kB`, ...lines].join('\n'));
+}
+
+async function visitRows(browser: Browser, site: string, place: string, query: string): Promise<readonly Row[]> {
+  const told = async (id: AppId): Promise<readonly string[]> => {
+    const all: Visit[] = [];
+    for (let i = 0; i < VISITS; i++) {
+      const slow = await visit(browser, `${site}${PATHS[id]}?${query}`);
+      all.push(slow);
+      await slow.close();
+    }
+    if (options.requests && id === 'v2') printRequests(place, all[0]!);
+    const of = (value: (one: Visit) => number): number => median(all.map(value));
+    return [
+      seconds(of(({ painted }) => painted)),
+      seconds(of(({ shown }) => shown)),
+      `${Math.round(of(({ received }) => kilobytes(received)))} kB`
+    ];
+  };
+  const [v1, v2] = [await told('v1'), await told('v2')];
+  const names = ['first paint', 'first forecast on the map', 'received until then'];
+  return names.map((what, i) => [`${place}: ${what}`, { v1: v1[i]!, v2: v2[i]! }]);
+}
+/** What a tap or a key takes in v2. */
+async function handRows(browser: Browser, site: string, query: string): Promise<readonly Row[]> {
+  const slow = await visit(browser, `${site}${PATHS.v2}?${query}`);
+  const { page } = slow;
+  /* the code of the other parts loads after the first look */
+  await page.waitForTimeout(8000);
+  const launch = await click(
+    page,
+    '.mark-pin[data-mark^="pin:"][data-form="full"]',
+    '[data-pane-page="launch"] .sky svg'
+  );
+  await page.waitForTimeout(3000);
+  const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
+  await click(page, '[data-act="layers"]', '[data-act="layer:climb"]');
+  const layers = [];
+  for (const layer of ['climb', 'top', 'speed', 'cover'])
+    layers.push(await click(page, `[data-act="layer:${layer}"]`, `[data-act="layer:${layer}"][aria-pressed="true"]`));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  const relief = await click(page, '[data-act="relief"]', '.relief[data-live]:not([data-waits])');
+  await slow.close();
+  return [
+    ['Open a launch', { v2: millis(launch) }],
+    ['Next hour, main thread', { v2: millis(hour) }],
+    ['Next day, main thread', { v2: millis(day) }],
+    ['Select a layer', { v2: millis(median(layers)) }],
+    ['Open the 3D view', { v2: millis(relief) }]
+  ];
+}
+function print(rows: readonly Row[]): void {
+  const lines = rows.map(([what, { v1 = '', v2 = '' }]) => `| ${what} | ${v1} | ${v2} |`);
+  const table = ['| Phone, 5 Mbit/s, CPU ÷ 4 | v1 | v2 |', '|---|---:|---:|', ...lines].join('\n');
+  console.log(table);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`);
+}
+
+const ROOT = fileURLToPath(new URL('../apps/preview', import.meta.url));
+/** Serves the built site as deployed, compressed. */
+async function serve() {
+  if (!existsSync(`${ROOT}/dist/v2/index.html`)) throw new Error('Run pnpm build:site first');
+  const server = await preview({ root: ROOT, configFile: false, appType: 'mpa', preview: { host: '127.0.0.1' } });
+  return { site: server.resolvedUrls!.local[0]!.replace(/\/$/, ''), close: () => server.close() };
+}
+const { site, close } = options.url ? { site: options.url.replace(/\/$/, ''), close: async () => {} } : await serve();
+const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
+try {
+  const rows: Row[] = [];
+  for (const [place, query] of Object.entries(PLACES)) rows.push(...(await visitRows(browser, site, place, query)));
+  print([...rows, ...(await handRows(browser, site, PLACES.Stubai))]);
+} finally {
+  await browser.close();
+  await close();
+}

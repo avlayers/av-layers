@@ -1,0 +1,26 @@
+/** The map: camera, land, canvases and the places of marks. */
+export {
+  edges,
+  fitView,
+  scaleOf,
+  toScreen,
+  viewBounds,
+  WHOLE_WORLD,
+  zoomOf,
+  type Range,
+  type Size,
+  type View
+} from './camera.ts';
+export { gridStep, isCovering, paintGrid, sampleGrid, type ValueGrid } from './colours.ts';
+export { DOUBLE_TAP_PX, HOLD_MS, TAP_PX } from './gestures.ts';
+export { Flow } from './flow.ts';
+export { cellsWith, hatch } from './hatch.ts';
+export { placeLabel, placeMarks, type LabelPlace, type PlacedMark } from './marks.ts';
+export { isSummit, isTown, PEAK, writeNames, writePeak, type Name } from './names.ts';
+export { strokeOn, textWidth, trace, writeOn } from './pen.ts';
+export { Room, type Rect } from './room.ts';
+export { landPicture } from './land.ts';
+export { createSheet } from './sheet.ts';
+export { Stage, type Credit, type Ground, type MapDrag, type Photo } from './stage.ts';
+export { peaks, spread, type Value } from './values.ts';
+export { drawWind } from './winds.ts';

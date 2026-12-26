@@ -1,0 +1,79 @@
+/** Drawings of the time bar: the hours of a day, a day as a tab, and the marker of the current time. */
+import { clamp, f } from '@av/sky/math';
+import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { blankAt, hatch } from '@av/ui';
+import type { Bars } from '../core/bar.ts';
+import { nowT } from '../core/clock.ts';
+import { format } from '../core/format.ts';
+import { dayOf, hourOf, offsetOf } from '../core/time.ts';
+import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from '../paint/hills.ts';
+import { weather } from '../paint/weather.ts';
+import { wing } from '../paint/wing.ts';
+import { FLOOR, HIGH, small, TAB_H, tall } from './measures.ts';
+
+/** The hours of one day. `blank` is an id for the hatching of a day without data. */
+export function dayArt(bars: Bars, w: number, day: number, blank: string | null): string {
+  const hour = w / bars.length;
+  const row: Row = { x0: 0, w: hour, floor: FLOOR + 2, tall };
+  const hours = blank
+    ? blankAt(blank, { x: 0, y: 2, width: w, height: 24 }) + hourNumbers(bars, hour, FLOOR - 2, 'xs')
+    : weather(bars, 0, hour, 0, FLOOR) +
+      flats(bars, { ...row, floor: FLOOR + 0.5 }, 1.5) +
+      hills(bars, row) +
+      signs(bars, { ...row, floor: FLOOR }, { foot: NUMBERS }) +
+      hourNumbers(bars, hour, FLOOR - 4, 'xs');
+  const now = nowT();
+  return hours + (day === dayOf(now) ? gone(offsetOf(hourOf(now)) * hour, w) : '');
+}
+/** Pales the part of today that is over. */
+const gone = (x: number, w: number): string =>
+  rect('gone', { width: clamp(x, 0, w), height: HIGH }) + path('now-tip', `M${f(x - 4.5)} 0h9l-4.5 6z`);
+
+const TAB_EDGE = 3.5;
+export function tabArt(bars: Bars, w: number, blank: string | null): string {
+  const hour = (w - 2 * TAB_EDGE) / bars.length;
+  const row: Row = { x0: TAB_EDGE, w: hour, floor: TAB_H - 0.5, tall: small };
+  const art = blank
+    ? hatch(`${blank}-tab`, { x: TAB_EDGE, y: 17, width: w - 2 * TAB_EDGE, height: TAB_H - 20 })
+    : weather(bars, TAB_EDGE, hour, 14, TAB_H - 2, true) +
+      flats(bars, { ...row, floor: TAB_H - 1.5 }, 0) +
+      hills(bars, row);
+  return drawing('strip', { width: w, height: TAB_H }, art, { small: true });
+}
+
+/** `13`, or `13:15` for a quarter. */
+const hourText = (hour: number): string => (hour % 1 ? format().clock(hour) : String(hour));
+interface Marker {
+  /** Height of the hill below the wing, px. */
+  readonly hill: number;
+  /** Ground line, px. */
+  readonly floor: number;
+  /** Tilt of the wing, degrees. */
+  readonly lean?: number;
+  /** The time line continues from the picture above, where the wing is. */
+  readonly joined?: boolean;
+  /** Distance of the hours beside it, px. */
+  readonly apart?: number;
+}
+/** Hills lower than this have no room for the wing, px. */
+const LOW = 9;
+/** Width of the chip with an hour, and with a time, px. */
+const CHIP = { hour: 27, time: 44 };
+/** Half the width of the number beside it, px. */
+const BESIDE = 7;
+/** The wing above the hill, or a dot on flat ground, and the hour below it. */
+export function markerArt(hour: number, { hill, floor, lean = 0, joined = false, apart = 24 }: Marker): string {
+  const isFlying = hill > LOW;
+  const y = isFlying ? floor - hill - 6 : floor - 24;
+  const text = hourText(hour);
+  const wide = text.length > 2 ? CHIP.time : Math.min(CHIP.hour, 2 * (apart - BESIDE));
+  const line = `M0 ${f(joined ? -1 : y + (isFlying ? 6 : 0))}V${floor - 14}`;
+  const flying = isFlying ? placed({ y, turn: lean }, wing(0.95)) : circle('time-dot', 0, y, 4.2);
+  return (
+    path('time-line halo', line) +
+    path('time-line', line) +
+    rect('time-chip', { x: -wide / 2, y: floor - 16, width: wide, height: 17.5, round: 6 }) +
+    words('hour-number', 0, floor - 2.8, text, { size: 'sm', anchor: 'middle', now: true }) +
+    (joined ? '' : flying)
+  );
+}

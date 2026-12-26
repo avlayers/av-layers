@@ -1,5 +1,6 @@
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import { layers, V2_PACKAGES } from './scripts/lint-layers.ts';
 
 // UI copy is glanced at, not read: no disclaimers and no "X, not Y" contrasts (AGENTS.md, UI text).
 const COPY_NODES = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[value'];
@@ -24,6 +25,60 @@ const ZOD_NAMESPACE = {
   message: "Use import * as z from '@av/contracts/zod' in code the Worker or browser loads, or from 'zod' in Node code."
 };
 
+// Views: markup through JSX and islands, style through custom properties, short copy (apps/preview/DESIGN.md). Both front ends keep them.
+const VIEW_RULES = [
+  ZOD_NAMESPACE,
+  HTML_SINKS,
+  {
+    selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
+    message: 'JSX style is an object literal of custom properties (--name).'
+  },
+  { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
+  { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
+  ...COPY_RULES
+];
+
+// v2 draws with class names and data attributes. Colours, sizes and weights are in @av/tokens and in the stylesheets (packages/tokens/README.md).
+const STYLES = [
+  String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`,
+  String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=`,
+  String.raw`var\(--`
+];
+const STYLE_RULES = STYLES.flatMap(pattern =>
+  ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
+    selector: `${node}=/${pattern}/]`,
+    message: 'Colours and styles belong in @av/tokens and the stylesheets.'
+  }))
+);
+
+// Size and complexity of v2 and its packages (docs/decisions/0012-two-front-ends.md).
+const V2 = ['apps/web/**/*.{ts,tsx}', `packages/{${V2_PACKAGES.flat().join(',')}}/**/*.{ts,tsx}`];
+const READABLE = {
+  complexity: ['error', 20],
+  eqeqeq: ['error', 'always', { null: 'ignore' }],
+  'max-depth': ['error', 3],
+  'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
+  'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
+  'max-params': ['error', 6],
+  'no-cond-assign': ['error', 'always'],
+  'no-multi-assign': 'error',
+  'no-nested-ternary': 'error',
+  'no-return-assign': ['error', 'always'],
+  'no-sequences': 'error',
+  'no-unneeded-ternary': 'error',
+  'object-shorthand': ['error', 'properties'],
+  'one-var': ['error', 'never'],
+  '@typescript-eslint/no-shadow': 'error'
+};
+// The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
+const NO_V1 = ['**/preview/**', '@av/preview'];
+const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
+const STATE_WRITES = {
+  selector:
+    'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:matches([arguments.0.name="S"], [arguments.0.object.name="S"])',
+  message: 'Use assign() from core/state.ts, which checks the types.'
+};
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
   ...tseslint.configs.recommended,
@@ -40,7 +95,7 @@ export default tseslint.config(
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
-    files: ['apps/preview/src/**/*.tsx'],
+    files: ['apps/{preview,web}/src/**/*.tsx', 'packages/ui/src/**/*.tsx'],
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },
@@ -48,8 +103,14 @@ export default tseslint.config(
     files: ['packages/**/*.ts', 'packages/**/*.tsx'],
     ignores: ['**/*.test.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: ['**/apps/**', '**/scripts/**'] }]
+      'no-restricted-imports': ['error', { patterns: NOT_FROM_PACKAGES }]
     }
+  },
+  {
+    files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    plugins: { av: { rules: { layers } } },
+    rules: { 'av/layers': 'error' }
   },
   {
     files: ['packages/{client,windgram}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
@@ -57,32 +118,46 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', {
         paths: ['@av/contracts', '@av/contracts/models', '@av/forecast', '@av/forecast/frame', '@av/forecast/refinement'],
-        patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json']
+        patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
       }]
     }
   },
   {
-    // Preview views: markup through JSX and islands, style through custom properties, short copy (apps/preview/DESIGN.md).
-    files: ['apps/preview/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    files: ['apps/{preview,web}/src/**/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    // `Svg` puts drawings on the page; every drawing escapes its data (`escapeText`).
+    ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
     rules: {
-      'no-restricted-syntax': ['error',
-        ZOD_NAMESPACE,
-        HTML_SINKS,
-        {
-          selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
-          message: 'JSX style is an object literal of custom properties (--name).'
-        },
-        { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
-        { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
-        ...COPY_RULES
-      ]
+      'no-restricted-syntax': ['error', ...VIEW_RULES]
     }
   },
   {
+    files: ['apps/web/src/**/*.{ts,tsx}', 'packages/{ui,map}/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES] }
+  },
+  {
+    // `svg.ts` writes the attributes of all drawings.
+    files: ['packages/{sky,pilot,feed,sample}/src/**/*.ts'],
+    ignores: ['**/*.test.ts', 'packages/sky/src/svg.ts'],
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...STYLE_RULES] }
+  },
+  { files: V2, rules: READABLE },
+  { files: ['**/*.test.ts'], rules: { 'max-lines-per-function': 'off' } },
+  {
+    // Only tests that compare them see both front ends.
+    files: ['apps/web/**/*.{ts,tsx}'],
+    ignores: ['apps/web/test/parity/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: NO_V1 }] }
+  },
+  {
+    files: ['apps/preview/**/*.{ts,tsx}'],
+    ignores: ['apps/preview/src/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['**/web/**', '@av/web'] }] }
+  },
+  {
     // Features request URLs; only the service worker and the pack feature know where bytes are stored (docs/decisions/0006-service-worker.md).
-    files: ['packages/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
-    ignores: ['apps/preview/src/sw/**', 'apps/preview/src/features/packs/**'],
+    files: ['packages/**/*.{ts,tsx}', 'apps/{preview,web}/src/**/*.{ts,tsx}'],
+    ignores: ['apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{wipe,worker}.ts'],
     rules: {
       'no-restricted-globals': ['error', 'caches', 'indexedDB'],
       'no-restricted-properties': ['error', { object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }]

@@ -1,0 +1,184 @@
+/** Fields, winds and lines over the region. */
+import {
+  blank,
+  mapReading,
+  ready,
+  SURFACE_M,
+  unserved,
+  type Choice,
+  type Field,
+  type FieldId,
+  type LineId,
+  type Lines,
+  type Reading,
+  type WindField,
+  type WindHeight
+} from '@av/feed';
+import { latLon, windFromColumns, xy, type AreaWind, type Pos } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
+import { KMH, mix } from '@av/sky/math';
+import { ORIGIN } from '../ground.ts';
+import { sampleWinds } from '../hours.ts';
+import { dayOf, pressureAt, type Version } from '../weather/days.ts';
+import type { Weather } from '../weather/index.ts';
+import { HEIGHT, WIDTH } from '../weather/terrain.ts';
+import { isInside, local, type Outside } from './outside.ts';
+import { LAST_MAP, modelOn, versionOf } from './runs.ts';
+import { HEIGHTS, MIN_HEIGHT, SLOPES, STRONGEST, VALUES } from './values.ts';
+import { slotOf } from './weeks.ts';
+
+/** Side of a cell, units: smaller for layers that depend on slopes. */
+const FINE = 8;
+const COARSE = 16;
+/** Greatest number of cached fields, and of answers of every other kind. */
+const MAX_FIELDS = 60;
+const MAX = 20;
+/** Number of cells per row in their keys. */
+const ROW = 4096;
+type Place<T> = (x: number, y: number) => T | null;
+
+/** Bilinear interpolation between the centres of four cells; at the edge the value of the cell. */
+const smoothed =
+  (at: Place<number>, size: number): Place<number> =>
+  (x, y) => {
+    const [u, v] = local([x, y]).map(d => d / size - 0.5) as [number, number];
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    const read = (m: number, n: number) => at(ORIGIN[0] + (m + 0.5) * size, ORIGIN[1] + (n + 0.5) * size);
+    const [a, b, c, d] = [read(i, j), read(i + 1, j), read(i, j + 1), read(i + 1, j + 1)];
+    if (a === null || b === null || c === null || d === null) return at(x, y);
+    return mix(mix(a, b, u - i), mix(c, d, u - i), v - j);
+  };
+/** Height of the requested wind, m above the sea. */
+function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t: number): number {
+  if (height.kind === 'sea') return height.metres;
+  if (height.kind === 'top') return weather.top(x, y, t) - 100;
+  return weather.ground(x, y) + (height.kind === 'surface' ? SURFACE_M : height.metres);
+}
+
+/** Values on a grid of cells, calculated when they are read. */
+function gridded<T>(size: number, value: (x: number, y: number) => T): Place<T> {
+  const cells = new Map<number, T>();
+  return (x, y) => {
+    const [i, j] = local([x, y]).map(d => Math.floor(d / size)) as [number, number];
+    if (i < 0 || j < 0 || i * size >= WIDTH || j * size >= HEIGHT) return null;
+    const at = j * ROW + i;
+    const cached = cells.get(at);
+    if (cached !== undefined) return cached;
+    const made = value((i + 0.5) * size, (j + 0.5) * size);
+    cells.set(at, made);
+    return made;
+  };
+}
+function fieldOf(id: FieldId, from: Weather, t: number): Field {
+  const size = SLOPES.has(id) ? FINE : COARSE;
+  const cells = gridded(size, (x, y) => VALUES[id](from, x, y, t));
+  const at = smoothed(cells, size);
+  if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id] };
+  return {
+    at(x, y) {
+      const height = at(x, y);
+      return height === null || height < MIN_HEIGHT ? null : height;
+    }
+  };
+}
+
+export function createMaps(outside: Outside, weather: (version: Version) => Weather) {
+  /** The weather of an hour: for every day, or only as far as the map data of the servers reach. */
+  const over = (t: number, choice: Choice): Reading<Weather> => {
+    const shut = outside.shut();
+    const day = dayOf(t);
+    const id = modelOn(day, choice);
+    if (shut) return shut;
+    if (!id) return blank('outside');
+    return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, day, choice)));
+  };
+  /** Answers by layer, hour and run. Every one is the same object until the next change of the weather. */
+  const fields = new Cache<string, Field>(MAX_FIELDS);
+  const winds = new Cache<string, WindField>(MAX);
+  const areas = new Cache<string, AreaWind>(MAX);
+  const lines = new Cache<string, Lines>(MAX);
+  const keyOf = (name: string, t: number, { model, before = 0 }: Choice) => [name, t, model, before].join('|');
+
+  return {
+    over,
+    field(id: FieldId, t: number, choice: Choice): Reading<Field> {
+      const isSubstitute = outside.gaps && id === 'sight' && modelOn(dayOf(t), choice) === 'icon-eu';
+      if (isSubstitute && choice.model) return unserved('layer');
+      const own: Choice = isSubstitute ? { model: 'gfs' } : choice;
+      const slot = slotOf(t);
+      const key = keyOf(isSubstitute ? `${id} of another model` : id, slot, own);
+      return mapReading(over(t, own), from =>
+        fields.of(key, () => ({ ...fieldOf(id, from, slot), ...(isSubstitute && { model: 'GFS' }) }))
+      );
+    },
+    wind(height: WindHeight, t: number, choice: Choice): Reading<WindField> {
+      const slot = slotOf(t);
+      const key = keyOf(`${height.kind} ${'metres' in height ? height.metres : ''}`, slot, choice);
+      return mapReading(over(t, choice), from =>
+        winds.of(key, () => ({
+          at: gridded(FINE, (x, y) => {
+            const z = heightOf(from, height, x, y, slot);
+            if (z < from.ground(x, y) - 30) return null;
+            const [east, south] = from.wind(x, y, z, slot);
+            return [east / KMH, -south / KMH] as const;
+          })
+        }))
+      );
+    },
+    winds(t: number, choice: Choice): Reading<AreaWind> {
+      const slot = slotOf(t);
+      return mapReading(over(t, choice), from =>
+        areas.of(keyOf('', slot, choice), () =>
+          windFromColumns(place => {
+            const [x, y] = local(place);
+            return isInside(latLon(place)) ? sampleWinds(from, { x, y, t: slot }) : null;
+          })
+        )
+      );
+    },
+    lines: (id: LineId, t: number, choice: Choice): Reading<Lines> =>
+      mapReading(over(t, choice), () => lines.of(keyOf(id, t, choice), () => ({ lines: LINES[id](t) })))
+  };
+}
+export type Maps = ReturnType<typeof createMaps>;
+
+/** The convergence line. */
+const MEETING: Lines['lines'] = (
+  [
+    [
+      [47.36, 11.3],
+      [47.375, 11.42],
+      [47.385, 11.55],
+      [47.4, 11.66],
+      [47.425, 11.78],
+      [47.445, 11.86]
+    ],
+    [
+      [47.62, 11.2],
+      [47.615, 11.4],
+      [47.6, 11.58],
+      [47.61, 11.75],
+      [47.6, 11.94]
+    ],
+    [
+      [47.15, 11.55],
+      [47.18, 11.68],
+      [47.2, 11.76]
+    ]
+  ] as const
+).map(line => ({ value: null, points: line.map(([lat, lon]) => xy(lat, lon)) }));
+/** Three isobars, 2 hPa apart, across the region. */
+function isobars(middle: number): Lines['lines'] {
+  return [-2, 0, 2].map(step => ({
+    value: Math.round(middle) + step,
+    points: Array.from({ length: 12 }, (_, i): Pos => [
+      ORIGIN[0] + (i / 11) * WIDTH,
+      ORIGIN[1] + 760 + step * 230 + 60 * Math.sin(i / 2.4 + step)
+    ])
+  }));
+}
+const LINES: Readonly<Record<LineId, (t: number) => Lines['lines']>> = {
+  meeting: () => MEETING,
+  pressure: t => isobars(pressureAt(t))
+};

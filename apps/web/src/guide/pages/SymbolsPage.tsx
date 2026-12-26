@@ -1,0 +1,107 @@
+/** The verdicts, the time bar, and every number of the app with its calculation. */
+import type { ComponentType } from 'preact';
+import { VERDICTS } from '@av/pilot';
+import { rose, shapes } from '@av/sky';
+import { circle, path } from '@av/sky/svg';
+import { chevronsSvg, markSvg, Svg, type MarkKind } from '@av/ui';
+import { hasRegion } from '../../core/bars.ts';
+import { format } from '../../core/format.ts';
+import { isWide } from '../../core/size.ts';
+import { wing } from '../../paint/wing.ts';
+import { flownPath } from '../../route/way.ts';
+import { Art, Line, Sign, Text } from '../parts.tsx';
+import { BAR, CALLS, NUMBERS, ON_MAP, type NumberId } from '../words.ts';
+
+const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
+  <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
+);
+const Calls = () => (
+  <>
+    <h2>Verdicts</h2>
+    {(['ok', 'care', 'no'] as const).map(verdict => (
+      <Line key={verdict} sign={<Call kind={verdict} />} title={VERDICTS[verdict]} of={CALLS[verdict]} />
+    ))}
+    <Line sign={<Call kind="ok" isSoft />} title="Incomplete" of={CALLS.soft} />
+    <Line sign={<Call kind="unknown" />} title={VERDICTS.unknown} of={CALLS.unknown} />
+  </>
+);
+const HILL =
+  path('no-hours', 'M2 28h12') +
+  path('hill', 'M15 29V24C24 22 30 8 42 6V29Z', { verdict: 'ok' }) +
+  path('hill', 'M42 29V6C52 5 58 12 70 24V29Z', { verdict: 'care' });
+const BETTER = path('day-turn', 'M-4.5 3.5h9L0 -3.5z');
+const TimeBar = () => (
+  <>
+    <h2>Timeline</h2>
+    <Line sign={<Art w={72} h={30} of={HILL} />} title="Flyable hours" of={BAR.hill} />
+    {!isWide() && <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />}
+    <Line
+      sign={
+        <b class="guide-number">
+          Sat
+          <Art w={12} h={9} from={[-6, -4.5]} of={BETTER} />
+        </b>
+      }
+      title="Trend"
+      of={BAR.turned}
+    />
+  </>
+);
+
+const Curve = ({ name }: { readonly name: 'temperature' | 'dew' }) => (
+  <Art w={34} h={10} of={path(`curve ${name}`, 'M2 5H32')} />
+);
+/** Good from the north-east to the south-east. */
+const EASTERLY = [0, 2, 2, 2, 0, 0, 0, 0];
+const CLIMBS = flownPath([
+  [2, 24],
+  [2, 6],
+  [30, 20],
+  [30, 6],
+  [62, 22]
+]);
+const GROUP =
+  path('group-late', 'M2 10H54', { verdict: 'ok' }) +
+  circle('group-late-end', 58, 10, 4.6, { verdict: 'ok' }) +
+  path('group-line', 'M2 10H36', { verdict: 'ok' });
+const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
+  wind: () => (
+    <b class="guide-number">
+      8<small>19</small>
+    </b>
+  ),
+  from: () => <Art w={48} h={48} of={rose(24, 24, 19, { sectors: EASTERLY, wind: { speed: 5, from: 70 } })} />,
+  aloft: () => <Sign id="aloft" />,
+  land: () => <Sign id="flag" />,
+  top: () => <b class="guide-number">{format().height(2700)}</b>,
+  jump: () => <Sign id="shear" />,
+  climb: () => <Svg of={chevronsSvg(3, 'xl')} />,
+  base: () => <Art w={40} h={26} of={shapes.cloud(20, 22, 32, 15, { seed: 3 })} />,
+  freeze: () => <Art w={30} h={30} from={[-15, -15]} of={shapes.flake(0, 0, 11)} />,
+  get: () => <Art w={40} h={30} from={[-20, -20]} of={wing(1.7)} />,
+  need: () => <Sign id="flag" />,
+  tight: () => <b class="guide-number">130</b>,
+  flown: () => <Art w={64} h={30} of={path('route-line', CLIMBS)} />,
+  along: () => <b class="guide-number">−3</b>,
+  group: () => <Art w={64} h={20} of={GROUP} />,
+  models: () => <Sign id="models" />,
+  runs: () => <Sign id="history" />,
+  temperature: () => <Curve name="temperature" />,
+  dew: () => <Curve name="dew" />,
+  trigger: () => <Sign id="thermo" />
+};
+export const SymbolsPage = () => (
+  <>
+    <Calls />
+    <TimeBar />
+    {NUMBERS.map(([heading, rows]) => (
+      <section key={heading}>
+        <h2>{heading}</h2>
+        {rows.map(([id, title, ...entry]) => {
+          const Picture = SIGNS[id];
+          return <Line key={id} sign={<Picture />} title={title} of={entry} />;
+        })}
+      </section>
+    ))}
+  </>
+);

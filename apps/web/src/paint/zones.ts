@@ -1,0 +1,131 @@
+/** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
+import type { Airspace } from '@av/feed';
+import { compact, isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
+import { clamp, f } from '@av/sky/math';
+import { group, path, widthOf, words } from '@av/sky/svg';
+import { format } from '../core/format.ts';
+
+/** Class and height of a zone: `D to 2,900` from the ground up, `D 2,900` for its floor. */
+export const zoneWords = (
+  { cls }: Pick<Airspace, 'cls'>,
+  [low, high]: Heights,
+  isOnGround: boolean,
+  height = format().height
+): string => (cls ? `${cls} ` : '') + (isOnGround ? `to ${height(high)}` : height(low));
+/** The label of a zone in a drawing. A tap opens its vertical section. */
+export function zoneChip({ id, name }: Airspace, [low, high]: Heights, isOnGround: boolean, art: string): string {
+  const { altitude } = format();
+  const reach = isOnGround ? `GND–${altitude(high)}` : `from ${altitude(low)}`;
+  return group('zone-chip tap', art, { act: `zone:${id}`, hold: `${name}, ${reach} MSL` });
+}
+/** The limits of a zone in a picture of a launch. One that starts at the ground includes the lower ground below the launch. */
+export function limitsAround(zone: Airspace, { alt }: Spot): Heights {
+  const [low, high] = limitsOver(zone, alt);
+  return [zone.floor.overGround && meetsGround(zone, alt) ? -Infinity : low, high];
+}
+
+/** A place on a line: metres from its start, and the ground there, m above the sea. */
+export interface Along {
+  readonly metres: number;
+  readonly at: Pos;
+  readonly ground: number;
+}
+export type Piece = readonly Along[];
+/** The parts of a line inside of a zone. Each ends with the first place outside again. */
+export function piecesIn(zone: Airspace, line: readonly Along[]): readonly Piece[] {
+  const pieces: Along[][] = [];
+  let open: Along[] | null = null;
+  for (const place of line) {
+    const isIn = isUnder(zone, place.at);
+    if (isIn && !open) {
+      open = [];
+      pieces.push(open);
+    }
+    open?.push(place);
+    if (!isIn) open = null;
+  }
+  return pieces;
+}
+export const middleOf = (piece: Piece): Along => piece[piece.length >> 1]!;
+
+interface Paper {
+  x(metres: number): number;
+  y(z: number): number;
+  readonly h: number;
+}
+type Point = readonly [x: number, y: number];
+interface Band {
+  /** Outline of the zone above the piece. */
+  readonly d: string;
+  readonly left: number;
+  readonly wide: number;
+  /** Upper and lower edge above the middle of the piece. */
+  readonly top: number;
+  readonly low: number;
+}
+/** An edge given above the ground follows it, every other one is level. */
+export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band {
+  const edge = (which: 0 | 1, places: Piece): readonly Point[] =>
+    places.map(({ metres, ground }) => [x(metres), clamp(y(limitsOver(zone, ground)[which]), 0, h)]);
+  const ends = [piece[0]!, piece.at(-1)!];
+  const top = edge(1, zone.ceiling.overGround ? piece : ends);
+  const low = edge(0, zone.floor.overGround ? piece : ends);
+  const outline = [...top, ...[...low].reverse()].map(([px, py]) => `${f(px)} ${f(py)}`);
+  const [from, to] = ends.map(({ metres }) => x(metres)) as [number, number];
+  const middle = [middleOf(piece)];
+  return {
+    d: `M${outline.join('L')}Z`,
+    left: Math.min(from, to),
+    wide: Math.abs(to - from),
+    top: edge(1, middle)[0]![1],
+    low: edge(0, middle)[0]![1]
+  };
+}
+
+/** Smaller bands are not drawn, and lower ones have no text, px. */
+const MIN = 3;
+const TEXT_HIGH = 17;
+/** The name of a zone above the middle of a piece, and its width, px. */
+function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
+  const { ground } = middleOf(piece);
+  const room = limitsOver(zone, ground);
+  const text = compact(zoneWords(zone, room, room[0] <= ground));
+  return { text, wide: widthOf(text, 'xs') + 6 };
+}
+/** The name of a zone in a picture, and the space it takes, px. */
+export interface ZoneName {
+  readonly art: string;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+function nameIn(zone: Airspace, piece: Piece, { left, wide, top, low }: Band): ZoneName | null {
+  const label = labelOver(zone, piece);
+  if (wide <= label.wide || low - top <= TEXT_HIGH) return null;
+  const middle = left + wide / 2;
+  const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
+  return {
+    art: words('airspace-name', middle, low - 5, label.text, look),
+    left: middle - label.wide / 2,
+    right: middle + label.wide / 2,
+    top: low - TEXT_HIGH,
+    bottom: low
+  };
+}
+/** Airspace that matters along a line, at its real heights. The names belong above the rest of a picture. */
+export function airspaceAlong(line: readonly Along[], zones: readonly Airspace[], paper: Paper) {
+  const cuts = zones.filter(isRestrictive).flatMap(zone =>
+    piecesIn(zone, line).flatMap(piece => {
+      const band = bandOver(zone, piece, paper);
+      const isVisible = band.low - band.top >= MIN && band.wide >= MIN;
+      return isVisible
+        ? [{ area: path('airspace-cut', band.d, { zone: zone.kind }), name: nameIn(zone, piece, band) }]
+        : [];
+    })
+  );
+  return {
+    areas: cuts.map(({ area }) => area).join(''),
+    names: cuts.flatMap(({ name }): readonly ZoneName[] => (name ? [name] : []))
+  };
+}

@@ -1,0 +1,104 @@
+/**
+ * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
+ * command without effect, or a button that is out of reach.
+ */
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser } from 'playwright';
+import { createServer } from 'vite';
+import { SCREENS } from '../apps/web/test/screens.js';
+
+const SIZES = [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+  { width: 1280, height: 800 }
+] as const;
+/** The objects that `demo.html` provides to scripts. */
+interface Demo {
+  readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
+  act(text: string): void;
+  follow(search: string): void;
+  reset(change: { readonly still: boolean; readonly routes: unknown }): void;
+}
+
+/** Buttons that are cut off, without a way to scroll to them. Runs in the page. */
+function cutOff(): string[] {
+  /* parts of a low pane that appear when it is pulled up, and marks at the edge of the map */
+  const EXCEPT = '[inert], .map-marks, .credit, .grab, [data-later], .story:not([data-scroll])';
+  const TOLERANCE = 3;
+  const CUTS = new Set(['hidden', 'clip']);
+  return [...document.querySelectorAll<HTMLElement>('.app :is(button, a, input)')].flatMap(button => {
+    const at = button.getBoundingClientRect();
+    if (!at.width || !at.height || button.closest(EXCEPT)) return [];
+    /* what a box can scroll in one direction, no box around it cuts off in this direction */
+    let [canScrollX, canScrollY] = [false, false];
+    for (let box = button.parentElement; box; box = box.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(box);
+      const edge = box.getBoundingClientRect();
+      canScrollX ||= overflowX === 'auto';
+      canScrollY ||= overflowY === 'auto';
+      const isTall = CUTS.has(overflowY) && (at.bottom > edge.bottom + TOLERANCE || at.top < edge.top - TOLERANCE);
+      const isWide = CUTS.has(overflowX) && (at.right > edge.right + TOLERANCE || at.left < edge.left - TOLERANCE);
+      if ((isTall && !canScrollY) || (isWide && !canScrollX))
+        return [`${button.outerHTML.slice(0, 80)} is cut off by ${box.className}`];
+    }
+    return [];
+  });
+}
+const TRIES = 20;
+const stateOf = ({ S }: Demo): string => JSON.stringify(S);
+/** A draw can request another one. After a few of them the screen is complete. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i++) await new Promise(done => requestAnimationFrame(() => setTimeout(done, 10)));
+}
+async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: string): Promise<string[]> {
+  const isPhone = size.width < 1000;
+  const page = await browser.newPage({ viewport: size, hasTouch: isPhone, isMobile: isPhone });
+  const problems: string[] = [];
+  let screen = 'start';
+  const add = (problem: string): void => {
+    problems.push(`${size.width}×${size.height} ${screen}: ${problem.slice(0, 300)}`);
+  };
+  page.on('pageerror', error => add(String(error)));
+  page.on('console', message => message.type() === 'error' && add(message.text()));
+  await page.goto(url);
+  await page.waitForSelector('[data-shell="ready"] :is(.timebar, .weekline)');
+  const demo = await page.evaluateHandle(() => (globalThis as unknown as { windmark: Demo }).windmark);
+  const routes = await demo.evaluate(app => app.S.routes);
+  for (const [name, acts] of Object.entries(SCREENS)) {
+    screen = name;
+    await demo.evaluate((app, kept) => app.reset({ still: true, routes: kept }), routes);
+    await page.evaluate(settle);
+    for (const act of acts) {
+      const before = await demo.evaluate(stateOf);
+      await demo.evaluate((app, text) => (text.startsWith('?') ? app.follow(text) : app.act(text)), act);
+      /* the first time its code loads */
+      for (let i = 0; i < TRIES && (await demo.evaluate(stateOf)) === before; i++) await page.evaluate(settle);
+      await page.evaluate(settle);
+      if ((await demo.evaluate(stateOf)) === before) add(`${act} does nothing`);
+      const message = await demo.evaluate(app => app.S.message);
+      if (message && !message.done) add(message.words);
+    }
+    for (const problem of await page.evaluate(cutOff)) add(problem);
+  }
+  await page.close();
+  return problems;
+}
+
+const server = await createServer({
+  root: fileURLToPath(new URL('../apps/web', import.meta.url)),
+  server: { port: 0 },
+  logLevel: 'warn'
+});
+await server.listen();
+const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
+try {
+  const problems: string[] = [];
+  for (const size of SIZES)
+    problems.push(...(await checkOn(size, browser, `${server.resolvedUrls!.local[0]}demo.html`)));
+  if (problems.length) throw new Error(`Problems on the screens of v2:\n${problems.join('\n')}`);
+  console.log(`SCREENS ok ${Object.keys(SCREENS).length} on ${SIZES.length} sizes`);
+} finally {
+  await browser.close();
+  await server.close();
+}

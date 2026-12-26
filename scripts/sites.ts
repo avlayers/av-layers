@@ -5,7 +5,7 @@
 //   `ne_10m_populated_places_simple` as GeoJSON
 //   terrain cache: launch terrain read earlier (site-terrain.ts), default output/site-terrain.json
 // Writes apps/preview/public/sites/<content hash>/<x * 64 + y>.json per non-empty z6 Web Mercator tile, the search
-// index index.json beside them, packages/client/src/site-version.ts and the preview tile bitmap.
+// index index.json beside them, packages/client/src/site-version.ts and the tile bitmap of each web app.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -48,9 +48,11 @@ export interface SiteSection {
   est?: number[];
   /** Tiles: the source's numeric id of the launch, or 0. */
   ref?: number[];
+  /** Tiles: rows that are closed, or not for paragliders, by their name or tags. */
+  shut?: number[];
   /** Index: row of `regions`, or -1. */
   rg?: number[];
-  /** Index: metres above sea level to 10 m, the source's or else the terrain's, or 0 where unknown. */
+  /** Metres above sea level to 10 m, the source's or else the terrain's, or 0 where unknown. */
   alt?: number[];
   /** Index: the English name where it differs, else ''. */
   en?: string[];
@@ -78,7 +80,19 @@ const coarse = (value: number) => Math.abs(value * 100 - Math.round(value * 100)
 const delta = (values: number[]) => values.map((value, i) => value - (i ? values[i - 1]! : 0));
 const byLon = (a: { lon: number; lat: number; name: string }, b: { lon: number; lat: number; name: string }) => a.lon - b.lon || a.lat - b.lat || a.name.localeCompare(b.name);
 const tagText = (value: unknown) => typeof value === 'string' ? value : '';
-const tidy = (text: unknown) => tagText(text).replace(/\s+/g, ' ').trim();
+/** Characters 0x80 to 0x9f of Windows-1252. */
+const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+/** Repairs UTF-8 that was decoded as Windows-1252, once or several times: `EdelweiÃŸspitze`. Other text does not change. */
+export function repaired(text: string): string {
+  const bytes = [...text].map(sign => CP1252.includes(sign) ? 0x80 + CP1252.indexOf(sign) : sign.codePointAt(0)!);
+  if (!bytes.some(byte => byte > 0x7f) || bytes.some(byte => byte > 0xff)) return text;
+  try {
+    return repaired(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes)));
+  } catch {
+    return text;
+  }
+}
+const tidy = (text: unknown) => repaired(tagText(text)).replace(/\s+/g, ' ').trim();
 
 /** Launches grouped by tile key (rows sorted by longitude), then by source. */
 function launchRows(collection: Collection): Map<number, Map<SourceId, Row[]>> {
@@ -202,6 +216,8 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
     && !sportTokens?.includes('paragliding') && !sportTokens?.includes('free_flying');
 }
 
+const shutLaunch = ({ name, tags }: Partial<Pick<SourceSite, 'name' | 'tags'>>): boolean => closedLaunch(name, tags) || disciplineExcludedLaunch(name, tags);
+
 /**
  * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
  * counts first, else its written directions and OpenStreetMap orientation tags, else the sectors the launch's slope faces. Every sector
@@ -209,7 +225,7 @@ function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceS
  * (so a sector explicitly left unsuitable beside a good one stays excluded).
  */
 export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tags'>>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
-  if (closedLaunch(site.name, site.tags) || disciplineExcludedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
+  if (shutLaunch(site)) return { code: 0, estimated: false };
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
   const written = [wind?.direction_ideal, wind?.direction, tagText(tags?.['free_flying:site_orientation']), tagText(tags?.['free_flying:orientation'])]
     .reduce((mask, text) => mask | writtenSectors(text, o), 0);
@@ -234,10 +250,12 @@ export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noT
     for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
       const list = bySource.get(source);
       if (!list) continue;
-      const winds = list.map(row => launchWind(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE), oDirection(regionOf(row.lat / SCALE, row.lon / SCALE))));
+      const grounds = list.map(row => terrainAt(row.lat / SCALE, row.lon / SCALE));
+      const winds = list.map((row, i) => launchWind(row.site, grounds[i], oDirection(regionOf(row.lat / SCALE, row.lon / SCALE))));
       const wind = optional(winds.map(({ code }) => code), 0), est = optional(winds.map(({ estimated }) => estimated ? 1 : 0), 0);
-      const ref = optional(list.map(row => sourceRef(row.site)), 0);
-      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}) };
+      const ref = optional(list.map(row => sourceRef(row.site)), 0), alt = optional(list.map((row, i) => altitude(row.site, grounds[i])), 0);
+      const shut = list.flatMap((row, i) => shutLaunch(row.site) ? [i] : []);
+      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}), ...(alt ? { alt } : {}), shut };
     }
     tiles.set(key, tile);
   }
@@ -393,6 +411,9 @@ async function main(args: readonly string[]): Promise<void> {
     `// Generated by \`pnpm sites:build\`.\n`
     + `export const SITE_TILES = { version: '${version}' } as const;\n`
     + `export const SITE_INDEX_SHA256 = '${createHash('sha256').update(index).digest('hex')}';\n`);
+  await writeFile(new URL('../packages/client/src/site-squares.ts', import.meta.url),
+    `// Generated by \`pnpm sites:build\`. Bit x * ${2 ** TILE_ZOOM} + y marks a z${TILE_ZOOM} tile that has launches.\n`
+    + `export const SITE_SQUARES: readonly number[] = [${mask.join(',')}];\n`);
   await writeFile(new URL('../apps/preview/src/features/sites/site-tiles.ts', import.meta.url),
     `// Generated by \`pnpm sites:build\`. Bit x * ${2 ** TILE_ZOOM} + y marks a non-empty z${TILE_ZOOM} tile.\n`
     + `export { SITE_TILES } from '@av/client/site-version';\n`

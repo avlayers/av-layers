@@ -1,0 +1,44 @@
+# `@av/feed`
+
+The data of the web app behind one interface: forecasts, map layers, launches,
+terrain and airspace.
+
+```ts
+import { createLiveFeed } from '@av/feed/live';
+
+const feed = createLiveFeed({ api: 'http://localhost:8787', airspace: 'airspace-2026-12-14-1' });
+feed.subscribe(draw);
+const week = feed.week(place, { model: null });
+if (week.state === 'ready') week.value.at(Date.now()); // the air at this moment
+```
+
+Every method returns a [`Reading`](src/reading.ts) at once: `ready` with a
+value, `loading`, or `blank` with a reason. Call it again after each
+notification. It returns the same object until the data change.
+
+Call `beginDraw()` before every draw of the page. The feed keeps what was read
+since the last one, loads it from a newer run before it uses that run, and
+cancels the rest.
+
+- [feed.ts](src/feed.ts): the interface. Heights are in m, speeds in m/s, times
+  in epoch ms. `clock` converts them to the hours of a place.
+- [gaps.ts](src/gaps.ts): data that no server supplies yet.
+- [live/requests.ts](src/live/requests.ts): loads, caches, repeats and releases
+  requests.
+- [live/server.ts](src/live/server.ts): limits for parallel requests and memory.
+- [live/air.ts](src/live/air.ts): converts a profile of the API to an `Hour`.
+- [live/maps/](src/live/maps/index.ts): map layers, wind, contours and hours from
+  tiles. Only these files know the names of the layers in the API.
+- [`@av/sample`](../sample/README.md) implements the same interface with invented
+  data.
+
+## Add a method
+
+Add its signature to [feed.ts](src/feed.ts). The compiler asks for the rest: the
+live feed, the waiting one, the sample, and [test/same.ts](test/same.ts), which
+expects the same object from two calls.
+
+## Serve a gap
+
+Replace its row in `UNSERVED` ([live/index.ts](src/live/index.ts)) and delete its
+text in `gaps.ts`. The screens need no change.

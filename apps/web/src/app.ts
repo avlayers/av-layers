@@ -1,0 +1,85 @@
+/** Starts the app and draws the screen. */
+import { h, render as renderInto } from 'preact';
+import type { Feed } from '@av/feed';
+import type { Ground } from '@av/map';
+import type { LandName } from '@av/tokens';
+import { startHour } from './core/first.ts';
+import { beat, setDraw } from './core/frames.ts';
+import './core/install.ts';
+import { beginDraw, connect } from './core/feed.ts';
+import { isSavingData } from './core/net.ts';
+import { runBeforeDraw } from './core/run.ts';
+import { watchSize } from './core/size.ts';
+import { S } from './core/state.ts';
+import { onTrend } from './core/trend.ts';
+import './layers/commands.ts';
+import { blockedBy } from './map/blocked.ts';
+import { keepFrame } from './map/camera.ts';
+import { mapStage, setGround, syncMap } from './map/MapView.tsx';
+import { setBlocked } from './map/scene.tsx';
+import { settle } from './parts/pane/index.ts';
+import { warmUp } from './parts/panes.ts';
+import './places/commands.ts';
+import { completeSaved, updatePlace } from './places/open.ts';
+import './register.ts';
+import { App } from './shell/App.tsx';
+import { keepBack, listenBack } from './shell/backbutton.ts';
+import { followFocus } from './shell/focus.ts';
+import { listen } from './shell/input/index.ts';
+import { listenKeys } from './shell/keys.ts';
+import { fadeOutMissing, partsNow } from './shell/leaving.ts';
+import './shell/pages.ts';
+import './shell/wipe.ts';
+
+function drawApp(root: HTMLElement): void {
+  beginDraw();
+  updatePlace();
+  completeSaved();
+  runBeforeDraw();
+  const before = partsNow(root);
+  const follow = followFocus(root);
+  renderInto(h(App, {}), root);
+  settle();
+  follow();
+  fadeOutMissing(root, before);
+  /* another layout gives the map another size */
+  mapStage()?.measure();
+  keepFrame();
+  const map = root.querySelector<HTMLElement>('.map');
+  if (map) setBlocked(blockedBy(map));
+  syncMap();
+  keepBack();
+  /* browser tests wait for this */
+  root.dataset['shell'] = 'ready';
+}
+/** Delay in Safari, which has no idle callback, ms. */
+const IDLE_MS = 1200;
+function whenIdle(run: () => void): void {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run);
+  else setTimeout(run, IDLE_MS);
+}
+
+interface Host {
+  readonly root: HTMLElement;
+  readonly feed: Feed;
+  readonly ground: (look: LandName) => Promise<Ground>;
+  /** Sets the first view. Runs once the feed is connected, which knows the local time. */
+  readonly begin?: () => void;
+  /** The other parts load after this. */
+  readonly settled?: Promise<void>;
+}
+export function start({ root, feed, ground, begin, settled = Promise.resolve() }: Host): void {
+  connect(feed);
+  setGround(ground);
+  watchSize(root);
+  S.t = startHour(false);
+  begin?.();
+  setDraw(() => drawApp(root));
+  onTrend(beat);
+  listen(root);
+  listenKeys(root);
+  listenBack();
+  void settled.then(() => {
+    if (!isSavingData()) whenIdle(() => void warmUp());
+  });
+}

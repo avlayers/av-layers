@@ -55,7 +55,8 @@ flyxc
   midpoint to insert one, append on a long press or right-click, delete on a
   double-click or right-click) and its XCTrack task encodings (the XCTSK QR
   payload, the .xctsk file and the planner link). No source file is copied;
-  apps/preview/src/features/route/ re-implements them.
+  apps/preview/src/features/route/, apps/web/src/route/ and
+  packages/pilot/src/tasks.ts re-implement them.
   License: MIT, Copyright (c) 2019 Victor Berchet. The MIT text above applies
   with this copyright notice.
 
@@ -64,6 +65,7 @@ flyxc
 Each line names the major version; pnpm-lock.yaml pins the exact one. License identifiers are those
 of the installed packages at the pinned versions.
   maplibre-gl 6.x                          BSD-3-Clause
+  earcut 3.x                               ISC
   @deck.gl/core 9.x                        MIT
   @deck.gl/layers 9.x                      MIT
   @deck.gl/maplibre 9.x                    MIT
@@ -192,6 +194,14 @@ filling missing altitudes and directions from Copernicus DEM GLO-30 (above).
 The search index beside the tiles also holds region names and nearby towns
 from Natural Earth 1:10m admin-1 and populated-places data (public domain,
 https://www.naturalearthdata.com/), in tables of their own.
+
+Sample land (packages/sample/assets/)
+One degree of the Alps for tests and the demo, made from the tiles of
+https://github.com/maplibre/demotiles. The deployed apps do not contain it.
+`ground.png` and `valley.json`: ALOS World 3D - 30m (AW3D30, © JAXA,
+https://www.eorc.jaxa.jp/ALOS/en/dataset/aw3d30/aw3d30_e.htm). `map.json`:
+OpenStreetMap (© OpenStreetMap contributors), licensed under the Open Database
+License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
 
 Airspace (GitHub releases `airspace-<date>-<run>`, built by scripts/airspace.ts)
 openAIP (https://www.openaip.net/) airspace data, licensed under Creative Commons

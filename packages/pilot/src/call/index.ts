@@ -1,0 +1,80 @@
+/** The call: whether a pilot can launch at a place in an hour. Map, pages, lists and shared pictures all use it. */
+import { NO_DATA } from '@av/sky';
+import { minBy } from '@av/sky/math';
+import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
+import type { Limits } from '../limits.ts';
+import { airChecks, launchChecks, type Around, type Check, type CheckId, type InAir } from './checks.ts';
+import { settle, type Settled, type Verdict } from './judge.ts';
+import { nameOf } from './reasons.ts';
+
+export type { Around, CheckId } from './checks.ts';
+export { FAR_OVER, isFlyable, RANK, settle, isWarning, openCall, type Settled, type Verdict } from './judge.ts';
+export { nameOf, REASONS, type Reason } from './reasons.ts';
+export { rainCall, SIGHT } from './weather.ts';
+export { ALOFT, HARD_LIMITS, landingVerdict, launchBounds, strainOver, windVerdict } from './wind.ts';
+export { reachCheck } from './zone.ts';
+
+export interface Call extends Settled {
+  readonly checks: readonly Check[];
+  /** The forecast is a rough one. */
+  readonly isRough: boolean;
+}
+export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = {}): Call {
+  const checks = launchChecks({ facts, spot, limits, around });
+  const isRough = facts.hour.rough;
+  return { ...settle(checks, isRough), checks, isRough };
+}
+/** The call of a launch for a flight that lands elsewhere. */
+export function takeoff(launch: Call): Settled {
+  const checks = launch.checks.filter(({ id }) => id !== 'land');
+  return checks.length ? settle(checks, launch.isRough) : launch;
+}
+/** The call for a pilot in the air, `z` m above the sea. */
+export function airCall(at: AirAt, z: number, limits: Limits, airspace: InAir['airspace']): Settled {
+  const { hour } = at.air;
+  return settle(airChecks({ at, z, wind: windOver(hour, z), airspace, limits }), hour.rough);
+}
+/** For several checks in one row: the worst one, and an open check before a passed one. */
+const WORST: readonly Verdict[] = ['no', 'care', 'unknown', 'ok'];
+export function checkOf({ checks }: Call, ids: readonly CheckId[]): Check | undefined {
+  const own = checks.filter(({ id }) => ids.includes(id));
+  return minBy(own, ({ verdict }) => WORST.indexOf(verdict)) ?? undefined;
+}
+
+/** Without a forecast, and while it is loading. */
+const NOTHING = { verdict: 'unknown', soft: true, checks: [], isRough: false } as const;
+export const NO_CALL: Call = { ...NOTHING, reason: 'missing' };
+export const WAITING: Call = { ...NOTHING, reason: null, waiting: true };
+
+export const VERDICTS: Readonly<Record<Verdict, string>> = {
+  ok: 'In limits',
+  care: 'Marginal',
+  no: 'No-go',
+  unknown: NO_DATA
+};
+/** A verdict in words, for screen readers and shared pictures: `Marginal, Gusts over limit`. Without data only what is missing. */
+export const verdictText = (verdict: Verdict, why = ''): string => {
+  if (!why) return VERDICTS[verdict];
+  return verdict === 'unknown' ? why : `${VERDICTS[verdict]}, ${why}`;
+};
+export const callText = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>, why = nameOf(reason)): string =>
+  waiting ? 'Loading' : verdictText(verdict, why);
+
+/** The reason of a verdict. */
+export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string => nameOf(reason) || 'No warnings';
+
+export type Span = readonly [first: number, last: number];
+type Hours = readonly (readonly [hour: number, call: Pick<Settled, 'verdict'>])[];
+/** Every run of hours with one verdict. */
+export function spansOf(hours: Hours, verdict: Verdict): readonly Span[] {
+  const spans: Span[] = [];
+  hours.forEach(([hour, { verdict: is }], i) => {
+    if (is !== verdict) return;
+    const start = i > 0 && hours[i - 1]![1].verdict === verdict ? spans.pop()![0] : hour;
+    spans.push([start, hour]);
+  });
+  return spans;
+}
+/** The longest one; the earlier of two equal ones. */
+export const longest = (hours: Hours, verdict: Verdict): Span | null =>
+  minBy(spansOf(hours, verdict), ([first, last]) => first - last);

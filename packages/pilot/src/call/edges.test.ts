@@ -1,0 +1,146 @@
+/** The threshold of every rule of the call: the last value within it, and the first beyond it. */
+import { describe, expect, it } from 'vitest';
+import { read, windAt, type Hour } from '@av/sky';
+import { solarPosition } from '@av/solar';
+import { blow, CLEAR, field, GROUND, noon, say, slope } from '../../test/noon.ts';
+import { facts, isDark, isLifting, windOnLanding } from '../facts.ts';
+import { DEFAULT_LIMITS, kmh } from '../limits.ts';
+import type { Around } from './index.ts';
+
+const cloudy = (change: Partial<Hour['cover']>): Hour['cover'] => ({ all: 0, low: 0, mid: 0, high: 0, ...change });
+const cumulus = (base: number): Hour => noon({ lift: { ...noon().lift, base, clouds: 'cumulus' } });
+const ALT = slope().alt;
+const FROM_BEHIND = 225;
+const FROM_THE_SIDE = 135;
+
+type Said = readonly [before: string, after: string];
+const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, before: number, after: number, Said]>> = {
+  'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care light-rain']],
+  /* 0.95 is shown as 1.0, and 34.5 km/h as 35 */
+  'rain, mm/h': [rain => noon({ rain }), 0.94, 0.96, ['care light-rain', 'no rain']],
+  /* these are not on the screen, so they are the same in every unit */
+  'light wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 4.9, 5.1, ['ok', 'care across']],
+  'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.9, 10.1, ['care across', 'no across']],
+  'light wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 4.9, 5.1, ['ok', 'care behind']],
+  'wind from behind, km/h': [speed => noon({ from: FROM_BEHIND, speed }), 9.9, 10.1, ['care behind', 'no behind']],
+  'wind over the ridge from behind, km/h': [
+    aloft => noon({ aloftFrom: FROM_BEHIND, aloft }),
+    19.9,
+    20.1,
+    ['ok', 'no lee']
+  ],
+  'wind above launch, km/h': [aloft => noon({ aloft }), 34.4, 34.6, ['ok', 'care aloft']],
+  'a gale above launch, km/h': [aloft => noon({ aloft }), 49.4, 49.6, ['care aloft', 'no aloft']],
+  'cumulus this far above launch, m': [
+    up => cumulus(ALT + up),
+    DEFAULT_LIMITS.gap,
+    DEFAULT_LIMITS.gap - 1,
+    ['ok', 'care cloud-close']
+  ],
+  'cumulus around the head, m': [up => cumulus(ALT + up), 25, 24, ['care cloud-close', 'no in-cloud']],
+  'a few clouds, share of the sky': [
+    low => noon({ wet: [[1700, 2100]], cover: cloudy({ low, all: low }) }),
+    0.25,
+    0.26,
+    ['ok', 'care in-cloud']
+  ],
+  'a broken layer, share of the sky': [
+    low => noon({ wet: [[1700, 2100]], cover: cloudy({ low, all: low }) }),
+    0.5,
+    0.51,
+    ['care in-cloud', 'no in-cloud']
+  ],
+  'a few low clouds of unknown height, share of the sky': [
+    low => noon({ cover: cloudy({ low, all: low }) }),
+    0.25,
+    0.26,
+    ['ok', 'ok? cloud-unchecked']
+  ],
+  'low cloud of unknown height, share of the sky': [
+    low => noon({ cover: cloudy({ low, all: low }) }),
+    0.5,
+    0.51,
+    ['ok? cloud-unchecked', 'care low-cloud']
+  ]
+};
+it.each(Object.entries(RULES))('%s', (_name, [make, before, after, said]) => {
+  expect([say(make(before)), say(make(after))]).toEqual(said);
+});
+it('wind at the landing, km/h', () => {
+  const landing = (speed: number): string =>
+    say(noon(), { around: { ...CLEAR, landing: kmh(speed) } satisfies Around });
+  expect([landing(25.4), landing(25.6), landing(33.7), landing(33.8)]).toEqual([
+    'ok',
+    'care landing',
+    'care landing',
+    'no landing-far'
+  ]);
+});
+it('change in wind along a tow line between 50 and 300 m, m/s', () => {
+  const crossing = (more: number): string => {
+    const still = { u: 0, v: 0 };
+    const levels = noon().levels.map(level => ({ ...level, ...(level.z > 1200 ? blow(45, more * 3.6) : still) }));
+    return say(noon({ ...still, gust: 0, levels }), { at: field({ alt: 1000 }) });
+  };
+  /* 3.9 m/s is shown as 14 km/h, like the threshold in the guide */
+  expect([crossing(3.7), crossing(3.9)]).toEqual(['ok', 'care jump']);
+});
+it('visibility near the ground, m', () => {
+  const said = (sight: number | null, alt = GROUND + 200): string => say(noon({ sight }), { at: slope({ alt }) });
+  expect([5000, 4900, 1500, 1480, 1000].map(sight => said(sight))).toEqual([
+    'ok',
+    'care sight',
+    'care sight',
+    'no sight',
+    'no sight'
+  ]);
+  /* high above it the pilot can see farther, and fog is cloud */
+  expect([said(1480, ALT), said(900, GROUND + 100), said(900, ALT), said(null)]).toEqual([
+    'care sight',
+    'no in-cloud',
+    'care over-cloud',
+    'ok'
+  ]);
+});
+it('daylight until the sun is 6° below the horizon', () => {
+  const place = slope();
+  const evening = Date.UTC(2026, 2, 24, 17);
+  const minutes = Array.from({ length: 180 }, (_, i) => evening + i * 60_000);
+  const first = minutes.find(at => isDark(place, at))!;
+  expect(solarPosition(place.lat, place.lon, first).elevationDeg).toBeCloseTo(-6, 0);
+});
+
+describe('values of an hour at a launch', () => {
+  it('have the wind above the slope in front of it', () => {
+    const hour = noon();
+    const steep = { ...hour, levels: hour.levels.map(level => ({ ...level, ...blow(45, level.z / 100) })) };
+    expect(facts(steep, slope()).wind).toEqual(windAt(steep, ALT + 30));
+    expect(windOnLanding(steep, 1200)).toEqual(windAt(steep, 1240));
+  });
+  it('have the suitability of the directions at launch and above it', () => {
+    const half = slope({ sectors: [2, 2, 2, 2, 2, 0, 2, 1] });
+    const { fit, aloftFit } = facts(noon({ from: 315, speed: 14, aloftFrom: FROM_BEHIND }), half);
+    expect([fit, aloftFit]).toEqual([1, 0]);
+    const calm = facts(noon({ u: null, v: null, levels: [] }), field());
+    expect([calm.fit, calm.aloftFit, calm.jump]).toEqual([null, null, null]);
+  });
+  it('have usable lift up to its top, and none near a storm', () => {
+    const lifted = (climb: number, storm: 0 | 3 = 0) =>
+      facts(noon({ storm, lift: { ...noon().lift, climb } }), slope());
+    expect(lifted(2).top).toBe(read(noon()).lift!.top);
+    expect([lifted(2), lifted(0.2), lifted(2, 3)].map(isLifting)).toEqual([true, false, false]);
+  });
+  it('have the lowest cloud of any kind', () => {
+    const overcast = { wet: [[2400, 2900]] as const, cover: cloudy({ low: 0.9, all: 0.9 }) };
+    const base = facts(noon(overcast), slope()).deck!.lo;
+    const baseIn = (hour: Hour): number | null => facts(hour, slope()).air.cloudBase;
+    const under = (change: Partial<Hour>): number | null => baseIn(noon({ ...overcast, ...change }));
+    expect(under({})).toBe(base);
+    expect(under({ lift: { ...noon().lift, base: 2100, clouds: 'cumulus' } })).toBe(2100);
+    expect(under({ lift: { ...noon().lift, base: 2900, clouds: 'cumulus' } })).toBe(base);
+    expect([baseIn(cumulus(2600)), baseIn(noon())]).toEqual([2600, null]);
+    /* a few clouds are less than two eighths */
+    expect(under({ cover: cloudy({ low: 0.25, all: 0.25 }) })).toBeNull();
+    expect(under({ cover: cloudy({ low: 0.3, all: 0.3 }) })).toBe(base);
+  });
+});

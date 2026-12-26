@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STATUS_NO_LIFT } from '@av/contracts/layers';
+import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
+import type { Box } from '@av/pilot';
+import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
+import { windHeight, type WindHeight } from '../../feed.ts';
+import { blank, valueOf } from '../../reading.ts';
+import { windAtHeight, windsOver, type Wind } from './winds.ts';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+const BOX: Box = [195_000, 129_000, 196_000, 130_000];
+const [X, Y] = [195_400, 129_400];
+const CHOICE = { model: null };
+
+describe('the wind on the map', () => {
+  /** Increases by 1 m/s per 100 m and turns to the north. The server has another one for the top of the lift. */
+  const slanted = (height: number | 'surface' | 'lift', datum: string): Wind => {
+    if (height === 'surface') return [1, 0];
+    if (height === 'lift') return [33, 0];
+    return datum === 'msl' ? [height / 1000, 0] : [height / 100, -height / 200];
+  };
+  const at = async (
+    height: WindHeight,
+    more: Parameters<typeof mapSourceWith>[0] = {}
+  ): Promise<Wind | null | undefined> => {
+    const { maps } = mapSourceWith({ wind: slanted, ...more });
+    const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE));
+    return valueOf(answer)?.at(X, Y);
+  };
+  it('at the surface is the one at 10 m', async () => {
+    const wind = (height: unknown): Wind => (height === 'surface' ? [3, 1] : [9, 9]);
+    expect(await at({ kind: 'surface' }, { wind })).toEqual([3, 1]);
+  });
+  it('is found at the top of the lift, or at the cloud base below it', async () => {
+    const [height, ground] = [{ kind: 'top' }, 1200] as const;
+    const lift = evenLift(2400, 1200);
+    expect(await at(height, { ground, lift })).toEqual([33, 0]);
+    const cloudsFrom = (base: number) => ({ 'surface-lcl-msl': evenly(base, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) });
+    expect(await at(height, { ground, lift, layers: cloudsFrom(1800) })).toEqual([
+      expect.closeTo(6),
+      expect.closeTo(-3)
+    ]);
+    expect(await at(height, { ground, lift, layers: cloudsFrom(3000) })).toEqual([33, 0]);
+    /* over a desert: only the top itself is higher than the winds of the server */
+    const high = evenLift(5900, 4700);
+    expect(await at(height, { ground, lift: high })).toEqual([33, 0]);
+    expect(await at(height, { ground, lift: high, layers: cloudsFrom(5400) })).toBeUndefined();
+    expect(await at(height, { ground, lift: evenLift(1200, 0, STATUS_NO_LIFT) })).toBeNull();
+  });
+  it('is loaded at both served heights around it', async () => {
+    const { maps, loadHeight } = mapSourceWith({ wind: slanted });
+    await answerOf(() => windAtHeight(maps, { kind: 'sea', metres: 2750 }, 0, BOX, CHOICE));
+    await answerOf(() => windAtHeight(maps, { kind: 'ground', metres: 500 }, 0, BOX, CHOICE));
+    expect(loadHeight.mock.calls.map(([height, , isAlone, datum]) => [height, isAlone, datum])).toEqual([
+      [3000, false, 'msl']
+    ]);
+  });
+  it('is interpolated between two served heights', async () => {
+    expect(await at({ kind: 'ground', metres: 500 })).toEqual([5, -2.5]);
+    expect(await at({ kind: 'ground', metres: 600 })).toEqual([expect.closeTo(6), expect.closeTo(-3)]);
+    expect(await at({ kind: 'sea', metres: 2750 })).toEqual([expect.closeTo(2.75), 0]);
+    expect(await at({ kind: 'sea', metres: 50 })).toEqual([0.1, 0]);
+  });
+  it('is limited to the greatest height of the forecast', () => {
+    const [ground, sea] = [WIND_HEIGHTS.at(-1)!, WIND_MSL_HEIGHTS.at(-1)!];
+    expect([windHeight('ground', ground), windHeight('sea', sea)]).toEqual([
+      { kind: 'ground', metres: ground },
+      { kind: 'sea', metres: sea }
+    ]);
+    expect([windHeight('ground', ground + 1), windHeight('sea', sea + 1), windHeight('sea', 0)]).toEqual([
+      null,
+      null,
+      null
+    ]);
+  });
+  it('uses the closer height if the other one is below the ground', async () => {
+    const wind = (height: unknown): Wind | null => (height === 2500 ? null : [4, 0]);
+    const over = (metres: number) => at({ kind: 'sea', metres }, { wind });
+    expect([await over(2900), await over(2600)]).toEqual([[4, 0], null]);
+  });
+  it('is undefined where the model has no value', async () => {
+    const wind = (): undefined => undefined;
+    expect([await at({ kind: 'surface' }, { wind }), await at({ kind: 'top' }, { wind, ground: 1200 })]).toEqual([
+      undefined,
+      undefined
+    ]);
+  });
+  it('fails if the run has none, and releases its memory', async () => {
+    const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
+    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'surface' }, 0, BOX, CHOICE));
+    expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
+  });
+});
+describe('the winds over an area, for the reach of a glide', () => {
+  /** Increases by 1 m/s per 100 m above the ground, from the west. */
+  const rising = (height: number | 'surface' | 'lift'): Wind => [typeof height === 'number' ? height / 100 : 0.1, 0];
+  const areaOver = async (more: Parameters<typeof mapSourceWith>[0]) => {
+    const { maps } = mapSourceWith({ wind: rising, ...more });
+    return answerOf(() => windsOver(maps, 0, BOX, CHOICE));
+  };
+  it('are those of the server at every height above its ground', async () => {
+    const area = valueOf(await areaOver({ ground: 1200 }))!;
+    const east = (z: number): number => area.at(X, Y, z)![0];
+    expect([1300, 1700, 1950, 3200].map(east)).toEqual([1, 5, 7.5, 20].map(value => expect.closeTo(value, 6)));
+  });
+  it('are not known without the ground of the server, or without its answer', async () => {
+    expect(valueOf(await areaOver({}))!.at(X, Y, 1500)).toBeNull();
+    expect(await areaOver({ ground: 1200, state: 'unavailable' })).toEqual(blank('failed'));
+  });
+});

@@ -1,0 +1,63 @@
+/** The search for launches, towns, summits and coordinates. Without text it lists the saved places and the nearest launches. */
+import { lackOf } from '@av/feed';
+import { Blank, Button, Icon, IconButton } from '@av/ui';
+import { feed } from '../../core/feed.ts';
+import { hasPosition, S } from '../../core/state.ts';
+import './commands.ts';
+import { placeIn } from './coords.ts';
+import { foundNow, goTo } from './found.ts';
+import { Results } from './Results.tsx';
+
+const Field = () => (
+  <header class="page-head">
+    <IconButton act="shut" icon="back" label="Back" bold />
+    <input
+      class="search"
+      data-type="search"
+      data-focus
+      value={S.query}
+      aria-label="Launch, town or coordinates"
+      autoComplete="off"
+      autoCapitalize="off"
+      spellcheck={false}
+      enterKeyHint="search"
+    />
+    <IconButton act="find-near" icon="near" label="Nearby" pressed={hasPosition()} />
+  </header>
+);
+const NoneFound = () => (
+  <div class="empty">
+    <Icon id="search" size="xl" />
+    <Button act="search:" label="Clear">
+      <Icon id="close" bold />
+    </Button>
+  </div>
+);
+const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: number } }) => (
+  <button class="line" data-act={goTo('spot', at)}>
+    <Icon id="pin" size="lg" />
+    <b>
+      {at.lat.toFixed(4)}, {at.lon.toFixed(4)}
+    </b>
+  </button>
+);
+function Found() {
+  const found = foundNow();
+  const hasSummits = feed().finds.includes('summit');
+  return (
+    <>
+      {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
+      {lackOf(found)?.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
+      {S.query && !hasSummits && <Blank icon="pyramid" label="Summits not included yet" />}
+    </>
+  );
+}
+export function Search() {
+  const at = placeIn(S.query);
+  return (
+    <>
+      <Field />
+      <div data-scroll>{at ? <Position at={at} /> : <Found />}</div>
+    </>
+  );
+}

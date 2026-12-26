@@ -1,0 +1,70 @@
+/** The sounding of the current hour, on the same scale of heights as the day, with the wind beside it. */
+import type { Spot } from '@av/pilot';
+import { paintColumn, RULES, type Air, type Column } from '@av/sky';
+import { drawing, placed, rect, words } from '@av/sky/svg';
+import { liftStep } from '@av/tokens';
+import { iconAt } from '@av/ui';
+import { format, heightText } from '../core/format.ts';
+import { S } from '../core/state.ts';
+import { windBetween } from '../paint/moment.ts';
+import { airOf, placeOf } from '../paint/place.ts';
+import { GUTTER } from '../paint/sheet.ts';
+import { axisButton, emptySky, paperOf, windHeights } from '../paint/sky/index.ts';
+import { windChip } from '../paint/windchip.ts';
+import { wing } from '../paint/wing.ts';
+
+/** Width of the column of winds, px. */
+const WINDS = 62;
+
+/** The top of the lift, with its height on the side that has room. */
+function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
+  const look = { size: 'base', lift: liftStep(climb), anchor: isRight ? 'end' : undefined } as const;
+  return (
+    placed({ x, y: y - 6 }, wing(1.25)) + words('number', x + (isRight ? -22 : 22), y + 2, heightText(top, spot), look)
+  );
+}
+/** Width of the trigger temperature with its sign, px. */
+const TRIGGER_W = 48;
+/** The temperature in the valley from which thermals reach launch, at the foot of the red line. */
+function triggerArt({ temp, at: [x, y] }: NonNullable<Column['trigger']>, right: number): string {
+  const left = Math.min(x - 8, right - TRIGGER_W);
+  return (
+    iconAt('thermo', left + 8, y - 13, 'sm') +
+    words('number', left + 20, y - 8, format().degrees(temp), { size: 'base' }) +
+    rect(
+      'touch',
+      { x: left - 4, y: y - 28, width: TRIGGER_W + 8, height: 30 },
+      { hold: 'Trigger temperature in the valley' }
+    )
+  );
+}
+
+export function sounding(spot: Spot, w: number, h: number): string {
+  const air = airOf(spot, S.t);
+  const paper = paperOf(spot, w, h);
+  const { y, scale } = paper;
+  const { behind, before } = emptySky(paper, S.t, 'sounding');
+  const right = w - WINDS;
+  const { lo, hi } = scale;
+  const { art, thermal, trigger } = paintColumn(air, placeOf(spot), {
+    id: 'sounding',
+    x0: GUTTER + 4,
+    x1: right,
+    y,
+    lo,
+    hi,
+    degrees: format().degrees
+  });
+  const winds = [...windHeights(paper), ...(scale.flat ? [] : [spot.alt])].map(z => {
+    const at = y(z);
+    const wind = windBetween(spot, z === spot.alt ? z + RULES.overLaunch : z, S.t);
+    return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind) : '';
+  });
+  const top =
+    thermal !== null && air.lift
+      ? topArt(spot, air.lift, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
+      : '';
+  const label = `Sounding for ${spot.name}: temperature red, dew point blue. Vertical: dry-adiabatic`;
+  const parts = [behind, art, before, top, trigger ? triggerArt(trigger, right) : '', ...winds];
+  return drawing('sky-art', { width: w, height: h, label }, parts.join('') + axisButton(paper, GUTTER));
+}

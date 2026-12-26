@@ -1,0 +1,37 @@
+# Only v2, its packages and its scripts are formatted.
+/*
+!/apps
+/apps/*
+!/apps/web
+!/packages
+/packages/*
+!/packages/tokens
+!/packages/sky
+!/packages/pilot
+!/packages/feed
+!/packages/map
+!/packages/ui
+!/packages/sample
+!/packages/versions
+!/scripts
+/scripts/*
+!/scripts/fronts.ts
+!/scripts/fronts.test.ts
+!/scripts/compare.ts
+!/scripts/screens-smoke.ts
+!/scripts/skies.ts
+!/scripts/skies.test.ts
+!/scripts/tokens.ts
+!/scripts/web-smoke.ts
+!/scripts/web-speed.ts
+!/scripts/alps*
+!/scripts/fixtures
+/scripts/fixtures/*
+!/scripts/fixtures/alps*
+
+# Generated
+/packages/tokens/tokens.css
+*.json
+*.md
+*.html
+dist

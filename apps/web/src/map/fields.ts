@@ -1,0 +1,112 @@
+/** Values and wind of the view, cached between frames. */
+import {
+  mapReading,
+  valueOf,
+  type Field,
+  type FieldId,
+  type LineId,
+  type Lines,
+  type Reading,
+  type WindField
+} from '@av/feed';
+import { gridStep, type Stage } from '@av/map';
+import type { Spot } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
+import { mix } from '@av/sky/math';
+import type { Scale } from '@av/tokens';
+import type { Assessment } from '../core/assessment.ts';
+import { fullHour, msOf } from '../core/clock.ts';
+import { shownT } from '../core/clockwork.ts';
+import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
+import { beforeDraw } from '../core/run.ts';
+import { S } from '../core/state.ts';
+import { viewArea, viewBox, type Area } from '../core/view.ts';
+import { LAYERS, type Colour } from './layers.ts';
+
+/** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
+const SAMPLES = 12;
+export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES);
+/** Changes when data arrives or another model is chosen. */
+export const dataKey = (): string => `${S.model ?? ''}|${dataVersion()}`;
+/** The height of the wind, as part of a key. */
+export function heightKey(): string {
+  const { height } = S.map;
+  return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
+}
+/* the feed is asked again in every draw, so it knows which data are visible */
+const winds = new Cache<string, Reading<WindField>>(12);
+const fields = new Cache<string, Reading<Field>>(40);
+beforeDraw(() => {
+  winds.clear();
+  fields.clear();
+});
+const keyOf = ({ box, step }: Area): string => [dataKey(), ...box.map(Math.round), step].join('|');
+const windField = (t: number, area = viewArea()): Reading<WindField> =>
+  winds.of(`${heightKey()}|${t}|${keyOf(area)}`, () => viewFeed().wind(S.map.height, msOf(t), area.box, chosen()));
+export const fieldAt = (id: FieldId, t: number, area = viewArea()): Reading<Field> =>
+  fields.of(`${id}|${t}|${keyOf(area)}`, () => viewFeed().field(id, msOf(t), area.box, chosen(), area.step));
+
+type WindAt = WindField['at'];
+const speedOf =
+  (wind: WindAt): Field['at'] =>
+  (x, y) => {
+    const blow = wind(x, y);
+    return blow && Math.hypot(...blow);
+  };
+/** A field of the feed, or the wind speed. */
+export type Values = 'speed' | FieldId;
+/** Values at a full hour. */
+export const layerAt = (id: Values, t: number, area = viewArea()): Reading<Field> =>
+  id === 'speed'
+    ? mapReading(windField(t, area), wind => ({ at: speedOf((x, y) => wind.at(x, y)) }))
+    : fieldAt(id, t, area);
+/** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
+let strongest = 1;
+/** The colours of a layer, and those for values below zero. */
+export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale | null } {
+  strongest = valueOf(layerAt(id, S.t))?.strongest ?? strongest;
+  const { scale, below } = LAYERS[id];
+  return { up: scale(strongest), down: below?.(strongest) ?? null };
+}
+/** The values of a layer at the current time, or why it has none. */
+export const layerReading = (id: Colour): Reading<Field> => layerAt(id, S.t);
+export const windReading = (): Reading<WindField> => windField(S.t);
+export const linesReading = (id: LineId): Reading<Lines> => viewFeed().lines(id, fullHour(S.t), viewBox(), chosen());
+
+/** Smaller shares of an hour count as the full hour. */
+const BARELY = 0.02;
+/** Wind at the current moment, m/s to the east and north, blended between two hours. Where one is unknown, the nearest hour counts. */
+export function windNow(): WindAt | null {
+  const t = shownT();
+  const hour = Math.floor(t);
+  const share = t - hour;
+  const from = valueOf(windField(hour));
+  const to = share > BARELY ? valueOf(windField(hour + 1)) : null;
+  if (!from) return null;
+  if (!to) return (x, y) => from.at(x, y);
+  return (x, y) => {
+    const a = from.at(x, y);
+    const b = to.at(x, y);
+    if (!a || !b) return share < 0.5 ? a : b;
+    return [mix(a[0], b[0], share), mix(a[1], b[1], share)];
+  };
+}
+/** The value of a layer at a place and moment, SI units. */
+export function valueReader(id: Colour): Field['at'] | null {
+  if (id === 'speed') {
+    const wind = windNow();
+    return wind && speedOf(wind);
+  }
+  const field = valueOf(fieldAt(id, S.t));
+  return field && ((x, y) => field.at(x, y));
+}
+/** The value of a layer at a launch, as text: from its own forecast if the layer has one there, else from the map. */
+export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => string | null {
+  const { at, step, ...info } = LAYERS[id];
+  if (at) return at;
+  const read = valueReader(id);
+  return (_, spot) => {
+    const value = read?.(...spot.at) ?? null;
+    return value === null ? null : (info.format ?? step)(value);
+  };
+}

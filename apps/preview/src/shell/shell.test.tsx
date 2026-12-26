@@ -599,7 +599,7 @@ describe('sheets', () => {
       return event;
     };
     const cases = [
-      ['#settings-sheet', () => <SettingsSheet store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />],
+      ['#settings-sheet', () => <SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />],
       ['#layers-sheet', () => <LayersSheet store={w.store} commands={w.as} onClose={vi.fn()} onKey={vi.fn()} />],
       ['#key-sheet', () => <KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />],
       ['#help-sheet', () => <HelpSheet onClose={vi.fn()} />]
@@ -616,7 +616,7 @@ describe('sheets', () => {
 
     // Focus trap cycling in SettingsSheet (multiple controls + closed <details> summary as last tabbable).
     opener.focus();
-    render(<SettingsSheet store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />, host);
+    render(<SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />, host);
     const sheet = await focusedSheet('#settings-sheet');
     const close = sheet.querySelector<HTMLElement>('.sh-sheet-close')!;
     const summary = sheet.querySelector<HTMLElement>('details.more-about > summary')!;
@@ -726,7 +726,7 @@ describe('sheets', () => {
     expect(w.commands.selectLayer).toHaveBeenCalledWith('surface-lcl-msl');
     expect(onClose).toHaveBeenCalledOnce();
     render(null, host);
-    render(<SettingsSheet store={w.store} commands={w.as} onClose={onClose} onHelp={onHelp} />, host);
+    render(<SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={onClose} onHelp={onHelp} />, host);
     [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => /Help/.test(button.textContent ?? ''))!.click();
     expect(onHelp).toHaveBeenCalledOnce();
   });

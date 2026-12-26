@@ -1,0 +1,72 @@
+/** The app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
+import { loadWithRetry, waitingFeed } from '@av/feed';
+import { start } from './app.ts';
+import { connect, feed } from './core/feed.ts';
+import { firstPlace, startHour } from './core/first.ts';
+import { render } from './core/frames.ts';
+import { readLink } from './core/link/index.ts';
+import { act, isCommand } from './core/run.ts';
+import { S } from './core/state.ts';
+import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
+import { follow, tellMissed } from './places/follow.ts';
+import { firstLook, preloadLand } from './shell/firstlook.ts';
+import { reloadOnDeploy } from './shell/fresh.ts';
+import { keepTime } from './shell/minute.ts';
+import { welcome } from './shell/welcome.ts';
+import { keepWorker, openNewVersion } from './shell/worker.ts';
+import { writeBack } from './shell/writeback.ts';
+import './styles/index.css';
+
+/** Delay of the service worker after the first look, ms, because it downloads the app again. */
+const WORKER_DELAY_MS = 4000;
+
+function run(root: HTMLElement): void {
+  void openNewVersion().catch(() => {});
+  /** Memory of the device, GB. Safari and Firefox do not report it. */
+  const { deviceMemory: memory = 4 } = navigator as Navigator & { readonly deviceMemory?: number };
+  const link = readLink(location.search);
+  const settled = firstLook(link.site !== null);
+  const live = loadWithRetry(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
+    createLiveFeed({
+      api: import.meta.env.AV_API_BASE ?? 'http://localhost:8787',
+      airspace: import.meta.env.VITE_AIRSPACE ?? '',
+      memory,
+      landAfter: settled
+    })
+  );
+  const store = localStore();
+  reloadOnDeploy();
+  const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
+  restore(store, { language: navigator.language, zone, now: Date.now() });
+  const hasPlace = !!(link.camera || link.site || link.route || link.glide);
+  const startsAtHome = isFirstVisit(store) && !hasPlace;
+  start({
+    root,
+    feed: waitingFeed(),
+    begin() {
+      if (startsAtHome) {
+        firstPlace();
+        S.t = startHour(true);
+      }
+      borrowSettings(() => follow(link));
+    },
+    async ground(look) {
+      await settled;
+      return (await loadWithRetry(async () => (await import('./map/land.ts')).land))(look);
+    },
+    settled
+  });
+  void live.then(connect).then(preloadLand);
+  void live.then(({ zoned }) => zoned).then(tellMissed, tellMissed);
+  welcome(root, countVisit(store));
+  writeBack(root, store);
+  keepTime(live);
+  void settled.then(() => setTimeout(() => void keepWorker().catch(() => {}), WORKER_DELAY_MS));
+}
+
+const root = document.querySelector<HTMLElement>('#app')!;
+/* every request needs AbortSignal.any; browsers older than BROWSER_FLOOR (vite.config.ts) do not have it */
+if (typeof AbortSignal.any === 'function') run(root);
+else root.textContent = 'Browser too old';
+
+if (import.meta.env.DEV) Object.assign(globalThis, { windmark: { act, isCommand, render, S, feed } });

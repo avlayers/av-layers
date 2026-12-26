@@ -1,0 +1,100 @@
+/* Icons, marks and areas without data, on the page and inside drawings. */
+@layer drawing {
+  .icon {
+    fill: none;
+    stroke: currentcolor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: calc(var(--weight) + var(--more, 0));
+    --weight: 2.1;
+  }
+  .icon[data-size='xs'] {
+    --weight: 2.8;
+  }
+  .icon[data-size='sm'] {
+    --weight: 2.4;
+  }
+  .icon[data-size='xl'] {
+    --weight: 1.8;
+  }
+  .icon[data-bold] {
+    --more: 0.6;
+  }
+  .icon[data-filled] {
+    fill: currentcolor;
+  }
+  .icon[data-on='hill'] {
+    color: var(--wm-outline);
+  }
+  .icon[data-on='ground'] {
+    color: var(--wm-on-strong);
+  }
+  .icon[data-on='sky'][data-verdict],
+  .icon[data-on='plate'][data-verdict='ok'] {
+    color: var(--verdict-text);
+  }
+  .icon[data-on='plate']:is([data-verdict='care'], [data-verdict='no']) {
+    color: var(--on-verdict);
+  }
+
+  .mark > .mark-ground {
+    fill: var(--verdict);
+  }
+  .mark > .mark-sign {
+    fill: none;
+    stroke: var(--on-verdict);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 4.4;
+  }
+  .mark[data-inverse] {
+    > .mark-ground {
+      fill: var(--on-verdict);
+    }
+    > .mark-sign {
+      stroke: var(--verdict);
+    }
+  }
+  .mark[data-soft] {
+    > .mark-ground {
+      fill: var(--wm-on-strong);
+      stroke: var(--verdict-mark);
+      stroke-dasharray: 5.3 3.75;
+      stroke-linejoin: round;
+      stroke-width: 2.8;
+    }
+    > .mark-sign {
+      stroke: var(--verdict-mark);
+      stroke-width: 3.7;
+    }
+  }
+  /* a triangle needs round corners to look as heavy as the other two */
+  .mark[data-verdict='care']:not([data-soft], [data-inverse]) > .mark-ground {
+    stroke: var(--verdict);
+    stroke-linejoin: round;
+    stroke-width: 3;
+  }
+  .mark[data-verdict='unknown'] > .mark-ground {
+    fill: none;
+    stroke: currentcolor;
+    stroke-dasharray: 4 4;
+    stroke-width: 2.6;
+  }
+  .mark[data-verdict='unknown'] > .mark-sign {
+    stroke: currentcolor;
+    stroke-width: 3;
+  }
+
+  .chevrons {
+    fill: none;
+    stroke: var(--lift-text);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.8;
+  }
+
+  .blank-label {
+    fill: var(--wm-ink-soft);
+    font-weight: var(--wm-weight-text);
+  }
+}

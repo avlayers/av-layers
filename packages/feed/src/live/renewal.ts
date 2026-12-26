@@ -1,0 +1,47 @@
+/** Looks for newer runs at intervals. */
+import { MINUTE_MS } from '@av/sky/math';
+interface RenewalOptions {
+  readonly now: () => number;
+  /** Resolves to false if it has to look again soon. */
+  readonly renew: () => Promise<boolean>;
+}
+/** Interval, and pause after an incomplete result, ms. The first repeat after a failure is earlier: a phone that wakes up connects late. */
+const EVERY_MS = 5 * MINUTE_MS;
+const AGAIN_MS = MINUTE_MS;
+const SOON_MS = 5000;
+export function createRenewal({ now, renew }: RenewalOptions) {
+  let isLooking = false;
+  let last = now();
+  let pause = EVERY_MS;
+  let hasFailed = false;
+  const end = (after: number): void => {
+    isLooking = false;
+    last = now();
+    pause = after;
+  };
+  /** Looks now. Only one request runs at a time. */
+  function renewNow(): void {
+    if (isLooking) return;
+    isLooking = true;
+    renew().then(
+      isComplete => {
+        hasFailed = false;
+        end(isComplete ? EVERY_MS : AGAIN_MS);
+      },
+      () => {
+        if (!hasFailed) setTimeout(renewNow, SOON_MS);
+        hasFailed = true;
+        end(AGAIN_MS);
+      }
+    );
+  }
+  return {
+    renewNow,
+    /** Looks if the interval is over. Can be called at any time. */
+    renewIfDue(): void {
+      const waited = now() - last;
+      /* a negative age means that the clock of the device was changed, so the age is not known */
+      if (waited < 0 || waited >= pause) renewNow();
+    }
+  };
+}

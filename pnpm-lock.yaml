@@ -40,9 +40,21 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:packages/contracts
+      '@av/feed':
+        specifier: workspace:*
+        version: link:packages/feed
       '@av/forecast':
         specifier: workspace:*
         version: link:packages/forecast
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:packages/pilot
+      '@av/sample':
+        specifier: workspace:*
+        version: link:packages/sample
+      '@av/sky':
+        specifier: workspace:*
+        version: link:packages/sky
       '@av/soaring':
         specifier: workspace:*
         version: link:packages/soaring
@@ -112,6 +124,9 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
       stylelint:
         specifier: 18.2.0
         version: 18.2.0
@@ -282,6 +297,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../../packages/versions
       '@av/windgram':
         specifier: workspace:*
         version: link:../../packages/windgram
@@ -359,6 +377,61 @@ importers:
         specifier: 'catalog:'
         version: 4.156.0(@cloudflare/workers-types@5.20261030.1)(@types/node@22.19.15)
 
+  apps/web:
+    dependencies:
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../../packages/feed
+      '@av/map':
+        specifier: workspace:*
+        version: link:../../packages/map
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../../packages/pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../../packages/sky
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../../packages/solar
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../../packages/tokens
+      '@av/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../../packages/versions
+      maplibre-gl:
+        specifier: 6.16.0
+        version: 6.16.0
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
+    devDependencies:
+      '@av/sample':
+        specifier: workspace:*
+        version: link:../../packages/sample
+      '@preact/preset-vite':
+        specifier: 2.10.6
+        version: 2.10.6(@babel/core@7.29.13)(preact@10.29.8)(rollup@4.66.0)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
+      preact-render-to-string:
+        specifier: 6.8.3
+        version: 6.8.3(preact@10.29.8)
+      terser:
+        specifier: 5.51.3
+        version: 5.51.3
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vite:
+        specifier: 'catalog:'
+        version: 7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)
+
   packages/client:
     dependencies:
       '@av/contracts':
@@ -395,6 +468,40 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
 
+  packages/feed:
+    dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../client
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../soaring
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
+      '@mapbox/vector-tile':
+        specifier: 3.0.0
+        version: 3.0.0
+      pbf:
+        specifier: 5.1.2
+        version: 5.1.2
+    devDependencies:
+      '@maplibre/geojson-vt':
+        specifier: 6.3.0
+        version: 6.3.0
+      '@maplibre/vt-pbf':
+        specifier: 4.3.3
+        version: 4.3.3
+
   packages/forecast:
     dependencies:
       '@av/contracts':
@@ -410,6 +517,61 @@ importers:
         specifier: workspace:*
         version: link:../thermodynamics
 
+  packages/map:
+    dependencies:
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      earcut:
+        specifier: 3.2.4
+        version: 3.2.4
+      maplibre-gl:
+        specifier: 6.16.0
+        version: 6.16.0
+
+  packages/pilot:
+    dependencies:
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
+
+  packages/sample:
+    dependencies:
+      '@av/feed':
+        specifier: workspace:*
+        version: link:../feed
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../pilot
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+    devDependencies:
+      '@types/pngjs':
+        specifier: 6.0.5
+        version: 6.0.5
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
+
+  packages/sky:
+    dependencies:
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+
   packages/soaring:
     dependencies:
       '@av/thermodynamics':
@@ -419,6 +581,22 @@ importers:
   packages/solar: {}
 
   packages/thermodynamics: {}
+
+  packages/tokens: {}
+
+  packages/ui:
+    dependencies:
+      '@av/sky':
+        specifier: workspace:*
+        version: link:../sky
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8(preact-render-to-string@6.8.3)
+
+  packages/versions: {}
 
   packages/windgram:
     dependencies:
@@ -2746,6 +2924,11 @@ packages:
 
   probe-image-size@7.5.0:
     resolution: {integrity: sha512-ietdx4XPgmnzHRZOq1/KtcnsBkL4bRsBe+Szj5Tuq1/KPqDG42OspG1IhJb7vz6Z9pSzhp0J6UPnw6hujJTWoQ==}
+
+  prettier@3.10.3:
+    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
+    engines: {node: '>=14'}
+    hasBin: true
 
   protocol-buffers-schema@3.6.1:
     resolution: {integrity: sha512-VG2K63Igkiv9p76tk1lilczEK1cT+kCjKtkdhw1dQZV3k3IXJbd3o6Ho8b9zJZaHSnT2hKe4I+ObmX9w6m5SmQ==}
@@ -5297,6 +5480,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
     optional: true
+
+  prettier@3.10.3: {}
 
   protocol-buffers-schema@3.6.1: {}
 

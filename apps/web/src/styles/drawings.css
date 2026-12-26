@@ -1,0 +1,760 @@
+/*
+ * The look of the charts, bars and cuts. src/paint, src/launch, src/timebar and others draw their geometry; the pictures of the sky are in
+ * packages/sky/sky.css. Shared pictures carry a copy of this layer.
+ */
+@layer drawing {
+  /* ---- text and lines that several drawings use ---- */
+  .label {
+    fill: var(--wm-ink-soft);
+  }
+  .value {
+    font-weight: var(--wm-weight-strong);
+    paint-order: stroke;
+    stroke: var(--wm-paper);
+    stroke-opacity: 0.88;
+    stroke-width: 3.4;
+  }
+  .value[data-verdict] {
+    fill: var(--verdict-text);
+  }
+  .chart > .icon[data-verdict]:not([data-on='plate']) {
+    color: var(--verdict-text);
+  }
+  .on-plate.label {
+    font-weight: var(--wm-weight-text);
+  }
+  .row-line {
+    stroke: var(--wm-line);
+  }
+  .limit-line {
+    stroke: var(--wm-ink);
+    stroke-dasharray: 2 4;
+    stroke-width: 1.6;
+  }
+  .launch-line {
+    stroke: var(--wm-ink);
+    stroke-dasharray: 0.5 5.5;
+    stroke-width: 1.7;
+  }
+  .touch {
+    fill: none;
+    pointer-events: all;
+  }
+  .shown {
+    opacity: var(--shown);
+  }
+
+  /* ---- current time ---- */
+  .time-band {
+    fill: var(--wm-time);
+    fill-opacity: 0.13;
+  }
+  .time-line {
+    stroke: var(--wm-time);
+    stroke-linecap: butt;
+    stroke-width: 2.2;
+  }
+  .time-line.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.85;
+    stroke-width: 5;
+  }
+  .time-dot,
+  .time-chip {
+    fill: var(--wm-time);
+    stroke: var(--wm-on-strong);
+    stroke-width: 1.8;
+  }
+  .hour-number {
+    fill: var(--wm-ink-soft);
+  }
+  .hour-number[data-on='pale'] {
+    fill: var(--wm-ink);
+  }
+  .hour-number[data-on='hill'] {
+    fill: var(--on-verdict);
+  }
+  .hour-number[data-now] {
+    fill: var(--wm-on-time);
+    font-weight: var(--wm-weight-heavy);
+  }
+  /* hidden below the time line, where the head shows the same reason */
+  .strip .sign {
+    --away: max(var(--x) - var(--marker, -999), var(--marker, -999) - var(--x));
+
+    opacity: clamp(0, (var(--away) - 10) / 6, 1);
+  }
+
+  /* ---- hours as hills ---- */
+  .hill {
+    fill: var(--verdict);
+  }
+  .hill[data-soft] {
+    fill-opacity: 0.26;
+  }
+  .hill-edge {
+    stroke: var(--verdict-edge);
+    stroke-opacity: 0.55;
+    stroke-width: 1.8;
+  }
+  .hill-edge[data-soft] {
+    stroke: var(--verdict-line);
+    stroke-opacity: 1;
+    stroke-width: 2.2;
+  }
+  .no-hours {
+    stroke: var(--wm-no-text);
+    stroke-linecap: butt;
+    stroke-width: 3;
+  }
+  .unknown-hours {
+    stroke: var(--wm-ink-soft);
+    stroke-dasharray: 2 5;
+    stroke-opacity: 0.7;
+    stroke-width: 2.4;
+  }
+  .strip[data-small] .hill-edge {
+    stroke-width: 1.2;
+  }
+  .strip[data-small] :is(.no-hours, .unknown-hours) {
+    stroke-width: 2;
+  }
+  .strip[data-small] .rain {
+    stroke-width: 1.1;
+  }
+  .cloud-bank[data-sky='cloud'] {
+    fill: var(--wm-overcast-low);
+    fill-opacity: 0.7;
+  }
+  .cloud-bank[data-sky='rain'] {
+    fill: var(--wm-overcast-low);
+  }
+  .cloud-bank[data-sky='storm'] {
+    fill: var(--wm-storm);
+  }
+
+  /* ---- time bars ---- */
+  .gone {
+    fill: var(--wm-sky-low);
+    fill-opacity: 0.62;
+  }
+  .gone[data-on='card'] {
+    fill: var(--wm-paper);
+  }
+  .gone[data-on='bar'] {
+    fill: var(--wm-tile);
+  }
+  .now-tip {
+    fill: var(--wm-time);
+  }
+  .day-card {
+    fill: var(--wm-paper);
+  }
+  .day-gap {
+    fill: var(--wm-ink);
+    fill-opacity: 0.09;
+  }
+  .day-gap-dot {
+    fill: var(--wm-ink);
+    fill-opacity: 0.4;
+  }
+  .day-turn {
+    fill: var(--wm-ink);
+  }
+  .day-name {
+    fill: var(--wm-ink-soft);
+  }
+  .day-name:is([data-open], [data-weekend]) {
+    fill: var(--wm-ink);
+  }
+  .day-name[data-open] {
+    font-weight: var(--wm-weight-heavy);
+  }
+
+  /* ---- the sky of a day and of a week ---- */
+  .night {
+    fill: var(--wm-night);
+  }
+  .night[data-week] {
+    fill-opacity: 0.86;
+  }
+  .moon {
+    fill: var(--wm-moon);
+  }
+  .far-ahead {
+    fill: var(--wm-sky-low);
+    fill-opacity: calc(0.05 * var(--ahead));
+  }
+  .open-day {
+    stroke: var(--wm-ink);
+    stroke-width: 2.6;
+  }
+
+  /* ---- airspace ---- */
+  .zone-plate {
+    fill: var(--zone);
+    stroke: var(--wm-on-strong);
+    stroke-width: 1.5;
+  }
+  .on-zone {
+    fill: var(--wm-on-strong);
+    font-weight: var(--wm-weight-strong);
+  }
+  .zone-chip {
+    color: var(--wm-on-strong);
+  }
+  .airspace-cut,
+  .zone-cut {
+    fill: var(--zone);
+    fill-opacity: 0.12;
+    stroke: var(--zone-line);
+    stroke-dasharray: var(--zone-dash);
+    stroke-linecap: butt;
+    stroke-width: 1.4;
+  }
+  .zone-cut[data-open] {
+    fill-opacity: 0.3;
+    stroke-width: 2.6;
+  }
+  .airspace-name {
+    font-weight: var(--wm-weight-strong);
+    paint-order: stroke;
+    stroke: var(--wm-sky-low);
+    stroke-opacity: 0.7;
+    stroke-width: 3;
+  }
+
+  /* ---- a wing ---- */
+  .wing-halo {
+    stroke: var(--wm-on-strong);
+    stroke-width: 4;
+  }
+  .wing-lines {
+    stroke: var(--wm-outline);
+    stroke-width: 1;
+  }
+  .wing-canopy {
+    fill: var(--wm-time);
+    stroke: var(--wm-outline);
+    stroke-width: 1;
+  }
+  .wing[data-verdict] .wing-canopy {
+    fill: var(--verdict);
+  }
+  .wing[data-faint] .wing-canopy {
+    fill: var(--wm-cloud-shade);
+  }
+  .wing-pilot {
+    fill: var(--wm-outline);
+  }
+  .wing-pilot.halo {
+    fill: var(--wm-on-strong);
+  }
+
+  /* ---- meteogram ---- */
+  .wind-bar,
+  .gust-bar {
+    fill: var(--wm-bar-strong);
+  }
+  .gust-bar {
+    fill: var(--wm-bar);
+  }
+  :is(.wind-bar, .gust-bar)[data-verdict] {
+    fill: var(--verdict);
+  }
+  .wind-bar.below[data-verdict] {
+    fill: var(--verdict-edge);
+  }
+  .hour-box {
+    fill: var(--verdict);
+  }
+  .hour-box.unknown {
+    fill: none;
+    stroke: var(--wm-ink-soft);
+    stroke-dasharray: 3 3;
+    stroke-width: 1.5;
+  }
+  .no-value {
+    fill: var(--wm-ink-soft);
+    fill-opacity: 0.55;
+  }
+  .cloud-cover {
+    fill: var(--wm-bar-strong);
+    fill-opacity: var(--cover);
+  }
+  .cloud-cover[data-verdict] {
+    fill: var(--verdict);
+  }
+  .check-cloud[data-verdict] {
+    --wm-cloud: var(--verdict);
+    --wm-cloud-edge: var(--verdict-edge);
+    --wm-cloud-shade: var(--verdict-edge);
+  }
+  .launch-level {
+    stroke: var(--wm-ground);
+    stroke-width: 3;
+  }
+
+  /* ---- models, runs and values through a day ---- */
+  .chart-sky {
+    fill: var(--wm-sky-top);
+    fill-opacity: 0.55;
+  }
+  .chart-ground,
+  .thumb-ground {
+    fill: var(--wm-ground);
+  }
+  .model-lift {
+    fill: var(--wm-lift-3);
+    fill-opacity: 0.34;
+  }
+  .model-line {
+    stroke: var(--wm-bar-strong);
+    stroke-width: 1.7;
+  }
+  .model-line.lift-line {
+    stroke: var(--wm-lift-edge);
+  }
+  .model-line[data-used] {
+    stroke-width: 3;
+  }
+  .model-line[data-pattern='1'] {
+    stroke-dasharray: 6 4;
+  }
+  .model-line[data-pattern='2'] {
+    stroke-dasharray: 2 4;
+  }
+  .model-line[data-pattern='3'] {
+    stroke-dasharray: 9 3 2 3;
+  }
+  .model-line[data-pattern='4'] {
+    stroke-dasharray: 1 5;
+  }
+  .model-range {
+    fill: var(--wm-bar-strong);
+    fill-opacity: 0.25;
+  }
+  .day-line {
+    stroke: var(--wm-bar-strong);
+    stroke-width: 2.6;
+  }
+  .day-line[data-of='temperature'] {
+    stroke: var(--wm-no-text);
+  }
+  .day-line[data-of='freezing'] {
+    stroke: var(--wm-ice);
+  }
+  .run-dot {
+    fill: var(--wm-paper);
+    stroke: var(--wm-ink);
+    stroke-width: 2.2;
+  }
+  .run-dot[data-newest] {
+    fill: var(--wm-ink);
+  }
+
+  /* ---- glides and routes from the side ---- */
+  .direct-line {
+    stroke: var(--wm-ink);
+    stroke-dasharray: 1.5 5;
+    stroke-opacity: 0.75;
+    stroke-width: 1.7;
+  }
+  .glide-air {
+    fill: var(--wm-plan);
+    fill-opacity: 0.13;
+  }
+  .flight-line {
+    stroke: var(--wm-plan);
+    stroke-width: 3.6;
+  }
+  .flight-line.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.9;
+    stroke-width: 6.5;
+  }
+  .route-line {
+    stroke: var(--wm-plan);
+    stroke-width: 2.5;
+  }
+  .route-line.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.92;
+    stroke-width: 4.6;
+  }
+  .handle {
+    stroke: var(--wm-outline);
+    stroke-width: 2.4;
+  }
+  .handle.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.7;
+    stroke-width: 5;
+  }
+  .height-line {
+    stroke: var(--wm-ink);
+    stroke-width: 2;
+  }
+  .arrival-line {
+    stroke: var(--wm-plan-text);
+    stroke-dasharray: 3 3;
+    stroke-width: 2.4;
+  }
+  .warning {
+    fill: var(--verdict);
+    fill-opacity: 0.15;
+  }
+  .warning[data-verdict='no'] {
+    fill-opacity: 0.24;
+  }
+  .warning-bar {
+    fill: var(--verdict);
+  }
+  .turn-line {
+    stroke: var(--wm-on-strong);
+    stroke-dasharray: 1 4;
+    stroke-opacity: 0.8;
+    stroke-width: 1.6;
+  }
+  .turn-dot {
+    fill: var(--wm-plan);
+    stroke: var(--wm-on-strong);
+    stroke-width: 2;
+  }
+  .turn-number {
+    fill: var(--wm-on-strong);
+    font-weight: var(--wm-weight-heavy);
+  }
+
+  /* ---- glide ratio ---- */
+  .ratio-scale {
+    stroke: var(--wm-line);
+    stroke-width: 5;
+  }
+  .ratio-margin {
+    stroke: var(--verdict);
+    stroke-width: 8;
+  }
+  .ratio-margin[data-short] {
+    stroke-dasharray: 1 10;
+  }
+  .tick {
+    stroke: var(--wm-ink-soft);
+    stroke-width: 1.6;
+  }
+  .tick[data-minor] {
+    stroke-opacity: 0.5;
+  }
+
+  /* ---- three wings of a group ---- */
+  .group-line {
+    stroke: var(--verdict);
+    stroke-width: 9;
+  }
+  .group-line[data-soft] {
+    stroke-dasharray: 1 15;
+  }
+  .group-line.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.85;
+    stroke-width: 13;
+  }
+  .group-turn {
+    fill: var(--wm-on-strong);
+  }
+  .group-late {
+    stroke: var(--verdict-mark);
+    stroke-width: 2.2;
+  }
+  .group-late[data-soft] {
+    stroke-dasharray: 1 5;
+  }
+  .group-late.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: 0.8;
+    stroke-width: 5;
+  }
+  .group-late-end {
+    fill: var(--wm-on-strong);
+    stroke: var(--verdict-mark);
+    stroke-width: 2.4;
+  }
+
+  /* ---- mountain wave and the cut through airspace ---- */
+  .wave-air {
+    fill: var(--wm-wave);
+    fill-opacity: var(--strength);
+  }
+  .wave-air[data-way='sinking'] {
+    fill: var(--wm-sink);
+  }
+  .rotor {
+    stroke: var(--wm-no-text);
+    stroke-width: 2.8;
+  }
+  .rotor-plate {
+    fill: var(--wm-paper);
+    fill-opacity: 0.85;
+  }
+  .lift-area {
+    fill: var(--lift);
+    fill-opacity: 0.72;
+  }
+  .lift-top {
+    stroke: var(--lift-text);
+    stroke-width: 2.6;
+  }
+  .middle-line {
+    stroke: var(--wm-ink);
+    stroke-dasharray: 2 5;
+    stroke-width: 1.8;
+  }
+  .compass-north {
+    fill: var(--wm-ink-soft);
+  }
+  .cut-needle {
+    stroke: var(--wm-ink);
+    stroke-width: 3;
+  }
+  .cut-needle-tip {
+    fill: var(--wm-ink);
+  }
+  .cut-needle-hub {
+    fill: var(--wm-paper);
+    stroke: var(--wm-ink);
+    stroke-width: 1.8;
+  }
+
+  /* ---- small maps ---- */
+  .no-land {
+    fill: var(--wm-map);
+  }
+  .map-pin {
+    fill: var(--wm-plan);
+    stroke: var(--wm-on-strong);
+    stroke-width: 3;
+  }
+  .map-pin-flag {
+    stroke: var(--wm-on-strong);
+    stroke-width: 3;
+  }
+  .track {
+    stroke: var(--wm-plan);
+    stroke-width: 4.6;
+  }
+  .track.halo {
+    stroke: var(--wm-on-strong);
+    stroke-width: 8.5;
+  }
+  .track-turn {
+    fill: var(--wm-on-strong);
+    stroke: var(--wm-plan);
+    stroke-width: 3;
+  }
+  .area-strip {
+    stroke: var(--wm-on-strong);
+    stroke-width: 15;
+  }
+  .area-line {
+    stroke: var(--wm-plan);
+    stroke-width: 3;
+  }
+  .progress-track {
+    stroke: var(--wm-line);
+    stroke-width: 5;
+  }
+  /* the circumference of the ring is 88 */
+  .progress-done {
+    stroke: var(--wm-plan-text);
+    stroke-dasharray: calc(88 * var(--share)) 100;
+    stroke-width: 5;
+  }
+  .progress-done[data-stopped] {
+    stroke: var(--wm-care);
+  }
+  .route-thumb {
+    stroke: var(--wm-plan-text);
+    stroke-width: 3;
+  }
+
+  /* ---- measured wind ---- */
+  .wind-sign {
+    --wind: currentcolor;
+  }
+  /* ---- pictures of the layers and overlays ---- */
+  .layer-thumb {
+    width: 100%;
+    height: 100%;
+  }
+  .layer-thumb[data-overlay] {
+    background: var(--wm-map);
+  }
+  .layer-thumb[data-overlay='rain'] {
+    background: var(--wm-sky-top);
+  }
+  .layer-thumb[data-overlay='cloud'] {
+    background: var(--wm-bar);
+  }
+  .layer-thumb[data-overlay='airspace'],
+  .layer-thumb[data-overlay='pressure'] {
+    background: var(--wm-tile);
+  }
+  .thumb-value {
+    fill: var(--wm-on-strong);
+    font-weight: var(--wm-weight-heavy);
+    paint-order: stroke;
+    stroke: var(--wm-ground-edge);
+    stroke-width: 2.6;
+  }
+  .thumb-line {
+    --wide: 3.8px;
+    --line: var(--wm-outline);
+    stroke: var(--line);
+    stroke-opacity: var(--seen, 1);
+    stroke-width: var(--wide);
+  }
+  .thumb-line.halo {
+    stroke: var(--wm-on-strong);
+    stroke-opacity: calc(0.75 * var(--seen, 1));
+    stroke-width: calc(var(--wide) + 2.4px);
+  }
+  .thumb-line[data-line='climb'] {
+    --line: var(--lift);
+  }
+  .thumb-line[data-line='missing'] {
+    --line: var(--wm-no-data);
+    --seen: 0.3;
+    --wide: 1.6px;
+  }
+  .thumb-line[data-line='wind'] {
+    --line: var(--verdict-line, var(--wm-outline));
+    --wide: 2.4px;
+  }
+  .thumb-line[data-line='wind'][data-verdict='ok'] {
+    --line: var(--wm-outline);
+  }
+  .thumb-line[data-line='rising'] {
+    --line: var(--wm-lift-4);
+  }
+  .thumb-line[data-line='sinking'] {
+    --line: var(--wm-sink);
+  }
+  .thumb-line[data-line='ridge'] {
+    --line: var(--wm-lift-4);
+    --seen: calc(0.35 + 0.65 * var(--strength));
+    --wide: calc(1.8px + 2.2px * var(--strength));
+  }
+  .thumb-line[data-line='convergence'] {
+    --line: var(--wm-convergence);
+    --wide: 5px;
+  }
+  .thumb-line[data-faint] {
+    --seen: 0.35;
+  }
+  .thumb-lift {
+    fill: var(--lift);
+  }
+  .thumb-star {
+    fill: var(--wm-on-strong);
+    fill-opacity: 0.55;
+    stroke: var(--wm-bar);
+  }
+  .thumb-star[data-lit] {
+    fill: var(--wm-sun);
+    fill-opacity: 1;
+    stroke: var(--wm-outline);
+  }
+  .thumb-sun {
+    fill: var(--wm-sun);
+    fill-opacity: var(--seen, 1);
+  }
+  .thumb-ridge {
+    fill: var(--wm-ground);
+    fill-opacity: var(--seen);
+  }
+  .thumb-base {
+    stroke: var(--wm-outline);
+    stroke-dasharray: 2 3;
+    stroke-width: 1.5;
+  }
+  .thumb-base[data-faint] {
+    stroke-opacity: 0.3;
+  }
+  .thumb-bolt {
+    opacity: calc(0.35 + 0.65 * var(--share));
+  }
+  .thumb-map {
+    fill: var(--wm-map);
+  }
+  .thumb-contours {
+    stroke: var(--wm-map-line);
+    stroke-width: 1.5;
+  }
+  .thumb-road {
+    stroke: var(--wm-on-strong);
+    stroke-width: 4;
+  }
+  .thumb-trails {
+    stroke: var(--wm-outline);
+    stroke-width: 3;
+  }
+  .thumb-rain {
+    stroke: var(--wm-rain);
+    stroke-width: 3;
+  }
+  .thumb-isobars {
+    stroke: var(--wm-outline);
+    stroke-width: 2.4;
+  }
+  .thumb-zone {
+    fill: var(--zone);
+    fill-opacity: 0.22;
+    stroke: var(--zone-line);
+    stroke-width: 3;
+  }
+  .height-lift {
+    fill: var(--wm-lift-3);
+    fill-opacity: 0.45;
+  }
+  .height-ground {
+    fill: var(--wm-ground);
+  }
+  .height-number {
+    fill: var(--wm-ink);
+  }
+
+  /* ---- the 3D view ---- */
+  .north {
+    fill: var(--wm-no-text);
+  }
+  .south {
+    fill: currentcolor;
+    fill-opacity: 0.45;
+  }
+  .flake-ground {
+    fill: var(--wm-on-strong);
+    fill-opacity: 0.85;
+  }
+
+  /* ---- shared pictures ---- */
+  .shot-head {
+    fill: var(--verdict);
+  }
+  .shot-head[data-soft] {
+    fill: var(--verdict-tint);
+  }
+  .shot-text {
+    fill: var(--on-verdict);
+  }
+  .shot-text[data-soft] {
+    fill: var(--wm-ink);
+  }
+  .shot-text[data-strong] {
+    font-weight: var(--wm-weight-heavy);
+  }
+  .qr-code {
+    background: var(--wm-on-strong);
+    fill: var(--wm-outline);
+    shape-rendering: crispedges;
+  }
+}

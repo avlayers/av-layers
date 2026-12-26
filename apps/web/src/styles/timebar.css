@@ -1,0 +1,214 @@
+@layer app {
+  .timebar {
+    position: relative;
+    z-index: 2;
+    flex: none;
+    height: calc(81px + max(7px, env(safe-area-inset-bottom)));
+    background: var(--wm-paper);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .timebar::before {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: var(--wm-hit);
+    background: linear-gradient(var(--wm-sky-top), var(--wm-sky-low));
+    content: '';
+  }
+  .play {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: var(--wm-hit);
+    height: var(--wm-hit);
+  }
+
+  .hours {
+    position: absolute;
+    top: 0;
+    left: var(--wm-chart-gutter);
+    width: var(--w);
+    height: var(--wm-hit);
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .pages {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .pages > div {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate3d(var(--x), 0, 0);
+  }
+  .day {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translateX(var(--x));
+  }
+  .day > svg {
+    overflow: visible;
+  }
+  .gap {
+    position: absolute;
+    top: 0;
+    left: calc(-1 * var(--night));
+    width: var(--night);
+    height: var(--wm-hit);
+    background: radial-gradient(circle at 50% 30%, var(--wm-moon) 0 3.5px, transparent 4px), var(--wm-night);
+  }
+  .marker {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    transform: translate3d(var(--x), 0, 0);
+  }
+  .marker > svg {
+    overflow: visible;
+  }
+
+  .days {
+    position: absolute;
+    top: var(--wm-hit);
+    right: 4px;
+    left: 4px;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    height: var(--wm-hit);
+    touch-action: none;
+  }
+  .days::before {
+    position: absolute;
+    inset: 0 -4px;
+    background: var(--wm-tile);
+    content: '';
+  }
+  .days > button {
+    position: relative;
+    display: block;
+    height: var(--wm-hit);
+    overflow: hidden;
+    border-left: 1px solid var(--wm-line);
+    container-type: inline-size;
+  }
+  .days > .open + button {
+    border-left: 0;
+  }
+  /* drawn above the edge of the screen; the touch target reaches down to it */
+  .days svg {
+    position: absolute;
+    bottom: 7px;
+    left: 0;
+  }
+  .days b {
+    position: absolute;
+    top: 1.5px;
+    right: 0;
+    left: 0;
+    color: var(--wm-ink-soft);
+    /* large text grows until it fills the tab */
+    font-size: min(var(--wm-text-2xs), 25cqi);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: var(--wm-tracking-tight);
+    line-height: 1.2;
+    text-align: center;
+    text-shadow:
+      0 0 2px var(--wm-tile),
+      0 0 3px var(--wm-tile);
+    white-space: nowrap;
+  }
+  .days [data-weekend] b {
+    color: var(--wm-ink);
+    font-weight: var(--wm-weight-strong);
+  }
+  .days [aria-selected='true'] b {
+    color: var(--wm-ink);
+    font-weight: var(--wm-weight-heavy);
+    text-shadow:
+      0 0 2px var(--wm-paper),
+      0 0 3px var(--wm-paper);
+  }
+  .days > .open {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: var(--w);
+    height: 38px;
+    border-radius: 0 0 var(--wm-radius-md) var(--wm-radius-md);
+    background: var(--wm-paper);
+    box-shadow: var(--wm-shadow-mark);
+    clip-path: inset(1px -6px -6px);
+    transform: translate3d(var(--x), 0, 0);
+  }
+  .days > .dot {
+    position: absolute;
+    bottom: 8px;
+    left: -1px;
+    width: 2.2px;
+    height: 21px;
+    border-radius: var(--wm-radius-xs);
+    background: var(--wm-time);
+    box-shadow: 0 0 0 1px var(--wm-paper);
+    pointer-events: none;
+    transform: translate3d(var(--x), 0, 0);
+  }
+  [data-turn] {
+    display: inline-block;
+    width: 0;
+    height: 0;
+    margin-left: var(--wm-space-xs);
+    border: 4px solid transparent;
+    vertical-align: 1px;
+  }
+  [data-turn='up'] {
+    border-top: 0;
+    border-bottom: 6px solid currentcolor;
+  }
+  [data-turn='down'] {
+    border-top: 6px solid currentcolor;
+    border-bottom: 0;
+  }
+  /* on small phones the longest names of days leave little space for the arrow */
+  @container (width < 50px) {
+    .days b:has([data-turn]) {
+      text-align: left;
+    }
+    .days [data-turn] {
+      margin-left: 0;
+      border-inline-width: 3px;
+    }
+  }
+
+  .bubble {
+    position: absolute;
+    bottom: calc(100% + 9px);
+    left: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    height: 40px;
+    padding: 0 var(--wm-space-xl) 0 var(--wm-space-2xl);
+    border-radius: var(--wm-radius-2xl);
+    background: var(--wm-ink);
+    color: var(--wm-paper);
+    font-size: var(--wm-text-2xl);
+    letter-spacing: var(--wm-tracking-tight);
+    white-space: pre;
+    pointer-events: none;
+    transform: translateX(calc(var(--x) - 50%));
+    box-shadow: var(--wm-shadow);
+  }
+  .bubble b {
+    font-weight: var(--wm-weight-heavy);
+  }
+}

@@ -1,0 +1,105 @@
+/** Wind on the map as moving trails. */
+import { Flow, type Stage } from '@av/map';
+import type { MapStyle } from '@av/tokens';
+import { shownT } from '../core/clockwork.ts';
+import { isStill } from '../core/motion.ts';
+import { S } from '../core/state.ts';
+import { dataKey, heightKey, windNow } from './fields.ts';
+
+/** Pixels between two samples of the wind. */
+const CELL = 36;
+/** A move of the map smaller than this is none, px. */
+const STILL = 0.01;
+
+type WindAt = NonNullable<ReturnType<typeof windNow>>;
+/** View and wind of the last frame. */
+interface Seen {
+  readonly x: number;
+  readonly y: number;
+  readonly k: number;
+  readonly wind: string;
+}
+let flow: Flow | null = null;
+/** Size and style the trails were made for. */
+let made = '';
+let seen: Seen | null = null;
+let frame = 0;
+
+const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
+const isCovered = (): boolean => S.full !== null || S.tall || S.isLarge;
+/** Least time between two steps, ms, so the speed does not depend on the frame rate of the screen. */
+const STEP_MS = 12;
+let stepped = 0;
+function tick(c: CanvasRenderingContext2D, now: number): void {
+  frame = 0;
+  if (!isWanted() || isCovered() || !flow || isStill()) return;
+  if (now - stepped > STEP_MS) {
+    stepped = now;
+    flow.step(c);
+  }
+  frame = requestAnimationFrame(next => tick(c, next));
+}
+function stop(): void {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  flow = null;
+  seen = null;
+  made = '';
+}
+function flowFor(stage: Stage, style: MapStyle): Flow {
+  const { w, h } = stage.size;
+  /* less prominent behind barbs or numbers */
+  const isBehind = S.map.marks || S.map.numbers;
+  const look = isBehind ? style.flow.behind : style.flow.alone;
+  const key = [w, h, look.color, isBehind].join();
+  if (flow && key === made) return flow;
+  made = key;
+  seen = null;
+  stage.clear('flow');
+  stage.sheet('flow').canvas.toggleAttribute('data-behind', isBehind);
+  return new Flow(w, h, look);
+}
+function shift(stage: Stage, trails: Flow, dx: number, dy: number): void {
+  const { w, h } = stage.size;
+  const c = stage.sheet('flow');
+  trails.shift(dx, dy);
+  c.save();
+  c.globalCompositeOperation = 'copy';
+  c.drawImage(c.canvas, dx, dy, w, h);
+  c.restore();
+}
+/** The wind on a grid of the screen, where down is south. */
+function gridOf(stage: Stage, wind: WindAt) {
+  const { w, h } = stage.size;
+  const nx = Math.ceil(w / CELL) + 2;
+  const ny = Math.ceil(h / CELL) + 2;
+  const u = new Float32Array(nx * ny);
+  const v = new Float32Array(nx * ny);
+  for (let n = 0; n < nx * ny; n++) {
+    const [east, north] = wind(...stage.toWorld((n % nx) * CELL, Math.floor(n / nx) * CELL)) ?? [NaN, NaN];
+    u[n] = east;
+    v[n] = -north;
+  }
+  return { nx, ny, gap: CELL, u, v };
+}
+export function drawFlow(stage: Stage, style: MapStyle): void {
+  const wind = isWanted() ? windNow() : null;
+  if (!wind || !stage.size.w) {
+    stop();
+    stage.clear('flow');
+    return;
+  }
+  flow = flowFor(stage, style);
+  const [x, y] = stage.at(0, 0);
+  const now: Seen = { x, y, k: stage.view.k, wind: [heightKey(), shownT().toFixed(2), dataKey()].join() };
+  const isMoved = !seen || seen.k !== now.k || Math.hypot(seen.x - x, seen.y - y) > STILL;
+  if (seen && seen.k !== now.k) stage.clear('flow');
+  else if (seen && isMoved) shift(stage, flow, x - seen.x, y - seen.y);
+  const c = stage.sheet('flow');
+  if (isMoved || seen?.wind !== now.wind) {
+    flow.setGrid(gridOf(stage, wind));
+    if (isStill()) flow.still(c);
+  }
+  seen = now;
+  if (!isStill() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(c, at));
+}
