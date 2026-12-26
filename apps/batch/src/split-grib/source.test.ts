@@ -950,7 +950,7 @@ describe('ECCC HRDPS rotated-latlon isobaric adapter', () => {
   it('parses the configured HRDPS mirror and fetch concurrency from models.json', () => {
     const source = splitSource(getProduct('hrdps')!);
     expect(source.upstream.fetchConcurrency).toBe(12);
-    expect(source.upstream.mirrorUrlTemplates).toEqual([source.upstream.urlTemplate.replace(`${PRIMARY}/`, `${MIRROR}/`)]);
+    expect(source.upstream.mirrorUrlTemplates).toEqual([source.upstream.urlTemplate!.replace(`${PRIMARY}/`, `${MIRROR}/`)]);
   });
 
   it('uses the configured fetch concurrency and rejects mirrors that change the object path', async () => {
