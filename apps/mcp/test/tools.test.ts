@@ -106,6 +106,33 @@ describe('point', () => {
     expect(softenedDay.summary).toMatchObject({ caution_hours: { 'wind-aloft': ['07:00'] } });
   });
 
+  it('shows the window of a hazard day in stars_by_hour', async () => {
+    const edit = ({ layers, validTime }: PointFrame) => {
+      if (!layers['star-rating']) return;
+      const hazard = new Date(validTime).getUTCHours() === 6;
+      Object.assign(layers['star-rating'], hazard ? { status: 'hazard', value: null } : { status: 'valid', value: 3 });
+      if (hazard) layers['star-rating-reason']!.value = reasonCode('wind-aloft', 0, 4);
+    };
+    const answer = await pointForecast(client([], build, edit), { ...place, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, options);
+    const day = answer.days[0];
+    if (day?.kind !== 'map') throw new Error('no map day');
+    expect(day.stars).toBe('hazard');
+    expect(day.summary).toMatchObject({ hazard_hours: { 'wind-aloft': ['07:00'] } });
+    const hourly = await pointForecast(client([], build, edit), { ...place, model: 'gfs', date: '2026-10-30', days: 1 }, options);
+    const hours = hourly.days[0]?.kind === 'map' ? hourly.days[0].hours! : [];
+    expect(hours.some(hour => hour.local_time === '07:00')).toBe(true);
+    expect(day.summary.stars_by_hour).toEqual(Object.fromEntries(hours.filter(hour => hour.local_time !== '07:00').map(hour => [hour.local_time, 3])));
+  });
+
+  it('rounds stars_by_hour like the day: whole stars on outlook days only', async () => {
+    const edit = ({ layers }: PointFrame) => { if (layers['star-rating']) Object.assign(layers['star-rating'], { status: 'valid', value: 2.5 }); };
+    const answer = await pointForecast(client([], build, edit), { ...place, model: 'gfs', days: 7, detail: 'day' }, options);
+    const rated = (kind: string) => answer.days.flatMap(day => day.kind === kind ? [day] : []).flatMap(day => 'summary' in day ? Object.values(day.summary.stars_by_hour) : []);
+    expect(rated('map')).toContain(2.5);
+    expect(rated('outlook').length).toBeGreaterThan(0);
+    expect(rated('outlook').every(Number.isInteger)).toBe(true);
+  });
+
   it('keeps Cu, OD and capping independent of the limiting factor and summarizes remaining hours only', async () => {
     const edit = ({ layers, validTime }: PointFrame) => {
       const hour = new Date(validTime).getUTCHours() + 1;

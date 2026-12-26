@@ -65,7 +65,7 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
       </table>
       <dl class="about-sources">
         <dt>Forecast</dt>
-        <dd>{link('https://www.noaa.gov/', 'NOAA')} · {link('https://opendata.dwd.de/', 'DWD')} · {link('https://eccc-msc.github.io/open-data/', 'ECCC')} · {link('https://www2.mmm.ucar.edu/wrf/users/', 'WRF')}</dd>
+        <dd>{link('https://www.noaa.gov/', 'NOAA')} · {link('https://opendata.dwd.de/', 'DWD')} · {link('https://opendata.meteoswiss.ch/', 'MeteoSwiss')} · {link('https://eccc-msc.github.io/open-data/', 'ECCC')} · {link('https://www2.mmm.ucar.edu/wrf/users/', 'WRF')}</dd>
         <dt>Map</dt>
         <dd>{link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} · {link('https://openfreemap.org/', 'OpenFreeMap')} · {link('https://mapterhorn.com/attribution', 'Mapterhorn')}</dd>
         <dt>Terrain</dt>

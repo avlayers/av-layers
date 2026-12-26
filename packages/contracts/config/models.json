@@ -316,6 +316,293 @@
       "execution": {"zoom": 10, "parallelism": 40}
     },
     {
+      "modelId": "icon-ch1",
+      "id": "icon-ch1-soaring",
+      "coverageDir": "coverage/icon-ch1-land-v1",
+      "source": {"modelFamily": "icon", "configurationId": "meteoswiss-icon-ch1-regular-0p01", "domainId": "alps"},
+      "label": "ICON-CH1",
+      "attribution": "ICON-CH1 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers",
+      "layers": [
+        "usable-lift-msl",
+        "usable-lift-agl",
+        "precip-rate",
+        "thermal-velocity",
+        "thermal-top-msl",
+        "pbl-height-agl",
+        "sensible-heat-flux",
+        "latent-heat-flux",
+        "surface-lcl-msl",
+        "cape-jkg",
+        "cloud-cover-total",
+        "cloud-cover-low",
+        "sfc-temp-c",
+        "sfc-dewpoint-c",
+        "mslp-hpa",
+        "wind-10m-u",
+        "wind-10m-v",
+        "wind-gust-10m",
+        "bl-mean-wind-u",
+        "bl-mean-wind-v",
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high"
+      ],
+      "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 37, "daylightFrames": "all-hours"},
+      "grid": {
+        "kind": "regular-latlon",
+        "width": 1566,
+        "height": 733,
+        "earthRadiusM": 6371229,
+        "lon0": 0.8,
+        "lat0": 49.95,
+        "dx": 0.01,
+        "dy": -0.01,
+        "wrapLongitude": false
+      },
+      "forecast": {
+        "intervalHours": 1,
+        "cycleHoursUtc": [0, 6, 12, 18],
+        "expectedRunsPerDay": 4,
+        "statisticsResetHours": null,
+        "window": {"hourlyThrough": 33, "endHour": 33, "tailStepHours": 1, "minHorizonHours": 20, "framesPerShard": 1}
+      },
+      "freshness": {"maxCycleAgeHours": 13},
+      "monitoring": {"environments": [], "maxCycleAgeHours": 13, "minHorizonHours": 20},
+      "coverage": {
+        "id": "icon-ch1-land-v1",
+        "description": "Land and 50 km coastal buffer inside the MeteoSwiss ICON-CH1 domain, regridded to a regular lat-lon rectangle 20 km inside its rim (0.8°E–16.45°E, 42.63°N–49.95°N).",
+        "west": 0.8,
+        "south": 42.63,
+        "east": 16.45,
+        "north": 49.95,
+        "seaBufferMeters": 50000,
+        "excludedA3": [],
+        "excludedContinents": [],
+        "interpolationHaloCells": 1,
+        "probes": [
+          ["alps_fiesch", 46.4097, 8.1361, true],
+          ["alps_chamonix", 45.9237, 6.8694, true],
+          ["dolomites_marmolada", 46.4336, 11.8511, true],
+          ["jura_chasseral", 47.1325, 7.0597, true],
+          ["open_sea_gulf_of_lion", 42.7, 4.5, false],
+          ["open_sea_ligurian", 43.6, 8.6, false]
+        ]
+      },
+      "upstream": {
+        "modelLevels": [28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 76, 77, 79, 80],
+        "fields": {
+          "staticTerrain": {"field": "HSURF", "kind": "time-invariant", "parameter": [3, 6], "surface": [1, null, 101]},
+          "halfLevelHeight": {"field": "HHL", "kind": "time-invariant", "parameter": [3, 6], "surface": [150, null, 101]},
+          "surfacePressure": {"field": "PS", "kind": "single-level", "parameter": [3, 0], "surface": [1]},
+          "temperature2m": {"field": "T_2M", "kind": "single-level", "parameter": [0, 0], "surface": [103, 2]},
+          "specificHumidity2m": {"field": "TD_2M", "kind": "single-level", "parameter": [0, 6], "surface": [103, 2], "conversion": "dewpoint-to-specific-humidity"},
+          "sensibleHeatFlux": {
+            "field": "ASHFL_S",
+            "kind": "single-level",
+            "parameter": [0, 11],
+            "surface": [1],
+            "statistic": 0,
+            "scale": -1
+          },
+          "latentHeatFlux": {
+            "field": "ALHFL_S",
+            "kind": "single-level",
+            "parameter": [0, 10],
+            "surface": [1],
+            "statistic": 0,
+            "scale": -1
+          },
+          "temperature": {"field": "T", "kind": "model-level", "parameter": [0, 0], "surface": [150, null, 150]},
+          "pressure": {"field": "P", "kind": "model-level", "parameter": [3, 0], "surface": [150, null, 150]},
+          "precipitation": {"field": "TOT_PREC", "kind": "single-level", "parameter": [1, 52], "surface": [1, 0], "statistic": 1}
+        },
+        "discoveryLagHours": 3,
+        "discoveryCandidates": 4,
+        "protocol": "split-grib2",
+        "provider": "MeteoSwiss",
+        "centre": 215,
+        "stac": {
+          "endpoint": "https://data.geo.admin.ch/api/stac/v1",
+          "collection": "ch.meteoschweiz.ogd-forecasting-icon-ch1",
+          "objectBaseUrl": "https://rgw.cscs.ch/cscs.meteoswiss.ogd.nwp/",
+          "staticBaseUrl": "https://rgw.cscs.ch/cscs.meteoswiss.ogd.nwp.static/",
+          "objectPrefix": "icon-ch1-eps",
+          "horizontalConstants": "horizontal_constants_icon-ch1-eps.grib2",
+          "verticalConstants": "vertical_constants_icon-ch1-eps.grib2",
+          "levelCount": 80
+        },
+        "nativeGrid": {
+          "number": 1,
+          "uuid": "17643da2574959b644d254a3cd6e2bc0",
+          "pointCount": 1147980,
+          "maxMappingDistanceM": 1500,
+          "latitude": {"field": "CLAT", "kind": "time-invariant", "parameter": [191, 1], "surface": [1, 0]},
+          "longitude": {"field": "CLON", "kind": "time-invariant", "parameter": [191, 2], "surface": [1, 0]}
+        },
+        "auxSurface": {
+          "gust10mMps": {"field": "VMAX_10M", "kind": "single-level", "parameter": [2, 22], "surface": [103, 10], "statistic": 2, "unit": "m/s"},
+          "mslpPa": {"field": "PMSL", "kind": "single-level", "parameter": [3, 1], "surface": [101, 0], "unit": "Pa"},
+          "u10mMps": {"field": "U_10M", "kind": "single-level", "parameter": [2, 2], "surface": [103, 10], "unit": "m/s"},
+          "v10mMps": {"field": "V_10M", "kind": "single-level", "parameter": [2, 3], "surface": [103, 10], "unit": "m/s"},
+          "cloudTotalPct": {"field": "CLCT", "kind": "single-level", "parameter": [6, 1], "surface": [1, 0], "unit": "%"},
+          "cloudLowPct": {"field": "CLCL", "kind": "single-level", "parameter": [6, 22], "surface": [100, 80000, 1, 0], "unit": "%"},
+          "cloudMidPct": {"field": "CLCM", "kind": "single-level", "parameter": [6, 22], "surface": [100, 40000, 100, 80000], "unit": "%"},
+          "cloudHighPct": {"field": "CLCH", "kind": "single-level", "parameter": [6, 22], "surface": [100, 0, 100, 40000], "unit": "%"},
+          "capeJkg": {"field": "CAPE_ML", "kind": "single-level", "parameter": [7, 6], "surface": [192, 0], "unit": "J/kg"}
+        },
+        "auxLevels": {
+          "spfhKgKg": {"field": "QV", "kind": "model-level", "parameter": [1, 0], "surface": [150, null, 150], "unit": "kg/kg"},
+          "uWindMps": {"field": "U", "kind": "model-level", "parameter": [2, 2], "surface": [150, null, 150], "unit": "m/s"},
+          "vWindMps": {"field": "V", "kind": "model-level", "parameter": [2, 3], "surface": [150, null, 150], "unit": "m/s"},
+          "omegaPaS": {"field": "W", "kind": "half-level", "parameter": [2, 9], "surface": [150], "unit": "Pa/s", "conversion": "geometric-w-to-omega"}
+        },
+        "derivedSurface": {"pblHeightM": "bulk-richardson"}
+      },
+      "terrainSubdivisionFactor": 1,
+      "execution": {"zoom": 10, "parallelism": 24}
+    },
+    {
+      "modelId": "icon-ch2",
+      "id": "icon-ch2-soaring",
+      "coverageDir": "coverage/icon-ch2-land-v1",
+      "source": {"modelFamily": "icon", "configurationId": "meteoswiss-icon-ch2-regular-0p02", "domainId": "alps"},
+      "label": "ICON-CH2",
+      "attribution": "ICON-CH2 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers",
+      "layers": [
+        "usable-lift-msl",
+        "usable-lift-agl",
+        "precip-rate",
+        "thermal-velocity",
+        "thermal-top-msl",
+        "pbl-height-agl",
+        "sensible-heat-flux",
+        "latent-heat-flux",
+        "surface-lcl-msl",
+        "cape-jkg",
+        "cloud-cover-total",
+        "cloud-cover-low",
+        "sfc-temp-c",
+        "sfc-dewpoint-c",
+        "mslp-hpa",
+        "wind-10m-u",
+        "wind-10m-v",
+        "wind-gust-10m",
+        "bl-mean-wind-u",
+        "bl-mean-wind-v",
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high"
+      ],
+      "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 37, "daylightFrames": "all-hours"},
+      "grid": {
+        "kind": "regular-latlon",
+        "width": 753,
+        "height": 346,
+        "earthRadiusM": 6371229,
+        "lon0": 1.08,
+        "lat0": 49.76,
+        "dx": 0.02,
+        "dy": -0.02,
+        "wrapLongitude": false
+      },
+      "forecast": {
+        "intervalHours": 1,
+        "cycleHoursUtc": [0, 6, 12, 18],
+        "expectedRunsPerDay": 4,
+        "statisticsResetHours": null,
+        "window": {"hourlyThrough": 72, "endHour": 120, "tailStepHours": 3, "mapEndHour": 72, "minHorizonHours": 59, "framesPerShard": 1, "tailFramesPerShard": 4}
+      },
+      "freshness": {"maxCycleAgeHours": 13},
+      "monitoring": {"environments": [], "maxCycleAgeHours": 13, "minHorizonHours": 59},
+      "coverage": {
+        "id": "icon-ch2-land-v1",
+        "description": "Land and 50 km coastal buffer inside the MeteoSwiss ICON-CH2 domain, regridded to a regular lat-lon rectangle 40 km inside its rim (1.08°E–16.12°E, 42.86°N–49.76°N).",
+        "west": 1.08,
+        "south": 42.86,
+        "east": 16.12,
+        "north": 49.76,
+        "seaBufferMeters": 50000,
+        "excludedA3": [],
+        "excludedContinents": [],
+        "interpolationHaloCells": 1,
+        "probes": [
+          ["alps_fiesch", 46.4097, 8.1361, true],
+          ["alps_chamonix", 45.9237, 6.8694, true],
+          ["dolomites_marmolada", 46.4336, 11.8511, true],
+          ["jura_chasseral", 47.1325, 7.0597, true],
+          ["open_sea_ligurian", 43.6, 8.6, false]
+        ]
+      },
+      "upstream": {
+        "modelLevels": [28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 76, 77, 79, 80],
+        "fields": {
+          "staticTerrain": {"field": "HSURF", "kind": "time-invariant", "parameter": [3, 6], "surface": [1, null, 101]},
+          "halfLevelHeight": {"field": "HHL", "kind": "time-invariant", "parameter": [3, 6], "surface": [150, null, 101]},
+          "surfacePressure": {"field": "PS", "kind": "single-level", "parameter": [3, 0], "surface": [1]},
+          "temperature2m": {"field": "T_2M", "kind": "single-level", "parameter": [0, 0], "surface": [103, 2]},
+          "specificHumidity2m": {"field": "TD_2M", "kind": "single-level", "parameter": [0, 6], "surface": [103, 2], "conversion": "dewpoint-to-specific-humidity"},
+          "sensibleHeatFlux": {
+            "field": "ASHFL_S",
+            "kind": "single-level",
+            "parameter": [0, 11],
+            "surface": [1],
+            "statistic": 0,
+            "scale": -1
+          },
+          "latentHeatFlux": {
+            "field": "ALHFL_S",
+            "kind": "single-level",
+            "parameter": [0, 10],
+            "surface": [1],
+            "statistic": 0,
+            "scale": -1
+          },
+          "temperature": {"field": "T", "kind": "model-level", "parameter": [0, 0], "surface": [150, null, 150]},
+          "pressure": {"field": "P", "kind": "model-level", "parameter": [3, 0], "surface": [150, null, 150]},
+          "precipitation": {"field": "TOT_PREC", "kind": "single-level", "parameter": [1, 52], "surface": [1, 0], "statistic": 1}
+        },
+        "discoveryLagHours": 4,
+        "discoveryCandidates": 4,
+        "protocol": "split-grib2",
+        "provider": "MeteoSwiss",
+        "centre": 215,
+        "stac": {
+          "endpoint": "https://data.geo.admin.ch/api/stac/v1",
+          "collection": "ch.meteoschweiz.ogd-forecasting-icon-ch2",
+          "objectBaseUrl": "https://rgw.cscs.ch/cscs.meteoswiss.ogd.nwp/",
+          "staticBaseUrl": "https://rgw.cscs.ch/cscs.meteoswiss.ogd.nwp.static/",
+          "objectPrefix": "icon-ch2-eps",
+          "horizontalConstants": "horizontal_constants_icon-ch2-eps.grib2",
+          "verticalConstants": "vertical_constants_icon-ch2-eps.grib2",
+          "levelCount": 80
+        },
+        "nativeGrid": {
+          "number": 2,
+          "uuid": "bbbd5a09855499243c7a4aa4c8762920",
+          "pointCount": 283876,
+          "maxMappingDistanceM": 3200,
+          "latitude": {"field": "CLAT", "kind": "time-invariant", "parameter": [191, 1], "surface": [1, 0]},
+          "longitude": {"field": "CLON", "kind": "time-invariant", "parameter": [191, 2], "surface": [1, 0]}
+        },
+        "auxSurface": {
+          "gust10mMps": {"field": "VMAX_10M", "kind": "single-level", "parameter": [2, 22], "surface": [103, 10], "statistic": 2, "unit": "m/s"},
+          "mslpPa": {"field": "PMSL", "kind": "single-level", "parameter": [3, 1], "surface": [101, 0], "unit": "Pa"},
+          "u10mMps": {"field": "U_10M", "kind": "single-level", "parameter": [2, 2], "surface": [103, 10], "unit": "m/s"},
+          "v10mMps": {"field": "V_10M", "kind": "single-level", "parameter": [2, 3], "surface": [103, 10], "unit": "m/s"},
+          "cloudTotalPct": {"field": "CLCT", "kind": "single-level", "parameter": [6, 1], "surface": [1, 0], "unit": "%"},
+          "cloudLowPct": {"field": "CLCL", "kind": "single-level", "parameter": [6, 22], "surface": [100, 80000, 1, 0], "unit": "%"},
+          "cloudMidPct": {"field": "CLCM", "kind": "single-level", "parameter": [6, 22], "surface": [100, 40000, 100, 80000], "unit": "%"},
+          "cloudHighPct": {"field": "CLCH", "kind": "single-level", "parameter": [6, 22], "surface": [100, 0, 100, 40000], "unit": "%"},
+          "capeJkg": {"field": "CAPE_ML", "kind": "single-level", "parameter": [7, 6], "surface": [192, 0], "unit": "J/kg"}
+        },
+        "auxLevels": {
+          "spfhKgKg": {"field": "QV", "kind": "model-level", "parameter": [1, 0], "surface": [150, null, 150], "unit": "kg/kg"},
+          "uWindMps": {"field": "U", "kind": "model-level", "parameter": [2, 2], "surface": [150, null, 150], "unit": "m/s"},
+          "vWindMps": {"field": "V", "kind": "model-level", "parameter": [2, 3], "surface": [150, null, 150], "unit": "m/s"},
+          "omegaPaS": {"field": "W", "kind": "half-level", "parameter": [2, 9], "surface": [150], "unit": "Pa/s", "conversion": "geometric-w-to-omega"}
+        },
+        "derivedSurface": {"pblHeightM": "bulk-richardson"}
+      },
+      "terrainSubdivisionFactor": 2,
+      "execution": {"zoom": 10, "parallelism": 24}
+    },
+    {
       "modelId": "icon",
       "id": "icon-soaring",
       "coverageDir": "coverage/icon-nz-land-v1",

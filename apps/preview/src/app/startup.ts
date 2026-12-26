@@ -60,7 +60,7 @@ interface Preferences {
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible'
-  | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'windStyle' | 'windVisible' | 'windHeight'>;
+  | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
 function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
@@ -93,6 +93,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
     // A link can only turn airspace or satellite on; old links lack the flags.
     airspace: query.airspaceVisible ?? fields.more.airspace,
     satellite: query.satelliteVisible ?? fields.more.satellite,
+    launches: fields.more.launches,
     terrainWave: fieldOf(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave
   };
 }

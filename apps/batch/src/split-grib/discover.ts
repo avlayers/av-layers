@@ -1,11 +1,10 @@
-import type { SplitSource } from './source.js';
+import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
 import { recentSourceCycles } from '../source.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from '@av/contracts';
 import { splitGribFieldUrl, validateSplitGribCycle } from './fields.js';
 import pRetry, { AbortError } from 'p-retry';
+import { stacCycleMissing, StacUnavailableError } from './stac.js';
 
-/** Identifies systematic reads to upstream operators, as ECCC's usage policy asks. */
-export const SPLIT_GRIB_USER_AGENT = 'av-layers-forecast (+https://github.com/avlayers/av-layers)';
 
 const PROBE_CONCURRENCY = 4;
 const PROBE_ATTEMPTS = 3;
@@ -112,6 +111,20 @@ async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typ
   return [];
 }
 
+/**
+ * What a cycle still lacks: failed sentinel probes, or for a STAC source every needed field step not yet listed. A
+ * search the transport kept failing counts as missing; any other STAC error (schema, identity, 4xx) fails at once.
+ */
+async function missingObjects(source: SplitSource, cycle: string, fetchFn: typeof fetch, signal: AbortSignal, outer: AbortSignal | undefined, baseUrl?: string): Promise<string[]> {
+  if (!source.upstream.stac) return await probeSplitGribCycle(splitGribRunSentinelUrls(source, cycle, { baseUrl }), fetchFn, signal, outer);
+  try { return await stacCycleMissing(source, cycle, { fetchImpl: fetchFn, signal }); } catch (error) {
+    outer?.throwIfAborted();
+    // A search cut off by the discovery deadline reports as missing, so the per-cycle summary survives.
+    if (!(error instanceof StacUnavailableError) && !signal.aborted) throw error;
+    return [error instanceof Error ? error.message : String(error)];
+  }
+}
+
 export async function discoverSplitGribRun(source: SplitSource,
   options: { readonly now?: Date; readonly baseUrl?: string; readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal } = {}
 ): Promise<string> {
@@ -124,7 +137,7 @@ export async function discoverSplitGribRun(source: SplitSource,
   try {
     for (const cycle of candidateSplitGribCycles(source, options.now)) {
       if (expired.aborted) break;
-      const failed = await probeSplitGribCycle(splitGribRunSentinelUrls(source, cycle, { baseUrl: options.baseUrl }), options.fetchImpl ?? fetch, signal, options.signal);
+      const failed = await missingObjects(source, cycle, options.fetchImpl ?? fetch, signal, options.signal, options.baseUrl);
       if (!failed.length && !expired.aborted) return cycle;
       failures.push(`${cycle}: ${failed.join(', ') || 'discovery deadline exceeded'}`);
     }
@@ -155,9 +168,8 @@ export async function admitSplitGribRun(source: SplitSource, cycleIso: string,
   // A hanging upstream cannot stretch the wait past the job: probes stop a few minutes after the deadline.
   const bound = AbortSignal.timeout(waitMs + 5 * 60_000);
   const signal = options.signal ? AbortSignal.any([options.signal, bound]) : bound;
-  const sentinelUrls = splitGribRunSentinelUrls(source, cycle, { baseUrl: options.baseUrl });
   for (;;) {
-    const failed = await probeSplitGribCycle(sentinelUrls, fetchFn, signal, signal);
+    const failed = await missingObjects(source, cycle, fetchFn, signal, signal, options.baseUrl);
     if (!failed.length) return cycle;
     const error = `sentinel unavailable: ${failed.slice(0, 2).join(', ')}`;
     if (Date.now() + ADMISSION_POLL_MS > deadline) throw new Error(`Pinned ${source.upstream.provider} Split GRIB cycle ${cycle} is incomplete after ${ADMISSION_WAIT_MINUTES} min: ${error}`);

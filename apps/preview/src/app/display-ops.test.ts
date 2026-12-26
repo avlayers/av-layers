@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
+import { AUTO_MODEL_ID } from '@av/client';
 import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
 import { fixtureBuild } from '~tests/forecast-fixture';
 
@@ -10,32 +11,47 @@ import { signal } from '@preact/signals';
 import type { PreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 
-/** The link flag `updateTimeUi` hands the Clock for `model`'s build seen at `lat`. */
-function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null, run = null as string | null } = {}): boolean {
+/** The link chip `updateTimeUi` hands the Clock for `model`'s build seen at `lat`: `name` and `outlook`, or null. */
+function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null, run = null as string | null, auto = undefined as string | null | undefined } = {}): { name: string; outlook: boolean } | null {
   const base = fixtureBuild(), build = { ...base, manifest: { ...base.manifest, model } };
   const update = vi.fn();
   const ctx = {
     store: { writer: {}, view: {} }, state: {},
     live: { timeline: { update }, map: { getCenter: () => ({ lat, lng: 8 }) }, point: point && { at: () => point } },
-    build: () => build, selectedFrame: () => null, forecast: () => ({ expired: false, mapFailed: false }), intent: () => ({ requestedTime: null, requestedRun: run }),
-    forecastSession: { outlook: (id: string) => outlook && id === DEFAULT_MODEL }
+    build: () => build, selectedFrame: () => null, forecast: () => ({ expired: false, mapFailed: false, timeZone: 'UTC' }),
+    intent: () => ({ requestedTime: null, requestedRun: run, model: auto === undefined ? model : AUTO_MODEL_ID }),
+    forecastSession: { outlook: (id: string) => outlook && id === DEFAULT_MODEL, autoNext: (ms: number) => { expect(Number.isFinite(ms)).toBe(true); return auto ?? null; } }
   } as unknown as PreviewContext;
   createDisplayOps(ctx, {} as PreviewOps).updateTimeUi();
-  return update.mock.calls[0]![4] as boolean;
+  return update.mock.calls[0]![4] as { name: string; outlook: boolean } | null;
 }
 
+const GFS = { name: 'GFS', outlook: true };
+
 it('ends a regional model Clock in the GFS link only online, inside GFS\'s latitude band, once GFS publishes its outlook', () => {
-  expect(link('icon-eu', 47)).toBe(true);
-  expect(link(DEFAULT_MODEL, 47)).toBe(false);
-  expect(link('icon-eu', 68)).toBe(false);
+  expect(link('icon-eu', 47)).toEqual(GFS);
+  expect(link(DEFAULT_MODEL, 47)).toBeNull();
+  expect(link('icon-eu', 68)).toBeNull();
   // The open point, not the map centre, decides.
-  expect(link('icon-eu', 47, { point: { lat: 68, lon: 20 } })).toBe(false);
-  expect(link('icon-eu', 68, { point: { lat: 47, lon: 8 } })).toBe(true);
-  expect(link('icon-eu', 47, { outlook: false })).toBe(false);
+  expect(link('icon-eu', 47, { point: { lat: 68, lon: 20 } })).toBeNull();
+  expect(link('icon-eu', 68, { point: { lat: 47, lon: 8 } })).toEqual(GFS);
+  expect(link('icon-eu', 47, { outlook: false })).toBeNull();
   // A pinned run (a `run=` link) shows none: the view would ask GFS for that run.
-  expect(link('icon-eu', 47, { run: 'icon-eu-build' })).toBe(false);
+  expect(link('icon-eu', 47, { run: 'icon-eu-build' })).toBeNull();
   network.online.value = false;
-  expect(link('icon-eu', 47)).toBe(false);
+  expect(link('icon-eu', 47)).toBeNull();
+  network.online.value = true;
+});
+
+it('ends an Auto Clock in the next model Auto ranks on the link day, else in the GFS link', () => {
+  expect(link('icon-ch1', 47, { auto: 'icon-ch2' })).toEqual({ name: 'ICON-CH2', outlook: false });
+  // Without GFS's outlook, the next model still shows.
+  expect(link('icon-ch1', 47, { auto: 'icon-ch2', outlook: false })).toEqual({ name: 'ICON-CH2', outlook: false });
+  expect(link('icon-ch2', 47, { auto: DEFAULT_MODEL })).toEqual(GFS);
+  expect(link('icon-ch2', 47, { auto: null })).toEqual(GFS);
+  expect(link('icon-ch1', 47, { auto: 'icon-ch2', run: 'icon-ch1-build' })).toBeNull();
+  network.online.value = false;
+  expect(link('icon-ch1', 47, { auto: 'icon-ch2' })).toBeNull();
   network.online.value = true;
 });
 

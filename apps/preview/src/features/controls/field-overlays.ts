@@ -29,6 +29,7 @@ export interface MoreSet {
   readonly ascentOnly: boolean;
   readonly ridgeHatches: boolean;
   readonly airspace: boolean;
+  readonly launches: boolean;
   readonly satellite: boolean;
 }
 
@@ -44,7 +45,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   visibility: { wind: true, clouds: false, rain: true }
 };
 
-export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, satellite: false };
+export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, launches: true, satellite: false };
 
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
@@ -134,5 +135,5 @@ export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVi
 /** Dock toggles and Layers switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
   ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
-export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | 'airspaceVisible' | 'satelliteVisible'> =>
-  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches, airspaceVisible: more.airspace, satelliteVisible: more.satellite });
+export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'ridgeHatches' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible'> =>
+  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, ridgeHatches: more.ridgeHatches, airspaceVisible: more.airspace, sitesVisible: more.launches, satelliteVisible: more.satellite });

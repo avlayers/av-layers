@@ -19,6 +19,7 @@ Adopted:
 | Retries with backoff, predicates and cancellation | `p-retry` 9 | batch source, R2, NOAA and terrain transports, archive R2 requests; publication and smoke scripts; browser wind and raster reads. Loops that retry every failure pass errors through `apps/batch/src/retriable.ts`, because p-retry stops on unrecognised `TypeError`s and non-Error throws |
 | Conditional requests (`If-None-Match`, weak comparison) | `fresh` | `apps/api/src/http.ts` `finish()` |
 | Bounded concurrent maps | `p-map` 7 | `apps/api/src/resources.ts` `mapBounded`: frame and series packs, frame layouts, point ranges, `route-packs`. The API aborts remaining reads on failure. The archive uses it for compaction discovery and shard ranges |
+| Fixed concurrency shared by many callers | `p-limit` 7 | `apps/batch/src/split-grib/stac-stage.ts`: MeteoSwiss object reads and STAC lookups per session |
 | Unused files, exports and dependencies | `knip` | `pnpm knip`, part of `pnpm verify` |
 | Screenshot parity | `pixelmatch`, `pngjs` | `scripts/visual-check.ts` |
 | Filled bands on the windgram's uneven time axis | `d3-contour` | `packages/windgram/src/windgram-isobands.ts` |

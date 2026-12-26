@@ -9,6 +9,8 @@ export type ChannelView = Omit<Pick<PreviewIntent,
   | 'windVisible' | 'windStyle' | 'windPaused'>, 'units'>
   & {
     readonly units: DisplayUnits;
+    /** Unset means on. */
+    readonly sitesVisible?: boolean;
     readonly satelliteVisible?: boolean;
     readonly satelliteActive?: boolean;
     readonly satelliteSeason?: SatelliteChoice;

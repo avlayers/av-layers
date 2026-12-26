@@ -139,6 +139,7 @@ jobs:
           path: |
             output/plan.json
             output/source/objects/*_HGT_Sfc_*.grib2
+            output/source/objects/*_constants_*
             output/shard-credentials.json
             output/plan-metrics.json
             output/coverage/

@@ -51,8 +51,9 @@ it('lists bl-w, storm-level, the cloud bands then visibility last in every produ
     product.layers.includes('visibility') ? 'visibility' : product.layers.includes('cloud-cover-high') ? 'cloud-cover-high' : 'storm-level'));
 });
 
+const source = (model: string) => model.startsWith('icon-ch') ? 'meteoswiss' : 'dwd';
 it('describes the cloud bands with their own method, leaving every other method of the product as a build without them has it', () => {
-  for (const model of ['gfs', 'icon-eu', 'icon']) {
+  for (const model of ['gfs', 'icon-eu', 'icon', 'icon-ch1', 'icon-ch2']) {
     const product = getProduct(model)!, descriptors = createWholeDomainDescriptors(product);
     const before = createWholeDomainDescriptors({ ...product, layers: product.layers.filter(layer => layer !== 'cloud-cover-mid' && layer !== 'cloud-cover-high') });
     const bands = descriptors.layers['cloud-cover-mid']!.methodId;
@@ -60,14 +61,14 @@ it('describes the cloud bands with their own method, leaving every other method 
     expect(Object.keys(before.methods)).toEqual(Object.keys(descriptors.methods).filter(id => id !== bands));
     expect({ ...descriptors.methods, [bands]: undefined }).toEqual({ ...before.methods, [bands]: undefined });
     expect([descriptors.layers['cloud-cover-mid']!.definition?.id, descriptors.layers['cloud-cover-high']!.definition?.id]).toEqual(model === 'gfs'
-      ? ['noaa-gfs-mcdc-mid-v1', 'noaa-gfs-hcdc-high-v1'] : [`dwd-${model}-clcm-v1`, `dwd-${model}-clch-v1`]);
+      ? ['noaa-gfs-mcdc-mid-v1', 'noaa-gfs-hcdc-high-v1'] : [`${source(model)}-${model}-clcm-v1`, `${source(model)}-${model}-clch-v1`]);
   }
   for (const model of ['rrfs', 'hrdps', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']) {
     expect(Object.keys(createWholeDomainDescriptors(getProduct(model)!).methods).some(id => id.includes('cloud-bands'))).toBe(false);
   }
   // The Meteogram places the bands by these tops: a model has them exactly where it publishes and defines the bands.
   expect(PRODUCTS.map(product => [product.modelId, cloudBandTops(product.modelId) !== null, product.layers.includes('cloud-cover-high'), !!weatherFieldDefinition(product.modelId, 'cloud-cover-mid')]))
-    .toEqual(PRODUCTS.map(product => { const has = ['gfs', 'icon-eu', 'icon'].includes(product.modelId); return [product.modelId, has, has, has]; }));
+    .toEqual(PRODUCTS.map(product => { const has = ['gfs', 'icon-eu', 'icon', 'icon-ch1', 'icon-ch2'].includes(product.modelId); return [product.modelId, has, has, has]; }));
   // Every model with `cloud-cover-low` publishes its low-band top in `lowCloudBandTop`; HRDPS publishes none.
   expect(PRODUCTS.map(product => [product.modelId, lowCloudBandTop(product.modelId) !== null, product.layers.includes('cloud-cover-low')]))
     .toEqual(PRODUCTS.map(product => [product.modelId, product.modelId !== 'hrdps', product.modelId !== 'hrdps']));
@@ -81,7 +82,7 @@ it('gives the storm level the most-unstable CAPE and lightning inputs each produ
   };
   expect(inputs('gfs')).toEqual({ precipitationMmPerHour: 'interval-mean', capeJkg: 'valid-time', capeMostUnstableJkg: 'valid-time' });
   expect(inputs('rrfs')).toEqual({ precipitationMmPerHour: 'interval-mean', capeJkg: 'valid-time', capeMostUnstableJkg: 'valid-time', lightningThreat: 'interval-maximum' });
-  for (const model of ['icon', 'icon-eu', 'hrdps', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']) expect(Object.keys(inputs(model))).toEqual(['precipitationMmPerHour', 'capeJkg']);
+  for (const model of ['icon', 'icon-eu', 'icon-ch1', 'icon-ch2', 'hrdps', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']) expect(Object.keys(inputs(model))).toEqual(['precipitationMmPerHour', 'capeJkg']);
   const rrfsCurrent = createWholeDomainDescriptors(getProduct('rrfs')!);
   expect(rrfsCurrent.layers['storm-level']!.methodId).toBe('native-storm-level-v2');
   expect(rrfsCurrent.methods['native-storm-level-v2']!.parameters).toMatchObject({ dryLtngMinimum: 0.015, dryCapeJkg: 400 });

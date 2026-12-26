@@ -80,13 +80,18 @@ function parseSection4Metadata(
   }
   const parsed = parseProduct(section4);
   const coordinateValueCount = parsed.numberOfCoordinateValues;
-  const templateNumber = parsed.productDefinitionTemplateNumber;
-  if (templateNumber !== 0 && templateNumber !== 8) {
-    throw new Error(`Unsupported Split GRIB GRIB2 product definition template 4.${templateNumber}`);
+  const sourceTemplate = parsed.productDefinitionTemplateNumber;
+  // 4.1 and 4.11 are 4.0 and 4.8 with three ensemble octets after octet 34; only the control member (perturbation 0) is read.
+  const ensemble = sourceTemplate === 1 || sourceTemplate === 11;
+  if (sourceTemplate !== 0 && sourceTemplate !== 8 && !ensemble) {
+    throw new Error(`Unsupported Split GRIB GRIB2 product definition template 4.${sourceTemplate}`);
   }
-  if (parsed.typeOfGeneratingProcess !== 2) {
+  if (parsed.typeOfGeneratingProcess !== (ensemble ? 4 : 2)) {
     throw new Error('Unsupported Split GRIB generating process');
   }
+  if (ensemble && parsed.perturbationNumber !== 0) throw new Error('Split GRIB ensemble product is not the control member');
+  const templateNumber = sourceTemplate === 1 ? 0 : sourceTemplate === 11 ? 8 : sourceTemplate;
+  const extra = ensemble ? 3 : 0;
   const { parameterCategory, parameterNumber } = parsed;
   const timeUnitCode = parsed.indicatorOfUnitOfTimeRange!;
   const unitHours = TIME_UNIT_HOURS[timeUnitCode];
@@ -107,7 +112,7 @@ function parseSection4Metadata(
 
   const refMs = Date.parse(referenceTimeIso);
   if (templateNumber === 0) {
-    if (section4.byteLength !== 34 + 4 * coordinateValueCount) throw new Error('Unsupported Split GRIB instantaneous product layout');
+    if (section4.byteLength !== 34 + extra + 4 * coordinateValueCount) throw new Error('Unsupported Split GRIB instantaneous product layout');
     const validTimeIso = new Date(refMs + startOrValidHours * 3_600_000).toISOString();
     return {
       templateNumber,
@@ -125,11 +130,11 @@ function parseSection4Metadata(
     };
   }
 
-  // Template 4.8: Average, accumulation, extreme values
-  if (section4.byteLength !== 58 + 4 * coordinateValueCount || section4[41] !== 1) {
+  // Template 4.8 (or 4.11): Average, accumulation, extreme values
+  if (section4.byteLength !== 58 + extra + 4 * coordinateValueCount || section4[41 + extra] !== 1) {
     throw new Error('Split GRIB statistical product requires exactly one time range');
   }
-  const window = readStatisticalWindow(section4);
+  const window = readStatisticalWindow(section4, extra);
   if (window.missingCount !== 0) throw new Error('Split GRIB statistical interval contains missing samples');
   if (Number.isNaN(window.endMs)) throw new Error('Invalid Split GRIB statistical interval date');
   const validTimeIso = new Date(window.endMs).toISOString();
@@ -385,6 +390,16 @@ function decodePreparedSplitGribField(
   } else if (!bitmap && bitsPerValue === 8) {
     coded = field.section7.subarray(5);
     if (coded.byteLength < codedValueCount) throw new Error('Truncated GRIB2 simple-packing payload');
+  } else if (!bitmap && bitsPerValue === 16 && drt === 0) {
+    // MeteoSwiss packs 16 bits: gather the active cells without expanding a million-point mesh.
+    const payload = field.section7.subarray(5);
+    if (payload.byteLength < 2 * codedValueCount) throw new Error('Truncated GRIB2 simple-packing payload');
+    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    for (let i = 0; i < activeIndices.length; i += 1) {
+      const value = (referenceValue + view.getUint16(2 * activeIndices[i]!) * binaryScale) * decimalScale;
+      output.put(i, precise ? value : Math.fround(value));
+    }
+    return splitGribResult(prepared, gribBytes, output);
   }
   if (coded) {
     // Scale only gathered samples; Float32 outputs see the rounded value, as a Float32 field would hold it.

@@ -316,6 +316,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.writeUrl('replace');
       saveMore({ airspace });
     },
+    setLaunches(launches) {
+      writer.intent({ sitesVisible: launches, peeking: false });
+      ops.syncChannels();
+      saveMore({ launches });
+    },
     setSatellite(satellite) {
       const cur = ctx.intent(), active = satelliteActive({ satelliteVisible: satellite }, online.peek());
       const opacityChoices = satellite ? capSatelliteOpacities(cur.opacityChoices) : cur.opacityChoices;

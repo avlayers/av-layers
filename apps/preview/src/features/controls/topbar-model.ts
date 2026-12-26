@@ -28,6 +28,8 @@ type ConfiguredModelId = (typeof MODEL_OPTIONS)[number]['modelId'];
 const MODEL_REGION_SUBTITLES: Readonly<Record<ConfiguredModelId, string>> = {
   gfs: 'Global',
   'icon-eu': 'Europe',
+  'icon-ch1': 'Alps',
+  'icon-ch2': 'Alps',
   icon: 'New Zealand',
   rrfs: 'North America',
   'av-wrf': 'Caucasus',

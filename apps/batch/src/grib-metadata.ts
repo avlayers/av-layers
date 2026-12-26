@@ -21,9 +21,13 @@ export function readPackingHeader(section5: Uint8Array) {
   };
 }
 
-/** Reads the single time range of a PDT 4.8 section 4; callers check its layout first. `endMs` is NaN for an invalid date. */
-export function readStatisticalWindow(section4: Uint8Array) {
-  const view = new DataView(section4.buffer, section4.byteOffset, section4.byteLength);
+/**
+ * Reads the single time range of a PDT 4.8 section 4, or of 4.11 with `offset` 3 for its ensemble octets; callers check
+ * its layout first. `endMs` is NaN for an invalid date.
+ */
+export function readStatisticalWindow(section4: Uint8Array, offset: 0 | 3 = 0) {
+  const view = new DataView(section4.buffer, section4.byteOffset + offset, section4.byteLength - offset);
+  section4 = section4.subarray(offset);
   const parts = [view.getUint16(34), section4[36]!, section4[37]!, section4[38]!, section4[39]!, section4[40]!] as const;
   const endMs = Date.UTC(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]), end = new Date(endMs);
   const valid = end.getUTCFullYear() === parts[0] && end.getUTCMonth() + 1 === parts[1] && end.getUTCDate() === parts[2] &&

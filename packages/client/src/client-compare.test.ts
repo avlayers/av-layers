@@ -68,7 +68,7 @@ describe('compareModelDays', () => {
     const client = api({ builds: { gfs: build('gfs', all), 'icon-eu': build('icon-eu', [...all, 'bl-depth']) } });
     const seen: string[][] = [];
     const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
-    expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', 'wrf-nz-alps-1p5km': 'outside', hrdps: 'outside' });
+    expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', 'icon-ch1': 'unavailable', 'icon-ch2': 'unavailable', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', 'wrf-nz-alps-1p5km': 'outside', hrdps: 'outside' });
     expect(seen[0]).toContain('loading');
     // December daylight gives 18 hourly samples over two days, sampled once per model without non-compare layers.
     expect(client.sample).toHaveBeenCalledTimes(2);
@@ -269,9 +269,9 @@ it('retains daylight samples with zero extra fetches, matches exact UTC instants
     })
   }));
   const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
-  // Still exactly 1 /sample and 1 /latest per covering model.
+  // Still exactly 1 /sample per published covering model and 1 /latest per covering model (ICON-CH1/CH2 have no build here).
   expect(client.sample).toHaveBeenCalledTimes(2);
-  expect(client.latest).toHaveBeenCalledTimes(2);
+  expect(client.latest).toHaveBeenCalledTimes(4);
   const gfs = rows.find(row => row.model === 'gfs')!, icon = rows.find(row => row.model === 'icon-eu')!;
   if (gfs.state !== 'ready' || icon.state !== 'ready') throw new Error('not ready');
   // 9 daylight hours (07–15 UTC) retained on GFS; 3 frames (09Z, 12Z, 15Z) retained on 3-hourly ICON-EU.

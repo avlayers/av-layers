@@ -46,13 +46,14 @@ interface LowCloudBandTop { readonly lowTop: number; readonly ofSurface?: true }
 /** Pressure tops of a model's low and middle cloud layers (high is above `midTop`): hPa, or fractions of surface pressure (`ofSurface`). */
 export interface CloudBandTops extends LowCloudBandTop { readonly midTop: number }
 /**
- * Each model's own cloud-band tops: NCEP UPP 642/350 hPa (GFS publishes mid/high; RRFS low only); DWD 0.8/0.4 of
+ * Each model's own cloud-band tops: NCEP UPP 642/350 hPa (GFS publishes mid/high; RRFS low only); DWD and MeteoSwiss ICON 0.8/0.4 of
  * surface pressure (encoded as 800/400 hPa, but ICON-EU has low cloud over ground above 800 hPa); av-wrf 0.8 of
  * surface pressure (`sigma >= 0.8`, low only).
  */
 const CLOUD_BAND_TOPS: Readonly<Record<string, LowCloudBandTop | CloudBandTops>> = {
   gfs: { lowTop: 642, midTop: 350 }, rrfs: { lowTop: 642 },
   'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true },
+  'icon-ch1': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, 'icon-ch2': { lowTop: 0.8, midTop: 0.4, ofSurface: true },
   'av-wrf': { lowTop: 0.8, ofSurface: true }, 'wrf-va-1km': { lowTop: 0.8, ofSurface: true }, 'wrf-nz-alps-1p5km': { lowTop: 0.8, ofSurface: true }
 };
 export const lowCloudBandTop = (modelId: string): LowCloudBandTop | null => CLOUD_BAND_TOPS[modelId] ?? null;
