@@ -41,4 +41,6 @@ jobs:
       - name: Ensure browser
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
       - run: pnpm build:site
+      - run: pnpm live:web
       - run: pnpm speed:web --requests
+        if: always()

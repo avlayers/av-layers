@@ -1,0 +1,134 @@
+/**
+ * `pnpm live:web [--url <site>] [--place <name>]…`: opens v2 with the forecasts of the API that the site was built for, and lists what has no data: launches on
+ * the map on seven days, the weeks of the list, and the pages of a launch. Fails for a launch that has no verdict on a day of `CHECKED_DAYS`,
+ * and for a week without data. One place for each model.
+ */
+import { appendFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import type { Browser, Page } from 'playwright';
+import { openBrowser, openSite } from './built-site.js';
+
+const PLACES = {
+  Queenstown: 'lat=-44.95&lon=168.75&z=9',
+  'South Island': 'lat=-43.9&lon=170.3&z=7.4',
+  Hawkes: 'lat=-39.7&lon=176.9&z=9',
+  Utah: 'lat=40.48&lon=-111.9&z=9',
+  Virginia: 'lat=38.6&lon=-78.6&z=9',
+  Golden: 'lat=51.3&lon=-116.9&z=9',
+  Stubai: 'lat=47.12&lon=11.33&z=9.6',
+  Annecy: 'lat=45.8&lon=6.25&z=9.6',
+  Gudauri: 'lat=42.4&lon=44.5&z=9',
+  Valle: 'lat=19.1&lon=-100.1&z=9'
+};
+const SCREENS = {
+  desktop: { viewport: { width: 1440, height: 900 } },
+  phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+};
+const DAYS = 7;
+/** Every model has maps for them. */
+const CHECKED_DAYS = 2;
+const TIMEOUT_MS = 90_000;
+/** Without a change for this time the page has loaded, ms. */
+const REST_MS = 2000;
+const NO_DATA = 'No data';
+
+/** Waits until nothing loads. Returns false after `TIMEOUT_MS`. */
+async function settle(page: Page): Promise<boolean> {
+  const isLoading = () => document.querySelector('.mark[data-verdict=wait], [aria-label*="Loading"]') !== null;
+  const end = Date.now() + TIMEOUT_MS;
+  let rested = 0;
+  while (Date.now() < end && rested < REST_MS) {
+    await page.waitForTimeout(250);
+    rested = (await page.evaluate(isLoading)) ? 0 : rested + 250;
+  }
+  return rested >= REST_MS;
+}
+/** Launches on the map by verdict. */
+function marksOn(page: Page): Promise<Readonly<Record<string, number>>> {
+  return page.evaluate(() => {
+    const marks: Record<string, number> = {};
+    for (const mark of document.querySelectorAll('.mark-pin .mark')) {
+      const verdict = mark.getAttribute('data-verdict')!;
+      marks[verdict] = (marks[verdict] ?? 0) + 1;
+    }
+    return marks;
+  });
+}
+/** Labels of what has no data, without repeats. */
+const blanksOn = (page: Page, within: string): Promise<readonly string[]> =>
+  page.evaluate(
+    ([root, text]) => {
+      const labels = [...document.querySelectorAll(`:is(${root}) *`)].flatMap(el => {
+        const label = el.getAttribute('aria-label');
+        if (label?.includes(text)) return [label];
+        const own = [...el.childNodes].some(node => node.nodeType === 3 && node.textContent!.trim() === text);
+        return own ? [`${el.closest('[data-section]')?.getAttribute('data-section') ?? ''}: ${text}`] : [];
+      });
+      return [...new Set(labels)];
+    },
+    [within, NO_DATA] as const
+  );
+
+const faults: string[] = [];
+const lines: string[] = [];
+const told = (marks: Readonly<Record<string, number>>): string =>
+  Object.entries(marks)
+    .map(([verdict, count]) => `${verdict} ${count}`)
+    .join(', ') || 'no launches';
+async function look(browser: Browser, address: string, name: string, screen: keyof typeof SCREENS): Promise<void> {
+  const context = await browser.newContext(SCREENS[screen]);
+  const page = await context.newPage();
+  const say = (what: string, isFault = false): void => {
+    const line = `${name}, ${screen}: ${what}`;
+    lines.push(line);
+    console.log(line);
+    if (isFault) faults.push(line);
+  };
+  const refused = new Map<string, number>();
+  page.on('response', answer => {
+    if (answer.status() < 400) return;
+    const about = `${answer.status()} ${answer.url().replace(/runs\/[^/]+/, 'runs/…').slice(0, 140)}`;
+    refused.set(about, (refused.get(about) ?? 0) + 1);
+  });
+  page.on('pageerror', error => say(`error ${error.message}`, true));
+  await page.goto(address);
+  await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
+  if (!(await settle(page))) say('still loading', true);
+  if (screen === 'desktop') {
+    const [weeks, blank] = [page.locator('.wide-list .seven button'), await blanksOn(page, '.wide-list .seven')];
+    say(`list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`, blank.length > 0);
+  }
+  for (let day = 0; day < DAYS; day++) {
+    if (day) await page.keyboard.press('PageDown');
+    await settle(page);
+    const marks = await marksOn(page);
+    say(`day ${day + 1}: ${told(marks)}`, day < CHECKED_DAYS && (marks['unknown'] ?? 0) > 0);
+  }
+  for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
+  await settle(page);
+  const pin = page.locator('.mark-pin[data-mark^="pin:"][data-form="full"]').first();
+  if (await pin.count()) {
+    await pin.evaluate((el: HTMLElement) => el.click());
+    await settle(page);
+    say(`launch: ${(await blanksOn(page, '[data-pane-page="launch"], .wide-side')).join('; ') || 'complete'}`);
+  }
+  for (const [answer, count] of refused) say(`${count} × ${answer}`);
+  await context.close();
+}
+
+const { values: options } = parseArgs({
+  options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
+});
+const { url, close } = await openSite(options.url);
+const browser = await openBrowser();
+try {
+  for (const [name, query] of Object.entries(PLACES))
+    if (options.place.includes(name))
+      for (const screen of ['desktop', 'phone'] as const) await look(browser, `${url}/v2/?${query}`, name, screen);
+} finally {
+  await browser.close();
+  await close();
+}
+if (process.env.GITHUB_STEP_SUMMARY)
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['## Production forecasts in v2', '', ...lines.map(line => `- ${line}`), ''].join('\n'));
+if (faults.length) throw new Error(['Without data:', ...faults].join('\n'));

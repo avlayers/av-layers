@@ -3,11 +3,10 @@
  * it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests` lists what v2 has received
  * before the first forecast.
  */
-import { appendFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
-import { preview } from 'vite';
+import type { Browser, CDPSession, Page } from 'playwright';
+import { openBrowser, openSite } from './built-site.js';
 
 /** 5 Mbit/s and 100 ms, and a CPU four times slower than this one. */
 const NETWORK = { offline: false, latency: 100, downloadThroughput: 625_000, uploadThroughput: 125_000 };
@@ -196,16 +195,8 @@ function print(rows: readonly Row[]): void {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`);
 }
 
-const ROOT = fileURLToPath(new URL('../apps/preview', import.meta.url));
-/** Serves the built site as deployed, compressed. */
-async function serve() {
-  if (!existsSync(`${ROOT}/dist/v2/index.html`)) throw new Error('Run pnpm build:site first');
-  const server = await preview({ root: ROOT, configFile: false, appType: 'mpa', preview: { host: '127.0.0.1' } });
-  return { site: server.resolvedUrls!.local[0]!.replace(/\/$/, ''), close: () => server.close() };
-}
-const { site, close } = options.url ? { site: options.url.replace(/\/$/, ''), close: async () => {} } : await serve();
-const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
+const { url: site, close } = await openSite(options.url);
+const browser = await openBrowser();
 try {
   const rows: Row[] = [];
   for (const [place, query] of Object.entries(PLACES)) rows.push(...(await visitRows(browser, site, place, query)));
