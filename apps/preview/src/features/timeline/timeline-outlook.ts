@@ -1,31 +1,15 @@
-import { classifyForecastDays, outlookDayFigure, outlookDayName, zoneClock, type OutlookShift, nextDay, type OutlookShiftKit } from '@av/client';
-import type { DayGroup } from './day-scale';
+import { classifyForecastDays, outlookDayFigure, outlookDayName, type OutlookShift, type OutlookShiftKit } from '@av/client';
+import { linkDay, type DayGroup } from './day-scale';
 import type { Chip } from './timeline-frame-window';
 import type { TimelineFrame } from './timeline-model';
-import type { StarPaint } from './timeline-types';
-
-/** A regional day whose afternoon the map covers holds a frame at or after this local minute (16:00). */
-const COVERED_MINUTE = 16 * 60;
+import type { StarPaint, TimelineLink } from './timeline-types';
 
 /**
- * The regional model's link chip day: the day after the last one whose map holds a frame at or after local 16:00. A day the
- * map leaves at 13:00 keeps its own chip, and the link to GFS follows it. Null with no covered afternoon.
- */
-export function linkDay(frames: readonly TimelineFrame[], timeZone: string): string | null {
-  let last = '';
-  for (const frame of frames) {
-    const clock = zoneClock(Date.parse(frame.validTime), timeZone);
-    if (clock && clock.minute >= COVERED_MINUTE) last = clock.day;
-  }
-  return last ? nextDay(last) : null;
-}
-
-/**
- * The Clock's GFS outlook, loaded once a build has frames past the map (`tail`) or a regional model's Clock asks for its `link`.
+ * The Clock's outlook, loaded once a build has frames past the map (`tail`) or the Clock asks for its `link`.
  * Chips follow the Windgram's best-day rule (`classifyForecastDays`): each of `days`, then the outlook days past the map,
  * then the link chip.
  */
-export function outlookChips(days: readonly DayGroup[], frames: readonly TimelineFrame[], tail: readonly TimelineFrame[], timeZone: string, link = false): Chip[] {
+export function outlookChips(days: readonly DayGroup[], frames: readonly TimelineFrame[], tail: readonly TimelineFrame[], timeZone: string, link: TimelineLink | null = null): Chip[] {
   const classified = new Map(classifyForecastDays([...frames, ...tail], index => index < frames.length, timeZone).map(day => [day.day, day]));
   const chip = (group: DayGroup): Chip => {
     const day = classified.get(group.day);
@@ -34,7 +18,7 @@ export function outlookChips(days: readonly DayGroup[], frames: readonly Timelin
   };
   const more = link ? linkDay(frames, timeZone) : null;
   return [...days.map(chip), ...[...classified.values()].filter(day => day.kind === 'outlook' && !day.map.length).map(day => chip({ day: day.day, indices: [] })),
-    ...more ? [{ day: more, indices: [], outlook: true, link: true, tail: [] }] : []];
+    ...more && link ? [{ day: more, indices: [], outlook: true, link, tail: [] }] : []];
 }
 
 /** An outlook chip's accessible name, its `title`, and its change mark (`data-marked`) on a day that changed. */

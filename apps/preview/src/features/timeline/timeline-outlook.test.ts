@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import { linkDay } from './timeline-outlook';
+import { linkDay } from './day-scale';
 
 /** `model`'s frames for a Wednesday 9 Dec 2026 `cycle`Z run. */
 const frames = (model: string, cycle: string) => getProduct(model)!.frameHours.map(hour => ({ id: String(hour), validTime: new Date(Date.parse(`2026-12-09T${cycle}:00:00Z`) + hour * 3_600_000).toISOString() }));

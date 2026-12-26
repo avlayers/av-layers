@@ -258,7 +258,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     button.toggleAttribute('data-outlook', Boolean(chip.outlook || chip.link));
     button.toggleAttribute('data-marked', !!label?.mark);
     if (label) attr(button, 'title', label.title);
-    attr(button, 'aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label?.name ?? `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
+    attr(button, 'aria-label', chip.link ? `${chip.link.name}${chip.link.outlook ? ' outlook' : ''} from ${dayName(chip.day, 3)}` : label?.name ?? `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
     attr(button, 'aria-description', label?.description || null);
     if (!label?.mark) mark?.remove();
     else if (mark) text(mark, label.mark);
@@ -360,9 +360,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       const lane = el(doc, 'span', 'ck-lane'), end = localMs(nextDay(chip.day), 0, win.timeZone);
       // Named for the width the lanes last had, so a redraw does not flip the names.
       const full = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`, short = again ? String(Number(chip.day.slice(8))) : weekday;
-      const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : laneWidth >= WIDE_CHIP_PX ? full : short);
+      const name = el(doc, 'span', 'ck-chip-name', chip.link ? `${chip.link.name} ›` : laneWidth >= WIDE_CHIP_PX ? full : short);
       button.append(lane, name);
-      if (chip.link) { button.dataset.link = ''; button.title = 'Open this day in the GFS outlook'; }
+      if (chip.link) { button.dataset.link = ''; button.title = `Open this day in ${chip.link.outlook ? `the ${chip.link.name} outlook` : chip.link.name}`; }
       if (highlighted?.includes(chip.day)) button.dataset.charted = '';
       week.append(button);
       chips.push(button);
@@ -624,7 +624,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     if (!chip || !button) { settle(win.sceneIndex, history); return; }
     if (chip.link || chip.outlook) {
       settle(win.sceneIndex, history);
-      if (chip.link) options.onLinkDay?.(chip.day); else options.onOutlookDay?.(chip.day, 'marked' in button.dataset);
+      if (chip.link) options.onLinkDay?.(chip.day, chip.link); else options.onOutlookDay?.(chip.day, 'marked' in button.dataset);
       return;
     }
     const local = localTimeFromMs(win.framesMs[win.sceneIndex] ?? needleMs, win.timeZone);
@@ -687,7 +687,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   resized.observe(week);
 
   return {
-    update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = false) {
+    update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = null) {
       if (destroyed) return;
       const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link);
       const built = same && nextDisabled === win.disabled && band !== null;

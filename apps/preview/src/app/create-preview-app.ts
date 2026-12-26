@@ -417,7 +417,7 @@ export function createPreviewApp(options: {
       },
       // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
       onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
-      onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
+      onLinkDay: (day, link) => { void import('../features/lazy').then(lazy => (link.outlook ? lazy.openLinkDay : lazy.openNextDay)(ctx, commands, day)).catch(() => {}); },
       // The hours the Clock shows, so their pictures are prepared first.
       preview: {
         prefer(indices) { applyPreferred(indices); }
@@ -425,7 +425,7 @@ export function createPreviewApp(options: {
     });
     // The frames to prepare follow the view once it settles.
     map.on('moveend', () => live.timeline?.rewarm());
-    // The regional model's link chip to the GFS outlook shows only online.
+    // The Clock's link chip shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
     ctx.lifecycle.signal.addEventListener('abort', onNetworkChange(() => applyPreferred(preferredIndices)), { once: true });
 

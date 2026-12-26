@@ -4,11 +4,11 @@ import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type Pi
 import type { ModelId } from '@av/contracts/publication';
 import { outlookPointBuild } from '~tests/client-point-fixture';
 
-const auto = vi.hoisted(() => ({ build: null as unknown as PinnedBuild, calls: 0 }));
+const auto = vi.hoisted(() => ({ build: null as unknown as PinnedBuild, calls: 0, at: undefined as number | undefined }));
 vi.mock('@av/client', async original => ({
   ...await original<typeof import('@av/client')>(),
   // Auto settles on the regional build in view.
-  resolveAutoBuild: async () => { auto.calls++; return { build: auto.build, frame: auto.build.manifest.frames[0]! }; }
+  resolveAutoBuild: async (_api: unknown, options: { validTimeMs?: number }) => { auto.calls++; auto.at = options.validTimeMs; return { build: auto.build, frame: auto.build.manifest.frames[0]! }; }
 }));
 const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null>, onFrame: null as ((id: string) => void) | null }));
 vi.mock('@av/windgram', () => ({
@@ -26,7 +26,7 @@ vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView: () =>
 
 import { createForecastSession } from '../features/forecast/forecast-session';
 import { createHistoryController } from '../features/navigation/history-controller';
-import { openLinkDay } from '../features/point/outlook-open';
+import { openLinkDay, openNextDay } from '../features/point/outlook-open';
 import { createPreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
@@ -160,7 +160,15 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     await settleUntil(tapped);
     gfsLatest = deferred<PinnedBuild>();
   }
-  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, setHistoryState: (next: unknown) => { historyState = next; }, latest, model, shown, urlModel, url, flush, settleAll, settleUntil, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
+  /** Taps Auto's link chip; GFS's build arrives at once if Auto stays on the model shown. */
+  async function tapNext() {
+    const tapped = openNextDay(ctx, commands, MONDAY);
+    await flush();
+    gfsLatest.resolve(gfs);
+    await settleUntil(tapped);
+    gfsLatest = deferred<PinnedBuild>();
+  }
+  return { tapNext, store, ctx, ops, state, commands, hint, series, wiring, writes, location, setHistoryState: (next: unknown) => { historyState = next; }, latest, model, shown, urlModel, url, flush, settleAll, settleUntil, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
 }
 
 describe('the regional link to the GFS outlook', () => {
@@ -359,5 +367,26 @@ describe('the regional link to the GFS outlook', () => {
     await t.settleUntil(switching);
     // Its series has loaded, so `openDay` moves a card that is there.
     expect(reopened).toEqual(['gfs', false]);
+  });
+
+  it('moves Auto to the next model of the chain on the link day, with no outlook view and no history entry', async () => {
+    const t = setup();
+    await t.start();
+    const ch2: PinnedBuild = { ...iconEu, manifest: { ...iconEu.manifest, model: 'icon-ch2', buildId: `${iconEu.manifest.buildId.slice(0, -1)}c` } };
+    auto.build = ch2;
+    await t.tapNext();
+    // Monday 13:00 CET, after the map's last frame.
+    expect(auto.at).toBe(Date.parse('2026-11-02T12:00:00Z'));
+    expect([t.model(), t.shown(), t.state.outlook]).toEqual([AUTO_MODEL_ID, 'icon-ch2', null]);
+    expect(t.writes).not.toContain('push');
+  });
+
+  it('opens the GFS outlook from Auto\'s link chip when Auto stays on the model shown, and keeps the hour it left', async () => {
+    const t = setup();
+    await t.start();
+    const hour = t.ctx.intent().requestedTime;
+    await t.tapNext();
+    expect([t.model(), t.shown(), t.state.outlook?.from]).toEqual(['gfs', 'gfs', AUTO_MODEL_ID]);
+    expect(t.state.outlook?.requestedTime).toBe(hour);
   });
 });

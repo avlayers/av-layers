@@ -1,11 +1,11 @@
-import { normalizePoint, zoneClock, type GeoPoint } from '@av/client';
+import { AUTO_MODEL_ID, normalizePoint, zoneClock, type GeoPoint } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
 import { OUTLOOK_MODEL, type OutlookView, type PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Site } from '../sites/site-catalog';
 import { distanceM } from '../map/mercator';
-import { ARRIVAL_HOUR } from '../timeline/arrival-hour';
+import { ARRIVAL_HOUR, linkMs } from '../timeline/arrival-hour';
 import { nearestFrameIndexForDay } from '../timeline/day-scale';
 
 /** A place this close to the map centre stands in for it: under one GFS cell. */
@@ -81,6 +81,21 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
   if (!point.at() || !ctx.store.view.point.value.expanded) { restore(); return; }
   view.exit = restore;
   if (point.feature.outside) { commands.hint('No GFS outlook here'); leave(); }
+}
+
+/**
+ * Auto's link chip: moves Auto's hour to `day` (`linkMs`), where Auto loads the next model of the area's chain. When Auto
+ * stays on the model shown (the next one has no usable answer here), the hour goes back and `day` opens in the GFS outlook.
+ */
+export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
+  const build = ctx.build();
+  if (!build) return;
+  const from = build.manifest.model, requestedTime = ctx.intent().requestedTime;
+  ctx.history.cancelRestore();
+  ctx.store.writer.intent({ requestedTime: new Date(linkMs(day, Date.parse(renderedFrames(build.manifest).at(-1)!.validTime), ctx.forecast().timeZone)).toISOString() });
+  if (!await ctx.forecastSession.loadAuto() || ctx.intent().model !== AUTO_MODEL_ID || ctx.build()?.manifest.model !== from) return;
+  ctx.store.writer.intent({ requestedTime });
+  await openLinkDay(ctx, commands, day);
 }
 
 /**

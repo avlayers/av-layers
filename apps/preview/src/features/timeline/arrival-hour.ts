@@ -7,6 +7,9 @@ export const ARRIVAL_HOUR = 13;
 
 const HOUR_MS = 3_600_000;
 
+/** The hour Auto's link chip on `day` opens: 13:00 there, or the hour after the map's last frame (`lastMs`) when later. */
+export const linkMs = (day: string, lastMs: number, timeZone: string): number => Math.max(localMs(day, ARRIVAL_HOUR * 60, timeZone), lastMs + HOUR_MS);
+
 /**
  * The hour a first visit opens on at a place (`lat`, `lon`, its `timeZone`): 13:00 today before then, 13:00 tomorrow
  * once under 2.5 h of daylight is left, else null (now). Rounded to the whole UTC hour, so a half-hour zone meets an hourly frame.

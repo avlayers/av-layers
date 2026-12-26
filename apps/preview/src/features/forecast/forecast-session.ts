@@ -1,5 +1,5 @@
 import {
-  ApiClient, assertNotExpired, AUTO_MODEL_ID, failureKind, isGoneRun, normalizePoint, resolveAutoBuild,
+  ApiClient, assertNotExpired, AUTO_MODEL_ID, failureKind, isGoneRun, normalizePoint, rankCatalogModels, resolveAutoBuild,
   type AutoForecastSelection, type GeoPoint, type PinnedBuild
 } from '@av/client';
 import type { GeographicBounds } from '@av/contracts/geometry';
@@ -76,6 +76,8 @@ interface ForecastSession {
   checkNewRun(): Promise<boolean>;
   /** Whether the last catalog read lists frames past `model`'s map (`outlookFrames`): GFS publishes its outlook. */
   outlook(model: ModelId): boolean;
+  /** The model the last catalog read ranks first for Auto's view at `atMs` (`rankCatalogModels`), unless it is the one shown. */
+  autoNext(atMs: number): ModelId | null;
   /** Adopts the newest run of the current model or Auto, keeping the requested time where the new run covers it; never steps back to an older run. */
   updateRun(): Promise<void>;
   commitFrame(frameId: string, requestedTime: string): void;
@@ -536,7 +538,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
 
   return {
-    load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, outlook: model => !!catalog?.find(entry => entry.model === model)?.outlookFrames, updateRun, commitFrame, ensureLive, expire,
+    load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, outlook: model => !!catalog?.find(entry => entry.model === model)?.outlookFrames,
+    autoNext(atMs) {
+      const raw = options.center(), point = Number.isFinite(raw.lat) && Number.isFinite(raw.lon) ? normalizePoint(raw.lat, raw.lon) : {};
+      const next = catalog && build && rankCatalogModels({ models: catalog, ...point, bounds: options.bounds?.() ?? null, validTimeMs: atMs, nowMs: options.now(), globe: options.globe?.() ?? false })[0]?.model.model;
+      return next && next !== build!.manifest.model ? next : null;
+    },
+    updateRun, commitFrame, ensureLive, expire,
     retry() {
       if (!failed || destroyed || build || pendingModel !== null || autoAbort) return;
       void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));

@@ -3,7 +3,7 @@ import { localMs, nextDay, zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
 import type { TimelineFrame } from './timeline-model';
 import type { OutlookLabel } from './timeline-outlook';
-import type { StarPaint } from './timeline-types';
+import type { StarPaint, TimelineLink } from './timeline-types';
 import { lruSet } from '../../platform/lru';
 
 /** A day's sunrise and sunset, in ms. */
@@ -36,16 +36,16 @@ interface FrameWindow {
   selectedGroup(): DayGroup | undefined;
   selectedMinute(): number | null;
   /** True when `next` and `nextTail` have the same ids and valid times as `frames` and `tail`, and `nextLink` is the link's. */
-  sameFrames(next: readonly TimelineFrame[], nextTail?: readonly TimelineFrame[], nextLink?: boolean): boolean;
+  sameFrames(next: readonly TimelineFrame[], nextTail?: readonly TimelineFrame[], nextLink?: TimelineLink | null): boolean;
   setFrames(next: readonly TimelineFrame[]): void;
   /** Regroups days and chips; returns whether either changed. */
   syncDays(): boolean;
   /**
-   * Sets the point-only frames past the map, and whether a regional model's Clock ends in a link to the GFS outlook; call
+   * Sets the point-only frames past the map, and the link chip the Clock ends in (`TimelineLink`), if any; call
    * `syncDays` after. The first tail or link loads the outlook code, then calls `loaded`, after which a `syncDays` adds
    * the outlook chips.
    */
-  setOutlook(tail: readonly TimelineFrame[], loaded: () => void, link?: boolean): void;
+  setOutlook(tail: readonly TimelineFrame[], loaded: () => void, link?: TimelineLink | null): void;
   /** An outlook chip's accessible name, title and change mark (`outlookChipLabel`). */
   outlookLabel(chip: Chip, paint: StarPaint | null): OutlookLabel;
   setTimeZone(next: string): boolean;
@@ -57,8 +57,8 @@ interface FrameWindow {
 export interface Chip extends DayGroup {
   readonly outlook: boolean;
   readonly tail: readonly { readonly id: string; readonly ms: number }[];
-  /** A regional model's last chip: a button that opens this day in a temporary GFS view. */
-  readonly link?: boolean;
+  /** The Clock's last chip: a button that opens this day in `link`. */
+  readonly link?: TimelineLink;
 }
 
 interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }
@@ -69,7 +69,7 @@ let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlook
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
   let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '';
-  let tail: readonly TimelineFrame[] = [], chips: readonly Chip[] = [], link = false;
+  let tail: readonly TimelineFrame[] = [], chips: readonly Chip[] = [], link: TimelineLink | null = null;
   let timeZone = options.timeZone || 'UTC';
   let latitude = Number.isFinite(options.latitude) ? options.latitude! : Number.NaN;
   let longitude = Number.isFinite(options.longitude) ? options.longitude! : Number.NaN;
@@ -96,7 +96,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       const local = frame ? localTimeFromMs(Date.parse(frame.validTime), timeZone) : null;
       return local ? local.hour * 60 + local.minute : null;
     },
-    sameFrames: (next, nextTail = [], nextLink = false) => nextLink === link && [[next, frames], [nextTail, tail]].every(([a, b]) => a!.length === b!.length && a!.every((frame, index) => frame.id === b![index]!.id && frame.validTime === b![index]!.validTime)),
+    sameFrames: (next, nextTail = [], nextLink = null) => nextLink?.name === link?.name && nextLink?.outlook === link?.outlook && [[next, frames], [nextTail, tail]].every(([a, b]) => a!.length === b!.length && a!.every((frame, index) => frame.id === b![index]!.id && frame.validTime === b![index]!.validTime)),
     setFrames(next) {
       frames = next.slice();
       framesMs = frames.map(frame => Date.parse(frame.validTime));
@@ -111,7 +111,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       daySignature = signature;
       return true;
     },
-    setOutlook(next, loaded, nextLink = false) {
+    setOutlook(next, loaded, nextLink = null) {
       tail = next.slice();
       link = nextLink;
       // A failed load (offline, or a deploy removed the chunk) leaves the map's chips; the next frames try again.
