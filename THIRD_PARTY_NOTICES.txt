@@ -148,6 +148,15 @@ Deutscher Wetterdienst (DWD) distributes ICON-EU and ICON open data under CC BY 
 https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html). Forecast lift
 fields are derived by this project; DWD supplies the meteorological inputs.
 
+MeteoSwiss ICON-CH1 and ICON-CH2 operational data
+Dataset and attribution: https://opendata.meteoswiss.ch/ (STAC collections
+ch.meteoschweiz.ogd-forecasting-icon-ch1 and -icon-ch2 at
+https://data.geo.admin.ch/api/stac/v1). Source: MeteoSwiss. MeteoSwiss
+distributes this open data under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Forecast lift fields are derived
+by this project; MeteoSwiss supplies the meteorological inputs and does not
+endorse this project.
+
 ECCC HRDPS operational data
 Dataset and attribution: https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/
 Environment and Climate Change Canada (ECCC) distributes HRDPS open data under the

@@ -30,6 +30,34 @@ export const MODEL_OPTIONS = [
     "lateAfterHours": 18
   },
   {
+    "modelId": "icon-ch1",
+    "label": "ICON-CH1",
+    "nominalDxMeters": 1112,
+    "bounds": [
+      0.8,
+      42.63,
+      16.45,
+      49.95
+    ],
+    "lateAfterHours": 13
+  },
+  {
+    "modelId": "icon-ch2",
+    "label": "ICON-CH2",
+    "nominalDxMeters": 2224,
+    "bounds": [
+      1.08,
+      42.86,
+      16.12,
+      49.76
+    ],
+    "lateAfterHours": 13,
+    "tail": [
+      72,
+      3
+    ]
+  },
+  {
     "modelId": "icon",
     "label": "ICON",
     "nominalDxMeters": 13900,

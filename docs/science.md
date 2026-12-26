@@ -14,9 +14,11 @@ fields, levels, and intervals:
 
 - **Isobaric**: GFS and RRFS ([indexed-grib](../apps/batch/src/indexed-grib/README.md)),
   HRDPS ([split-grib](../apps/batch/src/split-grib/README.md)).
-- **Model levels**: ICON-EU and ICON ([split-grib](../apps/batch/src/split-grib/README.md);
+- **Model levels**: ICON-EU, ICON and ICON-CH1/CH2 ([split-grib](../apps/batch/src/split-grib/README.md);
   full-level heights average adjacent half levels, bottom half level matches
-  terrain) and the WRF domains ([wrf-zarr](../apps/batch/src/wrf-zarr/README.md)).
+  terrain; ICON-CH keeps levels 54-80 and every other level from 34 to 52, which
+  reaches 5.8 km MSL inside the 37-level wind cap) and the WRF domains
+  ([wrf-zarr](../apps/batch/src/wrf-zarr/README.md)).
 - **ICON derivations**: 2 m specific humidity converts from `TD_2M` and surface
   pressure; boundary-layer depth interpolates where bulk Richardson number
   (referenced to lowest-level $\theta_v$) first reaches `0.25`
@@ -175,7 +177,7 @@ close-up response resolution and keeps the original sweep.
 ## Boundary-layer convergence
 
 [`convergencePass`](../packages/forecast/src/convergence.ts) publishes four
-layers on GFS, ICON-EU, ICON, RRFS, and WRF (HRDPS has only 5 pressure levels of
+layers on GFS, ICON-EU, ICON, ICON-CH1/CH2, RRFS, and WRF (HRDPS has only 5 pressure levels of
 vertical motion, so it omits convergence):
 
 - `bl-convergence`: mass-weighted mean $w$ over the upper 3/4 of the deepest

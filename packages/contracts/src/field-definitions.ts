@@ -117,30 +117,31 @@ const rrfs = {
   })
 } as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
-const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
+/** ICON post-processing as DWD and MeteoSwiss both publish it; `source` prefixes the ids. */
+const iconDefinitions = (source: `dwd-${'icon-eu' | 'icon'}` | `meteoswiss-${'icon-ch1' | 'icon-ch2'}`) => ({
   'precip-rate': define({
-    version: 1, id: `dwd-${model}-tot-prec-interval-mean-v1`, kind: 'precipitation-rate', waterEquivalent: 'liquid',
+    version: 1, id: `${source}-tot-prec-interval-mean-v1`, kind: 'precipitation-rate', waterEquivalent: 'liquid',
     statistic: 'interval-mean', sourceQuantity: 'accumulated-amount', normalization: 'trailing-window-recovery',
     sourceParameter: 'TOT_PREC', sourceLevel: 'surface'
   }),
   'cloud-cover-total': define({
-    version: 1, id: `dwd-${model}-clct-v1`, kind: 'cloud-cover', layer: 'total-column',
+    version: 1, id: `${source}-clct-v1`, kind: 'cloud-cover', layer: 'total-column',
     sourceParameter: 'CLCT', sourceLevel: 'surface', instantaneous: true
   }),
   'cloud-cover-low': define({
-    version: 1, id: `dwd-${model}-clcl-v1`, kind: 'cloud-cover', layer: 'low',
+    version: 1, id: `${source}-clcl-v1`, kind: 'cloud-cover', layer: 'low',
     sourceParameter: 'CLCL', sourceLevel: '800hPa-surface', instantaneous: true, verticalExtent: '800 hPa to surface'
   }),
   'cape-jkg': define({
-    version: 1, id: `dwd-${model}-cape-ml-v1`, kind: 'cape', parcel: 'mixed-layer',
+    version: 1, id: `${source}-cape-ml-v1`, kind: 'cape', parcel: 'mixed-layer',
     sourceParameter: 'CAPE_ML', sourceLevel: 'mixed-layer', instantaneous: true
   }),
   'cloud-cover-mid': define({
-    version: 1, id: `dwd-${model}-clcm-v1`, kind: 'cloud-cover', layer: 'mid',
+    version: 1, id: `${source}-clcm-v1`, kind: 'cloud-cover', layer: 'mid',
     sourceParameter: 'CLCM', sourceLevel: '400hPa-800hPa', instantaneous: true, verticalExtent: '0.8 to 0.4 of surface pressure'
   }),
   'cloud-cover-high': define({
-    version: 1, id: `dwd-${model}-clch-v1`, kind: 'cloud-cover', layer: 'high',
+    version: 1, id: `${source}-clch-v1`, kind: 'cloud-cover', layer: 'high',
     sourceParameter: 'CLCH', sourceLevel: '0hPa-400hPa', instantaneous: true, verticalExtent: 'above 0.4 of surface pressure'
   })
 }) as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
@@ -183,7 +184,8 @@ const hrdps = {
 } as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
 const definitions: Record<string, Partial<Record<WeatherLayerId, WeatherFieldDefinition>>> = {
-  gfs, rrfs, 'icon-eu': iconDefinitions('icon-eu'), icon: iconDefinitions('icon'), 'av-wrf': wrf, 'wrf-va-1km': wrf, 'wrf-nz-alps-1p5km': wrf, hrdps
+  gfs, rrfs, 'icon-eu': iconDefinitions('dwd-icon-eu'), icon: iconDefinitions('dwd-icon'),
+  'icon-ch1': iconDefinitions('meteoswiss-icon-ch1'), 'icon-ch2': iconDefinitions('meteoswiss-icon-ch2'), 'av-wrf': wrf, 'wrf-va-1km': wrf, 'wrf-nz-alps-1p5km': wrf, hrdps
 };
 
 export function weatherFieldDefinition(modelId: string, layerId: string): WeatherFieldDefinition | undefined {

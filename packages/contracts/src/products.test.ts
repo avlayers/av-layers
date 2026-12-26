@@ -55,6 +55,15 @@ describe('model configuration', () => {
     expect([27, 123].map(hour => sourceIntervalHours(product, hour))).toEqual([1, 3]);
   });
 
+  it('keeps a run publishable and healthy for its whole max age', () => {
+    // A build is refused once its maps hold less than minHorizonHours, so that must outlast the age the run is served at.
+    for (const settings of configuration.models) {
+      const product = getProduct(settings.modelId)!, mapEnd = product.mapEndHour ?? product.frameHours.at(-1)!;
+      expect(mapEnd - product.freshness.minHorizonHours, settings.modelId).toBeGreaterThanOrEqual(product.freshness.maxCycleAgeHours);
+      expect(mapEnd - settings.monitoring.minHorizonHours, settings.modelId).toBeGreaterThanOrEqual(settings.monitoring.maxCycleAgeHours);
+    }
+  });
+
   it('ends maps before frames and shards the tail by its own size', () => {
     const window = { hourlyThrough: 24, endHour: 168, tailStepHours: 3, mapEndHour: 72, minHorizonHours: 48, framesPerShard: 1, tailFramesPerShard: 4 };
     const product = withWindow(window);

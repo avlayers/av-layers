@@ -28,10 +28,10 @@ const closers = new WeakMap<maplibregl.Map, () => void>();
 const controls = new WeakMap<maplibregl.Map, maplibregl.AttributionControl>();
 const MAPLIBRE_CREDIT = '<a href="https://maplibre.org/" target="_blank">MapLibre</a>';
 const CC_BY = '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>, modified';
-const NOAA = 'NOAA', DWD = `DWD (${CC_BY})`;
+const NOAA = 'NOAA', DWD = `DWD (${CC_BY})`, METEOSWISS = `Source: MeteoSwiss (${CC_BY})`;
 /** The forecast data credit each model's licence asks for. */
 const MODEL_CREDITS: Readonly<Record<string, string>> = {
-  gfs: NOAA, rrfs: NOAA, 'icon-eu': DWD, icon: DWD,
+  gfs: NOAA, rrfs: NOAA, 'icon-eu': DWD, icon: DWD, 'icon-ch1': METEOSWISS, 'icon-ch2': METEOSWISS,
   hrdps: 'ECCC (<a href="https://eccc-msc.github.io/open-data/en/licence/" target="_blank">Data Servers End-use Licence</a>)',
   'av-wrf': `WRF · ${DWD}`, 'wrf-va-1km': `WRF · ${NOAA}`, 'wrf-nz-alps-1p5km': `WRF · ${DWD}`
 };
