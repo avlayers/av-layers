@@ -314,6 +314,10 @@ describe('an hour that is not known', () => {
     expect(day).toMatch(/^In limits \d+–\d+$/);
     expect(await said({ rough: true })).toEqual([`${day}: Outlook`, 'In limits, Outlook']);
     expect(await said({ storm: null, risks: null })).toEqual([`${day}: No storm data`, 'In limits, No storm data']);
+    /* for some hours only */
+    use(eachHour((hour, t) => calm(hour, t % 24 === 15 ? { gust: null } : {})));
+    await settle();
+    expect(dayVerdictText(launchBars(S.site!, 0))).toBe(`${day}. 15: No gust data`);
   });
 });
 

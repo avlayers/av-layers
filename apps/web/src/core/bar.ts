@@ -16,7 +16,7 @@ import {
   type Verdict
 } from '@av/pilot';
 import { isStormy, isWet, NO_DATA, rises } from '@av/sky';
-import { clamp, mix } from '@av/sky/math';
+import { clamp, minBy, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { limitsNow } from './limits.ts';
 import { dayHours, firstHour } from './time.ts';
@@ -121,14 +121,28 @@ export function bestOf(bars: Bars): Best | null {
   const soft = bars.slice(from - firstHour(), to - firstHour() + 1).some(bar => bar.soft);
   return { from, to, verdict, soft };
 }
-/** A day in words, with all its flyable hours and what limits them: `In limits 10–13, 16: Gusts unknown`. */
+/** The hours for which a test is true: `10–13, 16`. */
+const hoursText = (bars: Bars, test: (bar: Bar) => boolean): string =>
+  spansOf(
+    callsOf(bars).map(([hour, bar]) => [hour, { verdict: test(bar) ? 'ok' : 'no' }]),
+    'ok'
+  )
+    .map(fromTo)
+    .join(', ');
+/**
+ * A day in words, with all its flyable hours and what limits most of them: `Marginal 10–13, 16: Crosswind`, or with its hours if it is not
+ * for all of them: `In limits 10–16. 16: No gust data`.
+ */
 export function dayVerdictText(bars: Bars): string {
   if (bars.some(({ soon }) => soon)) return SOON_BAR.name;
   const verdict = flyableOf(bars);
   if (verdict) {
-    const hours = spansOf(callsOf(bars), verdict).map(fromTo).join(', ');
-    const why = bars.find(bar => bar.verdict === verdict && bar.name)?.name;
-    return `${VERDICTS[verdict]} ${hours}${why ? `: ${why}` : ''}`;
+    const names = bars.flatMap(bar => (bar.verdict === verdict && bar.name ? [bar.name] : []));
+    const why = minBy(names, name => -names.filter(one => one === name).length);
+    const all = hoursText(bars, bar => bar.verdict === verdict);
+    const limited = hoursText(bars, bar => bar.verdict === verdict && bar.name === why);
+    const reason = limited === all ? `: ${why}` : `. ${limited}: ${why}`;
+    return `${VERDICTS[verdict]} ${all}${why ? reason : ''}`;
   }
   if (bars.every(bar => bar.verdict === 'no')) return `${VERDICTS.no} all day`;
   return bars.some(bar => bar.verdict === 'no') ? `${VERDICTS.no}, some hours without data` : VERDICTS.unknown;
