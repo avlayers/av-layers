@@ -45,7 +45,7 @@ const head = (): { readonly tone: string | undefined; readonly isSoft: boolean }
 };
 const PLANS = {
   launch: ['open:elfer'],
-  glide: ['open:elfer', 'glide', 'glide-wind'],
+  glide: ['open:elfer', 'glide'],
   route: ['route', 'route-load:stubai']
 };
 

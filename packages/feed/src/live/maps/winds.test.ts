@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
+import { STATUS_NO_LIFT } from '@av/contracts/layers';
+import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
-import { answerOf, mapSourceWith } from '../../../test/mapsource.ts';
+import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import { LOWEST_WIND, windHeight, type WindHeight } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
 import { windAtHeight, type Wind } from './winds.ts';
@@ -18,21 +19,30 @@ const CHOICE = { model: null };
 
 describe('the wind on the map', () => {
   /** Increases by 1 m/s per 100 m and turns to the north. */
-  const slanted = (height: number | 'surface' | 'lift', datum: string): Wind => {
-    if (height === 'lift') return [9, 9];
+  const slanted = (height: number | 'surface', datum: string): Wind => {
     if (height === 'surface') return [1, 0];
     return datum === 'msl' ? [height / 1000, 0] : [height / 100, -height / 200];
   };
-  const at = async (height: WindHeight): Promise<Wind | null | undefined> => {
-    const { maps } = mapSourceWith({ wind: slanted });
+  const at = async (
+    height: WindHeight,
+    more: Parameters<typeof mapSourceWith>[0] = {}
+  ): Promise<Wind | null | undefined> => {
+    const { maps } = mapSourceWith({ wind: slanted, ...more });
     const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE));
     return valueOf(answer)?.at(X, Y);
   };
-  it('is served at the lowest height, and at the top of the lift', async () => {
-    expect([await at(LOWEST_WIND), await at({ kind: 'top' })]).toEqual([
-      [1, -0.5],
-      [9, 9]
-    ]);
+  it('is served at the lowest height', async () => {
+    expect(await at(LOWEST_WIND)).toEqual([1, -0.5]);
+  });
+  it('is found at the top of the lift, or at the cloud base below it', async () => {
+    const [height, ground] = [{ kind: 'top' }, 1200] as const;
+    const lift = evenLift(2400, 1200);
+    expect(await at(height, { ground, lift })).toEqual([expect.closeTo(12), expect.closeTo(-6)]);
+    const layers = { 'surface-lcl-msl': evenly(1800, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) };
+    expect(await at(height, { ground, lift, layers })).toEqual([expect.closeTo(6), expect.closeTo(-3)]);
+    /* above the highest served wind, and without lift */
+    expect(await at(height, { ground, lift: evenLift(5900, 4700) })).toEqual([40, -20]);
+    expect(await at(height, { ground, lift: evenLift(1200, 0, STATUS_NO_LIFT) })).toBeNull();
   });
   it('is interpolated between two served heights', async () => {
     expect(await at({ kind: 'ground', metres: 500 })).toEqual([5, -2.5]);

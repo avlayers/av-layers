@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** The status chip over the map covers offline, missing, substitute and outdated data. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { blank, LOADING, mapReading, ready, type Feed, type Reading, type Run } from '@av/feed';
+import { blank, LOADING, mapReading, ready, valueOf, type Feed, type Reading, type Run } from '@av/feed';
 import { connect } from '../src/core/feed.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -45,6 +45,11 @@ describe('the status chip', () => {
     expect(sign()).toBe('Missing on the map: rain, cloud, airspace. Try again');
     await phone.go('over:cloud');
     expect(sign()).toBe('Missing on the map: rain, airspace. Try again');
+  });
+  it('names the launches if their hours failed, also in part', async () => {
+    await phone.walk([]);
+    await change({ launchHours: (...how) => ready(valueOf(feed.launchHours(...how))!, blank('failed')) });
+    expect(sign()).toBe('Missing on the map: launches. Try again');
   });
   it('shows progress on the map and in the legend while a layer loads', async () => {
     await phone.walk(['layer:climb']);

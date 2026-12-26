@@ -93,7 +93,7 @@ async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, h
   const grid = nativeGrid(mapView.frame.run.build);
   if (!winds || !grid) return blank('failed');
   if (!gusts) return unserved('layer');
-  const gust = numbers(gusts, grid);
+  const gust = numbers(gusts, grid, 'wind-gust-10m');
   const stability = base ? bits(base, grid, STABLE_MASK, STABLE_SHIFT) : NOTHING;
   const [low, high] = [windReader(winds, 'surface'), windReader(winds, UPPER_M)];
   return (lat, lon) => {

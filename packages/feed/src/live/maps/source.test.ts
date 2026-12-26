@@ -5,6 +5,7 @@ import { mapSourceWith } from '../../../test/mapsource.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { viewOf } from '../view.ts';
 import type { Hold } from './retained.ts';
+import type { Optional } from './source.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -16,13 +17,14 @@ const BOX: Box = [195_000, 129_000, 196_000, 130_000];
 function openDoor(missedTiles?: () => number) {
   const { maps } = mapSourceWith({ missedTiles });
   const { frame } = valueOf(maps.viewAt(BOX, 0, { model: null }))!;
-  const read = (what: string, load: (hold: Hold) => Promise<string>, box = BOX): Reading<string> =>
+  type Load = (hold: Hold, optional: Optional) => Promise<string>;
+  const read = (what: string, load: Load, box = BOX): Reading<string> =>
     maps.read({
       kind: 'wind',
       frame,
       what,
       view: viewOf(box),
-      load: (_signal, hold) => load(hold),
+      load: (_signal, hold, optional) => load(hold, optional),
       max: 10,
       repeat: () => read(what, load, box)
     });
@@ -48,11 +50,29 @@ it('removes answers that are not visible if the memory is full, and tries again'
   await vi.advanceTimersByTimeAsync(200);
   expect([free.mock.calls.length, read('one', load)]).toEqual([1, ready('one')]);
 });
+it('shows an answer without a part that failed, and requests it again', async () => {
+  const read = openDoor();
+  let isDown = true;
+  const part = async (): Promise<string> => {
+    if (isDown) throw new Error('503');
+    return 'gusts';
+  };
+  const load = async (_hold: Hold, optional: Optional) => `winds ${(await optional(part())) ?? '?'}`;
+  read('one', load);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(read('one', load)).toEqual(ready('winds ?', blank('failed')));
+  isDown = false;
+  await vi.advanceTimersByTimeAsync(3000);
+  read('one', load);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(read('one', load)).toEqual(ready('winds gusts'));
+});
 it('fails if only visible answers fill the memory', async () => {
   const read = openDoor();
-  const load = async (): Promise<string> => {
+  const full = async (): Promise<string> => {
     throw new WindCapacityError();
   };
+  const load = async (_hold: Hold, optional: Optional): Promise<string> => (await optional(full())) ?? 'nothing';
   read('noon', load);
   await vi.advanceTimersByTimeAsync(200);
   expect(read('noon', load)).toEqual(blank('failed'));

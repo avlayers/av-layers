@@ -182,8 +182,8 @@ describe('a pane', () => {
     };
     expect(await startAtHalfPast()).toBe(13.5);
     expect(await startAtHalfPast('layers', 'layers')).toBe(13.5);
-    expect(await startAtHalfPast('open:elfer')).toBe(13);
-    expect(await startAtHalfPast('close')).toBe(13);
+    expect(await startAtHalfPast('open:elfer')).toBe(14);
+    expect(await startAtHalfPast('close')).toBe(14);
   });
 });
 

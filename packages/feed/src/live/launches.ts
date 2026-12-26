@@ -2,7 +2,7 @@
 import { isBare, xy, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Choice, Standing } from '../feed.ts';
-import { known, LOADING, mapReading, ready, type Reading } from '../reading.ts';
+import { known, lackOf, LOADING, mapReading, ready, worstLack, type Reading } from '../reading.ts';
 import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
 import type { Places } from './places/index.ts';
@@ -51,9 +51,13 @@ function hoursOf(maps: Maps, all: readonly Standing[], request: Request): readon
   );
 }
 
+const isEvery = (answers: readonly Reading<unknown>[], state: Reading<unknown>['state']): boolean =>
+  answers.length > 0 && answers.every(one => one.state === state);
+/** The state of the missing hours. A place outside of every model has none. */
+const lackIn = (answers: readonly Reading<unknown>[]): Reading<never> | null =>
+  worstLack(answers.map(lackOf).filter(lack => !(lack?.state === 'blank' && lack.why === 'outside')));
+
 export function createLaunchHours(places: Places, maps: () => Maps | null) {
-  const isEvery = (answers: readonly Reading<unknown>[], state: Reading<unknown>['state']): boolean =>
-    answers.length > 0 && answers.every(one => one.state === state);
   /** Launches with an hour, or with null if there is none. Launches that are missing here are still loading. */
   function launchHours(view: Box, ms: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>> {
     const all = places.launches(view);
@@ -69,7 +73,7 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
       const hour = known(answer);
       if (hour !== undefined) found.set(spots[i]!.id, hour);
     }
-    return ready(found);
+    return ready(found, lackIn(answers));
   }
   function hoursAt(
     all: readonly Standing[],
@@ -82,7 +86,7 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     const answers = hoursOf(own, all, { ms, choice, boxOf: squareAt, repeat });
     if (isEvery(answers, 'blank')) return answers[0] as Reading<never>;
     /* loaded places are shown at once, and do not wait for places far away */
-    return isEvery(answers, 'loading') ? LOADING : ready(answers.map(known));
+    return isEvery(answers, 'loading') ? LOADING : ready(answers.map(known), lackIn(answers));
   }
   return { launchHours, hoursAt };
 }

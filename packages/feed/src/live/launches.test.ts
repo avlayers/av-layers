@@ -3,7 +3,7 @@ import type { Box, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { slope } from '../../../pilot/test/noon.ts';
 import type { Standing } from '../feed.ts';
-import { blank, LOADING, ready, unserved, type Reading } from '../reading.ts';
+import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
 import { createLaunchHours } from './launches.ts';
 import type { Maps } from './maps/index.ts';
 import type { Places } from './places/index.ts';
@@ -53,12 +53,24 @@ it('returns loaded launches while another run is loading, and null without a for
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
 });
+it('has the state of missing hours, but not of places outside of every model', () => {
+  const lackOver = (all: readonly Spot[], world: World) => {
+    const { launchHours, hoursAt } = hoursOver(all, world);
+    return [launchHours(VIEW, 7, BEST), hoursAt(all, 7, BEST)].map(lackOf);
+  };
+  const failed = (run: string) => (run === 'arome' ? blank('failed') : LOADING);
+  expect(lackOver([low, fine], { answer: failed })).toEqual([blank('failed'), blank('failed')]);
+  const partly = (run: string) => ready(() => hourOf(run), blank('failed'));
+  expect(lackOver([low], { answer: partly })).toEqual([blank('failed'), blank('failed')]);
+  const frame = (place: Standing) => (place.lat < 47 ? blank('outside') : ready({ name: 'icon-eu' }));
+  expect(lackOver([low, fine], { frame })).toEqual([null, null]);
+});
 it('reads a list in squares, in the order of the list', () => {
   const far = spotAt('far', 47.1, { lon: 30 });
   const { hoursAt, hours } = hoursOver([], {
     answer: run => ready(({ lon }) => (lon === 30 ? undefined : hourOf(run)))
   });
-  expect(hoursAt([fine, far, low], 7, BEST)).toEqual(ready([hourOf('arome'), undefined, hourOf('icon-eu')]));
+  expect(hoursAt([fine, far, low], 7, BEST)).toEqual(ready([hourOf('arome'), undefined, hourOf('icon-eu')], LOADING));
   expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([1, 1, 1]);
   expect(hoursOver([], { frame: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
   expect(hoursOver([]).hoursAt([], 7, BEST)).toEqual(ready([]));

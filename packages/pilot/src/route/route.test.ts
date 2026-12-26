@@ -331,8 +331,14 @@ describe('the ground along the route', () => {
     ([at]) =>
       at - x > from && at - x < from + 2 ? height : GROUND;
   it('counts with its highest places, wherever they are', () => {
-    expect([sayOver(ridge(1800)), sayOver(ridge(1801)), sayOver(ridge(2160))]).toEqual(['ok', 'care low-top', 'no low-top']);
-    expect(new Set(Array.from({ length: 40 }, (_, i) => sayOver(ridge(2160, 5 + i / 2))))).toEqual(new Set(['no low-top']));
+    expect([sayOver(ridge(1800)), sayOver(ridge(1801)), sayOver(ridge(2160))]).toEqual([
+      'ok',
+      'care low-top',
+      'no low-top'
+    ]);
+    expect(new Set(Array.from({ length: 40 }, (_, i) => sayOver(ridge(2160, 5 + i / 2))))).toEqual(
+      new Set(['no low-top'])
+    );
     const cloudy = noon({ speed: 0, wet: [[2000, 2600]], cover: { all: 0.9, low: 0.9, mid: 0, high: 0 } });
     expect([sayOver(ridge(GROUND), cloudy), sayOver(ridge(1900), cloudy)]).toEqual(['ok', 'no in-cloud']);
   });

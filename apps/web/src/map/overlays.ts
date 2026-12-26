@@ -6,6 +6,7 @@ import { feed } from '../core/feed.ts';
 import { OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
+import { launchReadings } from './launches.ts';
 
 interface OverlayInfo {
   readonly name: string;
@@ -19,7 +20,7 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     name: 'Launches',
     label: 'Launches, checked against your limits',
     icon: 'pin',
-    from: () => [feed().launches(viewBox())]
+    from: launchReadings
   },
   live: {
     name: 'Live',

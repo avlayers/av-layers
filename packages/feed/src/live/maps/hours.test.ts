@@ -1,126 +1,79 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOUD_CUMULUS, CLOUD_SPREADS } from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { call, facts, latLon, PILOTS, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/sky';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
-import { answerOf, evenly, mapSourceWith } from '../../../test/mapsource.ts';
+import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { Standing } from '../../feed.ts';
-import { valueOf } from '../../reading.ts';
+import { blank, valueOf } from '../../reading.ts';
 import { climbOf } from '../air.ts';
-import { createHours, hourAt, windAtSlope, type Readers } from './hours.ts';
+import type { Column } from './column.ts';
+import { createHours, hourAt, type Readers } from './hours.ts';
+import type { Winds } from './winds.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
-describe('wind at a slope below the lowest served height', () => {
-  it('is extrapolated from the change above it', () => {
-    const { wind, rough } = windAtSlope(1430, level(1844, 12.5), level(1994, 13.9), [1.2, 0]);
-    expect(wind[0]).toBeCloseTo(8.6, 1);
-    expect(rough).toBe(false);
-  });
-  it('is at least the 10 m wind if that has the same direction', () => {
-    expect(windAtSlope(1000, level(1100, 4), level(1250, 9), [3, 1])).toEqual({ wind: [3, 1], rough: false });
-  });
-  it('is uncertain above a valley wind of another direction', () => {
-    const { wind, rough } = windAtSlope(1530, level(1669, 0.7, 0.4), level(1819, 1.1, 0.6), [-3.8, -0.6]);
-    expect([wind[0] > 0, rough]).toEqual([true, true]);
-  });
-  it('is extrapolated over at most 500 m', () => {
-    expect(windAtSlope(0, level(2000, 12), level(2150, 13), [1, 0]).wind[0]).toBe(9);
-  });
-  it('is the 10 m wind, and uncertain, where the extrapolation turns it round', () => {
-    expect(windAtSlope(1330, level(1700, -5), level(1850, -8.3), [-3, 0])).toEqual({ wind: [-3, 0], rough: true });
-  });
-});
+const LIFT: Hour['lift'] = { top: 2700, climb: 2, base: 2700, cloudTop: null, clouds: 'cumulus' };
 
 describe('an hour from the tiles', () => {
-  /* ground at 1,500 m with 2 m/s from the west, 6 m/s at 100 m above it, and 1 m/s more per 100 m above that */
+  /* a slope at 1,500 m, over ground of the model at 1,200 m */
+  const WINDS: Winds = { ground: 1500, low: [2, 0], levels: [level(1520, 4), level(1600, 6), level(1750, 7.5)] };
   const TILES: Readers = {
     isAveraged: false,
-    ground: () => 1500,
-    rise: () => 0,
+    winds: () => WINDS,
     bands: ground => ({ low: ground + 2000, mid: ground + 6000 }),
-    wind10m: () => [2, 0],
-    winds: [100, 250, 500].map(height => [height, () => [5 + height / 100, 0]] as const),
     gust: () => 7,
     rain: () => 0.2,
     storm: () => 1,
     cover: () => 0.4,
     lowCover: () => 0.3,
-    velocity: () => 1.4,
-    top: () => 2900,
-    isNone: () => false,
-    base: () => 2700,
-    tier: () => CLOUD_CUMULUS
+    lift: () => LIFT
   };
+  const COLUMN: Column = { ground: 1200, sight: 9000, mid: 0.6, checks: () => ({ risks: null, stars: 3 }) };
   const when = { at: 7, hour: 13 };
-  const read = (more: Partial<Readers> = {}, place: Partial<Standing> = {}) =>
-    hourAt({ ...TILES, ...more }, when, { lat: 47, lon: 11, ...place });
-  it('has the values of the tiles, and null for values that they do not have', () => {
+  const read = (more: Partial<Readers> = {}, place: Partial<Standing> = {}, column: Column | null = COLUMN) =>
+    hourAt({ ...TILES, ...more }, when, { lat: 47, lon: 11, ...place }, column)!;
+  it('has the values of the tiles and of the column, and null for values that they do not have', () => {
     expect(read()).toEqual({
       ...when,
-      ...{
-        rough: false,
-        ground: 1500,
-        pressure: null,
-        temp: null,
-        dew: null,
-        u: 2,
-        v: 0,
-        gust: 7,
-        rain: 0.2,
-        storm: 1
-      },
-      ...{ risks: null, cape: null, stars: null, sight: null, cover: { all: 0.4, low: 0.3, mid: null, high: null } },
-      bands: { low: 3500, mid: 7500 },
-      lift: { top: 2700, climb: climbOf(1.4), base: 2700, cloudTop: null, clouds: 'cumulus' },
-      levels: [level(1600, 6), level(1750, 7.5), level(2000, 10)]
+      ...{ rough: false, ground: 1200, pressure: null, temp: null, dew: null, u: 2, v: 0 },
+      ...{ gust: 7, rain: 0.2, storm: 1, risks: null, cape: null, stars: 3, sight: 9000 },
+      cover: { all: 0.4, low: 0.3, mid: 0.6, high: null },
+      bands: { low: 3200, mid: 7200 },
+      lift: LIFT,
+      levels: WINDS.levels
     });
+    expect(read({ winds: () => null })).toBeNull();
   });
-  it('is null outside of the forecast', () => {
-    expect([read({ ground: () => null }), read({ wind10m: () => null })]).toEqual([null, null]);
-    const [ten, twoHundredFifty] = [TILES.winds[0]!, [250, () => null] as const];
-    expect(read({ winds: [ten, twoHundredFifty] })!.levels).toEqual([level(1600, 6)]);
+  it('gives the rain and the gusts at the place to the checks of the forecast', () => {
+    const checks = vi.fn(COLUMN.checks);
+    read({}, {}, { ...COLUMN, checks });
+    expect(checks.mock.calls).toEqual([[{ rain: 0.2, gust: 7 }]]);
   });
-  it('has a level for a launch below the lowest wind', () => {
-    const { levels, ground, rough } = read({}, { alt: 1400 })!;
-    expect([levels[0], levels.length, ground, rough]).toEqual([
-      level(1430, expect.closeTo(4.3) as number),
-      4,
-      1405,
-      false
+  it('has the 10 m wind near the ground of the model, also above the real one', () => {
+    const over = (ground: number) => read({}, {}, { ...COLUMN, ground });
+    expect(windAt(over(1200), 1202)).toMatchObject({ speed: 2, from: 270 });
+    /* the first wind of the tiles is above the ground of the model */
+    const winds = { ...WINDS, levels: [level(2000, 10)] };
+    expect(windAt(read({ winds: () => winds }, {}, { ...COLUMN, ground: 1800 }), 1530)).toMatchObject({ speed: 2 });
+  });
+  it('is rough without the ground of the model, with the stronger wind below the winds of the tiles', () => {
+    const at = (alt: number, low = WINDS.low) => {
+      const hour = read({ winds: () => ({ ...WINDS, low }) }, { alt }, null);
+      return [hour.rough, windAt(hour, alt + 30)!.speed];
+    };
+    expect([at(1500), at(1400), at(1400, [-9, 0])]).toEqual([
+      [true, expect.closeTo(4.25)],
+      [true, 4],
+      [true, 9]
     ]);
-    expect(read({}, { alt: 1570 })!.levels).toHaveLength(3);
-    expect(read({}, { alt: 1400, flat: true })!.levels).toHaveLength(3);
-    /* a valley wind from the opposite direction, so the wind here is uncertain */
-    expect(read({ wind10m: () => [-5, 0] }, { alt: 1400 })!.rough).toBe(true);
-  });
-  it('starts at the ground of the model where that is above the real one', () => {
-    const winds = TILES.winds.map(([height, wind]) => [height, height < 500 ? () => null : wind] as const);
-    const hour = read({ winds, rise: () => 300 }, { alt: 1580 })!;
-    expect([hour.ground, hour.levels.map(({ z }) => z), hour.rough]).toEqual([1800, [2000], false]);
-    /* only the 10 m wind reaches the launch */
-    expect(windAt(hour, 1610)).toMatchObject({ speed: 2, from: 270 });
   });
   it('is uncertain with averaged winds', () => {
-    expect(read({ isAveraged: true })!.rough).toBe(true);
+    expect(read({ isAveraged: true }).rough).toBe(true);
   });
-  it('uses the type of cloud from the API', () => {
-    const lift = (more: Partial<Readers>) => read(more)!.lift;
-    const kinds = [0, CLOUD_CUMULUS, CLOUD_SPREADS, null].map(tier => lift({ tier: () => tier }).clouds);
-    expect(kinds).toEqual(['none', 'cumulus', 'spread', null]);
-    /* lift ends at the base of cumulus, but not of other clouds */
-    expect([lift({ tier: () => 0 }).top, lift({ tier: () => null }).top, lift({ top: () => 2600 }).top]).toEqual([
-      2900, 2900, 2600
-    ]);
-    expect([lift({ base: () => null }), lift({ top: () => null })]).toMatchObject([
-      { base: null, top: 2900 },
-      { base: 2700, top: null }
-    ]);
-    /* a cloud on the ground is fog, without any lift */
-    expect(lift({ base: () => 1500 })).toMatchObject({ base: 1500, top: 1500, climb: 0 });
-  });
-  it('has no lift if the model has none', () => {
-    expect(read({ isNone: () => true })!.lift).toMatchObject({ top: null, climb: 0 });
-    expect(read({ velocity: () => null })!.lift).toMatchObject({ top: 2700, climb: null });
+  it('has a cloud base at the ground of the model or above it', () => {
+    const lift = { ...LIFT, base: 1100 };
+    const base = (column: Column | null) => read({ lift: () => lift }, {}, column).lift.base;
+    expect([base(COLUMN), base(null)]).toEqual([1200, 1100]);
   });
 });
 
@@ -131,73 +84,75 @@ describe('the hours of a view', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-  it('are read from the tiles, with the height of their ground', async () => {
-    const box = [195_000, 129_000, 196_000, 130_000] as const;
-    const layers = { 'precip-rate': evenly(1), 'cloud-cover-low': evenly(30), 'surface-lcl-msl': evenly(2100) };
-    const { maps } = mapSourceWith({ ground: 1200, wind: height => (height === 'surface' ? [4, 0] : [9, 0]), layers });
-    const hours = createHours(maps, () => ({ of: () => null, since: {} }));
+  const box = [195_000, 129_000, 196_000, 130_000] as const;
+  const PLACE = latLon([195_400, 129_400]);
+  const LAYERS = {
+    'precip-rate': evenly(1),
+    'cloud-cover-low': evenly(30),
+    'thermal-velocity': evenly(2),
+    'surface-lcl-msl': evenly(2100, CLOUD_CUMULUS << CLOUD_TIER_SHIFT)
+  };
+  const answered = (more: Parameters<typeof mapSourceWith>[0] = {}) => {
+    const { maps } = mapSourceWith({
+      ground: 1200,
+      wind: height => (height === 'surface' ? [4, 0] : [9, 0]),
+      layers: LAYERS,
+      lift: evenLift(2600, 1400),
+      ...more
+    });
+    const hours = createHours(maps, () => ({ of: () => null, since: {}, lack: null }));
     const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
-    const answer = await answerOf(() => hours({ box, frame, places: [], repeat() {} }));
-    const hour = valueOf(answer)!(latLon([195_400, 129_400]));
-    expect(hour).toMatchObject({ ground: 1200, u: 4, rain: 1, cover: { all: null, low: 0.3 }, lift: { base: 2100 } });
-    expect(hour!.levels.map(({ z, u }) => [z, u])).toEqual([1300, 1450, 1700, 2200, 2700, 3200, 4200].map(z => [z, 9]));
+    return answerOf(() => hours({ box, frame, places: [], repeat() {} }));
+  };
+  it('are read from the tiles', async () => {
+    const hour = valueOf(await answered())!(PLACE)!;
+    expect(hour).toMatchObject({ ground: 1200, u: 4, rain: 1, cover: { all: null, low: 0.3 } });
+    expect(hour.lift).toMatchObject({ top: 2100, base: 2100, clouds: 'cumulus' });
+    expect(hour.lift.climb).toBeCloseTo(climbOf(2), 0);
+    const heights = [1220, 1300, 1450, 1700, 2200, 2700, 3200, 4200];
+    expect(hour.levels.map(({ z, u }) => [z, u])).toEqual(heights.map(z => [z, 9]));
   });
-  it('find the ground of the model, above which the winds begin', async () => {
-    const hourOver = async (none: number, isWide = false) => {
-      const wind = (height: number | string) => {
-        if (height === 'surface') return [2, 0] as const;
-        return Number(height) > none ? ([9, 0] as const) : null;
-      };
-      const { maps } = mapSourceWith({ ground: 1200, wind, isWide });
-      const hours = createHours(maps, () => ({ of: () => null, since: {} }));
-      const box = [195_000, 129_000, 196_000, 130_000] as const;
-      const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
-      const answer = await answerOf(() => hours({ box, frame, places: [], repeat() {} }));
-      return valueOf(answer)!(latLon([195_400, 129_400]));
-    };
-    expect(await hourOver(0)).toMatchObject({ ground: 1200, rough: false });
-    expect(await hourOver(60)).toMatchObject({ ground: expect.closeTo(1251, 0) as number, rough: false });
-    expect(await hourOver(620)).toMatchObject({ ground: expect.closeTo(1814, -1) as number, rough: false });
-    /* averaged winds have only the served heights, here 100, 500 and 1,000 m */
-    expect(await hourOver(60, true)).toMatchObject({ ground: 1200, rough: true });
-    expect(await hourOver(620, true)).toMatchObject({ ground: 2190, rough: true });
+  it('do not know the values of a layer that failed, and request it again', async () => {
+    const failed = { ...LAYERS, 'precip-rate': new Error('503'), 'surface-lcl-msl': new Error('503') };
+    const answer = await answered({ layers: failed });
+    expect(answer).toMatchObject({ state: 'ready', rest: blank('failed') });
+    expect(valueOf(answer)!(PLACE)).toMatchObject({ rain: null, storm: null, u: 4, lift: { clouds: null } });
+  });
+  it('fail without winds', async () => {
+    expect(await answered({ state: 'unavailable' })).toEqual(blank('failed'));
   });
 });
 
-/** The values of the tiles for an hour, the same at every place. */
+/** The values of the tiles for an hour, the same at every place, and its column. */
 function tilesOf(hour: Hour): Readers {
-  const at = (z: number) => {
-    const blow = windAt(hour, z);
-    const to = ((blow!.from + 180) * Math.PI) / 180;
-    return [Math.sin(to) * blow!.speed, Math.cos(to) * blow!.speed] as const;
-  };
+  const heights = [20, 100, 250, 500, 1000, 1500, 2000, 3000];
+  const levels = heights.map(height => {
+    const z = hour.ground + height;
+    const { u, v } = windAt(hour, z)!;
+    return level(z, u, v);
+  });
+  const { base, clouds, top, climb } = hour.lift;
   return {
     isAveraged: false,
-    ground: () => hour.ground,
-    rise: () => 0,
+    winds: () => ({ ground: hour.ground, low: [hour.u!, hour.v!], levels }),
     bands: () => hour.bands,
-    wind10m: () => [hour.u!, hour.v!],
-    winds: [100, 250, 500, 1000, 1500, 2000, 3000].map(height => [height, () => at(hour.ground + height)]),
     gust: () => hour.gust,
     rain: () => hour.rain,
     storm: () => hour.storm,
     cover: () => hour.cover.all,
     lowCover: () => hour.cover.low,
-    velocity: () => 1.4,
-    top: () => hour.lift.top,
-    isNone: () => false,
-    base: () => hour.lift.base,
-    tier: () => (hour.lift.clouds === 'cumulus' ? CLOUD_CUMULUS : 0)
+    lift: () => ({ base, clouds, climb, cloudTop: null, top })
   };
 }
+const columnOf = ({ ground, sight, cover, risks, stars }: Hour): Column => ({
+  ...{ ground, sight, mid: cover.mid },
+  checks: () => ({ risks, stars })
+});
 /** The call of a mark, with `?` for a dashed edge. */
 const markOf = ({ verdict, soft }: Call): string => verdict + (soft ? '?' : '');
 describe('a mark on the map', () => {
   const callOf = (hour: Hour, spot: Spot): string => markOf(call(facts(hour, spot), spot, PILOTS.xc, CLEAR));
-  const onMap = (hour: Hour, spot: Spot): string => {
-    const own = hourAt(tilesOf(hour), hour, spot)!;
-    return callOf({ ...own, risks: hour.risks }, spot);
-  };
+  const onMap = (hour: Hour, spot: Spot): string => callOf(hourAt(tilesOf(hour), hour, spot, columnOf(hour))!, spot);
   it('has the same call as the page of the launch on a calm day', () => {
     expect([onMap(noon(), slope()), callOf(noon(), slope())]).toEqual(['ok', 'ok']);
   });

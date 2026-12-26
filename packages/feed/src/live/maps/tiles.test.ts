@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import type { FieldMosaic, LiftMosaic } from '@av/client';
+import type { Grid } from '@av/contracts/geometry';
+import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { encodeLift } from '@av/contracts/wind-data';
+import { dryLift, lowest, numbers } from './tiles.ts';
+
+/** Two by two cells of 0.1°, from the first one at 47° N 11° E to the north and east. */
+const GRID: Grid = {
+  kind: 'regular-latlon',
+  lon0: 11,
+  lat0: 47,
+  dx: 0.1,
+  dy: 0.1,
+  width: 2,
+  height: 2,
+  earthRadiusM: 6_371_229,
+  wrapLongitude: false
+};
+const BOX = { stride: 1, originX: 0, originY: 0, width: 2, height: 2 };
+/** The value and the status of each cell: south-west, south-east, north-west, north-east. */
+type Cells = readonly (readonly [value: number, status: number])[];
+const valid = (...values: readonly number[]): Cells => values.map(value => [value, STATUS_VALID]);
+const layerOf = (cells: Cells, box: Partial<FieldMosaic> = {}): FieldMosaic =>
+  ({
+    ...{ ...BOX, scale: 1, offset: 0, layer: 'any' },
+    values: Uint16Array.from(cells, ([value]) => value),
+    flags: Uint8Array.from(cells, ([, status]) => status),
+    ...box
+  }) as unknown as FieldMosaic;
+const liftOf = (cells: Cells): LiftMosaic => {
+  const values = Uint16Array.from(cells, ([value]) => encodeLift(value));
+  const flags = Uint8Array.from(cells, ([, status]) => status);
+  return { ...BOX, msl: values, mslFlags: flags, agl: values, aglFlags: flags } as unknown as LiftMosaic;
+};
+
+it('interpolates between four cells', () => {
+  const read = numbers(layerOf(valid(0, 100, 0, 100)), GRID, 'visibility');
+  expect([read(47, 11), read(47.05, 11.03), read(47.1, 11.1)]).toEqual([0, expect.closeTo(30), 100]);
+  expect([read(47, 10.96), read(48, 11), read(NaN, 11)]).toEqual([null, null, null]);
+});
+it('has the value of the cell if one of the others has none, or if the values are steps', () => {
+  const holed = numbers(layerOf([...valid(0, 100, 0), [0, STATUS_UNAVAILABLE]]), GRID, 'visibility');
+  expect([holed(47.02, 11.08), holed(47.08, 11.08)]).toEqual([100, null]);
+  expect(numbers(layerOf(valid(1, 4, 1, 4)), GRID, 'star-rating')(47.02, 11.06)).toBe(4);
+});
+it('has no lift where the greater part around has none', () => {
+  const lift = dryLift(liftOf([...valid(2400, 2300, 1900), [1500, STATUS_NO_LIFT]]), GRID);
+  /* the numbers of the server */
+  expect(lift(47.05, 11.05)).toEqual({ top: expect.closeTo(2025), depth: expect.closeTo(1650), isNone: false });
+  expect(lift(47.09, 11.09)).toEqual({ top: null, depth: null, isNone: true });
+});
+it('has no lower cloud and no better visibility than the cell', () => {
+  const read = lowest(layerOf(valid(300, 20_000, 300, 20_000)), GRID, 'visibility');
+  expect([read(47, 11.04), read(47, 11.09)]).toEqual([300, expect.closeTo(18_030)]);
+});
+it('finds the cells of a wide view', () => {
+  /* two by two cells of the model in each */
+  const wide = numbers(layerOf(valid(0, 100, 0, 100), { stride: 2 }), { ...GRID, width: 4, height: 4 }, 'visibility');
+  expect([wide(47.05, 11.05), wide(47.05, 11.15), wide(47.05, 11.25)]).toEqual(
+    [0, 50, 100].map(v => expect.closeTo(v))
+  );
+});

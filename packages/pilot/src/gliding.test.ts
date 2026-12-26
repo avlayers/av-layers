@@ -18,11 +18,7 @@ const FINE: Settled = { verdict: 'ok', reason: null, soft: false };
 type Input = Parameters<typeof glideCall<AirZone>>[1];
 /** The call for a goal 50 m above the ground in calm air, with the changes of a test. */
 const callOf = (glide: Parameters<typeof glideCall>[0], own: Partial<Input> = {}) =>
-  glideCall(
-    glide,
-    { goalHeight: 50, zones: [], hasAllZones: true, landingWind: 0, start: FINE, ...own },
-    PILOTS.local
-  );
+  glideCall(glide, { goalHeight: 50, zones: [], hasAllZones: true, landingWind: 0, start: FINE, ...own }, PILOTS.local);
 
 describe('a glide over real distances', () => {
   it('arrives with the height that the wing has left', () => {

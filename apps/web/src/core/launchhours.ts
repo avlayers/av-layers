@@ -1,5 +1,5 @@
 /** One hour of launches from map data, with the wind at their landings. */
-import { known, valueOf, type Landing } from '@av/feed';
+import { known, valueOf, type Landing, type Reading } from '@av/feed';
 import { latLon, windOnLanding, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour } from './clock.ts';
@@ -43,11 +43,17 @@ export function withLandings(spots: readonly Spot[], hours: readonly Known[], ms
   return spots.map(({ id }, i) => joined(hours[i], below.get(id)));
 }
 
-type HourOf = (id: string) => LaunchHour;
-function hoursInView(ms: number): HourOf {
+/** The launches of a view at an hour. */
+interface InView {
+  readonly key: string;
+  readonly answer: Reading<unknown>;
+  readonly hourOf: (id: string) => LaunchHour;
+}
+function hoursInView(key: string, ms: number): InView {
   const view = viewBox();
-  const hours = known(feed().launchHours(view, ms, chosen()));
-  if (!hours) return () => ({ hour: hours });
+  const answer = feed().launchHours(view, ms, chosen());
+  const hours = known(answer);
+  if (!hours) return { key, answer, hourOf: () => ({ hour: hours }) };
   const spots = valueOf(feed().launches(view)) ?? [];
   const all = withLandings(
     spots,
@@ -55,17 +61,20 @@ function hoursInView(ms: number): HourOf {
     ms
   );
   const own = new Map(spots.map(({ id }, i) => [id, all[i]!]));
-  return id => own.get(id) ?? { hour: undefined };
+  return { key, answer, hourOf: id => own.get(id) ?? { hour: undefined } };
 }
-let cached: { readonly key: string; readonly hourOf: HourOf } | null = null;
+let cached: InView | null = null;
 /* the feed is asked again in every draw, so it knows which data are visible */
 beforeDraw(() => {
   cached = null;
 });
-/** The hour of a launch in view. */
-export function launchHour({ id }: Spot, t: number): LaunchHour {
+function inView(t: number): InView {
   const ms = fullHour(t);
   const key = [...viewBox(), ms, S.model, dataVersion()].join('|');
-  if (cached?.key !== key) cached = { key, hourOf: hoursInView(ms) };
-  return cached.hourOf(id);
+  if (cached?.key !== key) cached = hoursInView(key, ms);
+  return cached;
 }
+/** The hour of a launch in view. */
+export const launchHour = ({ id }: Spot, t: number): LaunchHour => inView(t).hourOf(id);
+/** The state of the hours of all launches in view. */
+export const launchHoursReading = (): Reading<unknown> => inView(S.t).answer;

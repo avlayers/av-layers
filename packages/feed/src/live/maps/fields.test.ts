@@ -4,9 +4,10 @@ import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
-import { answerOf, evenly, mapSourceWith } from '../../../test/mapsource.ts';
+import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { FieldId } from '../../feed.ts';
-import { unserved, valueOf } from '../../reading.ts';
+import { blank, unserved, valueOf } from '../../reading.ts';
+import { climbOf } from '../air.ts';
 import { fieldAt, RECIPES } from './fields.ts';
 
 beforeEach(() => {
@@ -17,19 +18,35 @@ afterEach(() => {
 });
 const BOX: Box = [195_000, 129_000, 196_000, 130_000];
 type Map = Exclude<FieldId, 'ridge'>;
-const read = async (id: Map, layers: Readonly<Record<string, FieldMosaic>>, descriptors = {}) => {
-  const { maps } = mapSourceWith({ layers, descriptors });
+const read = async (id: Map, layers: Readonly<Record<string, FieldMosaic | Error>>, descriptors = {}) => {
+  const { maps } = mapSourceWith({ layers, descriptors, lift: evenLift(2900, 1400) });
   const answer = await answerOf(() => fieldAt(maps, id, 0, BOX, { model: null }));
   return answer.state === 'ready' ? valueOf(answer)!.at(195_400, 129_400) : answer;
 };
 
 it('every field of the map is read from a layer with tiles', () => {
   const layers = Object.values(RECIPES).map(({ layer }) => layer);
-  expect(layers.filter(layer => !FIELD_ENCODINGS[layer])).toEqual([]);
+  expect(layers.filter(layer => !FIELD_ENCODINGS[layer])).toEqual(['usable-lift-msl']);
+});
+/** Thermals of 2 m/s, and a condensation level at 2,100 m. */
+const thermals = (tier: number) => ({
+  'thermal-velocity': evenly(2),
+  'surface-lcl-msl': evenly(2100, tier << CLOUD_TIER_SHIFT)
 });
 it('has a cloud base only where there are cumulus', async () => {
-  const base = (tier: number) => ({ 'surface-lcl-msl': evenly(2100, tier << CLOUD_TIER_SHIFT) });
-  expect([await read('base', base(CLOUD_CUMULUS)), await read('base', base(CLOUD_CUMULUS - 1))]).toEqual([2100, null]);
+  const base = (tier: number) => read('base', thermals(tier));
+  expect([await base(CLOUD_CUMULUS), await base(CLOUD_CUMULUS - 1)]).toEqual([2100, null]);
+});
+it('has lift up to the base of cumulus', async () => {
+  const top = (tier: number) => read('top', thermals(tier));
+  expect([await top(CLOUD_CUMULUS), await top(CLOUD_CUMULUS - 1)]).toEqual([2100, 2900]);
+  expect(await read('climb', thermals(CLOUD_CUMULUS - 1))).toBeCloseTo(climbOf(2));
+  const low = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': evenly(1650, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) };
+  expect(await read('climb', low)).toBeLessThan(climbOf(2) - 0.5);
+});
+it('fails without the cloud base, and does not show lift above it', async () => {
+  const failed = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': new Error('503') };
+  expect([await read('top', failed), await read('climb', failed)]).toEqual([blank('failed'), blank('failed')]);
 });
 it('has no stars where a hazard rules them out', async () => {
   const stars = evenly(3);

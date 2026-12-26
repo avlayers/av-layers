@@ -6,13 +6,18 @@ import { by } from '@av/sky/math';
 import { assessNow, assessSeen, type Assessment } from '../core/assessment.ts';
 import { heightOf } from '../core/bar.ts';
 import { feed } from '../core/feed.ts';
+import { launchHoursReading } from '../core/launchhours.ts';
 import { S } from '../core/state.ts';
+import { viewBox } from '../core/view.ts';
 
 /** The map shows launches from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
 export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
   S.map.k < LAUNCHES_FROM ? ready([]) : feed().launches(box);
 const launchesIn = (box: Box): readonly Spot[] => valueOf(readLaunches(box)) ?? [];
+/** The launches of the view and their hours, as far as the map shows them. */
+export const launchReadings = (): readonly Reading<unknown>[] =>
+  S.map.k < LAUNCHES_FROM ? [] : [feed().launches(viewBox()), launchHoursReading()];
 const MAX = 260;
 /** Also launches this far outside the screen, so marks slide in at the edge, px. */
 const RIM = 10;
@@ -30,8 +35,7 @@ let places: ReadonlyMap<string, number> = new Map();
 
 const first = (is: boolean): number => (is ? 0 : 1);
 /** From the hour of the map, or from the full forecast if the launch is open. */
-const assessmentOf = (spot: Spot): Assessment =>
-  S.site?.id === spot.id ? assessNow(spot) : assessSeen(spot, S.t);
+const assessmentOf = (spot: Spot): Assessment => (S.site?.id === spot.id ? assessNow(spot) : assessSeen(spot, S.t));
 
 /** The open launch first, then saved ones, then by the call. */
 export function updateLaunches(stage: Stage): readonly Shown[] {

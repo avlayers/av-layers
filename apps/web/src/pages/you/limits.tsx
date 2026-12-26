@@ -5,7 +5,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Stepper } from '@av/ui';
 import { invalidate } from '../../core/feed.ts';
 import { format } from '../../core/format.ts';
-import { limitsNow } from '../../core/limits.ts';
+import { limitsNow, limitsOf } from '../../core/limits.ts';
 import { define, named } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { KINDS } from '../../parts/pilots.ts';
@@ -79,7 +79,7 @@ define({
     const limit = LIMITS.find(({ key }) => key === name);
     if (!limit) throw new Error(`No limit is called ${name}`);
     const { key, turn } = limit;
-    const { steps, ...limits } = limitsNow();
+    const limits = limitsOf(S);
     const next = stepped(limits[key], format().turns[turn], Number(by));
     setLimits({ ...limits, [key]: clamp(next, ...LIMIT_RANGES[key]) });
   }

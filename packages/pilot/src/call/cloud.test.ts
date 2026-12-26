@@ -80,6 +80,10 @@ describe('low cloud without a known height', () => {
     expect(say(noon({ cover: cover(0.9), levels: dry, ...heaps }))).toBe('care low-cloud');
     expect(say(noon({ cover: { ...cover(0.9), low: null }, levels: dry, ...heaps }))).toBe('ok? cloud-unchecked');
   });
+  it('is possible below spreading cumulus if the humidity is not known', () => {
+    const spreading = { lift: { ...cumulus(2600), clouds: 'spread' } } as const;
+    expect([say(noon(spreading)), say(noon({ ...spreading, levels: dry }))]).toEqual(['ok', 'ok? cloud-unchecked']);
+  });
   it('counts for a launch at its height', () => {
     const middle = noon({ cover: cover(0, 0.9) });
     expect([say(middle, at(3500)), say(middle)]).toEqual(['care low-cloud', 'ok']);

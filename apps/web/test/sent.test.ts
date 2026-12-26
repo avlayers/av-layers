@@ -61,7 +61,11 @@ describe('a reader who has not chosen limits', () => {
     await opened('15,20,15,1.2,300');
     expect([S.limits, S.hasLimits]).toEqual([PILOTS.local, false]);
     await phone.go('pilot:student');
-    expect([S.limits, S.hasLimits, limitsNow()]).toEqual([PILOTS.student, true, expect.objectContaining(PILOTS.student)]);
+    expect([S.limits, S.hasLimits, limitsNow()]).toEqual([
+      PILOTS.student,
+      true,
+      expect.objectContaining(PILOTS.student)
+    ]);
   });
   it('changes one of the limits in use', async () => {
     await opened('15,20,15,1.2,300');

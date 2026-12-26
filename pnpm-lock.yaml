@@ -479,6 +479,9 @@ importers:
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
+      '@av/thermodynamics':
+        specifier: workspace:*
+        version: link:../thermodynamics
       '@mapbox/vector-tile':
         specifier: 3.0.0
         version: 3.0.0

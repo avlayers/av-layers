@@ -1,8 +1,9 @@
 /** The source of the map for one hour, with the same air at every place. For tests with fake timers. */
 import { vi } from 'vitest';
-import { WindDataCache, type ApiClient, type FieldMosaic } from '@av/client';
+import { WindDataCache, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { STATUS_VALID } from '@av/contracts/layers';
+import { encodeLift } from '@av/contracts/wind-data';
 import { clockAt } from '../src/clock.ts';
 import { createMapSource, type MapSource, type MapView } from '../src/live/maps/source.ts';
 import type { Wind } from '../src/live/maps/winds.ts';
@@ -38,11 +39,20 @@ export function evenly(value: number, spare = 0): FieldMosaic {
   };
 }
 
-type Height = number | 'surface' | 'lift';
+/** The same usable lift everywhere: its top above the sea and above the ground, m. */
+export function evenLift(top: number, depth: number, status = STATUS_VALID): LiftMosaic {
+  const { values, flags, ...box } = evenly(encodeLift(top));
+  const flagged = flags.fill(status);
+  return { ...box, msl: values, mslFlags: flagged, agl: values.map(() => encodeLift(depth)), aglFlags: flagged };
+}
+
+type Height = number | 'surface';
 interface Air {
   /** The wind by height and its reference. */
   readonly wind?: (height: Height, datum: string) => Wind | null;
-  readonly layers?: Readonly<Record<string, FieldMosaic>>;
+  /** Layers with tiles. An error is the response of the server. */
+  readonly layers?: Readonly<Record<string, FieldMosaic | Error>>;
+  readonly lift?: LiftMosaic | null;
   /** Descriptors of layers. */
   readonly descriptors?: object;
   /** Values of layers at single points. */
@@ -61,6 +71,7 @@ interface Air {
 export function mapSourceWith({
   wind = () => null,
   layers = {},
+  lift = null,
   descriptors = {},
   samples,
   ground,
@@ -85,9 +96,10 @@ export function mapSourceWith({
     loadHeight: async () => true,
     loadHeights: async () => true,
     overviewStride: isWide ? 4 : null,
-    sample: (_lat: number, _lon: number, height: Height) => ({
-      status: wind(height, 'agl') ? 'valid' : 'unavailable'
-    }),
+    sample(_lat: number, _lon: number, height: Height) {
+      const [u, v] = wind(height, 'agl') ?? [null, null];
+      return { status: u === null ? 'unavailable' : 'valid', u, v };
+    },
     field: (height: Height, datum = 'agl') => ({
       sample() {
         const [u, v] = wind(height, datum) ?? [null, null];
@@ -106,7 +118,13 @@ export function mapSourceWith({
     moment: { now: noon, next: noon },
     at,
     run: {
-      build: { manifest: { surfaces: SURFACES, layers: Object.keys(layers), descriptors: { layers: descriptors } } }
+      build: {
+        manifest: {
+          surfaces: SURFACES,
+          layers: ['usable-lift-msl', ...Object.keys(layers)],
+          descriptors: { layers: descriptors }
+        }
+      }
     }
   } as unknown as MapView['frame'];
   const own: MapSource = {
@@ -121,8 +139,12 @@ export function mapSourceWith({
       const groundAt = (): number | null => (withGround ? (ground ?? null) : null);
       return state === 'ready' ? (Object.assign(winds, { groundAt }) as typeof winds) : null;
     },
-    lift: async () => null,
-    layer: async (layer, _look, _signal, hold) => (layers[layer] ? take(layers[layer], hold) : null)
+    lift: async (_view, _signal, hold) => lift && take(lift, hold),
+    layer: async (layer, _view, _signal, hold) => {
+      const served = layers[layer];
+      if (served instanceof Error) throw served;
+      return served ? take(served, hold) : null;
+    }
   };
   return { maps: own, requests, held };
 }

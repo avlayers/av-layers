@@ -128,7 +128,8 @@ it('assesses only nearby search results', async () => {
   ];
   connect(changed(feed, { hoursAt, find: () => ready(results) }));
   await phone.go('show:find');
-  expect(hoursAt.mock.lastCall![0].map(({ lat }) => lat)).toEqual([elfer.lat]);
+  const asked = new Set(hoursAt.mock.calls.flatMap(([own]) => own.map(({ lat }) => lat)));
+  expect(results.map(({ place }) => asked.has(place.lat))).toEqual([true, false, false]);
   const lines = [...root.querySelectorAll('.page .line')].map(line => line.querySelector('.mark') !== null);
   expect(lines).toEqual([true, false, false]);
 });

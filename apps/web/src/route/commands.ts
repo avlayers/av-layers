@@ -71,7 +71,8 @@ function snapped(at: Pos): Pos {
   return nearest && distance(nearest, at) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
 }
 /** Moves the start of a line that was drawn or dragged to the launch it is meant for. */
-export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] => (start ? [snapped(start), ...rest] : []);
+export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
+  start ? [snapped(start), ...rest] : [];
 export function addPoint(at: Pos): void {
   change([...S.route.points, snapped(at)]);
   S.route.drawing = false;

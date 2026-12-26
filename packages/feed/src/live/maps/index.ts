@@ -2,7 +2,7 @@
 import type { Box, LatLon } from '@av/pilot';
 import type { Choice, Field, FieldId, LineId, Lines, WindField, WindHeight } from '../../feed.ts';
 import type { Reading } from '../../reading.ts';
-import { createChecks } from './checks.ts';
+import { createColumns } from './columns.ts';
 import { fieldAt } from './fields.ts';
 import { createHours } from './hours.ts';
 import { linesAt } from './lines.ts';
@@ -26,7 +26,7 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
     wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
       windAtHeight(maps, height, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(maps, id, ms, box, choice),
-    hours: createHours(maps, createChecks(api, requests, runs.leaveOut)),
+    hours: createHours(maps, createColumns(api, requests, runs.leaveOut)),
     dispose: () => maps.dispose()
   };
 }

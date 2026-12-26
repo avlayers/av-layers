@@ -27,14 +27,16 @@ export interface MapView {
   readonly frame: MapFrame;
 }
 /** Kinds of map answers. All of them hold winds or tiles in memory. */
-const KINDS = ['hours', 'wind', 'ridge', 'field', 'lift', 'lines'] as const;
+const KINDS = ['hours', 'wind', 'ridge', 'field', 'lines'] as const;
+/** Waits for a part of an answer that can be shown without it: null if its request failed. */
+export type Optional = <T>(part: Promise<T | null>) => Promise<T | null>;
 interface MapRequest<T> {
   readonly kind: (typeof KINDS)[number];
   readonly frame: MapFrame;
   readonly view: View;
   /** What is read, where a kind has several, for example a layer or a height. */
   readonly what?: string;
-  readonly load: (signal: AbortSignal, hold: Hold) => Promise<T | Blank>;
+  readonly load: (signal: AbortSignal, hold: Hold, optional: Optional) => Promise<T | Blank>;
   /** Greatest number of cached answers. */
   readonly max: number;
   /** Reads the same data from a newer run, which has another key. */
@@ -64,7 +66,7 @@ async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Prom
     return load();
   }
 }
-/** Without a signal, the answer is shown with the tiles that the phone has, and requested again. */
+/** An answer without some of its tiles is shown, and requested again. */
 async function loadAnswer<T>(
   { requests, source, missedTiles }: Pick<MapSourceOptions, 'requests' | 'source' | 'missedTiles'>,
   { frame: { run, moment }, load }: Pick<MapRequest<T>, 'frame' | 'load'>,
@@ -73,11 +75,25 @@ async function loadAnswer<T>(
   /* the request cache decides when a failed tile is requested again */
   for (const { id } of [moment.now, moment.next]) source.cache.clearFailuresFor(run.build.manifest.buildId, id);
   const missed = missedTiles();
-  const answer = await withRoom(requests, () => loadRetained(hold => load(signal, hold)));
+  let failure: unknown = null;
+  const optional: Optional = async part => {
+    try {
+      return await part;
+    } catch (error) {
+      if (signal.aborted || isFull(error)) throw error;
+      failure ??= error;
+      return null;
+    }
+  };
+  const answer = await withRoom(requests, () => {
+    failure = null;
+    return loadRetained(hold => load(signal, hold, optional));
+  });
+  if (missedTiles() !== missed) failure ??= new NoResponse('Tiles are missing on the phone');
   if (!isBlank(answer)) before?.release();
-  if (missedTiles() === missed) return answer;
+  if (failure === null) return answer;
   if (!isBlank(answer)) publish(answer);
-  throw new NoResponse('Tiles are missing on the phone');
+  throw failure;
 }
 
 export function createMapSource(options: MapSourceOptions) {
