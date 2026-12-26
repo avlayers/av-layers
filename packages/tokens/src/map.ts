@@ -151,8 +151,14 @@ export const drawn = {
     /** The lowest place on the way. */
     low: { plain: WHITE, care: light.care, no: light.no, rim: NAVY, width: 2.4 }
   },
-  /** The range of a glide: opacity of its colours on the map and in the 3D view, and the veil over the area out of range. */
-  reach: { opacity: 0.52, opacity3d: 0.69, veil: { color: NAVY, opacity: 0.33 } },
+  /** The range of a glide: opacity of its colours on the map and in the 3D view, the veil over the area out of range, and lines of height. */
+  reach: {
+    opacity: 0.52,
+    opacity3d: 0.69,
+    veil: { color: NAVY, opacity: 0.33 },
+    line: { color: light.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
+    number: { font: font('strong', 'xs'), color: light['plan-edge'], halo: PALE, haloWidth: 3.4 }
+  },
   cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5 },
   frame: { color: light.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
 } as const;

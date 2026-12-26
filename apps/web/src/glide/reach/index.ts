@@ -1,12 +1,13 @@
 /** The reach of a glide on the map, and the path to the goal. */
-import { strokeOn, trace, type Stage } from '@av/map';
+import { strokeOn, textWidth, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Glide, GlideMap } from '@av/pilot';
+import { minBy } from '@av/sky/math';
 import { drawn, fade } from '@av/tokens';
+import { shownLayer } from '../../map/layers.ts';
 import { glideNow, lowPlace } from '../model.ts';
 import { reachNow } from '../search.ts';
-import { pictureOf } from './picture.ts';
-
-export { reachKey } from './picture.ts';
+import { linesOf, pictureOf } from './picture.ts';
+import type { Piece, Place } from './shape.ts';
 
 /** North-west corner and width of the picture, world units. */
 function squareOf({ at, side, cell, reach }: GlideMap) {
@@ -16,10 +17,11 @@ function squareOf({ at, side, cell, reach }: GlideMap) {
 /** For the ground of the 3D view. */
 export function reachPicture() {
   const map = reachNow();
-  return map && { picture: pictureOf(map).bare, ...squareOf(map) };
+  return map && { picture: pictureOf(map, 'relief'), ...squareOf(map) };
 }
 
 const { dash, edge: EDGE, short: SHORT, low, way: WAY } = drawn.glide;
+const { line: LINE, number: NUMBER, veil: VEIL } = drawn.reach;
 function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
   c.lineJoin = 'round';
   c.lineCap = 'round';
@@ -43,30 +45,46 @@ function drawLowPlace(line: Glide, stage: Stage, c: CanvasRenderingContext2D): v
   c.strokeStyle = low.rim;
   c.stroke();
 }
+/** Where the picture is on the screen, and the middle of a cell in it, px. */
+function placeOn(stage: Stage, map: GlideMap) {
+  const square = squareOf(map);
+  const [x, y] = stage.at(square.x, square.y);
+  const cell = map.cell * stage.view.k;
+  return {
+    x,
+    y,
+    cell,
+    wide: square.size * stage.view.k,
+    at: ([column, row]: Place): Place => [x + (column + 0.5) * cell, y + (row + 0.5) * cell]
+  };
+}
+/** Darkens the map around the picture. */
+function drawVeil(stage: Stage, c: CanvasRenderingContext2D, { x, y, wide }: ReturnType<typeof placeOn>): void {
+  const { w, h } = stage.size;
+  c.fillStyle = fade(VEIL.color, VEIL.opacity);
+  c.fillRect(0, 0, w, Math.max(0, y));
+  c.fillRect(0, y + wide, w, Math.max(0, h - y - wide));
+  c.fillRect(0, y, Math.max(0, x), wide);
+  c.fillRect(x + wide, y, Math.max(0, w - x - wide), wide);
+}
 export function drawReach(stage: Stage): void {
   const now = glideNow();
   if (!now) return;
   const c = stage.sheet('lines');
   const { map, line } = now;
-  const { picture, edge } = pictureOf(map);
-  const square = squareOf(map);
-  const { w, h } = stage.size;
-  const { k } = stage.view;
-  const [x, y] = stage.at(square.x, square.y);
-  const wide = square.size * k;
+  const place = placeOn(stage, map);
+  const { x, y, wide, cell } = place;
   c.imageSmoothingQuality = 'high';
-  c.drawImage(picture, x, y, wide, wide);
-  c.fillStyle = fade(drawn.reach.veil.color, drawn.reach.veil.opacity);
-  c.fillRect(0, 0, w, Math.max(0, y));
-  c.fillRect(0, y + wide, w, Math.max(0, h - y - wide));
-  c.fillRect(0, y, Math.max(0, x), wide);
-  c.fillRect(x + wide, y, Math.max(0, w - x - wide), wide);
-  /* the edge is in units of cells, from the middle of the first one */
-  const cell = map.cell * k;
+  c.drawImage(pictureOf(map, shownLayer() ? 'over' : 'map'), x, y, wide, wide);
+  drawVeil(stage, c, place);
+  const { edge, heights } = linesOf(map);
+  /* the lines are in units of cells, from the middle of the first one */
   c.save();
   c.translate(x + cell / 2, y + cell / 2);
   c.scale(cell, cell);
   c.lineCap = 'round';
+  const inCells = { ...LINE, width: LINE.width / cell, haloWidth: LINE.haloWidth / cell };
+  for (const { path } of heights) strokeOn(c, inCells, path);
   c.lineWidth = EDGE.width / cell;
   c.strokeStyle = EDGE.color;
   c.stroke(edge);
@@ -74,4 +92,35 @@ export function drawReach(stage: Stage): void {
   if (!line) return;
   drawWay(line, stage, c);
   drawLowPlace(line, stage, c);
+}
+
+/** The number of a height line: where the line is nearest to a ray from the start to the south, or at the next free place. */
+const TRIES = 12;
+/** Half the height of a number, px. */
+const HALF = 6;
+const middleOf = ([from, to]: Piece): Place => [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+export function writeHeights(stage: Stage, c: CanvasRenderingContext2D, room: Room): void {
+  const map = reachNow();
+  if (!map) return;
+  const { at } = placeOn(stage, map);
+  const { side } = map;
+  c.textAlign = 'center';
+  for (const { height, pieces } of linesOf(map).heights) {
+    const words = String(height);
+    const half = textWidth(c, words, NUMBER.font) / 2 + 2;
+    const isFree = ([x, y]: Place): boolean => room.claim([x - half, y - HALF, x + half, y + HALF]);
+    let left = pieces.map(middleOf);
+    for (let n = 0; n < TRIES && left.length; n++) {
+      const next = minBy(left, ([column, row]) => Math.abs(column - side) + (row < side ? map.reach.ground.n : 0))!;
+      const place = at(next);
+      if (isFree(place)) {
+        writeOn(c, NUMBER, words, place[0], place[1] + 4);
+        break;
+      }
+      left = left.filter(
+        ([column, row]) => Math.hypot(column - next[0], row - next[1]) * map.cell * stage.view.k > 2 * half
+      );
+    }
+  }
+  c.textAlign = 'left';
 }
