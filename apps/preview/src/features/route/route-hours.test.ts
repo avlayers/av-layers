@@ -352,12 +352,13 @@ describe('route start hours', () => {
     expect(freshValues[0]!.hazard).toBeNull();
   });
 
-  it('scheduled 3h tail preserves custom routeAt and keeps true gaps honest', () => {
+  // GFS's 3 h tail past 72 h as a fixture for steps over 1 h; the live planner stops at mapEndHour.
+  it('scheduled 3h tail (GFS tail schedule) preserves custom routeAt and keeps true gaps honest', () => {
     const cycle = '2026-07-10T06:00:00.000Z', cycleMs = Date.parse(cycle);
-    const manifest = { model: 'gfs', cycle, frames: [] };
+    const manifest = { model: 'gfs', cycle };
     const leadHours: number[] = [];
-    for (let h = 1; h <= 24; h++) leadHours.push(h);
-    for (let h = 27; h <= 72; h += 3) leadHours.push(h);
+    for (let h = 1; h <= 72; h++) leadHours.push(h);
+    for (let h = 75; h <= 120; h += 3) leadHours.push(h);
     const gfs: RouteFrame[] = leadHours.map(h => {
       const validMs = cycleMs + h * HOUR;
       const validTime = new Date(validMs).toISOString();
@@ -367,30 +368,30 @@ describe('route start hours', () => {
     const atLead = (hours: number) => cycleMs + hours * HOUR;
     const msOf = (list: readonly RouteFrame[], id: string | null) => list.find(f => f.id === id)?.validMs ?? null;
 
-    // Scheduled 3h tail: +24:30 (06:30Z), +25:30 (07:30Z), +25:45 (07:45Z), +27:00 (09:00Z).
-    expect(startFrame(gfs, atLead(24.5))).toBe('f024');
-    expect(departure(gfs, atLead(24.5))).toEqual({ covered: true, frame: 'f024', ms: atLead(24.5) });
-    expect(startFrame(gfs, atLead(25.5))).toBe('f024');
-    expect(departure(gfs, atLead(25.5))).toEqual({ covered: true, frame: 'f024', ms: atLead(25.5) });
-    expect(startFrame(gfs, atLead(25.75))).toBe('f027');
-    expect(departure(gfs, atLead(25.75))).toEqual({ covered: true, frame: 'f027', ms: atLead(25.75) });
-    expect(startFrame(gfs, atLead(27))).toBe('f027');
-    expect(departure(gfs, atLead(27))).toEqual({ covered: true, frame: 'f027', ms: atLead(27) });
+    // Scheduled 3h tail: +72:30 (06:30Z), +73:30 (07:30Z), +73:45 (07:45Z), +75:00 (09:00Z).
+    expect(startFrame(gfs, atLead(72.5))).toBe('f072');
+    expect(departure(gfs, atLead(72.5))).toEqual({ covered: true, frame: 'f072', ms: atLead(72.5) });
+    expect(startFrame(gfs, atLead(73.5))).toBe('f072');
+    expect(departure(gfs, atLead(73.5))).toEqual({ covered: true, frame: 'f072', ms: atLead(73.5) });
+    expect(startFrame(gfs, atLead(73.75))).toBe('f075');
+    expect(departure(gfs, atLead(73.75))).toEqual({ covered: true, frame: 'f075', ms: atLead(73.75) });
+    expect(startFrame(gfs, atLead(75))).toBe('f075');
+    expect(departure(gfs, atLead(75))).toEqual({ covered: true, frame: 'f075', ms: atLead(75) });
 
     // Off-chip selection indicator (Option A): on-frame selects chip, custom minute yields null.
-    const onFrame = departure(gfs, atLead(27))!;
-    const offFrame = departure(gfs, atLead(25.5))!;
-    expect(onFrame.covered && msOf(gfs, onFrame.frame) === onFrame.ms ? onFrame.frame : null).toBe('f027');
+    const onFrame = departure(gfs, atLead(75))!;
+    const offFrame = departure(gfs, atLead(73.5))!;
+    expect(onFrame.covered && msOf(gfs, onFrame.frame) === onFrame.ms ? onFrame.frame : null).toBe('f075');
     expect(offFrame.covered && msOf(gfs, offFrame.frame) === offFrame.ms ? offFrame.frame : null).toBeNull();
 
-    // Missing f027 (09:00Z) outage gap: stays at 09:00Z (not 06:00Z), anchors day hours, leaves start samples unforecast.
-    const noF027 = gfs.filter(f => f.id !== 'f027');
-    expect(startFrame(noF027, atLead(27))).toBeNull();
-    const gapDep = departure(noF027, atLead(27))!;
-    expect(gapDep).toEqual({ covered: true, frame: 'f024', ms: atLead(27) });
-    expect(gapDep.covered ? startHours(noF027, gapDep.frame, 'UTC', () => true).day : null).toBe('2026-07-11');
+    // Missing f075 (09:00Z) outage gap: stays at 09:00Z (not 06:00Z), anchors day hours, leaves start samples unforecast.
+    const noF075 = gfs.filter(f => f.id !== 'f075');
+    expect(startFrame(noF075, atLead(75))).toBeNull();
+    const gapDep = departure(noF075, atLead(75))!;
+    expect(gapDep).toEqual({ covered: true, frame: 'f072', ms: atLead(75) });
+    expect(gapDep.covered ? startHours(noF075, gapDep.frame, 'UTC', () => true).day : null).toBe('2026-07-13');
     const route = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.9 }];
-    const gapSamples = planSamples(route, { startMs: gapDep.covered ? gapDep.ms : 0, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF027 });
+    const gapSamples = planSamples(route, { startMs: gapDep.covered ? gapDep.ms : 0, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF075 });
     expect(gapSamples[0]!.frame).toBeNull();
 
     // Default 1h outage gap (missing f010): stays at asked time with unforecast start sample.
@@ -408,12 +409,12 @@ describe('route start hours', () => {
     expect(departure(gfs, first.validMs - 31 * 60_000)).toEqual({
       covered: false, askedMs: first.validMs - 31 * 60_000, suggested: { frame: 'f024', ms: first.validMs - 31 * 60_000 + 24 * HOUR }
     });
-    const tailOnly = gfs.filter(f => f.validMs >= atLead(27));
+    const tailOnly = gfs.filter(f => f.validMs >= atLead(75));
     expect(frameHalfStepMs(tailOnly[0]!)).toBe(90 * 60_000);
-    expect(departure(tailOnly, atLead(27) - 90 * 60_000)).toEqual({ covered: true, frame: 'f027', ms: atLead(27) - 90 * 60_000 });
-    expect(departure(gfs, last.validMs + 90 * 60_000)).toEqual({ covered: true, frame: 'f072', ms: last.validMs + 90 * 60_000 });
+    expect(departure(tailOnly, atLead(75) - 90 * 60_000)).toEqual({ covered: true, frame: 'f075', ms: atLead(75) - 90 * 60_000 });
+    expect(departure(gfs, last.validMs + 90 * 60_000)).toEqual({ covered: true, frame: 'f120', ms: last.validMs + 90 * 60_000 });
     expect(departure(gfs, last.validMs + 91 * 60_000)).toEqual({
-      covered: false, askedMs: last.validMs + 91 * 60_000, suggested: { frame: 'f051', ms: last.validMs + 91 * 60_000 - 24 * HOUR }
+      covered: false, askedMs: last.validMs + 91 * 60_000, suggested: { frame: 'f099', ms: last.validMs + 91 * 60_000 - 24 * HOUR }
     });
 
     // Out-of-horizon suggestion preserves supported custom minute offsets (:30, :15) and falls back when rolled outside run.
@@ -440,7 +441,7 @@ describe('route start hours', () => {
     });
 
     // URL reload round-trip preserves custom 3h-tail, confirmed, and outage-gap routeAt timestamps.
-    for (const [list, ms] of [[gfs, atLead(25.5)], [gfs, atLead(25.75)], [noF027, atLead(27)], [jul13, Date.parse('2026-07-13T10:30:00Z')]] as const) {
+    for (const [list, ms] of [[gfs, atLead(73.5)], [gfs, atLead(73.75)], [noF075, atLead(75)], [jul13, Date.parse('2026-07-13T10:30:00Z')]] as const) {
       const iso = new Date(ms).toISOString();
       const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 46, lon: 7, zoom: 8, route: '??????', routeAt: iso });
       const parsed = previewQuery(url.slice(1), false);

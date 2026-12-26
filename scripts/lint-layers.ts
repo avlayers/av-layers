@@ -1,4 +1,4 @@
-/** ESLint rule for v2: a file imports only from its own folder or package and from lower layers (docs/decisions/0012-two-front-ends.md). */
+/** ESLint rule for v2: a file imports only from its own folder or package and from lower layers (docs/decisions/0013-two-front-ends.md). */
 import { posix, relative, resolve, sep } from 'node:path';
 
 type Layers = readonly (readonly string[])[];
