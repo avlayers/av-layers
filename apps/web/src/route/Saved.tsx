@@ -1,5 +1,5 @@
 /** The saved routes, and the open one while it is not saved. */
-import { boxOf, lengthOf, WAITING, type Flight, type Pos, type Settled } from '@av/pilot';
+import { boxOf, lengthOf, WAITING, type Pos, type Settled } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
@@ -20,13 +20,11 @@ function thumb(points: readonly Pos[]): string {
   const line = points.map(([x, y]): shapes.Pt => [RIM + (x - left) * scale, RIM + (y - top) * scale]);
   return drawing('', { width: SIZE, height: SIZE }, path('route-thumb', shapes.polyline(line)));
 }
-const NewRoute = ({ metres }: Flight) => (
+const NewRoute = ({ name, points }: Pick<SavedRoute, 'name' | 'points'>) => (
   <div class="route-row" data-here>
-    <Svg of={thumb(S.route.points)} />
-    <b>{S.route.name || format().distance(metres)}</b>
-    <button class="button" data-tone="plan" data-act="route-keep" aria-label="Save route">
-      <Icon id="star" />
-    </button>
+    <Svg of={thumb(points)} />
+    <b>{name || format().distance(lengthOf(points))}</b>
+    <IconButton act="route-keep" icon="star" label="Save" size="sm" pressed={false} />
   </div>
 );
 const callOf = (points: readonly Pos[], isOpen: boolean): Settled =>
@@ -49,7 +47,7 @@ function SavedRow({ route: { id, name, points }, isLoaded }: SavedRowProps) {
           <Mark kind={markOf(call)} soft={call.soft} />
         </span>
       </button>
-      <IconButton act={`route-forget:${id}`} icon="trash" label={`Remove ${name}`} word="" size="sm" />
+      <IconButton act={`route-forget:${id}`} icon="star" label={`Saved: ${name}`} word="" size="sm" pressed filled />
     </div>
   );
 }
@@ -60,17 +58,17 @@ const Empty = () => (
 );
 /** Least height of a row, px. */
 const ROW_H = 54;
-/** `flown` is the open route, null without one. */
-export function Saved({ flown }: { readonly flown: Flight | null }) {
+export function Saved() {
   const { route, routes } = S;
+  const isNew = route.points.length > 1 && !isKept(route.points);
   const { list, isLoaded } = useLoadedRows(ROW_H);
   return (
     <div class="rows" data-scroll ref={list} style={{ '--row': `${ROW_H}px` }}>
-      {flown && !isKept(route.points) && <NewRoute {...flown} />}
+      {isNew && <NewRoute {...route} />}
       {routes.map((one, i) => (
         <SavedRow key={one.id} route={one} isLoaded={isLoaded(i)} />
       ))}
-      {!routes.length && !flown && <Empty />}
+      {!routes.length && !isNew && <Empty />}
     </div>
   );
 }

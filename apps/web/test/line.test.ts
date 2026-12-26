@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
-import { changed, DESKTOP, find, go, open, pass, press, resize, said, settle, use } from './app.ts';
+import { changed, DESKTOP, find, go, has, open, pass, press, resize, said, settle, tap, use } from './app.ts';
 import { finger } from './hand.ts';
 
 const line = (): readonly Pos[] => S.route.points;
@@ -104,5 +104,14 @@ describe('the line', () => {
     await go(setLine([x + 40, y - 30], [x + 90, y + 90]), 'route-keep');
     const [other, own] = S.routes;
     expect([own!.name, other!.name]).toEqual(['Elfer', expect.stringMatching(/^(?!Elfer$)[A-Z]/)]);
+  });
+  it('is saved and removed with the same star', async () => {
+    await open('route', setLine(A, B), 'route-page:saved');
+    const kept = S.routes.length;
+    const star = '.route-row[data-here] [aria-pressed]';
+    await tap(star);
+    expect([has(`${star}[aria-pressed=true]`), S.routes.length]).toEqual([true, kept + 1]);
+    await tap(star);
+    expect([has(`${star}[aria-pressed=false]`), S.routes.length]).toEqual([true, kept]);
   });
 });

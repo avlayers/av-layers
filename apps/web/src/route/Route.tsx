@@ -55,7 +55,7 @@ function NoLine() {
         <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
-      {isOpen && <Saved flown={null} />}
+      {isOpen && <Saved />}
     </>
   );
 }
