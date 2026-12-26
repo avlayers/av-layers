@@ -7,7 +7,6 @@ export const icons = {
   snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.7L12 7l2.5-2.3M9.5 19.3L12 17l2.5 2.3"/>',
   grow: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
   shrink: '<path d="M20 10h-6V4M14 10l6.5-6.5M4 14h6v6M10 14l-6.5 6.5"/>',
-  screen: '<path d="M3 4.500h18v11.500H3zM12 16v4M8.500 20h7"/>',
   kbd: '<path d="M3 7h18v10.5H3zM7 10.8h.01M10.5 10.8h.01M14 10.8h.01M17.5 10.8h.01M8 14.3h8"/>',
   prev: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
@@ -94,7 +93,6 @@ export const icons = {
   air: '<path d="M4 7l8-3.5L20 7v6c0 4-3.5 6.5-8 7.7C7.5 19.5 4 17 4 13z"/>',
   history: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4h4M12 7.5V12l3 2"/>',
   phone: '<path d="M7.5 3.5h9v17h-9zM11 17.7h2"/>',
-  copy: '<path d="M8.5 8.5h11v11h-11zM5 15.5V4.5h11"/>',
-  robot: '<path d="M5 8.5h14v10H5zM12 8.5V5M9 13h.01M15 13h.01M9.5 16h5"/>'
+  copy: '<path d="M8.5 8.5h11v11h-11zM5 15.5V4.5h11"/>'
 } as const;
 export type IconName = keyof typeof icons;

@@ -53,20 +53,16 @@ export const FULL_PAGES = [
   'share',
   'pickup',
   'shared',
-  'briefing',
   'offline',
   'guide',
   'keys',
   'sources',
-  'report',
   'privacy',
-  'assistants',
   'install'
 ] as const;
 export type FullPage = (typeof FULL_PAGES)[number];
 export const GUIDE_PAGES = ['windgram', 'examples', 'symbols', 'map', 'accuracy', 'controls'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
-export const REPORT_TOPICS = ['Wind', 'Thermals', 'Clouds', 'Launch'] as const;
 /** Rain, storms and low cloud are drawn as signs, not in colours. */
 export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'rise' | 'storm' | 'low-cloud'>;
 /** Overlays of the map, in the order of their buttons. */
@@ -220,7 +216,6 @@ export interface State {
     readonly topic: string | null;
     readonly probe: { readonly id: string; readonly u: number; readonly v: number } | null;
   };
-  reportTopic: (typeof REPORT_TOPICS)[number];
   /** Side of the square to save for offline use, px. */
   areaSize: number;
   /** The 3D view. While it closes it tilts back to the map. */
@@ -324,7 +319,6 @@ const initial = (): State => ({
   linked: null,
   sent: null,
   guide: { page: 'windgram', topic: null, probe: null },
-  reportTopic: 'Wind',
   areaSize: 250,
   relief: null,
   fromLaunch: false,

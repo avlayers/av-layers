@@ -217,7 +217,7 @@ describe('while data are loading', () => {
   });
   it('pictures and links wait, and nothing is called missing', async () => {
     const LINK = '?site=47.09860,11.32430&sent=2026-08-12T18:00Z';
-    for (const acts of [['open:elfer', 'show:share'], ['open:elfer', 'show:briefing'], [LINK]]) {
+    for (const acts of [['open:elfer', 'show:share'], [LINK]]) {
       use(changed({ week: () => LOADING }));
       await open(...acts);
       const words = document.body.textContent;

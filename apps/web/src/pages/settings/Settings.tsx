@@ -6,7 +6,8 @@ import { isWide } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { linkTo, sendLink } from '../../share/send.ts';
-import { GoLine } from '../Line.tsx';
+import { CONTACT, reportLink } from '../contact.ts';
+import { GoLine, LinkLine } from '../Line.tsx';
 import { Appearance, UnitRows } from './appearance.tsx';
 import { LimitRows } from './limits.tsx';
 import { Versions } from './Versions.tsx';
@@ -17,11 +18,10 @@ const Pages = () => (
     <GoLine act="show:offline" icon="save" name="Offline areas" />
     <GoLine act="show:guide" icon="help" name="Guide" />
     <GoLine act="show:sources" icon="models" name="Data sources" />
-    <GoLine act="show:report" icon="message" name="Report a problem" />
+    <LinkLine href={reportLink()} icon="message" name="Report a problem" small={CONTACT} />
     {/* the demo cannot be installed */}
     {!feed().invented && <GoLine act="show:install" icon="phone" name="Install app" />}
     <GoLine act="show:privacy" icon="lock" name="Privacy" />
-    <GoLine act="show:assistants" icon="robot" name="AI assistants" />
     {isWide() && <GoLine act="show:keys" icon="kbd" name="Keyboard shortcuts" />}
   </section>
 );

@@ -183,14 +183,14 @@
     visibility: hidden;
   }
 
-  /* full pages are a narrow column over the map; the briefing uses the whole screen */
+  /* full pages are a narrow column over the map */
   .page-veil {
     position: absolute;
     inset: 0;
     z-index: var(--wm-z-page);
     background: var(--wm-veil);
   }
-  .app[data-wide] > .page:not([data-page='briefing']) {
+  .app[data-wide] > .page {
     inset: 5% auto auto 50%;
     width: var(--page-w);
     max-height: 90%;

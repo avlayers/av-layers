@@ -41,7 +41,6 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   settings: ['show:settings'],
   share: [ELFER, 'show:share'],
   pickup: ['route', 'route-load:stubai', 'show:pickup'],
-  briefing: [ELFER, 'show:briefing'],
   shared: ['?site=47.09860,11.32430&sent=2026-08-13T06:00:00Z'],
   offline: ['show:offline'],
   guide: ['show:guide'],
@@ -54,9 +53,7 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   'guide controls': ['guide:controls'],
   keys: ['show:keys'],
   sources: ['show:sources'],
-  report: ['show:report'],
   privacy: ['show:privacy'],
-  assistants: ['show:assistants'],
   install: ['show:install'],
   '3D': [ELFER, 'relief'],
   'on launch in 3D': [ELFER, 'relief', 'stand']

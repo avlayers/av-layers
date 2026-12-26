@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { Button, Icon } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';
-import { CONTACT } from './contact.ts';
+import { CONTACT } from '../contact.ts';
 
 const LINES = [
   'No cookies, no ads, no account',

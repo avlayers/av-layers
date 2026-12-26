@@ -30,7 +30,6 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
     <SaveButton spot={spot} />
     {!S.isLarge && <GlideButton />}
     <ShareButton />
-    {S.isLarge && <IconButton act="show:briefing" icon="screen" label="Briefing" />}
     <IconButton
       act="big"
       icon={S.isLarge ? 'shrink' : 'grow'}

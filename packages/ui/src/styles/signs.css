@@ -47,14 +47,6 @@
     stroke-linejoin: round;
     stroke-width: 4.4;
   }
-  .mark[data-inverse] {
-    > .mark-ground {
-      fill: var(--on-verdict);
-    }
-    > .mark-sign {
-      stroke: var(--verdict);
-    }
-  }
   .mark[data-soft] {
     > .mark-ground {
       fill: var(--wm-on-strong);
@@ -69,7 +61,7 @@
     }
   }
   /* a triangle needs round corners to look as heavy as the other two */
-  .mark[data-verdict='care']:not([data-soft], [data-inverse]) > .mark-ground {
+  .mark[data-verdict='care']:not([data-soft]) > .mark-ground {
     stroke: var(--verdict);
     stroke-linejoin: round;
     stroke-width: 3;

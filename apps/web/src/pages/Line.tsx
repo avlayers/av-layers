@@ -8,10 +8,10 @@ interface LinkLineProps {
   readonly name: string;
   readonly small?: string;
 }
-/** Opens another website. */
+/** Opens another website, or an email. */
 export const LinkLine = ({ href, icon, name, small }: LinkLineProps) => (
-  <a class="line" href={href} target="_blank" rel="noreferrer">
-    <Icon id={icon} />
+  <a class="line" href={href} target={href.startsWith('mailto:') ? undefined : '_blank'} rel="noreferrer">
+    <Icon id={icon} size="lg" />
     <b>
       {name}
       {small && <small>{small}</small>}

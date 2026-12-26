@@ -1,4 +1,4 @@
-/* Full pages: search, settings, sharing, offline areas, pick-up and briefing. */
+/* Full pages: search, settings, sharing, offline areas and pick-up. */
 @layer app {
   .search {
     flex: 1;
@@ -168,8 +168,7 @@
     line-height: 1.45;
   }
 
-  .share,
-  .report {
+  .share {
     padding: 0 var(--wm-space-2xl);
   }
   .shot {
@@ -286,9 +285,6 @@
   .shared > .button:last-child {
     background: none;
   }
-  .report .shot {
-    margin: var(--wm-space-xs) auto 0;
-  }
 
   .usage {
     padding: var(--wm-space-2xl) var(--wm-space-2xl) var(--wm-space-lg);
@@ -375,71 +371,5 @@
     font: inherit;
     font-weight: var(--wm-weight-strong);
     border-bottom: 1.5px solid var(--wm-line);
-  }
-
-  .briefing {
-    --big: 1;
-    --inset: calc(3 * var(--wm-space-2xl) * var(--big));
-    display: grid;
-    grid-template: auto 1fr auto auto / minmax(0, 1fr);
-    height: 100%;
-  }
-  .briefing .head {
-    gap: calc(var(--wm-space-3xl) * var(--big));
-    min-height: calc(138px * var(--big));
-    padding: 0 var(--inset) 0 calc(var(--wm-space-2xl) * var(--big));
-  }
-  .briefing .head > .mark {
-    width: calc(92px * var(--big));
-    height: calc(92px * var(--big));
-  }
-  .briefing .head > div {
-    flex: 1;
-    min-width: 0;
-  }
-  .briefing .head > div:last-child {
-    text-align: right;
-  }
-  .briefing h1 {
-    font-size: calc(1.76 * var(--wm-text-4xl) * var(--big));
-    font-weight: var(--wm-weight-heavy);
-    letter-spacing: var(--wm-tracking-tight);
-    line-height: 1;
-  }
-  .briefing .head p {
-    font-size: max(var(--wm-text-sm), calc(1.2 * var(--wm-text-2xl) * var(--big)));
-    font-weight: var(--wm-weight-text);
-  }
-  .briefing h2 {
-    font-size: max(var(--wm-text-lg), calc(var(--wm-text-4xl) * var(--big)));
-    font-weight: var(--wm-weight-heavy);
-    letter-spacing: var(--wm-tracking-tight);
-  }
-  .briefing-picture {
-    min-height: 0;
-    overflow: hidden;
-  }
-  .briefing-picture > svg {
-    width: 100%;
-    height: 100%;
-  }
-  .briefing-day {
-    padding: calc(var(--wm-space-2xl) * var(--big)) var(--inset);
-    font-size: calc(1.18 * var(--wm-text-4xl) * var(--big));
-    font-weight: var(--wm-weight-heavy);
-    letter-spacing: var(--wm-tracking-tight);
-  }
-  .briefing-day small {
-    display: block;
-    font-size: max(var(--wm-text-sm), calc(1.2 * var(--wm-text-2xl) * var(--big)));
-    font-weight: var(--wm-weight-text);
-    letter-spacing: normal;
-  }
-  .briefing-bar {
-    padding: 0 var(--inset) calc(var(--wm-space-3xl) * var(--big));
-  }
-  /* on a phone or in a narrow window */
-  .app:not([data-wide]) .briefing {
-    --big: 0.45;
   }
 }

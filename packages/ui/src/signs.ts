@@ -52,15 +52,13 @@ const OUTLINES: Readonly<Partial<Record<MarkKind, Shape>>> = {
 export interface MarkLook {
   /** A check is missing. */
   readonly soft?: boolean;
-  /** For a background in the colour of the call. */
-  readonly inverse?: boolean;
 }
 const MARK_VIEW = [0, 0, 34, 34] as const;
-function markIn(place: Box, kind: MarkKind, { soft = false, inverse = false }: MarkLook, label?: string): string {
+function markIn(place: Box, kind: MarkKind, { soft = false }: MarkLook, label?: string): string {
   const { ground, sign } = (soft && OUTLINES[kind]) || SHAPES[kind];
   const art = (ground && path('mark-ground', ground)) + (sign && path('mark-sign', sign));
   const sheet = { ...place, view: MARK_VIEW, ...(label === undefined ? {} : { label }) };
-  return drawing('mark', sheet, art, { verdict: kind, soft, inverse: inverse && !soft });
+  return drawing('mark', sheet, art, { verdict: kind, soft });
 }
 export const markSvg = (kind: MarkKind, size: MarkSize = 'md', look: MarkLook = {}, label?: string): string =>
   markIn({ width: markSizes[size], height: markSizes[size] }, kind, look, label);

@@ -26,14 +26,11 @@ registerPages({
   share: { name: 'Share', load: () => import('./share/Share.tsx').then(({ Share }) => Share) },
   pickup: { name: 'Pickup', load: () => import('./share/Pickup.tsx').then(({ Pickup }) => Pickup) },
   shared: { name: 'Shared forecast', load: () => import('./share/Shared.tsx').then(({ Shared }) => Shared) },
-  briefing: { name: 'Briefing', load: () => import('./pages/Briefing.tsx').then(({ Briefing }) => Briefing) },
   guide: { name: 'Guide', load: guide },
   settings: { name: 'Settings', load: settings },
   keys: { name: 'Keyboard shortcuts', load: more('keys') },
   sources: { name: 'Data sources', load: more('sources') },
-  report: { name: 'Report a problem', load: more('report') },
   privacy: { name: 'Privacy', load: more('privacy') },
-  assistants: { name: 'AI assistants', load: more('assistants') },
   install: { name: 'Install app', load: more('install') }
 });
 registerRelief(relief);
