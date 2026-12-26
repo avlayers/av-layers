@@ -104,7 +104,13 @@ const TWISTS = {
     2: { heat: 0.85, wind: 1.75, base: -200 }
   }
 } satisfies Record<string, Record<number, Partial<Twist>>>;
-/** '' is the newest run of the finest model. */
-export type Version = keyof typeof TWISTS | '';
-export const twistOn = (version: Version, day: number): Twist =>
-  version ? { ...SAME, ...(TWISTS[version] as Record<number, Partial<Twist>>)[day] } : SAME;
+type TwistId = keyof typeof TWISTS;
+/** '' is the newest run of the finest model. An earlier run of GFS differs in both. */
+export type Version = TwistId | '' | `gfs ${TwistId}`;
+export function twistOn(version: Version, day: number): Twist {
+  const ids = version.split(' ').filter(Boolean) as TwistId[];
+  return ids.reduce((all, id): Twist => {
+    const { heat, wind, later, base } = { ...SAME, ...(TWISTS[id] as Record<number, Partial<Twist>>)[day] };
+    return { heat: all.heat * heat, wind: all.wind * wind, later: all.later + later, base: all.base + base };
+  }, SAME);
+}
