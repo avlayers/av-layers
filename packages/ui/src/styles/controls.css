@@ -76,6 +76,8 @@
     font-size: var(--wm-text-lg);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
+    /* addresses */
+    overflow-wrap: anywhere;
   }
   .button[data-tone='strong'] {
     background: var(--wm-ink);

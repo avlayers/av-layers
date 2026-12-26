@@ -26,6 +26,11 @@ describe('the keyboard focus', () => {
     expect(document.activeElement).toBe(find('.page > [data-scroll]'));
     const beside = [...find('.app')!.children].filter(el => !el.matches('.page,[role=status]')) as HTMLElement[];
     expect(beside.map(({ inert }) => inert)).not.toContain(false);
+    /* the chip has a button, and is below the page */
+    connect(changed(phone.feed, { online: false }));
+    await phone.settle();
+    expect(find('.signal')!.inert).toBe(true);
+    connect(phone.feed);
     await phone.go('show:you');
     expect(find('.page')!.contains(document.activeElement)).toBe(true);
     await phone.go('shut', 'shut');

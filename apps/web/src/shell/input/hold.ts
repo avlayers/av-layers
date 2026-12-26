@@ -1,4 +1,4 @@
-/** A long press shows the name of an element, or the explanation of a position in a drawing. */
+/** A long press, or the mouse at rest, shows the name of an element or the explanation of a position in a drawing. */
 import { HOLD_MS, TAP_PX } from '@av/map';
 import { explanationOf } from '../../core/touch.ts';
 import { hideTip, showTip } from './tip.ts';
@@ -7,7 +7,7 @@ import { hideTip, showTip } from './tip.ts';
 const HIDE_MS = 900;
 /** Distance of an explanation above the touch, px. */
 const OVER_TOUCH = 26;
-/** The start of the hold. */
+/** The start of the hold, or where the mouse came to rest. */
 let from: PointerEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isShown = false;
@@ -21,7 +21,7 @@ function show(element: HTMLElement, drawing: HTMLElement | null, x: number, y: n
   isShown = true;
   showTip(text, explain ? { x, y: y - OVER_TOUCH } : element);
 }
-export function startHold(event: PointerEvent): void {
+function start(event: PointerEvent): void {
   cancelHold();
   const at = event.target as Element;
   const element = at.closest<HTMLElement>('[data-hold],[aria-label],[data-explain]');
@@ -30,6 +30,12 @@ export function startHold(event: PointerEvent): void {
   from = event;
   timer = setTimeout(() => show(element, drawing, event.clientX, event.clientY), HOLD_MS);
 }
+const isMouse = ({ pointerType }: PointerEvent): boolean => pointerType === 'mouse';
+/** The mouse button is for clicks only. */
+export const startHold = (event: PointerEvent): void => (isMouse(event) ? cancelHold() : start(event));
+export function hover(event: PointerEvent): void {
+  if (isMouse(event) && !event.buttons) start(event);
+}
 export const endHold = (): void => clearTimeout(timer);
 export function cancelHold(): void {
   endHold();
@@ -37,10 +43,12 @@ export function cancelHold(): void {
   from = null;
   isShown = false;
 }
-/** A movement cancels the hold, unless the text is already visible. */
-export function moveHold({ pointerId, clientX, clientY }: PointerEvent): void {
-  if (from?.pointerId !== pointerId || isShown) return;
-  if (Math.hypot(clientX - from.clientX, clientY - from.clientY) > TAP_PX) cancelHold();
+/** A movement cancels the hold of a finger, unless the text is already visible. The mouse has to rest again. */
+export function moveHold(event: PointerEvent): void {
+  if (from?.pointerId !== event.pointerId) return;
+  if (Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) < TAP_PX) return;
+  if (isMouse(event)) start(event);
+  else if (!isShown) cancelHold();
 }
 export const isTipShown = (): boolean => isShown;
 export function hideSoon(): void {

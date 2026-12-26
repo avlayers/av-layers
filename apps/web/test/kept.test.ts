@@ -43,7 +43,7 @@ it('requests only a few places for the 3D view', async () => {
   await phone.walk(['open:elfer', 'relief', 'over:wind']);
   S.map.height = { kind: 'top' };
   await phone.settle();
-  expect([S.relief, S.map.wind]).toEqual([true, true]);
+  expect([S.relief, S.map.wind]).toEqual(['open', true]);
   expect(places.size).toBeLessThan(8);
 });
 describe('the storage of the device', () => {

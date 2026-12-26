@@ -55,6 +55,8 @@
   svg {
     display: block;
     flex: none;
+    user-select: none;
+    -webkit-user-select: none;
   }
   h1,
   h2 {
@@ -68,11 +70,11 @@
     outline: 3px solid var(--wm-plan-text);
     outline-offset: 1px;
   }
-  /* inside of boxes that clip their content */
   /* a page or a list that got the focus so that its keys work */
   :not(button)[tabindex='-1']:focus-visible {
     outline: none;
   }
+  /* in boxes that clip their content */
   :is(.sky, .guide-card > button):focus-visible {
     outline-offset: -3px;
   }

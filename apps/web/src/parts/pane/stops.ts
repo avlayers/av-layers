@@ -116,7 +116,7 @@ export function rests(): Cover {
 export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);
 /** Whether the pane leaves a map of at least this height, px. */
 const leaves = (height: number): boolean => isPaneBeside() || frame.h - goal() - barHeight() >= height;
-/** Whether the map above an open page has room for only one button. */
-export const isTight = (): boolean => S.page !== null && !leaves(MIN_MAP);
+/** Whether the map above the pane has room for only one button. */
+export const isTight = (): boolean => !leaves(MIN_MAP);
 /** Whether a card fits between the pane and the buttons of the map. */
 export const hasRoomForCard = (): boolean => leaves(MIN_MAP_FOR_CARD);

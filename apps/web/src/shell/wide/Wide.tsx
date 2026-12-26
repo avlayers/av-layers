@@ -32,7 +32,7 @@ export function Wide() {
   const isBeside = pane !== null && pane !== 'board' && pane !== 'layers';
   return (
     <div class="wide" data-big={isLarge ? '' : undefined}>
-      <aside class="wide-list" data-pane-page={pane === 'board' ? pane : undefined}>
+      <aside class="wide-list">
         <Safe>
           <Launches />
         </Safe>

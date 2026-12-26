@@ -1,5 +1,6 @@
 /** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
 import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
+import type { LatLon } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
@@ -54,31 +55,40 @@ function isMapLoading(): boolean {
   );
 }
 
+/** What is wrong with the forecast of the place; null if nothing is. */
+function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<never> | null): Status | null {
+  if (zone?.state === 'blank') return WRONG_TIMES;
+  const run = at && runAt(at, S.t);
+  /* the map can have a forecast that the place does not have */
+  return feed().online ? online(lack, run) : offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
+}
+function Chip({ of: { icon, from, label, act = 'retry', action = 'Try again' } }: { readonly of: Status }) {
+  const missing = missingOverlays().map(id => OVERLAY_INFO[id]);
+  const lost = missing.length ? `Missing on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
+  if (!label && !lost) return null;
+  return (
+    <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
+      <button data-act={act} aria-label={[label, lost, action].filter(Boolean).join('. ')}>
+        <Icon id={icon} size="sm" />
+        {from}
+        {missing.map(overlay => (
+          <Icon key={overlay.name} id={overlay.icon} size="sm" />
+        ))}
+      </button>
+    </div>
+  );
+}
+/** Only layers of the map can be missing. */
+const FINE: Status = { icon: 'off', from: '', label: '' };
 export function Signal() {
   const at = forecastPlace();
   const lack = at && lackOf(weekOf(at));
-  const run = at && runAt(at, S.t);
   const { lack: zone } = clockNow();
-  /* the map can have a forecast that the place does not have */
-  const usual = feed().online ? online(lack, run) : offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
-  const status = zone?.state === 'blank' ? WRONG_TIMES : usual;
-  const missing = missingOverlays().map(id => OVERLAY_INFO[id]);
-  const lost = missing.length ? `Missing on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
-  const { icon = 'off', from = '', label = '', act = 'retry', action = 'Try again' } = status ?? {};
+  const waits = !at || isWaiting(zone) || isWaiting(lack) || isMapLoading();
   return (
     <>
-      {(!at || isWaiting(zone) || isWaiting(lack) || isMapLoading()) && <Loading label="Loading the forecast" />}
-      {(status || lost) && (
-        <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
-          <button data-act={act} aria-label={[label, lost, action].filter(Boolean).join('. ')}>
-            <Icon id={icon} size="sm" />
-            {from}
-            {missing.map(overlay => (
-              <Icon key={overlay.name} id={overlay.icon} size="sm" />
-            ))}
-          </button>
-        </div>
-      )}
+      {waits && <Loading label="Loading the forecast" />}
+      <Chip of={statusOf(at, lack, zone ?? null) ?? FINE} />
     </>
   );
 }

@@ -153,7 +153,7 @@ export class Gestures<T> {
     this.mode = 'pan';
     if (!this.isButton && !this.hasStoppedMotion) this.prepare(at);
   }
-  /** Reads the element at touch down and starts the timer of the long press, which shows the name of a mark or calls `hold`. */
+  /** Starts the drag of an object, or the timer of a long press. */
   private prepare(at: Point): void {
     const { handlers, mark } = this;
     const target = handlers.startDrag || handlers.longPress ? handlers.placeAt(at) : null;

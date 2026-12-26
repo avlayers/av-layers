@@ -1,4 +1,6 @@
 /** The root component. It is drawn again after every change of the state. */
+import { useEffect } from 'preact/hooks';
+import { land } from '@av/tokens';
 import { Icon, Loading } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { lazy, loaded } from '../core/lazy.ts';
@@ -44,8 +46,16 @@ function Toast({ of: { icon, words, text, undo, done } }: { readonly of: Message
 /** A boolean data attribute. */
 const flag = (is: boolean): '' | undefined => (is ? '' : undefined);
 const px = (value: number): string => `${value}px`;
+/** The status bar of an installed app continues the map. */
+function useStatusBar(): void {
+  const color = land[S.theme].back;
+  useEffect(() => {
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', color);
+  }, [color]);
+}
 export function App() {
   const { showsNames, pane, full } = S;
+  useStatusBar();
   const isBig = isWide();
   return (
     <div

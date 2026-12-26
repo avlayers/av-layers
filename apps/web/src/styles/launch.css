@@ -155,7 +155,8 @@
     align-items: center;
     justify-content: center;
     gap: var(--wm-space-xs);
-    font-size: var(--wm-text-sm);
+    /* the gutter does not grow with the text size */
+    font-size: min(var(--wm-text-sm), 20px);
     font-weight: var(--wm-weight-text);
     letter-spacing: var(--wm-tracking);
   }

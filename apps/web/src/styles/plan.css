@@ -101,7 +101,7 @@
     opacity: 0.8;
   }
   /* six in a row on the narrowest phones */
-  @container (width < 350px) {
+  @container (width < 22rem) {
     .dial i {
       gap: 0;
     }

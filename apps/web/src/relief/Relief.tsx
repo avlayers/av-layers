@@ -12,7 +12,7 @@ import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, toastError } from '../core/run.ts';
 import { frame, isWide, onResize } from '../core/size.ts';
-import { assign, S } from '../core/state.ts';
+import { assign, isIn3d, S } from '../core/state.ts';
 import { dayOf, hourOf, lastHour } from '../core/time.ts';
 import { blockedBy } from '../map/blocked.ts';
 import { mapStage } from '../map/MapView.tsx';
@@ -46,7 +46,7 @@ function coverMarks(is: boolean): void {
 }
 const blocked = (): readonly Rect[] => (labels ? blockedBy(labels) : []);
 function giveUp(why: string): void {
-  S.relief = false;
+  S.relief = null;
   S.fromLaunch = false;
   toastError('cube', why);
 }
@@ -131,16 +131,17 @@ export const reliefParts = { Relief, Compass };
 
 function enter(): void {
   startOverMap();
-  S.relief = true;
+  S.relief = 'open';
   S.tall = false;
 }
 /** Tilts back to the map, which keeps the place the camera looked at. */
 function leave(): void {
+  S.relief = 'closing';
   S.fromLaunch = false;
   view?.leave(middle => {
     const { kind } = openView();
     if (middle && (S.looksAt || (kind !== 'route' && kind !== 'glide'))) [S.map.x, S.map.y] = middle;
-    assign(S, { relief: false, looksAt: null });
+    assign(S, { relief: null, looksAt: null });
     render();
   });
 }
@@ -166,7 +167,10 @@ function ride(): void {
   );
 }
 define({
-  relief: () => (S.relief ? leave() : enter()),
+  relief() {
+    if (isIn3d()) leave();
+    else if (!S.relief) enter();
+  },
   /** The view from launch, towards the landing. */
   stand() {
     const spot = S.site;

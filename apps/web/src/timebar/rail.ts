@@ -123,6 +123,7 @@ export class Rail {
       hill: hillAt(this.pages.shape(page), offsetOf(this.mark), tall),
       floor: FLOOR,
       lean: this.lean,
+      apart: this.hourW,
       joined: S.pane === 'launch' && S.page === 'sky' && !S.week && !isPaneBeside()
     });
   }

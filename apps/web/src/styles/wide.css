@@ -114,6 +114,7 @@
     right: 62px;
     bottom: 10px;
     left: 90px;
+    z-index: var(--wm-z-buttons);
     display: flex;
     justify-content: center;
     pointer-events: none;
@@ -128,6 +129,7 @@
   .wide main > .credit {
     left: 10px;
     bottom: 8px;
+    z-index: var(--wm-z-buttons);
   }
 
   .wide-side > .head {

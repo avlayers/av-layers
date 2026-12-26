@@ -184,8 +184,9 @@ export interface State {
   reportTopic: number;
   /** Side of the square to save for offline use, px. */
   areaSize: number;
-  /** The 3D view, and in it the view from launch. */
-  relief: boolean;
+  /** The 3D view. While it closes it tilts back to the map. */
+  relief: 'open' | 'closing' | null;
+  /** The 3D view is the view from launch. */
   fromLaunch: boolean;
   /** Where a command has moved the 3D view, away from what is open. */
   looksAt: Pos | null;
@@ -278,7 +279,7 @@ const initial = (): State => ({
   guide: { page: 'sky', topic: null, probe: null },
   reportTopic: 0,
   areaSize: 250,
-  relief: false,
+  relief: null,
   fromLaunch: false,
   looksAt: null,
   naming: false,
@@ -350,3 +351,4 @@ export const middle = (): LatLon => S.site ?? latLon([S.map.x, S.map.y]);
 /** Greatest age of a position of the device, ms. */
 const POSITION_MS = 10 * MINUTE_MS;
 export const hasPosition = (): boolean => S.me !== null && Date.now() - S.me.ms < POSITION_MS;
+export const isIn3d = (): boolean => S.relief === 'open';

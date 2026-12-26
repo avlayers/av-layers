@@ -17,7 +17,7 @@ define({
     if (!S.site) return;
     S.zone = { at: S.site.at, azimuth: S.zone?.azimuth ?? 0, id };
     openPane('zone', { over: true });
-    S.relief = false;
+    S.relief = null;
     S.map.airspace = true;
   },
   'zone-pick': pick,

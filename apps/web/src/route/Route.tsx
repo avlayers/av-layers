@@ -5,7 +5,7 @@ import { lengthOf, type Flight } from '@av/pilot';
 import { Fab, Icon, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
+import { isIn3d, ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hourScale } from '../paint/chart.ts';
 import { GUTTER } from '../paint/sheet.ts';
@@ -122,7 +122,7 @@ function Route({ w }: { readonly w: number }) {
 }
 const Top = () => (
   <LineCorners back={<Fab act="close" icon="close" label="Close the route" />}>
-    {S.relief && <Fab act="ride" icon="play" label="Fly the route" />}
+    {isIn3d() && <Fab act="ride" icon="play" label="Fly the route" />}
     <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
   </LineCorners>
 );

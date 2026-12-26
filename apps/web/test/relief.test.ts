@@ -25,7 +25,7 @@ async function open(...acts: readonly string[]): Promise<void> {
 }
 const closed = (): Promise<void> =>
   eventually(() => {
-    expect(S.relief).toBe(false);
+    expect(S.relief).toBeNull();
   });
 
 it('moves the time along a route and keeps its start time', async () => {
@@ -82,10 +82,10 @@ it('adds terrain that loads later', async () => {
 it('leaves touches to the map until there is a picture, and reports a failure', async () => {
   connect(changed(phone.feed, { relief: () => LOADING }));
   await phone.walk(['open:elfer', 'relief']);
-  expect([S.relief, isLive(), relief()!.hasAttribute('data-waits')]).toEqual([true, false, true]);
+  expect([S.relief, isLive(), relief()!.hasAttribute('data-waits')]).toEqual(['open', false, true]);
   connect(changed(phone.feed, { relief: () => blank('failed') }));
   await phone.settle();
-  expect([S.relief, phone.said.map(({ done }) => done)]).toEqual([false, [false]]);
+  expect([S.relief, phone.said.map(({ done }) => done)]).toEqual([null, [false]]);
   connect(phone.feed);
 });
 it.each(['a finger', 'closing the launch'])('returns to the map while %s', async what => {
@@ -94,6 +94,14 @@ it.each(['a finger', 'closing the launch'])('returns to the map while %s', async
   expect(isLive()).toBe(false);
   if (what === 'a finger') finger(relief()!).down(195, 300).to(230, 300).up();
   else await phone.go('close');
+  await closed();
+});
+it('closes the pane when the back key is pressed again while the 3D view closes', async () => {
+  await open('open:elfer');
+  await phone.go('back');
+  expect([S.relief, S.pane]).toEqual(['closing', 'launch']);
+  await phone.go('back');
+  expect(S.pane).toBeNull();
   await closed();
 });
 it('leaves the map in place if it closes before the first frame', async () => {
@@ -141,7 +149,7 @@ describe('commands that move the map', () => {
     await openStill();
     S.me = { at: INNSBRUCK, ms: Date.now() };
     await phone.go(act);
-    expect([S.pane, S.relief]).toEqual([pane, true]);
+    expect([S.pane, S.relief]).toEqual([pane, 'open']);
     /* the map keeps the place that the view looked at */
     S.map.x += 100;
     await phone.go('relief');

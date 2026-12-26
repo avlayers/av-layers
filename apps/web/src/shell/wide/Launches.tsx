@@ -78,7 +78,7 @@ export function Launches() {
         </button>
       </div>
       <Days day={day} />
-      <div data-scroll ref={list}>
+      <div data-scroll data-pane-page={pane === 'board' ? pane : undefined} ref={list}>
         <MapWeek day={day} />
         {launches.map((spot, i) => {
           const isOpen = spot.id === site?.id && pane !== 'route';

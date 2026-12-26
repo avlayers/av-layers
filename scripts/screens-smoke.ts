@@ -1,6 +1,6 @@
 /**
- * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, or a
- * button that is out of reach.
+ * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
+ * command without effect, or a button that is out of reach.
  */
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
@@ -43,6 +43,8 @@ function cutOff(): string[] {
     return [];
   });
 }
+const TRIES = 20;
+const stateOf = ({ S }: Demo): string => JSON.stringify(S);
 /** A draw can request another one. After a few of them the screen is complete. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await new Promise(done => requestAnimationFrame(() => setTimeout(done, 10)));
@@ -66,8 +68,12 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
     await demo.evaluate((app, kept) => app.reset({ still: true, routes: kept }), routes);
     await page.evaluate(settle);
     for (const act of acts) {
+      const before = await demo.evaluate(stateOf);
       await demo.evaluate((app, text) => app.act(text), act);
+      /* the first time its code loads */
+      for (let i = 0; i < TRIES && (await demo.evaluate(stateOf)) === before; i++) await page.evaluate(settle);
       await page.evaluate(settle);
+      if ((await demo.evaluate(stateOf)) === before) add(`${act} does nothing`);
       const message = await demo.evaluate(app => app.S.message);
       if (message && !message.done) add(message.words);
     }

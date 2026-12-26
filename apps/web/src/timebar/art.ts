@@ -52,15 +52,21 @@ interface Marker {
   readonly lean?: number;
   /** The time line continues from the picture above, where the wing is. */
   readonly joined?: boolean;
+  /** Distance of the hours beside it, px. */
+  readonly apart?: number;
 }
 /** Hills lower than this have no room for the wing, px. */
 const LOW = 9;
+/** Width of the chip with an hour, and with a time, px. */
+const CHIP = { hour: 27, time: 44 };
+/** Half the width of the number beside it, px. */
+const BESIDE = 7;
 /** The wing above the hill, or a dot on flat ground, and the hour below it. */
-export function markerArt(hour: number, { hill, floor, lean = 0, joined = false }: Marker): string {
+export function markerArt(hour: number, { hill, floor, lean = 0, joined = false, apart = 24 }: Marker): string {
   const isFlying = hill > LOW;
   const y = isFlying ? floor - hill - 6 : floor - 24;
   const text = hourText(hour);
-  const wide = text.length > 2 ? 44 : 27;
+  const wide = text.length > 2 ? CHIP.time : Math.min(CHIP.hour, 2 * (apart - BESIDE));
   const line = `M0 ${f(joined ? -1 : y + (isFlying ? 6 : 0))}V${floor - 14}`;
   const flying = isFlying ? placed({ y, turn: lean }, wing(0.95)) : circle('time-dot', 0, y, 4.2);
   return (

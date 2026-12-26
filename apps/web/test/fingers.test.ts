@@ -157,6 +157,39 @@ it('shows the name of a day after a long press without opening it', async () => 
   day.up();
   expect([S.pane, S.week]).toEqual([null, false]);
 });
+describe('the mouse', () => {
+  const MOUSE = { pointerType: 'mouse' };
+  const tip = (): HTMLElement | null => document.querySelector<HTMLElement>('.tip:not([hidden])');
+  const rest = async (on: Element): Promise<void> => {
+    pointer(on, 'pointerover', 20, 20, MOUSE);
+    await vi.waitFor(() => expect(tip()).not.toBeNull(), 2 * HOLD_MS);
+  };
+  it('shows the name of a button at rest, in the look of the app', async () => {
+    await phone.walk([]);
+    const layers = find('[data-act=layers]');
+    for (const [theme, look] of [
+      ['stone', 'light'],
+      ['slate', 'dark']
+    ] as const) {
+      S.theme = theme;
+      await rest(layers);
+      expect([tip()!.textContent, tip()!.dataset['look']]).toEqual(['Layers', look]);
+      pointer(layers, 'pointermove', 60, 20, MOUSE);
+      expect(tip()).toBeNull();
+    }
+  });
+  it('clicks, however long its button is down', async () => {
+    await phone.walk([]);
+    const layers = find('[data-act=layers]');
+    await rest(layers);
+    pointer(layers, 'pointerdown', 20, 20, MOUSE);
+    expect(tip()).toBeNull();
+    await wait(1.2 * HOLD_MS);
+    pointer(layers, 'pointerup', 20, 20, MOUSE);
+    layers.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(S.pane).toBe('layers');
+  });
+});
 it('restores the time when the system cancels the touch', async () => {
   for (const name of ['days:main', 'bar:main']) {
     await phone.walk([]);

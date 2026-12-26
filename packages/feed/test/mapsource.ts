@@ -68,18 +68,30 @@ interface Air {
   /** Number of tiles that neither the server nor the phone had. */
   readonly missedTiles?: (() => number) | undefined;
 }
-export function mapSourceWith({
-  wind = () => undefined,
-  layers = {},
-  lift = null,
-  descriptors = {},
-  samples,
-  ground,
-  isWide = false,
-  state = 'ready',
-  at = 0,
-  missedTiles = () => 0
-}: Air) {
+const NOON = { id: 'f012', shown: true };
+/** A frame of a build with these layers. */
+function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['frame'] {
+  const hour = { ...NOON, at };
+  const manifest = {
+    surfaces: SURFACES,
+    layers: ['usable-lift-msl', ...Object.keys(layers)],
+    descriptors: { layers: descriptors }
+  };
+  const run = { build: { manifest } };
+  return { name: 'noon', moment: { now: hour, next: hour }, at, run } as unknown as MapView['frame'];
+}
+export function mapSourceWith(air: Air) {
+  const {
+    wind = () => undefined,
+    layers = {},
+    lift = null,
+    samples,
+    ground,
+    isWide = false,
+    state = 'ready',
+    at = 0,
+    missedTiles = () => 0
+  } = air;
   const requests = new RequestCache();
   const maps = createMapSource({
     api: { samples } as unknown as ApiClient,
@@ -114,21 +126,7 @@ export function mapSourceWith({
     hold(() => held.back++);
     return value;
   };
-  const noon = { id: 'f012', at, shown: true };
-  const frame = {
-    name: 'noon',
-    moment: { now: noon, next: noon },
-    at,
-    run: {
-      build: {
-        manifest: {
-          surfaces: SURFACES,
-          layers: ['usable-lift-msl', ...Object.keys(layers)],
-          descriptors: { layers: descriptors }
-        }
-      }
-    }
-  } as unknown as MapView['frame'];
+  const frame = frameOf(at, air);
   const own: MapSource = {
     ...maps,
     viewAt: box => ready({ view: viewOf(box), frame }),

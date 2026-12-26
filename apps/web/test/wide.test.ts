@@ -52,6 +52,8 @@ it('moves the focus into a pane that a shortcut opens, and leaves it in the list
     await press(key);
     expect(place(), key).toBe(where);
   }
+  /* the list itself, below the buttons above it */
+  expect(document.activeElement!.closest('.wide-list > [data-scroll]')).not.toBeNull();
   await phone.walk([]);
   root.querySelector<HTMLElement>('.wide-list [data-act^="open:"]')!.focus();
   await phone.go(document.activeElement!.getAttribute('data-act')!);

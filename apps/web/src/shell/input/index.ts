@@ -1,6 +1,6 @@
 /**
  * Touch and mouse input. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
- * `aria-label` the name for a long press, and `data-type` the command that gets the text of a field.
+ * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field.
  */
 import { drawNow, render } from '../../core/frames.ts';
 import { act, isCommand } from '../../core/run.ts';
@@ -9,7 +9,7 @@ import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
-import { endHold, hideSoon, moveHold, startHold, wasHold } from './hold.ts';
+import { cancelHold, endHold, hideSoon, hover, moveHold, startHold, wasHold } from './hold.ts';
 import { PaneGesture } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 
@@ -112,6 +112,8 @@ function keepFromMap(event: PointerEvent): void {
 export function listen(root: HTMLElement): void {
   root.addEventListener('pointerdown', keepFromMap, true);
   root.addEventListener('pointerdown', down);
+  root.addEventListener('pointerover', hover);
+  root.addEventListener('pointerleave', cancelHold);
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);

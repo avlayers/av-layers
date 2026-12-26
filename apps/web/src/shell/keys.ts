@@ -2,7 +2,7 @@
 import { drawNow, render } from '../core/frames.ts';
 import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { sliderOf } from '../core/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { paneView } from '../parts/panes.ts';
@@ -31,7 +31,7 @@ const STEPS: Commands = {
 const KEYS: Commands = {
   n: 'now',
   '/': 'show:find',
-  f: () => (S.relief ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
+  f: () => (isIn3d() ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
   b: 'board',
   g: 'glide',
   x: 'route',
@@ -68,20 +68,20 @@ define({
   },
   zoom(steps) {
     const by = ZOOM ** Number(steps);
-    if (S.relief) act(`relief-zoom:${by}`);
+    if (isIn3d()) act(`relief-zoom:${by}`);
     else mapStage()?.zoom(by);
   },
   /** Moves the map, or turns the 3D view. */
   drag(text) {
     const [dx = 0, dy = 0] = text.split(',').map(Number);
-    if (S.relief) act(`relief-turn:${text}`);
+    if (isIn3d()) act(`relief-turn:${text}`);
     else mapStage()?.drag(dx, dy);
   },
   /** Closes the topmost part. */
   back() {
     if (S.naming) return act('named');
     if (S.full) return act('shut');
-    if (S.relief) return act('relief');
+    if (isIn3d()) return act('relief');
     if (S.isLarge) return act('big');
     if (S.tall) {
       S.tall = false;

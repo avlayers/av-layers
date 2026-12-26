@@ -2,14 +2,14 @@
 import type { ComponentChildren, ComponentType } from 'preact';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { NEW_MAP, OVERLAYS, S } from '../core/state.ts';
+import { isIn3d, NEW_MAP, OVERLAYS, S } from '../core/state.ts';
 
 /** Whether the map shows more than a new one. */
 const isBusy = (): boolean => S.map.layer !== NEW_MAP.layer || OVERLAYS.some(id => S.map[id] && !NEW_MAP[id]);
 export const LayersButton = () => (
   <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers' || isBusy()} word="Layers" />
 );
-export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={S.relief} word="3D" />;
+export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={isIn3d()} word="3D" />;
 
 interface ReliefParts {
   readonly Relief: ComponentType;
@@ -23,14 +23,14 @@ export const registerRelief = (load: () => Promise<ReliefParts>): void => {
 export function ReliefView() {
   if (!S.relief || !view) return null;
   const part = loaded(view, () => {
-    S.relief = false;
+    S.relief = null;
     S.fromLaunch = false;
   });
   return part && <part.Relief />;
 }
 /** Buttons of the 3D view: the compass and, at a launch, the view from the ground. */
 export function ReliefTools() {
-  if (!S.relief) return null;
+  if (!isIn3d()) return null;
   const Compass = view?.value?.Compass;
   return (
     <>

@@ -5,12 +5,13 @@ import { Icon, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { middle, OPACITY, OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
+import { isIn3d, middle, OPACITY, OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
 import { OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
-import { fullHeight } from '../parts/pane/index.ts';
+import { LayersButton } from '../parts/doors.tsx';
+import { fullHeight, isTight } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { fadeTo } from './commands.ts';
 import { here, type Here } from './here.ts';
@@ -126,7 +127,7 @@ const MapStyles = () => (
       </button>
     ))}
     <span />
-    <button class="chip" data-act="relief" aria-pressed={S.relief} aria-label="3D view">
+    <button class="chip" data-act="relief" aria-pressed={isIn3d()} aria-label="3D view">
       3D
     </button>
     <ModelChip />
@@ -160,4 +161,10 @@ function Layers({ w }: { readonly w: number }) {
     </div>
   );
 }
-export const layersPane: PaneView = { Body: Layers, hidesLegend: true };
+const Low = () => (
+  <>
+    <div data-side="left" />
+    <div>{!isTight() && <LayersButton />}</div>
+  </>
+);
+export const layersPane: PaneView = { Body: Layers, Low, hidesLegend: true };

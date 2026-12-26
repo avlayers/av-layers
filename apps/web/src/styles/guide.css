@@ -46,7 +46,7 @@
 
   .guide-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.875rem), 1fr));
     gap: var(--wm-space-lg);
   }
   .guide-card {
@@ -129,7 +129,7 @@
 
   .guide-line {
     display: grid;
-    grid-template-columns: 82px 1fr;
+    grid-template-columns: minmax(82px, max-content) 1fr;
     align-items: center;
     gap: var(--wm-space-xl);
     width: 100%;
@@ -212,7 +212,7 @@
   }
   .guide-share {
     display: grid;
-    grid-template-columns: 92px 1fr 44px;
+    grid-template-columns: 5.75rem 1fr 2.75rem;
     align-items: center;
     gap: var(--wm-space-lg);
     min-height: 34px;

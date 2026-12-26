@@ -101,6 +101,13 @@
     background: var(--wm-paper);
     box-shadow: var(--wm-shadow-up);
     pointer-events: auto;
+    --handle: var(--wm-ink-soft);
+  }
+  .panel:has(.head:not([data-soft]):is([data-tone='ok'], [data-tone='no'], [data-tone='plan'])) {
+    --handle: var(--wm-on-strong);
+  }
+  .panel:has(.head[data-tone='care']:not([data-soft])) {
+    --handle: var(--wm-outline);
   }
   .grab {
     position: absolute;
@@ -120,7 +127,7 @@
     width: 38px;
     height: 4px;
     border-radius: var(--wm-radius-xs);
-    background: var(--wm-on-strong);
+    background: var(--handle);
     opacity: 0.62;
     transform: translateX(-50%);
   }

@@ -253,10 +253,16 @@
     font-size: var(--wm-text-xl);
   }
   .driver-doors {
-    display: grid;
-    grid-template-columns: 3fr 2fr;
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--wm-space-md);
     max-width: 460px;
+  }
+  .driver-doors > .button {
+    flex: 2 1 auto;
+  }
+  .driver-doors > .button:first-child {
+    flex-grow: 3;
   }
   .quiet {
     padding: var(--wm-space-xl) 0;

@@ -3,7 +3,7 @@ import { callText, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -116,9 +116,9 @@ const ReachKey = () => (
 const Top = () => (
   <>
     <LineCorners back={<Fab act="leave" icon="back" label="Back" />}>
-      {S.relief && <Fab act="ride" icon="play" label="Fly the glide" />}
+      {isIn3d() && <Fab act="ride" icon="play" label="Fly the glide" />}
     </LineCorners>
-    {!S.relief && <ReachKey />}
+    {!isIn3d() && <ReachKey />}
   </>
 );
 const Low = () => (

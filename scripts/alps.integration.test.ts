@@ -4,7 +4,6 @@ import { assessHour, type PointFrame } from '@av/client';
 import { LOWEST_WIND, type FieldId, type Reading } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
 import { call, facts, latLon, limitsOver, PILOTS, xy, type Pos } from '@av/pilot';
-import type { Hour } from '@av/sky';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
 import { readServedHour, type Served } from '../packages/sky/test/served.ts';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';

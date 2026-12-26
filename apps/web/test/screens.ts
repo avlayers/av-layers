@@ -1,21 +1,25 @@
 import { xy } from '@av/pilot';
 
+/** Opens the launch at a position. By its id only a launch on the map is found. */
+const at = (lat: number, lon: number): string => `here:${xy(lat, lon).join()}`;
+const ELFER = at(47.0986, 11.3243);
+const SEEGRUBE = at(47.3052, 11.3774);
 /** A launch by winch, outside of the first view. */
-export const TOW_FIELD = `here:${xy(47.9651, 11.7713).join()}`;
+export const TOW_FIELD = at(47.9651, 11.7713);
 /** The commands that lead from the map to every screen. */
 export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   map: [],
   words: ['words'],
-  launch: ['open:elfer'],
-  sky: ['open:elfer', 'page:sky'],
-  checks: ['open:elfer', 'page:why'],
-  sounding: ['open:elfer', 'page:sound'],
-  models: ['open:elfer', 'page:models'],
-  runs: ['open:elfer', 'page:runs'],
-  live: ['open:elfer', 'page:live'],
-  place: ['open:elfer', 'page:info'],
-  above: ['open:elfer', 'page:sky', 'above'],
-  week: ['open:elfer', 'week'],
+  launch: [ELFER],
+  sky: [ELFER, 'page:sky'],
+  checks: [ELFER, 'page:why'],
+  sounding: [ELFER, 'page:sound'],
+  models: [ELFER, 'page:models'],
+  runs: [ELFER, 'page:runs'],
+  live: [ELFER, 'page:live'],
+  place: [ELFER, 'page:info'],
+  above: [ELFER, 'page:sky', 'above'],
+  week: [ELFER, 'week'],
   'tow field': [TOW_FIELD, 'page:why'],
   'tow field by height': [TOW_FIELD, 'page:sky'],
   anywhere: ['here:196000,129000'],
@@ -24,21 +28,21 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   'launches in view': ['board', 'list:view'],
   layers: ['layers'],
   'forecast models': ['layers', 'models'],
-  glide: ['open:elfer', 'glide'],
+  glide: [ELFER, 'glide'],
   route: ['route', 'route-load:stubai'],
   legs: ['route', 'route-load:stubai', 'route-page:legs'],
   group: ['route', 'route-load:stubai', 'route-page:group'],
   wave: ['route', 'route-load:stubai', 'route-page:wave'],
   send: ['route', 'route-load:stubai', 'route-page:send'],
   'saved routes': ['route', 'route-page:saved'],
-  zone: ['open:seegrube', 'zone:'],
+  zone: [SEEGRUBE, 'zone:'],
   frame: ['frame'],
   find: ['show:find'],
   you: ['show:you'],
-  share: ['open:elfer', 'show:share'],
+  share: [ELFER, 'show:share'],
   driver: ['route', 'route-load:stubai', 'show:driver'],
-  brief: ['open:elfer', 'show:brief'],
-  guest: ['open:elfer', 'show:guest'],
+  brief: [ELFER, 'show:brief'],
+  guest: [ELFER, 'show:guest'],
   offline: ['show:offline'],
   guide: ['show:guide'],
   'guide topic': ['show:guide', 'guide-topic:inversion'],
@@ -54,6 +58,6 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   privacy: ['show:privacy'],
   robot: ['show:robot'],
   install: ['show:install'],
-  '3D': ['open:elfer', 'relief'],
-  'on launch in 3D': ['open:elfer', 'relief', 'stand']
+  '3D': [ELFER, 'relief'],
+  'on launch in 3D': [ELFER, 'relief', 'stand']
 };

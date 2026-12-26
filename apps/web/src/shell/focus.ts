@@ -45,11 +45,11 @@ function paneStart(root: HTMLElement): Element | null {
   const body = findPresent(root, '[data-pane-page]:not([data-pane-page="none"])') ?? root;
   return body.querySelector('.head') ?? body.querySelector(FOCUSABLE);
 }
-/** While a page is open everything else is inert, except status messages. Below a pane that covers it, the map is. */
+/** While a page is open everything below it is inert. Below a pane that covers it, the map is. */
 function setInert(app: Element): void {
   const isMapHidden = hidesMap();
   for (const el of app.children) {
-    const isOwn = el === page || el.matches('.page-veil,[role=status],[data-leaving]');
+    const isOwn = el === page || el.matches('.page-veil,[role=status]:not(.signal),[data-leaving]');
     if (el instanceof HTMLElement && !isOwn) el.inert = page !== null || (isMapHidden && el.matches('.map,.corner'));
   }
 }

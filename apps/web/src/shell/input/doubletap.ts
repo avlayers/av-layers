@@ -11,7 +11,8 @@ interface Tap {
 }
 let last: Tap | null = null;
 
-export const isOnMap = ({ target }: Event): boolean => target instanceof Element && target.closest('[data-map]') !== null;
+export const isOnMap = ({ target }: Event): boolean =>
+  target instanceof Element && target.closest('[data-map]') !== null;
 /** What a tap is for: the map with its marks, or the command of an element. */
 const subjectOf = (event: Event): string | null =>
   isOnMap(event) ? 'map' : ((event.target as Element).closest<HTMLElement>('[data-act]')?.dataset['act'] ?? null);
