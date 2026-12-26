@@ -91,10 +91,10 @@ export function assessNow(spot: Spot, t = S.t): Assessment {
  */
 export const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined): Assessment =>
   spot.id === S.site?.id || (seen === null && hasWeek(spot)) ? assessNow(spot, t) : assessHour(spot, seen);
-/** The assessments of a list at the current time. */
-export function assessAll(spots: readonly Spot[]): readonly Assessment[] {
-  const hours = known(feed().hoursAt(spots, fullHour(S.t), chosen()));
-  return spots.map((spot, i) => assessOne(spot, S.t, hours && hours[i]));
+/** The assessments of a list. */
+export function assessAll(spots: readonly Spot[], t = S.t): readonly Assessment[] {
+  const hours = known(feed().hoursAt(spots, fullHour(t), chosen()));
+  return spots.map((spot, i) => assessOne(spot, t, hours && hours[i]));
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>
   dayHours().map(hour => assess(spot, day * 24 + hour, choice));

@@ -8,6 +8,7 @@ import { localBars } from '../core/bars.ts';
 import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
+import { dayOf, noonOf } from '../core/time.ts';
 import { isMapMoving, viewBox } from '../core/view.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
@@ -27,12 +28,15 @@ function mapBox(): Box {
   const { w, h } = stage.size;
   return viewBounds(S.map, { w, h, below: barHeight() });
 }
-/** The order of the rows by launch. It stays while the time is dragged or played, or the rows would jump. */
+/** The order of the rows by launch. */
 let order: ReadonlyMap<string, number> = new Map();
+/** The best first in the middle of the open day, so no row moves when the hour changes, and none while days are dragged or played. */
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order.get(spot.id) ?? all.length;
   if (S.scrub || S.play) return all.toSorted((a, b) => last(a) - last(b));
-  const sorted = all.toSorted(bestFirst);
+  const spots = all.map(({ spot }) => spot);
+  const atNoon = assessAll(spots, noonOf(dayOf(S.t))).map((assessment, i) => ({ assessment, row: all[i]! }));
+  const sorted = atNoon.toSorted(bestFirst).map(({ row }) => row);
   order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
   return sorted;
 }

@@ -17,6 +17,7 @@ import {
   go,
   has,
   namesOf,
+  NOON,
   open,
   resize,
   settle,
@@ -44,25 +45,28 @@ async function scrollTo(list: HTMLElement, top: number): Promise<void> {
 }
 
 describe('the launches', () => {
-  /** Every second hour is better at the last copy, the others at the first one. */
+  /** At noon of the first day the last copy is better, on the next day the first one. At other hours it is the other way round. */
   const turning = (): Feed =>
     withHours((hour, { t, at }) => {
       const isFirst = at[1] === copies(1)[0]!.at[1];
-      const stars = isFirst === (t % 2 === 0) ? 4 : 1;
-      return hour && { ...noon({ stars }), at: hour.at, hour: hour.hour };
+      const isTurned = t >= 24 !== (t % 24 !== NOON);
+      return hour && { ...noon({ stars: isFirst === isTurned ? 4 : 1 }), at: hour.at, hour: hour.hour };
     });
   const order = (): readonly string[] => rows(true).shown.map(({ spot }) => spot.id);
-  it('are listed best first, and stay in place while the time is dragged', async () => {
+  it('are listed by the middle of the day, and stay in place while the hour changes or days are dragged', async () => {
     use(turning());
     S.saved = copies(2);
     await go('board', 'list:saved');
-    expect(order()).toEqual(['copy-1', 'copy-0']);
-    Object.assign(S, { t: S.t + 1, scrub: true });
+    const first = ['copy-1', 'copy-0'];
+    expect(order()).toEqual(first);
+    await go('later:2');
+    expect(order()).toEqual(first);
+    Object.assign(S, { t: S.t + 24, scrub: true });
     await settle();
-    expect(order()).toEqual(['copy-1', 'copy-0']);
+    expect(order()).toEqual(first);
     S.scrub = false;
     await settle();
-    expect(order()).toEqual(['copy-0', 'copy-1']);
+    expect(order()).toEqual(first.toReversed());
   });
   it('load their forecast when their row is scrolled into view', async () => {
     const week = vi.fn(feed.week);
