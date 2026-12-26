@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { createNormalizedFrameTarget } from '../provider.js';
-import { createSplitGribAcquisitionSession } from './acquire.js';
+import { createSplitGribAcquisitionSession, splitGribCachePath } from './acquire.js';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { admitSplitGribRun } from './discover.js';
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
@@ -160,7 +162,7 @@ it('stages every constant on one cell so shards read them from the cache', async
 
 it.each([
   { failure: 'a perturbed member', change: (selected: Request, bytes: Buffer) => selected.field === 'T' ? fieldBytes(source.specs.T!, selected, values(selected), { perturbation: 3 }) : bytes, error: /not the control member/ },
-  { failure: 'unequal messages', change: (selected: Request, bytes: Buffer) => selected.field === 'P' && selected.level === 3 ? Buffer.concat([bytes.subarray(0, 8), Buffer.from([0, 0, 0, 0, 0, 0, 0, bytes.length + 1]), bytes.subarray(16), Buffer.from('7')]) : bytes, error: /not 3 messages|unequal messages|Invalid GRIB2 message/ },
+  { failure: 'unequal messages', change: (selected: Request, bytes: Buffer) => selected.field === 'P' && selected.level === 3 ? Buffer.concat([bytes.subarray(0, 8), Buffer.from([0, 0, 0, 0, 0, 0, 0, bytes.length + 1]), bytes.subarray(16), Buffer.from('7')]) : bytes, error: /is [0-9]+ B, not 3 messages/ },
   { failure: 'a weather field from another cycle', change: (selected: Request, bytes: Buffer) => selected.field === 'PS' ? fieldBytes(source.specs.PS!, selected, values(selected), { stampHour: 9 }) : bytes, error: /reference time mismatch/ }
 ])('rejects $failure', async ({ change, error }) => {
   const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir: await cacheDirectory(), fetchImpl: transport({ change }) }));
@@ -176,7 +178,38 @@ it('rejects a search item whose object is not the requested field and step', asy
     for (const feature of body.features) feature.assets.a.href = feature.assets.a.href.replace('-ctrl', '-pert');
     return Response.json(body);
   });
-  await expect(stacCycleMissing(source, cycle, { fetchImpl: wrong })).rejects.toThrow(/is not/);
+  await expect(stacCycleMissing(source, cycle, { fetchImpl: wrong })).rejects.toThrow(/has no asset at/);
+});
+
+it('fails a constants file that lacks a needed half level, then reads it again once corrected', async () => {
+  let broken = true;
+  const fetchImpl = transport({ change: (selected, bytes) => broken && selected.field === 'HHL' && selected.level === 3 ? fieldBytes(source.specs.HHL!, { ...selected, level: 9 }, values(selected)) : bytes });
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir: await cacheDirectory(), fetchImpl }));
+  await expect(session.acquire(3)).rejects.toThrow(/constants lack .*vertical\.grib2#HHL\/L3/);
+  broken = false;
+  expect([...(await session.acquire(3)).hgtM[0]!]).toEqual([120, 140, 130, 110]);
+});
+
+it('fails admission at once on a permanent STAC error and waits through transport failures', async () => {
+  const fetchImpl = transport();
+  const gone = vi.fn<typeof fetch>(async (input, init) => String(input).endsWith('/search') ? new Response(null, { status: 403 }) : fetchImpl(input, init));
+  await expect(admitSplitGribRun(source, cycle, { fetchImpl: gone })).rejects.toThrow(/HTTP 403/);
+  let failures = 1;
+  const flaky = vi.fn<typeof fetch>(async (input, init) => String(input).endsWith('/search') && failures-- > 0 ? new Response(null, { status: 503 }) : fetchImpl(input, init));
+  expect(await stacCycleMissing(source, cycle, { fetchImpl: flaky })).toEqual([]);
+});
+
+it('keeps DWD and HRDPS cache file names', () => {
+  // The name before MeteoSwiss message keys: the URL's last path segment, unsanitised.
+  for (const model of ['icon-eu', 'icon', 'hrdps']) {
+    const configuredSource = splitSource(getProduct(model)!), run = model === 'icon' ? '2026-11-13T00:00:00.000Z' : cycle;
+    for (const field of Object.keys(configuredSource.specs)) {
+      const spec = configuredSource.specs[field]!, level = spec.kind === 'isobaric-level' ? configuredSource.pressureLevelsHpa[0]
+        : spec.kind === 'model-level' || spec.kind === 'half-level' || field === configuredSource.fields.halfLevelHeight ? configuredSource.halfLevels.at(-1)! - (spec.kind === 'model-level' ? 1 : 0) : null;
+      const url = splitGribFieldUrl(configuredSource, field, run, { hour: 3, level }), hash = createHash('sha256').update(url).digest('hex');
+      expect(splitGribCachePath('c', url)).toBe(join('c', 'objects', `${hash.slice(0, 16)}-${url.split('/').at(-1)}`));
+    }
+  }
 });
 
 it('lists every missing field step, and admission waits on them', async () => {
@@ -191,6 +224,7 @@ const LIVE_SECTION_4 = {
   TOT_PREC: '0000003d040000000b013404008d0000000000000000010000000000ffffffffffffc0000b07ea0c1a1000000100000000010200000001a4ff00000000',
   VMAX_10M: '0000003d040000000b021604008d000000000000016867000000000affffffffffffc0000b07ea0c1a10000001000000000202000000003cff00000000',
   ASHFL_S: '0000003d040000000b000b04008d0000000000000000010000000000ffffffffffffc0000b07ea0c1a1000000100000000000200000001a4ff00000000',
+  ALHFL_S: '0000003d040000000b000a04008d0000000000000000010000000000ffffffffffffc0000b07ea0c1a1000000100000000000200000001a4ff00000000',
   P: '0000003d0400060001030004008d00000000000001a4960000000001960000000002c0000b42a20000408000006fa9e9b58ad45b2a947c0e86aadb2de0'
 };
 
@@ -198,6 +232,7 @@ it.each([
   { field: 'TOT_PREC', template: 8, start: 0, end: 7, process: 1 },
   { field: 'VMAX_10M', template: 8, start: 6, end: 7, process: 2 },
   { field: 'ASHFL_S', template: 8, start: 0, end: 7, process: 0 },
+  { field: 'ALHFL_S', template: 8, start: 0, end: 7, process: 0 },
   { field: 'P', template: 0, start: 7, end: 7, process: null }
 ])('reads the live ICON-CH1 $field window and statistic', ({ field, template, start, end, process }) => {
   const s3 = gribSection(3, 35, [[6, 4, 4], [12, 2, 101], [14, 1, 6], [17, 1, 1], [18, 1, 1]]);

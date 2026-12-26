@@ -1,4 +1,4 @@
-import { MAX_SPLIT_OBJECT_BYTES, type SplitGribNormalization, type SplitSource } from './source.js';
+import { MAX_SPLIT_OBJECT_BYTES, SPLIT_GRIB_USER_AGENT, type SplitGribNormalization, type SplitSource } from './source.js';
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
 import { createHash } from 'node:crypto';
@@ -13,7 +13,7 @@ import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometric
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readBoundedBody } from '../http-body.js';
 import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
-import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
+import { discoverSplitGribRun } from './discover.js';
 import {
   formatSplitGribRunStamp,
   splitGribFieldUrl,
@@ -144,7 +144,7 @@ interface SplitGribStaticGeometryCache {
 class InvalidSplitGribResponse extends Error {}
 
 /** Where an object, or one message of a multi-message object (`#L<level>` key), is cached. */
-function splitGribCachePath(cacheDir: string, url: string): string {
+export function splitGribCachePath(cacheDir: string, url: string): string {
   const keyHash = createHash('sha256').update(url).digest('hex');
   const [path, message] = url.split('#'), name = `${path!.split('/').at(-1) || `${keyHash}.grib2`}${message === undefined ? '' : `#${message}`}`;
   return join(cacheDir, 'objects', `${keyHash.slice(0, 16)}-${name.replace(/[^\w.-]/g, '_')}`);
@@ -157,7 +157,9 @@ async function loadSplitGribField(
   location: SplitGribObjectLocation,
   cacheDir: string,
   stats: SplitGribTransportStats,
-  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal; readonly readOnlyCache?: boolean; readonly offline?: boolean; readonly timing?: TransferTiming; readonly connection: { primaryConnected: boolean } },
+  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal; readonly readOnlyCache?: boolean; readonly offline?: boolean; readonly timing?: TransferTiming; readonly connection: { primaryConnected: boolean };
+    /** False for a message this session just wrote to the cache: it was downloaded, not reused. */
+    readonly countCacheHit?: boolean },
   decode: (bytes: Uint8Array) => Promise<DecodedSplitGribField> | DecodedSplitGribField
 ): Promise<{ readonly decoded: DecodedSplitGribField; readonly compressedBytes: number; readonly sha256: string; readonly cacheHit: boolean }> {
   options.signal?.throwIfAborted();
@@ -174,7 +176,7 @@ async function loadSplitGribField(
     options.signal?.throwIfAborted();
     const decoded = await timedDecode(cached);
     options.signal?.throwIfAborted();
-    stats.cacheHits += 1;
+    if (options.countCacheHit !== false) stats.cacheHits += 1;
     return { decoded, compressedBytes: cached.byteLength, sha256: sha256(cached), cacheHit: true };
   } catch (error) {
     options.signal?.throwIfAborted();
@@ -572,6 +574,10 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       const read = await readAllMessages(await stacResolver!.asset(vertical ? stac!.verticalConstants : stac!.horizontalConstants), { fetchImpl: options.fetchImpl, signal });
       bytes = read.bytes;
       const constants = Object.values(source.specs).filter(spec => spec.kind === 'time-invariant');
+      const needed = new Set((vertical ? source.halfLevels.map(level => ({ field: source.fields.halfLevelHeight!, level }))
+        : constants.filter(spec => spec.field !== source.fields.halfLevelHeight).map(spec => ({ field: spec.field, level: null })))
+        .map(({ field, level }) => splitGribFieldUrl(source, field, cycle, { level })));
+      const written = new Set<string>();
       for (const message of read.messages) {
         const [parsed] = parseFields(message), product = parsed && parseProduct(parsed.section4);
         const spec = product && constants.find(candidate => candidate.discipline === parsed.discipline
@@ -580,8 +586,14 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
         if (!spec) continue;
         const level = spec.field === source.fields.halfLevelHeight ? product.scaledValueOfFirstFixedSurface : null;
         if (level !== null && !source.halfLevels.includes(level!)) continue;
-        await keepStacMessage(splitGribFieldUrl(source, spec.field, cycle, { level }), message);
+        const key = splitGribFieldUrl(source, spec.field, cycle, { level: level ?? null });
+        if (!needed.has(key)) continue;
+        if (written.has(key)) throw new Error(`MeteoSwiss constants hold two messages for ${key}`);
+        await keepStacMessage(key, message);
+        written.add(key);
       }
+      const absent = [...needed].filter(key => !written.has(key));
+      if (absent.length) throw new Error(`MeteoSwiss constants lack ${absent.slice(0, 3).join(', ')}`);
     } else {
       const kind = source.specs[field]!.kind;
       const levels = kind === 'model-level' ? source.modelLevels : kind === 'half-level' ? source.halfLevels : [null];
@@ -626,7 +638,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       location,
       options.cacheDir,
       stats,
-      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache || Boolean(stac), offline: options.offline, timing: options.transferTiming, connection },
+      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache || Boolean(stac), offline: options.offline, timing: options.transferTiming, connection,
+        countCacheHit: !stacFetched.has(url) },
       async bytes => {
         const decoded = await decodeSplitGribFieldAsync(source, bytes, selected, target, {
           sentinel: spec.sentinel,

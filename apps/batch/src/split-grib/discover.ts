@@ -1,12 +1,10 @@
-import type { SplitSource } from './source.js';
+import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
 import { recentSourceCycles } from '../source.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from '@av/contracts';
 import { splitGribFieldUrl, validateSplitGribCycle } from './fields.js';
 import pRetry, { AbortError } from 'p-retry';
-import { stacCycleMissing } from './stac.js';
+import { stacCycleMissing, StacUnavailableError } from './stac.js';
 
-/** Identifies systematic reads to upstream operators, as ECCC's usage policy asks. */
-export const SPLIT_GRIB_USER_AGENT = 'av-layers-forecast (+https://github.com/avlayers/av-layers)';
 
 const PROBE_CONCURRENCY = 4;
 const PROBE_ATTEMPTS = 3;
@@ -114,14 +112,15 @@ async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typ
 }
 
 /**
- * What a cycle still lacks: failed sentinel probes, or for a STAC source every needed field step not yet listed
- * (a failed search counts as missing).
+ * What a cycle still lacks: failed sentinel probes, or for a STAC source every needed field step not yet listed. A
+ * search the transport kept failing counts as missing; any other STAC error (schema, identity, 4xx) fails at once.
  */
 async function missingObjects(source: SplitSource, cycle: string, fetchFn: typeof fetch, signal: AbortSignal, outer: AbortSignal | undefined, baseUrl?: string): Promise<string[]> {
   if (!source.upstream.stac) return await probeSplitGribCycle(splitGribRunSentinelUrls(source, cycle, { baseUrl }), fetchFn, signal, outer);
   try { return await stacCycleMissing(source, cycle, { fetchImpl: fetchFn, signal }); } catch (error) {
     outer?.throwIfAborted();
-    return [`STAC search failed: ${error instanceof Error ? error.message : String(error)}`];
+    if (!(error instanceof StacUnavailableError)) throw error;
+    return [error.message];
   }
 }
 

@@ -2,8 +2,7 @@ import pRetry, { AbortError } from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../http-body.js';
 import { retriable } from '../retriable.js';
-import { SPLIT_GRIB_USER_AGENT } from './discover.js';
-import type { SplitSource } from './source.js';
+import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
 
 /**
  * MeteoSwiss Open Data (STAC on data.geo.admin.ch) lookups. Each object's only readable URL is a pre-signed one from a
@@ -16,6 +15,10 @@ const MAX_PAGES = 4;
 const MAX_STAC_BYTES = 4 * 1024 * 1024;
 const STAC_TIMEOUT_MS = 30_000;
 const STAC_ATTEMPTS = 4;
+
+/** A STAC read that kept failing on its transport (timeouts, 5xx, 429): the cycle may still arrive. */
+export class StacUnavailableError extends Error {}
+class StacPermanentError extends Error {}
 
 type StacConfig = NonNullable<SplitSource['upstream']['stac']>;
 
@@ -67,13 +70,16 @@ async function stacJson(url: string, init: RequestInit, options: StacOptions): P
     const response = await (options.fetchImpl ?? fetch)(url, { ...init, headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT, ...init.headers }, signal });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      const error = new Error(`HTTP ${response.status} for ${url}`);
-      throw [408, 429, 500, 502, 503, 504].includes(response.status) ? error : new AbortError(error);
+      const error = `HTTP ${response.status} for ${url}`;
+      throw [408, 429, 500, 502, 503, 504].includes(response.status) ? new Error(error) : new AbortError(new StacPermanentError(error));
     }
-    const body = await readBoundedBody(response, MAX_STAC_BYTES, reason => new AbortError(`STAC response ${reason} from ${url}`), signal);
-    return JSON.parse(body.toString('utf8')) as unknown;
+    const body = await readBoundedBody(response, MAX_STAC_BYTES, reason => new AbortError(new StacPermanentError(`STAC response ${reason} from ${url}`)), signal);
+    try { return JSON.parse(body.toString('utf8')) as unknown; } catch (error) { throw new AbortError(new StacPermanentError(`STAC response from ${url} is not JSON`, { cause: error })); }
   } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
-  { retries: STAC_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal });
+  { retries: STAC_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal }).catch((error: unknown) => {
+    options.signal?.throwIfAborted();
+    throw error instanceof StacPermanentError ? error : new StacUnavailableError(`STAC ${url} unavailable: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  });
 }
 
 /**
@@ -89,12 +95,13 @@ async function searchStacVariable(stac: StacConfig, field: string, cycleIso: str
     if (pages === MAX_PAGES) throw new Error(`STAC search for ${field} ${cycleIso} exceeded ${MAX_PAGES} pages`);
     const parsed = page.parse(await stacJson(`${stac.endpoint}/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, options));
     for (const feature of parsed.features) {
-      const p = feature.properties, assets = Object.values(feature.assets);
-      if (Date.parse(p['forecast:reference_datetime']) !== Date.parse(cycleIso) || p['forecast:variable'] !== field || p['forecast:perturbed'] || assets.length !== 1) {
+      const p = feature.properties;
+      if (Date.parse(p['forecast:reference_datetime']) !== Date.parse(cycleIso) || p['forecast:variable'] !== field || p['forecast:perturbed']) {
         throw new Error(`STAC search for ${field} ${cycleIso} returned an item for another object`);
       }
-      const hour = stacHorizonHours(p['forecast:horizon']), href = assets[0]!.href;
-      if (withoutQuery(href) !== stacObjectKey(stac, field, cycleIso, hour)) throw new Error(`STAC asset ${withoutQuery(href)} is not ${field} f${hour} of ${cycleIso}`);
+      const hour = stacHorizonHours(p['forecast:horizon']), key = stacObjectKey(stac, field, cycleIso, hour);
+      const href = Object.values(feature.assets).find(candidate => withoutQuery(candidate.href) === key)?.href;
+      if (!href) throw new Error(`STAC item ${field} f${hour} of ${cycleIso} has no asset at ${key}`);
       steps.set(hour, href);
     }
     const next = parsed.links?.find(link => link.rel === 'next')?.body;
@@ -138,9 +145,9 @@ export function createStacResolver(source: SplitSource, cycleIso: string, option
   const once = <T>(promise: Promise<T>, drop: () => void): Promise<T> => promise.catch(error => { drop(); throw error; });
   return {
     async object(field: string, hour: number): Promise<string> {
-      let steps = variables.get(field);
-      if (!steps) { steps = once(searchStacVariable(stac, field, cycleIso, options), () => variables.delete(field)); variables.set(field, steps); }
-      const href = (await steps).get(hour);
+      const search = () => { const steps = once(searchStacVariable(stac, field, cycleIso, options), () => variables.delete(field)); variables.set(field, steps); return steps; };
+      // A step posted after this session's search is looked up once more.
+      const href = (await (variables.get(field) ?? search())).get(hour) ?? (await search()).get(hour);
       if (!href) throw new Error(`MeteoSwiss STAC has no ${field} f${hour} for ${cycleIso}`);
       return href;
     },
@@ -185,11 +192,12 @@ async function readRange(href: string, start: number, end: number | undefined, o
     }
     const parts = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
     const total = parts ? Number(parts[3]) : NaN, last = end ?? total - 1;
-    if (!parts || Number(parts[1]) !== start || Number(parts[2]) !== last || response.headers.has('content-encoding')) {
+    if (!parts || Number(parts[1]) !== start || Number(parts[2]) !== last || response.headers.has('content-encoding') || last - start + 1 > MAX_STAC_OBJECT_BYTES) {
       await response.body?.cancel().catch(() => {});
       throw new AbortError(`Unusable range response for ${where} ${range}`);
     }
-    const bytes = await readBoundedBody(response, MAX_STAC_OBJECT_BYTES, reason => new Error(`MeteoSwiss object ${where} ${reason}`), signal, last - start + 1);
+    const bytes = await readBoundedBody(response, MAX_STAC_OBJECT_BYTES,
+      reason => reason === 'oversized' ? new AbortError(`MeteoSwiss object ${where} oversized`) : new Error(`MeteoSwiss object ${where} ${reason}`), signal, last - start + 1);
     return { bytes, total };
   } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
   { retries: OBJECT_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal });
@@ -202,6 +210,11 @@ async function readRange(href: string, start: number, end: number | undefined, o
 export async function readUniformMessages(href: string, count: number, indices: readonly number[], options: StacOptions = {}): Promise<{ messages: Map<number, Uint8Array>; bytes: number }> {
   const first = Math.min(...indices), last = Math.max(...indices);
   if (!indices.length || first < 0 || last >= count) throw new RangeError('Invalid GRIB message selection');
+  if (count === 1) {
+    const whole = await readRange(href, 0, undefined, options), messages = splitGribMessages(whole.bytes);
+    if (messages.length !== 1) throw new Error(`MeteoSwiss object ${withoutQuery(href)} holds ${messages.length} messages, not 1`);
+    return { messages: new Map([[0, messages[0]!]]), bytes: whole.bytes.byteLength };
+  }
   const head = await readRange(href, 0, 15, options);
   const length = Number(head.bytes.readBigUInt64BE(8));
   if (head.bytes.readUInt32BE(0) !== 0x47524942 || length < 16 || head.total !== length * count) {

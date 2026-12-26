@@ -162,3 +162,5 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
 }
 export type SplitSource = ReturnType<typeof splitSource>;
 export const MAX_SPLIT_OBJECT_BYTES = 8 * 1024 * 1024;
+/** Identifies systematic reads to upstream operators, as ECCC's usage policy asks. */
+export const SPLIT_GRIB_USER_AGENT = 'av-layers-forecast (+https://github.com/avlayers/av-layers)';
