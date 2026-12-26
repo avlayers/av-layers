@@ -20,7 +20,7 @@ type Input = Parameters<typeof glideCall<AirZone>>[1];
 const callOf = (glide: Parameters<typeof glideCall>[0], own: Partial<Input> = {}) =>
   glideCall(
     glide,
-    { goalHeight: 50, zones: [], hasAllZones: true, landingWind: 0, isStill: false, start: FINE, ...own },
+    { goalHeight: 50, zones: [], hasAllZones: true, landingWind: 0, start: FINE, ...own },
     PILOTS.local
   );
 
@@ -185,7 +185,6 @@ describe('the call of a glide', () => {
     expect(callOf(glide, { hasAllZones: false })).toMatchObject({ ...unsure, reason: 'air-unchecked' });
     const start = { ...FINE, reason: 'lee-unchecked', soft: true } as const;
     expect(callOf(glide, { start })).toMatchObject(start);
-    expect(callOf(glide, { isStill: true })).toMatchObject({ ...unsure, reason: 'still-air' });
   });
   it('includes the wind at the goal if the wing lands there', () => {
     const glide = glideTo(map, goal);

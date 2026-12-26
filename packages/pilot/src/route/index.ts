@@ -52,6 +52,8 @@ export interface Flight extends Settled {
   /** Time at each turnpoint, including the start. */
   readonly times: readonly number[];
   readonly metres: number;
+  /** Height of the ground at the start and at the end, m above the sea; null if it is not known. */
+  readonly ends: readonly [start: number | null, end: number | null];
   /** The part of the route that decides the result: a stretch, or the launch. */
   readonly worst: RoutePoint | null;
 }
@@ -189,5 +191,6 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const reason = worst?.reason ?? null;
-  return { stretches, times, metres, verdict, reason, soft, worst };
+  const ends = [country.groundAt(points[0]!), country.groundAt(points.at(-1)!)] as const;
+  return { stretches, times, metres, ends, verdict, reason, soft, worst };
 }

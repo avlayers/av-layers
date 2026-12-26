@@ -24,13 +24,13 @@ export function liftAt(t: number): Lift | null {
   if (!rises(climb)) return { top: null, climb };
   return top === null ? null : { top: read(hour).lift?.top ?? null, climb };
 }
-/** The call for a pilot low over the place, and for one in the lift below the selected zone. */
+/** The call for a pilot who takes off and lands here, and for one in the lift below the selected zone. */
 export function callAt(cut: Cut, t: number): Settled {
   const { at, ground } = cut.middle;
   const one = zoneIn(cut);
   const grounds = one?.pieces.flatMap(piece => piece.map(place => place.ground)) ?? [];
   const reach = one ? [reachCheck(one.zone, grounds, liftAt(t)?.top)] : [];
-  return settle([airCallAt(at, ground + LOW, t), ...reach]);
+  return settle([airCallAt(at, ground, [ground, ground + LOW], t), ...reach]);
 }
 
 function barAt(cut: Cut, t: number): Bar {
@@ -40,4 +40,4 @@ function barAt(cut: Cut, t: number): Bar {
 function barsOn(day: number): Reading<Bars> {
   return mapReading(cutNow(), cut => dayHours().map(hour => barAt(cut, day * 24 + hour)));
 }
-provideBars('zone', barsOn);
+provideBars('zone', { bars: barsOn });

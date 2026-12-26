@@ -131,7 +131,7 @@ export function WeekLine() {
           label: 'Day and hour',
           now: (open - first) * 24 + hourOf(S.t),
           range: [firstHour(), (DAYS - 1) * 24 + lastHour()],
-          text: openHourText(openBar(days[open - first]?.bars ?? noBars()))
+          text: openHourText(openBar('main', days[open - first]?.bars ?? noBars()))
         })}
         style={{ '--marker': f(x) }}
       >

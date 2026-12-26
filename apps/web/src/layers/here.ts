@@ -2,10 +2,9 @@
 import { valueOf } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
-import { assess, assessHour, type Assessment } from '../core/assessment.ts';
+import { assess, assessNow, type Assessment } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
 import { middle, S } from '../core/state.ts';
-import { launchHour } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 
 export interface Here {
@@ -14,7 +13,7 @@ export interface Here {
 }
 export function here(): Here | null {
   const { site, map, t } = S;
-  if (site) return { spot: site, assessment: assess(site, t) };
+  if (site) return { spot: site, assessment: assessNow(site) };
   const nearest = minBy(launchesInView(), ({ spot }) => Math.hypot(spot.at[0] - map.x, spot.at[1] - map.y));
   if (nearest) {
     /* map data has only what the marks need, so the forecast of the place comes first */
@@ -22,5 +21,5 @@ export function here(): Here | null {
     return whole.facts ? { spot: nearest.spot, assessment: whole } : nearest;
   }
   const spot = valueOf(feed().spot(middle()));
-  return spot && { spot, assessment: assessHour(spot, launchHour(spot, t)) };
+  return spot && { spot, assessment: assess(spot, t) };
 }

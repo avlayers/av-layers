@@ -1,5 +1,5 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
-import { callText, distance, signed, type Glide as Line } from '@av/pilot';
+import { callText, signed, type Glide as Line } from '@av/pilot';
 import { Blank, Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
@@ -11,12 +11,13 @@ import type { PaneView } from '../parts/panes.ts';
 import './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
-import { glideNow, glideReason, type GlideNow } from './model.ts';
+import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
 import { reachKey } from './reach/index.ts';
 import { glideSlope } from './slope.ts';
 import { fieldNear, fieldsAround, glideGround } from './start.ts';
+import { glideReason, lengthText } from './texts.ts';
 import { Wings } from './Wings.tsx';
 
 /** Weaker wind along the path is shown as none, m/s. */
@@ -39,18 +40,12 @@ function WindButton({ now }: { readonly now: GlideNow }) {
     </button>
   );
 }
-/** Distance and time to the goal, or without a goal the area in reach. */
-function Numbers({ now: { line, goal, start, map } }: { readonly now: GlideNow }) {
-  const { distance: far, area } = format();
-  if (line)
-    return (
-      <output class="numbers">
-        {far(line.metres)}
-        {line.ok && <small>{Math.max(1, Math.round(line.minutes))}′</small>}
-      </output>
-    );
-  return <output class="numbers">{goal ? far(distance(start.at, goal)) : area(map.reach.area)}</output>;
-}
+const Numbers = ({ now }: { readonly now: GlideNow }) => (
+  <output class="numbers">
+    {lengthText(now)}
+    {now.line?.ok && <small>{Math.max(1, Math.round(now.line.minutes))}′</small>}
+  </output>
+);
 /** Height of the picture, px. */
 function pictureHeight(): number {
   if (isWide()) return 220;

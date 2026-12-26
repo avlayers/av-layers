@@ -47,10 +47,10 @@ it('assesses a glide without a landing by its launch, or by the air at its start
   expect(root.querySelector('[data-act=glide-wind] b')?.textContent).not.toBe('0');
   S.glide = { ...S.glide, from: { kind: 'spot', at: [S.map.x, S.map.y] }, goal: null, startHeight: 500 };
   await phone.settle();
-  const { at, alt, spot } = glideStart()!;
-  const air = dayHours().map(hour => airCallAt(at, alt, hour).verdict);
+  const { at, alt, ground, spot } = glideStart()!;
+  const air = dayHours().map(hour => airCallAt(at, ground, [alt, alt], hour).verdict);
   expect(spot).toBeNull();
-  expect(tone()).toBe(airCallAt(at, alt, S.t).verdict);
+  expect(tone()).toBe(airCallAt(at, ground, [alt, alt], S.t).verdict);
   expect(valueOf(dayBars('main', 0))!.map(({ verdict }) => verdict)).toEqual(air);
   connect(feed);
 });

@@ -1,48 +1,30 @@
 /** The heights at which a route is flown: climbs in lift, and glides between them. */
-import type { Flight } from '@av/pilot';
+import { flyingHeights, type Flight } from '@av/pilot';
 import { clamp, f, mix } from '@av/sky/math';
 
-type Stretch = Flight['stretches'][number];
 /** Metres along the route, and height above the sea. */
 export type Way = readonly (readonly [metres: number, z: number])[];
 /** Height above the ground at the start and at the end, m. */
 const START = 60;
 const END = 20;
-/** A climb ends this far below the top of the lift, and the next one starts this much lower, m. */
-const UNDER_TOP = 120;
-const USED = 900;
-/** Least heights above the ground, m: at the end of a climb, at the start of one, and on the way. */
-const MIN = { top: 150, glide: 220, line: 120 };
-const GLIDE = 9;
-/** Between these heights a pilot climbs and glides on a stretch, m above the sea. */
-function bandOf({ ground, top }: Stretch): { readonly low: number; readonly high: number } {
-  const floor = ground ?? 0;
-  const high = Math.max(floor + MIN.top, (top ?? floor) - UNDER_TOP);
-  return { low: Math.max(floor + MIN.glide, high - USED), high };
-}
-/** The mean height on a stretch, m above the sea. */
-export function meanHeight(stretch: Stretch): number {
-  const { low, high } = bandOf(stretch);
-  return (low + high) / 2;
-}
-export function flownWay({ stretches, metres }: Flight): Way {
-  const groundAt = (i: number): number => stretches.at(i)!.ground ?? 0;
+const UNKNOWN = flyingHeights(0, null);
+/** `ratio` is the glide ratio of the wing. */
+export function flownWay({ stretches, metres, ends: [from, to] }: Flight, ratio: number): Way {
   const step = metres / stretches.length;
-  let z = groundAt(0) + START;
+  let z = (from ?? 0) + START;
   let isClimbing = true;
   const way: [metres: number, z: number][] = [[0, z]];
-  for (const stretch of stretches) {
-    const { metres: at } = stretch;
-    const { low, high } = bandOf(stretch);
+  for (const { metres: at, heights } of stretches) {
+    const { floor, low, high } = heights ?? UNKNOWN;
     if (isClimbing || z < low) {
       z = high;
       way.push([at, z]);
     }
-    z -= step / GLIDE;
+    z -= step / ratio;
     isClimbing = z < low;
-    way.push([at + step, Math.max(z, (stretch.ground ?? 0) + MIN.line)]);
+    way.push([at + step, Math.max(z, floor)]);
   }
-  way[way.length - 1] = [metres, groundAt(-1) + END];
+  way[way.length - 1] = [metres, (to ?? 0) + END];
   return way;
 }
 

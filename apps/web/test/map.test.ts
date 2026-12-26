@@ -201,7 +201,7 @@ describe('the number of a layer', () => {
       lift: { top: 3000, climb: 1.5, base: 3000, cloudTop: null, clouds: 'cumulus' }
     });
     const textOf = (lift: Partial<Hour['lift']>) =>
-      textReader('base')(assessHour(spot, { ...hour, lift: { ...hour.lift, ...lift } }), spot);
+      textReader('base')(assessHour(spot, { hour: { ...hour, lift: { ...hour.lift, ...lift } } }), spot);
     expect([textOf({}), textOf({ clouds: 'none' }), textOf({ clouds: null })]).toEqual(['3,000', '–', '?']);
   });
 });

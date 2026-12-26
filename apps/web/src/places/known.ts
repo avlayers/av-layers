@@ -1,6 +1,7 @@
 /** Finds places by id or by position. */
 import { mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
-import { distance, squareAround, type Pos, type Spot } from '@av/pilot';
+import { distance, latLon, spotOn, squareAround, type Pos, type Relief, type Spot } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
@@ -44,4 +45,11 @@ const SAME_M = 2;
 export const launchAt = (at: Pos): Reading<Spot | null> => launchWithin(SAME_M, at);
 /** A turnpoint this close to a launch is that launch, m. */
 const TURNPOINT_M = 80;
-export const launchOfTurnpoint = (at: Pos): Spot | null => valueOf(launchWithin(TURNPOINT_M, at));
+export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin(TURNPOINT_M, at);
+
+const slopes = new Cache<string, Spot>(8);
+/** The slope at a place as a launch. Null if its ground is not known. */
+export function slopeAt(at: Pos, relief: Relief): Spot | null {
+  const place = { ...latLon(at), id: `slope ${at.join()}`, name: '', area: '', kind: 'pin' } as const;
+  return slopes.of(place.id, () => spotOn(relief, place), [relief]);
+}

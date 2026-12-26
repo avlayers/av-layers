@@ -11,22 +11,22 @@ import {
   WAITING,
   type Call,
   type Facts,
+  type Heights,
   type Pos,
   type Settled,
-  type Spot,
-  type Wind
+  type Spot
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import type { MarkKind } from '@av/ui';
-import { airspaceAt } from './airspace.ts';
+import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
 import { hourAt, hourAtMs, landingWindAtMs, weekOf } from './forecast.ts';
+import { launchHour, withLandings, type LaunchHour } from './launchhours.ts';
 import { limitsKey, limitsNow } from './limits.ts';
 import { S } from './state.ts';
 import { dayHours, dayOf } from './time.ts';
-import { launchHour } from './view.ts';
 
 export interface Assessment {
   readonly call: Call;
@@ -37,10 +37,10 @@ const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
 
 const assessments = new Cache<string, Assessment>(4000);
-/** Without a value for `landing` the wind there is not part of the call. */
-function assessmentOf(spot: Spot, hour: Hour, landing?: Wind | null): Assessment {
+/** `landing` is the wind at the landing, m/s; undefined without a known landing. */
+function assessmentOf(spot: Spot, hour: Hour, landing: number | null | undefined): Assessment {
   const values = facts(hour, spot);
-  const around = { airspace: airspaceAt(spot), ...(landing !== undefined && { landing: landing?.speed ?? null }) };
+  const around = { airspace: airspaceAt(spot), ...(landing !== undefined && { landing }) };
   return { facts: values, call: call(values, spot, limitsNow(), around) };
 }
 /** The assessment from the forecast of the launch. */
@@ -51,21 +51,25 @@ export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Ass
   if (cached) return cached;
   const hour = hourAtMs(spot, ms, choice);
   if (!hour) return hour === undefined ? IS_LOADING : NO_DATA;
-  return assessments.put(key, assessmentOf(spot, hour, landingWindAtMs(spot, ms, choice)));
+  const landing = landingWindAtMs(spot, ms, choice);
+  return assessments.put(key, assessmentOf(spot, hour, landing && landing.speed));
 }
 export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assessment =>
   assessAt(spot, fullHour(t), choice);
-/** The assessment of an hour from map data, which has no wind at the landing. */
-export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
+/** The assessment from map data. */
+export function assessHour(spot: Spot, { hour, landing }: LaunchHour): Assessment {
   if (hour === undefined) return IS_LOADING;
   if (!hour || isBare(spot)) return NO_DATA;
   const key = ['map', spot.id, hour.at, limitsKey()].join('|');
-  return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
+  return assessments.of(key, () => assessmentOf(spot, hour, landing), [hour, landing, dataVersion()]);
 }
-/** The assessment at the current time. It comes from map data while the forecast of the launch is loading. */
+/** The assessment of a launch in view from map data. */
+export const assessSeen = (spot: Spot, t: number): Assessment => assessHour(spot, launchHour(spot, t));
+/** The assessment at the current time. It is from map data while the forecast of the launch is loading, or if it is missing. */
 export function assessNow(spot: Spot): Assessment {
   const own = assess(spot, S.t);
-  return own.call.waiting ? assessHour(spot, launchHour(spot, S.t)) : own;
+  const seen = own.facts ? own : assessSeen(spot, S.t);
+  return seen.facts ? seen : own;
 }
 /**
  * The assessments of a list at the current time. They are from map data. For days without it `mayLoad` tells for which rows the forecast of
@@ -75,20 +79,26 @@ export function assessAll(
   spots: readonly Spot[],
   mayLoad: (row: number) => boolean = () => false
 ): readonly Assessment[] {
-  const hours = known(feed().hoursAt(spots, fullHour(S.t), chosen()));
+  const ms = fullHour(S.t);
+  const hours = known(feed().hoursAt(spots, ms, chosen()));
+  const all = withLandings(
+    spots,
+    spots.map((_, i) => hours && hours[i]),
+    ms
+  );
   return spots.map((spot, i) => {
     const isOwn = spot.id === S.site?.id || (hours === null && mayLoad(i));
-    return isOwn ? assessNow(spot) : assessHour(spot, hours && hours[i]);
+    return isOwn ? assessNow(spot) : assessHour(spot, all[i]!);
   });
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>
   dayHours().map(hour => assess(spot, day * 24 + hour, choice));
-/** The call for a pilot in the air, `z` m above the sea. */
-export function airCallAt(at: Pos, z: number, t: number): Settled {
+/** The call for a pilot in the air between two heights above the sea, over ground of a given height. */
+export function airCallAt(at: Pos, ground: number, heights: Heights, t: number): Settled {
   const place = latLon(at);
   const hour = hourAt(place, t);
   if (!hour) return hour === undefined ? WAITING : NO_CALL;
-  return airCall(airOver(hour, place), z, limitsNow());
+  return airCall(airOver(hour, place), heights[1], limitsNow(), airspaceBetween(at, ground, heights));
 }
 /** The data that a picture of the current hour, or of the whole day, still waits for. */
 export function stillLoading(spot: Spot, wholeDay: boolean): Reading<Week> | null {

@@ -1,6 +1,6 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
 import { valueOf } from '@av/feed';
-import { flownSteps, type Pos, type Spot } from '@av/pilot';
+import { flownSteps, meanHeight, type Pos, type Spot } from '@av/pilot';
 import { landingAt } from '../core/forecast.ts';
 import { lazy, loaded } from '../core/lazy.ts';
 import { S } from '../core/state.ts';
@@ -33,13 +33,7 @@ const glideParts = lazy(async () => {
   ]);
   return { glideGoal, glideNow, glideStart, reachPicture };
 });
-const routeParts = lazy(async () => {
-  const [{ landsAt, routeNow }, { meanHeight }] = await Promise.all([
-    import('../route/flight.ts'),
-    import('../route/way.ts')
-  ]);
-  return { landsAt, meanHeight, routeNow };
-});
+const routeParts = lazy(() => import('../route/flight.ts'));
 const nothing = (): void => {};
 /** The parts of the open glide; null without one, and while its code is loading. */
 const glide = () => (S.pane === 'glide' ? loaded(glideParts, nothing) : null);
@@ -62,10 +56,9 @@ function routeFlight(): Flight {
   const parts = loaded(routeParts, nothing);
   const flown = parts?.routeNow();
   if (!parts || !flown) return { ...NO_FLIGHT, points };
-  const path = flown.stretches.flatMap(stretch => {
-    const { middle, ground } = stretch;
-    return ground === null ? [] : [{ at: middle, z: parts.meanHeight(stretch), ground }];
-  });
+  const path = flown.stretches.flatMap(({ middle, ground, heights }) =>
+    ground === null || !heights ? [] : [{ at: middle, z: meanHeight(heights), ground }]
+  );
   return { points, path, hours: parts.landsAt(flown) - S.t, landing: null };
 }
 export const landingOf = (spot: Spot): Pos | null => valueOf(landingAt(spot))?.at ?? null;

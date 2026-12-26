@@ -27,7 +27,8 @@ export {
   zoneOnGround,
   zoneOver,
   type AirZone,
-  type Bound
+  type Bound,
+  type Heights
 } from './airspace.ts';
 export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
@@ -87,6 +88,7 @@ export {
   settle,
   strainOver,
   takeoff,
+  unsure,
   VERDICTS,
   WAITING,
   isWarning,

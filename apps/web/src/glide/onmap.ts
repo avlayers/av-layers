@@ -59,7 +59,7 @@ function fieldMark(field: Landing, i: number, map: GlideMap, goal: Pos | null): 
 function startMark(): readonly Extra[] {
   const start = glideStart();
   /* a launch has its own mark */
-  if (!start || start.spot) return [];
+  if (!start || (start.spot?.kind === 'launch' && S.map.launches)) return [];
   const art = iconSvg('glide');
   return [{ id: 'glide-start', at: start.at, kind: 'turn', art, act: null, name: 'Start of the glide' }];
 }

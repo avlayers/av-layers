@@ -4,34 +4,45 @@ import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { glideWing, S } from '../../core/state.ts';
-import { glideNow, glideReason } from '../../glide/model.ts';
-import { arrivalText, glideProfile } from '../../glide/profile.ts';
+import { glideNow, type GlideNow } from '../../glide/model.ts';
+import { glideProfile } from '../../glide/profile.ts';
 import { fieldNear } from '../../glide/start.ts';
+import { arrivalText, glideReason, lengthText } from '../../glide/texts.ts';
 import { limitsText } from '../limits.ts';
 import { shot, SHOT_W, type Shot } from './card.ts';
 
 const SIDE_H = 150;
-/** Null without a goal, and for a goal that is too far to calculate. */
+/** The length of the glide, or without a goal the area in reach. */
+function reachText(now: GlideNow): string {
+  const { line, goal, wind } = now;
+  if (!goal) return `Reach ${lengthText(now)}`;
+  /* without a wind the arrival is not known */
+  return line && wind !== null ? `${lengthText(now)}, ${arrivalText(line)}` : lengthText(now);
+}
+function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [string, number])[] {
+  if (!line) return [];
+  const land = { start, relief: map.relief, zones };
+  return [[glideProfile(line, land, SHOT_W, SIDE_H, { hasHandle: false }), SIDE_H]];
+}
+/** Null while it is loading. */
 export function glideShot(): Shot | null {
   const now = glideNow();
-  if (!now?.line || !now.goal) return null;
-  const { line, start, goal, map, zones } = now;
-  const { distance, wind, units } = format();
+  if (!now) return null;
+  const { start, goal } = now;
+  const { wind, units } = format();
   const from = start.spot?.name || 'Glide';
-  const to = fieldNear(goal)?.name;
+  const to = goal && fieldNear(goal)?.name;
   const { ratio, speed } = glideWing(S);
-  /* without a wind the arrival is not known */
-  const arrival = now.wind === null ? '' : `, ${arrivalText(line)}`;
-  const side = glideProfile(line, { start, relief: map.relief, zones }, SHOT_W, SIDE_H, { hasHandle: false });
+  const still = S.glide.still ? ', still air' : '';
   return shot({
     call: now,
     why: glideReason(now) || undefined,
     place: to ? `${from} to ${to}` : from,
     time: timeText(S.t),
-    art: [[side, SIDE_H]],
+    art: sideOf(now),
     facts: [
-      `${distance(line.metres)}${arrival}`,
-      `Glide ratio ${ratio}:1 at ${wind(speed)} ${units.wind}`,
+      reachText(now),
+      `Glide ratio ${ratio}:1 at ${wind(speed)} ${units.wind}${still}`,
       `Limits: ${limitsText()}`
     ],
     run: runAt(latLon(start.at), S.t)

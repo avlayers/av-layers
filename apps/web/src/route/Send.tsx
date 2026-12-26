@@ -15,7 +15,7 @@ function turnpoints(): readonly Waypoint[] {
   const relief = valueOf(reliefOf(points));
   return waypoints(
     points.map(at => {
-      const launch = launchOfTurnpoint(at);
+      const launch = valueOf(launchOfTurnpoint(at));
       const alt = launch?.alt ?? relief?.at(...at) ?? null;
       return { ...latLon(at), alt, ...(launch ? { name: launch.name } : {}) };
     })

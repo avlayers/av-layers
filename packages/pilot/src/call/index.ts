@@ -7,7 +7,7 @@ import { settle, type Settled, type Verdict } from './judge.ts';
 import { REASONS } from './reasons.ts';
 
 export type { Around, CheckId } from './checks.ts';
-export { isFlyable, RANK, settle, isWarning, type Settled, type Verdict } from './judge.ts';
+export { isFlyable, RANK, settle, isWarning, unsure, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall } from './weather.ts';
 export { landingVerdict, HARD_LIMITS, strainOver, windVerdict } from './wind.ts';

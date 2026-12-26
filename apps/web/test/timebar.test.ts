@@ -14,7 +14,7 @@ let bars: Bars;
 let rail: Rail;
 beforeEach(async () => {
   await phone.walk(['open:elfer']);
-  provideBars('launch', () => ready(bars));
+  provideBars('launch', { bars: () => ready(bars) });
   rail = new Rail('main');
 });
 const dayOf = (bar: (hour: number) => Partial<Bar>): Bars =>

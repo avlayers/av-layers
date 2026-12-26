@@ -1,12 +1,13 @@
 /** All launches in view as one bar per hour: the share that is flyable, the lift, the weather, and the main reason against it. */
-import { mapReading, type Choice, type Reading } from '@av/feed';
-import { REASONS, type Reason, type Verdict } from '@av/pilot';
+import { mapReading, type Choice, type LaunchWeek, type Reading } from '@av/feed';
+import { isFlyable, REASONS, type Reason, type Verdict } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { clamp } from '@av/sky/math';
 import { assessHour } from './assessment.ts';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { msOf } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
+import { joined } from './launchhours.ts';
 import { limitsKey } from './limits.ts';
 import { dayHours } from './time.ts';
 import { viewBox } from './view.ts';
@@ -49,10 +50,11 @@ function regionBar(all: readonly LaunchBar[]): Bar {
     share(bar => bar.verdict === 'care')
   );
   const reason = verdict === 'ok' ? null : mainReason(launches);
+  /* those that make the region flyable */
+  const flyable = launches.filter(({ bar }) => (verdict === 'ok' ? bar.verdict === 'ok' : isFlyable(bar.verdict)));
   return {
     verdict,
-    /* a launch out of limits is never soft, so it does not count here */
-    soft: verdict !== 'no' && launches.every(({ bar }) => bar.soft || bar.verdict === 'no'),
+    soft: verdict !== 'no' && flyable.every(({ bar }) => bar.soft),
     height: verdict === 'no' ? 0 : clamp(lift('ok') + 0.5 * lift('care'), 0.16, 1),
     sky: regionSky(share),
     sign: reason ? REASONS[reason].icon : null,
@@ -63,8 +65,10 @@ function regionBar(all: readonly LaunchBar[]): Bar {
 const days = new Cache<number, Bars>(14);
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   return mapReading(feed().launchWeeks(viewBox(), choice), weeks => {
-    const launchBar = ({ spot, week }: (typeof weeks)[number], hour: number): LaunchBar => {
-      const { call, facts } = assessHour(spot, week.at(msOf(day * 24 + hour)));
+    const launchBar = ({ spot, week, landing }: LaunchWeek, hour: number): LaunchBar => {
+      const ms = msOf(day * 24 + hour);
+      const below = landing && { alt: landing.alt, hour: landing.week.at(ms) };
+      const { call, facts } = assessHour(spot, joined(week.at(ms), below));
       return { bar: barOf(call, facts, spot.alt), reason: call.reason };
     };
     const make = (): Bars => dayHours().map(hour => regionBar(weeks.map(one => launchBar(one, hour))));

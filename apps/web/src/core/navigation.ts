@@ -1,7 +1,7 @@
 /** Opens and closes full pages and panes. Closing one returns to the one it was opened from. */
 import { strictest } from '@av/pilot';
 import { assign, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
-import { nearestHour } from './time.ts';
+import { wholeHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
@@ -40,7 +40,7 @@ const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
 function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
-  const t = showsRoute(pane, paneHistory) ? at : nearestHour(at);
+  const t = showsRoute(pane, paneHistory) ? at : wholeHour(at);
   const closed = { week: false, tall: false, models: false, frame: null, requested: null, looksAt: null };
   assign(S, { pane, page, paneHistory, t, ...closed });
 }

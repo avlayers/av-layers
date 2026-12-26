@@ -3,11 +3,10 @@ import { ready, valueOf, type Reading } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { RANK, type Box, type Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
-import { assessHour, assessNow, type Assessment } from '../core/assessment.ts';
+import { assessNow, assessSeen, type Assessment } from '../core/assessment.ts';
 import { heightOf } from '../core/bar.ts';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { launchHour } from '../core/view.ts';
 
 /** The map shows launches from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
@@ -32,7 +31,7 @@ let places: ReadonlyMap<string, number> = new Map();
 const first = (is: boolean): number => (is ? 0 : 1);
 /** From the hour of the map, or from the full forecast if the launch is open. */
 const assessmentOf = (spot: Spot): Assessment =>
-  S.site?.id === spot.id ? assessNow(spot) : assessHour(spot, launchHour(spot, S.t));
+  S.site?.id === spot.id ? assessNow(spot) : assessSeen(spot, S.t);
 
 /** The open launch first, then saved ones, then by the call. */
 export function updateLaunches(stage: Stage): readonly Shown[] {

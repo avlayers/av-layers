@@ -7,6 +7,7 @@ import { circle, drawing, gradient, path, placed, rect, words, type Stop } from 
 import { liftBlend } from '@av/tokens';
 import { markAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
+import { S } from '../core/state.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
@@ -182,7 +183,7 @@ const HIGH = 132;
 export function routeProfile(flight: Flight, { points, relief, zones }: Land, w: number, h = HIGH): string {
   const paper = paperOf(flight, points, relief, w, h);
   const { under, x, y } = paper;
-  const way = flownWay(flight);
+  const way = flownWay(flight, S.wing.ratio);
   const { areas, names } = airspaceAlong(under, zones, { x, y, h });
   const parts = [
     liftArt(paper, `${Math.round(w)}-${Math.round(h)}`),

@@ -12,6 +12,7 @@ export const REASONS = {
   showers: { icon: 'rain', name: 'Showers' },
   airspace: { icon: 'air', name: 'Airspace' },
   'air-unchecked': { icon: 'air', name: 'Airspace unchecked' },
+  'start-unchecked': { icon: 'glide', name: 'Start unchecked' },
   'too-low': { icon: 'sink', name: 'Too low' },
   terrain: { icon: 'ridge', name: 'Terrain in the way' },
   just: { icon: 'sink', name: 'Very low' },

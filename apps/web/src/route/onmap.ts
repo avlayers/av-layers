@@ -9,7 +9,7 @@ import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { addPoint, halfway, pull, remember, settle } from './commands.ts';
+import { addPoint, fromLaunch, halfway, pull, remember, settle } from './commands.ts';
 import { routeNow } from './flight.ts';
 
 /** Distance on the screen, px. */
@@ -46,7 +46,7 @@ function draw(from: Pos): MapDrag {
     },
     () => {
       S.route.drawing = false;
-      return simplified(line, BUMP / S.map.k);
+      return fromLaunch(simplified(line, BUMP / S.map.k));
     }
   );
 }
@@ -54,7 +54,7 @@ function draw(from: Pos): MapDrag {
 const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
   drag(
     to => [...before, to, ...after],
-    () => S.route.points
+    () => (before.length ? S.route.points : fromLaunch(S.route.points))
   );
 
 /* ---- the line ---- */

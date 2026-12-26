@@ -42,7 +42,7 @@ const ZONES: readonly Omit<Airspace, 'hours'>[] = AIRSPACE.map(({ name, kind, cl
   name,
   kind,
   cls,
-  floor: { metres: lo, overGround: false },
+  floor: { metres: lo, overGround: lo === 0 },
   ceiling: { metres: hi, overGround: false },
   rings: [ring.map(([lat, lon]) => xy(lat, lon))]
 }));

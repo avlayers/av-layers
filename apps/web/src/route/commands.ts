@@ -1,4 +1,5 @@
 /** Commands of the route pane. */
+import { valueOf } from '@av/feed';
 import {
   distance,
   isSendable,
@@ -21,7 +22,7 @@ import { nameAround } from '../map/near.ts';
 import { launchOfTurnpoint } from '../places/known.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { lineKey, routeNow } from './flight.ts';
+import { lineKey, reliefOf, routeNow } from './flight.ts';
 import { flownWay, heightOn } from './way.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -69,6 +70,8 @@ function snapped(at: Pos): Pos {
   const nearest = minBy(launchesInView(), ({ spot }) => distance(spot.at, at))?.spot.at;
   return nearest && distance(nearest, at) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
 }
+/** Moves the start of a line that was drawn or dragged to the launch it is meant for. */
+export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] => (start ? [snapped(start), ...rest] : []);
 export function addPoint(at: Pos): void {
   change([...S.route.points, snapped(at)]);
   S.route.drawing = false;
@@ -101,12 +104,14 @@ const pointsIn = (line: string): readonly Pos[] =>
     .filter(at => at !== null);
 /** Height above the ground at a turnpoint of a route that is still loading, m. */
 const UNKNOWN_HEIGHT = 400;
-function heightAt(index: number): number {
+/** Height above the ground at a turnpoint, m, and the time there. */
+function passing(index: number): { readonly height: number; readonly t: number } {
+  const { points } = S.route;
   const flown = routeNow();
-  if (!flown) return UNKNOWN_HEIGHT;
-  const metres = lengthOf(S.route.points.slice(0, index + 1));
-  const ground = flown.stretches.findLast(stretch => stretch.metres <= metres)?.ground ?? 0;
-  return Math.max(0, Math.round(heightOn(flownWay(flown), metres) - ground));
+  const ground = valueOf(reliefOf(points))?.at(...points[index]!) ?? null;
+  if (!flown || ground === null) return { height: UNKNOWN_HEIGHT, t: S.t };
+  const z = heightOn(flownWay(flown, S.wing.ratio), lengthOf(points.slice(0, index + 1)));
+  return { height: Math.max(0, Math.round(z - ground)), t: flown.times[index]! };
 }
 function selectedPoint(): { readonly index: number; readonly at: Pos } | null {
   const { points, selected } = S.route;
@@ -130,7 +135,7 @@ define({
     if (points.length < 2) return;
     const id = `r${Date.now().toString(36)}`;
     const from = points[0]!;
-    const own = name || launchOfTurnpoint(from)?.name || nameAround(from);
+    const own = name || valueOf(launchOfTurnpoint(from))?.name || nameAround(from);
     S.routes = [{ id, name: own, points }, ...S.routes];
   },
   'route-forget'(id) {
@@ -184,9 +189,8 @@ define({
   'route-glide'() {
     const point = selectedPoint();
     if (!point) return;
-    act('glide');
-    assign(S.glide, { from: { kind: 'spot', at: point.at }, startHeight: heightAt(point.index) });
-    S.site = null;
+    const { height, t } = passing(point.index);
+    act(`glide-from:${point.at.join()};${height};${t}`);
     flyTo(point.at, AT_GLIDE);
   },
   /** The forecast at a turnpoint, at the hour of arrival. */

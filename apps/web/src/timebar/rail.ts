@@ -75,7 +75,7 @@ export class Rail {
   }
   /** The bar of the hour at the marker. */
   get bar(): Bar {
-    return openBar(this.pages.bars(this.open));
+    return openBar(this.id, this.pages.bars(this.open));
   }
   get dayW(): number {
     return this.w - GUTTER - EDGE;

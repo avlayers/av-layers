@@ -26,8 +26,8 @@ export const dayOf = (t: number): number => Math.floor(t / 24);
 export const noonOf = (day: number): number => day * 24 + 13;
 export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
 export const heldToDay = (hour: number): number => clamp(hour, firstHour(), lastHour());
-/** The nearest full hour, the earlier one at half past. Forecasts have full UTC hours. */
-export const nearestHour = (t: number): number => Math.ceil(t - 0.5);
+/** The nearest full hour, the later one at half past. Forecasts have full UTC hours. */
+export const nearestHour = (t: number): number => Math.floor(t + 0.5);
 /**
  * A time with the same weather as `t`. Between two full hours the rain is that of the later one, and the air that of the nearest one, so the
  * weather changes only at full and at half hours.

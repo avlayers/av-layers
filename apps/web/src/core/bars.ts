@@ -47,27 +47,30 @@ export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> 
 type DayBars = (day: number) => Reading<Bars>;
 interface Provider {
   readonly bars: DayBars;
-  readonly has: () => boolean;
+  /** The bar of the current time, for a pane whose time can be between two hours. */
+  readonly now?: () => Bar;
+  /** While it is false the bars are those of the view. */
+  readonly has?: () => boolean;
 }
 const providers = new Map<Pane, Provider>();
-/** Sets the bars for a pane. While `has` is false, and in all other panes, the bars are those of the view. */
-export const provideBars = (pane: Pane, bars: DayBars, has: () => boolean = () => true): void => {
-  providers.set(pane, { bars, has });
+/** Sets the bars for a pane. All other panes have those of the view. */
+export const provideBars = (pane: Pane, provider: Provider): void => {
+  providers.set(pane, provider);
 };
 const siteBars: DayBars = day => (S.site ? ready(launchBars(S.site, day)) : LOADING);
-provideBars('launch', siteBars);
-function paneBars(): DayBars | null {
+provideBars('launch', { bars: siteBars });
+function paneProvider(): Provider | null {
   const provider = S.pane && providers.get(S.pane);
-  return provider?.has() ? provider.bars : null;
+  return provider && (provider.has?.() ?? true) ? provider : null;
 }
 /** `main` follows the open pane, `launch` always has the open launch. */
 export const BAR_IDS = ['main', 'launch'] as const;
 export type BarId = (typeof BAR_IDS)[number];
 export const dayBars = (id: BarId, day: number): Reading<Bars> =>
-  (id === 'launch' ? siteBars : (paneBars() ?? viewBars))(day);
+  (id === 'launch' ? siteBars : (paneProvider()?.bars ?? viewBars))(day);
 /** The launch whose bars stand for the view; null if the bars are those of all launches or of a pane. */
 export const representative = (): Spot | null =>
-  paneBars() || feed().launchWeeks(viewBox(), chosen()).state !== 'blank' ? null : mainLaunch();
+  paneProvider() || feed().launchWeeks(viewBox(), chosen()).state !== 'blank' ? null : mainLaunch();
 /** The place whose forecast is on the screen; null while the launches are loading. */
 export function forecastPlace(): LatLon | null {
   const launch = representative();
@@ -75,8 +78,9 @@ export function forecastPlace(): LatLon | null {
   return S.pane !== 'launch' && feed().launches(viewBox()).state === 'loading' ? null : middle();
 }
 
-/** The bar of the open hour, from those of its day. */
-export const openBar = (bars: Bars): Bar => bars[hourIndex(S.t)] ?? NO_BAR;
+/** The bar of the open time. `bars` are those of its day. */
+export const openBar = (id: BarId, bars: Bars): Bar =>
+  (id === 'main' ? paneProvider()?.now?.() : null) ?? bars[hourIndex(S.t)] ?? NO_BAR;
 /** The open hour in words, for the sliders of the time. */
 export function openHourText(bar: Bar): string {
   const { long, number } = dayLabel(dayOf(S.t));

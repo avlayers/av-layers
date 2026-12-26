@@ -13,6 +13,7 @@ import { wing } from '../paint/wing.ts';
 import { airspaceAlong } from '../paint/zones.ts';
 import { lineTone, lowPlace } from './model.ts';
 import type { Start } from './start.ts';
+import { arrivalText } from './texts.ts';
 
 /** Width of the ground beyond the goal, and of the ground behind the start with the handle, px. */
 const LEFT = 40;
@@ -168,8 +169,6 @@ interface Land {
   readonly relief: Relief;
   readonly zones: readonly Airspace[];
 }
-export const arrivalText = ({ ok, arrivalHeight }: Glide): string =>
-  ok ? `arrives ${format().altitude(arrivalHeight)} above the ground` : 'too low';
 /** `hasHandle`: the height at the start can be dragged. */
 export function glideProfile(
   line: Glide,

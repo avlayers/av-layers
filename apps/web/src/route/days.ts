@@ -65,7 +65,7 @@ function barsOn(day: number): Reading<Bars> {
   }
   return ready(shown.get(dateOf(day)) ?? noBars());
 }
-provideBars('route', barsOn, () => S.route.points.length > 1);
+provideBars('route', { bars: barsOn, now: () => barAt(S.t), has: () => S.route.points.length > 1 });
 /** For a new line, whose hours have nothing to do with the last ones. */
 export function forgetDays(): void {
   shown.clear();

@@ -29,6 +29,7 @@ export type {
   FieldId,
   Found,
   Landing,
+  LaunchWeek,
   LineId,
   Lines,
   Run,

@@ -1,23 +1,25 @@
 // @vitest-environment happy-dom
 /** Glides, routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapReading, valueOf, type Airspace, type Feed } from '@av/feed';
+import { blank, mapReading, ready, unserved, valueOf, type Airspace, type Feed, type Week } from '@av/feed';
 import { distance, isDark, kmh, latLon, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
+import { assess } from '../src/core/assessment.ts';
 import type { Bar } from '../src/core/bar.ts';
 import { dayBars } from '../src/core/bars.ts';
 import { clockNow, msOf } from '../src/core/clock.ts';
 import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
-import { dayHours, dayOf, hourIndex } from '../src/core/time.ts';
+import { dayHours, dayOf, hourIndex, lastHour } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { follow } from '../src/places/follow.ts';
 import { flight, reliefOf, routeNow } from '../src/route/flight.ts';
 import { routeProfile } from '../src/route/profile.ts';
 import { flownWay, heightOn } from '../src/route/way.ts';
+import { glideShot } from '../src/share/shot/glide.ts';
 import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
@@ -80,33 +82,74 @@ describe('a glide', () => {
     await from([launch[0] + 0.5, launch[1] + 0.5], 700);
     expect(said()).toBe('In limits');
   });
-  it('depends on the wind at its goal', async () => {
+  it('depends on the wind at its goal, and not at the landing of the launch', async () => {
     weather({});
     await open();
     /* a field 400 m beside the landing of the launch */
-    const [x, y] = valueOf(feed.landing(S.site!))!.at;
-    const goal: Pos = [x + 4, y + 4];
-    const isGoal = (place: LatLon): boolean => distance(xy(place.lat, place.lon), goal) < 100;
-    const dry = currentFeed();
-    const windy = (hour: Hour): Hour => ({
-      ...hour,
-      levels: hour.levels.map(level => ({ ...level, ...blow(45, 60) }))
-    });
+    const own = valueOf(feed.landing(S.site!))!.at;
+    const goal: Pos = [own[0] + 4, own[1] + 4];
+    const with60AtOneOf = (windy: Pos): Feed => {
+      const dry = currentFeed();
+      const isThere = (place: LatLon): boolean => distance(xy(place.lat, place.lon), windy) < 100;
+      const blown = (hour: Hour): Hour => ({
+        ...hour,
+        levels: hour.levels.map(level => ({ ...level, ...blow(45, 60) }))
+      });
+      const again = (week: Week, place: LatLon): Week => ({
+        ...week,
+        at: ms => (isThere(place) ? blown(week.at(ms)!) : week.at(ms))
+      });
+      return changed(dry, {
+        week: (place, ...how) => mapReading(dry.week(place, ...how), week => again(week, place))
+      });
+    };
     S.glide.goal = goal;
     await phone.settle();
-    const before = said();
-    connect(
-      changed(dry, {
-        week: (place, ...how) =>
-          mapReading(dry.week(place, ...how), week => ({
-            ...week,
-            at: ms => (isGoal(place) ? windy(week.at(ms)!) : week.at(ms))
-          }))
-      })
-    );
+    expect(said()).toBe('In limits');
+    connect(with60AtOneOf(goal));
     await phone.settle();
-    expect([before, said()]).toEqual(['In limits', 'No, Landing too windy']);
-    expect(bars().some(isGreen)).toBe(false);
+    expect([said(), bars().some(isGreen)]).toEqual(['No, Landing too windy', false]);
+    weather({});
+    connect(with60AtOneOf(own));
+    await phone.settle();
+    expect([said(), assess(S.site!, S.t).call.reason]).toEqual(['In limits', 'landing-far']);
+  });
+  it('from high above a launch depends on the air there too', async () => {
+    weather({ lift: { ...LIFT, top: 2600, base: 2600, clouds: 'cumulus' } });
+    const launch = await open();
+    expect(said()).toBe('In limits');
+    await from(launch, 900);
+    expect([said(), barNow().verdict]).toEqual(['No, In cloud', 'no']);
+  });
+  it('without a goal depends on the airspace at its start', async () => {
+    weather({});
+    const launch = await open();
+    const zone = { ...zoneOn(square(launch, 30), { floor: sea(2400) }), id: 'high', name: 'High', cls: 'D' };
+    const none = { landing: () => unserved('landings'), landings: () => unserved('landings') } as const;
+    connect(changed(currentFeed(), { ...none, airspace: () => ready([zone as unknown as Airspace]) }));
+    await from(launch, 10);
+    expect(said()).toBe('In limits');
+    await from(launch, 900);
+    expect(said()).toBe('Care, Airspace');
+  });
+  it('says that it is calculated in still air, and the next one has wind again', async () => {
+    weather({});
+    await open();
+    await phone.go('glide-wind');
+    expect([said(), barNow().soft]).toEqual(['In limits, Still air', true]);
+    expect(glideShot()!.text).toMatch(/In limits, Still air\..* km\/h, still air\./);
+    await phone.go('leave', 'glide');
+    expect(said()).toBe('In limits');
+  });
+  it('has a mark at a start that is no launch', async () => {
+    weather({});
+    const launch = await open();
+    const hasMark = (): boolean => root.querySelector('[data-id="glide-start"]') !== null;
+    expect(hasMark()).toBe(false);
+    for (const height of [10, 700]) {
+      await from([launch[0] + 3, launch[1]], height);
+      expect(hasMark(), `${height} m`).toBe(true);
+    }
   });
   it('has the same result after its link is opened', async () => {
     for (const change of [{}, STORM, { from: 225, speed: 20 }, { gust: kmh(36) }]) {
@@ -122,12 +165,19 @@ describe('a glide', () => {
   });
   it('from a turnpoint starts at the height of the route there, also in its link', async () => {
     weather({});
-    await phone.walk(['route', 'route-load:stubai', 'route-pick:1']);
-    const height = heightOn(flownWay(routeNow()!), lengthOf(S.route.points.slice(0, 2)));
-    await phone.walk(['route', 'route-load:stubai', 'route-pick:1', 'route-glide']);
+    await phone.walk(['route', 'route-load:stubai']);
+    S.t = 11.25;
+    await phone.settle();
+    const flown = routeNow()!;
+    const height = heightOn(flownWay(flown, S.wing.ratio), lengthOf(S.route.points.slice(0, 2)));
+    await phone.go('route-pick:1', 'route-glide');
     const { alt } = glideNow()!.start;
     /* the route has terrain of a lower resolution */
-    expect(Math.abs(alt - height)).toBeLessThan(60);
+    expect(Math.abs(alt - height)).toBeLessThan(30);
+    expect([S.t, S.site]).toEqual([Math.round(flown.times[1]!), null]);
+    await phone.go('back');
+    expect([S.pane, S.t]).toEqual(['route', 11.25]);
+    await phone.go('route-glide');
     const link = writeLink(S, clockNow());
     await phone.walk([]);
     follow(readLink(link));
@@ -195,7 +245,27 @@ describe('a route', () => {
     const { verdict, reason, worst } = await fly();
     expect([verdict, reason, distance(worst!.middle, S.route.points[0]!)]).toEqual(['no', 'behind', 0]);
     expect(barNow()).toMatchObject({ verdict: 'no', name: 'Tailwind' });
-    expect((await fly(3)).reason).not.toBe('behind');
+  });
+  it('starts at the launch that its first point is meant for, or else from the slope there', async () => {
+    weather({ from: 225, speed: 12 });
+    /* 70 m beside the launch, and 200 m */
+    expect([(await fly(1)).reason, (await fly(3)).worst!.metres]).toEqual(['behind', 0]);
+    weather({});
+    connect(changed(currentFeed(), { launches: () => blank('failed') }));
+    await phone.settle();
+    expect(routeNow()).toMatchObject({ verdict: 'ok', reason: 'start-unchecked', soft: true });
+  });
+  it('is unsure about its start while that is dragged', async () => {
+    weather({ from: 225, speed: 12 });
+    expect((await fly()).reason).toBe('behind');
+    const { points } = S.route;
+    const [start, ...rest] = points;
+    const moved: Pos = [start![0] + 9, start![1]];
+    Object.assign(S.route, { isDragged: true, history: [{ points, name: '' }], points: [moved, ...rest] });
+    await phone.settle();
+    expect(routeNow()!.stretches.length).toBeGreaterThan(3);
+    expect(routeNow()).toMatchObject({ reason: 'start-unchecked', soft: true });
+    S.route.isDragged = false;
   });
   it('is a no with gusts far over the limit', async () => {
     weather({ gust: kmh(60) });
@@ -213,6 +283,27 @@ describe('a route', () => {
     expect([S.pane, S.t]).toEqual(['launch', Math.round(arrival)]);
     await phone.go('back');
     expect([S.pane, S.t]).toEqual(['route', 11.25]);
+    /* after the last hour of the time bar */
+    S.t = lastHour();
+    await phone.settle();
+    expect(routeNow()!.times[2]).toBeGreaterThan(lastHour() + 0.5);
+    await phone.go('route-pick:2', 'route-here');
+    expect(S.t).toBe(lastHour());
+  });
+  it('has the verdict of its minute on the time bar', async () => {
+    /* rain from 11:00 to 12:00, the value of 12:00 */
+    connect(withHours(feed, (hour, t) => hour && calm(hour, { rain: t % 24 > 11 && t % 24 <= 12 ? 3 : 0 })));
+    await fly();
+    const both = async (t: number) => {
+      S.t = t;
+      await phone.settle();
+      const slider = root.querySelector('.hours')!.getAttribute('aria-valuetext')!;
+      return [routeNow()!.verdict, / (In limits|No, Rain)$/.exec(slider)?.[1]];
+    };
+    expect([await both(12), await both(12.25)]).toEqual([
+      ['no', 'No, Rain'],
+      ['ok', 'In limits']
+    ]);
   });
   it('keeps the sign of its verdict clear of the names of airspace', async () => {
     weather({});

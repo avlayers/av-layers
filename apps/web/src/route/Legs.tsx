@@ -3,6 +3,7 @@ import { distance, isHeadwind, REASONS, settle, signed, type Flight } from '@av/
 import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
+import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 

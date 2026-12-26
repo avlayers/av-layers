@@ -132,6 +132,13 @@ export interface AirColumn {
   readonly humidity: readonly (number | null)[];
 }
 
+/** The forecast of a launch, and the one of its landing if that is known. */
+export interface LaunchWeek {
+  readonly spot: Spot;
+  readonly week: Week;
+  readonly landing?: { readonly alt: number; readonly week: Week };
+}
+
 /** A place with its height and kind, if known. A launch is assessed at its own height. */
 export type Standing = LatLon & Partial<Pick<Spot, 'alt' | 'flat'>>;
 
@@ -186,5 +193,5 @@ export interface Feed {
   observed(station: Station): Reading<readonly Observation[]>;
 
   /** All launches in view with all their hours, for the time bar of the map. */
-  launchWeeks(view: Box, choice: Choice): Reading<readonly { readonly spot: Spot; readonly week: Week }[]>;
+  launchWeeks(view: Box, choice: Choice): Reading<readonly LaunchWeek[]>;
 }

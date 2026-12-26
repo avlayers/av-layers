@@ -32,8 +32,11 @@ export const onTrend = (listener: () => void): void => {
 };
 
 const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no: 0, unknown: 0 };
-/** The change in flyable hours, for hours that both runs have; null while one of them is loading. */
+/** The change in flyable hours, for hours that both runs have; null while one of them is loading, or if another place is open. */
 function changeOn({ spot, day }: Job): number | null {
+  if (spot.id !== S.site?.id) return null;
+  /* sets the daylight hours of the open place, which have to be the same for both runs */
+  clockNow();
   const now = launchBars(spot, day);
   const before = launchBars(spot, day, { ...chosen(), before: 1 });
   if ([...now, ...before].some(({ soon }) => soon)) return null;
@@ -45,12 +48,12 @@ function changeOn({ spot, day }: Job): number | null {
 function work(): void {
   const job = jobs.shift();
   if (!job) return;
-  const change = changeOn(job);
-  if (change !== null) {
-    trends.put(job.key, Math.abs(change) < MIN_CHANGE ? 0 : (Math.sign(change) as Trend));
-    onChange();
-  }
+  /* set first, so an error on one day does not stop the others */
   if (jobs.length) setTimeout(work, NEXT_MS);
+  const change = changeOn(job);
+  if (change === null) return;
+  trends.put(job.key, Math.abs(change) < MIN_CHANGE ? 0 : (Math.sign(change) as Trend));
+  onChange();
 }
 /** The trend of the open launch. The API has no earlier runs for a whole view. */
 export function trendOf(what: BarId, day: number): Trend {

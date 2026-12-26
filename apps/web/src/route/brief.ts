@@ -8,9 +8,11 @@ import {
   lengthOf,
   NO_CALL,
   stopsOn,
+  takeoff,
+  unsure,
   WAITING,
+  type Country,
   type Pos,
-  type RouteAir,
   type Settled
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -21,7 +23,7 @@ import { fullHour } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { launchAt } from '../places/known.ts';
+import { launchOfTurnpoint } from '../places/known.ts';
 import { flightKey, zonesOf } from './flight.ts';
 
 /** Distance between two points, m, and the greatest number of them. */
@@ -36,7 +38,7 @@ function judge(points: readonly Pos[]): Settled {
   const { speed, overGround } = S.route;
   const length = lengthOf(points);
   const every = Math.max(EVERY_M, length / (MAX_STOPS - 1));
-  const launch = known(launchAt(points[0]!));
+  const launch = known(launchOfTurnpoint(points[0]!));
   if (launch === undefined) return WAITING;
   const stops = stopsOn(points, every).map((at, i) => {
     const hours = Math.min(i * every, length) / speed / 3600;
@@ -44,14 +46,18 @@ function judge(points: readonly Pos[]): Settled {
   });
   if (stops.some(({ hour }) => hour === undefined)) return WAITING;
   if (stops.every(({ hour }) => hour === null)) return NO_CALL;
-  const airAt = (at: Pos): RouteAir | null => {
-    const { at: near, hour } = minBy(stops, one => distance(one.at, at))!;
-    /* the weather between the points is not known, so only a no is certain */
-    return hour ? { ...airOver({ ...hour, rough: true }, latLon(near)), ground: hour.ground } : null;
+  const nearest = (at: Pos) => minBy(stops, one => distance(one.at, at))!;
+  const country: Country = {
+    groundAt: at => nearest(at).hour?.ground ?? null,
+    airAt(at) {
+      const { at: near, hour } = nearest(at);
+      /* the weather between the points is not known, so only a no is certain */
+      return hour ? airOver({ ...hour, rough: true }, latLon(near)) : null;
+    }
   };
-  const start = launch && assessHour(launch, stops[0]!.hour).call;
+  const start = launch ? takeoff(assessHour(launch, { hour: stops[0]!.hour }).call) : unsure('start-unchecked');
   const options = { speed, overGround, limits: limitsNow(), launch: start, ...zonesOf(points) };
-  return flyRoute(points, S.t, options, airAt);
+  return flyRoute(points, S.t, options, country);
 }
 const calls = new Cache<string, Settled>(60);
 export const briefCall = (points: readonly Pos[]): Settled =>

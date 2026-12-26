@@ -11,8 +11,7 @@ export { pngOf } from './png.ts';
 /** The open launch, glide or route. Null while it is loading. */
 export async function shotNow(): Promise<Shot | null> {
   if (S.pane === 'route' && S.route.points.length > 1) return (await import('./route.ts')).routeShot();
-  const glide = S.pane === 'glide' ? (await import('./glide.ts')).glideShot() : null;
+  if (S.pane === 'glide') return (await import('./glide.ts')).glideShot();
   const { site, t } = S;
-  if (glide || !site) return glide;
-  return assess(site, t).call.waiting ? null : launchShot(site, t);
+  return site && !assess(site, t).call.waiting ? launchShot(site, t) : null;
 }

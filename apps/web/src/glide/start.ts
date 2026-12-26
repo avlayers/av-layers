@@ -1,12 +1,11 @@
 /** The start of a glide, and the landing fields around it. */
 import { known, mapReading, valueOf, type Landing, type Reading } from '@av/feed';
-import { boxAround, distance, isBare, latLon, spotOn, type Pos, type Relief, type Spot } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { boxAround, distance, isBare, type Pos, type Relief, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { landingAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { launchAt } from '../places/known.ts';
+import { launchAt, slopeAt } from '../places/known.ts';
 
 /** Radius and resolution of the ground that is loaded around the start, m. */
 const AROUND = 26_000;
@@ -15,10 +14,13 @@ export const reliefAround = (at: Pos): Reading<Relief> => feed().relief(boxAroun
 
 export interface Start {
   readonly at: Pos;
-  /** Height at the start, m above the sea. */
+  /** Height at the start, and of the ground there, m above the sea. */
   readonly alt: number;
-  /** The launch or slope below; null for a start in the air. */
+  readonly ground: number;
+  /** The launch or the slope; null in the air over a place that is no launch. */
   readonly spot: Spot | null;
+  /** Too high above the ground for a launch. */
+  readonly isInAir: boolean;
 }
 function startAt(): Pos | null {
   const { from } = S.glide;
@@ -29,30 +31,25 @@ export function glideGround(): Reading<unknown> | null {
   const at = startAt();
   return at && reliefAround(at);
 }
-const slopes = new Cache<string, Spot>(4);
-/** The slope at a place as a launch. */
-function slopeAt(at: Pos): Spot | null {
-  const relief = valueOf(reliefAround(at));
-  if (!relief) return null;
-  const place = { ...latLon(at), id: `slope ${at.join()}`, name: '', area: '', kind: 'pin' } as const;
-  return slopes.of(place.id, () => spotOn(relief, place), [relief]);
-}
 /** The open place, a listed launch, or else the slope. Null while loading. */
 function placeUnder(at: Pos): Spot | null {
   if (S.glide.from.kind === 'site') return S.site;
   const launch = known(launchAt(at));
   if (launch === undefined) return null;
-  return launch && !isBare(launch) ? launch : slopeAt(at);
+  if (launch && !isBare(launch)) return launch;
+  const relief = valueOf(reliefAround(at));
+  return relief && slopeAt(at, relief);
 }
-/** From this height above a slope the start is in the air, m. Above a listed launch it still counts as that launch. */
+/** From this height above the ground the start is in the air, m. */
 const IN_THE_AIR = 100;
 export function glideStart(): Start | null {
   const at = startAt();
   const place = at && placeUnder(at);
   if (!place) return null;
   const { startHeight } = S.glide;
-  const isFlying = place.kind !== 'launch' && startHeight >= IN_THE_AIR;
-  return { at, alt: place.alt + startHeight, spot: isFlying ? null : place };
+  const { alt: ground, kind } = place;
+  const isInAir = startHeight >= IN_THE_AIR;
+  return { at, alt: ground + startHeight, ground, spot: isInAir && kind !== 'launch' ? null : place, isInAir };
 }
 
 /** Landing fields are searched within this distance of the start, m. */

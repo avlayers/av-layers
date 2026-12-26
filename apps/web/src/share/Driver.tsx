@@ -46,9 +46,10 @@ function routeEnd(): End | null {
   if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
   return { at, t: landsAt(flown), source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
 }
+/** Only for a goal that the glide reaches. */
 function glideEnd(): End | null {
   const now = S.pane === 'glide' ? glideNow() : null;
-  if (!now?.goal || !now.line) return null;
+  if (!now?.goal || !now.line?.ok) return null;
   const hasWind = !S.glide.still && now.wind !== null;
   return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
 }

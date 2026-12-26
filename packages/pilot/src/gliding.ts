@@ -1,6 +1,6 @@
 /** A glide on the map: the range from a point, the arrival height at a goal, and the obstacles on the way. */
 import { isClosed, zoneOver, type AirZone } from './airspace.ts';
-import { care, FINE, no, settle, unchecked, type Judgement, type Known, type Settled } from './call/judge.ts';
+import { care, FINE, no, settle, type Judgement, type Known, type Settled } from './call/judge.ts';
 import { LANDING, landingCheck } from './call/wind.ts';
 import { zoneCheck } from './call/zone.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
@@ -199,15 +199,13 @@ interface GlideInput<Z extends AirZone> {
   readonly hasAllZones: boolean;
   /** Wind over the ground at the goal, m/s. Null if it is not known. */
   readonly landingWind: number | null;
-  /** The glide is calculated without wind. */
-  readonly isStill: boolean;
-  /** The call of the launch without its own landing, or of the air at the start. */
+  /** The verdict of the start. */
   readonly start: Settled;
 }
 /** The verdict of a glide, and the airspace on its path. */
 export function glideCall<Z extends AirZone>(
   glide: Glide | null,
-  { goalHeight, zones, hasAllZones, landingWind, isStill, start }: GlideInput<Z>,
+  { goalHeight, zones, hasAllZones, landingWind, start }: GlideInput<Z>,
   limits: Limits
 ): Settled & { readonly zone: Z | null } {
   /* a wing that arrives higher does not land there */
@@ -217,8 +215,7 @@ export function glideCall<Z extends AirZone>(
     start,
     zoneCheck(zone ?? (hasAllZones ? null : undefined)),
     heightCheck(glide, goalHeight),
-    isLanding ? landingCheck(landingWind, limits) : FINE,
-    isStill ? unchecked('still-air') : FINE
+    isLanding ? landingCheck(landingWind, limits) : FINE
   ];
   return { ...settle(parts), zone };
 }

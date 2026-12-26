@@ -1,6 +1,6 @@
 /** Airspace over a place. */
 import { lackOf, mapReading, valueOf, type Airspace, type Reading } from '@av/feed';
-import { isClosed, isRestrictive, isUnder, meetsGround, squareAround, type Pos, type Spot } from '@av/pilot';
+import { isUnder, squareAround, zoneOnGround, zoneOver, type Heights, type Pos, type Spot } from '@av/pilot';
 import { feed } from './feed.ts';
 
 export const zonesOver = (at: Pos): Reading<readonly Airspace[]> =>
@@ -14,9 +14,14 @@ export const knownZones = (reading: Reading<readonly Airspace[]>): KnownZones =>
   zones: valueOf(reading) ?? [],
   hasAllZones: lackOf(reading) === null
 });
-/** Airspace at the height of a launch; null for none, undefined if not all zones are known. */
-export function airspaceAt({ at, alt }: Spot): Airspace | null | undefined {
+/** The worst zone for a pilot; null for none, undefined if not all zones are known. */
+type Met = Airspace | null | undefined;
+function met(at: Pos, worst: (zones: readonly Airspace[]) => Airspace | null): Met {
   const { zones, hasAllZones } = knownZones(zonesOver(at));
-  const met = zones.filter(zone => isRestrictive(zone) && meetsGround(zone, alt));
-  return met.find(isClosed) ?? met[0] ?? (hasAllZones ? null : undefined);
+  return worst(zones) ?? (hasAllZones ? null : undefined);
 }
+/** At a launch. */
+export const airspaceAt = ({ at, alt }: Spot): Met => met(at, zones => zoneOnGround(at, alt, zones));
+/** Between two heights above the sea. */
+export const airspaceBetween = (at: Pos, ground: number, heights: Heights): Met =>
+  met(at, zones => zoneOver(at, ground, heights, zones));
