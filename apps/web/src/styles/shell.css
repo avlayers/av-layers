@@ -182,6 +182,10 @@
     scrollbar-width: none;
     touch-action: pan-y;
   }
+  /* a list on a page that scrolls passes the movement on at its ends */
+  [data-scroll] [data-scroll] {
+    overscroll-behavior: auto;
+  }
 
   /* landscape on a phone: the pane slides in beside the map. `--beside` is its visible width, `--beside-share` the same from 0 to 1 (parts/pane) */
   .app[data-landscape] {

@@ -140,11 +140,6 @@
     line-height: 1.1;
     text-align: left;
   }
-  .rows {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
   /* lists below a picture leave space for the map */
   /* the pages of a route have the same height, so their tabs stay in place */
   [data-pane-page='route'] > .over {
