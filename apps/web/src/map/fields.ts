@@ -114,6 +114,9 @@ export function valueReader(id: Colour): Field['at'] | null {
 export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => string | null {
   const { at, step, ...info } = LAYERS[id];
   if (at) return at;
+  /* the wind at a launch is not the one 10 m above the ground of the model */
+  if (id === 'speed' && S.map.height.kind === 'surface')
+    return ({ facts }) => (facts?.wind ? step(facts.wind.speed) : null);
   const read = valueReader(id);
   return (_, spot) => {
     const value = read?.(...spot.at) ?? null;
