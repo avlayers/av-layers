@@ -12,7 +12,7 @@ import {
   type Reading,
   type Run
 } from '@av/feed';
-import { bareSpot, kmh } from '@av/pilot';
+import { bareSpot, kmh, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
@@ -325,14 +325,18 @@ describe('the page for the driver', () => {
   });
 });
 
-it('launches without a height or directions are not assessed', async () => {
+it('launches need a height for a verdict, and wind directions for a complete one', async () => {
   const elfer = { id: '47.09860,11.32430', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243 };
-  use(
+  const without = (part: Partial<Spot>): Feed =>
     changed({
-      launches: view => mapReading(feed.launches(view), all => all.map(bareSpot)),
+      launches: view => mapReading(feed.launches(view), all => all.map(spot => bareSpot({ ...spot, ...part }))),
       spot: () => blank('failed')
-    })
-  );
+    });
+  use(without({}));
+  await open('board');
+  const known = findAll('.board-row .mark').map(({ dataset: { verdict, soft } }) => [verdict !== 'unknown', soft]);
+  expect([known.length > 3, new Set(known.map(String))]).toEqual([true, new Set(['true,'])]);
+  use(without({ alt: 0 }));
   await open();
   S.saved = [bareSpot({ ...elfer, kind: 'launch' })];
   await go('board');

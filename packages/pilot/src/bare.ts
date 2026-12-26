@@ -13,23 +13,27 @@ interface Named extends LatLon {
   readonly name: string;
   readonly area: string;
   readonly kind: Spot['kind'];
+  readonly alt?: number;
+  readonly closed?: boolean | null;
   readonly page?: string;
 }
-/** A place without its ground, so without a call. */
-export const bareSpot = ({ id, name, area, lat, lon, kind, page }: Named): Spot => ({
+/** A place without its ground: without wind directions, and at 0 m unless its height is listed. */
+export const bareSpot = ({ id, name, area, lat, lon, kind, page, alt = 0, closed = false }: Named): Spot => ({
   id,
   name,
   area,
   lat,
   lon,
   at: xy(lat, lon),
-  alt: 0,
+  alt,
   sectors: [],
   guessed: true,
   flat: false,
   faces: null,
-  closed: isClosedByName(name),
+  closed: isClosedByName(name) || closed,
   kind,
   ...(page ? { page } : {})
 });
-export const isBare = (spot: Pick<Spot, 'sectors'>): boolean => !spot.sectors.length;
+export const isBare = ({ sectors }: Pick<Spot, 'sectors'>): boolean => !sectors.length;
+/** Without a height there is no call. No height is listed as 0 m. */
+export const isOnlyNamed = (spot: Pick<Spot, 'sectors' | 'alt'>): boolean => isBare(spot) && spot.alt === 0;

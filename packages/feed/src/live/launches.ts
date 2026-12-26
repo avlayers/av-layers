@@ -1,5 +1,5 @@
 /** The hour at the launches of the map and at the places of a list, from map tiles. Each place uses the run of its own forecast. */
-import { isBare, xy, type Box } from '@av/pilot';
+import { isOnlyNamed, xy, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import type { Choice, Standing } from '../feed.ts';
@@ -71,11 +71,13 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     if (all.state !== 'ready') return all;
     const own = maps();
     if (!own) return LOADING;
-    const spots = all.value.filter(spot => !isBare(spot));
+    const spots = all.value.filter(spot => !isOnlyNamed(spot));
     const repeat = (): unknown => launchHours(view, ms, choice);
     const answers = hoursOf(own, spots, { ms, choice, boxOf: () => view, repeat });
     if (isEvery(answers, 'loading')) return LOADING;
-    const lost = all.value.filter(spot => isBare(spot) && places.isLost(spot)).map(({ id }) => [id, null] as const);
+    const lost = all.value
+      .filter(spot => isOnlyNamed(spot) && places.isLost(spot))
+      .map(({ id }) => [id, null] as const);
     const read = answers.map((answer, i) => [spots[i]!.id, known(answer)] as const);
     const found = [...lost, ...read].filter((one): one is [string, Hour | null] => one[1] !== undefined);
     const make = () => new Map(found);

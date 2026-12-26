@@ -54,7 +54,7 @@ export {
   type ValueRange
 } from './limits.ts';
 export { airOver, facts, isDark, isLifting, standAt, windOnGround, windOver, type Facts, type Spot } from './facts.ts';
-export { bareSpot, isBare, placeId } from './bare.ts';
+export { bareSpot, isBare, isOnlyNamed, placeId } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
   ALOFT,

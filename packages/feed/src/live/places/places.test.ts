@@ -91,21 +91,27 @@ describe('listed launches', () => {
     });
     expect(relief).not.toHaveBeenCalled();
   });
-  it('without a listed height load only the terrain around them, and none in a wide view', async () => {
+  it('without a listed height load the terrain around them, and without directions only in a near view', async () => {
     const relief = vi.fn(() => ready(slope));
-    const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 25], alt: [0, 2100] } } });
+    const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 0], alt: [0, 2100] } } });
     const wide: Box = [ex - 360, ey - 200, ex + 360, ey + 200];
-    const [bare] = await until(() => {
+    const [high, listed] = await until(() => {
       const list = valueOf(places.launches(wide))!;
-      expect(list).toHaveLength(2);
+      expect(list.map(({ alt }) => alt)).toEqual([1800, 2100]);
       return list;
     });
-    expect([isBare(bare!), places.isLost(bare!), relief.mock.calls.length]).toEqual([true, true, 0]);
-    expect(valueOf(places.launches(here))?.map(({ alt }) => alt)).toEqual([1800, 2100]);
+    expect([high, listed].map(spot => [isBare(spot!), places.isLost(spot!)])).toEqual([
+      [false, false],
+      [true, true]
+    ]);
     const [[[x0, , x1]]] = relief.mock.calls as unknown as [[Box]];
     expect([relief.mock.calls.length, x1 - x0 < 40]).toEqual([1, true]);
+    expect(valueOf(places.launches(here))?.map(({ alt, sectors }) => [alt, sectors.length])).toEqual([
+      [1800, 8],
+      [2100, 8]
+    ]);
     /* kept for the wide view */
-    expect(valueOf(places.launches(wide))?.map(({ alt }) => alt)).toEqual([1800, 2100]);
+    expect(valueOf(places.launches(wide))?.some(isBare)).toBe(false);
   });
   it('wait for the terrain until the first look is complete', async () => {
     const relief = vi.fn(() => ready(slope));

@@ -3,7 +3,7 @@
  * connections free for it.
  */
 import { valueOf } from '@av/feed';
-import { isBare } from '@av/pilot';
+import { isOnlyNamed } from '@av/pilot';
 import { assessNow } from '../core/assessment.ts';
 import { holdMap, viewFeed } from '../core/feed.ts';
 import { nextFrame } from '../core/frames.ts';
@@ -27,7 +27,7 @@ function hasMap(): boolean {
   const all = viewFeed().launches(viewBox());
   const shown = launchesInView();
   /* a launch that waits for its terrain does not count: the land loads after this and needs the same tiles */
-  if (all.state === 'loading' || shown.some(({ spot, assessment }) => !isBare(spot) && assessment.call.waiting))
+  if (all.state === 'loading' || shown.some(({ spot, assessment }) => !isOnlyNamed(spot) && assessment.call.waiting))
     return false;
   /* loaded, but not on the map yet */
   return shown.length > 0 || !valueOf(all)?.length;

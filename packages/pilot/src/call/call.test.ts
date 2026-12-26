@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Hour, Risks } from '@av/sky';
 import { LOOSE, STRICT } from '../../test/limits.ts';
 import { blow, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
+import { bareSpot } from '../bare.ts';
 import { airOver, facts } from '../facts.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import {
@@ -130,6 +131,11 @@ describe('missing data', () => {
   it('around the launch make a call incomplete', () => {
     expect(say(noon(), { around: {} })).toBe('ok? air-unchecked');
     expect(say(noon(), { at: slope({ guessed: true }) })).toBe('ok? lee-unchecked');
+    /* without directions of the launch no wind is a tailwind */
+    const listed = bareSpot(slope());
+    expect(say(noon(), { at: listed })).toBe('ok? lee-unchecked');
+    expect(say(noon({ from: 315, speed: 14 }), { at: listed })).toBe('ok? lee-unchecked');
+    expect(say(noon({ speed: 60 }), { at: listed })).toMatch(/^no/);
   });
   it('at a tow field include the wind along the line', () => {
     const { checks, soft } = judge(noon({ levels: noon().levels.slice(0, 1) }), { at: field() });

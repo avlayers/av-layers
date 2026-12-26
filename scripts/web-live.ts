@@ -1,7 +1,7 @@
 /**
- * `pnpm live:web [--url <site>] [--place <name>]…`: opens v2 with the forecasts of the API that the site was built for, and lists what has no data: launches on
- * the map on seven days, the weeks of the list, and the pages of a launch. Fails for a launch that has no verdict on a day of `CHECKED_DAYS`,
- * and for a week without data. One place for each model.
+ * `pnpm live:web [--url <site>] [--place <name>]…`: opens v2 with the forecasts of the API that the site was built for, and lists what has no
+ * data: launches on the map on seven days, the weeks of the list, and the pages of a launch. Fails for a launch without a verdict on a day
+ * that has map data, for a week without data, and for a page without data. One place for each model.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -24,9 +24,11 @@ const SCREENS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
 };
+/** Days in the list without a forecast: GFS leaves out Russia, 5 km from Kazbegi, and the finer models end after three days. */
+const NOT_SERVED: Readonly<Record<string, number>> = { Gudauri: 4 };
+/** Only the deployed site has the files of the airspace. */
+const DEPLOYED = 'https://www.windmark.app';
 const DAYS = 7;
-/** Every model has maps for them. */
-const CHECKED_DAYS = 2;
 const TIMEOUT_MS = 90_000;
 /** Without a change for this time the page has loaded, ms. */
 const REST_MS = 2000;
@@ -47,7 +49,10 @@ async function settle(page: Page): Promise<boolean> {
   }
   return rested >= REST_MS;
 }
-/** Launches on the map by verdict. After the last hour of the maps they are points without one. */
+/** The status chip says so after the last hour of the maps. Launches are points without a verdict then. */
+const isMapOver = async (page: Page): Promise<boolean> =>
+  (await page.locator('.signal [data-act^="day:"]').count()) > 0;
+/** Launches on the map by verdict. */
 function marksOn(page: Page): Promise<Readonly<Record<string, number>>> {
   return page.evaluate(() => {
     const marks: Record<string, number> = {};
@@ -82,6 +87,10 @@ const told = (marks: Readonly<Record<string, number>>): string =>
 async function look(browser: Browser, address: string, name: string, screen: keyof typeof SCREENS): Promise<void> {
   const context = await browser.newContext(SCREENS[screen]);
   const page = await context.newPage();
+  await page.route('**/airspace/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    await route.fulfill({ response: await route.fetch({ url: DEPLOYED + pathname }) });
+  });
   const say = (what: string, isFault = false): void => {
     const line = `${name}, ${screen}: ${what}`;
     lines.push(line);
@@ -108,14 +117,15 @@ async function look(browser: Browser, address: string, name: string, screen: key
     ];
     say(
       `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
-      blank.length > 0
+      blank.length > (NOT_SERVED[name] ?? 0)
     );
   }
   for (let day = 0; day < DAYS; day++) {
     if (day) await page.keyboard.press('PageDown');
     await settle(page);
-    const marks = await marksOn(page);
-    say(`day ${day + 1}: ${told(marks)}`, day < CHECKED_DAYS && (marks['unknown'] ?? 0) > 0);
+    const [marks, isOver] = [await marksOn(page), await isMapOver(page)];
+    const isBlank = (marks['point'] ?? 0) + (marks['unknown'] ?? 0) > 0;
+    say(`day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}`, isBlank && !isOver);
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
   await settle(page);
@@ -123,7 +133,8 @@ async function look(browser: Browser, address: string, name: string, screen: key
   if (await pin.count()) {
     await pin.evaluate((el: HTMLElement) => el.click());
     await settle(page);
-    say(`launch: ${(await blanksOn(page, '[data-pane-page="launch"], .wide-side')).join('; ') || 'complete'}`);
+    const blank = await blanksOn(page, '[data-pane-page="launch"], .wide-side');
+    say(`launch: ${blank.join('; ') || 'complete'}`, blank.length > 0);
   }
   for (const [answer, count] of refused) say(`${count} × ${answer}`);
   await context.close();

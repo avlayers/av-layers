@@ -59,7 +59,7 @@ export interface Facts extends AirAt {
   /** The wind `RULES.aloft` above launch, and the strongest wind up to there, m/s. */
   readonly aloft: Wind | null;
   readonly above: number | null;
-  /** How well the directions of the two winds suit the launch. */
+  /** How well the directions of the two winds suit the launch; null if its directions are not known. */
   readonly fit: Fit | null;
   readonly aloftFit: Fit | null;
   /** Mean climb rate, and the top of the lift. */
@@ -109,7 +109,7 @@ export function facts(hour: Hour, spot: Stand): Facts {
   /* the ground of a coarse model can be above the launch */
   const ground = Math.max(spot.alt, hour.ground);
   const aloft = windAt(hour, ground + RULES.aloft);
-  const fitOf = (blows: Wind | null): Fit | null => blows && (spot.sectors[octant(blows.from)] ?? 0);
+  const fitOf = (blows: Wind | null): Fit | null => blows && (spot.sectors[octant(blows.from)] ?? null);
   return {
     hour,
     air,

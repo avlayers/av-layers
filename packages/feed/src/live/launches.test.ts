@@ -65,12 +65,16 @@ it('has the state of missing hours, but not of places outside of every model', (
   const frame = (place: Standing) => (place.lat < 47 ? blank('outside') : ready({ name: 'icon-eu' }));
   expect(lackOver([low, fine], { frame })).toEqual([null, null]);
 });
-it('waits for the ground of a launch, and gives none to one that has no ground', () => {
-  const [bare, lost] = [bareSpot(spotAt('bare', 47.3)), bareSpot(spotAt('lost', 47.4))];
-  const { launchHours, hours } = hoursOver([low, bare, lost]);
-  const found = byId(launchHours(VIEW, 7, BEST));
-  expect([found, hours.mock.lastCall![0].places.length]).toEqual([{ lost: null, low: hourOf('icon-eu') }, 1]);
-  expect(byId(hoursOver([bare, lost]).launchHours(VIEW, 7, BEST))).toEqual({ lost: null });
+it('needs the height of a launch, but not its wind directions', () => {
+  const listed = bareSpot(spotAt('listed', 47.3));
+  const [soon, lost] = ['soon', 'lost'].map(id => bareSpot({ ...spotAt(id, 47.4), alt: 0 })) as [Spot, Spot];
+  const { launchHours } = hoursOver([low, listed, soon, lost]);
+  expect(byId(launchHours(VIEW, 7, BEST))).toEqual({
+    low: hourOf('icon-eu'),
+    listed: hourOf('icon-eu'),
+    lost: null
+  });
+  expect(byId(hoursOver([soon, lost]).launchHours(VIEW, 7, BEST))).toEqual({ lost: null });
 });
 it('reads a list in squares of 75 km, because a wide view has averaged winds', () => {
   const { hoursAt, hours } = hoursOver([]);

@@ -30,7 +30,7 @@ interface PlacesOptions {
 }
 /** Resolution of the terrain at a place, m. */
 const FINE = 30;
-/** Largest view, units, that loads terrain for launches without a listed height or direction. The map shows the same tiles there. */
+/** Largest view, units, that loads terrain for launches without listed directions, one in eight. The map shows the same tiles there. */
 const NEAR = 700;
 
 export function createPlaces({ requests, base, fetchImpl, relief, landAfter }: PlacesOptions) {
@@ -42,23 +42,23 @@ export function createPlaces({ requests, base, fetchImpl, relief, landAfter }: P
     isHeld = false;
     requests.notify();
   });
-  /** The terrain at a launch. Null in a wide view, which would need too much of it. */
-  const terrainIn = (isNear: boolean, at: Pos): Reading<Relief> | null => {
-    if (!isNear) return null;
+  /** The terrain at a launch. Null in a wide view, which would need too much of it. Few launches have no listed height. */
+  const terrainIn = (isNear: boolean, { at, alt }: Row): Reading<Relief> | null => {
+    if (!isNear && alt !== undefined) return null;
     return isHeld ? LOADING : terrainAt(at);
   };
   const spots = new Cache<string, Spot>(4000);
   /* those that need terrain, as long as they have none, and the ones of them that wait for none, by id */
   const bare = new Cache<string, Spot>(4000);
   const groundless = new Set<string>();
-  /** A launch as listed, or with its terrain. Until that has loaded, and in a wide view, it has only its name. */
+  /** A launch as listed, or with its terrain. Until that has loaded, and in a wide view, its wind directions are not known. */
   const spotFor = (row: Row, isNear: boolean): Spot => {
     const known = spots.get(row.id);
     if (known) return known;
     const own = bare.get(row.id);
     const listed = own ? null : spotOn(null, row);
     if (listed) return spots.put(row.id, listed);
-    const land = terrainIn(isNear, row.at);
+    const land = terrainIn(isNear, row);
     const spot = land && spotOn(valueOf(land), row);
     if (spot) return spots.put(row.id, spot);
     if (land?.state === 'loading') groundless.delete(row.id);

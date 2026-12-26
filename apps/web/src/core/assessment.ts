@@ -5,7 +5,7 @@ import {
   airOver,
   call,
   facts,
-  isBare,
+  isOnlyNamed,
   latLon,
   NO_CALL,
   RANK,
@@ -36,7 +36,7 @@ export interface Assessment {
   readonly facts: Facts | null;
 }
 const NO_DATA: Assessment = { call: NO_CALL, facts: null };
-/** Of a launch whose height or directions are not known. */
+/** Of a launch whose height is not known. */
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
@@ -60,7 +60,7 @@ function assessmentOf(spot: Spot, hour: Hour): Assessment {
 }
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
-  if (isBare(spot)) return NO_LAUNCH;
+  if (isOnlyNamed(spot)) return NO_LAUNCH;
   const key = [spot.id, ms, choice.model, choice.before ?? 0, limitsKey(), dataVersion()].join('|');
   const cached = assessments.get(key);
   if (cached) return cached;
@@ -72,7 +72,7 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
   assessAt(spot, fullHour(t), choice);
 /** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
-  if (isBare(spot)) return NO_LAUNCH;
+  if (isOnlyNamed(spot)) return NO_LAUNCH;
   if (!hour) return hour === undefined ? IS_LOADING : NO_DATA;
   const key = ['map', spot.id, hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
