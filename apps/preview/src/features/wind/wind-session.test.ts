@@ -427,11 +427,12 @@ describe('wind session acquisition and presentation status', () => {
     show(test);
     await until(() => expect(test.session.ready.size).toBeGreaterThan(1));
     const shown = test.session.installed?.source;
+    const offscreen = wind.sources.find(source => source.frame === test.framesA[1]!.id && source !== (shown as unknown))!;
     wind.capacity.add(test.framesA[0]!.id);
     wind.bytes = 4096;
     test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
     test.session.update();
-    await until(() => expect(wind.sources.some(source => source !== (shown as unknown) && source.dispose.mock.calls.length > 0)).toBe(true));
+    await until(() => expect(offscreen.dispose).toHaveBeenCalled());
     expect(test.clear).not.toHaveBeenCalled();
     expect(test.session.installed?.source).toBe(shown);
   });

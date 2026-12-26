@@ -184,14 +184,15 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const beforeNumeric = options.cache.allocatedBytes, beforeShared = sharedBytes();
     options.cache.evictUnreferenced?.();
     if (!numeric) trimHistory();
-    // Free a parked field that is off screen first; the one on screen goes only when nothing else can.
-    const prior = [...parked].find(([, job]) => job !== installed) ?? parked.entries().next().value;
+    const prior = parked.entries().next().value;
     const selectedReady = usableAt(selected());
     if (sharedBytes() >= beforeShared && (prior || frame === state().selectedFrame || !selectedReady)) {
       const distant = [...ordered()].reverse().map(key => jobs.get(key)).find(job => job && job.frame !== frame && job !== installed && job.status === 'ready');
-      const victim = prior?.[1] ?? distant;
+      // The field on screen goes last: until the new view's field installs it is the only wind shown.
+      const offscreen = [...parked].find(([, job]) => job !== installed);
+      const victim = offscreen?.[1] ?? distant ?? prior?.[1];
       if (victim) {
-        if (prior) parked.delete(prior[0]); else jobs.delete(victim.frame);
+        if (victim === distant) jobs.delete(victim.frame); else parked.delete(victim.frame);
         dispose(victim);
       }
     }
