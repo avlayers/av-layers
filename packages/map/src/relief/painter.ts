@@ -85,7 +85,7 @@ export class Painter {
   /** What the buffers and textures were made from. */
   private readonly made = new Map<string, readonly unknown[]>();
 
-  /** Null without WebGL, and if the device cannot compile a shader. */
+  /** Null without WebGL, and if the device cannot use a shader. */
   static start(canvas: HTMLCanvasElement): Painter | null {
     const chip = createGl(canvas);
     try {

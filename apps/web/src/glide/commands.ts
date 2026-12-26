@@ -4,6 +4,7 @@ import { minBy } from '@av/sky/math';
 import { openPane, type Opening } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { NEW_GLIDE, S, type State } from '../core/state.ts';
+import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
@@ -15,8 +16,8 @@ const OFF_SLOPE = 10;
 const OFF_WINCH = 400;
 const OVER_GROUND = 300;
 function launchInMiddle(): Spot | null {
-  const { x, y, k } = S.map;
-  const away = ({ at }: Spot): number => Math.hypot(at[0] - x, at[1] - y) * k;
+  const { x, y } = S.map;
+  const away = ({ at }: Spot): number => Math.hypot(at[0] - x, at[1] - y) * viewScale();
   const launches = launchesInView()
     .map(({ spot }) => spot)
     .filter(spot => !isBare(spot));

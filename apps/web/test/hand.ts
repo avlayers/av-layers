@@ -8,7 +8,10 @@ export function pointer(
 ): void {
   on.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX, clientY, bubbles: true, ...init }));
 }
-/** One finger on an element, with the click that a browser sends after it. If the element is removed, what is below it gets the events. */
+/**
+ * One finger on an element. When it is lifted it leaves the page, and then a browser sends the click. If the element is removed, what is
+ * below it gets the events.
+ */
 export function finger(on: Element, pointerId = 1) {
   let at: readonly [x: number, y: number] = [0, 0];
   const below = on.parentElement!;
@@ -27,6 +30,7 @@ export function finger(on: Element, pointerId = 1) {
     up() {
       send('pointerup');
       const [clientX, clientY] = at;
+      on.closest('#app')?.dispatchEvent(new PointerEvent('pointerleave', { pointerId, pointerType: 'touch' }));
       on.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX, clientY }));
     }
   };

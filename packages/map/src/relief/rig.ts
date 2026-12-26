@@ -132,16 +132,21 @@ export class Rig {
   }
   /** Tilts from the flat map to the subject. */
   rise(subject: Subject, world: World): void {
-    const { x, y } = this.host.flat();
-    this.tilt(this.flatIn(world, [x, y]), orbitOf(subject, world, this.orbit), 'up');
+    const goal = orbitOf(subject, world, this.orbit);
+    this.tilt(this.flatIn(world), () => goal, 'up');
   }
-  /** Tilts to the flat map. Yaw and pitch stay for the next time. */
+  /** Tilts to the flat map, which can still move. Yaw and pitch stay for the next time. */
   sink(world: World, done: () => void): void {
     const { orbit } = this;
-    this.tilt(orbit, this.flatIn(world, this.middleIn(world)), 'down', () => {
-      this.orbit = { ...this.orbit, yaw: orbit.yaw, pitch: orbit.pitch };
-      done();
-    });
+    this.tilt(
+      orbit,
+      () => this.flatIn(world),
+      'down',
+      () => {
+        this.orbit = { ...this.orbit, yaw: orbit.yaw, pitch: orbit.pitch };
+        done();
+      }
+    );
   }
   /**
    * Follows a line of positions and heights for `ms`, `back` km behind. `step` gets the place in the list of points, `done` is always called.
@@ -175,18 +180,19 @@ export class Rig {
     });
   }
   /** Between the flat map and the 3D view. The picture is transparent at the end of the flat map. */
-  private tilt(from: Orbit, to: Orbit, way: 'up' | 'down', done?: () => void): void {
+  private tilt(from: Orbit, to: () => Orbit, way: 'up' | 'down', done?: () => void): void {
     this.orbit = from;
     this.animation.start(
       durations.tilt,
       share => {
-        this.orbit = between(from, to, share);
+        this.orbit = between(from, to(), share);
         this.host.fade(clamp((way === 'up' ? share : 1 - share) / FADE));
       },
       done
     );
   }
-  private flatIn(world: World, at: Pos): Orbit {
-    return flatOrbit(world, at, this.host.flat().k, this.host.size().h, this.orbit);
+  private flatIn(world: World): Orbit {
+    const { x, y, k } = this.host.flat();
+    return flatOrbit(world, [x, y], k, this.host.size().h, this.orbit);
   }
 }

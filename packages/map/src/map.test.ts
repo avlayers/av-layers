@@ -52,6 +52,11 @@ describe.each<[string, Size]>([
     clampView(view, { w: 3000, h: 400, below: 0 }, WHOLE_WORLD);
     expect(view.k * WORLD).toBeGreaterThanOrEqual(3000);
   });
+  it('has no negative size below a pane that is higher than the map', () => {
+    expect(edges({ w: 390, h: 200, below: 320, beside: 400 })).toEqual([0, 0]);
+    const [x0, y0, x1, y1] = viewBounds({ x: 196_000, y: 131_000, k: 2 }, { w: 390, h: 200, below: 320 });
+    expect([x1 > x0, y1 >= y0]).toEqual([true, true]);
+  });
   it('leaves space above the upper edge of the land, for the buttons', () => {
     const view: View = { x: 196_000, y: 0, k: 1.7 };
     clampView(view, size, { ...alps, over: 110 });

@@ -7,7 +7,7 @@ import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
-import { inked, windInk, type HeightMark, type SceneObjects } from './shared.ts';
+import { inked, windInk, type SceneObjects } from './shared.ts';
 
 const { mast: look } = objects3d;
 const INK = { halo: inked(look.halo), line: inked(look.line) };

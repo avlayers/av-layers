@@ -122,6 +122,7 @@ function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: 
   gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex));
   gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, HEAD + fragment));
   gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'Program');
   const at = attributes.map(([name, size]) => ({ place: gl.getAttribLocation(program, name), size }));
   const stride = attributes.reduce((sum, [, size]) => sum + size, 0) * FLOAT_BYTES;
   const places = new Map<string, WebGLUniformLocation | null>();

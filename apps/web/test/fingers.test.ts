@@ -93,6 +93,17 @@ describe('the second tap of a double tap', () => {
     await twice('[data-act=board]', '.board-row', LATE_MS);
     expect(S.pane).toBe('launch');
   });
+  it('does not follow a link', async () => {
+    await phone.walk(['show:sources']);
+    await wait(LATE_MS);
+    finger(find('.page [data-act]')).down(200, 300).up();
+    const link = find('a[href^="http"]');
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+    pointer(link, 'pointerdown', 200, 300);
+    pointer(link, 'pointerup', 200, 300);
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+  });
   it('counts for the same button', async () => {
     await phone.walk([]);
     await twice('[data-act=board]', '[data-act=board]');

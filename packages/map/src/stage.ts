@@ -224,6 +224,12 @@ export class Stage {
     }
   }
 
+  /** Below another view its marks cannot get the focus, and it follows that view also out of its range. */
+  setCovered(is: boolean): void {
+    this.marks.inert = is;
+    if (!is) this.redraw();
+  }
+
   redraw(): void {
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
@@ -232,7 +238,7 @@ export class Stage {
   }
   draw(): void {
     if (!this.size.w || !this.el.isConnected) return;
-    clampView(this.view, this.size, this.range);
+    if (!this.marks.inert) clampView(this.view, this.size, this.range);
     this.ground?.draw(this.view, this.size);
     this.paint(this);
   }

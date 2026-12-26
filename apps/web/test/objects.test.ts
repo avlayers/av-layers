@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** What the 3D view shows of the weather and of the airspace: clouds, storms and rain where the map has them, fog, wind, zones. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blank, ready, type Airspace, type Field, type FieldId } from '@av/feed';
 import { World, type FrameContext, type Vec3 } from '@av/map/relief';
 import { facts, isUnder, kmh, type Bound, type Pos } from '@av/pilot';
@@ -259,6 +259,20 @@ describe('airspace', () => {
       y - 104 + Math.floor(i / 24) * 9 + 0.7
     ]);
     expect(places.map(at => hasFloorOver(corners, 2000, at))).toEqual(places.map(at => isUnder(zone, at)));
+  });
+  it('is built once for each ground', () => {
+    const heights = vi.spyOn(world, 'land');
+    const zone = zoneOf(sea(1500), sea(3000));
+    connect(changed(phone.feed, { airspace: () => ready([zone]) }));
+    const corners = () => {
+      const out = emptyObjects();
+      airspace(out, context);
+      return out.flat.length;
+    };
+    const first = corners();
+    const asked = heights.mock.calls.length;
+    expect([corners(), heights.mock.calls.length, asked > 0]).toEqual([first, asked, true]);
+    heights.mockRestore();
   });
   it('has no upper edge if it continues above the picture', () => {
     expect(drawnFor(sea(1500), sea(9000)).length).toBeLessThan(drawnFor(sea(1500), sea(4500)).length);

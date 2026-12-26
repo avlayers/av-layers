@@ -102,6 +102,17 @@ it('picks a day by its name and an hour by its place', async () => {
   finger(week).down(440, 50).up();
   expect([dayOf(S.t), hourOf(S.t) > NOON]).toEqual([2, true]);
 });
+it('has the open launch in the 3D view with its wind and the view from it, and the other launches', async () => {
+  await phone.walk([]);
+  S.still = true;
+  await phone.go('relief');
+  const inView = (query: string): number => root.querySelectorAll(`.relief ${query}`).length;
+  expect(inView(`[data-act="pin:${S.site!.id}"]`)).toBe(1);
+  expect(inView('[data-kind=wind]')).toBeGreaterThan(0);
+  expect(inView('[data-act^="pin:"]')).toBeGreaterThan(1);
+  await phone.go('stand');
+  expect(inView('[data-kind=launch]')).toBe(1);
+});
 it('names the place that is loading', async () => {
   await phone.walk(['here:196000,131000']);
   expect(root.querySelector('.wide-side h1')!.textContent).toBe('46.100°, 11.406°');

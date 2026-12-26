@@ -80,17 +80,10 @@ function follow(at: Pos): void {
     render();
   }, REST_MS);
 }
-/** Marks of the flat map cannot be focused below the picture. */
-function cover(is: boolean): void {
-  const stage = mapStage();
-  if (!stage) return;
-  stage.marks.inert = is;
-  if (!is) stage.redraw();
-}
 /** The flat map is the view of the app again. */
 export function uncover(): void {
   setView('relief', null);
-  cover(false);
+  mapStage()?.setCovered(false);
 }
 /** Of the last frame; null before the first one. */
 let sight: Sight | null = null;
@@ -108,7 +101,7 @@ function shows(now: Sight | null): void {
     uncover();
     return;
   }
-  cover(true);
+  mapStage()?.setCovered(true);
   turnNeedle?.(Math.round(now.north));
   follow(now.middle);
 }

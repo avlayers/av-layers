@@ -10,9 +10,11 @@ interface Picture {
   readonly isMoving?: boolean;
   /** The page handles the taps on the mark. */
   readonly hasButton?: boolean;
+  /** The right mouse button moves it. */
+  readonly slides?: boolean;
 }
 /** A map of 400 by 400 px with a mark, and a log of its gestures. */
-function picture({ takes = false, isMoving = false, hasButton = false }: Picture = {}) {
+function picture({ takes = false, isMoving = false, hasButton = false, slides = false }: Picture = {}) {
   const el = document.createElement('div');
   el.innerHTML = '<b data-mark></b>';
   Object.defineProperty(el, 'clientWidth', { value: 400 });
@@ -29,6 +31,7 @@ function picture({ takes = false, isMoving = false, hasButton = false }: Picture
       placeAt: at => (at[1] < 0 ? null : at),
       touchStart: () => isMoving,
       drag: hear('drag'),
+      ...(slides ? { slide: hear('slide') } : {}),
       pinch: (by, middle, dx, dy) => hear('pinch')(by, middle, dx, dy),
       zoom: by => hear('zoom')(by),
       tap: hear('tap'),
@@ -85,6 +88,33 @@ it('drops a tap that is followed at once by a tap on a mark', () => {
   onMark('up', [10, 10]);
   vi.advanceTimersByTime(600);
   expect(heard).toEqual(['press']);
+});
+it.each([
+  ['the right button', { button: 2 }],
+  ['Shift', { shiftKey: true }]
+])('slides with %s if the picture can', (_name, how) => {
+  const drag = (slides: boolean): readonly string[] => {
+    const { el, heard } = picture({ slides });
+    const send = (type: string, clientX: number): void => {
+      el.dispatchEvent(
+        new PointerEvent(`pointer${type}`, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          clientX,
+          clientY: 50,
+          bubbles: true,
+          ...how
+        })
+      );
+    };
+    send('down', 50);
+    send('move', 90);
+    send('up', 90);
+    vi.advanceTimersByTime(600);
+    return heard;
+  };
+  expect(drag(true)[0]).toBe('slide 40 0');
+  expect(drag(false)).not.toContain('slide 40 0');
 });
 it('captures the pointer on a button only once it is dragged', () => {
   const { el, onMark } = picture({ hasButton: true });
