@@ -96,7 +96,9 @@ suite takes less than a minute.
 3. Optional for a pane: `provideBars` ([core/bars.ts](src/core/bars.ts)) for its hours on the
    time bar, and `tool` ([map/tools.ts](src/map/tools.ts)) for its drawings and
    gestures on the map.
-4. Add its screens to [test/screens.ts](test/screens.ts).
+4. Add its screens to [test/screens.ts](test/screens.ts), and the question that it
+   answers to [test/journeys.ts](test/journeys.ts). The tests fail for a pane or a
+   page without one.
 
 ## Add a map layer
 

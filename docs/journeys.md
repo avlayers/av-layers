@@ -12,6 +12,9 @@ pnpm vitest run --project web-app journeys -u
 
 ## Rules
 
+- Each question below has one view, and a screen has one button for each action.
+  The test fails for a pane or a page that no question needs, so a new one starts
+  with its question in [journeys.ts](../apps/web/test/journeys.ts).
 - One map, one time bar, one pane. The pane is over the lower part of the map,
   and beside it on a wide screen or in landscape.
 - A pane opens over the one below it. ‹ goes back one step, X to the map. The
@@ -40,33 +43,42 @@ pnpm vitest run --project web-app journeys -u
 
 <!-- journeys -->
 
-| Question | Taps | Back |
-|---|---|---|
-| Which day is good here? | 1 | 0 |
-| Which launch on which day? | 2 | 1 |
-| Where is it good on that day? | 3 | 2 |
-| Which of three days is better here? | 3 | 1 |
-| Did the forecast change? | 2 | 1 |
-| Do the models agree? | 2 | 1 |
-| Can I launch now? | 1 | 1 |
-| Why not? | 2 | 1 |
-| From when until when? | 1 | 1 |
-| How strong is the wind higher up? | 3 | 1 |
-| How does the day develop? | 3 | 1 |
-| What is the air like at that height and hour? | 3 | 1 |
-| Is there an inversion? | 2 | 1 |
-| Launch and landing at the same hour? | 3 | 1 |
-| How far does the glide reach? | 3 | 2 |
-| Thermals over the range? | 3 | 2 |
-| Cloud base over the range? | 5 | 2 |
-| Which line, and when am I where? | 5 | 1 |
-| How is the air where I will be? | 8 | 1 |
-| Is there airspace on the way? | 5 | 1 |
-| Which hill is this, and does it glide out? | 2 | 2 |
-| Where are the ridges and the lee? | 3 | 2 |
-| How does the group get it? | 2 | 2 |
-| How does the task get on my instrument? | 5 | 1 |
-| Where does the driver meet me? | 6 | 3 |
+| Question | View | Taps | Back |
+|---|---|---|---|
+| Which day is good here? | Map | 1 | 0 |
+| Which launch on which day? | Launches | 2 | 1 |
+| Where is it good on that day? | Launch | 3 | 2 |
+| Where is the lift, and how strong is it? | Map | 1 | 0 |
+| Which of three days is better here? | Launch: Windgram | 3 | 1 |
+| Did the forecast change? | Launch: Runs | 2 | 1 |
+| Do the models agree? | Launch: Models | 2 | 1 |
+| Can I launch now? | Launch | 1 | 1 |
+| Why not? | Launch | 2 | 1 |
+| What does this sign mean? | Guide | 3 | 2 |
+| From when until when? | Launch | 1 | 1 |
+| How strong is the wind higher up? | Layers | 3 | 1 |
+| How does the day develop? | Launch: Windgram | 3 | 1 |
+| What is the air like at that height and hour? | Launch: Windgram | 3 | 1 |
+| What are the numbers of an hour? | Launch: Meteogram | 2 | 1 |
+| Is there an inversion? | Launch: Sounding | 2 | 1 |
+| Launch and landing at the same hour? | Launch | 3 | 1 |
+| Where is that launch, and how do I get there? | Launch: Info | 3 | 1 |
+| How far does the glide reach? | Glide | 3 | 2 |
+| Thermals over the range? | Glide | 3 | 2 |
+| Cloud base over the range? | Glide | 5 | 2 |
+| Which line, and when am I where? | Route | 5 | 1 |
+| How is the air where I will be? | Route | 8 | 1 |
+| Which of my routes works today? | Route | 3 | 1 |
+| Is there wave above the route? | Route: Wave | 6 | 1 |
+| How high may I fly here? | Airspace | 3 | 2 |
+| Is there airspace on the way? | Route | 5 | 1 |
+| Which hill is this, and does it glide out? | Glide | 2 | 2 |
+| Where are the ridges and the lee? | Launch | 3 | 2 |
+| How does the group get it? | Share | 2 | 2 |
+| What does somebody see who gets my link? | Launch | 2 | 2 |
+| What works without signal? | Offline area | 3 | 1 |
+| How does the task get on my instrument? | Route: Export | 5 | 1 |
+| Where does the driver meet me? | Pickup | 6 | 3 |
 
 ## Screens
 
@@ -78,31 +90,55 @@ flowchart LR
   s3["Launch: Windgram"]
   s4["Launch: Runs"]
   s5["Launch: Models"]
-  s6["Layers"]
-  s7["Launch: Sounding"]
-  s8["Glide"]
-  s9["Route"]
-  s10["Share"]
-  s11["Route: Export"]
-  s12["Pickup"]
+  s6["Guide"]
+  s7["Layers"]
+  s8["Launch: Meteogram"]
+  s9["Launch: Sounding"]
+  s10["Search"]
+  s11["Launch: Info"]
+  s12["Glide"]
+  s13["Route"]
+  s14["Route: Legs"]
+  s15["Route: Wave"]
+  s16["Airspace"]
+  s17["Share"]
+  s18["Shared"]
+  s19["Settings"]
+  s20["Offline"]
+  s21["Offline area"]
+  s22["Route: Export"]
+  s23["Pickup"]
   s0 -->|Launches| s1
   s1 -->|Seegrube| s2
   s0 -->|Elfer on the map| s2
   s2 -->|Windgram| s3
   s2 -->|Previous model runs| s4
   s2 -->|Models| s5
-  s0 -->|Layers| s6
-  s2 -->|Sounding| s7
-  s2 -->|Glide| s8
-  s8 -->|Layers| s6
-  s6 -->|Back| s8
-  s0 -->|Route planner| s9
-  s9 -->|Forecast here| s2
-  s7 -->|Back| s9
-  s2 -->|Share| s10
-  s9 -->|Export| s11
-  s9 -->|Share| s10
-  s10 -->|Pickup| s12
+  s3 -->|Symbols| s6
+  s0 -->|Layers| s7
+  s2 -->|Meteogram| s8
+  s2 -->|Sounding| s9
+  s0 -->|Search| s10
+  s10 -->|Seegrube| s2
+  s2 -->|Info| s11
+  s2 -->|Glide| s12
+  s12 -->|Layers| s7
+  s7 -->|Back| s12
+  s0 -->|Route planner| s13
+  s13 -->|Forecast here| s2
+  s9 -->|Back| s13
+  s13 -->|Legs| s14
+  s14 -->|Wave| s15
+  s3 -->|Munich TMA| s16
+  s2 -->|Share| s17
+  s0 -->|Link in a chat| s18
+  s18 -->|Open the map| s2
+  s0 -->|Settings| s19
+  s19 -->|Offline areas| s20
+  s20 -->|Add area| s21
+  s13 -->|Export| s22
+  s13 -->|Share| s17
+  s17 -->|Pickup| s23
 ```
 
 ## Outlook
@@ -134,6 +170,15 @@ flowchart LR
 | Seegrube | Map › Launches › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Seegrube |
 
 3 taps, 2 taps back: Launches, Map.
+
+### Where is the lift, and how strong is it?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| – | Map | Top of the lift in colour, with convergence lines and wind |  |
+| Next layer | Map | Climb rate in colour | layer climb |
+
+1 tap, 0 taps back.
 
 ### Which of three days is better here?
 
@@ -182,6 +227,16 @@ flowchart LR
 
 2 taps, 1 tap back: Map.
 
+### What does this sign mean?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Windgram | Map › Launch: Windgram |  |  |
+| Symbols | Guide | Every line and sign of the windgram, with examples |  |
+
+3 taps, 2 taps back: Launch: Windgram, Map.
+
 ### From when until when?
 
 | Tap | Screen | Answer | Changes |
@@ -223,6 +278,15 @@ flowchart LR
 
 3 taps, 1 tap back: Map.
 
+### What are the numbers of an hour?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Meteogram | Map › Launch: Meteogram | Climb, wind, gusts, cloud, rain and temperature by the hour |  |
+
+2 taps, 1 tap back: Map.
+
 ### Is there an inversion?
 
 | Tap | Screen | Answer | Changes |
@@ -239,6 +303,16 @@ flowchart LR
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
 | Landing field on the map | Map › Launch › Launch | Wind and gusts at the landing | place Neder-Gemoch |
 | Back | Map › Launch | The launch as it was | place Elfer |
+
+3 taps, 1 tap back: Map.
+
+### Where is that launch, and how do I get there?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Search | Search | The nearest launches, and all others by name |  |
+| Seegrube | Map › Launch |  | place Seegrube |
+| Info | Map › Launch: Info | Directions, height, launch sectors, sunset |  |
 
 3 taps, 1 tap back: Map.
 
@@ -303,6 +377,39 @@ flowchart LR
 
 8 taps, 1 tap back: Map.
 
+### Which of my routes works today?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Route planner | Map › Route |  |  |
+| Saved routes | Map › Route | Every saved route with its length and its verdict |  |
+| Stubai and back | Map › Route |  |  |
+
+3 taps, 1 tap back: Map.
+
+### Is there wave above the route?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Route planner | Map › Route |  |  |
+| Start on the map | Map › Route |  |  |
+| Turnpoint on the map | Map › Route | Side view, time at every turnpoint, reasons on the line |  |
+| Turnpoint on the map | Map › Route |  |  |
+| Legs | Map › Route: Legs |  |  |
+| Wave | Map › Route: Wave | Rising and sinking air across the ridges up to 6,000 m |  |
+
+6 taps, 1 tap back: Map.
+
+### How high may I fly here?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Launch near an airport | Map › Launch |  | place Aying |
+| Windgram | Map › Launch: Windgram | Floor of the airspace as a line over the lift |  |
+| Munich TMA | Map › Launch › Airspace | Floor and ceiling over the terrain |  |
+
+3 taps, 2 taps back: Launch: Windgram, Map.
+
 ### Is there airspace on the way?
 
 | Tap | Screen | Answer | Changes |
@@ -344,6 +451,25 @@ flowchart LR
 | Share | Share | A picture and a link with place, hour and limits |  |
 
 2 taps, 2 taps back: Launch, Map.
+
+### What does somebody see who gets my link?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Link in a chat | Shared | Verdict, picture, hours and limits, before the map loads | place Elfer, layer call |
+| Open the map | Map › Launch › Launch | The launch on the map |  |
+
+2 taps, 2 taps back: Launch, Map.
+
+### What works without signal?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Settings | Settings |  |  |
+| Offline areas | Offline | Saved areas with their age and size |  |
+| Add area | Map › Offline area | The section of the map to save, and its size |  |
+
+3 taps, 1 tap back: Map.
 
 ### How does the task get on my instrument?
 

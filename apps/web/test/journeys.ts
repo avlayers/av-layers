@@ -10,7 +10,7 @@ type Answer = readonly [what: string, where: RegExp];
 export interface Step {
   /** The name of a button, or the gesture in words. */
   readonly says: string;
-  /** The command that the gesture runs, or what a slider sets. */
+  /** The command that the gesture runs, a link that it opens, or what a slider sets. */
   readonly runs?: string | (() => void);
   readonly answer: Answer | null;
 }
@@ -45,6 +45,10 @@ const DRAW = [
   move('Turnpoint on the map', `tap:${at(47.18, 11.3)}`)
 ];
 
+/** A launch below the airspace of an airport. */
+const UNDER_AIRSPACE = at(47.9651, 11.7713);
+
+/** Every pane and every page of the app is needed for at least one of these questions. */
 export const JOURNEYS: Readonly<Record<string, Gate>> = {
   Outlook: {
     'Which day is good here?': [
@@ -63,6 +67,10 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Launches', 'Launches in view, the best first, with the hours of that day', /^Seegrube, In limits/),
       press('Seegrube', 'Verdict, wind and gusts at the launch, lift, cloud', /^Seegrube: /)
     ],
+    'Where is the lift, and how strong is it?': [
+      look('Top of the lift in colour, with convergence lines and wind', /^Top of lift, /),
+      press('Next layer', 'Climb rate in colour', /^Thermals, /)
+    ],
     'Which of three days is better here?': [
       ELFER,
       press('Windgram'),
@@ -79,6 +87,11 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Why not?': [
       press('Friday 14'),
       move('Elfer on the map', 'pin:elfer', 'The reason beside the verdict', /^Elfer, No-go, Wind over limit/)
+    ],
+    'What does this sign mean?': [
+      ELFER,
+      press('Windgram'),
+      press('Symbols', 'Every line and sign of the windgram, with examples', /^Strongest climb$/)
     ],
     'From when until when?': [ELFER, look('Hours in limits of every day', /^Thursday 13: In limits 10–19/)],
     'How strong is the wind higher up?': [
@@ -103,11 +116,24 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
         /^Values at 15:00$/
       )
     ],
+    'What are the numbers of an hour?': [
+      ELFER,
+      press('Meteogram', 'Climb, wind, gusts, cloud, rain and temperature by the hour', /^Meteogram at 13:00: /)
+    ],
     'Is there an inversion?': [ELFER, press('Sounding', 'Temperature and dew point by height', /^Sounding for Elfer/)],
     'Launch and landing at the same hour?': [
       ELFER,
       move('Landing field on the map', `here:${LANDING}`, 'Wind and gusts at the landing', /^Neder-Gemoch: /),
       press('Back', 'The launch as it was', /^Elfer: In limits/)
+    ],
+    'Where is that launch, and how do I get there?': [
+      press('Search', 'The nearest launches, and all others by name', /^Launch, town or coordinates$/),
+      press('Seegrube'),
+      press(
+        'Info',
+        'Directions, height, launch sectors, sunset',
+        /^Launch: Directions to the launch|^Directions to the launch/
+      )
     ]
   },
   'Tactical plan': {
@@ -149,6 +175,21 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Sounding'),
       press('Back', 'The route as it was', /^Route profile/)
     ],
+    'Which of my routes works today?': [
+      press('Route planner'),
+      press('Saved routes', 'Every saved route with its length and its verdict', /^Stubai and back, 25 km/),
+      press('Stubai and back')
+    ],
+    'Is there wave above the route?': [
+      ...DRAW,
+      press('Legs'),
+      press('Wave', 'Rising and sinking air across the ridges up to 6,000 m', /^Mountain wave along the wind/)
+    ],
+    'How high may I fly here?': [
+      move('Launch near an airport', `here:${UNDER_AIRSPACE}`),
+      press('Windgram', 'Floor of the airspace as a line over the lift', /^Aying, the day/),
+      press('Munich TMA', 'Floor and ceiling over the terrain', /^Airspace cross-section$/)
+    ],
     'Is there airspace on the way?': [
       ...DRAW,
       press('Airspace', 'Airspace on the map and in the side view', /^Route profile/)
@@ -165,6 +206,20 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
   },
   'Reality, share and fly': {
     'How does the group get it?': [ELFER, press('Share', 'A picture and a link with place, hour and limits', /^Link$/)],
+    'What does somebody see who gets my link?': [
+      move(
+        'Link in a chat',
+        '?site=47.09860,11.32430&sent=2026-08-13T06:00:00Z',
+        'Verdict, picture, hours and limits, before the map loads',
+        /^Elfer/
+      ),
+      press('Open the map', 'The launch on the map', /^Elfer: In limits/)
+    ],
+    'What works without signal?': [
+      press('Settings'),
+      press('Offline areas', 'Saved areas with their age and size', /^Stubai$/),
+      press('Add area', 'The section of the map to save, and its size', /MB$/)
+    ],
     'How does the task get on my instrument?': [
       ...DRAW,
       press('Export', 'QR code for XCTrack, files for all others', /^QR code for XCTrack/)

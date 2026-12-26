@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { momentText, msOf } from '../src/core/clock.ts';
-import { NEW_MAP, S, type Pane } from '../src/core/state.ts';
+import { FULL_PAGES, LAUNCH_PAGES, NEW_MAP, ROUTE_PAGES, S, type Pane } from '../src/core/state.ts';
 import { find, findAll, fullFeed, go, open, settle, textOf, use } from './app.ts';
 import { JOURNEYS, type Step } from './journeys.ts';
 
@@ -17,6 +17,7 @@ function button(name: string): HTMLElement {
 }
 async function make({ says, runs }: Step): Promise<void> {
   if (typeof runs === 'function') runs();
+  else if (runs?.startsWith('?')) await open(runs);
   else if (runs) await go(runs);
   else if (runs === undefined) button(says).click();
   await settle();
@@ -44,6 +45,8 @@ function screenName(): string {
   const panes = S.pane ? [...S.paneHistory, S].map(({ pane }) => PANES[pane!]) : [];
   return `${[S.relief ? '3D' : 'Map', ...panes].join(' › ')}${page && S.page ? `: ${page}` : ''}`;
 }
+/** Panes and pages that a journey led to. */
+const visited = new Set<string | null>();
 /** Without the panes below. */
 const topOf = (screen: string): string => screen.split(' › ').at(-1)!;
 /** What changes only with a tap that is for it. */
@@ -96,11 +99,16 @@ for (const [gate, questions] of Object.entries(JOURNEYS)) {
     Object.assign(S.map, NEW_MAP);
     await settle();
     const rows: string[] = [];
+    let answered = screenName();
     for (const step of steps) {
       const { says, answer } = step;
       const [screen, before] = [topOf(screenName()), context()];
       await make(step);
-      if (answer) expect(isOnScreen(answer[1]), `${says}: ${answer[1]}`).toBe(true);
+      for (const view of [S.pane, S.page, S.full]) visited.add(view);
+      if (answer) {
+        expect(isOnScreen(answer[1]), `${says}: ${answer[1]}`).toBe(true);
+        answered = topOf(screenName());
+      }
       const next = topOf(screenName());
       if (next !== screen) ways.set(`${screen}|${next}`, ways.get(`${screen}|${next}`) ?? [screen, next, says]);
       rows.push(row(says || '–', screenName(), answer?.[0] ?? '', changes(before, context())));
@@ -115,19 +123,23 @@ for (const [gate, questions] of Object.entries(JOURNEYS)) {
     }
     expect({ ...context(), place: '' }).toEqual({ ...shown, place: '' });
     const taps = steps.filter(({ says }) => says).length;
-    overview.push(row(question, String(taps), String(back.length)));
+    overview.push(row(question, answered, String(taps), String(back.length)));
     const text = [`### ${question}`, '', ...table(['Tap', 'Screen', 'Answer', 'Changes'], rows)];
     chapters
       .get(gate)!
       .push(...text, `${count(taps)}, ${count(back.length)} back${back.length ? `: ${back.join(', ')}` : ''}.`, '');
   });
 }
+it('need every pane and every page, apart from settings and what the law or a browser asks for', () => {
+  const all = [...Object.keys(PANES), ...LAUNCH_PAGES, ...ROUTE_PAGES, ...FULL_PAGES];
+  expect(all.filter(view => !visited.has(view))).toEqual(['keys', 'sources', 'privacy', 'install']);
+});
 it('are written down', async () => {
   const [head, , tail] = readFileSync(FILE, 'utf8').split(/<!-- \/?journeys -->/);
   const text = [
     head + START,
     '',
-    ...table(['Question', 'Taps', 'Back'], overview),
+    ...table(['Question', 'View', 'Taps', 'Back'], overview),
     '## Screens',
     '',
     ...map(),
