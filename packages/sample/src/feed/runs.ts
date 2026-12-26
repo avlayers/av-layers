@@ -35,25 +35,17 @@ export function versionOf(id: ModelId, day: number, { before = 0 }: Choice): Ver
 
 export function createRuns(outside: Outside) {
   const { clock } = outside;
-  const run = (id: ModelId, before = 0): Run => {
+  const run = (id: ModelId, before: number, late: boolean): Run => {
     const { name, gridKm, reach } = MODELS[id];
-    const isLate = outside.net === 'late';
-    const start = NEWEST - EVERY * (before + (isLate ? 1 : 0));
-    const lastHour = (day: number) => clock.ms(day * 24 + 23);
-    return {
-      model: id,
-      name,
-      gridKm,
-      cycle: clock.ms(0) + start * HOUR_MS,
-      end: lastHour(reach),
-      late: isLate
-    };
+    const start = NEWEST - EVERY * (before + (late ? 1 : 0));
+    return { model: id, name, gridKm, cycle: clock.ms(0) + start * HOUR_MS, end: clock.ms(reach * 24 + 23), late };
   };
+  const [onTime, late] = [false, true].map(isLate => IDS.map(id => run(id, 0, isLate)));
   return {
-    all: (): readonly Run[] => IDS.map(id => run(id)),
+    all: (): readonly Run[] => (outside.net === 'late' ? late! : onTime!),
     on(day: number, choice: Choice): Run | null {
       const id = modelOn(day, choice);
-      return id && day >= YESTERDAY ? run(id, choice.before) : null;
+      return id && day >= YESTERDAY ? run(id, choice.before ?? 0, outside.net === 'late') : null;
     }
   };
 }

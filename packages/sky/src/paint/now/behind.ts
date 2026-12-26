@@ -43,7 +43,7 @@ export function wave(scene: Scene): string {
   const foot = Math.max(top + 26, Math.min(launchY - 34, geo.y(band.lo)));
   /* a small picture needs the room for the lee warning */
   const lines = isLee(scene) && !tall ? '' : waves(w * 0.3, w, top, foot, clamp(band.value / 2.5));
-  return lines + lens(w * 0.8, top + 16, tall ? 62 : 48);
+  return lines + (air.decks.some(({ isLens }) => isLens) ? lens(w * 0.8, top + 16, tall ? 62 : 48) : '');
 }
 
 export function inversions({ air, storm, geo, frame: { id, w, h }, tall }: Scene): string {

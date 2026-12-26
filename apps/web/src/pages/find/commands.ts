@@ -1,5 +1,5 @@
 /** Commands that go to a search result. */
-import { valueOf, type Found } from '@av/feed';
+import { valueOf } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../../core/feed.ts';
@@ -10,11 +10,8 @@ import { flyTo, lookAt } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
 import { PLACE_SCALE, requestPlace } from '../../places/open.ts';
 import { placeIn } from './coords.ts';
-import { foundNow } from './found.ts';
+import { foundNow, goTo } from './found.ts';
 
-/** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
-export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
-  `go-${kind}:${lat},${lon},${name}`;
 interface Goal extends LatLon {
   readonly at: Pos;
   readonly name: string;
@@ -52,7 +49,7 @@ define({
     const at = placeIn(S.query);
     const first = valueOf(foundNow())?.[0];
     if (at) act(goTo('spot', at));
-    else if (first) act(goTo(first.kind, first.place, first.name));
+    else if (first) act(first.act);
   },
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);

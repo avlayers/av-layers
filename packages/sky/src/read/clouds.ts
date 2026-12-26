@@ -102,6 +102,17 @@ export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): De
   return joined(real.map(part => fromBase(part, cumulusOf(hour))));
 }
 
+/** Greatest depth of a lens cloud, and its greatest distance from the rising air of the wave, m. */
+const LENS = { deepest: 700, beside: 400 };
+/** Marks the layers that a wave makes. A closed layer hides the sky, also in a wave. */
+export function withLenses(decks: readonly Deck[], wave: readonly Band[]): readonly Deck[] {
+  const isIn = ({ lo, hi }: Deck): boolean =>
+    wave.some(band => band.lo - LENS.beside < lo && band.hi + LENS.beside > hi);
+  const isLens = (deck: Deck): boolean =>
+    deck.level !== 'low' && deck.cover < R.coverFull && deck.hi - deck.lo < LENS.deepest && isIn(deck);
+  return decks.map(deck => (isLens(deck) ? { ...deck, isLens: true } : deck));
+}
+
 /** Cover of thermal clouds: at least the first value if they spread; otherwise the cover of the model, or a share that grows with their depth, m. */
 const COVER = { spread: 0.72, known: 0.08, shallow: 0.22, fullDepth: 3200, min: 0.1, max: 0.86 };
 function thermalCover({ lift, cover }: Hour, depth: number): number {

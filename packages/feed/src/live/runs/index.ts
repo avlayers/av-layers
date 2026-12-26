@@ -51,6 +51,7 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
     if (!ids.length && (isStored || others.length)) return blank('failed');
     return ready(ids, isStored || others.some(isUnread) ? blank('failed') : null);
   };
+  const lists = new Cache<string, readonly LiveRun[]>(100);
   /** All models for a place. */
   const over = (place: LatLon): Reading<readonly LiveRun[]> => {
     const ids = models(place);
@@ -59,7 +60,10 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
       ids.value.map(id => run(id)),
       ids
     );
-    return mapReading(all, runs => runs.filter(one => reach.hasForSure(one, place)));
+    return mapReading(all, runs => {
+      const there = runs.filter(one => reach.hasForSure(one, place));
+      return lists.of(`${place.lat},${place.lon}`, () => there, there);
+    });
   };
   /** The runs that together have the days ahead: the finest one, then those that end later. Empty while a finer one can still arrive. */
   const covering = (place: LatLon, has: Reach['has']): Reading<readonly LiveRun[]> => {

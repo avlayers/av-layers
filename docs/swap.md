@@ -73,8 +73,12 @@ site asks a local one.
 - Ridge lift: v2 has no colour where v1 has hatching (lee side, stable air, wind
   above 32 km/h), and no finer tiles at high zoom.
 - Layout: v2 has lists beside the map from 1,180 px, v1 from 761 px.
-- Keys: N is now, L the layer list and C all pages of a launch. In v1 they
-  select layers.
+- Search without text: v2 lists the saved places and the nearest launches, v1
+  recent ones too.
+- Models: v2 compares the hours, the top of the lift and the gusts of one day. v1
+  has a table of all days with climb, top, wind and hazards.
+- Keys with another function in v2: N now, L layer list, C all pages of a launch,
+  M next model, S rising air, 3 the 3D view.
 - Links with `driver=1` open the pickup page of v2. v1 ignores it.
 - Browser translation is off in v2, because it replaces text nodes that the app
   updates.

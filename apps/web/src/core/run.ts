@@ -12,10 +12,16 @@ export function define(more: Readonly<Record<string, Command>>): void {
     commands.set(name, command);
   }
 }
-const lazyCommands = new Map<string, () => Promise<unknown>>();
+type Load = () => Promise<unknown>;
+const parts = new Map<string, Load>();
 /** Commands of a part that loads on first use. The first call loads it, then runs. */
-export function defineLazy(names: readonly string[], load: () => Promise<unknown>): void {
-  for (const name of names) lazyCommands.set(name, load);
+export function defineLazy(names: readonly string[], load: Load): void {
+  for (const name of names) parts.set(name, load);
+}
+let loadAll: Load | null = null;
+/** Loads every part, for commands without an entry of their own. */
+export function defineRest(load: Load): void {
+  loadAll = load;
 }
 /** Splits `name:argument`. */
 export function splitCommand(text: string): readonly [name: string, arg: string] {
@@ -33,10 +39,8 @@ export function named<T extends string>(ids: readonly T[], text: string): T {
   if (id === undefined) throw new Error(`Unknown name ${text}`);
   return id;
 }
-export const isCommand = (text: string): boolean => {
-  const [name] = splitCommand(text);
-  return commands.has(name) || lazyCommands.has(name);
-};
+/** Whether a command is defined in the parts that are loaded. */
+export const isCommand = (text: string): boolean => commands.has(splitCommand(text)[0]);
 
 const tasks = new Set<() => void>();
 /** Runs a task before every draw. */
@@ -70,7 +74,7 @@ export function act(text: string): void {
   render();
 }
 function loadThenAct(name: string, text: string): void {
-  const load = lazyCommands.get(name);
+  const load = parts.get(name) ?? loadAll;
   if (!load) throw new Error(`Unknown command ${name}`);
   pending = text;
   render();
@@ -82,7 +86,7 @@ function loadThenAct(name: string, text: string): void {
   };
   load().then(
     finish(() => {
-      if (!commands.has(name)) throw new Error(`Command ${name} is not in the part that was loaded for it`);
+      if (!isCommand(name)) throw new Error(`Command ${name} is not in the part that was loaded for it`);
       act(text);
     }),
     finish(toastNotLoaded)

@@ -6,6 +6,7 @@ import { arrivals } from './arrivals.ts';
 import { follow, type Follow } from './follow.ts';
 import type { Day, Feature, Kind } from './model.ts';
 
+export { featureOf } from './follow.ts';
 export type { Arrival, Day, Feature, Kind, Layers } from './model.ts';
 
 type Rule = (airs: readonly Air[]) => Feature[];
@@ -35,6 +36,8 @@ const inversion = (isOnGround: boolean): Rule =>
     layers: ({ inversions }) => inversions.filter(({ onGround }) => onGround === isOnGround),
     reach: 180
   });
+const deck = (isLens: boolean): Rule =>
+  rule('deck', { layers: ({ decks }) => decks.filter(one => (one.isLens ?? false) === isLens), reach: 200 });
 /** Least cover of high cloud, 0 to 1. */
 const HIGH_CLOUD = 0.3;
 /** Assumed depth of high cloud, and of haze without lift, m. */
@@ -53,7 +56,8 @@ const FOLLOWED: readonly Rule[] = [
     layers: ({ lift, hour }) => (lift ? [{ ...lift, lo: hour.ground, hi: lift.top, value: lift.climb }] : [])
   }),
   rule('shear', { layers: ({ shear }) => shear }),
-  rule('deck', { layers: ({ decks }) => decks, reach: 200 }),
+  deck(false),
+  deck(true),
   cumulus(false, 600),
   cumulus(true, ANY_DISTANCE),
   rule('icing', { layers: ({ icing }) => icing }),

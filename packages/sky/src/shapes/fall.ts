@@ -23,15 +23,19 @@ function snowLine({ kind, melt }: Fall): number {
 }
 /** mm/h */
 const LIGHT = 0.5;
-function gapFor(rate: number): number {
-  if (rate >= RULES.rainHard) return 0.72;
-  return rate < LIGHT ? 1.35 : 1;
+/** The space between streaks for each strength, relative to moderate rain. */
+const GAPS = { light: 1.35, moderate: 1, hard: 0.72 } as const;
+/** How rain of a rate is drawn. */
+export function strengthOf(rate: number): keyof typeof GAPS {
+  if (rate >= RULES.rainHard) return 'hard';
+  return rate < LIGHT ? 'light' : 'moderate';
 }
 const star = (x: number, y: number, r: number): string =>
   `M${f(x - r)} ${f(y)}h${f(2 * r)}M${f(x - r / 2)} ${f(y - r * 0.87)}l${f(r)} ${f(r * 1.74)}M${f(x + r / 2)} ${f(y - r * 0.87)}l${f(-r)} ${f(r * 1.74)}`;
 
 export function fall(x0: number, x1: number, y0: number, y1: number, look: Fall): string {
-  const gap = look.gap * gapFor(look.rate);
+  const strength = strengthOf(look.rate);
+  const gap = look.gap * GAPS[strength];
   const slant = Math.min(0.22, 11 / Math.max(1, y1 - y0));
   const snow = snowLine(look);
   let drops = '';
@@ -44,8 +48,8 @@ export function fall(x0: number, x1: number, y0: number, y1: number, look: Fall)
       else if (even) flakes += star(at + ((j * 5) % 3) - 1, y, 2.3);
     }
   const on = look.dark ? 'dark' : null;
-  const isHard = look.rate >= RULES.rainHard;
-  const rain = drops && path('rain', drops, { hard: isHard, freezing: look.kind === 'freezing-rain', look: on });
+  const rain =
+    drops && path('rain', drops, { hard: strength === 'hard', freezing: look.kind === 'freezing-rain', look: on });
   return rain + (flakes && path('snow', flakes, { look: on }));
 }
 

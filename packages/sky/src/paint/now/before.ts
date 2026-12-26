@@ -9,9 +9,9 @@ import { cloudVerdict, number, part, type Scene, type Sky } from './scene.ts';
 
 export const hill = ({ geo, frame: { w, h } }: Scene): string => ground(geo.line, w, h);
 
-/** Layers to draw. A middle one in a wave is drawn as a lens cloud, with the wave. */
-const shown = ({ layers, storm, geo, air }: Scene): Scene['layers'] =>
-  storm ? [] : layers.filter(({ lo, level }) => geo.y(lo) >= -4 && !(level === 'mid' && air.wave[0]));
+/** Layers to draw. A lens cloud is drawn with its wave. */
+const shown = ({ layers, storm, geo }: Scene): Scene['layers'] =>
+  storm ? [] : layers.filter(({ lo, isLens }) => geo.y(lo) >= -4 && !isLens);
 /** From edge to edge. */
 const across = (w: number, y: number): readonly Pt[] => flat(-8, w + 8, y);
 /** A layer below the picture shows this much of its top at the lower edge, px. */

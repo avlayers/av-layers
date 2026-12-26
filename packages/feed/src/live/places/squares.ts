@@ -2,7 +2,7 @@
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
-import { WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
+import { placeId, WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
 import { lackOf, ready, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
@@ -20,7 +20,6 @@ export interface Row extends Listed {
   readonly at: Pos;
 }
 type Section = NonNullable<SiteIndex['pge']>;
-export const idOf = (lat: number, lon: number): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 /** Two bits for each of the eight wind directions. */
 const sectorsOf = (wind: number): readonly Fit[] =>
   Array.from({ length: 8 }, (_, i) => Math.min(2, (wind >> (i * 2)) & 3) as Fit);
@@ -36,7 +35,7 @@ function rowsOf(section: Section): Row[] {
     const alt = section.alt?.[i];
     const page = section.ref?.[i];
     rows.push({
-      id: idOf(lat, lon),
+      id: placeId({ lat, lon }),
       name: section.name[i]!.trim() || 'Launch',
       area: '',
       lat,

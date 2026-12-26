@@ -10,14 +10,14 @@ export function trace(path: CanvasPath, points: readonly (readonly [x: number, y
     else path.moveTo(x, y);
   });
 }
-/** Without a line it strokes the current path. `k` is the scale of the canvas, px for each of its units. */
-export function strokeOn(c: Pen, { color, width, halo, haloWidth }: Stroke, line?: Path2D, k = 1): void {
+/** Without a line it strokes the current path. */
+export function strokeOn(c: Pen, { color, width, halo, haloWidth }: Stroke, line?: Path2D): void {
   for (const [ink, wide] of [
     [halo, haloWidth],
     [color, width]
   ] as const) {
     c.strokeStyle = ink;
-    c.lineWidth = wide / k;
+    c.lineWidth = wide;
     if (line) c.stroke(line);
     else c.stroke();
   }

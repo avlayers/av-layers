@@ -4,6 +4,7 @@ import {
   distance,
   latLon,
   metresPerUnit,
+  placeId,
   spotOn,
   xy,
   type Box,
@@ -21,16 +22,16 @@ import { isInside, local, type Outside } from './outside.ts';
 /** Greatest difference in height and distance between a launch and its landing, m. */
 const MIN_DROP = 150;
 const LANDING_REACH = 9000;
-/** A place on the map gets the name of a summit or town within this distance, m. */
-const SUMMIT_REACH = 600;
-const TOWN_REACH = 6000;
 /** Greatest distance to a lift, m. */
 const LIFT_REACH = 1500;
 const MAX_FOUND = 24;
+/** Greatest number of cached answers of each kind. */
+const MAX = 80;
 const RANK: Readonly<Record<Found['kind'], number>> = { launch: 0, town: 1, summit: 2, spot: 3 };
 
-interface Named {
-  readonly name: string;
+/** Something to search for. */
+interface Entry {
+  readonly found: Found;
   readonly at: Pos;
 }
 export const inBox =
@@ -42,13 +43,24 @@ const nearest = <T extends { readonly at: Pos }>(list: readonly T[], at: Pos, re
   const item = minBy(list, one => distance(one.at, at));
   return item && distance(item.at, at) < reach ? item : null;
 };
-const namesOf = (rows: readonly (readonly [x: number, y: number, name: string, ...rest: number[]])[]): Named[] =>
-  rows.map(([x, y, name]) => ({ name, at: [ORIGIN[0] + x, ORIGIN[1] + y] }));
+type NamedPoint = readonly [x: number, y: number, name: string, ...rest: number[]];
+const namesOf = (kind: Found['kind'], rows: readonly NamedPoint[]): readonly Found[] =>
+  rows.map(([x, y, name]) => ({ kind, name, area: '', place: latLon([ORIGIN[0] + x, ORIGIN[1] + y]) }));
 /** Whether a word of the name starts with the text. */
-const startsWith = (name: string, query: string): boolean => {
-  const lower = name.toLowerCase();
-  return lower.startsWith(query) || lower.split(/[\s-]/).some(word => word.startsWith(query));
-};
+const startsWith =
+  (query: string) =>
+  (name: string): boolean => {
+    const lower = name.toLowerCase();
+    return lower.startsWith(query) || lower.split(/[\s-]/).some(word => word.startsWith(query));
+  };
+/** The items in a view. Two views with the same items have the same list. */
+function viewOf<T extends { readonly id: string; readonly at: Pos }>(items: readonly T[]) {
+  const lists = new Cache<string, readonly T[]>(MAX);
+  return (view: Box): readonly T[] => {
+    const list = items.filter(inBox(view));
+    return lists.of(list.map(({ id }) => id).join(), () => list);
+  };
+}
 export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
   const launches: readonly Spot[] = LAUNCHES.flatMap(([id, name, area, lat, lon, alt, sectors, guessed, , tow]) => {
     const place = { id, name, area, lat, lon, alt, kind: 'launch', sectors: sectorsOf(sectors), guessed: !!guessed };
@@ -56,8 +68,6 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
   });
   const landingOf = new Map(LAUNCHES.map(([id, , , , , , , , landing]) => [id, landing]));
   const landings = Object.entries(LANDINGS).map(([id, [name, lat, lon, alt]]) => ({ id, name, alt, at: xy(lat, lon) }));
-  const towns = namesOf(map.places);
-  const summits = namesOf(map.peaks);
   const lifts = map.lifts.flatMap(pointsOf);
 
   const landingFor = (spot: Spot): Landing | null => {
@@ -67,28 +77,37 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
     const below = landings.filter(({ alt }) => spot.alt - alt > MIN_DROP);
     return nearest(below, spot.at, LANDING_REACH);
   };
-  const views = new Cache<string, readonly Spot[]>(80);
-  const inView = (view: Box): readonly Spot[] => {
-    const list = launches.filter(inBox(view));
-    return views.of(list.map(({ id }) => id).join(), () => list);
-  };
+  const launchesIn = viewOf(launches);
+  const landingsIn = viewOf(landings);
+  const pins = new Cache<string, Spot>(MAX);
+
+  const entries: readonly Entry[] = [
+    ...launches.map(({ name, area, lat, lon }) => ({ kind: 'launch', name, area, place: { lat, lon } }) as const),
+    ...namesOf('town', map.places),
+    ...namesOf('summit', map.peaks)
+  ].map(found => ({ found, at: xy(found.place.lat, found.place.lon) }));
+  const kinds = (): readonly Found['kind'][] => (outside.gaps ? ['launch', 'town'] : ['launch', 'town', 'summit']);
+  /** The nearest ones first. Without a text only launches. */
+  function search(query: string, near: LatLon): readonly Found[] {
+    const from = xy(near.lat, near.lon);
+    const wanted = query ? kinds() : ['launch'];
+    return entries
+      .filter(({ found: { kind, name, area } }) => wanted.includes(kind) && [name, area].some(startsWith(query)))
+      .sort((a, b) => RANK[a.found.kind] - RANK[b.found.kind] || distance(a.at, from) - distance(b.at, from))
+      .slice(0, MAX_FOUND)
+      .map(({ found }) => found);
+  }
+  const answers = new Cache<string, readonly Found[]>(MAX);
   return {
-    inView,
+    inView: launchesIn,
     landing: (spot: Spot): Reading<Landing | null> => (outside.gaps ? unserved('landings') : ready(landingFor(spot))),
     landings: (view: Box): Reading<readonly Landing[]> =>
-      outside.gaps ? unserved('landings') : ready(landings.filter(inBox(view))),
+      outside.gaps ? unserved('landings') : ready(landingsIn(view)),
     /** Any place on the map. */
-    spot(place: LatLon, name?: string): Reading<Spot> {
+    spot(place: LatLon, name = ''): Reading<Spot> {
       if (!isInside(place)) return blank('outside');
-      const at = xy(place.lat, place.lon);
-      const near = nearest(summits, at, SUMMIT_REACH) ?? nearest(towns, at, TOWN_REACH);
-      const spot = spotOn(relief, {
-        ...place,
-        id: `${place.lat.toFixed(5)},${place.lon.toFixed(5)}`,
-        name: name ?? near?.name ?? '',
-        area: '',
-        kind: 'pin'
-      });
+      const id = placeId(place);
+      const spot = pins.of(`${id} ${name}`, () => spotOn(relief, { ...place, id, name, area: '', kind: 'pin' }));
       return spot ? ready(spot) : blank('outside');
     },
     /** Distance to the nearest lift, m. */
@@ -100,30 +119,13 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
       const metres = units * metresPerUnit(at[1]);
       return ready(metres < LIFT_REACH ? metres : null);
     },
-    get finds(): readonly Found['kind'][] {
-      return outside.gaps ? ['launch', 'town'] : ['launch', 'town', 'summit'];
+    get finds() {
+      return kinds();
     },
     find(text: string, near: LatLon): Reading<readonly Found[]> {
       const query = text.trim().toLowerCase();
-      const from = xy(near.lat, near.lon);
-      const named = (kind: 'town' | 'summit', list: readonly Named[]) =>
-        list
-          .filter(({ name }) => startsWith(name, query))
-          .map(({ name, at }) => ({ kind, name, area: '', place: latLon(at), far: distance(at, from) }));
-      const found = [
-        ...launches
-          .filter(({ name, area }) => startsWith(name, query) || startsWith(area, query))
-          .map(({ name, area, lat, lon, at }) => ({
-            kind: 'launch' as const,
-            name,
-            area,
-            place: { lat, lon },
-            far: distance(at, from)
-          })),
-        ...(query ? named('town', towns) : []),
-        ...(query && !outside.gaps ? named('summit', summits) : [])
-      ];
-      return ready(found.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.far - b.far).slice(0, MAX_FOUND));
+      const key = [query, near.lat, near.lon, outside.gaps].join('|');
+      return ready(answers.of(key, () => search(query, near)));
     }
   };
 }

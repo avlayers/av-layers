@@ -4,12 +4,12 @@ import type { Feed } from './feed.ts';
 import { LOADING } from './reading.ts';
 
 const wait = () => LOADING;
-export const waitingFeed = (now: () => number = Date.now): Feed => ({
+export const waitingFeed = (): Feed => ({
   subscribe: () => () => {},
   beginDraw() {},
   retry() {},
   online: true,
-  clock: () => deviceClock(now(), LOADING),
+  clock: () => deviceClock(Date.now(), LOADING),
   runs: wait,
   week: wait,
   along: wait,

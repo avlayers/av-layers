@@ -4,7 +4,7 @@
  */
 import { signed, type Observation, type Spot } from '@av/pilot';
 import type { Fresh } from '@av/sky';
-import { minBy } from '@av/sky/math';
+import { KMH, minBy } from '@av/sky/math';
 import { Blank, Icon, Svg } from '@av/ui';
 import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
@@ -37,13 +37,13 @@ function Speeds({ seen, fresh }: { readonly seen: Observation | null; readonly f
     </>
   );
 }
-/** A smaller difference counts as accurate, in the unit of the pilot. */
-const ACCURATE = 2;
+/** A smaller difference counts as accurate, m/s. */
+const ACCURATE = 2 / KMH;
 /** The median difference between the measured wind and the forecast of the day. */
 function Difference({ off }: { readonly off: number }) {
   const { units, wind } = format();
-  const much = Math.round(Number(wind(Math.abs(off))));
-  if (much < ACCURATE)
+  const much = wind(Math.abs(off));
+  if (Math.abs(off) < ACCURATE)
     return (
       <span class="difference" role="img" aria-label="As forecast">
         <b>=</b>

@@ -1,8 +1,8 @@
 /** The parts that load on first use, each from its own bundle. `warmUp` loads the rest while the app is idle. */
-import { defineLazy } from './core/run.ts';
+import { defineLazy, defineRest } from './core/run.ts';
 import type { MorePage } from './pages/more/index.ts';
 import { registerRelief } from './parts/doors.tsx';
-import { registerPages, registerPanes } from './parts/panes.ts';
+import { registerPages, registerPanes, warmUp } from './parts/panes.ts';
 
 const launch = () => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane);
 const board = () => import('./board/Board.tsx').then(({ boardPane }) => boardPane);
@@ -12,7 +12,9 @@ const route = () => import('./route/Route.tsx').then(({ routePane }) => routePan
 const zone = () => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane);
 const frame = () => import('./offline/Frame.tsx').then(({ framePane }) => framePane);
 const relief = () => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts);
+const wide = () => import('./shell/wide/Wide.tsx');
 const you = () => import('./pages/you/You.tsx').then(({ You }) => You);
+const guide = () => import('./guide/Guide.tsx').then(({ Guide }) => Guide);
 /** Rarely used pages, in one bundle. */
 const more = (page: MorePage) => () => import('./pages/more/index.ts').then(({ PAGES }) => PAGES[page]);
 
@@ -24,7 +26,7 @@ registerPages({
   driver: { name: 'Pickup', load: () => import('./share/Driver.tsx').then(({ Driver }) => Driver) },
   guest: { name: 'Shared forecast', load: () => import('./share/Guest.tsx').then(({ Guest }) => Guest) },
   brief: { name: 'Briefing', load: () => import('./pages/Brief.tsx').then(({ Brief }) => Brief) },
-  guide: { name: 'Guide', load: () => import('./guide/Guide.tsx').then(({ Guide }) => Guide) },
+  guide: { name: 'Guide', load: guide },
   you: { name: 'Settings', load: you },
   keys: { name: 'Keyboard shortcuts', load: more('keys') },
   sources: { name: 'Models and sources', load: more('sources') },
@@ -35,7 +37,7 @@ registerPages({
 });
 registerRelief(relief);
 
-/* commands that may run before their part is loaded */
+/* commands that may run before their part is loaded. Without an entry a command loads every part. */
 defineLazy(['page'], launch);
 defineLazy(['board', 'list', 'pair', 'cell'], board);
 defineLazy(['glide', 'glide-from'], glide);
@@ -43,5 +45,7 @@ defineLazy(['route', 'route-set', 'route-load'], route);
 defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
 defineLazy(['relief', 'stand', 'north', 'ride', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
-defineLazy(['big'], () => import('./shell/wide/Wide.tsx'));
+defineLazy(['big'], wide);
 defineLazy(['units', 'words'], you);
+defineLazy(['guide'], guide);
+defineRest(() => Promise.all([warmUp(), relief(), wide()]));

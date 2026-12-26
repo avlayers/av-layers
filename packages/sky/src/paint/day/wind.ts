@@ -86,7 +86,7 @@ export function valleyWind(paper: Paper): string {
       const verdict = verdictOf(worst);
       if (verdict === 'ok') return '';
       const hump = path('valley-wind', d, { verdict }) + over(`${id}v${n}`, d, small ? 5 : 7, verdict);
-      return small ? hump : hump + flag((first + last) / 2 - 5, floor - 2, { verdict: 'care' });
+      return small ? hump : hump + flag((first + last) / 2 - 5, floor - 2, { verdict });
     })
     .join('');
 }

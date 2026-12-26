@@ -2,7 +2,7 @@
 /** Routes and airspace sections have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, mapReading, valueOf, type Airspace, type Feed } from '@av/feed';
-import { distance, isDark, kmh, latLon, WAITING, type Pos } from '@av/pilot';
+import { distance, isDark, kmh, latLon, pointName, WAITING, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
@@ -12,6 +12,8 @@ import { S } from '../src/core/state.ts';
 import { dayHours, lastHour } from '../src/core/time.ts';
 import { flight, reliefOf, routeNow, verdictAlong } from '../src/route/flight.ts';
 import { routeProfile } from '../src/route/profile.ts';
+import { waveThrough, windAt } from '../src/route/wave/cut.ts';
+import { wavePicture } from '../src/route/wave/picture.ts';
 import { barNow, bars, calm, calmWeek, isGreen, LIFT, STORM, type Weather } from './flying.ts';
 import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
 
@@ -134,6 +136,19 @@ describe('a route', () => {
       return Number(/.*class="mark"[^>]* y="([\d.-]+)"/.exec(svg)![1]);
     };
     expect(signAt(0.5) - signAt(0.1)).toBeGreaterThan(8);
+  });
+  it('has a cut through the wave with its ends, its length, its start and the true winds', async () => {
+    await phone.walk(['route', 'route-load:stubai']);
+    S.t = 24 + 15;
+    const wave = valueOf(waveThrough(S.route.points[0]!))!;
+    const svg = wavePicture(wave, 360);
+    const texts = [...svg.matchAll(/<text class="number"[^>]*>([^<]+)</g)].map(([, text]) => text);
+    expect(texts).toEqual([pointName(wave.from), '26 km', pointName(wave.from + 180)]);
+    expect(/class="launch-dot" cx="(\d+)/.exec(svg)?.[1]).toBe('198');
+    const turned = [...svg.matchAll(/rotate\(([\d.-]+)\)[^>]*><path class="wind-arrow/g)].map(([, turn]) =>
+      Number(turn)
+    );
+    expect(turned).toEqual([3000, 4000, 5000, 6000].map(z => expect.closeTo(windAt(wave.at, z)!.from + 180, 0)));
   });
   it('has a group whose middle wing flies at its own speed', async () => {
     weather({});

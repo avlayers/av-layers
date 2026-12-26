@@ -90,7 +90,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const day = firstBarDay() + i;
   const { short, long, number, isWeekend } = dayLabel(day);
   const turn = trendOf(rail.id, day);
-  const change = turn && (turn > 0 ? '. Better than in the forecast before' : '. Worse than in the forecast before');
+  const change = turn && (turn > 0 ? '. Better than in the last run' : '. Worse than in the last run');
   return (
     <button
       role="tab"

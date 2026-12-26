@@ -15,9 +15,9 @@ const FROM_THE_SIDE = 135;
 
 type Said = readonly [before: string, after: string];
 const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, before: number, after: number, Said]>> = {
-  'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care showers']],
+  'showers, mm/h': [rain => noon({ rain }), 0.1, 0.11, ['ok', 'care light-rain']],
   /* 0.95 is shown as 1.0, and 34.5 km/h as 35 */
-  'rain, mm/h': [rain => noon({ rain }), 0.94, 0.96, ['care showers', 'no rain']],
+  'rain, mm/h': [rain => noon({ rain }), 0.94, 0.96, ['care light-rain', 'no rain']],
   /* these are not on the screen, so they are the same in every unit */
   'light wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 4.9, 5.1, ['ok', 'care across']],
   'wind across, km/h': [speed => noon({ from: FROM_THE_SIDE, speed }), 9.9, 10.1, ['care across', 'no across']],

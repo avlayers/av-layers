@@ -1,6 +1,7 @@
 /** Wind stations: the forecast at each of them, slightly stronger and with noise, so measured wind and forecast differ. */
 import { blank, ready, unserved, type Reading, type Seen } from '@av/feed';
 import { xy, type Box, type Observation, type Station } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { KMH, polar } from '@av/sky/math';
 import { STATION_KIND, STATIONS } from '../region.ts';
 import type { Weather } from '../weather/index.ts';
@@ -15,6 +16,8 @@ const FIRST_HOUR = 6;
 const AN_HOUR = 6;
 /** Slower wind has no direction, km/h. */
 const CALM = 2;
+/** Greatest number of cached answers of each kind. */
+const MAX = 40;
 
 export function createStations(outside: Outside, weather: () => Weather) {
   const { clock } = outside;
@@ -44,14 +47,20 @@ export function createStations(outside: Outside, weather: () => Weather) {
     if (outside.net === 'off') return blank('offline');
     return outside.gaps ? unserved('live-wind') : null;
   };
+  const inView = new Cache<string, readonly Seen[]>(MAX);
+  const days = new Cache<string, readonly Observation[]>(MAX);
+  /** The readings of a day so far. */
+  function dayOf(id: string): readonly Observation[] {
+    const own = all.find(({ station }) => station.id === id);
+    const length = own ? Math.floor((clock.now - FIRST_HOUR) * AN_HOUR) + 1 : 0;
+    return Array.from({ length }, (_, i) => measured(own!, FIRST_HOUR + i / AN_HOUR));
+  }
   return {
-    now: (view: Box): Reading<readonly Seen[]> =>
-      shut() ??
-      ready(all.filter(inBox(view)).map(one => ({ station: one.station, now: measured(one, clock.now - one.age) }))),
-    today(station: Station): Reading<readonly Observation[]> {
-      const own = all.find(one => one.station.id === station.id);
-      const length = own ? Math.floor((clock.now - FIRST_HOUR) * AN_HOUR) + 1 : 0;
-      return shut() ?? ready(Array.from({ length }, (_, i) => measured(own!, FIRST_HOUR + i / AN_HOUR)));
-    }
+    now(view: Box): Reading<readonly Seen[]> {
+      const list = all.filter(inBox(view));
+      const make = () => list.map(one => ({ station: one.station, now: measured(one, clock.now - one.age) }));
+      return shut() ?? ready(inView.of(list.map(({ station }) => station.id).join(), make));
+    },
+    today: ({ id }: Station): Reading<readonly Observation[]> => shut() ?? ready(days.of(id, () => dayOf(id)))
   };
 }

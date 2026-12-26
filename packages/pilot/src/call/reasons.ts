@@ -10,6 +10,7 @@ export const REASONS = {
   'storm-unchecked': { icon: 'storm', name: 'Storms unchecked' },
   rain: { icon: 'rain', name: 'Rain' },
   showers: { icon: 'rain', name: 'Showers' },
+  'light-rain': { icon: 'rain', name: 'Light rain' },
   airspace: { icon: 'air', name: 'Airspace' },
   'air-unchecked': { icon: 'air', name: 'Airspace unchecked' },
   'start-unchecked': { icon: 'glide', name: 'Start unchecked' },

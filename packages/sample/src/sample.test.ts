@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { unserved, valueOf } from '@av/feed';
+import { unserved, valueOf, type Seen } from '@av/feed';
 import { call, facts, PILOTS, type Box, type Verdict } from '@av/pilot';
+import { madeAnew, questionsTo } from '../../feed/test/same.ts';
 import { sampleAssets } from './assets.ts';
 import { createSampleFeed } from './feed/index.ts';
 import { ORIGIN } from './ground.ts';
@@ -12,6 +13,20 @@ const launches = valueOf(feed.launches(EVERYWHERE))!;
 it('has every launch of the region on real terrain', () => {
   expect(launches).toHaveLength(44);
   for (const spot of launches) expect(spot.alt, spot.name).toBeGreaterThan(400);
+});
+
+it('has the same object as its answer until the data change', () => {
+  const [spot] = launches;
+  const [{ station }] = valueOf(feed.stations(EVERYWHERE))! as readonly [Seen];
+  const ms = feed.clock(spot!).ms(13);
+  for (const gaps of [false, true]) {
+    feed.set({ gaps });
+    expect(
+      madeAnew(questionsTo(feed, { place: { lat: 47.1, lon: 11.3 }, spot: spot!, station, ms })),
+      `${gaps}`
+    ).toEqual([]);
+  }
+  feed.set({ gaps: false });
 });
 
 it('has the same GFS whether the app or the pilot chooses it', () => {

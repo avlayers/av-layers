@@ -2,7 +2,7 @@
  * The units. v1 stores a system, and separate units of climb and wind. v2 also stores all of its units in an entry of its own. Nothing is
  * stored until the pilot selects a unit; until then both versions use the language of the device.
  */
-import { IMPERIAL, METRIC, type Units } from '@av/pilot';
+import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
 import { S } from '../state.ts';
 import { each, oneOf } from './readers.ts';
 import { fieldsIn, type Entry } from './storage.ts';
@@ -14,21 +14,24 @@ export const defaultUnits = (language: string, zone: string): Units =>
   /-US\b/.test(language) && US_ZONE.test(zone) ? IMPERIAL : METRIC;
 
 const reader = each<Units>({
-  height: oneOf(['m', 'ft']),
-  distance: oneOf(['km', 'mi']),
-  wind: oneOf(['km/h', 'mph', 'kt', 'm/s']),
-  climb: oneOf(['m/s', 'ft/min', 'kt']),
-  temp: oneOf(['°C', '°F'])
+  height: oneOf(UNITS.height),
+  distance: oneOf(UNITS.distance),
+  wind: oneOf(UNITS.wind),
+  climb: oneOf(UNITS.climb),
+  temp: oneOf(UNITS.temp)
 });
 
 /** The entries of v1. Null is a unit that is not selected or that v1 does not have. */
 const V1 = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
 type V1Name = keyof typeof V1;
 type V1Texts = Record<V1Name, string | null>;
+/** Its units of climb and wind. */
+const V1_CLIMB = ['m/s', 'ft/min'] as const;
+const V1_WIND = ['km/h', 'mph'] as const;
 const v1Texts = ({ height, climb, wind }: Units): V1Texts => ({
   system: height === 'ft' ? 'imperial' : 'metric',
-  climb: climb === 'kt' ? null : climb,
-  wind: wind === 'km/h' || wind === 'mph' ? wind : null
+  climb: V1_CLIMB.find(unit => unit === climb) ?? null,
+  wind: V1_WIND.find(unit => unit === wind) ?? null
 });
 const stored: V1Texts = { system: null, climb: null, wind: null };
 /** Early versions of v1 wrote this entry at every start, so only `imperial` was a choice of the pilot. */

@@ -64,10 +64,13 @@ export const middleNow = (): Pos => middle;
 export function startOver(at: Pos): void {
   middle = at;
 }
-/** Moves the flat map to the place that the camera looks at. */
-export function followNow(): void {
+function rest(): void {
   clearTimeout(resting);
   resting = undefined;
+}
+/** Moves the flat map to the place that the camera looks at. */
+export function followNow(): void {
+  rest();
   [S.map.x, S.map.y] = middle;
 }
 function follow(at: Pos): void {
@@ -82,6 +85,7 @@ function follow(at: Pos): void {
 }
 /** The flat map is the view of the app again. */
 function uncover(): void {
+  rest();
   setView('relief', null);
   mapStage()?.setCovered(false);
 }

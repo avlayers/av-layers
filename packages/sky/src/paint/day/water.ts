@@ -2,27 +2,28 @@
 import type { Feature } from '../../day/index.ts';
 import { clamp, mix } from '../../math.ts';
 import { isStormy } from '../../rules.ts';
-import { fall, flake, fog, through, type Pt } from '../../shapes/index.ts';
+import { fall, flake, fog, strengthOf, through, type Pt } from '../../shapes/index.ts';
 import { path } from '../../svg.ts';
-import type { Paper } from './paper.ts';
+import { runsOf, type Paper } from './paper.ts';
 
 const FALLING = ['rain', 'sleet', 'snow', 'freezing-rain'] as const;
+/** Hours of the same strength are drawn as one, with the rate of the hardest. */
 export function falling({ airs, all, start, end, y, floor, small }: Paper): string {
-  const isInStorm = ({ hours }: Feature) =>
-    airs.some(({ storm, hour }) => isStormy(storm) && hours.includes(hour.hour));
-  return FALLING.flatMap(kind =>
-    all(kind).map(feature => {
-      const hardest = feature.values.indexOf(Math.max(...feature.values));
-      const { hi, value, melts } = feature.layers[hardest];
-      return fall(start(feature) + 3, end(feature), Math.max(4, y(hi)) + 4, floor - 1, {
-        kind,
+  const storms = new Set(airs.filter(({ storm }) => isStormy(storm)).map(({ hour }) => hour.hour));
+  return FALLING.flatMap(all)
+    .flatMap(feature => runsOf(feature, ({ value }, hour) => `${strengthOf(value)} ${storms.has(hour)}`))
+    .map(run => {
+      const hardest = run.values.indexOf(Math.max(...run.values));
+      const { hi, value, melts } = run.layers[hardest];
+      return fall(start(run) + 3, end(run), Math.max(4, y(hi)) + 4, floor - 1, {
+        kind: run.kind,
         rate: value,
         melt: melts === null ? null : y(melts),
-        dark: isInStorm(feature),
+        dark: storms.has(run.hours[0]),
         gap: small ? 6 : 11
       });
     })
-  ).join('');
+    .join('');
 }
 
 export const fogs = ({ all, along, floor, small, id }: Paper): string =>

@@ -1,10 +1,11 @@
 /** The feed of v2 with the real API and a build of the batch job: the same values as in the charts of v1, and the same on the map as in a week. */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assessHour, type PointFrame } from '@av/client';
-import { LOWEST_WIND, type FieldId, type Reading } from '@av/feed';
+import { lackOf, LOWEST_WIND, type FieldId, type Reading } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
-import { call, facts, latLon, limitsOver, PILOTS, xy, type Pos } from '@av/pilot';
+import { call, facts, latLon, limitsOver, PILOTS, xy, type Pos, type Station } from '@av/pilot';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
+import { madeAnew, questionsTo } from '../packages/feed/test/same.ts';
 import { readServedHour, type Served } from '../packages/sky/test/served.ts';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
 import { CHOICE, ELFER, known, openAlps, settled, VIEW, whole, type Alps } from './fixtures/alps-feed.js';
@@ -178,6 +179,15 @@ describe('the map', () => {
   });
 });
 
+it('has the same object as its answer until the data change', async () => {
+  const spot = (await alps.launches())[0]!;
+  const station: Station = { ...ELFER, id: '', name: '', z: null, kind: 'mountain' };
+  const questions = questionsTo(feed, { place: ELFER, spot, station, ms: noon() });
+  for (const ask of Object.values(questions)) await settled(ask);
+  /* the parts that follow the first answers */
+  await vi.waitFor(() => expect(lackOf(questions.hoursAt())).toBeNull(), { timeout: 20_000 });
+  expect(madeAnew(questions)).toEqual([]);
+}, 90_000);
 it('is blank, with the name of the gap, for data that no server has', async () => {
   const spot = (await alps.launches())[0]!;
   for (const [gap, ask] of [

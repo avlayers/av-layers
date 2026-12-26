@@ -2,7 +2,7 @@
 /** Numbers and words on the pages, against a forecast with known values. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOWEST_WIND, mapReading, ready, valueOf, type Extent, type Feed, type Run } from '@av/feed';
-import { distance, kmh, type Box, type Pos } from '@av/pilot';
+import { distance, IMPERIAL, kmh, METRIC, type Box, type Pos, type Units } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { assess } from '../src/core/assessment.ts';
@@ -117,6 +117,15 @@ describe('a launch', () => {
     await phone.go('week');
     const tops = [...root.querySelectorAll('.story .number')].map(({ textContent }) => textContent);
     expect([tops.includes('2500'), tops.includes('3600')]).toEqual([true, false]);
+  });
+  it('has round heights above launch, also in feet', async () => {
+    const numbers = async (units: Units): Promise<(string | null)[]> => {
+      await phone.walk(['open:elfer', 'page:sky', 'above']);
+      S.units = units;
+      await phone.settle();
+      return [...root.querySelectorAll('.story .axis-number')].map(({ textContent }) => textContent);
+    };
+    expect([await numbers(METRIC), await numbers(IMPERIAL)]).toEqual([['+1000'], ['+3k', '+6k']]);
   });
   it('has the wind above launch in the checks, not that on launch', async () => {
     const gale = withHours(

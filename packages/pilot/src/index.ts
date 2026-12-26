@@ -34,7 +34,7 @@ export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
 export { fillQuantities } from './quantities.ts';
-export { compact, formatter, IMPERIAL, METRIC, signed, type Format, type Units } from './units.ts';
+export { compact, formatter, IMPERIAL, METRIC, signed, UNITS, type Format, type Units } from './units.ts';
 export {
   GLIDE_RANGES,
   isWithin,
@@ -67,7 +67,7 @@ export {
   type Facts,
   type Spot
 } from './facts.ts';
-export { bareSpot, isBare } from './bare.ts';
+export { bareSpot, isBare, placeId } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
   ALOFT,

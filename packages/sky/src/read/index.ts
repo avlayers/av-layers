@@ -3,7 +3,7 @@ import { cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
 import { isCeiling, rises, RULES as R } from '../rules.ts';
-import { cumulusOf, decksOf, thermalCloudOf } from './clouds.ts';
+import { cumulusOf, decksOf, thermalCloudOf, withLenses } from './clouds.ts';
 import { column, moistureOf } from './column.ts';
 import type { Air, Band, Deck, ThermalCloud } from './model.ts';
 import { icingOf, inversionsOf, shearOf, waveAndSink } from './motion.ts';
@@ -46,7 +46,7 @@ function highCloudOf({ ground, bands, cover }: Hour, levels: readonly Level[], d
 }
 
 function lowestBase(decks: readonly Deck[], cumulus: number | null): number | null {
-  const layers = decks.filter(({ cover, level }) => cover > R.coverFew && level !== 'high');
+  const layers = decks.filter(({ cover, level, isLens }) => cover > R.coverFew && level !== 'high' && !isLens);
   const bases = [...layers.map(({ lo }) => lo), ...(cumulus === null ? [] : [cumulus])];
   return bases.length ? Math.min(...bases) : null;
 }
@@ -120,7 +120,8 @@ function airOf(hour: Hour): Air {
   const { fog, layers, decks: all } = lowCloudsOf(hour, levels, decksOf(hour, levels, mixed));
   const thermal = thermalCloudOf(hour, levels, all);
   const thermalCloud = thermal && isAbsorbed(thermal, all) ? null : thermal;
-  const decks = thermalCloud ? all.filter(deck => isSeparate(thermalCloud, deck)) : all;
+  const { wave, sink } = waveAndSink(hour, levels, mixed);
+  const decks = withLenses(thermalCloud ? all.filter(deck => isSeparate(thermalCloud, deck)) : all, wave);
   const shear = shearOf(hour, levels, mixed);
   const cumulus = cumulusOf(hour);
   const highCloud = highCloudOf(hour, levels, decks);
@@ -138,7 +139,8 @@ function airOf(hour: Hour): Air {
     freezingLevel: freezingHeight(levels, ground),
     precipitation: precipitationOf(hour, levels, { decks, thermalCloud, warmNose: warmNoseOf(levels, ground) }),
     storm,
-    ...waveAndSink(hour, levels, mixed),
+    wave,
+    sink,
     shear,
     icing: icingOf(levels, decks, thermalCloud),
     lift: liftOf(hour, decks, shear),

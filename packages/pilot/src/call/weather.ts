@@ -23,12 +23,12 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
   if (risks?.grows) return care('storm-grow');
   return storm === null || (risks?.storm ?? null) === null ? unchecked('storm-unchecked') : FINE;
 }
-/** Rain here, and showers from unstable air nearby. */
+/** Rain here or close by, and showers from unstable air nearby. */
 export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {
   if (risks?.showers === 2) return no('showers');
   if (rain === null) return unknown('missing');
   if (tenths(rain) >= tenths(RAIN)) return no('rain');
-  return isWet(rain) || risks?.showers ? care('showers') : FINE;
+  return isWet(rain) || risks?.showers ? care('light-rain') : FINE;
 }
 /** Least visibility for flying by sight: in most airspace, and in all of it, m. */
 export const SIGHT = { care: 5000, no: 1500 };

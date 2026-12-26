@@ -61,7 +61,7 @@ describe('a saved area', () => {
 });
 describe('the feed before the live one has loaded', () => {
   it('returns loading for everything, uses the clock of the device, and is not a sample', () => {
-    const feed = waitingFeed(() => 0);
+    const feed = waitingFeed();
     const { subscribe, beginDraw, retry, online, clock, finds, invented, ...doors } = feed;
     const ask = Object.values(doors) as unknown as readonly (() => unknown)[];
     expect(ask.map(source => source())).toEqual(ask.map(() => LOADING));

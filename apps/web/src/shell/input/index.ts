@@ -3,7 +3,7 @@
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field.
  */
 import { drawNow, render } from '../../core/frames.ts';
-import { act, isCommand } from '../../core/run.ts';
+import { act } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
@@ -74,7 +74,7 @@ function click(event: MouseEvent): void {
   }
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
-  if (!text || !isCommand(text)) return;
+  if (!text) return;
   if (isFinger) rememberTap(event);
   act(text);
   drawNow();

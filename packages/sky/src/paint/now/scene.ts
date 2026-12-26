@@ -66,6 +66,7 @@ interface Layer {
   readonly hi: number;
   readonly cover: number;
   readonly level: 'low' | 'mid';
+  readonly isLens?: boolean | undefined;
 }
 export interface Scene extends Light {
   readonly air: Air;
@@ -107,8 +108,8 @@ function layersOf(
   geo: NowGeo,
   { marks: { cloud } }: NowFrame
 ): readonly Layer[] {
-  const layers = decks.flatMap(({ lo, hi, cover, level }) =>
-    level !== 'high' && (hi > geo.lo || hi === cloud?.value) ? [{ lo, hi, cover, level }] : []
+  const layers = decks.flatMap(({ lo, hi, cover, level, isLens }) =>
+    level !== 'high' && (hi > geo.lo || hi === cloud?.value) ? [{ lo, hi, cover, level, isLens }] : []
   );
   const around: Layer[] =
     cumulus === null || launch <= cumulus - RULES.baseMargin

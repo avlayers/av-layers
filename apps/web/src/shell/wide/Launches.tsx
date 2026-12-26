@@ -49,7 +49,7 @@ function MapWeek({ day }: { readonly day: number }) {
     <div class="board-week">
       <b class="wide-map">
         <Icon id="globe" />
-        This map
+        On this map
       </b>
       <SevenDays
         id="map"

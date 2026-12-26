@@ -1,5 +1,5 @@
 /** The sheet of one day. The host sets the frame, which maps hours and heights to px. */
-import type { Day, Feature, Kind } from '../../day/index.ts';
+import { featureOf, type Day, type Feature, type Kind } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
@@ -85,6 +85,16 @@ export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Pa
       return [[start(feature), line[0][1]], ...line, [end(feature), line.at(-1)![1]]];
     }
   };
+}
+/** Parts of a feature: runs of hours with the same look. */
+export function runsOf<K extends Kind>(
+  feature: Feature<K>,
+  lookOf: (layer: Feature<K>['layers'][number], hour: number) => unknown
+): readonly Feature<K>[] {
+  const { kind, hours, layers } = feature;
+  const looks = hours.map((hour, i) => lookOf(layers[i], hour));
+  const starts = looks.flatMap((look, i) => (i > 0 && look === looks[i - 1] ? [] : [i]));
+  return starts.map((from, n) => featureOf(kind, hours.slice(from, starts[n + 1]), layers.slice(from, starts[n + 1])));
 }
 /** The value of a list at ascending positions, interpolated. */
 export function between(positions: readonly number[], values: readonly number[], at: number): number {

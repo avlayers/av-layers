@@ -1,6 +1,6 @@
 /** Units, the reference of heights, and the light or dark look. */
 import type { ComponentChildren } from 'preact';
-import { IMPERIAL, METRIC, type Units } from '@av/pilot';
+import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Segments } from '@av/ui';
 import { act, define } from '../../core/run.ts';
@@ -11,14 +11,13 @@ interface Unit {
   readonly key: keyof Units;
   readonly icon: IconName;
   readonly name: string;
-  readonly choice: readonly string[];
 }
-const WIND: Unit = { key: 'wind', icon: 'wind', name: 'Wind', choice: ['km/h', 'mph', 'kt', 'm/s'] };
-const HEIGHT: Unit = { key: 'height', icon: 'top', name: 'Heights', choice: ['m', 'ft'] };
+const WIND: Unit = { key: 'wind', icon: 'wind', name: 'Wind' };
+const HEIGHT: Unit = { key: 'height', icon: 'top', name: 'Heights' };
 const OTHERS: readonly Unit[] = [
-  { key: 'climb', icon: 'lift', name: 'Climb rate', choice: ['m/s', 'ft/min', 'kt'] },
-  { key: 'distance', icon: 'ruler', name: 'Distance', choice: ['km', 'mi'] },
-  { key: 'temp', icon: 'thermo', name: 'Temperature', choice: ['°C', '°F'] }
+  { key: 'climb', icon: 'lift', name: 'Climb rate' },
+  { key: 'distance', icon: 'ruler', name: 'Distance' },
+  { key: 'temp', icon: 'thermo', name: 'Temperature' }
 ];
 interface RowProps {
   readonly icon?: IconName;
@@ -34,13 +33,13 @@ const Row = ({ icon, name, children }: RowProps) => (
     </div>
   </div>
 );
-const UnitRow = ({ of: { key, icon, name, choice } }: { readonly of: Unit }) => (
+const UnitRow = ({ of: { key, icon, name } }: { readonly of: Unit }) => (
   <Row icon={icon} name={name}>
     <Segments
       act={`unit:${key},`}
       label={name}
-      value={S.units[key] as string}
-      options={choice.map(value => ({ value, show: value }))}
+      value={S.units[key]}
+      options={UNITS[key].map(value => ({ value, show: value }))}
     />
   </Row>
 );
@@ -87,9 +86,9 @@ const lastOf: Record<Units['height'], Units> = { m: METRIC, ft: IMPERIAL };
 define({
   /** `wind,kt` */
   unit(text) {
-    const [key, value] = text.split(',');
-    const known = [WIND, HEIGHT, ...OTHERS].find(unit => unit.key === key)?.choice.includes(value ?? '');
-    if (known) S.units = { ...S.units, [key!]: value };
+    const [key = '', value = ''] = text.split(',');
+    const units: readonly string[] = Object.entries(UNITS).find(([name]) => name === key)?.[1] ?? [];
+    if (units.includes(value)) S.units = { ...S.units, [key]: value };
   },
   /** Switches between metric and imperial units. A mixture is kept for the way back. */
   units() {

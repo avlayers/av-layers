@@ -1,7 +1,7 @@
 /** The signs every drawing is made of, as SVG. Their look is in sky.css. */
 export { cirrus, cloud, flock, layer, lens } from './cloud.ts';
 export { BOLT, bolt, stormCeiling, tower } from './tower.ts';
-export { fall, flake } from './fall.ts';
+export { fall, flake, strengthOf } from './fall.ts';
 export { flag, fog, ground, launchDot, smoke, sockFromEnd, windsock } from './ground.ts';
 export { arrow, barb, barbPath, windMark } from './wind.ts';
 export { airspace, climbArrows, inversion, sinking, updraft, waves } from './air.ts';

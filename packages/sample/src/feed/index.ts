@@ -35,15 +35,18 @@ export interface SampleFeed extends Feed {
   /** Changes the simulated servers and calls the listeners. */
   set(conditions: Partial<Conditions>): void;
 }
-const ZONES: readonly Omit<Airspace, 'hours'>[] = AIRSPACE.map(({ name, kind, cls, lo, hi, ring }) => ({
-  id: name,
-  name,
-  kind,
-  cls,
-  floor: { metres: lo, overGround: lo === 0 },
-  ceiling: { metres: hi, overGround: false },
-  rings: [ring.map(([lat, lon]) => xy(lat, lon))]
-}));
+const zonesWith = (hours: Airspace['hours']): readonly Airspace[] =>
+  AIRSPACE.map(({ name, kind, cls, lo, hi, ring }) => ({
+    id: name,
+    name,
+    kind,
+    cls,
+    floor: { metres: lo, overGround: lo === 0 },
+    ceiling: { metres: hi, overGround: false },
+    rings: [ring.map(([lat, lon]) => xy(lat, lon))],
+    hours
+  }));
+const ZONES = { known: zonesWith(ready('H24')), unserved: zonesWith(unserved('airspace-hours')) };
 
 export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: SampleOptions): SampleFeed {
   const outside = new Outside(now, conditions);
@@ -117,8 +120,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     wind: (height, ms, _view, choice) => maps.wind(height, clock.t(ms), choice),
     winds: (ms, _view, choice) => maps.winds(clock.t(ms), choice),
     lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),
-    airspace: () =>
-      ready(ZONES.map(zone => ({ ...zone, hours: outside.gaps ? unserved('airspace-hours') : ready('H24') }))),
+    airspace: () => ready(outside.gaps ? ZONES.unserved : ZONES.known),
 
     areas: () => (outside.gaps ? unserved('areas') : ready(phone.now(now))),
     stations: stations.now,

@@ -1,6 +1,7 @@
 /** The hour at the launches of the map and at the places of a list, from map tiles. Each place uses the run of its own forecast. */
 import { isBare, xy, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import type { Choice, Standing } from '../feed.ts';
 import { known, lackOf, LOADING, mapReading, ready, worstLack, type Reading } from '../reading.ts';
 import type { Maps } from './maps/index.ts';
@@ -57,7 +58,13 @@ const isEvery = (answers: readonly Reading<unknown>[], state: Reading<unknown>['
 const lackIn = (answers: readonly Reading<unknown>[]): Reading<never> | null =>
   worstLack(answers.map(lackOf).filter(lack => !(lack?.state === 'blank' && lack.why === 'outside')));
 
+const momentOf = (ms: number, { model, before = 0 }: Choice): string => `${ms}|${model}|${before}`;
+/** Number of cached answers of each kind. */
+const MAX = 20;
 export function createLaunchHours(places: Places, maps: () => Maps | null) {
+  /* the same object for the same hours */
+  const inView = new Cache<string, ReadonlyMap<string, Hour | null>>(MAX);
+  const ofLists = new Cache<string, readonly (Hour | null | undefined)[]>(MAX);
   /** Launches with an hour, or with null if there is none. Launches that are missing here are still loading. */
   function launchHours(view: Box, ms: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>> {
     const all = places.launches(view);
@@ -68,12 +75,11 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     const repeat = (): unknown => launchHours(view, ms, choice);
     const answers = hoursOf(own, spots, { ms, choice, boxOf: () => view, repeat });
     if (isEvery(answers, 'loading')) return LOADING;
-    const found = new Map(places.lost(all.value).map(({ id }): [string, Hour | null] => [id, null]));
-    for (const [i, answer] of answers.entries()) {
-      const hour = known(answer);
-      if (hour !== undefined) found.set(spots[i]!.id, hour);
-    }
-    return ready(found, lackIn(answers));
+    const lost = places.lost(all.value).map(({ id }) => [id, null] as const);
+    const read = answers.map((answer, i) => [spots[i]!.id, known(answer)] as const);
+    const found = [...lost, ...read].filter((one): one is [string, Hour | null] => one[1] !== undefined);
+    const make = () => new Map(found);
+    return ready(inView.of(momentOf(ms, choice), make, found.flat()), lackIn(answers));
   }
   function hoursAt(
     all: readonly Standing[],
@@ -86,7 +92,13 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     const answers = hoursOf(own, all, { ms, choice, boxOf: squareAt, repeat });
     if (isEvery(answers, 'blank')) return answers[0] as Reading<never>;
     /* loaded places are shown at once, and do not wait for places far away */
-    return isEvery(answers, 'loading') ? LOADING : ready(answers.map(known), lackIn(answers));
+    if (isEvery(answers, 'loading')) return LOADING;
+    const hours = answers.map(known);
+    const key = `${momentOf(ms, choice)}|${all.map(({ lat, lon }) => `${lat},${lon}`).join()}`;
+    return ready(
+      ofLists.of(key, () => hours, hours),
+      lackIn(answers)
+    );
   }
   return { launchHours, hoursAt };
 }

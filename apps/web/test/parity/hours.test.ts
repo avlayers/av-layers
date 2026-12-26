@@ -27,7 +27,7 @@ it.each([
   { zone: 'America/St_Johns', lat: 47.56, lon: -52.71 }
 ])('in $zone', ({ zone, lat, lon }) => {
   [S.map.x, S.map.y] = xy(lat, lon);
-  connect({ ...waitingFeed(() => NOW), clock: () => clockAt(zone, NOW) });
+  connect({ ...waitingFeed(), clock: () => clockAt(zone, NOW) });
   for (const hour of [32, 35, 38, 41]) {
     const frame = Math.ceil(clockNow().ms(hour) / 3_600_000) * 3_600_000;
     const link = `?t=${new Date(frame).toISOString()}`;

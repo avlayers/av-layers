@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /** Lists load only the forecasts of the rows in view. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ready, unserved, type Feed, type Found } from '@av/feed';
-import { xy, type Pos, type Spot } from '@av/pilot';
+import { blank, ready, unserved, type Feed, type Found } from '@av/feed';
+import { bareSpot, xy, type Pos, type Spot } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -140,4 +140,26 @@ it('assesses only nearby search results', async () => {
   expect(results.map(({ place }) => asked.has(place.lat))).toEqual([true, false, false]);
   const lines = [...root.querySelectorAll('.page .line')].map(line => line.querySelector('.mark') !== null);
   expect(lines).toEqual([true, false, false]);
+});
+it('lists the saved places before the launches around, each once', async () => {
+  await phone.walk([]);
+  const pin = bareSpot({ id: 'mine', name: 'My meadow', area: '', lat: 48.3, lon: 11.5, kind: 'pin' });
+  S.saved = [pin, elfer];
+  const names = (): string[] => [...root.querySelectorAll('.page .line b')].map(name => name.textContent);
+  const around: readonly Found[] = [
+    { kind: 'launch', name: 'Nearby', area: '', place: { lat: 47.12, lon: 11.32 } },
+    { kind: 'launch', name: elfer.name, area: '', place: elfer }
+  ];
+  connect(changed(feed, { find: query => ready(query ? [around[0]!] : around) }));
+  await phone.go('show:find');
+  const first = elfer.name + elfer.area;
+  expect(names()).toEqual([first, 'My meadow', 'Nearby']);
+  await phone.go('search:near');
+  expect(names()).toEqual(['Nearby']);
+  connect(changed(feed, { find: () => blank('offline') }));
+  await phone.go('search:');
+  expect(names()).toEqual([first, 'My meadow']);
+  expect(root.querySelector('.page [data-act=retry]')).not.toBeNull();
+  await phone.go('go-first');
+  expect([S.site?.id, S.full]).toEqual([elfer.id, null]);
 });

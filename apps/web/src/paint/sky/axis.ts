@@ -11,19 +11,11 @@ interface Tick {
   readonly z: number;
   readonly text: string;
 }
-const FLAT_TICKS = [100, 300, 500, 1000, 2000] as const;
-/** Thousands of metres above launch. */
-const ABOVE_LAUNCH = [-1, 1, 2, 3] as const;
-function ticksOf({ spot, scale: { lo, hi, flat } }: Paper): readonly Tick[] {
-  if (flat) return FLAT_TICKS.map(up => ({ z: spot.alt + up, text: compact(signed(up, format().up)) }));
-  if (!S.above)
-    return format()
-      .ticks(lo + 60, hi)
-      .map(z => ({ z, text: format().axis(z) }));
-  return ABOVE_LAUNCH.map(thousands => {
-    const up = thousands * 1000;
-    return { z: spot.alt + up, text: signed(up, format().axis) };
-  });
+function ticksOf({ spot: { alt }, scale: { lo, hi, flat } }: Paper): readonly Tick[] {
+  const { axis: short, lowTicks, ticks, up: fine } = format();
+  if (flat) return lowTicks.map(up => ({ z: alt + up, text: compact(signed(up, fine)) }));
+  if (!S.above) return ticks(lo + 60, hi).map(z => ({ z, text: short(z) }));
+  return ticks(lo - alt, hi - alt).flatMap(up => (up ? [{ z: alt + up, text: signed(up, short) }] : []));
 }
 /** Lines start at `from`, px. `shown` is the opacity of the numbers, which fade between the day and the week. */
 export function axis(paper: Paper, from: number, shown: number): string {

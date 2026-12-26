@@ -26,7 +26,7 @@ describe('the call', () => {
   it.each<readonly [string, Hour]>([
     ['no storm', noon({ storm: 2 })],
     ['no rain', noon({ rain: 1.5 })],
-    ['care showers', noon({ rain: 0.4 })],
+    ['care light-rain', noon({ rain: 0.4 })],
     ['care wind', noon({ speed: 27, gust: kmh(30) })],
     ['no wind-far', noon({ speed: 40, gust: kmh(41) })],
     ['care gust', noon({ gust: kmh(35) })],
@@ -44,7 +44,7 @@ describe('the call', () => {
     ['care storm-near', { storm: 1 }],
     ['care storm-grow', { grows: true }],
     ['no showers', { showers: 2, grows: true }],
-    ['care showers', { showers: 1 }],
+    ['care light-rain', { showers: 1 }],
     ['no aloft', { wind: 2 }],
     ['care aloft', { wind: 1 }],
     ['no gust-near', { gust: 2 }],

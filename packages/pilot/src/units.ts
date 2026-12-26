@@ -4,13 +4,15 @@ import { FOOT, KMH, KNOTS } from '@av/sky/math';
 import { pointName } from './geo.ts';
 import type { Steps } from './limits.ts';
 
-export interface Units {
-  readonly height: 'm' | 'ft';
-  readonly distance: 'km' | 'mi';
-  readonly wind: 'km/h' | 'mph' | 'kt' | 'm/s';
-  readonly climb: 'm/s' | 'ft/min' | 'kt';
-  readonly temp: '°C' | '°F';
-}
+/** The units to choose from for each quantity. */
+export const UNITS = {
+  height: ['m', 'ft'],
+  distance: ['km', 'mi'],
+  wind: ['km/h', 'mph', 'kt', 'm/s'],
+  climb: ['m/s', 'ft/min', 'kt'],
+  temp: ['°C', '°F']
+} as const;
+export type Units = { readonly [Quantity in keyof typeof UNITS]: (typeof UNITS)[Quantity][number] };
 export const METRIC: Units = { height: 'm', distance: 'km', wind: 'km/h', climb: 'm/s', temp: '°C' };
 export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', climb: 'ft/min', temp: '°F' };
 
@@ -24,11 +26,17 @@ export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly 
   '°C': { factor: 1, offset: 0 },
   '°F': { factor: 1.8, offset: 32 }
 };
-/** Smallest displayed step of a climb rate, m/s. */
-const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KNOTS };
-/** Displayed steps of a visibility below a distance, km or miles. */
+/** Displayed steps, in the units: of 1 or more, or of 0.1. */
+const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, kt: 1, 'm/s': 0.1 };
+const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10, kt: 0.1 };
+/** Round heights above a tow field, denser near the ground. */
+const LOW_HEIGHTS: Record<Units['height'], readonly number[]> = {
+  m: [100, 300, 500, 1000, 2000],
+  ft: [300, 1000, 1500, 3000, 6000]
+};
 /** A visibility without the error of its encoding in the tiles, up to one percent too little, m. */
 export const seen = (sight: number): number => 1.01 * sight;
+/** Displayed steps of a visibility below a distance, km or miles. */
 const SIGHT_STEPS = [
   { below: 2, step: 0.1 },
   { below: 5, step: 0.5 },
@@ -68,12 +76,10 @@ export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
   const up = (m: number): string => whole(feet ? to(m * FT, 10) : to(m, 5));
-  const wind = (ms: number): string =>
-    units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
-  const climb = (ms: number): string => {
-    const value = ms * CLIMB_PER_MS[units.climb];
-    return units.climb === 'ft/min' ? String(to(value, 10)) : value.toFixed(1);
-  };
+  const [windStep, climbStep] = [WIND_STEP[units.wind], CLIMB_STEP[units.climb]];
+  const stepped = (value: number, step: number): string => (step < 1 ? value.toFixed(1) : String(to(value, step)));
+  const wind = (ms: number): string => stepped(ms * PER_MS[units.wind], windStep);
+  const climb = (ms: number): string => stepped(ms * CLIMB_PER_MS[units.climb], climbStep);
   const { factor: perDegree, offset: atZero } = DEGREES[units.temp];
   const degrees = (c: number): string => `${Math.round(c * perDegree + atZero)}°`;
   const clock = (hour: number): string => {
@@ -85,13 +91,13 @@ export function formatter(units: Units) {
     scale: scaleIn(units),
     /** Displayed steps of speeds and climb rates, m/s. */
     steps: {
-      wind: units.wind === 'm/s' ? 0.1 : 1 / PER_MS[units.wind],
-      climb: CLIMB_STEP[units.climb]
+      wind: windStep / PER_MS[units.wind],
+      climb: climbStep / CLIMB_PER_MS[units.climb]
     } satisfies Steps,
     /** Steps of a dial: round numbers in the units of the pilot, m/s and m. */
     turns: {
-      wind: units.wind === 'm/s' ? 0.5 : 1 / PER_MS[units.wind],
-      climb: units.climb === 'm/s' ? 0.1 : 2 * CLIMB_STEP[units.climb],
+      wind: (windStep < 1 ? 0.5 : windStep) / PER_MS[units.wind],
+      climb: ((units.climb === 'm/s' ? 1 : 2) * climbStep) / CLIMB_PER_MS[units.climb],
       height: feet ? 100 / FT : 50
     },
     /** Height above the sea, without and with its unit. */
@@ -110,6 +116,8 @@ export function formatter(units: Units) {
       for (let z = Math.ceil((low + 1) / every) * every; z < high; z += every) out.push(z);
       return out;
     },
+    /** Heights above a tow field for an axis, m. */
+    lowTicks: LOW_HEIGHTS[units.height].map(value => (feet ? value / FT : value)),
     wind,
     windFrom: (ms: number, from: number | null): string =>
       isCalm(ms) || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,

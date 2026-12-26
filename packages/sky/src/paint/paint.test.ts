@@ -37,6 +37,9 @@ const ids = (svg: string, what: string) => {
   for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g))
     expect(own.has(id), `${what}: nothing is called ${id}`).toBe(true);
 };
+const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
+const CLOSED = { all: 1, low: 1, mid: 0, high: 0 };
+const OVERCAST = airWith([[1500, 2100]]);
 /** The frame of a picture of an hour. */
 const NOW = {
   ...{ id: 'n', w: W, h: 132, strain, marks: {} },
@@ -158,7 +161,6 @@ it('the trigger temperature is that of the valley, whatever ground the model has
     const at = airAt(air, ground)!;
     return { ...air, ground, temp: at.temp, dew: at.dew, levels: air.levels.filter(({ z }) => z > ground) };
   };
-  const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
   const trigger = (ground: number): number => {
     const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: VALLEY, hi: 4000, degrees: String };
     return paintColumn(read({ ...morning(ground), lift: NO_LIFT }), hill(VALLEY, { launch: 1500 }), frame).trigger!
@@ -217,6 +219,66 @@ it('cold air is blue down to the ground until its inversion lifts off', () => {
   ]);
   const svg = paintDay(day, hill(600), DAY);
   expect([...svg.matchAll(/class="held-air"[^>]*data-ground/g)].length / 2).toBe(1);
+});
+describe('hours of one feature', () => {
+  const SHEET = {
+    ...{ id: 's', x: (t: number) => t * 20, y: (z: number) => 270 - z / 20, from: 5.5, to: 20.5 },
+    ...{ lo: 600, hi: 4400, floor: 260, detail: 'full' as const, strain }
+  };
+  const paint = (hours: readonly Hour[]): string => paintDay(readDay(hours), hill(600), SHEET);
+  it('have rain of their own strength', () => {
+    const rates = [0.3, 0.3, 6, 6, 0.3];
+    const wet = rates.map((rain, i) => fairHour(10 + i, { rain, lift: NO_LIFT, cover: CLOSED, levels: OVERCAST }));
+    const strengths = [...paint(wet).matchAll(/<path class="rain"([^>]*?) d="([^"]+)"/g)].map(([, look, d]) => {
+      const xs = [...d!.matchAll(/M([\d.]+)/g)].map(([, x]) => Number(x) / 20);
+      return [look!.includes('data-hard'), Math.round(xs.reduce((sum, x) => sum + x, 0) / xs.length)];
+    });
+    expect(strengths).toEqual([
+      [false, 10],
+      [true, 12],
+      [false, 14]
+    ]);
+  });
+  it('have a closed layer or a broken one', () => {
+    const covers = [0.5, 0.5, 1, 1];
+    const hours = covers.map((low, i) =>
+      fairHour(10 + i, { lift: NO_LIFT, cover: { all: low, low, mid: 0, high: 0 }, levels: OVERCAST })
+    );
+    const art = paint(hours);
+    expect([art.includes('class="cloud"'), art.includes('class="cloud-layer"')]).toEqual([true, true]);
+  });
+  it('have the base of their own hour, also if it is above the top of the first', () => {
+    const heights = [1000, 1300, 1600, 1900, 2200, 2500];
+    const hours = heights.map((lo, i) =>
+      fairHour(10 + i, { lift: NO_LIFT, cover: CLOSED, levels: airWith([[lo, lo + 250]]) })
+    );
+    const [feature] = readDay(hours).features.filter(({ kind }) => kind === 'deck');
+    expect(feature!.hours).toHaveLength(heights.length);
+    const [, d] = /class="cloud-layer"[^>]* d="([^"]+)"/.exec(paint(hours))!;
+    const ys = [...d!.matchAll(/[\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y));
+    expect(Math.min(...ys)).toBeLessThan(SHEET.y(2500) + 1);
+    /* the lower edge ends at the base of the last hour */
+    expect(ys.some(y => Math.abs(y - SHEET.y(feature!.lo.at(-1)!)) < 1)).toBe(true);
+  });
+});
+describe('a wave', () => {
+  /** Rising air from 3,000 to 4,500 m, and a layer in it. */
+  const inWave = (cover: number): Hour => {
+    const levels = airWith([[3300, 3800]]).map(level => ({
+      ...level,
+      u: 14,
+      up: level.z >= 3000 && level.z <= 4500 ? 1.2 : 0
+    }));
+    return fairHour(12, { lift: NO_LIFT, cover: { all: cover, low: 0, mid: cover, high: 0 }, levels });
+  };
+  it('makes a lens of thin broken cloud, but a closed layer stays one', () => {
+    const [broken, closed] = [0.5, 1].map(cover => read(inWave(cover)));
+    expect([broken!.wave.length, closed!.wave.length]).toEqual([1, 1]);
+    expect([broken!.decks[0]!.isLens, closed!.decks[0]!.isLens]).toEqual([true, undefined]);
+    const [lens, layer] = [broken!, closed!].map(air => paintNow(air, hill(600), { ...NOW, h: 300 }));
+    expect([lens!.includes('class="lens"'), lens!.includes('class="cloud-layer"')]).toEqual([true, false]);
+    expect([layer!.includes('class="lens"'), layer!.includes('class="cloud-layer"')]).toEqual([false, true]);
+  });
 });
 it('missing sky is hatched', () => {
   const day = readDay(EDGES['levels-from-noon'][1]);

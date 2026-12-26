@@ -2,6 +2,7 @@
 import {
   bareSpot,
   isBare,
+  placeId,
   spotOn,
   spotReach,
   squareAround,
@@ -16,7 +17,7 @@ import { Cache } from '@av/sky/cache';
 import { blank, lackOf, ready, valueOf, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 import { createFind } from './find.ts';
-import { createSquares, idOf, sitesFrom, type Row } from './squares.ts';
+import { createSquares, sitesFrom, type Row } from './squares.ts';
 
 interface PlacesOptions {
   readonly requests: RequestCache;
@@ -53,6 +54,7 @@ export function createPlaces({ requests, base, fetchImpl, relief }: PlacesOption
   const lists = new Cache<string, readonly Spot[]>(20);
   const listOf = (all: readonly Spot[]): readonly Spot[] =>
     lists.of(all.map(spot => `${spot.id}:${isBare(spot) ? '' : spot.alt}`).join(), () => all);
+  const pins = new Cache<string, Spot>(40);
   /* lists that wait for no more terrain */
   const groundless = new WeakSet<readonly Spot[]>();
   return {
@@ -76,7 +78,9 @@ export function createPlaces({ requests, base, fetchImpl, relief }: PlacesOption
       const at = xy(place.lat, place.lon);
       const land = relief(squareAround(at, spotReach(at)), FINE);
       if (land.state !== 'ready') return land;
-      const spot = spotOn(land.value, { ...place, id: idOf(place.lat, place.lon), name, area: '', kind: 'pin' });
+      const id = placeId(place);
+      const make = () => spotOn(land.value, { ...place, id, name, area: '', kind: 'pin' });
+      const spot = pins.of(`${id} ${name}`, make, [land.value]);
       return spot ? ready(spot) : (land.rest ?? blank('outside'));
     },
     find: createFind(requests, load)

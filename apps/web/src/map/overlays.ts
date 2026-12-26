@@ -46,7 +46,7 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     hint: 'Zoom in for airspace'
   },
   meeting: {
-    name: 'Lift lines',
+    name: 'Convergence',
     label: 'Convergence: where two winds meet',
     icon: 'conv',
     from: () => [linesReading('meeting')]

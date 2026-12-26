@@ -3,13 +3,8 @@ import type { Feature } from '../../day/index.ts';
 import { clamp } from '../../math.ts';
 import { RULES as R } from '../../rules.ts';
 import { bolt, cirrus, cloud, flock, heightOn, layer, lens, tower, updraft, type Pt } from '../../shapes/index.ts';
-import { between, type Paper } from './paper.ts';
+import { between, runsOf, type Paper } from './paper.ts';
 
-/** A wave lifts the air at the height of this layer. */
-const inWave = ({ features }: Paper, feature: Feature): boolean =>
-  features.some(
-    ({ kind, lo, hi }) => kind === 'wave' && lo.some((z, i) => z - 400 < feature.lo[0] && hi[i] + 400 > feature.hi[0])
-  );
 function lenses({ start, end, y, small }: Paper, feature: Feature): string {
   const size = small ? 16 : 46;
   let out = '';
@@ -21,16 +16,16 @@ function lenses({ start, end, y, small }: Paper, feature: Feature): string {
 const THICK = 1000;
 function deck(paper: Paper, feature: Feature<'deck'>, n: number): string {
   const { y, hi, floor, top, small, id, start, end, along } = paper;
-  const { level } = feature.layers.at(-1)!;
+  const { level, isLens } = feature.layers.at(-1)!;
   if (feature.lo.every(z => z > hi)) return '';
-  if (level !== 'low' && feature.hi[0] - feature.lo[0] < 700 && inWave(paper, feature)) return lenses(paper, feature);
+  if (isLens) return lenses(paper, feature);
   const cover = feature.values.reduce((a, b) => a + b, 0) / feature.values.length;
   if (level === 'high' && feature.layers.some(({ ice }) => ice)) {
     const head = Math.max(3, y(Math.min(hi, feature.hi[0])));
     return cirrus(start(feature), end(feature), head, Math.max(12, y(feature.lo[0]) - head), cover);
   }
   const roof = along(feature, feature.hi).map(([x, at]): Pt => [x, Math.max(top - 4, at)]);
-  const base = along(feature, feature.lo).map(([x, at]): Pt => [x, Math.max(roof[0][1] + 5, Math.min(floor, at))]);
+  const base = along(feature, feature.lo).map(([x, at], i): Pt => [x, Math.max(roof[i][1] + 5, Math.min(floor, at))]);
   if (cover >= R.coverFull) {
     const depth = Math.max(...feature.hi) - Math.min(...feature.lo);
     return layer(roof, base, { id: `${id}d${n}`, bump: small ? 10 : 26, cover, thick: depth > THICK });
@@ -44,10 +39,12 @@ function deck(paper: Paper, feature: Feature<'deck'>, n: number): string {
     { size: small ? 13 : 44, seed: n * 7 }
   );
 }
+/** Closed and broken hours of a layer look different. */
 export const decks = (paper: Paper): string =>
   paper
     .all('deck')
-    .map((feature, n) => deck(paper, feature, n))
+    .flatMap(feature => runsOf(feature, ({ cover }) => cover >= R.coverFull))
+    .map((run, n) => deck(paper, run, n))
     .join('');
 
 /** Arrows below the cumulus that can pull a glider in. */

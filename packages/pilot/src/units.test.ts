@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatter, IMPERIAL, METRIC, signed } from './units.ts';
+import { formatter, IMPERIAL, METRIC, signed, UNITS } from './units.ts';
 
 const metric = formatter(METRIC);
 const imperial = formatter(IMPERIAL);
@@ -10,6 +10,18 @@ describe('numbers in the units of the pilot', () => {
   });
   it('have a symbol for an unlimited ceiling', () => {
     expect([metric.height(Infinity), imperial.altitude(Infinity)]).toEqual(['∞', '∞ ft']);
+  });
+  it('have steps that are the smallest difference in the display', () => {
+    const difference = (show: (ms: number) => string, step: number): number =>
+      Number(show(11 * step)) - Number(show(10 * step));
+    const winds = UNITS.wind.map(wind => formatter({ ...METRIC, wind }));
+    expect(winds.map(({ wind, steps }) => difference(wind, steps.wind))).toEqual([1, 1, 1, expect.closeTo(0.1)]);
+    const climbs = UNITS.climb.map(climb => formatter({ ...METRIC, climb }));
+    expect(climbs.map(({ climb, steps }) => difference(climb, steps.climb))).toEqual([
+      expect.closeTo(0.1),
+      10,
+      expect.closeTo(0.1)
+    ]);
   });
   it('support every unit of wind and climb rate', () => {
     expect([
@@ -94,5 +106,7 @@ describe('numbers in the units of the pilot', () => {
   it('have ticks at round heights', () => {
     expect(metric.ticks(900, 3100)).toEqual([1000, 2000, 3000]);
     expect(imperial.ticks(900, 3100)).toHaveLength(3);
+    expect(metric.lowTicks.map(metric.up)).toEqual(['100', '300', '500', '1,000', '2,000']);
+    expect(imperial.lowTicks.map(imperial.up)).toEqual(['300', '1,000', '1,500', '3,000', '6,000']);
   });
 });

@@ -55,7 +55,7 @@ describe('the weather', () => {
   it.each<readonly [string, Partial<Hour>]>([
     ['no storm', { storm: 3 }],
     ['no rain', { rain: 3 }],
-    ['care showers', { rain: 0.4 }],
+    ['care light-rain', { rain: 0.4 }],
     ['care storm-near', { risks: { ...QUIET, storm: 1 } }],
     ['no gust-far', { gust: kmh(60) }],
     ['ok? gust-unchecked', { gust: null }],

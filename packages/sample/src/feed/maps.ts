@@ -29,9 +29,10 @@ import { slotOf } from './weeks.ts';
 /** Side of a cell, units: smaller for layers that depend on slopes. */
 const FINE = 8;
 const COARSE = 16;
-/** Greatest number of cached grids, and the number of cells per row in their keys. */
-const MAX_GRIDS = 60;
-const MAX_AREAS = 20;
+/** Greatest number of cached fields, and of answers of every other kind. */
+const MAX_FIELDS = 60;
+const MAX = 20;
+/** Number of cells per row in their keys. */
 const ROW = 4096;
 type Place<T> = (x: number, y: number) => T | null;
 
@@ -54,6 +55,33 @@ function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t:
   return weather.ground(x, y) + height.metres;
 }
 
+/** Values on a grid of cells, calculated when they are read. */
+function gridded<T>(size: number, value: (x: number, y: number) => T): Place<T> {
+  const cells = new Map<number, T>();
+  return (x, y) => {
+    const [i, j] = local([x, y]).map(d => Math.floor(d / size)) as [number, number];
+    if (i < 0 || j < 0 || i * size >= WIDTH || j * size >= HEIGHT) return null;
+    const at = j * ROW + i;
+    const cached = cells.get(at);
+    if (cached !== undefined) return cached;
+    const made = value((i + 0.5) * size, (j + 0.5) * size);
+    cells.set(at, made);
+    return made;
+  };
+}
+function fieldOf(id: FieldId, from: Weather, t: number): Field {
+  const size = SLOPES.has(id) ? FINE : COARSE;
+  const cells = gridded(size, (x, y) => VALUES[id](from, x, y, t));
+  const at = smoothed(cells, size);
+  if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id] };
+  return {
+    at(x, y) {
+      const height = at(x, y);
+      return height === null || height < MIN_HEIGHT ? null : height;
+    }
+  };
+}
+
 export function createMaps(outside: Outside, weather: (version: Version) => Weather) {
   /** The weather of an hour: for every day, or only as far as the map data of the servers reach. */
   const over = (t: number, choice: Choice): Reading<Weather> => {
@@ -64,23 +92,12 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
     if (!id) return blank('outside');
     return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, day, choice)));
   };
-  const grids = new Cache<string, Map<number, unknown>>(MAX_GRIDS);
-  /** Values on a grid of cells, calculated when they are read. */
-  const gridded = <T>(key: string, size: number, value: (x: number, y: number) => T): Place<T> => {
-    const cells = grids.of(key, () => new Map()) as Map<number, T>;
-    return (x, y) => {
-      const [i, j] = local([x, y]).map(d => Math.floor(d / size)) as [number, number];
-      if (i < 0 || j < 0 || i * size >= WIDTH || j * size >= HEIGHT) return null;
-      const at = j * ROW + i;
-      const cached = cells.get(at);
-      if (cached !== undefined) return cached;
-      const made = value((i + 0.5) * size, (j + 0.5) * size);
-      cells.set(at, made);
-      return made;
-    };
-  };
-  const areas = new Cache<string, AreaWind>(MAX_AREAS);
-  const keyOf = (name: string, slot: number, { model, before = 0 }: Choice) => [name, slot, model, before].join('|');
+  /** Answers by layer, hour and run. Every one is the same object until the next change of the weather. */
+  const fields = new Cache<string, Field>(MAX_FIELDS);
+  const winds = new Cache<string, WindField>(MAX);
+  const areas = new Cache<string, AreaWind>(MAX);
+  const lines = new Cache<string, Lines>(MAX);
+  const keyOf = (name: string, t: number, { model, before = 0 }: Choice) => [name, t, model, before].join('|');
 
   return {
     over,
@@ -89,36 +106,29 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
       if (isSubstitute && choice.model) return unserved('layer');
       const own: Choice = isSubstitute ? { model: 'gfs' } : choice;
       const slot = slotOf(t);
-      const size = SLOPES.has(id) ? FINE : COARSE;
-      return mapReading(over(t, own), from => {
-        const cells = gridded(keyOf(id, slot, own), size, (x, y) => VALUES[id](from, x, y, slot));
-        const at = smoothed(cells, size);
-        if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id], ...(isSubstitute && { model: 'GFS' }) };
-        return {
-          at(x, y) {
-            const height = at(x, y);
-            return height === null || height < MIN_HEIGHT ? null : height;
-          }
-        };
-      });
+      const key = keyOf(isSubstitute ? `${id} of another model` : id, slot, own);
+      return mapReading(over(t, own), from =>
+        fields.of(key, () => ({ ...fieldOf(id, from, slot), ...(isSubstitute && { model: 'GFS' }) }))
+      );
     },
     wind(height: WindHeight, t: number, choice: Choice): Reading<WindField> {
       const slot = slotOf(t);
-      const name = `wind ${height.kind} ${'metres' in height ? height.metres : ''}`;
-      return mapReading(over(t, choice), from => ({
-        at: gridded(keyOf(name, slot, choice), FINE, (x, y) => {
-          const z = heightOf(from, height, x, y, slot);
-          if (z < from.ground(x, y) - 30) return null;
-          const [east, south] = from.wind(x, y, z, slot);
-          return [east / KMH, -south / KMH] as const;
-        })
-      }));
+      const key = keyOf(`${height.kind} ${'metres' in height ? height.metres : ''}`, slot, choice);
+      return mapReading(over(t, choice), from =>
+        winds.of(key, () => ({
+          at: gridded(FINE, (x, y) => {
+            const z = heightOf(from, height, x, y, slot);
+            if (z < from.ground(x, y) - 30) return null;
+            const [east, south] = from.wind(x, y, z, slot);
+            return [east / KMH, -south / KMH] as const;
+          })
+        }))
+      );
     },
     winds(t: number, choice: Choice): Reading<AreaWind> {
       const slot = slotOf(t);
-      const key = keyOf('winds', slot, choice);
       return mapReading(over(t, choice), from =>
-        areas.of(key, () =>
+        areas.of(keyOf('', slot, choice), () =>
           windFromColumns(place => {
             const [x, y] = local(place);
             return isInside(latLon(place)) ? sampleWinds(from, { x, y, t: slot }) : null;
@@ -127,7 +137,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
       );
     },
     lines: (id: LineId, t: number, choice: Choice): Reading<Lines> =>
-      mapReading(over(t, choice), () => ({ lines: LINES[id](t) }))
+      mapReading(over(t, choice), () => lines.of(keyOf(id, t, choice), () => ({ lines: LINES[id](t) })))
   };
 }
 export type Maps = ReturnType<typeof createMaps>;

@@ -1,4 +1,4 @@
-/** Keyboard shortcuts, those of v1 except N, L and C. `pages/more/Keys.tsx` lists them. */
+/** Keyboard shortcuts. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all. */
 import { drawNow, render } from '../core/frames.ts';
 import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';

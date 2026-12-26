@@ -48,7 +48,7 @@ export function Share() {
           <Option act="send" icon="message" label="Send" isMain />
           <Option act="send-link" icon="link" label="Link" />
           <Option act="send-picture" icon="camera" label="Picture" />
-          <Option act="show:driver" icon="car" label="Driver" />
+          <Option act="show:driver" icon="car" label="Pickup" />
         </div>
       </div>
     </>

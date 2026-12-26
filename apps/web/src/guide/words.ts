@@ -108,7 +108,7 @@ export const CALLS = {
 export const BLANK: Entry = ['No data', 'With loop: tap to retry'];
 export const BAR = {
   hill: ['Flyable hours. Height: lift', 'Red line: no'],
-  turned: ['Better than the last forecast', `Pointing down: worse. From ${MIN_CHANGE} flyable hours, amber counts half`]
+  turned: ['Better than in the last run', `Pointing down: worse. From ${MIN_CHANGE} flyable hours, amber counts half`]
 } as const satisfies Record<string, Entry>;
 
 /** Whose hours they are while no launch is open. */
@@ -214,7 +214,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
     'Comparing forecasts',
     [
       ['models', 'Models', 'Grid size in km. Bold: in use', 'Far apart: uncertain day'],
-      ['runs', 'Runs', 'Older forecasts, age in hours', 'Still changing: uncertain day']
+      ['runs', 'Runs', 'Older runs, age in hours', 'Still changing: uncertain day']
     ]
   ],
   [

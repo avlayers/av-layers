@@ -2,7 +2,7 @@
 import type { AirColumn } from '@av/feed';
 import { pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { clamp, f, mix } from '@av/sky/math';
+import { clamp, f, minBy, mix } from '@av/sky/math';
 import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -89,12 +89,25 @@ function heightArt({ wide, y }: Paper): string {
 }
 /** Heights with a wind, m. */
 const WINDS = [3000, 4000, 5000, 6000];
-/** The cut runs along the wind, so it always blows to the right. */
+/** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
 const windArt = ({ wave: { at }, y }: Paper): string =>
   WINDS.map(z => {
     const wind = windAt(at, z);
-    return wind ? windChip(GUTTER, y(z), 1, { speed: wind.speed, from: 270 }) : '';
+    return wind ? windChip(GUTTER, y(z), 1, wind) : '';
   }).join('');
+/** The start of the route in the middle of the cut, the directions of its ends, and its length. */
+function placeArt({ wave: { from, columns }, wide, x, y }: Paper): string {
+  const length = columns.at(-1)!.metres;
+  const { ground } = minBy(columns, ({ metres }) => Math.abs(metres - length / 2))!;
+  const foot = (at: number, text: string, anchor?: 'middle' | 'end'): string =>
+    words('number', at, H - 6, text, { size: 'sm', on: 'ground', anchor });
+  return (
+    shapes.launchDot(x(length / 2), y(ground ?? LOW)) +
+    foot(GUTTER + 6, pointName(from)) +
+    foot(GUTTER + wide / 2, format().distance(length), 'middle') +
+    foot(GUTTER + wide - 6, pointName(from + 180), 'end')
+  );
+}
 
 export function wavePicture(wave: Wave, w: number): string {
   const wide = w - GUTTER - EDGE;
@@ -105,7 +118,7 @@ export function wavePicture(wave: Wave, w: number): string {
     x: metres => GUTTER + (metres / length) * wide,
     y: z => H - ((z - LOW) / (HIGH - LOW)) * (H - 4)
   };
-  const parts = [airArt, lensArt, groundArt, rotorArt, heightArt, windArt].map(paint => paint(paper));
+  const parts = [airArt, lensArt, groundArt, rotorArt, heightArt, windArt, placeArt].map(paint => paint(paper));
   const label = `Mountain wave along the wind from ${pointName(wave.from)}`;
   return drawing('', { width: w, height: H, label }, parts.join(''));
 }

@@ -92,12 +92,12 @@ describe('the page for the driver', () => {
   });
   it('reports showers and storms nearby like the launch, from the start of the first wet hour', async () => {
     expect(await note({ risks: { ...QUIET, showers: 2 } }, 17)).toBe('Dry until 16:00');
-    expect(await note({ rain: 0.25 }, 13)).toBe('Showers from 12:00, early or other landing possible');
+    expect(await note({ rain: 0.25 }, 13)).toBe('Light rain from 12:00, early or other landing possible');
     expect(await note({ risks: { ...QUIET, storm: 2 } }, 13)).toMatch(/^Storms nearby from 12:00/);
     expect(await note({ storm: 1 }, 14)).toMatch(/^Thunderstorm from 13:00/);
     /* it began hours ago, or before the first hour */
-    expect(await note({ rain: 0.25 }, 8)).toBe('Showers from 07:00, early or other landing possible');
-    expect(await note({ rain: 0.25 })).toBe('Showers, early or other landing possible');
+    expect(await note({ rain: 0.25 }, 8)).toBe('Light rain from 07:00, early or other landing possible');
+    expect(await note({ rain: 0.25 })).toBe('Light rain, early or other landing possible');
   });
   it('reports the thunderstorm rather than the storms that may develop before it', async () => {
     const risksAt = (t: number) => ({ ...QUIET, grows: t >= 11, storm: t >= 13 ? 2 : 0 }) as const;

@@ -178,7 +178,8 @@ function worstMark({ flight: { worst }, w, x }: Paper, names: readonly ZoneName[
   const covered = names.filter(
     ({ left, right, top }) => left < at + MARK_R && right > at - MARK_R && top < MARK_Y + MARK_R
   );
-  return markAt(worst.verdict, at, Math.max(MARK_Y, ...covered.map(({ bottom }) => bottom + MARK_R)));
+  const y = Math.max(MARK_Y, ...covered.map(({ bottom }) => bottom + MARK_R));
+  return markAt(worst.verdict, at, y, 'md', { soft: worst.soft });
 }
 
 interface Land {

@@ -36,7 +36,7 @@ describe('flight time of a route', () => {
 describe('checks of a stretch', () => {
   it.each<readonly [string, AirAt]>([
     ['no rain', over(noon({ speed: 0, rain: 1 }))],
-    ['care showers', over(noon({ speed: 0, rain: 0.9 }))],
+    ['care light-rain', over(noon({ speed: 0, rain: 0.9 }))],
     ['no showers', over(noon({ speed: 0, risks: { ...QUIET, showers: 2 } }))],
     ['no storm-near', over(noon({ speed: 0, risks: { ...QUIET, storm: 2 } }))],
     ['care storm-grow', over(noon({ speed: 0, risks: { ...QUIET, grows: true } }))],

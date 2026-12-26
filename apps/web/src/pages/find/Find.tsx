@@ -1,10 +1,11 @@
-/** The search for launches, towns, summits and coordinates. Without text it lists the nearest launches. */
+/** The search for launches, towns, summits and coordinates. Without text it lists the saved places and the nearest launches. */
+import { lackOf } from '@av/feed';
 import { Blank, Button, Icon, IconButton } from '@av/ui';
 import { feed } from '../../core/feed.ts';
 import { hasPosition, S } from '../../core/state.ts';
-import { goTo } from './commands.ts';
+import './commands.ts';
 import { placeIn } from './coords.ts';
-import { foundNow } from './found.ts';
+import { foundNow, goTo } from './found.ts';
 import { Results } from './Results.tsx';
 
 const Field = () => (
@@ -46,7 +47,7 @@ function Search() {
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
-      {found.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
+      {lackOf(found)?.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
       {S.query && !hasSummits && <Blank icon="pyramid" label="No summits in the search yet" />}
     </>
   );

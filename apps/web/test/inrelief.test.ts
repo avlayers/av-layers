@@ -5,7 +5,7 @@ import { World } from '@av/map/relief';
 import { distance, xy, type Pos } from '@av/pilot';
 import { shownT } from '../src/core/clockwork.ts';
 import { S } from '../src/core/state.ts';
-import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
+import { isInView, isMapCovered, isMapMoving, viewScale } from '../src/core/view.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { createColours } from '../src/map/colours.ts';
 import { launchNear, spotById } from '../src/places/known.ts';
@@ -64,6 +64,15 @@ describe('the flat map below it', () => {
     await phone.go('frame');
     expect([S.relief, isMapCovered(), mapStage()!.marks.inert]).toEqual([null, false, false]);
     expect(middle()).toEqual(there);
+  });
+  it('is at rest in the next view, also if this one closes while its camera moves', async () => {
+    await open();
+    await phone.go('relief-step:0,400');
+    expect(isMapMoving()).toBe(true);
+    await phone.go('frame');
+    await phone.go('close', 'relief');
+    await rest();
+    expect([isMapCovered(), isMapMoving()]).toEqual([true, false]);
   });
   it('is free again for drawing a route', async () => {
     await open('route', 'route-load:stubai');

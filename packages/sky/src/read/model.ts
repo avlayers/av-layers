@@ -20,6 +20,8 @@ export interface Deck extends Band {
   readonly level: 'low' | 'mid' | 'high';
   /** The model has no cover for this height, so this is the total cover. */
   readonly isEstimate: boolean;
+  /** Thin broken cloud in a wave: a lens cloud. */
+  readonly isLens?: true;
 }
 export interface ThermalCloud extends Band {
   readonly cover: number;
