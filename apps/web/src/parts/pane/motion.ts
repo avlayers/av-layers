@@ -7,7 +7,7 @@ import { animate, isStill } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
 import { frame, isLandscape, isWide, paneWidth } from '../../core/size.ts';
 import { S, type Span } from '../../core/state.ts';
-import { ZOOM } from '../../paint/sky/index.ts';
+import { ZOOM } from '../../paint/sky/zoom.ts';
 import { cover } from './cover.ts';
 import {
   barHeight,

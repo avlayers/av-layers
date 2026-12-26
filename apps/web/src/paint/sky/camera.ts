@@ -10,8 +10,6 @@ interface Stop {
   readonly start: number;
   readonly night: number;
 }
-/** The zoom levels by their number. */
-export const ZOOM = { hour: 0, day: 1, days: 2, week: 3 } as const;
 export interface Camera {
   /** Between the hour and the day it is below 1, and between two other levels it has decimals too. */
   readonly zoom: number;

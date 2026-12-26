@@ -11,8 +11,9 @@ import { limitsKey } from '../../core/limits.ts';
 import { S } from '../../core/state.ts';
 import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
-import { ZOOM, type Camera } from './camera.ts';
+import { type Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
+import { ZOOM } from './zoom.ts';
 
 /** The edges of a day, h. */
 const edges = () => ({ from: firstHour() - 0.5, to: lastHour() + 0.5 });

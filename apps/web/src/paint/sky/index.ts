@@ -15,16 +15,17 @@ import { pictureArt } from '../picture.ts';
 import { airOf, placeOf } from '../place.ts';
 import { EDGE, GUTTER, PICTURE_H, skySheet } from '../sheet.ts';
 import { axis, axisButton, launchLine } from './axis.ts';
-import { cameraAt, ZOOM, type Camera, type Shot } from './camera.ts';
+import { cameraAt, type Camera, type Shot } from './camera.ts';
 import { days } from './days.ts';
 import { hill, hillSigns } from './hill.ts';
 import { cursor, dayMarks, daysMarks, lineAt, weekMarks, type Now } from './marks.ts';
 import { paperOf, type Paper } from './paper.ts';
+import { ZOOM } from './zoom.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 export { heightAt, paperOf, scaleOf, windHeights } from './paper.ts';
 export { axisButton } from './axis.ts';
-export { cameraAt, ZOOM } from './camera.ts';
+export { cameraAt } from './camera.ts';
 
 interface SkyView extends Omit<Shot, 'day' | 'hour'> {
   readonly t: number;
