@@ -1,8 +1,9 @@
 /** Settings of the pilot, which all windows share, and settings of the map in this window. */
 import { windHeight, type WindHeight } from '@av/feed';
 import { LIMIT_RANGES, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
+import { landNames } from '@av/tokens';
 import { isLayer } from '../link/index.ts';
-import { assign, OPACITY, OVERLAYS, S, THEMES, type State } from '../state.ts';
+import { assign, OPACITY, OVERLAYS, S, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { each, flag, oneOf, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
@@ -35,7 +36,7 @@ const pilotReader = each<Pick<State, 'hasLimits' | 'wing' | 'words' | 'hasNoLett
   hasNoLetterKeys: flag
 });
 const lookReader = each<Pick<State, 'theme' | 'model' | 'above'>>({
-  theme: oneOf(THEMES),
+  theme: oneOf(landNames),
   model: (value, now) => (value === null || typeof value === 'string' ? value : now),
   above: flag
 });

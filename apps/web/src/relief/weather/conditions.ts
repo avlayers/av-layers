@@ -5,7 +5,7 @@ import { isCeiling, isStormy, isWet, stormCloud, type Air } from '@av/sky';
 import { by } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { msOf } from '../../core/clock.ts';
-import { isDark } from '../../core/state.ts';
+import { isDarkPage } from '../../core/state.ts';
 
 /** Higher inversions do not matter for the valley, m. */
 const LOW_INVERSION = 3600;
@@ -43,7 +43,7 @@ function linesOf({ lift, thermalCloud, freezingLevel, storm, decks }: Air): Cond
 }
 
 /** Without a forecast there is only the light. */
-const NOTHING: Omit<Conditions, 'sun' | 'night' | 'heights'> = {
+const NOTHING: Omit<Conditions, 'sun' | 'isDark' | 'heights'> = {
   overcast: 0,
   isRaining: false,
   inversion: null,
@@ -62,7 +62,7 @@ interface Scene {
 }
 export function conditionsOf({ place, t, air, heights, hasLines }: Scene): Conditions {
   const sun = solarPosition(place.lat, place.lon, msOf(t));
-  const plain = { ...NOTHING, sun: { height: sun.elevationDeg, from: sun.azimuthDeg }, night: isDark(), heights };
+  const plain = { ...NOTHING, sun: { height: sun.elevationDeg, from: sun.azimuthDeg }, isDark: isDarkPage(), heights };
   if (!air) return plain;
   return {
     ...plain,

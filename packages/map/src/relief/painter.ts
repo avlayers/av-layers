@@ -1,7 +1,7 @@
 /** Draws the 3D view: sky, land, cloud layers, single clouds, and the shapes of the host. */
 import { clamp, mix, smoothstep } from '@av/sky/math';
-import { light3d } from '@av/tokens';
-import type { Pose } from './camera.ts';
+import { cloudLook, landLight, light3d } from '@av/tokens';
+import { nearestTower, type Pose } from './camera.ts';
 import { CLOUD_BOXES, CLOUD_SHEET } from './clouds.ts';
 import type { Corners } from './flat.ts';
 import {
@@ -47,7 +47,7 @@ interface Land {
 
 /** Height of the camera above the sea, m. */
 const heightOf = ([, y]: Vec3): number => (y / TALL) * 1000;
-/** Base and middle of a layer, as seen from outside. */
+/** Half the side of a layer of cloud, km. */
 const SHEET_KM = 60;
 /** Higher clouds are thin, m. */
 const HIGH_M = 3400;
@@ -228,17 +228,17 @@ export class Painter {
     /* top of each layer, km, and the share of the sunlight that is left below it */
     const roofs = Array.from({ length: MAX_LAYERS }, (_, i) => {
       const layer = layers[i];
-      return layer ? [layer.top / 1000, 1 - layer.cover * 0.9] : [0, 1];
+      return layer ? ([layer.top / 1000, 1 - layer.cover * 0.9] as const) : ([0, 1] as const);
     });
     ground.use();
     ground.set({
       ...shared,
-      sunlight: photo ? scaled(mood.sun, 0.55) : mood.sun,
-      skylight: photo ? scaled(mood.sky, 1.35) : mood.sky,
+      sunlight: photo ? scaled(mood.sun, landLight.photo.sun) : mood.sun,
+      skylight: photo ? scaled(mood.sky, landLight.photo.sky) : mood.sky,
       tall: TALL,
-      wet: isRaining ? 0.5 : 0,
+      wet: isRaining ? landLight.wet : 0,
       lid: inversion ? [inversion.at / 1000, inversion.strength] : [0, 0],
-      roofs: roofs.flat(),
+      roofs: { pairs: roofs },
       rings: lines,
       tinting: [over.opacity, over.multiplies ? 1 : 0]
     });
@@ -286,7 +286,7 @@ export class Painter {
     for (const { base, top, cover } of layers.toSorted((a, b) => away(b) - away(a))) {
       const bright = tinted(look.top, lit);
       const shade = tinted(look.base, lit);
-      const alpha = top > HIGH_M ? 0.5 : 0.9 * clamp(cover * 1.15);
+      const alpha = top > HIGH_M ? cloudLook.high : cloudLook.closed * clamp(cover * 1.15);
       const rough = 1 - cover;
       if (eye > (base + top) / 2) {
         lay(base, shade, alpha * 0.7, rough);
@@ -297,18 +297,18 @@ export class Painter {
         lay(base, shade, alpha * 0.82, rough);
       }
     }
-    if (storm !== null) lay(storm, tinted(look.storm, lit), pose.isFromLaunch ? 0.9 : 0.42, 0.55);
+    if (storm === null) return;
+    lay(storm, tinted(look.storm, lit), cloudLook.storm[pose.isFromLaunch ? 'launch' : 'outside'], 0.55);
   }
   /** Single clouds at their base, distant ones first. */
   private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
     const { puffs, conditions } = scene;
     if (!puffs.length) return;
-    const { eye, isFromLaunch, zoom } = pose;
+    const { eye, isFromLaunch } = pose;
     const { gl } = this.chip;
     const { cloud } = this.programs;
     const near = isFromLaunch ? 0.8 : 1.6;
-    /* no tower between the camera and the subject */
-    const nearTower = isFromLaunch ? 3 : zoom * 1.12;
+    const nearTower = nearestTower(pose);
     const lowest = Math.min(...puffs.map(({ z }) => z));
     const isAbove = conditions.storm === null && !isFromLaunch && eye[1] > (lowest / 1000) * TALL + 1.2;
     const corners = puffs
@@ -318,9 +318,10 @@ export class Painter {
       })
       .filter(({ puff, far }) => far > (puff.kind === 'tower' ? nearTower : near))
       .sort((a, b) => b.far - a.far)
-      .flatMap(({ puff, at, far }) =>
-        cornersOf(puff, at, pose.axes.x, puff.strength * (isAbove ? 0.62 : 0.94) * smoothstep(near, near * 2.1, far))
-      );
+      .flatMap(({ puff, at, far }) => {
+        const opacity = cloudLook.puff[isAbove ? 'above' : 'beside'] * smoothstep(near, near * 2.1, far);
+        return cornersOf(puff, at, pose.axes.x, puff.strength * opacity);
+      });
     cloud.use();
     cloud.set({ ...shared, picture: { texture: this.clouds, unit: 0 }, tone: tinted(light3d.cloud, lit) });
     cloud.bind(this.chip.fill(this.any, new Float32Array(corners), true));

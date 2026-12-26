@@ -1,10 +1,11 @@
 /** Units, the reference of heights, and the light or dark look. */
 import type { ComponentChildren } from 'preact';
 import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
+import { land, landNames } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Segments } from '@av/ui';
 import { act, define } from '../../core/run.ts';
-import { isDark, S } from '../../core/state.ts';
+import { isDarkPage, S } from '../../core/state.ts';
 import { choose } from '../../core/store/borrowed.ts';
 
 interface Unit {
@@ -62,7 +63,7 @@ const Shade = () => (
     <Segments
       act="shade:"
       label="Light or dark"
-      value={isDark() ? 'dark' : 'light'}
+      value={isDarkPage() ? 'dark' : 'light'}
       options={[
         { value: 'light', show: sign('sun'), label: 'Light' },
         { value: 'dark', show: sign('moon'), label: 'Dark' }
@@ -100,7 +101,7 @@ define({
     if (S.above !== (from === 'agl')) act('above');
   },
   shade(value) {
-    if (isDark() !== (value === 'dark')) S.theme = value === 'dark' ? 'slate' : 'stone';
+    if (land[S.theme].pages !== value) S.theme = landNames.find(id => land[id].pages === value) ?? S.theme;
     choose('theme');
   },
   words() {

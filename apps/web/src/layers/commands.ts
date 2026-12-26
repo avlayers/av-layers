@@ -1,11 +1,12 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
+import { land, plainLand } from '@av/tokens';
 import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
-import { assign, middle, OPACITY, OVERLAYS, S, type LayerId, type Theme } from '../core/state.ts';
+import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
 import { MAIN, COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
@@ -30,7 +31,7 @@ function show(id: LayerId): void {
   if (map.layer === 'speed' && !map.wind) assign(map, { wind: true, flow: true });
 }
 /** The last map style without pictures. */
-let drawnLand: Theme = 'stone';
+let drawnLand = plainLand;
 /** Selects barbs or arrows, or hides the ones that show. */
 function toggleMarks(mark: 'barb' | 'arrow'): void {
   const { map } = S;
@@ -80,9 +81,10 @@ define({
   /** Satellite pictures, and back to the last map style. */
   photo() {
     const { theme } = S;
-    if (!mapStyles().includes('sat')) return;
-    S.theme = theme === 'sat' ? drawnLand : 'sat';
-    if (theme !== 'sat') drawnLand = theme;
+    const photo = mapStyles().find(id => land[id].photo);
+    if (!photo) return;
+    S.theme = theme === photo ? drawnLand : photo;
+    if (theme !== photo) drawnLand = theme;
     choose('theme');
   },
   models() {

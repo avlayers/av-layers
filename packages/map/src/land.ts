@@ -13,7 +13,6 @@ function mixInk(inks: Inks, height: number, out: [number, number, number]): void
   for (let n = 0; n < 3; n++) out[n] = from[n]! + (to[n]! - from[n]!) * u;
 }
 
-const CONTOUR_M = 200;
 /** Heights on a grid whose cells are `metres` wide. */
 interface LandGrid {
   readonly cols: number;
@@ -28,10 +27,6 @@ export function landPicture({ cols, rows, metres, at }: LandGrid, look: LandName
   const ink: [number, number, number] = [0, 0, 0];
   const inks = land[look].heights.map(([height, color]) => [height, rgb(color)] as const);
   const step = metres * 2;
-  const level = (i: number, j: number) => Math.floor(at(i, j) / CONTOUR_M);
-  /* the chart has contour lines */
-  const isContour = (i: number, j: number) =>
-    look === 'chart' && i > 0 && j > 0 && (level(i, j) !== level(i - 1, j) || level(i, j) !== level(i, j - 1));
   for (let j = 0, o = 0; j < rows; j++)
     for (let i = 0; i < cols; i++, o += 4) {
       const z = at(i, j);
@@ -40,8 +35,7 @@ export function landPicture({ cols, rows, metres, at }: LandGrid, look: LandName
       const light = (0.62 * east + 0.62 * south + 0.74) / Math.sqrt(1 + (east * east + south * south) * 1.5);
       const shade = 0.42 + 0.72 * Math.max(0, Math.min(1.12, light));
       mixInk(inks, z, ink);
-      const line = isContour(i, j) ? 0.78 : 1;
-      for (let k = 0; k < 3; k++) image.data[o + k] = Math.min(255, ink[k]! * shade * line);
+      for (let k = 0; k < 3; k++) image.data[o + k] = Math.min(255, ink[k]! * shade);
       image.data[o + 3] = 255;
     }
   c.putImageData(image, 0, 0);

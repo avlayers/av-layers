@@ -5,7 +5,7 @@ import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
 import { lightHours } from './light.ts';
 import { middle, S, type LinkedMoment } from './state.ts';
-import { dayHours, dayOf, DAYS, exactHour, heldToDay, hourOf, nearestHour, setDayHours, shownHour } from './time.ts';
+import { dayHours, dayOf, DAYS, exactHour, heldToDay, hourOf, nearestHour, setDayHours, roundedHour } from './time.ts';
 
 let cached: { readonly key: string; readonly clock: Clock; readonly version: number } | null = null;
 /** The next call of `clockNow` reads the time again. */
@@ -40,7 +40,7 @@ function isShowable({ ms, place }: Pick<LinkedMoment, 'ms' | 'place'>): boolean 
 export function showMoment(moment: Pick<LinkedMoment, 'ms' | 'place' | 'isExact'>): void {
   const clock = feed().clock(moment.place);
   setDayHours(...lightHours(moment.place, clock));
-  if (isShowable(moment)) S.t = moment.isExact ? exactHour(clock, moment.ms) : shownHour(clock, moment.ms);
+  if (isShowable(moment)) S.t = moment.isExact ? exactHour(clock, moment.ms) : roundedHour(clock, moment.ms);
   S.linked = { ...moment, t: S.t, zone: clock.zone };
 }
 /** The moment of the opened link if it cannot be shown, epoch ms. Until time zones are loaded, days are those of the device. */

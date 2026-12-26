@@ -167,8 +167,7 @@ function judged(
   const { heights, ground, top, wind, tailwind } = flown;
   if (!over || !grounds || !heights || ground === null) return { ...flown, ...NOTHING };
   const input = {
-    ...{ over, ground, floor: heights.floor, wind, tailwind, isStuck },
-    top: top ?? over.air.hour.lift.top,
+    ...{ over, ground, floor: heights.floor, top, wind, tailwind, isStuck },
     airspace: zoneOn(flown, grounds, heights, is, zones) ?? (hasAllZones ? null : undefined),
     isLastGlide: arriving >= needs,
     landing: is.last ? grounds.at(-1)! : null

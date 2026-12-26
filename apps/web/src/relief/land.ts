@@ -2,15 +2,16 @@
 import { landPicture } from '@av/map';
 import type { World } from '@av/map/relief';
 import { metresPerUnit, type Box } from '@av/pilot';
-import { isDark, S } from '../core/state.ts';
+import { land, plainLand } from '@av/tokens';
+import { isDarkPage, S } from '../core/state.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { hatchLost } from './lost.ts';
 
 /** A picture of the ground from the map, if it offers one; the sample does. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;
-export const hasPhoto = (): boolean => S.theme === 'sat' && mapStage()?.land?.picture !== undefined;
+export const hasPhoto = (): boolean => !!land[S.theme].photo && mapStage()?.land?.picture !== undefined;
 /** By day. */
-export const isLandDark = (): boolean => isDark() || hasPhoto();
+export const isLandDark = (): boolean => isDarkPage() || hasPhoto();
 /** Land coloured by the heights of the 3D view, at half the resolution, and hatched where they are not known. */
 function painted(world: World, box: Box, size: number): HTMLCanvasElement {
   const [x0, y0, x1] = box;
@@ -25,10 +26,10 @@ function painted(world: World, box: Box, size: number): HTMLCanvasElement {
     metres: cell * metresPerUnit(y0),
     at: (i: number, j: number) => heights[j * side + i]!
   };
-  const land = landPicture(ground, S.theme === 'sat' ? 'stone' : S.theme);
+  const drawnLand = landPicture(ground, land[S.theme].photo ? plainLand : S.theme);
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
-  pen.drawImage(land, 0, 0, size, size);
+  pen.drawImage(drawnLand, 0, 0, size, size);
   hatchLost(pen, box, size, (x, y) => world.ground(x, y) === null);
   return canvas;
 }

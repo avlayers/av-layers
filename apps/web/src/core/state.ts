@@ -15,6 +15,7 @@ import {
   type Wing
 } from '@av/pilot';
 import { MINUTE_MS } from '@av/sky/math';
+import { land, plainLand, type LandName } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
@@ -45,9 +46,6 @@ export const GUIDE_PAGES = ['sky', 'days', 'signs', 'map', 'accuracy', 'controls
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 /** Rain, storms and low cloud are drawn as signs, not in colours. */
 export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'storm' | 'low-cloud'>;
-/** Map styles, in the order of the keyboard shortcut. */
-export const THEMES = ['stone', 'slate', 'chart', 'classic', 'sat'] as const;
-export type Theme = (typeof THEMES)[number];
 /** Overlays of the map, in the order of their buttons. */
 export const OVERLAYS = ['launches', 'live', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
@@ -223,7 +221,7 @@ export interface State {
   words: boolean;
   hasNoLetterKeys: boolean;
   still: boolean;
-  theme: Theme;
+  theme: LandName;
   /** Null selects the best model for the place. */
   model: string | null;
   saved: readonly Spot[];
@@ -316,7 +314,7 @@ const initial = (): State => ({
   words: false,
   hasNoLetterKeys: false,
   still: false,
-  theme: 'stone',
+  theme: plainLand,
   model: null,
   saved: [],
   me: null,
@@ -335,9 +333,9 @@ export function reset(change: Partial<State> = {}): void {
   assign(map, { ...NEW_MAP, ...change.map });
   assign(S, { ...initial(), ...change, map });
 }
-export const isDark = (): boolean => S.theme === 'slate';
-/** Whether the land on the map is dark. */
-export const isDarkMap = (): boolean => isDark() || S.theme === 'sat';
+/** Whether the pages of the app are dark, and whether the land on the map is. */
+export const isDarkPage = (): boolean => land[S.theme].pages === 'dark';
+export const isDarkMap = (): boolean => land[S.theme].isDark;
 /** The place with an open pane. */
 export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
 /** The open page of the launch, null while its first one or another pane is open. */

@@ -44,6 +44,7 @@ export const REASONS = {
   headwind: { icon: 'wind', name: 'Headwind' },
   'still-air': { icon: 'wind', name: 'Still air' },
   'no-lift': { icon: 'sink', name: 'No lift' },
+  'weak-lift': { icon: 'lift', name: 'Weak lift' },
   'low-top': { icon: 'top', name: 'Lift too low' },
   strong: { icon: 'lift', name: 'Climbs over limit' },
   'climb-unchecked': { icon: 'lift', name: 'Climbs unchecked' },

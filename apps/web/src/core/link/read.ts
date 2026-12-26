@@ -16,9 +16,10 @@ import {
   type Wing
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
+import type { LandName } from '@av/tokens';
 import { placeName } from '../placename.ts';
-import { OVERLAYS, type LaunchPage, type LayerId, type Overlay, type Theme } from '../state.ts';
-import { layerFrom, OVERLAY_NAMES, pageFrom, themeFrom, windStyleFrom } from './names.ts';
+import { OVERLAYS, type LaunchPage, type LayerId, type Overlay } from '../state.ts';
+import { landFrom, layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
 /** Zoom for a link that has a position but no zoom. */
@@ -50,7 +51,7 @@ export interface Linked {
   readonly route: LinkedRoute | null;
   readonly glide: LinkedGlide | null;
   readonly layer: LayerId | null;
-  readonly theme: Theme | null;
+  readonly theme: LandName | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
   /** The limits of the sender, and when it was sent, epoch ms. An address after a reload has only the limits. */
@@ -173,7 +174,7 @@ export function readLink(search: string): Linked {
     route,
     glide: route ? null : glideIn(query),
     layer: layerIn(query),
-    theme: query.get('sat') ? 'sat' : themeFrom(query.get('theme')),
+    theme: query.get('sat') ? 'sat' : landFrom(query.get('theme')),
     map: mapIn(query),
     height: heightIn(query),
     limits: limitsIn(query),

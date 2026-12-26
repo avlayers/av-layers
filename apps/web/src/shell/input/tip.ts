@@ -1,6 +1,6 @@
 /** The text of a long press. It is not part of the state, so it is outside of the drawn tree. */
 import { clamp } from '@av/sky/math';
-import { isDark } from '../../core/state.ts';
+import { isDarkPage } from '../../core/state.ts';
 
 /** Least distance from the edges of the screen, and distance above the element, px. */
 const MARGIN = 6;
@@ -20,7 +20,7 @@ function above(el: Element): Place {
 export function showTip(text: string, at: Element | Place): void {
   tip ??= makeTip();
   tip.textContent = text;
-  tip.dataset['look'] = isDark() ? 'dark' : 'light';
+  tip.dataset['look'] = isDarkPage() ? 'dark' : 'light';
   tip.hidden = false;
   const { x, y } = at instanceof Element ? above(at) : at;
   const half = tip.offsetWidth / 2 + MARGIN;

@@ -47,7 +47,7 @@ describe('checks of a stretch', () => {
     ['care gust', over(noon({ speed: 0, gust: kmh(35) }))],
     ['care strong', over(lift(2800, 3.2))],
     ['no no-lift', over(lift(1300, 0.1))],
-    ['care no-lift', over(lift(2800, 0.4))],
+    ['care weak-lift', over(lift(2800, 0.4))],
     ['care low-top', over(lift(GROUND + 300, 2))],
     ['no low-top', over(lift(GROUND + 50, 2))],
     ['no low-top', over(lift(GROUND - 200, 2))],
@@ -77,8 +77,8 @@ describe('thresholds', () => {
   it.each<readonly [string, AirAt, AirAt, string, string]>([
     ['height to climb in', room(500), room(499), 'ok', 'care low-top'],
     ['hardly any height', room(150), room(149), 'care low-top', 'no low-top'],
-    ['climbs that hardly carry', climb(0.5), climb(0.49), 'ok', 'care no-lift'],
-    ['climbs that do not carry', climb(0.25), climb(0.24), 'care no-lift', 'no no-lift']
+    ['climbs that hardly carry', climb(0.5), climb(0.49), 'ok', 'care weak-lift'],
+    ['climbs that do not carry', climb(0.35), climb(0.34), 'care weak-lift', 'no no-lift']
   ])('%s', (_name, before, after, still, then) => {
     expect([say(before), say(after)]).toEqual([still, then]);
   });

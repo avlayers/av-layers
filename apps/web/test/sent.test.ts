@@ -30,7 +30,7 @@ it('shows a shared forecast with the limits of the sender, then the map with tho
   follow(readLink(SENT));
   await phone.settle();
   expect([S.full, S.site?.id]).toEqual(['guest', 'elfer']);
-  expect(words()).toBe("Sender's limits: wind 15, gusts 20, landing 15 km/h");
+  expect(words()).toBe("Sender's limits: wind 15, gusts 20, landing 15 km/h, climb 1.2 m/s, cloud base +300 m");
   expect(faults(phone.root)).toEqual([]);
   await phone.go('show:guide', 'shut');
   expect(S.full).toBe('guest');
@@ -42,7 +42,7 @@ it('names the limits of the reader if the link has none, or some that are not va
     await phone.walk([]);
     follow(readLink(SENT.replace(/&limits=[^&]*/, limits)));
     await phone.settle();
-    expect(words(), limits).toBe('Your limits: wind 25, gusts 32, landing 25 km/h');
+    expect(words(), limits).toBe('Your limits: wind 25, gusts 32, landing 25 km/h, climb 3.0 m/s, cloud base +150 m');
   }
 });
 describe('a reader who has not chosen limits', () => {
@@ -214,7 +214,7 @@ describe('a shared picture', () => {
   it('says in words what it shows and what it was checked against', async () => {
     await phone.walk(['open:elfer']);
     expect(launchShot(S.site!, S.t).text).toBe(
-      'Elfer, Thu 13, 13:00: In limits. In limits 10 to 14. Limits: wind 25, gusts 32, landing 25 km/h.'
+      'Elfer, Thu 13, 13:00: In limits. In limits 10 to 14, 18 to 19. Limits: wind 25, gusts 32, landing 25 km/h, climb 3.0 m/s, cloud base +150 m.'
     );
     const stormy = (hour: Hour | null | undefined) => hour && { ...hour, storm: 3 as const, rain: 8 };
     expect((await glide(stormy)).text).toMatch(

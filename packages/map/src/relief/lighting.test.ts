@@ -5,7 +5,7 @@ import type { Conditions } from './scene.ts';
 const conditions = (own: Partial<Conditions> = {}): Conditions => ({
   sun: { height: 50, from: 180 },
   overcast: 0,
-  night: false,
+  isDark: false,
   isRaining: false,
   inversion: null,
   layers: [],

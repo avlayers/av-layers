@@ -3,7 +3,7 @@ import { clockAt, LOWEST_WIND } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, pilotOf, PILOTS, xy, type Spot } from '@av/pilot';
 import { frame } from '../size.ts';
 import { reset, S, type State } from '../state.ts';
-import { exactHour, shownHour } from '../time.ts';
+import { exactHour, roundedHour } from '../time.ts';
 import { readLink, writeLink } from './index.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
@@ -36,7 +36,7 @@ describe('a link', () => {
     const link = there({}, { x: 195_900, y: 131_100, k: 1.4 });
     expect(link.camera!.at).toEqual([expect.closeTo(195_900, 0), expect.closeTo(131_100, 0)]);
     expect(link.camera!.k).toBeCloseTo(1.4, 1);
-    expect(shownHour(clock, link.at!)).toBe(38);
+    expect(roundedHour(clock, link.at!)).toBe(38);
   });
   it('opens the same launch and page', () => {
     expect(there({ site: elfer, pane: 'launch', page: 'sound', tall: true })).toMatchObject({
@@ -122,20 +122,20 @@ describe('a link', () => {
     link.route!.points.forEach((at, i) => {
       expect(distance(at, points[i]!)).toBeLessThan(2);
     });
-    expect(shownHour(clock, link.route!.start!)).toBe(38);
+    expect(roundedHour(clock, link.route!.start!)).toBe(38);
   });
   it.each([11, 11.25, 11.5, 11.75])('keeps the start of a route at %s hours', t => {
     const points = [xy(47, 11), xy(47.1, 11.2)];
     const link = there({ t, pane: 'route', route: { ...S.route, points } });
     expect(exactHour(clock, link.route!.start!)).toBe(t);
-    expect(shownHour(clock, link.at!)).toBe(t < 11.5 ? 11 : 12);
+    expect(roundedHour(clock, link.at!)).toBe(t < 11.5 ? 11 : 12);
   });
   it('has the hour of the forecast in a time zone with half hours', () => {
     /* the forecast at noon is the one of 07:00 UTC, which is 12:30 there */
     const delhi = clockAt('Asia/Kolkata', Date.UTC(2026, 7, 13, 8));
     const again = [11.4, 11.6, 12].map(t => {
       reset({ t });
-      return shownHour(delhi, readLink(writeLink(S, delhi)).at!);
+      return roundedHour(delhi, readLink(writeLink(S, delhi)).at!);
     });
     expect(again).toEqual([11, 12, 12]);
   });
@@ -199,7 +199,7 @@ describe('a link that is not valid', () => {
     });
     const max = Object.entries(LIMIT_RANGES).map(([name, [, greatest]]) => [name, greatest]);
     expect(readLink('?limits=300,300,300,50,9000').limits).toEqual(Object.fromEntries(max));
-    expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(shownHour(clock, ms) / 24))).toEqual([
+    expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(roundedHour(clock, ms) / 24))).toEqual([
       0, 6
     ]);
   });

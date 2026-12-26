@@ -2,9 +2,10 @@
 import { zoomOf, type Photo } from '@av/map';
 import { latLon } from '@av/pilot';
 import { MINUTE_MS } from '@av/sky/math';
+import { land, landNames, type LandName } from '@av/tokens';
 import { feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
-import { S, THEMES, type Theme } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { creditsIn, type Source } from './credits.ts';
 
@@ -21,8 +22,8 @@ interface Pictures {
 const TEMPLATE = String(import.meta.env.VITE_SATELLITE_TILES ?? '');
 const [HOST = '', TILES] = TEMPLATE.split('/v1/satellite/');
 /** The map styles to choose from. Satellite pictures need a tile server; the sample map has painted ones. */
-export const mapStyles = (): readonly Theme[] =>
-  TILES === undefined && !feed().invented ? THEMES.filter(theme => theme !== 'sat') : THEMES;
+export const mapStyles = (): readonly LandName[] =>
+  TILES === undefined && !feed().invented ? landNames.filter(id => !land[id].photo) : landNames;
 const DEEPEST = 19;
 const picturesOf = ({ tileSize, maxZoom = DEEPEST, sources = [], attribution = '' }: Meta): Pictures => ({
   photo: { tiles: TEMPLATE.replaceAll('{mode}', 'base'), size: tileSize === 512 ? 512 : 256, deepest: maxZoom },
@@ -49,7 +50,7 @@ async function ask(): Promise<void> {
 }
 /** The pictures while they are on the map. */
 function picturesNow(): Pictures | null {
-  if (S.theme !== 'sat' || TILES === undefined) return null;
+  if (!land[S.theme].photo || TILES === undefined) return null;
   void ask();
   return pictures;
 }

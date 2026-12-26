@@ -50,3 +50,12 @@ export const light3d = {
   /** Closed layers from above and from below, and the base of a thunderstorm. */
   layer: { top: [1.02, 1.03, 1.06], base: [0.74, 0.79, 0.86], storm: [0.5, 0.55, 0.63] }
 } as const;
+/** Shares of the light on land with dark colours, and of sunlight and skylight on pictures, which have shade of their own. */
+export const landLight = { dark: 0.82, photo: { sun: 0.55, sky: 1.35 }, wet: 0.5 } as const;
+/** Opacity of clouds in the 3D view: closed layers, thin high ones, thunderstorms from outside and from launch, and single clouds from the side and from above. */
+export const cloudLook = {
+  closed: 0.9,
+  high: 0.5,
+  storm: { outside: 0.42, launch: 0.9 },
+  puff: { beside: 0.94, above: 0.62 }
+} as const;

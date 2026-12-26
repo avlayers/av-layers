@@ -1,6 +1,6 @@
 /** All labels and marks over the 3D view. */
 import type { Rect } from '@av/map';
-import type { FrameContext, Puff } from '@av/map/relief';
+import { nearestTower, type FrameContext, type Puff } from '@av/map/relief';
 import { REASONS } from '@av/pilot';
 import { UNKNOWN, shapes } from '@av/sky';
 import { by } from '@av/sky/math';
@@ -19,16 +19,14 @@ import { LabelSheet } from './sheet.tsx';
 const signAbove = (art: string) => <Svg of={drawing('', { width: 46, height: 38, view: [-23, -26, 46, 38] }, art)} />;
 const BOLT = signAbove(shapes.bolt(0, -10, 1.7));
 const WING = signAbove(wing(2));
-/** Closer clouds have no bolt: km in the view from launch, and shares of the distance to the subject. */
-const MIN_DISTANCE = { standing: 3, outside: 1.12 };
 const MAX_BOLTS = 9;
 /** Below the nearest thunderclouds in the picture. */
 function bolts(sheet: LabelSheet, puffs: readonly Puff[]): void {
-  const { toScreen, world, isFromLaunch, zoom } = sheet.context;
-  const min = isFromLaunch ? MIN_DISTANCE.standing : zoom * MIN_DISTANCE.outside;
+  const { toScreen, world } = sheet.context;
+  const nearest = nearestTower(sheet.context);
   const seen = puffs.flatMap(({ kind, at, z }, i) => {
     const point = kind === 'tower' ? toScreen(world.toPoint(...at, z - 250)) : null;
-    return point && point[2] > min ? [{ id: `bolt${i}`, x: point[0], y: point[1], far: point[2] }] : [];
+    return point && point[2] > nearest ? [{ id: `bolt${i}`, x: point[0], y: point[1], far: point[2] }] : [];
   });
   for (const { id, x, y } of seen.sort(by(({ far }) => far)).slice(0, MAX_BOLTS))
     sheet.label(id, [x - 23, y - 30], 'sign', BOLT);

@@ -1,5 +1,5 @@
 /** The checks of a stretch: those for any pilot in the air, and those for progress along a route. */
-import type { Wind } from '@av/sky';
+import { rises, type Wind } from '@av/sky';
 import { by } from '@av/sky/math';
 import { isCrossed, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
 import { airChecks, landingChecks } from '../call/checks.ts';
@@ -45,19 +45,18 @@ function progressCheck(tailwind: number, isStuck: boolean): Judgement {
   if (isStuck) return no('wind-far');
   return isHeadwind(tailwind) ? care('headwind') : FINE;
 }
-/** Climb rates that are weak, and too weak for a route, m/s. */
+/** A climb rate that is weak for a route, m/s. */
 const WEAK = 0.5;
-const NONE = 0.25;
 /** Height of the lift above the ground that is low, and too low for a route, m. */
 const TIGHT = 500;
 const CLOSED = 150;
 /** Lift for a route: strong enough, and high enough above the ground. */
 function liftCheck(climb: number | null, room: number | null): Judgement {
   if (climb === null) return unknown('missing');
-  if (climb < NONE) return no('no-lift');
+  if (!rises(climb)) return no('no-lift');
   if (room === null) return unknown('missing');
   if (room < CLOSED) return no('low-top');
-  if (climb < WEAK) return care('no-lift');
+  if (climb < WEAK) return care('weak-lift');
   return room < TIGHT ? care('low-top') : FINE;
 }
 

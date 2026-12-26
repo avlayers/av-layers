@@ -124,7 +124,7 @@ const names: readonly LayerSpecification[] = [
 /** `heights` is the address of the height tiles. */
 export function landStyle(look: LandName, heights: string, photo: Photo | null): StyleSpecification {
   const theme = land[look];
-  const picture = look === 'sat' ? photo : null;
+  const picture = theme.photo ? photo : null;
   return {
     version: 8,
     sources: sourcesFor(heights, picture),

@@ -7,6 +7,7 @@ import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
+import { LAYERS } from '../src/map/layers.ts';
 import { picture } from '../src/paint/picture.ts';
 import { checksOf } from './checks.ts';
 import { DRY, openPhone, quietly, withHours } from './phone.ts';
@@ -68,6 +69,27 @@ it('the lee side has the wind that decided, above the ground of the model', asyn
   });
   expect(rows).toMatchObject({ [ABOVE]: '40, no' });
   expect(plates()).toEqual(['40 no']);
+});
+it('weak lift is lift in every part of the app or in none', async () => {
+  const { root } = phone;
+  const partsWith = async (climb: number) => {
+    const rows = await show(({ lift }) => ({ lift: { ...lift, climb } }));
+    const assessment = assess(S.site!, S.t);
+    const arrows = root.querySelector('.head .chevrons')?.innerHTML ?? '';
+    await phone.go('page:models');
+    const tops = root.querySelector('[aria-label="Top of lift in each forecast"]')!.textContent;
+    return {
+      checks: rows['Climb rate'] !== '0, in limits',
+      head: arrows.includes('l6-5'),
+      picture: picture(S.site!, S.t, assessment).includes('data-part="lift"'),
+      map: LAYERS.top.at!(assessment, S.site!) !== '–',
+      models: !tops.includes('–')
+    };
+  };
+  const [none, some] = [await partsWith(0.34), await partsWith(0.36)];
+  expect([Object.values(none).some(Boolean), Object.values(some).every(Boolean)], JSON.stringify([none, some])).toEqual(
+    [false, true]
+  );
 });
 it('poor visibility has a row, and good visibility has none', async () => {
   const ROW = 'Visibility near the ground, km';

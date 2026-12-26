@@ -1,13 +1,6 @@
 /** Names in links. v1 and v2 use the same ones, except for things that only v2 has. */
-import {
-  LAUNCH_PAGES,
-  THEMES,
-  type LaunchPage,
-  type LayerId,
-  type MapState,
-  type Overlay,
-  type Theme
-} from '../state.ts';
+import { landNames, type LandName } from '@av/tokens';
+import { LAUNCH_PAGES, type LaunchPage, type LayerId, type MapState, type Overlay } from '../state.ts';
 
 /** Several names for a layer are all read; the first one is written. */
 const LAYERS: Readonly<Record<LayerId, readonly [name: string, ...others: string[]]>> = {
@@ -44,7 +37,7 @@ const VIEWS: Readonly<Record<LaunchPage, string | null>> = {
 export const viewName = (page: LaunchPage): string | null => VIEWS[page];
 export const pageFrom = (page: string | null, view: string | null): LaunchPage | null =>
   LAUNCH_PAGES.find(id => id === page) ?? LAUNCH_PAGES.find(id => view !== null && VIEWS[id] === view) ?? null;
-export const themeFrom = (name: string | null): Theme | null => THEMES.find(theme => theme === name) ?? null;
+export const landFrom = (name: string | null): LandName | null => landNames.find(land => land === name) ?? null;
 
 type WindStyle = Pick<MapState, 'flow' | 'marks'>;
 const WIND_STYLES: Readonly<Record<string, WindStyle>> = {

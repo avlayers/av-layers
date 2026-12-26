@@ -1,6 +1,6 @@
 /** Cloud above launch, visibility, rain and storms, and the climb rate. */
 import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
-import { isWet, shapes, UNKNOWN } from '@av/sky';
+import { isWet, rises, shapes, UNKNOWN } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
 import { liftBlend } from '@av/tokens';
@@ -123,9 +123,8 @@ export const rainRow: MakeRow = (day, ids) => {
   };
 };
 
-/** Climb rate at the upper edge of the row, and the least one that is shown, m/s. */
+/** Climb rate at the upper edge of the row, m/s. */
 const STRONGEST = 3.7;
-const WEAKEST = 0.2;
 export const climbRow: MakeRow = (day, ids) => {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
@@ -134,7 +133,7 @@ export const climbRow: MakeRow = (day, ids) => {
   const climbs = assessments.map(({ facts }) => facts?.climb ?? 0);
   const climbText = (climb: number | null | undefined): string => {
     if (climb == null) return UNKNOWN;
-    return climb < WEAKEST ? '0' : format().climb(climb);
+    return rises(climb) ? format().climb(climb) : '0';
   };
   return {
     high,
@@ -146,7 +145,7 @@ export const climbRow: MakeRow = (day, ids) => {
       const ground = y + high;
       const points = climbs.map((climb, i): shapes.Pt => [
         hours.nth(i),
-        ground - (climb < WEAKEST ? 0 : clamp(climb / STRONGEST)) * high
+        ground - (rises(climb) ? clamp(climb / STRONGEST) : 0) * high
       ]);
       const stops = climbs.map((climb, i): Stop => ['lift', (i + 0.5) / dayHours().length, liftBlend(climb)]);
       const hill = `${shapes.through(points)}V${f(ground)}H${f(points[0]![0])}Z`;

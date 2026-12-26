@@ -35,6 +35,9 @@ export interface Pose {
   readonly zoom: number;
   readonly isFromLaunch: boolean;
 }
+/** Thunderclouds closer to the camera than this are not drawn, km. They would hide the subject. */
+export const nearestTower = ({ isFromLaunch, zoom }: Pick<Pose, 'isFromLaunch' | 'zoom'>): number =>
+  isFromLaunch ? 3 : zoom * 1.12;
 /** Half the height of the picture at distance 1, from outside and from launch. */
 const LENS = 0.447;
 const LAUNCH_LENS = 0.66;

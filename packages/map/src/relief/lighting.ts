@@ -1,6 +1,6 @@
 /** Colours of light and haze by the height of the sun. */
 import { mix, RAD, smoothstep, towards } from '@av/sky/math';
-import { light3d } from '@av/tokens';
+import { landLight, light3d } from '@av/tokens';
 import { blend } from './camera.ts';
 import type { Vec3 } from './gl.ts';
 import type { Conditions } from './scene.ts';
@@ -29,19 +29,19 @@ export function towardsSun({ height, from }: Sun): Vec3 {
   return [east, Math.sin(above), -north];
 }
 
-export function lightingOf({ sun: { height }, overcast, night, layers }: Conditions): Lighting {
-  const { sun, glow, night: dusk, clear, overcast: closed, warmAir } = light3d;
+export function lightingOf({ sun: { height }, overcast, isDark, layers }: Conditions): Lighting {
+  const { sun, glow, night, clear, overcast: closed, warmAir } = light3d;
   const day = smoothstep(-6, 8, height);
   const warm = 1 - smoothstep(4, 26, height);
-  const dark = night ? 0.82 : 1;
+  const dark = isDark ? landLight.dark : 1;
   /* below a layer the shade comes from the layer, not from the grey of the sky */
   const shine = layers.length ? 1 : 1 - overcast * 0.85;
   const grey = layers.length ? 0 : overcast * 0.18;
   return {
     sun: scaled(blend(sun.high, sun.low, warm), smoothstep(-1, 5, height) * shine * dark),
-    sky: scaled(blend(dusk.sky, blend(clear.sky, closed.sky, overcast), day), dark),
-    air: blend(dusk.air, blend(blend(clear.air, warmAir, warm * 0.55), closed.air, overcast), day),
-    high: blend(dusk.high, blend(clear.high, closed.high, overcast), day),
+    sky: scaled(blend(night.sky, blend(clear.sky, closed.sky, overcast), day), dark),
+    air: blend(night.air, blend(blend(clear.air, warmAir, warm * 0.55), closed.air, overcast), day),
+    high: blend(night.high, blend(clear.high, closed.high, overcast), day),
     glow: scaled(blend(glow.high, glow.low, warm), (1 - overcast) * smoothstep(-3, 2, height)),
     lit: Math.max(0.5, mix(0.62, 1.02, smoothstep(0, 20, height)) - grey)
   };

@@ -5,6 +5,7 @@ import { boxOf, metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { circle, path, placed, rect } from '@av/sky/svg';
+import { plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
 
 /** Width of a sample of the ground, px. */
@@ -39,7 +40,7 @@ function paintLand(view: View): string | null {
     { length: cols * rows },
     (_, n) => relief.at(x0 + ((n % cols) + 0.5) * cell, y0 + (Math.floor(n / cols) + 0.5) * cell) ?? 0
   );
-  const land = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, 'stone');
+  const land = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, plainLand);
   return land.toDataURL('image/jpeg', 0.86);
 }
 function landArt(view: View): string {

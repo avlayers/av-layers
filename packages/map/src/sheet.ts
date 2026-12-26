@@ -1,7 +1,7 @@
 /** Land drawn on a canvas from heights and lines, without tiles, network and WebGL. For the sample region and for tests. */
 import { metresPerUnit, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import { land, type LandName, type LandTheme } from '@av/tokens';
+import { land, plainLand, type LandName, type LandTheme } from '@av/tokens';
 import { toScreen, type Size, type View } from './camera.ts';
 import { landPicture } from './land.ts';
 import type { Name } from './names.ts';
@@ -58,7 +58,7 @@ class DrawnLand implements Ground {
   private readonly lifts: Path2D;
   private readonly roads: readonly { readonly path: Path2D; width(k: number): number; readonly from: number }[];
   private readonly reliefs = new Map<LandName, HTMLCanvasElement>();
-  private ground: LandName = 'stone';
+  private ground: LandName = plainLand;
   private density = 1;
 
   constructor(data: SheetData) {

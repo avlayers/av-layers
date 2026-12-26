@@ -7,7 +7,7 @@ import { lazy, loaded } from '../core/lazy.ts';
 import { isStill } from '../core/motion.ts';
 import { isLoadingCommand } from '../core/run.ts';
 import { BIG, isLandscape, isShort, isWide, paneWidth } from '../core/size.ts';
-import { isDark, S, type Message } from '../core/state.ts';
+import { isDarkPage, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';
@@ -60,7 +60,7 @@ export function App() {
   return (
     <div
       class="app"
-      data-look={isDark() ? 'dark' : 'light'}
+      data-look={isDarkPage() ? 'dark' : 'light'}
       data-wide={flag(isBig)}
       data-landscape={flag(isLandscape())}
       data-short={flag(isShort())}

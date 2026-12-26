@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { land } from '@av/tokens';
+import { land, landNames } from '@av/tokens';
 import { connect } from '../src/core/feed.ts';
-import { S, THEMES } from '../src/core/state.ts';
+import { S } from '../src/core/state.ts';
 import { eventually, openPhone, quietly, sampleFeed } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
@@ -76,7 +76,7 @@ it('uses every method of the feed', () => {
   /* `set` belongs to the sample; `retry` needs a failed request */
   expect(Object.keys(phone.feed).filter(door => !asked.has(door))).toEqual(['retry', 'set']);
 });
-it.each(THEMES)('gives the status bar the colour of the map: %s', async theme => {
+it.each(landNames)('gives the status bar the colour of the map: %s', async theme => {
   await phone.walk([`theme:${theme}`]);
   await eventually(() => {
     expect(document.querySelector('meta')!.content).toBe(land[theme].back);

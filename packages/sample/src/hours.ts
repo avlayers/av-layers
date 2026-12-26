@@ -1,5 +1,5 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
-import type { Hour, Level, WindColumn } from '@av/sky';
+import { RULES, type Hour, type Level, type WindColumn } from '@av/sky';
 import { KMH, smoothstep } from '@av/sky/math';
 import { dayAt, hourOfDay } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
@@ -132,7 +132,7 @@ function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air):
     climb,
     base: hasCumulus || isStormy ? base : null,
     cloudTop: hasCumulus ? base + tall : null,
-    clouds: climb >= 0.2 && hasCumulus ? kind : 'none'
+    clouds: climb >= RULES.climbCloud && hasCumulus ? kind : 'none'
   };
 }
 

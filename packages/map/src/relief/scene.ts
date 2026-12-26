@@ -27,7 +27,8 @@ export interface Conditions {
   readonly sun: Sun;
   /** 0 clear, 1 overcast. */
   readonly overcast: number;
-  readonly night: boolean;
+  /** The land has dark colours. */
+  readonly isDark: boolean;
   readonly isRaining: boolean;
   readonly inversion: { readonly at: number; readonly strength: number } | null;
   /** At most `MAX_LAYERS`. */

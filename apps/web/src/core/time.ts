@@ -43,7 +43,7 @@ const heldToBar = (t: number): number => clamp(dayOf(t), 0, DAYS - 1) * 24 + hel
  * The time on the time bar for a moment: the hour with its forecast, or exact. Forecasts have full UTC hours, which are at half past in some
  * zones. The hour before has the forecast of half past.
  */
-export const shownHour = (clock: Clock, ms: number): number => heldToBar(Math.ceil(clock.t(ms) - 0.5));
+export const roundedHour = (clock: Clock, ms: number): number => heldToBar(Math.ceil(clock.t(ms) - 0.5));
 export const exactHour = (clock: Clock, ms: number): number => heldToBar(clock.t(ms));
 /** The nearest hour on the time bar, as an hour of its day. */
 export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));

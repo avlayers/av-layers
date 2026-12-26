@@ -57,7 +57,11 @@ interface Sampler {
   readonly texture: WebGLTexture;
   readonly unit: number;
 }
-type Uniform = number | readonly number[] | Float32Array | Sampler;
+/** An array of `vec2`. */
+interface Pairs {
+  readonly pairs: readonly (readonly [number, number])[];
+}
+type Uniform = number | readonly number[] | Float32Array | Sampler | Pairs;
 export interface Program {
   use(): void;
   set(values: Readonly<Record<string, Uniform>>): void;
@@ -103,18 +107,18 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Shader');
   return shader;
 }
-/** Sets a uniform by the length of its value; more than four numbers are pairs. */
+/** Sets a uniform by the length of its value. */
 function setUniform(gl: WebGLRenderingContext, place: WebGLUniformLocation | null, value: Uniform): void {
   if (typeof value === 'number') gl.uniform1f(place, value);
   else if ('texture' in value) {
     gl.activeTexture(gl.TEXTURE0 + value.unit);
     gl.bindTexture(gl.TEXTURE_2D, value.texture);
     gl.uniform1i(place, value.unit);
-  } else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
+  } else if ('pairs' in value) gl.uniform2fv(place, value.pairs.flat());
+  else if (value.length === 16) gl.uniformMatrix4fv(place, false, value as Float32Array);
   else if (value.length === 2) gl.uniform2fv(place, value as number[]);
   else if (value.length === 3) gl.uniform3fv(place, value as number[]);
-  else if (value.length === 4) gl.uniform4fv(place, value as number[]);
-  else gl.uniform2fv(place, value as number[]);
+  else gl.uniform4fv(place, value as number[]);
 }
 const FLOAT_BYTES = 4;
 function programOn(gl: WebGLRenderingContext, { vertex, fragment, attributes }: Source): Program {

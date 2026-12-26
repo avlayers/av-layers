@@ -1,8 +1,8 @@
 /** Comparison of the forecast models: a row of hours for each, and their lift and gusts in one chart each. */
 import { blank, type Run } from '@av/feed';
 import { isLifting, isWarning, windVerdict, type Spot, type Verdict } from '@av/pilot';
-import { UNKNOWN, isStormy } from '@av/sky';
-import { f, mix, smoothstep } from '@av/sky/math';
+import { drawnShare, isStormy, UNKNOWN } from '@av/sky';
+import { f, mix } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { Blank, Svg } from '@av/ui';
 import { assessDay, type Assessment } from '../core/assessment.ts';
@@ -74,10 +74,9 @@ const GROUND_H = 4;
 function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
   const { lo, hi } = scaleOf(spot);
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
-  /* weak lift is drawn lower, so a line has no steps */
   const topOf = ({ facts }: Assessment): number | null => {
     if (!facts || facts.climb === null) return null;
-    const share = isStormy(facts.storm) ? 0 : smoothstep(0.2, 0.5, facts.climb);
+    const share = isStormy(facts.storm) ? 0 : drawnShare(facts.climb);
     return share && facts.top === null ? null : mix(lo, facts.top ?? lo, share);
   };
   const textOf = ({ facts }: Assessment): string => {

@@ -1,11 +1,11 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
 import { asSlider } from '@av/sky/svg';
-import { land } from '@av/tokens';
+import { land, type LandName } from '@av/tokens';
 import { Icon, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { isIn3d, middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay, type Theme } from '../core/state.ts';
+import { isIn3d, middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
@@ -99,7 +99,7 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
 }
 
 /* ---- the map ---- */
-const STYLES: Readonly<Record<Theme, string>> = {
+const STYLES: Readonly<Record<LandName, string>> = {
   stone: 'Stone',
   slate: 'Slate',
   chart: 'Chart',

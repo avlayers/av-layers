@@ -1,11 +1,16 @@
-/** The five looks of the land: colours by height, and colours of water, roads, borders and hill shading. */
+/** The styles of the land: colours by height, and colours of water, roads, borders and hill shading. A new style is a new entry here. */
 import { fade } from './color.ts';
 
-export type LandName = 'stone' | 'classic' | 'chart' | 'slate' | 'sat';
 /** Colours at heights in metres above sea level, blended in between. */
 type HeightRamp = readonly (readonly [height: number, color: string])[];
 
 export interface LandTheme {
+  /** The pages of the app with it. */
+  readonly pages: 'light' | 'dark';
+  /** Names and lines on it are light. */
+  readonly isDark: boolean;
+  /** Satellite pictures cover the colours of its heights. */
+  readonly photo?: true;
   readonly heights: HeightRamp;
   readonly back: string;
   readonly water: string;
@@ -42,6 +47,8 @@ const SLATE_HEIGHTS: HeightRamp = [
   [3300, '#7d93a6']
 ];
 const stone: LandTheme = {
+  pages: 'light',
+  isDark: false,
   heights: STONE_HEIGHTS,
   back: '#e3e7df',
   water: '#a9cbe0',
@@ -57,23 +64,12 @@ const stone: LandTheme = {
   shading: 0.42,
   swatch: '#dce3d6'
 };
-export const land: Readonly<Record<LandName, LandTheme>> = {
+/** In the order of the picker. */
+const LANDS = {
   stone,
-  classic: {
-    ...stone,
-    heights: [
-      [500, '#cfe3be'],
-      [900, '#e9ebc0'],
-      [1400, '#f0dda8'],
-      [2000, '#e2be8c'],
-      [2600, '#d8b49e'],
-      [3300, '#f7f4f2']
-    ],
-    shading: 0.5,
-    swatch: '#c3d69b'
-  },
-  chart: { ...stone, back: '#eceae2', shading: 0.36, swatch: '#f1e6c4' },
   slate: {
+    pages: 'dark',
+    isDark: true,
     heights: SLATE_HEIGHTS,
     back: '#1b2b3c',
     water: '#16344e',
@@ -89,7 +85,41 @@ export const land: Readonly<Record<LandName, LandTheme>> = {
     shading: 0.55,
     swatch: '#2b3f55'
   },
+  chart: {
+    ...stone,
+    heights: [
+      [500, '#e6e7d4'],
+      [900, '#ece6d8'],
+      [1500, '#e6dccb'],
+      [2200, '#dfd0bc'],
+      [3200, '#d8c5ae'],
+      [3800, '#e2d8ca']
+    ],
+    back: '#eceae2',
+    water: '#9ec2d8',
+    roadEdge: '#a89e8e',
+    shadow: '#5b5346',
+    highlight: '#fffdf7',
+    accent: '#695f50',
+    swatch: '#ece0c8'
+  },
+  classic: {
+    ...stone,
+    heights: [
+      [500, '#cfe3be'],
+      [900, '#e9ebc0'],
+      [1400, '#f0dda8'],
+      [2000, '#e2be8c'],
+      [2600, '#d8b49e'],
+      [3300, '#f7f4f2']
+    ],
+    shading: 0.5,
+    swatch: '#c3d69b'
+  },
   sat: {
+    pages: 'light',
+    isDark: true,
+    photo: true,
     heights: SLATE_HEIGHTS,
     back: '#1b2b3c',
     water: '#2c4f66',
@@ -105,4 +135,9 @@ export const land: Readonly<Record<LandName, LandTheme>> = {
     shading: 0.18,
     swatch: '#45563a'
   }
-};
+} as const satisfies Readonly<Record<string, LandTheme>>;
+export type LandName = keyof typeof LANDS;
+export const land: Readonly<Record<LandName, LandTheme>> = LANDS;
+export const landNames = Object.keys(land) as readonly LandName[];
+/** The style at the start, and of drawings that have no pictures. */
+export const plainLand: LandName = 'stone';

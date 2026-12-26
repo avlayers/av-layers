@@ -1,6 +1,7 @@
 /** The value of each layer at a place, in SI units. */
 import type { FieldId } from '@av/feed';
 import { HARD_LIMITS, metresPerUnit, toKmh } from '@av/pilot';
+import { rises } from '@av/sky';
 import { clamp, KMH, towards } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 import { dayAt, hourOfDay } from '../weather/days.ts';
@@ -43,7 +44,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
     return weather.climb(x, y, t) * (0.56 + 0.3 * sun + 0.3 * high);
   },
   top(weather, x, y, t) {
-    if (weather.climb(x, y, t) < 0.25) return 0;
+    if (!rises(weather.climb(x, y, t))) return 0;
     return weather.top(x, y, t) - 210 + 0.3 * clamp(weather.ground(x, y) - 900, 0, 1500);
   },
   stars: (weather, x, y, t) => weather.stars(x, y, t),
