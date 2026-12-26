@@ -194,12 +194,13 @@ async function checkSwitch(page: Page): Promise<void> {
   check(new URL(page.url()).pathname === '/v2/' && siteNow() === site, 'v1 opens the same launch in v2');
   await toV1();
 }
-/** Reloads until the element appears. v1 activates a new worker within three seconds of a reload, which a slow machine can miss once. */
+/** Reloads until the element appears. Both apps activate a new worker within three seconds of a reload, which a slow machine can miss once. */
 async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> {
   for (let reload = 1; reload <= max; reload++) {
     await page.reload();
     const isReady = await page
       .locator(ready)
+      .first()
       .waitFor({ timeout: 10_000 })
       .then(
         () => true,
@@ -252,7 +253,7 @@ try {
   await checkSwap(context, await checkSideBySide(context));
   await context.close();
   await checkWayBack('a pause', leaveAndReturn);
-  await checkWayBack('a reload', page => page.reload());
+  await checkWayBack('a reload', page => reloadUntil(page, V1));
 } finally {
   await browser.close();
   await stack.close();
