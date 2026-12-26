@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
-import { isBare, xy, type Box, type Relief } from '@av/pilot';
+import { bareSpot, isBare, xy, type Box, type Relief } from '@av/pilot';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createPlaces } from './index.ts';
 
-const [ex, ey] = xy(47.0986, 11.3243);
+const ELFER = { lat: 47.0986, lon: 11.3243 };
+const [ex, ey] = xy(ELFER.lat, ELFER.lon);
 const here: Box = [ex - 200, ey - 200, ex + 200, ey + 200];
-const close: Box = [ex - 4, ey - 4, ex + 4, ey + 4];
 const deltas = (values: number[]): number[] =>
   values.map((v, i) => Math.round(v * 1e5) - (i ? Math.round(values[i - 1]! * 1e5) : 0));
 const square = {
@@ -33,17 +33,23 @@ interface Outside {
   readonly file?: object;
   /** The response for a file that does not exist. */
   readonly other?: () => Response;
+  readonly landAfter?: Promise<unknown>;
 }
 const page = (status: number) => (): Response =>
   new Response('<html>', { status, headers: { 'content-type': 'text/html' } });
-function setUp({ relief = () => ready(slope), file = square, other = page(200) }: Outside = {}) {
+function setUp({
+  relief = () => ready(slope),
+  file = square,
+  other = page(200),
+  landAfter = Promise.resolve()
+}: Outside = {}) {
   const asked: string[] = [];
   const fetchImpl = (async (url: string | URL | Request) => {
     asked.push(String(url));
     if (String(url).endsWith('index.json')) return Response.json(index);
     return String(url).endsWith('/2198.json') ? Response.json(file) : other();
   }) as typeof fetch;
-  return { asked, places: createPlaces({ requests: new RequestCache(), base: '', fetchImpl, relief }) };
+  return { asked, places: createPlaces({ requests: new RequestCache(), base: '', fetchImpl, relief, landAfter }) };
 }
 
 describe('listed launches', () => {
@@ -83,17 +89,41 @@ describe('listed launches', () => {
       expect(valueOf(places.launches(here))?.map(({ alt }) => alt)).toEqual([1790, 2100]);
     });
     expect(relief).not.toHaveBeenCalled();
-    places.launches(close);
-    expect(relief).toHaveBeenCalled();
   });
-  it('get an exact height when they are opened', async () => {
-    const { places } = setUp({
-      relief: (_view, cell) => ready({ at: (x, y) => slope.at(x, y)! + (cell < 50 ? 37 : 0) })
+  it('without a listed height load only the terrain around them, and none in a wide view', async () => {
+    const relief = vi.fn(() => ready(slope));
+    const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 25], alt: [0, 2100] } } });
+    const wide: Box = [ex - 360, ey - 200, ex + 360, ey + 200];
+    const [bare] = await vi.waitFor(() => {
+      const list = valueOf(places.launches(wide))!;
+      expect(list).toHaveLength(2);
+      return list;
     });
-    places.launches(here);
-    await vi.waitFor(() => expect(valueOf(places.launches(here))?.[0]?.alt).toBe(1800));
-    expect(valueOf(places.launches(close))?.[0]?.alt).toBe(1835);
-    expect(valueOf(places.launches(here))?.[0]?.alt).toBe(1835);
+    expect([isBare(bare!), places.isLost(bare!), relief.mock.calls.length]).toEqual([true, true, 0]);
+    expect(valueOf(places.launches(here))?.map(({ alt }) => alt)).toEqual([1800, 2100]);
+    const [[[x0, , x1]]] = relief.mock.calls as unknown as [[Box]];
+    expect([relief.mock.calls.length, x1 - x0 < 40]).toEqual([1, true]);
+    /* kept for the wide view */
+    expect(valueOf(places.launches(wide))?.map(({ alt }) => alt)).toEqual([1800, 2100]);
+  });
+  it('wait for the terrain until the first look is complete', async () => {
+    const relief = vi.fn(() => ready(slope));
+    let end = (): void => {};
+    const landAfter = new Promise<void>(done => {
+      end = done;
+    });
+    const { places } = setUp({ relief, landAfter });
+    const [spot] = await vi.waitFor(() => {
+      const list = valueOf(places.launches(here))!;
+      expect(list).toHaveLength(2);
+      return list;
+    });
+    expect([isBare(spot!), places.isLost(spot!), relief.mock.calls.length]).toEqual([true, false, 0]);
+    /* an opened place does not wait */
+    expect(valueOf(places.spot(ELFER))?.alt).toBe(1800);
+    end();
+    await landAfter;
+    expect(valueOf(places.launches(here))?.some(isBare)).toBe(false);
   });
   it('at sea level appear once their terrain has loaded', async () => {
     let land: Reading<Relief> = LOADING;
@@ -154,7 +184,7 @@ describe('launches on a slow connection', () => {
       expect(value).toHaveLength(2);
       return value!;
     });
-    expect(places.lost(list).map(({ name }) => name)).toEqual(['Elfer']);
+    expect(list.filter(places.isLost).map(({ name }) => name)).toEqual(['Elfer']);
   });
 });
 describe('any other place', () => {
@@ -165,9 +195,12 @@ describe('any other place', () => {
       id: '47.05000,11.30000'
     });
   });
+  it('has the height of the terrain, also if it is a saved place without one', () => {
+    const saved = bareSpot({ ...ELFER, id: 'mine', name: 'Mine', area: '', kind: 'pin' });
+    expect(valueOf(setUp().places.spot(saved, 'Mine'))).toMatchObject({ alt: 1800, guessed: true });
+  });
   it('waits for its terrain, and is outside only if there is none', () => {
-    const spotOver = (relief: Reading<Relief>) =>
-      setUp({ relief: () => relief }).places.spot({ lat: 47.0986, lon: 11.3243 });
+    const spotOver = (relief: Reading<Relief>) => setUp({ relief: () => relief }).places.spot(ELFER);
     expect(spotOver(LOADING)).toBe(LOADING);
     expect(spotOver(ready(holed, blank('failed')))).toEqual(blank('failed'));
     expect(spotOver(ready({ at: () => null }))).toEqual(blank('outside'));

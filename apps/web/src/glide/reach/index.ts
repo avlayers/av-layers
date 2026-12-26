@@ -43,9 +43,10 @@ function drawLowPlace(line: Glide, stage: Stage, c: CanvasRenderingContext2D): v
   c.strokeStyle = low.rim;
   c.stroke();
 }
-export function drawReach(stage: Stage, c: CanvasRenderingContext2D): void {
+export function drawReach(stage: Stage): void {
   const now = glideNow();
   if (!now) return;
+  const c = stage.sheet('lines');
   const { map, line } = now;
   const { picture, edge } = pictureOf(map);
   const square = squareOf(map);

@@ -75,7 +75,7 @@ export function createLaunchHours(places: Places, maps: () => Maps | null) {
     const repeat = (): unknown => launchHours(view, ms, choice);
     const answers = hoursOf(own, spots, { ms, choice, boxOf: () => view, repeat });
     if (isEvery(answers, 'loading')) return LOADING;
-    const lost = places.lost(all.value).map(({ id }) => [id, null] as const);
+    const lost = all.value.filter(spot => isBare(spot) && places.isLost(spot)).map(({ id }) => [id, null] as const);
     const read = answers.map((answer, i) => [spots[i]!.id, known(answer)] as const);
     const found = [...lost, ...read].filter((one): one is [string, Hour | null] => one[1] !== undefined);
     const make = () => new Map(found);

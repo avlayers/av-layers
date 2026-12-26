@@ -35,6 +35,8 @@ interface LiveOptions {
   readonly now?: () => number;
   /** Memory of the device, GB. */
   readonly memory?: number;
+  /** The launches of a view load their terrain after this. */
+  readonly landAfter?: Promise<unknown>;
 }
 export interface LiveFeed extends Feed {
   /** Resolves once the time zones have loaded. Until then all places have the time zone of the device. */
@@ -64,7 +66,8 @@ export function createLiveFeed({
   readHeights = readPicture,
   fetch: fetchImpl = globalThis.fetch.bind(globalThis),
   now = Date.now,
-  memory = 4
+  memory = 4,
+  landAfter = Promise.resolve()
 }: LiveOptions): LiveFeed {
   const network = connectNetwork({ fetchImpl, api: base, onChange: () => requests.notify() });
   const load = createStallTimeout()(network.fetch);
@@ -78,7 +81,7 @@ export function createLiveFeed({
   const series = createSeries(api, requests, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
-  const places = createPlaces({ requests, base: files, fetchImpl: load, relief });
+  const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
 
   /* the first draw does not need the code for map tiles and the time zones */
   let maps: Maps | null = null;

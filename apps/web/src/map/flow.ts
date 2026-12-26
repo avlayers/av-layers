@@ -55,7 +55,8 @@ function flowFor(stage: Stage, style: MapStyle): Flow {
   if (flow && key === made) return flow;
   made = key;
   seen = null;
-  stage.clear('flow').canvas.toggleAttribute('data-behind', isBehind);
+  stage.clear('flow');
+  stage.sheet('flow').canvas.toggleAttribute('data-behind', isBehind);
   return new Flow(w, h, look);
 }
 function shift(stage: Stage, trails: Flow, dx: number, dy: number): void {
@@ -82,12 +83,10 @@ function gridOf(stage: Stage, wind: WindAt) {
   return { nx, ny, gap: CELL, u, v };
 }
 export function drawFlow(stage: Stage, style: MapStyle): void {
-  const wanted = isWanted();
-  const wind = wanted ? windNow() : null;
-  stage.show('flow', wanted);
+  const wind = isWanted() ? windNow() : null;
   if (!wind || !stage.size.w) {
     stop();
-    if (wanted) stage.clear('flow');
+    stage.clear('flow');
     return;
   }
   flow = flowFor(stage, style);
@@ -96,10 +95,11 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   const isMoved = !seen || seen.k !== now.k || Math.hypot(seen.x - x, seen.y - y) > STILL;
   if (seen && seen.k !== now.k) stage.clear('flow');
   else if (seen && isMoved) shift(stage, flow, x - seen.x, y - seen.y);
+  const c = stage.sheet('flow');
   if (isMoved || seen?.wind !== now.wind) {
     flow.setGrid(gridOf(stage, wind));
-    if (isStill()) flow.still(stage.sheet('flow'));
+    if (isStill()) flow.still(c);
   }
   seen = now;
-  if (!isStill() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(stage.sheet('flow'), at));
+  if (!isStill() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(c, at));
 }

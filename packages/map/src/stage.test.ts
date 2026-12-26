@@ -2,18 +2,22 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Stage } from './stage.ts';
 
-const pen = new Proxy({}, { get: () => () => {}, set: () => true });
+/** A pen that draws nothing. */
+const penOn = (canvas: HTMLCanvasElement) =>
+  new Proxy({}, { get: (_, name) => (name === 'canvas' ? canvas : () => {}), set: () => true });
 beforeEach(() => {
   vi.useFakeTimers({
     toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout']
   });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    return penOn(this) as never;
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
 });
 /** A map of 400 by 400 px, and a finger on it. */
-function openMap({ isStill = false } = {}) {
+function openMap({ isStill = false, paint = (_: Stage): void => {} } = {}) {
   const handlers = {
     tap: vi.fn(),
     longPress: vi.fn(),
@@ -23,7 +27,7 @@ function openMap({ isStill = false } = {}) {
     isStill: () => isStill
   };
   const view = { x: 196_000, y: 131_000, k: 2 };
-  const stage = new Stage(view, handlers, () => {});
+  const stage = new Stage(view, handlers, paint);
   for (const side of ['clientWidth', 'clientHeight']) Object.defineProperty(stage.el, side, { value: 400 });
   stage.el.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
   document.body.replaceChildren(stage.el);
@@ -43,6 +47,26 @@ function openMap({ isStill = false } = {}) {
   return { handlers, view, stage, finger, throwIt };
 }
 
+it('shows only the canvases that have a drawing', () => {
+  let names: readonly Parameters<Stage['sheet']>[0][] = [];
+  const { stage } = openMap({
+    paint(map) {
+      for (const name of ['colours', 'lines', 'flow', 'top'] as const) map.clear(name);
+      for (const name of names) map.sheet(name);
+    }
+  });
+  const shown = (...drawn: typeof names): readonly (string | undefined)[] => {
+    names = drawn;
+    stage.draw();
+    return [...stage.el.querySelectorAll('canvas')].filter(el => !el.hidden).map(({ dataset }) => dataset['sheet']);
+  };
+  expect([shown('lines', 'top'), shown('top'), shown('colours', 'top'), shown()]).toEqual([
+    ['lines', 'top'],
+    ['top'],
+    ['colours', 'top'],
+    []
+  ]);
+});
 it('continues to move after a fast release, and comes to rest', () => {
   const { handlers, view, stage, throwIt } = openMap();
   throwIt();

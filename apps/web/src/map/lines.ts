@@ -36,6 +36,7 @@ export const airspaceInks = (): MapStyle['airspace'] =>
 const LOW_M = 1000;
 export function drawAirspace(stage: Stage): void {
   const zones = S.map.airspace ? (valueOf(viewFeed().airspace(viewBox())) ?? []) : [];
+  if (!zones.length) return;
   const inks = airspaceInks();
   stage.world('lines', (c, k) => {
     for (const zone of zones) {
@@ -101,12 +102,14 @@ function traceSmooth(c: CanvasRenderingContext2D, line: readonly Screen[]): void
   });
   c.lineTo(...line.at(-1)!);
 }
-export function drawConvergence(stage: Stage, c: CanvasRenderingContext2D): void {
-  if (!S.map.meeting) return;
+export function drawConvergence(stage: Stage): void {
+  const lines = S.map.meeting ? linesNow('meeting') : [];
+  if (!lines.length) return;
+  const c = stage.sheet('lines');
   c.save();
   c.lineCap = 'round';
   c.globalAlpha = drawn.convergence.opacity;
-  for (const { points } of linesNow('meeting')) {
+  for (const { points } of lines) {
     if (!points.length) continue;
     traceSmooth(
       c,

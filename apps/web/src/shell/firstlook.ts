@@ -25,7 +25,8 @@ function hasLaunch(): boolean {
 function hasMap(): boolean {
   const all = viewFeed().launches(viewBox());
   const shown = launchesInView();
-  if (all.state === 'loading' || shown.some(({ spot, assessment }) => isBare(spot) || assessment.call.waiting))
+  /* a launch that waits for its terrain does not count: the land loads after this and needs the same tiles */
+  if (all.state === 'loading' || shown.some(({ spot, assessment }) => !isBare(spot) && assessment.call.waiting))
     return false;
   /* loaded, but not on the map yet */
   return shown.length > 0 || !valueOf(all)?.length;
@@ -43,6 +44,10 @@ function until(isComplete: () => boolean, patience: number): Promise<void> {
       if (!isDone && isComplete()) finish();
     });
   });
+}
+/** Downloads the map library with a low priority. It runs after the first look. The links are from vite.config.ts. */
+export function preloadLand(): void {
+  for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="later"]')) link.rel = 'modulepreload';
 }
 /** Resolves once it is complete. */
 export async function firstLook(isLaunchLinked: boolean): Promise<void> {

@@ -9,7 +9,7 @@ import { act, isCommand } from './core/run.ts';
 import { S } from './core/state.ts';
 import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
 import { follow, tellMissed } from './places/follow.ts';
-import { firstLook } from './shell/firstlook.ts';
+import { firstLook, preloadLand } from './shell/firstlook.ts';
 import { reloadOnDeploy } from './shell/fresh.ts';
 import { keepTime } from './shell/minute.ts';
 import { welcome } from './shell/welcome.ts';
@@ -24,19 +24,20 @@ function run(root: HTMLElement): void {
   void openNewVersion().catch(() => {});
   /** Memory of the device, GB. Safari and Firefox do not report it. */
   const { deviceMemory: memory = 4 } = navigator as Navigator & { readonly deviceMemory?: number };
+  const link = readLink(location.search);
+  const settled = firstLook(link.site !== null);
   const live = loadWithRetry(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>
     createLiveFeed({
       api: import.meta.env.AV_API_BASE ?? 'http://localhost:8787',
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
-      memory
+      memory,
+      landAfter: settled
     })
   );
   const store = localStore();
   reloadOnDeploy();
   const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
   restore(store, { language: navigator.language, zone, now: Date.now() });
-  const link = readLink(location.search);
-  const settled = firstLook(link.site !== null);
   const hasPlace = !!(link.camera || link.site || link.route || link.glide);
   const startsAtHome = isFirstVisit(store) && !hasPlace;
   start({
@@ -55,7 +56,7 @@ function run(root: HTMLElement): void {
     },
     settled
   });
-  void live.then(connect);
+  void live.then(connect).then(preloadLand);
   void live.then(({ zoned }) => zoned).then(tellMissed, tellMissed);
   welcome(root, countVisit(store));
   writeBack(root, store);

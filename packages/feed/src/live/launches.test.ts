@@ -25,7 +25,7 @@ interface World {
 function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), frame }: World = {}) {
   const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
   const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
-  const places = { launches: () => ready(all), lost: () => all.filter(({ id }) => id === 'lost') } as unknown as Places;
+  const places = { launches: () => ready(all), isLost: ({ id }: Spot) => id === 'lost' } as unknown as Places;
   return { ...createLaunchHours(places, () => maps), hours };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>

@@ -29,7 +29,7 @@ function cutOut(shade: CanvasRenderingContext2D, stage: Stage, extent: Extent): 
   shade.roundRect(left, top, right - left, bottom - top, CORNER);
   shade.fill();
 }
-export function drawShade(stage: Stage, c: CanvasRenderingContext2D, style: MapStyle): void {
+export function drawShade(stage: Stage, style: MapStyle): void {
   const areas = feed().online ? null : valueOf(feed().areas());
   if (!areas) return;
   sheet ??= document.createElement('canvas');
@@ -46,6 +46,7 @@ export function drawShade(stage: Stage, c: CanvasRenderingContext2D, style: MapS
   shade.lineCap = 'round';
   shade.lineJoin = 'round';
   for (const area of areas.list) if (reaches(area, ms)) cutOut(shade, stage, area.extent);
+  const c = stage.sheet('lines');
   c.save();
   c.globalAlpha = STRENGTH;
   c.drawImage(sheet, 0, 0, w, h);

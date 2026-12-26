@@ -4,6 +4,7 @@ import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
 import { placeId, WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { lackOf, ready, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 
@@ -87,15 +88,18 @@ export function createSquares(requests: RequestCache, load: LoadSites) {
       { max: KEPT }
     );
   };
-  /** The loaded launches in a view. */
-  return (view: Box): Reading<readonly Row[]> => {
-    const [x0, y0, x1, y1] = view;
-    const answers = keysUnder(view)?.map(square);
-    if (!answers) return NONE;
+  const inside = (answers: readonly Reading<readonly Row[]>[], [x0, y0, x1, y1]: Box): Reading<readonly Row[]> => {
     const rows = answers.flatMap(answer =>
       answer.state === 'ready' ? answer.value.filter(({ at: [x, y] }) => x >= x0 && x <= x1 && y >= y0 && y <= y1) : []
     );
     const lack = worstLack(answers.map(lackOf));
     return lack && !rows.length ? lack : ready(rows, lack);
+  };
+  /* a draw reads the same view several times */
+  const views = new Cache<string, Reading<readonly Row[]>>(8);
+  /** The loaded launches in a view: the same list until more are loaded. */
+  return (view: Box): Reading<readonly Row[]> => {
+    const answers = keysUnder(view)?.map(square);
+    return answers ? views.of(view.join(), () => inside(answers, view), answers) : NONE;
   };
 }

@@ -24,7 +24,10 @@ const linkTo = (attrs: Readonly<Record<string, string | boolean>>) => ({
   attrs: { crossorigin: true, ...attrs },
   injectTo: 'head' as const
 });
-/** Preloads the modules of the first look, so the browser requests them together with the entry. */
+/**
+ * Preloads what the first look needs, so the browser requests it together with the entry: the modules and the list of forecast models. The
+ * links to the map library do nothing until src/shell/firstlook.ts activates them.
+ */
 function preloadFirstLook(api: string | undefined): Plugin {
   return {
     name: 'preload-first-look',
@@ -33,21 +36,29 @@ function preloadFirstLook(api: string | undefined): Plugin {
       order: 'post',
       handler(_html, { bundle, chunk: entry }) {
         const chunks = Object.values(bundle ?? {}).filter(item => item.type === 'chunk');
-        const files = new Set<string>();
-        const add = (file: string): void => {
-          if (files.has(file) || entry?.imports.includes(file) || file === entry?.fileName) return;
-          files.add(file);
-          chunks.find(({ fileName }) => fileName === file)?.imports.forEach(add);
-        };
-        for (const module of FIRST_LOOK) {
+        const files = new Set([entry?.fileName, ...(entry?.imports ?? [])]);
+        /** The files of a module that the page does not load yet. */
+        const filesOf = (module: string): readonly string[] => {
           const chunk = chunks.find(({ moduleIds }) => moduleIds.some(id => id.replaceAll('\\', '/').endsWith(module)));
           if (!chunk) throw new Error(`No chunk contains ${module}`);
+          const own: string[] = [];
+          const add = (file: string): void => {
+            if (files.has(file)) return;
+            files.add(file);
+            own.push(file);
+            chunks.find(({ fileName }) => fileName === file)?.imports.forEach(add);
+          };
           add(chunk.fileName);
-        }
+          return own;
+        };
+        const linksTo = (modules: readonly string[], attrs: Readonly<Record<string, string>>) =>
+          modules.flatMap(filesOf).map(file => linkTo({ ...attrs, href: `/${file}` }));
         const hosts = [...(api ? [new URL(api).origin] : []), ...HOSTS];
         return [
           ...hosts.map(href => linkTo({ rel: 'preconnect', href })),
-          ...[...files].map(file => linkTo({ rel: 'modulepreload', href: `/${file}` }))
+          ...(api ? [linkTo({ rel: 'preload', as: 'fetch', href: `${api}/v1/catalog` })] : []),
+          ...linksTo(FIRST_LOOK, { rel: 'modulepreload' }),
+          ...linksTo([LAND], { rel: 'later', fetchpriority: 'low' })
         ];
       }
     }

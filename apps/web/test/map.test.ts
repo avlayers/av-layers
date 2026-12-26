@@ -103,7 +103,7 @@ describe('wind', () => {
     Object.assign(S.map, MARKS, { mark: 'barb' });
     const feathers = (lat: number): number => {
       const { stage, c } = sheetOf(lat);
-      drawWindMarks(stage, c, mapStyle.light);
+      drawWindMarks(stage, 'lines', mapStyle.light);
       const { points } = inkOn(c.canvas).find(({ kind }) => kind === 'stroke')!;
       return Math.sign(points.at(-1)![0] - points[0]![0]);
     };
@@ -152,7 +152,7 @@ describe('weather', () => {
   it('has clouds where the forecast has them', () => {
     const { stage, c } = sheetOf(47);
     const [middle] = xy(47, 11);
-    drawClouds(stage, c, ready({ at: x => (x < middle ? 1 : 0) }));
+    drawClouds(stage, ready({ at: x => (x < middle ? 1 : 0) }));
     const clouds = inkOn(c.canvas).filter(({ kind, color }) => kind === 'fill' && color === drawn.cloud.fill);
     expect(clouds.length).toBeGreaterThan(2);
     for (const { points } of clouds) expect(Math.min(...points.map(([x]) => x))).toBeLessThan(stage.size.w / 2);
@@ -256,12 +256,12 @@ it('is hatched where a layer or the rain has no value, but not where there is no
   expect(await hatched({ layer: 'call', rain: true }, { rain: west })).toBe(true);
 });
 it('is shaded outside of the saved areas while there is no signal', () => {
-  const { stage } = sheetOf(47);
+  const { stage, c } = sheetOf(47);
   const shadesWith = (online: boolean): number => {
     const drawImage = vi.fn();
+    Object.assign(c, { drawImage });
     connect(changed(feed, { online }));
-    const c = { save() {}, restore() {}, drawImage } as unknown as CanvasRenderingContext2D;
-    drawShade(stage, c, mapStyle.light);
+    drawShade(stage, mapStyle.light);
     return drawImage.mock.calls.length;
   };
   expect([shadesWith(true), shadesWith(false)]).toEqual([0, 1]);

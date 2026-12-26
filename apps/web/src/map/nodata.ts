@@ -38,7 +38,7 @@ function gridOf(stage: Stage): ValueGrid {
   last = { key, grid };
   return grid;
 }
-export function drawNoData(stage: Stage, c: CanvasRenderingContext2D): void {
+export function drawNoData(stage: Stage): void {
   const areas = cellsWith(gridOf(stage)).map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
-  hatch(c, areas, drawn.noData);
+  if (areas.length) hatch(stage.sheet('lines'), areas, drawn.noData);
 }

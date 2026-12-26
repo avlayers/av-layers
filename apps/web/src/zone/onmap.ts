@@ -40,10 +40,11 @@ function drawDot(c: CanvasRenderingContext2D, at: Point, r: number, [fill, rim]:
 }
 tool('zone', {
   tap: closePane,
-  under(stage, c) {
+  under(stage) {
     if (!S.zone) return;
     const { at, azimuth } = S.zone;
     drawZone(stage);
+    const c = stage.sheet('lines');
     const from = stage.at(...step(at, azimuth, -HALF));
     const to = stage.at(...step(at, azimuth, HALF));
     c.lineCap = 'round';

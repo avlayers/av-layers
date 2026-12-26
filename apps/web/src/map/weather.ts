@@ -59,7 +59,7 @@ function drawAt(c: CanvasRenderingContext2D, x: number, y: number, w: number, h:
   c.restore();
 }
 
-export function drawClouds(stage: Stage, c: CanvasRenderingContext2D, cover: Reading<Field>): void {
+export function drawClouds(stage: Stage, cover: Reading<Field>): void {
   const field = valueOf(cover);
   if (!field) return;
   const { puff } = signs();
@@ -69,6 +69,8 @@ export function drawClouds(stage: Stage, c: CanvasRenderingContext2D, cover: Rea
     const [px, py] = stage.at(x, y);
     if (much > 0.12) clouds.push({ x: px, y: py, size: (0.42 + 0.42 * two) * (0.45 + 0.55 * much) });
   }
+  if (!clouds.length) return;
+  const c = stage.sheet('lines');
   const { fill, edge, width, shadow } = drawn.cloud;
   /* all shadows below all clouds */
   for (const { x, y, size } of clouds)
@@ -86,17 +88,21 @@ export function drawClouds(stage: Stage, c: CanvasRenderingContext2D, cover: Rea
     });
 }
 
-function drawStreaks(stage: Stage, c: CanvasRenderingContext2D, rain: Field): void {
+function drawStreaks(stage: Stage, rain: Field): void {
   const streaks = { near: new Path2D(), far: new Path2D() };
+  let isDry = true;
   for (const { x, y, one, two } of scatter(stage, STREAKS)) {
     const much = rain.at(x, y) ?? 0;
     if (!isWet(much) || one > 0.35 + much * 0.25) continue;
+    isDry = false;
     const [px, py] = stage.at(x, y);
     const long = 5 + Math.min(7, much * 1.4);
     const path = two > 0.5 ? streaks.near : streaks.far;
     path.moveTo(px, py);
     path.lineTo(px - long * 0.34, py + long);
   }
+  if (isDry) return;
+  const c = stage.sheet('lines');
   c.lineCap = 'round';
   strokeOn(c, drawn.rain.near, streaks.near);
   strokeOn(c, drawn.rain.far, streaks.far);
@@ -126,10 +132,13 @@ function stormSigns(stage: Stage, storm: Field): readonly StormSign[] {
     if (isFar(one.at)) kept.push(one);
   return kept;
 }
-function drawStorms(stage: Stage, c: CanvasRenderingContext2D, storm: Field): void {
+function drawStorms(stage: Stage, storm: Field): void {
+  const storms = stormSigns(stage, storm);
+  if (!storms.length) return;
+  const c = stage.sheet('lines');
   const { puff, bolt } = signs();
   const look = drawn.storm;
-  for (const { at, level, order } of stormSigns(stage, storm)) {
+  for (const { at, level, order } of storms) {
     const size = 0.72 + 0.3 * order;
     drawAt(c, ...at, size, size, () => {
       if (isStormy(level)) {
@@ -149,9 +158,9 @@ function drawStorms(stage: Stage, c: CanvasRenderingContext2D, storm: Field): vo
     });
   }
 }
-export function drawRain(stage: Stage, c: CanvasRenderingContext2D, rain: Reading<Field>, storm: Reading<Field>): void {
+export function drawRain(stage: Stage, rain: Reading<Field>, storm: Reading<Field>): void {
   const wet = valueOf(rain);
   const heavy = valueOf(storm);
-  if (wet) drawStreaks(stage, c, wet);
-  if (heavy) drawStorms(stage, c, heavy);
+  if (wet) drawStreaks(stage, wet);
+  if (heavy) drawStorms(stage, heavy);
 }

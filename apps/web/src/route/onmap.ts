@@ -81,7 +81,8 @@ function drawLine(
   c.setLineDash([]);
 }
 /** In the colours of the verdicts, dashed where checks were not possible, and grey without a flight. */
-function drawRoute(stage: Stage, c: CanvasRenderingContext2D, points: readonly Pos[], flown: Flight | null): void {
+function drawRoute(stage: Stage, points: readonly Pos[], flown: Flight | null): void {
+  const c = stage.sheet('lines');
   const { width, haloWidth, dash } = drawn.route;
   c.lineCap = 'round';
   c.lineJoin = 'round';
@@ -174,9 +175,9 @@ tool('route', {
     /* the handle in the middle of a leg becomes a new turnpoint */
     return dragBetween(points.slice(0, kind === 'turn' ? index : index + 1), points.slice(index + 1));
   },
-  under(stage, c) {
+  under(stage) {
     const { points } = S.route;
-    if (points.length > 1) drawRoute(stage, c, points, routeNow());
+    if (points.length > 1) drawRoute(stage, points, routeNow());
   },
   marks() {
     const flown = routeNow();

@@ -52,20 +52,20 @@ function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle 
 function paintSheets(stage: Stage): void {
   const layer = shownLayer();
   const { onLand, onColours } = stylesNow();
+  stage.el.style.setProperty('--fade', String(S.map.opacity));
+  stage.clear('colours');
   if (layer) drawColours(stage, layer);
-  else stage.clear('colours');
-  stage.sheet('colours').canvas.style.setProperty('--fade', String(S.map.opacity));
 
-  const lines = stage.clear('lines');
-  drawNoData(stage, lines);
+  stage.clear('lines');
+  drawNoData(stage);
   drawAirspace(stage);
-  openTool()?.under?.(stage, lines);
-  drawConvergence(stage, lines);
-  if (S.map.cloud) drawClouds(stage, lines, fieldAt('cover', S.t));
-  if (S.map.rain) drawRain(stage, lines, fieldAt('rain', S.t), fieldAt('storm', S.t));
+  openTool()?.under?.(stage);
+  drawConvergence(stage);
+  if (S.map.cloud) drawClouds(stage, fieldAt('cover', S.t));
+  if (S.map.rain) drawRain(stage, fieldAt('rain', S.t), fieldAt('storm', S.t));
   drawFlow(stage, onColours);
-  if (!isFlowing()) drawWindMarks(stage, lines, onColours);
-  drawShade(stage, lines, onLand);
+  if (!isFlowing()) drawWindMarks(stage, 'lines', onColours);
+  drawShade(stage, onLand);
 }
 /** Barbs are drawn above the trails, and without trails below everything else. */
 const isFlowing = (): boolean => S.map.flow && S.map.wind;
@@ -155,8 +155,9 @@ export function paint(stage: Stage): void {
   const marks = <Marks launches={launches} extras={[...others, ...added]} open={open} />;
   keepFocus(() => renderInto(marks, stage.marks));
 
-  const top = stage.clear('top');
-  if (isFlowing()) drawWindMarks(stage, top, onColours);
+  stage.clear('top');
+  const top = stage.sheet('top');
+  if (isFlowing()) drawWindMarks(stage, 'top', onColours);
   drawPressure(stage, top, onLand, room);
   drawPeaks(stage, top, room);
   drawNumbers(stage, top, onLand, room);

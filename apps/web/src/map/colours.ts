@@ -131,12 +131,12 @@ let last: Drawn | null = null;
 /** @internal */
 export const drawnColours = (): Drawn | null => last;
 export function drawColours(stage: Stage, id: Colour): void {
-  const c = stage.clear('colours');
   const [needed, sampled] = [stage.bounds(), stage.bounds(MARGIN)];
   last = coloursOfMap(id, { area: viewArea(), needed, sampled, redraw: () => stage.redraw() });
   if (!last) return;
   const { picture, x, y, w, h } = last;
   const { k } = stage.view;
+  const c = stage.sheet('colours');
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = 'high';
   c.drawImage(picture, ...stage.at(x, y), w * k, h * k);

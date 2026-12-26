@@ -23,6 +23,7 @@
 !/scripts/skies.test.ts
 !/scripts/tokens.ts
 !/scripts/web-smoke.ts
+!/scripts/web-speed.ts
 !/scripts/alps*
 !/scripts/fixtures
 /scripts/fixtures/*

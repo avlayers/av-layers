@@ -94,6 +94,8 @@ export class Stage {
   /** True while touch or mouse moves the map. */
   busy = false;
   private readonly sheets = {} as Record<Sheet, CanvasRenderingContext2D>;
+  /** Canvases without a drawing. They are hidden, because every visible one costs time in each frame. */
+  private readonly blank = new Set<Sheet>();
   /** Device pixels per CSS pixel: of the screen, and of each canvas. */
   private density = 0;
   private readonly densities = {} as Record<Sheet, number>;
@@ -161,22 +163,22 @@ export class Stage {
   get range(): Range {
     return this.ground?.range ?? WHOLE_WORLD;
   }
+  /** A canvas to draw on. Call it only if there is something to draw. */
   sheet(name: Sheet): CanvasRenderingContext2D {
-    return this.sheets[name];
-  }
-  clear(name: Sheet): CanvasRenderingContext2D {
     const c = this.sheets[name];
-    const d = this.densities[name]!;
-    c.setTransform(d, 0, 0, d, 0, 0);
-    c.clearRect(0, 0, this.size.w, this.size.h);
+    if (this.blank.delete(name)) {
+      const d = this.densities[name]!;
+      c.setTransform(d, 0, 0, d, 0, 0);
+      c.clearRect(0, 0, this.size.w, this.size.h);
+    }
     return c;
   }
-  show(name: Sheet, on: boolean): void {
-    this.sheets[name].canvas.hidden = !on;
+  clear(name: Sheet): void {
+    this.blank.add(name);
   }
   /** Draws in world units. `k` is px per unit, for line widths. */
   world(name: Sheet, draw: (c: CanvasRenderingContext2D, k: number) => void): void {
-    const c = this.sheets[name];
+    const c = this.sheet(name);
     const d = this.densities[name]!;
     const { k } = this.view;
     const [x, y] = this.at(0, 0);
@@ -241,6 +243,7 @@ export class Stage {
     if (!this.marks.inert) clampView(this.view, this.size, this.range);
     this.ground?.draw(this.view, this.size);
     this.paint(this);
+    for (const name of SHEETS) this.sheets[name].canvas.hidden = this.blank.has(name);
   }
   /** Cross-fades a canvas from what it shows now to what it shows next. */
   crossFade(name: Sheet): void {

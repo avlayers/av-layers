@@ -31,7 +31,7 @@ interface Tool {
   /** What a drag moves that starts on the mark with this id, or on the map. */
   take?(mark: string | null, at: Pos): MapDrag | null;
   /** Draws below the wind, and above it. */
-  under?(stage: Stage, c: CanvasRenderingContext2D): void;
+  under?(stage: Stage): void;
   over?(stage: Stage, c: CanvasRenderingContext2D): void;
   marks?(): readonly Extra[];
 }
