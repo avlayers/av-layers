@@ -58,6 +58,29 @@ it('removes answers that are not visible if the memory is full, and tries again'
   await vi.advanceTimersByTimeAsync(200);
   expect([free.mock.calls.length, read('one', load)]).toEqual([1, ready('one')]);
 });
+it('makes room once for all answers that load at the same time', async () => {
+  const { read, beginDraw } = openDoor();
+  let room = 1;
+  const load =
+    (name: string) =>
+    async (hold: Hold): Promise<string> => {
+      const hasRoom = room >= 1;
+      await new Promise(done => setTimeout(done, 10));
+      if (!hasRoom) throw new WindCapacityError();
+      room--;
+      hold(() => {
+        room += 3;
+      });
+      return name;
+    };
+  read('noon', load('noon'));
+  await vi.advanceTimersByTimeAsync(3000);
+  beginDraw();
+  const readAll = () => ['one', 'two', 'three'].map(name => read(name, load(name)));
+  readAll();
+  await vi.advanceTimersByTimeAsync(300);
+  expect(readAll()).toEqual(['one', 'two', 'three'].map(name => ready(name)));
+});
 it('shows an answer without a part that failed, and requests it again', async () => {
   const { read } = openDoor();
   let isDown = true;

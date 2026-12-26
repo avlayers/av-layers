@@ -88,12 +88,13 @@ export const DELAY_MS = 90;
 
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
-/** When the memory is full, answers that are not visible are removed. */
+/** When the memory is full, answers that are not visible are removed. Another load can have removed them already. */
 async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
-    if (!isFull(error) || !requests.clearHidden(KINDS)) throw error;
+    if (!isFull(error)) throw error;
+    requests.clearHidden(KINDS);
     return load();
   }
 }
