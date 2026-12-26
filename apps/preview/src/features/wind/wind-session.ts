@@ -187,10 +187,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const prior = parked.entries().next().value;
     const selectedReady = usableAt(selected());
     if (sharedBytes() >= beforeShared && (prior || frame === state().selectedFrame || !selectedReady)) {
-      const distant = [...ordered()].reverse().map(key => jobs.get(key)).find(job => job && job.frame !== frame && job !== installed && job.status === 'ready');
-      const victim = prior?.[1] ?? distant;
+      const distant = [...ordered()].reverse().map(key => jobs.get(key)).find(job => job && job.frame !== frame && job.frame !== state().selectedFrame && job !== installed && job.status === 'ready');
+      // The field on screen goes last: until the new view's field installs it is the only wind shown.
+      const offscreen = [...parked].find(([, job]) => job !== installed);
+      const victim = offscreen?.[1] ?? distant ?? prior?.[1];
       if (victim) {
-        if (prior) parked.delete(prior[0]); else jobs.delete(victim.frame);
+        if (victim === distant) jobs.delete(victim.frame); else parked.delete(victim.frame);
         dispose(victim);
       }
     }
@@ -757,8 +759,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (preparing?.job === job) cancelPreparation();
       if (job.status === 'ready' && job.build === s.build && !restored.has(frame)) {
         const previous = parked.get(frame);
-        if (previous && previous !== job) dispose(previous);
-        parked.set(frame, job);
+        // The field on screen keeps its slot until the new view's field installs; a newer, never-shown job is dropped.
+        if (previous === installed) dispose(job);
+        else {
+          if (previous && previous !== job) dispose(previous);
+          parked.set(frame, job);
+        }
       } else dispose(job);
     }
     for (const [frame, job] of restored) {
