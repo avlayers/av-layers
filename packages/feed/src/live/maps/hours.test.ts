@@ -124,7 +124,7 @@ describe('the hours of a view', () => {
     expect(answer).toMatchObject({ state: 'ready', rest: blank('failed') });
     expect(valueOf(answer)!(PLACE)).toMatchObject({ rain: null, storm: null, u: 4, lift: { clouds: null } });
     /* not the same as no lift */
-    expect(valueOf(await answered({ lift: null }))!(PLACE)!.lift.climb).toBeGreaterThan(0);
+    expect(valueOf(await answered({ lift: null }))!(PLACE)!.lift).toMatchObject({ top: null, climb: null });
   });
   it('are rough where the winds are averages', async () => {
     const column = { ground: 1200, sight: null, mid: null, checks: () => ({ risks: null, stars: null }) };

@@ -33,7 +33,13 @@ export const liftFrom =
     const base = baseAt(lat, lon);
     const clouds = cloudsOf(tier(lat, lon));
     const hasCumulus = clouds === 'cumulus' || clouds === 'spread';
-    const lift = usable({ ...dry(lat, lon), velocity: velocity(lat, lon), base: hasCumulus ? base : null });
+    const inClearAir = dry(lat, lon);
+    const isKnown = inClearAir.isNone || inClearAir.top !== null;
+    const lift = usable({
+      ...inClearAir,
+      velocity: isKnown ? velocity(lat, lon) : null,
+      base: hasCumulus ? base : null
+    });
     return { ...lift, base, cloudTop: null, clouds };
   };
 /** The top for the map: null without lift, undefined if it is not known. */

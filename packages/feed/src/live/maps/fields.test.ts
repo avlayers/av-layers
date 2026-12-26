@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FieldMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
+import {
+  CLOUD_CUMULUS,
+  CLOUD_TIER_SHIFT,
+  FIELD_ENCODINGS,
+  PRECIP_STORM_SHIFT,
+  STAR_HAZARD_SHIFT
+} from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { FieldId } from '../../feed.ts';
@@ -52,6 +58,8 @@ it('has no stars where a hazard rules them out', async () => {
   expect(await read('stars', { 'star-rating': stars })).toBe(3);
   const ruledOut = { ...stars, flags: stars.flags.map(() => STATUS_NO_LIFT) };
   expect(await read('stars', { 'star-rating': ruledOut })).toBe(0);
+  /* a third of a cell in a wide view */
+  expect(await read('stars', { 'star-rating': evenly(3, 5 << STAR_HAZARD_SHIFT) })).toBeCloseTo(2);
 });
 it('has the energy for storms that the server has', async () => {
   const parcel = { 'cape-jkg': { definition: { kind: 'cape', parcel: 'mixed-layer' } } };

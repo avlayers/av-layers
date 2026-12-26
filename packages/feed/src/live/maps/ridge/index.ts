@@ -40,8 +40,8 @@ const BLOCKED_UP_TO: Readonly<Record<number, number>> = {
 interface SlopeAir {
   readonly wind: Wind;
   readonly gust: number | null;
-  /** The stability class of the API (`STABLE_…`). */
-  readonly stability: number;
+  /** The stability class of the API (`STABLE_…`); null in a gap of its tile. */
+  readonly stability: number | null;
 }
 const updraft = ({ east, north }: Face, wind: Wind): number => wind[0] * east + wind[1] * north;
 const isCliff = ({ east, north }: Face): boolean => Math.hypot(east, north) > CLIFF;
@@ -67,13 +67,14 @@ export function climbAt(slopes: Slopes, x: number, y: number, { wind, gust, stab
   const speed = Math.hypot(...wind);
   if (face.relief < MIN_RELIEF || speed >= HARD_LIMITS.wind) return 0;
   if (gust === null) return null;
-  if (gust >= HARD_LIMITS.gust || speed <= BLOCKED_UP_TO[stability]!) return 0;
+  if (gust >= HARD_LIMITS.gust || speed <= BLOCKED_UP_TO[stability ?? STABLE_NONE]!) return 0;
   const own = updraft(face, wind);
   /* the mean is less than twice as much */
   if (2 * own <= RIDGE.sink) return 0;
   const shelter = shelterAt(slopes, x, y, wind);
   if (shelter === 'lee') return 0;
-  if (shelter === 'unknown' || isCliff(face)) return null;
+  const canBeBlocked = stability === null && speed <= BLOCKED_UP_TO[STABLE_STRONG]!;
+  if (canBeBlocked || shelter === 'unknown' || isCliff(face)) return null;
   const isFace = own > FACE * speed;
   if (!isFace && shelter !== 'face') return 0;
   const mean = isFace && shelter === 'face' ? meanUpdraft(slopes, x, y, wind, own) : own;
@@ -89,12 +90,14 @@ async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, h
   ]);
   if (!winds) return blank('failed');
   if (!gusts) return unserved('layer');
-  const [gust, stability] = [numbers(gusts), bits(base, STABLE_MASK, STABLE_SHIFT)];
+  const gust = numbers(gusts);
+  /* a run without the layer has no stability at all, which is a class of its own */
+  const stability = base ? bits(base, STABLE_MASK, STABLE_SHIFT) : (): number => STABLE_UNKNOWN;
   const [low, high] = [windReader(winds, 'surface'), windReader(winds, UPPER_M)];
   return (lat, lon) => {
     const [a, b] = [low(lat, lon), high(lat, lon)];
     if (!a || !b) return null;
-    return { wind: between(a, b, SHARE), gust: gust(lat, lon), stability: stability(lat, lon) ?? STABLE_UNKNOWN };
+    return { wind: between(a, b, SHARE), gust: gust(lat, lon), stability: stability(lat, lon) };
   };
 }
 

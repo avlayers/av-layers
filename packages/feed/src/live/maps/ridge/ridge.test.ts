@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { kmh, type Box } from '@av/pilot';
 import { answerOf, evenly, mapSourceWith } from '../../../../test/mapsource.ts';
@@ -54,10 +55,14 @@ describe('ridge lift at a slope', () => {
     expect([inWind(32, 40), inWind(25, 42), inWind(31, 41)! > 2]).toEqual([0, 0, true]);
   });
   it('is zero if stable air flows around the hill, in light wind only', () => {
-    const inAir = (stability: number, wind: number) => climbOn(face(0.5), { wind: [wind, 0], gust: 9, stability })! > 0;
+    const climbIn = (stability: number | null, wind: number) =>
+      climbOn(face(0.5), { wind: [wind, 0], gust: 9, stability });
+    const inAir = (stability: number, wind: number) => climbIn(stability, wind)! > 0;
     expect([inAir(STABLE_SLIGHT, 5.7), inAir(STABLE_SLIGHT, 5.8)]).toEqual([false, true]);
     expect([inAir(STABLE_STRONG, 8.1), inAir(STABLE_STRONG, 8.2)]).toEqual([false, true]);
     expect([inAir(STABLE_NONE, 3), inAir(STABLE_UNKNOWN, 3)]).toEqual([true, true]);
+    /* a gap in the tile: not known where some stability would block the wind */
+    expect([climbIn(null, 8.1), climbIn(null, 8.2)]).toEqual([null, climbIn(STABLE_NONE, 8.2)]);
   });
   it('is unknown at cliffs, without gusts, and without the ground upwind', () => {
     expect(climbOn(face(0.7, { north: 0.6 }), air)).toBeNull();
@@ -156,6 +161,8 @@ describe('the ridge layer', () => {
   it('uses the cloud base for the stability of the air', async () => {
     const stable = evenly(2000, STABLE_STRONG << STABLE_SHIFT);
     expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': stable } })).climb).toBe(0);
+    const holed = { ...stable, flags: stable.flags.map(() => STATUS_UNAVAILABLE) };
+    expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': holed } })).climb).toBeNull();
   });
   it('is zero on flat land and at night, and unknown without data', async () => {
     const over = async (at: number, land: ReturnType<Slopes['at']>) =>

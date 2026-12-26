@@ -29,6 +29,6 @@ it('has the type of cloud from the API', () => {
 it('is null if it is not known, and none if the model has none', () => {
   const dry = { top: null, depth: null };
   expect(lift({ dry: () => ({ ...dry, isNone: true }) })).toMatchObject({ top: null, climb: 0 });
-  expect(lift({ dry: () => ({ ...dry, isNone: false }) })).toMatchObject({ top: null });
+  expect(lift({ dry: () => ({ ...dry, isNone: false }) })).toMatchObject({ top: null, climb: null });
   expect(lift({ velocity: () => null })).toMatchObject({ top: 2700, climb: null });
 });
