@@ -17,6 +17,7 @@ import { wavePicture } from '../src/route/wave/picture.ts';
 import {
   barNow,
   changed,
+  DESKTOP,
   eachHour,
   feed,
   find,
@@ -29,6 +30,7 @@ import {
   open,
   pass,
   press,
+  resize,
   said,
   settle,
   textOf,
@@ -229,6 +231,17 @@ describe('the line', () => {
     expect(line()).toEqual([A, B, C]);
     await go(...Array<string>(4).fill('route-undo'));
     expect(line()).toEqual([]);
+  });
+  it('grows with every tap on the map, also from the saved routes, except beside a page on a phone', async () => {
+    const [first, second] = [A, B].map(at => `tap:${at.join()}`) as [string, string];
+    await open('route', 'route-page:saved', first, second);
+    expect([line(), S.page]).toEqual([[A, B], null]);
+    const last = `tap:${C.join()}`;
+    await go('route-page:legs', last);
+    expect([line(), S.page]).toEqual([[A, B], null]);
+    await resize(DESKTOP);
+    await go('route-page:wave', last);
+    expect([line(), S.page]).toEqual([[A, B, C], 'wave']);
   });
   it('has at most 30 turnpoints, and says so', async () => {
     const at = (i: number): Pos => [195_800 + (i % 6) * 40, 128_700 + Math.floor(i / 6) * 40];
