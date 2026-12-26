@@ -93,7 +93,7 @@
     align-content: center;
     gap: 0;
   }
-  [data-words] .icon-button:has(.word) {
+  [data-words] :is(.fab, .icon-button):has(.word) {
     width: 50px;
   }
 

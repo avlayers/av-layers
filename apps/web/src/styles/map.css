@@ -226,6 +226,7 @@
     justify-items: center;
   }
   .key > [data-act='layers'] {
+    container-type: inline-size;
     width: clamp(132px, 100vw - 208px, 166px);
     justify-items: stretch;
   }
@@ -293,6 +294,12 @@
     letter-spacing: var(--wm-tracking-tight);
     line-height: 1;
     text-align: left;
+  }
+  /* four altitudes on the narrowest phones */
+  @container (max-width: 138px) {
+    .key-steps > u {
+      font-size: var(--wm-text-2xs);
+    }
   }
 
   /* on the left, because the other corner has a varying number of buttons */

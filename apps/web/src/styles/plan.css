@@ -102,9 +102,9 @@
     color: inherit;
     opacity: 0.8;
   }
-  /* six in a row on the narrowest phones */
+  /* six in a row on the narrowest phones: room for the number and the name only */
   @container (width < 22rem) {
-    .dial small {
+    .dial :is(small, button > .icon) {
       display: none;
     }
   }
