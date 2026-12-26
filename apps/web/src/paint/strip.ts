@@ -1,7 +1,7 @@
 /** A day as a small still picture, with the hours of the time bar, for lists and shared pictures. */
 import { clamp, mix } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
-import { typeScale } from '@av/tokens';
+import { drawnScale } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
@@ -45,7 +45,7 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
 /** A day with the numbers of its hours, for shared pictures. */
 export function numberedStrip(bars: Bars, w: number, h: number, marked?: number): string {
   const hour = w / bars.length;
-  const letters = typeScale.xs;
+  const letters = drawnScale.xs;
   const row: Row = {
     x0: 0,
     w: hour,

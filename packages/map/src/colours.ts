@@ -1,5 +1,5 @@
 /** A coloured layer as a picture. Values are sampled on a grid that is fixed to the map and interpolated per pixel. */
-import { drawn, rgb, type Scale } from '@av/tokens';
+import { drawn, rgb, stepOf, type Scale } from '@av/tokens';
 
 export interface ValueGrid {
   /** World position of the first sample, and the distance between samples. */
@@ -40,12 +40,6 @@ interface Paint {
   readonly next?: { readonly v: Float32Array; readonly share: number };
 }
 type Ink = readonly [red: number, green: number, blue: number];
-/** Index of the step a value has reached, 0 below the second one. */
-function stepOf(steps: readonly number[], value: number): number {
-  let step = 0;
-  while (step < steps.length - 1 && value >= steps[step + 1]!) step++;
-  return step;
-}
 /** The colour of a value, or null where the layer is transparent. */
 function inkFor(scale: Scale, below: Scale | undefined): { readonly of: (value: number) => Ink | null; clear: Range } {
   const [inks, downInks] = [scale.colors.map(rgb), below?.colors.map(rgb)];
@@ -54,8 +48,8 @@ function inkFor(scale: Scale, below: Scale | undefined): { readonly of: (value: 
   return {
     clear: { from: down, to: low },
     of: value => {
-      if (value >= low) return inks[stepOf(scale.steps, value)]!;
-      return below && value <= down ? downInks![stepOf(below.steps, -value)]! : null;
+      if (value >= low) return inks[stepOf(scale, value) - 1]!;
+      return below && value <= down ? downInks![stepOf(below, -value) - 1]! : null;
     }
   };
 }

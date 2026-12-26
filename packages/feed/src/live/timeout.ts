@@ -19,15 +19,21 @@ export function createStallTimeout() {
         else stall.abort(new DOMException('Download stalled', 'TimeoutError'));
       };
       let timer = setTimeout(check, STALL_MS);
+      const stopTimer = (): void => clearTimeout(timer);
       const counted = new TransformStream<Uint8Array, Uint8Array>({
         transform(bytes, body) {
           lastByte = performance.now();
           body.enqueue(bytes);
         },
-        flush: () => clearTimeout(timer)
+        flush: stopTimer
       });
       const signal = init.signal ? AbortSignal.any([init.signal, stall.signal]) : stall.signal;
-      const answer = await outside(input, { ...init, signal });
+      signal.addEventListener('abort', stopTimer, { once: true });
+      const answer = await outside(input, { ...init, signal }).catch((error: unknown) => {
+        stopTimer();
+        throw error;
+      });
+      if (!answer.body) stopTimer();
       return new Response(answer.body?.pipeThrough(counted) ?? null, answer);
     };
 }

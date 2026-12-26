@@ -3,7 +3,7 @@ import type { Rect } from '@av/map';
 import type { FrameContext } from '@av/map/relief';
 import { shapes } from '@av/sky';
 import { by } from '@av/sky/math';
-import { circle, drawing } from '@av/sky/svg';
+import { circle, drawing, widthOf } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { Svg } from '@av/ui';
 import { format, heightText } from '../../core/format.ts';
@@ -14,8 +14,6 @@ import type { LabelSheet } from './sheet.tsx';
 
 type Point = readonly [x: number, y: number];
 type Side = 1 | -1;
-/** Width of a letter of each kind, px. */
-const LETTER = { cap: 4, wind: 9, height: 8.8 };
 /** Half the height of a line, px. */
 const LINE = 9;
 
@@ -34,7 +32,7 @@ function launchWind(sheet: LabelSheet, { speed = 0, gust = null, verdict }: Heig
 /** The top of the lift over a launch. */
 function cap(sheet: LabelSheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): void {
   const text = format().height(z);
-  const half = text.length * LETTER.cap;
+  const half = widthOf(text, 'sm') / 2;
   if (!sheet.room.claim([x - half, y - 20, x + half, y - 4])) return;
   sheet.label(`cap${id}`, [x, y - 21], 'cap', text, { lift: liftStep(climb), isMiddle: true });
 }
@@ -52,7 +50,7 @@ function claimBeside(
 function wind(sheet: LabelSheet, { z, speed = 0, verdict, head }: HeightMark, at: Point, side: Side): void {
   const text = format().wind(speed);
   const put = ([x, y]: Point, on: Side): boolean => {
-    const left = claimBeside(sheet, [x, y], [on], { gap: 7, wide: 14 + text.length * LETTER.wind });
+    const left = claimBeside(sheet, [x, y], [on], { gap: 7, wide: 16 + widthOf(text, 'md') });
     if (left !== null) sheet.label(`wind${Math.round(z)}`, [left, y - 10], 'wind', text, { verdict });
     return left !== null;
   };
@@ -76,7 +74,7 @@ function sign(sheet: LabelSheet, mark: HeightMark, kind: keyof typeof SIGNS, at:
   /* two of them can be at the same height: the second one has its sign beside its number */
   const onMast: Rect = [x - 16, y - 13, x + 16, y + LINE];
   const isOnMast = sheet.room.free(onMast);
-  const wide = text.length * LETTER.height + 4 + (isOnMast ? 0 : SIGN);
+  const wide = widthOf(text, 'lg') + 4 + (isOnMast ? 0 : SIGN);
   const edge = claimBeside(sheet, at, [side, side > 0 ? -1 : 1], { gap: 18, wide });
   if (edge === null) return;
   if (isOnMast) sheet.room.take(onMast);

@@ -6,7 +6,7 @@ import { isWarning } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
-import { iconSizes, typeScale, type TypeSize } from '@av/tokens';
+import { iconSizes, drawnScale, type DrawnSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import type { Bar, Bars } from '../core/bar.ts';
@@ -127,8 +127,8 @@ export function signs(bars: Bars, row: Row, { label = 0, tail = 0, foot = 0 }: S
 export const groundOf = (bar: Bar) =>
   isHill(bar) ? { verdict: bar.soft ? null : bar.verdict, on: bar.soft ? 'pale' : 'hill' } : { on: 'ground' };
 /** The number of each hour, on the hill or on the ground. `marked` is the current one. */
-export function hourNumbers(bars: Bars, w: number, y: number, size: TypeSize, marked?: number): string {
-  const high = typeScale[size];
+export function hourNumbers(bars: Bars, w: number, y: number, size: DrawnSize, marked?: number): string {
+  const high = drawnScale[size];
   return bars
     .map((bar, i) => {
       const x = (i + 0.5) * w;

@@ -22,6 +22,10 @@ export const BIG = { list: 330, side: 390, layers: 300, days: 88 } as const;
 /** On short screens panes are lower. */
 export const isShort = (): boolean => frame.h < 740;
 
+/** Size of the texts of pages, set on the device, relative to the usual one. */
+let texts = 1;
+export const textScale = (): number => texts;
+
 const resized = new Set<() => void>();
 export const onResize = (listener: () => void): void => {
   resized.add(listener);
@@ -31,6 +35,7 @@ export function watchSize(root: HTMLElement): void {
   const page = document.documentElement;
   const view = window.visualViewport;
   const measure = () => {
+    texts = parseFloat(getComputedStyle(page).fontSize) / 16 || 1;
     const { clientWidth: w, clientHeight: h } = root;
     if (!w || !h || (w === frame.w && h === frame.h)) return;
     Object.assign(frame, { w, h });

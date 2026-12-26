@@ -111,7 +111,8 @@
   }
   .wings {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
     gap: var(--wm-space-xs);
     padding: 0 var(--wm-space-md) var(--wm-space-md);
   }

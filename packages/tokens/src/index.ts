@@ -1,13 +1,13 @@
 export {
   chart,
+  drawnScale,
   durations,
   heights,
   iconSizes,
   markSizes,
-  typeScale,
+  type DrawnSize,
   type IconSize,
-  type MarkSize,
-  type TypeSize
+  type MarkSize
 } from './sizes.ts';
 export { fade, rgb } from './color.ts';
 export { liftArrows, liftBlend, liftColor, liftStep, overLimit, scales, stepOf, type Scale } from './scales.ts';

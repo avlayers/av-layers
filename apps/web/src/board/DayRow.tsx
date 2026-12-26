@@ -1,12 +1,14 @@
 /** A launch in the list by day: its hours in a strip and, as an option, the wind at its landing below. */
 import { callText, landingVerdict, REASONS, type Spot } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
+import { widthOf } from '@av/sky/svg';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { NO_BAR, type Bar, type Bars } from '../core/bar.ts';
 import { hoursThere, isNow, msOf } from '../core/clock.ts';
 import { landingAt, landingWindAtMs } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
+import { textScale } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours } from '../core/time.ts';
 import { LiveChip } from '../live/LiveChip.tsx';
@@ -15,9 +17,8 @@ import { blankStrip, strip } from '../paint/strip.ts';
 import { Lift, liftOf } from './Lift.tsx';
 import type { Row } from './rows.ts';
 
-/** Width of the mark, of a letter of the name, of the climb sign and of the measured wind, px. */
+/** Width of the mark, of the climb sign and of the measured wind, px. */
 const MARK = 52;
-const LETTER = 7.4;
 const LIFT = 20;
 const LIVE = 48;
 const HIGH = 42;
@@ -63,7 +64,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const isLive = isNow() && stationAt(spot) !== null;
   const tail = (liftOf(assessment) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
   const art = bars
-    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: name.length * LETTER, tail })
+    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md', 'name') * textScale(), tail })
     : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, sign: isFirst });
   const share = shareOf(spot, day);
   return (

@@ -17,6 +17,8 @@ export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
 export const launchReadings = (): readonly Reading<unknown>[] =>
   isTooWide() ? [] : [viewFeed().launches(viewBox()), launchHoursReading()];
 const MAX = 260;
+/** The Tab key stops at this many launches. The list of launches has all of them. */
+export const TAB_STOPS = 12;
 
 export interface Shown {
   readonly spot: Spot;

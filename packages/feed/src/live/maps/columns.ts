@@ -12,11 +12,10 @@ import type { RequestCache } from '../requests.ts';
 import type { LiveRun, Runs } from '../runs/index.ts';
 import { isExcluded } from '../runs/reach.ts';
 import { columnFrom, columnLayers, GROUND_LAYERS, groundIn, type Column } from './column.ts';
-import type { MapFrame } from './source.ts';
+import { DELAY_MS, type MapFrame } from './source.ts';
 
-/** Greatest number of cached hours, and delay before a request while the time is dragged, ms. */
+/** Greatest number of cached hours. */
 const MAX = 30;
-const DELAY_MS = 90;
 /** After this time the marks are shown without an answer that has not come, ms. */
 const LATE_MS = 4000;
 

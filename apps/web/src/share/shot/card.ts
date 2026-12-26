@@ -1,8 +1,8 @@
 /** A shared picture: a head with the verdict, the drawings, and a foot with the limits and the forecast. */
 import type { Run } from '@av/feed';
 import { reasonText, VERDICTS, verdictText, type Settled, type Verdict } from '@av/pilot';
-import { clipShape, drawing, group, placed, rect, words } from '@av/sky/svg';
-import { typeScale, type TypeSize } from '@av/tokens';
+import { clipShape, drawing, group, placed, rect, widthOf, words } from '@av/sky/svg';
+import type { DrawnSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { clockNow, timeText } from '../../core/clock.ts';
 import { feed } from '../../core/feed.ts';
@@ -33,23 +33,21 @@ const MARK = 46;
 /** Left edge and width of the text, px. */
 const LEFT = 68;
 const ROOM = SHOT_W - 80;
-/** Mean width of a letter as a share of the type size. */
-const LETTER = 0.5;
 /** A longer name does not fit beside the verdict, px. */
 const LONG_NAME = 110;
 const MAX_TITLE = 22;
-const widthOf = (text: string): number => text.length * typeScale.md * LETTER;
+const lineWidth = (text: string): number => widthOf(text, 'md', 'name');
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 /** A long name has a line of its own. */
 function headHeight({ line, place = '', time = '' }: HeadText): number {
-  const beside = Math.max(widthOf(place), widthOf(time));
-  return widthOf(place) > LONG_NAME || widthOf(line) + beside > ROOM ? HEAD_LONG : HEAD_H;
+  const beside = Math.max(lineWidth(place), lineWidth(time));
+  return lineWidth(place) > LONG_NAME || lineWidth(line) + beside > ROOM ? HEAD_LONG : HEAD_H;
 }
 function head(content: HeadText): string {
   const { verdict, soft = false, title, line, place = '', time = '' } = content;
   const h = headHeight(content);
-  const max = Math.floor(ROOM / (typeScale.md * LETTER));
-  const left = (y: number, text: string, size: TypeSize, strong: boolean): string =>
+  const max = Math.floor(ROOM / lineWidth('n'));
+  const left = (y: number, text: string, size: DrawnSize, strong: boolean): string =>
     words('shot-text', LEFT, y, text, { size, verdict, soft, strong });
   const right = (y: number, text: string, strong: boolean): string =>
     text && words('shot-text', SHOT_W - 12, y, text, { size: 'md', anchor: 'end', verdict, soft, strong });
@@ -73,7 +71,7 @@ const LINE = 18;
 const FOOT_TOP = 18;
 const FOOT_END = 8;
 /** Letters in a line of the foot. */
-const PER_LINE = Math.floor((SHOT_W - INSET * 2) / (typeScale.sm * LETTER));
+const PER_LINE = Math.floor((SHOT_W - INSET * 2) / widthOf('n', 'sm', 'name'));
 /** Breaks a text at its commas where it is too long for a line. */
 const linesOf = (text: string): readonly string[] =>
   text.split(', ').reduce<readonly string[]>((lines, part) => {

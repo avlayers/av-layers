@@ -55,8 +55,8 @@ export function stepOf({ steps }: Scale, value: number): number {
 export const liftStep = (climb: number): string => String(Math.max(1, stepOf(scales.climb, climb)));
 /** The number of arrows of a climb: one for each m/s, as far as there is room. */
 export const liftArrows = (climb: number, most: number): number => Math.min(most, Math.max(1, Math.round(climb)));
-/** The climb rate in the middle of each step, m/s. */
-const MIDDLES = [1, 2, 3, 4.25, 6] as const;
+/** The climb rate in the middle of each step, m/s. The last one is open, and counts as 2 m/s wide. */
+const MIDDLES = scales.climb.steps.map((from, i, all) => (from + (all[i + 1] ?? from + 2)) / 2);
 /** The colour of a climb rate in a gradient: a step, and the share of the next step in percent. */
 export function liftBlend(climb: number): { readonly lift: string; readonly blend: number } {
   const next = MIDDLES.findIndex(middle => climb < middle);

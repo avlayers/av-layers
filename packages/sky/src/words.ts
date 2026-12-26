@@ -1,7 +1,7 @@
 /**
  * Names and explanations for everything the pictures show. The guide, the readout of a touched picture and screen readers use them.
  * `see`: how it is drawn. `means`: its effect on a flight. `how`: how it is calculated, with quantities in SI units, such as `{height 300}`,
- * for `fill` in @av/pilot.
+ * for `fillQuantities` in @av/pilot.
  */
 import type { Kind } from './day/index.ts';
 import type { Found } from './probe.ts';

@@ -66,7 +66,7 @@ interface Twist {
   readonly base: number;
 }
 const SAME: Twist = { heat: 1, wind: 1, later: 0, base: 0 };
-/** By day; yesterday is −1. Runs count back from the newest. */
+/** By day; yesterday is −1. Runs count back from the newest. GFS differs only on the days that ICON-EU has too. */
 const TWISTS = {
   run1: {
     2: { heat: 0.98, wind: 1.05 },
@@ -101,11 +101,7 @@ const TWISTS = {
     [-1]: { heat: 1.1, wind: 1.2, base: 100 },
     0: { heat: 0.9, wind: 1.35, base: -100 },
     1: { wind: 0.8 },
-    2: { heat: 0.85, wind: 1.75, base: -200 },
-    3: { wind: 1.2, later: 9, base: 150 },
-    4: { wind: 0.9 },
-    5: { heat: 0.9, wind: 1.5 },
-    6: { wind: 1.9, base: -100 }
+    2: { heat: 0.85, wind: 1.75, base: -200 }
   }
 } satisfies Record<string, Record<number, Partial<Twist>>>;
 /** '' is the newest run of the finest model. */

@@ -55,6 +55,19 @@ it('waits for one without a byte as long as others get some, which share a weak 
   await silent;
   expect(isLost).toBe(true);
 });
+it('leaves no timer after a download that has ended in any way', async () => {
+  const withTimeout = createStallTimeout();
+  const stop = new AbortController();
+  const cancelled = withTimeout(neverAnswered)('https://files.test/a', { signal: stop.signal }).catch(() => {});
+  stop.abort();
+  await cancelled;
+  await withTimeout(() => Promise.reject(new TypeError('offline')))('https://files.test/b').catch(() => {});
+  await withTimeout(async () => new Response(null, { status: 204 }))('https://files.test/c');
+  const whole = (await slowly(['a', '.'], 5)('https://files.test/d')).text();
+  await vi.advanceTimersByTimeAsync(20);
+  await whole;
+  expect(vi.getTimerCount()).toBe(0);
+});
 it('passes on an empty response and cancellation', async () => {
   const empty = await createStallTimeout()(async () => new Response(null, { status: 204 }))('https://files.test/sea');
   expect([empty.status, empty.body]).toEqual([204, null]);

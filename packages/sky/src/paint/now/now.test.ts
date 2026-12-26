@@ -1,6 +1,6 @@
 /** The picture of an hour shows every cloud that the call reports, and its numbers fit in. */
 import { describe, expect, it } from 'vitest';
-import { typeScale, type TypeSize } from '@av/tokens';
+import { drawnScale, type DrawnSize } from '@av/tokens';
 import { hill, hour } from '../../../test/make.ts';
 import { paintNow, read, type Hour, type NowFrame } from '../../index.ts';
 
@@ -60,7 +60,7 @@ it('keeps fog at the landing below a closed layer', () => {
 const spans = (svg: string): readonly (readonly [words: string, left: number, right: number])[] =>
   [...svg.matchAll(/<text([^>]*) x="([-\d.]+)"[^>]*>([^<]*)</g)].map(([, tag, at, words]) => {
     const [, size] = /data-size="([^"]+)"/.exec(tag)!;
-    const wide = words.length * typeScale[size as TypeSize] * 0.56;
+    const wide = words.length * drawnScale[size as DrawnSize] * 0.56;
     const left = Number(at) - (tag.includes('data-anchor="middle"') ? wide / 2 : 0);
     return [words, left, left + wide];
   });
@@ -158,7 +158,7 @@ describe('numbers', () => {
   const boxes = (svg: string): readonly Box[] =>
     [...svg.matchAll(/<text([^>]*) x="([-\d.]+)" y="([-\d.]+)">([^<]*)(?:<tspan[^>]*>([^<]*))?/g)].map(
       ([, tag, x, y, words, small = '']) => {
-        const size = typeScale[/data-size="([^"]+)"/.exec(tag!)![1] as TypeSize];
+        const size = drawnScale[/data-size="([^"]+)"/.exec(tag!)![1] as DrawnSize];
         const wide = words!.length * size * 0.56 + small.length * 7;
         const anchor = /data-anchor="(\w+)"/.exec(tag!)?.[1];
         const left = Number(x) - { middle: wide / 2, end: wide, start: 0 }[anchor ?? 'start']!;

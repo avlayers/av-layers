@@ -1,4 +1,4 @@
-import { chart, layers, motion, sizes, spaces, typeScale, weights } from './sizes.ts';
+import { chart, drawnScale, layers, motion, sizes, spaces, typeScale, weights } from './sizes.ts';
 import { dark, light } from './theme.ts';
 import { zones } from './zones.ts';
 
@@ -87,7 +87,7 @@ export const tokensCss = (): string =>
       ...sizes,
       ...group('space', spaces, px),
       ...group('text', typeScale, size => `${size / ROOT_PX}rem`),
-      ...group('drawn', typeScale, px),
+      ...group('drawn', drawnScale, px),
       ...group('weight', weights),
       'chart-gutter': px(chart.gutter),
       ...group('motion', motion),

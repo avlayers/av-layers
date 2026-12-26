@@ -19,6 +19,23 @@ import { land, plainLand, type LandName } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
+interface PanePlace {
+  /** In the wide layout it takes the place of the launch, in the column beside the map. */
+  readonly isAside: boolean;
+  /** It draws on the flat map, so the 3D view closes. */
+  readonly drawsOnMap: boolean;
+}
+const PANES: Readonly<Record<Pane, PanePlace>> = {
+  launch: { isAside: false, drawsOnMap: false },
+  board: { isAside: false, drawsOnMap: false },
+  layers: { isAside: false, drawsOnMap: false },
+  glide: { isAside: true, drawsOnMap: false },
+  route: { isAside: true, drawsOnMap: false },
+  zone: { isAside: true, drawsOnMap: true },
+  frame: { isAside: true, drawsOnMap: true }
+};
+export const isAside = (pane: Pane | null): pane is Pane => pane !== null && PANES[pane].isAside;
+export const drawsOnMap = (pane: Pane | null): boolean => pane !== null && PANES[pane].drawsOnMap;
 /** Pages of a launch, in the order of its tabs. */
 export const LAUNCH_PAGES = ['sky', 'why', 'sound', 'models', 'runs', 'live', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];

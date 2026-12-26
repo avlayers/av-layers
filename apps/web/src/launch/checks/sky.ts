@@ -92,7 +92,7 @@ function rainValue(assessment: Assessment, ids: readonly CheckId[]): Value {
   const rain = assessment.facts?.rain ?? null;
   const verdict = checkOf(assessment.call, ids)?.verdict;
   if (hasStorm(assessment)) return { icon: 'storm', said: 'storm' };
-  if (isWet(rain)) return { text: rain.toFixed(1) };
+  if (isWet(rain)) return { text: format().rain(rain) };
   if (isWarning(verdict)) return { icon: 'rain', said: 'rain' };
   return verdict === 'ok' ? PASSED : NOT_KNOWN;
 }

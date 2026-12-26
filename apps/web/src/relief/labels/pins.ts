@@ -2,7 +2,7 @@
 import { callText, type Spot } from '@av/pilot';
 import { markSvg } from '@av/ui';
 import { assessNow, markOf } from '../../core/assessment.ts';
-import { launchesInView, type Shown } from '../../map/launches.ts';
+import { launchesInView, TAB_STOPS, type Shown } from '../../map/launches.ts';
 import { standingMarks } from '../../map/standing.ts';
 import { openTool, opening } from '../../map/tools.ts';
 import { footOf } from '../objects/index.ts';
@@ -22,8 +22,6 @@ function launch(sheet: LabelSheet, { spot, assessment: { call } }: Shown, look: 
 }
 /** Half the space of a launch, px. */
 const ROOM = 12;
-/** The Tab key stops at this many launches. The list of launches has all of them. */
-const STOPS = 12;
 function launches(sheet: LabelSheet, open: Spot | null): void {
   const { context, room } = sheet;
   let count = 0;
@@ -33,7 +31,7 @@ function launches(sheet: LabelSheet, open: Spot | null): void {
     if (!point) continue;
     const [x, y] = point;
     if (!room.free([x - ROOM, y - ROOM, x + ROOM, y + ROOM])) continue;
-    launch(sheet, shown, context.world.inside(...spot.at) ? 'near' : 'far', count >= STOPS);
+    launch(sheet, shown, context.world.inside(...spot.at) ? 'near' : 'far', count >= TAB_STOPS);
     count++;
   }
 }

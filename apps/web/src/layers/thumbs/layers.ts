@@ -36,13 +36,9 @@ const THUMBS: Readonly<Record<LayerId, Draw>> = {
   sight: sightThumb
 };
 
-/** The light is low before the first of these hours and after the second. */
-const MORNING = 7;
-const EVENING = 19;
 function lightOf({ facts }: Assessment): 'storm' | 'dusk' | null {
   if (isStormy(facts?.storm)) return 'storm';
-  const hour = facts?.hour.hour ?? 12;
-  return hour < MORNING || hour > EVENING ? 'dusk' : null;
+  return facts?.dark ? 'dusk' : null;
 }
 /** Pictures that need no number. */
 const PLAIN: ReadonlySet<LayerId> = new Set(['stars', 'ridge', 'vertical']);

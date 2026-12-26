@@ -2,7 +2,7 @@
 import { Fab } from '@av/ui';
 import { define } from '../../core/run.ts';
 import { BIG } from '../../core/size.ts';
-import { hasPosition, S } from '../../core/state.ts';
+import { hasPosition, isAside, S } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
@@ -29,7 +29,6 @@ export function Wide() {
   const { pane } = S;
   const { Top = Tools } = sidePane() ?? {};
   const isLarge = S.isLarge && !sidePane() && S.site !== null;
-  const isBeside = pane !== null && pane !== 'board' && pane !== 'layers';
   return (
     <div class="wide" data-big={isLarge ? '' : undefined}>
       <aside class="wide-list">
@@ -51,7 +50,7 @@ export function Wide() {
         </div>
         <Credit />
       </main>
-      <aside class="wide-side" data-pane-page={isBeside ? pane : undefined}>
+      <aside class="wide-side" data-pane-page={pane === 'launch' || isAside(pane) ? pane : undefined}>
         <Safe>
           <Question />
           <Side />

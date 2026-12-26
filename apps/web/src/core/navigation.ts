@@ -1,5 +1,5 @@
 /** Opens and closes full pages and panes. Closing one returns to the one it was opened from. */
-import { assign, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
+import { assign, drawsOnMap, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
 import { wholeHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
@@ -32,11 +32,9 @@ export interface Opening {
 /** Only a route can start between two full hours. */
 const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
-/** These panes draw on the flat map, so the 3D view closes. */
-const ON_THE_MAP: ReadonlySet<Pane | null> = new Set(['zone', 'frame']);
 function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
-  if (ON_THE_MAP.has(pane)) closeRelief();
+  if (drawsOnMap(pane)) closeRelief();
   const t = showsRoute(pane, paneHistory) ? at : wholeHour(at);
   const closed = { week: false, tall: false, models: false, frame: null, requested: null, looksAt: null };
   assign(S, { pane, page, paneHistory, t, ...closed });

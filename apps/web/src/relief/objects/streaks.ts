@@ -4,6 +4,7 @@ import { FINE, line, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
 import { objects3d } from '@av/tokens';
+import { shownT } from '../../core/clockwork.ts';
 import { S } from '../../core/state.ts';
 import { windNow } from '../../map/fields.ts';
 import { fieldOver } from '../weather/index.ts';
@@ -35,7 +36,7 @@ const strength = (age: number): number => Math.min(1, age * 1.4, (MAX_AGE_S - ag
 /** Height of the wind of the map over a place, m above the sea; null where the ground is not known. */
 function heightOver(world: World): (at: Pos) => number | null {
   const { height } = S.map;
-  const tops = height.kind === 'top' ? fieldOver(world, 'top', S.t) : null;
+  const tops = height.kind === 'top' ? fieldOver(world, 'top', shownT()) : null;
   return at => {
     if (height.kind === 'sea') return height.metres;
     const ground = world.ground(...at);

@@ -2,7 +2,7 @@
  * Builds SVG as text. An element gets its geometry, a class and data; its look is in the stylesheets of the drawings (`@layer drawing`).
  * All text and data is escaped here.
  */
-import { typeScale, type TypeSize } from '@av/tokens';
+import { drawnScale, type DrawnSize } from '@av/tokens';
 import { f } from './math.ts';
 
 /**
@@ -55,16 +55,17 @@ export const rect = (name: string, { x = 0, y = 0, width, height, round = 0 }: B
   `<rect${attributes(name, data)} x="${f(x)}" y="${f(y)}" width="${f(Math.max(0, width))}" height="${f(Math.max(0, height))}"${round ? ` rx="${f(round)}"` : ''}/>`;
 
 interface TextData extends Data {
-  readonly size?: TypeSize;
+  readonly size?: DrawnSize;
   readonly anchor?: 'middle' | 'end' | undefined;
 }
 /** Text on its baseline. `small` follows it in a smaller size. */
 export const words = (name: string, x: number, y: number, text: string, data: TextData = {}, small = ''): string =>
   `<text${attributes(name, data)} x="${f(x)}" y="${f(y)}">${escapeText(text)}${small && `<tspan dx="3">${escapeText(small)}</tspan>`}</text>`;
-/** Mean width of a digit in our typeface, as a share of the type size. */
-const DIGIT = 0.6;
-/** Width of a number, or of a few capitals, px. */
-export const widthOf = (text: string, size: TypeSize): number => text.length * typeScale[size] * DIGIT;
+/** Mean width of a character in our typeface, as a share of the type size: in numbers and capitals, and in names. */
+const SHARES = { number: 0.6, name: 0.55 } as const;
+/** Width of a text, px. */
+export const widthOf = (text: string, size: DrawnSize, kind: keyof typeof SHARES = 'number'): number =>
+  text.length * drawnScale[size] * SHARES[kind];
 
 interface Place {
   readonly x?: number;

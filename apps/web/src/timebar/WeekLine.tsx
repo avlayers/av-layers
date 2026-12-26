@@ -1,7 +1,7 @@
 /** The time bar of a wide screen: all seven days in one row. */
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/sky/math';
-import { asSlider, circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { asSlider, circle, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText } from '../core/bars.ts';
@@ -58,7 +58,7 @@ function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
   const { short, number, isWeekend } = dayLabel(day);
   const text = `${short} ${number}`;
   const name = words('day-name', x + 2, TOP - 7, text, { size: 'sm', open: isOpen, weekend: isWeekend });
-  return turn ? name + turnArt(x + 11 + text.length * 7.4, turn) : name;
+  return turn ? name + turnArt(x + 11 + widthOf(text, 'sm'), turn) : name;
 }
 const numbersArt = (bars: Bars, x: number, hour: number): string =>
   (hour < WIDE_HOUR ? FEW : MANY)

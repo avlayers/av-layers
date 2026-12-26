@@ -3,7 +3,7 @@ import { compact, isFlyable, isWarning, type Spot } from '@av/pilot';
 import { paintWind, rises, RULES, shapes, verdictOf, type Wind } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { path, rect, words } from '@av/sky/svg';
-import { liftStep, typeScale } from '@av/tokens';
+import { liftStep, drawnScale } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
 import { heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
@@ -75,7 +75,7 @@ function bestOf(spot: Spot, day: number): Best | null {
 /** The hour of the wind in the week. */
 const MIDDAY = 13;
 /** Height of the number, and its distance from a wind mark, px. */
-const NUMBER = typeScale.sm;
+const NUMBER = drawnScale.sm;
 const CLEAR = 9;
 /** Baseline of the number: just above the top of the lift, or above a wind mark there. */
 function numberLine(top: number, marks: readonly number[]): number {

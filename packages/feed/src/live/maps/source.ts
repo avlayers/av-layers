@@ -84,7 +84,7 @@ const canReplace = (one: LiveRun, finest: LiveRun, layer: LayerId): boolean =>
   hasLayer(one, layer) && (layer === 'visibility' || one.gridKm <= 2 * finest.gridKm);
 
 /** Delay before a request while the time is dragged, ms. */
-const DELAY_MS = 90;
+export const DELAY_MS = 90;
 
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');

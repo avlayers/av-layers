@@ -47,8 +47,6 @@ function metricNow(): Metric | null {
   return at && { key: layer, at, format: info.format ?? step, ...shown, hasLows: lows };
 }
 
-/** Half the width of a number, px. */
-const halfOf = (words: string): number => words.length * 3.8 + 2;
 export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: MapStyle, room: Room): void {
   const metric = S.map.numbers ? metricNow() : null;
   if (!metric) return;
@@ -59,7 +57,7 @@ export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: Ma
     const value = metric.at(x, y);
     if (value == null || !Number.isFinite(value) || (value < metric.least && value > metric.sinking)) return;
     const words = metric.format(value);
-    const half = halfOf(words);
+    const half = textWidth(c, words, style.number.font) / 2 + 2;
     const [dx, dy] = behind(wind?.(x, y) ?? null, half);
     const [px, py] = stage.at(x, y);
     const [left, base] = [px + dx, py + 4 + dy];

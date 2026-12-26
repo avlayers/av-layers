@@ -1,6 +1,6 @@
 /** Wind barbs and arrows on a canvas. */
 import { isCalm, shapes } from '@av/sky';
-import { clamp, KNOTS, RAD } from '@av/sky/math';
+import { clamp, RAD } from '@av/sky/math';
 import type { MapStyle, Stroke } from '@av/tokens';
 import { strokeOn } from './pen.ts';
 
@@ -12,15 +12,15 @@ interface Blow {
 }
 /** Length of the shaft of a barb, px. */
 const SHAFT = 21;
-/** Barbs by their number of half feathers. A calm one is null. */
+/** Barbs by their speed. A calm one is null. */
 const barbs = new Map<number, Path2D | null>();
 function barbOf(speed: number): Path2D | null {
-  const halfFeathers = Math.round((speed * KNOTS) / 5);
-  const cached = barbs.get(halfFeathers);
+  const knots = shapes.barbKnots(speed);
+  const cached = barbs.get(knots);
   if (cached !== undefined) return cached;
-  const path = shapes.barbPath(speed, SHAFT);
+  const path = shapes.barbPath(knots, SHAFT);
   const barb = path && new Path2D(path.line + path.flag);
-  barbs.set(halfFeathers, barb);
+  barbs.set(knots, barb);
   return barb;
 }
 function drawBarb(c: Pen, { speed, from }: Blow, stroke: Stroke, isSouth: boolean): void {

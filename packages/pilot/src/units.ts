@@ -133,6 +133,8 @@ export function formatter(units: Units) {
       if (units.distance === 'mi') return `${m / MILE < 10 ? (m / MILE).toFixed(1) : Math.round(m / MILE)} mi`;
       return m < 950 ? `${to(m, 10)} m` : `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
+    /** Rain in mm/h, in every country. */
+    rain: (rate: number): string => rate.toFixed(1),
     /** An area, from square kilometres. */
     area: (km2: number): string => (units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`),
     /** A visibility, without its unit: rounded down. */

@@ -4,7 +4,7 @@ import type { LabelPlace, PlacedMark } from '@av/map';
 import { callText } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
-import type { Shown } from './launches.ts';
+import { TAB_STOPS, type Shown } from './launches.ts';
 import { opening, type Extra } from './tools.ts';
 
 export interface LaunchMark {
@@ -26,8 +26,6 @@ const Label = ({ at: { from, max }, children }: { readonly at: LabelPlace; reado
   </span>
 );
 
-/** The Tab key stops at this many launches. The list of launches has all of them. */
-const STOPS = 12;
 interface LaunchProps extends LaunchMark {
   readonly isOpen: boolean;
   readonly isStop: boolean;
@@ -84,7 +82,7 @@ interface MarksProps {
 export const Marks = ({ launches, extras, open }: MarksProps) => (
   <>
     {launches.map((mark, i) => (
-      <Launch key={mark.shown.spot.id} {...mark} isOpen={mark.shown.spot.id === open} isStop={i < STOPS} />
+      <Launch key={mark.shown.spot.id} {...mark} isOpen={mark.shown.spot.id === open} isStop={i < TAB_STOPS} />
     ))}
     {extras.map(one => (
       <Other key={one.extra.id} {...one} />

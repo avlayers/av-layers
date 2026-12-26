@@ -2,6 +2,7 @@
 import { isSummit } from '@av/map';
 import { distance, type Pos } from '@av/pilot';
 import { by } from '@av/sky/math';
+import { widthOf } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import type { LabelSheet } from './sheet.tsx';
@@ -11,8 +12,8 @@ const FROM_LAUNCH = { near: 900, far: 60_000, max: 11 };
 const FROM_OUTSIDE = { near: -1, far: 13_500, max: 9 };
 /** Number of summits that are checked. */
 const TRIED = 60;
-/** Half the width of a letter, px. */
-const LETTER = { peak: 3.6, town: 3.9 };
+/** Half the width of a name with its space, px. */
+const halfOf = (name: string): number => widthOf(name, 'sm', 'name') / 2 + 4;
 
 interface Summit {
   readonly text: string;
@@ -49,7 +50,7 @@ function peaks(sheet: LabelSheet): void {
     const point = sheet.at(at, z + 20);
     if (!point) continue;
     const [x, y] = point;
-    const half = text.length * LETTER.peak + 4;
+    const half = halfOf(text);
     const isIn = y >= 22 && y <= context.h - 40;
     if (
       !isIn ||
@@ -80,7 +81,7 @@ function towns(sheet: LabelSheet): void {
     const point = sheet.at(at, z);
     if (!point || context.isHidden(world.toPoint(...at, z))) continue;
     const [x, y] = point;
-    const half = text.length * LETTER.town + 4;
+    const half = halfOf(text);
     if (room.claim([x - half, y - 9, x + half, y + 9]))
       sheet.label(`town${text}`, [x, y - 9], 'town', text, { isMiddle: true });
   }

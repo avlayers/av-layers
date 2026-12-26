@@ -2,7 +2,7 @@
 import { Icon } from '@av/ui';
 import { stillLoading } from '../../core/assessment.ts';
 import { BIG } from '../../core/size.ts';
-import { launchPage, S, type LaunchPage, type Pane } from '../../core/state.ts';
+import { isAside, launchPage, S, type LaunchPage } from '../../core/state.ts';
 import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
 import { Reading } from '../../launch/reading.tsx';
 import { Nothing } from '../../parts/Nothing.tsx';
@@ -12,10 +12,8 @@ import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 const PICTURE_H = 150;
 /** Pages of a launch that are always visible. */
 const DAY: readonly LaunchPage[] = ['sky', 'why', 'models'];
-/** Panes with their own place in the wide layout: the list on the left, the layers over the map, the launch in this column. */
-const PLACED: ReadonlySet<Pane> = new Set(['launch', 'layers', 'board']);
 /** The pane that replaces the launch in this column. */
-export const sidePane = (): PaneView | null => (S.pane && !PLACED.has(S.pane) ? paneView(S.pane) : null);
+export const sidePane = (): PaneView | null => (isAside(S.pane) ? paneView(S.pane) : null);
 
 const NoLaunch = () =>
   S.requested ? (

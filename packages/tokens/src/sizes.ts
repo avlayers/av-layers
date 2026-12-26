@@ -1,11 +1,8 @@
 /** Type, spacing, radii, layers and motion. They are the same in both looks. */
 export const fontFamily = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
-/**
- * Type sizes, px. Pages get them in rem (`--wm-text-md`), so they follow the text size set on the device. Drawings get them in px
- * (`--wm-drawn-md`), because their geometry is in px, and compute the width of a label from them.
- */
-export const typeScale = {
+/** Type sizes in drawings, px (`--wm-drawn-md`). Their geometry is in px, and the width of a label is computed from them. */
+export const drawnScale = {
   '2xs': 11,
   xs: 12,
   sm: 13,
@@ -13,11 +10,11 @@ export const typeScale = {
   base: 15,
   lg: 16,
   xl: 18,
-  '2xl': 20,
-  '3xl': 28,
-  '4xl': 34
+  '2xl': 20
 } as const;
-export type TypeSize = keyof typeof typeScale;
+export type DrawnSize = keyof typeof drawnScale;
+/** Type sizes of pages, in rem (`--wm-text-md`), so they follow the text size set on the device. */
+export const typeScale = { ...drawnScale, '3xl': 28, '4xl': 34 } as const;
 
 export const weights = { body: 500, text: 640, strong: 740, heavy: 800 } as const;
 

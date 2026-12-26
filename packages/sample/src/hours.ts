@@ -1,5 +1,5 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
-import { RULES, type Hour, type Level, type WindColumn } from '@av/sky';
+import { rises, RULES, type Hour, type Level, type WindColumn } from '@av/sky';
 import { KMH, smoothstep } from '@av/sky/math';
 import { dayAt, hourOfDay } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
@@ -8,17 +8,16 @@ import type { Weather } from './weather/index.ts';
 const ABOVE = [
   60, 140, 260, 400, 560, 740, 940, 1160, 1400, 1660, 1940, 2240, 2560, 2900, 3300, 3800, 4400, 5100, 5900, 6800, 7800
 ];
-/** Least climb rate of thermals that mix the air, m/s. */
-const RISING = 0.35;
 /** Least energy for thunderstorms, J/kg. */
 const GROWS = 800;
 /** Least cloud cover for cumulus, and for a layer that changes the temperature. */
 const SOME_CUMULUS = 0.1;
 const CLOSED = 0.3;
-/** Cooling of rising air, °C/m, and top of the storm clouds, m. */
+/** Cooling of rising air, °C/m. */
 const DRY_LAPSE = 0.0098;
 /** Difference between the ground and the mixed air during thermals, °C. */
 const HEATED = 0.9;
+/** Top of the storm clouds, m. */
 const STORM_TOP = 9000;
 /** Height range of lee waves, m. */
 const WAVES = [2700, 6200] as const;
@@ -69,7 +68,7 @@ function airOver(weather: Weather, { x, y, t }: Place) {
     climb,
     cumulus,
     base,
-    isRising: climb >= RISING,
+    isRising: rises(climb),
     top: Math.min(weather.top(x, y, t), cumulus > 0.15 ? base : Infinity),
     isStormy: weather.storm(x, y, t) >= 2,
     deck: weather.deck(x, y, t)

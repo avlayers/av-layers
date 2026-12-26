@@ -1,6 +1,6 @@
 /** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
-import { liftStep, type TypeSize } from '@av/tokens';
+import { liftStep, type DrawnSize } from '@av/tokens';
 import { UNKNOWN, type Place } from '../../hour.ts';
 import { by, clamp, type Wind } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
@@ -141,7 +141,7 @@ export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
 interface NumberLook {
   readonly verdict?: Failed | undefined;
   readonly anchor?: 'start' | 'middle' | 'end';
-  readonly size?: TypeSize;
+  readonly size?: DrawnSize;
   /** On a surface other than the sky. */
   readonly on?: 'cloud' | 'ground' | undefined;
   readonly lift?: string;

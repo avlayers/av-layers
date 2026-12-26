@@ -20,16 +20,18 @@ export function arrow(x: number, y: number, wind: Wind, size = 1, { halo, ...dat
   return placed({ x, y, turn: wind.from + 180, scale: size }, art);
 }
 
+/** The speed that a barb shows, kt. */
+export const barbKnots = (speed: number): number => Math.round((speed * KNOTS) / 5) * 5;
 /**
  * A wind barb with the place at its tip and the shaft towards where the wind comes from. Half a feather is 5 kt, a full one 10, a flag 50.
  * Null is calm.
  */
 export function barbPath(
-  speed: number,
+  knots: number,
   size: number,
   isSouth = false
 ): { readonly line: string; readonly flag: string } | null {
-  let left = Math.round((speed * KNOTS) / 5) * 5;
+  let left = knots;
   if (left < 5) return null;
   const out = size * 0.42 * (isSouth ? -1 : 1);
   const gap = size * 0.17;
@@ -57,7 +59,7 @@ interface BarbLook extends WindLook {
 }
 export function barb(x: number, y: number, wind: Wind, look: BarbLook = {}): string {
   const { size = 19, south = false, halo, ...data } = look;
-  const shape = barbPath(wind.speed, size, south);
+  const shape = barbPath(barbKnots(wind.speed), size, south);
   if (!shape) return circle('wind-calm', x, y, size * 0.13, data);
   const d = shape.line + shape.flag;
   const art = (halo ? path('barb halo', d) : '') + path('barb', d, data) + circle('barb-foot', 0, 0, 1.5, data);

@@ -3,7 +3,7 @@
  * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
  */
 import { fade } from './color.ts';
-import { fontFamily, typeScale, weights, type TypeSize } from './sizes.ts';
+import { fontFamily, drawnScale, weights, type DrawnSize } from './sizes.ts';
 import { dark, light } from './theme.ts';
 import { zones, type ZoneName } from './zones.ts';
 
@@ -27,8 +27,8 @@ export interface Lettering {
   readonly halo: string;
   readonly haloWidth: number;
 }
-const font = (weight: keyof typeof weights, size: TypeSize): string =>
-  `${weights[weight]} ${typeScale[size]}px ${fontFamily}`;
+const font = (weight: keyof typeof weights, size: DrawnSize): string =>
+  `${weights[weight]} ${drawnScale[size]}px ${fontFamily}`;
 
 const { outline: NAVY, 'on-strong': WHITE, 'sky-night-top': MIDNIGHT } = light;
 /** Halos on pale and on dark land. */
