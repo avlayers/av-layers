@@ -3,6 +3,8 @@
 The redesigned web app (v2): a map, a time bar, and one pane for launches,
 glides, routes, airspace and layers. It is deployed with
 [v1](../preview/README.md) until [the swap](../../docs/swap.md).
+[Journeys](../../docs/journeys.md) has the taps from each question of a pilot to
+its answer.
 
 ```sh
 AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live data, /demo.html sample week

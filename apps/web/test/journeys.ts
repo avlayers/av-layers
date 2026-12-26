@@ -1,0 +1,151 @@
+/**
+ * What pilots decide with the app, and the taps that lead to each answer, by the gates of docs/pilots.md. The test makes the taps and writes
+ * docs/journeys.md from them.
+ */
+import { xy } from '@av/pilot';
+import { S } from '../src/core/state.ts';
+
+/** What the pilot reads on the screen, and its text or its name for screen readers. */
+type Answer = readonly [what: string, where: RegExp];
+export interface Step {
+  /** The name of a button, or the gesture in words. */
+  readonly says: string;
+  /** The command that the gesture runs, or what a slider sets. */
+  readonly runs?: string | (() => void);
+  readonly answer: Answer | null;
+}
+/** The questions of a gate, with the steps to each answer. */
+type Gate = Readonly<Record<string, readonly Step[]>>;
+
+const at = (lat: number, lon: number): string => xy(lat, lon).join();
+/** Presses the button with this name. */
+const press = (says: string, ...answer: Answer | []): Step => ({ says, answer: answer.length ? answer : null });
+/** A gesture on the map or on the time bar. */
+const move = (says: string, runs: Step['runs'], ...answer: Answer | []): Step => ({ ...press(says, ...answer), runs });
+/** Reads the first screen. */
+const look = (...answer: Answer): Step => ({ says: '', runs: '', answer });
+
+const ELFER = move(
+  'Elfer on the map',
+  'pin:elfer',
+  'Verdict, wind and gusts at the launch, lift, cloud',
+  /^Elfer: In limits/
+);
+/** In the valley below the launch. */
+const LANDING = '195912,129480';
+const DRAW = [
+  press('Route planner'),
+  move('Start on the map', `tap:${at(47.0986, 11.3243)}`),
+  move(
+    'Turnpoint on the map',
+    `tap:${at(47.145, 11.36)}`,
+    'Side view, time at every turnpoint, reasons on the line',
+    /^Turnpoint 1, /
+  ),
+  move('Turnpoint on the map', `tap:${at(47.18, 11.3)}`)
+];
+
+export const JOURNEYS: Readonly<Record<string, Gate>> = {
+  Outlook: {
+    'Which day is good here?': [
+      look(
+        'Seven curves: height of the lift, colour of the climb, red line for wind over the limit',
+        /^Saturday 15: In limits/
+      ),
+      press('Saturday 15', 'The map and the launches at the same hour of that day', /^Thaurer Alm, /)
+    ],
+    'Where is it good on that day?': [
+      press('Saturday 15'),
+      press('Launches', 'Launches in view, the best first, each with its seven days', /^Seegrube, In limits/),
+      press('Seegrube', 'Verdict, wind and gusts at the launch, lift, cloud', /^Seegrube: /)
+    ],
+    'Did the forecast change?': [ELFER, press('Previous model runs', 'The day in the last five runs', /^24 h older, /)],
+    'Do the models agree?': [
+      ELFER,
+      press('Models', 'The day in each model, with lift and gusts in one chart', /^Gusts in each forecast/)
+    ]
+  },
+  'Viable and safe': {
+    'Can I launch now?': [ELFER],
+    'Why not?': [
+      press('Friday 14'),
+      move('Elfer on the map', 'pin:elfer', 'The reason beside the verdict', /^Elfer, No-go, Wind over limit/)
+    ],
+    'From when until when?': [ELFER, look('Hours in limits of every day', /^Thursday 13: In limits 10–19/)],
+    'How strong is the wind higher up?': [
+      move('Altitude column to 3,000 m', () => void Object.assign(S.map, { height: { kind: 'sea', metres: 3000 } })),
+      press('Layers'),
+      press('Values on the map', 'Speed at places all over the map', /^Values on the map/)
+    ]
+  },
+  'Character and site': {
+    'How does the day develop?': [
+      ELFER,
+      press('Windgram', 'Climb, wind and cloud for every hour and height', /^Elfer, the day\. Thursday, 13:00/),
+      move('Hours to 15', 'later:2', 'The values of that hour, and the map at it', /^Elfer, the day\. Thursday, 15:00/)
+    ],
+    'Is there an inversion?': [ELFER, press('Sounding', 'Temperature and dew point by height', /^Sounding for Elfer/)],
+    'Launch and landing at the same hour?': [
+      ELFER,
+      move('Landing field on the map', `here:${LANDING}`, 'Wind and gusts at the landing', /^Neder-Gemoch: /),
+      press('Back', 'The launch as it was', /^Elfer: In limits/)
+    ]
+  },
+  'Tactical plan': {
+    'How far does the glide reach?': [
+      ELFER,
+      press('Glide', 'The range on the map, with arrival heights', /^Start height AGL$/),
+      move(
+        'Landing field on the map',
+        `tap:${LANDING}`,
+        'Arrival height and the terrain below the path',
+        /^Glide profile: /
+      )
+    ],
+    'Cloud base over the range?': [
+      ELFER,
+      press('Glide'),
+      press('Layers', 'The range stays on the map', /^Cloud base$/),
+      press('Cloud base'),
+      press('Back', 'The glide as it was, over the new layer', /^Start height AGL$/)
+    ],
+    'Which line, and when am I where?': DRAW,
+    'How is the air where I will be?': [
+      ...DRAW,
+      move(
+        'Along the side view',
+        () => void Object.assign(S.route, { along: 4000 }),
+        'Height, wind and climb at that point and time',
+        /^Position$/
+      ),
+      press('Forecast here', 'The forecast of the place at the time of arrival', /^Windgram: /),
+      press('Sounding'),
+      press('Back', 'The route as it was', /^Route profile/)
+    ],
+    'Is there airspace on the way?': [
+      ...DRAW,
+      press('Airspace', 'Airspace on the map and in the side view', /^Route profile/)
+    ],
+    'Which hill is this, and does it glide out?': [
+      move('Long press on the map', `here:${at(47.09, 11.19)}`, 'Forecast of any place', /: /),
+      press('Glide', 'The range from there', /^Start height AGL$/)
+    ],
+    'Where are the ridges and the lee?': [
+      ELFER,
+      press('3D view', 'Slopes, wind, lift, cloud and airspace from the side', /^North up$/),
+      press('View from launch')
+    ]
+  },
+  'Reality, share and fly': {
+    'How does the group get it?': [ELFER, press('Share', 'A picture and a link with place, hour and limits', /^Link$/)],
+    'How does the task get on my instrument?': [
+      ...DRAW,
+      press('Export', 'QR code for XCTrack, files for all others', /^QR code for XCTrack/)
+    ],
+    'Where does the driver meet me?': [
+      ...DRAW,
+      press('Share'),
+      press('Pickup', 'Landing, time and directions', /^Directions$/)
+    ]
+  }
+};
