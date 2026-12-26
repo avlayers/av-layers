@@ -40,10 +40,7 @@ export function routeShot(): Shot | null {
       [drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H)), MAP_H],
       [routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H), SIDE_H]
     ],
-    facts: [
-      `Mean ${overGround ? 'ground speed' : 'airspeed'} ${wind(speed)} ${units.wind}`,
-      `Limits: ${limitsText()}`
-    ],
+    facts: [`Mean ${overGround ? 'ground speed' : 'airspeed'} ${wind(speed)} ${units.wind}`, `Limits: ${limitsText()}`],
     run: runAt(latLon(points[0]!), S.t)
   });
 }

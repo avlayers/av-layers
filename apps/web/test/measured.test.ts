@@ -2,10 +2,12 @@
 /** Measured wind: age, limits, and past days. */
 import { afterEach, expect, it } from 'vitest';
 import { ready } from '@av/feed';
-import { kmh, PILOTS, type Observation, type Station } from '@av/pilot';
+import { kmh, PILOTS, windOver, type Observation, type Station } from '@av/pilot';
 import { clockNow, nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
+import { hourAt } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
+import { debriefChart, usualDifference } from '../src/live/debrief.ts';
 import { ageText, isOver, minutesOld, stationAt } from '../src/live/stations.ts';
 import { changed, NOON, openPhone, quietly } from './phone.ts';
 
@@ -56,6 +58,25 @@ it('is red over the limits of the pilot', () => {
   };
   expect(over({ wind: kmh(20), gust: kmh(30) })).toEqual([true, true, true]);
   expect(over({ wind: kmh(35), gust: kmh(45) })).toEqual([false, false, true]);
+});
+it('is drawn against the forecast at the station, not the one at the launch', async () => {
+  await phone.walk(['open:elfer']);
+  /* 600 m above the launch, in stronger wind */
+  const station: Station = { ...S.site!, id: 'top', name: 'Top', z: S.site!.alt + 600, kind: 'freeflight' };
+  const hours = [10, 11, 12, 13, 14, 15];
+  const seen = hours.map(t => {
+    const { speed } = windOver(hourAt(station, t)!, station.z! + 15)!;
+    return { ...reading({ speed }), t };
+  });
+  expect(usualDifference(station, seen)).toBe(0);
+  const chart = document.createElement('div');
+  chart.innerHTML = debriefChart(station, 360, 0, seen);
+  const band = chart.querySelector('.forecast-range')!.getAttribute('d')!;
+  const dots = [...chart.querySelectorAll('.reading-dot')].map(
+    dot => `${dot.getAttribute('cx')} ${dot.getAttribute('cy')}`
+  );
+  expect(dots.length).toBeGreaterThan(2);
+  expect(dots.filter(dot => !band.includes(dot))).toEqual([]);
 });
 it('marks the value that is over the limit', async () => {
   const marks = async (speed: number, gust: number): Promise<readonly (string | null)[]> => {

@@ -208,7 +208,10 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
   top: ['Height the thermals reach', 'Cloud base, if lower'],
   base: ['No colour: no cumulus', `On average {height ${CHECKED.base.tooHigh}} too high`],
   stars: ['Climb, height, wind. Up to 5 stars', 'For comparing areas'],
-  ridge: ['Slopes facing the wind', 'Wind {height 50} up minus {climb 1} sink. No colour: lee, too windy. Checked at one site'],
+  ridge: [
+    'Slopes facing the wind',
+    'Wind {height 50} up minus {climb 1} sink. No colour: lee, too windy. Checked at one site'
+  ],
   vertical: ['Warm colours up, brown down', 'Mean of a grid cell: convergence, terrain, wave. No single thermals'],
   speed: ['Height on the ruler', 'Amber, red: over your limit'],
   gust: ['{height 10} up, next three days', 'Exposed launches: more'],
@@ -288,7 +291,11 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
       ['pull-up', 'Pull up: whole day. Again: all pages', null],
       ['pull-down', 'Pull down: close', null],
       ['swipe', 'Swipe a picture: other hours', 'Drag a picture: other hours'],
-      ['tap', 'Touch the sky: height, wind, temperature, humidity', 'Press the sky: height, wind, temperature, humidity'],
+      [
+        'tap',
+        'Touch the sky: height, wind, temperature, humidity',
+        'Press the sky: height, wind, temperature, humidity'
+      ],
       ['hold', 'Hold anything: its name', 'Rest on anything: its name']
     ]
   ],

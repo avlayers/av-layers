@@ -52,7 +52,10 @@ it('has all quantities in the units of the pilot', async () => {
   expect(metric + imperial).not.toMatch(/[{}]|undefined|NaN/);
   expect(metric).toContain('Between 50 m and 300 m');
   expect(imperial).toContain('Between 160 ft and 980 ft');
-  expect([metric, imperial].map(text => text.match(/.{12}\d (?:km\/h|m\/s|m|°C)\b/g))).toEqual([expect.any(Array), null]);
+  expect([metric, imperial].map(text => text.match(/.{12}\d (?:km\/h|m\/s|m|°C)\b/g))).toEqual([
+    expect.any(Array),
+    null
+  ]);
 });
 it('lists the gestures of a mouse in the wide layout', async () => {
   const phone = await openPhone();

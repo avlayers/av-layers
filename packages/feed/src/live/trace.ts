@@ -197,9 +197,11 @@ export function crests(lattice: Lattice, min: number): Dot[][] {
     for (const n of own) for (const beside of cellsAround(n, cols)) taken.add(beside);
     return [...behind.reverse(), middle, ...ahead];
   };
+  /* by its extent, because the ends of a ring meet */
   const isLine = (line: readonly Dot[]): boolean => {
-    const [first, last] = [line[0]!, line.at(-1)!];
-    return line.length >= SHORTEST && Math.hypot(last[0] - first[0], last[1] - first[1]) >= SHORTEST - 1.5;
+    if (line.length < SHORTEST) return false;
+    const [x, y] = line[0]!;
+    return line.some(([i, j]) => Math.hypot(i - x, j - y) >= SHORTEST - 1.5);
   };
   return [...found]
     .sort(([, a], [, b]) => b.height - a.height)

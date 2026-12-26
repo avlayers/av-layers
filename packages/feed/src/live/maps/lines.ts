@@ -53,7 +53,7 @@ function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {
 }
 
 const MEETING = 'bl-convergence';
-/** Shortest line, from end to end, m. */
+/** Least distance between the first point of a line and the farthest one, m. */
 const SHORTEST_M = 6000;
 /** Lines of the strongest updraft in convergences, as world positions. */
 function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
@@ -69,7 +69,7 @@ function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
   };
   return crests({ cols, rows, v }, min)
     .map(line => ({ value: null, points: line.flatMap(place) }))
-    .filter(({ points }) => points.length > 1 && distance(points[0]!, points.at(-1)!) >= SHORTEST_M);
+    .filter(({ points }) => points.some(point => distance(points[0]!, point) >= SHORTEST_M));
 }
 
 const REQUEST = { kind: 'lines', max: 12 } as const;

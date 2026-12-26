@@ -43,6 +43,12 @@ describe('contours and ridges of a grid', () => {
     expect(lines[0]!.length).toBeGreaterThan(28);
     for (const [x, y] of lines[0]!) expect(Math.abs(y - 15 - 4 * Math.sin(x / 9)), `${x}`).toBeLessThan(0.6);
   });
+  it('can be closed', () => {
+    const ring = grid(40, 40, (i, j) => Math.exp(-((Math.hypot(i - 20, j - 20) - 8) ** 2) / 2));
+    const lines = crests(ring, 0.4);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.length).toBeGreaterThan(40);
+  });
   it('are empty for a flat field and for a single peak', () => {
     expect(
       crests(

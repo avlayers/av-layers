@@ -44,7 +44,13 @@ function examples(): readonly Example[] {
   const recorded = new Set(REAL_DAYS.map(({ id }) => id));
   const days = EXAMPLES.map(({ id, lat, lon, hours }) => {
     const place = { lat: Number(lat.toFixed(2)), lon: Number(lon.toFixed(2)) };
-    return { id, name: spelled(titles.get(id)!), kind: recorded.has(id) ? 'recorded' : 'typical', ...place, hours } as const;
+    return {
+      id,
+      name: spelled(titles.get(id)!),
+      kind: recorded.has(id) ? 'recorded' : 'typical',
+      ...place,
+      hours
+    } as const;
   });
   const casesOf = (kind: keyof typeof CASES): readonly Example[] =>
     CASES[kind].map(id => {

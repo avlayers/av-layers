@@ -129,7 +129,7 @@ export function LivePage({ spot, w }: { readonly spot: Spot; readonly w: number 
   return (
     <>
       {day <= today && <Best near={best} past={day < today ? seen : null} off={usualDifference(best.station, seen)} />}
-      <Svg of={debriefChart(spot, w, day, seen)} />
+      <Svg of={debriefChart(best.station, w, day, seen)} />
       {day === today && others.length > 0 && (
         <div class="live-rest">
           {others.map(near => (
