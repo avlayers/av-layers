@@ -40,12 +40,21 @@ interface PagesProps {
   readonly open: LaunchPage;
 }
 const [FIRST, ...OTHERS] = LAUNCH_PAGES;
+/** Whether the open page fades in over the windgram. It does not in place of another page or after the full screen, or the windgram would flash. */
+function useFade(open: LaunchPage, deep: boolean): boolean {
+  const last = useRef({ open, deep, fades: false });
+  const { current } = last;
+  if (current.open !== open || current.deep !== deep)
+    last.current = { open, deep, fades: current.open === FIRST && !current.deep };
+  return last.current.fades;
+}
 /**
  * At half height the open page covers the day. On the full screen the view starts at the open page, and the pages below it are added one per
  * frame to keep the pane responsive.
  */
 function Pages({ spot, w, open }: PagesProps) {
   const deep = isDeep();
+  const fades = useFade(open, deep);
   const [added, setAdded] = useState(0);
   const count = Math.max(added, LAUNCH_PAGES.indexOf(open));
   const openId = useRef(open);
@@ -59,7 +68,12 @@ function Pages({ spot, w, open }: PagesProps) {
   }, [deep, added, count]);
   const shown = deep ? OTHERS.slice(0, count) : OTHERS.filter(id => id === open);
   return (
-    <div class="story" data-deep={deep ? '' : undefined} data-scroll={deep ? '' : undefined}>
+    <div
+      class="story"
+      data-deep={deep ? '' : undefined}
+      data-scroll={deep ? '' : undefined}
+      data-fades={fades ? '' : undefined}
+    >
       <Page id={FIRST} spot={spot} w={w} />
       {shown.map(id => (
         <Page key={id} id={id} isOver={!deep} spot={spot} w={w} />

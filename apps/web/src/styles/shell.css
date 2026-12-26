@@ -622,7 +622,7 @@
     height: 32px;
   }
 
-  .story > .over {
+  .story[data-fades] > .over {
     animation: fade-in var(--wm-motion-move) ease-out;
   }
   .app[data-still] :is(.page, .over, .key-colours, .loading > i) {
