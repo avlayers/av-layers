@@ -167,8 +167,8 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-low` definition: `meteoswiss-icon-ch1-clcl-v1`.
 - `cloud-cover-mid` definition: `meteoswiss-icon-ch1-clcm-v1`.
 - `cloud-cover-high` definition: `meteoswiss-icon-ch1-clch-v1`.
-- Publication timing: cycle age at most 13 hours; remaining horizon at least 27 hours.
-- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 27 hours.
+- Publication timing: cycle age at most 13 hours; remaining horizon at least 20 hours.
+- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 20 hours.
 
 ### ICON-CH2 (icon-ch2-soaring)
 
@@ -193,8 +193,8 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-low` definition: `meteoswiss-icon-ch2-clcl-v1`.
 - `cloud-cover-mid` definition: `meteoswiss-icon-ch2-clcm-v1`.
 - `cloud-cover-high` definition: `meteoswiss-icon-ch2-clch-v1`.
-- Publication timing: cycle age at most 13 hours; remaining horizon at least 66 hours.
-- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 66 hours.
+- Publication timing: cycle age at most 13 hours; remaining horizon at least 59 hours.
+- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 59 hours.
 
 ### ICON-EU (icon-eu-soaring)
 

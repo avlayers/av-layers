@@ -362,10 +362,10 @@
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": null,
-        "window": {"hourlyThrough": 33, "endHour": 33, "tailStepHours": 1, "minHorizonHours": 27, "framesPerShard": 1}
+        "window": {"hourlyThrough": 33, "endHour": 33, "tailStepHours": 1, "minHorizonHours": 20, "framesPerShard": 1}
       },
       "freshness": {"maxCycleAgeHours": 13},
-      "monitoring": {"environments": [], "maxCycleAgeHours": 13, "minHorizonHours": 27},
+      "monitoring": {"environments": [], "maxCycleAgeHours": 13, "minHorizonHours": 20},
       "coverage": {
         "id": "icon-ch1-land-v1",
         "description": "Land and 50 km coastal buffer inside the MeteoSwiss ICON-CH1 domain, regridded to a regular lat-lon rectangle 20 km inside its rim (0.8°E–16.45°E, 42.63°N–49.95°N).",
@@ -506,10 +506,10 @@
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": null,
-        "window": {"hourlyThrough": 72, "endHour": 120, "tailStepHours": 3, "mapEndHour": 72, "minHorizonHours": 66, "framesPerShard": 1, "tailFramesPerShard": 4}
+        "window": {"hourlyThrough": 72, "endHour": 120, "tailStepHours": 3, "mapEndHour": 72, "minHorizonHours": 59, "framesPerShard": 1, "tailFramesPerShard": 4}
       },
       "freshness": {"maxCycleAgeHours": 13},
-      "monitoring": {"environments": [], "maxCycleAgeHours": 13, "minHorizonHours": 66},
+      "monitoring": {"environments": [], "maxCycleAgeHours": 13, "minHorizonHours": 59},
       "coverage": {
         "id": "icon-ch2-land-v1",
         "description": "Land and 50 km coastal buffer inside the MeteoSwiss ICON-CH2 domain, regridded to a regular lat-lon rectangle 40 km inside its rim (1.08°E–16.12°E, 42.86°N–49.76°N).",
