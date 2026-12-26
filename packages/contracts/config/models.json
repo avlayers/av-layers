@@ -387,7 +387,7 @@
         ]
       },
       "upstream": {
-        "modelLevels": [34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80],
+        "modelLevels": [28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 76, 78, 80],
         "fields": {
           "staticTerrain": {"field": "HSURF", "kind": "time-invariant", "parameter": [3, 6], "surface": [1, null, 101]},
           "halfLevelHeight": {"field": "HHL", "kind": "time-invariant", "parameter": [3, 6], "surface": [150, null, 101]},
@@ -530,7 +530,7 @@
         ]
       },
       "upstream": {
-        "modelLevels": [34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80],
+        "modelLevels": [28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 76, 78, 80],
         "fields": {
           "staticTerrain": {"field": "HSURF", "kind": "time-invariant", "parameter": [3, 6], "surface": [1, null, 101]},
           "halfLevelHeight": {"field": "HHL", "kind": "time-invariant", "parameter": [3, 6], "surface": [150, null, 101]},

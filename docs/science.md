@@ -16,8 +16,8 @@ fields, levels, and intervals:
   HRDPS ([split-grib](../apps/batch/src/split-grib/README.md)).
 - **Model levels**: ICON-EU, ICON and ICON-CH1/CH2 ([split-grib](../apps/batch/src/split-grib/README.md);
   full-level heights average adjacent half levels, bottom half level matches
-  terrain; ICON-CH keeps levels 54-80 and every other level from 34 to 52, which
-  reaches at least 5.7 km MSL and 2.2 km above ground inside the 37-level wind cap) and the WRF domains
+  terrain; ICON-CH keeps every other level from 28 to 52, levels 54-74, and 76, 78 and 80
+  (10 m to 7.1 km MSL, at least 4.4 km above ground) inside the 37-level wind cap) and the WRF domains
   ([wrf-zarr](../apps/batch/src/wrf-zarr/README.md)).
 - **ICON derivations**: 2 m specific humidity converts from `TD_2M` and surface
   pressure; boundary-layer depth interpolates where bulk Richardson number
