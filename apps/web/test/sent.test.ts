@@ -10,6 +10,7 @@ import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
+import { shotNow } from '../src/share/shot/index.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { faults } from './faults.ts';
@@ -110,6 +111,18 @@ it('sends the driver to the goal of the glide', async () => {
   const { lat, lon } = latLon([x + 8, y - 8]);
   expect(drive()).toBe(`https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`);
 });
+it('sends no driver to a goal that the glide does not reach', async () => {
+  connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
+  await phone.walk(['open:elfer', 'glide']);
+  const [x, y] = S.site!.at;
+  const drive = async (dx: number, dy: number): Promise<boolean> => {
+    await phone.go(`glide-to:${x + dx},${y + dy}`, 'show:driver');
+    const hasWay = phone.root.querySelector('.driver a') !== null;
+    await phone.go('shut');
+    return hasWay;
+  };
+  expect([await drive(8, -8), await drive(-700, 0)]).toEqual([true, false]);
+});
 it('sends a route to the driver, who sees the end of it', async () => {
   const copied: string[] = [];
   vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void copied.push(text) } });
@@ -159,6 +172,11 @@ describe('a shared picture', () => {
     );
     S.route.name = '';
     expect(routeShot()!.text).toMatch(/^\p{Lu}\p{L}+ to Fulpmes, \d+ km, /u);
+  });
+  it('is that of the glide, also without a goal', async () => {
+    connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
+    await phone.walk(['open:elfer', 'glide']);
+    expect((await shotNow())!.text).toMatch(/^Elfer, Thu 13, 13:00: .*Reach \d+/);
   });
   it('has units and no handles', async () => {
     await phone.walk(['open:elfer', 'glide']);

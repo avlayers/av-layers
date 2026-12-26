@@ -140,6 +140,22 @@ it('is a care if the lift ends less than 100 m below a zone', async () => {
   };
   expect([await below(150), await below(50), await below(-50)]).toEqual(['ok', 'care', 'care']);
 });
+it('counts a zone at the ground of the place while another one is open', async () => {
+  const lift = { top: 1900, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
+  const calm = withHours(feed, () => noon({ lift }));
+  const high = zone({ floor: { metres: 3000, overGround: false } });
+  const tone = async (...zones: readonly Airspace[]): Promise<string | undefined> => {
+    connect(changed(calm, { airspace: () => ready(zones) }));
+    await phone.walk(['open:elfer', 'zone:one']);
+    return head().tone;
+  };
+  const ground = (kind: Airspace['kind']): Airspace => zone({ id: 'two', kind });
+  expect([await tone(high), await tone(high, ground('ctl')), await tone(high, ground('nogo'))]).toEqual([
+    'ok',
+    'care',
+    'no'
+  ]);
+});
 it('distinguishes two zones with the same name', async () => {
   airspaceIs(() => ready([zone(), zone({ id: 'two', cls: 'E', floor: fromGround(900) })]));
   await phone.walk(['open:elfer', 'zone:two']);

@@ -30,12 +30,12 @@ export function joined(hour: Known, below: Below | undefined): LaunchHour {
 function hoursBelow(spots: readonly Spot[], ms: number): ReadonlyMap<string, Below> {
   const landings = spots.flatMap(spot => {
     const landing = valueOf(landingAt(spot));
-    return landing ? [{ id: spot.id, ...landing }] : [];
+    return landing ? [{ spot, landing }] : [];
   });
   if (!landings.length) return new Map();
-  const places = landings.map(({ at, alt }) => ({ ...latLon(at), alt, flat: true }));
+  const places = landings.map(({ landing: { at, alt } }) => ({ ...latLon(at), alt, flat: true }));
   const hours = known(feed().hoursAt(places, ms, chosen()));
-  return new Map(landings.map(({ id, alt }, i) => [id, { alt, hour: hours && hours[i] }]));
+  return new Map(landings.map(({ spot, landing: { alt } }, i) => [spot.id, { alt, hour: hours && hours[i] }]));
 }
 /** Adds the wind at their landings to the hours of some launches. */
 export function withLandings(spots: readonly Spot[], hours: readonly Known[], ms: number): readonly LaunchHour[] {
