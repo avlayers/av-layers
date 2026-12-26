@@ -2,11 +2,12 @@ import type { ProductDefinition } from '@av/contracts';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { DEFAULT_PRODUCT } from '@av/contracts/models';
 
-/** Pressures of the levels, hPa, and the last hour after the start. */
+/** Pressures of the levels, hPa, the last hour after the start, and the last one with a map. */
 export const ALPS_LEVELS = [925, 900, 875, 850, 825, 800, 775, 750, 700, 650, 600, 550, 500, 450, 400, 350] as const;
 const STEP = 0.0625;
 const SIDE = 25;
 const LAST = 66;
+const MAP_END = 62;
 /** A model of one degree of the Alps, with the layers of the default model. */
 export const ALPS_PRODUCT: ProductDefinition = {
   ...OFFLINE_PRODUCT,
@@ -28,6 +29,7 @@ export const ALPS_PRODUCT: ProductDefinition = {
   maxNativeZoom: 6,
   terrainSubdivisionFactor: 5,
   frameHours: Array.from({ length: LAST }, (_, i) => i + 1),
+  mapEndHour: MAP_END,
   layers: DEFAULT_PRODUCT.layers,
   capabilities: { verticalCoordinate: 'isobaric', maxVerticalLevels: ALPS_LEVELS.length, daylightFrames: 'all-hours' }
 };

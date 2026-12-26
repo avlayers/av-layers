@@ -20,7 +20,7 @@ export interface LiveWeek extends Week {
 type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Clock) => Hour | null;
 
 /** Caches the calculated hour for its frames, moment and time zone. */
-function createHourOf(): HourOf {
+export function createHourOf(): HourOf {
   const once = createPairCache();
   return ({ build }, frames, { now, next }, ms, clock) => {
     const made = once(frames.now, frames.next, () => new Map<string, Hour | null>());

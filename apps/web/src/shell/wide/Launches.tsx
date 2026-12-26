@@ -46,7 +46,7 @@ export function Launches() {
   const { site, pane } = S;
   const isSaved = isSavedList();
   const { list, isLoaded } = useLoadedRows(ROW_H);
-  const all = rows(isSaved, isLoaded);
+  const all = rows(isSaved);
   return (
     <>
       <div class="wide-top">

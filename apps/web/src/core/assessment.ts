@@ -25,7 +25,7 @@ import type { MarkKind } from '@av/ui';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
-import { hourAt, hourAtMs, weekOf } from './forecast.ts';
+import { hasWeek, hourAt, hourAtMs, weekOf } from './forecast.ts';
 import { launchHour } from './launchhours.ts';
 import { limitsKey, limitsNow } from './limits.ts';
 import { S } from './state.ts';
@@ -86,18 +86,15 @@ export function assessNow(spot: Spot, t = S.t): Assessment {
   return seen.facts ? seen : own;
 }
 /**
- * The assessment of one launch of many. It is from map data, which are loaded for all of them at once: `seen`, null without an hour. The open
- * launch has its own forecast, and so has a launch without map data that may load it.
+ * The assessment of one launch of many. `seen` is its hour from the data that are loaded for all of them at once, null without one. The open
+ * launch has its own forecast, and so has a launch without an hour if its forecast is on the screen.
  */
-export const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined, mayLoad: () => boolean): Assessment =>
-  spot.id === S.site?.id || (seen === null && mayLoad()) ? assessNow(spot, t) : assessHour(spot, seen);
-/** The assessments of a list at the current time. `mayLoad` tells which rows may load their own forecast. */
-export function assessAll(
-  spots: readonly Spot[],
-  mayLoad: (row: number) => boolean = () => false
-): readonly Assessment[] {
+export const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined): Assessment =>
+  spot.id === S.site?.id || (seen === null && hasWeek(spot)) ? assessNow(spot, t) : assessHour(spot, seen);
+/** The assessments of a list at the current time. */
+export function assessAll(spots: readonly Spot[]): readonly Assessment[] {
   const hours = known(feed().hoursAt(spots, fullHour(S.t), chosen()));
-  return spots.map((spot, i) => assessOne(spot, S.t, hours && hours[i], () => mayLoad(i)));
+  return spots.map((spot, i) => assessOne(spot, S.t, hours && hours[i]));
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>
   dayHours().map(hour => assess(spot, day * 24 + hour, choice));

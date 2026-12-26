@@ -39,11 +39,11 @@ describe('a week at one place', () => {
     expect(frames.length).toBeGreaterThan(60);
     v1.hours.forEach((hour, i) => {
       const frame = loaded.get(build.manifest.frames[i]!.id)!;
-      const before = readServedHour(hour, 12, v1.semantics.capeFactor);
+      const before = readServedHour(hour, 12, v1.semantics.capeFactor)!;
       const now = hourFrom({ now: frame, next: frame }, build, whenOf(hour.validAt));
       const { status, stars } = assessHour(frame, build);
-      /* the charts of v1 have no visibility and no storms nearby */
-      expect({ ...now, sight: null, risks: null }, hour.validAt).toEqual({
+      /* the charts of v1 have no visibility and no storms nearby, and tell from the frame which hours are after the last map */
+      expect({ ...now, sight: null, risks: null, rough: before.rough }, hour.validAt).toEqual({
         ...before,
         stars: status === 'hazard' ? 0 : stars
       });
@@ -135,6 +135,19 @@ describe('the map', () => {
       }
     }
     expect(different.size, [...different].join()).toBeLessThanOrEqual(list.length / 8);
+  });
+  it('has the hours of the launch pages after its last one', async () => {
+    const last = Date.parse(alps.build.manifest.frames.at(-1)!.validTime);
+    expect(await settled(() => feed.field('top', last, VIEW, CHOICE, 0))).toMatchObject({ gap: 'map-days' });
+    const list = await alps.launches();
+    const marks = await alps.marksOf(list, last);
+    for (const [i, spot] of list.entries()) {
+      const week = await whole(
+        () => feed.week(spot, CHOICE),
+        ({ at }) => !!at(last)
+      );
+      expect(marks[i], spot.name).toEqual(week.at(last));
+    }
   });
   it('has the values of the launch page in its layers', async () => {
     const spot = (await alps.launches())[0]!;

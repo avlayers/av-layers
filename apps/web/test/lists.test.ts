@@ -51,7 +51,7 @@ describe('the launches', () => {
       const stars = isFirst === (t % 2 === 0) ? 4 : 1;
       return hour && { ...noon({ stars }), at: hour.at, hour: hour.hour };
     });
-  const order = (): readonly string[] => rows(true, () => true).shown.map(({ spot }) => spot.id);
+  const order = (): readonly string[] => rows(true).shown.map(({ spot }) => spot.id);
   it('are listed best first, and stay in place while the time is dragged', async () => {
     use(turning());
     S.saved = copies(2);
@@ -130,7 +130,7 @@ describe('the wide layout', () => {
     expect(await rowsWith({ x }, false)).not.toEqual(before);
   });
   it('opens the best launch that is not under a button if none is open', async () => {
-    const inOrder = rows(false, () => false).shown.map(({ spot }) => spot);
+    const inOrder = rows(false).shown.map(({ spot }) => spot);
     expect(S.site?.id).toBe(inOrder.find(({ at }) => inSight(at))!.id);
   });
 });

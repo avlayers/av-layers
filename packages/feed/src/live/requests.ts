@@ -44,6 +44,8 @@ interface Kind {
   readonly limiter: Limiter | null;
 }
 
+/** Delay before a request while the time is dragged, for `wait`, ms. */
+export const DELAY_MS = 90;
 /** What was read within this time before the last draw is visible. A waiting request this much older than the newest one for the same was skipped, ms. */
 const VISIBLE_MS = 1500;
 const SKIPPED_MS = 60;

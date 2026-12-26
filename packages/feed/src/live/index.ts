@@ -9,6 +9,7 @@ import { createPacks } from './along/packs.ts';
 import { Clocks } from './clocks.ts';
 import { sectionBetween } from './cut.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
+import { createCellHours } from './cellhours.ts';
 import { createLaunchHours } from './launches.ts';
 import type { Maps } from './maps/index.ts';
 import { connectNetwork } from './network.ts';
@@ -95,7 +96,8 @@ export function createLiveFeed({
     () => requests.notify()
   );
 
-  const launches = createLaunchHours(places, () => maps);
+  const beyond = createCellHours({ api, requests, runs, weeks, clockOf });
+  const launches = createLaunchHours(places, () => maps, beyond);
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
     subscribe: listener => requests.subscribe(listener),

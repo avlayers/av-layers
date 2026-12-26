@@ -4,6 +4,7 @@ import type { Hour } from '@av/sky';
 import { slope } from '../../../pilot/test/noon.ts';
 import type { Standing } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
+import type { CellHours } from './cellhours.ts';
 import { createLaunchHours } from './launches.ts';
 import type { Maps } from './maps/index.ts';
 import type { Places } from './places/index.ts';
@@ -21,12 +22,18 @@ interface World {
   /** The response of a run for a group of places. */
   readonly answer?: (run: string) => Reading<(place: Standing) => Hour | null | undefined>;
   readonly frame?: (place: Standing) => Reading<{ readonly name: string }>;
+  /** After the last hour of the maps. */
+  readonly beyond?: CellHours;
 }
-function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), frame }: World = {}) {
+const NOTHING: CellHours = () => () => blank('outside');
+function hoursOver(
+  all: readonly Spot[],
+  { answer = run => ready(() => hourOf(run)), frame, beyond = NOTHING }: World = {}
+) {
   const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
   const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
   const places = { launches: () => ready(all), isLost: ({ id }: Spot) => id === 'lost' } as unknown as Places;
-  return { ...createLaunchHours(places, () => maps), hours };
+  return { ...createLaunchHours(places, () => maps, beyond), hours };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
   reading.state === 'ready' ? Object.fromEntries(reading.value) : reading;
@@ -52,6 +59,20 @@ it('returns loaded launches while another run is loading, and null without a for
   const none = hoursOver([low], { frame: () => unserved('map-days') });
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
+});
+it('reads the hours after the last map from the cells of the model, the middle of the map first', () => {
+  const frame = (place: Standing) => (place.lat < 47 ? ready({ name: 'arome' }) : unserved('map-days'));
+  const beyond = vi.fn<CellHours>(
+    () =>
+      ({ lat }) =>
+        ready(lat === high.lat ? null : hourOf('cell'))
+  );
+  const { launchHours, hoursAt } = hoursOver([low, high, fine], { frame, beyond });
+  expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('cell'), high: null, fine: hourOf('arome') });
+  expect(hoursAt([high, fine, low], 7, BEST)).toEqual(ready([null, hourOf('arome'), hourOf('cell')]));
+  const away = ({ at: [x, y] }: Spot): number => Math.hypot(x - 195_500, y - 129_500);
+  const nearestFirst = [low, high].toSorted((a, b) => away(a) - away(b));
+  expect(beyond.mock.calls.map(([places]) => places)).toEqual([nearestFirst, [high, low]]);
 });
 it('has the state of missing hours, but not of places outside of every model', () => {
   const lackOver = (all: readonly Spot[], world: World) => {

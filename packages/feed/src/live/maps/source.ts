@@ -19,7 +19,7 @@ import {
 } from '../../reading.ts';
 import type { Moment } from '../frames.ts';
 import { NoResponse } from '../network.ts';
-import type { Load, RequestCache } from '../requests.ts';
+import { DELAY_MS, type Load, type RequestCache } from '../requests.ts';
 import { runsWith, type LiveRun, type RunAtMoment, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
 import { createLoaders, type TileServer } from './loaders.ts';
@@ -80,9 +80,6 @@ const hasLayer = ({ build }: LiveRun, layer: LayerId): boolean => build.manifest
 /** A run can replace a finer one that lacks a layer if its cells are at most twice as large. Few models have visibility, so any can. */
 const canReplace = (one: LiveRun, finest: LiveRun, layer: LayerId): boolean =>
   hasLayer(one, layer) && (layer === 'visibility' || one.gridKm <= 2 * finest.gridKm);
-
-/** Delay before a request while the time is dragged, ms. */
-export const DELAY_MS = 90;
 
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');

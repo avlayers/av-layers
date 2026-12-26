@@ -20,7 +20,7 @@ function Board({ w }: { readonly w: number }) {
   const isSaved = isSavedList();
   const day = dayOf(S.t);
   const { list, isLoaded } = useLoadedRows(ROW_H);
-  const all = rows(isSaved, isLoaded);
+  const all = rows(isSaved);
   const { shown } = all;
   const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one) : soonBars());
   return (

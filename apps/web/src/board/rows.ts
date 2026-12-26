@@ -50,10 +50,10 @@ export interface Rows {
   /** Number of further launches on the map. */
   readonly more: number;
 }
-/** `isSaved`: saved launches, else those on the map. `isLoaded` tells which rows load the forecast of their launch. */
-export function rows(isSaved: boolean, isLoaded: (row: number) => boolean): Rows {
+/** `isSaved`: saved launches, else those on the map. */
+export function rows(isSaved: boolean): Rows {
   const spots = isSaved ? S.saved : (valueOf(launchesHere()) ?? []);
-  const assessments = assessAll(spots, isLoaded);
+  const assessments = assessAll(spots);
   const all = spots.map((spot, i) => ({ spot, assessment: assessments[i]! }));
   const shown = inOrder(all).slice(0, isSaved ? undefined : MAX);
   for (const { spot } of shown) register(spot);

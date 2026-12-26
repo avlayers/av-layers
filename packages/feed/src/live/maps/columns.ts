@@ -8,11 +8,11 @@ import { Cache } from '@av/sky/cache';
 import { lackOf, type Reading } from '../../reading.ts';
 import { cellAt, centreOf, keyOf, nativeGrid, type Cell } from '../cells.ts';
 import type { Pair } from '../frames.ts';
-import type { RequestCache } from '../requests.ts';
+import { DELAY_MS, type RequestCache } from '../requests.ts';
 import type { LiveRun, Runs } from '../runs/index.ts';
 import { isExcluded } from '../runs/reach.ts';
 import { columnFrom, columnLayers, GROUND_LAYERS, groundIn, type Column } from './column.ts';
-import { DELAY_MS, type MapFrame } from './source.ts';
+import type { MapFrame } from './source.ts';
 
 /** Greatest number of cached hours. */
 const MAX = 30;

@@ -65,8 +65,6 @@ async function settle(page: Page): Promise<boolean> {
   }
   return rested >= REST_MS;
 }
-/** Launches with their own forecast after the last hour of the maps, `OWN` in map/launches.ts. The others are points then. */
-const OWN = { phone: 12, desktop: 24 };
 /** The status chip says so after the last hour of the maps. */
 const isMapOver = async (page: Page): Promise<boolean> =>
   (await page.locator('.signal [data-act^="day:"]').count()) > 0;
@@ -171,11 +169,12 @@ async function look(browser: Browser, address: string, name: string, screen: key
     await settle(page);
     const [marks, isOver] = [await marksOn(page), await isMapOver(page)];
     const blank = [...(marks['unknown'] ?? []), ...(marks['point'] ?? [])];
-    const judged = Object.values(marks).flat().length - blank.length;
-    const why = blank.length ? ` (${await statusOn(page)}: ${blank.slice(0, NAMED).join('; ')})` : '';
+    const status = await statusOn(page);
+    const why = blank.length ? ` (${status}: ${blank.slice(0, NAMED).join('; ')})` : '';
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
-      blank.length > 0 && !(isOver && judged >= OWN[screen])
+      /* the hour can be before the first one of the newest run */
+      blank.length > 0 && !status.startsWith('Forecast starts')
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');

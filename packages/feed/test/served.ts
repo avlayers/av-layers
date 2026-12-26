@@ -34,6 +34,7 @@ const INTERVALS = {
 };
 export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = WORLD_GRID }: Run): PinnedBuild => {
   const time = (h: number): string => new Date(cycle + h * HOUR).toISOString();
+  const { layers } = PRODUCTS.find(({ modelId }) => modelId === model) ?? DEFAULT_PRODUCT;
   return {
     expiresAtMs: NOW + 48 * HOUR,
     manifest: {
@@ -43,7 +44,7 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = 
       createdAt: new Date(cycle + 4 * HOUR).toISOString(),
       expiresAt: new Date(NOW + 48 * HOUR).toISOString(),
       mapFrameCount: shown,
-      layers: (PRODUCTS.find(({ modelId }) => modelId === model) ?? DEFAULT_PRODUCT).layers,
+      layers,
       method: { id: 'm', hash: 'h' },
       frames: hours.map((h, i) => ({
         id: `f${h}`,
@@ -51,7 +52,7 @@ export const buildOf = ({ model, id, cycle, hours, shown = hours.length, grid = 
         intervalStart: time(hours[i - 1] ?? h - 1),
         intervalEnd: time(h)
       })),
-      surfaces: [{ kind: 'native', grid, profiles: {} }],
+      surfaces: [{ kind: 'native', grid, layers, profiles: {} }],
       descriptors: { layers: INTERVALS, bounds: [-180, -90, 180, 90] }
     }
   } as unknown as PinnedBuild;
