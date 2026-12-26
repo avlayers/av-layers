@@ -6,6 +6,7 @@ import { Icon, Mark } from '@av/ui';
 import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
 import { format } from '../../core/format.ts';
 import { launchAt } from '../../core/placeat.ts';
+import { S } from '../../core/state.ts';
 import { Climb } from '../../parts/Climb.tsx';
 import type { Result } from './found.ts';
 
@@ -29,10 +30,11 @@ const Name = ({ item: { name, area } }: { readonly item: Result }) => (
     {area && <small>{area}</small>}
   </b>
 );
+/** Without the position of the pilot it would be the distance from the middle of the map, which nobody asks for. */
 const Away = ({ item: { away, isSaved } }: { readonly item: Result }) => (
   <>
     {isSaved && <Icon id="star" filled />}
-    {format().distance(away)}
+    {S.me && format().distance(away)}
   </>
 );
 interface LaunchLineProps {

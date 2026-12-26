@@ -20,6 +20,7 @@ import {
   pass,
   resize,
   settle,
+  textOf,
   textsOf,
   use,
   withHours
@@ -189,6 +190,20 @@ it('checks saved routes from map data when their rows are in view', async () => 
 describe('the search', () => {
   const names = (): readonly string[] => textsOf('.page .line > b');
   const NEARBY: Found = { kind: 'launch', name: 'Nearby', area: '', place: { lat: 47.12, lon: 11.32 } };
+  it('has distances only from the position of the pilot', async () => {
+    const results: readonly Found[] = [{ kind: 'town', name: 'Neustift', area: '', place: { lat: 47.11, lon: 11.31 } }];
+    use(changed({ find: () => ready(results) }));
+    const away = async (me: typeof S.me): Promise<string | undefined> => {
+      S.me = me;
+      await settle();
+      return textOf('.page .line > span');
+    };
+    await go('show:search');
+    expect([await away(null), await away({ at: elfer.at, ms: Date.now() })]).toEqual([
+      '',
+      expect.stringMatching(/km$/)
+    ]);
+  });
   it('assesses only launches nearby', async () => {
     const hoursAt = vi.fn(feed.hoursAt);
     const results: readonly Found[] = [
