@@ -51,6 +51,7 @@ it('lists bl-w, storm-level, the cloud bands then visibility last in every produ
     product.layers.includes('visibility') ? 'visibility' : product.layers.includes('cloud-cover-high') ? 'cloud-cover-high' : 'storm-level'));
 });
 
+const source = (model: string) => model.startsWith('icon-ch') ? 'meteoswiss' : 'dwd';
 it('describes the cloud bands with their own method, leaving every other method of the product as a build without them has it', () => {
   for (const model of ['gfs', 'icon-eu', 'icon', 'icon-ch1', 'icon-ch2']) {
     const product = getProduct(model)!, descriptors = createWholeDomainDescriptors(product);
@@ -60,7 +61,7 @@ it('describes the cloud bands with their own method, leaving every other method 
     expect(Object.keys(before.methods)).toEqual(Object.keys(descriptors.methods).filter(id => id !== bands));
     expect({ ...descriptors.methods, [bands]: undefined }).toEqual({ ...before.methods, [bands]: undefined });
     expect([descriptors.layers['cloud-cover-mid']!.definition?.id, descriptors.layers['cloud-cover-high']!.definition?.id]).toEqual(model === 'gfs'
-      ? ['noaa-gfs-mcdc-mid-v1', 'noaa-gfs-hcdc-high-v1'] : [`${model.startsWith('icon-ch') ? 'meteoswiss' : 'dwd'}-${model}-clcm-v1`, `${model.startsWith('icon-ch') ? 'meteoswiss' : 'dwd'}-${model}-clch-v1`]);
+      ? ['noaa-gfs-mcdc-mid-v1', 'noaa-gfs-hcdc-high-v1'] : [`${source(model)}-${model}-clcm-v1`, `${source(model)}-${model}-clch-v1`]);
   }
   for (const model of ['rrfs', 'hrdps', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']) {
     expect(Object.keys(createWholeDomainDescriptors(getProduct(model)!).methods).some(id => id.includes('cloud-bands'))).toBe(false);

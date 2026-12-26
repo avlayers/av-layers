@@ -148,7 +148,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 ### ICON-CH1 (icon-ch1-soaring)
 
 - Public model ID: `icon-ch1`; model family: `icon`; source configuration: `meteoswiss-icon-ch1-regular-0p01`; domain: `alps`.
-- Attribution: MeteoSwiss ICON-CH1 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers.
+- Attribution: ICON-CH1 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers.
 - Grid: `regular-latlon`; 1566 columns × 733 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 1566 columns × 733 rows.
 - Bounds [west, south, east, north]: `[0.8,42.63,16.45,49.95]`.
@@ -167,13 +167,13 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-low` definition: `meteoswiss-icon-ch1-clcl-v1`.
 - `cloud-cover-mid` definition: `meteoswiss-icon-ch1-clcm-v1`.
 - `cloud-cover-high` definition: `meteoswiss-icon-ch1-clch-v1`.
-- Publication timing: cycle age at most 13 hours; remaining horizon at least 30 hours.
-- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 30 hours.
+- Publication timing: cycle age at most 13 hours; remaining horizon at least 27 hours.
+- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 27 hours.
 
 ### ICON-CH2 (icon-ch2-soaring)
 
 - Public model ID: `icon-ch2`; model family: `icon`; source configuration: `meteoswiss-icon-ch2-regular-0p02`; domain: `alps`.
-- Attribution: MeteoSwiss ICON-CH2 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers.
+- Attribution: ICON-CH2 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers.
 - Grid: `regular-latlon`; 753 columns × 346 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `2`; fine grid: 1505 columns × 691 rows.
 - Bounds [west, south, east, north]: `[1.08,42.86,16.12,49.76]`.

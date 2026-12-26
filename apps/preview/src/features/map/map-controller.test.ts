@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
 import { MAP_MAX_ZOOM } from '../navigation/query-model';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from './map-controller';
 
 vi.mock('maplibre-gl', () => ({
@@ -94,6 +95,15 @@ describe('map credits', () => {
     expect(JSON.stringify(control.options)).not.toContain('DWD');
     expect(JSON.stringify(control.options)).not.toContain('ECCC');
     expect(control._updateAttributions).toHaveBeenCalledTimes(3);
+    setModelCredit(map as never, 'icon-ch1');
+    expect(JSON.stringify(control.options)).toContain('Source: MeteoSwiss');
+    // Every configured model's licence names its data source.
+    setModelCredit(map as never, null);
+    const bare = JSON.stringify(control.options);
+    for (const { modelId } of MODEL_OPTIONS) {
+      setModelCredit(map as never, modelId);
+      expect(JSON.stringify(control.options), modelId).not.toBe(bare);
+    }
   });
   it('closes when a point card or the route opens', () => {
     vi.useFakeTimers();

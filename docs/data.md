@@ -81,6 +81,9 @@ full frame axis including night:
   continue to 168 h for the outlook. From 75 h, 3 h trailing means dilute short
   showers and read clear-day peak heat flux ~5–14% low and ~1.5 h late (~2–5%
   lower $w_*$).
+- **ICON-CH2**: maps end at 72 h; 3-hourly samples continue to 120 h. Its
+  source stays hourly, so tail precipitation, fluxes and gusts cover only the
+  hour before each frame, not the 3 h step.
 - **`/profile` vs `/sample`**: `/profile` snaps to the nearest covered native
   cell (`cell`) and returns its scalars, levels, and `derived` diagnostics;
   `/sample` and `/samples` use [layer-specific sampling](science.md#reconstruction-and-storage)

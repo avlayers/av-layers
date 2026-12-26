@@ -59,6 +59,8 @@ const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const MODEL_LAND_PROBES: Readonly<Record<string, readonly [label: string, lat: number, lon: number]>> = {
   gfs: ['torrey_pines', 32.92, -117.24],
   'icon-eu': ['alps_chamonix', 45.9237, 6.8694],
+  'icon-ch1': ['alps_fiesch', 46.4097, 8.1361],
+  'icon-ch2': ['alps_fiesch', 46.4097, 8.1361],
   icon: ['queenstown_coronet_peak', -44.926, 168.736],
   rrfs: ['boulder', 40.015, -105.27],
   'av-wrf': ['yerevan', 40.179, 44.499],
