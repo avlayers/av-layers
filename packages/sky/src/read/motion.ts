@@ -90,10 +90,11 @@ export function icingOf(levels: readonly Level[], decks: readonly Deck[], therma
     levels,
     (below, above) => {
       const z = (below.z + above.z) / 2;
+      if (!inCloud(z)) return null;
       const temp = at(levels, 'temp', z);
       const dew = at(levels, 'dew', z);
       if (temp === null || dew === null || temp > 0 || temp < R.iceCold) return null;
-      return liquidRh(temp, Math.min(temp, dew)) >= R.iceRh && inCloud(z) ? 1 : null;
+      return liquidRh(temp, Math.min(temp, dew)) >= R.iceRh ? 1 : null;
     },
     JOIN.icing
   );

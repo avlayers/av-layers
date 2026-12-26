@@ -5,6 +5,8 @@ import { Nothing } from './Nothing.tsx';
 
 interface SafeProps {
   readonly children: ComponentChildren;
+  /** Shown above the blank, for a part that has the button to close it. */
+  readonly head?: ComponentChildren;
 }
 const FAILED = blank('failed');
 export class Safe extends Component<SafeProps, { readonly hasFailed: boolean }> {
@@ -17,6 +19,13 @@ export class Safe extends Component<SafeProps, { readonly hasFailed: boolean }> 
     this.setState({ hasFailed: false });
   }
   override render(): ComponentChildren {
-    return this.state.hasFailed ? <Nothing of={FAILED} /> : this.props.children;
+    const { children, head } = this.props;
+    if (!this.state.hasFailed) return children;
+    return (
+      <>
+        {head}
+        <Nothing of={FAILED} />
+      </>
+    );
   }
 }

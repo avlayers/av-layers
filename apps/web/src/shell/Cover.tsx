@@ -15,7 +15,7 @@ export function Cover({ id }: { readonly id: FullPage }) {
   const Page = pageView(id) ?? LoadingPage;
   return (
     <div class="page" data-page={id} role="dialog" aria-modal="true" aria-label={nameOfPage(id)} tabIndex={-1}>
-      <Safe>
+      <Safe head={<PageHead />}>
         <Page />
       </Safe>
     </div>

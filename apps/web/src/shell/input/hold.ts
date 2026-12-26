@@ -9,6 +9,7 @@ const HIDE_MS = 900;
 const OVER_TOUCH = 26;
 /** The start of the hold, or where the mouse came to rest. */
 let from: PointerEvent | null = null;
+/** Until the text is shown, and after the release until it is hidden. */
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isShown = false;
 
@@ -56,7 +57,7 @@ export function moveHold(event: PointerEvent): void {
 }
 export const isTipShown = (): boolean => isShown;
 export function hideSoon(): void {
-  if (isShown) setTimeout(hideTip, HIDE_MS);
+  if (isShown) timer = setTimeout(hideTip, HIDE_MS);
 }
 /** Whether the last touch showed a text. The click after it is ignored. */
 export function wasHold(): boolean {

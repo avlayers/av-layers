@@ -6,6 +6,7 @@ import { valueOf } from '@av/feed';
 import { isBare } from '@av/pilot';
 import { assessNow } from '../core/assessment.ts';
 import { holdMap, viewFeed } from '../core/feed.ts';
+import { nextFrame } from '../core/frames.ts';
 import { beforeDraw } from '../core/run.ts';
 import { siteNow } from '../core/placeat.ts';
 import { S } from '../core/state.ts';
@@ -39,9 +40,13 @@ function until(isComplete: () => boolean, patience: number): Promise<void> {
       isDone = true;
       done();
     };
-    setTimeout(finish, patience);
-    beforeDraw(() => {
+    const check = (): void => {
       if (!isDone && isComplete()) finish();
+    };
+    setTimeout(finish, patience);
+    /* the launches on the map are updated at the end of a draw */
+    beforeDraw(() => {
+      if (!isDone) nextFrame(check);
     });
   });
 }
