@@ -16,15 +16,20 @@ interface Line {
   readonly t: number;
   readonly now: Moment;
 }
-/** Least distance of a chip from the upper and the lower edge, px. */
-const MARGIN = { top: 10, bottom: 11 };
+/** Least distance of a chip from the upper and the lower edge, from the next one, and from the one of the launch, px. */
+const MARGIN = { top: 38, bottom: 24 };
+const APART = 34;
+const FROM_LAUNCH = 23;
 function winds(paper: Paper, { x, side, t, now }: Line): string {
   const { spot, scale, h, y } = paper;
   const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
     const at = y(z);
     return wind && at >= MARGIN.top && at <= h - MARGIN.bottom ? windChip(x, at, side, wind, gust) : '';
   };
-  const chips = windHeights(paper).map(z => ({ z, art: chip(z, windBetween(spot, z, t)) }));
+  const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;
+  const chips = windHeights(paper, APART)
+    .filter(isFree)
+    .map(z => ({ z, art: chip(z, windBetween(spot, z, t)) }));
   if (!scale.flat) chips.push({ z: spot.alt, art: chip(spot.alt, now.wind, now.gust) });
   return chips
     .sort((a, b) => a.z - b.z)

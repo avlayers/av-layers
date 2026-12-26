@@ -15,10 +15,10 @@ import { paintSky, placeIn, WHOLE, type Paper, type View } from './skies/paint.t
 import { pointAt } from './skies/point.ts';
 
 const SMALL = { w: 172, h: 104, detail: 'card' } as const;
-const LARGE = { w: 366, h: 196, detail: 'full' } as const;
+const LARGE = { w: 366, h: 250, detail: 'full' } as const;
 /** Hours with wind barbs in the open picture, except near its edges. */
-const BARBS = [7, 10, 13, 16, 19] as const;
-const RIM = 0.6;
+const BARBS = [8, 10, 12, 14, 16, 18, 20] as const;
+const RIM = 0.4;
 /** The marker stays above the ground, as a share of the picture. */
 const LOWEST = 0.95;
 

@@ -3,12 +3,13 @@
  * straight up until its line crosses that of the temperature.
  */
 import { liftStep } from '@av/tokens';
+import { climbAt } from '../climb.ts';
 import { valleyOf, type Place } from '../hour.ts';
-import { clamp, f } from '../math.ts';
-import { airAt, type Air } from '../read/index.ts';
+import { clamp, f, mix } from '../math.ts';
+import { airAt, type Air, type Lift } from '../read/index.ts';
 import { RULES as R } from '../rules.ts';
 import { climbArrows, flake, flat, flock, fog, inversion, layer, polyline, type Pt } from '../shapes/index.ts';
-import { group, path, words } from '../svg.ts';
+import { gradient, group, path, words, type Stop } from '../svg.ts';
 
 interface ColumnFrame {
   readonly id: string;
@@ -142,14 +143,34 @@ function thermalX({ air, frame, x }: Sounding): number | null {
   const temp = (airAt(air.hour, top) ?? airAt(air.hour, Math.min(top, frame.hi)))?.temp;
   return temp === undefined ? null : inside(frame, x(temp, top));
 }
+/** Heights at which the colour of a thermal is read. */
+const BANDS = 40;
+/** The bands of the climb rate from the top of a thermal to its foot, with sharp edges. */
+function bandsOf(lift: Lift, top: number, foot: number): readonly Stop[] {
+  const step = (i: number): string => liftStep(climbAt(lift, mix(top, foot, (i + 0.5) / BANDS)));
+  return Array.from({ length: BANDS }, (_, i) => i)
+    .filter(i => i === 0 || step(i) !== step(i - 1))
+    .flatMap((from, n, all): Stop[] => {
+      const is = { lift: step(from), blend: 0 };
+      return [
+        ['lift', from / BANDS, is],
+        ['lift', (all[n + 1] ?? BANDS) / BANDS, is]
+      ];
+    });
+}
 /** The thermal, from the ground to the top of the lift. */
 function thermal({ air: { lift }, frame, foot }: Sounding, x: number | null): string {
   if (!lift || x === null) return '';
   const wide = 15;
-  const top = frame.y(Math.min(lift.top, frame.hi));
+  const highest = Math.min(lift.top, frame.hi);
+  const top = frame.y(highest);
   const base = frame.y(foot);
+  const name = `${frame.id}t`;
   const d = `M${f(x - wide * 0.55)} ${f(base)}L${f(x - wide)} ${f(top + 13)}q0 -13 ${wide} -13t${wide} 13L${f(x + wide * 0.55)} ${f(base)}Z`;
-  return path('thermal', d, { lift: liftStep(lift.climb) }) + climbArrows(x, top + 23, base + 5, lift.climb, lift.torn);
+  const bands = gradient(name, bandsOf(lift, highest, foot));
+  return (
+    bands + path('thermal', d, { fill: name }) + (lift.torn ? climbArrows(x, top + 23, base + 5, lift.climb, true) : '')
+  );
 }
 type Slope = Pick<Place, 'launch' | 'front'>;
 /** The temperature in the valley from which thermals rise well above launch. The ground of the model can be higher than the valley, or lower. */

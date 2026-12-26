@@ -13,6 +13,7 @@
     "./sky.css": "./sky.css"
   },
   "dependencies": {
+    "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/tokens": "workspace:*"
   }

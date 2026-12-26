@@ -13,6 +13,7 @@ export {
   type Storm,
   type Zone
 } from './hour.ts';
+export { climbAt, mixedUpTo, type Mixed } from './climb.ts';
 export {
   airAt,
   jump,

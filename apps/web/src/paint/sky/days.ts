@@ -5,7 +5,9 @@ import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
 import { circle, rect } from '@av/sky/svg';
 import { hourAt, landingWind } from '../../core/forecast.ts';
-import { limitsNow } from '../../core/limits.ts';
+import { format } from '../../core/format.ts';
+import { limitsKey } from '../../core/limits.ts';
+import { S } from '../../core/state.ts';
 import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { dayWidth, type Camera } from './camera.ts';
@@ -31,7 +33,8 @@ export function frameOf(
 ): Frame {
   const { lo, hi } = scale;
   const valley = valleyOf(spot, day);
-  const base = { id, detail, x, y, ...edges(), lo, hi, floor: y(lo), strain: strainAt(spot) };
+  const { isotherms } = format();
+  const base = { id, detail, x, y, ...edges(), lo, hi, floor: y(lo), strain: strainAt(spot), isotherms };
   return valley ? { ...base, valley } : base;
 }
 
@@ -39,7 +42,7 @@ export function frameOf(
 const painted = new Cache<string, string>(30);
 /** Everything the picture of a frame depends on. */
 const keyOf = ({ id, detail, x, y, from, to, lo, hi, valley }: Frame): string =>
-  [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, JSON.stringify(limitsNow()), valley].join('|');
+  [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, limitsKey(), S.units.temp, valley].join('|');
 function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): string {
   const air = airOfDay(spot, day);
   const place = placeOf(spot);

@@ -1,4 +1,5 @@
 /** Converts a recorded day of v1 (`SiteForecast` in @av/windgram) to `Hour[]`, for tests only. */
+import { mixedUpTo } from '../src/climb.ts';
 import type { Hour, Level, Storm } from '../src/hour.ts';
 import { clamp, isNum } from '../src/math.ts';
 
@@ -15,7 +16,7 @@ interface ServedHour {
   readonly outlook?: boolean;
   readonly modelTerrainM: N;
   readonly surfacePressureHpa?: N;
-  readonly mapLift: { readonly mslM: N };
+  readonly mapLift: { readonly mslM: N; readonly aglM?: N };
   readonly nativeUsableLiftTopM?: N;
   readonly surface: {
     readonly temperatureC: N;
@@ -109,14 +110,19 @@ function liftOf(h: ServedHour, ground: number): Hour['lift'] {
   const base = lcl !== null && lcl > ground ? lcl : null;
   if (star === null) return { top, climb: null, base, cloudTop: null, clouds: null };
   const climb = Math.max(0, star * BEST - SINK);
-  if (star <= 0 || lcl === null || !isCloudy(h, lcl)) return { top, climb, base, cloudTop: null, clouds: 'none' };
+  const foot = top === null || !isNum(h.mapLift.aglM) ? ground : top - h.mapLift.aglM;
+  const own = top === null || star <= 0 ? null : mixedUpTo(top, foot, star);
+  const mixed = own && { mixed: own };
+  if (star <= 0 || lcl === null || !isCloudy(h, lcl))
+    return { top, climb, base, cloudTop: null, clouds: 'none', ...mixed };
   const depth = isNum(h.cuPotentialM) ? Math.max(0, h.cuPotentialM) : 0;
   return {
     top: top === null || base === null ? top : Math.min(top, base),
     climb,
     base,
     cloudTop: Math.max(num(h.thermalTopM) ?? lcl, lcl + depth),
-    clouds: h.overdeveloped ? 'spread' : 'cumulus'
+    clouds: h.overdeveloped ? 'spread' : 'cumulus',
+    ...mixed
   };
 }
 /** The forecast has no storm level without a storm, and none if it has no storm energy to check. */

@@ -4,7 +4,7 @@ import { zones } from './zones.ts';
 
 type Values = Readonly<Record<string, string | number>>;
 const ROOT_PX = 16;
-const LIFT_STEPS = [1, 2, 3, 4, 5] as const;
+const LIFT_STEPS = [1, 2, 3, 4, 5, 6] as const;
 
 const block = (selector: string, values: Values, prefix = '--wm-'): string =>
   `${selector} {\n${Object.entries(values)
@@ -59,6 +59,7 @@ const lift = LIFT_STEPS.map(step =>
     {
       lift: wm(`lift-${step}`),
       'lift-next': wm(`lift-${Math.min(step + 1, LIFT_STEPS.length)}`),
+      'on-lift': wm(`on-lift-${step}`),
       'lift-text': wm(`lift-text-${step}`)
     },
     '--'

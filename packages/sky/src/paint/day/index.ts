@@ -6,10 +6,12 @@ import { highCloud, sink, wave } from './aloft.ts';
 import { arrivals } from './arrivals.ts';
 import { cumulus, decks, storms, towers } from './clouds.ts';
 import { gaps } from './gaps.ts';
+import { modelGround } from './ground.ts';
 import { haze, inversions } from './inversions.ts';
-import { climbs, lift } from './lift.ts';
+import { guides, lift, tops, torn } from './lift.ts';
 import { light } from './light.ts';
 import { paperOf, type Frame, type Paper } from './paper.ts';
+import { humid, isotherms } from './temperature.ts';
 import { falling, fogs, freezing, icing } from './water.ts';
 import { strong, valleyWind } from './wind.ts';
 
@@ -22,12 +24,16 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   highCloud,
   wave,
   sink,
+  humid,
+  modelGround,
   lift,
+  isotherms,
   strong,
   valleyWind,
   haze,
   inversions,
-  climbs,
+  torn,
+  guides,
   decks,
   falling,
   cumulus,
@@ -37,6 +43,7 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   fogs,
   freezing,
   icing,
+  tops,
   gaps
 ];
 export function paintDay(day: Day, place: Place, frame: Frame): string {

@@ -12,7 +12,7 @@ describe('lift', () => {
   const lift = (more: Partial<Hour>) => read(hour(12, more)).lift;
   it('has a top, with and without a cloud', () => {
     const calm = { top: 2100, climb: 1.8, torn: false };
-    expect([lift({ lift: LIFT }), lift({ lift: { ...LIFT, clouds: 'none' } })]).toEqual([calm, calm]);
+    expect([lift({ lift: LIFT }), lift({ lift: { ...LIFT, clouds: 'none' } })]).toMatchObject([calm, calm]);
   });
   it('is null if it is too weak, unknown, or in a storm', () => {
     const weak = [

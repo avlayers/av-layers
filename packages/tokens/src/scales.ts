@@ -7,8 +7,10 @@ export interface Scale {
   readonly colors: readonly string[];
 }
 
-/** Pale for weak lift, dark red for strong lift. The luminance decreases with every step, so the scale does not depend on colour vision. */
-const LIFT = [light['lift-1'], light['lift-2'], light['lift-3'], light['lift-4'], light['lift-5']] as const;
+/** The climb rates of the windgram, as pilots know them from v1. */
+const CLIMB = ([1, 2, 3, 4, 5, 6] as const).map(step => light[`lift-${step}`]);
+/** Pale for little, dark red for much. The luminance decreases with every step, so the scale does not depend on colour vision. */
+const WARM = ['#ffda80', '#fbae5c', '#f07a56', '#d64654', '#8a1644'] as const;
 /** Blue within the limit of the pilot. */
 const WITHIN = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0'] as const;
 /** Pale for a small height, dark for a large one. */
@@ -16,15 +18,15 @@ const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
 
 export const scales = {
   /** Climb rate of a glider, m/s. */
-  climb: { steps: [0.5, 1.5, 2.5, 3.5, 5], colors: LIFT },
+  climb: { steps: [0.35, 0.75, 1.5, 2.5, 3.5, 4.5], colors: CLIMB },
   /** Top of lift, m above sea level. */
-  top: { steps: [1600, 2100, 2600, 3000, 3400], colors: LIFT },
+  top: { steps: [1600, 2100, 2600, 3000, 3400], colors: WARM },
   /** Soaring rating, stars. */
-  stars: { steps: [1, 2, 3, 4], colors: LIFT.slice(0, 4) },
+  stars: { steps: [1, 2, 3, 4], colors: WARM.slice(0, 4) },
   /** Ridge lift, m/s. */
-  ridge: { steps: [0.4, 0.8, 1.3, 1.9, 2.6], colors: LIFT },
+  ridge: { steps: [0.4, 0.8, 1.3, 1.9, 2.6], colors: WARM },
   /** Rising and sinking air relative to the strongest mean motion that the grid of the model can show. */
-  rising: { steps: [1 / 15, 0.2, 0.4, 2 / 3, 1], colors: LIFT },
+  rising: { steps: [1 / 15, 0.2, 0.4, 2 / 3, 1], colors: WARM },
   sinking: { steps: [1 / 15, 0.2], colors: ['#dcc5ae', '#a67a51'] },
   /** Storm energy, J/kg. */
   cape: { steps: [250, 500, 1000, 1500], colors: ['#f1d3e4', '#dda0c3', '#bd6296', '#8c2f68'] },
@@ -51,7 +53,7 @@ export function stepOf({ steps }: Scale, value: number): number {
   while (step < steps.length && value >= steps[step]!) step++;
   return step;
 }
-/** The step of a climb rate, `1` to `5`, for `data-lift`. */
+/** The step of a climb rate, `1` to `6`, for `data-lift`. */
 export const liftStep = (climb: number): string => String(Math.max(1, stepOf(scales.climb, climb)));
 /** The number of arrows of a climb: one for each m/s, as far as there is room. */
 export const liftArrows = (climb: number, most: number): number => Math.min(most, Math.max(1, Math.round(climb)));
@@ -65,4 +67,4 @@ export function liftBlend(climb: number): { readonly lift: string; readonly blen
   const [from, to] = [MIDDLES[next - 1]!, MIDDLES[next]!];
   return { lift: String(next), blend: Math.round((100 * (climb - from)) / (to - from)) };
 }
-export const liftColor = (climb: number): string => LIFT[Number(liftStep(climb)) - 1]!;
+export const liftColor = (climb: number): string => CLIMB[Number(liftStep(climb)) - 1]!;

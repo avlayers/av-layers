@@ -3,6 +3,23 @@
  * packages/sky/sky.css. Shared pictures carry a copy of this layer.
  */
 @layer drawing {
+  /* ---- above and below the weather of a day ---- */
+  .climb-chip {
+    fill: var(--lift);
+  }
+  .climb-number {
+    fill: var(--on-lift);
+    font-weight: var(--wm-weight-strong);
+  }
+  .cover {
+    fill: var(--wm-storm-top);
+    fill-opacity: calc(0.75 * var(--share));
+  }
+  .ground-number {
+    fill: var(--wm-on-strong);
+    font-weight: var(--wm-weight-strong);
+  }
+
   /* ---- text and lines that several drawings use ---- */
   .label {
     fill: var(--wm-ink-soft);
@@ -313,7 +330,7 @@
     stroke-width: 1.7;
   }
   .model-line.lift-line {
-    stroke: var(--wm-lift-edge);
+    stroke: var(--wm-lift-top);
   }
   .model-line[data-used] {
     stroke-width: 3;

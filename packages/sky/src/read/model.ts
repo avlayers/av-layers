@@ -1,4 +1,5 @@
 /** The air of one hour. Heights are in m above the sea. */
+import type { Mixed } from '../climb.ts';
 import type { Hour, Storm } from '../hour.ts';
 
 /** A layer between two heights, with its strength. */
@@ -39,7 +40,9 @@ export interface Precipitation {
 }
 export interface Lift {
   readonly top: number;
+  /** The greatest climb rate. */
   readonly climb: number;
+  readonly mixed: Mixed;
   /** Torn by the wind. */
   readonly torn: boolean;
 }

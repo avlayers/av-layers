@@ -5,14 +5,15 @@ import { clamp, f } from '@av/sky/math';
 import { path, rect, words } from '@av/sky/svg';
 import { liftStep, drawnScale } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
-import { heightText } from '../../core/format.ts';
+import { format, heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
-import { dayHours, DAYS, firstHour, lastHour, offsetOf } from '../../core/time.ts';
+import { dayHours, DAYS, offsetOf } from '../../core/time.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { airOfDay, dayHeld, placeOf, strainAt } from '../place.ts';
 import { GUTTER, timeLine } from '../sheet.ts';
 import { dayWidth, type Camera } from './camera.ts';
 import { edgesOf, frameOf } from './days.ts';
+import { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 import { ladder } from './ladder.ts';
 import { windHeights, type Paper } from './paper.ts';
 import { roofs } from './roofs.ts';
@@ -23,12 +24,12 @@ interface Now {
   readonly hour: number;
   readonly moment: Moment;
 }
-/** Hours with a column of wind marks. */
-const WIND_HOURS = [7, 10, 13, 16, 19] as const;
+/** Least distance between two wind marks, across and up, px. */
+const APART = { hours: 30, heights: 30 };
 /** Up to this hour the wind is on the right of the time line, later on the left. */
 const TURNS_AT = 13.2;
 /** Columns this close to the time line are left out, on the free side and on the side with the wind of the hour, px. */
-const FREE = { beside: 36, ladder: 70 };
+const FREE = { beside: 26, ladder: 70 };
 export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hour, moment }: Now): string {
   const { spot } = paper;
   const x = camera.xOf(day);
@@ -38,12 +39,25 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
     return away <= -FREE.beside || away >= FREE.ladder;
   };
   const frame = frameOf(paper, day, x, { id, detail: 'full' });
-  const winds = paintWind(airOfDay(spot, day), placeOf(spot), frame, {
-    hours: WIND_HOURS.filter(at => at > firstHour() && at < lastHour() && isFree(at)),
-    heights: windHeights(paper),
+  const every = Math.ceil(APART.hours / (x(1) - x(0)));
+  /* the first ones have the labels of the isotherms */
+  const hours = dayHours().filter((_, i) => i > 1 && i % every === 0);
+  const air = airOfDay(spot, day);
+  const winds = paintWind(air, placeOf(spot), frame, {
+    hours: hours.filter(isFree),
+    heights: windHeights(paper, APART.heights),
     style: S.map.mark
   });
-  return winds + roofs(paper) + timeLine(x(hour), paper.h) + ladder(paper, { x: x(hour), side, t, now: moment });
+  const about = { airs: air.airs, x };
+  return (
+    winds +
+    roofs(paper) +
+    coverRow(about) +
+    warmthRow(paper.h, about) +
+    timeLine(x(hour), paper.h) +
+    climbRow(about) +
+    ladder(paper, { x: x(hour), side, t, now: moment })
+  );
 }
 /** While a day slides in, only the time line is shown, at its final position. */
 export const slidingMarks = ({ w, h }: Paper, hour: number): string =>
@@ -107,12 +121,14 @@ function dayInWeek({ spot, scale, y }: Paper, x: (hour: number) => number, day: 
     heights.map(({ mark }) => y(mark))
   );
   const number = words('number', at, line, text, { size: 'sm', anchor: 'middle', lift: liftStep(best.climb) });
-  return winds.join('') + number;
+  const climb = climbChip((left + right) / 2, format().climb(best.climb), best.climb, right - left);
+  return winds.join('') + number + climb;
 }
 export function weekMarks(paper: Paper, { first, xOf }: Camera, day: number): string {
   const [left, right] = edgesOf(xOf(day));
   const frame = rect('open-day', { x: left - 1, y: 1, width: right - left + 2, height: paper.h - 2, round: 5 });
   const shown = Array.from({ length: DAYS }, (_, i) => first + i).filter(one => dayHeld(paper.spot, one));
-  return shown.map(one => dayInWeek(paper, xOf(one), one)).join('') + frame;
+  const covers = shown.map(one => coverRow({ airs: airOfDay(paper.spot, one).airs, x: xOf(one) }));
+  return covers.join('') + shown.map(one => dayInWeek(paper, xOf(one), one)).join('') + frame;
 }
 export const weekLine = ({ h }: Paper, x: number): string => path('time-line', `M${f(x)} 0V${h}`);

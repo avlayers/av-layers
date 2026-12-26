@@ -565,6 +565,9 @@ importers:
 
   packages/sky:
     dependencies:
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../solar

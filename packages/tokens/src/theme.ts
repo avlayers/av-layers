@@ -66,19 +66,28 @@ const meaning = {
   'here-glow': [fade(BLUE, 0.22), fade(PALE_BLUE, 0.25)]
 } as const satisfies Record<string, Pair>;
 
-/** The five steps of lift: fills, and text on paper. */
+/** The steps of a climb rate, from zero sink to strong: fills, text on them, and text on paper. */
 const lift = {
-  'lift-1': both('#ffda80'),
-  'lift-2': both('#fbae5c'),
-  'lift-3': both('#f07a56'),
-  'lift-4': both('#d64654'),
-  'lift-5': both('#8a1644'),
-  'lift-text-1': ['#8a5a00', '#ffd470'],
-  'lift-text-2': ['#ac4a0c', '#ffb274'],
-  'lift-text-3': ['#bc4214', '#ff9682'],
-  'lift-text-4': ['#b81e44', '#ff8c98'],
-  'lift-text-5': ['#8a1644', '#ff96b6'],
-  'lift-edge': both('#7a2638'),
+  'lift-1': both('#3b82c4'),
+  'lift-2': both('#3ec483'),
+  'lift-3': both('#f2c12e'),
+  'lift-4': both('#f58220'),
+  'lift-5': both('#e5484d'),
+  'lift-6': both('#b91c5c'),
+  'on-lift-1': both(WHITE),
+  'on-lift-2': both(NAVY),
+  'on-lift-3': both(NAVY),
+  'on-lift-4': both(NAVY),
+  'on-lift-5': both(WHITE),
+  'on-lift-6': both(WHITE),
+  'lift-text-1': ['#2a68a3', '#8cc0ef'],
+  'lift-text-2': ['#0f7545', '#68d8a1'],
+  'lift-text-3': ['#856000', '#f5cf58'],
+  'lift-text-4': ['#a84f0a', '#ffab68'],
+  'lift-text-5': ['#bd262d', '#ff9698'],
+  'lift-text-6': ['#a11650', '#ff9cc0'],
+  /** The line at the top of the lift. */
+  'lift-top': both(NAVY),
   sink: both('#8a5a34')
 } as const satisfies Record<string, Pair>;
 

@@ -1,5 +1,6 @@
 /** Reads the values of one hour: inversions, clouds, rain, wave and lift. Thresholds are in rules.ts, formulas in air.ts. */
 import { cloudRh } from '../air.ts';
+import { mixedFor } from '../climb.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
 import { isCeiling, rises, RULES as R } from '../rules.ts';
@@ -94,6 +95,7 @@ function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air
   return {
     top: Math.min(top, ...bases),
     climb,
+    mixed: lift.mixed ?? mixedFor(top, ground, climb),
     torn: shear.some(({ lo, hi, value }) => value >= R.shear * TORN.times || hi - lo > TORN.share * (top - ground))
   };
 }

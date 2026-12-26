@@ -146,6 +146,11 @@ export function formatter(units: Units) {
     /** Without and with the letter of the unit. */
     degrees,
     temp: (c: number): string => `${degrees(c)}${units.temp.slice(1)}`,
+    /** Round temperatures for the lines of a chart, °C, and their labels. */
+    isotherms: Array.from({ length: 15 }, (_, i) => {
+      const value = (i - 6) * (units.temp === '°F' ? 10 : 5) + (units.temp === '°F' ? 32 : 0);
+      return { level: (value - atZero) / perDegree, text: `${value}°` };
+    }).filter(({ level }) => level !== 0),
     /** A difference in temperature, with a decimal for small values. */
     warmer(c: number): string {
       const gain = c * perDegree;

@@ -19,7 +19,9 @@ const LEVELS = [
 const over = (id: string, d: string, gap: number, verdict: 'care' | 'no'): string =>
   hatching(id, gap, TILT, { verdict }) + path('over-limit', d, { fill: id, verdict });
 
-export function strong({ airs, strain, small, lo, hi, x, y, left, right, top, floor, id }: Paper): string {
+/** Only in small pictures: in a full one the barbs have the colours. */
+export function strong({ airs, strain, small, big, lo, hi, x, y, left, right, top, floor, id }: Paper): string {
+  if (big) return '';
   const rows = small ? 14 : 24;
   const columns = airs.length * 2 - 1;
   const height = (row: number) => mix(lo + 20, hi, row / (rows - 1));
@@ -96,17 +98,13 @@ interface WindMarks {
   readonly heights: readonly number[];
   readonly style: 'barb' | 'arrow';
 }
-/** Climbs from which the hill of lift is dark, m/s. */
-const DARK_HILL = 2.6;
 export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Frame, marks: WindMarks): string {
   const { hours, heights, style } = marks;
-  const mark = ({ hour, lift }: Air, t: number, z: number): string => {
+  const mark = ({ hour }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);
     if (!wind || z < hour.ground - 50) return '';
     const verdict = verdictOf(strain(z, wind.speed));
-    const isOver = verdict !== 'ok';
-    const climb = lift && z < lift.top - 60 ? lift.climb : 0;
-    const look = { halo: isOver, verdict: isOver && verdict, on: climb > DARK_HILL && 'hill' };
+    const look = { halo: true, verdict: verdict !== 'ok' && verdict };
     return windMark(style, x(t), y(z), wind, { ...look, south: place.lat < 0 });
   };
   if (!airs.length) return '';

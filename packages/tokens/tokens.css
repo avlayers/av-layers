@@ -38,17 +38,25 @@
   --wm-convergence: #b5397f;
   --wm-here: #2f6fe4;
   --wm-here-glow: rgb(47 111 228 / 0.22);
-  --wm-lift-1: #ffda80;
-  --wm-lift-2: #fbae5c;
-  --wm-lift-3: #f07a56;
-  --wm-lift-4: #d64654;
-  --wm-lift-5: #8a1644;
-  --wm-lift-text-1: #8a5a00;
-  --wm-lift-text-2: #ac4a0c;
-  --wm-lift-text-3: #bc4214;
-  --wm-lift-text-4: #b81e44;
-  --wm-lift-text-5: #8a1644;
-  --wm-lift-edge: #7a2638;
+  --wm-lift-1: #3b82c4;
+  --wm-lift-2: #3ec483;
+  --wm-lift-3: #f2c12e;
+  --wm-lift-4: #f58220;
+  --wm-lift-5: #e5484d;
+  --wm-lift-6: #b91c5c;
+  --wm-on-lift-1: #ffffff;
+  --wm-on-lift-2: #15304f;
+  --wm-on-lift-3: #15304f;
+  --wm-on-lift-4: #15304f;
+  --wm-on-lift-5: #ffffff;
+  --wm-on-lift-6: #ffffff;
+  --wm-lift-text-1: #2a68a3;
+  --wm-lift-text-2: #0f7545;
+  --wm-lift-text-3: #856000;
+  --wm-lift-text-4: #a84f0a;
+  --wm-lift-text-5: #bd262d;
+  --wm-lift-text-6: #a11650;
+  --wm-lift-top: #15304f;
   --wm-sink: #8a5a34;
   --wm-sky-top: #d3e2f0;
   --wm-sky-low: #f3f8fc;
@@ -170,11 +178,12 @@
   --wm-notam-line: #2b7a78;
   --wm-here: #2f6fe4;
   --wm-here-glow: rgb(47 111 228 / 0.22);
-  --wm-lift-text-1: #8a5a00;
-  --wm-lift-text-2: #ac4a0c;
-  --wm-lift-text-3: #bc4214;
-  --wm-lift-text-4: #b81e44;
-  --wm-lift-text-5: #8a1644;
+  --wm-lift-text-1: #2a68a3;
+  --wm-lift-text-2: #0f7545;
+  --wm-lift-text-3: #856000;
+  --wm-lift-text-4: #a84f0a;
+  --wm-lift-text-5: #bd262d;
+  --wm-lift-text-6: #a11650;
   --wm-sky-top: #d3e2f0;
   --wm-sky-low: #f3f8fc;
   --wm-night: #1b3049;
@@ -213,11 +222,12 @@
   --wm-notam-line: #6fc3bf;
   --wm-here: #8fb4ff;
   --wm-here-glow: rgb(143 180 255 / 0.25);
-  --wm-lift-text-1: #ffd470;
-  --wm-lift-text-2: #ffb274;
-  --wm-lift-text-3: #ff9682;
-  --wm-lift-text-4: #ff8c98;
-  --wm-lift-text-5: #ff96b6;
+  --wm-lift-text-1: #8cc0ef;
+  --wm-lift-text-2: #68d8a1;
+  --wm-lift-text-3: #f5cf58;
+  --wm-lift-text-4: #ffab68;
+  --wm-lift-text-5: #ff9698;
+  --wm-lift-text-6: #ff9cc0;
   --wm-sky-top: #1b3049;
   --wm-sky-low: #29425f;
   --wm-night: #0b1826;
@@ -274,27 +284,38 @@
 [data-lift='1'] {
   --lift: var(--wm-lift-1);
   --lift-next: var(--wm-lift-2);
+  --on-lift: var(--wm-on-lift-1);
   --lift-text: var(--wm-lift-text-1);
 }
 [data-lift='2'] {
   --lift: var(--wm-lift-2);
   --lift-next: var(--wm-lift-3);
+  --on-lift: var(--wm-on-lift-2);
   --lift-text: var(--wm-lift-text-2);
 }
 [data-lift='3'] {
   --lift: var(--wm-lift-3);
   --lift-next: var(--wm-lift-4);
+  --on-lift: var(--wm-on-lift-3);
   --lift-text: var(--wm-lift-text-3);
 }
 [data-lift='4'] {
   --lift: var(--wm-lift-4);
   --lift-next: var(--wm-lift-5);
+  --on-lift: var(--wm-on-lift-4);
   --lift-text: var(--wm-lift-text-4);
 }
 [data-lift='5'] {
   --lift: var(--wm-lift-5);
-  --lift-next: var(--wm-lift-5);
+  --lift-next: var(--wm-lift-6);
+  --on-lift: var(--wm-on-lift-5);
   --lift-text: var(--wm-lift-text-5);
+}
+[data-lift='6'] {
+  --lift: var(--wm-lift-6);
+  --lift-next: var(--wm-lift-6);
+  --on-lift: var(--wm-on-lift-6);
+  --lift-text: var(--wm-lift-text-6);
 }
 [data-zone='ctl'] {
   --zone: var(--wm-airspace);

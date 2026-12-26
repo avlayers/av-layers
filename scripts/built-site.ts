@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
 import { preview } from 'vite';
 
-export interface Site {
+interface Site {
   /** Without a slash at the end. */
   readonly url: string;
   readonly close: () => Promise<void>;

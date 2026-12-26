@@ -13,7 +13,7 @@ const SERVED: Thermals = {
 const lift = (more: Partial<Thermals> = {}) => liftFrom({ ...SERVED, ...more })(47, 11);
 
 it('ends at the base of cumulus', () => {
-  expect(lift()).toEqual({ top: 2700, climb: climbOf(1.4), base: 2700, cloudTop: null, clouds: 'cumulus' });
+  expect(lift()).toMatchObject({ top: 2700, climb: climbOf(1.4), base: 2700, cloudTop: null, clouds: 'cumulus' });
   expect(lift({ dry: () => ({ top: 2600, depth: 1100, isNone: false }) }).top).toBe(2600);
   expect([lift({ tier: () => 0 }).top, lift({ base: () => null }).top]).toEqual([2900, 2900]);
 });

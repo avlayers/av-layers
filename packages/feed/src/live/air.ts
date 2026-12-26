@@ -2,7 +2,7 @@
 import { pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
-import { air, type Hour, type Level } from '@av/sky';
+import { air, mixedUpTo, type Hour, type Level } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
 import { sideOf, type Pair } from './frames.ts';
@@ -67,11 +67,19 @@ interface Thermals {
   readonly base: number | null;
 }
 /** The thermals that a glider can use: they end at the cumulus base. */
-export function usable({ velocity, top, depth, isNone, base }: Thermals): Pick<Hour['lift'], 'top' | 'climb'> {
+export function usable({
+  velocity,
+  top,
+  depth,
+  isNone,
+  base
+}: Thermals): Pick<Hour['lift'], 'top' | 'climb' | 'mixed'> {
   if (isNone) return { top: null, climb: 0 };
+  const mixed = velocity && top !== null && depth !== null ? mixedUpTo(top, top - depth, velocity) : null;
   return {
     top: top === null || base === null ? top : Math.min(top, base),
-    climb: velocity === null ? null : (cappedPeakNetClimbMps(velocity, top, depth, base) ?? 0)
+    climb: velocity === null ? null : (cappedPeakNetClimbMps(velocity, top, depth, base) ?? 0),
+    ...(mixed && { mixed })
   };
 }
 /** Thermals in clear air. The top is the one of the map, or the same calculation where the map has none. */

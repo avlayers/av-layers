@@ -27,7 +27,7 @@ export const CHECKED = {
 export const WORDS: Readonly<Record<Topic, Explanation>> = {
   lift: {
     name: 'Thermals',
-    see: 'Height: top of lift. Colour and chevrons: climb rate',
+    see: 'Colour: climb rate at each height. Line: top of lift',
     means: 'Yellow: weak. Orange: good. Dark red: strong, turbulent',
     how: `Surface heating and boundary layer depth, {climb ${R.sink}} sink rate subtracted`
   },

@@ -15,6 +15,8 @@ import { wing } from '../paint/wing.ts';
 
 /** Width of the column of winds, px. */
 const WINDS = 62;
+/** Least distance between two heights with a wind, px. */
+const APART = 40;
 
 /** The top of the lift, with its height on the side that has room. */
 function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
@@ -55,7 +57,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
     hi,
     degrees: format().degrees
   });
-  const winds = [...windHeights(paper), ...(scale.flat ? [] : [spot.alt])].map(z => {
+  const winds = [...windHeights(paper, APART), ...(scale.flat ? [] : [spot.alt])].map(z => {
     const at = y(z);
     const wind = windBetween(spot, z === spot.alt ? z + RULES.overLaunch : z, S.t);
     return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind) : '';

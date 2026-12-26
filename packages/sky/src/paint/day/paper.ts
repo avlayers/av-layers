@@ -20,6 +20,8 @@ export interface Frame {
   readonly strain: Strain;
   /** Wind at the landing for each hour of the day, m/s. */
   readonly valley?: readonly (number | null)[];
+  /** Lines of equal temperature, °C, with their labels. */
+  readonly isotherms?: readonly { readonly level: number; readonly text: string }[];
 }
 export interface Paper extends Frame {
   readonly airs: readonly Air[];

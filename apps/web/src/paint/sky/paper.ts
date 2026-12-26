@@ -6,9 +6,9 @@ import { hourAt } from '../../core/forecast.ts';
 import { DAYS } from '../../core/time.ts';
 import { placeOf } from '../place.ts';
 
-/** Free space below the lowest and above the highest height, px. */
-const FOOT = 9;
-const HEAD = 8;
+/** Free space below the lowest and above the highest height, for the rows of edges.ts, px. */
+const FOOT = 16;
+const HEAD = 30;
 /** On flat ground the lowest hundred metres get more room. */
 const FLAT_POWER = 0.56;
 /** Hours that decide how high the lift of a day goes. */
@@ -58,16 +58,13 @@ export function heightAt(spot: Spot, y: number, h: number): number {
 
 /** Heights above flat ground with a wind mark, m. */
 const TOW = [50, 150, 300, 500, 900, 1400] as const;
-/** Least distance between two marks, and from the launch, which has its own, px. */
-const APART = 27;
-const FROM_LAUNCH = 21;
-/** Heights with a wind mark: every 500 m, or every 1,000 m where that would be too close. */
-export function windHeights({ spot, scale: { lo, hi, flat }, h }: Paper): readonly number[] {
+/** Round distances between two heights, m. */
+const STEPS = [100, 200, 250, 500, 1000] as const;
+/** Heights with a wind mark, at least `apart` px from each other. */
+export function windHeights({ spot, scale: { lo, hi, flat }, h }: Paper, apart: number): readonly number[] {
   if (flat) return TOW.map(up => spot.alt + up);
-  const metres = (hi - lo) / h;
-  const every = metres * APART > 500 ? 1000 : 500;
-  const heights: number[] = [];
-  for (let z = Math.ceil((lo + 260) / every) * every; z < hi - 130; z += every)
-    if (Math.abs(z - spot.alt) > metres * FROM_LAUNCH) heights.push(z);
-  return heights;
+  const metres = (hi - lo) / (h - FOOT - HEAD);
+  const every = STEPS.find(step => step >= metres * apart) ?? 1000;
+  const first = Math.ceil((lo + metres * 8) / every) * every;
+  return Array.from({ length: Math.max(0, Math.floor((hi - first) / every) + 1) }, (_, i) => first + i * every);
 }

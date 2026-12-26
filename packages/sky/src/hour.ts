@@ -5,6 +5,7 @@
  * - Heights are in m above the sea. Wind `u` is to the east and `v` to the north, m/s.
  * - An `Hour` does not depend on a model or an API. A new source needs only a new adapter.
  */
+import type { Mixed } from './climb.ts';
 import type { Slope } from './slope.ts';
 
 /** Shown in place of a value that the source does not have, and in place of several. */
@@ -84,6 +85,8 @@ export interface Hour {
     readonly base: number | null;
     readonly cloudTop: number | null;
     readonly clouds: 'none' | 'cumulus' | 'spread' | null;
+    /** The air that carries the thermals. Without it their profile follows from the top and the climb rate. */
+    readonly mixed?: Mixed;
   };
   readonly levels: readonly Level[];
 }

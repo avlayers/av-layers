@@ -53,7 +53,7 @@ const FOLLOWED: readonly Rule[] = [
   inversion(true),
   inversion(false),
   rule('lift', {
-    layers: ({ lift, hour }) => (lift ? [{ ...lift, lo: hour.ground, hi: lift.top, value: lift.climb }] : [])
+    layers: ({ lift }) => (lift ? [{ ...lift, lo: lift.mixed.foot, hi: lift.top, value: lift.climb }] : [])
   }),
   rule('shear', { layers: ({ shear }) => shear }),
   deck(false),

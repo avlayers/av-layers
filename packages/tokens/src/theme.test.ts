@@ -47,7 +47,12 @@ it('has a contrast of at least 4.5 for text on its surfaces, in both looks', () 
     ['lift-text-2', 'paper'],
     ['lift-text-3', 'paper'],
     ['lift-text-4', 'paper'],
-    ['lift-text-5', 'paper']
+    ['lift-text-5', 'paper'],
+    ['lift-text-6', 'paper'],
+    ['on-lift-2', 'lift-2'],
+    ['on-lift-3', 'lift-3'],
+    ['on-lift-4', 'lift-4'],
+    ['on-lift-6', 'lift-6']
   ];
   const weak = Object.entries({ light, dark }).flatMap(([name, look]) =>
     pairs
@@ -72,7 +77,7 @@ it('has a contrast of at least 3 for lines on paper and on the sky, in both look
   );
   expect(weak).toEqual([]);
 });
-it('has one colour per step of a scale, and lift colours of decreasing luminance', () => {
+it('has one colour per step of a scale, and warm colours of decreasing luminance', () => {
   for (const [name, { steps, colors }] of Object.entries(scales) as [string, Scale][]) {
     expect(colors, name).toHaveLength(steps.length);
     expect(
@@ -80,8 +85,8 @@ it('has one colour per step of a scale, and lift colours of decreasing luminance
       name
     ).toEqual(steps);
   }
-  const lift = scales.climb.colors.map(luminance);
-  expect([...lift].sort((a, b) => b - a)).toEqual(lift);
+  const warm = scales.top.colors.map(luminance);
+  expect([...warm].sort((a, b) => b - a)).toEqual(warm);
 });
 it('has no colours in icons', () => {
   for (const [name, body] of Object.entries(icons))
