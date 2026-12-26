@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { until } from '../../test/until.ts';
 import { valueOf } from '../reading.ts';
 import { sectionBetween } from './cut.ts';
 import { RequestCache } from './requests.ts';
@@ -26,7 +27,7 @@ it('has the air of every column from the ground up', async () => {
     ]
   });
   const read = cut(1.3);
-  const columns = await vi.waitFor(() => valueOf(read()) ?? Promise.reject(new Error('loading')));
+  const columns = await until(() => valueOf(read()) ?? Promise.reject(new Error('loading')));
   expect(columns).toEqual([
     { metres: 0, ground: 600, z: [900, 3000], rise: [-0.5, 1.5], along: [5, 20], humidity: [70, 40] }
   ]);

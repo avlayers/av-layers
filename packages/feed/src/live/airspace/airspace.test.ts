@@ -1,7 +1,8 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { inRing, isUnder, limitsOver, xy, type Box } from '@av/pilot';
+import { until } from '../../../test/until.ts';
 import type { Airspace } from '../../feed.ts';
 import { blank, ready, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -59,7 +60,7 @@ const airspaceFrom = (fetchImpl: typeof answer, requests = new RequestCache()) =
 const read = async (): Promise<readonly Airspace[]> => {
   const over = airspaceFrom(answer);
   over(view);
-  return vi.waitFor(() => {
+  return until(() => {
     const list = valueOf(over(view));
     expect(list).not.toBeNull();
     expect(over(view)).toEqual(ready(list));
@@ -86,7 +87,7 @@ describe('airspace from the tiles of the site', () => {
   });
   it('reports a tile that should have airspace but is empty', async () => {
     const empty = airspaceFrom(async url => (String(url).endsWith('.pbf') ? new Response(null) : answer(url)));
-    await vi.waitFor(() => {
+    await until(() => {
       expect(empty(view)).toEqual(blank('failed'));
     });
   });
@@ -108,7 +109,7 @@ describe('airspace from the tiles of the site', () => {
     const wide = airspaceFrom(answer);
     const europe: Box = [...xy(60, -5), ...xy(40, 25)];
     wide(europe);
-    return vi.waitFor(() => {
+    return until(() => {
       expect(wide(europe)).toMatchObject({ state: 'blank', why: 'outside' });
     });
   });
@@ -121,7 +122,7 @@ describe('airspace from the tiles of the site', () => {
       return isDown && String(url).includes('/67/') ? new Response('down', { status: 503 }) : answer(url);
     }, requests);
     over(view);
-    await vi.waitFor(() => {
+    await until(() => {
       expect(over(view)).toMatchObject({ state: 'ready', rest: blank('failed') });
     });
     /* first the list of tiles, then all three together */
@@ -129,7 +130,7 @@ describe('airspace from the tiles of the site', () => {
     expect(valueOf(over(view))?.map(({ name }) => name)).toContain('ring');
     isDown = false;
     requests.retry();
-    await vi.waitFor(() => {
+    await until(() => {
       const whole = over(view);
       expect(whole).toEqual(ready(valueOf(whole)));
     });

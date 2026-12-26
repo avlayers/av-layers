@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
@@ -66,13 +66,21 @@ const start = (samples: ReturnType<typeof served>, leaveOut = vi.fn()) => {
   const columns = createColumns({ samples } as unknown as ApiClient, new RequestCache(), leaveOut);
   return (one: MapFrame, places: readonly LatLon[]) => columns(one, places, 'here');
 };
+/** Longer than cells are collected for one request, ms. */
+const COLLECTED_MS = 200;
+const pass = (): Promise<unknown> => vi.advanceTimersByTimeAsync(COLLECTED_MS);
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 /** The column at a place once its answer has loaded. */
-const answered = (columns: ReturnType<typeof start>, one: MapFrame, at = place(47)) =>
-  vi.waitFor(() => {
-    const column = columns(one, [at]).of(at);
-    expect(column).not.toBeUndefined();
-    return column;
-  });
+async function answered(columns: ReturnType<typeof start>, one: MapFrame, at = place(47)) {
+  columns(one, [at]);
+  await pass();
+  return columns(one, [at]).of(at);
+}
 
 it('requests every unknown cell once, at its centre, in batches the server accepts', async () => {
   const samples = served();
@@ -82,18 +90,15 @@ it('requests every unknown cell once, at its centre, in batches the server accep
   const noon = frame('f1', { most: 6 });
   const first = columns(noon, all);
   expect(all.map(first.of)).toEqual(all.map(() => undefined));
-  await vi.waitFor(() => {
-    expect(columns(noon, all).since).not.toBe(first.since);
-  });
+  await pass();
   const known = columns(noon, all);
+  expect(known.since).not.toBe(first.since);
   expect(all.map(at => known.of(at)?.checks(NO_WEATHER).risks?.storm)).toEqual([0, 0, 1, 1, 1]);
   expect(samples.mock.calls.map(([, { points }]) => points)).toEqual([[place(47), place(48)], [place(50)]]);
   expect(columns(noon, all.slice(1)).since).toBe(known.since);
   expect(samples).toHaveBeenCalledTimes(2);
   columns(noon, [...all, place(51.3)]);
-  await vi.waitFor(() => {
-    expect(samples).toHaveBeenCalledTimes(3);
-  });
+  await pass();
   expect(samples.mock.lastCall![1].points).toEqual([place(51)]);
 });
 it('asks for at most as many places as the server accepts, for one frame or two', async () => {
@@ -101,9 +106,7 @@ it('asks for at most as many places as the server accepts, for one frame or two'
     const samples = served();
     const columns = start(samples);
     columns(one, places);
-    await vi.waitFor(() => {
-      expect(samples).toHaveBeenCalled();
-    });
+    await pass();
     return samples.mock.calls.map(([, { points }]) => points.length);
   };
   const five = [47, 48, 49, 50, 51].map(place);
@@ -207,33 +210,25 @@ it('reports places that the run excludes', async () => {
   await answered(start(samples, leaveOut), frame('f1'));
   expect(leaveOut.mock.calls.map(([, at]) => at as unknown)).toEqual([place(47)]);
 });
-describe('while the server does not answer', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-  it('is null after a few seconds, and complete after the answer', async () => {
-    const answer = served();
-    let respond = (): void => {};
-    const samples = vi.fn(async (build: unknown, asked: Asked) => {
-      await new Promise<void>(done => {
-        respond = done;
-      });
-      return answer(build, asked);
+it('is null after a few seconds without an answer, and complete after it', async () => {
+  const answer = served();
+  let respond = (): void => {};
+  const samples = vi.fn(async (build: unknown, asked: Asked) => {
+    await new Promise<void>(done => {
+      respond = done;
     });
-    const columns = start(samples as unknown as ReturnType<typeof served>);
-    const read = () => columns(frame('f1'), [place(47)]);
-    read();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(read().of(place(47))).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(4000);
-    const late = read();
-    expect(late.of(place(47))).toBeNull();
-    respond();
-    await vi.advanceTimersByTimeAsync(100);
-    expect(read().of(place(47))).toMatchObject({ mid: null });
-    expect(read().since).not.toBe(late.since);
+    return answer(build, asked);
   });
+  const columns = start(samples as unknown as ReturnType<typeof served>);
+  const read = () => columns(frame('f1'), [place(47)]);
+  read();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(read().of(place(47))).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(4000);
+  const late = read();
+  expect(late.of(place(47))).toBeNull();
+  respond();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(read().of(place(47))).toMatchObject({ mid: null });
+  expect(read().since).not.toBe(late.since);
 });

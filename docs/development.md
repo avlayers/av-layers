@@ -98,7 +98,8 @@ pnpm smoke:screens
 pnpm verify
 ```
 
-- `pnpm test`: unit tests (accepts path filters).
+- `pnpm test`: unit tests (accepts path filters). `pnpm test:web` runs those of
+  v2 only.
 - `pnpm test:integration`: local `workerd` and slow build scenarios.
 - `pnpm smoke:wind --fixture`: headless Chromium checks across trails, barbs,
   heights, units, time changes, and mobile/desktop viewports (`--url
@@ -110,6 +111,9 @@ pnpm verify
 - `pnpm smoke:web`: builds [both web apps](swap.md) into one site with an
   invented Alpine forecast, opens the same link in both, then checks the swap
   and the way back on a phone that has the app installed.
+- `pnpm live:web`: opens v2 with the forecast of production in several regions and
+  fails if launches, layers or a forecast are missing (`--url` for a running
+  server, `--place` for one region).
 - `pnpm smoke:screens`: opens every screen of v2 with the sample week on four
   screen sizes. It fails on an error or a button that is out of reach.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail

@@ -1,185 +1,170 @@
-// @vitest-environment happy-dom
-/** Airspace on every screen: limits above the ground, holes, two zones with the same name, and missing data. */
-import { afterEach, describe, expect, it } from 'vitest';
-import { blank, LOADING, ready, unserved, type Airspace, type Feed } from '@av/feed';
-import type { Pos } from '@av/pilot';
-import { noon } from '../../../packages/pilot/test/noon.ts';
+/** Airspace on every screen: its limits, two zones at one place, the cut through it, and missing data. */
+import { describe, expect, it } from 'vitest';
+import { blank, LOADING, ready, unserved, valueOf, type Airspace, type Feed } from '@av/feed';
+import { xy, type Pos } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { blow } from '../../../packages/pilot/test/noon.ts';
 import { airspaceAt } from '../src/core/airspace.ts';
 import { assess } from '../src/core/assessment.ts';
-import { dayBars } from '../src/core/bars.ts';
-import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
+import { calm, calmWeek, STORM } from './weather.ts';
+import { changed, eachHour, feed, find, go, has, headMark, headText, NOON, open, settle, textOf, use } from './app.ts';
 
-quietly();
-const phone = await openPhone();
-const { feed, root } = phone;
-afterEach(() => {
-  connect(feed);
-});
-const airspaceIs = (airspace: Feed['airspace']): void => connect(changed(feed, { airspace }));
-await phone.walk(['open:elfer']);
-const elfer = S.site!;
+const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
+const lift = (top: number) => ({ ...NO_LIFT, top, climb: 2 });
+const fromSea = (metres: number) => ({ metres, overGround: false });
+const fromGround = (metres: number) => ({ metres, overGround: true });
 const squareOver = ([x, y]: Pos, half: number): readonly Pos[] => [
   [x - half, y - half],
   [x + half, y - half],
   [x + half, y + half],
   [x - half, y + half]
 ];
-const fromGround = (metres: number) => ({ metres, overGround: true });
+/** The position of Elfer, and its height, m. */
+const ELFER = xy(47.0986, 11.3243);
+const ALT = 1790;
+/** A zone over Elfer from the ground up. */
 const zone = (own: Partial<Airspace> = {}): Airspace => ({
   id: 'one',
   name: 'Stubai',
   kind: 'ctl',
   cls: 'D',
   floor: fromGround(0),
-  ceiling: { metres: Infinity, overGround: false },
-  rings: [squareOver(elfer.at, 60)],
+  ceiling: fromSea(Infinity),
+  rings: [squareOver(ELFER, 60)],
   hours: unserved('airspace-hours'),
   ...own
 });
-/** The verdict of the head, with `?` if it is incomplete. */
-const head = (): { readonly tone: string | undefined; readonly isSoft: boolean } => {
-  const { tone, soft } = root.querySelector<HTMLElement>('.head')!.dataset;
-  return { tone, isSoft: soft !== undefined };
-};
-const PLANS = {
-  launch: ['open:elfer'],
-  glide: ['open:elfer', 'glide'],
-  route: ['route', 'route-load:stubai']
+const inZones = (zones: readonly Airspace[], weather: Feed = calmWeek()): void =>
+  use(changed({ airspace: () => ready(zones) }, weather));
+const elfer = async () => {
+  await open('open:elfer');
+  return S.site!;
 };
 
-describe('while airspace is loading', () => {
-  it.each(Object.entries(PLANS))('%s says that something was not checked', async (_name, acts) => {
-    expect(await phone.walk(acts)).toEqual([]);
-    const { tone, isSoft } = head();
-    expect(isSoft).toBe(false);
-    for (const answer of [LOADING, blank('failed'), ready([], blank('failed'))]) {
-      airspaceIs(() => answer);
-      await phone.walk(acts);
-      expect(head()).toEqual({ tone, isSoft: true });
+describe('airspace that is not known', () => {
+  it('makes a launch, a glide and a route incomplete', async () => {
+    const isIncomplete = (): boolean => find('.head .mark').dataset['soft'] !== undefined;
+    for (const acts of [['open:elfer'], ['open:elfer', 'glide'], ['route', 'route-load:stubai']]) {
+      use(calmWeek());
+      await open(...acts);
+      const verdict = headMark();
+      expect(isIncomplete()).toBe(false);
+      for (const answer of [LOADING, blank('failed'), ready([], blank('failed'))]) {
+        use(changed({ airspace: () => answer }, calmWeek()));
+        await settle();
+        expect([headMark(), isIncomplete()], acts.join()).toEqual([verdict, true]);
+      }
     }
   });
-  it('a loaded zone counts, whatever else is missing', () => {
-    airspaceIs(() => ready([zone({ kind: 'nogo' })], blank('failed')));
-    expect(assess(elfer, NOON).call.verdict).toBe('no');
-    airspaceIs(() => ready([], blank('failed')));
-    expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([undefined, true]);
+  it('does not hide a zone that is known', async () => {
+    const spot = await elfer();
+    use(changed({ airspace: () => ready([zone({ kind: 'nogo' })], blank('failed')) }));
+    expect(assess(spot, NOON).call.verdict).toBe('no');
   });
-  it('the meteogram has an empty row and the section is loading', async () => {
-    const box = (): Element | null => root.querySelector('[data-section=meteogram] [id^=air-blank]');
-    await phone.walk(['open:elfer', 'page:meteogram']);
-    expect(box()).toBeNull();
-    airspaceIs(() => blank('failed'));
-    expect(await phone.walk(['open:elfer', 'page:meteogram'])).toEqual([]);
-    expect(box()).not.toBeNull();
-    await phone.walk(['open:elfer', 'zone:']);
-    expect(dayBars('main', 0).state).toBe('blank');
-    expect(root.querySelector('.nothing')).not.toBeNull();
+  it('is an empty row in the meteogram, and no cut', async () => {
+    use(changed({ airspace: () => blank('failed') }));
+    await open('open:elfer', 'page:meteogram');
+    expect(has('[data-section=meteogram] [id^=air-blank]')).toBe(true);
+    await open('open:elfer', 'zone:');
+    expect(has('.nothing')).toBe(true);
   });
 });
 
-describe('limits', () => {
-  it('refer to the ground if they are published that way', () => {
-    const shut = (own: Partial<Airspace>): string | undefined => {
-      airspaceIs(() => ready([zone(own)]));
-      return airspaceAt(elfer)?.name;
+describe('the limits of a zone', () => {
+  it('are above the ground or above the sea, and end at a hole', async () => {
+    const spot = await elfer();
+    const over = (own: Partial<Airspace>): string | null | undefined => {
+      inZones([zone(own)]);
+      const known = airspaceAt(spot);
+      return known && known.name;
     };
-    expect(shut({})).toBe('Stubai');
-    expect(shut({ floor: fromGround(300) })).toBeUndefined();
-    expect(shut({ ceiling: fromGround(300) })).toBe('Stubai');
-    expect(shut({ ceiling: { metres: elfer.alt - 100, overGround: false } })).toBeUndefined();
-    expect(shut({ kind: 'notice' })).toBeUndefined();
+    expect(over({})).toBe('Stubai');
+    expect(over({ ceiling: fromGround(300) })).toBe('Stubai');
+    expect(over({ floor: fromGround(300) })).toBeNull();
+    expect(over({ ceiling: fromSea(ALT - 100) })).toBeNull();
+    expect(over({ kind: 'notice' })).toBeNull();
+    expect(over({ rings: [squareOver(ELFER, 60), squareOver(ELFER, 20)] })).toBeNull();
   });
-  it('start at the ground in the pictures, also below the launch', async () => {
+  it('are drawn from the ground on, also below the launch', async () => {
     const drawn = async (floor: Airspace['floor']) => {
-      airspaceIs(() => ready([zone({ floor, ceiling: { metres: 3000, overGround: false } })]));
-      await phone.walk([]);
-      /* the page opens without an animation */
-      S.still = true;
-      await phone.go('open:elfer', 'page:windgram');
-      const chip = root.querySelector('.pane-page .zone-chip')!;
-      const area = root.querySelector('.pane-page .airspace-area')!;
-      const [top, high] = ['y', 'height'].map(name => Number(area.getAttribute(name)));
-      return { text: chip.textContent, label: chip.getAttribute('data-hold'), foot: top! + high! };
+      inZones([zone({ floor, ceiling: fromSea(3000) })], feed);
+      await open('open:elfer', 'page:windgram');
+      const [area, chip] = [find('.pane-page .airspace-area'), find('.pane-page .zone-chip')];
+      const [top, high] = ['y', 'height'].map(name => Number(area.getAttribute(name))) as [number, number];
+      return { text: chip.textContent, label: chip.getAttribute('data-hold'), foot: top + high };
     };
-    const [ground, sea] = [await drawn(fromGround(0)), await drawn({ metres: 0, overGround: false })];
+    const [ground, sea, above] = [await drawn(fromGround(0)), await drawn(fromSea(0)), await drawn(fromGround(400))];
     const said = { text: 'D to 3,000', label: 'Stubai, GND–3,000 m MSL' };
-    expect([ground, sea]).toMatchObject([said, said]);
-    const above = await drawn(fromGround(400));
-    expect(above).toMatchObject({ text: 'D 2,190' });
+    expect([ground, sea, above]).toMatchObject([said, said, { text: 'D 2,190' }]);
     expect([ground, sea].map(({ foot }) => foot > above.foot + 40)).toEqual([true, true]);
   });
-  it('end at a hole', () => {
-    airspaceIs(() => ready([zone({ rings: [squareOver(elfer.at, 60), squareOver(elfer.at, 20)] })]));
-    expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([null, false]);
-  });
-  it('follow the ground in the section, or are level if they refer to the sea', async () => {
-    const corners = async (ceiling: Airspace['ceiling']): Promise<number> => {
-      airspaceIs(() => ready([zone({ ceiling })]));
-      await phone.walk(['open:elfer', 'zone:one']);
-      return root.querySelector('[data-act="zone-pick:one"]')!.getAttribute('d')!.split('L').length;
-    };
-    const level = await corners({ metres: 3000, overGround: false });
-    expect(await corners(fromGround(600))).toBeGreaterThan(level);
-  });
 });
 
-it('is a care if the lift ends less than 100 m below a zone', async () => {
-  const below = async (metres: number): Promise<string | undefined> => {
-    const lift = { top: 2600 - metres, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
-    const floor = { metres: 2600, overGround: false };
-    connect(
-      changed(
-        withHours(feed, () => noon({ lift })),
-        { airspace: () => ready([zone({ floor })]) }
-      )
-    );
-    await phone.walk(['open:elfer', 'zone:one']);
-    return head().tone;
+describe('the cut through the airspace', () => {
+  const openCut = async (id = ''): Promise<string> => {
+    await open('open:elfer', `zone:${id}`);
+    return headText();
   };
-  expect([await below(150), await below(50), await below(-50)]).toEqual(['ok', 'care', 'care']);
-});
-it('counts a zone at the ground of the place while another one is open', async () => {
-  const lift = { top: 1900, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
-  const calm = withHours(feed, () => noon({ lift }));
-  const high = zone({ floor: { metres: 3000, overGround: false } });
-  const tone = async (...zones: readonly Airspace[]): Promise<string | undefined> => {
-    connect(changed(calm, { airspace: () => ready(zones) }));
-    await phone.walk(['open:elfer', 'zone:one']);
-    return head().tone;
-  };
-  const ground = (kind: Airspace['kind']): Airspace => zone({ id: 'two', kind });
-  expect([await tone(high), await tone(high, ground('ctl')), await tone(high, ground('nogo'))]).toEqual([
-    'ok',
-    'care',
-    'no'
-  ]);
-});
-it('distinguishes two zones with the same name', async () => {
-  airspaceIs(() => ready([zone(), zone({ id: 'two', cls: 'E', floor: fromGround(900) })]));
-  await phone.walk(['open:elfer', 'zone:two']);
-  const open = (): string | null | undefined => root.querySelector('.zone-class')?.textContent;
-  const seen = [open()];
-  for (const _ of [1, 2]) {
-    await phone.go('zone-next:1');
-    seen.push(open());
-  }
-  expect(seen).toEqual(['E', 'D', 'E']);
-});
-it('reports an unknown result for a zone if the lift is unknown', async () => {
-  airspaceIs(() => ready([zone({ floor: fromGround(900) })]));
-  await phone.walk(['open:elfer', 'zone:one']);
-  expect(['ok', 'care']).toContain(head().tone);
-  connect(changed(feed, { airspace: () => ready([zone({ floor: fromGround(900) })]), week: () => blank('failed') }));
-  await phone.walk(['open:elfer', 'zone:one']);
-  expect(head().tone).toBe('unknown');
-});
-it('the section opens the zone over the place, before a lower one beside it', async () => {
-  const [x, y] = elfer.at;
-  const beside = zone({ id: 'beside', name: 'Beside', rings: [squareOver([x + 40, y], 20)] });
-  const over = zone({ id: 'over', name: 'Over', floor: { metres: 2900, overGround: false } });
-  airspaceIs(() => ready([beside, over]));
-  await phone.walk(['open:elfer', 'zone:']);
-  expect(root.querySelector('.zone-row h2')?.textContent).toBe('Over');
+  it('is marginal if the lift ends less than 100 m below the zone', async () => {
+    const below = async (metres: number): Promise<string> => {
+      inZones([zone({ floor: fromSea(2600) })], calmWeek({ lift: lift(2600 - metres) }));
+      return openCut('one');
+    };
+    expect([await below(150), await below(50), await below(-50)]).toEqual([
+      expect.stringMatching(/^In limits/),
+      expect.stringMatching(/^Marginal/),
+      expect.stringMatching(/^Marginal/)
+    ]);
+  });
+  it('counts a zone at the ground while another one is open', async () => {
+    const high = zone({ floor: fromSea(3000) });
+    const with2 = async (...kinds: readonly Airspace['kind'][]): Promise<string | undefined> => {
+      inZones([high, ...kinds.map(kind => zone({ id: 'two', kind }))], calmWeek({ lift: lift(1900) }));
+      await openCut('one');
+      return headMark();
+    };
+    expect([await with2(), await with2('ctl'), await with2('nogo')]).toEqual(['ok', 'care', 'no']);
+  });
+  it('is not known without a forecast of the lift', async () => {
+    const zones = { airspace: () => ready([zone({ floor: fromGround(900) })]) };
+    use(changed({ ...zones, week: () => blank('failed') }));
+    await openCut('one');
+    expect(headMark()).toBe('unknown');
+  });
+  it('has the wind above the ground of its place, the night and storms', async () => {
+    const [x, y] = [196_100, 129_300];
+    const ground = valueOf(feed.relief([x - 50, y - 50, x + 50, y + 50], 100))!.at(x, y)!;
+    const windyFrom = async (height: number): Promise<string> => {
+      const levels = (hour: Hour): Hour['levels'] =>
+        calm(hour).levels.map(level => ({ ...level, ...(level.z > height ? blow(45, 60) : {}) }));
+      use(eachHour(hour => ({ ...calm(hour), levels: levels(hour) })));
+      await open(`here:${x},${y}`, 'zone:');
+      return headText();
+    };
+    expect(await windyFrom(ground + 200)).toMatch(/^No-go, (Strong wind|Wind)/);
+    expect(await windyFrom(ground + 3000)).not.toMatch(/^No-go/);
+    use(calmWeek(STORM));
+    expect(await openCut()).toBe('No-go, Thunderstorm');
+    use(calmWeek({ lift: NO_LIFT }));
+    await openCut();
+    S.t = 22;
+    await settle();
+    expect(headText()).toBe('No-go, Night');
+  });
+  it('opens the zone over the place, and distinguishes two with the same name', async () => {
+    const [x, y] = ELFER;
+    const beside = zone({ id: 'beside', name: 'Beside', rings: [squareOver([x + 40, y], 20)] });
+    inZones([beside, zone({ id: 'over', name: 'Over', floor: fromSea(2900) })]);
+    await openCut();
+    expect(textOf('.zone-row h2')).toBe('Over');
+    inZones([zone(), zone({ id: 'two', cls: 'E', floor: fromGround(900) })]);
+    await openCut('two');
+    const classes = [textOf('.zone-class')];
+    for (const _ of [1, 2]) {
+      await go('zone-next:1');
+      classes.push(textOf('.zone-class'));
+    }
+    expect(classes).toEqual(['E', 'D', 'E']);
+  });
 });

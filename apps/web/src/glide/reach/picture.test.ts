@@ -6,7 +6,7 @@ import { furnish, imagesOn } from '../../../test/pens.ts';
 import { S } from '../../core/state.ts';
 import { pictureOf, reachKey } from './picture.ts';
 
-furnish(390, 844);
+furnish({ w: 390, h: 844 });
 const GROUND = 1000;
 const N = 9;
 /** A map on which every place is reached at the same height above the ground, m. */

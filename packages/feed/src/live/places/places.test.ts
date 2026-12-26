@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
 import { bareSpot, isBare, xy, type Box, type Relief } from '@av/pilot';
+import { until } from '../../../test/until.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createPlaces } from './index.ts';
@@ -56,7 +57,7 @@ describe('listed launches', () => {
   it('have the terrain and their listed wind directions', async () => {
     const { places, asked } = setUp();
     expect(places.launches(here)).toBe(LOADING);
-    const list = await vi.waitFor(() => {
+    const list = await until(() => {
       const value = valueOf(places.launches(here));
       expect(value).toHaveLength(2);
       return value!;
@@ -77,7 +78,7 @@ describe('listed launches', () => {
   it('are closed or open as the files say', async () => {
     const { places } = setUp({ file: { pge: { ...square.pge, shut: [1] } } });
     places.launches(here);
-    await vi.waitFor(() => {
+    await until(() => {
       expect(valueOf(places.launches(here))?.map(({ closed }) => closed)).toEqual([false, true]);
     });
   });
@@ -85,7 +86,7 @@ describe('listed launches', () => {
     const relief = vi.fn(() => LOADING);
     const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 25], alt: [1790, 2100] } } });
     places.launches(here);
-    await vi.waitFor(() => {
+    await until(() => {
       expect(valueOf(places.launches(here))?.map(({ alt }) => alt)).toEqual([1790, 2100]);
     });
     expect(relief).not.toHaveBeenCalled();
@@ -94,7 +95,7 @@ describe('listed launches', () => {
     const relief = vi.fn(() => ready(slope));
     const { places } = setUp({ relief, file: { pge: { ...square.pge, wind: [25, 25], alt: [0, 2100] } } });
     const wide: Box = [ex - 360, ey - 200, ex + 360, ey + 200];
-    const [bare] = await vi.waitFor(() => {
+    const [bare] = await until(() => {
       const list = valueOf(places.launches(wide))!;
       expect(list).toHaveLength(2);
       return list;
@@ -113,7 +114,7 @@ describe('listed launches', () => {
       end = done;
     });
     const { places } = setUp({ relief, landAfter });
-    const [spot] = await vi.waitFor(() => {
+    const [spot] = await until(() => {
       const list = valueOf(places.launches(here))!;
       expect(list).toHaveLength(2);
       return list;
@@ -128,7 +129,7 @@ describe('listed launches', () => {
   it('at sea level appear once their terrain has loaded', async () => {
     let land: Reading<Relief> = LOADING;
     const { places } = setUp({ relief: () => land });
-    await vi.waitFor(() => {
+    await until(() => {
       expect(valueOf(places.launches(here))?.every(isBare)).toBe(true);
     });
     land = ready({ at: () => 0 });
@@ -150,7 +151,7 @@ describe('listed launches', () => {
     for (const ground of [LOADING, blank('failed')]) {
       const { places } = setUp({ relief: () => ground });
       places.launches(here);
-      await vi.waitFor(() =>
+      await until(() =>
         expect(valueOf(places.launches(here))?.map(spot => [spot.name, isBare(spot)])).toEqual([
           ['Elfer', true],
           ['Kreuzjoch', true]
@@ -170,7 +171,7 @@ describe('launches on a slow connection', () => {
     const beside: Box = [ex - 500, ey - 20, ex - 400, ey + 20];
     const both: Box = [ex - 500, ey - 20, ex + 20, ey + 20];
     places.launches(beside);
-    await vi.waitFor(() => {
+    await until(() => {
       expect(places.launches(beside)).toEqual(blank('failed'));
       expect(places.launches(both)).toMatchObject({ state: 'ready', rest: blank('failed') });
     });
@@ -179,7 +180,7 @@ describe('launches on a slow connection', () => {
   it('are missing only where their terrain failed', async () => {
     const { places } = setUp({ relief: () => ready(holed, blank('failed')) });
     places.launches(here);
-    const list = await vi.waitFor(() => {
+    const list = await until(() => {
       const value = valueOf(places.launches(here));
       expect(value).toHaveLength(2);
       return value!;
@@ -209,7 +210,7 @@ describe('any other place', () => {
     const { places } = setUp();
     const near = { lat: 47.1, lon: 11.3 };
     places.find('neus', near);
-    await vi.waitFor(() =>
+    await until(() =>
       expect(valueOf(places.find('neus', near))).toEqual([
         { kind: 'town', name: 'Neustift im Stubaital', area: 'Tirol', place: { lat: 47.11, lon: 11.31 } }
       ])

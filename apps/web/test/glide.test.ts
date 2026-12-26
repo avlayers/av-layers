@@ -1,0 +1,211 @@
+/** Glides: the same weather as on the page of a launch, in the pane, on the time bar and after a link. */
+import { describe, expect, it } from 'vitest';
+import { ready, type Airspace } from '@av/feed';
+import { distance, kmh, lengthOf, type Pos } from '@av/pilot';
+import { blow } from '../../../packages/pilot/test/noon.ts';
+import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
+import { clockNow } from '../src/core/clock.ts';
+import { writeLink } from '../src/core/link/index.ts';
+import { S } from '../src/core/state.ts';
+import { dayHours } from '../src/core/time.ts';
+import { glideNow, lowPlace } from '../src/glide/model.ts';
+import { arrivalText } from '../src/glide/texts.ts';
+import { routeNow } from '../src/route/flight.ts';
+import { heightOn } from '../src/route/way.ts';
+import { glideShot } from '../src/share/shot/glide.ts';
+import { barNow, barsNow, changed, eachHour, find, go, has, headText, open, settle, use, withHours } from './app.ts';
+import { TOW_FIELD } from './screens.ts';
+import { calm, calmWeek, STORM, type Weather } from './weather.ts';
+
+const isGreen = (): boolean => barsNow().some(({ verdict }) => verdict === 'ok');
+/** A goal in the valley that a glide from Elfer reaches. */
+const GOAL: Pos = [195_912, 129_480];
+/** Opens a glide from Elfer in this weather. Returns the place of the launch. */
+async function glideIn(weather: Weather = {}): Promise<Pos> {
+  use(calmWeek(weather));
+  await open('open:elfer', 'glide');
+  return S.site!.at;
+}
+async function startFrom([x, y]: Pos, startHeight: number): Promise<void> {
+  Object.assign(S.glide, { from: { kind: 'spot', at: [x, y] }, startHeight });
+  await settle();
+}
+
+describe('the verdict', () => {
+  it('is a no in a storm: from a launch, from a slope beside it, and from the air', async () => {
+    await glideIn();
+    expect([headText(), isGreen()]).toEqual(['In limits', true]);
+    const [x, y] = await glideIn(STORM);
+    for (const [aside, height] of [
+      [0, 10],
+      [0.5, 10],
+      [30, 700]
+    ] as const) {
+      await startFrom([x + aside, y], height);
+      expect([headText(), isGreen()]).toEqual(['No-go, Thunderstorm', false]);
+    }
+  });
+  it('depends on the wind at the slope it starts from, but not from high above it', async () => {
+    const [x, y] = await glideIn({ from: 225, speed: 20 });
+    expect(headText()).toBe('No-go, Tailwind');
+    await startFrom([x + 0.5, y + 0.5], 10);
+    expect(headText()).toMatch(/^(No-go|Marginal), (Tailwind|Crosswind)/);
+    await startFrom([x + 0.5, y + 0.5], 700);
+    expect(headText()).toBe('In limits');
+  });
+  it('depends on the wind at its goal', async () => {
+    await glideIn();
+    await go(`tap:${GOAL.join()}`);
+    expect(headText()).toBe('In limits');
+    use(
+      withHours((known, { at }) => {
+        const hour = known && calm(known);
+        if (!hour || distance(at, GOAL) >= 100) return hour;
+        const levels = hour.levels.map(level => (level.z < hour.ground + 200 ? { ...level, ...blow(45, 60) } : level));
+        return { ...hour, levels };
+      })
+    );
+    await settle();
+    expect([headText(), isGreen()]).toEqual(['No-go, Wind over limit', false]);
+  });
+  it('depends on the cloud and on the airspace at a start in the air', async () => {
+    const launch = await glideIn({ lift: { top: 2600, climb: 2, base: 2600, cloudTop: null, clouds: 'cumulus' } });
+    expect(headText()).toBe('In limits');
+    await startFrom(launch, 900);
+    expect([headText(), barNow().verdict]).toEqual(['No-go, In cloud', 'no']);
+    const zone = { ...zoneOn(square(launch, 30), { floor: sea(2400) }), id: 'high', name: 'High', cls: 'D' };
+    use(changed({ airspace: () => ready([zone as unknown as Airspace]) }, calmWeek()));
+    await settle();
+    expect(headText()).toBe('Marginal, Airspace');
+  });
+  it('is the same on the time bar and in the pane at every hour', async () => {
+    /* some hours need a path of their own: the wind turns, and the glide is close to a ridge */
+    use(eachHour((hour, t) => calm(hour, { from: (t % 24) * 40, speed: 12 })));
+    await open('open:elfer', 'glide');
+    const from = { kind: 'spot', at: [196284, 129589] } as const;
+    Object.assign(S.glide, { from, goal: [196329, 129659], goalHeight: 50, startHeight: 180 });
+    await settle();
+    const before = barsNow();
+    for (const [i, hour] of dayHours().entries()) {
+      S.t = hour;
+      await settle();
+      expect([before[i], barNow().verdict], `${hour}:00`).toEqual([barNow(), glideNow()!.verdict]);
+    }
+    expect(new Set(before.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
+  });
+});
+
+it('is flown in the wind of every place on the way', async () => {
+  const launch = await glideIn();
+  await go(`tap:${GOAL.join()}`);
+  const { arrivalHeight } = glideNow()!.line!;
+  const [x, y] = GOAL;
+  const against = blow((Math.atan2(x - launch[0], launch[1] - y) * 180) / Math.PI, 25);
+  const lost = (): number => arrivalHeight - glideNow()!.line!.arrivalHeight;
+  /* a wind up the valley: against the wing, and not over the launch */
+  use(
+    withHours((known, { at }) => {
+      const hour = known && calm(known);
+      if (!hour || distance(at, launch) < 1500) return hour;
+      return { ...hour, levels: hour.levels.map(level => (level.z < S.site!.alt ? { ...level, ...against } : level)) };
+    })
+  );
+  await settle();
+  expect(lost()).toBeGreaterThan(40);
+  /* below the ground of a coarse model, which has no winds there, it is the lowest one */
+  use(
+    eachHour(known => {
+      const hour = calm(known);
+      const ground = S.site!.alt + 200;
+      return { ...hour, ...against, ground, levels: hour.levels.filter(({ z }) => z > ground) };
+    })
+  );
+  await settle();
+  expect([lost() > 40, glideNow()!.line!.hasWind]).toEqual([true, true]);
+});
+it('says that it is calculated in still air, and the next one has wind again', async () => {
+  await glideIn();
+  await go('glide-wind');
+  expect([headText(), barNow().soft]).toEqual(['In limits, Still air', true]);
+  expect(glideShot()!.text).toMatch(/In limits, Still air\..* km\/h, still air\./);
+  await go('leave', 'glide');
+  expect(headText()).toBe('In limits');
+});
+it('has the same result after its link is opened', async () => {
+  for (const weather of [{}, { from: 225, speed: 20 }]) {
+    await glideIn(weather);
+    await go(`tap:${GOAL.join()}`);
+    const result = () => [headText(), Math.round(glideNow()!.line!.arrivalHeight)];
+    const own = result();
+    await open(writeLink(S, clockNow(), { sent: Date.now() }));
+    expect(result()).toEqual(own);
+  }
+});
+it('from a turnpoint starts at the height and the time of the route there', async () => {
+  use(calmWeek());
+  await open('route', 'route-load:stubai');
+  S.t = 11.25;
+  await settle();
+  const flown = routeNow()!;
+  const height = heightOn(flown.way, lengthOf(S.route.points.slice(0, 2)));
+  await go('route-pick:1', 'route-glide');
+  /* the route has terrain of a lower resolution */
+  expect(Math.abs(glideNow()!.start.alt - height)).toBeLessThan(30);
+  expect([S.t, S.site]).toEqual([Math.round(flown.times[1]!), null]);
+  await go('back');
+  expect([S.pane, S.t]).toEqual(['route', 11.25]);
+});
+it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any other start', async () => {
+  const heights = [];
+  for (const launch of ['open:elfer', TOW_FIELD]) {
+    await open(launch, 'glide');
+    heights.push(S.glide.startHeight);
+  }
+  expect([heights, has('[data-id="glide-start"]')]).toEqual([[10, 400], false]);
+  const [x, y] = S.site!.at;
+  await startFrom([x + 3, y], 10);
+  expect(has('[data-id="glide-start"]')).toBe(true);
+});
+it('has empty bars for hours that are still loading', async () => {
+  use(withHours((hour, { t }) => (t < 16 ? hour && calm(hour) : undefined)));
+  await open('open:elfer', 'glide');
+  expect(barsNow().map(({ soon }) => soon ?? false)).toEqual(dayHours().map(hour => hour >= 16));
+});
+
+describe('the result', () => {
+  type Flown = Parameters<typeof lowPlace>[0];
+  it('is the height at the goal, or why that is not reached', async () => {
+    await open();
+    S.glide.goalHeight = 50;
+    const textOf = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
+    expect([textOf(true, 304), textOf(false, 304), textOf(false, -20)]).toEqual([
+      'arrival 300 m AGL',
+      'terrain conflict',
+      'goal out of reach'
+    ]);
+  });
+  it('marks the lowest place if it is less than 250 m above the ground and lower than the goal', async () => {
+    await open();
+    S.glide.goalHeight = 100;
+    const marked = (height: number, more: Partial<Flown> = {}) => {
+      const lowest = { height, metres: 900, at: [0, 0] as const };
+      return lowPlace({ ok: true, arrivalHeight: 600, lowest, ...more } as Flown)?.verdict;
+    };
+    expect([marked(260), marked(240), marked(90)]).toEqual([undefined, null, 'care']);
+    expect([marked(240, { arrivalHeight: 200 }), marked(40, { ok: false })]).toEqual([undefined, 'no']);
+    /* the glide is too short, so this place is not the reason */
+    expect(marked(20, { ok: false, arrivalHeight: 60 })).toBe('care');
+  });
+});
+it('names the wind along the way', async () => {
+  const [x, y] = await glideIn({ from: 270, speed: 12, gust: kmh(14) });
+  const windTo = async (goal: Pos): Promise<string> => {
+    S.glide.goal = goal;
+    await settle();
+    return find('[data-act=glide-wind]').getAttribute('aria-label')!;
+  };
+  expect([await windTo([x + 30, y]), await windTo([x - 30, y])]).toEqual([
+    expect.stringMatching(/^Tailwind/),
+    expect.stringMatching(/^Headwind/)
+  ]);
+});

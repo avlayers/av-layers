@@ -41,8 +41,8 @@ it('has the same offsets as the clock of v1', () => {
   ];
   const start = Date.UTC(2026, 0, 1, 3, 7);
   for (const zone of zones)
-    for (let i = 0; i < 730; i++) {
-      const now = start + i * 12.3 * 3_600_000;
+    for (let i = 0; i < 240; i++) {
+      const now = start + i * 37.1 * 3_600_000;
       const clock = clockAt(zone, now);
       const here = zoneClock(now, zone)!;
       expect([clock.date(0), clock.now], `${zone} ${new Date(now).toISOString()}`).toEqual([

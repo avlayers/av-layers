@@ -28,10 +28,6 @@ function fadeOut(part: HTMLElement, into: HTMLElement): void {
   });
   setTimeout(remove, REMOVED_MS);
 }
-/** @internal for tests */
-export function removeLeaving(root: HTMLElement): void {
-  for (const part of root.querySelectorAll('[data-leaving]')) part.remove();
-}
 /** Call it after the draw. */
 export function fadeOutMissing(root: HTMLElement, { pane, launchPage, page }: Parts): void {
   if (isStill() || isPaneBeside()) return;

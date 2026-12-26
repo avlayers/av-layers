@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
+import { until } from '../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW, PLACE, valid } from '../../test/served.ts';
 import { clockAt } from '../clock.ts';
 import type { Choice } from '../feed.ts';
@@ -52,7 +53,7 @@ describe('a week', () => {
   } as unknown as ApiClient;
   /** Reads until the last run has loaded. */
   const loaded = ({ weeks }: ReturnType<typeof weeksOver>, choice: Choice = BEST) =>
-    vi.waitFor(() => {
+    until(() => {
       const week = valueOf(weeks.week(PLACE, choice));
       expect(week?.at(ms(100))?.gust ?? week?.at(ms(30))?.gust).toBeTruthy();
       return week!;
@@ -70,7 +71,7 @@ describe('a week', () => {
     const alone = { catalog: async () => [modelRow('gfs', 25_000)], latest: async () => sparse };
     const { weeks } = weeksOver({ ...api, ...alone } as unknown as ApiClient);
     const hours = [3, 4, 5, 6, 7];
-    await vi.waitFor(() => {
+    await until(() => {
       const week = valueOf(weeks.week(PLACE, BEST));
       const times = hours.map(after => (week!.at(CYCLE + after * HOUR)!.validAt - CYCLE) / HOUR);
       expect(times).toEqual([3, 3, 6, 6, 6]);
@@ -82,7 +83,7 @@ describe('a week', () => {
   });
   it('reports a run that is no longer available', async () => {
     const { weeks } = weeksOver(api);
-    await vi.waitFor(() => {
+    await until(() => {
       expect(weeks.week(PLACE, { model: 'gfs', before: 4 })).toMatchObject({ state: 'blank', gap: 'archive' });
     });
   });
@@ -90,7 +91,7 @@ describe('a week', () => {
     let there = VIENNA;
     const { weeks } = weeksOver(api, () => there);
     const now = () => valueOf(weeks.week(PLACE, { model: 'gfs' }));
-    await vi.waitFor(() => {
+    await until(() => {
       expect(now()?.at(ms(14))).toBeTruthy();
     });
     const before = now()!;
@@ -121,7 +122,7 @@ describe('a week', () => {
       }
     } as unknown as ApiClient;
     const parts = weeksOver(broken);
-    const week = await vi.waitFor(() => {
+    const week = await until(() => {
       const reading = parts.weeks.week(PLACE, BEST);
       expect(reading).toMatchObject({ state: 'ready', rest: blank('failed') });
       return valueOf(reading)!;
@@ -142,7 +143,7 @@ describe('a week', () => {
     } as unknown as ApiClient;
     const { weeks } = weeksOver(slow);
     const ask = () => weeks.week(PLACE, BEST);
-    await vi.waitFor(() => {
+    await until(() => {
       ask();
       expect(come).toBeTypeOf('function');
     });
@@ -151,7 +152,7 @@ describe('a week', () => {
     });
     expect(ask().state).toBe('loading');
     come(fine);
-    await vi.waitFor(() => {
+    await until(() => {
       expect(valueOf(ask())?.at(ms(14))?.gust).toBe(6);
     });
   });
@@ -213,13 +214,13 @@ describe('a week that is still loading', () => {
   const at = (t: number) => valueOf(ask())!.at(ms(t));
   /** The request with this number, once it exists. */
   const load = (n: number): Promise<Load> =>
-    vi.waitFor(() => {
+    until(() => {
       ask();
       expect(server.loads.length).toBeGreaterThan(n);
       return server.loads[n]!;
     });
   const comes = (hour: number): Promise<void> =>
-    vi.waitFor(() => {
+    until(() => {
       expect(at(hour)?.hour).toBe(hour);
     });
 
@@ -240,7 +241,7 @@ describe('a week that is still loading', () => {
     const first = await load(0);
     first.some([frameOf(noon)]);
     first.fail();
-    await vi.waitFor(() => {
+    await until(() => {
       expect(at(NOON + 1)).toBeNull();
     });
     expect(at(NOON)?.hour).toBe(NOON);
@@ -261,18 +262,18 @@ describe('a week that is still loading', () => {
     } as unknown as ApiClient;
     const { runs } = weeksOver(api);
     const back = () => valueOf(runs.chain(PLACE, { model: 'gfs', before: 1 }))?.[0]?.build.manifest.buildId;
-    await vi.waitFor(() => {
+    await until(() => {
       expect(back()).toBe('b-6');
     });
     builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: firstHours(40) }));
     await runs.renew();
-    await vi.waitFor(() => {
+    await until(() => {
       expect(back()).toBe('b1');
     });
   });
   it('uses the best model if the selected one is not available', async () => {
     const { runs } = parts;
-    await vi.waitFor(() => {
+    await until(() => {
       expect(valueOf(runs.chain(PLACE, { model: 'arome-gone' }))?.map(({ id }) => id)).toEqual(['gfs']);
     });
   });
@@ -280,7 +281,7 @@ describe('a week that is still loading', () => {
     const { runs } = parts;
     const cycle = () => valueOf(ask())?.run(ms(NOON))?.cycle;
     (await load(0)).all();
-    await vi.waitFor(() => {
+    await until(() => {
       expect(cycle()).toBe(CYCLE);
     });
     await runs.renew();

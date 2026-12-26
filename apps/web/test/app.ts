@@ -1,0 +1,225 @@
+/**
+ * The whole app on the sample week, in a page without pixels. All test files of a worker share it. `open` puts it back to noon on the first
+ * day, with a plain map and without animations. Time stands still until `settle` lets it pass.
+ */
+import { readFileSync } from 'node:fs';
+import { vi } from 'vitest';
+import { mapReading, valueOf, type Choice, type Feed, type Week } from '@av/feed';
+import { createSheet } from '@av/map';
+import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
+import { createSampleFeed, ROUTES, sampleLand } from '@av/sample';
+import { sampleAssets } from '@av/sample/assets';
+import type { Hour } from '@av/sky';
+import { start } from '../src/app.ts';
+import type { Bar, Bars } from '../src/core/bar.ts';
+import { dayBars, openBar } from '../src/core/bars.ts';
+import { showTime } from '../src/core/clockwork.ts';
+import { connect, feed as currentFeed } from '../src/core/feed.ts';
+import { isCalculating } from '../src/core/flightbars.ts';
+import { render } from '../src/core/frames.ts';
+import { readLink } from '../src/core/link/index.ts';
+import { act, beforeDraw, isCommand, lazyCommands } from '../src/core/run.ts';
+import { frame } from '../src/core/size.ts';
+import { reset, S, type Message } from '../src/core/state.ts';
+import { dayOf } from '../src/core/time.ts';
+import { stopFlight } from '../src/map/camera.ts';
+import { warmUp } from '../src/parts/panes.ts';
+import { follow } from '../src/places/follow.ts';
+import { furnish } from './pens.ts';
+
+export const NOON = 13;
+const PHONE = { w: 390, h: 844 };
+export const DESKTOP = { w: 1280, h: 800 };
+export const assets = sampleAssets();
+/** Saved routes. */
+const KEPT = ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([lat, lon]) => xy(lat, lon)) }));
+/** A map with launches only. It is drawn in every step, so tests add what they need. */
+const PLAIN = { layer: 'call', wind: false, rain: false, meeting: false } as const;
+/** The only file that a screen requests by itself. */
+const SKIES = 'apps/web/src/guide/skies/skies.json';
+
+vi.useFakeTimers({
+  toFake: [
+    'setTimeout',
+    'clearTimeout',
+    'setInterval',
+    'clearInterval',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'performance'
+  ]
+});
+furnish(frame);
+Object.assign(globalThis, {
+  fetch: async (url: string | URL | Request) =>
+    String(url).includes('skies') ? new Response(readFileSync(SKIES)) : new Response(null, { status: 404 })
+});
+/* ---- the feed ---- */
+/** The sample week without the data that no server supplies yet, as in production, and with them. */
+export const feed = createSampleFeed({ assets, gaps: true });
+export const fullFeed = createSampleFeed({ assets });
+/** A feed with some of its methods replaced. */
+export const changed = (doors: Partial<Feed>, of: Feed = feed): Feed =>
+  new Proxy(of, {
+    get: (own, name) => (name in doors ? doors[name as keyof Feed] : Reflect.get(own, name))
+  });
+type Known = ReturnType<Week['at']>;
+/** The place and the moment of an hour. `t` counts hours in the clock of the app. */
+interface When {
+  readonly t: number;
+  readonly choice: Choice;
+  readonly at: Pos;
+}
+/** The forecast with other hours: at a place, along a line, in a list, and for the launches on the map. */
+export function withHours(change: (hour: Known, when: When) => Known): Feed {
+  const whenAt = ({ lat, lon }: LatLon, ms: number, choice: Choice): When => ({
+    t: feed.clock({ lat, lon }).t(ms),
+    choice,
+    at: xy(lat, lon)
+  });
+  return changed({
+    week: (place, choice, first) =>
+      mapReading(feed.week(place, choice, first), week => ({
+        ...week,
+        at: ms => change(week.at(ms), whenAt(place, ms, choice))
+      })),
+    along: (points, choice, first) =>
+      mapReading(feed.along(points, choice, first), week => ({
+        at: (at, ms) => change(week.at(at, ms), whenAt(latLon(at), ms, choice))
+      })),
+    hoursAt: (places, ms, choice) =>
+      mapReading(feed.hoursAt(places, ms, choice), hours =>
+        hours.map((hour, i) => change(hour, whenAt(places[i]!, ms, choice)))
+      ),
+    launchHours: (view, ms, choice) =>
+      mapReading(feed.launchHours(view, ms, choice), hours => {
+        const launches = valueOf(feed.launches(view)) ?? [];
+        return new Map(launches.map(spot => [spot.id, change(hours.get(spot.id), whenAt(spot, ms, choice)) ?? null]));
+      })
+  });
+}
+/** Changes the hours that have a forecast, everywhere in the same way. `t` counts hours in the clock of the app. */
+export function eachHour(change: (hour: Hour, t: number) => Hour): Feed {
+  /* an hour is read thousands of times along a route, and what is known of it is cached by its object */
+  const hours = new WeakMap<Hour, Hour>();
+  return withHours((hour, { t }) => {
+    if (!hour) return hour;
+    const other = hours.get(hour) ?? change(hour, t);
+    hours.set(hour, other);
+    return other;
+  });
+}
+
+/* ---- the page ---- */
+export const root = Object.assign(document.createElement('div'), { id: 'app' });
+document.body.replaceChildren(root);
+/** Messages since the app was opened, newest last. */
+export const said: Message[] = [];
+start({
+  root,
+  feed,
+  ground: async look => {
+    const sheet = createSheet(sampleLand(assets));
+    sheet.look(look);
+    return sheet;
+  }
+});
+beforeDraw(() => {
+  if (S.message && S.message !== said.at(-1)) said.push(S.message);
+});
+/** Commands that are not defined in the part that is loaded for them. */
+export const undefinedCommands: string[] = [];
+for (const [name, load] of lazyCommands()) {
+  await load();
+  if (!isCommand(name)) undefinedCommands.push(name);
+}
+await warmUp();
+
+/** A frame, ms, and the frames after which the draws that a draw requests are done. */
+const FRAME = 17;
+const FRAMES = 5;
+/** Lets promises finish. It is faster than the timers that wait for them. */
+const promises = (): Promise<void> => new Promise(done => setImmediate(done));
+/** Lets time pass, in steps with a frame in each. */
+export async function pass(ms: number, step = FRAME): Promise<void> {
+  for (let passed = 0; passed < ms; passed += step) {
+    vi.advanceTimersByTime(Math.min(step, ms - passed));
+    await promises();
+  }
+}
+/** Draws until everything that was requested is on the screen. */
+export async function settle(): Promise<void> {
+  render();
+  do await pass(FRAMES * FRAME);
+  while (isCalculating());
+}
+/** Runs commands one after the other, or follows a link that starts with `?`. */
+export async function go(...acts: readonly string[]): Promise<void> {
+  for (const one of acts) {
+    if (one.startsWith('?')) follow(readLink(one));
+    else act(one);
+    await settle();
+  }
+}
+/** Opens the app like a first visit, then runs commands. */
+export async function open(...acts: readonly string[]): Promise<void> {
+  stopFlight();
+  showTime(null);
+  reset({ t: NOON, routes: KEPT, still: true });
+  Object.assign(S.map, PLAIN);
+  said.length = 0;
+  await settle();
+  await go(...acts);
+}
+/** Gives the page another size, for the next draw. */
+export const resize = (size: { readonly w: number; readonly h: number }): void => void Object.assign(frame, size);
+/** Connects a feed. The app then calculates everything again, so it does nothing if this is the current one. */
+export function use(source: Feed): void {
+  if (currentFeed() !== source) connect(source);
+}
+/** Puts the feed and the size back. Runs after every test. */
+export function restore(): void {
+  use(feed);
+  Object.assign(frame, PHONE);
+}
+
+/* ---- what is on the screen ---- */
+/** The first element. Fails without one. */
+export function find<T extends Element = HTMLElement>(query: string): T {
+  const found = root.querySelector<T>(query);
+  if (!found) throw new Error(`Nothing on the screen for ${query}`);
+  return found;
+}
+export const findAll = <T extends Element = HTMLElement>(query: string): readonly T[] => [
+  ...root.querySelectorAll<T>(query)
+];
+export const has = (query: string): boolean => root.querySelector(query) !== null;
+export const textOf = (query: string): string | undefined => root.querySelector(query)?.textContent;
+export const textsOf = (query: string): readonly string[] => findAll(query).map(({ textContent }) => textContent);
+export const nameOf = (query: string): string | null => root.querySelector(query)?.getAttribute('aria-label') ?? null;
+export const namesOf = (query: string): readonly (string | null)[] =>
+  findAll(query).map(one => one.getAttribute('aria-label'));
+/** The verdict in the head of the pane, as its mark and in words. */
+export const headMark = (): string | undefined => find('.head .mark').dataset['verdict'];
+export const headText = (): string => nameOf('.head [aria-label]')!;
+/** The bars of the open day, and the one of the open time. */
+export const barsNow = (): Bars => valueOf(dayBars('main', dayOf(S.t)))!;
+export const barNow = (): Bar => openBar('main', barsNow());
+/** The rows of the meteogram on the screen as text, by name. */
+export function meteogramRows(): Readonly<Record<string, string>> {
+  const label = nameOf('[data-section=meteogram] svg[aria-label^="Meteogram at"]')!;
+  const rows = label.slice(label.indexOf(': ') + 2).split('; ');
+  return Object.fromEntries(rows.map(row => row.split(': ')));
+}
+/** Clicks an element and draws. */
+export async function tap(query: string): Promise<void> {
+  find(query).click();
+  await settle();
+}
+/** Presses a key on the element with the focus and draws. */
+export async function press(key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+  (document.activeElement ?? document.body).dispatchEvent(event);
+  await settle();
+  return event;
+}

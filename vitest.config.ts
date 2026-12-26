@@ -12,9 +12,10 @@ const web = [
   `{apps/web,packages/{${V2_PACKAGES.flat().join(',')}}}/**/*.test.{ts,tsx}`,
   'scripts/{lint-layers,skies}.test.ts'
 ];
+// These share one page with the whole app (apps/web/test/app.ts).
+const webApp = ['apps/web/test/*.test.{ts,tsx}'];
 const webIntegration = ['scripts/alps*.integration.test.ts'];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
-// Tests of v2 run the whole app, which takes longer beside other work.
 const slow = { testTimeout: 30_000, hookTimeout: 30_000 };
 
 export default defineConfig({
@@ -27,7 +28,20 @@ export default defineConfig({
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
       { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web], ...unit } },
-      { extends: true, test: { name: 'web', include: web, ...slow } },
+      { extends: true, test: { name: 'web', include: web, exclude: [...configDefaults.exclude, ...webApp], isolate: false, ...unit } },
+      {
+        extends: true,
+        test: {
+          name: 'web-app',
+          include: webApp,
+          environment: 'happy-dom',
+          isolate: false,
+          setupFiles: ['apps/web/test/setup.ts'],
+          // A page makes much garbage that dies young.
+          execArgv: ['--max-semi-space-size=128'],
+          ...unit
+        }
+      },
       {
         extends: true,
         test: { name: 'integration', include: integration, exclude: [...configDefaults.exclude, ...webIntegration], ...slow }

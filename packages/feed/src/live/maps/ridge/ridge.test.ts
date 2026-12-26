@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { kmh, type Box } from '@av/pilot';
+import { until } from '../../../../test/until.ts';
 import { answerOf, evenly, mapSourceWith } from '../../../../test/mapsource.ts';
 import { ridgeIndex, ridgeTile } from '../../../../test/ridge.ts';
 import { blank, lackOf, LOADING, ready, unserved, valueOf, type Reading } from '../../../reading.ts';
@@ -91,7 +92,7 @@ function slopesFrom(files: Files) {
 describe('slopes of a view', () => {
   /** Reads a view until everything has loaded. */
   const settled = ({ slopesOver }: ReturnType<typeof slopesFrom>, box: Box): Promise<Reading<Slopes>> =>
-    vi.waitFor(() => {
+    until(() => {
       const answer = slopesOver(box);
       expect(lackOf(answer)?.state).not.toBe('loading');
       return answer;

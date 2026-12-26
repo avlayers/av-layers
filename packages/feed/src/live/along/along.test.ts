@@ -12,6 +12,7 @@ import {
 } from '@av/contracts/route-pack';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { starReasonCode } from '@av/soaring';
+import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
@@ -110,7 +111,7 @@ function serve({
 }
 /** The result once everything has loaded. */
 const settled = (ask: ReturnType<typeof serve>['along'], ms = NOON) =>
-  vi.waitFor(() => {
+  until(() => {
     const answer = ask(LINE, ms);
     expect(answer.state).not.toBe('loading');
     expect(lackOf(answer)?.state).not.toBe('loading');
@@ -164,7 +165,7 @@ it('uses hazard categories of native cells only, because version 1 packs resampl
     { routePack: async (build, block, day) => ({ ...packOf(build, block, day, () => ({})), version: 1 }) },
     new RequestCache()
   );
-  const layers = await vi.waitFor(() => {
+  const layers = await until(() => {
     const cell = packs(fine, LINE, [NOON], () => null).at(latLon(pointAt(11.38)), NOON);
     expect(cell).not.toBeNull();
     return cell!.now.layers;
@@ -190,7 +191,7 @@ it('is ready with the current day, and loads the other days after that', async (
     }
   });
   const ask = () => along(LINE, NOON);
-  const answer = await vi.waitFor(() => {
+  const answer = await until(() => {
     const found = ask();
     expect(found.state).toBe('ready');
     return found;
@@ -200,7 +201,7 @@ it('is ready with the current day, and loads the other days after that', async (
   expect([hourAt(NOON)?.gust, hourAt(inThreeDays), lackOf(answer)]).toEqual([6, undefined, LOADING]);
   expect(asked.findLastIndex(model => model === 'icon-eu')).toBeLessThan(asked.indexOf('gfs'));
   finish();
-  await vi.waitFor(() => {
+  await until(() => {
     expect(hourAt(inThreeDays)).toMatchObject({ gust: 6 });
   });
 });

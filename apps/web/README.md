@@ -6,9 +6,9 @@ glides, routes, airspace and layers. It is deployed with
 
 ```sh
 AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live data, /demo.html sample week
-pnpm test apps/web
-TAPS=400 ROUNDS=12 pnpm test apps/web/test/taps.test.ts       # a longer run of random taps
+pnpm test:web                                                 # the app and its packages
 pnpm verify:web                                               # build, tests and browser checks
+pnpm live:web                                                 # the deployed forecast in v2, in several regions
 pnpm speed:web                                                # first forecast and drawing times beside v1
 ```
 
@@ -57,6 +57,29 @@ Drawings are SVG text with class names, data attributes and custom properties.
 Stylesheets in [styles/](src/styles/index.css) and `@av/sky/sky.css` set colours, lines and
 fonts from [`@av/tokens`](../../packages/tokens/README.md). Canvases read the same
 tokens in TypeScript. Text from users, links or servers goes through `escapeText`.
+
+## Tests
+
+Calculations are tested beside their code. Everything that needs the app is in
+[test/](test/app.ts), by what a pilot does: `map`, `time`, `launch`, `glide`,
+`route`, `share` and so on.
+
+- [test/app.ts](test/app.ts) starts the app once for all files of a worker, on
+  the sample week without what no server supplies yet. `open('open:elfer',
+  'glide')` puts it back to noon and runs commands; `find`, `tap` and `press`
+  work on what is on the screen.
+- Time does not pass by itself: `settle` draws until nothing is requested any
+  more, `pass(ms)` lets time go by. A test waits for nothing.
+- [test/weather.ts](test/weather.ts) has weeks with known weather, for example
+  `use(calmWeek({ speed: 60 }))`. `changed({ … })` replaces single methods of the
+  feed. The feed and the size of the page are put back after every test.
+- [test/screens.ts](test/screens.ts) lists every screen. Each one is checked for
+  buttons without a name, commands that do not exist and broken numbers.
+- [test/parity](test/parity/links.test.ts) compares v2 with v1.
+
+A test is for something that would mislead or stop a pilot: a verdict, a missing
+value that looks fine, a lost place, a link that opens something else. The whole
+suite takes less than a minute.
 
 ## Add a pane or a page
 

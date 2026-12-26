@@ -1,0 +1,257 @@
+/** The pages of a launch against forecasts with known values. */
+import { describe, expect, it } from 'vitest';
+import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
+import { IMPERIAL, kmh, METRIC, type Verdict } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { mix } from '@av/sky/math';
+import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
+import { assess, assessAll, assessSeen } from '../src/core/assessment.ts';
+import { viewBars } from '../src/core/bars.ts';
+import { hourAt } from '../src/core/forecast.ts';
+import { limitsNow } from '../src/core/limits.ts';
+import { S } from '../src/core/state.ts';
+import { dayHours, firstHour } from '../src/core/time.ts';
+import { throughTheDay } from '../src/launch/through.ts';
+import { momentOf } from '../src/paint/moment.ts';
+import {
+  changed,
+  eachHour,
+  feed,
+  find,
+  findAll,
+  go,
+  headMark,
+  meteogramRows,
+  namesOf,
+  NOON,
+  open,
+  settle,
+  textsOf,
+  use,
+  withHours
+} from './app.ts';
+import { TOW_FIELD } from './screens.ts';
+import { calm, calmWeek, STORM, type Weather } from './weather.ts';
+
+/** The meteogram of a week in which every hour has this weather. */
+async function rowsIn(weather: Weather | ((hour: Hour) => Weather)): Promise<Readonly<Record<string, string>>> {
+  use(eachHour(hour => calm(hour, typeof weather === 'function' ? weather(hour) : weather)));
+  await open('open:elfer', 'page:meteogram');
+  return meteogramRows();
+}
+
+describe('the verdict', () => {
+  it('is the same on the page, on the map, in a list and on the time bar', async () => {
+    const verdictsIn = async (weather: Weather): Promise<ReadonlySet<Verdict | string | undefined>> => {
+      use(calmWeek(weather));
+      await open('open:elfer');
+      const spot = S.site!;
+      const calls = [assess(spot, NOON), assessSeen(spot, NOON), assessAll([spot])[0]!].map(({ call }) => call.verdict);
+      const head = headMark();
+      await go('close');
+      return new Set([...calls, head, valueOf(viewBars(0))![NOON - firstHour()]!.verdict]);
+    };
+    expect(await verdictsIn({ speed: 0 })).toEqual(new Set(['ok']));
+    expect(await verdictsIn({ speed: 60 })).toEqual(new Set(['no']));
+    expect(await verdictsIn(STORM)).toEqual(new Set(['no']));
+  });
+  it('stays the one of the mark on the map if the forecast of the launch does not load', async () => {
+    use(changed({ week: () => blank('failed') }, calmWeek(STORM)));
+    await open('open:elfer');
+    expect(headMark()).toBe('no');
+  });
+});
+
+describe('the meteogram', () => {
+  const [LAUNCH, ALOFT, RAIN] = ['Wind at launch', 'Wind aloft or lee', 'Rain and thunderstorms'] as const;
+  it('has the value that decided a check in its row', async () => {
+    expect(await rowsIn({ speed: 12, gust: kmh(18) })).toMatchObject({ [LAUNCH]: '12, gusts 18, in limits' });
+    expect(await rowsIn({ speed: 12, gust: kmh(50) })).toMatchObject({ [LAUNCH]: '12, gusts 50, no-go' });
+    expect(await rowsIn({ risks: { ...QUIET, wind: 2 } })).toMatchObject({ [ALOFT]: 'strong wind aloft, no-go' });
+    expect(await rowsIn({ risks: { ...QUIET, gust: 2 } })).toMatchObject({ [LAUNCH]: 'strong gusts nearby, no-go' });
+    /* a storm, not the rain that comes with it */
+    expect(await rowsIn({ rain: 8 })).toMatchObject({ [RAIN]: '8.0, no-go' });
+    expect(await rowsIn(STORM)).toMatchObject({ [RAIN]: 'storm, no-go' });
+  });
+  it('has the wind of the ridge for a launch in the lee', async () => {
+    await open('open:elfer');
+    const ground = S.site!.alt;
+    const windy = ({ levels }: Hour): Weather => ({
+      ground: ground + 600,
+      levels: levels.map(level => ({
+        ...level,
+        ...blow(...((level.z > ground + 1100 ? [225, 40] : [45, 3]) as [number, number]))
+      }))
+    });
+    expect(await rowsIn(windy)).toMatchObject({ [ALOFT]: '40, no-go' });
+  });
+  it('has rows for poor visibility, darkness and a closed launch only then', async () => {
+    const SIGHT = 'Surface visibility, km';
+    expect(await rowsIn({ sight: 12_000 })).not.toHaveProperty(SIGHT);
+    expect(await rowsIn({ sight: 3200 })).toMatchObject({ [SIGHT]: '3, marginal' });
+    expect(await rowsIn(({ at }) => ({ at: at + 9 * 3_600_000 }))).toMatchObject({ Daylight: 'night, no-go' });
+    S.site = { ...S.site!, id: 'elfer-closed', closed: true };
+    await settle();
+    expect(meteogramRows()).toMatchObject({ 'Closed to paragliders': 'no-go' });
+  });
+  it('has the limit for gusts at the top of a bar with such gusts', async () => {
+    await rowsIn({ speed: limitsNow().gust * 3.6, gust: limitsNow().gust });
+    const [, limit] = /M[\d.]+ ([\d.]+)/.exec(find('.limit-line').getAttribute('d')!)!;
+    expect(Number(limit)).toBeCloseTo(Number(find('.wind-bar').getAttribute('y')), 0);
+  });
+});
+
+describe('the windgram', () => {
+  it('has the climb rate of every height as bands of colour', async () => {
+    await open('open:elfer', 'page:windgram');
+    const colours = new Set(findAll('[data-section=windgram] [data-lift]').map(({ dataset }) => dataset['lift']));
+    expect(colours.size).toBeGreaterThan(2);
+  });
+  it('has round heights above launch, in metres and in feet', async () => {
+    const numbersIn = async (units: typeof S.units): Promise<readonly string[]> => {
+      await open('open:elfer', 'page:windgram', 'above');
+      S.units = units;
+      await settle();
+      return textsOf('.story .axis-number').filter(text => text.startsWith('+'));
+    };
+    expect([await numbersIn(METRIC), await numbersIn(IMPERIAL)]).toEqual([['+1000'], ['+3k', '+6k']]);
+  });
+  it('has the highest lift that can be used in the week', async () => {
+    /* the best lift is while the wind is far over the limit */
+    use(
+      eachHour((hour, t) =>
+        calm(
+          hour,
+          t === 15
+            ? { speed: 120, lift: { ...hour.lift, top: 3600, climb: 2 } }
+            : { lift: { ...hour.lift, top: 2500, climb: 2 } }
+        )
+      )
+    );
+    await open('open:elfer', 'week');
+    const tops = textsOf('.story .number');
+    expect([tops.includes('2500'), tops.includes('3600')]).toEqual([true, false]);
+  });
+});
+it('has every height at a tow field above the field', async () => {
+  for (const page of [[], ['page:windgram'], ['page:meteogram'], ['week']]) {
+    await open(TOW_FIELD, ...page);
+    const heights = textsOf('svg :is(.number, .axis-number, .on-zone, .on-plate)').flatMap(
+      text => /[+−]?[\d,]{3,}$/.exec(text) ?? []
+    );
+    expect(heights.length, page.join()).toBeGreaterThan(1);
+    expect(heights.filter(text => !text.startsWith('+'))).toEqual([]);
+  }
+});
+
+describe('the sounding', () => {
+  it('has the wind of each height, and at launch the one of the meteogram', async () => {
+    /* the wind grows by 1 km/h every 10 m */
+    const rows = await rowsIn(({ levels }) => ({
+      levels: levels.map(level => ({ ...level, ...blow(45, (level.z - 1500) / 10) }))
+    }));
+    const [own] = /^\d+/.exec(rows['Wind at launch']!)!;
+    await go('page:sounding');
+    const speeds = textsOf('[aria-label^="Sounding"] .on-plate');
+    expect(speeds).toContain(own);
+    expect(new Set(speeds.map(Number).filter(speed => speed > 10)).size).toBeGreaterThan(3);
+  });
+  it('has the freezing level of every hour, and the pressure at sea level', async () => {
+    await open('open:elfer', 'page:sounding');
+    use(
+      eachHour((hour, t) => ({
+        ...hour,
+        ...{ pressure: 900, ground: 980 },
+        levels: hour.levels.map(level => ({ ...level, temp: 25 + (t % 24) - level.z / 130 }))
+      }))
+    );
+    const art = throughTheDay(S.site!, 390);
+    const [, line] = /data-of="freezing" d="([^"]+)"/.exec(art)!;
+    expect(new Set([...line!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(([, y]) => y)).size).toBe(dayHours().length);
+    expect(art).toMatch(/QNH, hPa 101[1-3]"/);
+  });
+});
+
+describe('the comparison', () => {
+  const textsIn = (chart: string): readonly string[] => textsOf(`svg[aria-label^="${chart}"] text`);
+  const hillsIn = (): readonly boolean[] => findAll('.hour-row').map(row => row.querySelector('.hill') !== null);
+  /** The best model at the open launch, and another one. */
+  const twoRuns = (): readonly Run[] => valueOf(feed.runs(S.site!))!.slice(0, 2);
+  it('of models has the hours, the lift and the gusts of each one', async () => {
+    await open('open:elfer');
+    const [fine, coarse] = twoRuns();
+    use(
+      withHours((hour, { choice: { model } }) => {
+        const isCoarse = model === coarse!.model;
+        const lift = { top: isCoarse ? 2300 : 2700, climb: 1.5, base: null, cloudTop: null, clouds: 'none' } as const;
+        return hour && calm(hour, { lift, gust: isCoarse ? null : kmh(90), rain: isCoarse ? 4 : 0 });
+      })
+    );
+    await go('page:models');
+    const [fineKm, coarseKm] = [fine, coarse].map(run => String(run!.gridKm));
+    expect(textsIn('Top of lift')).toEqual(['2,700', fineKm, '2,300', coarseKm]);
+    /* over the limit, and not known */
+    expect(textsIn('Gusts')).toEqual(['90', fineKm, '?', coarseKm]);
+    expect(findAll('[aria-label^=Gusts] .on-plate:not(.label)').map(({ dataset }) => dataset['verdict'])).toEqual([
+      'no',
+      undefined
+    ]);
+  });
+  it('of runs has the hours and the wind of each one', async () => {
+    use(
+      withHours((hour, { choice: { before = 0 } }) => {
+        const speed = 6 + before * 6;
+        return hour && calm(hour, { from: 270, speed, rain: before && 4 });
+      })
+    );
+    await open('open:elfer', 'page:runs');
+    const winds = ['6', '0', '12', '−6', '18', '−12', '24', '−18', '30', '−24'];
+    expect(textsIn('Wind 750 m above launch')).toEqual(['+750', ...winds]);
+  });
+  it('says whether a forecast is loading, did not load, or ends before the day', async () => {
+    await open('open:elfer', 'page:models');
+    const [, { model, name, gridKm }] = twoRuns() as readonly [Run, Run];
+    const row = `${name}, ${gridKm} km grid`;
+    const weekFor = (is: (choice: Choice) => boolean, answer: ReturnType<Feed['week']>): Feed =>
+      changed({ week: (place, choice, first) => (is(choice) ? answer : feed.week(place, choice, first)) });
+    const isSecond = (choice: Choice): boolean => choice.model === model;
+    const early = valueOf(feed.runs(S.site!))!.map(run => (run.model === model ? { ...run, end: 0 } : run));
+    const said = async (source: Feed, line = 1): Promise<string | null | undefined> => {
+      use(source);
+      await settle();
+      return namesOf('.hour-row')[line];
+    };
+    expect(await said(feed)).toMatch(new RegExp(`^${row}, (In limits|Marginal|No-go)`));
+    expect(await said(weekFor(isSecond, LOADING))).toBe(`${row}, Loading`);
+    expect(await said(weekFor(isSecond, blank('failed')))).toBe(`${row}, No data`);
+    expect(await said(changed({ runs: () => ready(early) }))).toBe(`${row}, ends before this day`);
+    await go('page:runs');
+    const isOld = ({ before }: Choice): boolean => before === 2;
+    expect(await said(weekFor(isOld, LOADING), 2)).toBe('Older run, Loading');
+    expect(await said(weekFor(isOld, unserved('archive')), 2)).toBe('Older run, No data');
+    expect(hillsIn()[2]).toBe(false);
+  });
+});
+it('has the time of the run, with its day if it is not from today, and the ground of the model', async () => {
+  await open('open:elfer');
+  const cycle = feed.clock(S.site!).ms(-24 + 6);
+  const { alt } = S.site!;
+  const source = eachHour(hour => ({ ...hour, ground: alt - 200 }));
+  use(
+    changed(
+      {
+        week: (...how) =>
+          mapReading(source.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle }) }))
+      },
+      source
+    )
+  );
+  await go('page:info');
+  expect(find('[data-hold="Forecast model"]').textContent).toContain('Wed 06:00');
+  expect(find('.place dt[aria-label^="Model terrain in"] + dd small').textContent).toBe('−200');
+});
+it('has values between those of two hours at half past', async () => {
+  await open('open:elfer');
+  const [before, after] = [NOON, NOON + 1].map(t => hourAt(S.site!, t)!.gust!) as [number, number];
+  expect(momentOf(S.site!, NOON + 0.5).gust).toBeCloseTo(mix(before, after, 0.5), 6);
+});

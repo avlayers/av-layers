@@ -70,8 +70,8 @@ const nothing = (): void => {};
 /** Width of a letter, px. The exact value does not matter. */
 const LETTER = 7;
 
-/** The first ink is dropped beyond this number of points, because the canvas of the wind trails is never cleared. */
-const MAX_POINTS = 40_000;
+/** The first ink is dropped after this many, because the canvas of the wind trails is never cleared. */
+const MAX_INK = 5000;
 interface Recorded {
   readonly c: CanvasRenderingContext2D;
   /** Emptied when the canvas is cleared. */
@@ -81,7 +81,6 @@ interface Recorded {
 export function recordingCanvas(canvas: unknown = null): Recorded {
   const ink: Ink[] = [];
   const images: ImageData[] = [];
-  let size = 0;
   const saved: { readonly matrix: Matrix; readonly style: Style }[] = [];
   let matrix = UNCHANGED;
   let style: Style = { globalAlpha: 1, canvas };
@@ -89,10 +88,16 @@ export function recordingCanvas(canvas: unknown = null): Recorded {
   const add = (kind: Ink['kind'], { points }: RecordedPath, more: Partial<Ink> = {}): void => {
     const color = String(style[kind === 'stroke' ? 'strokeStyle' : 'fillStyle']);
     const { lineWidth, globalAlpha } = style;
-    const own = { kind, color, width: Number(lineWidth), opacity: Number(globalAlpha) };
-    ink.push({ ...own, points: points.map(at => applied(matrix, at)), ...more });
-    size += points.length;
-    while (size > MAX_POINTS) size -= ink.shift()!.points.length;
+    const by = matrix;
+    const drawn = points.slice();
+    ink.push({
+      ...{ kind, color, width: Number(lineWidth), opacity: Number(globalAlpha), ...more },
+      /* few of them are read */
+      get points() {
+        return drawn.map(at => applied(by, at));
+      }
+    });
+    if (ink.length > MAX_INK) ink.shift();
   };
   const change = (by: Matrix): void => {
     matrix = product(matrix, by);
@@ -114,7 +119,6 @@ export function recordingCanvas(canvas: unknown = null): Recorded {
     rotate: (by: number) => change([Math.cos(by), Math.sin(by), -Math.sin(by), Math.cos(by), 0, 0]),
     clearRect() {
       ink.length = 0;
-      size = 0;
     },
     beginPath() {
       path = new RecordedPath();

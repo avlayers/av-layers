@@ -1,204 +1,214 @@
-// @vitest-environment happy-dom
-/** The 3D view: flights, missing terrain, and closing. */
+/** The 3D view: how it opens and closes, what it shares with the flat map, and flights along a route. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
-import { distance, xy } from '@av/pilot';
+import { distance, xy, type Pos } from '@av/pilot';
 import { shownT } from '../src/core/clockwork.ts';
-import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
+import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { launchNear, spotById } from '../src/places/known.ts';
+import { openView } from '../src/relief/open.ts';
+import { routeNow } from '../src/route/flight.ts';
+import { changed, feed, find, findAll, go, has, open, pass, press, said, settle, use } from './app.ts';
 import { finger } from './hand.ts';
-import { changed, eventually, openPhone, quietly } from './phone.ts';
 
-quietly();
-const phone = await openPhone();
-const { root } = phone;
-const relief = (): HTMLElement | null => root.querySelector<HTMLElement>('.relief');
-const isLive = (): boolean => relief()?.hasAttribute('data-live') ?? false;
-/** Opens the 3D view and waits for its first frame. */
-async function open(...acts: readonly string[]): Promise<void> {
-  await phone.walk([...acts, 'relief']);
-  await eventually(() => {
-    expect(isLive()).toBe(true);
-  });
-  relief()!.getBoundingClientRect = () => new DOMRect(0, 0, 390, 500);
+const INNSBRUCK = xy(47.26, 11.39);
+const middle = (): Pos => [S.map.x, S.map.y];
+const compass = (): number => Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform')!)![1]);
+/** The flat map follows once the camera rests. */
+const rest = (): Promise<void> => pass(200);
+/** Frames of a slow phone, ms, because every one draws the whole picture. */
+const SLOW = 100;
+/** The view, with animations from then on. */
+async function openMoving(...acts: readonly string[]): Promise<void> {
+  await open(...acts, 'relief');
+  S.still = false;
 }
-const closed = (): Promise<void> =>
-  eventually(() => {
+
+describe('opens and closes', () => {
+  it('by its button, and by the back key before the pane', async () => {
+    for (const closes of ['relief', 'back']) {
+      await open('open:elfer', 'relief');
+      expect([S.relief, isMapCovered(), mapStage()!.marks.inert]).toEqual(['open', true, true]);
+      await go(closes);
+      expect([S.relief, S.pane, isMapCovered(), mapStage()!.marks.inert]).toEqual([null, 'launch', false, false]);
+    }
+  });
+  it('is not stopped by a finger while it closes', async () => {
+    await openMoving('open:elfer');
+    await go('relief');
+    finger(find('.relief')).down(195, 300).to(230, 300).up();
+    expect(S.relief).toBe('closing');
+    await pass(1200, SLOW);
     expect(S.relief).toBeNull();
   });
+  it('leaves touches to the map until there is a picture, and reports a failure', async () => {
+    use(changed({ relief: () => LOADING }));
+    await open('open:elfer', 'relief');
+    expect([S.relief, find('.relief').dataset['live'], find('.relief').dataset['waits']]).toEqual([
+      'open',
+      undefined,
+      ''
+    ]);
+    use(changed({ relief: () => blank('failed') }));
+    await settle();
+    expect([S.relief, said.map(({ done }) => done)]).toEqual([null, [false]]);
+  });
+  it('adds terrain that loads later', async () => {
+    const pins = (): string =>
+      findAll('.relief .mark-pin')
+        .map(pin => pin.getAttribute('style'))
+        .join();
+    use(changed({ relief: () => ready({ at: () => 1500 }) }));
+    await open('relief');
+    const flat = pins();
+    use(feed);
+    await rest();
+    expect([flat === '', pins() === flat]).toEqual([false, false]);
+  });
+  it('for a pane that draws on the flat map', async () => {
+    for (const [pane, act] of [
+      ['open:elfer', 'zone:'],
+      ['route', 'route-draw']
+    ] as const) {
+      await open(pane, 'relief');
+      expect(isMapCovered()).toBe(true);
+      await go(act);
+      expect([S.relief, isMapCovered()], act).toEqual([null, false]);
+    }
+  });
+});
 
-it('moves the time along a route and keeps its start time', async () => {
-  await open('route', 'route-load:stubai');
-  const { t } = S;
-  await phone.go('ride');
-  await eventually(() => {
-    expect(shownT()).toBeGreaterThan(t);
+describe('the camera', () => {
+  it('turns the compass, and takes the flat map with it', async () => {
+    await open('relief');
+    find('.relief').getBoundingClientRect = () => new DOMRect(0, 0, 390, 500);
+    const [north, before] = [compass(), middle()];
+    finger(find('.relief')).down(100, 300).to(200, 300).up();
+    await settle();
+    expect(compass() - north).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
+    await go('relief-step:0,400');
+    await rest();
+    expect(distance(middle(), before)).toBeGreaterThan(1000);
   });
-  expect(S.t).toBe(t);
-  finger(relief()!).down(195, 300).up();
-  await new Promise(done => setTimeout(done, 320));
-  expect([shownT(), S.t, S.pane, S.requested]).toEqual([t, t, 'route', null]);
-  await phone.go('ride');
-  await eventually(() => {
-    expect(shownT()).toBeGreaterThan(t);
-  });
-  await phone.go('ride');
-  expect(shownT()).toBe(t);
-});
-it('ends the flight when the route is closed', async () => {
-  await open('route', 'route-load:stubai');
-  const { t } = S;
-  await phone.go('ride');
-  await eventually(() => {
-    expect(shownT()).toBeGreaterThan(t);
-  });
-  await phone.go('close');
-  expect([S.pane, shownT()]).toEqual([null, t]);
-});
-it('disables the marks of the flat map below the 3D view', async () => {
-  await open('open:elfer');
-  const { marks } = mapStage()!;
-  expect(marks.inert).toBe(true);
-  await phone.go('relief');
-  await closed();
-  expect(marks.inert).toBe(false);
-});
-it('adds terrain that loads later', async () => {
-  const pins = (): string =>
-    [...root.querySelectorAll('.relief .mark-pin')].map(pin => pin.getAttribute('style')).join();
-  connect(changed(phone.feed, { relief: () => ready({ at: () => null }) }));
-  /* the camera is still, so only new terrain can move the marks */
-  await phone.walk([]);
-  S.still = true;
-  await phone.go('open:elfer', 'relief');
-  const flat = pins();
-  await phone.settle();
-  expect([flat === '', pins() === flat]).toEqual([false, true]);
-  connect(phone.feed);
-  await phone.settle();
-  expect(pins()).not.toBe(flat);
-});
-it('leaves touches to the map until there is a picture, and reports a failure', async () => {
-  connect(changed(phone.feed, { relief: () => LOADING }));
-  await phone.walk(['open:elfer', 'relief']);
-  expect([S.relief, isLive(), relief()!.hasAttribute('data-waits')]).toEqual(['open', false, true]);
-  connect(changed(phone.feed, { relief: () => blank('failed') }));
-  await phone.settle();
-  expect([S.relief, phone.said.map(({ done }) => done)]).toEqual([null, [false]]);
-  connect(phone.feed);
-});
-it.each(['a finger', 'closing the launch'])('returns to the map while %s', async what => {
-  await open('open:elfer');
-  await phone.go('relief');
-  expect(isLive()).toBe(false);
-  if (what === 'a finger') finger(relief()!).down(195, 300).to(230, 300).up();
-  else await phone.go('close');
-  await closed();
-});
-it('closes the pane when the back key is pressed again while the 3D view closes', async () => {
-  await open('open:elfer');
-  await phone.go('back');
-  expect([S.relief, S.pane]).toEqual(['closing', 'launch']);
-  await phone.go('back');
-  expect(S.pane).toBeNull();
-  await closed();
-});
-it('leaves the map in place if it closes before the first frame', async () => {
-  await open('open:elfer');
-  await phone.go('relief');
-  await closed();
-  await phone.walk([]);
-  /* close enough that the edge of the land does not move the map */
-  S.map.k = 4;
-  await phone.settle();
-  connect(changed(phone.feed, { relief: () => LOADING }));
-  const { x, y } = S.map;
-  await phone.go('relief', 'relief');
-  await closed();
-  expect([S.map.x, S.map.y]).toEqual([x, y]);
-  connect(phone.feed);
-});
-/** Opens the 3D view at a launch, without the flights of the camera. */
-async function openStill(): Promise<void> {
-  await phone.walk(['open:elfer']);
-  S.still = true;
-  await phone.go('relief');
-  expect(isLive()).toBe(true);
-  relief()!.getBoundingClientRect = () => new DOMRect(0, 0, 390, 500);
-}
-it('turns the compass with the picture', async () => {
-  await openStill();
-  const needle = (): number =>
-    Number(/rotate\((-?\d+)/.exec(root.querySelector('[data-act=north] g')!.getAttribute('transform')!)![1]);
-  const before = needle();
-  finger(relief()!).down(100, 300).to(200, 300).up();
-  await phone.settle();
-  expect(needle() - before).toBeCloseTo((-100 * 0.006 * 180) / Math.PI, -1);
-});
-const INNSBRUCK = xy(47.26, 11.39);
-it.each([
-  ['a route', ['route', 'route-load:stubai'], ['turn', 'note']],
-  ['a glide', ['open:elfer', 'glide'], ['landing', 'goal']],
-  ['a launch', ['open:elfer'], ['landing']],
-  ['a place', [`here:${INNSBRUCK.join()}`], ['place']]
-])('has the marks of the map for %s', async (_name, acts, kinds) => {
-  const marks = (under: string): readonly string[] =>
-    [...root.querySelectorAll(`${under} .mark-pin`)]
-      .filter(pin => kinds.includes(pin.getAttribute('data-kind') ?? ''))
-      .map(pin => pin.getAttribute('aria-label')!)
-      .sort();
-  await phone.walk(acts);
-  S.still = true;
-  const flat = marks('.map');
-  await phone.go('relief');
-  await phone.settle();
-  const shown = marks('.relief');
-  expect(shown.length).toBeGreaterThan(0);
-  expect(flat).toEqual(expect.arrayContaining([...shown]));
-});
-describe('commands that move the map', () => {
-  const press = async (key: string, shiftKey = false): Promise<void> => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }));
-    await phone.settle();
-  };
-  it.each([
-    ['my position', 'near', 'launch'],
-    ['a town from the search', 'go-town:47.26,11.39,Innsbruck', 'board']
-  ])('show %s in the 3D view', async (_name, act, pane) => {
-    await openStill();
-    S.me = { at: INNSBRUCK, ms: Date.now() };
-    await phone.go(act);
-    expect([S.pane, S.relief]).toEqual([pane, 'open']);
-    /* the map keeps the place that the view looked at */
-    S.map.x += 100;
-    await phone.go('relief');
-    await closed();
-    expect(distance([S.map.x, S.map.y], INNSBRUCK)).toBeLessThan(200);
-  });
-  it('are keys that zoom and turn it, and that open the place in the middle', async () => {
-    await openStill();
-    const { k } = S.map;
+  it('is moved by the keys of the map', async () => {
+    await open('relief');
     /** Distance of each launch from the middle of the picture, px. */
-    const asides = (): ReadonlyMap<string, number> =>
+    const asides = (): ReadonlyMap<string | null, number> =>
       new Map(
-        [...root.querySelectorAll<HTMLElement>('.relief .mark-pin')].map(pin => [
-          pin.getAttribute('aria-label')!,
+        findAll('.relief .mark-pin').map(pin => [
+          pin.getAttribute('aria-label'),
           Math.abs(Number.parseFloat(pin.style.getPropertyValue('--x')) - 195)
         ])
       );
-    const turned = (): string => root.querySelector('[data-act=north] g')!.getAttribute('transform')!;
-    const [far, north] = [asides(), turned()];
+    const [far, north, { k }] = [asides(), compass(), { ...S.map }];
     await press('+');
     const nearer = [...asides()].filter(([name]) => (far.get(name) ?? 0) > 20);
     expect(nearer.length).toBeGreaterThan(0);
-    expect(nearer.every(([name, aside]) => aside > far.get(name)!)).toBe(true);
-    expect(S.map.k).toBe(k);
-    await press('ArrowRight', true);
-    expect(turned()).not.toBe(north);
-    const { site } = S;
-    await phone.go('close');
-    await press('f');
-    expect(S.site?.id).toBe(site!.id);
+    expect([nearer.every(([name, aside]) => aside > far.get(name)!), S.map.k]).toEqual([true, k]);
+    await press('ArrowRight', { shiftKey: true });
+    expect(compass()).not.toBe(north);
+  });
+  it('goes to my position and to a town, and the map is there when it closes', async () => {
+    for (const act of ['near', 'go-town:47.26,11.39,Innsbruck']) {
+      await open('open:elfer', 'relief');
+      S.me = { at: INNSBRUCK, ms: Date.now() };
+      await go(act);
+      expect(S.relief).toBe('open');
+      await go('relief');
+      expect(distance(middle(), INNSBRUCK), act).toBeLessThan(200);
+    }
+  });
+});
+
+describe('has', () => {
+  it('the marks of the flat map', async () => {
+    const PLANS = [
+      [
+        ['route', 'route-load:stubai'],
+        ['turn', 'note']
+      ],
+      [['open:elfer', 'glide', 'tap:195912,129480'], ['goal']],
+      [[`here:${INNSBRUCK.join()}`], ['place']]
+    ] as const;
+    for (const [acts, kinds] of PLANS) {
+      const marks = (under: string): readonly (string | null)[] =>
+        findAll(`${under} .mark-pin`)
+          .filter(({ dataset }) => kinds.some(kind => kind === dataset['kind']))
+          .map(pin => pin.getAttribute('aria-label'));
+      await open(...acts);
+      const flat = marks('.map');
+      await go('relief');
+      expect(marks('.relief').length).toBeGreaterThan(0);
+      expect(flat).toEqual(expect.arrayContaining([...marks('.relief')]));
+    }
+  });
+  it('the launches of the whole land unless they are off, and a tap beside one opens it', async () => {
+    await open('relief');
+    const pins = findAll('.relief [data-act^="pin:"]');
+    expect(new Set(pins.map(({ dataset }) => dataset['form']))).toEqual(new Set([undefined, 'dot']));
+    for (const { dataset } of pins) expect(isInView(spotById(dataset['act']!.slice(4))!.at)).toBe(true);
+    const { at, id } = spotById('elfer')!;
+    const beside = (px: number): Pos => [at[0] + px / viewScale(), at[1]];
+    expect([launchNear(beside(15))?.id, launchNear(beside(60))?.id]).toEqual([id, undefined]);
+    await go('over:launches');
+    expect(findAll('.relief [data-act^="pin:"]')).toEqual([]);
+  });
+  it('a way back to the open launch', async () => {
+    const button = '[data-act="open:elfer"]';
+    await open('open:elfer', 'relief');
+    expect(has(button)).toBe(false);
+    await go(...Array<string>(6).fill('relief-step:0,500'));
+    await rest();
+    expect(has(button)).toBe(true);
+    await go('open:elfer');
+    await rest();
+    expect([distance(middle(), spotById('elfer')!.at) < 200, S.relief, has(button)]).toEqual([true, 'open', false]);
+  });
+  it('the view from launch with its wind, until it moves to my position', async () => {
+    await open('open:elfer', 'relief', 'stand', 'layers');
+    expect([openView().kind, has('.relief [data-kind=launch]')]).toEqual(['launch', true]);
+    const { at } = spotById('elfer')!;
+    S.me = { at: [at[0] + 20, at[1]], ms: Date.now() };
+    await go('close', 'near');
+    expect([S.fromLaunch, S.relief, has('.relief [data-kind=me]')]).toEqual([false, 'open', true]);
+  });
+  it('no switches without an effect', async () => {
+    const isOff = (act: string): boolean => find(`.layers [data-act="${act}"]`).hasAttribute('disabled');
+    const [FLAT, BOTH] = [
+      ['over:meeting', 'over:pressure', 'drawn:barb', 'drawn:numbers'],
+      ['over:launches', 'over:rain', 'over:cloud', 'over:airspace', 'over:wind']
+    ];
+    await open('layers', 'over:wind');
+    expect([...FLAT, ...BOTH].some(isOff)).toBe(false);
+    await go('relief');
+    expect([FLAT.every(isOff), BOTH.some(isOff)]).toEqual([true, false]);
+  });
+});
+
+describe('a flight along a route', () => {
+  it('goes from launch to landing with the time at each place', async () => {
+    await open('route', 'route-load:stubai');
+    const { path, points } = openView();
+    const { times } = routeNow()!;
+    expect([path[0], path.at(-1)]).toMatchObject([
+      { at: points[0], t: times[0] },
+      { at: points.at(-1), t: times.at(-1) }
+    ]);
+    const along = path.map(({ t }) => t);
+    expect(along).toEqual(along.toSorted((a, b) => a - b));
+  });
+  it('moves the time, and ends at the start time by a tap, its button, or when the route or the view closes', async () => {
+    for (const ends of [() => finger(find('.relief')).down(195, 300).up(), 'ride', 'close', 'route-draw']) {
+      await openMoving('route', 'route-load:stubai');
+      const { t } = S;
+      await go('ride');
+      await pass(300, SLOW);
+      expect([shownT() > t, S.t], String(ends)).toEqual([true, t]);
+      if (typeof ends === 'string') await go(ends);
+      else ends();
+      await pass(400, SLOW);
+      expect([shownT(), S.t], String(ends)).toEqual([t, t]);
+    }
   });
 });

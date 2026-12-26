@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { squareAround, WORLD, xy, type Box } from '@av/pilot';
+import { until } from '../../test/until.ts';
 import { blank, ready, valueOf } from '../reading.ts';
 import { createGround, heightsOf, TILE, tilesFor } from './ground.ts';
 import { RequestCache } from './requests.ts';
@@ -40,7 +41,7 @@ describe('terrain from height tiles', () => {
       fetchTile as typeof fetch
     );
     expect(ground(around(800), 150).state).toBe('loading');
-    const relief = await vi.waitFor(() => {
+    const relief = await until(() => {
       const value = valueOf(ground(around(800), 150));
       expect(value).not.toBeNull();
       return value!;
@@ -71,7 +72,7 @@ describe('terrain from height tiles', () => {
       z => (z > 3 ? 404 : 200),
       () => new Int16Array(TILE * TILE)
     );
-    await vi.waitFor(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));
+    await until(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));
   });
   it.each([
     ['the server has no tiles at all', () => 404],
@@ -81,7 +82,7 @@ describe('terrain from height tiles', () => {
     'is unknown, and not sea or a plain, if %s',
     async (_name, statusOf) => {
       const ground = some(statusOf);
-      await vi.waitFor(() => expect(ground(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+      await until(() => expect(ground(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
     }
   );
   it('is unknown where a tile is broken', async () => {
@@ -91,11 +92,11 @@ describe('terrain from height tiles', () => {
       async () => null,
       async () => new Response('x')
     );
-    await vi.waitFor(() => expect(broken(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+    await until(() => expect(broken(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
   });
   it('uses a coarser tile where the fine one does not exist, with interpolation', async () => {
     const ground = some(z => (z > 7 ? 404 : 200));
-    const relief = await vi.waitFor(() => {
+    const relief = await until(() => {
       const value = valueOf(ground(around(150), 100));
       expect(value).not.toBeNull();
       return value!;
@@ -105,7 +106,7 @@ describe('terrain from height tiles', () => {
     expect(valueOf(ground(around(150), 100))).toBe(relief);
     /* a coarser tile that failed does not mean sea */
     const cut = some(z => (z > 7 ? 404 : 503));
-    await vi.waitFor(() => expect(cut(around(150), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+    await until(() => expect(cut(around(150), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
   });
   it('uses a coarser tile until the server answers, if the phone does not have the fine one', async () => {
     let isOffline = true;
@@ -127,14 +128,14 @@ describe('terrain from height tiles', () => {
       }
     );
     const isReady = () =>
-      vi.waitFor(() => {
+      until(() => {
         expect(valueOf(ground(around(150), 100))).not.toBeNull();
       });
     await isReady();
     asked.length = 0;
     isOffline = false;
     requests.retry();
-    await vi.waitFor(() => {
+    await until(() => {
       ground(around(150), 100);
       expect(asked.map(path => path.split('/')[0])).toContain(String(tilesFor(around(150), 100).zoom));
     });
@@ -158,14 +159,14 @@ describe('terrain from height tiles', () => {
     );
     const ask = () => ground(around(800), 150);
     ask();
-    await vi.waitFor(() => {
+    await until(() => {
       expect(ask()).toMatchObject({ state: 'ready', rest: blank('failed') });
     });
     const holed = valueOf(ask())!;
     expect([holed.at(at[0] - 790, at[1]) === null, holed.at(at[0] + 790, at[1])]).toEqual([false, null]);
     isDown = false;
     requests.retry();
-    await vi.waitFor(() => {
+    await until(() => {
       expect(ask()).toEqual(ready(valueOf(ask())));
       expect(valueOf(ask())?.at(at[0] + 790, at[1])).toBeCloseTo(1790, -0.5);
     });

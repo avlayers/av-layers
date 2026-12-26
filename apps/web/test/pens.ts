@@ -13,8 +13,8 @@ function recorded(canvas: HTMLCanvasElement): ReturnType<typeof recordingCanvas>
 export const inkOn = (canvas: HTMLCanvasElement): readonly Ink[] => recorded(canvas).ink;
 export const imagesOn = (canvas: HTMLCanvasElement): readonly ImageData[] => recorded(canvas).images;
 
-/** Adds what happy-dom lacks: canvases, animations, and a size for every element. */
-export function furnish(w: number, h: number): void {
+/** Adds what happy-dom lacks: canvases, animations, and for every element the size of the page. */
+export function furnish(page: { readonly w: number; readonly h: number }): void {
   Object.assign(HTMLCanvasElement.prototype, {
     getContext(this: HTMLCanvasElement, kind: string) {
       if (kind === '2d') return recorded(this).c;
@@ -35,8 +35,8 @@ export function furnish(w: number, h: number): void {
     scrollIntoView: nothing
   });
   Object.defineProperties(HTMLElement.prototype, {
-    clientWidth: { configurable: true, get: () => w },
-    clientHeight: { configurable: true, get: () => h }
+    clientWidth: { configurable: true, get: () => page.w },
+    clientHeight: { configurable: true, get: () => page.h }
   });
   Object.assign(globalThis, { Path2D: RecordedPath });
 }

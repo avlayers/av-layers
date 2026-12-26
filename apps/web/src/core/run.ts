@@ -18,6 +18,8 @@ const parts = new Map<string, Load>();
 export function defineLazy(names: readonly string[], load: Load): void {
   for (const name of names) parts.set(name, load);
 }
+/** @internal */
+export const lazyCommands = (): ReadonlyMap<string, Load> => parts;
 let loadAll: Load | null = null;
 /** Loads every part, for commands without an entry of their own. */
 export function defineRest(load: Load): void {

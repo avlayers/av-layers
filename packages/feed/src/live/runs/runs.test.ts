@@ -3,6 +3,7 @@ import type { ApiClient, PinnedBuild } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
+import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
@@ -57,7 +58,7 @@ function server(...builds: PinnedBuild[]) {
     valueOf(runs.chain(place, choice, isSure))?.map(({ build }) => build.manifest.buildId);
   /** The runs for a place once they have settled. */
   const becomes = (ids: readonly string[] | undefined, ...how: Parameters<typeof best>): Promise<void> =>
-    vi.waitFor(() => {
+    until(() => {
       expect(best(...how)).toEqual(ids);
     });
   return { state, api, runs, requests, storage, best, becomes };
@@ -93,7 +94,7 @@ describe('the runs for a place', () => {
   it('are none outside of all models', async () => {
     const { runs, state } = server(buildAt('icon-eu'));
     state.rows = [rowOf(state.builds[0]!, { bounds: [0, 0, 1, 1] })];
-    await vi.waitFor(() => {
+    await until(() => {
       expect(runs.chain(PLACE, { model: null })).toEqual(blank('outside'));
     });
     expect(valueOf(runs.over(PLACE))).toEqual([]);
@@ -102,7 +103,7 @@ describe('the runs for a place', () => {
     const { state, runs } = server(buildAt('icon-eu'));
     /* also with a clock of the device that is days ahead */
     state.now = NOW + 72 * HOUR;
-    await vi.waitFor(() => {
+    await until(() => {
       expect([runs.chain(PLACE, { model: null }), runs.over(PLACE)]).toEqual([blank('failed'), blank('failed')]);
     });
   });
@@ -144,7 +145,7 @@ describe('over time', () => {
       requests.beginDraw();
       return valueOf(forecast());
     };
-    await vi.waitFor(() => {
+    await until(() => {
       expect(draw()).toBe('gfs-100');
     });
     const later = performance.now() + 6 * HOUR;
@@ -216,7 +217,7 @@ describe('over time', () => {
     Object.assign(state, { rows: [saved], isListStored: true });
     const denver = { lat: 39.742, lon: -105.241 };
     const lack = (place: LatLon) => lackOf(runs.chain(place, { model: null }));
-    await vi.waitFor(() => expect([lack(denver), lack(PLACE)]).toEqual([blank('failed'), blank('failed')]));
+    await until(() => expect([lack(denver), lack(PLACE)]).toEqual([blank('failed'), blank('failed')]));
     await becomes(['icon-eu-100']);
     expect(await runs.renew()).toBe(false);
     Object.assign(state, { rows: [saved, rowOf(coarse)], isListStored: false });
@@ -306,7 +307,7 @@ it('a run has the name and the grid of its model, also of one that the app does 
 });
 describe('the runs for a moment', () => {
   const clock = clockAt('UTC', CYCLE);
-  const until = (gridKm: number, end: number) =>
+  const endingAt = (gridKm: number, end: number) =>
     ({
       gridKm,
       end,
@@ -318,8 +319,8 @@ describe('the runs for a moment', () => {
   };
   const dayAt = (hour: number): number => clock.ms(Math.floor(clock.t(CYCLE) / 24) * 24 + 24 + hour);
   it('come with the whole day before those that end around noon, finest first', () => {
-    const [noon, evening, late] = [until(2, dayAt(12)), until(7, dayAt(20)), until(25, dayAt(40))];
+    const [noon, evening, late] = [endingAt(2, dayAt(12)), endingAt(7, dayAt(20)), endingAt(25, dayAt(40))];
     expect(order(5, noon, evening, late)).toEqual([7, 25, 2]);
-    expect(order(10, until(2, dayAt(14)), evening, late)).toEqual([2, 7, 25]);
+    expect(order(10, endingAt(2, dayAt(14)), evening, late)).toEqual([2, 7, 25]);
   });
 });

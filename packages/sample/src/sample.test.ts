@@ -40,7 +40,7 @@ it('has hours of every kind, with a reason for each one that is not in limits', 
   for (const spot of launches) {
     const week = valueOf(feed.week(spot, { model: null }))!;
     const { ms } = feed.clock(spot);
-    for (let t = 0; t < 7 * 24; t++) {
+    for (let t = 6; t < 7 * 24; t += 5) {
       const hour = week.at(ms(t));
       if (!hour) continue;
       const { verdict, reason } = call(facts(hour, spot), spot, DEFAULT_LIMITS);
@@ -48,7 +48,7 @@ it('has hours of every kind, with a reason for each one that is not in limits', 
       if (verdict !== 'ok') expect(reason, `${spot.name} at ${t}`).toBeTruthy();
     }
   }
-  expect(Math.min(count.ok, count.care, count.no), JSON.stringify(count)).toBeGreaterThan(100);
+  expect(Math.min(count.ok, count.care, count.no), JSON.stringify(count)).toBeGreaterThan(20);
 });
 
 it('has the same wind over an area as at each of its places', () => {

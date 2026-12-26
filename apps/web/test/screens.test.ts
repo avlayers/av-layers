@@ -1,91 +1,39 @@
-// @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
-import { land, landNames } from '@av/tokens';
+/** Every screen: each button has a name, each tap a command, and no value is broken. On a phone, and side by side without any data. */
+import { expect, it } from 'vitest';
+import { LOADING } from '@av/feed';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { eventually, openPhone, quietly, sampleFeed } from './phone.ts';
+import { changed, DESKTOP, find, open, resize, root, textsOf } from './app.ts';
+import { faults } from './faults.ts';
 import { SCREENS } from './screens.ts';
 
-quietly();
-document.head.innerHTML = '<meta name="theme-color" content="">';
-const phone = await openPhone();
-/** The methods of the feed that were called. */
-const asked = new Set<string | symbol>();
-const watched = new Proxy(phone.feed, { get: (own, door) => asked.add(door) && Reflect.get(own, door) });
-const open = (): (string | null)[] =>
-  [...phone.root.querySelectorAll('.page-names [aria-selected=true]')].map(({ textContent }) => textContent);
-
-it('opens every screen', async () => {
-  await phone.walk(SCREENS['wave']!);
-  expect([open(), S.route.points.length]).toEqual([['Wave'], 4]);
-  await phone.walk(SCREENS['meteogram']!);
-  expect([open(), phone.root.querySelector('.head h1')?.textContent]).toEqual([
-    ['Meteogram'],
-    expect.stringContaining('Elfer')
-  ]);
-  await phone.walk(SCREENS['on launch in 3D']!);
-  expect(phone.root.querySelector('[data-act=stand]')?.getAttribute('aria-pressed')).toBe('true');
-  await phone.walk(SCREENS['tow field']!);
+const screens = Object.entries(SCREENS);
+it.each(screens)('%s', async (_, acts) => {
+  await open(...acts);
+  expect(faults(root)).toEqual([]);
+});
+const EMPTY = changed({
+  week: () => LOADING,
+  along: () => LOADING,
+  hoursAt: () => LOADING,
+  launchHours: () => LOADING,
+  launchWeeks: () => LOADING,
+  runs: () => LOADING
+});
+it.each(screens)('%s without data', async (_, acts) => {
+  resize(DESKTOP);
+  connect(EMPTY);
+  await open(...acts);
+  expect(faults(root)).toEqual([]);
+});
+it('opens what it says', async () => {
+  const PAGE = '.page-names [aria-selected=true]';
+  await open(...SCREENS['wave']!);
+  expect([textsOf(PAGE), S.route.points.length]).toEqual([['Wave'], 4]);
+  await open(...SCREENS['meteogram']!);
+  expect([textsOf(PAGE), textsOf('.head h1')]).toEqual([['Meteogram'], [expect.stringContaining('Elfer')]]);
+  await open(...SCREENS['on launch in 3D']!);
+  expect(find('[data-act=stand]').getAttribute('aria-pressed')).toBe('true');
+  await open(...SCREENS['tow field']!);
   expect([S.site?.id, S.site?.flat]).toEqual(['aying', true]);
-});
-it('has round heights on every scale, in metres and in feet', async () => {
-  const scales = async (): Promise<string[]> => {
-    await phone.walk(['open:elfer', 'glide']);
-    S.units = units;
-    await phone.settle();
-    const key = [...phone.root.querySelectorAll('.ruler u')].map(({ textContent }) => textContent);
-    await phone.go(...SCREENS['wave']!);
-    const lines = [...phone.root.querySelectorAll('.over svg text')].map(({ textContent }) => textContent);
-    return [key.join(' ').trim(), lines.filter(words => /\d{4}|k$/.test(words)).join(' ')];
-  };
-  let { units } = S;
-  expect(await scales()).toEqual(['1000 600 300 100', '2000 4000 6000']);
-  units = { ...units, height: 'ft' };
-  expect(await scales()).toEqual(['3000 2000 1000 300', '6k 12k 18k']);
-});
-it('selects an area only if areas can be saved', async () => {
-  connect(sampleFeed({ gaps: true }));
-  await phone.walk(['frame']);
-  expect([S.pane, S.full]).toEqual([null, 'offline']);
-  connect(phone.feed);
-});
-connect(watched);
-/** The other sites that a tap opens. The sources are links without a place. */
-const SITES = {
-  'www.google.com': 'Google Maps',
-  'www.windy.com': 'Windy',
-  'www.meteoblue.com': 'Meteoblue',
-  'www.paraglidingearth.com': 'ParaglidingEarth',
-  'xctrack.org': 'XCTrack'
-};
-const linked = new Set<string>();
-describe.each(Object.entries(SCREENS))('%s', (name, acts) => {
-  it('has a name for every button and a command for every tap', async () => {
-    expect(await phone.walk(acts)).toEqual([]);
-    if (name === 'sources') return;
-    for (const link of phone.root.querySelectorAll<HTMLAnchorElement>('a[href^="http"]'))
-      linked.add(new URL(link.href).host);
-  });
-  it('shows missing data where no server supplies them', async () => {
-    connect(sampleFeed({ gaps: true }));
-    expect(await phone.walk(acts)).toEqual([]);
-    connect(watched);
-  });
-});
-it('uses every method of the feed', () => {
-  /* `set` belongs to the sample; `retry` needs a failed request */
-  expect(Object.keys(phone.feed).filter(door => !asked.has(door))).toEqual(['retry', 'set']);
-});
-it.each(landNames)('gives the status bar the colour of the map: %s', async theme => {
-  await phone.walk([`theme:${theme}`]);
-  await eventually(() => {
-    expect(document.querySelector('meta')!.content).toBe(land[theme].back);
-  });
-});
-it('names every site that gets a place on the privacy page', async () => {
-  await phone.walk(['show:privacy']);
-  const text = phone.root.querySelector('.words')!.textContent;
-  expect(Object.values(SITES).filter(site => !text.includes(site))).toEqual([]);
-  expect([...linked].filter(host => !(host in SITES))).toEqual([]);
-  expect(linked.size).toBeGreaterThan(3);
 });

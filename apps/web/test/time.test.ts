@@ -1,0 +1,264 @@
+/** The time bar: what it shows of an hour and of a day, its days in other seasons and time zones, and the trend since the last run. */
+import { describe, expect, it, vi } from 'vitest';
+import { blank, clockAt, ready, unserved, valueOf, type Feed, type LaunchWeek } from '@av/feed';
+import type { Spot } from '@av/pilot';
+import { createSampleFeed } from '@av/sample';
+import type { Hour } from '@av/sky';
+import { noon } from '../../../packages/pilot/test/noon.ts';
+import { barsFor } from '../src/board/rows.ts';
+import { assess } from '../src/core/assessment.ts';
+import type { Bar, Bars } from '../src/core/bar.ts';
+import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
+import { dayLabel, msOf, tick } from '../src/core/clock.ts';
+import { drawNow, render } from '../src/core/frames.ts';
+import { S } from '../src/core/state.ts';
+import { dayHours, firstHour, lastHour } from '../src/core/time.ts';
+import { airOfDay } from '../src/paint/place.ts';
+import {
+  assets,
+  changed,
+  feed,
+  findAll,
+  go,
+  has,
+  nameOf,
+  NOON,
+  open,
+  pass,
+  settle,
+  textsOf,
+  use,
+  withHours
+} from './app.ts';
+
+const CALM = noon({ speed: 3 });
+/** Calm hours with this rain, mm/h, in the newest run and in the one before. Null is an hour without a forecast. */
+const rain = (inRun: (t: number, isBefore: boolean) => number | null): Feed =>
+  withHours((hour, { t, choice: { before = 0 } }) => {
+    const fallen = inRun(t, before > 0);
+    return hour && fallen !== null ? { ...CALM, at: hour.at, hour: hour.hour, rain: fallen } : null;
+  });
+
+describe('the hours of all launches in view', () => {
+  const KINDS = {
+    ok: CALM,
+    rough: { ...CALM, rough: true },
+    care: { ...CALM, rain: 0.25 },
+    no: { ...CALM, storm: 2 },
+    none: null
+  } as const satisfies Record<string, Hour | null>;
+  type Kind = keyof typeof KINDS;
+  /** The bar of noon for launches like these. */
+  async function barOf(...kinds: readonly Kind[]): Promise<Bar> {
+    await open('open:elfer');
+    const spot = S.site!;
+    const weeks = kinds.map((kind): LaunchWeek => ({ spot, week: { at: () => KINDS[kind], run: () => null } }));
+    use(changed({ launchWeeks: () => ready(weeks) }));
+    return valueOf(viewBars(0))![NOON - firstHour()]!;
+  }
+  const many = (kind: Kind, count: number): Kind[] => Array.from({ length: count }, () => kind);
+  it('are flyable from the same share of green and of amber launches', async () => {
+    expect(await barOf('ok', ...many('no', 10))).toMatchObject({ verdict: 'no' });
+    expect(await barOf('ok', 'ok', ...many('no', 10))).toMatchObject({ verdict: 'ok' });
+    expect(await barOf('care', 'care', ...many('no', 10))).toMatchObject({ verdict: 'care' });
+  });
+  it('are incomplete if a complete forecast of all launches could change them', async () => {
+    expect(await barOf('rough', 'rough', 'care')).toMatchObject({ verdict: 'ok', soft: true });
+    expect(await barOf('rough', 'ok', 'care')).toMatchObject({ verdict: 'ok', soft: false });
+    expect(await barOf('ok', ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: true });
+    expect(await barOf(...many('ok', 3), ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: false });
+    expect(await barOf(...many('no', 3), ...many('none', 14))).toMatchObject({ verdict: 'no', soft: false });
+  });
+  it('have the lift of the launches at which it can be used', async () => {
+    const [all, most, none] = [await barOf('ok', 'ok'), await barOf('ok', 'no'), await barOf('no', 'no')];
+    expect([all.climb, most.climb, none.climb]).toEqual([CALM.lift.climb, CALM.lift.climb, null]);
+    expect([most.height, none.height]).toEqual([all.height, 0]);
+  });
+});
+it('has the forecast of the centre of the map if there is no launch', async () => {
+  use(changed({ launches: () => ready([]), launchWeeks: () => unserved('launch-weeks') }));
+  await open();
+  expect(valueOf(dayBars('main', 0))!.some(({ verdict }) => verdict !== 'unknown')).toBe(true);
+  expect(has('[data-kind=centre]')).toBe(true);
+});
+it('has no hours where there is no forecast', async () => {
+  use(changed({ week: () => blank('outside') }));
+  await open('open:elfer');
+  expect(dayBars('main', 0).state).toBe('blank');
+});
+it('names the hours of a day in limits, what they lack, and the same days in the week below a glide', async () => {
+  use(rain(t => (t < 24 && (t < 10 || t > 13) ? 6 : 0)));
+  await open('open:elfer', 'glide', 'week');
+  expect(nameOf('.days [role=tab]')).toMatch(/^Thursday 13: .* 10–13/);
+  const daysIn = (query: string) => findAll(query).map(({ dataset }) => dataset['act'] ?? dataset['keyAct']);
+  for (const day of [0, -1]) {
+    S.t = NOON + day * 24;
+    await settle();
+    const rows = daysIn('.rows [data-act^="day:"]');
+    expect(rows).toEqual(Array.from({ length: 7 }, (_, i) => `day:${day + i}`));
+    expect(daysIn('.days [data-key-act]')).toEqual(['week', ...rows.slice(1)]);
+  }
+});
+
+describe('the daylight', () => {
+  const [JUNE, DECEMBER] = [Date.UTC(2026, 5, 19, 8), Date.UTC(2026, 11, 18, 9)];
+  const on = (now: number): Feed => createSampleFeed({ assets, now, gaps: true });
+  it('sets the hours of the day', async () => {
+    for (const [now, ends] of [
+      [JUNE, [5, 22]],
+      [DECEMBER, [7, 17]]
+    ] as const) {
+      use(on(now));
+      await open('open:elfer');
+      expect([firstHour(), lastHour()]).toEqual(ends);
+      expect(textsOf('.timebar .day:first-child .hour-number')).toEqual(dayHours().map(String));
+    }
+  });
+  it('allows a late hour in June, and moves it to the last one of a short day', async () => {
+    use(on(JUNE));
+    await open('?site=47.09860,11.32430&t=2026-06-19T19:00Z');
+    expect(S.t).toBe(21);
+    use(on(DECEMBER));
+    await settle();
+    expect(S.t).toBe(17);
+  });
+});
+
+describe('a launch in another time zone than the centre of the map', () => {
+  const NOW = feed.clock({ lat: 47, lon: 11 }).ms(8);
+  const VIENNA = clockAt('Europe/Vienna', NOW);
+  /** One launch, and the border to another time zone 3 km east of it, where the map is centred. */
+  async function across(zone: string): Promise<Spot> {
+    await open('open:elfer');
+    const site = S.site!;
+    await open();
+    [S.map.x, S.map.y] = [site.at[0] + 100, site.at[1]];
+    const east = clockAt(zone, NOW);
+    use(
+      changed({
+        launches: () => ready([site]),
+        launchWeeks: () => unserved('launch-weeks'),
+        clock: ({ lon }) => (lon < site.lon + 0.04 ? VIENNA : east)
+      })
+    );
+    S.saved = [site];
+    await go('board', 'list:saved');
+    return site;
+  }
+  it('opens with the hours of its own zone', async () => {
+    await across('Europe/London');
+    await go('open:elfer');
+    const hours = [10, 13, 16];
+    expect(hours.map(t => assess(S.site!, t).facts!.hour.at)).toEqual(hours.map(t => VIENNA.ms(t)));
+  });
+  it('has the same date and the same hours in the list and on its page', async () => {
+    const byHour = (bars: Bars): ReadonlyMap<number, Bar> => new Map(dayHours().map((hour, i) => [hour, bars[i]!]));
+    for (const [zone, pageDay, least] of [
+      ['Europe/London', 1, 12],
+      /* 23:00 there, on the day before */
+      ['America/Los_Angeles', 0, 5]
+    ] as const) {
+      const site = await across(zone);
+      const listed = byHour(barsFor(site, 1)!);
+      await go('open:elfer');
+      const onPage = byHour(launchBars(S.site!, pageDay));
+      const common = [...listed.keys()].filter(hour => onPage.has(hour));
+      expect(common.length).toBeGreaterThan(least);
+      expect(common.map(hour => listed.get(hour))).toEqual(common.map(hour => onPage.get(hour)));
+    }
+  });
+});
+
+describe('the trend of a day', () => {
+  const trends = (): readonly (string | undefined)[] =>
+    findAll('.timebar .days [role=tab]').map(tab => tab.querySelector<HTMLElement>('[data-turn]')?.dataset['turn']);
+  let opened = 0;
+  /** The trends of a launch, after the time in which they are calculated. Other limits, so that they are calculated again. */
+  async function seen(source: Feed): Promise<ReturnType<typeof trends>> {
+    use(source);
+    await open();
+    S.limits = { ...S.limits, gust: S.limits.gust + ++opened };
+    await go('open:elfer');
+    await pass(400);
+    return trends();
+  }
+  const NONE = Array(7).fill(undefined);
+  it('counts a change of three hours, a marginal hour as half, and no hour that one run does not have', async () => {
+    /* by day: hours with rain or showers in the run before, and hours without a forecast now */
+    const days = [
+      { hours: 2, was: 6 },
+      { hours: 3, was: 6 },
+      { hours: 5, was: 0.5 },
+      { hours: 6, was: 0, now: null },
+      { hours: 6, was: 0.5 }
+    ];
+    const source = rain((t, isBefore) => {
+      const { hours, was, now = 0 } = days[Math.floor(t / 24)] ?? { hours: 0, was: 0 };
+      if (t % 24 < 9 || t % 24 >= 9 + hours) return 0;
+      return isBefore ? was : now;
+    });
+    expect((await seen(source)).slice(0, 5)).toEqual([undefined, 'up', undefined, undefined, 'up']);
+  });
+  it('is up for a drier day and down for a wetter one', async () => {
+    const source = rain((t, isBefore) => (t < 48 === isBefore ? 6 : 0));
+    expect((await seen(source)).slice(0, 4)).toEqual(['up', 'up', 'down', 'down']);
+  });
+  it('waits for the run before, compares runs of one model, and loads none with data saver', async () => {
+    const both = rain((_t, isBefore) => (isBefore ? 6 : 0));
+    const week = vi.fn((...how: Parameters<Feed['week']>) => (how[1].before ? blank('failed') : both.week(...how)));
+    expect(await seen(changed({ week }, both))).toEqual(NONE);
+    const models = week.mock.calls.flatMap(([, { model, before }]) => (before ? [model] : []));
+    expect(new Set(models)).toEqual(new Set(['icon-eu', 'gfs']));
+    expect((await seen(both)).slice(0, 4)).toEqual(['up', 'up', 'up', 'up']);
+    Object.assign(navigator, { connection: { saveData: true } });
+    expect(await seen(both)).toEqual(NONE);
+    Reflect.deleteProperty(navigator, 'connection');
+  });
+});
+
+describe('an app that stays open', () => {
+  const HOUR = 3_600_000;
+  /** Ten minutes before midnight. */
+  const NIGHT = Date.UTC(2026, 7, 13, 21, 50);
+  /** Opens a screen at a time, then lets hours pass. */
+  async function stay(hours: number, t: number, ...acts: readonly string[]): Promise<void> {
+    const at = (now: number): void => use(changed({ clock: () => clockAt('Europe/Vienna', now) }));
+    at(NIGHT);
+    await open(...acts);
+    S.t = t;
+    await settle();
+    at(NIGHT + hours * HOUR);
+    tick();
+  }
+  it('keeps the shown day at midnight, with its weather and its name', async () => {
+    await stay(1, 24 + NOON, 'open:elfer', 'page:windgram');
+    await settle();
+    expect([S.t, dayLabel(0).long, dayLabel(0).number]).toEqual([NOON, 'Friday', 14]);
+    expect(airOfDay(S.site!, 0).airs[0]!.hour.at).toBe(msOf(firstHour()));
+  });
+  it('changes to today when the shown day is over, and keeps the exact start of a route', async () => {
+    await stay(11, 18, 'open:elfer');
+    await settle();
+    expect([S.t, dayLabel(0).number]).toEqual([18, 14]);
+    await stay(1, 24 + 11.25, 'route', 'route-load:stubai');
+    await settle();
+    expect(S.t).toBe(11.25);
+  });
+  it('has the right days in the first draw after midnight', async () => {
+    const texts = (): readonly string[] =>
+      findAll('*').map(el => el.getAttribute('aria-label') ?? (el.children.length ? '' : (el.textContent ?? '')));
+    for (const acts of [[], ['open:elfer'], ['board'], ['route', 'route-load:stubai']]) {
+      await stay(1, 24 + NOON, ...acts);
+      render();
+      drawNow();
+      const first = texts();
+      await settle();
+      const later = new Set(texts());
+      /* the hours of a route on the new last day take a moment */
+      expect(
+        first.filter(text => !later.has(text) && !/loading/i.test(text)),
+        acts.join()
+      ).toEqual([]);
+    }
+  });
+});

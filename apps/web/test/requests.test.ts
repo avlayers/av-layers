@@ -1,0 +1,161 @@
+/** What is requested, and when: first what the pilot looks at, then the rest. */
+import { describe, expect, it } from 'vitest';
+import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
+import { bareSpot, type Box } from '@av/pilot';
+import { clockNow, msOf } from '../src/core/clock.ts';
+import { launchHour } from '../src/core/launchhours.ts';
+import { S } from '../src/core/state.ts';
+import { firstHour, lastHour } from '../src/core/time.ts';
+import { nextHour } from '../src/map/ahead.ts';
+import { requestPlace } from '../src/places/open.ts';
+import { firstLook } from '../src/shell/firstlook.ts';
+import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
+
+describe('the first look', () => {
+  /** Starts to wait. Returns whether the wait is over. */
+  function look(isLaunchLinked: boolean): () => boolean {
+    let isDone = false;
+    void firstLook(isLaunchLinked).then(() => {
+      isDone = true;
+    });
+    return () => isDone;
+  }
+  async function lookWith(doors: Partial<Feed>): Promise<() => boolean> {
+    await open();
+    use(changed(doors));
+    await settle();
+    const isDone = look(false);
+    await settle();
+    return isDone;
+  }
+  const UNKNOWN = { week: () => LOADING, launchHours: () => LOADING };
+  it('is over when every launch in view has a verdict, or after 5 s', async () => {
+    const isDone = await lookWith(UNKNOWN);
+    expect(isDone()).toBe(false);
+    use(feed);
+    await settle();
+    expect(isDone()).toBe(true);
+    const isLate = await lookWith(UNKNOWN);
+    await pass(5100, 500);
+    expect(isLate()).toBe(true);
+  });
+  it('waits for the list of launches, but not where there are none', async () => {
+    const isDone = [];
+    for (const launches of [LOADING, ready([]), blank('failed')])
+      isDone.push((await lookWith({ launches: () => launches }))());
+    expect(isDone).toEqual([false, true, true]);
+  });
+
+  /** The box of the map, not the one of a single launch. */
+  const isWide = ([west, , east]: Box): boolean => east - west > 10;
+  /** Opens a link to a launch. Returns the data that were requested, and whether the wait is over. */
+  async function follow(doors: Partial<Feed>) {
+    await open('layer:climb');
+    const source = changed(doors);
+    const asked = new Set<string>();
+    const watched = Object.fromEntries(
+      (['launches', 'launchHours', 'field', 'week'] as const).map(door => [
+        door,
+        (...how: readonly unknown[]) => {
+          if (door !== 'launches' || isWide(how[0] as Box)) asked.add(door);
+          return (source[door] as (...own: readonly unknown[]) => unknown)(...how);
+        }
+      ])
+    );
+    const isDone = look(true);
+    use(changed(watched as Partial<Feed>, source));
+    requestPlace({ lat: 47.0986, lon: 11.3243 });
+    await settle();
+    return { asked: () => [...asked], isDone };
+  }
+  it('is the launch of a link with its forecast, then the map', async () => {
+    const known = await follow({ week: () => LOADING });
+    expect([S.site?.id, known.asked(), known.isDone()]).toEqual(['elfer', ['week'], false]);
+    use(feed);
+    await settle();
+    expect(known.isDone()).toBe(true);
+    /* also before its height is known */
+    const bare = await follow({ launches: () => LOADING, spot: () => LOADING });
+    expect([S.site, bare.asked()]).toEqual([null, ['week']]);
+    use(feed);
+    await settle();
+  });
+  it('does not hold back the map if the launch, or only its ground, cannot be loaded', async () => {
+    const withoutGround: Feed['launches'] = view => mapReading(feed.launches(view), all => all.map(bareSpot));
+    for (const launches of [() => blank('failed'), withoutGround]) {
+      const { asked } = await follow({ launches, spot: () => blank('failed') });
+      await settle();
+      expect(asked()).toContain('field');
+    }
+  });
+});
+
+describe('the next hour of the map', () => {
+  /** The hours that the map requests at noon, after an earlier one. */
+  async function requested(launchHours: Feed['launchHours'] = feed.launchHours): Promise<ReadonlySet<number>> {
+    const hours = new Set<number>();
+    await open();
+    S.t = NOON - 1;
+    await settle();
+    S.t = NOON;
+    use(
+      changed({
+        launchHours(view, ms, choice) {
+          hours.add(clockNow().t(ms));
+          return launchHours(view, ms, choice);
+        }
+      })
+    );
+    await settle();
+    use(feed);
+    return hours;
+  }
+  it('is the last one of the day before, or the first one of the day after', async () => {
+    await open();
+    const [first, last] = [firstHour(), lastHour()];
+    expect([nextHour(13, 1), nextHour(10.25, 1)]).toEqual([14, 11]);
+    expect([nextHour(last, 1), nextHour(24 + first, -1)]).toEqual([24 + first, last]);
+  });
+  it('is requested once the current one is complete, and not after a failure or with data saver', async () => {
+    expect(await requested()).toEqual(new Set([NOON, NOON + 1]));
+    expect(await requested(() => LOADING)).toEqual(new Set([NOON]));
+    expect(await requested(() => blank('offline'))).toEqual(new Set([NOON]));
+    Object.assign(navigator, { connection: { saveData: true } });
+    expect(await requested()).toEqual(new Set([NOON]));
+    Reflect.deleteProperty(navigator, 'connection');
+  });
+});
+
+it('a draw asks once for the launches in view, and at once for another model', async () => {
+  await open('open:elfer');
+  const spot = S.site!;
+  const asked: (string | null)[] = [];
+  use(
+    changed({
+      launchHours(view, ms, choice) {
+        if (ms === msOf(NOON)) asked.push(choice.model);
+        return feed.launchHours(view, ms, choice);
+      }
+    })
+  );
+  for (const model of [null, 'gfs']) {
+    S.model = model;
+    launchHour(spot, NOON);
+    launchHour(spot, NOON);
+  }
+  expect(asked).toEqual([null, 'gfs']);
+  /* a launch beside the view is not one without a forecast */
+  expect(launchHour({ ...spot, id: 'beside' }, NOON)).toBeUndefined();
+});
+it('the 3D view needs the forecast of only a few places', async () => {
+  const places = new Set<string>();
+  const week: Feed['week'] = (place, ...how) => {
+    places.add(`${place.lat.toFixed(3)},${place.lon.toFixed(3)}`);
+    return feed.week(place, ...how);
+  };
+  use(changed({ week }));
+  await open('open:elfer', 'relief', 'over:wind');
+  S.map.height = { kind: 'top' };
+  await settle();
+  expect([S.relief, places.size < 8]).toEqual(['open', true]);
+});
