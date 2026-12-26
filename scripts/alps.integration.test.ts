@@ -208,5 +208,5 @@ it('has the same object as its answer until the data change', async () => {
   expect(madeAnew(questions)).toEqual([]);
 }, 90_000);
 it('is blank, with the name of the gap, for data that no server has', async () => {
-  expect(await settled(() => feed.lift(ELFER))).toMatchObject({ state: 'blank', gap: 'lifts' });
+  expect(await settled(() => feed.areas())).toMatchObject({ state: 'blank', gap: 'areas' });
 });

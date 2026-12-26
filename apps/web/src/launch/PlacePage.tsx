@@ -1,5 +1,4 @@
 /** Facts about a launch that do not change with the weather: directions, height, access. */
-import { valueOf } from '@av/feed';
 import { signed, type Spot } from '@av/pilot';
 import { NO_DATA, rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
@@ -8,7 +7,6 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { clockNow, momentText } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
 import { hourAt, runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -85,13 +83,6 @@ function SourceFact({ spot }: { readonly spot: Spot }) {
   return <Fact icon="models" name="Forecast model" value={run?.name ?? null} more={more} />;
 }
 
-function LiftTile({ spot }: { readonly spot: Spot }) {
-  const reading = feed().lift(spot);
-  if (reading.state === 'blank') return <Tile icon="gondola" label={null} name="Cable car" />;
-  const metres = valueOf(reading);
-  if (metres === null) return null;
-  return <Tile icon="gondola" label={format().distance(metres)} name="Distance to the cable car" />;
-}
 /** Decimals of copied coordinates. */
 const DECIMALS = 5;
 export function PlacePage({ spot }: { readonly spot: Spot }) {
@@ -109,8 +100,6 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
       </div>
       <div class="tiles">
         <Tile icon="car" label="Launch" name="Directions to the launch" href={directions(spot.at)} />
-        <Tile icon="slope" label="Glide" name="Glide" act="glide" />
-        <LiftTile spot={spot} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"

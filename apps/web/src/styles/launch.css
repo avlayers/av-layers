@@ -199,8 +199,4 @@
     font-weight: var(--wm-weight-text);
     letter-spacing: var(--wm-tracking);
   }
-  .tiles > [data-blank] {
-    background: repeating-linear-gradient(135deg, var(--wm-tile) 0 6px, transparent 6px 12px);
-    color: var(--wm-ink-soft);
-  }
 }

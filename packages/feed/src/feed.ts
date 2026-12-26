@@ -181,8 +181,6 @@ export interface Feed {
   hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
   /** Any place on the map, with its terrain. */
   spot(place: LatLon, name?: string): Reading<Spot>;
-  /** Distance to the nearest lift station, m; null if there is none near. */
-  lift(place: LatLon): Reading<number | null>;
   find(text: string, near: LatLon): Reading<readonly Found[]>;
   /** Search by name. */
   readonly finds: readonly Found['kind'][];

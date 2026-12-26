@@ -6,7 +6,7 @@ import { Icon, Slider, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { isIn3d, middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
+import { middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN, type LayerInfo } from '../map/layers.ts';
@@ -121,13 +121,7 @@ const MapStyles = () => (
       </button>
     ))}
     <span />
-    <button class="chip" data-act="relief" aria-pressed={isIn3d()} aria-label="3D view">
-      3D
-    </button>
     <ModelChip />
-    <button class="chip" data-act="frame" aria-label="Download for offline use">
-      <Icon id="save" />
-    </button>
   </div>
 );
 function Layers({ w }: { readonly w: number }) {

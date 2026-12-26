@@ -1,9 +1,8 @@
-/** Launches, lifts and names of the region. */
-import { blank, ready, unserved, type Found, type Reading } from '@av/feed';
+/** Launches and names of the region. */
+import { blank, ready, type Found, type Reading } from '@av/feed';
 import {
   distance,
   latLon,
-  metresPerUnit,
   placeId,
   spotOn,
   xy,
@@ -15,12 +14,10 @@ import {
 } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 
-import { ORIGIN, pointsOf, type SampleMap } from '../ground.ts';
+import { ORIGIN, type SampleMap } from '../ground.ts';
 import { LAUNCHES, sectorsOf } from '../region.ts';
-import { isInside, local, type Outside } from './outside.ts';
+import { isInside, type Outside } from './outside.ts';
 
-/** Greatest distance to a lift, m. */
-const LIFT_REACH = 1500;
 const MAX_FOUND = 24;
 /** Greatest number of cached answers of each kind. */
 const MAX = 80;
@@ -58,8 +55,6 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
     const place = { id, name, area, lat, lon, alt, kind: 'launch', sectors: sectorsOf(sectors), guessed: !!guessed };
     return spotOn(relief, { ...place, kind: 'launch', ...(tow && { flat: true }) }) ?? [];
   });
-  const lifts = map.lifts.flatMap(pointsOf);
-
   const launchesIn = viewOf(launches);
   const pins = new Cache<string, Spot>(MAX);
 
@@ -88,15 +83,6 @@ export function createPlaces(outside: Outside, relief: Relief, map: SampleMap) {
       const id = placeId(place);
       const spot = pins.of(`${id} ${name}`, () => spotOn(relief, { ...place, id, name, area: '', kind: 'pin' }));
       return spot ? ready(spot) : blank('outside');
-    },
-    /** Distance to the nearest lift, m. */
-    lift(place: LatLon): Reading<number | null> {
-      if (outside.gaps) return unserved('lifts');
-      const at = xy(place.lat, place.lon);
-      const [x, y] = local(at);
-      const units = lifts.reduce((min, [a, b]) => Math.min(min, Math.hypot(a - x, b - y)), Infinity);
-      const metres = units * metresPerUnit(at[1]);
-      return ready(metres < LIFT_REACH ? metres : null);
     },
     get finds() {
       return kinds();

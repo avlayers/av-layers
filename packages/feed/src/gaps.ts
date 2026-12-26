@@ -9,7 +9,6 @@ export const GAPS = {
   'map-days': 'Map layers after the last map hour, `mapEndHour` in models.json. Issue 1546',
   'launch-weeks':
     'The week of every launch in small files. Until then each row of a list loads a whole forecast, the time bar uses the central launch, and after the last map hour only the 12 launches in the middle of the map load theirs. Issue 1545',
-  lifts: 'Lift stations near a launch. OpenStreetMap has them, but the build drops them. Issue 1549',
   'airspace-hours': 'Activation times of airspace. The build drops them',
   layer:
     'A map layer that neither the finest model nor one with cells up to twice as large has. Visibility can be from any model',

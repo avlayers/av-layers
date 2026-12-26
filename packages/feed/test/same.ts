@@ -27,7 +27,6 @@ export function questionsTo(feed: Feed, { place, spot, ms }: Subject): Questions
     hoursAt: () => feed.hoursAt([spot], ms, CHOICE),
     launchWeeks: () => feed.launchWeeks(view, CHOICE),
     spot: () => feed.spot(place),
-    lift: () => feed.lift(place),
     find: () => feed.find('el', place),
     relief: () => feed.relief(view, 200),
     field: () => feed.field('top', ms, view, CHOICE, 0),
