@@ -86,18 +86,18 @@ export function assessNow(spot: Spot, t = S.t): Assessment {
   return seen.facts ? seen : own;
 }
 /**
- * The assessments of a list at the current time. They are from map data. For days without it `mayLoad` tells for which rows the forecast of
- * the launch is loaded.
+ * The assessment of one launch of many. It is from map data, which are loaded for all of them at once: `seen`, null without an hour. The open
+ * launch has its own forecast, and so has a launch without map data that may load it.
  */
+export const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined, mayLoad: () => boolean): Assessment =>
+  spot.id === S.site?.id || (seen === null && mayLoad()) ? assessNow(spot, t) : assessHour(spot, seen);
+/** The assessments of a list at the current time. `mayLoad` tells which rows may load their own forecast. */
 export function assessAll(
   spots: readonly Spot[],
   mayLoad: (row: number) => boolean = () => false
 ): readonly Assessment[] {
   const hours = known(feed().hoursAt(spots, fullHour(S.t), chosen()));
-  return spots.map((spot, i) => {
-    const isOwn = spot.id === S.site?.id || (hours === null && mayLoad(i));
-    return isOwn ? assessNow(spot) : assessHour(spot, hours && hours[i]);
-  });
+  return spots.map((spot, i) => assessOne(spot, S.t, hours && hours[i], () => mayLoad(i)));
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>
   dayHours().map(hour => assess(spot, day * 24 + hour, choice));

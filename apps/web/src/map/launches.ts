@@ -2,12 +2,13 @@
 import { ready, valueOf, type Reading } from '@av/feed';
 import type { Box, Pos, Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
-import { assessNow, assessSeen, bestFirst, type Assessment } from '../core/assessment.ts';
+import { assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
 import { viewFeed } from '../core/feed.ts';
 import { hasWeek } from '../core/forecast.ts';
-import { launchHoursReading } from '../core/launchhours.ts';
+import { launchHour, launchHoursReading } from '../core/launchhours.ts';
+import { isSavingData } from '../core/net.ts';
 import { S } from '../core/state.ts';
-import { viewBox, viewScale } from '../core/view.ts';
+import { isMapMoving, viewBox, viewScale } from '../core/view.ts';
 import { mapHour } from './tools.ts';
 
 /** Launches are shown from this scale on, px per unit. */
@@ -32,20 +33,32 @@ export const launchesInView = (): readonly Shown[] => inView;
 let places: ReadonlyMap<string, number> = new Map();
 
 const first = (is: boolean): number => (is ? 0 : 1);
-/** From the hour of the map. The open launch has its full forecast, and after the last hour with map data so has every launch that has one. */
-const assessmentOf = (spot: Spot, t: number, hasMap: boolean): Assessment =>
-  S.site?.id === spot.id || (!hasMap && hasWeek(spot)) ? assessNow(spot, t) : assessSeen(spot, t);
+/** After the last hour of the maps this many launches load their own forecast, the ones nearest to the middle of the map. */
+const OWN = 12;
+/** The launches without map data that have their own forecast: these, and those of a list on the screen. */
+function withForecast(spots: readonly Spot[], t: number): (spot: Spot) => boolean {
+  if (isMapMoving() || isSavingData()) return hasWeek;
+  const { x, y } = S.map;
+  const near = spots
+    .filter(spot => launchHour(spot, t) === null)
+    .sort(by(({ at }) => Math.hypot(at[0] - x, at[1] - y)))
+    .slice(0, OWN);
+  const ids = new Set(near.map(({ id }) => id));
+  return spot => ids.has(spot.id) || hasWeek(spot);
+}
 
 /** Updates the launches in view, which are those that `isIn` accepts: the open one first, then saved ones, then by the call. */
 export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   const open = S.site;
   const all = valueOf(readLaunches(viewBox())) ?? [];
   const t = mapHour();
-  const hasMap = launchHoursReading(t).state !== 'blank';
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);
-  const shown = (isMissing ? [...all, open] : all)
-    .filter(({ at }) => isIn(at))
-    .map((spot): Shown => ({ spot, assessment: assessmentOf(spot, t, hasMap) }));
+  const spots = (isMissing ? [...all, open] : all).filter(({ at }) => isIn(at));
+  const mayLoad = withForecast(spots, t);
+  const shown = spots.map((spot): Shown => ({
+    spot,
+    assessment: assessOne(spot, t, launchHour(spot, t), () => mayLoad(spot))
+  }));
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
   const byPriority = by<Shown>(

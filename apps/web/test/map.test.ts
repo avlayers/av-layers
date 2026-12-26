@@ -20,7 +20,7 @@ import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { windNow } from '../src/map/fields.ts';
-import { launchesInView } from '../src/map/launches.ts';
+import { launchesInView, type Shown } from '../src/map/launches.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
@@ -29,6 +29,7 @@ import {
   changed,
   feed,
   find,
+  findAll,
   fullFeed,
   go,
   has,
@@ -266,14 +267,30 @@ describe('the launches', () => {
     await settle();
     expect(names()[0]).toBe(opened);
   });
-  it('are dots after the last hour with map data, except those whose forecast is on the screen', async () => {
-    await open('open:elfer');
-    const forms = (): ReadonlySet<string | undefined> =>
-      new Set([...document.querySelectorAll<HTMLElement>('.mark-pin')].map(({ dataset }) => dataset['form']));
+  it('without map data have their own forecast near the middle of the map, and are points around it', async () => {
+    await open();
+    S.map.k = 0.5;
     use(changed({ launchHours: () => unserved('map-days') }));
     await settle();
-    expect(forms().has('point')).toBe(true);
-    expect(find('[data-id=elfer]').dataset['form']).not.toBe('point');
+    const away = ({ spot: { at } }: Shown): number => Math.hypot(at[0] - S.map.x, at[1] - S.map.y);
+    const [near, far] = [true, false].map(is =>
+      launchesInView().filter(({ assessment }) => (assessment.facts !== null) === is)
+    ) as [Shown[], Shown[]];
+    expect(near).toHaveLength(12);
+    expect(Math.max(...near.map(away))).toBeLessThanOrEqual(Math.min(...far.map(away)));
+    const point = findAll('.mark-pin[data-form=point]')[0]!.dataset['id'];
+    expect(far.map(({ spot }) => spot.id)).toContain(point);
+  });
+  it('have their own forecast if only they are missing in the map data', async () => {
+    await open();
+    const [{ spot }] = launchesInView() as [Shown];
+    use(
+      changed({
+        launchHours: (...asked) => mapReading(feed.launchHours(...asked), all => new Map(all).set(spot.id, null))
+      })
+    );
+    await settle();
+    expect(launchesInView().find(shown => shown.spot.id === spot.id)!.assessment.facts).not.toBeNull();
   });
 });
 
