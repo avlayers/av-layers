@@ -5,10 +5,13 @@ import { windAt, type Hour, type Level } from '@av/sky';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { Standing } from '../../feed.ts';
-import { blank, valueOf } from '../../reading.ts';
+import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { climbOf } from '../air.ts';
+import { viewOf } from '../view.ts';
 import type { Column } from './column.ts';
+import type { Columns } from './columns.ts';
 import { createHours, hourAt, type Readers } from './hours.ts';
+import type { MapSource } from './source.ts';
 import type { Winds } from './winds.ts';
 
 const level = (z: number, u: number, v = 0): Level => ({ z, temp: null, dew: null, u, v, up: null });
@@ -52,6 +55,8 @@ describe('an hour from the tiles', () => {
   it('has the 10 m wind near the ground of the model, also above the real one', () => {
     const over = (ground: number) => read({}, {}, { ...COLUMN, ground });
     expect(windAt(over(1200), 1202)).toMatchObject({ speed: 2, from: 270 });
+    /* no level is added below those of the tiles */
+    expect(read({}, { alt: 1400 }).levels).toEqual(WINDS.levels);
     /* the first wind of the tiles is above the ground of the model */
     const winds = { ...WINDS, levels: [level(2000, 10)] };
     expect(windAt(read({ winds: () => winds }, {}, { ...COLUMN, ground: 1800 }), 1530)).toMatchObject({ speed: 2 });
@@ -92,7 +97,8 @@ describe('the hours of a view', () => {
     'thermal-velocity': evenly(2),
     'surface-lcl-msl': evenly(2100, CLOUD_CUMULUS << CLOUD_TIER_SHIFT)
   };
-  const answered = (more: Parameters<typeof mapSourceWith>[0] = {}) => {
+  const NO_COLUMNS: ReturnType<Columns> = { of: () => null, since: {}, lack: null };
+  const answered = (more: Parameters<typeof mapSourceWith>[0] = {}, columns = NO_COLUMNS) => {
     const { maps } = mapSourceWith({
       ground: 1200,
       wind: height => (height === 'surface' ? [4, 0] : [9, 0]),
@@ -100,7 +106,7 @@ describe('the hours of a view', () => {
       lift: evenLift(2600, 1400),
       ...more
     });
-    const hours = createHours(maps, () => ({ of: () => null, since: {}, lack: null }));
+    const hours = createHours(maps, () => columns);
     const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
     return answerOf(() => hours({ box, frame, places: [], repeat() {} }));
   };
@@ -117,6 +123,37 @@ describe('the hours of a view', () => {
     const answer = await answered({ layers: failed });
     expect(answer).toMatchObject({ state: 'ready', rest: blank('failed') });
     expect(valueOf(answer)!(PLACE)).toMatchObject({ rain: null, storm: null, u: 4, lift: { clouds: null } });
+    /* not the same as no lift */
+    expect(valueOf(await answered({ lift: null }))!(PLACE)!.lift.climb).toBeGreaterThan(0);
+  });
+  it('are rough where the winds are averages', async () => {
+    const column = { ground: 1200, sight: null, mid: null, checks: () => ({ risks: null, stars: null }) };
+    const columns = { ...NO_COLUMNS, of: () => column };
+    const isRough = async (isWide: boolean) => valueOf(await answered({ isWide }, columns))!(PLACE)!.rough;
+    expect([await isRough(false), await isRough(true)]).toEqual([false, true]);
+  });
+  it('tell what is missing in the columns', async () => {
+    expect(await answered({}, { ...NO_COLUMNS, lack: blank('failed') })).toMatchObject({ rest: blank('failed') });
+  });
+  it('fail if the run has no grids', () => {
+    const { maps } = mapSourceWith({});
+    const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
+    Object.assign(frame.run.build.manifest, { surfaces: [] });
+    const hours = createHours(maps, () => NO_COLUMNS);
+    expect(hours({ box, frame, places: [], repeat() {} })).toEqual(blank('failed'));
+  });
+  it('are still loading at places outside of the view that is shown in the meantime', () => {
+    const { maps } = mapSourceWith({});
+    const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
+    const at = (key: string, rest: Reading<never>) => {
+      const loaded = { key, read: { winds: () => null } };
+      const read = (() => ready(loaded, rest)) as unknown as MapSource['read'];
+      const hours = createHours({ ...maps, read, hourOf: () => 13 }, () => NO_COLUMNS);
+      return valueOf(hours({ box, frame, places: [], repeat() {} }))!(PLACE);
+    };
+    expect([at('beside', LOADING), at('beside', blank('failed')), at(viewOf(box).key, LOADING)]).toEqual(
+      [undefined, null, null]
+    );
   });
   it('fail without winds', async () => {
     expect(await answered({ state: 'unavailable' })).toEqual(blank('failed'));

@@ -101,11 +101,12 @@ export function mapSourceWith(air: Air) {
     source: { baseUrl: 'https://api.test', cache: new WindDataCache() },
     missedTiles
   });
-  /** Numbers of requests and releases. */
+  /** Numbers of requests and releases, and the heights that were added to a request. */
   const held = { taken: 0, back: 0 };
+  const loadHeight = vi.fn<WindDataSource['loadHeight']>(async () => {});
   const source = {
     load: async () => state,
-    loadHeight: async () => true,
+    loadHeight,
     loadHeights: async () => true,
     overviewStride: isWide ? 4 : null,
     sample(_lat: number, _lon: number, height: Height) {
@@ -146,7 +147,7 @@ export function mapSourceWith(air: Air) {
       return served ? take(served, hold) : null;
     }
   };
-  return { maps: own, requests, held };
+  return { maps: own, requests, held, loadHeight };
 }
 /** Reads, waits, and reads again. */
 export async function answerOf<T>(ask: () => Reading<T>): Promise<Reading<T>> {

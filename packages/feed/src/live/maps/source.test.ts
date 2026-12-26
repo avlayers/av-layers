@@ -1,11 +1,17 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ForecastCapacityError, WindDataCache, type ApiClient } from '@av/client';
 import { WindCapacityError } from '@av/client/wind';
 import type { Box } from '@av/pilot';
 import { mapSourceWith } from '../../../test/mapsource.ts';
-import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
+import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
+import { clockAt } from '../../clock.ts';
+import { blank, LOADING, ready, unserved, valueOf, type Reading } from '../../reading.ts';
+import { RequestCache } from '../requests.ts';
+import type { Runs } from '../runs/index.ts';
+import { runFrom, type LiveRun } from '../runs/run.ts';
 import { viewOf } from '../view.ts';
 import type { Hold } from './retained.ts';
-import type { Optional } from './source.ts';
+import { createMapSource, type Optional } from './source.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -66,6 +72,57 @@ it('shows an answer without a part that failed, and requests it again', async ()
   read('one', load);
   await vi.advanceTimersByTimeAsync(200);
   expect(read('one', load)).toEqual(ready('winds gusts'));
+});
+it('does not clear the memory for another error of its limits', async () => {
+  const read = openDoor();
+  const free = vi.fn();
+  read('noon', async hold => {
+    hold(free);
+    return 'noon';
+  });
+  await vi.advanceTimersByTimeAsync(3000);
+  const wrong = async (): Promise<string> => {
+    throw new ForecastCapacityError('configuration', 'Limits do not fit');
+  };
+  read('one', wrong);
+  await vi.advanceTimersByTimeAsync(200);
+  expect([free.mock.calls.length, read('one', wrong)]).toEqual([0, blank('failed')]);
+});
+it('forgets failed tiles of both frames of the hour before it loads', async () => {
+  const forget = vi.spyOn(WindDataCache.prototype, 'clearFailuresFor');
+  const { maps } = mapSourceWith({});
+  const { frame } = valueOf(maps.viewAt(BOX, 0, { model: null }))!;
+  const moment = { now: { ...frame.moment.now, id: 'f1' }, next: { ...frame.moment.next, id: 'f2' } };
+  const load = async (): Promise<string> => 'winds';
+  maps.read({ kind: 'wind', frame: { ...frame, moment }, view: viewOf(BOX), load, max: 1, repeat() {} });
+  await vi.advanceTimersByTimeAsync(200);
+  expect(forget.mock.calls.map(([, id]) => id)).toEqual(['f1', 'f2']);
+  forget.mockRestore();
+});
+describe('the run of a place', () => {
+  const sourceOf = (...runs: readonly LiveRun[]) =>
+    createMapSource({
+      api: {} as ApiClient,
+      requests: new RequestCache(),
+      runs: { chain: () => ready(runs) } as unknown as Runs,
+      clockOf: () => clockAt('Europe/Vienna', NOW),
+      source: { baseUrl: 'https://api.test', cache: new WindDataCache() },
+      missedTiles: () => 0
+    });
+  const run = (shown: number, isStored = false): LiveRun => {
+    const build = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: firstHours(48), shown });
+    return { ...runFrom(build, () => NOW), isStored };
+  };
+  const frameAt = (one: LiveRun, hour: number) => sourceOf(one).frameAt(PLACE, CYCLE + hour * HOUR, { model: null });
+  it('has maps only up to the last hour whose two frames have tiles', () => {
+    expect(valueOf(frameAt(run(12), 11.7))?.moment.next.id).toBe('f12');
+    /* the nearer frame has tiles, the one that ends the hour has none */
+    expect(frameAt(run(12), 12.2)).toEqual(unserved('map-days'));
+  });
+  it('has another name on the phone, which can lack some of its tiles', () => {
+    const [served, stored] = [run(48), run(48, true)].map(one => valueOf(frameAt(one, 9))!.name);
+    expect(served).not.toBe(stored);
+  });
 });
 it('fails if only visible answers fill the memory', async () => {
   const read = openDoor();

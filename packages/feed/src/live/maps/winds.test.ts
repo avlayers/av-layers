@@ -44,6 +44,14 @@ describe('the wind on the map', () => {
     expect(await at(height, { ground, lift: evenLift(5900, 4700) })).toEqual([40, -20]);
     expect(await at(height, { ground, lift: evenLift(1200, 0, STATUS_NO_LIFT) })).toBeNull();
   });
+  it('is loaded at both served heights around it', async () => {
+    const { maps, loadHeight } = mapSourceWith({ wind: slanted });
+    await answerOf(() => windAtHeight(maps, { kind: 'sea', metres: 2750 }, 0, BOX, CHOICE));
+    await answerOf(() => windAtHeight(maps, { kind: 'ground', metres: 500 }, 0, BOX, CHOICE));
+    expect(loadHeight.mock.calls.map(([height, , isAlone, datum]) => [height, isAlone, datum])).toEqual([
+      [3000, false, 'msl']
+    ]);
+  });
   it('is interpolated between two served heights', async () => {
     expect(await at({ kind: 'ground', metres: 500 })).toEqual([5, -2.5]);
     expect(await at({ kind: 'ground', metres: 600 })).toEqual([expect.closeTo(6), expect.closeTo(-3)]);

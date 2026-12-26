@@ -3,7 +3,7 @@ import type { FieldMosaic, LiftMosaic } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
-import { dryLift, lowest, numbers } from './tiles.ts';
+import { bits, dryLift, lowest, numbers } from './tiles.ts';
 
 /** Two by two cells of 0.1°, from the first one at 47° N 11° E to the north and east. */
 const GRID: Grid = {
@@ -53,6 +53,23 @@ it('has no lift where the greater part around has none', () => {
 it('has no lower cloud and no better visibility than the cell', () => {
   const read = lowest(layerOf(valid(300, 20_000, 300, 20_000)), GRID, 'visibility');
   expect([read(47, 11.04), read(47, 11.09)]).toEqual([300, expect.closeTo(18_030)]);
+});
+it('finds cells across the edge of a grid around the world', () => {
+  const world = { ...GRID, lon0: 0, dx: 90, width: 4, wrapLongitude: true } as const;
+  /* the tiles begin with the last column and end with the first one */
+  const read = numbers(layerOf(valid(270, 0, 270, 0), { originX: 3 }), world, 'visibility');
+  expect([read(47, 270), read(47, -90), read(47, 0), read(47, 90)]).toEqual([270, 270, 0, null]);
+});
+it('reads flags from the nearest cell with a value, the first one of two at the same distance', () => {
+  const cells: Cells = [
+    [0, STATUS_VALID | 8],
+    [0, STATUS_VALID],
+    [0, STATUS_UNAVAILABLE | 8],
+    [0, STATUS_VALID]
+  ];
+  /* steps without a rounding error */
+  const read = bits(layerOf(cells), { ...GRID, dx: 0.5, dy: 0.5 }, 8, 3);
+  expect([read(47, 11), read(47, 11.5), read(47, 11.25), read(47.5, 11)]).toEqual([1, 0, 1, null]);
 });
 it('finds the cells of a wide view', () => {
   /* two by two cells of the model in each */

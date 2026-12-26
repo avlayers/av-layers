@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import type { Box, Spot } from '@av/pilot';
+import { bareSpot, type Box, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { slope } from '../../../pilot/test/noon.ts';
 import type { Standing } from '../feed.ts';
@@ -25,7 +25,7 @@ interface World {
 function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), frame }: World = {}) {
   const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
   const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
-  const places = { launches: () => ready(all), lost: () => all.filter(({ alt }) => alt < 0) } as unknown as Places;
+  const places = { launches: () => ready(all), lost: () => all.filter(({ id }) => id === 'lost') } as unknown as Places;
   return { ...createLaunchHours(places, () => maps), hours };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
@@ -64,6 +64,20 @@ it('has the state of missing hours, but not of places outside of every model', (
   expect(lackOver([low], { answer: partly })).toEqual([blank('failed'), blank('failed')]);
   const frame = (place: Standing) => (place.lat < 47 ? blank('outside') : ready({ name: 'icon-eu' }));
   expect(lackOver([low, fine], { frame })).toEqual([null, null]);
+});
+it('waits for the ground of a launch, and gives none to one that has no ground', () => {
+  const [bare, lost] = [bareSpot(spotAt('bare', 47.3)), bareSpot(spotAt('lost', 47.4))];
+  const { launchHours, hours } = hoursOver([low, bare, lost]);
+  const found = byId(launchHours(VIEW, 7, BEST));
+  expect([found, hours.mock.lastCall![0].places.length]).toEqual([{ lost: null, low: hourOf('icon-eu') }, 1]);
+  expect(byId(hoursOver([bare, lost]).launchHours(VIEW, 7, BEST))).toEqual({ lost: null });
+});
+it('reads places that are more than 75 km apart one by one, because a wide view has averaged winds', () => {
+  const { hoursAt, hours } = hoursOver([]);
+  const near = spotAt('near', 47.12);
+  const south = spotAt('south', 47.1, { lon: 12.2 });
+  hoursAt([low, near, south], 7, BEST);
+  expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([2, 1]);
 });
 it('reads a list in squares, in the order of the list', () => {
   const far = spotAt('far', 47.1, { lon: 30 });

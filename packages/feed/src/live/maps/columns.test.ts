@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
+import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import type { LatLon } from '@av/pilot';
 import { STAR_FLAG_STORM, starReasonCode } from '@av/soaring';
 import { boltonLclHeightMetersAgl } from '@av/thermodynamics';
+import { blank } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createColumns } from './columns.ts';
 import type { MapFrame } from './source.ts';
@@ -20,13 +22,14 @@ interface FrameOptions {
   readonly layers?: readonly LayerId[];
   readonly isStored?: boolean;
   readonly most?: number;
+  readonly model?: string;
 }
 const frame = (
   now: string,
-  { next = now, layers = RATED, isStored = false, most = 256 }: FrameOptions = {}
+  { next = now, layers = RATED, isStored = false, most = 256, model = 'icon' }: FrameOptions = {}
 ): MapFrame => {
   const manifest = {
-    ...{ buildId: 'b', model: 'icon', layers, surfaces: [{ kind: 'native', grid: GRID }] },
+    ...{ buildId: 'b', model, layers, surfaces: [{ kind: 'native', grid: GRID }] },
     descriptors: { maxSampleValues: most, layers: { 'star-rating': { methodId: 'native-star-rating-v19' } } }
   };
   const moment = { now: { id: now }, next: { id: next } };
@@ -93,6 +96,28 @@ it('requests every unknown cell once, at its centre, in batches the server accep
   });
   expect(samples.mock.lastCall![1].points).toEqual([place(51)]);
 });
+it('asks for at most as many places as the server accepts, for one frame or two', async () => {
+  const sizes = async (one: MapFrame, places: readonly LatLon[]): Promise<readonly number[]> => {
+    const samples = served();
+    const columns = start(samples);
+    columns(one, places);
+    await vi.waitFor(() => {
+      expect(samples).toHaveBeenCalled();
+    });
+    return samples.mock.calls.map(([, { points }]) => points.length);
+  };
+  const five = [47, 48, 49, 50, 51].map(place);
+  /* three layers, so twelve values are those of four places in one frame */
+  expect(await sizes(frame('f1', { most: 12 }), five)).toEqual([4, 1]);
+  expect(await sizes(frame('f1', { next: 'f2', most: 12 }), five)).toEqual([2, 2, 1]);
+  const many = Array.from({ length: 100 }, (_, i) => ({ lat: 60 - Math.floor(i / 20), lon: 6 + (i % 20) }));
+  expect(await sizes(frame('f1', { most: 1e6 }), many)).toEqual([MAX_SAMPLE_POINTS, 100 - MAX_SAMPLE_POINTS]);
+});
+it('ignores a value without a valid status', async () => {
+  const samples = served((lat, id) => ({ ...rated(lat, id), visibility: { status: 'unavailable', value: 300 } }));
+  const column = await answered(start(samples), frame('f1', { layers: [...RATED, 'visibility'] }));
+  expect(column!.sight).toBeNull();
+});
 it('uses storms of the frame that ends the hour, and the visibility of the nearest one', async () => {
   const samples = served((lat, id) => ({
     ...rated(lat, id),
@@ -117,6 +142,9 @@ it('finds the ground of the model from its condensation level, once for all hour
   expect(await answered(columns, frame('f1', { layers }))).toMatchObject({ ground: expect.closeTo(700, 6) as number });
   expect(await answered(columns, frame('f2', { layers }))).toMatchObject({ ground: expect.closeTo(700, 6) as number });
   expect(samples.mock.calls.map(([, asked]) => asked.layers)).toEqual([layers, RATED]);
+  /* another model has another ground */
+  await answered(columns, frame('f3', { layers, model: 'gfs' }));
+  expect(samples.mock.lastCall![1].layers).toEqual(layers);
   const dry = start(served((lat, id) => ({ ...rated(lat, id), ...surface(22, 9), 'sfc-dewpoint-c': undefined })));
   expect(await answered(dry, frame('f1', { layers }))).toMatchObject({ ground: null });
 });
@@ -127,6 +155,28 @@ it('warns of showers nearby only where the rain at the place does not show them'
     served(() => ({ 'star-rating': ruledOut, 'star-rating-reason': cell(reason), 'storm-level': cell(0) }))
   );
   const column = await answered(columns, frame('f1'));
+  const showersWith = (rain: number) => column!.checks({ rain, gust: null }).risks?.showers;
+  expect([showersWith(0), showersWith(2)]).toEqual([true, false]);
+});
+it('warns of gusts nearby only where the gusts at the place do not show them', async () => {
+  const reason = starReasonCode({ status: 'valid', stars: 0.5, factor: 'gusts', flags: 0, checks: 0 })!;
+  const samples = served(() => ({
+    'star-rating': cell(0.5),
+    'star-rating-reason': cell(reason),
+    'storm-level': cell(0)
+  }));
+  const column = await answered(start(samples), frame('f1'));
+  const gustsWith = (gust: number) => column!.checks({ rain: 0, gust }).risks?.gust;
+  expect([gustsWith(3), gustsWith(11)]).toEqual([1, 0]);
+});
+it('knows the rain at the place also if only the earlier frame is rated', async () => {
+  const reason = starReasonCode({ status: 'hazard', stars: 0, factor: 'rain', flags: 0, checks: 0 })!;
+  const samples = served((_lat, id) =>
+    id === 'f1'
+      ? { 'star-rating': { status: 'hazard', value: null }, 'star-rating-reason': cell(reason), 'storm-level': cell(0) }
+      : {}
+  );
+  const column = await answered(start(samples), frame('f1', { next: 'f2' }));
   const showersWith = (rain: number) => column!.checks({ rain, gust: null }).risks?.showers;
   expect([showersWith(0), showersWith(2)]).toEqual([true, false]);
 });
@@ -146,7 +196,9 @@ it('returns null without reasons in the run, outside of its grid, from the phone
   const down = vi.fn(async () => {
     throw new Error('down');
   });
-  expect(await answered(start(down as unknown as ReturnType<typeof served>), frame('f1'))).toBeNull();
+  const columns = start(down as unknown as ReturnType<typeof served>);
+  expect(await answered(columns, frame('f1'))).toBeNull();
+  expect(columns(frame('f1'), [place(47)]).lack).toEqual(blank('failed'));
 });
 it('reports places that the run excludes', async () => {
   const leaveOut = vi.fn();
