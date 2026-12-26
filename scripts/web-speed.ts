@@ -1,7 +1,7 @@
 /**
  * `pnpm speed:web [--url <site>] [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a
  * table. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests`
- * lists what v2 has received before the first forecast.
+ * lists what v2 has received before the first forecast, and for a launch and the 3D view after their taps.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -51,6 +51,8 @@ interface Visit {
   readonly shown: number;
   /** Until the first forecast. */
   readonly received: readonly Received[];
+  /** Until now. */
+  readonly all: readonly Received[];
 }
 /** Opens an address for the first time. */
 async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
@@ -87,7 +89,8 @@ async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
     close: () => context.close(),
     painted,
     shown: (await shown.jsonValue()) ?? NaN,
-    received: untilShown
+    received: untilShown,
+    all: received
   };
 }
 /** Clicks a control in the page. Returns the time until its result is drawn, ms. */
@@ -134,13 +137,13 @@ const { values: options } = parseArgs({
     requests: { type: 'boolean', default: false }
   }
 });
-function printRequests(place: string, { received }: Visit): void {
+function printRequests(what: string, received: readonly Received[]): void {
   const lines = received
     .toSorted((a, b) => a.start - b.start)
     .map(({ url, start, end, bytes }) =>
       [start.toFixed(2), end.toFixed(2), Math.round(bytes / 1000), url.slice(0, 150)].join('\t')
     );
-  console.log([`${place}: from, to (s), kB`, ...lines].join('\n'));
+  console.log([`${what}: from, to (s), kB`, ...lines].join('\n'));
 }
 
 async function visitRows(browser: Browser, site: string, place: string, query: string): Promise<readonly Row[]> {
@@ -151,7 +154,7 @@ async function visitRows(browser: Browser, site: string, place: string, query: s
       all.push(slow);
       await slow.close();
     }
-    if (options.requests && id === 'v2') printRequests(place, all[0]!);
+    if (options.requests && id === 'v2') printRequests(place, all[0]!.received);
     const of = (value: (one: Visit) => number): number => median(all.map(value));
     return [
       seconds(of(({ painted }) => painted)),
@@ -167,9 +170,16 @@ async function visitRows(browser: Browser, site: string, place: string, query: s
 async function handRows(browser: Browser, site: string, query: string): Promise<readonly Row[]> {
   const slow = await visit(browser, `${site}${PATHS.v2}?${query}`);
   const { page } = slow;
+  /** The time of a tap, and with `--requests` what it has loaded. */
+  const tap = async (what: string, control: string, result: string): Promise<number> => {
+    const before = slow.all.length;
+    const ms = await click(page, control, result);
+    if (options.requests) printRequests(what, slow.all.slice(before));
+    return ms;
+  };
   /* the code of the other parts loads after the first look */
   await page.waitForTimeout(8000);
-  const launch = await click(page, LAUNCH, '[data-pane-page="launch"] .sky svg');
+  const launch = await tap('Open a launch', LAUNCH, '[data-pane-page="launch"] .sky svg');
   await page.waitForTimeout(3000);
   const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
   await click(page, '[data-act="layers"]', '[data-act="layer:climb"]');
@@ -178,7 +188,7 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
     layers.push(await click(page, `[data-act="layer:${layer}"]`, `[data-act="layer:${layer}"][aria-pressed="true"]`));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
-  const relief = await click(page, '[data-act="relief"]', '.relief[data-live]:not([data-waits])');
+  const relief = await tap('Open the 3D view', '[data-act="relief"]', '.relief[data-live]:not([data-waits])');
   await slow.close();
   return [
     ['Open a launch', { v2: millis(launch) }],
