@@ -3,10 +3,15 @@ import { blank, type Choice, type Reading, type Run } from '@av/feed';
 import type { Bars } from '../core/bar.ts';
 import { msOf } from '../core/clock.ts';
 import { S } from '../core/state.ts';
-import { firstHour } from '../core/time.ts';
+import { firstHour, lastHour } from '../core/time.ts';
 import { HourRow } from './HourRow.tsx';
 import { ModelName } from './ModelName.tsx';
 
+/** Why a run has nothing for a day. Empty if it has something. */
+function lackOn({ start, end }: Run, day: number): string {
+  if (end < msOf(day * 24 + firstHour())) return ', ends before this day';
+  return start > msOf(day * 24 + lastHour()) ? ', starts after this day' : '';
+}
 interface ModelRowsProps {
   readonly runs: readonly Run[];
   /** Id of the model of this day, if the app selects it. */
@@ -30,18 +35,18 @@ export function ModelRows({ runs, best, day, barsFor, ...look }: ModelRowsProps)
         bars={barsFor({ model: null })}
       />
       {runs.map(run => {
-        const { model, name, gridKm, end } = run;
-        const isOver = end < msOf(day * 24 + firstHour());
+        const { model, name, gridKm } = run;
+        const lack = lackOn(run, day);
         return (
           <HourRow
             {...look}
             key={model}
             label={<ModelName run={run} />}
-            name={`${name}, ${gridKm} km grid${isOver ? ', ends before this day' : ''}`}
+            name={`${name}, ${gridKm} km grid${lack}`}
             act={`model:${model}`}
             pressed={model === chosen}
             isDim={model !== (chosen ?? best)}
-            bars={isOver ? blank('outside') : barsFor({ model, before: 0 })}
+            bars={lack ? blank('outside') : barsFor({ model, before: 0 })}
           />
         );
       })}

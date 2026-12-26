@@ -231,7 +231,10 @@ describe('the comparison', () => {
     const weekFor = (is: (choice: Choice) => boolean, answer: ReturnType<Feed['week']>): Feed =>
       changed({ week: (place, choice, first) => (is(choice) ? answer : feed.week(place, choice, first)) });
     const isSecond = (choice: Choice): boolean => choice.model === model;
-    const early = valueOf(feed.runs(S.site!))!.map(run => (run.model === model ? { ...run, end: 0 } : run));
+    const runsWith = (change: Partial<Run>): Feed =>
+      changed({
+        runs: () => ready(valueOf(feed.runs(S.site!))!.map(run => (run.model === model ? { ...run, ...change } : run)))
+      });
     const said = async (source: Feed): Promise<string | null | undefined> => {
       use(source);
       await settle();
@@ -240,7 +243,8 @@ describe('the comparison', () => {
     expect(await said(feed)).toMatch(new RegExp(`^${row}, (In limits|Marginal|No-go)`));
     expect(await said(weekFor(isSecond, LOADING))).toBe(`${row}, Loading`);
     expect(await said(weekFor(isSecond, blank('failed')))).toBe(`${row}, No data`);
-    expect(await said(changed({ runs: () => ready(early) }))).toBe(`${row}, ends before this day`);
+    expect(await said(runsWith({ end: 0 }))).toBe(`${row}, ends before this day`);
+    expect(await said(runsWith({ start: Infinity }))).toBe(`${row}, starts after this day`);
     await go('page:runs');
     const isOld = ({ before }: Choice): boolean => before === 2;
     expect(await said(weekFor(isOld, LOADING))).toBe('Older run, Loading');
