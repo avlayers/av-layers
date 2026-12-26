@@ -2,10 +2,9 @@
 import type { Wind } from '@av/sky';
 import { by } from '@av/sky/math';
 import { isCrossed, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
-import { airChecks } from '../call/checks.ts';
-import { care, FINE, isFrom, no, settle, unknown, type Judgement, type Settled } from '../call/judge.ts';
-import { landingCheck } from '../call/wind.ts';
-import { windOnLanding, type AirAt } from '../facts.ts';
+import { airChecks, landingChecks } from '../call/checks.ts';
+import { care, FINE, no, settle, unknown, type Judgement, type Settled } from '../call/judge.ts';
+import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
 import type { FlyingHeights } from './heights.ts';
@@ -41,10 +40,10 @@ export function zoneBetween<Z extends AirZone>(
 
 const HEADWIND = kmh(13);
 /** Whether the wind along a route is a headwind that costs time. */
-export const isHeadwind = (tailwind: number, limits: Limits): boolean => isFrom(-tailwind, HEADWIND, limits);
-function progressCheck(tailwind: number, isStuck: boolean, limits: Limits): Judgement {
+export const isHeadwind = (tailwind: number): boolean => -tailwind >= HEADWIND;
+function progressCheck(tailwind: number, isStuck: boolean): Judgement {
   if (isStuck) return no('wind-far');
-  return isHeadwind(tailwind, limits) ? care('headwind') : FINE;
+  return isHeadwind(tailwind) ? care('headwind') : FINE;
 }
 /** Climb rates that are weak, and too weak for a route, m/s. */
 const WEAK = 0.5;
@@ -53,13 +52,13 @@ const NONE = 0.25;
 const TIGHT = 500;
 const CLOSED = 150;
 /** Lift for a route: strong enough, and high enough above the ground. */
-function liftCheck(climb: number | null, room: number | null, limits: Limits): Judgement {
+function liftCheck(climb: number | null, room: number | null): Judgement {
   if (climb === null) return unknown('missing');
-  if (!isFrom(climb, NONE, limits, 'climb')) return no('no-lift');
-  if (!isFrom(climb, WEAK, limits, 'climb')) return care('no-lift');
+  if (climb < NONE) return no('no-lift');
   if (room === null) return unknown('missing');
-  if (room >= TIGHT) return FINE;
-  return room < CLOSED ? no('low-top') : care('low-top');
+  if (room < CLOSED) return no('low-top');
+  if (climb < WEAK) return care('no-lift');
+  return room < TIGHT ? care('low-top') : FINE;
 }
 
 /** Input of the checks. */
@@ -68,7 +67,7 @@ interface StretchInput {
   /** The highest ground, and the least height of the wing, m above the sea. */
   readonly ground: number;
   readonly floor: number;
-  /** Top of the lift, m above the sea. */
+  /** Top of the lift, m above the sea. Null if it is not known. */
   readonly top: number | null;
   readonly wind: Wind | null;
   /** Component of the wind along the route, m/s. */
@@ -77,21 +76,21 @@ interface StretchInput {
   readonly isStuck: boolean;
   /** Undefined while airspace is still loading. */
   readonly airspace: AirZone | null | undefined;
-  /** The final glide needs no lift. */
-  readonly isFinalGlide: boolean;
+  /** The wing reaches the landing without another climb. */
+  readonly isLastGlide: boolean;
   /** Height of the landing, m above the sea; null before the last stretch. */
   readonly landing: number | null;
 }
 export function judge(
-  { over, ground, floor, top, wind, tailwind, isStuck, airspace, isFinalGlide, landing }: StretchInput,
+  { over, ground, floor, top, wind, tailwind, isStuck, airspace, isLastGlide, landing }: StretchInput,
   limits: Limits
 ): Settled {
   const { hour } = over.air;
   const checks = [
     ...airChecks({ at: over, z: floor, wind, airspace, limits }),
-    progressCheck(tailwind, isStuck, limits),
-    isFinalGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground, limits),
-    landing === null ? FINE : landingCheck(windOnLanding(hour, landing)?.speed ?? null, limits)
+    progressCheck(tailwind, isStuck),
+    isLastGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground),
+    ...(landing === null ? [] : landingChecks(over, landing, limits))
   ];
   return settle(checks, hour.rough);
 }

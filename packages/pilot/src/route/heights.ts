@@ -1,9 +1,11 @@
-/** The heights at which a wing flies along a route, m above the sea. */
+/** The heights of a wing along a route, m above the sea. */
+import { CLEARANCE } from '../glide/search.ts';
 
+/** The range of heights in which the wing can fly on a stretch. */
 export interface FlyingHeights {
   /** The least height over the ground. */
   readonly floor: number;
-  /** A climb starts at `low` and ends at `high`. */
+  /** A climb starts at `low` and ends at `high`. Without a climb the wing glides from `high` to `low`. */
   readonly low: number;
   readonly high: number;
 }
@@ -14,9 +16,70 @@ const UNDER_TOP = 100;
 const USED = 900;
 /** Least height of a climb, m. */
 const LEAST = 100;
-export function flyingHeights(ground: number, top: number | null): FlyingHeights {
+/** Height above the ground at the launch and at the landing, m. */
+export const AT_START = 60;
+const AT_END = 20;
+
+/** The end of a climb. */
+export const climbTo = (top: number | null): number => (top === null ? -Infinity : top - UNDER_TOP);
+/** A wing comes with `arriving` at most, and `sinks` on the stretch if it does not climb. */
+export function flyingHeights(ground: number, top: number | null, arriving = -Infinity, sinks = 0): FlyingHeights {
   const floor = ground + LOW;
-  const high = Math.max(floor + LEAST, (top ?? ground) - UNDER_TOP);
-  return { floor, low: Math.max(floor, high - USED), high };
+  const climbed = Math.max(floor + LEAST, climbTo(top));
+  const high = Math.max(climbed, arriving);
+  return { floor, low: Math.max(floor, high - (arriving > climbed ? sinks : USED)), high };
 }
 export const meanHeight = ({ low, high }: FlyingHeights): number => (low + high) / 2;
+
+interface Sinking {
+  /** Heights of the ground at equal distances from its beginning to its end; null if they are not known. */
+  readonly grounds: readonly number[] | null;
+  readonly sinks: number;
+}
+/** The least height at the beginning of every stretch from which the wing glides to the landing, over all ridges on the way. */
+export function heightsNeeded(stretches: readonly Sinking[], landing: number | null): readonly number[] {
+  let next = landing === null ? Infinity : landing + CLEARANCE;
+  return stretches
+    .toReversed()
+    .map(({ grounds, sinks }) => {
+      const over = grounds?.map((ground, i) => ground + CLEARANCE + (sinks * i) / (grounds.length - 1)) ?? [Infinity];
+      next = Math.max(next + sinks, ...over);
+      return next;
+    })
+    .toReversed();
+}
+
+/** Metres along the route, and height above the sea. */
+export type Way = readonly (readonly [metres: number, z: number])[];
+interface Climbing {
+  /** Distance of its beginning from the start, and its length, m. */
+  readonly metres: number;
+  readonly length: number;
+  readonly heights: FlyingHeights | null;
+  readonly sinks: number;
+  readonly needs: number;
+}
+const UNKNOWN = flyingHeights(0, null);
+/** The heights that are drawn: a climb where the wing gets low, then a glide, and the last glide from where the landing is in reach. */
+export function flownWay(
+  stretches: readonly Climbing[],
+  metres: number,
+  [from, to]: readonly [start: number | null, end: number | null]
+): Way {
+  let z = (from ?? 0) + AT_START;
+  let isClimbing = true;
+  const way: [metres: number, z: number][] = [[0, z]];
+  for (const { metres: at, length, heights, sinks, needs } of stretches) {
+    const { floor, low, high } = heights ?? UNKNOWN;
+    const isLastGlide = z >= needs;
+    if (!isLastGlide && (isClimbing || z < low)) {
+      z = high;
+      way.push([at, z]);
+    }
+    z -= sinks;
+    isClimbing = z < low;
+    way.push([at + length, isLastGlide ? z : Math.max(z, floor)]);
+  }
+  way[way.length - 1] = [metres, (to ?? 0) + AT_END];
+  return way;
+}

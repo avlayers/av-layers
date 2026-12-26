@@ -1,7 +1,7 @@
 /** The checks of a call. Each one is a hazard, judged for a pilot at launch and for one in the air. */
 import type { Wind } from '@av/sky';
 import type { AirZone } from '../airspace.ts';
-import type { AirAt, Facts, Spot } from '../facts.ts';
+import { windOnLanding, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { cloudCheck } from './cloud.ts';
 import type { Judgement } from './judge.ts';
@@ -89,5 +89,10 @@ const checksOf = (judge: (rule: Rule) => Judgement | null): readonly Check[] =>
     const judged = judge(rule);
     return judged ? [{ id, ...judged }] : [];
   });
+/** At the place and the time of a landing, for glides and routes. */
+export const landingChecks = ({ air }: AirAt, ground: number, limits: Limits): readonly Judgement[] => [
+  cloudCheck(air, ground, 0),
+  landingCheck(windOnLanding(air.hour, ground)?.speed ?? null, limits)
+];
 export const launchChecks = (launch: AtLaunch): readonly Check[] => checksOf(rule => rule.launch(launch));
 export const airChecks = (pilot: InAir): readonly Check[] => checksOf(rule => rule.air(pilot));

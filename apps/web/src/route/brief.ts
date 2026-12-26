@@ -56,7 +56,7 @@ function judge(points: readonly Pos[]): Settled {
     }
   };
   const start = launch ? takeoff(assessHour(launch, { hour: stops[0]!.hour }).call) : unsure('start-unchecked');
-  const options = { speed, overGround, limits: limitsNow(), launch: start, ...zonesOf(points) };
+  const options = { speed, overGround, wing: S.wing, limits: limitsNow(), launch: start, ...zonesOf(points) };
   return flyRoute(points, S.t, options, country);
 }
 const calls = new Cache<string, Settled>(60);

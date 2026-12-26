@@ -3,7 +3,7 @@
  * data are there, so a view can be checked both ways.
  */
 import { LOADING, mapReading, ready, unserved, type AirColumn, type Airspace, type Feed } from '@av/feed';
-import { latLon, xy, type Pos } from '@av/pilot';
+import { xy } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { createAreas } from '../areas.ts';
 import { reliefFrom, type SampleAssets } from '../ground.ts';
@@ -13,8 +13,9 @@ import type { Version } from '../weather/days.ts';
 import { Weather } from '../weather/index.ts';
 import { terrainOf } from '../weather/terrain.ts';
 import { createLaunchHours } from './launches.ts';
+import { createLines } from './lines.ts';
 import { createMaps } from './maps.ts';
-import { isInside, Outside, type Conditions } from './outside.ts';
+import { Outside, type Conditions } from './outside.ts';
 import { createPlaces } from './places.ts';
 import { createRuns } from './runs.ts';
 import { createStations } from './stations.ts';
@@ -22,12 +23,9 @@ import { createWeeks } from './weeks.ts';
 
 /** 10:00 on the first day of the sample, Thursday 13 August 2026. */
 const SAMPLE_NOW = Date.UTC(2026, 7, 13, 8, 6);
-/** Units between the forecasts along a line: about 2 km. */
-const ALONG = 28;
 /** Greatest number of cached versions of the weather, and of sections. */
 const MAX_TELLINGS = 8;
 const MAX_CUTS = 80;
-const onGrid = ([x, y]: Pos): Pos => [Math.round(x / ALONG) * ALONG, Math.round(y / ALONG) * ALONG];
 
 export interface SampleOptions extends Partial<Conditions> {
   readonly assets: SampleAssets;
@@ -67,8 +65,10 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
   const stations = createStations(outside, () => weather(''));
   const cuts = new Cache<string, readonly AirColumn[]>(MAX_CUTS);
+  const lines = createLines(outside, weeks);
   const forget = (): void => {
     weeks.clear();
+    lines.clear();
     forgetHours();
   };
   const set: SampleFeed['set'] = to => {
@@ -89,14 +89,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     clock: () => clock,
     runs: place => outside.shut(place) ?? ready(runs.all()),
     week: (place, choice) => outside.shut(place) ?? ready(weeks.at(place, choice)),
-    along(points, choice) {
-      const way = points.map(latLon);
-      const at = (point: Pos, ms: number) => {
-        const place = latLon(onGrid(point));
-        return isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
-      };
-      return outside.shut(way.find(place => !isInside(place)) ?? way[0]) ?? ready({ at });
-    },
+    along: lines.along,
     cut(from, to, ms, choice) {
       const t = clock.t(ms);
       const over = maps.over(t, choice);
@@ -120,6 +113,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     relief: () => ready(relief),
     field: (id, ms, _view, choice) => maps.field(id, clock.t(ms), choice),
     wind: (height, ms, _view, choice) => maps.wind(height, clock.t(ms), choice),
+    winds: (ms, _view, choice) => maps.winds(clock.t(ms), choice),
     lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),
     airspace: () =>
       ready(ZONES.map(zone => ({ ...zone, hours: outside.gaps ? unserved('airspace-hours') : ready('H24') }))),

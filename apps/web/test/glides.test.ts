@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 /** Glides have the same weather as the page of a launch. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapReading, ready, unserved, valueOf, type Airspace, type Feed, type Week } from '@av/feed';
-import { bareSpot, distance, kmh, lengthOf, xy, type LatLon, type Pos } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import { mapReading, ready, unserved, valueOf, type Airspace, type Feed } from '@av/feed';
+import { bareSpot, distance, kmh, lengthOf, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import { assess } from '../src/core/assessment.ts';
@@ -12,14 +11,15 @@ import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
-import { glideGoal, glideNow, lowPlace } from '../src/glide/model.ts';
+import { glideNow, lowPlace } from '../src/glide/model.ts';
+import { glideGoal } from '../src/glide/search.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { follow } from '../src/places/follow.ts';
 import { routeNow } from '../src/route/flight.ts';
-import { flownWay, heightOn } from '../src/route/way.ts';
+import { heightOn } from '../src/route/way.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { barNow, bars, calm, calmWeek, isGreen, LIFT, STORM, type Weather } from './flying.ts';
-import { changed, openPhone, quietly, withHours } from './phone.ts';
+import { changed, NOON, openPhone, quietly, withHours } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -72,29 +72,21 @@ describe('a glide', () => {
     /* a field 400 m beside the landing of the launch */
     const own = valueOf(feed.landing(S.site!))!.at;
     const goal: Pos = [own[0] + 4, own[1] + 4];
-    const with60AtOneOf = (windy: Pos): Feed => {
-      const dry = currentFeed();
-      const isThere = (place: LatLon): boolean => distance(xy(place.lat, place.lon), windy) < 100;
-      const blown = (hour: Hour): Hour => ({
-        ...hour,
-        levels: hour.levels.map(level => ({ ...level, ...blow(45, 60) }))
+    /** A strong wind in the lowest air over one place. */
+    const with60At = (windy: Pos): Feed =>
+      withHours(feed, (known, { at }) => {
+        const hour = known && calm(known);
+        if (!hour || distance(at, windy) >= 100) return hour;
+        const levels = hour.levels.map(level => (level.z < hour.ground + 200 ? { ...level, ...blow(45, 60) } : level));
+        return { ...hour, levels };
       });
-      const again = (week: Week, place: LatLon): Week => ({
-        ...week,
-        at: ms => (isThere(place) ? blown(week.at(ms)!) : week.at(ms))
-      });
-      return changed(dry, {
-        week: (place, ...how) => mapReading(dry.week(place, ...how), week => again(week, place))
-      });
-    };
     S.glide.goal = goal;
     await phone.settle();
     expect(said()).toBe('In limits');
-    connect(with60AtOneOf(goal));
+    connect(with60At(goal));
     await phone.settle();
     expect([said(), bars().some(isGreen)]).toEqual(['No, Landing too windy', false]);
-    weather({});
-    connect(with60AtOneOf(own));
+    connect(with60At(own));
     await phone.settle();
     expect([said(), assess(S.site!, S.t).call.reason]).toEqual(['In limits', 'landing-far']);
   });
@@ -122,7 +114,7 @@ describe('a glide', () => {
     expect(Math.abs(glideStart()!.ground - ground)).toBeLessThan(30);
   });
   it('has empty bars for hours that are still loading', async () => {
-    connect(withHours(feed, (hour, t) => (t < 16 ? hour && calm(hour) : undefined)));
+    connect(withHours(feed, (hour, { t }) => (t < 16 ? hour && calm(hour) : undefined)));
     await open();
     const isSoon = bars().map(({ soon }) => soon ?? false);
     expect(isSoon).toEqual(dayHours().map(hour => hour >= 16));
@@ -182,7 +174,7 @@ describe('a glide', () => {
     S.t = 11.25;
     await phone.settle();
     const flown = routeNow()!;
-    const height = heightOn(flownWay(flown, S.wing.ratio), lengthOf(S.route.points.slice(0, 2)));
+    const height = heightOn(flown.way, lengthOf(S.route.points.slice(0, 2)));
     await phone.go('route-pick:1', 'route-glide');
     const { alt } = glideNow()!.start;
     /* the route has terrain of a lower resolution */
@@ -197,25 +189,46 @@ describe('a glide', () => {
     await phone.settle();
     expect(glideNow()!.start.alt).toBeCloseTo(alt, 0);
   });
-  it('has the same result on the time bar and in the pane', async () => {
-    weather({});
+  it('has the same result on the time bar and in the pane at every hour', async () => {
+    /* some hours need a path of their own: the wind turns, and the glide is close to a ridge */
+    connect(withHours(feed, (hour, { t }) => hour && calm(hour, { from: (t % 24) * 40, speed: 12 })));
     await phone.walk(['open:elfer', 'glide']);
-    /* in still air the search finds no path: it leads less than 50 m over a ridge */
-    const over = {
-      from: { kind: 'spot', at: [196284, 129589] },
-      goal: [196329, 129659],
-      startHeight: 400,
-      goalHeight: 50
-    };
-    const both = async (still: boolean) => {
-      Object.assign(S.glide, over, { still });
+    const over = { from: { kind: 'spot', at: [196284, 129589] }, goal: [196329, 129659], goalHeight: 50 };
+    const seen = new Set<string>();
+    for (const startHeight of [50, 180, 400]) {
+      Object.assign(S.glide, over, { startHeight });
+      S.t = NOON;
       await phone.settle();
-      return [glideNow()!.verdict, barNow().verdict];
-    };
-    expect([await both(true), await both(false)]).toEqual([
-      ['no', 'no'],
-      ['ok', 'ok']
-    ]);
+      const before = bars();
+      for (const [i, hour] of dayHours().entries()) {
+        S.t = hour;
+        await phone.settle();
+        expect([before[i], barNow().verdict], `${hour}:00 from ${startHeight} m`).toEqual([
+          barNow(),
+          glideNow()!.verdict
+        ]);
+        seen.add(barNow().verdict);
+      }
+    }
+    expect([...seen].sort()).toEqual(['care', 'no', 'ok']);
+  });
+  it('is flown in the wind of every place on the way', async () => {
+    weather({});
+    const launch = await open();
+    const { arrivalHeight } = glideNow()!.line!;
+    const [x, y] = glideGoal()!;
+    const against = blow((Math.atan2(x - launch[0], launch[1] - y) * 180) / Math.PI, 25);
+    /* a wind up the valley: against the wing, and not over the launch */
+    connect(
+      withHours(feed, (known, { at }) => {
+        const hour = known && calm(known);
+        if (!hour || distance(at, launch) < 1500) return hour;
+        const levels = hour.levels.map(level => (level.z < S.site!.alt ? { ...level, ...against } : level));
+        return { ...hour, levels };
+      })
+    );
+    await phone.settle();
+    expect(arrivalHeight - glideNow()!.line!.arrivalHeight).toBeGreaterThan(40);
   });
 });
 

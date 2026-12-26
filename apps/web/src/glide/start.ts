@@ -9,7 +9,7 @@ import { launchAt } from '../places/known.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** Radius and resolution of the ground that is loaded around the start, m. */
-const AROUND = 26_000;
+export const AROUND = 26_000;
 const GRID = 75;
 export const reliefAround = (at: Pos): Reading<Relief> => feed().relief(boxAround(at, AROUND), GRID);
 

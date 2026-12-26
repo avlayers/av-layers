@@ -1,16 +1,13 @@
 /** The open route: calculates it with @av/pilot from the state, the forecast, the ground and the airspace, and caches the result. */
 import { LOADING, missing, valueOf, type Along, type Reading } from '@av/feed';
 import {
-  airOver,
   boxOf,
   flyRoute,
-  latLon,
   NO_CALL,
   settle,
   takeoff,
   unsure,
   WAITING,
-  type Country,
   type Flight,
   type Pos,
   type Relief,
@@ -20,6 +17,7 @@ import { Cache } from '@av/sky/cache';
 import { knownZones } from '../core/airspace.ts';
 import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
+import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
@@ -62,7 +60,8 @@ export const lineKey = (points: readonly Pos[]): string => points.map(at => at.m
 /** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[], speed: number): string => {
   const { overGround, isDragged } = S.route;
-  const settings = [speed.toFixed(2), overGround, isDragged, S.model, limitsKey()];
+  const { ratio, speed: own } = S.wing;
+  const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), S.model, limitsKey()];
   return [lineKey(points), ...settings, dataVersion(), dayOf(S.t)].join('|');
 };
 const flights = new Cache<string, Flight>(300);
@@ -74,19 +73,11 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
     const air = valueOf(airOf(points));
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
-    let isLoading = false;
-    const country: Country = {
-      groundAt: at => relief.at(...at),
-      airAt(at, t) {
-        const hour = air.at(at, msOf(weatherTime(t)));
-        isLoading ||= hour === undefined;
-        return hour ? airOver(hour, latLon(at), msOf(t)) : null;
-      }
-    };
+    const country = countryOf(relief, air);
     const { overGround } = S.route;
-    const options = { speed, overGround, limits: limitsNow(), launch, ...zonesOf(points) };
+    const options = { speed, overGround, wing: S.wing, limits: limitsNow(), launch, ...zonesOf(points) };
     const flown = flyRoute(points, start, options, country);
-    return isLoading ? null : flown;
+    return country.isLoading() ? null : flown;
   });
 }
 /** The open route from the current time. */

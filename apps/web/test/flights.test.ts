@@ -105,7 +105,7 @@ describe('a route', () => {
   });
   it('has the verdict of its minute on the time bar', async () => {
     /* rain from 11:00 to 12:00, the value of 12:00 */
-    connect(withHours(feed, (hour, t) => hour && calm(hour, { rain: t % 24 > 11 && t % 24 <= 12 ? 3 : 0 })));
+    connect(withHours(feed, (hour, { t }) => hour && calm(hour, { rain: t % 24 > 11 && t % 24 <= 12 ? 3 : 0 })));
     await fly();
     const both = async (t: number) => {
       S.t = t;
@@ -172,7 +172,7 @@ describe('a route', () => {
   it('has the weather and the light of the minute it is flown', async () => {
     /* rain from 13:00 to 14:00, the value of 14:00 */
     const rainAt = (t: number): number => (t % 24 > 13 && t % 24 <= 14 ? 3 : 0);
-    connect(withHours(feed, (hour, t) => hour && calm(hour, { rain: rainAt(t) })));
+    connect(withHours(feed, (hour, { t }) => hour && calm(hour, { rain: rainAt(t) })));
     const { stretches } = await fly();
     expect(stretches.map(({ reason }) => reason === 'rain')).toEqual(stretches.map(({ t }) => rainAt(t) > 0));
     const starts = [12.25, 13, 13.5, 14.25].map(start => flight(S.route.points, start)!.reason);

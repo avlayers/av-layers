@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { grid, type Height } from '../test/grid.ts';
-import { fly, loss, pathTo, reach, type GlideSetup, type WindAt } from './glide.ts';
+import { grid, type Height } from '../../test/grid.ts';
+import { fly } from './fly.ts';
+import { loss, pathTo, reach, type GlideSetup, type WindAt } from './search.ts';
 
 const WING = { ratio: 8, speed: 10, sink: 0 };
 const CALM: WindAt = () => [0, 0];
@@ -125,17 +126,18 @@ describe('height over the ground', () => {
   it('must be half of the least height over a ridge', () => {
     /* the wing is 302.6 m above it */
     expect([277, 278].map(high => over(1510, 1650, high).clears)).toEqual([true, false]);
-    expect([310, 311].map(high => over(1510, 1650, high).contact === null)).toEqual([true, false]);
+    expect([302, 303].map(high => over(1510, 1650, high).contact === null)).toEqual([true, false]);
     const { height, east: at } = over(1510, 1650, 277).lowest!;
     expect(height).toBeCloseTo(25.6, 1);
     expect(at).toBeCloseTo(1579, -1);
   });
-  it('may be low near the goal', () => {
-    /* the last 500 m are the final glide, and the last 60 m the landing */
-    expect(over(2600, 2700, 170).clears).toBe(true);
-    expect(over(2400, 2480, 190).clears).toBe(false);
-    expect(over(2600, 2700, 200).contact).not.toBeNull();
-    expect(over(2945, 3100, 400).contact).toBeNull();
+  it('may be less near the goal, by half of the height above it', () => {
+    /** Over a step from 2,600 to 2,700 m, for a wing that is 85 m above the goal there and arrives 45 m above it. */
+    const low = (high: number) => straight(3000, from(420), x => (x > 2600 && x < 2700 ? high : 0));
+    expect([60, 65].map(high => low(high).clears)).toEqual([true, false]);
+    expect([80, 86].map(high => low(high).contact === null)).toEqual([true, false]);
+    /* on the last 60 m the ground is the landing */
+    expect(straight(3000, from(420), x => (x > 2945 ? 400 : 0)).contact).toBeNull();
   });
   it('may be missing at a launch slightly beside its position, but not behind a hill', () => {
     /** Ground beside the launch of this height, which falls away at a distance. */

@@ -56,7 +56,10 @@ describe('a route to the east', () => {
   });
   it('marks the hours with too much wind for a landing', async () => {
     const { land } = limitsNow();
-    const windy = withHours(feed, (hour, t) => hour && { ...blown(hour, t % 24 >= 16 ? land * 1.1 : 1, 0), storm: 0 });
+    const windy = withHours(
+      feed,
+      (hour, { t }) => hour && { ...blown(hour, t % 24 >= 16 ? land * 1.1 : 1, 0), storm: 0 }
+    );
     await show(windy, [...drawn.slice(0, 3), 'route-page:group']);
     expect(root.querySelectorAll('.warning[data-verdict=care]')).toHaveLength(
       dayHours().filter(hour => hour >= 16).length
@@ -101,7 +104,7 @@ describe('a launch', () => {
   });
   it('shows the highest lift of an hour that can be flown in the week', async () => {
     /* the best lift is while the wind is far over the limit */
-    const windy = withHours(feed, (hour, t) => {
+    const windy = withHours(feed, (hour, { t }) => {
       if (!hour) return hour;
       const isGale = t === 15;
       const wind = { u: isGale ? -25 : -1, v: isGale ? -25 : -1 };
@@ -155,7 +158,7 @@ describe('a launch', () => {
     await phone.walk(['open:elfer', 'page:sound']);
     const warming = withHours(
       feed,
-      (hour, t) =>
+      (hour, { t }) =>
         hour && { ...hour, levels: hour.levels.map(level => ({ ...level, temp: 25 + (t % 24) - level.z / 130 })) }
     );
     connect(warming);

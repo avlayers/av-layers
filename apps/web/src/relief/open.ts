@@ -24,12 +24,12 @@ export interface OpenView {
 }
 
 const glideParts = lazy(async () => {
-  const [{ glideGoal, glideNow }, { glideStart }, { reachPicture }] = await Promise.all([
+  const [{ glideNow }, { glideStart }, { reachPicture }] = await Promise.all([
     import('../glide/model.ts'),
     import('../glide/start.ts'),
     import('../glide/reach/index.ts')
   ]);
-  return { glideGoal, glideNow, glideStart, reachPicture };
+  return { glideNow, glideStart, reachPicture };
 });
 const routeParts = lazy(() => import('../route/flight.ts'));
 const nothing = (): void => {};
@@ -44,8 +44,7 @@ function glideFlight(): Flight {
   const parts = glide();
   const start = parts?.glideStart();
   if (!parts || !start) return NO_FLIGHT;
-  const goal = parts.glideGoal();
-  const line = parts.glideNow()?.line;
+  const { goal, line } = parts.glideNow() ?? {};
   const path = line ? flownSteps(line, GRAZES) : [];
   return { points: goal ? [start.at, goal] : [start.at], path, hours: 0 };
 }

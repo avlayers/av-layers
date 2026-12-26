@@ -1,31 +1,6 @@
-/** The heights at which a route is flown: climbs in lift, and glides between them. */
-import { flyingHeights, type Flight } from '@av/pilot';
+/** The heights at which a route is flown, as a line in a picture. */
+import type { Way } from '@av/pilot';
 import { clamp, f, mix } from '@av/sky/math';
-
-/** Metres along the route, and height above the sea. */
-export type Way = readonly (readonly [metres: number, z: number])[];
-/** Height above the ground at the start and at the end, m. */
-const START = 60;
-const END = 20;
-const UNKNOWN = flyingHeights(0, null);
-/** `ratio` is the glide ratio of the wing. */
-export function flownWay({ stretches, metres, ends: [from, to] }: Flight, ratio: number): Way {
-  let z = (from ?? 0) + START;
-  let isClimbing = true;
-  const way: [metres: number, z: number][] = [[0, z]];
-  for (const { metres: at, length, heights } of stretches) {
-    const { floor, low, high } = heights ?? UNKNOWN;
-    if (isClimbing || z < low) {
-      z = high;
-      way.push([at, z]);
-    }
-    z -= length / ratio;
-    isClimbing = z < low;
-    way.push([at + length, Math.max(z, floor)]);
-  }
-  way[way.length - 1] = [metres, (to ?? 0) + END];
-  return way;
-}
 
 /** Sums of the same lengths in another order differ by less than this, m. */
 const SAME = 1;

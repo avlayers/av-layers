@@ -33,7 +33,7 @@ const windlessBelow =
     };
 const endsAt =
   (last: number): HourOf =>
-  (hour, t) =>
+  (hour, { t }) =>
     t > last ? null : hour;
 
 describe('a forecast that ends in the middle of the day', () => {
@@ -77,7 +77,7 @@ it('a glide without wind data is unknown, from any start', async () => {
 
 /** The same dry week with some values changed, from an hour of the day on. */
 const dryBut = (more: Partial<Hour>, from = 0) =>
-  connect(withHours(feed, (hour, t) => hour && { ...hour, ...DRY, ...(t % 24 >= from ? more : {}) }));
+  connect(withHours(feed, (hour, { t }) => hour && { ...hour, ...DRY, ...(t % 24 >= from ? more : {}) }));
 
 describe('the page for the driver', () => {
   const note = async (more: Partial<Hour>, from = 0): Promise<string | undefined> => {
@@ -161,7 +161,7 @@ it('the checks mark the hours without data', async () => {
   /** Hatched hours of the first three rows. */
   const dotted = async (more: Partial<Hour> | null): Promise<readonly number[]> => {
     connect(
-      withHours(feed, (hour, t) =>
+      withHours(feed, (hour, { t }) =>
         (t % 24 < 15 || more) && hour ? { ...hour, ...DRY, ...(t % 24 < 15 ? {} : more) } : null
       )
     );

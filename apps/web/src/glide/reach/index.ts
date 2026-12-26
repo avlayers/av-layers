@@ -1,16 +1,17 @@
 /** The reach of a glide on the map, and the path to the goal. */
 import { strokeOn, trace, type Stage } from '@av/map';
-import type { Glide } from '@av/pilot';
+import type { Glide, GlideMap } from '@av/pilot';
 import { drawn, fade } from '@av/tokens';
-import { glideNow, lowPlace, reachNow } from '../model.ts';
+import { glideNow, lowPlace } from '../model.ts';
+import { reachNow } from '../search.ts';
 import { pictureOf } from './picture.ts';
 
 export { reachKey } from './picture.ts';
 
 /** North-west corner and width of the picture, world units. */
-function squareOf({ at, side, cell, ground }: NonNullable<ReturnType<typeof reachNow>>) {
+function squareOf({ at, side, cell, reach }: GlideMap) {
   const half = (side + 0.5) * cell;
-  return { x: at[0] - half, y: at[1] - half, size: ground.n * cell };
+  return { x: at[0] - half, y: at[1] - half, size: reach.ground.n * cell };
 }
 /** For the ground of the 3D view. */
 export function reachPicture() {

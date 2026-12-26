@@ -25,7 +25,7 @@ async function open(): Promise<void> {
 }
 /** Calm hours with this rain, mm/h, in the newest run and in the one before. Null is an hour without a forecast. */
 const rain = (inRun: (t: number, isBefore: boolean) => number | null): Feed =>
-  withHours(feed, (hour, t, { before = 0 }) => {
+  withHours(feed, (hour, { t, choice: { before = 0 } }) => {
     const fallen = inRun(t, before > 0);
     return hour && fallen !== null ? { ...CALM, at: hour.at, hour: hour.hour, rain: fallen } : null;
   });

@@ -25,6 +25,7 @@ export const waitingFeed = (now: () => number = Date.now): Feed => ({
   relief: wait,
   field: wait,
   wind: wait,
+  winds: wait,
   lines: wait,
   airspace: wait,
   areas: wait,

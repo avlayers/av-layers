@@ -102,17 +102,23 @@ export {
   type Settled,
   type Verdict
 } from './call/index.ts';
-export { CLEARANCE, isReached, reach, type Ground, type Wing, type WindAt } from './glide.ts';
 export {
+  arrivalVerdict,
+  bestGlide,
+  CLEARANCE,
   flownSteps,
-  glideInWind,
   glideCall,
   glideMap,
-  glideTo,
-  arrivalVerdict,
+  isReached,
+  reach,
+  windFromColumns,
+  type AreaWind,
   type Glide,
-  type GlideMap
-} from './gliding.ts';
+  type GlideMap,
+  type GlideStart,
+  type Ground,
+  type Wing
+} from './glide/index.ts';
 export { sunlight } from './sunlight.ts';
 export {
   closeness,
@@ -123,7 +129,8 @@ export {
   type Station,
   type StationKind
 } from './live.ts';
-export { flyingHeights, flyRoute, isHeadwind, LOW, meanHeight, type Country, type Flight } from './route/index.ts';
+export type { Country } from './country.ts';
+export { flyRoute, isHeadwind, LOW, meanHeight, type Flight, type Way } from './route/index.ts';
 export { MAX_LENGTH_M, MAX_POINTS, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

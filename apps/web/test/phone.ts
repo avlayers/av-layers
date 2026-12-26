@@ -6,13 +6,14 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { mapReading, type Choice, type Feed, type Week } from '@av/feed';
 import { createSheet } from '@av/map';
-import { latLon, xy, type LatLon } from '@av/pilot';
+import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand, type SampleFeed, type SampleOptions } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import type { Hour } from '@av/sky';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { start } from '../src/app.ts';
 import { showTime } from '../src/core/clockwork.ts';
+import { isCalculating } from '../src/core/flightbars.ts';
 import { render } from '../src/core/frames.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { act, beforeDraw } from '../src/core/run.ts';
@@ -36,17 +37,23 @@ export const changed = (feed: Feed, doors: Partial<Feed>): Feed =>
     get: (own, name) => (name in doors ? doors[name as keyof Feed] : Reflect.get(own, name))
   });
 type Known = ReturnType<Week['at']>;
-/** The forecast with other hours, at a place and along a line. `t` counts hours in the clock of the app. */
-export function withHours(feed: SampleFeed, change: (hour: Known, t: number, choice: Choice) => Known): Feed {
-  const again = (week: Week, place: LatLon, choice: Choice): Week => ({
+/** The place and the moment of an hour. `t` counts hours in the clock of the app. */
+interface When {
+  readonly t: number;
+  readonly choice: Choice;
+  readonly at: Pos;
+}
+/** The forecast with other hours, at a place and along a line. */
+export function withHours(feed: SampleFeed, change: (hour: Known, when: When) => Known): Feed {
+  const again = (week: Week, { lat, lon }: LatLon, choice: Choice): Week => ({
     ...week,
-    at: ms => change(week.at(ms), feed.clock(place).t(ms), choice)
+    at: ms => change(week.at(ms), { t: feed.clock({ lat, lon }).t(ms), choice, at: xy(lat, lon) })
   });
   return changed(feed, {
     week: (place, choice, first) => mapReading(feed.week(place, choice, first), week => again(week, place, choice)),
     along: (points, choice, first) =>
-      mapReading(feed.along(points, choice, first), ({ at }) => ({
-        at: (place, ms) => change(at(place, ms), feed.clock(latLon(place)).t(ms), choice) ?? null
+      mapReading(feed.along(points, choice, first), week => ({
+        at: (at, ms) => change(week.at(at, ms), { t: feed.clock(latLon(at)).t(ms), choice, at })
       }))
   });
 }
@@ -74,7 +81,7 @@ interface Phone {
   readonly feed: SampleFeed;
   /** Messages since the last walk, newest last. A message disappears by itself, possibly before a slow machine reads it. */
   readonly said: readonly Message[];
-  /** Waits for all requested draws, and for the ones they request. */
+  /** Waits for all requested draws, for the ones they request, and for the bars of flights. */
   settle(): Promise<void>;
   /** Runs commands in order, or follows links, with all draws after each. */
   go(...acts: readonly string[]): Promise<void>;
@@ -126,7 +133,8 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
     feed,
     said,
     async settle() {
-      for (let i = 0; i < DRAWS; i++) await draw();
+      do for (let i = 0; i < DRAWS; i++) await draw();
+      while (isCalculating());
       removeLeaving(root);
     },
     async go(...acts) {

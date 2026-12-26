@@ -1,44 +1,47 @@
 /** The glide on the map: its reach, its start and goal, and landing fields with the arrival height. */
 import { valueOf, type Landing } from '@av/feed';
 import type { MapDrag } from '@av/map';
-import { compact, signed, type GlideMap, type Pos } from '@av/pilot';
+import { compact, signed, type Pos } from '@av/pilot';
 import { iconSvg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { tool, type Extra } from '../map/tools.ts';
-import { glideGoal, lineTo, reachNow, setDragged } from './model.ts';
 import { drawReach } from './reach/index.ts';
+import { glideGoal, lineTo, setDragged } from './search.ts';
 import { fieldNear, fieldsAround, glideStart, isOnField } from './start.ts';
 
 const setGoal = (at: Pos): void => {
   S.glide.goal = at;
 };
+function release(): void {
+  setDragged(null);
+  render();
+}
 /* the goal stays in place while the start is moved */
 const dragStart: MapDrag = {
   move(at) {
     if (S.glide.from.kind !== 'spot') S.glide.goal ??= glideGoal();
     S.glide.from = { kind: 'spot', at };
-    setDragged(true);
+    setDragged('start');
     render();
   },
-  end() {
-    setDragged(false);
-    render();
-  }
+  end: release
 };
 const dragGoal: MapDrag = {
   move(at) {
     setGoal(at);
+    setDragged('goal');
     render();
-  }
+  },
+  end: release
 };
 
 /** Fields have their arrival height from this scale on, px per unit. */
 const NUMBERS_FROM = 1.1;
-function fieldMark(field: Landing, i: number, map: GlideMap, goal: Pos | null): readonly Extra[] {
+function fieldMark(field: Landing, i: number, goal: Pos | null): readonly Extra[] {
   const { at, name } = field;
-  const line = lineTo(map, at);
+  const line = lineTo(at);
   if (!line) return [];
   const isGoal = goal !== null && isOnField(field, goal);
   const { altitude, height } = format();
@@ -80,9 +83,8 @@ tool('glide', {
   },
   under: drawReach,
   marks() {
-    const map = reachNow();
     const goal = glideGoal();
-    const fields = map ? (valueOf(fieldsAround()) ?? []) : [];
-    return [...startMark(), ...fields.flatMap((field, i) => fieldMark(field, i, map!, goal)), ...goalMark()];
+    const fields = valueOf(fieldsAround()) ?? [];
+    return [...startMark(), ...fields.flatMap((field, i) => fieldMark(field, i, goal)), ...goalMark()];
   }
 });

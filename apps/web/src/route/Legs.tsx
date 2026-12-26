@@ -3,7 +3,6 @@ import { distance, isHeadwind, REASONS, settle, signed, type Flight } from '@av/
 import { liftStep } from '@av/tokens';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
-import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 
@@ -42,7 +41,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>
       </b>
-      <span data-verdict={push !== null && isHeadwind(push, limitsNow()) ? 'care' : undefined}>
+      <span data-verdict={push !== null && isHeadwind(push) ? 'care' : undefined}>
         <Icon id="wind" size="sm" />
         {push === null ? '?' : signed(push, wind)}
       </span>

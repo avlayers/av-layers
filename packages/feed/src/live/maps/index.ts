@@ -1,5 +1,5 @@
 /** The forecast over a view at one hour: colours, winds, lines, and the hour at every launch of the map. */
-import type { Box, LatLon } from '@av/pilot';
+import type { AreaWind, Box, LatLon } from '@av/pilot';
 import type { Choice, Field, FieldId, LineId, Lines, WindField, WindHeight } from '../../feed.ts';
 import type { Reading } from '../../reading.ts';
 import { createColumns } from './columns.ts';
@@ -9,7 +9,7 @@ import { linesAt } from './lines.ts';
 import { ridgeAt } from './ridge/index.ts';
 import { createSlopes } from './ridge/slopes.ts';
 import { createMapSource, type MapSourceOptions } from './source.ts';
-import { windAtHeight } from './winds.ts';
+import { windAtHeight, windsOver } from './winds.ts';
 
 interface MapOptions extends MapSourceOptions {
   /** Loads files that never change. */
@@ -25,6 +25,7 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
       id === 'ridge' ? ridgeAt(maps, slopesOver, ms, box, choice) : fieldAt(maps, id, ms, box, choice),
     wind: (height: WindHeight, ms: number, box: Box, choice: Choice): Reading<WindField> =>
       windAtHeight(maps, height, ms, box, choice),
+    winds: (ms: number, box: Box, choice: Choice): Reading<AreaWind> => windsOver(maps, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(maps, id, ms, box, choice),
     hours: createHours(maps, createColumns(api, requests, runs.leaveOut)),
     dispose: () => maps.dispose()

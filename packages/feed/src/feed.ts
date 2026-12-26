@@ -2,7 +2,7 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
-import type { AirZone, Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
+import type { AirZone, AreaWind, Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { DAY_MS } from '@av/sky/math';
 import type { Areas } from './areas.ts';
@@ -81,7 +81,6 @@ export interface WindField {
   /** m/s to the east and to the north. Null below the ground or without lift, undefined where the model has no value. */
   at(x: number, y: number): readonly [number, number] | null | undefined;
 }
-
 export interface Airspace extends AirZone {
   /** Unique, also for zones with the same name. */
   readonly id: string;
@@ -189,6 +188,7 @@ export interface Feed {
   relief(view: Box, cell: number): Reading<Relief>;
   field(id: FieldId, ms: number, view: Box, choice: Choice): Reading<Field>;
   wind(height: WindHeight, ms: number, view: Box, choice: Choice): Reading<WindField>;
+  winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
 

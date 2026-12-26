@@ -1,13 +1,10 @@
 /**
- * The glide range of a wing over terrain, with the wind at every height.
+ * The range of a wing over terrain, with the wind at every place and height.
  *
  * `reach` searches outwards from the start and stores the greatest possible arrival height for every cell. Paths can have any angle and
- * bend around ridges. `fly` follows one of these paths in short steps and measures it.
- * The ground is a grid of heights and the wind is a function, so this module has no map and no forecast.
+ * bend around ridges. The ground is a grid of heights and the wind is a function, so this module has no map and no forecast.
  */
-
-import { minBy } from '@av/sky/math';
-import { speedOver } from './drift.ts';
+import { speedOver } from '../drift.ts';
 
 /** A wing in still air: glide ratio, airspeed, m/s, and additional sink, m/s. */
 export interface Wing {
@@ -21,8 +18,9 @@ export interface Ground {
   readonly cell: number;
   readonly z: Float32Array;
 }
-/** Wind to the east and to the north, m/s, at a position east and north of the start, m, and a height above the sea, m. */
-export type WindAt = (east: number, north: number, height: number) => readonly [number, number];
+/** Wind to the east and to the north, m/s, at a position east and north of the start, m, and a height above the sea, m. Null if it is not known. */
+export type WindAt = (east: number, north: number, height: number) => readonly [number, number] | null;
+export const STILL_AIR = [0, 0] as const;
 export interface GlideSetup {
   /** Height of the start, m above the sea. */
   readonly alt: number;
@@ -35,16 +33,19 @@ export interface GlideSetup {
 }
 
 const NO_PROGRESS = Infinity;
-/** Least height over ridges, m. While less height is lost, half of the loss is enough. */
+/** Least height over ridges, m. Shortly after the start half of the height lost since then is enough. */
 export const CLEARANCE = 50;
-const clearanceAfter = (lost: number, max = CLEARANCE): number => Math.min(max, 0.5 * lost);
+const clearanceAfter = (lost: number, max: number): number => Math.min(max, 0.5 * lost);
 /**
  * A launch can be a few metres beside its position, and the grid can be too high or too low there. This close to the start a path may run
- * below the ground by this much, m, but only over ground that is not higher than the launch.
+ * below the ground by this much, m, but only over ground that is not higher than the launch by more than `LAUNCH_ABOVE`.
  */
 const LAUNCH_RADIUS = 420;
-const LAUNCH_BELOW = 45;
 const LAUNCH_ABOVE = 15;
+export const LAUNCH_BELOW = 45;
+/** Whether a place at this distance from the start, over ground of this height, is a part of the launch. */
+export const isLeaving = (metres: number, ground: number, start: number): boolean =>
+  metres < LAUNCH_RADIUS && ground <= start + LAUNCH_ABOVE;
 
 /** Height loss per metre in the direction (dx, dy), a unit vector. Infinity without progress. */
 export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): number {
@@ -111,6 +112,9 @@ class HighestFirst {
   }
 }
 
+/** `Math.hypot` takes most of the time of a search. */
+const lengthOf = (dx: number, dy: number): number => Math.sqrt(dx * dx + dy * dy);
+
 /** A lower arrival by less than this is the same, m. */
 const SAME_M = 0.02;
 const BETTER_M = 0.5;
@@ -120,12 +124,17 @@ const STRAIGHT = 12;
 const OVER_GROUND = 80;
 const BELOW_WING = 120;
 
-/** Finds the highest arrival at every cell, from the highest cells to the lowest. A path has corners at some cells and is straight between them. */
+/**
+ * Finds the highest arrival at every cell, from the highest cells to the lowest. A path has corners at some cells and is straight between
+ * them. Unknown wind counts as still air here; the flight along a path tells that it is not known.
+ */
 class Search {
   private readonly ground: Ground;
   private readonly setup: GlideSetup;
   private readonly mid: number;
   private readonly start: number;
+  /** The least height far from the start, m. */
+  private readonly enough: number;
   private readonly height: Float32Array;
   private readonly from: Int32Array;
   private readonly winds: (readonly [number, number])[] = [];
@@ -137,6 +146,7 @@ class Search {
     this.setup = setup;
     this.mid = n >> 1;
     this.start = this.mid * n + this.mid;
+    this.enough = Math.max(CLEARANCE, setup.goalHeight) + (setup.room ?? 0);
     this.height = new Float32Array(n * n).fill(OUT_OF_RANGE);
     this.from = new Int32Array(n * n).fill(-1);
   }
@@ -161,11 +171,15 @@ class Search {
   }
   /** Reaches `q` from its neighbour `c`: straight from the last corner if nothing is in the way, else with a corner at `c`. */
   private visit(q: number, c: number, corner: number): void {
+    const least = this.height[q] + BETTER_M;
     const straight = this.arrival(corner, q);
-    const isDirect = this.clears(q, straight) && (corner === c || this.isFree(corner, q, straight));
-    const h = isDirect ? straight : this.arrival(c, q);
-    if (h <= this.height[q] + BETTER_M || (!isDirect && !this.clears(q, h))) return;
-    this.settle(q, h, isDirect ? corner : c);
+    if (straight > least && this.clears(q, straight) && this.isFree(corner, q, straight)) {
+      this.settle(q, straight, corner);
+      return;
+    }
+    if (corner === c) return;
+    const h = this.arrival(c, q);
+    if (h > least && this.clears(q, h)) this.settle(q, h, c);
   }
   private column(k: number): number {
     return k % this.ground.n;
@@ -180,28 +194,34 @@ class Search {
   }
   /** Cells between two cells. */
   private distance(p: number, q: number): number {
-    return Math.hypot(this.column(p) - this.column(q), this.row(p) - this.row(q));
+    return lengthOf(this.column(p) - this.column(q), this.row(p) - this.row(q));
   }
   private windOver(k: number): readonly [number, number] {
     const { cell, z } = this.ground;
-    this.winds[k] ??= this.setup.wind(
-      (this.column(k) - this.mid) * cell,
-      (this.mid - this.row(k)) * cell,
-      Math.max(z[k] + OVER_GROUND, this.height[k] - BELOW_WING)
-    );
+    this.winds[k] ??=
+      this.setup.wind(
+        (this.column(k) - this.mid) * cell,
+        (this.mid - this.row(k)) * cell,
+        Math.max(z[k] + OVER_GROUND, this.height[k] - BELOW_WING)
+      ) ?? STILL_AIR;
     return this.winds[k];
   }
   private clears(k: number, h: number): boolean {
+    const over = h - this.ground.z[k];
+    return over >= this.enough || over >= this.least(k, h);
+  }
+  /** The least height over a cell, m. */
+  private least(k: number, h: number): number {
     const { z, cell } = this.ground;
-    const { alt, goalHeight, room = 0 } = this.setup;
-    const isLeaving = this.distance(k, this.start) * cell < LAUNCH_RADIUS && z[k] <= z[this.start] + LAUNCH_ABOVE;
-    return h >= z[k] + (isLeaving ? -LAUNCH_BELOW : clearanceAfter(alt - h, Math.max(CLEARANCE, goalHeight)) + room);
+    const { alt, room = 0 } = this.setup;
+    if (isLeaving(this.distance(k, this.start) * cell, z[k], z[this.start])) return -LAUNCH_BELOW;
+    return clearanceAfter(alt - h, this.enough - room) + room;
   }
   /** Height at `q` on the straight line from `p`. */
   private arrival(p: number, q: number): number {
     const dx = this.column(q) - this.column(p);
     const dy = this.row(p) - this.row(q);
-    const d = Math.hypot(dx, dy);
+    const d = lengthOf(dx, dy);
     const [u, v] = this.windOver(p);
     return this.height[p] - d * this.ground.cell * loss(this.setup.wing, u, v, dx / d, dy / d);
   }
@@ -233,130 +253,4 @@ export function pathTo(r: Reach, k: number): [number, number][] | null {
     q = r.from[q];
   }
   return out.reverse();
-}
-
-type Corner = readonly [east: number, north: number];
-/** The end of a short piece of a path, m east and north. */
-interface Stride {
-  readonly east: number;
-  readonly north: number;
-  /** Its direction, a unit vector, and its length, m. */
-  readonly dx: number;
-  readonly dy: number;
-  readonly length: number;
-}
-/** The longest step, and the shortest leg that counts, m. */
-const STRIDE = 80;
-const MIN = 1;
-function stridesOf(path: readonly Corner[]): readonly Stride[] {
-  return path.slice(1).flatMap(([toEast, toNorth], i) => {
-    const [east, north] = path[i];
-    const [e, n] = [toEast - east, toNorth - north];
-    const leg = Math.hypot(e, n);
-    if (leg < MIN) return [];
-    const count = Math.ceil(leg / STRIDE);
-    const way = { dx: e / leg, dy: n / leg, length: leg / count };
-    return Array.from({ length: count }, (_, k): Stride => {
-      const share = (k + 1) / count;
-      return { ...way, east: east + e * share, north: north + n * share };
-    });
-  });
-}
-
-/** Distance flown, height of the wing, height of the ground, and position. */
-interface Step {
-  readonly m: number;
-  readonly z: number;
-  readonly ground: number;
-  readonly east: number;
-  readonly north: number;
-}
-type Lowest = Pick<Step, 'm' | 'east' | 'north'> & { readonly height: number };
-interface Obstacles {
-  /** The least height above the ground on the way, without the start and the goal. */
-  readonly lowest: Lowest | null;
-  /** Passes every ridge at the least height, or at half of it on a path of the search. */
-  readonly clears: boolean;
-  /** Passes a ridge below the least height. */
-  readonly isLow: boolean;
-  /** The first contact with the ground before the goal. */
-  readonly contact: Pick<Step, 'm' | 'east' | 'north'> | null;
-}
-/** Precision of the ground, m. A path counts as blocked only below it. */
-const GROUND_ERROR = 8;
-/** Distance from the goal at which low heights are normal, and at which contact is a landing, m. */
-const FINAL_GLIDE = 500;
-const LANDING = 60;
-/** Share of the least height with which a path of the search is not refused. The search has only the heights of the cells. */
-const PATH_SHARE = 0.5;
-/** Checks the steps of a path. */
-function obstaclesOn(steps: readonly Step[], goal: Corner, isFound: boolean): Obstacles {
-  const [start] = steps;
-  const isLeaving = ({ m, ground }: Step): boolean => m < LAUNCH_RADIUS && ground <= start.ground + LAUNCH_ABOVE;
-  const away = ({ east, north }: Step): number => Math.hypot(goal[0] - east, goal[1] - north);
-  const over = ({ z, ground }: Step): number => z - ground;
-  const between = steps.filter(step => !isLeaving(step) && away(step) > FINAL_GLIDE);
-  const lowest = minBy(between, over);
-  const hit = steps.find(
-    step => away(step) > LANDING && over(step) < (isLeaving(step) ? -LAUNCH_BELOW : -GROUND_ERROR)
-  );
-  const keeps = (share: number): boolean =>
-    between.every(step => over(step) >= clearanceAfter(start.z - step.z) * share);
-  return {
-    lowest: lowest && { height: over(lowest), m: lowest.m, east: lowest.east, north: lowest.north },
-    clears: keeps(isFound ? PATH_SHARE : 1),
-    isLow: !keeps(1),
-    contact: hit ?? null
-  };
-}
-interface Flown extends Obstacles {
-  readonly steps: readonly Step[];
-  /** Height above the ground on arrival, m; negative if the glide is too short. */
-  readonly arrivalHeight: number;
-  readonly metres: number;
-  readonly minutes: number;
-  /** The glide ratio that the straight line to the goal needs, and the one of this wing in this air. */
-  readonly neededRatio: number;
-  readonly wingRatio: number;
-  /** Mean wind along the path, m/s, positive from behind. */
-  readonly tailwind: number;
-}
-/** Height loss per metre against a headwind that is stronger than the airspeed. */
-const MAX_LOSS = 2;
-/** Flies along straight legs over ground with this `height`, and measures the path. `isFound`: the path is a result of the search. */
-export function fly(
-  path: readonly Corner[],
-  { alt, wing, wind, goalHeight }: GlideSetup,
-  height: (east: number, north: number) => number,
-  isFound = true
-): Flown {
-  const [first] = path;
-  const goal = path.at(-1)!;
-  const steps: Step[] = [{ m: 0, z: alt, ground: height(...first), east: first[0], north: first[1] }];
-  let z = alt;
-  let m = 0;
-  let seconds = 0;
-  let tailwindSum = 0;
-  for (const { east, north, dx, dy, length } of stridesOf(path)) {
-    const ground = height(east, north);
-    const [u, v] = wind(east, north, Math.max(ground + 60, z - 40));
-    const lost = length * Math.min(loss(wing, u, v, dx, dy), MAX_LOSS);
-    z -= lost;
-    m += length;
-    seconds += lost / (wing.speed / wing.ratio + wing.sink || 1);
-    tailwindSum += length * (u * dx + v * dy);
-    steps.push({ m, z, ground, east, north });
-  }
-  const end = steps.at(-1)!;
-  const drop = alt - end.ground - goalHeight;
-  return {
-    ...obstaclesOn(steps, goal, isFound),
-    steps,
-    arrivalHeight: end.z - end.ground,
-    metres: m,
-    minutes: seconds / 60,
-    neededRatio: drop > 5 ? m / drop : NO_PROGRESS,
-    wingRatio: m / Math.max(1, alt - end.z),
-    tailwind: m ? tailwindSum / m : 0
-  };
 }

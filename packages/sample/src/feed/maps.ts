@@ -13,14 +13,15 @@ import {
   type WindField,
   type WindHeight
 } from '@av/feed';
-import { xy, type Pos } from '@av/pilot';
+import { latLon, windFromColumns, xy, type AreaWind, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { KMH, mix } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
+import { sampleWinds } from '../hours.ts';
 import { dayOf, pressureAt, type Version } from '../weather/days.ts';
 import type { Weather } from '../weather/index.ts';
 import { HEIGHT, WIDTH } from '../weather/terrain.ts';
-import { local, type Outside } from './outside.ts';
+import { isInside, local, type Outside } from './outside.ts';
 import { LAST_MAP, modelOn, versionOf } from './runs.ts';
 import { HEIGHTS, MIN_HEIGHT, SLOPES, STRONGEST, VALUES } from './values.ts';
 import { slotOf } from './weeks.ts';
@@ -30,6 +31,7 @@ const FINE = 8;
 const COARSE = 16;
 /** Greatest number of cached grids, and the number of cells per row in their keys. */
 const MAX_GRIDS = 60;
+const MAX_AREAS = 20;
 const ROW = 4096;
 type Place<T> = (x: number, y: number) => T | null;
 
@@ -77,6 +79,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
       return made;
     };
   };
+  const areas = new Cache<string, AreaWind>(MAX_AREAS);
   const keyOf = (name: string, slot: number, { model, before = 0 }: Choice) => [name, slot, model, before].join('|');
 
   return {
@@ -108,6 +111,18 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
           return [east / KMH, -south / KMH] as const;
         })
       }));
+    },
+    winds(t: number, choice: Choice): Reading<AreaWind> {
+      const slot = slotOf(t);
+      const key = keyOf('winds', slot, choice);
+      return mapReading(over(t, choice), from =>
+        areas.of(key, () =>
+          windFromColumns(place => {
+            const [x, y] = local(place);
+            return isInside(latLon(place)) ? sampleWinds(from, { x, y, t: slot }) : null;
+          })
+        )
+      );
     },
     lines: (id: LineId, t: number, choice: Choice): Reading<Lines> =>
       mapReading(over(t, choice), () => ({ lines: LINES[id](t) }))

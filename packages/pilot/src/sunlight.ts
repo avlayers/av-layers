@@ -3,7 +3,7 @@
  * while the time is dragged.
  */
 import { RAD, smoothstep, towards } from '@av/sky/math';
-import type { Ground } from './glide.ts';
+import type { Ground } from './glide/search.ts';
 
 /** Full sun. */
 const OPEN = -1e9;

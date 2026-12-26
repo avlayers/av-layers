@@ -5,7 +5,7 @@ import { openPane, type Opening } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { NEW_GLIDE, S, type State } from '../core/state.ts';
 import { launchesInView } from '../map/launches.ts';
-import { glideGoal, reachNow } from './model.ts';
+import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
 
 /** Without an open launch a glide starts at one this close to the centre of the map, px. */

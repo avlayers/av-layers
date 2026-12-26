@@ -1,5 +1,5 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
-import type { Hour, Level } from '@av/sky';
+import type { Hour, Level, WindColumn } from '@av/sky';
 import { KMH, smoothstep } from '@av/sky/math';
 import { dayAt, hourOfDay } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
@@ -35,13 +35,35 @@ interface Moment {
 }
 type Place = Pick<Moment, 'x' | 'y' | 't'>;
 
+/** The ground of the model. */
+const groundOf = (weather: Weather, { x, y }: Place): number =>
+  Math.round(Math.min(weather.floor(x, y) + 60, weather.ground(x, y)));
+const windsOver =
+  (weather: Weather, { x, y, t }: Place) =>
+  (z: number): Pick<Level, 'u' | 'v'> & { readonly u: number; readonly v: number } => {
+    const [east, south] = weather.wind(x, y, z, t);
+    return { u: east / KMH, v: -south / KMH };
+  };
+/** The wind 10 m above the ground. */
+function lowWind(weather: Weather, place: Place) {
+  const { u, v } = windsOver(weather, place)(groundOf(weather, place) + 10);
+  return { u: u * 0.8, v: v * 0.8 };
+}
+/** The winds over a place without the rest of its weather. */
+export function sampleWinds(weather: Weather, place: Place): WindColumn {
+  const ground = groundOf(weather, place);
+  const wind = windsOver(weather, place);
+  const levels = ABOVE.map((up): Level => ({ z: ground + up, temp: null, dew: null, up: null, ...wind(ground + up) }));
+  return { ground, ...lowWind(weather, place), levels };
+}
+
 /** The conditions over a place that determine temperature, humidity and vertical wind. */
 function airOver(weather: Weather, { x, y, t }: Place) {
   const climb = weather.climb(x, y, t);
   const cumulus = weather.cumulus(x, y, t);
   const base = weather.base(x, y, t);
   return {
-    ground: Math.round(Math.min(weather.floor(x, y) + 60, weather.ground(x, y))),
+    ground: groundOf(weather, { x, y, t }),
     hour: hourOfDay(t),
     day: dayAt(t),
     climb,
@@ -117,10 +139,7 @@ function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air):
 export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Hour {
   const air = airOver(weather, { x, y, t });
   const { ground, day, climb, cumulus, base, deck, isRising } = air;
-  const wind = (z: number) => {
-    const [east, south] = weather.wind(x, y, z, t);
-    return { u: east / KMH, v: -south / KMH };
-  };
+  const wind = windsOver(weather, { x, y, t });
   const temp = temperatures(weather, t, air);
   const heated = isRising ? HEATED : 0;
   const temp2 = temp(ground) + heated;
@@ -129,8 +148,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
   const motion = motionOf(air);
   const levels = heightsOf(air).map((z): Level => ({ z, temp: temp(z), dew: dew(z), ...wind(z), up: motion(z) }));
 
-  const near = wind(ground + 10);
-  const [u, v] = [near.u * 0.8, near.v * 0.8];
+  const { u, v } = lowWind(weather, { x, y, t });
   const speed = Math.hypot(u, v) * KMH;
   const above = wind(ground + 1400);
   const aloft = Math.hypot(above.u, above.v) * KMH;

@@ -76,7 +76,7 @@ describe('while a forecast is loading', () => {
     expect(waits()).toBe(true);
   });
   it('the current hour is shown at once, and other hours are empty', async () => {
-    connect(withHours(feed, (hour, t) => (t === NOON ? hour : undefined)));
+    connect(withHours(feed, (hour, { t }) => (t === NOON ? hour : undefined)));
     await phone.walk(['open:elfer']);
     expect(waits()).toBe(false);
     const bars = dayBars('main', 0);

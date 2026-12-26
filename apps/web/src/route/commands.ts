@@ -23,7 +23,7 @@ import { launchOfTurnpoint } from '../places/known.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { lineKey, reliefOf, routeNow } from './flight.ts';
-import { flownWay, heightOn } from './way.ts';
+import { heightOn } from './way.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
@@ -111,7 +111,7 @@ function passing(index: number): { readonly height: number; readonly t: number }
   const flown = routeNow();
   const ground = valueOf(reliefOf(points))?.at(...points[index]!) ?? null;
   if (!flown || ground === null) return { height: UNKNOWN_HEIGHT, t: S.t };
-  const z = heightOn(flownWay(flown, S.wing.ratio), lengthOf(points.slice(0, index + 1)));
+  const z = heightOn(flown.way, lengthOf(points.slice(0, index + 1)));
   return { height: Math.max(0, Math.round(z - ground)), t: flown.times[index]! };
 }
 function selectedPoint(): { readonly index: number; readonly at: Pos } | null {

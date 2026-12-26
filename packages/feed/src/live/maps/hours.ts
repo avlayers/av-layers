@@ -17,13 +17,13 @@ import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView, Optional } from './source.ts';
 import { loadLift, type LiftAt } from './thermals.ts';
 import { bits, converted, numbers, type LayerTiles, type Reader } from './tiles.ts';
-import { windsFrom, type Winds, type WindsAt } from './winds.ts';
+import { COLUMN_HEIGHTS, windsFrom, type Winds, type WindsAt } from './winds.ts';
 
 /** The hour at any place of a view: null outside of the forecast, undefined while a part of it is loading. */
 type HourAt = (place: Standing) => Hour | null | undefined;
 
-/** Heights of the wind for the air at a launch, m above the real ground. */
-const HEIGHTS = [20, 100, 250, 500, 1000, 1500, 2000, 3000] as const;
+/** Heights of the wind for the air at a launch, m above the ground of the tiles. */
+const HEIGHTS = COLUMN_HEIGHTS.slice(0, -1);
 
 /** The values of the tiles at a place. */
 export interface Readers {

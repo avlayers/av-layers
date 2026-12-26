@@ -2,7 +2,7 @@
 import type { WindDataSource } from '@av/client/wind';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
-import { latLon, type Box } from '@av/pilot';
+import { latLon, windFromColumns, type AreaWind, type Box } from '@av/pilot';
 import type { Level } from '@av/sky';
 import { mix } from '@av/sky/math';
 import type { Choice, WindField, WindHeight } from '../../feed.ts';
@@ -15,6 +15,8 @@ export type Wind = readonly [east: number, north: number];
 /** Null where there is none, below the ground or without lift. Undefined where the model has no value. */
 type MaybeWind = Wind | null | undefined;
 type Height = number | 'surface';
+/** Greatest number of cached answers. */
+const MAX_CACHED = 10;
 type Datum = 'agl' | 'msl';
 
 /** The wind at a height, for drawing: places within about 200 m have the same one. */
@@ -39,6 +41,8 @@ function windOver(source: WindDataSource, lat: number, lon: number, height: Heig
 export const between = (a: Wind, b: Wind, share: number): Wind => [mix(a[0], b[0], share), mix(a[1], b[1], share)];
 
 /* ---- over a place ---- */
+/** Heights above the ground of the tiles that make up a column of air, m. */
+export const COLUMN_HEIGHTS = [20, 100, 250, 500, 1000, 1500, 2000, 3000, 4000] as const;
 /** The winds over a place, from the lowest up. */
 export interface Winds {
   /** Ground of the tiles, m above the sea. It is finer than the one of the model. */
@@ -62,6 +66,30 @@ export const windsFrom =
     });
     return { ground, low, levels };
   };
+
+/* ---- over an area ---- */
+export function windsOver(maps: MapSource, ms: number, box: Box, choice: Choice): Reading<AreaWind> {
+  const seen = maps.viewAt(box, ms, choice);
+  if (seen.state !== 'ready') return seen;
+  return maps.read<AreaWind>({
+    kind: 'wind',
+    ...seen.value,
+    what: 'all',
+    async load(signal, hold) {
+      const heights = COLUMN_HEIGHTS;
+      const source = await maps.surfaceWinds(seen.value, { heights, withGround: true }, signal, hold);
+      if (!source) return blank('failed');
+      const windsAt = windsFrom(source, heights);
+      return windFromColumns(at => {
+        const { lat, lon } = latLon(at);
+        const winds = windsAt(lat, lon);
+        return winds && { ground: winds.ground, u: winds.low[0], v: winds.low[1], levels: winds.levels };
+      });
+    },
+    max: MAX_CACHED,
+    repeat: () => windsOver(maps, ms, box, choice)
+  });
+}
 
 /* ---- on the map ---- */
 /** The two served heights around a height, and the position between them, 0 to 1. */
@@ -138,7 +166,7 @@ export function windAtHeight(
     ...seen.value,
     what,
     load: (signal, hold) => load(maps, seen.value, signal, hold),
-    max: 10,
+    max: MAX_CACHED,
     repeat: () => windAtHeight(maps, height, ms, box, choice)
   });
 }

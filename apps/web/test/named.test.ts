@@ -32,7 +32,7 @@ it('the page of the models has the hours, the lift and the gusts of each one', a
   await phone.walk(['open:elfer']);
   const [fine, coarse] = valueOf(feed.runs(S.site!))!.map(({ model, gridKm }) => ({ model, grid: String(gridKm) }));
   connect(
-    withHours(feed, (hour, _t, { model }) => {
+    withHours(feed, (hour, { choice: { model } }) => {
       if (!hour) return hour;
       const isCoarse = model === coarse!.model;
       const lift = { ...hour.lift, top: isCoarse ? 2300 : 2700, climb: 1.5 };
@@ -46,7 +46,10 @@ it('the page of the models has the hours, the lift and the gusts of each one', a
 });
 it('the page of the runs has the hours and the wind of each one, and its age', async () => {
   connect(
-    withHours(feed, (hour, _t, { before = 0 }) => hour && { ...inWind(hour, kmh(6 + before * 6)), rain: before && 4 })
+    withHours(
+      feed,
+      (hour, { choice: { before = 0 } }) => hour && { ...inWind(hour, kmh(6 + before * 6)), rain: before && 4 }
+    )
   );
   await phone.walk(['open:elfer', 'page:runs']);
   const winds = ['6', '0', '12', '−6', '18', '−12', '24', '−18', '30', '−24'];

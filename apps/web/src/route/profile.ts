@@ -1,18 +1,17 @@
 /** The route from the side: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
-import { distance, isWarning, type Flight, type Pos, type Relief } from '@av/pilot';
+import { distance, isWarning, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, drawing, gradient, path, placed, rect, words, type Stop } from '@av/sky/svg';
 import { liftBlend } from '@av/tokens';
 import { markAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
-import { S } from '../core/state.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
-import { flownPath, flownWay, wingOn, type Way } from './way.ts';
+import { flownPath, wingOn } from './way.ts';
 
 type Stretch = Flight['stretches'][number];
 interface Paper {
@@ -191,7 +190,7 @@ const HIGH = 132;
 export function routeProfile(flight: Flight, { points, relief, zones }: Land, w: number, h = HIGH): string {
   const paper = paperOf(flight, points, relief, w, h);
   const { under, x, y } = paper;
-  const way = flownWay(flight, S.wing.ratio);
+  const { way } = flight;
   const { areas, names } = airspaceAlong(under, zones, { x, y, h });
   const parts = [
     liftArt(paper, `${Math.round(w)}-${Math.round(h)}`),

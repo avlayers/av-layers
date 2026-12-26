@@ -1,6 +1,6 @@
 /** A dry and calm noon in August above the Stubai valley, at a north-east slope at 1,780 m, with the changes of a test. */
 import type { Hour, Level, Risks } from '@av/sky';
-import { call, type Around, type Call } from '../src/call/index.ts';
+import { call, type Around, type Call, type Settled } from '../src/call/index.ts';
 import { facts, type Fit, type Spot } from '../src/facts.ts';
 import { xy } from '../src/geo.ts';
 import { kmh, PILOTS, type Limits } from '../src/limits.ts';
@@ -92,8 +92,7 @@ interface Judged {
 }
 export const judge = (hour: Hour, { at = slope(), around = CLEAR, limits = PILOTS.local }: Judged = {}): Call =>
   call(facts(hour, at), at, limits, around);
-/** A call in one line: `no in-cloud`, `ok`, `ok? lee-unchecked`. The question mark means unsure. */
-export function say(hour: Hour, judged?: Judged): string {
-  const { verdict, soft, reason } = judge(hour, judged);
-  return [verdict + (soft && verdict !== 'unknown' ? '?' : ''), reason ?? ''].join(' ').trim();
-}
+/** A verdict in one line: `no in-cloud`, `ok`, `ok? lee-unchecked`. The question mark means unsure. */
+export const inWords = ({ verdict, soft, reason }: Settled): string =>
+  [verdict + (soft && verdict !== 'unknown' ? '?' : ''), reason ?? ''].join(' ').trim();
+export const say = (hour: Hour, judged?: Judged): string => inWords(judge(hour, judged));
