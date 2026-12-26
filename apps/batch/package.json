@@ -12,6 +12,7 @@
     "@azohra/meteo.grib": "0.1.4",
     "geotiff": "3.0.5",
     "lru-cache": "11.5.3",
+    "p-limit": "7.3.3",
     "p-retry": "9.0.0",
     "zarrita": "0.7.5",
     "zod": "catalog:"

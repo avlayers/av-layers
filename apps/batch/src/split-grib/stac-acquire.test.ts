@@ -283,3 +283,16 @@ it('reads a recorded MeteoSwiss search page at the stable keys av-clock probes',
   expect(await resolver.object('T', 33)).toContain('/icon-ch2-eps-202612261200-33-t-ctrl.grib2?');
   expect(bodies).toHaveLength(2);
 });
+
+it('refuses a message selection larger than one read may hold, before reading it', async () => {
+  const ranges: string[] = [];
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    ranges.push(new Headers(init?.headers).get('range')!);
+    // 81 messages of 4 MB: the header alone; 81 x 4 MB exceeds the 256 MB bound.
+    const head = Buffer.alloc(16); head.write('GRIB'); head[7] = 2; head.writeBigUInt64BE(4n << 20n, 8);
+    return new Response(new Uint8Array(head), { status: 206, headers: { 'content-range': `bytes 0-15/${81 * (4 << 20)}` } });
+  };
+  await expect(readUniformMessages('https://objects.test/w.grib2', 81, Array.from({ length: 81 }, (_, i) => i), { fetchImpl }))
+    .rejects.toThrow(/selection out of bounds/);
+  expect(ranges).toEqual(['bytes=0-15']);
+});

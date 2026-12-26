@@ -1,6 +1,7 @@
 import { access, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { parseFields, parseProduct } from '@azohra/meteo.grib';
+import pLimit from 'p-limit';
 import { writeFileAtomic } from '../local-file.js';
 import { splitGribFieldUrl } from './fields.js';
 import type { SplitSource } from './source.js';
@@ -10,17 +11,6 @@ import { createStacResolver, readAllMessages, readUniformMessages, stacAssetKey,
 const STAC_OBJECT_CONCURRENCY = 2;
 /** STAC lookups in flight per session, so a frame's burst stays gentle on the MeteoSwiss API across 24 shards. */
 const STAC_LOOKUP_CONCURRENCY = 4;
-
-/** At most `count` calls of the returned wrapper run at once; the rest wait in order. */
-function limiter(count: number) {
-  let free = count;
-  const waiters: (() => void)[] = [];
-  return async <T>(work: () => Promise<T>): Promise<T> => {
-    while (free === 0) await new Promise<void>(resolve => waiters.push(resolve));
-    free -= 1;
-    try { return await work(); } finally { free += 1; waiters.shift()?.(); }
-  };
-}
 
 export interface StacStageStats { downloads: number; downloadedBytes: number; downloadMs: number; stacSearchMs: number }
 
@@ -37,7 +27,7 @@ export function createStacStager(source: SplitSource, cycle: string, options: St
   const { cachePath, stats, ...read } = options;
   const resolver = createStacResolver(source, cycle, read);
   const reads = new Map<string, Promise<void>>(), fetched = new Set<string>();
-  const withSlot = limiter(STAC_OBJECT_CONCURRENCY), withLookup = limiter(STAC_LOOKUP_CONCURRENCY);
+  const withSlot = pLimit(STAC_OBJECT_CONCURRENCY), withLookup = pLimit(STAC_LOOKUP_CONCURRENCY);
   const keep = async (key: string, message: Uint8Array): Promise<void> => {
     const path = cachePath(key);
     await mkdir(dirname(path), { recursive: true });
