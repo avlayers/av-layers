@@ -2,6 +2,7 @@
 import { lackOf } from '@av/feed';
 import { Blank, Button, Icon, IconButton } from '@av/ui';
 import { feed } from '../../core/feed.ts';
+import { isWide } from '../../core/size.ts';
 import { hasPosition, S } from '../../core/state.ts';
 import './commands.ts';
 import { placeIn } from './coords.ts';
@@ -17,17 +18,20 @@ const Field = () => (
       data-focus
       value={S.query}
       aria-label="Launch, town or coordinates"
+      placeholder="Launch, town, coordinates"
       autoComplete="off"
       autoCapitalize="off"
       spellcheck={false}
       enterKeyHint="search"
     />
     <IconButton act="find-near" icon="near" label="Nearby" pressed={hasPosition()} />
+    {/* the map has them only without a pane */}
+    {!isWide() && <IconButton act="show:settings" icon="settings" label="Settings" />}
   </header>
 );
 const NoneFound = () => (
   <div class="empty">
-    <Icon id="search" size="xl" />
+    <p>Nothing found</p>
     <Button act="search:" label="Clear">
       <Icon id="close" bold />
     </Button>

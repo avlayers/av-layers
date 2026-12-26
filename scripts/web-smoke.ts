@@ -182,6 +182,7 @@ async function checkSwitch(page: Page): Promise<void> {
   const siteNow = (): string | null => new URL(page.url()).searchParams.get('site');
   const site = siteNow();
   const toV1 = async (): Promise<void> => {
+    await page.locator('[data-act="show:search"]').click();
     await page.locator('[data-act="show:settings"]').click();
     await page.locator('[data-act="version:/"]').click();
     await page.locator('#point-summary').waitFor();

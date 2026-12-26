@@ -3,10 +3,10 @@ import { valueOf } from '@av/feed';
 import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../../core/feed.ts';
-import { openPane, showMap } from '../../core/navigation.ts';
+import { showMap } from '../../core/navigation.ts';
 import { act, define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
-import { flyTo, lookAt } from '../../map/camera.ts';
+import { flyTo } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
 import { PLACE_SCALE, requestPlace } from '../../places/open.ts';
 import { placeIn } from './coords.ts';
@@ -64,9 +64,10 @@ define({
     flyTo(at, CLOSE.spot);
   },
   'go-town'(text) {
-    openPane('board');
-    S.board = 'view';
-    lookAt(goalIn(text).at, CLOSE.town);
+    const { lat, lon, at, name } = goalIn(text);
+    showMap();
+    requestPlace({ lat, lon }, { name });
+    flyTo(at, CLOSE.town);
   },
   'go-summit'(text) {
     const { at, name } = goalIn(text);
