@@ -8,6 +8,7 @@ import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
 import { glideWing, S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
+import { glideStart } from './start.ts';
 
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 type DialId = (typeof DIAL_IDS)[number];
@@ -26,6 +27,8 @@ function refit(change: Partial<Wing>): void {
   const holder = S.glide.wing ? S.glide : S;
   holder.wing = { ...glideWing(S), ...change };
 }
+/** Zero of the altitude at the start: the ground, or with altitudes above the sea the sea, m above the sea. */
+const zero = (): number => (S.above ? 0 : (glideStart()?.ground ?? 0));
 /** Steps of the height at the start, m: larger ones higher up. */
 const smallStep = (): number => format().turns.height / 5;
 function stepAt(metres: number): number {
@@ -33,13 +36,16 @@ function stepAt(metres: number): number {
   if (metres < 100) return smallStep();
   return metres < 500 ? height : 2 * height;
 }
-const startAt = (metres: number): void => {
-  S.glide.startHeight = clamp(stepped(metres, smallStep(), 0), ...GLIDE_RANGES.start);
-};
+/** Sets the height above the ground, in round numbers of the altitude. */
+function startAt(metres: number, step = smallStep(), by = 0): void {
+  S.glide.startHeight = clamp(stepped(zero() + metres, step, by) - zero(), ...GLIDE_RANGES.start);
+}
 function climbSteps(steps: number): void {
-  let metres = S.glide.startHeight;
-  for (let i = 0; i < Math.abs(steps); i++) metres += steps > 0 ? stepAt(metres) : -stepAt(metres - 1);
-  startAt(metres);
+  const by = Math.sign(steps);
+  for (let i = 0; i < Math.abs(steps); i++) {
+    const { startHeight } = S.glide;
+    startAt(startHeight, stepAt(by > 0 ? startHeight : startHeight - 1), by);
+  }
 }
 const DIALS: Readonly<Record<DialId, Dial>> = {
   ratio: {
@@ -69,11 +75,15 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
   },
   startHeight: {
     short: 'Start',
-    name: 'Start height AGL',
+    name: 'Start altitude',
     range: GLIDE_RANGES.start,
     value: () => S.glide.startHeight,
     turn: climbSteps,
-    say: () => [`+${plain(S.glide.startHeight)}`, format().units.height]
+    say() {
+      const { startHeight } = S.glide;
+      const { height, units } = format();
+      return [S.above ? `+${plain(startHeight)}` : compact(height(zero() + startHeight)), units.height];
+    }
   },
   goalHeight: {
     short: 'Arrival',

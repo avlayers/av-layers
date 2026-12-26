@@ -4,10 +4,10 @@ import { distance, isSendable, kmh, MAX_LENGTH_M, MAX_POINTS, ROUTE_SPEEDS, with
 import { clamp, minBy, mix } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
-import { isSameLine, keepRoute } from '../core/routes.ts';
+import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
 import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
-import { flyTo } from '../map/camera.ts';
+import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
@@ -18,6 +18,9 @@ import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
+
+const framed = (points: readonly Pos[]): Frame | null =>
+  points.length ? { points: () => points, pad: 44, max: 7 } : null;
 
 /* ---- the line ---- */
 /** A new line has another length, so the wing goes back to its place at rest. */
@@ -36,6 +39,7 @@ function undo(): void {
   lay(points, name);
   assign(S.route, { history: history.slice(0, -1), selected: null });
   if (removed) S.routes = [removed, ...S.routes];
+  else if (!points.every(inSight)) S.frame = framed(points);
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */
 function change(points: readonly Pos[], name = ''): void {
@@ -88,8 +92,6 @@ function heightAt(at: Pos, z: number | null): number {
 }
 
 /* ---- the pane ---- */
-const framed = (points: readonly Pos[]): Frame | null =>
-  points.length ? { points: () => points, pad: 44, max: 7 } : null;
 function openRoute(): void {
   openPane('route');
   select(null);
@@ -100,8 +102,10 @@ function endLinked(): void {
   assign(S.route, { ...S.route.own, own: null });
 }
 function setRoute(points: readonly Pos[], name = ''): void {
+  const isLost = S.route.points.length > 1 && !isKept(S.route.points) && !isSameLine(points, S.route.points);
   endLinked();
   change(points, name);
+  if (isLost) toast('route', 'Route replaced', { undo: 'route-undo' });
   S.route.drawing = false;
   forgetDays();
   openRoute();

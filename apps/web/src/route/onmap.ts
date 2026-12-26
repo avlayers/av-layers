@@ -1,7 +1,6 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { metresTo, reasonText, simplified, type Flight, type Pos } from '@av/pilot';
-import { drawing } from '@av/sky/svg';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -10,7 +9,7 @@ import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { wing } from '../paint/wing.ts';
+import { WING_MARK } from '../paint/wing.ts';
 import { addPlace, addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
 import { placeNow, routeNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
@@ -172,14 +171,21 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
   ];
 }
 
-const WING = drawing('', { width: 34, height: 27, view: [-17, -15, 34, 27] }, wing(1.4));
 /** Where the wing was moved to. */
 function wingMark(): readonly Extra[] {
   const place = wingNow();
   if (!place) return [];
   const clock = format().clock(hourOf(place.t));
   return [
-    { id: 'wing', at: place.at, kind: 'wing', art: WING, label: clock, act: 'route-pick:', name: `Position, ${clock}` }
+    {
+      id: 'wing',
+      at: place.at,
+      kind: 'wing',
+      art: WING_MARK,
+      label: clock,
+      act: 'route-pick:',
+      name: `Position, ${clock}`
+    }
   ];
 }
 
@@ -192,7 +198,7 @@ tool('route', {
   offer: { icon: 'route', label: 'Add turnpoint', take: addPlace },
   time: () => placeNow()?.t ?? null,
   take(mark, at) {
-    if (S.route.drawing && !mark) return draw(at);
+    if (S.route.drawing) return draw(at);
     if (mark === 'wing') return dragWing;
     const [, kind, number] = /^(turn|middle)-(\d+)$/.exec(mark ?? '') ?? [];
     if (!kind) return null;

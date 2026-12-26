@@ -11,6 +11,8 @@ import { limitsText } from '../limits.ts';
 import { shot, SHOT_W, type Shot } from './card.ts';
 
 const SIDE_H = 150;
+/** Position of the wing on the path, as a share. */
+const WING_AT = 0.5;
 /** The length of the glide, or without a goal the area in reach. */
 function reachText(now: GlideNow): string {
   const { line, goal, wind } = now;
@@ -21,7 +23,7 @@ function reachText(now: GlideNow): string {
 function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [string, number])[] {
   if (!line) return [];
   const land = { start, relief: map.relief, zones };
-  return [[glideProfile(line, land, SHOT_W, SIDE_H, { hasHandle: false }), SIDE_H]];
+  return [[glideProfile(line, land, SHOT_W, SIDE_H, { along: line.metres * WING_AT, hasHandle: false }), SIDE_H]];
 }
 /** Null while it is loading. */
 export function glideShot(): Shot | null {

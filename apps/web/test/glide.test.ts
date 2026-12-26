@@ -1,10 +1,11 @@
 /** Glides: the same weather as on the page of a launch, in the pane, on the time bar and after a link. */
 import { describe, expect, it } from 'vitest';
 import { ready, type Airspace } from '@av/feed';
-import { distance, kmh, lengthOf, passingAt, type Pos } from '@av/pilot';
+import { distance, glidingAt, kmh, lengthOf, passingAt, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import { clockNow } from '../src/core/clock.ts';
+import { format } from '../src/core/format.ts';
 import { writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
@@ -12,7 +13,23 @@ import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { arrivalText } from '../src/glide/texts.ts';
 import { routeNow } from '../src/route/flight.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
-import { barNow, barsNow, changed, eachHour, find, go, has, headText, open, settle, use, withHours } from './app.ts';
+import {
+  barNow,
+  barsNow,
+  changed,
+  eachHour,
+  find,
+  go,
+  has,
+  headText,
+  open,
+  settle,
+  tap,
+  textOf,
+  use,
+  withHours
+} from './app.ts';
+import { finger } from './hand.ts';
 import { TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
@@ -165,6 +182,30 @@ it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any
   await startFrom([x + 3, y], 10);
   expect(has('[data-id="glide-start"]')).toBe(true);
 });
+it('has the values at the wing, which a drag on the side view moves', async () => {
+  await glideIn();
+  await go(`tap:${GOAL.join()}`);
+  const { line } = glideNow()!;
+  const [picture, values] = [find('.glide-picture'), (): string => textOf('.values')!];
+  const start = values();
+  expect(start).toMatch(/^1,800 m\+10 m AGL/);
+  picture.getBoundingClientRect = () => new DOMRect(0, 500, 390, 136);
+  finger(picture).down(100, 560).to(140, 562).to(206, 562).up();
+  await settle();
+  const { metres, z } = glidingAt(line!, S.glide.along!);
+  expect(metres / line!.metres).toBeCloseTo(0.5);
+  expect([values().startsWith(format().height(z)), has('[data-id=wing]')]).toEqual([true, true]);
+  await go('glide-rest');
+  expect([values(), has('[data-id=wing]')]).toEqual([start, false]);
+});
+it('has the forecast at the goal, and comes back with the goal', async () => {
+  await glideIn();
+  await go(`tap:${GOAL.join()}`);
+  await tap('[data-id="glide-goal"]');
+  expect([S.pane, S.site!.id]).toEqual(['launch', expect.not.stringMatching('elfer')]);
+  await go('leave');
+  expect([S.pane, S.glide.goal, S.glide.from!.spot?.id]).toEqual(['glide', GOAL, 'elfer']);
+});
 it('has empty bars for hours that are still loading', async () => {
   use(withHours((hour, { t }) => (t < 16 ? hour && calm(hour) : undefined)));
   await open('open:elfer', 'glide');
@@ -176,8 +217,8 @@ describe('the result', () => {
   it('is the height at the goal, or why that is not reached', async () => {
     await open();
     S.glide.goalHeight = 50;
-    const textOf = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
-    expect([textOf(true, 304), textOf(false, 304), textOf(false, -20)]).toEqual([
+    const result = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
+    expect([result(true, 304), result(false, 304), result(false, -20)]).toEqual([
       'arrival 300 m AGL',
       'terrain conflict',
       'goal out of reach'

@@ -381,6 +381,7 @@
     white-space: nowrap;
   }
   .why > svg {
+    display: inline-block;
     margin-right: var(--wm-space-xs);
     vertical-align: -2px;
   }
@@ -588,6 +589,13 @@
   }
   .values [data-verdict='no'] {
     color: var(--wm-no-text);
+  }
+  .ratios {
+    flex: none;
+    padding-right: var(--wm-space-md);
+  }
+  .ratios > b + svg {
+    margin-left: var(--wm-space-sm);
   }
   .values .segments {
     flex: none;

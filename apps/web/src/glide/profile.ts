@@ -1,13 +1,25 @@
 /** Glide profile: the ground, the glide path, its height at the goal, and the lowest place on the way. */
 import type { Airspace } from '@av/feed';
-import { bearing, compact, flownSteps, GLIDE_RANGES, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
+import {
+  bearing,
+  compact,
+  flownSteps,
+  GLIDE_RANGES,
+  glidingAt,
+  signed,
+  step,
+  type Glide,
+  type Pos,
+  type Relief
+} from '@av/pilot';
 import { isStormy, shapes } from '@av/sky';
-import { clamp, f, RAD } from '@av/sky/math';
+import { clamp, f } from '@av/sky/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
+import { heightLines } from '../paint/heights.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong } from '../paint/zones.ts';
@@ -15,9 +27,12 @@ import { lineTone, lowPlace } from './model.ts';
 import type { Start } from './start.ts';
 import { arrivalText } from './texts.ts';
 
-/** Width of the ground beyond the goal, and of the ground behind the start with the handle, px. */
-const LEFT = 40;
-const RIGHT = 62;
+/** Width of the ground behind the start, with the handle, and of the ground beyond the goal, px. */
+const LEFT = 62;
+const RIGHT = 40;
+/** The place at a position in a picture `w` px wide, for a glide of `metres`. */
+export const metresUnder = (x: number, w: number, metres: number): number =>
+  clamp((x - LEFT) / (w - LEFT - RIGHT)) * metres;
 type Step = Glide['steps'][number];
 interface Paper {
   readonly line: Glide;
@@ -31,6 +46,8 @@ interface Paper {
   readonly air: readonly Step[];
   readonly first: Step;
   readonly end: Step;
+  readonly lo: number;
+  readonly hi: number;
   x(metres: number): number;
   y(z: number): number;
 }
@@ -47,24 +64,24 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
   const first = steps[0]!;
   const end = steps.at(-1)!;
   const scale = (w - LEFT - RIGHT) / (line.metres || 1);
-  const x = (metres: number): number => w - RIGHT - metres * scale;
+  const x = (metres: number): number => LEFT + metres * scale;
   const groundAt = (at: Pos, unknown: number): number => relief.at(...at) ?? unknown;
   const back = bearing(steps[1]!.at, first.at);
   const onward = bearing(steps.at(-2)!.at, end.at);
   const behind = Array.from({ length: BEHIND }, (_, i) => {
-    const px = ((i + 1) / BEHIND) * RIGHT;
-    return { x: w - RIGHT + px, z: groundAt(step(first.at, back, px / scale), first.ground) };
+    const px = ((BEHIND - i) / BEHIND) * LEFT;
+    return { x: LEFT - px, z: groundAt(step(first.at, back, px / scale), first.ground) };
   });
   const ahead = Array.from({ length: AHEAD }, (_, i) => {
-    const px = ((AHEAD - i) / AHEAD) * LEFT;
-    return { x: LEFT - px, z: groundAt(step(end.at, onward, px / scale), end.ground) };
+    const px = ((i + 1) / AHEAD) * RIGHT;
+    return { x: w - RIGHT + px, z: groundAt(step(end.at, onward, px / scale), end.ground) };
   });
   const peak = Math.max(...steps.map(({ z, ground }) => Math.max(z, ground)), ...behind.map(({ z }) => z));
   const hi = peak + Math.max(OVER.leastDrop, first.z - end.ground) * OVER.share + OVER.more;
   const valley = Math.min(...steps.map(({ ground }) => ground), ...ahead.map(({ z }) => z));
   const lo = valley - (hi - end.ground) * UNDER;
   const y = (z: number): number => h - 6 - ((z - lo) / (hi - lo)) * (h - 16);
-  const under = [...steps].reverse().map(({ metres, ground }) => ({ x: x(metres), z: ground }));
+  const under = steps.map(({ metres, ground }) => ({ x: x(metres), z: ground }));
   const flown = flownSteps(line, GRAZES);
   return {
     line,
@@ -72,10 +89,12 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
     relief,
     w,
     h,
-    ground: [...ahead, ...under, ...behind].map(one => [one.x, y(one.z)] as const),
+    ground: [...behind, ...under, ...ahead].map(one => [one.x, y(one.z)] as const),
     air: flown.length ? flown : [first],
     first,
     end,
+    lo,
+    hi,
     x,
     y
   };
@@ -102,22 +121,22 @@ function groundArt({ line: { steps }, ground, air, w, h, x, y }: Paper): string 
 }
 const SOCK = 0.72;
 /** The launch with its windsock, and the path. */
-function lineArt({ start: { spot }, air, first, w, x, y }: Paper): string {
+function lineArt({ start: { spot }, air, first, x, y }: Paper): string {
   const wind = spot && assess(spot, S.t).facts?.wind;
   const d = shapes.polyline(air.map(({ metres, z }): shapes.Pt => [x(metres), y(z)]));
   return (
-    (wind ? shapes.windsock(w - RIGHT, y(first.ground), { speed: wind.speed, side: 'front' }, { scale: SOCK }) : '') +
+    (wind ? shapes.windsock(LEFT, y(first.ground), { speed: wind.speed, side: 'front' }, { scale: SOCK }) : '') +
     path('flight-line halo', d) +
     path('flight-line', d) +
-    shapes.launchDot(w - RIGHT, y(first.z))
+    shapes.launchDot(LEFT, y(first.z))
   );
 }
 /** The handle for the height at the start. */
-function handleArt({ first, end, w, h, y }: Paper): string {
+function handleArt({ first, end, h, y }: Paper): string {
   const at = clamp(y(first.z), 26, h - 20);
-  const arrows = `M${w - 21} ${f(at - 6)}l6 -6 6 6M${w - 21} ${f(at + 6)}l6 6 6 -6`;
+  const arrows = `M9 ${f(at - 6)}l6 -6 6 6M9 ${f(at + 6)}l6 6 6 -6`;
   const drop = Math.round(Math.max(400, first.z - end.ground));
-  const area = rect('touch', { x: w - RIGHT + 8, width: RIGHT - 8, height: h });
+  const area = rect('touch', { width: LEFT - 24, height: h });
   const value = {
     label: 'Start height',
     now: Math.round(S.glide.startHeight),
@@ -127,14 +146,15 @@ function handleArt({ first, end, w, h, y }: Paper): string {
   const is = { slide: 'glide-start', drop: String(drop) };
   return control('grip', area + path('handle halo', arrows) + path('handle', arrows), value, is);
 }
-/** Position of the wing on the path. */
-const WING_AT = 0.56;
-function wingArt({ air, x, y }: Paper): string {
-  const at = Math.min(air.length - 1, Math.floor(air.length * WING_AT));
-  const here = air[at]!;
-  const next = air[Math.min(air.length - 1, at + 2)]!;
-  const lean = -Math.atan2(y(next.z) - y(here.z), x(here.metres) - x(next.metres) || 1) / RAD;
-  return placed({ x: x(here.metres), y: y(here.z) - 4, turn: clamp(lean, -24, 8) }, wing(1.15));
+/** The wing on the path, with a line down to the ground. */
+function wingArt({ line, x, y }: Paper, along: number): string {
+  const { metres, z, ground } = glidingAt(line, along);
+  const at = f(x(metres));
+  const isFlying = z > ground;
+  return (
+    (along > 0 && isFlying ? path('height-line', `M${at} ${f(y(z) + 6)}V${f(y(ground))}`) : '') +
+    placed({ x: +at, y: y(Math.max(z, ground)) - 4 }, wing(1.15))
+  );
 }
 
 type Tone = shapes.PlateLook['verdict'];
@@ -150,16 +170,16 @@ function lowPlaceArt({ line, w, h, x, y }: Paper): string {
   const near = line.steps.find(({ metres }) => metres >= place.metres)!;
   const at = x(place.metres);
   const foot = y(near.ground);
-  const number = tag(clamp(at, 96, w - 74), Math.min(foot + 22, h - 8), plain(place.height), place.verdict);
+  const number = tag(clamp(at, 74, w - 96), Math.min(foot + 22, h - 8), plain(place.height), place.verdict);
   return path('height-line', `M${f(at)} ${f(y(near.z) + 3)}V${f(foot)}`) + number;
 }
-const flagArt = ({ end, y }: Paper): string => placed({ x: LEFT, y: y(end.ground), side: -1 }, shapes.flag(0, 0));
+const flagArt = ({ end, w, y }: Paper): string => shapes.flag(w - RIGHT, y(end.ground));
 /** The height above the goal. */
-function arriveArt({ line, end, y }: Paper): string {
+function arriveArt({ line, end, w, y }: Paper): string {
   const text = signed(line.arrivalHeight, plain);
-  const x = Math.max(LEFT, shapes.plateWidth(text, { size: 'lg' }) / 2 + 4);
+  const x = Math.min(w - RIGHT, w - shapes.plateWidth(text, { size: 'lg' }) / 2 - 4);
   return (
-    path('arrival-line', `M${LEFT} ${f(y(end.z) + 3)}V${f(y(end.ground) - 18)}`) +
+    path('arrival-line', `M${w - RIGHT} ${f(y(end.z) + 3)}V${f(y(end.ground) - 18)}`) +
     tag(x, Math.max(20, y(end.z) - 9), text, lineTone(line))
   );
 }
@@ -169,13 +189,18 @@ interface Land {
   readonly relief: Relief;
   readonly zones: readonly Airspace[];
 }
-/** `hasHandle`: the height at the start can be dragged. */
+interface Look {
+  /** Distance of the wing from the start, m. */
+  readonly along: number;
+  /** The height at the start can be dragged. */
+  readonly hasHandle?: boolean;
+}
 export function glideProfile(
   line: Glide,
   { start, relief, zones }: Land,
   w: number,
   h: number,
-  { hasHandle = true } = {}
+  { along, hasHandle = true }: Look
 ): string {
   const paper = paperOf(line, start, relief, w, h);
   const { x, y } = paper;
@@ -189,9 +214,10 @@ export function glideProfile(
     lineArt(paper),
     hasHandle ? handleArt(paper) : '',
     contact ? '' : flagArt(paper),
-    wingArt(paper),
+    heightLines(paper),
     ...names.map(({ art }) => art),
-    ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
+    ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)]),
+    wingArt(paper, along)
   ];
   return drawing('', { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` }, parts.join(''));
 }

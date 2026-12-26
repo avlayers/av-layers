@@ -7,6 +7,7 @@ import { circle, drawing, gradient, path, placed, rect, words, type Stop } from 
 import { liftBlend } from '@av/tokens';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
+import { heightLines } from '../paint/heights.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
@@ -256,6 +257,7 @@ export function routeProfile(
     turnpoints(paper),
     endsArt(paper),
     wingArt(paper, along),
+    heightLines(paper),
     ...names.map(({ art }) => art),
     worstMark(paper, names)
   ];

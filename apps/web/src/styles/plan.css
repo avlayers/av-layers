@@ -146,16 +146,23 @@
     scrollbar-width: none;
   }
   /* lists below a picture leave space for the map */
-  .legs {
-    max-height: 226px;
+  /* the pages of a route have the same height, so their tabs stay in place */
+  [data-pane-page='route'] > .over {
+    height: 236px;
+    overflow-y: auto;
   }
-  .rows[data-scroll]:not(.legs) {
+  .app[data-short] [data-pane-page='route'] > .over {
+    height: 170px;
+  }
+  .rows[data-scroll] {
     max-height: 236px;
   }
-  .app[data-short] .legs {
-    max-height: 170px;
+  [data-pane-page='route'] .rows[data-scroll] {
+    max-height: 100%;
   }
-  .app[data-wide] .rows {
+  .app[data-wide] .rows,
+  .app[data-wide] [data-pane-page='route'] > .over {
+    height: auto;
     max-height: none;
   }
   .leg {
@@ -189,6 +196,9 @@
     color: var(--lift-text, var(--wm-ink-soft));
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
+  }
+  .leg[aria-current] {
+    background: var(--wm-tile);
   }
   .leg > span[data-verdict] {
     color: var(--verdict-text);
@@ -248,7 +258,7 @@
   .send {
     display: grid;
     grid-template-columns: auto 1fr;
-    align-items: center;
+    align-items: start;
     gap: var(--wm-space-xl);
     padding: var(--wm-space-xl);
   }

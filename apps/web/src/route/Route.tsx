@@ -8,14 +8,13 @@ import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hourScale } from '../paint/chart.ts';
-import { RideButton } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
-import './commands.ts';
-import { awaited, landsAt, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
+import { hasSelection, select } from './commands.ts';
+import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { groupChart } from './group.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -51,13 +50,18 @@ const TABS = ROUTE_PAGES.map(id => ({ id, name: PAGES[id].name }));
 /** Height of the picture in the wide layout, px. */
 const WIDE_H = 220;
 
+function hintNow(): string {
+  const { drawing, points } = S.route;
+  if (drawing) return 'Draw the line on the map';
+  return points.length ? 'Tap the map: goal' : 'Tap the map: start';
+}
 /** Before there is a route: draw one, or open a saved one. */
 function NoLine() {
   const isOpen = S.page === 'saved';
   return (
     <>
-      <Head title="Route" sub={S.route.points.length ? 'Tap the map: goal' : 'Tap the map: start'}>
-        <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
+      <Head title="Route" sub={hintNow()}>
+        <IconButton act="route-page:saved" icon="star" label="Saved routes" word="Saved" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
@@ -79,7 +83,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
       act={isWide() ? undefined : more}
       name={`Route, ${length}`}
     >
-      <IconButton act="route-page:send" icon="send" label="Export" />
+      <IconButton act="route-page:send" icon="export" label="Export" />
       <IconButton act="show:share" icon="share" label="Share" />
       {!isWide() && (
         <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Collapse' : 'Legs'} bold={isOpen} />
@@ -89,7 +93,8 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
 }
 function Picture({ flown, w }: PageProps) {
   useBeat();
-  const { points, along } = S.route;
+  const { points } = S.route;
+  const along = metresNow();
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <Nothing of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
@@ -127,10 +132,10 @@ function Route({ w }: { readonly w: number }) {
     </>
   );
 }
-const Corner = () => (
-  <>
-    <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
-    <RideButton />
-  </>
-);
-export const routePane: PaneView = { Body: Route, Corner, weekRows: true, folds: true, undo: 'route-undo' };
+const Corner = () => <Fab act="over:airspace" icon="air" label="Airspace" word="Airspace" on={S.map.airspace} />;
+function deselect(): boolean {
+  if (!hasSelection()) return false;
+  select(null);
+  return true;
+}
+export const routePane: PaneView = { Body: Route, Corner, weekRows: true, folds: true, undo: 'route-undo', deselect };

@@ -16,11 +16,12 @@ import {
   type Settled,
   type Verdict
 } from '@av/pilot';
+import type { Wind } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { knownZones, type KnownZones } from '../core/airspace.ts';
 import { airCallAt, assess } from '../core/assessment.ts';
 import { fullHour } from '../core/clock.ts';
-import { countryOf } from '../core/country.ts';
+import { countryOf, hourOver } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
@@ -96,6 +97,16 @@ export function glideKey(): string {
   const { ratio, speed, sink } = glideWing(S);
   const ends = [start?.at, start?.alt, start?.isInAir, glideGoal(), goalHeight];
   return [...ends, still, ratio, speed, sink, limitsKey(), S.model].join('|');
+}
+
+/** The wind on the path of a glide; null in still air, or if it is not known. */
+export function windOnPath(
+  { start, goal }: Pick<GlideNow, 'start' | 'goal'>,
+  step: Glide['steps'][number]
+): Wind | null {
+  const along = goal && !S.glide.still ? valueOf(airTo(start, goal)) : null;
+  const hour = along && hourOver(along, step.at, S.t + step.minutes / 60);
+  return hour ? windOver(hour, step.z) : null;
 }
 
 export interface GlideNow extends Judged, KnownZones {

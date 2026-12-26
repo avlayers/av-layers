@@ -457,26 +457,6 @@
     font-weight: var(--wm-weight-heavy);
   }
 
-  /* ---- glide ratio ---- */
-  .ratio-scale {
-    stroke: var(--wm-line);
-    stroke-width: 5;
-  }
-  .ratio-margin {
-    stroke: var(--verdict);
-    stroke-width: 8;
-  }
-  .ratio-margin[data-short] {
-    stroke-dasharray: 1 10;
-  }
-  .tick {
-    stroke: var(--wm-ink-soft);
-    stroke-width: 1.6;
-  }
-  .tick[data-minor] {
-    stroke-opacity: 0.5;
-  }
-
   /* ---- three wings of a group ---- */
   .group-line {
     stroke: var(--verdict);

@@ -25,7 +25,7 @@ const NewRoute = ({ metres }: Flight) => (
     <Svg of={thumb(S.route.points)} />
     <b>{S.route.name || format().distance(metres)}</b>
     <button class="button" data-tone="plan" data-act="route-keep" aria-label="Save route">
-      <Icon id="save" />
+      <Icon id="star" />
     </button>
   </div>
 );
@@ -49,7 +49,7 @@ function SavedRow({ route: { id, name, points }, isLoaded }: SavedRowProps) {
           <Mark kind={markOf(call)} soft={call.soft} />
         </span>
       </button>
-      <IconButton act={`route-forget:${id}`} icon="trash" label={`Remove ${name}`} size="sm" />
+      <IconButton act={`route-forget:${id}`} icon="trash" label={`Remove ${name}`} word="" size="sm" />
     </div>
   );
 }

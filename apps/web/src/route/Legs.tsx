@@ -1,10 +1,11 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
-import { distance, REASONS, settle, type Flight } from '@av/pilot';
+import { distance, lengthOf, passingAt, REASONS, settle, type Flight } from '@av/pilot';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { Climb, Push } from './cells.tsx';
+import { metresNow } from './flight.ts';
 
 /** Mean of the known values; null without any. */
 function mean(values: readonly (number | null)[]): number | null {
@@ -17,7 +18,7 @@ const windText = (push: number | null, wind: (speed: number) => string): string 
 };
 
 /** `i` counts the legs from 1. */
-function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
+function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight; readonly isOpen: boolean }) {
   const { points } = S.route;
   const { distance: far, wind, climb: rate, clock } = format();
   const own = flown.stretches.filter(({ leg }) => leg === i);
@@ -34,7 +35,12 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
     ...(reason ? [REASONS[reason].name] : [])
   ];
   return (
-    <button class="leg" data-act={`route-pick:${i}`} aria-label={words.join(', ')}>
+    <button
+      class="leg"
+      data-act={`route-at:${Math.round(lengthOf(points.slice(0, i + 1)))}`}
+      aria-label={words.join(', ')}
+      aria-current={isOpen ? 'step' : undefined}
+    >
       <Mark kind={verdict} soft={soft} />
       <b>
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
@@ -46,10 +52,15 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
     </button>
   );
 }
-export const Legs = ({ flown }: { readonly flown: Flight }) => (
-  <div class="rows legs" data-scroll>
-    {S.route.points.slice(1).map((_, i) => (
-      <Leg key={i} i={i + 1} flown={flown} />
-    ))}
-  </div>
-);
+/** A tap moves the wing to the end of a leg. The leg with the wing is marked. */
+export function Legs({ flown }: { readonly flown: Flight }) {
+  const metres = metresNow();
+  const open = metres === null ? null : passingAt(flown, metres).stretch.leg;
+  return (
+    <div class="rows" data-scroll>
+      {S.route.points.slice(1).map((_, i) => (
+        <Leg key={i} i={i + 1} flown={flown} isOpen={open === i + 1} />
+      ))}
+    </div>
+  );
+}

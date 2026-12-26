@@ -2,7 +2,7 @@
 import type { Airspace } from '@av/feed';
 import { compact, isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
-import { group, path, widthOf, words } from '@av/sky/svg';
+import { group, path, rect, widthOf, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
 
 /** Class and height of a zone: `D to 2,900` from the ground up, `D 2,900` for its floor. */
@@ -85,6 +85,8 @@ export function bandOver(zone: Airspace, piece: Piece, { x, y, h }: Paper): Band
 /** Smaller bands are not drawn, and lower ones have no text, px. */
 const MIN = 3;
 const TEXT_HIGH = 17;
+/** Height of the area that opens the zone, px. */
+const TOUCH = 26;
 /** The name of a zone above the middle of a piece, and its width, px. */
 function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
   const { ground } = middleOf(piece);
@@ -92,7 +94,7 @@ function labelOver(zone: Airspace, piece: Piece): { readonly text: string; reado
   const text = compact(zoneWords(zone, room, room[0] <= ground));
   return { text, wide: widthOf(text, 'xs') + 6 };
 }
-/** The name of a zone in a picture, and the space it takes, px. */
+/** The name of a zone in a picture, which opens it, and the space it takes, px. */
 export interface ZoneName {
   readonly art: string;
   readonly left: number;
@@ -105,8 +107,13 @@ function nameIn(zone: Airspace, piece: Piece, { left, wide, top, low }: Band): Z
   if (wide <= label.wide || low - top <= TEXT_HIGH) return null;
   const middle = left + wide / 2;
   const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
+  const box = { x: middle - label.wide / 2, y: low - TOUCH, width: label.wide, height: TOUCH };
+  const act = `zone:${zone.id};${middleOf(piece).at.join()}`;
   return {
-    art: words('airspace-name', middle, low - 5, label.text, look),
+    art: group('tap', rect('touch', box) + words('airspace-name', middle, low - 5, label.text, look), {
+      act,
+      hold: zone.name
+    }),
     left: middle - label.wide / 2,
     right: middle + label.wide / 2,
     top: low - TEXT_HIGH,

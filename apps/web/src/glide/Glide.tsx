@@ -5,8 +5,8 @@ import { IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { RideButton } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
+import { useBeat } from '../parts/hooks.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import './commands.ts';
@@ -15,9 +15,10 @@ import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
-import { glideSlope } from './slope.ts';
 import { glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
+import { GlideValues } from './Values.tsx';
+import { asWing } from './wing.ts';
 
 /** Weaker wind along the path is shown as none, m/s. */
 const NO_WIND = 0.3;
@@ -53,15 +54,18 @@ function pictureHeight(): number {
 function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNow; readonly w: number }) {
   const { start, map, zones } = now;
   const land = { start, relief: map.relief, zones };
+  useBeat();
   return (
     <>
-      <div class="glide-picture">
-        <Svg of={glideProfile(line, land, w, pictureHeight())} />
+      <GlideValues now={now} line={line} />
+      <div class="glide-picture" data-slide={`glide:${w}`} {...asWing(line)}>
+        <Svg of={glideProfile(line, land, w, pictureHeight(), { along: S.glide.along ?? 0 })} />
       </div>
-      <Svg of={glideSlope(line, w)} />
     </>
   );
 }
+/** The glide starts at a place on the route below it. */
+const hasRoute = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route');
 /** While the start or its ground is loading. */
 const Waiting = () => (
   <>
@@ -79,7 +83,7 @@ function Glide({ w }: { readonly w: number }) {
     <>
       <Head {...judged(now, glideReason(now))} title={start.spot?.name ?? 'Glide'}>
         <Numbers now={now} />
-        <IconButton act="glide-route" icon="route" label="Create route" />
+        {!hasRoute() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
@@ -92,4 +96,9 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-export const glidePane: PaneView = { Body: Glide, Corner: RideButton, weekRows: true, folds: true };
+function deselect(): boolean {
+  if (S.glide.along === null) return false;
+  S.glide.along = null;
+  return true;
+}
+export const glidePane: PaneView = { Body: Glide, weekRows: true, folds: true, deselect };

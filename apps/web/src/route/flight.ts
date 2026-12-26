@@ -85,6 +85,12 @@ export const routeNow = (): Flight | null => flight(S.route.points, S.t);
 /** The verdict of a line from the current time, also while it is loading and without data. */
 export const verdictAlong = (points: readonly Pos[]): Settled =>
   flight(points, S.t) ?? (awaited(points)?.state === 'blank' ? NO_CALL : WAITING);
+/** Distance of the selected place from the start, m: where the wing was moved to, or the selected turnpoint. Null without one. */
+export function metresNow(): number | null {
+  const { along, selected, points } = S.route;
+  if (along !== null) return along;
+  return selected === null ? null : lengthOf(points.slice(0, selected + 1));
+}
 /** The place that the wing was moved to. */
 export function wingNow() {
   const { along } = S.route;
@@ -104,7 +110,7 @@ export function placeNow(): RoutePlace | null {
   const at = points[selected];
   const flown = routeNow();
   if (!at) return null;
-  return { t: S.t, z: null, ...(flown && passingAt(flown, lengthOf(points.slice(0, selected + 1)))), at };
+  return { t: S.t, z: null, ...(flown && passingAt(flown, metresNow()!)), at };
 }
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

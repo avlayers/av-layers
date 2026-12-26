@@ -7,6 +7,7 @@ import { clockNow, msOf, timeText } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, hourOf, lastHour } from '../src/core/time.ts';
+import { drawnColours } from '../src/map/colours.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { flight, landsAt, routeNow, verdictAlong, wingNow } from '../src/route/flight.ts';
 import { waveThrough, windAt } from '../src/route/wave/cut.ts';
@@ -315,7 +316,7 @@ describe('the wing', () => {
     const { clock, height, climb } = format();
     const time = clock(hourOf(t));
     const values = textOf('.values');
-    expect(values).toMatch(new RegExp(`^${time}${height(z!)}.*${climb(stretch.air!.hour.lift.climb!)}`));
+    expect(values).toMatch(new RegExp(`^${time}.*${height(z!)}.*${climb(stretch.air!.hour.lift.climb!)}`));
     hand.up();
     await settle();
     expect([textOf('.values'), textOf('[data-id=wing] span')]).toEqual([values, time]);
@@ -343,6 +344,59 @@ describe('the wing', () => {
     await settle();
     expect(S.route.along! / distance(line()[0]!, line()[1]!)).toBeCloseTo(1, 1);
     expect(S.route.points).toHaveLength(3);
+  });
+  it('flies from its place to the landing, and from the start the next time', async () => {
+    await fly();
+    S.still = false;
+    const { metres } = routeNow()!;
+    S.route.along = metres / 2;
+    await go('play');
+    expect([S.play, S.route.along > metres / 2, S.t]).toEqual([true, true, NOON]);
+    await pass(14_000, 200);
+    expect([S.play, S.route.along, S.t]).toEqual([false, metres, NOON]);
+    expect(textOf('[data-id=wing] span')).toBe(format().clock(hourOf(landsAt(routeNow()!))));
+    await go('play');
+    expect([S.play, S.route.along < metres / 10]).toEqual([true, true]);
+    finger(profile()).down(100, 560).to(140, 562).to(195, 562).up();
+    await settle();
+    expect([S.play, S.route.along / metres]).toEqual([false, expect.closeTo(0.5, 2)]);
+  });
+  it('takes the map with it: the colours are those of the hour at its place', async () => {
+    await open('route', 'route-load:rofan');
+    await go('layer:top');
+    expect(drawnColours()!.key).toContain(`|${NOON}|`);
+    S.route.along = routeNow()!.metres;
+    await settle();
+    const hour = Math.floor(wingNow()!.t);
+    expect(hour).toBeGreaterThan(NOON);
+    expect(drawnColours()!.key).toContain(`|${hour}|`);
+  });
+  it('has the values of a turnpoint too, and of a leg with the table still open', async () => {
+    await fly();
+    const [, first] = routeNow()!.times;
+    const time = format().clock(hourOf(first!));
+    await go('route-pick:1');
+    expect(textOf('.values')).toMatch(new RegExp(`^${time}`));
+    await go('route-pick:', 'route-page:legs');
+    await go(find('.leg').dataset['act']!);
+    expect([S.page, find('.leg').getAttribute('aria-current'), textOf('.values') !== '']).toEqual([
+      'legs',
+      'step',
+      true
+    ]);
+  });
+  it('goes away before the page and the pane with every step back', async () => {
+    await open('route', 'route-load:stubai', 'route-page:legs', 'route-at:9000');
+    const steps: unknown[] = [];
+    for (let i = 0; i < 3; i++) {
+      await go('back');
+      steps.push([S.pane, S.page, S.route.along]);
+    }
+    expect(steps).toEqual([
+      ['route', 'legs', null],
+      ['route', null, null],
+      [null, null, null]
+    ]);
   });
   it('is at rest on another line, and when a turnpoint is selected', async () => {
     await fly();

@@ -1,9 +1,11 @@
 /** The airspace page: one zone from the side, with the ground and the lift of the hour. */
 import type { ComponentChildren } from 'preact';
 import type { Airspace } from '@av/feed';
+import { distance } from '@av/pilot';
 import { Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
+import { nameAround } from '../map/near.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -13,6 +15,8 @@ import { cutNow, zoneIn } from './cut.ts';
 import './onmap.ts';
 import { cutPicture } from './picture.ts';
 
+/** Two positions this close together are the same place, m. */
+const SAME_M = 20;
 /** Height of the picture, px. */
 const HIGH = 196;
 const WIDE_HIGH = 320;
@@ -41,10 +45,16 @@ function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
 }
 const Others = () => (
   <>
-    <IconButton act="zone-next:-1" icon="prev" label="Previous zone" bold />
-    <IconButton act="zone-next:1" icon="next" label="Next zone" bold />
+    <IconButton act="zone-next:-1" icon="prev" label="Previous zone" word="" bold />
+    <IconButton act="zone-next:1" icon="next" label="Next zone" word="" bold />
   </>
 );
+/** The open place, or the one on a route or a glide. */
+function nameNow(): string {
+  const { site, zone } = S;
+  if (!zone) return '';
+  return site && distance(site.at, zone.at) < SAME_M ? site.name : nameAround(zone.at);
+}
 function Zone({ w }: { readonly w: number }) {
   const reading = cutNow();
   if (reading.state !== 'ready')
@@ -58,7 +68,7 @@ function Zone({ w }: { readonly w: number }) {
   const zone = zoneIn(cut)?.zone;
   return (
     <>
-      <Head {...judged(callAt(cut, S.t))} title={S.site?.name ?? ''} />
+      <Head {...judged(callAt(cut, S.t))} title={nameNow()} />
       {zone && <ZoneRow zone={zone}>{cut.zones.length > 1 && <Others />}</ZoneRow>}
       <Svg of={cutPicture(cut, w, isWide() ? WIDE_HIGH : HIGH)} />
     </>
