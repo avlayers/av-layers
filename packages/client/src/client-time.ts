@@ -194,32 +194,12 @@ export function lateRun(model: string, cycle: string | undefined, now = Date.now
 const HOUR_MS = 3_600_000;
 
 /**
- * Day 2-3 tails of builds published before every map went hourly (#1026). A build keeps its legacy tail only when it
- * has no frame inside the first tail step (a new build missing both of those hours reads as legacy, which only widens
- * route support there). Remove once those builds and their offline packs have expired.
- */
-const LEGACY_TAILS: Readonly<Record<string, readonly [number, number]>> = { gfs: [24, 3], 'icon-eu': [24, 3], icon: [48, 3], hrdps: [24, 3] };
-
-function scheduledTail(manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonly frames: readonly Pick<FrameLike, 'validTime'>[] }) {
-  const legacy = LEGACY_TAILS[manifest.model], cycleMs = Date.parse(manifest.cycle);
-  if (legacy && !manifest.frames.some(frame => {
-    const hours = (Date.parse(frame.validTime) - cycleMs) / HOUR_MS;
-    return hours > legacy[0] && hours < legacy[0] + legacy[1];
-  })) return legacy;
-  const opt = MODEL_OPTIONS.find(item => item.modelId === manifest.model);
-  return opt && 'tail' in opt ? opt.tail : undefined;
-}
-
-/**
- * Scheduled cadence (ms) of `frame` in `manifest`: the larger of the frame's own interval and the build's tail step
+ * Scheduled cadence (ms) of `frame` in `manifest`: the larger of the frame's own interval and the model's tail step
  * past its hourly prefix, floored at one hour.
  */
-export function frameStepMs(
-  manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonly frames: readonly Pick<FrameLike, 'validTime'>[] },
-  frame: Pick<FrameLike, 'validTime' | 'intervalStart' | 'intervalEnd'>
-): number {
+export function frameStepMs(manifest: Pick<ManifestV5, 'model' | 'cycle'>, frame: Pick<FrameLike, 'validTime' | 'intervalStart' | 'intervalEnd'>): number {
   const span = Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart);
-  const tail = scheduledTail(manifest);
+  const opt = MODEL_OPTIONS.find(item => item.modelId === manifest.model), tail = opt && 'tail' in opt ? opt.tail : undefined;
   const tailMs = tail && Date.parse(frame.validTime) - Date.parse(manifest.cycle) > tail[0] * HOUR_MS ? tail[1] * HOUR_MS : HOUR_MS;
   return Math.max(HOUR_MS, span || 0, tailMs);
 }
