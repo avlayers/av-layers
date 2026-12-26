@@ -6,6 +6,7 @@ import {
   placeMarks,
   Room,
   textWidth,
+  viewBounds,
   writeNames,
   type Covers,
   type Rect,
@@ -20,6 +21,7 @@ import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S, shownLayer, usedPane } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
+import { barHeight } from '../parts/pane/index.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
@@ -140,8 +142,11 @@ function isOn(stage: Stage, at: Pos): boolean {
   return x > -RIM && y > 4 && x < right + RIM && y < floor + RIM;
 }
 export function paint(stage: Stage): void {
+  const { w, h } = stage.size;
+  const box = stage.bounds(OUTSIDE);
   setView('map', {
-    box: stage.bounds(OUTSIDE),
+    box,
+    whole: isWide() ? box : viewBounds(stage.view, { w, h, below: barHeight() }),
     step: sampleStep(stage),
     scale: stage.view.k,
     north: 0,

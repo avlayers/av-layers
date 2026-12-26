@@ -13,7 +13,7 @@ import { regionBars } from './region.ts';
 import { isWide } from './size.ts';
 import { middle, S, usedPane, type Pane } from './state.ts';
 import { dayOf, hourIndex } from './time.ts';
-import { isMapMoving, viewBox } from './view.ts';
+import { isMapMoving, wholeBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
   assessments.map(({ call, facts }) => barOf(call, facts, alt));
@@ -34,7 +34,7 @@ let near: Reading<Spot> | null = null;
 function nearest(): Reading<Spot> {
   if (near && isMapMoving()) return near;
   const { x, y } = S.map;
-  const launches = viewFeed().launches(viewBox());
+  const launches = viewFeed().launches(wholeBox());
   const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
   near = launch ? ready(launch) : centre();
@@ -87,7 +87,7 @@ export type BarId = (typeof BAR_IDS)[number];
 export const dayBars = (id: BarId, day: number): Reading<Bars> =>
   (id === 'launch' ? siteBars : (paneProvider()?.bars ?? viewBars))(day);
 /** Whether the feed has the hours of all launches in view. */
-export const hasRegion = (): boolean => viewFeed().launchWeeks(viewBox(), chosen()).state !== 'blank';
+export const hasRegion = (): boolean => viewFeed().launchWeeks(wholeBox(), chosen()).state !== 'blank';
 /** The place whose bars stand for the view; null if the bars are those of all launches or of a pane. */
 export function representative(): Spot | null {
   if (paneProvider() || (hasRegion() && !isWide())) return null;
@@ -100,7 +100,7 @@ export const barsName = (id: BarId): string => (id === 'launch' ? siteName : (pa
 export function forecastPlace(): LatLon | null {
   const launch = representative();
   if (launch) return launch;
-  return usedPane(S) !== 'launch' && viewFeed().launches(viewBox()).state === 'loading' ? null : middle();
+  return usedPane(S) !== 'launch' && viewFeed().launches(wholeBox()).state === 'loading' ? null : middle();
 }
 
 /** The time at the selected place of the open flight, for a second marker. */

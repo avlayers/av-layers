@@ -1,14 +1,14 @@
 /** The time bar: what it shows of an hour and of a day, its days in other seasons and time zones, and the trend since the last run. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, clockAt, ready, unserved, valueOf, type Feed, type LaunchWeek } from '@av/feed';
-import type { Spot } from '@av/pilot';
+import { isInBox, type Spot } from '@av/pilot';
 import { createSampleFeed } from '@av/sample';
 import type { Hour } from '@av/sky';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { barsFor } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
 import type { Bar, Bars } from '../src/core/bar.ts';
-import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
+import { barsName, dayBars, launchBars, viewBars } from '../src/core/bars.ts';
 import { dayLabel, msOf, tick } from '../src/core/clock.ts';
 import { drawNow, render } from '../src/core/frames.ts';
 import { S } from '../src/core/state.ts';
@@ -84,6 +84,18 @@ it('has the forecast of the centre of the map if there is no launch', async () =
   await open();
   expect(valueOf(dayBars('main', 0))!.some(({ verdict }) => verdict !== 'unknown')).toBe(true);
   expect(has('[data-kind=centre]')).toBe(true);
+});
+it('has the same launch when a pane covers it', async () => {
+  await open('open:elfer');
+  const elfer = S.site!;
+  use(changed({ launches: box => ready(isInBox(box, elfer.at) ? [elfer] : []) }));
+  await open();
+  const [x, y] = elfer.at;
+  Object.assign(S.map, { x, y: y - 300 / S.map.k });
+  await settle();
+  const before = barsName('main');
+  await go('board');
+  expect([before, barsName('main')]).toEqual(['Elfer', 'Elfer']);
 });
 it('has no hours where there is no forecast', async () => {
   use(changed({ week: () => blank('outside') }));

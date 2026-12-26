@@ -1,6 +1,5 @@
 /** The launches of a list, best first, and their hours. */
 import { valueOf, type Reading } from '@av/feed';
-import { viewBounds } from '@av/map';
 import { isInBox, type Box, type Spot } from '@av/pilot';
 import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
@@ -9,12 +8,10 @@ import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { isMapMoving, viewBox } from '../core/view.ts';
+import { isMapMoving, wholeBox } from '../core/view.ts';
 import { isOwnSection } from '../map/camera.ts';
 import { readLaunches } from '../map/launches.ts';
-import { mapStage } from '../map/MapView.tsx';
 import { mapHour } from '../map/tools.ts';
-import { barHeight } from '../parts/pane/index.ts';
 import { register } from '../places/known.ts';
 
 export interface Row {
@@ -23,19 +20,12 @@ export interface Row {
 }
 /** Most launches of the map in the list. */
 const MAX = 24;
-/** The map without the pane, so the list does not change while the pane is pulled up. */
-function mapBox(): Box {
-  const stage = mapStage();
-  if (!stage || isWide()) return viewBox();
-  const { w, h } = stage.size;
-  return viewBounds(S.map, { w, h, below: barHeight() });
-}
 let section: Box | null = null;
 /** The section of the list. Beside the map it stays while the app shows something that was opened in it. */
 function sectionNow(): Box {
   const { x, y } = S.map;
   const stays = isWide() && isOwnSection() && section !== null && isInBox(section, [x, y]);
-  if (!stays) section = mapBox();
+  if (!stays) section = wholeBox();
   return section!;
 }
 /** The order of the rows by launch. */

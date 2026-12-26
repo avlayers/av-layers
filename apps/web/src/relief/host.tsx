@@ -112,8 +112,10 @@ function shows(now: Sight | null): void {
 }
 /** The view of the app is the whole ground, also before the first frame, so everything on it is loaded at once. */
 function takeView(world: World): void {
+  const area = areaOf(world, 'wide');
   setView('relief', {
-    ...areaOf(world, 'wide'),
+    ...area,
+    whole: area.box,
     scale: sight?.scale ?? S.map.k,
     north: sight?.north ?? 0,
     isMoving: resting !== undefined,

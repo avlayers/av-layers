@@ -8,6 +8,8 @@ export interface Area {
   readonly step: number;
 }
 interface Seen extends Area {
+  /** The same without a pane over it. */
+  readonly whole: Box;
   /** In the middle, px per unit. */
   readonly scale: number;
   /** Direction of north, degrees clockwise. */
@@ -37,4 +39,6 @@ export const viewBox = (): Box => {
   const { x, y } = S.map;
   return now()?.box ?? [x - HALF.x, y - HALF.y, x + HALF.x, y + HALF.y];
 };
+/** The part of the land on the screen without a pane over it, so what is made for the view stays while a pane opens. */
+export const wholeBox = (): Box => now()?.whole ?? viewBox();
 export const viewArea = (): Area => ({ box: viewBox(), step: now()?.step ?? 0 });

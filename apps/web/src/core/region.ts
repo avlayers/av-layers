@@ -9,7 +9,7 @@ import { msOf } from './clock.ts';
 import { chosen, dataVersion, viewFeed } from './feed.ts';
 import { limitsKey } from './limits.ts';
 import { dayHours } from './time.ts';
-import { viewBox } from './view.ts';
+import { wholeBox } from './view.ts';
 
 interface LaunchBar {
   readonly bar: Bar;
@@ -74,7 +74,7 @@ function regionBar(all: readonly LaunchBar[]): Bar {
 
 const days = new Cache<number, Bars>(14);
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  return mapReading(viewFeed().launchWeeks(viewBox(), choice), weeks => {
+  return mapReading(viewFeed().launchWeeks(wholeBox(), choice), weeks => {
     const launchBar = ({ spot, week }: LaunchWeek, hour: number): LaunchBar => {
       const { call, facts } = assessHour(spot, week.at(msOf(day * 24 + hour)));
       return { bar: barOf(call, facts, spot.alt), reason: call.reason };
