@@ -261,34 +261,59 @@
   }
 
   /* on the left, because the other corner has a varying number of buttons */
-  .wind-height {
+  .wind-altitude {
     position: absolute;
     top: calc(max(10px, env(safe-area-inset-top)) + var(--wm-hit) + var(--wm-space-lg));
     left: calc(10px + env(safe-area-inset-left));
     z-index: var(--wm-z-buttons);
+    display: grid;
+    gap: var(--wm-space-sm);
     width: var(--wm-hit);
+  }
+  .wind-altitude > button {
+    height: 28px;
+    border-radius: var(--wm-radius-xl);
+    background: var(--wm-paper);
+    color: var(--wm-ink);
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-strong);
+    box-shadow: var(--wm-shadow);
+  }
+  .wind-height {
+    position: relative;
     height: var(--h);
     border-radius: var(--wm-radius-2xl);
-    background: var(--wm-paper);
+    background: linear-gradient(var(--wm-sky-top), var(--wm-sky-low));
     cursor: ns-resize;
     touch-action: none;
     box-shadow: var(--wm-shadow);
   }
+  .wind-height > svg {
+    border-radius: inherit;
+  }
+  /* the line across the column, with the altitude beside it */
+  .wind-height::after {
+    content: '';
+    position: absolute;
+    top: var(--y);
+    left: -3px;
+    width: calc(100% + 6px);
+    height: 4px;
+    border-radius: var(--wm-radius-xs);
+    background: var(--wm-ink);
+    transform: translateY(-50%);
+  }
   .wind-height > em {
     position: absolute;
     top: var(--y);
-    left: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--wm-space-xs);
-    min-width: 62px;
-    height: 32px;
-    padding: 0 var(--wm-space-md) 0 var(--wm-space-lg);
+    left: calc(100% + 3px);
+    padding: var(--wm-space-xs) var(--wm-space-md);
     border-radius: var(--wm-radius-xl);
     background: var(--wm-ink);
     color: var(--wm-paper);
-    font-size: var(--wm-text-md);
+    font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-strong);
+    white-space: nowrap;
     box-shadow: var(--wm-shadow-mark);
     transform: translateY(-50%);
   }

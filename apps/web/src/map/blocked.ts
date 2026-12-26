@@ -1,7 +1,7 @@
 /** Areas below buttons, where the map has no marks, numbers or names. */
 import type { Rect } from '@av/map';
 
-const BUTTONS = '.fab, .key, .ruler, .wind-height, .signal';
+const BUTTONS = '.fab, .key, .ruler, .wind-altitude, .signal';
 /** Around a button, px. */
 const RIM = 3;
 /** In coordinates of the element below the buttons. */

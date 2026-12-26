@@ -96,7 +96,7 @@ export function windsOver(maps: MapSource, ms: number, box: Box, choice: Choice)
 const HIGHEST = WIND_HEIGHTS.at(-1)!;
 /** The two served heights around a height, and the position between them, 0 to 1. */
 interface Heights {
-  readonly low: number;
+  readonly low: Height;
   readonly high: number | null;
   readonly share: number;
 }
@@ -153,6 +153,8 @@ const loadAtTop: Load = async (maps, mapView, signal, hold) => {
 };
 function loadOf(height: WindHeight): { readonly what: string; readonly load: Load } {
   if (height.kind === 'top') return { what: 'top', load: loadAtTop };
+  if (height.kind === 'surface')
+    return { what: 'surface', load: loadAt({ low: 'surface', high: null, share: 0 }, 'agl') };
   const [served, datum] =
     height.kind === 'sea' ? ([WIND_MSL_HEIGHTS, 'msl'] as const) : ([WIND_HEIGHTS, 'agl'] as const);
   return { what: `${datum}${height.metres}`, load: loadAt(heightsFor(height.metres, served), datum) };

@@ -1,5 +1,5 @@
 /** Wind as moving streaks, at the height selected on the map. */
-import { LOWEST_WIND } from '@av/feed';
+import { SURFACE_M } from '@av/feed';
 import { FINE, line, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
@@ -41,7 +41,7 @@ function heightOver(world: World): (at: Pos) => number | null {
     if (height.kind === 'sea') return height.metres;
     const ground = world.ground(...at);
     if (ground === null) return null;
-    return tops?.at(...at) ?? ground + (height.kind === 'ground' ? height.metres : LOWEST_WIND.metres);
+    return tops?.at(...at) ?? ground + (height.kind === 'ground' ? height.metres : SURFACE_M);
   };
 }
 export function streaks(out: SceneObjects, context: FrameContext): void {

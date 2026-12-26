@@ -35,6 +35,7 @@ function windParts({ map }: State): Parts {
   const style = windStyleName(map);
   const shown = { wstyle: style === 'trails' ? undefined : style };
   if (height.kind === 'top') return { ...shown, wheight: 'lift' };
+  if (height.kind === 'surface') return { ...shown, wheight: 'surface' };
   return { ...shown, wheight: String(height.metres), ref: height.kind === 'sea' ? 'msl' : 'agl' };
 }
 function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {

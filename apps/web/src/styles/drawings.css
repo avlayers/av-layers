@@ -712,9 +712,15 @@
     stroke: var(--zone-line);
     stroke-width: 3;
   }
-  .height-scale {
-    stroke: var(--wm-line);
-    stroke-width: 5;
+  .height-lift {
+    fill: var(--wm-lift-3);
+    fill-opacity: 0.45;
+  }
+  .height-ground {
+    fill: var(--wm-ground);
+  }
+  .height-number {
+    fill: var(--wm-ink);
   }
 
   /* ---- the 3D view ---- */

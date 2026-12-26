@@ -3,6 +3,7 @@ import {
   blank,
   mapReading,
   ready,
+  SURFACE_M,
   unserved,
   type Choice,
   type Field,
@@ -52,7 +53,7 @@ const smoothed =
 function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t: number): number {
   if (height.kind === 'sea') return height.metres;
   if (height.kind === 'top') return weather.top(x, y, t) - 100;
-  return weather.ground(x, y) + height.metres;
+  return weather.ground(x, y) + (height.kind === 'surface' ? SURFACE_M : height.metres);
 }
 
 /** Values on a grid of cells, calculated when they are read. */

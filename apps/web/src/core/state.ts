@@ -1,5 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import { LOWEST_WIND, type FieldId, type WindHeight } from '@av/feed';
+import type { FieldId, WindHeight } from '@av/feed';
 import {
   DEFAULT_LIMITS,
   DEFAULT_WING,
@@ -263,7 +263,7 @@ export const NEW_MAP: State['map'] = {
   hidesLayer: false,
   opacity: 1,
   wind: false,
-  height: LOWEST_WIND,
+  height: { kind: 'surface' },
   flow: true,
   marks: false,
   mark: 'barb',

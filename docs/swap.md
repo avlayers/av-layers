@@ -74,7 +74,6 @@ site asks a local one.
   that is loaded, and in views wider than about 50 km, they have no verdict.
 - Wind at a launch: v2 reads it at the height of the launch, v1 at 10 m above
   the ground of the model.
-- Lowest wind on the map: 100 m above the ground in v2, 10 m in v1.
 - Heights at a tow field: v2 counts from the field, v1 from the sea.
 - Ridge lift: v2 has no colour where v1 has hatching (lee side, stable air, wind
   above 32 km/h), and no finer tiles at high zoom.

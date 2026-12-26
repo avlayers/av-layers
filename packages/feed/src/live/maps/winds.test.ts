@@ -3,7 +3,7 @@ import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
-import { LOWEST_WIND, windHeight, type WindHeight } from '../../feed.ts';
+import { windHeight, type WindHeight } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
 import { windAtHeight, windsOver, type Wind } from './winds.ts';
 
@@ -32,8 +32,9 @@ describe('the wind on the map', () => {
     const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE));
     return valueOf(answer)?.at(X, Y);
   };
-  it('is served at the lowest height', async () => {
-    expect(await at(LOWEST_WIND)).toEqual([1, -0.5]);
+  it('at the surface is the one at 10 m', async () => {
+    const wind = (height: unknown): Wind => (height === 'surface' ? [3, 1] : [9, 9]);
+    expect(await at({ kind: 'surface' }, { wind })).toEqual([3, 1]);
   });
   it('is found at the top of the lift, or at the cloud base below it', async () => {
     const [height, ground] = [{ kind: 'top' }, 1200] as const;
@@ -84,14 +85,14 @@ describe('the wind on the map', () => {
   });
   it('is undefined where the model has no value', async () => {
     const wind = (): undefined => undefined;
-    expect([await at(LOWEST_WIND, { wind }), await at({ kind: 'top' }, { wind, ground: 1200 })]).toEqual([
+    expect([await at({ kind: 'surface' }, { wind }), await at({ kind: 'top' }, { wind, ground: 1200 })]).toEqual([
       undefined,
       undefined
     ]);
   });
   it('fails if the run has none, and releases its memory', async () => {
     const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
-    const answer = await answerOf(() => windAtHeight(none.maps, LOWEST_WIND, 0, BOX, CHOICE));
+    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'surface' }, 0, BOX, CHOICE));
     expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
   });
 });

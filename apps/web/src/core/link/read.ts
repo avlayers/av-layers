@@ -1,5 +1,5 @@
 /** The view and the settings in a link. Values that are missing or not valid are null, and the setting of the pilot is kept. */
-import { LOWEST_WIND, windHeight, type WindHeight } from '@av/feed';
+import { windHeight, type WindHeight } from '@av/feed';
 import {
   decodeLine,
   GLIDE_RANGES,
@@ -142,7 +142,7 @@ function mapIn(query: URLSearchParams): Linked['map'] {
 }
 function heightIn(query: URLSearchParams): WindHeight | null {
   const text = query.get('wheight');
-  if (text === 'surface') return LOWEST_WIND;
+  if (text === 'surface') return { kind: 'surface' };
   if (text === 'lift') return { kind: 'top' };
   const metres = numberOf(text);
   return metres === null ? null : windHeight(query.get('ref') === 'msl' ? 'sea' : 'ground', metres);

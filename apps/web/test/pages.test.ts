@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Numbers and words on the pages, against a forecast with known values. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { LOWEST_WIND, mapReading, ready, valueOf, type Extent, type Feed, type Run } from '@av/feed';
+import { mapReading, ready, valueOf, type Extent, type Feed, type Run } from '@av/feed';
 import { distance, IMPERIAL, kmh, METRIC, type Box, type Pos, type Units } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
@@ -234,21 +234,21 @@ describe('the height of the wind on the map', () => {
     await phone.go('above');
     expect(S.map.height).toEqual({ kind: 'sea', metres: expect.closeTo(alt + 700, -2) as number });
   });
-  it('is the top of the lift at the top of the ruler, and the lowest wind at its foot', async () => {
+  it('is the top of the lift at the top of the column, and the surface at its foot', async () => {
     await phone.walk([]);
     Object.assign(S.map, { wind: true });
     await phone.settle();
-    const ruler = find('[data-slide=height]');
-    ruler.getBoundingClientRect = () => new DOMRect(0, 100, 44, 190);
+    const column = find('[data-slide=height]');
+    column.getBoundingClientRect = () => new DOMRect(0, 100, 44, 236);
     const heightAt = async (y: number) => {
-      finger(ruler).down(20, 200).to(20, y).up();
+      finger(column).down(20, 200).to(20, y).up();
       await phone.settle();
       return S.map.height;
     };
-    expect([await heightAt(101), await heightAt(200), await heightAt(289)]).toEqual([
+    expect([await heightAt(101), await heightAt(200), await heightAt(335)]).toEqual([
       { kind: 'top' },
       { kind: 'sea', metres: expect.any(Number) as number },
-      LOWEST_WIND
+      { kind: 'surface' }
     ]);
   });
 });

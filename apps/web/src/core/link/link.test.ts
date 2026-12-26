@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clockAt, LOWEST_WIND } from '@av/feed';
+import { clockAt } from '@av/feed';
 import { distance, kmh, LIMIT_RANGES, xy, type Spot } from '@av/pilot';
 import { STRICT } from '../../../../../packages/pilot/test/limits.ts';
 import { frame } from '../size.ts';
@@ -80,9 +80,9 @@ describe('a link', () => {
       height: { kind: 'sea', metres: 3000 }
     });
     expect(there({}, { wind: true, height: { kind: 'top' } }).height).toEqual({ kind: 'top' });
-    expect(there({}, { wind: true, height: LOWEST_WIND }).height).toEqual(LOWEST_WIND);
+    expect(there({}, { wind: true, height: { kind: 'surface' } }).height).toEqual({ kind: 'surface' });
     /* v1 has the wind at 10 m, below the lowest one here */
-    expect(readLink('?wheight=surface').height).toEqual(LOWEST_WIND);
+    expect(readLink('?wheight=surface').height).toEqual({ kind: 'surface' });
   });
   it('keeps a glide with its wing', () => {
     const link = there({

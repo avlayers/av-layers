@@ -71,10 +71,13 @@ export interface Field {
   /** The strongest value that the grid of the model can show, if it depends on the grid: for `vertical`. */
   readonly strongest?: number | undefined;
 }
-/** Height of the wind on the map: at the top of the lift, or in metres above the sea or the ground. */
-export type WindHeight = { readonly kind: 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };
-/** The lowest wind on the map. */
-export const LOWEST_WIND = { kind: 'ground', metres: 100 } as const satisfies WindHeight;
+/** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
+export type WindHeight =
+  | { readonly kind: 'surface' }
+  | { readonly kind: 'top' }
+  | { readonly kind: 'sea' | 'ground'; readonly metres: number };
+/** Height of the wind at the surface above the ground, m. */
+export const SURFACE_M = 10;
 /** Greatest height with wind over the whole map, m. */
 const WIND_TOP = { sea: 5500, ground: 4000 };
 /** A height in metres above the sea or the ground; null out of range. */
