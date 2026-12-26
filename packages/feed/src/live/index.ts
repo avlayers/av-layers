@@ -18,7 +18,7 @@ import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
 import { createSeries } from './series.ts';
 import { connectServer } from './server.ts';
-import { withStallTimeout } from './timeout.ts';
+import { createStallTimeout } from './timeout.ts';
 import { createWeeks } from './weeks.ts';
 
 interface LiveOptions {
@@ -69,26 +69,26 @@ export function createLiveFeed({
   memory = 4
 }: LiveOptions): LiveFeed {
   const network = connectNetwork({ fetchImpl, api: base, onChange: () => requests.notify() });
-  const server = connectServer({ baseUrl: base, fetchImpl: network.fetch, now, memory });
+  const load = createStallTimeout()(network.fetch);
+  const server = connectServer({ baseUrl: base, fetchImpl: load, now, memory });
   const { api } = server;
   const requests = new RequestCache(network.isOnline);
   const runs = createRuns(api, requests, now, network);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
-  const fetchFile = withStallTimeout(network.fetch);
-  const relief = createGround(requests, ground, readHeights, fetchFile);
+  const relief = createGround(requests, ground, readHeights, load);
   const series = createSeries(api, requests, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
-  const places = createPlaces({ requests, base: files, fetchImpl: fetchFile, relief });
+  const places = createPlaces({ requests, base: files, fetchImpl: load, relief });
 
   /* the first draw does not need the code for map tiles and the time zones */
   let maps: Maps | null = null;
   let airspaceOver: AirspaceOver | null = null;
   void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
     ({ maps, airspaceOver } = create({
-      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles: network.missedTiles, fetchFile },
-      airspace: { requests, base: files, release, fetchImpl: fetchFile }
+      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles: network.missedTiles, fetchFile: load },
+      airspace: { requests, base: files, release, fetchImpl: load }
     }));
     requests.notify();
   });

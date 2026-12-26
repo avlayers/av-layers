@@ -9,7 +9,8 @@ const LINES = [
   'Stored only on this device: saved launches, limits, routes',
   'To our server: places and routes with a forecast, page address with the open view',
   'To OpenFreeMap and Mapterhorn: area on the map',
-  'To Google Maps, Windy and Meteoblue, only on a tap: place of the launch or landing',
+  'To Google Maps, Windy, Meteoblue and ParaglidingEarth, only on a tap: place of the launch or landing',
+  'To XCTrack, only on a tap: turnpoints of the route',
   'In shared links: open view, limits',
   'Page views: Cloudflare Web Analytics, without the details in the address',
   CONTACT

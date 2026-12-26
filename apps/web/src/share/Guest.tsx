@@ -3,14 +3,13 @@ import type { Spot } from '@av/pilot';
 import { Button, Icon, Svg } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
 import { missedMoment, missedText, momentText } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
 import { openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
-import { PLACE_SCALE } from '../places/open.ts';
+import { PLACE_SCALE, requestedPlace } from '../places/open.ts';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
 import { launchShot, SHOT_W } from './shot/index.ts';
@@ -44,7 +43,7 @@ const Checked = () => (
 const Loading = () => (
   <>
     <PageHead />
-    <Nothing of={S.requested && feed().spot(S.requested, S.requested.name)} />
+    <Nothing of={S.requested && requestedPlace(S.requested)} />
   </>
 );
 export function Guest() {

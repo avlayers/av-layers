@@ -5,7 +5,7 @@ import type { Box, Spot } from '@av/pilot';
 import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
 import { soonBars, type Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
-import { chosen, feed } from '../core/feed.ts';
+import { chosen, viewFeed } from '../core/feed.ts';
 import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -49,7 +49,7 @@ export function rows(isMine: boolean, isLoaded: (row: number) => boolean): Rows 
 /** The hours of a launch in its time zone: from its point forecast if it is saved, else from the launches on the map. Null without data. */
 export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {
   if (isMine) return weekOf(spot).state === 'blank' ? null : localBars(spot, day);
-  const weeks = feed().launchWeeks(mapBox(), chosen());
+  const weeks = viewFeed().launchWeeks(mapBox(), chosen());
   if (weeks.state === 'loading') return soonBars();
   const isKnown = valueOf(weeks)?.some(one => one.spot.id === spot.id);
   return isKnown ? localBars(spot, day) : null;

@@ -347,8 +347,8 @@ export const launchPage = ({ pane, page }: State): LaunchPage | null =>
 /** The wing of the open glide. */
 export const glideWing = ({ glide, wing }: State): Wing => glide.wing ?? wing;
 
-/** The open place, or else the centre of the map. */
-export const middle = (): LatLon => S.site ?? latLon([S.map.x, S.map.y]);
+/** The open place, also while it is loading, or else the centre of the map. */
+export const middle = (): LatLon => S.requested ?? S.site ?? latLon([S.map.x, S.map.y]);
 /** Greatest age of a position of the device, ms. */
 const POSITION_MS = 10 * MINUTE_MS;
 export const hasPosition = (): boolean => S.me !== null && Date.now() - S.me.ms < POSITION_MS;

@@ -17,7 +17,7 @@ import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { shownT } from '../core/clockwork.ts';
-import { chosen, dataVersion, feed } from '../core/feed.ts';
+import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { viewArea, viewBox, type Area } from '../core/view.ts';
@@ -42,9 +42,9 @@ beforeDraw(() => {
 });
 const keyOf = ({ box, step }: Area): string => [dataKey(), ...box.map(Math.round), step].join('|');
 const windField = (t: number, area = viewArea()): Reading<WindField> =>
-  winds.of(`${heightKey()}|${t}|${keyOf(area)}`, () => feed().wind(S.map.height, msOf(t), area.box, chosen()));
+  winds.of(`${heightKey()}|${t}|${keyOf(area)}`, () => viewFeed().wind(S.map.height, msOf(t), area.box, chosen()));
 export const fieldAt = (id: FieldId, t: number, area = viewArea()): Reading<Field> =>
-  fields.of(`${id}|${t}|${keyOf(area)}`, () => feed().field(id, msOf(t), area.box, chosen(), area.step));
+  fields.of(`${id}|${t}|${keyOf(area)}`, () => viewFeed().field(id, msOf(t), area.box, chosen(), area.step));
 
 type WindAt = WindField['at'];
 const speedOf =
@@ -71,7 +71,7 @@ export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale
 /** The values of a layer at the current time, or why it has none. */
 export const layerReading = (id: Colour): Reading<Field> => layerAt(id, S.t);
 export const windReading = (): Reading<WindField> => windField(S.t);
-export const linesReading = (id: LineId): Reading<Lines> => feed().lines(id, fullHour(S.t), viewBox(), chosen());
+export const linesReading = (id: LineId): Reading<Lines> => viewFeed().lines(id, fullHour(S.t), viewBox(), chosen());
 
 /** Smaller shares of an hour count as the full hour. */
 const BARELY = 0.02;

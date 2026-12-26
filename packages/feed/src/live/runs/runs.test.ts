@@ -44,7 +44,7 @@ function server(...builds: PinnedBuild[]) {
       if (!build) throw new Error('404');
       return build;
     }),
-    isWithdrawn: () => false,
+    isWithdrawn: vi.fn((_model: string, _id: string) => false),
     sample: vi.fn(async ({ manifest }: PinnedBuild, { layers, ...place }: LatLon & { layers: readonly string[] }) => {
       const status = state.isOut(manifest.model, place) ? 'outside-domain' : 'valid';
       return { frames: [{ layers: Object.fromEntries(layers.map(id => [id, { status, value: null }])) }] };
@@ -245,6 +245,19 @@ describe('over time', () => {
     api.latest.mockResolvedValue(buildAt('gfs', 6));
     await runs.renew();
     expect([best(), isBehind()]).toEqual([['gfs-106'], false]);
+  });
+  it('a withdrawn run disappears at once, also if its replacement does not load', async () => {
+    const [bad, good] = [buildAt('icon-eu', 6), buildAt('icon-eu')];
+    const { state, api, runs, requests, becomes } = server(bad, buildAt('gfs'));
+    await becomes(['icon-eu-106']);
+    state.rows = [rowOf(good, { rolledBackFrom: ['icon-eu-106'] }), rowOf(buildAt('gfs'))];
+    state.builds = [buildAt('gfs')];
+    api.isWithdrawn.mockImplementation((_model: string, id: string) => id === 'icon-eu-106');
+    await runs.renew();
+    await becomes(['gfs-100']);
+    state.builds = [good, buildAt('gfs')];
+    requests.retry();
+    await becomes(['icon-eu-100']);
   });
   it('a run from the phone is replaced by the one of the server, also if that is the same', async () => {
     const stored = { ...buildAt('gfs'), fromDevice: true };

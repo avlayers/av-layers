@@ -32,8 +32,15 @@ export function createSuccession(
   const mark = (held: LiveRun, isBehind: boolean): void => {
     if (held.isBehind !== isBehind) requests.replace('run', held.id, runFrom(held.build, now, isBehind));
   };
+  /** The server withdraws a run whose data are wrong, so no forecast is better than this one. */
+  const isWithdrawn = ({ id, isStored, build }: LiveRun): boolean =>
+    !isStored && api.isWithdrawn(id, build.manifest.buildId);
   /** Changes to the newer run of a list, if it has one. After a second failure in a row the run is marked as outdated. */
   async function renewRun(held: LiveRun, entry: CatalogModelEntry | undefined): Promise<void> {
+    if (isWithdrawn(held)) {
+      requests.forget('run', held.id);
+      return;
+    }
     const isDue = held.isStored || (entry?.available && isNewer(versionOf(entry), versionIn(held)));
     try {
       if (isDue) await switchRun(held);

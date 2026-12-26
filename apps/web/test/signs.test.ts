@@ -46,6 +46,18 @@ describe('the status chip', () => {
     await phone.go('over:cloud');
     expect(sign()).toBe('Missing on the map: rain, airspace. Try again');
   });
+  it('says that a wide map has no airspace, and a tap goes closer', async () => {
+    connect(changed(phone.feed, { airspace: () => blank('outside') }));
+    await phone.walk(['over:airspace']);
+    expect(sign()).toBe('Zoom in for airspace');
+    const { k } = S.map;
+    root.querySelector<HTMLElement>('.signal button')!.click();
+    await phone.settle();
+    expect(S.map.k).toBeGreaterThan(k * 2);
+    connect(changed(phone.feed, { airspace: () => blank('outside'), field: () => blank('failed') }));
+    await phone.settle();
+    expect(sign()).toBe('Missing on the map: rain. Zoom in for airspace. Try again');
+  });
   it('names the launches if their hours failed, also in part', async () => {
     await phone.walk([]);
     await change({ launchHours: (...how) => ready(valueOf(feed.launchHours(...how))!, blank('failed')) });

@@ -13,8 +13,8 @@ const MAX_REQUESTS = 24;
 const FREE_REQUESTS = 4;
 const FREE_BYTES = 24 * MB;
 const WIND_CACHE = { bytes: 24 * MB, entries: 512 };
-/** Timeout of a request, including its time in the queue, ms. */
-const LONGEST_MS = 30_000;
+/** Timeout of a request, including its time in the queue, ms. One that gets no bytes ends earlier (timeout.ts). */
+const LONGEST_MS = 120_000;
 /** Memory for map data, by the memory of the device in GB. */
 function budgetFor(memory: number): number {
   if (memory <= 2) return 64 * MB;

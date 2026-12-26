@@ -4,7 +4,7 @@ import { edges, strokeOn, trace, writeOn, type Room, type Stage } from '@av/map'
 import type { Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { drawn, mapStyle, type MapStyle } from '@av/tokens';
-import { feed } from '../core/feed.ts';
+import { viewFeed } from '../core/feed.ts';
 import { isDarkMap, S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { linesReading } from './fields.ts';
@@ -35,7 +35,7 @@ export const airspaceInks = (): MapStyle['airspace'] =>
 /** An airspace with a lower floor stands out, m. */
 const LOW_M = 1000;
 export function drawAirspace(stage: Stage): void {
-  const zones = S.map.airspace ? (valueOf(feed().airspace(viewBox())) ?? []) : [];
+  const zones = S.map.airspace ? (valueOf(viewFeed().airspace(viewBox())) ?? []) : [];
   const inks = airspaceInks();
   stage.world('lines', (c, k) => {
     for (const zone of zones) {

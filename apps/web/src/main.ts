@@ -31,12 +31,12 @@ function run(root: HTMLElement): void {
       memory
     })
   );
-  const settled = firstLook();
   const store = localStore();
   reloadOnDeploy();
   const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
   restore(store, { language: navigator.language, zone, now: Date.now() });
   const link = readLink(location.search);
+  const settled = firstLook(link.site !== null);
   const hasPlace = !!(link.camera || link.site || link.route || link.glide);
   const startsAtHome = isFirstVisit(store) && !hasPlace;
   start({

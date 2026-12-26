@@ -5,7 +5,7 @@ import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, barText, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { dayLabel, hoursThere } from './clock.ts';
-import { chosen, feed } from './feed.ts';
+import { chosen, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { regionBars } from './region.ts';
@@ -30,7 +30,7 @@ let near: Spot | null = null;
 function nearest(): Spot | null {
   const { x, y } = S.map;
   if (!near || !isMapMoving())
-    near = minBy(valueOf(feed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+    near = minBy(valueOf(viewFeed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   return near;
 }
 /** The bars of a launch, or why they are missing. */
@@ -42,7 +42,7 @@ export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> 
   if (all && all.state !== 'blank') return all;
   const launch = isWide() ? S.site : nearest();
   if (launch) return readBars(launch, day, choice);
-  return feed().launches(viewBox()).state === 'loading' ? LOADING : (all ?? blank('outside'));
+  return viewFeed().launches(viewBox()).state === 'loading' ? LOADING : (all ?? blank('outside'));
 }
 
 type DayBars = (day: number) => Reading<Bars>;
@@ -70,7 +70,7 @@ export type BarId = (typeof BAR_IDS)[number];
 export const dayBars = (id: BarId, day: number): Reading<Bars> =>
   (id === 'launch' ? siteBars : (paneProvider()?.bars ?? viewBars))(day);
 /** Whether the feed has the hours of all launches in view. */
-export const hasRegion = (): boolean => feed().launchWeeks(viewBox(), chosen()).state !== 'blank';
+export const hasRegion = (): boolean => viewFeed().launchWeeks(viewBox(), chosen()).state !== 'blank';
 /** The launch whose bars stand for the view; null if the bars are those of all launches or of a pane. */
 export function representative(): Spot | null {
   if (paneProvider()) return null;
@@ -81,7 +81,7 @@ export function representative(): Spot | null {
 export function forecastPlace(): LatLon | null {
   const launch = representative();
   if (launch) return launch;
-  return S.pane !== 'launch' && feed().launches(viewBox()).state === 'loading' ? null : middle();
+  return S.pane !== 'launch' && viewFeed().launches(viewBox()).state === 'loading' ? null : middle();
 }
 
 /** The bar of the open time. `bars` are those of its day. */

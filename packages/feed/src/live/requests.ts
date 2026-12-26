@@ -143,6 +143,13 @@ export class RequestCache {
     entry.reading = ready(value);
     this.notify();
   }
+  /** Removes an answer, so that the next read requests it again. */
+  forget(name: string, key: string): void {
+    const { entries } = this.kindOf(name);
+    if (!entries.has(key)) return;
+    this.remove(entries, key);
+    this.notify();
+  }
   /** Removes all answers of some kinds that are not visible. Returns whether there were any. */
   clearHidden(names: readonly string[]): boolean {
     let isAny = false;

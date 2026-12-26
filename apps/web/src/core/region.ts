@@ -6,7 +6,7 @@ import { clamp } from '@av/sky/math';
 import { assessHour } from './assessment.ts';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { msOf } from './clock.ts';
-import { chosen, dataVersion, feed } from './feed.ts';
+import { chosen, dataVersion, viewFeed } from './feed.ts';
 import { joined } from './launchhours.ts';
 import { limitsKey } from './limits.ts';
 import { dayHours } from './time.ts';
@@ -65,7 +65,7 @@ function regionBar(all: readonly LaunchBar[]): Bar {
 
 const days = new Cache<number, Bars>(14);
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  return mapReading(feed().launchWeeks(viewBox(), choice), weeks => {
+  return mapReading(viewFeed().launchWeeks(viewBox(), choice), weeks => {
     const launchBar = ({ spot, week, landing }: LaunchWeek, hour: number): LaunchBar => {
       const ms = msOf(day * 24 + hour);
       const below = landing && { alt: landing.alt, hour: landing.week.at(ms) };

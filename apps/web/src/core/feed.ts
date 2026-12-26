@@ -1,5 +1,5 @@
 /** The connected feed, and the version of its data. */
-import type { Choice, Feed } from '@av/feed';
+import { waitingFeed, type Choice, type Feed } from '@av/feed';
 import { render } from './frames.ts';
 import { S } from './state.ts';
 
@@ -26,6 +26,17 @@ export function feed(): Feed {
   if (!connected) throw new Error('No feed is connected');
   return connected;
 }
+let isHeld = false;
+const waiting = waitingFeed();
+/** Holds back all data for the whole map. */
+export function holdMap(is: boolean): void {
+  if (isHeld === is) return;
+  isHeld = is;
+  invalidate();
+  render();
+}
+/** The feed for the data of the whole map. */
+export const viewFeed = (): Feed => (isHeld ? waiting : feed());
 /** Call it before every draw of the whole page: the feed keeps what the draw reads. */
 export const beginDraw = (): void => feed().beginDraw();
 /** The selected model. */

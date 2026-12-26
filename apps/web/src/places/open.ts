@@ -1,5 +1,5 @@
 /** Opens and closes places. */
-import { valueOf } from '@av/feed';
+import { ready, valueOf, type Reading } from '@av/feed';
 import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { bestFirst } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
@@ -56,16 +56,20 @@ export function openAt(at: Pos, opening?: Opening): void {
   if (launch) openSpot(launch, opening);
   else requestPlace(latLon(at), opening);
 }
+/** The launch at a requested place, or the place itself. */
+export function requestedPlace(place: NonNullable<typeof S.requested>): Reading<Spot> {
+  const launch = launchAt(xy(place.lat, place.lon));
+  if (launch.state === 'loading') return launch;
+  const known = valueOf(launch);
+  return known ? ready(known) : feed().spot(place, place.name);
+}
 /** Opens the requested place once it has loaded. */
 function openRequested(place: NonNullable<typeof S.requested>): void {
-  const at = xy(place.lat, place.lon);
-  const launch = launchAt(at);
-  if (launch.state === 'loading') return;
-  const found = valueOf(launch) ?? valueOf(feed().spot(place, place.name));
+  const found = valueOf(requestedPlace(place));
   if (!found || isBare(found)) return;
   S.requested = null;
   S.site = register(found.name ? found : { ...found, name: nameAround(found.at) });
-  if (!inSight(at)) flyTo(at, S.map.k);
+  if (!inSight(found.at)) flyTo(found.at, S.map.k);
 }
 /** Replaces an opened position by the launch there once the launches have loaded. */
 function findLaunch(site: Spot): void {
@@ -85,8 +89,9 @@ export function updatePlace(): void {
   else if (isWide()) showBest();
 }
 
-/** Adds the ground and the wind directions to saved places, which are stored with name and position only. */
+/** Adds the ground and the wind directions to saved places, which are stored with name and position only. Only their list needs them. */
 export function completeSaved(): void {
+  if (S.pane !== 'board' && !isWide()) return;
   if (S.saved.some(isBare)) S.saved = S.saved.map(place => (isBare(place) ? completed(place) : place));
 }
 /** Keeps the saved name and position, also if the launch is not in the list any more. */

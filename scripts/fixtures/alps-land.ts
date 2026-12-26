@@ -110,7 +110,7 @@ function zoneKeys(): readonly number[] {
   const across = 2 ** ZOOM;
   const [column, row] = ORIGIN.map(units => Math.floor(units / (WORLD / across))) as [number, number];
   const around = [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => [column + dx, row + dy] as const));
-  return around.filter(([x, y]) => zones.getTile(ZOOM, x, y)).map(([x, y]) => x * across + y);
+  return around.filter(([x, y]) => zones.getTile(ZOOM, x, y)?.features.length).map(([x, y]) => x * across + y);
 }
 function airspaceAnswer(path: string): Answer | null {
   if (path === 'tiles.json') return json(zoneKeys());

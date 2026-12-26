@@ -62,18 +62,37 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   /* the map can have a forecast that the place does not have */
   return feed().online ? online(lack, run) : offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
 }
+interface Lost {
+  readonly icon: IconName;
+  readonly name: string;
+  readonly hint?: string | undefined;
+}
+/** The overlays that are not on the map, although they are on. */
+const lostOverlays = (): readonly Lost[] =>
+  drawnOverlays().flatMap((id): readonly Lost[] => {
+    const lack = overlayLack(id);
+    const { icon, name, hint } = OVERLAY_INFO[id];
+    if (lack?.state !== 'blank') return [];
+    return [{ icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
+  });
+/** Steps closer, for an overlay that a view of this size does not have. */
+const CLOSER = 'zoom:3';
 function Chip({ of: { icon, from, label, act = 'retry', action = 'Try again' } }: { readonly of: Status }) {
-  const missing = drawnOverlays()
-    .filter(id => overlayLack(id)?.state === 'blank')
-    .map(id => OVERLAY_INFO[id]);
-  const lost = missing.length ? `Missing on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
-  if (!label && !lost) return null;
+  const lost = lostOverlays();
+  if (!label && !lost.length) return null;
+  const names = lost.flatMap(({ name, hint }) => (hint ? [] : [name]));
+  const hints = lost.flatMap(({ hint }) => hint ?? []);
+  const isHint = !label && !names.length;
+  const missing = names.length ? `Missing on the map: ${names.join(', ')}` : '';
   return (
     <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
-      <button data-act={act} aria-label={[label, lost, action].filter(Boolean).join('. ')}>
-        <Icon id={icon} size="sm" />
+      <button
+        data-act={isHint ? CLOSER : act}
+        aria-label={[label, missing, ...hints, isHint ? '' : action].filter(Boolean).join('. ')}
+      >
+        <Icon id={isHint ? 'plus' : icon} size="sm" />
         {from}
-        {missing.map(overlay => (
+        {lost.map(overlay => (
           <Icon key={overlay.name} id={overlay.icon} size="sm" />
         ))}
       </button>

@@ -6,7 +6,7 @@ import { streamer } from '@av/sky';
 import { vector } from '@av/sky/math';
 import { drawing, words } from '@av/sky/svg';
 import { isNow } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
+import { viewFeed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
@@ -81,7 +81,7 @@ export function stationMarks(stage: Stage, pins: readonly PlacedMark[], room: Ro
   if (!S.map.live || !isNow()) return [];
   const used: Point[] = [];
   const marks: Extra[] = [];
-  for (const seen of valueOf(feed().stations(viewBox())) ?? []) {
+  for (const seen of valueOf(viewFeed().stations(viewBox())) ?? []) {
     const own = stage.at(...positionOf(seen.station));
     const isBeside = ([x, y]: Point, px: number) => Math.hypot(x - own[0], y - own[1]) < px;
     if (seen.now.speed === null || used.some(at => isBeside(at, SAME_PX))) continue;

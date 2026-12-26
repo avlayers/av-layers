@@ -2,7 +2,7 @@
 import { lackOf, worstLack, type Reading } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { isNow } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
+import { viewFeed } from '../core/feed.ts';
 import { isIn3d, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
@@ -14,6 +14,8 @@ interface OverlayInfo {
   readonly label: string;
   readonly icon: IconName;
   readonly from: () => readonly Reading<unknown>[];
+  /** What helps if there are no data for a view of this size. */
+  readonly hint?: string;
 }
 export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   launches: {
@@ -26,7 +28,7 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     name: 'Live',
     label: 'Wind measured right now',
     icon: 'live',
-    from: () => (isNow() ? [feed().stations(viewBox())] : [])
+    from: () => (isNow() ? [viewFeed().stations(viewBox())] : [])
   },
   wind: { name: 'Wind', label: 'Wind at a height', icon: 'wind', from: () => [windReading()] },
   rain: {
@@ -36,7 +38,13 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     from: () => [fieldAt('rain', S.t), fieldAt('storm', S.t)]
   },
   cloud: { name: 'Cloud', label: 'Cloud', icon: 'cloud', from: () => [fieldAt('cover', S.t)] },
-  airspace: { name: 'Airspace', label: 'Airspace', icon: 'air', from: () => [feed().airspace(viewBox())] },
+  airspace: {
+    name: 'Airspace',
+    label: 'Airspace',
+    icon: 'air',
+    from: () => [viewFeed().airspace(viewBox())],
+    hint: 'Zoom in for airspace'
+  },
   meeting: {
     name: 'Lift lines',
     label: 'Convergence: where two winds meet',

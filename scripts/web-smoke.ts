@@ -155,7 +155,7 @@ async function openLaunch(page: Page): Promise<string> {
 async function checkSideBySide(context: BrowserContext): Promise<Page> {
   const html = await readFile(join(site, 'v2/index.html'), 'utf8');
   check((html.match(/rel="modulepreload"/g) ?? []).length > 2, 'v2 preloads the modules of its first look');
-  const { page, errors } = await openTab(context, `/v2/?${PLACE}`, V2);
+  const { page, errors } = await openTab(context, `/v2/?${PLACE}&airspace=1`, V2);
   await page.waitForFunction(
     () =>
       document.querySelectorAll('.mark-pin[data-mark^="pin:"]').length > 2 &&
@@ -164,6 +164,8 @@ async function checkSideBySide(context: BrowserContext): Promise<Page> {
     { timeout: TIMEOUT_MS }
   );
   check((await page.locator('.mark-pin svg.mark').count()) > 2, 'v2 has verdicts for the launches');
+  const status = await page.evaluate(() => document.querySelector('.signal button')?.getAttribute('aria-label') ?? '');
+  check(!/missing/i.test(status), `v2 has rain, wind and airspace ${status}`);
   await page.locator('canvas.maplibregl-canvas').waitFor();
   await until(() => LAND.every(address => received.has(address)));
   check(true, 'v2 loads the land');

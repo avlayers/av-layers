@@ -1,6 +1,6 @@
 /** Loads the hour next to the current one in advance, on the side time was last moved to. */
 import { msOf } from '../core/clock.ts';
-import { chosen, feed } from '../core/feed.ts';
+import { chosen, viewFeed } from '../core/feed.ts';
 import { isSavingData } from '../core/net.ts';
 import { S } from '../core/state.ts';
 import { barHour, dayOf, firstHour, lastHour } from '../core/time.ts';
@@ -22,5 +22,5 @@ export function lookAhead(isLoaded: boolean): void {
     step = S.t < before ? -1 : 1;
     before = S.t;
   }
-  if (isLoaded && !isSavingData()) feed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
+  if (isLoaded && !isSavingData()) viewFeed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
 }

@@ -3,7 +3,7 @@ import { ready, valueOf, type Reading } from '@av/feed';
 import type { Box, Pos, Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { assessNow, assessSeen, bestFirst, type Assessment } from '../core/assessment.ts';
-import { feed } from '../core/feed.ts';
+import { viewFeed } from '../core/feed.ts';
 import { launchHoursReading } from '../core/launchhours.ts';
 import { S } from '../core/state.ts';
 import { viewBox, viewScale } from '../core/view.ts';
@@ -11,10 +11,11 @@ import { viewBox, viewScale } from '../core/view.ts';
 /** Launches are shown from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
 const isTooWide = (): boolean => viewScale() < LAUNCHES_FROM;
-export const readLaunches = (box: Box): Reading<readonly Spot[]> => (isTooWide() ? ready([]) : feed().launches(box));
+export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
+  isTooWide() ? ready([]) : viewFeed().launches(box);
 /** The launches of the view and their hours, as far as they are shown. */
 export const launchReadings = (): readonly Reading<unknown>[] =>
-  isTooWide() ? [] : [feed().launches(viewBox()), launchHoursReading()];
+  isTooWide() ? [] : [viewFeed().launches(viewBox()), launchHoursReading()];
 const MAX = 260;
 
 export interface Shown {

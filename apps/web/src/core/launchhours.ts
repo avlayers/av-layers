@@ -3,7 +3,7 @@ import { known, valueOf, type Landing, type Reading } from '@av/feed';
 import { latLon, windOnLanding, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour } from './clock.ts';
-import { chosen, dataVersion, feed } from './feed.ts';
+import { chosen, dataVersion, feed, viewFeed } from './feed.ts';
 import { landingOf } from './forecast.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
@@ -49,10 +49,10 @@ interface InView {
 }
 function hoursInView(key: string, ms: number): InView {
   const view = viewBox();
-  const answer = feed().launchHours(view, ms, chosen());
+  const answer = viewFeed().launchHours(view, ms, chosen());
   const hours = known(answer);
   if (!hours) return { key, answer, hourOf: () => ({ hour: hours }) };
-  const spots = valueOf(feed().launches(view)) ?? [];
+  const spots = valueOf(viewFeed().launches(view)) ?? [];
   const all = withLandings(
     spots,
     spots.map(({ id }) => hours.get(id)),
