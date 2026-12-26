@@ -1,5 +1,5 @@
 /** Light, layers of cloud and lines on the slopes of the 3D view at one moment. */
-import type { Moment } from '@av/map/relief';
+import type { Conditions } from '@av/map/relief';
 import type { LatLon } from '@av/pilot';
 import { isCeiling, isStormy, isWet, type Air, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
@@ -29,16 +29,16 @@ function dullness(air: Air, deck: Deck | null): number {
   );
 }
 /** Fog, as thick as it is high above the valley, unless a closed layer hides it. */
-function layerOf(air: Air, deck: Deck | null): Moment['deck'] {
+function layerOf(air: Air, deck: Deck | null): Conditions['deck'] {
   const { fog, hour } = air;
   if (fog !== null && !isCeiling(deck?.cover ?? 0)) return { base: hour.ground ?? fog, top: fog, cover: 1 };
   return deck && { base: deck.lo, top: deck.hi, cover: deck.cover };
 }
-function lidOf({ inversions }: Air): Moment['inversion'] {
+function lidOf({ inversions }: Air): Conditions['inversion'] {
   const inversion = inversions.find(({ hi }) => hi < LOW_INVERSION);
   return inversion ? { at: inversion.onGround ? inversion.hi : inversion.lo, strength: inversion.strength } : null;
 }
-function linesOf(air: Air, deck: Deck | null): Moment['lines'] {
+function linesOf(air: Air, deck: Deck | null): Conditions['lines'] {
   const { lift, thermalCloud, freezingLevel, storm } = air;
   const lifts = lift !== null && !isStormy(storm);
   const showsBase = thermalCloud !== null && !isCeiling(deck?.cover ?? 0);
@@ -46,7 +46,7 @@ function linesOf(air: Air, deck: Deck | null): Moment['lines'] {
 }
 
 /** Without a forecast there is only the light. */
-const NOTHING: Omit<Moment, 'sun' | 'night' | 'heights'> = {
+const NOTHING: Omit<Conditions, 'sun' | 'night' | 'heights'> = {
   overcast: 0,
   isRaining: false,
   inversion: null,
@@ -60,11 +60,11 @@ interface Scene {
   /** Null without a forecast. */
   readonly hour: Hour | null;
   readonly air: Air | null;
-  readonly heights: Moment['heights'];
+  readonly heights: Conditions['heights'];
   /** Lines on the slopes for the top of the lift, cloud base and freezing level. */
   readonly hasLines: boolean;
 }
-export function momentOf({ place, t, hour, air, heights, hasLines }: Scene): Moment {
+export function conditionsOf({ place, t, hour, air, heights, hasLines }: Scene): Conditions {
   const sun = solarPosition(place.lat, place.lon, msOf(t));
   const plain = { ...NOTHING, sun: { height: sun.elevationDeg, from: sun.azimuthDeg }, night: isDark(), heights };
   if (!air) return plain;

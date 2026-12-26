@@ -76,7 +76,7 @@ const placeIn = (text: string | null): LatLon | null => {
 /** Range of valid times, epoch ms. */
 const FIRST_MS = Date.UTC(2020, 0);
 const LAST_MS = Date.UTC(2100, 0);
-const momentOf = (text: string | null): number | null => {
+const msIn = (text: string | null): number | null => {
   const ms = Date.parse(text ?? '');
   return ms >= FIRST_MS && ms < LAST_MS ? ms : null;
 };
@@ -96,7 +96,7 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   return (
     points && {
       points,
-      start: momentOf(query.get('routeAt')),
+      start: msIn(query.get('routeAt')),
       speed: isWithin(speed, ROUTE_SPEEDS) ? speed : null,
       overGround: query.get('routeMode') === 'ground'
     }
@@ -164,7 +164,7 @@ export function readLink(search: string): Linked {
   const route = routeIn(query);
   return {
     camera: cameraIn(query),
-    at: momentOf(query.get('t')),
+    at: msIn(query.get('t')),
     site: placeIn(query.get('site')),
     name: placeName(query.get('name') ?? ''),
     page: pageFrom(query.get('page'), query.get('view')),
@@ -177,7 +177,7 @@ export function readLink(search: string): Linked {
     map: mapIn(query),
     height: heightIn(query),
     limits: limitsIn(query),
-    sent: momentOf(query.get('sent')),
+    sent: msIn(query.get('sent')),
     toDriver: query.get('driver') === '1'
   };
 }

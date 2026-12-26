@@ -1,13 +1,13 @@
 /** The weather of the 3D view at one moment, from the same forecast as the map. */
 import { valueOf, type Field, type FieldId } from '@av/feed';
-import { FINE, type Moment, type Puff, type World } from '@av/map/relief';
+import { FINE, type Conditions, type Puff, type World } from '@av/map/relief';
 import { latLon, type Pos } from '@av/pilot';
 import { read, type Air, type Hour } from '@av/sky';
 import { msOf } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
 import { hourAt } from '../../core/forecast.ts';
 import { wholeHour } from '../../core/time.ts';
-import { momentOf } from './moment.ts';
+import { conditionsOf } from './conditions.ts';
 import { puffsOver, towersOver } from './puffs.ts';
 
 export interface Weather {
@@ -15,7 +15,7 @@ export interface Weather {
   /** Null without a forecast. */
   readonly hour: Hour | null;
   readonly air: Air | null;
-  readonly moment: Moment;
+  readonly conditions: Conditions;
   readonly puffs: readonly Puff[];
   /** Thunderclouds with a bolt. */
   readonly bolts: readonly Puff[];
@@ -50,7 +50,7 @@ export function weatherFrom(world: World, t: number, sources: Sources, { hasLine
   const air = hour && read(hour);
   const liftTop = air?.lift?.top ?? 0;
   const baseAt = (at: Pos): number | null => bases?.at(...at) ?? air?.thermalCloud?.lo ?? null;
-  const heights: Moment['heights'] = (x, y) => {
+  const heights: Conditions['heights'] = (x, y) => {
     const base = baseAt([x, y]);
     return [Math.min(tops?.at(x, y) ?? liftTop, base ?? Infinity), base ?? 0, air?.freezingLevel ?? 0];
   };
@@ -64,7 +64,7 @@ export function weatherFrom(world: World, t: number, sources: Sources, { hasLine
     t,
     hour,
     air,
-    moment: momentOf({ place: latLon(world.middle), t, hour, air, heights, hasLines }),
+    conditions: conditionsOf({ place: latLon(world.middle), t, hour, air, heights, hasLines }),
     puffs: isShown ? [...towers, ...puffsOver(world, sky)] : [],
     bolts: towers.slice(0, MAX_BOLTS)
   };

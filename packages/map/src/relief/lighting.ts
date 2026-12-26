@@ -3,7 +3,7 @@ import { mix, RAD, smoothstep, towards } from '@av/sky/math';
 import { light3d } from '@av/tokens';
 import { blend } from './camera.ts';
 import type { Vec3 } from './gl.ts';
-import type { Moment } from './scene.ts';
+import type { Conditions } from './scene.ts';
 import type { Sun } from './world.ts';
 
 export interface Lighting {
@@ -29,7 +29,7 @@ export function towardsSun({ height, from }: Sun): Vec3 {
   return [east, Math.sin(above), -north];
 }
 
-export function lightingOf({ sun: { height }, overcast, night, deck }: Moment): Lighting {
+export function lightingOf({ sun: { height }, overcast, night, deck }: Conditions): Lighting {
   const { sun, glow, night: dusk, clear, overcast: closed, warmAir } = light3d;
   const day = smoothstep(-6, 8, height);
   const warm = 1 - smoothstep(4, 26, height);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { lightingOf, towardsSun } from './lighting.ts';
-import type { Moment } from './scene.ts';
+import type { Conditions } from './scene.ts';
 
-const moment = (own: Partial<Moment> = {}): Moment => ({
+const conditions = (own: Partial<Conditions> = {}): Conditions => ({
   sun: { height: 50, from: 180 },
   overcast: 0,
   night: false,
@@ -27,13 +27,13 @@ it.each([
 });
 describe('the light', () => {
   it('is gone below the horizon and weaker below a grey sky', () => {
-    const sunlight = (own: Partial<Moment>): number => total(lightingOf(moment(own)).sun);
+    const sunlight = (own: Partial<Conditions>): number => total(lightingOf(conditions(own)).sun);
     expect(sunlight({ sun: { height: -2, from: 290 } })).toBe(0);
     expect(sunlight({ overcast: 1 })).toBeLessThan(sunlight({}) / 4);
   });
   it('is red at sunset', () => {
     const redness = (height: number): number => {
-      const [red, , blue] = lightingOf(moment({ sun: { height, from: 290 } })).sun;
+      const [red, , blue] = lightingOf(conditions({ sun: { height, from: 290 } })).sun;
       return red / blue;
     };
     expect(redness(5)).toBeGreaterThan(redness(50) * 1.5);

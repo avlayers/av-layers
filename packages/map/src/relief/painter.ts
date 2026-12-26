@@ -15,7 +15,7 @@ import {
   type Vec3
 } from './gl.ts';
 import { lightingOf, scaled, tinted, towardsSun, type Lighting } from './lighting.ts';
-import type { Moment, Puff, ReliefScene } from './scene.ts';
+import type { Conditions, Puff, ReliefScene } from './scene.ts';
 import { SHADERS } from './shaders.ts';
 import { FIELD_N, FINE, LIGHT_N, TALL, WIDE, type World } from './world.ts';
 
@@ -64,8 +64,8 @@ const FLAT_SIZE = 7;
 const PUFF_SIZE = 6;
 
 /** Sight: unlimited from launch, except in cloud. */
-function visibilityOf(moment: Moment, { eye, isFromLaunch, zoom }: Pose): number {
-  const { deck } = moment;
+function visibilityOf(conditions: Conditions, { eye, isFromLaunch, zoom }: Pose): number {
+  const { deck } = conditions;
   if (!isFromLaunch) return 34 + zoom * 0.7;
   const height = heightOf(eye);
   const inCloud = deck !== null && deck.cover > 0.6 && height > deck.base && height < deck.top + 60;
@@ -127,7 +127,7 @@ export class Painter {
   paint(picture: Picture): Shared {
     const { scene, world, pose, w, h } = picture;
     this.prepare(scene, world);
-    const mood = lightingOf(scene.moment);
+    const mood = lightingOf(scene.conditions);
     const { gl } = this.chip;
     const shared: Shared = {
       camera: multiply(
@@ -136,7 +136,7 @@ export class Painter {
       ),
       eye: pose.eye,
       air: mood.air,
-      far: visibilityOf(scene.moment, pose)
+      far: visibilityOf(scene.conditions, pose)
     };
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
     gl.disable(gl.BLEND);
@@ -190,8 +190,8 @@ export class Painter {
       chip.picture(wide.base, scene.paint(world.box(WIDE), 512));
     });
     this.once('light', [world, ...scene.light], () => {
-      const { sun } = scene.moment;
-      const heights = world.field((x, y) => scene.moment.heights(x, y));
+      const { sun } = scene.conditions;
+      const heights = world.field((x, y) => scene.conditions.heights(x, y));
       chip.cells(fine.light, LIGHT_N, LIGHT_N, world.light(FINE, sun), true);
       chip.cells(wide.light, LIGHT_N, LIGHT_N, world.light(WIDE, sun), true);
       chip.cells(fine.heights, FIELD_N, FIELD_N, heights, true);
@@ -206,7 +206,7 @@ export class Painter {
       right: pose.axes.x,
       up: pose.axes.y,
       back: pose.axes.z,
-      sun: towardsSun(scene.moment.sun),
+      sun: towardsSun(scene.conditions.sun),
       low: mood.air,
       high: mood.high,
       glow: mood.glow,
@@ -215,10 +215,10 @@ export class Painter {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     sky.free();
   }
-  private ground({ photo, moment }: ReliefScene, shared: Shared, mood: Lighting): void {
+  private ground({ photo, conditions }: ReliefScene, shared: Shared, mood: Lighting): void {
     const { gl } = this.chip;
     const { ground } = this.programs;
-    const { inversion, deck, isRaining, lines } = moment;
+    const { inversion, deck, isRaining, lines } = conditions;
     ground.use();
     ground.set({
       ...shared,
@@ -247,7 +247,7 @@ export class Painter {
   private sheets({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
     const { gl } = this.chip;
     const { sheet } = this.programs;
-    const { deck, storm } = scene.moment;
+    const { deck, storm } = scene.conditions;
     const { layer } = light3d;
     const lay = (z: number, color: Vec3, alpha: number, rough: number): void => {
       const y = (z / 1000) * TALL;
@@ -286,7 +286,7 @@ export class Painter {
   }
   /** Single clouds at their base, distant ones first. */
   private puffs({ scene, world, pose }: Picture, shared: Shared, { lit }: Lighting): void {
-    const { puffs, moment } = scene;
+    const { puffs, conditions } = scene;
     if (!puffs.length) return;
     const { eye, isFromLaunch, zoom } = pose;
     const { gl } = this.chip;
@@ -295,7 +295,7 @@ export class Painter {
     /* no tower between the camera and the subject */
     const nearTower = isFromLaunch ? 3 : zoom * 1.12;
     const lowest = Math.min(...puffs.map(({ z }) => z));
-    const isAbove = moment.storm === null && !isFromLaunch && eye[1] > (lowest / 1000) * TALL + 1.2;
+    const isAbove = conditions.storm === null && !isFromLaunch && eye[1] > (lowest / 1000) * TALL + 1.2;
     const corners = puffs
       .map(puff => {
         const at = world.toPoint(...puff.at, puff.z);

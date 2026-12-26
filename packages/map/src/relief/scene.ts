@@ -15,7 +15,8 @@ export interface Subject {
   readonly pitch: number;
   readonly up?: number;
 }
-export interface Moment {
+/** Light and weather at one moment. */
+export interface Conditions {
   readonly sun: Sun;
   /** 0 clear, 1 overcast. */
   readonly overcast: number;
@@ -59,7 +60,7 @@ export interface ReliefScene {
   readonly t: number;
   /** The land is a satellite picture, which includes light. */
   readonly photo: boolean;
-  readonly moment: Moment;
+  readonly conditions: Conditions;
   readonly puffs: readonly Puff[];
   /** The camera on launch, or null for the view from outside. */
   readonly launchView: { readonly at: Pos; readonly z: number } | null;

@@ -81,13 +81,13 @@ describe('rain', () => {
   });
 });
 it('has wet ground while it rains', () => {
-  expect([noon({ rain: 3 }), noon()].map(hour => weatherOf(hour).moment.isRaining)).toEqual([true, false]);
+  expect([noon({ rain: 3 }), noon()].map(hour => weatherOf(hour).conditions.isRaining)).toEqual([true, false]);
 });
 it('has fog as a closed layer from the ground to its top', () => {
   const hour = noon({ sight: 200 });
   const { fog } = read(hour);
   expect(fog).toBeGreaterThan(GROUND);
-  expect(weatherOf(hour).moment.deck).toEqual({ base: GROUND, top: fog, cover: 1 });
+  expect(weatherOf(hour).conditions.deck).toEqual({ base: GROUND, top: fog, cover: 1 });
 });
 
 const context: FrameContext = {

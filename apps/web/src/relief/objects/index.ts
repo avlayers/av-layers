@@ -14,14 +14,14 @@ import { streaks } from './streaks.ts';
 export { footOf } from './mast.ts';
 export type { HeightMark } from './shared.ts';
 
-interface Moment {
+interface Shown {
   readonly t: number;
   readonly weather: Weather;
   readonly open: OpenView;
   /** Direction of the camera, radians. */
   readonly yaw: number;
 }
-export function objects(context: FrameContext, { t, weather, open, yaw }: Moment): SceneObjects {
+export function objects(context: FrameContext, { t, weather, open, yaw }: Shown): SceneObjects {
   const out: SceneObjects = { flat: [], free: [], marks: [], moves: false };
   const { kind, spot, path } = open;
   rain(out, context, weather);

@@ -48,7 +48,7 @@ export function sceneNow(world: World, { yaw, isCovered, drawLabels }: View): Re
     look: [theme, map.opacity, drawnColours()?.key, reachOver()?.picture],
     light: [weather],
     puffs: weather.puffs,
-    moment: weather.moment,
+    conditions: weather.conditions,
     launchView: launch && { at: launch.at, z: footOf({ world }, launch) },
     paint: (box, size) => landUnder(world, box, size),
     build(context) {
