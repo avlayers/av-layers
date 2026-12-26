@@ -48,7 +48,7 @@ import { inkOn } from './pens.ts';
 type Sheet = Parameters<Stage['sheet']>[0];
 const inkIn = (sheet: Sheet) => inkOn(mapStage()!.sheet(sheet).canvas);
 type Wind = readonly [east: number, north: number];
-const inWind = (wind: Wind): Feed => changed({ wind: () => ready({ at: () => wind, from: FROM }) });
+const inWind = (wind: Wind | null): Feed => changed({ wind: () => ready({ at: () => wind, from: FROM }) });
 /** Fields with values by position. */
 const withFields = (fields: Partial<Record<FieldId, Field['at']>>): Feed =>
   changed({ field: (id, ...how) => (fields[id] ? ready({ at: fields[id], from: FROM }) : feed.field(id, ...how)) });
@@ -220,6 +220,13 @@ describe('the colours', () => {
   it('of the wind have its speed at the selected altitude, also at the launches and in the picker', async () => {
     const strongAloft: Feed['wind'] = height =>
       ready({ at: () => [kmh('metres' in height && height.metres === 3000 ? 60 : 10), 0], from: FROM });
+  it('are hatched where the wind is below the ground, which is not calm', async () => {
+    const isHatched = async (wind: Wind | null): Promise<boolean> => {
+      await show(inWind(wind), { layer: 'speed' });
+      return inkIn('lines').some(({ color }) => color === drawn.noData.color);
+    };
+    expect([await isHatched([0, 0]), await isHatched(null)]).toEqual([false, true]);
+  });
     await show(changed({ wind: strongAloft }), { layer: 'speed', height: { kind: 'sea', metres: 3000 } });
     expect(new Set(textsOf('.mark-pin[data-form=value] b'))).toEqual(new Set(['60']));
     await go('layers');
