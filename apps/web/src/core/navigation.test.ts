@@ -31,6 +31,22 @@ it('returns to the pane below as it was left', () => {
   closePane();
   expect([S.pane, S.paneHistory]).toEqual([null, []]);
 });
+it('returns to the first section of the map when everything is closed, unless the pilot moved the map', () => {
+  const [first, fitted] = [
+    { x: 10, y: 20, k: 3 },
+    { x: 12, y: 21, k: 5 }
+  ];
+  Object.assign(S.map, first);
+  openPane('launch');
+  openPane('glide');
+  Object.assign(S.map, fitted);
+  closeAll();
+  expect([S.returnsTo, S.cameFrom]).toEqual([first, null]);
+  openPane('glide');
+  S.cameFrom = null;
+  closeAll();
+  expect(S.returnsTo).toBeNull();
+});
 it('gives a pane its own time, and the pane below keeps the one it had', () => {
   openPane('route');
   S.t = 13.4;

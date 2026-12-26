@@ -46,11 +46,11 @@ export const closeRelief = (): void => {
   assign(S, { relief: null, fromLaunch: false, looksAt: null });
 };
 
+const section = ({ map: { x, y, k } } = S): Opener['view'] => ({ x, y, k });
 /** How the open pane is left. `t` is its time if it keeps it. */
 function openerOf(pane: Pane, t: number | null): Opener {
   const { page, tall, folded, week, site, glide, zone } = S;
-  const { x, y, k } = S.map;
-  return { pane, shown: { page, tall, folded, week, site, glide, zone }, view: { x, y, k }, t };
+  return { pane, shown: { page, tall, folded, week, site, glide, zone }, view: section(), t };
 }
 /** There is one list and one route, so opening them again returns to the open one. */
 const SINGLE: readonly Pane[] = ['board', 'route'];
@@ -82,6 +82,7 @@ export interface Opening {
 }
 /** Opens a pane over the open one. */
 export function openPane(pane: Pane, opening: Opening = {}): void {
+  if (!S.pane) S.cameFrom = section();
   show(pane, under(pane, opening), opening.t ?? S.t);
   S.page = opening.page ?? null;
 }
@@ -104,5 +105,9 @@ export function dismissPane(): void {
   S.paneHistory = paneHistory.slice(0, paneHistory.findLastIndex(opener => opener.pane !== pane) + 1);
   closePane();
 }
-/** Closes all panes. */
-export const closeAll = (): void => show(null, [], S.t);
+/** Closes all panes. The map returns to its section from before them. */
+export function closeAll(): void {
+  const { cameFrom } = S;
+  show(null, [], S.t);
+  assign(S, { returnsTo: cameFrom, cameFrom: null });
+}

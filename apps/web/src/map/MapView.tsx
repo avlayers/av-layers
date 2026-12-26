@@ -5,7 +5,7 @@ import type { LandName } from '@av/tokens';
 import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { isDarkMap, S } from '../core/state.ts';
+import { assign, isDarkMap, S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover } from '../parts/pane/index.ts';
 import { setScreen, stopFlight } from './camera.ts';
@@ -52,7 +52,7 @@ function create(): Stage {
       startDrag: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
       moved() {
         stopFlight();
-        S.frame = null;
+        assign(S, { frame: null, cameFrom: null });
       },
       settled: render,
       isStill

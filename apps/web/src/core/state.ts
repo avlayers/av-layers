@@ -235,6 +235,8 @@ export interface State {
   frame: Frame | null;
   /** The map moves to this section with the next draw. */
   returnsTo: Readonly<View> | null;
+  /** The section before the first pane opened, until the pilot moves the map. */
+  cameFrom: Readonly<View> | null;
   glide: GlideState;
   route: RouteState;
   routes: readonly SavedRoute[];
@@ -323,6 +325,7 @@ const initial = (): State => ({
   above: false,
   frame: null,
   returnsTo: null,
+  cameFrom: null,
   glide: { ...NEW_GLIDE },
   route: {
     points: [],
