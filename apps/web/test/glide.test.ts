@@ -165,6 +165,8 @@ it('from a turnpoint starts at the height and the time of the route there', asyn
   const flown = routeNow()!;
   const { z: height } = passingAt(flown, lengthOf(S.route.points.slice(0, 2)));
   await go('route-pick:1', 'route-glide');
+  /* on the map the route has its times as before */
+  expect(routeNow()!.times).toEqual(flown.times);
   /* the route has terrain of a lower resolution */
   expect(Math.abs(glideNow()!.start.alt - height!)).toBeLessThan(30);
   expect([S.t, S.site]).toEqual([Math.round(flown.times[1]!), null]);

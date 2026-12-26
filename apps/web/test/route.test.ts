@@ -1,7 +1,7 @@
 /** Routes: their line and its editing, and the weather at every place on the way at the hour it is reached. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
-import { distance, isDark, kmh, latLon, lengthOf, pointName, WAITING, type Pos } from '@av/pilot';
+import { distance, isDark, kmh, latLon, lengthOf, passingAt, pointName, WAITING, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
@@ -185,8 +185,9 @@ describe('the pages', () => {
     S.t = 11.25;
     await settle();
     const arrival = routeNow()!.times[2]!;
+    const { z } = passingAt(routeNow()!, lengthOf(line().slice(0, 3)));
     await go('route-pick:2', 'route-here');
-    expect([S.pane, S.t]).toEqual(['launch', Math.round(arrival)]);
+    expect([S.pane, S.t, S.probe]).toEqual(['launch', Math.round(arrival), z]);
     await go('back');
     expect([S.pane, S.t]).toEqual(['route', 11.25]);
     /* after the last hour of the time bar */

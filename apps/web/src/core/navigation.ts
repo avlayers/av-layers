@@ -86,6 +86,8 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   show(pane, under(pane, opening), opening.t ?? S.t);
   S.page = opening.page ?? null;
 }
+/** The time of a pane, also while another one with its own time is open over it. */
+export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** Closes the pane and returns to the one below, or to the place that was open before. */
 export function closePane(): void {
   const { pane, paneHistory } = S;

@@ -22,11 +22,14 @@ import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
 import { lineKey } from '../core/routes.ts';
+import { timeOf } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
+/** The start of the open route. */
+const startNow = (): number => timeOf('route');
 /** Margin around a line that is loaded, world units, and resolution of the ground, m. */
 const MARGIN = 60;
 const GRID = 90;
@@ -36,7 +39,7 @@ function airOf(points: readonly Pos[]): Reading<Along> {
   const { isDragged, history } = S.route;
   const line = isDragged && points === S.route.points ? history.at(-1)!.points : points;
   if (isDragged && line.length < 2) return LOADING;
-  return feed().along(line, chosen(), fullHour(S.t));
+  return feed().along(line, chosen(), fullHour(startNow()));
 }
 /** The data of a line that is still missing; null once it is complete. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
@@ -62,7 +65,7 @@ export const flightKey = (points: readonly Pos[], speed: number): string => {
   const { overGround, isDragged } = S.route;
   const { ratio, speed: own } = S.wing;
   const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), S.model, limitsKey()];
-  return [lineKey(points), ...settings, dataVersion(), dayOf(S.t)].join('|');
+  return [lineKey(points), ...settings, dataVersion(), dayOf(startNow())].join('|');
 };
 const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
@@ -80,11 +83,11 @@ export function flight(points: readonly Pos[], start: number, speed = S.route.sp
     return country.isLoading() ? null : flown;
   });
 }
-/** The open route from the current time. */
-export const routeNow = (): Flight | null => flight(S.route.points, S.t);
-/** The verdict of a line from the current time, also while it is loading and without data. */
+/** The open route from its start. */
+export const routeNow = (): Flight | null => flight(S.route.points, startNow());
+/** The verdict of a line from that time, also while it is loading and without data. */
 export const verdictAlong = (points: readonly Pos[]): Settled =>
-  flight(points, S.t) ?? (awaited(points)?.state === 'blank' ? NO_CALL : WAITING);
+  flight(points, startNow()) ?? (awaited(points)?.state === 'blank' ? NO_CALL : WAITING);
 /** Distance of the selected place from the start, m: where the wing was moved to, or the selected turnpoint. Null without one. */
 export function metresNow(): number | null {
   const { along, selected, points } = S.route;
@@ -110,7 +113,7 @@ export function placeNow(): RoutePlace | null {
   const at = points[selected];
   const flown = routeNow();
   if (!at) return null;
-  return { t: S.t, z: null, ...(flown && passingAt(flown, metresNow()!)), at };
+  return { t: startNow(), z: null, ...(flown && passingAt(flown, metresNow()!)), at };
 }
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;
