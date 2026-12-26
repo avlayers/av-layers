@@ -2,15 +2,16 @@
 import { shapes } from '@av/sky';
 import { KNOTS } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
-import { Svg } from '@av/ui';
+import { hatch, Svg } from '@av/ui';
 import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, COLOURS } from '../../map/layers.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
-import { LAYER, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
+import { HATCHED, LAYER, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
+const HATCH = { w: 52, h: 26 };
 /** The layers with their pictures from the picker. */
 function Layers() {
   const now = here();
@@ -21,6 +22,7 @@ function Layers() {
         const thumb = <i class="guide-thumb">{now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}</i>;
         return <Line key={id} sign={thumb} title={LAYERS[id].name} of={LAYER[id]} />;
       })}
+      <Line sign={<Art {...HATCH} of={hatch('guide-hatch', { width: HATCH.w, height: HATCH.h })} />} of={HATCHED} />
     </>
   );
 }

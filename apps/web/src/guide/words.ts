@@ -267,6 +267,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
     `Marginal below {distance ${SIGHT.care}}, no-go below {distance ${SIGHT.no}}. GFS and RRFS only`
   ]
 };
+export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
 export const WIND = {
   barbs: 'Shaft: into the wind. Half barb 5 kt, full barb 10 kt, pennant 50 kt',
   knots: `10 kt = {wind ${10 / KNOTS}}`,
