@@ -59,13 +59,15 @@ describe('a link', () => {
       'gust',
       'cape',
       'cover',
-      'low-cloud',
       'sight',
       'ridge',
-      'storm',
       'speed'
     ] as const)
       expect(there({}, { layer }).layer, layer).toBe(layer);
+    /* these have signs on the map, but no colours */
+    expect(['storm', 'rain', 'low-cloud', 'cloud-cover-low'].map(layer => readLink(`?layer=${layer}`).layer)).toEqual(
+      [null, null, null, 'cover']
+    );
     expect(
       there({}, { wind: true, height: { kind: 'sea', metres: 3000 }, flow: false, marks: true, airspace: true })
     ).toMatchObject({

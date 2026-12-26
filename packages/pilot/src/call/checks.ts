@@ -83,9 +83,9 @@ export type CheckId = keyof typeof CHECKS;
 export interface Check extends Judgement {
   readonly id: CheckId;
 }
-const RULES = Object.entries(CHECKS) as readonly (readonly [CheckId, Rule])[];
+const ALL = Object.entries(CHECKS) as readonly (readonly [CheckId, Rule])[];
 const checksOf = (judge: (rule: Rule) => Judgement | null): readonly Check[] =>
-  RULES.flatMap(([id, rule]) => {
+  ALL.flatMap(([id, rule]) => {
     const judged = judge(rule);
     return judged ? [{ id, ...judged }] : [];
   });

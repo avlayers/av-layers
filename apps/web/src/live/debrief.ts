@@ -2,7 +2,7 @@
 import { valueOf } from '@av/feed';
 import { medianDifference, windOver, type Observation, type Station } from '@av/pilot';
 import { shapes, type Wind } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { f } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
 import { blankAt } from '@av/ui';
 import { clockNow } from '../core/clock.ts';
@@ -10,7 +10,7 @@ import { feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
 import { dayHours, dayOf, firstHour, hourOf, lastHour } from '../core/time.ts';
-import { chart, limitLine, rowIcon, type Hours } from '../paint/chart.ts';
+import { chart, limitLine, rowIcon, windScale, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 
 /** A reading with its time in hours of the app's clock. */
@@ -89,9 +89,8 @@ export function debriefChart(station: Station, w: number, day: number, all: read
   const limit = limitsNow().gust;
   const seen = all.filter(isKnown);
   const said = dayHours().flatMap(hour => forecastAt(station, day * 24 + hour) ?? []);
-  const peaks = [...said, ...seen.map(({ speed, gust }) => ({ gust: gust ?? speed }))].map(({ gust }) => gust);
-  const max = Math.max(limit * 1.35, ...peaks) * 1.06;
-  const y = (speed: number): number => HIGH - FOOT - clamp(speed / max) * (HIGH - FOOT - HEAD);
+  const max = windScale(limit, [...said.map(({ gust }) => gust), ...seen.map(({ speed, gust }) => gust ?? speed)]);
+  const y = (speed: number): number => HIGH - FOOT - (speed / max) * (HIGH - FOOT - HEAD);
   const dots = seen.filter(isByDay).filter((_, i) => i % 2 === 0);
   const label = 'Measured wind and forecast';
   const legend = 'Band: forecast, from wind to gusts. Dots: measured, with a line up to the gust. Dotted: your limit';

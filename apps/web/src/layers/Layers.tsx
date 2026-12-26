@@ -5,7 +5,7 @@ import { Icon, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { isIn3d, middle, OPACITY, OVERLAYS, S, THEMES, type Overlay, type Theme } from '../core/state.ts';
+import { isIn3d, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
@@ -16,13 +16,13 @@ import type { PaneView } from '../parts/panes.ts';
 import { fadeTo } from './commands.ts';
 import { here, type Here } from './here.ts';
 import { Models } from './Models.tsx';
-import { layerThumb, type PickedLayer } from './thumbs/layers.ts';
+import { layerThumb } from './thumbs/layers.ts';
 import { overlayThumb } from './thumbs/overlays.ts';
 import { WindStyles } from './WindStyles.tsx';
 
 /* ---- the coloured layer ---- */
 interface LayerProps {
-  readonly id: PickedLayer;
+  readonly id: LayerId;
   readonly isOpen: boolean;
   /** The place of its picture. */
   readonly now: Here | null;

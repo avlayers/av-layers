@@ -12,7 +12,7 @@ import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, noonOf } from '../core/time.ts';
-import { chart, rowIcon } from '../paint/chart.ts';
+import { chart, rowIcon, windScale } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { HourRow } from '../parts/HourRow.tsx';
 
@@ -38,13 +38,14 @@ function runsOf(spot: Spot, day: number): readonly RunRow[] {
 }
 
 const HIGH = 86;
-/** The scale reaches at least this wind, m/s. */
-const LEAST_MOST = 11;
 /** The time axis covers at least this many hours. */
 const MIN_AGE = 12;
 function windChart(w: number, told: readonly RunRow[]): string {
   const points = told.flatMap(({ age, aloft }) => (age === null || aloft === null ? [] : [{ age, aloft }]));
-  const max = Math.max(LEAST_MOST, ...points.map(({ aloft }) => aloft)) * 1.15;
+  const max = windScale(
+    0,
+    points.map(({ aloft }) => aloft)
+  );
   const oldest = Math.max(MIN_AGE, ...points.map(({ age }) => age));
   const x = (age: number): number => w - EDGE - 26 - (age / oldest) * (w - GUTTER - EDGE - 60);
   const y = (speed: number): number => HIGH - 22 - (speed / max) * (HIGH - 40);

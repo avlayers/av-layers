@@ -6,7 +6,7 @@ import { Svg } from '@av/ui';
 import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
-import { LAYERS, MAIN_COLOURS } from '../../map/layers.ts';
+import { LAYERS, COLOURS } from '../../map/layers.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
 import { LAYER, LIVE, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
@@ -17,7 +17,7 @@ function Layers() {
   return (
     <>
       <h2>Layers</h2>
-      {MAIN_COLOURS.map(id => {
+      {COLOURS.map(id => {
         const thumb = <i class="guide-thumb">{now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}</i>;
         return <Line key={id} sign={thumb} title={LAYERS[id].name} of={LAYER[id]} />;
       })}

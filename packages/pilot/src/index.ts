@@ -70,6 +70,7 @@ export {
 export { bareSpot, isBare } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
+  ALOFT,
   airCall,
   call,
   checkOf,

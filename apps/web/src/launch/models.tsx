@@ -2,7 +2,7 @@
 import { blank, ready, type Run } from '@av/feed';
 import { isLifting, isWarning, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { isStormy } from '@av/sky';
-import { clamp, f, mix, smoothstep } from '@av/sky/math';
+import { f, mix, smoothstep } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { Blank, Svg } from '@av/ui';
 import { assessDay, type Assessment } from '../core/assessment.ts';
@@ -14,7 +14,7 @@ import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, noonOf } from '../core/time.ts';
-import { chart, hourBand, hourLine, limitLine, nowOn, pill, pillWidth, rowIcon, type Hours } from '../paint/chart.ts';
+import { chart, hourBand, hourLine, limitLine, nowOn, pill, pillWidth, rowIcon, windScale, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
 import { HourRow } from '../parts/HourRow.tsx';
@@ -99,18 +99,16 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
 }
 
 const GUSTS_H = 74;
-/** The scale reaches at least this wind, m/s. */
-const LEAST_MOST = 13.3;
 /** Gusts are not forecast beyond the third day. Then the chart shows the mean wind, against the limit for it. */
 function gustChart(w: number, told: readonly ModelRow[]): string {
   const hasGusts = told.some(({ assessments }) => assessments.some(({ facts }) => facts?.gust != null));
   const what = hasGusts ? 'gust' : 'wind';
   const limit = limitsNow()[what];
   const speedOf = ({ facts }: Assessment): number | null => (hasGusts ? facts?.gust : facts?.wind?.speed) ?? null;
-  const max = Math.max(LEAST_MOST, limit * 1.3);
-  const y = (speed: number): number => GUSTS_H - 6 - clamp(speed / max) * (GUSTS_H - 14);
   const label = hasGusts ? 'Gusts in each forecast' : 'Wind at launch in each forecast, without gusts';
   const speeds = told.map(({ assessments }) => assessments.map(speedOf));
+  const max = windScale(limit, speeds.flat());
+  const y = (speed: number): number => GUSTS_H - 6 - (speed / max) * (GUSTS_H - 14);
   const edge = (pick: (...values: number[]) => number) =>
     dayHours().map((_, i) => {
       const known = speeds.map(ofModel => ofModel[i]!).filter(speed => speed !== null);

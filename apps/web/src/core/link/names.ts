@@ -19,12 +19,9 @@ const LAYERS: Readonly<Record<LayerId, readonly [name: string, ...others: string
   vertical: ['bl-w', 'bl-terrain-w', 'bl-convergence'],
   gust: ['wind-gust-10m'],
   cape: ['cape-jkg'],
-  cover: ['cloud-cover-total'],
-  'low-cloud': ['cloud-cover-low'],
+  cover: ['cloud-cover-total', 'cloud-cover-low'],
   sight: ['visibility'],
   speed: ['speed'],
-  rain: ['rain'],
-  storm: ['storm'],
   ridge: ['ridge']
 };
 export const isLayer = (text: string): text is LayerId => Object.hasOwn(LAYERS, text);

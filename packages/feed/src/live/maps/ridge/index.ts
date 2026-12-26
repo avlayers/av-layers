@@ -9,7 +9,7 @@ import {
 } from '@av/contracts/wind-data';
 import { HARD_LIMITS, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import type { Choice, Field } from '../../../feed.ts';
+import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
 import { nativeGrid } from '../../cells.ts';
 import type { Hold } from '../retained.ts';
@@ -20,17 +20,15 @@ import { FACE, LEE_WIND, shelterAt, UPWIND_M } from './shelter.ts';
 import { pixelMetres, PIXELS, type Slopes, type SlopesOver } from './slopes.ts';
 import type { Face } from './tile.ts';
 
-/** The slopes are calculated for the wind 50 m above the ground, interpolated on a logarithmic scale between 10 m and 100 m. */
-const AT_50M = Math.log(5) / Math.log(10);
+/** The wind above a slope is interpolated on a logarithmic scale between 10 m and 100 m. */
 const UPPER_M = 100;
+const SHARE = Math.log(RIDGE.above / 10) / Math.log(UPPER_M / 10);
 /** Least height of a hill with ridge lift, m. */
 const MIN_RELIEF = 30;
 /** Updraft per m/s of wind above which the flow separates and the lift is not known. */
 const CLIFF = 0.85;
 /** The updraft at a face is the mean over this distance along the wind, m. */
 const MEAN_M = 50;
-/** Sink rate in straight flight close to the least sink, m/s. */
-const SINK = 1;
 /** Up to these winds stable air flows around a hill instead of over it, m/s. */
 const BLOCKED_UP_TO: Readonly<Record<number, number>> = {
   [STABLE_UNKNOWN]: -1,
@@ -73,14 +71,14 @@ export function climbAt(slopes: Slopes, x: number, y: number, { wind, gust, stab
   if (gust >= HARD_LIMITS.gust || speed <= BLOCKED_UP_TO[stability]!) return 0;
   const own = updraft(face, wind);
   /* the mean is less than twice as much */
-  if (2 * own <= SINK) return 0;
+  if (2 * own <= RIDGE.sink) return 0;
   const shelter = shelterAt(slopes, x, y, wind);
   if (shelter === 'lee') return 0;
   if (shelter === 'unknown' || isCliff(face)) return null;
   const isFace = own > FACE * speed;
   if (!isFace && shelter !== 'face') return 0;
   const mean = isFace && shelter === 'face' ? meanUpdraft(slopes, x, y, wind, own) : own;
-  return Math.max(0, mean * Math.exp(-face.steep) - SINK);
+  return Math.max(0, mean * Math.exp(-face.steep) - RIDGE.sink);
 }
 
 type AirAt = (lat: number, lon: number) => SlopeAir | null;
@@ -99,7 +97,7 @@ async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, h
   return (lat, lon) => {
     const [a, b] = [low(lat, lon), high(lat, lon)];
     if (!a || !b) return null;
-    return { wind: between(a, b, AT_50M), gust: gust(lat, lon), stability: stability(lat, lon) ?? STABLE_UNKNOWN };
+    return { wind: between(a, b, SHARE), gust: gust(lat, lon), stability: stability(lat, lon) ?? STABLE_UNKNOWN };
   };
 }
 

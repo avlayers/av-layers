@@ -40,6 +40,8 @@ interface Synced {
 }
 const synced = new Map<string, Synced>();
 const isChanged = (entry: Entry): boolean => entry.write() !== synced.get(entry.key)?.own;
+/** The user data that could not be stored, by key. */
+const lost = new Map<string, string | null>();
 
 /** The last position of the device, written by v1, and its greatest age, ms. */
 const POSITION = 'av.fix.v1';
@@ -67,6 +69,7 @@ export function restore(store: Store | null, { language, zone, now }: Device): v
   const formerText = ({ formerKey }: Entry): string | null => (formerKey === undefined ? null : read(store, formerKey));
   ENTRIES.forEach((entry, i) => entry.read(texts[i] ?? formerText(entry)));
   ENTRIES.forEach((entry, i) => synced.set(entry.key, { stored: texts[i]!, own: entry.write() }));
+  lost.clear();
   restorePosition(store, now);
 }
 /** Applies the settings and the route of a link without storing them. */
@@ -74,8 +77,6 @@ export const borrowSettings = (change: () => void): void =>
   borrow(() => ({ ...settingsNow(), ...routesNow() }), change);
 
 let isStopped = false;
-/** The user data that could not be stored, by key. */
-const lost = new Map<string, string | null>();
 /** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
 export function save(store: Store | null): boolean {
   if (isStopped) return true;

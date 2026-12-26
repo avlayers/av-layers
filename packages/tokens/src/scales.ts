@@ -5,8 +5,6 @@ export interface Scale {
   /** Lower limit of each step, ascending. Lower values have no colour. */
   readonly steps: readonly number[];
   readonly colors: readonly string[];
-  /** 0 to 1, for layers that must not hide the map. */
-  readonly opacity?: number;
 }
 
 /** Pale for weak lift, dark red for strong lift. The luminance decreases with every step, so the scale does not depend on colour vision. */
@@ -30,8 +28,6 @@ export const scales = {
   sinking: { steps: [1 / 15, 0.2], colors: ['#dcc5ae', '#a67a51'] },
   /** Storm energy, J/kg. */
   cape: { steps: [250, 500, 1000, 1500], colors: ['#f1d3e4', '#dda0c3', '#bd6296', '#8c2f68'] },
-  /** Rain, mm/h. */
-  rain: { steps: [0.3, 1, 2.5, 5], colors: ['#94c2e6', '#4f97d1', '#2469ae', '#123f7a'], opacity: 0.75 },
   /** Cloud base, m above sea level. */
   base: { steps: [1000, 1500, 2000, 2500, 3000], colors: ['#51657f', '#6b8fb0', '#83b2cf', '#a3d0e2', '#cdebf0'] },
   /** Cloud cover, 0 to 1. */

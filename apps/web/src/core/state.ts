@@ -43,7 +43,8 @@ export const FULL_PAGES = [
 export type FullPage = (typeof FULL_PAGES)[number];
 export const GUIDE_PAGES = ['sky', 'days', 'signs', 'map', 'accuracy', 'controls'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
-export type LayerId = 'call' | 'speed' | FieldId;
+/** Rain, storms and low cloud are drawn as signs, not in colours. */
+export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'storm' | 'low-cloud'>;
 /** Map styles, in the order of the keyboard shortcut. */
 export const THEMES = ['stone', 'slate', 'chart', 'classic', 'sat'] as const;
 export type Theme = (typeof THEMES)[number];

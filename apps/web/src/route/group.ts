@@ -15,6 +15,7 @@ import { dots } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airOf, flight, landsAt, reliefOf } from './flight.ts';
+import { LATE, SPREAD } from './pace.ts';
 
 const HIGH = 172;
 /** The first of the three lines, and the distance to the next one, px. */
@@ -23,9 +24,7 @@ const LINE = 51;
 /** Free space on the right, px. */
 const RIGHT = 16;
 /** Speeds of the slowest, the middle and the fastest wing, relative to that of the route. */
-const PACES = [0.75, 1, 1.25];
-/** The thin line is for a later start, h. */
-const LATE = 0.75;
+const PACES = [1 - SPREAD, 1, 1 + SPREAD];
 
 interface Hour {
   readonly bar: Bar;

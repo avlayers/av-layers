@@ -68,7 +68,7 @@ export const RULES = {
   /** Wet-bulb temperature below which it snows, and up to which it is sleet, °C. (av) */
   snow: 0.75,
   sleet: 1.65,
-  /** Storm level that is a no for every pilot, and the one without usable lift. (av) */
+  /** Storm level with rain, and the one without usable lift. Level 1 is dry lightning. (av) */
   storm: 2,
   stormOver: 3,
   /** Heights above launch of the wind at launch and of the wind over the ridge, m. (new) */

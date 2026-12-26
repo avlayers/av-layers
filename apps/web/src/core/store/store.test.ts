@@ -262,7 +262,7 @@ describe('stored data that are not valid', () => {
     expect(S.limits).toEqual({ ...PILOTS.local, wind: kmh(19), land: kmh(18), climb: 2 });
     expect(S.map).toMatchObject({ layer: 'call', opacity: 1, mark: 'arrow', wind: false, airspace: true });
   });
-  it('a full or blocked storage is reported and causes no error', () => {
+  it('a full or blocked storage is reported once for each change, and causes no error', () => {
     const { store, own } = phoneWith();
     let isFull = true;
     const full: Store = {
@@ -276,8 +276,10 @@ describe('stored data that are not valid', () => {
       open(blocked);
       S.map.x += 100;
       expect(save(blocked)).toBe(true);
+      S.saved = [pin('First')];
+      expect([save(blocked), save(blocked)]).toEqual([false, true]);
       S.saved = [pin('Mine')];
-      expect([save(blocked), save(blocked)]).toEqual([false, false]);
+      expect([save(blocked), save(blocked)]).toEqual([false, true]);
     }
     /* stored once there is room again */
     isFull = false;

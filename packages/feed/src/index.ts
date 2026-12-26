@@ -18,7 +18,7 @@ export { clockAt, dayName, type Clock } from './clock.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
 export { waitingFeed } from './waiting.ts';
-export { bordersOf, daysOf, LOWEST_WIND, windHeight } from './feed.ts';
+export { bordersOf, daysOf, LOWEST_WIND, RIDGE, windHeight } from './feed.ts';
 export type {
   AirColumn,
   Airspace,

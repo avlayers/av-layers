@@ -15,7 +15,7 @@ import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { textReader } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { MAIN_COLOURS } from '../src/map/layers.ts';
+import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
 import { drawClouds } from '../src/map/weather.ts';
@@ -196,7 +196,7 @@ describe('weather', () => {
   });
 });
 
-it.each(MAIN_COLOURS)('has a legend for the layer %s, named with its visible words', async id => {
+it.each(COLOURS)('has a legend for the layer %s, named with its visible words', async id => {
   expect(await phone.walk([`layer:${id}`])).toEqual([]);
   expect(phone.root.querySelector('.key b')?.textContent).toMatch(/[a-z]/);
 });

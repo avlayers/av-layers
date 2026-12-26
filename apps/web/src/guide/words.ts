@@ -2,13 +2,16 @@
  * The texts of the guide, with quantities in SI units, such as `{height 300}`, for `fill` in @av/pilot. Those about the sky are in
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
-import { CLEARANCE, OVER_LANDING, type Limits } from '@av/pilot';
+import { RIDGE } from '@av/feed';
+import { ALOFT, CLEARANCE, OVER_LANDING, type Limits } from '@av/pilot';
 import { CHECKED, RULES as R, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import { KMH, KNOTS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { FLYABLE } from '../core/region.ts';
-import type { MainColour } from '../map/layers.ts';
+import { MIN_CHANGE } from '../core/trend.ts';
+import type { Colour } from '../map/layers.ts';
+import { LATE, SPREAD } from '../route/pace.ts';
 import type { View } from './skies/paint.ts';
 
 const BASE_ERROR = `Error: half within {height ${CHECKED.base.half}}, 4 in 10 over {height ${CHECKED.base.far}}`;
@@ -105,7 +108,7 @@ export const CALLS = {
 export const BLANK: Entry = ['No data', 'With loop: tap to retry'];
 export const BAR = {
   hill: ['Flyable hours. Height: lift', 'Red line: no'],
-  turned: ['Better than the last forecast', 'Pointing down: worse. From 3 flyable hours, amber counts half']
+  turned: ['Better than the last forecast', `Pointing down: worse. From ${MIN_CHANGE} flyable hours, amber counts half`]
 } as const satisfies Record<string, Entry>;
 
 /** Whose hours they are while no launch is open. */
@@ -117,6 +120,7 @@ export const ON_MAP = {
 export type NumberId =
   | 'wind'
   | 'from'
+  | 'aloft'
   | 'land'
   | 'top'
   | 'jump'
@@ -140,7 +144,13 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
     'At launch',
     [
       ['wind', 'Wind and gusts', 'Amber, red: over your limit', 'Model ground far below launch: expect more wind'],
-      ['from', 'Wind direction', 'Arrow downwind, launch directions green', 'Dashed: guessed from the slope'],
+      [
+        'from',
+        'Wind direction',
+        'Arrow downwind, launch directions green',
+        'Arrow amber, red: wrong direction. Dashed: guessed from the slope'
+      ],
+      ['aloft', 'Strong wind above', `Up to {height ${R.aloft}} above launch`, `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`],
       [
         'land',
         'Landing',
@@ -182,7 +192,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
     [
       ['flown', 'Flight line', 'Thermal to near the top, then glide', 'Times: arrival at the turnpoints'],
       ['along', 'Wind on a leg', 'Plus tailwind, minus headwind', 'At flying height, included in the times'],
-      ['group', 'Group', 'Your speed, ¼ slower, ¼ faster', 'Ring: landing if started 45 min later']
+      ['group', 'Group', `Your speed, ${SPREAD * 100}% slower, ${SPREAD * 100}% faster`, `Ring: landing if started ${LATE * 60} min later`]
     ]
   ],
   [
@@ -203,14 +213,14 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
 ];
 
 /* ---- map ---- */
-export const LAYER: Readonly<Record<MainColour, Entry>> = {
+export const LAYER: Readonly<Record<Colour, Entry>> = {
   climb: ['Core of an average thermal', `{climb ${R.sink}} sink subtracted. Best thermals: more`],
   top: ['Height the thermals reach', 'Cloud base, if lower'],
   base: ['No colour: no cumulus', `On average {height ${CHECKED.base.tooHigh}} too high`],
   stars: ['Climb, height, wind. Up to 5 stars', 'For comparing areas'],
   ridge: [
     'Slopes facing the wind',
-    'Wind {height 50} up minus {climb 1} sink. No colour: lee, too windy. Checked at one site'
+    `Wind {height ${RIDGE.above}} up minus {climb ${RIDGE.sink}} sink. No colour: lee, too windy. Checked at one site`
   ],
   vertical: ['Warm colours up, brown down', 'Mean of a grid cell: convergence, terrain, wave. No single thermals'],
   speed: ['Height on the ruler', 'Amber, red: over your limit'],

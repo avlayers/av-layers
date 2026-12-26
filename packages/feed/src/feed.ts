@@ -59,6 +59,8 @@ export type FieldId =
   | 'base'
   | 'cover'
   | 'low-cloud';
+/** Ridge lift: the wind this far above the ground, m, minus the sink rate of a glider in straight flight close to its least sink, m/s. */
+export const RIDGE = { above: 50, sink: 1 } as const;
 /** Values over a view, in SI units. */
 export interface Field {
   /** Null where there is nothing, such as the top of the lift without lift. Undefined where the model has no value. */

@@ -82,7 +82,7 @@ export function paintGrid(
   const w = (cols - 1) * size;
   const h = (rows - 1) * size;
   const pixels = new Uint8ClampedArray(w * h * 4);
-  const alpha = 255 * (scale.opacity ?? drawn.layer.opacity);
+  const alpha = 255 * drawn.layer.opacity;
   const { of: ink, clear } = inkFor(scale, below);
   const at = valuesOf(v, next);
   /** The cell between four samples; `first` is its first pixel. */

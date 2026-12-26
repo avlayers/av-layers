@@ -24,8 +24,7 @@ export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
 const LIGHT = kmh(5);
 const CROSS_WIND = kmh(10);
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
-const ROUGH = kmh(35);
-const GALE = kmh(50);
+export const ALOFT = { care: kmh(35), no: kmh(50) };
 /** Wind above launch from which the lee of a ridge can be turbulent. */
 const LEE = kmh(20);
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
@@ -95,8 +94,8 @@ export function aloftCheck(
   limits: Limits
 ): Judgement {
   const value = above ?? 0;
-  const own = isFrom(value, ROUGH, limits) ? care('aloft') : FINE;
-  const strong = isFrom(value, GALE, limits) ? no('aloft') : own;
+  const own = isFrom(value, ALOFT.care, limits) ? care('aloft') : FINE;
+  const strong = isFrom(value, ALOFT.no, limits) ? no('aloft') : own;
   const warned = WARNED[risks?.wind ?? 0]!;
   if (RANK[warned] > RANK[strong.verdict]) return { verdict: warned, reason: 'aloft' };
   return strong.verdict === 'ok' && !aloft ? unchecked('aloft-unchecked') : { ...strong, value };

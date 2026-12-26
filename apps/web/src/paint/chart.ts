@@ -101,6 +101,12 @@ export const hourBand = (low: Values, high: Values, hours: Hours, y: (value: num
     .map(edge => `${shapes.polyline(edge)}Z`)
     .join('');
 
+/** The scale of a chart of wind reaches at least this speed, m/s. */
+const LEAST_WIND = 8;
+/** The top of a scale of wind, m/s: with room above the limit and above the strongest wind. */
+export const windScale = (limit: number, speeds: readonly (number | null)[]): number =>
+  Math.max(LEAST_WIND, limit * 1.35, ...speeds.map(speed => speed ?? 0)) * 1.06;
+
 /* ---- values beside the time line ---- */
 interface PillStyle {
   readonly verdict?: Verdict | undefined;

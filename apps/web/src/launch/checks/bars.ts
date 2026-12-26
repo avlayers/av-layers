@@ -3,7 +3,7 @@ import type { CheckId } from '@av/pilot';
 import { rect } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
 import { dayHours } from '../../core/time.ts';
-import { limitLine } from '../../paint/chart.ts';
+import { limitLine, windScale } from '../../paint/chart.ts';
 import { unknownHours, verdictAt, type Day, type Row, type Value } from './row.ts';
 
 interface Blow {
@@ -23,7 +23,10 @@ export function barsRow(day: Day, { limit, windOf, textOf, ids, ...row }: BarsSt
   const { assessments, here, w, hours } = day;
   const { high } = row;
   const winds = assessments.map((assessment, i) => windOf(assessment, dayHours()[i]!));
-  const max = Math.max(limit * 1.45, ...winds.map(wind => wind?.gust ?? 0));
+  const max = windScale(
+    limit,
+    winds.map(wind => wind?.gust ?? null)
+  );
   const tall = (speed: number): number => (speed / max) * (high - 3);
   const width = hours.wide - 4;
   return {

@@ -7,14 +7,14 @@ import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId, type Theme } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
-import { MAIN, MAIN_COLOURS, type Colour } from '../map/layers.ts';
+import { MAIN, COLOURS, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
 
 /** The item `by` places after `from`; after the last one comes the first. */
 const next = <T>(ring: readonly T[], from: T, by: number): T =>
   ring[(ring.indexOf(from) + by + ring.length) % ring.length]!;
 
-/** Sets the opacity of the MAIN_COLOURS, in steps of 0.05. */
+/** Sets the opacity of the colours, in steps of 0.05. */
 export const fadeTo = (share: number): void => {
   S.map.opacity = Math.round(clamp(share, ...OPACITY) * 20) / 20;
 };
@@ -44,8 +44,8 @@ define({
   layer: id => show(named(MAIN, id)),
   'next-layer'(by) {
     /* without a layer it starts at the first or the last one */
-    const from = S.map.layer === 'call' ? MAIN_COLOURS.at(Number(by) > 0 ? -1 : 0)! : S.map.layer;
-    show(next(MAIN_COLOURS, from, Number(by)));
+    const from = S.map.layer === 'call' ? COLOURS.at(Number(by) > 0 ? -1 : 0)! : S.map.layer;
+    show(next(COLOURS, from, Number(by)));
   },
   'last-layer': () => show(S.map.layer === 'call' ? before : 'call'),
   over(id) {

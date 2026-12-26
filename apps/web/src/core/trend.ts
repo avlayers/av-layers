@@ -15,7 +15,7 @@ import { DAYS, firstHour, lastHour, noonOf } from './time.ts';
 /** 1 better, −1 worse, 0 the same or not known. */
 export type Trend = -1 | 0 | 1;
 /** Least change that counts, in flyable hours. */
-const MIN_CHANGE = 3;
+export const MIN_CHANGE = 3;
 /** Delay of the first day, and between two days, ms. */
 const FIRST_MS = 420;
 const NEXT_MS = 14;

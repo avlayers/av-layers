@@ -21,9 +21,7 @@ const emptyThumb: Draw = () =>
   ) +
   path('thumb-road halo', RIVER) +
   path('thumb-road', RIVER);
-/** Rain, storms and low cloud are overlays and have no picture here. */
-export type PickedLayer = Exclude<LayerId, 'rain' | 'storm' | 'low-cloud'>;
-const THUMBS: Readonly<Record<PickedLayer, Draw>> = {
+const THUMBS: Readonly<Record<LayerId, Draw>> = {
   call: emptyThumb,
   climb: climbThumb,
   top: topThumb,
@@ -47,14 +45,14 @@ function lightOf({ facts }: Assessment): 'storm' | 'dusk' | null {
   return hour < MORNING || hour > EVENING ? 'dusk' : null;
 }
 /** Pictures that need no number. */
-const PLAIN: ReadonlySet<PickedLayer> = new Set(['stars', 'ridge', 'vertical']);
-function numberOf(id: PickedLayer, assessment: Assessment, spot: Spot): string {
+const PLAIN: ReadonlySet<LayerId> = new Set(['stars', 'ridge', 'vertical']);
+function numberOf(id: LayerId, assessment: Assessment, spot: Spot): string {
   if (id === 'call' || PLAIN.has(id)) return '';
   const value = textReader(id)(assessment, spot) ?? '?';
   return words('thumb-value', 57, 37.5, value, { size: 'xs', anchor: 'end' });
 }
 /** The picture of a layer with its value at the place. */
-export function layerThumb(id: PickedLayer, assessment: Assessment, spot: Spot): string {
+export function layerThumb(id: LayerId, assessment: Assessment, spot: Spot): string {
   const art = THUMBS[id](assessment, spot) + numberOf(id, assessment, spot);
   const inside = skySheet(`thumb-${id}`, WIDE, HIGH) + art;
   return drawing('scene layer-thumb', { width: WIDE, height: HIGH }, inside, {

@@ -49,8 +49,10 @@ const speedOf =
     const blow = wind(x, y);
     return blow && Math.hypot(...blow);
   };
-/** A layer at a full hour. Wind speed is one of them. */
-export const layerAt = (id: Colour, t: number): Reading<Field> =>
+/** A field of the feed, or the wind speed. */
+export type Values = 'speed' | FieldId;
+/** Values at a full hour. */
+export const layerAt = (id: Values, t: number): Reading<Field> =>
   id === 'speed' ? mapReading(windField(t), wind => ({ at: speedOf((x, y) => wind.at(x, y)) })) : fieldAt(id, t);
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
 let strongest = 1;

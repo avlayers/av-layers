@@ -3,20 +3,20 @@ import { valueOf } from '@av/feed';
 import { cellsWith, hatch, isCovering, sampleGrid, type Stage, type ValueGrid } from '@av/map';
 import { drawn } from '@av/tokens';
 import { S } from '../core/state.ts';
-import { dataKey, heightKey, layerAt } from './fields.ts';
-import { shownLayer, type Colour } from './layers.ts';
+import { dataKey, heightKey, layerAt, type Values } from './fields.ts';
+import { shownLayer } from './layers.ts';
 
 /** Between two samples, and the margin of the grid around the view, px. */
 const GAP = 26;
 const MARGIN = 110;
 
 /** The layer, and the overlays whose signs would also be missing in dry and clear weather. */
-function shown(): readonly Colour[] {
+function shown(): readonly Values[] {
   const layer = shownLayer();
   return [
     ...(layer ? [layer] : []),
-    ...(S.map.rain ? (['rain'] as const) : []),
-    ...(S.map.cloud ? (['cover'] as const) : [])
+    ...(S.map.rain ? ['rain' as const] : []),
+    ...(S.map.cloud ? ['cover' as const] : [])
   ];
 }
 let last: { readonly key: string; readonly grid: ValueGrid } | null = null;

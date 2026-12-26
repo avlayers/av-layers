@@ -1,6 +1,6 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
 import { signed, type Spot } from '@av/pilot';
-import { isWet, rises, RULES } from '@av/sky';
+import { rises, RULES } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
@@ -123,17 +123,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     step: v => String(Math.round(v)),
     format: v => String(Math.round(v / 10) * 10)
   },
-  rain: {
-    short: 'Rain',
-    name: 'Rain',
-    lows: false,
-    scale: () => scales.rain,
-    unit: () => 'mm/h',
-    step: String,
-    format: v => v.toFixed(1),
-    at: ({ facts }) => textOrNull(facts?.rain, v => (isWet(v) ? v.toFixed(1) : '–'))
-  },
-  storm: { short: 'Storm', name: 'Thunderstorms', lows: false, scale: () => scales.cape, unit: () => '', step: String },
   cover: {
     short: 'Cover',
     name: 'Cloud cover',
@@ -142,14 +131,6 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     unit: () => '%',
     step: v => String(Math.round(v * 100)),
     format: v => `${Math.round(v * 20) * 5}%`
-  },
-  'low-cloud': {
-    short: 'Low cloud',
-    name: 'Low cloud',
-    lows: false,
-    scale: () => scales.cover,
-    unit: () => '%',
-    step: v => String(Math.round(v * 100))
   },
   sight: {
     short: 'Visibility',
@@ -178,8 +159,7 @@ export const MAIN = [
   'sight'
 ] as const satisfies readonly LayerId[];
 /** Those with colours and a legend. */
-export type MainColour = Exclude<(typeof MAIN)[number], 'call'>;
-export const MAIN_COLOURS: readonly MainColour[] = MAIN.filter(id => id !== 'call');
+export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** The layer on the map, or null. */
 export const shownLayer = (): Colour | null =>
