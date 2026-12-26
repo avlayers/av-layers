@@ -4,7 +4,7 @@ import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { bestOf, type Bar, type Bars } from '../core/bar.ts';
-import { openBar, type BarId } from '../core/bars.ts';
+import { barsName, openBar, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
 import { format } from '../core/format.ts';
@@ -42,6 +42,8 @@ interface Drag {
 }
 interface Bubble {
   readonly x: number;
+  /** Whose hours the bar has. */
+  readonly name: string;
   readonly words: string;
   /** The verdict of the hour or the day. */
   readonly mark: string;
@@ -172,6 +174,7 @@ export class Rail {
     const { verdict, soft } = this.bar;
     this.bubble = {
       x: GUTTER + x,
+      name: barsName(this.id),
       words: `${dayLabel(dayOf(S.t)).short} ${format().clock(S.t)}`,
       mark: verdict === 'unknown' ? '' : markSvg(verdict, 'md', { soft })
     };
@@ -210,7 +213,8 @@ export class Rail {
     const { open } = this;
     const { short, number } = dayLabel(dayOf(S.t));
     const [span, mark] = markOf(this.pages.bars(open));
-    this.bubble = { x: (open + 0.5) * this.tabW + 4, words: `${short} ${number}${span}`, mark };
+    const x = (open + 0.5) * this.tabW + 4;
+    this.bubble = { x, name: barsName(this.id), words: `${short} ${number}${span}`, mark };
     beat();
   }
 }

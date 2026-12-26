@@ -208,6 +208,13 @@
     transform: translateX(calc(var(--x) - 50%));
     box-shadow: var(--wm-shadow);
   }
+  .bubble span {
+    max-width: 90px;
+    overflow: hidden;
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-text);
+    text-overflow: ellipsis;
+  }
   .bubble b {
     font-weight: var(--wm-weight-heavy);
   }

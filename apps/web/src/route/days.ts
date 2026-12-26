@@ -30,6 +30,7 @@ const days = flightBars({
 });
 provideBars('route', {
   bars: days.on,
+  name: () => 'Start',
   now: () => barAt(S.t),
   passing: () => placeNow()?.t ?? null,
   has: () => S.route.points.length > 1

@@ -61,6 +61,8 @@ slider('days', {
 });
 
 const PAGES = Array.from({ length: DAYS }, (_, i) => i);
+/** Half the width of a wide bubble, px. */
+const BUBBLE = 116;
 
 interface RailProps {
   readonly rail: Rail;
@@ -161,7 +163,8 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
       </div>
       <Days rail={rail} />
       {bubble && (
-        <div class="bubble" aria-hidden="true" style={{ '--x': `${f(clamp(bubble.x, 64, w - 64))}px` }}>
+        <div class="bubble" aria-hidden="true" style={{ '--x': `${f(clamp(bubble.x, BUBBLE, w - BUBBLE))}px` }}>
+          <span>{bubble.name}</span>
           <b>{bubble.words}</b>
           {bubble.mark && <Svg of={bubble.mark} />}
         </div>

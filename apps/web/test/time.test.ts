@@ -18,7 +18,9 @@ import {
   assets,
   changed,
   feed,
+  find,
   findAll,
+  fullFeed,
   go,
   has,
   nameOf,
@@ -26,10 +28,12 @@ import {
   open,
   pass,
   settle,
+  textOf,
   textsOf,
   use,
   withHours
 } from './app.ts';
+import { finger } from './hand.ts';
 
 const CALM = noon({ speed: 3 });
 /** Calm hours with this rain, mm/h, in the newest run and in the one before. Null is an hour without a forecast. */
@@ -98,6 +102,27 @@ it('names the hours of a day in limits, what they lack, and the same days in the
     expect(rows).toEqual(Array.from({ length: 7 }, (_, i) => `day:${day + i}`));
     expect(daysIn('.days [data-key-act]')).toEqual(['week', ...rows.slice(1)]);
   }
+});
+
+it('names whose hours they are during a drag', async () => {
+  const nameAfter = async (...acts: readonly string[]): Promise<string | undefined> => {
+    await open(...acts);
+    const hand = finger(find('.hours')).down(200, 800).to(230, 800);
+    await settle();
+    const name = textOf('.bubble span');
+    hand.up();
+    await settle();
+    return name;
+  };
+  expect([
+    await nameAfter('open:elfer'),
+    await nameAfter('open:elfer', 'glide'),
+    await nameAfter('route', 'route-load:stubai')
+  ]).toEqual(['Elfer', 'Elfer', 'Start']);
+  /* over the bare map: the launch in the middle, or all of them if the server has their hours */
+  const alone = await nameAfter();
+  use(fullFeed);
+  expect([alone, await nameAfter()]).toEqual(['Seegrube', 'In view']);
 });
 
 describe('the daylight', () => {

@@ -21,4 +21,9 @@ const days = flightBars({
   awaited: () => (glideNow() ? null : LOADING),
   isDragged
 });
-provideBars('glide', { bars: days.on, now: () => barOfGlide(glideNow(), S.t), has: () => glideStart() !== null });
+provideBars('glide', {
+  bars: days.on,
+  name: () => glideStart()?.spot?.name ?? 'Glide',
+  now: () => barOfGlide(glideNow(), S.t),
+  has: () => glideStart() !== null
+});

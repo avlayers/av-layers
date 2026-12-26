@@ -56,6 +56,8 @@ export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> 
 type DayBars = (day: number) => Reading<Bars>;
 interface Provider {
   readonly bars: DayBars;
+  /** What they are the hours of: a place, or the start of a route. */
+  readonly name: () => string;
   /** The bar of the current time, for a pane whose time can be between two hours. */
   readonly now?: () => Bar;
   /** The time at the selected place of a flight; null without one. */
@@ -72,7 +74,8 @@ const siteBars: DayBars = day => {
   const site = siteNow();
   return site.state === 'ready' ? readBars(site.value, day) : site;
 };
-provideBars('launch', { bars: siteBars });
+const siteName = (): string => S.site?.name ?? '';
+provideBars('launch', { bars: siteBars, name: siteName });
 function paneProvider(): Provider | null {
   const pane = usedPane(S);
   const provider = pane && providers.get(pane);
@@ -90,6 +93,9 @@ export function representative(): Spot | null {
   if (paneProvider() || (hasRegion() && !isWide())) return null;
   return wideSite() ?? valueOf(nearest());
 }
+const viewName = (): string => representative()?.name ?? 'In view';
+/** What the bars are the hours of. */
+export const barsName = (id: BarId): string => (id === 'launch' ? siteName : (paneProvider()?.name ?? viewName))();
 /** The place whose forecast is on the screen; null while the launches are loading. */
 export function forecastPlace(): LatLon | null {
   const launch = representative();
