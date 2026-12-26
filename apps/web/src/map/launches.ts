@@ -7,6 +7,7 @@ import { viewFeed } from '../core/feed.ts';
 import { hasWeek } from '../core/forecast.ts';
 import { launchHour, launchHoursReading } from '../core/launchhours.ts';
 import { isSavingData } from '../core/net.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { isMapMoving, viewBox, viewScale } from '../core/view.ts';
 import { mapHour } from './tools.ts';
@@ -34,7 +35,7 @@ let places: ReadonlyMap<string, number> = new Map();
 
 const first = (is: boolean): number => (is ? 0 : 1);
 /** After the last hour of the maps this many launches load their own forecast, the ones nearest to the middle of the map. */
-const OWN = 12;
+const OWN = { phone: 12, wide: 24 };
 /** The launches without map data that have their own forecast: these, and those of a list on the screen. */
 function withForecast(spots: readonly Spot[], t: number): (spot: Spot) => boolean {
   if (isMapMoving() || isSavingData()) return hasWeek;
@@ -42,7 +43,7 @@ function withForecast(spots: readonly Spot[], t: number): (spot: Spot) => boolea
   const near = spots
     .filter(spot => launchHour(spot, t) === null)
     .sort(by(({ at }) => Math.hypot(at[0] - x, at[1] - y)))
-    .slice(0, OWN);
+    .slice(0, isWide() ? OWN.wide : OWN.phone);
   const ids = new Set(near.map(({ id }) => id));
   return spot => ids.has(spot.id) || hasWeek(spot);
 }

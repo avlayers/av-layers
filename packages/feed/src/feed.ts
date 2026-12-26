@@ -15,8 +15,9 @@ export interface Run {
   readonly name: string;
   /** Size of a grid cell as displayed. */
   readonly gridKm: number;
-  /** Epoch ms: start of the run, and its last hour. */
+  /** Epoch ms: start of the run, and its first and last hour. */
   readonly cycle: number;
+  readonly start: number;
   readonly end: number;
   /** Epoch ms: the last hour with map data. Places have data to the end. */
   readonly mapUntil: number;

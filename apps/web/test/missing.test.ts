@@ -18,6 +18,7 @@ import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
 import { dayVerdictText } from '../src/core/bar.ts';
 import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
+import { clockNow } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { launchesInView } from '../src/map/launches.ts';
@@ -134,6 +135,22 @@ describe('the status chip', () => {
     expect(chip()).toBe('Saved forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isBehind: true }));
     expect(chip()).toBe('Newer forecast not loaded. Showing 08:00. Retry');
+  });
+  it('has the first hour of the forecast at a time before it', async () => {
+    await open();
+    const first = clockNow().ms(8);
+    const from =
+      <T>(read: (ms: number) => T) =>
+      (ms: number) =>
+        ms < first ? null : read(ms);
+    S.t = 7;
+    await change({
+      runs: place => mapReading(feed.runs(place), runs => runs.map(run => ({ ...run, start: first }))),
+      week: (...how) => mapReading(feed.week(...how), ({ at, run }) => ({ at: from(at), run: from(run) }))
+    });
+    expect(chip()).toBe('Forecast starts 08:00. Now');
+    await tap('.signal button');
+    expect(chip()).toBeNull();
   });
   it('says that times are those of the device if the time zone of the place is not known', async () => {
     await open();

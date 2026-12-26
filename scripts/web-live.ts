@@ -66,7 +66,7 @@ async function settle(page: Page): Promise<boolean> {
   return rested >= REST_MS;
 }
 /** Launches with their own forecast after the last hour of the maps, `OWN` in map/launches.ts. The others are points then. */
-const OWN = 12;
+const OWN = { phone: 12, desktop: 24 };
 /** The status chip says so after the last hour of the maps. */
 const isMapOver = async (page: Page): Promise<boolean> =>
   (await page.locator('.signal [data-act^="day:"]').count()) > 0;
@@ -130,6 +130,17 @@ function watchRequests(page: Page): ReadonlyMap<string, number> {
   });
   return refused;
 }
+/** The models that the server cannot read at the moment. */
+function watchModels(page: Page, say: (what: string) => void): void {
+  page.on('response', async answer => {
+    if (!new URL(answer.url()).pathname.endsWith('/v1/catalog') || !answer.ok()) return;
+    const { models = [] } = (await answer.json()) as {
+      models?: { model: string; available: boolean; error?: string }[];
+    };
+    const lost = models.filter(({ available }) => !available).map(({ model, error }) => `${model} ${error ?? ''}`);
+    if (lost.length) say(`models not available: ${lost.join(', ')}`);
+  });
+}
 async function look(browser: Browser, address: string, name: string, screen: keyof typeof SCREENS): Promise<void> {
   const context = await browser.newContext(SCREENS[screen]);
   const page = await context.newPage();
@@ -140,6 +151,7 @@ async function look(browser: Browser, address: string, name: string, screen: key
     if (isFault) faults.push(line);
   };
   const refused = watchRequests(page);
+  watchModels(page, say);
   page.on('pageerror', error => say(`error ${error.message}`, true));
   await page.goto(address);
   await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
@@ -163,7 +175,7 @@ async function look(browser: Browser, address: string, name: string, screen: key
     const why = blank.length ? ` (${await statusOn(page)}: ${blank.slice(0, NAMED).join('; ')})` : '';
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
-      blank.length > 0 && !(isOver && judged >= OWN)
+      blank.length > 0 && !(isOver && judged >= OWN[screen])
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');

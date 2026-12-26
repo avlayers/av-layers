@@ -6,7 +6,7 @@ import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { clockNow, dayLabel, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { mapEnd, runAt, weekOf } from '../core/forecast.ts';
+import { extentAt, runAt, weekOf } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { layerReading } from '../map/fields.ts';
@@ -27,25 +27,37 @@ function offline(run: Run | null | undefined): Status {
   const made = madeAt(run);
   return { icon: 'nosignal', from: made, label: made ? `Offline. Forecast from ${made}` : 'Offline' };
 }
-function online(lack: Reading<never> | null, run: Run | null): Status | null {
-  const made = madeAt(run);
-  const name = run?.name ?? '';
-  /* the server did not answer in time, although other requests get through */
-  if (run?.isStored) return { icon: 'nosignal', from: made, label: `Saved forecast from ${made}` };
+/** The time is before the first hour of the forecasts, or after their last one. */
+const outOf = (what: 'starts' | 'ends', ms: number): Status => ({
+  icon: 'clock',
+  from: momentText(ms),
+  label: `Forecast ${what} ${momentText(ms)}`,
+  act: 'now',
+  action: 'Now'
+});
+/** Why a place has no forecast at this time. */
+function noForecast(at: LatLon, lack: Reading<never> | null): Status | null {
+  if (lack?.state === 'loading') return null;
   if (lack?.state === 'blank' && lack.why === 'outside')
     return { icon: 'globe', from: '', label: 'No forecast for this area' };
+  const extent = extentAt(at);
+  const ms = clockNow().ms(S.t);
+  if (extent && ms < extent.start) return outOf('starts', extent.start);
+  if (extent && ms > extent.end) return outOf('ends', extent.end);
+  return lack && { icon: 'off', from: '', label: 'Forecast not loaded' };
+}
+/** What is wrong with the run of this time. */
+function doubt(run: Run, lack: Reading<never> | null): Status | null {
+  const { name } = run;
+  const made = madeAt(run);
   if (lack?.state === 'blank')
-    return {
-      icon: 'off',
-      from: name,
-      label: name ? `Part of the forecast missing. Showing ${name}` : 'Forecast not loaded'
-    };
-  if (S.model && run && run.model !== S.model) {
+    return { icon: 'off', from: name, label: `Part of the forecast missing. Showing ${name}` };
+  if (S.model && run.model !== S.model) {
     const label = `Selected model has no forecast here at this time. Showing ${name}`;
     return { icon: 'models', from: name, label, act: 'model:', action: 'Best model' };
   }
-  if (run?.isBehind) return { icon: 'off', from: made, label: `Newer forecast not loaded. Showing ${made}` };
-  return run?.late ? { icon: 'clock', from: made, label: `New forecast late. Showing ${made}` } : null;
+  if (run.isBehind) return { icon: 'off', from: made, label: `Newer forecast not loaded. Showing ${made}` };
+  return run.late ? { icon: 'clock', from: made, label: `New forecast late. Showing ${made}` } : null;
 }
 const WRONG_TIMES: Status = {
   icon: 'clock',
@@ -54,8 +66,8 @@ const WRONG_TIMES: Status = {
 };
 /** After the last hour with map data: the last day that has it at the open hour. Null before that. */
 function lastMapDay(at: LatLon): number | null {
-  const until = mapEnd(at);
-  return until === null || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
+  const until = extentAt(at)?.mapUntil;
+  return until === undefined || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
 }
 function mapOver(day: number): Status {
   const { short, long, number } = dayLabel(day);
@@ -81,7 +93,11 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   const run = at && runAt(at, S.t);
   /* the map can have a forecast that the place does not have */
   if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
-  return online(lack, run);
+  if (!at || !run) return at && noForecast(at, lack);
+  /* the server did not answer in time, although other requests get through */
+  if (run.isStored) return { icon: 'nosignal', from: madeAt(run), label: `Saved forecast from ${madeAt(run)}` };
+  const lastDay = lastMapDay(at);
+  return lastDay === null ? doubt(run, lack) : mapOver(lastDay);
 }
 interface Lost {
   readonly icon: IconName;
@@ -130,12 +146,11 @@ export function Signal() {
   const lack = at && lackOf(weekOf(at));
   const { lack: zone } = clockNow();
   const waits = !at || isWaiting(zone) || isWaiting(lack) || isMapLoading();
-  const lastDay = at && lastMapDay(at);
-  const status = statusOf(at, lack, zone ?? null) ?? (lastDay === null ? FINE : mapOver(lastDay));
+  const isMapOver = at !== null && lastMapDay(at) !== null;
   return (
     <>
       {waits && <Loading label="Loading the forecast" />}
-      <Chip of={status} lost={lostOverlays(lastDay !== null)} />
+      <Chip of={statusOf(at, lack, zone ?? null) ?? FINE} lost={lostOverlays(isMapOver)} />
     </>
   );
 }

@@ -26,6 +26,7 @@ export function runFrom(build: PinnedBuild, now: () => number, isBehind = false)
     name: option?.label ?? model.toUpperCase(),
     gridKm: gridOf(option?.nominalDxMeters ?? UNLISTED_GRID),
     cycle: Date.parse(manifest.cycle),
+    start: Date.parse(manifest.frames[0]?.validTime ?? manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
     mapUntil: Date.parse(renderedFrames(manifest).at(-1)?.validTime ?? manifest.cycle),
     isStored: build.fromDevice === true,

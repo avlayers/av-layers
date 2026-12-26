@@ -20,7 +20,7 @@ export interface Series {
   readonly frames: ReadonlyMap<string, PointFrame>;
 }
 /** Greatest number of cached series. */
-export const MAX_SERIES = 60;
+export const MAX_SERIES = 100;
 /** Simultaneous series. Each has up to 22 requests, and the client queues at most 64 behind 24. */
 const AT_ONCE = 3;
 

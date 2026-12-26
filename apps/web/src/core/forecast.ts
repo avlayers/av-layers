@@ -25,10 +25,15 @@ export function hasWeek(place: LatLon): boolean {
   const key = keyOf(place, chosen());
   return (read.has(key) || readBefore.has(key)) && weekOf(place).state === 'ready';
 }
-/** The last moment with map data at a place; null while the runs are loading. */
-export function mapEnd(place: LatLon): number | null {
+/** The first and the last moment of the forecasts for a place, and the last one with map data, epoch ms; null while the runs are loading. */
+export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapUntil', number>> | null {
   const runs = valueOf(feed().runs(place));
-  return runs?.length ? Math.max(...runs.map(({ mapUntil }) => mapUntil)) : null;
+  if (!runs?.length) return null;
+  return {
+    start: Math.min(...runs.map(({ start }) => start)),
+    end: Math.max(...runs.map(({ end }) => end)),
+    mapUntil: Math.max(...runs.map(({ mapUntil }) => mapUntil))
+  };
 }
 export function hourAtMs(place: LatLon, ms: number, choice: Choice): Hour | null | undefined {
   const week = known(weekOf(place, choice));
