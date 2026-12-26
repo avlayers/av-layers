@@ -3,10 +3,10 @@
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
-import { ALOFT, CLEARANCE, SIGHT, type Limits } from '@av/pilot';
+import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, SIGHT, type Limits } from '@av/pilot';
 import { CHECKED, RULES as R, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
-import { KMH, KNOTS } from '@av/sky/math';
+import { KNOTS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { FLYABLE } from '../core/region.ts';
 import { MIN_CHANGE } from '../core/trend.ts';
@@ -14,7 +14,7 @@ import type { Colour } from '../map/layers.ts';
 import { LATE, SPREAD } from '../route/pace.ts';
 import type { View } from './skies/paint.ts';
 
-const BASE_ERROR = `Error: half within {height ${CHECKED.base.half}}, 4 in 10 over {height ${CHECKED.base.far}}`;
+const BASE_ERROR = `Error: 50% within {height ${CHECKED.base.half}}, 40% above {height ${CHECKED.base.far}}`;
 
 /* ---- sky: every topic with an example ---- */
 const WINDY: Partial<Limits> = { wind: 7, gust: 11, land: 5 };
@@ -32,7 +32,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
     ]
   ],
   [
-    'What limits them',
+    'Stability and cloud',
     [
       ['inversion', 'inversion-cap', { from: 7.5, to: 20.5, up: 2600 }],
       ['cold', 'stable-winter', { from: 5.5, to: 14.5, up: 1500 }],
@@ -43,7 +43,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
     ]
   ],
   [
-    'Storms and fronts',
+    'Thunderstorms and fronts',
     [
       ['tower', 'overdevelopment', { from: 10.5, to: 20.5, up: 6500 }],
       ['storm', 'humid-popcorn', { from: 12.5, to: 20.5, up: 5200 }],
@@ -54,7 +54,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
     ]
   ],
   [
-    'Rain, snow and fog',
+    'Precipitation and fog',
     [
       ['rain', 'annecy', { up: 3400 }],
       ['snow', 'snow-showers', { up: 2800 }],
@@ -96,25 +96,31 @@ export const TALL: Readonly<Record<string, number>> = {
 };
 
 /* ---- signs ---- */
-/** What a sign means, and the small print. */
+/** What a sign means, and details in small type. */
 export type Entry = readonly [text: string, how?: string];
 export const CALLS = {
-  ok: ['All checks in your limits', 'Landing included if known'],
-  care: ['Borderline, sign shows why', `Wind just over limit, light rain, storm within {distance ${R.stormAround}}`],
-  no: ["Don't fly", `Storm within {distance ${R.stormNear}}, showers, cloud, lee side, wind far over limit`],
-  soft: ['In limits, checks missing', 'Always from day four on, and with guessed launch directions'],
-  unknown: ['No forecast', 'Offline, place or day not saved']
+  ok: ['All values within the limits in Settings', 'Landing wind included where available'],
+  care: [
+    `Wind or gusts up to ${Math.round((FAR_OVER - 1) * 100)}% over limit, light rain, thunderstorm within {distance ${R.stormAround}}`,
+    'Symbol: limiting factor'
+  ],
+  no: [
+    `Limits clearly exceeded, rain, cloud, lee, thunderstorm within {distance ${R.stormNear}}`,
+    `Maximum: wind {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
+  ],
+  soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
+  unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
 } as const satisfies Record<string, Entry>;
-export const BLANK: Entry = ['No data', 'With loop: tap to retry'];
+export const BLANK: Entry = ['Value not in the forecast', 'Loop symbol: reload'];
 export const BAR = {
-  hill: ['Flyable hours. Height: lift', 'Red line: no'],
-  turned: ['Better than in the last run', `Pointing down: worse. From ${MIN_CHANGE} flyable hours, amber counts half`]
+  hill: ['Height: top of lift above launch', 'Red: no-go'],
+  turned: ['Change since the previous run', `From ${MIN_CHANGE} flyable hours. Marginal hours count half`]
 } as const satisfies Record<string, Entry>;
 
 /** Whose hours they are while no launch is open. */
 export const ON_MAP = {
-  all: `No launch open: hours in which ${FLYABLE * 100}% of the launches on the screen are flyable`,
-  one: 'No launch open: launch at the centre of the map'
+  all: `Without an open launch: hours flyable at ${FLYABLE * 100}% or more of the launches in view`,
+  one: 'Without an open launch: launch nearest to the map centre'
 } as const;
 
 export type NumberId =
@@ -138,140 +144,149 @@ export type NumberId =
   | 'temperature'
   | 'dew'
   | 'trigger';
-type Row = readonly [id: NumberId, title: string, text: string, how: string];
+type Row = readonly [id: NumberId, title: string, ...entry: Entry];
 export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[] = [
   [
-    'At launch',
+    'Launch',
     [
-      ['wind', 'Wind and gusts', 'Amber, red: over your limit', 'Model ground far below launch: expect more wind'],
+      [
+        'wind',
+        'Wind',
+        'Mean and gusts at launch height',
+        'Amber: marginal. Red: no-go. Underestimated where model terrain is far below launch'
+      ],
       [
         'from',
         'Wind direction',
-        'Arrow downwind, launch directions green',
-        'Arrow amber, red: wrong direction. Dashed: guessed from the slope'
+        'Arrow: downwind. Green: launch sectors',
+        'Amber: crosswind. Red: tailwind. Dashed: sectors estimated from slope aspect'
       ],
       [
         'aloft',
-        'Strong wind above',
-        `Up to {height ${R.aloft}} above launch`,
-        `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`
+        'Wind aloft',
+        `Maximum up to {height ${R.aloft}} above launch`,
+        `Marginal from {wind ${ALOFT.care}}, no-go from {wind ${ALOFT.no}}`
       ],
       [
         'land',
-        'Landing',
-        `Wind {height ${R.overLanding}} above the field`,
-        'Question mark: no landing known. Sunny afternoon: expect more'
+        'Landing wind',
+        `{height ${R.overLanding}} AGL at the landing field`,
+        'Valley breeze underestimated by coarse grids. Question mark: no landing listed'
       ],
-      ['top', 'Top of lift', 'Above sea level', 'Higher up: climb below your sink. Tap the scale: above launch'],
+      ['top', 'Top of lift', 'Height of zero net climb, MSL', 'Tap the scale: heights above launch'],
       [
         'jump',
-        'Wind gradient on tow',
-        `Between {height ${R.towLow}} and {height ${R.towHigh}}`,
-        `Amber from {wind ${R.towJump}}`
+        'Wind shear on tow',
+        `Between {height ${R.towLow}} and {height ${R.towHigh}} AGL`,
+        `Marginal from {wind ${R.towJump}}`
       ],
-      [
-        'climb',
-        'Climb rate',
-        'One arrow per m/s, three at most',
-        `Core updraft minus {climb ${R.sink}} sink, like a vario`
-      ],
-      ['base', 'Cloud base', 'Above sea level', BASE_ERROR],
-      ['freeze', 'Freezing level', 'Above sea level', 'Several: the highest']
+      ['climb', 'Climb rate', `Core updraft minus {climb ${R.sink}} sink rate`, 'One chevron per m/s, maximum three'],
+      ['base', 'Cloud base', 'Cumulus base, MSL', BASE_ERROR],
+      ['freeze', 'Freezing level', 'Highest {temperature 0} crossing, MSL']
     ]
   ],
   [
-    'In a glide',
+    'Glide',
     [
-      ['get', 'Available glide', 'Your wing in this wind', 'Extra sink included'],
+      ['get', 'Achievable glide ratio', 'Polar, wind and sinking air'],
       [
         'need',
-        'Needed glide',
+        'Required glide ratio',
         'Distance ÷ usable height',
-        'Height to spare included. Flag left of the wing: enough, unless terrain is in the way'
+        'Minimum arrival height included. Flag left of the wing: within reach, terrain permitting'
       ],
       [
         'tight',
-        'Closest to the ground',
-        'Least height on the way',
-        `Path goes around ridges. Under {height ${CLEARANCE}}: very low. Trees, cables, lee sink not included`
+        'Terrain clearance',
+        'Minimum AGL along the path',
+        `Path routed around ridges. Critical below {height ${CLEARANCE}}. Trees, cables and lee sink not modelled`
       ]
     ]
   ],
   [
-    'On a route',
+    'Route',
     [
-      ['flown', 'Flight line', 'Thermal to near the top, then glide', 'Times: arrival at the turnpoints'],
-      ['along', 'Wind on a leg', 'Plus tailwind, minus headwind', 'At flying height, included in the times'],
+      [
+        'flown',
+        'Flight profile',
+        'Climb to near the top of lift, glide at set airspeed',
+        'Times: ETA at the turnpoints'
+      ],
+      ['along', 'Wind component', '+ tailwind, − headwind', 'At flight altitude, included in the ETA'],
       [
         'group',
         'Group',
-        `Your speed, ${SPREAD * 100}% slower, ${SPREAD * 100}% faster`,
-        `Ring: landing if started ${LATE * 60} min later`
+        `Airspeed −${SPREAD * 100}%, set value, +${SPREAD * 100}%`,
+        `Ring: landing after a start ${LATE * 60} min later`
       ]
     ]
   ],
   [
-    'Comparing forecasts',
+    'Model comparison',
     [
-      ['models', 'Models', 'Grid size in km. Bold: in use', 'Far apart: uncertain day'],
-      ['runs', 'Runs', 'Older runs, age in hours', 'Still changing: uncertain day']
+      ['models', 'Models', 'Grid spacing in km. Bold: active', 'Large spread: low confidence'],
+      ['runs', 'Runs', 'Previous runs by age in hours', 'Large change between runs: low confidence']
     ]
   ],
   [
-    'In the sounding',
+    'Sounding',
     [
-      ['temperature', 'Temperature', 'Red. Leaning right: inversion', 'Dry thermal: straight up'],
-      ['dew', 'Dew point', 'Blue. Touching red: cloud', 'Small gap: damp air'],
-      ['trigger', 'Trigger temperature', 'In the valley, for thermals at launch', 'Set by the warmest layer above']
+      ['temperature', 'Temperature', 'Vertical: dry-adiabatic. Leaning right: stable'],
+      ['dew', 'Dew point', 'Meets temperature at saturation', 'Small spread: moist layer'],
+      [
+        'trigger',
+        'Trigger temperature',
+        'Valley temperature for thermals above launch',
+        'Dry adiabat through the warmest layer up to launch'
+      ]
     ]
   ]
 ];
 
 /* ---- map ---- */
 export const LAYER: Readonly<Record<Colour, Entry>> = {
-  climb: ['Core of an average thermal', `{climb ${R.sink}} sink subtracted. Best thermals: more`],
-  top: ['Height the thermals reach', 'Cloud base, if lower'],
-  base: ['No colour: no cumulus', `On average {height ${CHECKED.base.tooHigh}} too high`],
-  stars: ['Climb, height, wind. Up to 5 stars', 'For comparing areas'],
+  climb: ['Average thermal core', `{climb ${R.sink}} sink rate subtracted. Strongest cores: higher`],
+  top: ['Usable thermal height, MSL', 'Capped at cloud base'],
+  base: ['Cumulus base, MSL. No colour: no cumulus', `Mean error +{height ${CHECKED.base.tooHigh}}`],
+  stars: ['Climb rate, top of lift and wind, 0 to 5', 'For comparing regions'],
   ridge: [
-    'Slopes facing the wind',
-    `Wind {height ${RIDGE.above}} up minus {climb ${RIDGE.sink}} sink. No colour: lee, too windy, stable air, night. Checked at one site`
+    'Dynamic lift on windward slopes',
+    `Wind {height ${RIDGE.above}} AGL, {climb ${RIDGE.sink}} sink rate subtracted. No colour: lee, strong wind, stable air, night. Validated at one site`
   ],
-  vertical: ['Warm colours up, brown down', 'Mean of a grid cell: convergence, terrain, wave. No single thermals'],
-  speed: ['Height on the ruler', 'Amber, red: over your limit'],
-  gust: ['{height 10} up', 'Exposed launches: more'],
-  cape: ['Energy for storms (CAPE), J/kg', `Under ${R.stormCape}: storms rare. Over 1000: fast growth`],
-  cover: ['Share of the sky covered'],
+  vertical: ['Warm: rising. Brown: sinking', 'Grid-cell mean: convergence, terrain, wave. Thermals not resolved'],
+  speed: ['Height set on the ruler', 'Amber: marginal. Red: no-go'],
+  gust: ['{height 10} AGL', 'Underestimated at exposed launches'],
+  cape: [
+    'Convective available potential energy, J/kg',
+    `Below ${R.stormCape}: thunderstorms unlikely. Above 1000: rapid development`
+  ],
+  cover: ['Low, medium and high cloud combined'],
   sight: [
-    `No colour: over {distance ${R.haze}}`,
-    `Care under {distance ${SIGHT.care}}, no under {distance ${SIGHT.no}}. Only in GFS and RRFS`
+    `No colour: above {distance ${R.haze}}`,
+    `Marginal below {distance ${SIGHT.care}}, no-go below {distance ${SIGHT.no}}. GFS and RRFS only`
   ]
 };
 export const WIND = {
-  barbs: 'Points into the wind. Half feather 5 kt, full 10, flag 50',
+  barbs: 'Shaft: into the wind. Half barb 5 kt, full barb 10 kt, pennant 50 kt',
   knots: `10 kt = {wind ${10 / KNOTS}}`,
-  numbers: 'Value at that spot',
-  peaks: 'Highest and lowest on the screen'
-} as const;
-export const LIVE = {
-  what: `Dot: station. Streamer: downwind, {wind ${10 / KMH}} per gap. Dotted end: gust`,
-  where: 'Near stations only. In the Alps mostly club stations'
+  numbers: 'Value at that point',
+  peaks: 'Maximum and minimum in view'
 } as const;
 export const ZONES = {
-  roof: ['Class and floor. Below: no clearance needed', 'Tap: view from the side'],
-  ground: ['From the ground up. Clearance needed']
+  roof: ['Class and lower limit', 'Below it: no clearance required. Tap: vertical section'],
+  ground: ['From GND', 'Clearance required']
 } as const satisfies Record<string, Entry>;
 export const ZONE_KINDS = [
-  ['ctl', 'Clearance needed'],
-  ['radio', 'Radio or transponder needed'],
-  ['nogo', 'Closed'],
-  ['danger', 'Active at times', 'Times unknown, check NOTAMs'],
-  ['notice', 'No restriction', 'Gliding areas, for example']
+  ['ctl', 'Clearance required'],
+  ['radio', 'Radio or transponder mandatory'],
+  ['nogo', 'Prohibited'],
+  ['danger', 'Restricted or danger area', 'Activation times: NOTAM'],
+  ['notice', 'Unrestricted', 'Gliding sectors, for example']
 ] as const;
 export const RELIEF = {
-  sun: 'Light: sun at that hour',
+  sun: 'Light: sun position at the selected hour',
   lines: [
-    [slopeLines.lift, 'Top of lift, on the slopes'],
+    [slopeLines.lift, 'Top of lift'],
     [slopeLines.base, 'Cloud base'],
     [slopeLines.freezing, 'Freezing level']
   ],
@@ -280,12 +295,12 @@ export const RELIEF = {
 
 /* ---- accuracy ---- */
 export const ACCURACY = {
-  grid: 'One 7 km cell: a whole side valley. Single slopes missing',
-  clouds: 'Real cloud at airports when the forecast said:',
-  against: `GFS in July, ${CHECKED.airports} US airports. Other models not compared yet`,
-  base: `{height ${CHECKED.base.tooHigh}} too high on average. ${BASE_ERROR}`,
-  storms: `${CHECKED.storms}. No bolt: storm still possible`,
-  last: 'Sky different from the forecast: trust the sky'
+  grid: 'A 7 km cell covers an entire side valley. Single slopes not resolved',
+  clouds: 'Cumulus observed at airports, by forecast:',
+  against: `GFS, July, ${CHECKED.airports} US airports. Other models not validated`,
+  base: `Mean error +{height ${CHECKED.base.tooHigh}}. ${BASE_ERROR}`,
+  storms: CHECKED.storms,
+  last: 'Observed weather takes precedence'
 } as const;
 export const CLOUDY = [
   ['Clear', 33],
@@ -294,10 +309,10 @@ export const CLOUDY = [
   ['Spreading', 73]
 ] as const;
 export const NOT_FORECAST: readonly (readonly [IconName, ...Entry])[] = [
-  ['lee', 'Rotor and lee turbulence', 'Only rule: strong wind over the back is a no'],
-  ['flag', 'Real strength of the valley wind'],
-  ['storm', 'Gusts from single storms'],
-  ['wind', 'Dust devils, cables, other pilots']
+  ['lee', 'Rotor and lee turbulence', 'Rule: strong wind over the ridge is a no-go'],
+  ['flag', 'Local valley wind strength'],
+  ['storm', 'Outflow of single cells'],
+  ['wind', 'Dust devils, cables, traffic']
 ];
 
 /* ---- controls ---- */
@@ -306,42 +321,42 @@ export type Gesture = 'tap' | 'hold' | 'swipe' | 'pull-up' | 'pull-down' | 'move
 export type ControlRow = readonly [sign: Gesture | IconName, text: string, mouse?: string | null];
 export const CONTROLS: readonly (readonly [title: string, rows: readonly ControlRow[]])[] = [
   [
-    'Time bar',
+    'Timeline',
     [
-      ['swipe', 'Drag hours or days. Past the edge: next day', 'Drag: hour'],
-      ['tap', 'Tap the open day: whole week', 'Click the name of a day: that day'],
-      ['play', 'Play the days']
+      ['swipe', 'Drag: hour or day', 'Drag: hour'],
+      ['tap', 'Tap the open day: week', 'Click a day name: open the day'],
+      ['play', 'Play all days']
     ]
   ],
   [
-    'Pane',
+    'Panel',
     [
-      ['pull-up', 'Pull up: whole day. Again: all pages', null],
+      ['pull-up', 'Pull up: windgram, then all charts', null],
       ['pull-down', 'Pull down: close', null],
-      ['swipe', 'Swipe a picture: other hours', 'Drag a picture: other hours'],
+      ['swipe', 'Swipe the launch picture: hour', 'Drag the launch picture: hour'],
       [
         'tap',
-        'Touch the sky: height, wind, temperature, humidity',
-        'Press the sky: height, wind, temperature, humidity'
+        'Touch the windgram: altitude, wind, temperature, humidity',
+        'Press the windgram: altitude, wind, temperature, humidity'
       ],
-      ['hold', 'Hold anything: its name', 'Rest on anything: its name']
+      ['hold', 'Long press a symbol: description', 'Rest on a symbol: description']
     ]
   ],
   [
     'Map',
     [
-      ['tap', 'Tap anywhere: forecast. Tap the mark again: close', 'Click anywhere: forecast'],
+      ['tap', 'Tap: forecast for the point. Tap its mark: close', 'Click: forecast for the point'],
       ['swipe', 'Swipe the legend: next layer', 'Drag the legend: next layer']
     ]
   ],
-  ['3D view', [['move', 'Drag: turn. Two fingers: move', 'Drag: turn. Right button or Shift: move']]],
+  ['3D view', [['move', 'Drag: rotate. Two fingers: pan', 'Drag: rotate. Right button or Shift: pan']]],
   [
     'Glide and route',
     [
       ['tap', 'Tap the map: goal or turnpoint', 'Click the map: goal or turnpoint'],
-      ['move', 'Drag start, goal or turnpoint. Small dot: bend a leg'],
-      ['swipe', 'Drag a number sideways: change it'],
-      ['edit', 'Draw a route with a finger', 'Draw a route by hand']
+      ['move', 'Drag start, goal or turnpoint. Small handle: new turnpoint'],
+      ['swipe', 'Drag a value sideways: adjust'],
+      ['edit', 'Freehand route']
     ]
   ]
 ];

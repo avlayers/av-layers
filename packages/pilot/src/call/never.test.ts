@@ -1,9 +1,10 @@
 /** Rules that hold for every call, checked with hundreds of random hours. */
 import { describe, expect, it } from 'vitest';
 import type { Hour, Level } from '@av/sky';
+import { LOOSE, STRICT } from '../../test/limits.ts';
 import { CLEAR, field, judge, noon, QUIET, slope } from '../../test/noon.ts';
 import type { Spot } from '../facts.ts';
-import { kmh, PILOTS, type Limits } from '../limits.ts';
+import { DEFAULT_LIMITS, kmh, type Limits } from '../limits.ts';
 import { RANK, type Call } from './index.ts';
 
 /** Pseudo-random numbers with a fixed seed. */
@@ -51,7 +52,7 @@ const CASES = Array.from({ length: 400 }, (_, i): Case => {
   return {
     hour,
     at: one([slope({ alt }), slope({ alt, guessed: true }), field({ alt })]),
-    limits: one(Object.values(PILOTS))
+    limits: one([STRICT, DEFAULT_LIMITS, LOOSE])
   };
 });
 const callOf = ({ hour, at, limits }: Case, change: Partial<Case> = {}): Call =>

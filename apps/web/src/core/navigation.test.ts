@@ -10,8 +10,8 @@ it('returns to the pane below, also from another page of the same launch', () =>
   openPane('route');
   S.t = 13.4;
   openPane('launch', { over: true, t: 15 });
-  openPane('launch', { page: 'sound' });
-  expect([S.pane, S.page, S.t]).toEqual(['launch', 'sound', 15]);
+  openPane('launch', { page: 'sounding' });
+  expect([S.pane, S.page, S.t]).toEqual(['launch', 'sounding', 15]);
   closePane();
   expect([S.pane, S.page, S.t]).toEqual(['route', null, 13.4]);
   closePane();
@@ -25,11 +25,11 @@ it('forgets the pane below if another one opens in its place', () => {
   expect(S.pane).toBeNull();
 });
 it('returns to the page before', () => {
-  openPage('you');
+  openPage('settings');
   openPage('guide');
   openPage('guide');
   closePage();
-  expect(S.full).toBe('you');
+  expect(S.full).toBe('settings');
   openPage('guide');
   showMap();
   expect([S.full, S.fullHistory]).toEqual([null, []]);

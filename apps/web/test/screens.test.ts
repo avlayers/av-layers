@@ -18,7 +18,7 @@ const open = (): (string | null)[] =>
 it('opens every screen', async () => {
   await phone.walk(SCREENS['wave']!);
   expect([open(), S.route.points.length]).toEqual([['Wave'], 4]);
-  await phone.walk(SCREENS['checks']!);
+  await phone.walk(SCREENS['meteogram']!);
   expect([open(), phone.root.querySelector('.head h1')?.textContent]).toEqual([
     ['Checks'],
     expect.stringContaining('Elfer')

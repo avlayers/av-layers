@@ -20,8 +20,6 @@ interface PictureStyle {
   readonly h?: number;
   /** Heights with their unit, for people who do not have the app. */
   readonly hasUnits?: boolean;
-  /** Drawn on top, for example a measured wind. */
-  readonly over?: string;
 }
 
 /** Airspace that starts at the ground: its class and top. A tap opens the cut through it. */
@@ -74,13 +72,12 @@ function frameOf(spot: Spot, t: number, assessment: Assessment, unit: string): O
 }
 /** The contents of the picture, for a drawing that includes it. */
 export function pictureArt(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
-  const { id = spot.id, w = 390, h = PICTURE_H, hasUnits = false, over = '' } = style;
+  const { id = spot.id, w = 390, h = PICTURE_H, hasUnits = false } = style;
   const frame: NowFrame = {
     ...frameOf(spot, t, assessment, hasUnits ? ` ${format().units.height}` : ''),
     id: `p${id.replace(/\W/g, '')}`,
     w,
-    h,
-    live: over
+    h
   };
   const air = airOf(spot, t);
   const place = placeOf(spot);

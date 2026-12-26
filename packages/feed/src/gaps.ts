@@ -11,7 +11,6 @@ export const GAPS = {
     'The calls of every launch for a week, one small file per run. Until then the time bar uses the central launch',
   lifts: 'Lift stations near a launch. OpenStreetMap has them, but the build drops them',
   landings: 'Landing fields and the wind there. `scripts/sites.ts` keeps launches only',
-  'live-wind': 'Measured wind where the Stations project has no agreement, such as Holfuy in Europe',
   'airspace-hours': 'Activation times of airspace. The build drops them',
   layer:
     'A map layer that neither the finest model nor one with cells up to twice as large has. Visibility can be from any model',

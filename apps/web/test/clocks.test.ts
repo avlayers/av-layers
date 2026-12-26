@@ -57,7 +57,7 @@ async function inBoth(site: Spot, listDay: number, pageDay: number) {
 it('has the same day in the list and on the page', async () => {
   const site = await across('Europe/London');
   S.saved = [site];
-  await phone.go('board', 'list:mine');
+  await phone.go('board', 'list:saved');
   expect(root.querySelector('.board-hours s')).not.toBeNull();
   const { common, listed, onPage } = await inBoth(site, 1, 1);
   expect(common.length).toBeGreaterThan(12);
@@ -67,7 +67,7 @@ it('uses the same date everywhere', async () => {
   /* 23:00 there, on the day before */
   const site = await across('America/Los_Angeles');
   S.saved = [site];
-  await phone.go('board', 'list:mine');
+  await phone.go('board', 'list:saved');
   const { common, listed, onPage } = await inBoth(site, 1, 0);
   expect(common.length).toBeGreaterThan(5);
   expect(listed).toEqual(onPage);

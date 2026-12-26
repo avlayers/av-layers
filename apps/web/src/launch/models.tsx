@@ -116,7 +116,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
       return known.length ? pick(...known) : null;
     });
   const draw = (hours: Hours): string =>
-    rowIcon('gust', 0, GUSTS_H, `${label}. Dotted: your limit`) +
+    rowIcon('gust', 0, GUSTS_H, `${label}. Dotted: limit`) +
     path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
     limitLine(y(limit), w) +
     told.map((one, n) => path('model-line', hourLine(gusts[n]!, hours, y), lineStyle(one, n))).join('');
@@ -165,13 +165,8 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
       <div class="tiles">
-        <Tile
-          icon="globe"
-          label="Windy"
-          name="Wind at launch in Windy"
-          href={windy(spot, used, msOf(S.t), Date.now())}
-        />
-        <Tile icon="globe" label="Meteoblue" name="Wind at launch in Meteoblue" href={meteoblue(spot)} />
+        <Tile icon="globe" label="Windy" name="Open in Windy" href={windy(spot, used, msOf(S.t), Date.now())} />
+        <Tile icon="globe" label="Meteoblue" name="Open in Meteoblue" href={meteoblue(spot)} />
       </div>
     </>
   );

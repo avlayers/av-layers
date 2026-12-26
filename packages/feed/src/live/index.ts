@@ -53,8 +53,6 @@ const UNSERVED = {
   landings: () => unserved('landings'),
   lift: () => unserved('lifts'),
   areas: () => unserved('areas'),
-  stations: () => unserved('live-wind'),
-  observed: () => unserved('live-wind'),
   launchWeeks: () => unserved('launch-weeks')
 } satisfies Partial<Feed>;
 

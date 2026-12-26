@@ -7,7 +7,7 @@ import { settle, type Settled, type Verdict } from './judge.ts';
 import { REASONS } from './reasons.ts';
 
 export type { Around, CheckId } from './checks.ts';
-export { isFlyable, RANK, settle, isWarning, unsure, type Settled, type Verdict } from './judge.ts';
+export { FAR_OVER, isFlyable, RANK, settle, isWarning, unsure, type Settled, type Verdict } from './judge.ts';
 export { REASONS, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
 export { ALOFT, HARD_LIMITS, landingVerdict, launchBounds, strainOver, windVerdict } from './wind.ts';
@@ -47,12 +47,15 @@ export const WAITING: Call = { ...NOTHING, reason: null, waiting: true };
 
 export const VERDICTS: Readonly<Record<Verdict, string>> = {
   ok: 'In limits',
-  care: 'Care',
-  no: 'No',
-  unknown: 'Unknown'
+  care: 'Marginal',
+  no: 'No-go',
+  unknown: 'No data'
 };
-/** A verdict in words, for screen readers and shared pictures: `Care, Gusts over limit`. */
-export const verdictText = (verdict: Verdict, why = ''): string => `${VERDICTS[verdict]}${why ? `, ${why}` : ''}`;
+/** A verdict in words, for screen readers and shared pictures: `Marginal, Gusts over limit`. Without data only what is missing. */
+export const verdictText = (verdict: Verdict, why = ''): string => {
+  if (!why) return VERDICTS[verdict];
+  return verdict === 'unknown' ? why : `${VERDICTS[verdict]}, ${why}`;
+};
 export const callText = (
   { verdict, reason, waiting }: Omit<Settled, 'soft'>,
   why = reason ? REASONS[reason].name : ''

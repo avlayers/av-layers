@@ -68,10 +68,10 @@ describe('while airspace is loading', () => {
   });
   it('the checks have an empty row and the section is loading', async () => {
     const box = (): Element | null => root.querySelector('[data-section=why] [id^=air-blank]');
-    await phone.walk(['open:elfer', 'page:why']);
+    await phone.walk(['open:elfer', 'page:meteogram']);
     expect(box()).toBeNull();
     airspaceIs(() => blank('failed'));
-    expect(await phone.walk(['open:elfer', 'page:why'])).toEqual([]);
+    expect(await phone.walk(['open:elfer', 'page:meteogram'])).toEqual([]);
     expect(box()).not.toBeNull();
     await phone.walk(['open:elfer', 'zone:']);
     expect(dayBars('main', 0).state).toBe('blank');
@@ -97,7 +97,7 @@ describe('limits', () => {
       await phone.walk([]);
       /* the page opens without an animation */
       S.still = true;
-      await phone.go('open:elfer', 'page:sky');
+      await phone.go('open:elfer', 'page:windgram');
       const chip = root.querySelector('.pane-page .zone-chip')!;
       const area = root.querySelector('.pane-page .airspace-area')!;
       const [top, high] = ['y', 'height'].map(name => Number(area.getAttribute(name)));

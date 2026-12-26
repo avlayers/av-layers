@@ -20,7 +20,7 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   assign(S.map, map);
 }
 /** The name of an own route that the route of a link has replaced. */
-const REPLACED = 'My route';
+const REPLACED = 'Unnamed route';
 function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>): void {
   const { points: before } = S.route;
   if (before.length > 1 && !isSameLine(before, points) && !isKept(before)) keepRoute(before, S.route.name || REPLACED);
@@ -64,9 +64,9 @@ export function follow(link: Linked): void {
   if (limits || sent !== null) S.senderLimits = limits;
   if (sent !== null && site) {
     S.sent = { ms: sent };
-    S.full = 'guest';
+    S.full = 'shared';
   }
-  if (toDriver) openPage('driver');
+  if (toDriver) openPage('pickup');
 }
 /** Says why the day of the opened link is not shown. For the time when the time zones are known. */
 export function tellMissed(): void {

@@ -12,7 +12,6 @@ import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, wholeHour } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
-import { liveTag } from '../live/marks.ts';
 import { hoursOn, hourUnder } from '../paint/chart.ts';
 import { picture } from '../paint/picture.ts';
 import { GUTTER } from '../paint/sheet.ts';
@@ -115,7 +114,7 @@ slider('week', {
 
 /** The slider of the drawing at its current zoom. */
 function actionOf(isDay: boolean, w: number) {
-  if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:sky', role: 'button', tabIndex: 0 } as const;
+  if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:windgram', role: 'button', tabIndex: 0 } as const;
   if (S.week) return { 'data-slide': 'week', role: 'group' } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
 }
@@ -128,9 +127,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const low = pictureHeight();
   const whole = wholeHour(t);
   const art =
-    zoom <= CLOSED
-      ? picture(spot, whole, assess(spot, whole), { w, h: low, over: liveTag(spot, w, low) })
-      : sky(spot, { zoom, t, w, h, pan });
+    zoom <= CLOSED ? picture(spot, whole, assess(spot, whole), { w, h: low }) : sky(spot, { zoom, t, w, h, pan });
   const isDay = S.page !== null || isWide();
   return (
     <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(isDay, w)}>

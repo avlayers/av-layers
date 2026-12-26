@@ -7,6 +7,6 @@ const SCALE = 3;
 export async function pngOf({ svg }: Shot): Promise<Blob> {
   const canvas = await rasterised(svg, SCALE);
   return new Promise((done, fail) => {
-    canvas.toBlob(blob => (blob ? done(blob) : fail(new Error('The picture could not be drawn'))), 'image/png');
+    canvas.toBlob(blob => (blob ? done(blob) : fail(new Error('The image could not be drawn'))), 'image/png');
   });
 }

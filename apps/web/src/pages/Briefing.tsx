@@ -3,7 +3,7 @@ import { reasonText, VERDICTS, type Spot } from '@av/pilot';
 import type { IconSize } from '@av/tokens';
 import { Icon, Mark, Svg } from '@av/ui';
 import { assess, stillLoading, type Assessment } from '../core/assessment.ts';
-import { capital, dayVerdictText } from '../core/bar.ts';
+import { dayVerdictText } from '../core/bar.ts';
 import { launchBars } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { format } from '../core/format.ts';
@@ -43,13 +43,13 @@ function BriefHead({ spot, assessment: { call } }: { readonly spot: Spot; readon
   );
 }
 const PICTURE = { wide: 640, narrow: 330, h: 236 };
-export function Brief() {
+export function Briefing() {
   const spot = S.site;
   if (!spot) return <Back />;
   const wait = stillLoading(spot, true);
   if (wait)
     return (
-      <div class="brief">
+      <div class="briefing">
         <Back />
         <Nothing of={wait} />
       </div>
@@ -57,16 +57,16 @@ export function Brief() {
   const now = assess(spot, S.t);
   const w = isWide() ? PICTURE.wide : PICTURE.narrow;
   return (
-    <div class="brief">
+    <div class="briefing">
       <BriefHead spot={spot} assessment={now} />
-      <div class="brief-picture">
+      <div class="briefing-picture">
         <Svg of={picture(spot, S.t, now, { w, h: PICTURE.h, id: 'brief' })} />
       </div>
-      <p class="brief-day">
-        {capital(dayVerdictText(launchBars(spot, dayOf(S.t))))}
+      <p class="briefing-day">
+        {dayVerdictText(launchBars(spot, dayOf(S.t)))}
         <small>Limits: {limitsText()}</small>
       </p>
-      <div class="brief-bar">
+      <div class="briefing-bar">
         <TimeBar bar="launch" />
       </div>
     </div>

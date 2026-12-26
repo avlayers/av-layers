@@ -42,8 +42,8 @@ const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): strin
 
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {
-    short: 'Climb',
-    name: 'Climb rate',
+    short: 'Thermals',
+    name: 'Thermal strength',
     lows: false,
     scale: () => scales.climb,
     unit: () => format().units.climb,
@@ -51,7 +51,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }) => textOrNull(facts?.climb, v => format().climb(v))
   },
   top: {
-    short: 'Top',
+    short: 'Top of lift',
     name: 'Top of lift',
     lows: true,
     scale: () => scales.top,
@@ -63,7 +63,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     }
   },
   base: {
-    short: 'Base',
+    short: 'Cloud base',
     name: 'Cloud base',
     lows: true,
     scale: () => scales.base,
@@ -76,8 +76,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     }
   },
   stars: {
-    short: 'Stars',
-    name: 'Soaring rating',
+    short: 'Star rating',
+    name: 'Star rating for soaring',
     lows: false,
     scale: () => scales.stars,
     unit: () => 'stars',
@@ -85,7 +85,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`
   },
   ridge: {
-    short: 'Ridge',
+    short: 'Ridge lift',
     name: 'Ridge lift',
     lows: false,
     scale: () => scales.ridge,
@@ -94,8 +94,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => (v > 0 ? format().climb(v) : '–')
   },
   vertical: {
-    short: 'Rising',
-    name: 'Rising and sinking air',
+    short: 'Vertical',
+    name: 'Vertical velocity',
     lows: true,
     scale: strongest => upTo(strongest, scales.rising),
     below: strongest => upTo(strongest, scales.sinking),
@@ -104,8 +104,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => signed(v, format().drift)
   },
   speed: {
-    short: 'Speed',
-    name: 'Wind speed at a height',
+    short: 'Wind speed',
+    name: 'Wind speed aloft',
     lows: true,
     scale: () => windColours('wind'),
     unit: () => format().units.wind,
@@ -113,7 +113,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   },
   gust: {
     short: 'Gusts',
-    name: 'Gusts near the ground',
+    name: 'Surface gusts',
     lows: true,
     scale: () => windColours('gust'),
     unit: () => format().units.wind,
@@ -122,7 +122,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   },
   cape: {
     short: 'CAPE',
-    name: 'Storm energy, CAPE',
+    name: 'CAPE',
     lows: false,
     scale: () => scales.cape,
     unit: () => 'J/kg',
@@ -130,7 +130,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => String(Math.round(v / 10) * 10)
   },
   cover: {
-    short: 'Cover',
+    short: 'Cloud cover',
     name: 'Cloud cover',
     lows: false,
     scale: () => scales.cover,
@@ -140,7 +140,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   },
   sight: {
     short: 'Visibility',
-    name: 'Visibility near the ground',
+    name: 'Surface visibility',
     lows: false,
     tone: v => RULES.haze - v,
     scale: () => scales.haze,

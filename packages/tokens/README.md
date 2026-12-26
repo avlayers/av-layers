@@ -31,3 +31,8 @@ of date, or if text has a contrast below 4.5:1 on its surface.
 Add a row to `theme.ts` with its value for both looks and run `pnpm tokens`.
 ESLint rejects colours in TypeScript, stylelint colours and font sizes in
 stylesheets.
+
+## Add a map style
+
+Add an entry to `LANDS` in [land.ts](src/land.ts). The compiler asks for its name
+in the picker.

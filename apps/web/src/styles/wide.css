@@ -187,7 +187,7 @@
     z-index: var(--wm-z-page);
     background: var(--wm-veil);
   }
-  .app[data-wide] > .page:not([data-page='brief']) {
+  .app[data-wide] > .page:not([data-page='briefing']) {
     inset: 5% auto auto 50%;
     width: var(--page-w);
     max-height: 90%;
@@ -197,7 +197,7 @@
     box-shadow: var(--wm-shadow);
     --page-w: 460px;
   }
-  .app[data-wide] > .page[data-page='find'],
+  .app[data-wide] > .page[data-page='search'],
   .app[data-wide] > .page[data-page='guide'] {
     height: 90%;
   }

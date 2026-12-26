@@ -1,4 +1,4 @@
-/** The route from the side: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
+/** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
 import { distance, isWarning, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
 import { shapes } from '@av/sky';
@@ -210,5 +210,5 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
     ...names.map(({ art }) => art),
     worstMark(paper, names)
   ];
-  return drawing('', { width: w, height: h, label: 'The route from the side' }, parts.join(''));
+  return drawing('', { width: w, height: h, label: 'Route profile' }, parts.join(''));
 }

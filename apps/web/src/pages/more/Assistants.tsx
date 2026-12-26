@@ -4,7 +4,7 @@ import { PageHead } from '../../parts/Head.tsx';
 
 const ADDRESS = 'mcp.windmark.app/mcp';
 const TEXT = 'Forecasts for AI assistants (MCP)';
-export const Robot = () => (
+export const Assistants = () => (
   <>
     <PageHead />
     <div class="words" data-scroll>

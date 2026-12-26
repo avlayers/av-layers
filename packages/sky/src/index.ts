@@ -19,7 +19,6 @@ export { paintDay, paintWind, type Frame } from './paint/day/index.ts';
 export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } from './paint/now/index.ts';
 export { paintField } from './paint/field.ts';
 export { paintColumn, type Column } from './paint/column.ts';
-export { streamer, type Fresh, type Measured } from './paint/live.ts';
 export { featuresAt, probe, type Found } from './probe.ts';
 export { drawnShare, isCalm, isCeiling, isStormy, isWet, rises, RULES } from './rules.ts';
 export type { Wind } from './math.ts';

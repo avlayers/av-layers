@@ -82,7 +82,7 @@ describe('while a forecast is loading', () => {
     const bars = dayBars('main', 0);
     const known = bars.state === 'ready' ? bars.value.filter(bar => !bar.soon) : [];
     expect(known.map(({ verdict }) => verdict)).toEqual(['ok']);
-    await phone.go('page:sky');
+    await phone.go('page:windgram');
     expect(waits()).toBe(true);
   });
   it('the time bar waits for the launches before it shows missing data', async () => {
@@ -124,7 +124,7 @@ describe('while a forecast is loading', () => {
   });
   it.each([
     { page: 'a sent link', open: () => follow(readLink('?site=47.09860,11.32430&sent=2026-08-12T18:00Z')) },
-    { page: 'the briefing', open: () => phone.go('open:elfer', 'show:brief') }
+    { page: 'the briefing', open: () => phone.go('open:elfer', 'show:briefing') }
   ])('$page waits too, and calls nothing "not known"', async ({ open }) => {
     change({ week: () => LOADING });
     await phone.walk([]);
@@ -136,12 +136,12 @@ describe('while a forecast is loading', () => {
     expect(waits()).toBe(false);
   });
   it('the driver gets a time from the length of the route, then the calculated one', async () => {
-    const time = (): string | null | undefined => root.querySelector('.driver-when b')?.textContent;
+    const time = (): string | null | undefined => root.querySelector('.pickup-when b')?.textContent;
     change({ along: () => LOADING });
     await phone.walk(['route', 'route-load:rofan']);
     /* slow enough that the wind changes the result */
     S.route.speed = 3;
-    await phone.go('show:driver');
+    await phone.go('show:pickup');
     const { points, speed } = S.route;
     const byLength = NOON + lengthOf(points) / speed / 3600;
     expect(time()).toBe(inTens(byLength));
@@ -167,19 +167,19 @@ describe('while a forecast is loading', () => {
 
 describe('an hour without data', () => {
   it('is not reported as dry', async () => {
-    const note = (): string | null | undefined => root.querySelector('p.driver-note')?.textContent;
-    await phone.walk(['open:elfer', 'show:driver']);
+    const note = (): string | null | undefined => root.querySelector('p.pickup-note')?.textContent;
+    await phone.walk(['open:elfer', 'show:pickup']);
     expect(note()).toBe('No rain or storms');
     connect(withHours(feed, hour => hour && { ...hour, rain: null }));
-    await phone.walk(['open:elfer', 'show:driver']);
+    await phone.walk(['open:elfer', 'show:pickup']);
     expect(note()).toBeUndefined();
   });
   it('has daylight but no passed checks', async () => {
     const passed = (): number => Object.values(checksOf(root)).filter(row => row.endsWith('in limits')).length;
-    await phone.walk(['open:elfer', 'page:why']);
+    await phone.walk(['open:elfer', 'page:meteogram']);
     expect(passed()).toBeGreaterThan(4);
     connect(withHours(feed, () => null));
-    await phone.walk(['open:elfer', 'page:why']);
+    await phone.walk(['open:elfer', 'page:meteogram']);
     expect(passed()).toBe(0);
     expect(airOf(S.site!, NOON).hour).toMatchObject({ at: feed.clock(S.site!).ms(NOON), hour: NOON, levels: [] });
   });
@@ -210,7 +210,7 @@ describe('an app that stays open', () => {
   it('draws the weather of the new day', async () => {
     const start = (): number => airOfDay(S.site!, 0).airs[0]!.hour.at;
     const before = async (): Promise<void> => {
-      await phone.walk(['open:elfer', 'page:sky']);
+      await phone.walk(['open:elfer', 'page:windgram']);
       expect(start()).toBe(msOf(firstHour()));
     };
     await run(NIGHT, NIGHT + HOUR, 24 + NOON, before);

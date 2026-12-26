@@ -72,6 +72,6 @@ const LAYERS: readonly ((scene: Scene) => string)[] = [
 ];
 export function paintNow(air: Air, place: Place, frame: NowFrame): string {
   const scene = sceneOf(air, place, frame);
-  const art = LAYERS.map(paint => paint(scene)).join('') + (frame.live ?? '');
+  const art = LAYERS.map(paint => paint(scene)).join('');
   return group('scene', art, { ...scene.look, grey: scene.grey && !scene.dark });
 }

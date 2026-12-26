@@ -4,7 +4,7 @@ import { Icon } from '@av/ui';
 import { S } from '../core/state.ts';
 
 export const PlayButton = ({ size = 'md' }: { readonly size?: IconSize }) => (
-  <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play the days'}>
+  <button class="play" data-act="play" aria-label={S.play ? 'Stop' : 'Play'}>
     <Icon id={S.play ? 'pause' : 'play'} size={size} filled={!S.play} />
   </button>
 );

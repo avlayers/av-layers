@@ -31,8 +31,6 @@ export interface NowFrame {
   /** Wind on launch and on the landing as the host judged them; null if it is not known. By default it is read from the levels. */
   readonly launchWind?: Wind & { readonly gust: number | null };
   readonly landingWind?: Wind | null;
-  /** Drawn on top, for example a measured wind. */
-  readonly live?: string;
 }
 
 /** Wind on launch, and its numbers. */

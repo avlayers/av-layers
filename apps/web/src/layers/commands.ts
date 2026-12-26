@@ -2,7 +2,6 @@
 import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
-import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
@@ -55,8 +54,6 @@ define({
     const key = named(OVERLAYS, id);
     map[key] = !map[key];
     if (key === 'airspace' && !map.airspace && S.pane === 'zone') act('close');
-    /* measurements exist only for the present */
-    if (key === 'live' && map.live && !isNow()) act('now');
   },
   /** Toggles moving lines, barbs, arrows, values, or the highest and lowest value. */
   drawn(id) {
@@ -103,8 +100,8 @@ define({
   week() {
     const { pane, page, week } = S;
     if (pane === 'launch') {
-      S.week = page !== 'sky' || !week;
-      S.page = 'sky';
+      S.week = page !== 'windgram' || !week;
+      S.page = 'windgram';
       S.tall &&= !S.week;
     } else if (pane && pane !== 'layers') S.week = !week;
     else {

@@ -24,17 +24,8 @@ export interface Steps {
   readonly climb: number;
 }
 
-export const PILOTS = {
-  student: { wind: kmh(15), gust: kmh(20), land: kmh(15), climb: 1.2, gap: 300 },
-  tandem: { wind: kmh(22), gust: kmh(28), land: kmh(22), climb: 2, gap: 200 },
-  local: { wind: kmh(25), gust: kmh(32), land: kmh(25), climb: 3, gap: 150 },
-  xc: { wind: kmh(28), gust: kmh(38), land: kmh(30), climb: 5, gap: 100 }
-} as const satisfies Record<string, Limits>;
-export type PilotId = keyof typeof PILOTS;
-export const PILOT_IDS = Object.keys(PILOTS) as readonly PilotId[];
-/** The pilot type with these limits. Null if one of them was changed. */
-export const pilotOf = (limits: Limits): PilotId | null =>
-  PILOT_IDS.find(id => LIMIT_IDS.every(key => Math.abs(PILOTS[id][key] - limits[key]) < 0.01)) ?? null;
+/** The limits until the pilot changes one. */
+export const DEFAULT_LIMITS: Limits = { wind: kmh(25), gust: kmh(32), land: kmh(25), climb: 3, gap: 150 };
 /** The stricter one of each limit: the lower one, or the greater room below the cloud. */
 export const strictest = (a: Limits, b: Limits): Limits =>
   Object.fromEntries(LIMIT_IDS.map(key => [key, (key === 'gap' ? Math.max : Math.min)(a[key], b[key])])) as Record<
@@ -42,15 +33,8 @@ export const strictest = (a: Limits, b: Limits): Limits =>
     number
   >;
 
-export const WINGS = {
-  school: { ratio: 7.5, speed: kmh(35), sink: 0 },
-  std: { ratio: 8, speed: kmh(36), sink: 0 },
-  light: { ratio: 6, speed: kmh(34), sink: 0 },
-  xc: { ratio: 10, speed: kmh(39), sink: 0 },
-  hang: { ratio: 13, speed: kmh(48), sink: 0 }
-} as const satisfies Record<string, Wing>;
-export type WingId = keyof typeof WINGS;
-export const WING_IDS = Object.keys(WINGS) as readonly WingId[];
+/** The wing until the pilot changes it. */
+export const DEFAULT_WING: Wing = { ratio: 8, speed: kmh(36), sink: 0 };
 
 /** Least and greatest value. */
 export type ValueRange = readonly [min: number, max: number];
@@ -62,6 +46,14 @@ export const LIMIT_RANGES = {
   gap: [0, 600]
 } as const satisfies Record<LimitId, ValueRange>;
 export const LIMIT_IDS = Object.keys(LIMIT_RANGES) as readonly LimitId[];
+/** Limits for easy, demanding and hard conditions: the green, amber and red of a slider. */
+export const LIMIT_COLOURS = {
+  wind: [kmh(15), kmh(28), kmh(36)],
+  gust: [kmh(20), kmh(36), kmh(46)],
+  land: [kmh(15), kmh(28), kmh(36)],
+  climb: [1.5, 3.5, 5.5],
+  gap: [300, 120, 0]
+} as const satisfies Record<LimitId, readonly [easy: number, demanding: number, hard: number]>;
 export const WING_RANGES = {
   ratio: [4, 20],
   speed: [kmh(20), kmh(80)],

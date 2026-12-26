@@ -1,11 +1,11 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
 import { LOWEST_WIND, type FieldId, type WindHeight } from '@av/feed';
 import {
+  DEFAULT_LIMITS,
+  DEFAULT_WING,
   kmh,
   latLon,
   METRIC,
-  PILOTS,
-  WINGS,
   type LatLon,
   type Limits,
   type Pos,
@@ -37,34 +37,34 @@ const PANES: Readonly<Record<Pane, PanePlace>> = {
 export const isAside = (pane: Pane | null): pane is Pane => pane !== null && PANES[pane].isAside;
 export const drawsOnMap = (pane: Pane | null): boolean => pane !== null && PANES[pane].drawsOnMap;
 /** Pages of a launch, in the order of its tabs. */
-export const LAUNCH_PAGES = ['sky', 'why', 'sound', 'models', 'runs', 'live', 'info'] as const;
+export const LAUNCH_PAGES = ['windgram', 'meteogram', 'sounding', 'models', 'runs', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
 export const ROUTE_PAGES = ['legs', 'group', 'wave', 'send', 'saved'] as const;
 export type RoutePage = (typeof ROUTE_PAGES)[number];
 /** Pages that cover the whole screen. */
 export const FULL_PAGES = [
-  'find',
-  'you',
+  'search',
+  'settings',
   'share',
-  'driver',
-  'guest',
-  'brief',
+  'pickup',
+  'shared',
+  'briefing',
   'offline',
   'guide',
   'keys',
   'sources',
   'report',
   'privacy',
-  'robot',
+  'assistants',
   'install'
 ] as const;
 export type FullPage = (typeof FULL_PAGES)[number];
-export const GUIDE_PAGES = ['sky', 'days', 'signs', 'map', 'accuracy', 'controls'] as const;
+export const GUIDE_PAGES = ['windgram', 'examples', 'symbols', 'map', 'accuracy', 'controls'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 /** Rain, storms and low cloud are drawn as signs, not in colours. */
 export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'storm' | 'low-cloud'>;
 /** Overlays of the map, in the order of their buttons. */
-export const OVERLAYS = ['launches', 'live', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
+export const OVERLAYS = ['launches', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
 /** A requested place that is still loading. */
@@ -207,7 +207,7 @@ export interface State {
   /** Where a command has moved the 3D view, away from what is open. */
   looksAt: Pos | null;
   naming: boolean;
-  board: 'mine' | 'view';
+  board: 'saved' | 'view';
   sideBySide: boolean;
   /** Wide layout: the launch covers the map. */
   isLarge: boolean;
@@ -227,7 +227,7 @@ export interface State {
   route: RouteState;
   routes: readonly SavedRoute[];
 
-  /** The pilot has chosen limits. Until then the first open launch asks for them. */
+  /** The pilot has changed a limit. */
   hasLimits: boolean;
   /** The limits of the pilot. Those in use can be others: `limitsNow` in limits.ts. */
   limits: Limits;
@@ -270,7 +270,6 @@ export const NEW_MAP: State['map'] = {
   numbers: false,
   peaks: false,
   launches: true,
-  live: false,
   airspace: false,
   rain: true,
   cloud: false,
@@ -292,14 +291,14 @@ const initial = (): State => ({
   fullHistory: [],
   linked: null,
   sent: null,
-  guide: { page: 'sky', topic: null, probe: null },
+  guide: { page: 'windgram', topic: null, probe: null },
   reportTopic: 0,
   areaSize: 250,
   relief: null,
   fromLaunch: false,
   looksAt: null,
   naming: false,
-  board: 'mine',
+  board: 'saved',
   sideBySide: false,
   isLarge: false,
   models: false,
@@ -324,9 +323,9 @@ const initial = (): State => ({
   },
   routes: [],
   hasLimits: false,
-  limits: { ...PILOTS.local },
+  limits: DEFAULT_LIMITS,
   senderLimits: null,
-  wing: { ...WINGS.std },
+  wing: DEFAULT_WING,
   units: METRIC,
   words: false,
   hasNoLetterKeys: false,

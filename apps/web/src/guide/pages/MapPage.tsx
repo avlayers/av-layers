@@ -1,5 +1,5 @@
 /** The layers, the wind, the airspace and the 3D view. */
-import { shapes, streamer } from '@av/sky';
+import { shapes } from '@av/sky';
 import { KNOTS } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { Svg } from '@av/ui';
@@ -9,7 +9,7 @@ import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, COLOURS } from '../../map/layers.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
-import { LAYER, LIVE, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
+import { LAYER, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
 /** The layers with their pictures from the picker. */
 function Layers() {
@@ -24,6 +24,7 @@ function Layers() {
     </>
   );
 }
+const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
 /** Wind speeds, kt. */
 const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
 const Winds = () => (
@@ -44,35 +45,10 @@ const Winds = () => (
         </span>
       ))}
     </div>
-    <Line sign={<b class="guide-number">123</b>} of={[WIND.numbers]} />
-    <Line sign={<Sign id="peaks" />} of={[WIND.peaks]} />
+    <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
+    <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
   </>
 );
-const READINGS = [
-  { fresh: 'live', name: 'Fresh', over: false },
-  { fresh: 'aging', name: 'Older', over: false },
-  { fresh: 'stale', name: 'Outdated', over: false },
-  { fresh: 'live', name: 'Over your limit', over: true }
-] as const;
-const Stations = () => (
-  <>
-    <h2>Measured wind</h2>
-    <Text of={LIVE.what} />
-    <div class="guide-row">
-      {READINGS.map(({ fresh, name, over }) => {
-        const wind = over ? { speed: 11, gust: 15, from: 270 } : { speed: 6.5, gust: 9.5, from: 270 };
-        return (
-          <span key={name}>
-            <Art w={70} h={40} from={[-20, -20]} of={streamer(-8, 0, wind, fresh, { over, size: 1.1 })} />
-            <b>{name}</b>
-          </span>
-        );
-      })}
-    </div>
-    <Text of={LIVE.where} isHow />
-  </>
-);
-const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
 function Airspace() {
   return (
     <>
@@ -101,7 +77,6 @@ export const MapPage = () => (
   <>
     <Layers />
     <Winds />
-    <Stations />
     <Airspace />
     <Relief />
   </>

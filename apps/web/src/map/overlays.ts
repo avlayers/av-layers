@@ -1,7 +1,6 @@
 /** Overlays of the map: name, icon and data source, for the picker and for the sign of missing data. */
 import { lackOf, worstLack, type Reading } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
-import { isNow } from '../core/clock.ts';
 import { viewFeed } from '../core/feed.ts';
 import { isIn3d, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
@@ -20,24 +19,18 @@ interface OverlayInfo {
 export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   launches: {
     name: 'Launches',
-    label: 'Launches, checked against your limits',
+    label: 'Launches with verdict',
     icon: 'pin',
     from: launchReadings
   },
-  live: {
-    name: 'Live',
-    label: 'Wind measured right now',
-    icon: 'live',
-    from: () => (isNow() ? [viewFeed().stations(viewBox())] : [])
-  },
-  wind: { name: 'Wind', label: 'Wind at a height', icon: 'wind', from: () => [windReading()] },
+  wind: { name: 'Wind', label: 'Wind aloft', icon: 'wind', from: () => [windReading()] },
   rain: {
     name: 'Rain',
-    label: 'Rain and storms',
+    label: 'Rain and thunderstorms',
     icon: 'rain',
     from: () => [fieldAt('rain', S.t), fieldAt('storm', S.t)]
   },
-  cloud: { name: 'Cloud', label: 'Cloud', icon: 'cloud', from: () => [fieldAt('cover', S.t)] },
+  cloud: { name: 'Clouds', label: 'Clouds', icon: 'cloud', from: () => [fieldAt('cover', S.t)] },
   airspace: {
     name: 'Airspace',
     label: 'Airspace',
@@ -47,15 +40,15 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   },
   meeting: {
     name: 'Convergence',
-    label: 'Convergence: where two winds meet',
+    label: 'Convergence lines',
     icon: 'conv',
     from: () => [linesReading('meeting')]
   },
-  pressure: { name: 'Pressure', label: 'Pressure lines', icon: 'iso', from: () => [linesReading('pressure')] }
+  pressure: { name: 'Isobars', label: 'Isobars, MSL pressure', icon: 'iso', from: () => [linesReading('pressure')] }
 };
 /** Why an overlay is empty or incomplete: loading or not available. Null if it is complete. */
 export const overlayLack = (id: Overlay): Reading<never> | null => worstLack(OVERLAY_INFO[id].from().map(lackOf));
-const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['live', 'meeting', 'pressure']);
+const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['meeting', 'pressure']);
 /** The 3D view does not have all overlays. */
 export const canDraw = (id: Overlay): boolean => !(isIn3d() && ONLY_FLAT.has(id));
 /** The overlays in the picture. */

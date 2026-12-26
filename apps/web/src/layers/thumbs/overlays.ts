@@ -1,5 +1,5 @@
 /** Round pictures of the overlays for the picker, 48 by 48. */
-import { isCalm, shapes, streamer } from '@av/sky';
+import { isCalm, shapes } from '@av/sky';
 import { drawing, path, placed } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
@@ -17,7 +17,6 @@ function windThumb({ facts }: Assessment): string {
 const THUMBS: Readonly<Record<Overlay, (assessment: Assessment) => string>> = {
   launches: () =>
     path('thumb-road', 'M-2 36c13-9 22-2 52-13') + markAt('ok', 16.5, 17.5) + markAt('care', 35, 30, 'sm'),
-  live: () => streamer(14, 33, { speed: 7.5, gust: 11.5, from: 235 }, 'live', { size: 1.15 }),
   wind: windThumb,
   rain: () =>
     path(

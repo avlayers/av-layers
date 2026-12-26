@@ -106,5 +106,5 @@ export function groupChart(flown: Flight, w: number): string {
   const hours = hoursAlong(flown);
   const draw = (on: Hours): string =>
     behind(hours, on) + PACES.map((pace, i) => lineOf(S.route.speed * pace, FIRST_LINE + i * LINE, w, on)).join('');
-  return chart(w, HIGH, draw, { label: 'Each wing from start to landing' });
+  return chart(w, HIGH, draw, { label: 'Group: start to landing' });
 }

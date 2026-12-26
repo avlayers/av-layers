@@ -24,19 +24,7 @@ export const layerFrom = (name: string): LayerId | null =>
     .find(id => LAYERS[id].includes(name)) ?? null;
 export const layerName = (id: LayerId): string => LAYERS[id][0];
 
-/** The views of v1. Pages without one are null. */
-const VIEWS: Readonly<Record<LaunchPage, string | null>> = {
-  sky: 'windgram',
-  why: 'meteogram',
-  sound: 'sounding',
-  models: 'models',
-  runs: null,
-  live: null,
-  info: null
-};
-export const viewName = (page: LaunchPage): string | null => VIEWS[page];
-export const pageFrom = (page: string | null, view: string | null): LaunchPage | null =>
-  LAUNCH_PAGES.find(id => id === page) ?? LAUNCH_PAGES.find(id => view !== null && VIEWS[id] === view) ?? null;
+export const pageFrom = (name: string | null): LaunchPage | null => LAUNCH_PAGES.find(page => page === name) ?? null;
 export const landFrom = (name: string | null): LandName | null => landNames.find(land => land === name) ?? null;
 
 type WindStyle = Pick<MapState, 'flow' | 'marks'>;
@@ -52,7 +40,6 @@ export const windStyleName = ({ flow, marks }: WindStyle): string | undefined =>
 
 export const OVERLAY_NAMES: Readonly<Record<Overlay, string>> = {
   launches: 'launches',
-  live: 'live',
   wind: 'wind',
   rain: 'rain',
   cloud: 'clouds',

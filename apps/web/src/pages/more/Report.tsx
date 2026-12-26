@@ -49,7 +49,7 @@ export function Report() {
             <Svg of={picture(spot, S.t, assess(spot, S.t), { w: 360, id: 'report' })} />
           </div>
         )}
-        <p class="driver-note">
+        <p class="pickup-note">
           <Icon id="clock" />
           {about}
         </p>

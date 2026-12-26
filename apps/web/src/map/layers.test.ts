@@ -1,6 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
-import { IMPERIAL, kmh, METRIC, PILOT_IDS, PILOTS, windVerdict, type Verdict } from '@av/pilot';
+import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Verdict } from '@av/pilot';
 import { overLimit, stepOf } from '@av/tokens';
+import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
 import { limitsNow } from '../core/limits.ts';
 import { reset, S } from '../core/state.ts';
 import { LAYERS } from './layers.ts';
@@ -9,7 +10,7 @@ beforeEach(() => {
   reset();
 });
 
-const PEOPLE = [...PILOT_IDS.map(id => PILOTS[id]), { ...PILOTS.xc, wind: kmh(36), gust: kmh(44) }];
+const PEOPLE = [STRICT, DEFAULT_LIMITS, LOOSE, { ...LOOSE, wind: kmh(36), gust: kmh(44) }];
 const SPEEDS = Array.from({ length: 1700 }, (_, i) => 2 + i * 0.013);
 /** The verdict that the colour of a speed stands for. */
 function shown(what: 'speed' | 'gust', speed: number): Verdict {

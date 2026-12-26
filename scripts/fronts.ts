@@ -1,11 +1,12 @@
 /**
  * Joins v1 (apps/preview) and v2 (apps/web) into one site (docs/swap.md). `FRONT` is served at `/` and the other one at `/v1/` or `/v2/`. Launches,
- * airspace, icons and `_headers` are shared.
+ * airspace, icons and `_headers` are shared. `versions.json` lists the versions for the switch in their settings.
  */
 import { spawnSync } from 'node:child_process';
 import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VERSIONS_FILE, type AppVersion } from '../packages/versions/src/index.js';
 
 type Front = 'v1' | 'v2';
 /** @internal */
@@ -40,16 +41,15 @@ export async function assetsOf(site: string, page: string): Promise<ReadonlySet<
 
 /** Installed from `/v2/`, v2 is a separate app. The shared manifest is for the app at `/`. */
 const V2_MANIFEST = { id: '/v2/', name: 'Windmark v2', short_name: 'Windmark v2', start_url: '/v2/', scope: '/v2/' };
-/** The page for `/v2/`, with its own manifest and the address of v1. */
-function pageForV2(page: string, front: Front): string {
-  const swap = (from: string, to: string): void => {
-    if (!page.includes(from)) throw new Error(`The page of v2 has no ${from}`);
-    page = page.replace(from, to);
-  };
-  swap('href="/manifest.webmanifest"', 'href="/v2/manifest.webmanifest"');
-  if (front === 'v1') swap('name="v1" content="/v1/"', 'name="v1" content="/"');
-  return page;
+const MANIFEST = 'href="/manifest.webmanifest"';
+/** The page for `/v2/`, with its own manifest. */
+function pageForV2(page: string): string {
+  if (!page.includes(MANIFEST)) throw new Error(`The page of v2 has no ${MANIFEST}`);
+  return page.replace(MANIFEST, 'href="/v2/manifest.webmanifest"');
 }
+/** Oldest first. */
+const versionsWith = (front: Front): readonly AppVersion[] =>
+  (['v1', 'v2'] as const).map(name => ({ name, path: name === front ? '/' : `/${name}/` }));
 
 interface Joining {
   /** Builds v2. */
@@ -71,8 +71,8 @@ async function copyAssets(web: string, site: string): Promise<void> {
   }
 }
 /** `/v2/` stays after the swap, for earlier links and installed apps. */
-async function writeV2(web: string, site: string, front: Front): Promise<void> {
-  const page = pageForV2(await readFile(join(web, 'index.html'), 'utf8'), front);
+async function writeV2(web: string, site: string): Promise<void> {
+  const page = pageForV2(await readFile(join(web, 'index.html'), 'utf8'));
   const shared = JSON.parse(await readFile(join(site, 'manifest.webmanifest'), 'utf8')) as object;
   await mkdir(join(site, 'v2'), { recursive: true });
   await writeFile(join(site, 'v2/index.html'), page);
@@ -112,7 +112,7 @@ export async function joinFronts({
   try {
     await buildWeb();
     await copyAssets(web, site);
-    await writeV2(web, site, front);
+    await writeV2(web, site);
   } catch (error) {
     if (front === 'v2') throw error;
     console.warn(`::warning title=Deploy without v2::${(error as Error).message}`);
@@ -120,6 +120,7 @@ export async function joinFronts({
     await redirectToFront(site, 'v2');
     return false;
   }
+  await writeFile(join(site, VERSIONS_FILE), JSON.stringify(versionsWith(front)));
   if (front === 'v1') return true;
   await mkdir(join(site, 'v1'), { recursive: true });
   await rename(join(site, 'index.html'), join(site, 'v1/index.html'));

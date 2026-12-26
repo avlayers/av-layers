@@ -18,7 +18,7 @@ it('keeps the open launch in the free part of the map', async () => {
   expect(phone.root.querySelector('.app')!.hasAttribute('data-landscape')).toBe(true);
   expect(beside()).toBe(0);
   const { spot: eastmost } = minBy(launchesInView(), ({ spot }) => -spot.at[0])!;
-  await phone.go(`open:${eastmost.id}`, 'page:sky');
+  await phone.go(`open:${eastmost.id}`, 'page:windgram');
   await eventually(() => {
     expect(inSight(eastmost.at)).toBe(true);
   });

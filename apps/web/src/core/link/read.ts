@@ -168,7 +168,7 @@ export function readLink(search: string): Linked {
     at: msIn(query.get('t')),
     site: placeIn(query.get('site')),
     name: placeName(query.get('name') ?? ''),
-    page: pageFrom(query.get('page'), query.get('view')),
+    page: pageFrom(query.get('view')),
     tall: query.get('full') === '1',
     model: modelIn(query),
     route,

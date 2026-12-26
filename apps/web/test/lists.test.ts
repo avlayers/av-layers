@@ -55,7 +55,7 @@ it('loads the forecasts of saved launches when their rows are scrolled into view
   await phone.walk([]);
   connect(changed(feed, { week: weeks, hoursAt }));
   S.saved = copies(20);
-  await phone.go('board', 'list:mine');
+  await phone.go('board', 'list:saved');
   expect([root.querySelectorAll('.board-row').length, loaded()]).toEqual([20, 8]);
   /* the order is from map data */
   expect(hoursAt.mock.calls.map(([spots]) => spots.length)).toContain(20);
@@ -67,7 +67,7 @@ it('lists every saved launch, and loads all rows that fit on a tall screen', asy
   await phone.walk([]);
   connect(changed(feed, { week: weeks }));
   S.saved = copies(30);
-  await phone.go('board', 'list:mine');
+  await phone.go('board', 'list:saved');
   expect([root.querySelectorAll('.board-row').length, loaded()]).toEqual([30, 30]);
   Object.assign(frame, { w: 1280, h: 800 });
   await phone.walk([]);
@@ -96,7 +96,7 @@ it('loads no forecasts for the launches on the map on a day without map data', a
   expect(places().size).toBeLessThanOrEqual(2);
   /* saved ones have their own forecast */
   S.saved = copies(20);
-  await phone.go('list:mine');
+  await phone.go('list:saved');
   expect(loaded()).toBe(8);
 });
 it('checks saved routes from map data when their rows are in view', async () => {
@@ -135,7 +135,7 @@ it('assesses only nearby search results', async () => {
     { kind: 'town', name: 'Neustift', area: '', place: { lat: 47.11, lon: 11.31 } }
   ];
   connect(changed(feed, { hoursAt, find: () => ready(results) }));
-  await phone.go('show:find');
+  await phone.go('show:search');
   const asked = new Set(hoursAt.mock.calls.flatMap(([own]) => own.map(({ lat }) => lat)));
   expect(results.map(({ place }) => asked.has(place.lat))).toEqual([true, false, false]);
   const lines = [...root.querySelectorAll('.page .line')].map(line => line.querySelector('.mark') !== null);
@@ -151,7 +151,7 @@ it('lists the saved places before the launches around, each once', async () => {
     { kind: 'launch', name: elfer.name, area: '', place: elfer }
   ];
   connect(changed(feed, { find: query => ready(query ? [around[0]!] : around) }));
-  await phone.go('show:find');
+  await phone.go('show:search');
   const first = elfer.name + elfer.area;
   expect(names()).toEqual([first, 'My meadow', 'Nearby']);
   await phone.go('search:near');

@@ -22,7 +22,6 @@ import { drawNoData } from './nodata.ts';
 import { drawNumbers, drawPeaks } from './numbers.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
-import { stationMarks } from './stations.ts';
 import { openTool, type Extra } from './tools.ts';
 import { drawClouds, drawRain } from './weather.ts';
 import { drawWindMarks } from './windmarks.ts';
@@ -152,8 +151,7 @@ export function paint(stage: Stage): void {
   if (S.map.launches) lookAhead(!isWaiting && inView.some(({ assessment }) => assessment.facts));
   const open = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
-  const pins = launches.map(({ placed }) => placed);
-  const others = placeExtras(stage, room, [...stationMarks(stage, pins, room), ...standingMarks()]);
+  const others = placeExtras(stage, room, standingMarks());
   const marks = <Marks launches={launches} extras={[...others, ...added]} open={open} />;
   keepFocus(() => renderInto(marks, stage.marks));
 

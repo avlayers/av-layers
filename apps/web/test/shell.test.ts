@@ -31,7 +31,7 @@ describe('the keyboard focus', () => {
     await phone.settle();
     expect(find('.signal')!.inert).toBe(true);
     connect(phone.feed);
-    await phone.go('show:you');
+    await phone.go('show:settings');
     expect(find('.page')!.contains(document.activeElement)).toBe(true);
     await phone.go('shut', 'shut');
     expect(document.activeElement).toBe(find('[data-act="show:share"]'));
@@ -51,7 +51,7 @@ describe('the keyboard focus', () => {
     expect(document.activeElement).toBe(find('.head'));
     expect(find('.head .mark, .head .title')!.getAttribute('aria-label')).toMatch(/In limits|Care|No/);
   });
-  it.each(['layers', 'board', 'show:find'])('moves into %s and returns to its opener', async opens => {
+  it.each(['layers', 'board', 'show:search'])('moves into %s and returns to its opener', async opens => {
     await phone.walk([]);
     focus(`[data-act="${opens}"]`);
     await phone.go(opens);
@@ -79,7 +79,7 @@ describe('the keyboard focus', () => {
     await phone.walk(['open:elfer']);
     press('Enter', find('.sky')!);
     await phone.settle();
-    expect(S.page).toBe('sky');
+    expect(S.page).toBe('windgram');
   });
   it('uses the position of a key on other keyboard layouts', async () => {
     await phone.walk([]);
@@ -144,7 +144,7 @@ it('reaches airspace, and skips hidden parts', async () => {
 });
 it('leaves out the map below a pane that covers it', async () => {
   const inert = (): boolean[] => ['.map', '.corner'].map(query => find(query)!.inert);
-  await phone.walk(['open:elfer', 'page:sky']);
+  await phone.walk(['open:elfer', 'page:windgram']);
   expect(inert()).toEqual([false, false]);
   await phone.go('step');
   expect([S.tall, ...inert()]).toEqual([true, true, true]);
@@ -154,7 +154,7 @@ it('leaves out the map below a pane that covers it', async () => {
 it('escapes names in drawings', async () => {
   await phone.walk(['open:elfer']);
   S.site = { ...S.site!, name: 'Alm <1> & "Co" > 2' };
-  await phone.go('page:sky');
+  await phone.go('page:windgram');
   const says = [...root.querySelectorAll('svg[aria-label]')].map(svg => svg.getAttribute('aria-label')!);
   expect(says.filter(words => words.startsWith('Alm <1> & "Co" > 2')).length).toBeGreaterThan(0);
 });
@@ -204,7 +204,7 @@ describe('the back button', () => {
       dispatchEvent(new PopStateEvent('popstate'));
       await phone.settle();
     };
-    await phone.go('open:elfer', 'page:why', 'show:share');
+    await phone.go('open:elfer', 'page:meteogram', 'show:share');
     expect(added).toHaveBeenCalledTimes(1);
     const seen: unknown[] = [];
     for (let i = 0; i < 3; i++) {
@@ -212,7 +212,7 @@ describe('the back button', () => {
       seen.push([S.full, S.page, S.pane]);
     }
     expect(seen).toEqual([
-      [null, 'why', 'launch'],
+      [null, 'meteogram', 'launch'],
       [null, null, 'launch'],
       [null, null, null]
     ]);

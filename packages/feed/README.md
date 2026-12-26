@@ -1,7 +1,7 @@
 # `@av/feed`
 
 The data of the web app behind one interface: forecasts, map layers, launches,
-terrain, airspace and stations.
+terrain and airspace.
 
 ```ts
 import { createLiveFeed } from '@av/feed/live';

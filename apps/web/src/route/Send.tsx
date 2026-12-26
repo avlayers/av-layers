@@ -54,7 +54,7 @@ export function Send() {
           <Icon id="phone" />
           XCTrack
         </a>
-        <button class="button" data-act="route-copy" aria-label="Copy the coordinates">
+        <button class="button" data-act="route-copy" aria-label="Copy coordinates">
           <Icon id="copy" />
         </button>
         {TASK_FORMATS.map(format => (

@@ -55,7 +55,7 @@ function fieldMark(field: Landing, i: number, goal: Pos | null): readonly Extra[
       art: iconSvg('flag', 'sm'),
       act: `glide-to:${at.join()}`,
       ...(hasNumber ? { label: signed(line.arrivalHeight, plain) } : {}),
-      name: `${name}, ${line.ok ? `arrive ${altitude(line.arrivalHeight)} above ground` : 'out of reach'}`
+      name: `${name}, ${line.ok ? `arrival ${altitude(line.arrivalHeight)} AGL` : 'out of reach'}`
     }
   ];
 }

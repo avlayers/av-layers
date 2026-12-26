@@ -1,5 +1,4 @@
-/** Real launches (ParaglidingEarth, OpenStreetMap) and wind stations (Holfuy, av-stations catalogue) of the sample region. Landings, airspace and routes are invented. */
-import type { StationKind } from '@av/pilot';
+/** Real launches (ParaglidingEarth, OpenStreetMap) of the sample region. Landings, airspace and routes are invented. */
 import type { Fit } from '@av/sky';
 
 type LaunchRow = readonly [
@@ -92,29 +91,6 @@ export const LANDINGS: Readonly<Record<string, readonly [name: string, lat: numb
   steinberg: ['Steinberg', 47.5093, 11.8013, 1019],
   aying: ['Aying', 47.9657, 11.7729, 605]
 };
-
-export const STATIONS: readonly (readonly [id: string, name: string, lat: number, lon: number, z: number])[] = [
-  ['holfuy:741', 'Jochdohlen landing', 47.14852, 11.34474, 915],
-  ['holfuy:742', 'Jochdohlen launch', 47.1459, 11.3072, 2115],
-  ['holfuy:1495', 'Hinterhorn', 47.33323, 11.5653, 1520],
-  ['holfuy:388', 'Rofan launch', 47.444086, 11.763815, 1850],
-  ['holfuy:972', 'Rofan slope', 47.44189, 11.75835, 1750],
-  ['holfuy:1485', 'Spieljoch', 47.33237, 11.79462, 2100],
-  ['holfuy:1473', 'Penken', 47.17592, 11.81631, 1985],
-  ['holfuy:536', 'Melchboden', 47.21901, 11.82452, 2000],
-  ['holfuy:487', 'Bruggerstube', 47.181185, 11.870915, 630],
-  ['holfuy:575', 'Wank', 47.50676, 11.14764, 1730],
-  ['holfuy:771', 'Osterfelder', 47.43917, 11.0502, 2050],
-  ['holfuy:772', 'Osterfelder landing', 47.474436, 11.060652, 740],
-  ['holfuy:773', 'Kreuzeck', 47.45274, 11.06951, 1650],
-  ['holfuy:1670', 'Laber', 47.5861, 11.10375, 1680],
-  ['holfuy:1810', 'Blomberg', 47.73443, 11.50679, 1220],
-  ['holfuy:1343', 'Brauneck summit', 47.66365, 11.52303, 1555],
-  ['holfuy:1516', 'Brauneck launch', 47.66338, 11.52648, 1500],
-  ['holfuy:1811', 'Brauneck hut', 47.67722, 11.55288, 1555],
-  ['holfuy:1202', 'Brauneck landing', 47.67909, 11.55241, 700]
-];
-export const STATION_KIND: StationKind = 'freeflight';
 
 interface Zone {
   readonly name: string;

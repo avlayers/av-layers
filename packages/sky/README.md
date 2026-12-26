@@ -21,7 +21,6 @@ Drawings leave a gap for `null` or hatch it.
   [paint/day/](src/paint/day/index.ts): a day by height.
   [column.ts](src/paint/column.ts): the sounding.
   [field.ts](src/paint/field.ts): an hour above flat ground.
-  [live.ts](src/paint/live.ts): measured wind.
 - [shapes/](src/shapes/index.ts): shapes that several drawings share.
 - [words.ts](src/words.ts): the name and explanation of every symbol.
 - [svg.ts](src/svg.ts): helpers for SVG text. Drawings set geometry, class names

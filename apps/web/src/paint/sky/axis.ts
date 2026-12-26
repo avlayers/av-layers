@@ -43,5 +43,5 @@ export function launchLine({ spot, scale, w, y }: Paper, from: number, hasNumber
 export function axisButton({ h, scale }: Paper, width: number): string {
   const area = { width, height: h };
   if (scale.flat) return rect('touch', area, { hold: 'Heights above the field' });
-  return rect('touch tap', area, { act: 'above', hold: S.above ? 'Heights above launch' : 'Heights above the sea' });
+  return rect('touch tap', area, { act: 'above', hold: S.above ? 'Heights above launch' : 'Heights MSL' });
 }

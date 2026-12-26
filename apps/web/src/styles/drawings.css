@@ -251,7 +251,7 @@
     fill: var(--wm-on-strong);
   }
 
-  /* ---- checks of a launch ---- */
+  /* ---- meteogram ---- */
   .wind-bar,
   .gust-bar {
     fill: var(--wm-bar-strong);
@@ -596,33 +596,6 @@
   .wind-sign {
     --wind: currentcolor;
   }
-  .station-number {
-    font-weight: var(--wm-weight-strong);
-    paint-order: stroke;
-    stroke: var(--wm-paper);
-    stroke-width: 3.4;
-  }
-  :is(.station-number, .live-speed)[data-verdict] {
-    fill: var(--verdict-text);
-  }
-  /* the gusts have their own warning */
-  :is(.station-number, .live-speed) > tspan {
-    fill: var(--wm-ink);
-  }
-  :is(.station-number, .live-speed)[data-gust='care'] > tspan {
-    fill: var(--wm-care-text);
-  }
-  :is(.station-number, .live-speed)[data-gust='no'] > tspan {
-    fill: var(--wm-no-text);
-  }
-  .live-tag {
-    fill: var(--wm-paper);
-    fill-opacity: 0.92;
-  }
-  .live-speed {
-    font-weight: var(--wm-weight-heavy);
-  }
-
   /* ---- pictures of the layers and overlays ---- */
   .layer-thumb {
     width: 100%;

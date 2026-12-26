@@ -231,6 +231,6 @@ const LAYERS: readonly ((field: Field) => string)[] = [
 ];
 export function paintField(air: Air, place: Place, frame: FieldFrame): string {
   const field = fieldOf(air, place, frame);
-  const art = LAYERS.map(paint => paint(field)).join('') + (frame.live ?? '');
+  const art = LAYERS.map(paint => paint(field)).join('');
   return group('scene', art, field.look);
 }

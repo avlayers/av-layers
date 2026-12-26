@@ -13,7 +13,7 @@ export function glideReason({ reason, zone }: Pick<GlideNow, 'reason' | 'zone'>)
 export function arrivalText(line: Glide): string {
   const { verdict, reason } = heightCheck(line, S.glide.goalHeight);
   if (verdict === 'no' && reason) return REASONS[reason].name.toLowerCase();
-  return `arrives ${format().altitude(line.arrivalHeight)} above the ground`;
+  return `arrival ${format().altitude(line.arrivalHeight)} AGL`;
 }
 /** Distance to the goal, or without one the area in reach. */
 export function lengthText({ line, goal, start, map }: GlideNow): string {

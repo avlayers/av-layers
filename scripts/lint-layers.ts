@@ -7,7 +7,6 @@ const WEB_FOLDERS: Layers = [
   ['core'],
   ['paint'],
   ['parts'],
-  ['live'],
   ['map'],
   ['places'],
   ['timebar'],

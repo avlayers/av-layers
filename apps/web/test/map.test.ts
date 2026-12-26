@@ -9,7 +9,7 @@ import { compass, polar } from '@av/sky/math';
 import { drawn, mapStyle } from '@av/tokens';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { assessHour } from '../src/core/assessment.ts';
-import { clockNow, nowT } from '../src/core/clock.ts';
+import { clockNow } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
@@ -118,24 +118,6 @@ describe('wind', () => {
       const [[x, y]] = points as readonly [readonly [number, number]];
       expect(feet.some(foot => x - foot[0] > 10 && x - foot[0] < 30 && Math.abs(y - foot[1]) < 12)).toBe(true);
     }
-  });
-  it('of a station has its numbers upwind, and no direction if it is calm', async () => {
-    const [seen] = valueOf(feed.stations([0, 0, 1e6, 1e6]))!;
-    const { station } = seen!;
-    const markIn = async (from: number | null): Promise<HTMLElement> => {
-      const now = { at: clockNow().ms(nowT()), speed: 6, gust: null, from };
-      connect(changed(feed, { stations: () => ready([{ station, now }]) }));
-      await phone.walk([]);
-      S.t = nowT();
-      const [x, y] = xy(station.lat, station.lon);
-      Object.assign(S.map, { live: true, launches: false, x, y, k: 6 });
-      await phone.settle();
-      return root.querySelector<HTMLElement>('[data-kind=station]')!;
-    };
-    const mark = await markIn(270);
-    expect(mark.getAttribute('aria-label')).toMatch(/, W 22 km/);
-    expect(Number(mark.querySelector('.station-number')!.getAttribute('x'))).toBeLessThan(-10);
-    expect((await markIn(null)).getAttribute('aria-label')).toMatch(/, calm 22 km/);
   });
 });
 

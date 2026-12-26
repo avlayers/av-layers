@@ -1,4 +1,4 @@
-/** The checks chart: every reason behind the call, for each hour of the day, with the values of the current hour. */
+/** The meteogram: the values that decide the verdict, for each hour of the day, with those of the current hour. */
 import { checkOf, VERDICTS, type CheckId, type Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { path } from '@av/sky/svg';
@@ -49,7 +49,7 @@ function rowText({ call }: Day['here'], { name, ids, value }: OwnRow): string {
   const words = [value && said(value), verdict && VERDICTS[verdict].toLowerCase()].filter(Boolean);
   return words.length ? `${name}: ${words.join(', ')}` : name;
 }
-export function checksChart(spot: Spot, w: number): string {
+export function meteogram(spot: Spot, w: number): string {
   const day = dayOf(S.t);
   const assessments = assessDay(spot, day);
   const now = nowOn(w);
@@ -79,7 +79,7 @@ export function checksChart(spot: Spot, w: number): string {
     return { art, number };
   });
   return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {
-    label: `Checks at ${format().clock(S.t)}: ${rows.map(row => rowText(here, row)).join('; ')}`,
+    label: `Meteogram at ${format().clock(S.t)}: ${rows.map(row => rowText(here, row)).join('; ')}`,
     over: drawn.map(({ number }) => number).join('')
   });
 }

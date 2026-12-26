@@ -76,7 +76,7 @@ export const isOver = (value: number, limit: number, limits: Limits, what: Shown
 export const isFrom = (speed: number, least: number, limits: Limits): boolean =>
   inSteps(speed, limits, 'wind') >= inSteps(least, limits, 'wind');
 /** Multiple of the limit from which a wind is a no. */
-const FAR_OVER = 1.35;
+export const FAR_OVER = 1.35;
 /** The speed from which a wind is over its limit, both rounded as on the screen, and the one from which it is a no. Any speed over the limit that is over `max` is one. */
 export function overAndFar(limit: number, { steps }: Limits, max = Infinity): readonly [over: number, far: number] {
   const step = (steps ?? STEPS).wind;

@@ -11,7 +11,7 @@ import { connect } from '../src/core/feed.ts';
 import { regionBars } from '../src/core/region.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
-import { checksChart } from '../src/launch/checks/index.ts';
+import { meteogram } from '../src/launch/meteogram/index.ts';
 import { launchShot } from '../src/share/shot/index.ts';
 import { changed, DRY, NOON, openPhone, quietly, withHours } from './phone.ts';
 
@@ -82,8 +82,8 @@ const dryBut = (more: Partial<Hour>, from = 0) =>
 describe('the page for the driver', () => {
   const note = async (more: Partial<Hour>, from = 0): Promise<string | undefined> => {
     dryBut(more, from);
-    await phone.walk(['open:elfer', 'show:driver']);
-    return root.querySelector('p.driver-note')?.textContent;
+    await phone.walk(['open:elfer', 'show:pickup']);
+    return root.querySelector('p.pickup-note')?.textContent;
   };
   it('reports a dry day only if every hour was checked', async () => {
     expect(await note({})).toBe('No rain or storms');
@@ -102,8 +102,8 @@ describe('the page for the driver', () => {
   it('reports the thunderstorm rather than the storms that may develop before it', async () => {
     const risksAt = (t: number) => ({ ...QUIET, grows: t >= 11, storm: t >= 13 ? 2 : 0 }) as const;
     connect(withHours(feed, (hour, { t }) => hour && { ...hour, ...DRY, risks: risksAt(t) }));
-    await phone.walk(['open:elfer', 'show:driver']);
-    expect(root.querySelector('p.driver-note')!.textContent).toBe(
+    await phone.walk(['open:elfer', 'show:pickup']);
+    expect(root.querySelector('p.pickup-note')!.textContent).toBe(
       'Storms nearby from 12:00, early or other landing possible'
     );
   });
@@ -178,7 +178,7 @@ it('the checks mark the hours without data', async () => {
       )
     );
     await phone.walk(['open:elfer']);
-    const rows = checksChart(S.site!, 358).split('class="row-line"');
+    const rows = meteogram(S.site!, 358).split('class="row-line"');
     return rows.map(row => row.split('class="unknown-hours"').length - 1).slice(0, 3);
   };
   expect(await dotted({})).toEqual([0, 0, 0]);

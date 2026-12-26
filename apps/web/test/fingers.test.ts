@@ -21,7 +21,7 @@ const find = (query: string): HTMLElement => root.querySelector<HTMLElement>(que
 const wait = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms));
 
 it('selects an hour with a tap and a horizontal drag, and moves the pane with a vertical one', async () => {
-  await phone.walk(['open:elfer', 'page:why']);
+  await phone.walk(['open:elfer', 'page:meteogram']);
   const chart = (): HTMLElement => find('[data-section=why] [data-slide^=chart]');
   finger(chart()).down(330, 200).up();
   const tapped = hourOf(S.t);
@@ -40,7 +40,7 @@ it('selects a day of the week view with a tap and closes the view', async () => 
   await phone.walk(['open:elfer', 'week']);
   expect([dayOf(S.t), S.week]).toEqual([0, true]);
   finger(find('[data-slide=week]')).down(200, 300).up();
-  expect([dayOf(S.t), S.week, S.page]).toEqual([3, false, 'sky']);
+  expect([dayOf(S.t), S.week, S.page]).toEqual([3, false, 'windgram']);
 });
 
 it('ends a gesture when another finger is added', async () => {
@@ -84,8 +84,8 @@ describe('the second tap of a double tap', () => {
   }
   it('does not count for what the first one brought under the finger', async () => {
     await phone.walk(['open:elfer']);
-    await twice('.head [data-act=step]', '.page-names [data-act="page:why"]');
-    expect(S.page).toBe('sky');
+    await twice('.head [data-act=step]', '.page-names [data-act="page:meteogram"]');
+    expect(S.page).toBe('windgram');
     await phone.walk(['list:view']);
     await twice('[data-act=board]', '.board-row');
     expect(S.pane).toBe('board');
@@ -153,7 +153,7 @@ it('turns the cut through the airspace to the side of the compass that is touche
   expect(azimuths).toEqual([0, 90, 180, 270]);
 });
 it('ends a drag when its pane closes', async () => {
-  await phone.walk(['open:elfer', 'page:why']);
+  await phone.walk(['open:elfer', 'page:meteogram']);
   finger(find('[data-section=why] [data-slide^=chart]')).down(180, 200).to(200, 202);
   await phone.go('close');
   const { t } = S;

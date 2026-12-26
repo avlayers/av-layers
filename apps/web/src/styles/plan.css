@@ -77,14 +77,14 @@
     line-height: 1.1;
     white-space: nowrap;
   }
-  .dial i {
-    display: flex;
-    align-items: center;
-    gap: var(--wm-space-xs);
-    height: 16px;
-    color: var(--wm-ink-soft);
-  }
   .dial small {
+    margin-left: var(--wm-space-2xs);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+    letter-spacing: normal;
+  }
+  .dial i {
+    color: var(--wm-ink-soft);
     font-size: var(--wm-text-2xs);
     font-weight: var(--wm-weight-text);
   }
@@ -102,38 +102,10 @@
   }
   /* six in a row on the narrowest phones */
   @container (width < 22rem) {
-    .dial i {
-      gap: 0;
-    }
-    .dial:not([role='switch']) small {
+    .dial small {
       display: none;
     }
   }
-  .wings {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
-    gap: var(--wm-space-xs);
-    padding: 0 var(--wm-space-md) var(--wm-space-md);
-  }
-  .wings button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--wm-space-xs);
-    height: 48px;
-    border-radius: var(--wm-radius-md);
-    background: var(--wm-tile);
-  }
-  .wings small {
-    font-size: var(--wm-text-md);
-    font-weight: var(--wm-weight-strong);
-  }
-  .wings [aria-pressed='true'] {
-    background: var(--wm-ink);
-    color: var(--wm-paper);
-  }
-
   .ruler {
     position: absolute;
     top: 64px;

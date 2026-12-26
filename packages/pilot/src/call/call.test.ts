@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Hour, Risks } from '@av/sky';
+import { LOOSE, STRICT } from '../../test/limits.ts';
 import { blow, CLEAR, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts';
 import { airOver, facts } from '../facts.ts';
-import { kmh, PILOTS } from '../limits.ts';
+import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import {
   airCall,
   checkOf,
@@ -64,7 +65,7 @@ describe('the call', () => {
     expect(around({ around: { airspace: { kind: 'nogo' } } })).toBe('no airspace');
   });
   it('has the limit for landing at a tow field, where the launch is the landing', () => {
-    const limits = { ...PILOTS.local, wind: kmh(30), land: kmh(18) };
+    const limits = { ...DEFAULT_LIMITS, wind: kmh(30), land: kmh(18) };
     const at = (speed: number, spot = field()) => say(noon({ speed, gust: kmh(speed) }), { at: spot, limits });
     expect([at(18), at(20), at(26), at(20, slope())]).toEqual(['ok', 'care landing', 'no landing-far', 'ok']);
     const elsewhere = { around: { ...CLEAR, landing: kmh(45) }, at: field({ alt: 1300 }) };
@@ -80,7 +81,7 @@ describe('the call', () => {
   });
   it('in the air includes the airspace there', () => {
     const at = airOver(noon(), slope());
-    const flying = (zone: Parameters<typeof airCall>[3]) => airCall(at, 2300, PILOTS.local, zone);
+    const flying = (zone: Parameters<typeof airCall>[3]) => airCall(at, 2300, DEFAULT_LIMITS, zone);
     expect([null, { kind: 'ctl' } as const, { kind: 'nogo' } as const, undefined].map(flying)).toEqual([
       { verdict: 'ok', reason: null, soft: false },
       { verdict: 'care', reason: 'airspace', soft: false },
@@ -169,8 +170,8 @@ describe('missing data', () => {
 
 it('the call is stricter for a student than for a cross-country pilot', () => {
   const windy = noon({ speed: 17, gust: kmh(23) });
-  expect(say(windy, { limits: PILOTS.student })).toBe('care gust');
-  expect(say(windy, { limits: PILOTS.xc })).toBe('ok');
+  expect(say(windy, { limits: STRICT })).toBe('care gust');
+  expect(say(windy, { limits: LOOSE })).toBe('ok');
 });
 it('the day ends with the daylight at the place', () => {
   const evening = (hour: number) => facts(noon({ at: Date.UTC(2026, 2, 24, hour) }), slope()).dark;

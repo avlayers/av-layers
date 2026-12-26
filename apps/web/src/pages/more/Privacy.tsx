@@ -15,7 +15,7 @@ const LINES = [
   'Page views: Cloudflare Web Analytics, without the details in the address',
   CONTACT
 ];
-const GONE = 'Deletes launches, limits, routes and saved areas, in v1 too';
+const GONE = 'Deletes launches, limits, routes and offline areas, in v1 too';
 /** Deleted data cannot be restored, so a second tap at the same place keeps them. */
 function Clear() {
   const [isAsked, ask] = useState(false);

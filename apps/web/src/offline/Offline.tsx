@@ -39,14 +39,14 @@ function Buttons({ id, share, stopped }: SavedArea) {
   if (share >= 1)
     return (
       <>
-        <IconButton act={`area-refresh:${id}`} icon="loop" label="Update now" size="md" />
+        <IconButton act={`area-refresh:${id}`} icon="loop" label="Update" size="md" />
         <IconButton act={`area-drop:${id}`} icon="trash" label="Delete" size="md" />
       </>
     );
   return (
     <>
       {stopped ? (
-        <IconButton act={`area-refresh:${id}`} icon="loop" label="Stopped. Try again" size="md" />
+        <IconButton act={`area-refresh:${id}`} icon="loop" label="Download stopped. Retry" size="md" />
       ) : (
         <IconButton act={`area-stop:${id}`} icon="close" label="Stop" size="md" />
       )}
@@ -89,7 +89,7 @@ export function Offline() {
   const areas = valueOf(feed().areas());
   return (
     <>
-      <PageHead>{areas && <IconButton act="frame" icon="plus" label="Save another area" bold />}</PageHead>
+      <PageHead>{areas && <IconButton act="frame" icon="plus" label="Add area" bold />}</PageHead>
       <div data-scroll>
         {areas ? (
           <>
@@ -99,7 +99,7 @@ export function Offline() {
             <Usage {...areas} />
           </>
         ) : (
-          <Blank icon="save" label="Saved areas not ready yet" size="pane" />
+          <Blank icon="save" label="Offline areas not available yet" size="pane" />
         )}
       </div>
     </>

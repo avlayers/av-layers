@@ -1,7 +1,6 @@
 /** Keyboard focus after a draw: into a page or pane that opens, into a field that asks for input, and back to the opener on closing. */
-import { render } from '../core/frames.ts';
 import { findPresent } from '../core/present.ts';
-import { isPaneBeside, isWide } from '../core/size.ts';
+import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { hidesMap } from '../parts/pane/index.ts';
 
@@ -95,12 +94,4 @@ export function followFocus(root: HTMLElement): () => void {
     else if (!page && lastPage) focusOn((opensPane ? null : findAgain(root, pageOpener)) ?? paneStart(root));
     else if (!page) focusInPane(root, before, lastPane);
   };
-}
-/** Focus on a control below the edge of the pane raises the pane. The browser would scroll its head away. */
-export function listenFocus(root: HTMLElement): void {
-  root.addEventListener('focusin', ({ target }) => {
-    if (S.tall || isPaneBeside() || !(target as Element).closest('[data-later]')) return;
-    S.tall = true;
-    render();
-  });
 }

@@ -75,8 +75,6 @@ export function hoursThere(place: LatLon, day: number): readonly number[] {
   const midnight = clock.day(clockNow().date(day)) * 24;
   return dayHours().map(hour => clock.ms(midnight + hour));
 }
-/** Whether the current time is now, within an hour. */
-export const isNow = (): boolean => dayOf(S.t) === dayOf(nowT()) && Math.abs(S.t - nowT()) < 0.9;
 
 export const dayLabel = (day: number) => dayName(clockNow().date(day));
 /** `Thu 13` */

@@ -15,7 +15,7 @@ export function SaveButton({ spot }: { readonly spot: Spot }) {
   const label = canSaveAreas() ? 'Saved for offline use' : 'Saved';
   return <IconButton act="save" icon="star" label={saved ? label : 'Save'} pressed={saved} filled={saved} />;
 }
-export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide from here" />;
+export const GlideButton = () => <IconButton act="glide" icon="slope" label="Glide" />;
 export const ShareButton = () => <IconButton act="show:share" icon="share" label="Share" />;
 
 /** The field for the name of a saved place. */

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bareSpot, encodePoints, IMPERIAL, kmh, METRIC, PILOTS, xy } from '@av/pilot';
+import { bareSpot, DEFAULT_LIMITS, encodePoints, IMPERIAL, kmh, METRIC, xy } from '@av/pilot';
+import { LOOSE, STRICT } from '../../../../../packages/pilot/test/limits.ts';
 import { UNNAMED } from '../placename.ts';
 import { reset, S } from '../state.ts';
 import { choose } from './borrowed.ts';
@@ -50,7 +51,7 @@ describe('stored data', () => {
       model: 'gfs',
       wing: { ratio: 10, speed: 12, sink: 0.2 }
     };
-    const limits = { ...PILOTS.xc, gust: kmh(23) };
+    const limits = { ...LOOSE, gust: kmh(23) };
     const map = { layer: 'climb', wind: true, marks: true, height: { kind: 'sea', metres: 2000 } };
     Object.assign(S, settings, { limits });
     Object.assign(S.map, map, { x: 196_100, y: 130_900, k: 2 });
@@ -132,24 +133,24 @@ describe('two windows', () => {
     open(store);
     S.map.layer = 'top';
     save(store);
-    elsewhere(store, PILOT, { limits: PILOTS.student });
+    elsewhere(store, PILOT, { limits: STRICT });
     elsewhere(store, MAP, { ...(json(MAP) as object), layer: 'rain' });
     syncWindows(store);
-    expect([S.limits, S.map.layer]).toEqual([PILOTS.student, 'top']);
+    expect([S.limits, S.map.layer]).toEqual([STRICT, 'top']);
   });
 });
 
 describe('the limits of the pilot', () => {
-  const CHOSEN = { limits: { ...PILOTS.student, gap: 150 }, hasLimits: true };
-  it('are asked for again if the storage is cleared or a limit is damaged', () => {
+  const CHOSEN = { limits: { ...STRICT, gap: 150 }, hasLimits: true };
+  it('are the default ones again if the storage is cleared or a limit is damaged', () => {
     const { store, own } = phoneWith({ [PILOT]: JSON.stringify(CHOSEN) });
     open(store);
     expect([S.hasLimits, S.limits]).toEqual([true, CHOSEN.limits]);
     own.clear();
     syncWindows(store);
-    expect([S.hasLimits, S.limits]).toEqual([false, PILOTS.local]);
+    expect([S.hasLimits, S.limits]).toEqual([false, DEFAULT_LIMITS]);
     open(phoneWith({ [PILOT]: JSON.stringify({ ...CHOSEN, limits: { ...CHOSEN.limits, wind: 'x' } }) }).store);
-    expect([S.hasLimits, S.limits.wind, S.limits.gust]).toEqual([false, PILOTS.local.wind, PILOTS.student.gust]);
+    expect([S.hasLimits, S.limits.wind, S.limits.gust]).toEqual([false, DEFAULT_LIMITS.wind, STRICT.gust]);
   });
 });
 
@@ -248,7 +249,7 @@ describe('stored data that are not valid', () => {
     expect(() => open(store)).not.toThrow();
     expect([S.hasLimits, S.limits, S.saved, S.routes, S.units, Number.isFinite(S.map.k)]).toEqual([
       false,
-      PILOTS.local,
+      DEFAULT_LIMITS,
       [],
       [],
       METRIC,
@@ -259,7 +260,7 @@ describe('stored data that are not valid', () => {
     const limits = { wind: kmh(19), gust: 'x', land: kmh(18), climb: 2 };
     const map = { layer: 'magic', opacity: 7, mark: 'arrow', height: { kind: 'sea' }, wind: 'yes', airspace: true };
     open(phoneWith({ [PILOT]: JSON.stringify({ limits }), [MAP]: JSON.stringify(map) }).store);
-    expect(S.limits).toEqual({ ...PILOTS.local, wind: kmh(19), land: kmh(18), climb: 2 });
+    expect(S.limits).toEqual({ ...DEFAULT_LIMITS, wind: kmh(19), land: kmh(18), climb: 2 });
     expect(S.map).toMatchObject({ layer: 'call', opacity: 1, mark: 'arrow', wind: false, airspace: true });
   });
   it('a full or blocked storage is reported once for each change, and causes no error', () => {
@@ -280,7 +281,7 @@ describe('stored data that are not valid', () => {
       expect([save(blocked), save(blocked)]).toEqual([false, true]);
       S.saved = [pin('Mine')];
       expect([save(blocked), save(blocked)]).toEqual([false, true]);
-      S.limits = { ...PILOTS.student };
+      S.limits = { ...STRICT };
       expect([save(blocked), save(blocked)]).toEqual([false, true]);
     }
     /* stored once there is room again */

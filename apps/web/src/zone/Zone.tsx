@@ -32,7 +32,7 @@ function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
         </b>
       )}
       <h2>{name}</h2>
-      <span class="zone-hours" data-hold={active ? `Active ${active}` : 'Active hours not known'}>
+      <span class="zone-hours" data-hold={active ? `Active ${active}` : 'Activation times: NOTAM'}>
         <Icon id="clock" size="sm" />
         {active ?? <Icon id="off" size="sm" />}
       </span>

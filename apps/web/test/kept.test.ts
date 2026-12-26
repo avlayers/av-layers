@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 it('does not reuse the picture of a day for other data', async () => {
-  await phone.walk(['open:elfer', 'page:sky']);
+  await phone.walk(['open:elfer', 'page:windgram']);
   const day = (h = 280): string => sky(S.site!, { zoom: 1, t: NOON, w: 390, h, pan: 0 });
   const first = day();
   const { limits } = S;

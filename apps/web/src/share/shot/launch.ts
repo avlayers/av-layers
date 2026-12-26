@@ -2,7 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { placed } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
-import { capital, dayVerdictText, type Bars } from '../../core/bar.ts';
+import { dayVerdictText, type Bars } from '../../core/bar.ts';
 import { launchBars } from '../../core/bars.ts';
 import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
@@ -29,7 +29,7 @@ export function launchShot(spot: Spot, t: number, hasDay = true): Shot {
     place: spot.name,
     time: timeText(t),
     art: [[hour, PICTURE_H], ...(hasDay ? [[stripArt(bars, t), GAP + STRIP_H] as const] : [])],
-    facts: hasDay ? [capital(dayVerdictText(bars)), `Limits: ${limitsText()}`] : [],
+    facts: hasDay ? [dayVerdictText(bars), `Limits: ${limitsText()}`] : [],
     run: runAt(spot, t)
   });
 }

@@ -3,9 +3,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assessHour, type PointFrame } from '@av/client';
 import { lackOf, LOWEST_WIND, type FieldId, type Reading } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
-import { call, facts, latLon, limitsOver, PILOTS, xy, type Pos, type Station } from '@av/pilot';
+import { call, DEFAULT_LIMITS, facts, latLon, limitsOver, xy, type Pos } from '@av/pilot';
 import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
 import { madeAnew, questionsTo } from '../packages/feed/test/same.ts';
+import { LOOSE, STRICT } from '../packages/pilot/test/limits.ts';
 import { readServedHour, type Served } from '../packages/sky/test/served.ts';
 import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
 import { CHOICE, ELFER, known, openAlps, settled, VIEW, whole, type Alps } from './fixtures/alps-feed.js';
@@ -56,7 +57,7 @@ describe('a week at one place', () => {
       for (const frame of await alps.framesAt(spot)) {
         const { hazards, advisories } = assessHour(frame, build);
         const hour = hourFrom({ now: frame, next: frame }, build, whenOf(frame.validTime))!;
-        const { verdict } = call(facts(hour, spot), spot, PILOTS.xc);
+        const { verdict } = call(facts(hour, spot), spot, LOOSE);
         const isDanger = hazards.some(({ id }) => id !== 'storm-ring');
         const isWarning = hazards.length > 0 || advisories.includes('unstable');
         if (isWarning) warnings++;
@@ -127,7 +128,7 @@ describe('the map', () => {
       /* the page has the wind of one column of the model, and the map interpolates between four */
       expect(Math.abs(here.wind!.speed - there.wind!.speed), spot.name).toBeLessThan(2.5);
       if (own.lift.base !== null) expect(Math.abs(mark.lift.base! - own.lift.base), spot.name).toBeLessThan(1);
-      for (const limits of Object.values(PILOTS)) {
+      for (const limits of [STRICT, DEFAULT_LIMITS, LOOSE]) {
         const [onMap, onPage] = [call(here, spot, limits), call(there, spot, limits)];
         if (onMap.verdict !== onPage.verdict) different.add(spot.name);
         if (onPage.verdict === 'no') expect(onMap.verdict, spot.name).not.toBe('ok');
@@ -181,8 +182,7 @@ describe('the map', () => {
 
 it('has the same object as its answer until the data change', async () => {
   const spot = (await alps.launches())[0]!;
-  const station: Station = { ...ELFER, id: '', name: '', z: null, kind: 'mountain' };
-  const questions = questionsTo(feed, { place: ELFER, spot, station, ms: noon() });
+  const questions = questionsTo(feed, { place: ELFER, spot, ms: noon() });
   for (const ask of Object.values(questions)) await settled(ask);
   /* the parts that follow the first answers */
   await vi.waitFor(() => expect(lackOf(questions.hoursAt())).toBeNull(), { timeout: 20_000 });
@@ -192,7 +192,7 @@ it('is blank, with the name of the gap, for data that no server has', async () =
   const spot = (await alps.launches())[0]!;
   for (const [gap, ask] of [
     ['landings', () => feed.landing(spot)],
-    ['live-wind', () => feed.stations(VIEW)]
+    ['lifts', () => feed.lift(ELFER)]
   ] as const)
     expect(await settled(ask as () => Reading<unknown>), gap).toMatchObject({ state: 'blank', gap });
 });

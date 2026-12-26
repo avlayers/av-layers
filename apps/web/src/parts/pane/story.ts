@@ -46,7 +46,7 @@ export function onStoryScroll(): void {
   if (!story || !S.tall || performance.now() < quietUntil || isMoving()) return;
   const line = story.scrollTop + story.clientHeight * READ;
   const parts = [...story.querySelectorAll<HTMLElement>('[data-section]')];
-  const read = parts.findLast(part => part.offsetTop <= line)?.dataset['section'] ?? 'sky';
+  const read = parts.findLast(part => part.offsetTop <= line)?.dataset['section'] ?? 'windgram';
   if (read === S.page) return;
   S.page = named(LAUNCH_PAGES, read);
   render();

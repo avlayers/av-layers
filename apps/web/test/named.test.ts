@@ -68,7 +68,7 @@ describe('a number beside a sign', () => {
   });
   it('is the pressure at sea level', async () => {
     connect(withHours(feed, hour => hour && { ...hour, pressure: 900, ground: 980 }));
-    await phone.walk(['open:elfer', 'page:sound']);
+    await phone.walk(['open:elfer', 'page:sounding']);
     expect(throughTheDay(S.site!, 358)).toMatch(/QNH\), hPa 101[1-3]"/);
   });
   it('is the ratio of the wing at the wing, and the needed one at the flag', async () => {

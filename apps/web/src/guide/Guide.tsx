@@ -8,10 +8,10 @@ import { Tabs } from '../parts/Tabs.tsx';
 import './commands.ts';
 import { AccuracyPage } from './pages/AccuracyPage.tsx';
 import { ControlsPage } from './pages/ControlsPage.tsx';
-import { DaysPage } from './pages/DaysPage.tsx';
+import { ExamplesPage } from './pages/ExamplesPage.tsx';
 import { MapPage } from './pages/MapPage.tsx';
-import { SignsPage } from './pages/SignsPage.tsx';
-import { SkyPage } from './pages/SkyPage.tsx';
+import { SymbolsPage } from './pages/SymbolsPage.tsx';
+import { WindgramPage } from './pages/WindgramPage.tsx';
 import { skies } from './skies/library.ts';
 
 interface Tab {
@@ -21,9 +21,9 @@ interface Tab {
   readonly hasSkies?: true;
 }
 const PAGES: Readonly<Record<GuidePage, Tab>> = {
-  sky: { name: 'Sky', Page: SkyPage, hasSkies: true },
-  days: { name: 'Days', Page: DaysPage, hasSkies: true },
-  signs: { name: 'Signs', Page: SignsPage },
+  windgram: { name: 'Windgram', Page: WindgramPage, hasSkies: true },
+  examples: { name: 'Examples', Page: ExamplesPage, hasSkies: true },
+  symbols: { name: 'Symbols', Page: SymbolsPage },
   map: { name: 'Map', Page: MapPage },
   accuracy: { name: 'Accuracy', Page: AccuracyPage },
   controls: { name: 'Controls', Page: ControlsPage }
@@ -35,9 +35,7 @@ export function Guide() {
   const lack = hasSkies ? lackOf(skies()) : null;
   return (
     <>
-      <PageHead>
-        <Tabs of={TABS} open={open} act="guide" />
-      </PageHead>
+      <PageHead tabs={<Tabs of={TABS} open={open} act="guide" />} />
       <div class="guide" data-scroll key={open}>
         {lack ? <Nothing of={lack} /> : <Page />}
       </div>

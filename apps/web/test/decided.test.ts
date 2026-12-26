@@ -34,7 +34,7 @@ async function show(change: (hour: Hour) => Partial<Hour>) {
       return { ...quiet, ...change(quiet) };
     })
   );
-  await phone.walk(['open:elfer', 'page:why']);
+  await phone.walk(['open:elfer', 'page:meteogram']);
   return checksOf(phone.root);
 }
 /** The numbers on a plate in the picture, with their verdict: `12 no`. */

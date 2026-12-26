@@ -35,7 +35,7 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
         const art = hours
           ? strip(hours, own, HIGH, STYLE)
           : blankStrip(`${pattern}-${i}`, own, HIGH, { sign: i === MIDDLE });
-        const dayText = hours ? dayVerdictText(hours) : 'not known';
+        const dayText = hours ? dayVerdictText(hours) : 'No data';
         return (
           <button
             key={i}

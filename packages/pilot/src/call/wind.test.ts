@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Hour, Wind } from '@av/sky';
+import { LOOSE } from '../../test/limits.ts';
 import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts } from '../facts.ts';
-import { kmh, PILOTS } from '../limits.ts';
+import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
 import { strain } from './judge.ts';
 import { flyingWindCheck, gustCheck, strainOver, windVerdict } from './wind.ts';
@@ -17,7 +18,7 @@ describe('wind and gusts at launch', () => {
   it('have a fixed upper limit unless the pilot has set a higher one', () => {
     const windy = (speed: number, gust: number, wind: number, gusts: number): string =>
       say(noon({ speed, gust: kmh(gust), aloft: 20 }), {
-        limits: { ...PILOTS.xc, wind: kmh(wind), gust: kmh(gusts) }
+        limits: { ...LOOSE, wind: kmh(wind), gust: kmh(gusts) }
       });
     expect(windy(31, 31, 28, 38)).toBe('care wind');
     expect(windy(33, 33, 28, 38)).toBe('no wind-far');
@@ -32,17 +33,17 @@ describe('wind and gusts at launch', () => {
   it('have gusts at least as strong as the wind, which is the reason while they are not known', () => {
     const { wind } = facts(noon({ speed: 45, gust: null }), slope());
     const unknown = { gust: null, risks: null };
-    const of = (own: Wind | null) => gustCheck({ ...unknown, wind: own }, PILOTS.local);
+    const of = (own: Wind | null) => gustCheck({ ...unknown, wind: own }, DEFAULT_LIMITS);
     expect([of(wind), of(null)]).toEqual([
       { verdict: 'no', reason: 'wind-far' },
       { verdict: 'unknown', reason: 'gust-unchecked' }
     ]);
-    const steady = { ...PILOTS.xc, wind: kmh(28), gust: kmh(28) };
+    const steady = { ...LOOSE, wind: kmh(28), gust: kmh(28) };
     expect(say(noon({ speed: 30, gust: null }), { limits: steady })).toBe('care? wind');
     expect(say(noon({ speed: 45, gust: null }))).toBe('no wind-far');
   });
   it('are a no from the limit on, if that is the greatest one', () => {
-    const [limit, limits] = [kmh(36), PILOTS.local];
+    const [limit, limits] = [kmh(36), DEFAULT_LIMITS];
     expect([36.4, 36.6].map(speed => strain(kmh(speed), limit, limits, limit))).toEqual([expect.closeTo(1, 1), 2]);
   });
   it('have at most a care for a direction derived from the terrain', () => {
@@ -58,7 +59,7 @@ describe('wind and gusts at launch', () => {
 });
 
 describe('a wind that is not at launch', () => {
-  const limits = { ...PILOTS.local, wind: kmh(28), land: kmh(18) };
+  const limits = { ...DEFAULT_LIMITS, wind: kmh(28), land: kmh(18) };
   it('may be stronger in the air: 8 km/h over the limit for wind, 4 km/h over the one for gusts', () => {
     const own = { ...limits, wind: kmh(25), gust: kmh(32) };
     const flying = (speed: number) => flyingWindCheck({ speed: kmh(speed), from: 0 }, own).verdict;
@@ -93,14 +94,14 @@ describe('a wind is compared as it is displayed', () => {
     ['m/s', { ...METRIC, wind: 'm/s' }, 25.0, 25.2]
   ] as const)('in %s', (_name, units, under, over) => {
     const { steps, wind } = formatter(units);
-    const limits = { ...PILOTS.local, steps };
+    const limits = { ...DEFAULT_LIMITS, steps };
     expect(Number(wind(kmh(under)))).toBeLessThanOrEqual(Number(wind(limits.wind)));
     expect(Number(wind(kmh(over)))).toBeGreaterThan(Number(wind(limits.wind)));
     expect([windVerdict(limits, kmh(under)), windVerdict(limits, kmh(over))]).toEqual(['ok', 'care']);
   });
   it('a climb rate is compared as it is displayed', () => {
     const climbs = (climb: number): string =>
-      say(noon({ lift: { ...noon().lift, climb } }), { limits: { ...PILOTS.xc, climb: 5 } });
+      say(noon({ lift: { ...noon().lift, climb } }), { limits: { ...LOOSE, climb: 5 } });
     expect([climbs(5.04), climbs(5.06)]).toEqual(['ok', 'care strong']);
   });
 });

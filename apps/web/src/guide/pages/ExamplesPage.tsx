@@ -22,7 +22,7 @@ const GROUPS = [
   ['typical', 'Typical days'],
   ['other', 'Other weather']
 ] as const;
-export const DaysPage = () => (
+export const ExamplesPage = () => (
   <>
     {GROUPS.map(([kind, title]) => (
       <section key={kind}>

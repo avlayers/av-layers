@@ -34,7 +34,7 @@ interface Entry {
   readonly found: Found;
   readonly at: Pos;
 }
-export const inBox =
+const inBox =
   ([x0, y0, x1, y1]: Box) =>
   ({ at: [x, y] }: { readonly at: Pos }): boolean =>
     x >= x0 && x <= x1 && y >= y0 && y <= y1;

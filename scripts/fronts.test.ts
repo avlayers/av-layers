@@ -17,7 +17,7 @@ const V1 = {
 };
 const V2 = {
   'index.html':
-    'v2 <link rel="manifest" href="/manifest.webmanifest"><meta name="v1" content="/v1/"><script src="/assets/w-e5.js"><link href="/assets/index-f6.css">',
+    'v2 <link rel="manifest" href="/manifest.webmanifest"><script src="/assets/w-e5.js"><link href="/assets/index-f6.css">',
   'assets/w-e5.js': 'import("./w-g7.js");new Worker("/assets/maplibre-gl-worker-h8.js");fetch("/assets/skies-i9.json")',
   'assets/w-g7.js': '',
   'assets/index-f6.css': '',
@@ -82,7 +82,7 @@ describe('v1 in front', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures: readonly (readonly [message: string, build: () => Promise<unknown>])[] = [
       ['budget', () => Promise.reject(new Error('budget'))],
-      ['no name="v1"', () => put(web, { 'index.html': 'href="/manifest.webmanifest"' })],
+      ['no href="/manifest.webmanifest"', () => put(web, { 'index.html': 'v2' })],
       ['index.html', () => rm(join(web, 'index.html'))],
       ['assets', () => rm(join(web, 'assets'), { recursive: true })]
     ];
@@ -90,7 +90,7 @@ describe('v1 in front', () => {
       await put(site, V1);
       expect(await combine('v1', build)).toBe(false);
       expect(warn.mock.lastCall![0]).toContain(message);
-      expect(await isThere('v2')).toBe(false);
+      expect([await isThere('v2'), await isThere('versions.json')]).toEqual([false, false]);
       expect(await read('_redirects')).toBe(`${_redirects}${toFront('v1')}${toFront('v2')}`);
       expect(await readAll(names)).toEqual(Object.values(files));
     }
@@ -157,16 +157,25 @@ describe('the report', () => {
   });
 });
 
+it('lists both versions with their addresses', async () => {
+  const listed = async (): Promise<unknown> => JSON.parse(await read('versions.json'));
+  await combine('v1');
+  expect(await listed()).toEqual([
+    { name: 'v1', path: '/' },
+    { name: 'v2', path: '/v2/' }
+  ]);
+  await put(site, V1);
+  await combine('v2');
+  expect(await listed()).toEqual([
+    { name: 'v1', path: '/v1/' },
+    { name: 'v2', path: '/' }
+  ]);
+});
 it('gives /v2/ its own manifest, before and after the swap', async () => {
-  for (const [front, v1] of [
-    ['v1', '/'],
-    ['v2', '/v1/']
-  ] as const) {
+  for (const front of ['v1', 'v2'] as const) {
     await put(site, V1);
     await combine(front);
-    expect(await read('v2/index.html')).toContain(
-      `<link rel="manifest" href="/v2/manifest.webmanifest"><meta name="v1" content="${v1}">`
-    );
+    expect(await read('v2/index.html')).toContain('<link rel="manifest" href="/v2/manifest.webmanifest">');
     expect(JSON.parse(await read('v2/manifest.webmanifest'))).toMatchObject({
       id: '/v2/',
       start_url: '/v2/',

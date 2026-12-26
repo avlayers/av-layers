@@ -34,7 +34,7 @@ function triggerArt({ temp, at: [x, y] }: NonNullable<Column['trigger']>, right:
     rect(
       'touch',
       { x: left - 4, y: y - 28, width: TRIGGER_W + 8, height: 30 },
-      { hold: 'Valley temperature for thermals at launch' }
+      { hold: 'Trigger temperature in the valley' }
     )
   );
 }
@@ -64,7 +64,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
     thermal !== null && air.lift
       ? topArt(spot, air.lift, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
       : '';
-  const label = `Sounding for ${spot.name}: temperature red, dew point blue. Thermals rise straight up`;
+  const label = `Sounding for ${spot.name}: temperature red, dew point blue. Vertical: dry-adiabatic`;
   const parts = [behind, art, before, top, trigger ? triggerArt(trigger, right) : '', ...winds];
   return drawing('sky-art', { width: w, height: h, label }, parts.join('') + axisButton(paper, GUTTER));
 }

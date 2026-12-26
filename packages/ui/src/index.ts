@@ -10,8 +10,8 @@ export {
   Loading,
   Mark,
   Segments,
+  Slider,
   spoken,
-  Stepper,
   Switch
 } from './controls.tsx';
 export { follow, rest, Speed, Spring } from './pane.ts';

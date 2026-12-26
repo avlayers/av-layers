@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { unserved, valueOf, type Seen } from '@av/feed';
-import { call, facts, PILOTS, type Box, type Verdict } from '@av/pilot';
+import { unserved, valueOf } from '@av/feed';
+import { call, DEFAULT_LIMITS, facts, type Box, type Verdict } from '@av/pilot';
 import { madeAnew, questionsTo } from '../../feed/test/same.ts';
 import { sampleAssets } from './assets.ts';
 import { createSampleFeed } from './feed/index.ts';
@@ -17,14 +17,10 @@ it('has every launch of the region on real terrain', () => {
 
 it('has the same object as its answer until the data change', () => {
   const [spot] = launches;
-  const [{ station }] = valueOf(feed.stations(EVERYWHERE))! as readonly [Seen];
   const ms = feed.clock(spot!).ms(13);
   for (const gaps of [false, true]) {
     feed.set({ gaps });
-    expect(
-      madeAnew(questionsTo(feed, { place: { lat: 47.1, lon: 11.3 }, spot: spot!, station, ms })),
-      `${gaps}`
-    ).toEqual([]);
+    expect(madeAnew(questionsTo(feed, { place: { lat: 47.1, lon: 11.3 }, spot: spot!, ms })), `${gaps}`).toEqual([]);
   }
   feed.set({ gaps: false });
 });
@@ -47,7 +43,7 @@ it('has hours of every kind, with a reason for each one that is not in limits', 
     for (let t = 0; t < 7 * 24; t++) {
       const hour = week.at(ms(t));
       if (!hour) continue;
-      const { verdict, reason } = call(facts(hour, spot), spot, PILOTS.local);
+      const { verdict, reason } = call(facts(hour, spot), spot, DEFAULT_LIMITS);
       count[verdict]++;
       if (verdict !== 'ok') expect(reason, `${spot.name} at ${t}`).toBeTruthy();
     }

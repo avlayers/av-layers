@@ -111,7 +111,7 @@ export function aloftCheck(
 }
 /** The wind above comes from behind the launch and is strong enough for a rotor. */
 export function leeCheck({ aloft, aloftFit }: Facts, { guessed }: Spot): Judgement {
-  if (!aloft) return unchecked('lee-unchecked');
+  if (!aloft) return unchecked('aloft-unchecked');
   const { speed: value } = aloft;
   const isLee = aloftFit === 0 && value >= LEE;
   if (!isLee) return guessed ? unchecked('lee-unchecked') : { ...FINE, value };

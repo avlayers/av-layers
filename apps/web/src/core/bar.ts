@@ -5,6 +5,7 @@ import {
   longest,
   REASONS,
   spansOf,
+  VERDICTS,
   verdictText,
   type Facts,
   type Settled,
@@ -81,14 +82,11 @@ export function barsOf(reading: Reading<Bars>): Bars {
 }
 
 export const barText = ({ verdict, name, soon }: Bar): string => (soon ? name : verdictText(verdict, name));
-const fromTo = ([from, to]: Span): string => (from === to ? String(from) : `${from} to ${to}`);
+const fromTo = ([from, to]: Span): string => (from === to ? String(from) : `${from}–${to}`);
 const callsOf = (bars: Bars) => bars.map((bar, i) => [dayHours()[i]!, bar] as const);
 /** The verdict of the flyable hours of a day: the better one that it has. */
 const flyableOf = (bars: Bars): 'ok' | 'care' | null =>
   (['ok', 'care'] as const).find(verdict => bars.some(bar => bar.verdict === verdict)) ?? null;
-/** Whether one of these hours is unsure. */
-const isUnsure = (bars: Bars, [from, to]: Span): boolean =>
-  bars.slice(from - firstHour(), to - firstHour() + 1).some(({ soft }) => soft);
 interface Best extends Pick<Bar, 'soft'> {
   readonly verdict: 'ok' | 'care';
   readonly from: number;
@@ -98,18 +96,20 @@ interface Best extends Pick<Bar, 'soft'> {
 export function bestOf(bars: Bars): Best | null {
   const verdict = flyableOf(bars);
   const span = verdict && longest(callsOf(bars), verdict);
-  return span && { from: span[0], to: span[1], verdict, soft: isUnsure(bars, span) };
+  if (!span) return null;
+  const [from, to] = span;
+  const soft = bars.slice(from - firstHour(), to - firstHour() + 1).some(bar => bar.soft);
+  return { from, to, verdict, soft };
 }
-/** A day in words, with all its flyable hours: `in limits 10 to 13, 16`, with `, unsure` if a check was not possible. */
+/** A day in words, with all its flyable hours and what limits them: `In limits 10–13, 16: No landing wind data`. */
 export function dayVerdictText(bars: Bars): string {
-  if (bars.some(({ soon }) => soon)) return 'loading';
+  if (bars.some(({ soon }) => soon)) return SOON_BAR.name;
   const verdict = flyableOf(bars);
   if (verdict) {
-    const spans = spansOf(callsOf(bars), verdict);
-    const unsure = spans.some(span => isUnsure(bars, span)) ? ', unsure' : '';
-    return `${verdict === 'ok' ? 'in limits' : 'care'} ${spans.map(fromTo).join(', ')}${unsure}`;
+    const hours = spansOf(callsOf(bars), verdict).map(fromTo).join(', ');
+    const why = bars.find(bar => bar.verdict === verdict && bar.name)?.name;
+    return `${VERDICTS[verdict]} ${hours}${why ? `: ${why}` : ''}`;
   }
-  if (bars.every(bar => bar.verdict === 'no')) return 'no all day';
-  return bars.some(bar => bar.verdict === 'no') ? 'no, as far as known' : 'not known';
+  if (bars.every(bar => bar.verdict === 'no')) return `${VERDICTS.no} all day`;
+  return bars.some(bar => bar.verdict === 'no') ? `${VERDICTS.no}, some hours without data` : VERDICTS.unknown;
 }
-export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

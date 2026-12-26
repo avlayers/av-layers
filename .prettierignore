@@ -12,6 +12,7 @@
 !/packages/map
 !/packages/ui
 !/packages/sample
+!/packages/versions
 !/scripts
 /scripts/*
 !/scripts/fronts.ts

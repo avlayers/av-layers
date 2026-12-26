@@ -29,7 +29,7 @@ it('requests the example skies once, reports a failure, and tries again on a tap
 });
 it('has weather in its example days, and no forecasts with gaps', async () => {
   const phone = await openPhone();
-  await phone.walk(['guide:days']);
+  await phone.walk(['guide:examples']);
   await phone.settle();
   const names = [...phone.root.querySelectorAll('.guide-card b')].map(({ textContent }) => textContent);
   expect(names.length).toBeGreaterThan(30);
@@ -54,7 +54,7 @@ it('has all quantities in the units of the pilot', async () => {
   const phone = await openPhone();
   const read = async (units: Units): Promise<string> => {
     let all = '';
-    for (const page of ['signs', 'map', 'accuracy', 'controls']) {
+    for (const page of ['symbols', 'map', 'accuracy', 'controls']) {
       await phone.walk([`guide:${page}`]);
       S.units = units;
       await phone.settle();

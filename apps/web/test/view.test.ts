@@ -67,7 +67,7 @@ it('keeps the open launch in view while its pane grows', async () => {
   const his = view();
   await phone.settle();
   expect([inSight(at), view()]).toEqual([true, his]);
-  await phone.go('page:sky');
+  await phone.go('page:windgram');
   expect(inSight(at)).toBe(true);
 });
 it('brings the open launch into view when the phone is turned', async () => {

@@ -233,12 +233,6 @@
   .app[data-landscape] .floats > div {
     display: flex;
   }
-  .app[data-landscape] .ask {
-    grid-area: 1 / 1;
-    align-self: start;
-    justify-self: center;
-    margin-top: var(--wm-space-lg);
-  }
   /* between the buttons, which are a row here */
   .app[data-landscape] .floats > .key {
     position: relative;

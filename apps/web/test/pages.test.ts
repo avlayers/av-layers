@@ -13,7 +13,6 @@ import { limitsNow } from '../src/core/limits.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { throughTheDay } from '../src/launch/through.ts';
-import { nearest } from '../src/live/stations.ts';
 import { momentOf } from '../src/paint/moment.ts';
 import { checksOf } from './checks.ts';
 import { finger } from './hand.ts';
@@ -66,13 +65,13 @@ describe('a route to the east', () => {
     );
   });
   it('tells the driver a time from before the landing until after it', async () => {
-    await show(inWind(2, 0), [...drawn.slice(0, 3), 'show:driver']);
-    const [landing, span] = [...find('.driver-when').childNodes].map(({ textContent }) => textContent!);
+    await show(inWind(2, 0), [...drawn.slice(0, 3), 'show:pickup']);
+    const [landing, span] = [...find('.pickup-when').childNodes].map(({ textContent }) => textContent!);
     const minutes = (text: string): number[] =>
       [...text.matchAll(/(\d+):(\d+)/g)].map(([, hour, minute]) => Number(hour) * 60 + Number(minute));
     const [at] = minutes(landing!);
     const [from, to] = minutes(
-      [...find('.driver-when').childNodes]
+      [...find('.pickup-when').childNodes]
         .slice(1)
         .map(node => node.textContent)
         .join('')
@@ -120,7 +119,7 @@ describe('a launch', () => {
   });
   it('has round heights above launch, also in feet', async () => {
     const numbers = async (units: Units): Promise<(string | null)[]> => {
-      await phone.walk(['open:elfer', 'page:sky', 'above']);
+      await phone.walk(['open:elfer', 'page:windgram', 'above']);
       S.units = units;
       await phone.settle();
       return [...root.querySelectorAll('.story .axis-number')].map(({ textContent }) => textContent);
@@ -139,13 +138,13 @@ describe('a launch', () => {
           levels: hour.levels.map(level => ({ ...level, u: level.z > 2300 ? 15 : 2, v: 0 }))
         }
     );
-    await show(gale, ['open:elfer', 'page:why']);
+    await show(gale, ['open:elfer', 'page:meteogram']);
     const { above, wind } = assess(S.site!, S.t).facts!;
     expect(above! / wind!.speed).toBeGreaterThan(3);
     expect(checksOf(root)['Wind above, or over the ridge from behind']).toContain(String(Math.round(above! * 3.6)));
   });
   it('draws the limit for gusts at the top of a bar with such gusts', async () => {
-    await show(inWind(limitsNow().gust, 0), ['open:elfer', 'page:why']);
+    await show(inWind(limitsNow().gust, 0), ['open:elfer', 'page:meteogram']);
     const bar = find('.wind-bar');
     const [limit] = [...root.querySelectorAll('.limit-line')].map(
       line => /M[\d.]+ ([\d.]+)/.exec(line.getAttribute('d')!)![1]
@@ -157,14 +156,14 @@ describe('a launch', () => {
       feed,
       hour => hour && { ...hour, levels: hour.levels.map(level => ({ ...level, u: level.z / 300, v: 0 })) }
     );
-    await show(sheared, ['open:elfer', 'page:sound']);
+    await show(sheared, ['open:elfer', 'page:sounding']);
     const speeds = [...root.querySelectorAll('[data-section=sound] .on-plate')].map(({ textContent }) =>
       Number(textContent)
     );
     expect(new Set(speeds.filter(speed => speed > 10)).size).toBeGreaterThan(3);
   });
   it('draws the freezing level of every hour', async () => {
-    await phone.walk(['open:elfer', 'page:sound']);
+    await phone.walk(['open:elfer', 'page:sounding']);
     const warming = withHours(
       feed,
       (hour, { t }) =>
@@ -184,7 +183,7 @@ describe('a launch', () => {
 });
 
 it('gives every height at a tow field above the field', async () => {
-  for (const page of ['', 'page:sky', 'page:why', 'week']) {
+  for (const page of ['', 'page:windgram', 'page:meteogram', 'week']) {
     await phone.walk([...SCREENS['tow field']!.slice(0, 1), ...(page ? [page] : [])]);
     const heights = [...root.querySelectorAll('svg :is(.number, .axis-number, .on-zone, .on-plate)')].flatMap(
       ({ textContent }) => /[+−]?[\d,]{3,}$/.exec(textContent) ?? []
@@ -196,36 +195,6 @@ it('gives every height at a tow field above the field', async () => {
     ).toEqual([]);
   }
 });
-describe('measured wind', () => {
-  it('comes from stations up to 15 km away', async () => {
-    await phone.walk(['open:elfer']);
-    const far = valueOf(nearest(S.site!, 50))!.map(({ metres }) => metres);
-    expect(Math.max(...far)).toBeGreaterThan(5000);
-    expect(Math.max(...far)).toBeLessThan(23_000);
-  });
-  it('is stronger or weaker than the forecast', async () => {
-    const difference = async (more: number): Promise<string> => {
-      connect(
-        changed(feed, {
-          observed: () =>
-            ready(
-              dayHours().map(hour => {
-                const forecast = hourAt(S.site!, hour - 24);
-                const speed = Math.hypot(forecast?.u ?? 0, forecast?.v ?? 0) + more;
-                return { at: clockNow().ms(hour - 24), speed, gust: null, from: 270 };
-              })
-            )
-        })
-      );
-      await phone.walk(['open:elfer', 'page:live']);
-      S.t = NOON - 24;
-      await phone.settle();
-      return labelOf('.difference');
-    };
-    expect(await difference(8)).toMatch(/stronger than forecast/);
-  });
-});
-
 it('saves the area inside the frame', async () => {
   const boxes: Box[] = [];
   const areas = valueOf(feed.areas())!;

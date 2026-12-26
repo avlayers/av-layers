@@ -7,7 +7,7 @@ import type { AirZone } from '../airspace.ts';
 import type { Settled } from '../call/index.ts';
 import { airOver, type AirAt } from '../facts.ts';
 import { distance, latLon, type Pos } from '../geo.ts';
-import { kmh, PILOTS } from '../limits.ts';
+import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import type { Relief } from '../relief.ts';
 import { glideCall, zoneOnWay } from './call.ts';
 import { glideTo } from './map.ts';
@@ -28,7 +28,7 @@ interface Flying extends Partial<Input> {
 function callOf({ over = air(CALM), to = GOAL, relief = map.relief, ...own }: Flying = {}) {
   const line = glideTo({ ...map, relief }, to);
   const airAt = typeof over === 'function' ? over : () => over;
-  return glideCall(line, { airAt, goalHeight: 50, zones: [], hasAllZones: true, start: FIRM, ...own }, PILOTS.local);
+  return glideCall(line, { airAt, goalHeight: 50, zones: [], hasAllZones: true, start: FIRM, ...own }, DEFAULT_LIMITS);
 }
 const say = (flying?: Flying): string => inWords(callOf(flying));
 const NEAR_GOAL = 1000;
@@ -95,10 +95,10 @@ describe('the wind', () => {
     /* also if only the flight had no wind */
     const flown = { ...glideTo(map, GOAL)!, hasWind: false };
     const input = { airAt: () => air(CALM), goalHeight: 50, zones: [], hasAllZones: true, start: FIRM };
-    expect(glideCall(flown, input, PILOTS.local)).toMatchObject({ verdict: 'unknown', reason: 'missing' });
+    expect(glideCall(flown, input, DEFAULT_LIMITS)).toMatchObject({ verdict: 'unknown', reason: 'missing' });
   });
   it('at the landing is compared with its limit, whatever height is wanted there', () => {
-    const { land } = PILOTS.local;
+    const { land } = DEFAULT_LIMITS;
     /** This wind from the east in the lowest 100 m, and none above. */
     const windy = (speed: number): Hour => ({
       ...{ ...CALM, ...blow(90, speed * 3.6), gust: 0, ground: 600 },

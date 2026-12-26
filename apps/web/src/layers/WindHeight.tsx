@@ -43,7 +43,7 @@ slider('height', {
 
 function heightLabel(height: Height): string {
   if (height.kind === 'top') return 'Top of lift';
-  return `${format().altitude(height.metres)}${height.kind === 'ground' ? ' above ground' : ''}`;
+  return `${format().altitude(height.metres)}${height.kind === 'ground' ? ' AGL' : ''}`;
 }
 /** Distance of the arrow from the ends of the ruler, px. */
 const AT_TOP = 4;
@@ -80,7 +80,7 @@ export function WindHeight() {
       class="wind-height"
       data-slide="height"
       {...asSlider({
-        label: 'Wind height',
+        label: 'Wind altitude',
         now: height.kind === 'top' ? to : height.metres,
         range: [LOWEST_WIND.metres, to],
         text: heightLabel(height)

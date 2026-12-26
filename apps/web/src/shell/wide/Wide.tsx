@@ -10,16 +10,15 @@ import { ReliefButton, ReliefTools } from '../../parts/doors.tsx';
 import { Safe } from '../../parts/Safe.tsx';
 import { WeekLine } from '../../timebar/WeekLine.tsx';
 import { Credit } from '../Credit.tsx';
-import { Question } from '../Question.tsx';
 import { Signal } from '../Signal.tsx';
 import { Launches } from './Launches.tsx';
 import { Side, sidePane } from './Side.tsx';
 
 const Tools = () => (
   <div class="wide-tools">
-    <Fab act="near" icon="near" label="My position" on={hasPosition()} />
-    <Fab act="glide" icon="slope" label="Glide range from here" />
-    <Fab act="route" icon="route" label="Draw a route" />
+    <Fab act="near" icon="near" label="Current location" on={hasPosition()} />
+    <Fab act="glide" icon="slope" label="Glide range" />
+    <Fab act="route" icon="route" label="Route planner" />
     <ReliefButton />
     <ReliefTools />
     <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers'} />
@@ -52,7 +51,6 @@ export function Wide() {
       </main>
       <aside class="wide-side" data-pane-page={pane === 'launch' || isAside(pane) ? pane : undefined}>
         <Safe>
-          <Question />
           <Side />
         </Safe>
       </aside>

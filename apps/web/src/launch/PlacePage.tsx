@@ -7,13 +7,12 @@ import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
-import { clockNow, momentText, nowT } from '../core/clock.ts';
+import { clockNow, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, landingAt, runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { nearest } from '../live/stations.ts';
 import { directions } from '../places/elsewhere.ts';
 import { Tile } from './Tile.tsx';
 
@@ -79,7 +78,7 @@ function WayFacts({ way: { landing, metres, drop, ratio } }: { readonly way: Lan
       <Fact icon="flag" name={`Landing ${landing.name}`} value={altitude(landing.alt)} more={landing.name} />
       <Fact
         icon="ang"
-        name="Glide to reach the landing, in still air"
+        name="Required glide ratio to the landing, still air"
         value={ratio}
         more={`${far(metres)}, −${height(drop)}`}
       />
@@ -94,7 +93,7 @@ function GroundFact({ spot }: { readonly spot: Spot }) {
   return (
     <Fact
       icon="pyramid"
-      name={`Ground height in ${model}, difference to the launch`}
+      name={`Model terrain in ${model}, difference to the launch`}
       value={ground === null ? null : altitude(ground)}
       more={ground === null ? '' : signed(ground - spot.alt, height)}
     />
@@ -115,16 +114,10 @@ function SourceFact({ spot }: { readonly spot: Spot }) {
 
 function LiftTile({ spot }: { readonly spot: Spot }) {
   const reading = feed().lift(spot);
-  if (reading.state === 'blank') return <Tile icon="gondola" label={null} name="Lift station" />;
+  if (reading.state === 'blank') return <Tile icon="gondola" label={null} name="Cable car" />;
   const metres = valueOf(reading);
   if (metres === null) return null;
-  return <Tile icon="gondola" label={format().distance(metres)} name="Distance to the lift station" />;
-}
-function StationTile({ spot }: { readonly spot: Spot }) {
-  const near = valueOf(nearest(spot, 1))?.[0];
-  if (!near || nowT() < 0) return null;
-  const { station, metres } = near;
-  return <Tile icon="live" label={format().distance(metres)} name={`Measured wind, ${station.name}`} act="page:live" />;
+  return <Tile icon="gondola" label={format().distance(metres)} name="Distance to the cable car" />;
 }
 /** Decimals of copied coordinates. */
 const DECIMALS = 5;
@@ -135,12 +128,9 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
   return (
     <>
       <div class="place">
-        <Svg
-          of={compass(spot)}
-          data-hold={guessed ? 'Launch direction guessed from the terrain' : 'Launch directions'}
-        />
+        <Svg of={compass(spot)} data-hold={guessed ? 'Launch sector estimated from the terrain' : 'Launch sectors'} />
         <dl>
-          <Fact icon="sock" name="Launch height" value={format().altitude(spot.alt)} />
+          <Fact icon="sock" name="Launch altitude" value={format().altitude(spot.alt)} />
           <GroundFact spot={spot} />
           {!flat && reading.state === 'blank' && <Fact icon="flag" name="Landing" value={null} />}
           {way && <WayFacts way={way} />}
@@ -151,14 +141,13 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
       <div class="tiles">
         <Tile icon="car" label="Launch" name="Directions to the launch" href={directions(spot.at)} />
         {way && <Tile icon="car" label="Landing" name="Directions to the landing" href={directions(way.landing.at)} />}
-        <Tile icon="slope" label={way ? `${way.ratio}:1` : 'Glide'} name="Glide from here" act="glide" />
+        <Tile icon="slope" label={way ? `${way.ratio}:1` : 'Glide'} name="Glide" act="glide" />
         <LiftTile spot={spot} />
-        <StationTile spot={spot} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"
           label="GPS"
-          name={`Copy the GPS position ${lat.toFixed(4)}, ${lon.toFixed(4)}`}
+          name={`Copy coordinates ${lat.toFixed(4)}, ${lon.toFixed(4)}`}
           act={`copy:${lat.toFixed(DECIMALS)}, ${lon.toFixed(DECIMALS)}`}
         />
       </div>

@@ -4,7 +4,7 @@ import { read, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
 import { blow, CLEAR, field, GROUND, noon, say, slope } from '../../test/noon.ts';
 import { facts, isDark, isLifting, windOnLanding } from '../facts.ts';
-import { kmh, PILOT_IDS, PILOTS } from '../limits.ts';
+import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import type { Around } from './index.ts';
 
 const cloudy = (change: Partial<Hour['cover']>): Hour['cover'] => ({ all: 0, low: 0, mid: 0, high: 0, ...change });
@@ -33,8 +33,8 @@ const RULES: Readonly<Record<string, readonly [make: (value: number) => Hour, be
   'a gale above launch, km/h': [aloft => noon({ aloft }), 49.4, 49.6, ['care aloft', 'no aloft']],
   'cumulus this far above launch, m': [
     up => cumulus(ALT + up),
-    PILOTS.local.gap,
-    PILOTS.local.gap - 1,
+    DEFAULT_LIMITS.gap,
+    DEFAULT_LIMITS.gap - 1,
     ['ok', 'care cloud-close']
   ],
   'cumulus around the head, m': [up => cumulus(ALT + up), 25, 24, ['care cloud-close', 'no in-cloud']],
@@ -143,14 +143,4 @@ describe('values of an hour at a launch', () => {
     expect(under({ cover: cloudy({ low: 0.25, all: 0.25 }) })).toBeNull();
     expect(under({ cover: cloudy({ low: 0.3, all: 0.3 }) })).toBe(base);
   });
-});
-it('each pilot type has limits at least as high as the one before', () => {
-  const kinds = PILOT_IDS.map(id => PILOTS[id]);
-  for (const [i, next] of kinds.slice(1).entries()) {
-    const before = kinds[i]!;
-    for (const what of ['wind', 'gust', 'land', 'climb'] as const)
-      expect(next[what], `${PILOT_IDS[i + 1]} ${what}`).toBeGreaterThanOrEqual(before[what]);
-    expect(next.gap).toBeLessThanOrEqual(before.gap);
-    expect(next.gust).toBeGreaterThan(next.wind);
-  }
 });

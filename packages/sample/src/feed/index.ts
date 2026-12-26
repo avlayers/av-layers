@@ -18,7 +18,6 @@ import { createMaps } from './maps.ts';
 import { Outside, type Conditions } from './outside.ts';
 import { createPlaces } from './places.ts';
 import { createRuns } from './runs.ts';
-import { createStations } from './stations.ts';
 import { createWeeks } from './weeks.ts';
 
 /** 10:00 on the first day of the sample, Thursday 13 August 2026. */
@@ -66,7 +65,6 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const maps = createMaps(outside, weather);
   const places = createPlaces(outside, relief, assets.map);
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
-  const stations = createStations(outside, () => weather(''));
   const cuts = new Cache<string, readonly AirColumn[]>(MAX_CUTS);
   const lines = createLines(outside, weeks);
   const forget = (): void => {
@@ -122,8 +120,6 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),
     airspace: () => ready(outside.gaps ? ZONES.unserved : ZONES.known),
 
-    areas: () => (outside.gaps ? unserved('areas') : ready(phone.now(now))),
-    stations: stations.now,
-    observed: stations.today
+    areas: () => (outside.gaps ? unserved('areas') : ready(phone.now(now)))
   };
 }

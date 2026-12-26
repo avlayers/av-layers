@@ -4,7 +4,7 @@ import type { Settled } from '../src/call/index.ts';
 import type { Country } from '../src/country.ts';
 import type { AirAt } from '../src/facts.ts';
 import { step, type Pos } from '../src/geo.ts';
-import { kmh, PILOTS, WINGS } from '../src/limits.ts';
+import { DEFAULT_LIMITS, DEFAULT_WING, kmh } from '../src/limits.ts';
 import { flyRoute, type Flight, type RouteOptions } from '../src/route/index.ts';
 import { inWords, noon } from './noon.ts';
 import { KREUZJOCH, NEDER } from './zones.ts';
@@ -29,8 +29,8 @@ export const FIRM: Settled = { verdict: 'ok', reason: null, soft: false };
 export const options: RouteOptions = {
   speed: kmh(24),
   overGround: false,
-  wing: WINGS.std,
-  limits: PILOTS.local,
+  wing: DEFAULT_WING,
+  limits: DEFAULT_LIMITS,
   zones: [],
   hasAllZones: true,
   launch: FIRM

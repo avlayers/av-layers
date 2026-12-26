@@ -7,7 +7,7 @@ import { limitsOf } from '../limits.ts';
 import { isWide } from '../size.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
-import { layerName, OVERLAY_NAMES, viewName, windStyleName } from './names.ts';
+import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 
 /** Parameters in the order of the link. Undefined ones are left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
@@ -66,8 +66,7 @@ function placeParts(state: State): Parts {
   if (!site || (pane !== 'launch' && !isWide())) return {};
   const page = launchPage(state);
   return {
-    view: (page && viewName(page)) ?? undefined,
-    page: page ?? undefined,
+    view: page ?? undefined,
     full: flag(page !== null && tall),
     name: site.kind === 'pin' && site.name ? site.name : undefined,
     site: placeText(site)

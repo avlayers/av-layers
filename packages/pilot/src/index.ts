@@ -36,25 +36,21 @@ export { homeOf } from './homes.ts';
 export { fillQuantities } from './quantities.ts';
 export { compact, formatter, IMPERIAL, METRIC, signed, UNITS, type Format, type Units } from './units.ts';
 export {
+  DEFAULT_LIMITS,
+  DEFAULT_WING,
   GLIDE_RANGES,
   isWithin,
   kmh,
+  LIMIT_COLOURS,
   LIMIT_IDS,
   LIMIT_RANGES,
-  PILOT_IDS,
-  pilotOf,
-  PILOTS,
   ROUTE_SPEEDS,
   strictest,
   toKmh,
-  WING_IDS,
   WING_RANGES,
-  WINGS,
   type LimitId,
   type Limits,
-  type PilotId,
-  type ValueRange,
-  type WingId
+  type ValueRange
 } from './limits.ts';
 export {
   airOver,
@@ -71,6 +67,7 @@ export { bareSpot, isBare, placeId } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
   ALOFT,
+  FAR_OVER,
   airCall,
   call,
   checkOf,
@@ -123,15 +120,6 @@ export {
   type Wing
 } from './glide/index.ts';
 export { sunlight } from './sunlight.ts';
-export {
-  closeness,
-  freshness,
-  heightApart,
-  medianDifference,
-  type Observation,
-  type Station,
-  type StationKind
-} from './live.ts';
 export type { Country } from './country.ts';
 export { flyRoute, isHeadwind, LOW, meanHeight, type Flight, type Way } from './route/index.ts';
 export { MAX_LENGTH_M, MAX_POINTS, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';

@@ -1,5 +1,6 @@
 /** The controls of the app. `act` is the name of a command (`open:elfer`), which the input handling runs (apps/web/src/shell/input). */
 import type { ComponentChildren } from 'preact';
+import { asSlider } from '@av/sky/svg';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { chevronsSvg, iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
@@ -112,31 +113,35 @@ export function Segments<T extends string>({
   );
 }
 
-interface StepperProps extends Act {
-  readonly icon: ComponentChildren;
-  readonly value: string;
-  readonly unit?: string;
-  /** Shows the label below the value. */
-  readonly isNamed?: boolean;
+interface SliderProps {
+  /** Its slider with an argument (`limit:wind`), as in `data-slide`. */
+  readonly slide: string;
+  readonly label: string;
+  readonly now: number;
+  readonly range: readonly [from: number, to: number];
+  /** The value in words. */
+  readonly text?: string;
+  /** Values at which the track is green, amber and red, rising or falling. */
+  readonly colours?: readonly [green: number, amber: number, red: number];
+  /** The value of the tick below the track. */
+  readonly usual?: number;
 }
-/** A number with buttons for less and more. `act` is a command up to its step: `limit:wind,`. */
-export function Stepper({ act, icon, label, value, unit, isNamed = false }: StepperProps) {
+/** A value on a track. */
+export function Slider({ slide, colours, usual, ...value }: SliderProps) {
+  const [from, to] = value.range;
+  const shareOf = (at: number): number => (at - from) / (to - from);
+  const isFalling = colours !== undefined && colours[0] > colours[2];
+  const [green, amber, red] = (colours ?? []).map(shareOf).map(share => `${100 * (isFalling ? 1 - share : share)}%`);
   return (
-    <div class="stepper" data-hold={label}>
-      {icon}
-      <button data-act={`${act}-1`} aria-label={`Less: ${label}`}>
-        <Icon id="minus" bold />
-      </button>
-      <div>
-        <output>
-          {value}
-          {unit && <small>{unit}</small>}
-        </output>
-        {isNamed && <span aria-hidden="true">{label}</span>}
-      </div>
-      <button data-act={`${act}1`} aria-label={`More: ${label}`}>
-        <Icon id="plus" bold />
-      </button>
+    <div
+      class="slider"
+      data-slide={slide}
+      data-colours={colours && (isFalling ? 'falling' : 'rising')}
+      {...asSlider(value)}
+      style={{ '--at': shareOf(value.now), '--green': green, '--amber': amber, '--red': red }}
+    >
+      {usual !== undefined && <s style={{ '--usual': shareOf(usual) }} />}
+      <b />
     </div>
   );
 }
@@ -153,7 +158,7 @@ export const Switch = ({
   </button>
 );
 
-/** An area without data: the icon of what is missing and a crossed cloud. With `act` a tap requests it again. */
+/** An area without data: the icon of what is missing, a crossed cloud, and the reason where there is room. With `act` a tap requests it again. */
 export function Blank({
   icon,
   label,
@@ -165,20 +170,21 @@ export function Blank({
   readonly act?: string;
   readonly size?: 'row' | 'tile' | 'pane';
 }) {
-  const signs = (
+  const plate = (
     <span>
       {icon && <Icon id={icon} />}
       <Icon id="off" />
+      {size !== 'row' && label}
       {act && <Icon id="loop" />}
     </span>
   );
   return act ? (
     <button class="blank" data-size={size} data-act={act} aria-label={label}>
-      {signs}
+      {plate}
     </button>
   ) : (
     <div class="blank" data-size={size} role="img" aria-label={label} data-hold={label}>
-      {signs}
+      {plate}
     </div>
   );
 }

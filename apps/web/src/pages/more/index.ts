@@ -3,7 +3,7 @@ import { Install } from './Install.tsx';
 import { Keys } from './Keys.tsx';
 import { Privacy } from './Privacy.tsx';
 import { Report } from './Report.tsx';
-import { Robot } from './Robot.tsx';
+import { Assistants } from './Assistants.tsx';
 import { Sources } from './Sources.tsx';
 
 export const PAGES = {
@@ -11,7 +11,7 @@ export const PAGES = {
   sources: Sources,
   report: Report,
   privacy: Privacy,
-  robot: Robot,
+  assistants: Assistants,
   install: Install
 } as const;
 export type MorePage = keyof typeof PAGES;

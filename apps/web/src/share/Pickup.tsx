@@ -46,7 +46,7 @@ function glideEnd(): End | null {
 /** The landing of the open launch, without a time. */
 function launchEnd(): End | null {
   const landing = S.site && valueOf(landingAt(S.site));
-  return landing ? { at: landing.at, t: null, source: 'Time unknown, wait for a call' } : null;
+  return landing ? { at: landing.at, t: null, source: 'No ETA. Wait for a call' } : null;
 }
 const endNow = (): End | null => routeEnd() ?? glideEnd() ?? launchEnd();
 
@@ -101,21 +101,21 @@ const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
 const When = ({ t }: { readonly t: number | null }) => {
   if (t === null)
     return (
-      <p class="driver-when">
+      <p class="pickup-when">
         after <b>{timeText(inTens(S.t))}</b>
       </p>
     );
   const { clock } = format();
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
-    <p class="driver-when">
+    <p class="pickup-when">
       <b>{timeText(inTens(t))}</b> {clock(hourOf(from))} to {clock(hourOf(to))}
     </p>
   );
 };
 const NoEnd = () => (
   <>
-    <p class="driver-note">
+    <p class="pickup-note">
       <Icon id="flag" />
       Choose a landing
     </p>
@@ -125,22 +125,22 @@ const NoEnd = () => (
   </>
 );
 const MAP = { width: 358, height: 250 };
-function Pickup({ at, t, source }: End) {
+function Meeting({ at, t, source }: End) {
   const note = weatherNote(at, t ?? S.t);
   return (
     <>
       <h2>{endName(at)}</h2>
       <When t={t} />
-      <div class="driver-map">
+      <div class="pickup-map">
         <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
       </div>
       {note && (
-        <p class="driver-note">
+        <p class="pickup-note">
           <Icon id={note.icon} />
           {note.text}
         </p>
       )}
-      <div class="driver-doors">
+      <div class="pickup-doors">
         <a class="button" data-tone="plan" href={directions(at)} target="_blank" rel="noreferrer">
           <Icon id="car" size="lg" />
           Directions
@@ -154,13 +154,13 @@ function Pickup({ at, t, source }: End) {
     </>
   );
 }
-export function Driver() {
+export function Pickup() {
   const end = endNow();
   return (
     <>
-      <PageHead title="Pickup" />
-      <div class="driver" data-scroll>
-        {end ? <Pickup {...end} /> : <NoEnd />}
+      <PageHead />
+      <div class="pickup" data-scroll>
+        {end ? <Meeting {...end} /> : <NoEnd />}
       </div>
     </>
   );

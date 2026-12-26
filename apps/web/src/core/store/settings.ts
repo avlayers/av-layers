@@ -1,6 +1,6 @@
 /** Settings of the pilot, which all windows share, and settings of the map in this window. */
 import { windHeight, type WindHeight } from '@av/feed';
-import { LIMIT_RANGES, PILOTS, WING_RANGES, type Limits, type Wing } from '@av/pilot';
+import { DEFAULT_LIMITS, LIMIT_RANGES, WING_RANGES, type Limits, type Wing } from '@av/pilot';
 import { landNames } from '@av/tokens';
 import { isLayer } from '../link/index.ts';
 import { assign, OPACITY, OVERLAYS, S, type State } from '../state.ts';
@@ -69,8 +69,8 @@ export const SETTINGS: readonly Entry[] = [
     read(text) {
       const fields = fieldsIn(text);
       assign(S, pilotReader(fields, S));
-      S.limits = limits(fields['limits'], PILOTS.local);
-      /* the storage can be cleared, or damaged; the app then asks for the limits again */
+      S.limits = limits(fields['limits'], DEFAULT_LIMITS);
+      /* the storage can be cleared, or damaged */
       S.hasLimits &&= isComplete(fields['limits']);
     }
   },

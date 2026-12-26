@@ -16,7 +16,7 @@ describe('the layers of v2', () => {
     [MAP, "import { styles } from './photo.ts';"],
     [MAP, "import { fillQuantities } from '@av/pilot';"],
     ['apps/web/src/register.ts', "import('./share/index.ts');"],
-    ['apps/web/src/launch/checks/sky.ts', "import { place } from '../../paint/place.ts';"],
+    ['apps/web/src/launch/meteogram/sky.ts', "import { place } from '../../paint/place.ts';"],
     [SKY, "import { ink } from '@av/tokens';"],
     [SKY, "import { rect } from '../svg.ts';"],
     ['packages/feed/src/open.ts', "import { units } from '@av/contracts/units';"],

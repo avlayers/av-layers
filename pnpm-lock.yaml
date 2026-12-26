@@ -297,6 +297,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../../packages/versions
       '@av/windgram':
         specifier: workspace:*
         version: link:../../packages/windgram
@@ -397,6 +400,9 @@ importers:
       '@av/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../../packages/versions
       maplibre-gl:
         specifier: 6.16.0
         version: 6.16.0
@@ -589,6 +595,8 @@ importers:
       preact:
         specifier: 10.29.8
         version: 10.29.8(preact-render-to-string@6.8.3)
+
+  packages/versions: {}
 
   packages/windgram:
     dependencies:

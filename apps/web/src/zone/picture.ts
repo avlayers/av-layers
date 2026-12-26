@@ -1,4 +1,4 @@
-/** Airspace from the side: the ground, the lift of the hour, every zone at its real heights, and a compass that turns the cut. */
+/** Airspace cross-section: the ground, the lift of the hour, every zone at its real heights, and a compass that turns the cut. */
 import { limitsOver, pointName, type Bound } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/sky/math';
@@ -132,7 +132,12 @@ function compassArt({ w, h }: Paper): string {
     path('cut-needle', `M${f(-east)} ${f(north)}L${f(east)} ${f(-north)}`) +
     circle('cut-needle-tip', east, -north, 5.5) +
     circle('cut-needle-hub', 0, 0, 2.6);
-  const value = { label: 'Direction of the cut', now: azimuth, range: [0, 360], text: `${back} to ${there}` } as const;
+  const value = {
+    label: 'Direction of the section',
+    now: azimuth,
+    range: [0, 360],
+    text: `${back} to ${there}`
+  } as const;
   return (
     words('number', 8, h - 8, back, { size: 'sm', on: 'ground' }) +
     words('number', w - 8, h - 8, there, { size: 'sm', on: 'ground', anchor: 'end' }) +
@@ -142,5 +147,5 @@ function compassArt({ w, h }: Paper): string {
 export function cutPicture(cut: Cut, w: number, h: number): string {
   const paper = paperOf(cut, w, h);
   const parts = [skyArt, zonesArt, groundArt, limitsArt, topArt, compassArt].map(paint => paint(paper));
-  return drawing('', { width: w, height: h, label: 'Airspace from the side' }, parts.join(''));
+  return drawing('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join(''));
 }

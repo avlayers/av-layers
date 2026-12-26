@@ -16,7 +16,7 @@ function TopicCard({ of: [topic, sky, view] }: { readonly of: SkyTopic }) {
     </Example>
   );
 }
-export const SkyPage = () => (
+export const WindgramPage = () => (
   <>
     {SKY_TOPICS.map(([title, topics]) => (
       <section key={title}>

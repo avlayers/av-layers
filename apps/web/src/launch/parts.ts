@@ -9,7 +9,7 @@ import { format, heightText } from '../core/format.ts';
 const SIDES = { front: 'from the front', side: 'from the side', behind: 'from behind' } as const;
 /** What a drawn height is. */
 const cloudAt = (edge: 'base' | 'top', drawn: string): string =>
-  /\d/.test(drawn) ? `Cloud ${edge} ${drawn} ${format().units.height}` : 'Cloud height not known';
+  /\d/.test(drawn) ? `Cloud ${edge} ${drawn} ${format().units.height}` : 'No cloud base data';
 /** `drawn` is the number in the picture. Null for a value that the forecast does not have. */
 const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => string | null>> = {
   wind(spot, t) {
@@ -25,31 +25,29 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
     const { wind, up, units } = format();
     return above == null
       ? null
-      : `Strongest wind up to ${up(RULES.aloft)} ${units.height} above launch ${wind(above)} ${units.wind}`;
+      : `Maximum wind up to ${up(RULES.aloft)} ${units.height} above launch ${wind(above)} ${units.wind}`;
   },
   land(spot, t) {
-    if (landingAt(spot).state === 'blank') return 'Landing not known';
+    if (landingAt(spot).state === 'blank') return 'No landing listed';
     const wind = landingWind(spot, t);
-    if (!wind) return 'Wind at the landing not known';
-    return isCalm(wind.speed)
-      ? 'Calm at the landing'
-      : `Wind at the landing ${format().windFrom(wind.speed, wind.from)}`;
+    if (!wind) return 'No landing wind data';
+    return isCalm(wind.speed) ? 'Landing wind calm' : `Landing wind ${format().windFrom(wind.speed, wind.from)}`;
   },
   lift(spot, t) {
     const { climb = null, top = null } = assess(spot, t).facts ?? {};
     return climb === null || top === null
       ? null
-      : `Thermals up to ${heightText(top, spot)} ${format().units.height}, climbs ${format().climbRate(climb)}`;
+      : `Top of lift ${heightText(top, spot)} ${format().units.height}, climb rate ${format().climbRate(climb)}`;
   },
   cloud: (_spot, _t, drawn) => cloudAt('base', drawn),
   'cloud-top': (_spot, _t, drawn) => cloudAt('top', drawn),
   lee(spot, t) {
     const { aloft } = assess(spot, t).facts ?? {};
-    return aloft ? `Wind over the ridge from behind, ${format().wind(aloft.speed)} ${format().units.wind}` : null;
+    return aloft ? `Lee, wind over the ridge ${format().wind(aloft.speed)} ${format().units.wind}` : null;
   },
   compass(spot, t) {
     const { wind } = assess(spot, t).facts ?? {};
-    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green: directions the launch takes`;
+    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green: launch sectors`;
   }
 };
 

@@ -1,4 +1,5 @@
 import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
+import type { AppVersion } from '@av/versions';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
@@ -209,7 +210,7 @@ export function HelpSheet({ onClose }: Pick<Props, 'onClose'>) {
 }
 
 /** One home for how the app looks and behaves: units, map and chart themes, offline areas, help, about. */
-export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { readonly onHelp: () => void }) {
+export function SettingsSheet({ store, commands, versions, onClose, onHelp }: Props & { readonly versions: readonly AppVersion[]; readonly onHelp: () => void }) {
   const intent = store.view.intent.value, u = intent.units;
   const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
@@ -231,6 +232,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
         </button>
       ) : null}
       <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}>{rowLabel('Help', 'info')}</button>
+      {versions[1] ? seg('Version', 'Version', versions.map(({ name, path }) => [undefined, name, name === 'v1', () => location.assign(path + location.search)])) : null}
       <details class="more-about" onToggle={event => {
         const details = event.currentTarget as HTMLDetailsElement;
         if (!details.open) return;

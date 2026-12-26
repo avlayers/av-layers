@@ -13,18 +13,17 @@ import { Safe } from '../parts/Safe.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { WeekRows } from '../timebar/WeekRows.tsx';
 import { Credit } from './Credit.tsx';
-import { Question } from './Question.tsx';
 import { Signal } from './Signal.tsx';
-import { YouButton } from './YouButton.tsx';
+import { SettingsButton } from './SettingsButton.tsx';
 
 const Corners = () => (
   <>
     <div class="corner" data-side="left">
-      <YouButton word="You" />
+      <SettingsButton word="Settings" />
     </div>
     {!isTight() && (
       <div class="corner" data-side="right">
-        <Fab act="show:find" icon="search" label="Find" word="Find" />
+        <Fab act="show:search" icon="search" label="Search" word="Search" />
       </div>
     )}
   </>
@@ -32,12 +31,12 @@ const Corners = () => (
 const Tools = () => (
   <>
     <div data-side="left">
-      <Fab act="board" icon="star" label="My launches" word="Mine" />
+      <Fab act="board" icon="star" label="Saved launches" word="Saved" />
     </div>
     <div>
-      <Fab act="near" icon="near" label="My position" on={hasPosition()} word="Me" />
-      <Fab act="glide" icon="slope" label="Glide range from here" word="Glide" />
-      <Fab act="route" icon="route" label="Draw a route" word="Route" />
+      <Fab act="near" icon="near" label="Current location" on={hasPosition()} word="Location" />
+      <Fab act="glide" icon="slope" label="Glide range" word="Glide" />
+      <Fab act="route" icon="route" label="Route planner" word="Route" />
       <ReliefTools />
       <ReliefButton />
       <LayersButton />
@@ -55,7 +54,7 @@ function Panel() {
   return (
     <div class="panel">
       {pane && !view?.fixed && (
-        <button class="grab" data-pane data-act="lower" aria-label={pane === 'launch' && page ? 'Lower' : 'Close'}>
+        <button class="grab" data-pane data-act="lower" aria-label={pane === 'launch' && page ? 'Collapse' : 'Close'}>
           <i />
         </button>
       )}
@@ -85,7 +84,6 @@ export function Phone() {
           {!hidesLegend && !page && <Key />}
           {(!pane || feed().invented) && <Credit />}
         </div>
-        <Question />
         <Panel />
       </div>
     </>

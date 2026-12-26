@@ -75,7 +75,7 @@ const rotorArt = ({ wave, x, y }: Paper): string =>
     .map(({ metres, z }) => {
       const curl = path('rotor', 'M-2 7.5a7.5 7.5 0 1 1 6-3M7.5 -1.5L4.5 5l-6-2');
       const sign = placed({ x: x(metres), y: y(z) }, circle('rotor-plate', 0, 0, 13) + curl);
-      return group('', sign, { hold: 'Rotor: violent turbulence under the wave' });
+      return group('', sign, { hold: 'Rotor: severe turbulence' });
     })
     .join('');
 /** Every second round height has a line and a number. */

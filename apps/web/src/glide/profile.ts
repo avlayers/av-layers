@@ -1,4 +1,4 @@
-/** The glide from the side: the ground, the glide path, its height at the goal, and the lowest place on the way. */
+/** Glide profile: the ground, the glide path, its height at the goal, and the lowest place on the way. */
 import type { Airspace } from '@av/feed';
 import { bearing, compact, flownSteps, GLIDE_RANGES, signed, step, type Glide, type Pos, type Relief } from '@av/pilot';
 import { isStormy, shapes } from '@av/sky';
@@ -119,7 +119,7 @@ function handleArt({ first, end, w, h, y }: Paper): string {
   const drop = Math.round(Math.max(400, first.z - end.ground));
   const area = rect('touch', { x: w - RIGHT + 8, width: RIGHT - 8, height: h });
   const value = {
-    label: 'Height at the start',
+    label: 'Start height',
     now: Math.round(S.glide.startHeight),
     range: GLIDE_RANGES.start,
     text: format().altitude(first.z)
@@ -193,5 +193,5 @@ export function glideProfile(
     ...names.map(({ art }) => art),
     ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
   ];
-  return drawing('', { width: w, height: h, label: `The glide from the side: ${arrivalText(line)}` }, parts.join(''));
+  return drawing('', { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` }, parts.join(''));
 }

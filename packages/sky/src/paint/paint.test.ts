@@ -2,18 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { airWith, EDGES, hill, hour as fairHour, levelsAt } from '../../test/make.ts';
 import { EXAMPLES } from '../../test/skies.ts';
 import type { Feature } from '../day/index.ts';
-import {
-  airAt,
-  paintColumn,
-  paintDay,
-  paintField,
-  paintNow,
-  paintWind,
-  read,
-  readDay,
-  streamer,
-  type Hour
-} from '../index.ts';
+import { airAt, paintColumn, paintDay, paintField, paintNow, paintWind, read, readDay, type Hour } from '../index.ts';
 import { RULES } from '../rules.ts';
 import type { Frame } from './day/index.ts';
 
@@ -330,12 +319,4 @@ describe('a day', () => {
     expect(svg).toContain('data-arrival');
     expect(svg.indexOf('data-arrival')).toBeGreaterThan(svg.indexOf('storm'));
   });
-});
-it('measured wind can be calm, without gusts and without a direction', () => {
-  for (const r of [
-    { speed: 0, gust: 0, from: null },
-    { speed: 4, gust: null, from: 200 },
-    { speed: 22, gust: 31, from: 359 }
-  ])
-    for (const f of ['live', 'aging', 'stale'] as const) sound(streamer(0, 0, r, f), JSON.stringify(r));
 });

@@ -2,7 +2,6 @@
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange, type Wing } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import { asSlider } from '@av/sky/svg';
-import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
@@ -13,7 +12,8 @@ import { slider } from '../core/touch.ts';
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 type DialId = (typeof DIAL_IDS)[number];
 interface Dial {
-  readonly icon: IconName;
+  /** On the dial, and in full for screen readers. */
+  readonly short: string;
   readonly name: string;
   readonly range: ValueRange;
   readonly value: () => number;
@@ -22,7 +22,7 @@ interface Dial {
 }
 const plain = (metres: number): string => compact(format().up(metres));
 /** Changes the wing of the glide. The one of a link does not replace the wing of the pilot. */
-export function refit(change: Partial<Wing>): void {
+function refit(change: Partial<Wing>): void {
   const holder = S.glide.wing ? S.glide : S;
   holder.wing = { ...glideWing(S), ...change };
 }
@@ -43,15 +43,15 @@ function climbSteps(steps: number): void {
 }
 const DIALS: Readonly<Record<DialId, Dial>> = {
   ratio: {
-    icon: 'ang',
-    name: 'Glide ratio in still air',
+    short: 'Ratio',
+    name: 'Glide ratio',
     range: WING_RANGES.ratio,
     value: () => glideWing(S).ratio,
     turn: steps => refit({ ratio: clamp(glideWing(S).ratio + steps * 0.5, ...WING_RANGES.ratio) }),
     say: () => [`${glideWing(S).ratio}:1`, '']
   },
   speed: {
-    icon: 'gauge',
+    short: 'Speed',
     name: 'Airspeed',
     range: WING_RANGES.speed,
     value: () => glideWing(S).speed,
@@ -60,24 +60,24 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     say: () => [format().wind(glideWing(S).speed), format().units.wind]
   },
   sink: {
-    icon: 'sink',
-    name: 'Extra sink',
+    short: 'Sink',
+    name: 'Sinking air',
     range: WING_RANGES.sink,
     value: () => glideWing(S).sink,
     turn: steps => refit({ sink: clamp(stepped(glideWing(S).sink, format().turns.climb, steps), ...WING_RANGES.sink) }),
     say: () => [glideWing(S).sink ? `+${format().climb(glideWing(S).sink)}` : '0', format().units.climb]
   },
   startHeight: {
-    icon: 'top',
-    name: 'Height above the ground at the start',
+    short: 'Start',
+    name: 'Start height AGL',
     range: GLIDE_RANGES.start,
     value: () => S.glide.startHeight,
     turn: climbSteps,
     say: () => [`+${plain(S.glide.startHeight)}`, format().units.height]
   },
   goalHeight: {
-    icon: 'flag',
-    name: 'Height to spare at the goal',
+    short: 'Arrival',
+    name: 'Minimum arrival height',
     range: GLIDE_RANGES.goal,
     value: () => S.glide.goalHeight,
     turn(steps) {
@@ -88,23 +88,23 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
 };
 
 interface FaceProps {
-  readonly icon: IconName;
+  readonly name: string;
   readonly value: string;
   readonly unit: string;
 }
-export const Face = ({ icon, value, unit }: FaceProps) => (
+/** A longer unit does not fit beside the value. It is read aloud. */
+const FITS = 4;
+export const Face = ({ name, value, unit }: FaceProps) => (
   <span>
-    <b>{value}</b>
-    <i>
-      <Icon id={icon} size="sm" />
-      {unit && <small>{unit}</small>}
-    </i>
+    <b>
+      {value}
+      {unit.length <= FITS && <small>{unit}</small>}
+    </b>
+    <i>{name}</i>
   </span>
 );
-/** A longer unit does not fit between the ends of a dial. It is on the wind button, and read aloud. */
-const SHORT = 2;
 function DialView({ id }: { readonly id: DialId }) {
-  const { icon, name, range, value, say } = DIALS[id];
+  const { short, name, range, value, say } = DIALS[id];
   const [words, unit] = say();
   return (
     <div
@@ -115,7 +115,7 @@ function DialView({ id }: { readonly id: DialId }) {
       <button data-act={`dial:${id},-1`} aria-label={`${name}: less`} tabIndex={-1}>
         <Icon id="prev" size="xs" />
       </button>
-      <Face icon={icon} value={words} unit={unit.length > SHORT ? '' : unit} />
+      <Face name={short} value={words} unit={unit} />
       <button data-act={`dial:${id},1`} aria-label={`${name}: more`} tabIndex={-1}>
         <Icon id="next" size="xs" />
       </button>

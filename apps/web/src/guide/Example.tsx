@@ -46,7 +46,7 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
       <div
         class="guide-live"
         data-slide={`probe:${key}`}
-        {...asSlider({ label: 'Readout of the picture', now: Math.round(hour), range: [from, to] })}
+        {...asSlider({ label: 'Values at the cursor', now: Math.round(hour), range: [from, to] })}
       >
         <Svg of={drawing('sky-art', { width: w, height: h }, paintSky(sky, paper) + marker)} />
       </div>

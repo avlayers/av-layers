@@ -41,7 +41,6 @@ Folders of `src`, lowest layer first. A folder imports only from those above it
 | `core` | State, commands, time, feed, links, storage |
 | `paint` | Pictures of launches, days and weeks |
 | `parts` | Pane, headers, rows and buttons used by several screens |
-| `live` | Measured wind |
 | `map` | Layers, wind and marks on the map |
 | `places` | Opening, saving and naming places |
 | `timebar`, `layers` | Time bar, layer picker |
@@ -60,14 +59,14 @@ tokens in TypeScript. Text from users, links or servers goes through `escapeText
 
 ## Add a pane or a page
 
-1. Add its name in [core/state.ts](src/core/state.ts): to `Pane`, to `FULL_PAGES`
-   for a page over the whole screen, or to `LAUNCH_PAGES`, `ROUTE_PAGES` or
-   `GUIDE_PAGES` for a tab.
+1. Add its name in [core/state.ts](src/core/state.ts): to `Pane` and `PANES`, to
+   `FULL_PAGES` for a page over the whole screen, or to `LAUNCH_PAGES`,
+   `ROUTE_PAGES` or `GUIDE_PAGES` for a tab.
 2. A pane exports a `PaneView` ([parts/panes.ts](src/parts/panes.ts)), a page a
    component. Add it to [register.ts](src/register.ts), or a tab to `PAGES` of its
    pane. The compiler reports a name without one.
    Commands that may run before the pane has loaded go into `defineLazy` there,
-   at least the one that opens it.
+   at least the one that opens it. Any other command loads every part first.
 3. Optional for a pane: `provideBars` ([core/bars.ts](src/core/bars.ts)) for its hours on the
    time bar, and `tool` ([map/tools.ts](src/map/tools.ts)) for its drawings and
    gestures on the map.

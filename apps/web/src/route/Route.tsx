@@ -40,9 +40,9 @@ const GroupPage = ({ flown, w }: PageProps) =>
   );
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
   legs: { name: 'Legs', Body: LegsPage },
-  group: { name: 'Group', Body: GroupPage },
+  group: { name: 'Group ETA', Body: GroupPage },
   wave: { name: 'Wave', Body: WavePage },
-  send: { name: 'Send', Body: Send },
+  send: { name: 'Export', Body: Send },
   saved: { name: 'Saved', Body: Saved }
 };
 const TABS = ROUTE_PAGES.map(id => ({ id, name: PAGES[id].name }));
@@ -56,7 +56,7 @@ function NoLine() {
     <>
       <Head tone="plan" tools={<Icon id="route" size="lg" />}>
         <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
-        <IconButton act="route-draw" icon="edit" label="Draw by hand" pressed={S.route.drawing} />
+        <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
       {isOpen && <Saved flown={null} />}
@@ -76,10 +76,10 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
       act={isWide() ? undefined : more}
       name={`Route, ${length}`}
     >
-      <IconButton act="route-page:send" icon="send" label="Send to an instrument" />
+      <IconButton act="route-page:send" icon="send" label="Export" />
       <IconButton act="show:share" icon="share" label="Share" />
       {!isWide() && (
-        <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Less' : 'Legs'} bold={isOpen} />
+        <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Collapse' : 'Legs'} bold={isOpen} />
       )}
     </Head>
   );
@@ -121,8 +121,8 @@ function Route({ w }: { readonly w: number }) {
   );
 }
 const Top = () => (
-  <LineCorners back={<Fab act="close" icon="close" label="Close the route" />}>
-    {canRide() && <Fab act="ride" icon="play" label="Fly the route" />}
+  <LineCorners back={<Fab act="close" icon="close" label="Close" />}>
+    {canRide() && <Fab act="ride" icon="play" label="3D fly-through" />}
     <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
   </LineCorners>
 );

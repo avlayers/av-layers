@@ -1,6 +1,6 @@
 /** The range of a glide is the same in v1 and v2. v2 flies straight where v1 flies from cell to cell, so it arrives slightly higher. */
 import { expect, it } from 'vitest';
-import { reach, WINGS, type Ground } from '@av/pilot';
+import { DEFAULT_WING, reach, type Ground } from '@av/pilot';
 import { solveGlide } from '../../../preview/src/features/glide/glide-model';
 
 const SIZE = 121;
@@ -18,7 +18,6 @@ const LANDS = {
   valley: groundOf(east => 600 + Math.min(1200, Math.abs(east + 1500) * 0.4)),
   slope: groundOf((_east, north) => 1200 + north * 0.2)
 };
-const { std: WING } = WINGS;
 
 it.each([
   ['hills', [0, 0]],
@@ -30,8 +29,14 @@ it.each([
   const ground = LANDS[name];
   const over = 400;
   const alt = ground.z[MIDDLE * SIZE + MIDDLE]! + over;
-  const own = reach(ground, { alt, wing: WING, wind: () => [east, north], goalHeight: 0 });
-  const glide = { extraM: over, ratio: WING.ratio, speedKmh: WING.speed * 3.6, eastMs: east, northMs: north };
+  const own = reach(ground, { alt, wing: DEFAULT_WING, wind: () => [east, north], goalHeight: 0 });
+  const glide = {
+    extraM: over,
+    ratio: DEFAULT_WING.ratio,
+    speedKmh: DEFAULT_WING.speed * 3.6,
+    eastMs: east,
+    northMs: north
+  };
   const { arrival } = solveGlide({ ground: ground.z, size: SIZE, stepM: CELL_M, ...glide });
   const seen = { both: 0, own: 0, old: 0 };
   const higher: number[] = [];

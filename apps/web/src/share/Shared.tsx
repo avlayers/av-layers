@@ -18,7 +18,7 @@ import { launchShot, SHOT_W } from './shot/index.ts';
 function Note({ sent }: { readonly sent: number }) {
   const missed = missedMoment();
   return (
-    <p class="driver-note">
+    <p class="pickup-note">
       <Icon id={missed === null ? 'message' : 'history'} />
       {missed === null ? `Sent ${momentText(sent)}` : `${missedText(missed)}. Showing today`}
     </p>
@@ -37,7 +37,7 @@ function Picture({ spot }: { readonly spot: Spot }) {
   );
 }
 const Checked = () => (
-  <p class="guest-words">
+  <p class="shared-words">
     {S.senderLimits ? "Sender's limits" : 'Your limits'}: {limitsText()}
   </p>
 );
@@ -47,19 +47,19 @@ const Loading = () => (
     <Nothing of={siteNow()} />
   </>
 );
-export function Guest() {
+export function Shared() {
   const { site: spot, sent } = S;
   if (!spot || !sent) return <Loading />;
   return (
-    <div class="guest" data-scroll>
+    <div class="shared" data-scroll>
       <Note sent={sent.ms} />
       <Picture spot={spot} />
       <Checked />
-      <Button act="guest-open" label="Open the map" tone="strong" wide>
+      <Button act="shared-open" label="Open the map" tone="strong" wide>
         Open the map
       </Button>
-      <Button act="guide:signs" label="What the signs mean" wide>
-        What the signs mean
+      <Button act="guide:symbols" label="Symbols explained" wide>
+        Symbols explained
       </Button>
     </div>
   );
@@ -69,4 +69,4 @@ function open(): void {
   openPane('launch');
   if (S.site) flyTo(S.site.at, Math.max(S.map.k, PLACE_SCALE));
 }
-define({ 'guest-open': open });
+define({ 'shared-open': open });

@@ -3,8 +3,8 @@ import type { Reading } from '@av/feed';
 import { Blank, Button, Icon, Loading } from '@av/ui';
 
 const WORDS = {
-  outside: 'No forecast here',
-  offline: 'No signal, place not saved',
+  outside: 'No forecast for this location',
+  offline: 'Offline, location not saved',
   unserved: 'No data yet'
 } as const;
 export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
@@ -17,9 +17,9 @@ export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
   if (of.why === 'failed')
     return (
       <div class="nothing">
-        <Button act="retry" label="Not loaded. Try again" tone="strong">
-          <Icon id="off" size="lg" />
+        <Button act="retry" label="Loading failed. Retry" tone="strong">
           <Icon id="loop" size="lg" />
+          Retry
         </Button>
       </div>
     );

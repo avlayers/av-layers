@@ -30,7 +30,5 @@ export const waitingFeed = (): Feed => ({
   lines: wait,
   airspace: wait,
   areas: wait,
-  stations: wait,
-  observed: wait,
   launchWeeks: wait
 });

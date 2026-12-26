@@ -49,7 +49,7 @@ const linesOf = (spot: Spot): readonly Line[] => [
   {
     id: 'pressure',
     icon: 'iso',
-    name: 'Pressure at sea level (QNH), hPa',
+    name: 'QNH, hPa',
     min: 4,
     at(t) {
       const { pressure = null, ground = 0 } = hourAt(spot, t) ?? {};

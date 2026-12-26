@@ -7,6 +7,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { S } from '../core/state.ts';
+import { nameOfPage } from './panes.ts';
 
 interface HeadProps {
   /** Sets the colour: `plain` without a verdict, `plan` for lines the pilot draws. */
@@ -78,15 +79,16 @@ export function Head({ tone, soft = false, title, tools, climb, sign, children, 
 }
 
 interface PageHeadProps {
-  readonly title?: string;
+  /** In place of the name of the page, and buttons after it. */
+  readonly tabs?: ComponentChildren;
   readonly children?: ComponentChildren;
 }
-export const PageHead = ({ title, children }: PageHeadProps) => (
+export const PageHead = ({ tabs, children }: PageHeadProps) => (
   <header class="page-head">
     <button class="icon-button" data-act="shut" aria-label="Back">
       <Icon id="back" size="lg" bold />
     </button>
-    {title && <h1>{title}</h1>}
+    {tabs ?? <h1>{S.full && nameOfPage(S.full)}</h1>}
     {children}
   </header>
 );

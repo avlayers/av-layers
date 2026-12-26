@@ -12,7 +12,7 @@ const Field = () => (
   <header class="page-head">
     <IconButton act="shut" icon="back" label="Back" bold />
     <input
-      class="find"
+      class="search"
       data-type="search"
       data-focus
       value={S.query}
@@ -22,7 +22,7 @@ const Field = () => (
       spellcheck={false}
       enterKeyHint="search"
     />
-    <IconButton act="find-near" icon="near" label="Near me" pressed={hasPosition()} />
+    <IconButton act="find-near" icon="near" label="Nearby" pressed={hasPosition()} />
   </header>
 );
 const NoneFound = () => (
@@ -41,23 +41,23 @@ const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: n
     </b>
   </button>
 );
-function Search() {
+function Found() {
   const found = foundNow();
   const hasSummits = feed().finds.includes('summit');
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
       {lackOf(found)?.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
-      {S.query && !hasSummits && <Blank icon="pyramid" label="No summits in the search yet" />}
+      {S.query && !hasSummits && <Blank icon="pyramid" label="Summits not included yet" />}
     </>
   );
 }
-export function Find() {
+export function Search() {
   const at = placeIn(S.query);
   return (
     <>
       <Field />
-      <div data-scroll>{at ? <Position at={at} /> : <Search />}</div>
+      <div data-scroll>{at ? <Position at={at} /> : <Found />}</div>
     </>
   );
 }

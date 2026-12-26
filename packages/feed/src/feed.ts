@@ -2,7 +2,7 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
-import type { AirZone, AreaWind, Box, LatLon, Observation, Pos, Relief, Spot, Station } from '@av/pilot';
+import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { DAY_MS } from '@av/sky/math';
 import type { Areas } from './areas.ts';
@@ -110,10 +110,6 @@ export interface Found {
   readonly area: string;
   readonly place: LatLon;
 }
-export interface Seen {
-  readonly station: Station;
-  readonly now: Observation;
-}
 /** Isobars, or convergence lines. */
 export type LineId = 'pressure' | 'meeting';
 /** Polylines of positions, each with a value. */
@@ -200,10 +196,6 @@ export interface Feed {
 
   /** Areas saved for offline use. */
   areas(): Reading<Areas>;
-
-  stations(view: Box): Reading<readonly Seen[]>;
-  /** Readings of one station today, oldest first. */
-  observed(station: Station): Reading<readonly Observation[]>;
 
   /** All launches in view with all their hours, for the time bar of the map. */
   launchWeeks(view: Box, choice: Choice): Reading<readonly LaunchWeek[]>;

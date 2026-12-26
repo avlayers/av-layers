@@ -24,7 +24,7 @@ const NewRoute = ({ metres }: Flight) => (
   <div class="route-row" data-here>
     <Svg of={thumb(S.route.points)} />
     <b>{S.route.name || format().distance(metres)}</b>
-    <button class="button" data-tone="plan" data-act="route-keep" aria-label="Save this route">
+    <button class="button" data-tone="plan" data-act="route-keep" aria-label="Save route">
       <Icon id="save" />
     </button>
   </div>

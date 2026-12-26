@@ -1,23 +1,17 @@
 /** Commands for places. */
-import { valueOf } from '@av/feed';
-import { distance, xy, type Spot } from '@av/pilot';
+import type { Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { closePane } from '../core/navigation.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
 import { openPlace, S } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
 import { flyTo, inSight, lookAt } from '../map/camera.ts';
-import { launchesInView } from '../map/launches.ts';
 import { isSaved, spotById } from './known.ts';
 import { locate } from './locate.ts';
 import { endNaming, rename, startNaming } from './naming.ts';
-import { close, openAt, openSpot, requestPlace } from './open.ts';
+import { close, openAt, openSpot } from './open.ts';
 
 /** Least scale of the map at the position of the device, px per unit. */
 const POSITION_SCALE = 1.6;
-/** Greatest distance and difference in height between a launch and its station, m. */
-const STATION_M = 1300;
-const STATION_UP_M = 260;
 
 const showPosition = (): void => {
   if (S.me) lookAt(S.me.at, Math.max(S.map.k, POSITION_SCALE));
@@ -33,7 +27,7 @@ function save(spot: Spot): void {
 }
 function copy(text: string): void {
   const { clipboard } = navigator as { readonly clipboard?: Clipboard };
-  const fail = (): void => toastError('copy', 'Copying failed');
+  const fail = (): void => toastError('copy', 'Copy failed');
   if (clipboard) clipboard.writeText(text).then(() => toast('copy', 'Copied'), fail);
   else fail();
 }
@@ -57,17 +51,6 @@ define({
     const at = positionIn(text);
     if (at) openAt(at);
   },
-  /** A wind station opens its launch, or else its place. */
-  station(id) {
-    const seen = (valueOf(feed().stations(viewBox())) ?? []).find(({ station }) => station.id === id);
-    if (!seen) return;
-    const { lat, lon, name, z } = seen.station;
-    const belongs = ({ at, alt }: Spot): boolean =>
-      distance(at, xy(lat, lon)) < STATION_M && Math.abs(alt - (z ?? alt)) < STATION_UP_M;
-    const launch = launchesInView().find(({ spot }) => belongs(spot))?.spot;
-    if (launch) openSpot(launch, { page: 'live' });
-    else requestPlace({ lat, lon }, { name, page: 'live' });
-  },
   close,
   /** Back to the pane that this one was opened from. */
   leave() {
@@ -84,7 +67,7 @@ define({
   },
   /** One step larger, and from the full screen back. */
   step() {
-    if (!S.page) S.page = 'sky';
+    if (!S.page) S.page = 'windgram';
     else S.tall = !S.tall;
   },
 

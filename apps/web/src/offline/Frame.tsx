@@ -48,7 +48,7 @@ function Frame() {
         </span>
       }
     >
-      <button class="button" data-tone="plan" data-act="area-keep" aria-label="Save this area">
+      <button class="button" data-tone="plan" data-act="area-keep" aria-label="Download">
         <Icon id="save" size="lg" />
       </button>
     </Head>

@@ -17,7 +17,19 @@ const JUNE = Date.UTC(2026, 5, 19, 8);
 const DECEMBER = Date.UTC(2026, 11, 18, 9);
 const { w, h } = frame;
 /** Screens with a drawing of the hours. */
-const NAMES = ['sky', 'checks', 'models', 'runs', 'week', 'my launches', 'glide', 'group', 'zone', 'share', 'brief'];
+const NAMES = [
+  'windgram',
+  'meteogram',
+  'models',
+  'runs',
+  'week',
+  'saved launches',
+  'glide',
+  'group',
+  'zone',
+  'share',
+  'briefing'
+];
 const numbers = (): (string | null)[] =>
   [...root.querySelectorAll('.day:first-child .hour-number')].map(({ textContent }) => textContent);
 

@@ -33,7 +33,6 @@ export type {
   LineId,
   Lines,
   Run,
-  Seen,
   Standing,
   Week,
   WindField,

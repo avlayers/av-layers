@@ -20,7 +20,7 @@ import {
   type Value
 } from './row.ts';
 
-const LIMIT = 'Dotted: your limit';
+const LIMIT = 'Dotted: limit';
 const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
 /** The sign of a warning for the area, which no number of the launch explains; null without one. */
 function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
@@ -33,7 +33,7 @@ export const windRow: MakeRow = (day, ids) =>
     icon: 'sock',
     ids,
     name: 'Wind at launch',
-    legend: 'Lighter: gusts. Dotted: gust limit',
+    legend: 'Light: gusts. Dotted: gust limit',
     limit: limitsNow().gust,
     windOf: ({ facts }) =>
       facts?.wind ? { mean: facts.wind.speed, gust: Math.max(facts.gust ?? 0, facts.wind.speed) } : null,
@@ -46,8 +46,8 @@ export const shearRow: MakeRow = (day, ids) =>
         high: 38,
         icon: 'shear',
         ids,
-        name: `Wind gradient, ${format().up(RULES.towLow)} to ${format().rise(RULES.towHigh)}`,
-        legend: 'Dotted: rough on a tow line',
+        name: `Wind shear, ${format().up(RULES.towLow)} to ${format().rise(RULES.towHigh)}`,
+        legend: 'Dotted: tow limit',
         limit: RULES.towJump,
         windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),
         textOf: jump => ({ text: speed(jump?.mean) })
@@ -58,7 +58,7 @@ const valleyWind = (day: Day, ids: readonly CheckId[], { name }: Landing): Row =
     high: 38,
     icon: 'flag',
     ids,
-    name: `Wind at the landing ${name}`,
+    name: `Landing wind ${name}`,
     legend: LIMIT,
     limit: limitsNow().land,
     windOf(_, hour) {
@@ -71,7 +71,7 @@ const valleyWind = (day: Day, ids: readonly CheckId[], { name }: Landing): Row =
 export const landingRow: MakeRow = (day, ids) => {
   if (day.spot.flat) return null;
   const landing = landingAt(day.spot);
-  if (landing.state === 'blank') return blankRow(day, 'flag', 'Wind at the landing');
+  if (landing.state === 'blank') return blankRow(day, 'flag', 'Landing wind');
   const field = valueOf(landing);
   return field && valleyWind(day, ids, field);
 };
@@ -92,9 +92,7 @@ export const aboveRow: MakeRow = (day, ids) => {
   const known = value === undefined ? NOT_KNOWN : { text: speed(value) };
   return {
     high,
-    ...(spot.flat
-      ? { icon: 'aloft', name: 'Wind above' }
-      : { icon: 'lee', name: 'Wind above, or over the ridge from behind' }),
+    ...(spot.flat ? { icon: 'aloft', name: 'Wind aloft' } : { icon: 'lee', name: 'Wind aloft or lee' }),
     value: verdict === 'ok' ? PASSED : (warningOf(day, ids) ?? known),
     draw: y => hourBoxes(day, ids, y, high) + assessments.map((_, i) => open(i, y)).join('')
   };

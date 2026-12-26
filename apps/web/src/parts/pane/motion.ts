@@ -173,7 +173,7 @@ export function attachPane(el: HTMLElement | null): void {
 export function grab(y: number): void {
   stop();
   if (unrolls() && !S.page) {
-    S.page = 'sky';
+    S.page = 'windgram';
     render();
   }
   held = { y, height, speed: new Speed() };

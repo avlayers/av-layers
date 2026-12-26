@@ -29,13 +29,8 @@ describe('a link from v1 in v2', () => {
     expect([link.at, link.model]).toEqual([Date.parse(HOUR), 'gfs']);
   });
   it('opens the same launch and chart', () => {
-    for (const [chart, page] of [
-      ['windgram', 'sky'],
-      ['meteogram', 'why'],
-      ['sounding', 'sound'],
-      ['models', 'models']
-    ] as const)
-      expect(v2({ site: TURNS[0]!, view: chart, full: true })).toMatchObject({ site: TURNS[0], page, tall: true });
+    for (const page of ['windgram', 'meteogram', 'sounding', 'models'] as const)
+      expect(v2({ site: TURNS[0]!, view: page, full: true })).toMatchObject({ site: TURNS[0], page, tall: true });
   });
   it('opens the same route', () => {
     const { route } = v2({ route: encodeRoute(TURNS), routeAt: HOUR, routeSpeed: 27, routeSpeedMode: 'ground' });
@@ -93,7 +88,7 @@ describe('a link from v2 in v1', () => {
     Object.assign(S, {
       site: { ...TURNS[0], id: 'x', kind: 'launch', name: 'Kreuzjoch' },
       pane: 'launch',
-      page: 'sound',
+      page: 'sounding',
       tall: true
     });
     expect(v1()).toMatchObject({ site: TURNS[0], view: 'sounding', full: true, route: null, glide: null });

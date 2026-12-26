@@ -15,30 +15,30 @@ import { DayRow } from './DayRow.tsx';
 import { barsFor, launchesHere, rows } from './rows.ts';
 import { WeekRow } from './WeekRow.tsx';
 
-const Names = ({ isMine }: { readonly isMine: boolean }) => (
+const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
   <div class="board-names">
-    <button aria-pressed={isMine} data-act="list:mine">
-      Mine
+    <button aria-pressed={isSaved} data-act="list:saved">
+      Saved
     </button>
-    <button aria-pressed={!isMine} data-act="list:view">
-      On this map
+    <button aria-pressed={!isSaved} data-act="list:view">
+      In view
     </button>
     <span />
     {!S.week && (
-      <button aria-pressed={S.sideBySide} data-act="pair" aria-label="Landing wind under each launch">
+      <button aria-pressed={S.sideBySide} data-act="pair" aria-label="Landing wind">
         Landing
       </button>
     )}
-    <button data-act="show:find" aria-label="Add a launch">
+    <button data-act="show:search" aria-label="Add launch">
       <Icon id="plus" bold />
     </button>
   </div>
 );
-function Empty({ isMine }: { readonly isMine: boolean }) {
+function Empty({ isSaved }: { readonly isSaved: boolean }) {
   const here = launchesHere();
-  if (!isMine && here.state !== 'ready') return <Nothing of={here} />;
+  if (!isSaved && here.state !== 'ready') return <Nothing of={here} />;
   return (
-    <button class="board-none" data-act="show:find" aria-label="Add a launch">
+    <button class="board-none" data-act="show:search" aria-label="Add launch">
       <Icon id="star" size="xl" />
       <Icon id="plus" bold />
     </button>
@@ -47,14 +47,14 @@ function Empty({ isMine }: { readonly isMine: boolean }) {
 /** Least height of a row, px. */
 const ROW_H = 52;
 function Board({ w }: { readonly w: number }) {
-  const isMine = S.board === 'mine';
+  const isSaved = S.board === 'saved';
   const day = dayOf(S.t);
   const { list, isLoaded } = useLoadedRows(ROW_H);
-  const { shown, more } = rows(isMine, isLoaded);
-  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one, isMine) : soonBars());
+  const { shown, more } = rows(isSaved, isLoaded);
+  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one, isSaved) : soonBars());
   return (
     <>
-      <Names isMine={isMine} />
+      <Names isSaved={isSaved} />
       <div class="board-list" data-list data-scroll ref={list}>
         {shown.map(({ spot, assessment }, i) =>
           S.week ? (
@@ -71,7 +71,7 @@ function Board({ w }: { readonly w: number }) {
             />
           )
         )}
-        {!shown.length && <Empty isMine={isMine} />}
+        {!shown.length && <Empty isSaved={isSaved} />}
         {more > 0 && (
           <p class="board-more">
             +{more} <small>zoom in</small>
@@ -84,7 +84,7 @@ function Board({ w }: { readonly w: number }) {
 const Low = () => (
   <>
     <div data-side="left">
-      <Fab act="board" icon="star" label="My launches" on />
+      <Fab act="board" icon="star" label="Saved launches" on />
     </div>
     <div>
       <LayersButton />
@@ -97,7 +97,7 @@ define({
     else openPane('board');
   },
   list(which) {
-    S.board = which === 'view' ? 'view' : 'mine';
+    S.board = which === 'view' ? 'view' : 'saved';
   },
   pair() {
     S.sideBySide = !S.sideBySide;

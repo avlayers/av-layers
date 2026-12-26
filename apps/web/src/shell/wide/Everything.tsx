@@ -6,7 +6,7 @@ import { assess } from '../../core/assessment.ts';
 import { BIG, frame } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
-import { Page, pagesOf } from '../../launch/pages.tsx';
+import { Page } from '../../launch/pages.tsx';
 import { Reading } from '../../launch/reading.tsx';
 import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
@@ -15,13 +15,13 @@ import { picture } from '../../paint/picture.ts';
 const THIRD_FROM = 1700;
 const COLUMNS: Readonly<Record<2 | 3, readonly (readonly LaunchPage[])[]>> = {
   2: [
-    ['sky', 'why', 'live'],
-    ['sound', 'models', 'runs', 'info']
+    ['windgram', 'meteogram'],
+    ['sounding', 'models', 'runs', 'info']
   ],
   3: [
-    ['sky', 'why'],
-    ['sound', 'models'],
-    ['runs', 'live', 'info']
+    ['windgram', 'meteogram'],
+    ['sounding', 'models'],
+    ['runs', 'info']
   ]
 };
 const PICTURE_H = 160;
@@ -31,7 +31,7 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
     <SaveButton spot={spot} />
     {!S.isLarge && <GlideButton />}
     <ShareButton />
-    {S.isLarge && <IconButton act="show:brief" icon="screen" label="Briefing" />}
+    {S.isLarge && <IconButton act="show:briefing" icon="screen" label="Briefing" />}
     <IconButton act="big" icon={S.isLarge ? 'shrink' : 'grow'} label={S.isLarge ? 'Back to the map' : 'All charts'} />
   </LaunchHead>
 );
@@ -47,15 +47,13 @@ interface ColumnProps {
 }
 /** Pages above a common scale of hours. */
 export function Column({ spot, w, pages, children }: ColumnProps) {
-  const has = pagesOf(spot);
   return (
     <div class="wide-column">
       <div data-scroll>
         {children}
-        {pages.map(id => {
-          const page = has.find(one => one.id === id);
-          return page && <Page key={id} of={page} spot={spot} w={w} />;
-        })}
+        {pages.map(id => (
+          <Page key={id} id={id} spot={spot} w={w} />
+        ))}
       </div>
       <Svg of={hourScale(w)} />
     </div>

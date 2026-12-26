@@ -6,9 +6,8 @@ import { assess } from '../src/core/assessment.ts';
 import { dayBars, launchBars } from '../src/core/bars.ts';
 import { act } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
-import { S } from '../src/core/state.ts';
+import { LAUNCH_PAGES, S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
-import { pagesOf } from '../src/launch/pages.tsx';
 import { spotById } from '../src/places/known.ts';
 import { faults } from './faults.ts';
 import { finger } from './hand.ts';
@@ -24,21 +23,15 @@ const pages = () => [...root.querySelectorAll<HTMLElement>('[data-section]')].ma
 it.each([1280, 1920])('has every page of a launch once, at a width of %i px', async w => {
   Object.assign(frame, { w });
   await phone.walk(['open:elfer', 'big']);
-  expect(pages().toSorted()).toEqual(
-    pagesOf(S.site!)
-      .map(({ id }) => id)
-      .toSorted()
-  );
+  expect(pages().toSorted()).toEqual(LAUNCH_PAGES.toSorted());
   expect(faults(root)).toEqual([]);
   Object.assign(frame, { w: 1280 });
 });
-it('shows the requested page above the day, from a link or a wind station', async () => {
-  await phone.walk(['open:elfer', 'page:sound']);
-  expect(pages()).toEqual(['sound', 'sky', 'why', 'models']);
-  await phone.go('station:holfuy:1495');
-  expect([S.site?.name, pages()[0]]).toEqual(['Hinterhorn Alm', 'live']);
+it('shows the requested page above the day', async () => {
+  await phone.walk(['open:elfer', 'page:sounding']);
+  expect(pages()).toEqual(['sounding', 'windgram', 'meteogram', 'models']);
   await phone.go('back');
-  expect(pages()).toEqual(['sky', 'why', 'models']);
+  expect(pages()).toEqual(['windgram', 'meteogram', 'models']);
 });
 it('moves the focus into a pane that a shortcut opens, and leaves it in the list of launches', async () => {
   const press = async (key: string): Promise<void> => {

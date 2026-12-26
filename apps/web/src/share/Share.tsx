@@ -47,8 +47,8 @@ export function Share() {
         <div class="share-options">
           <Option act="send" icon="message" label="Send" isMain />
           <Option act="send-link" icon="link" label="Link" />
-          <Option act="send-picture" icon="camera" label="Picture" />
-          <Option act="show:driver" icon="car" label="Pickup" />
+          <Option act="send-picture" icon="camera" label="Image" />
+          <Option act="show:pickup" icon="car" label="Pickup" />
         </div>
       </div>
     </>
@@ -62,6 +62,6 @@ define({
   async 'send-picture'() {
     const shot = await shotNow();
     if (shot) await sendPicture(await pngOf(shot));
-    else toastError('camera', 'Picture not ready yet');
+    else toastError('camera', 'Image not ready yet');
   }
 });

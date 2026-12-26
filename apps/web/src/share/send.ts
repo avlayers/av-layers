@@ -24,5 +24,5 @@ export async function sendPicture(picture: Blob): Promise<void> {
   const file = new File([picture], 'windmark.png', { type: picture.type });
   if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
   saveFile(file, file.name);
-  toast('camera', 'Picture saved');
+  toast('camera', 'Image saved');
 }

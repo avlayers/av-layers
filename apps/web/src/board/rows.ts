@@ -35,20 +35,20 @@ interface Rows {
   /** Number of further launches on the map. */
   readonly more: number;
 }
-/** `isMine`: saved launches, else those on the map. The forecasts of saved ones may be loaded in the rows for which `isLoaded` is true. */
-export function rows(isMine: boolean, isLoaded: (row: number) => boolean): Rows {
-  const spots = isMine ? S.saved : (valueOf(launchesHere()) ?? []);
-  const assessments = assessAll(spots, row => isMine && isLoaded(row));
+/** `isSaved`: saved launches, else those on the map. The forecasts of saved ones may be loaded in the rows for which `isLoaded` is true. */
+export function rows(isSaved: boolean, isLoaded: (row: number) => boolean): Rows {
+  const spots = isSaved ? S.saved : (valueOf(launchesHere()) ?? []);
+  const assessments = assessAll(spots, row => isSaved && isLoaded(row));
   const shown = spots
     .map((spot, i) => ({ spot, assessment: assessments[i]! }))
     .sort(bestFirst)
-    .slice(0, isMine ? undefined : MAX);
+    .slice(0, isSaved ? undefined : MAX);
   for (const { spot } of shown) register(spot);
   return { shown, more: spots.length - shown.length };
 }
 /** The hours of a launch in its time zone: from its point forecast if it is saved, else from the launches on the map. Null without data. */
-export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {
-  if (isMine) return weekOf(spot).state === 'blank' ? null : localBars(spot, day);
+export function barsFor(spot: Spot, day: number, isSaved: boolean): Bars | null {
+  if (isSaved) return weekOf(spot).state === 'blank' ? null : localBars(spot, day);
   const weeks = viewFeed().launchWeeks(mapBox(), chosen());
   if (weeks.state === 'loading') return soonBars();
   const isKnown = valueOf(weeks)?.some(one => one.spot.id === spot.id);

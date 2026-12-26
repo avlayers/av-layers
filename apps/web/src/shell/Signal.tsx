@@ -40,13 +40,17 @@ function online(lack: Reading<never> | null, run: Run | null): Status | null {
       label: name ? `Part of the forecast missing. Showing ${name}` : 'Forecast not loaded'
     };
   if (S.model && run && run.model !== S.model) {
-    const label = `Chosen model not available here. Showing ${name}`;
-    return { icon: 'models', from: name, label, act: `model:${S.model}`, action: 'Use the best model' };
+    const label = `Selected model not available here. Showing ${name}`;
+    return { icon: 'models', from: name, label, act: `model:${S.model}`, action: 'Best model' };
   }
   if (run?.isBehind) return { icon: 'off', from: made, label: `Newer forecast not loaded. Showing ${made}` };
   return run?.late ? { icon: 'clock', from: made, label: `New forecast late. Showing ${made}` } : null;
 }
-const WRONG_TIMES: Status = { icon: 'clock', from: 'Phone time', label: 'Time zone not loaded. Times of this phone' };
+const WRONG_TIMES: Status = {
+  icon: 'clock',
+  from: 'Device time',
+  label: 'Time zone not loaded. Times in the time zone of the device'
+};
 const isWaiting = (lack: Reading<never> | null | undefined): boolean => lack?.state === 'loading';
 function isMapLoading(): boolean {
   const layer = shownLayer();
@@ -77,7 +81,7 @@ const lostOverlays = (): readonly Lost[] =>
   });
 /** Steps closer, for an overlay that a view of this size does not have. */
 const CLOSER = 'zoom:3';
-function Chip({ of: { icon, from, label, act = 'retry', action = 'Try again' } }: { readonly of: Status }) {
+function Chip({ of: { icon, from, label, act = 'retry', action = 'Retry' } }: { readonly of: Status }) {
   const lost = lostOverlays();
   if (!label && !lost.length) return null;
   const names = lost.flatMap(({ name, hint }) => (hint ? [] : [name]));

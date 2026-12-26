@@ -2,7 +2,7 @@
 /** Places from a link, a search or the storage, before and after the feed has loaded. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
-import { bareSpot, encodePoints, isBare, kmh, WINGS, xy, type Spot } from '@av/pilot';
+import { bareSpot, encodePoints, isBare, kmh, xy, type Spot } from '@av/pilot';
 import { nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
@@ -90,12 +90,12 @@ describe('the settings of a link', () => {
     const own = glideOf(S);
     await open(GLIDE);
     expect(glideOf(S)).toEqual({ ratio: 13, speed: expect.closeTo(kmh(48)), sink: 0.4, still: true, goalHeight: 90 });
-    await phone.go('wing:school');
-    expect([glideWing(S).ratio, S.wing.ratio]).toEqual([WINGS.school.ratio, own.ratio]);
+    await phone.go('dial:ratio,-2');
+    expect([glideWing(S).ratio, S.wing.ratio]).toEqual([12, own.ratio]);
     await phone.go('leave', 'open:elfer', 'glide');
     expect(glideOf(S)).toEqual(own);
-    await phone.go('wing:hang');
-    expect(S.wing).toEqual(WINGS.hang);
+    await phone.go('dial:ratio,2');
+    expect(S.wing.ratio).toBe(own.ratio + 1);
   });
   it('are used by its route only', async () => {
     const speedNow = () => [S.route.speed, S.route.overGround];
@@ -142,7 +142,7 @@ it('a link to a day that is not available opens today and says why', async () =>
   expect([S.t, phone.said.map(({ text }) => text)]).toEqual([Math.floor(nowT()), ['Mon 10 is over']]);
   follow(readLink(`${linkTo(elfer)}&t=2026-08-10T12:00Z&sent=2026-08-09T18:00Z&by=student`));
   await phone.settle();
-  expect(root.querySelector('.guest .driver-note')?.textContent).toBe('Mon 10 is over. Showing today');
+  expect(root.querySelector('.shared .pickup-note')?.textContent).toBe('Mon 10 is over. Showing today');
   await phone.walk([]);
   follow(readLink(`${linkTo(elfer)}&t=2026-08-20T10:00Z`));
   tellMissed();

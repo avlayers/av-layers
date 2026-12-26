@@ -172,14 +172,26 @@ async function checkSideBySide(context: BrowserContext): Promise<Page> {
   await checkInstall(context, page);
   const link = await openLaunch(page);
   check(/&t=\d{4}-/.test(link), 'v2 writes the open launch and the hour into the address');
-  const old = await openTab(context, `/${link}`, V1);
-  await old.page.locator('#point-summary').waitFor();
-  const siteIn = (search: string): string | null => new URLSearchParams(search).get('site');
-  check(siteIn(new URL(old.page.url()).search) === siteIn(link), 'the same link opens the same launch in v1');
-  const all = [...errors, ...old.errors];
-  check(!all.length, `no errors in either console ${all.join(' | ')}`);
-  await page.close();
-  return old.page;
+  await checkSwitch(page);
+  check(!errors.length, `no errors in either console ${errors.join(' | ')}`);
+  return page;
+}
+/** The settings of each version open the same launch in the other one. The tab ends with v1. */
+async function checkSwitch(page: Page): Promise<void> {
+  const siteNow = (): string | null => new URL(page.url()).searchParams.get('site');
+  const site = siteNow();
+  const toV1 = async (): Promise<void> => {
+    await page.locator('[data-act="show:settings"]').click();
+    await page.locator('[data-act="version:/"]').click();
+    await page.locator('#point-summary').waitFor();
+  };
+  await toV1();
+  check(siteNow() === site, 'v2 opens the same launch in v1');
+  await page.locator('#settings-open').click();
+  await page.locator('#settings-sheet [aria-label="Version"] button', { hasText: 'v2' }).click();
+  await page.locator('[data-pane-page="launch"]').waitFor();
+  check(new URL(page.url()).pathname === '/v2/' && siteNow() === site, 'v1 opens the same launch in v2');
+  await toV1();
 }
 /** Reloads until the element appears. v1 activates a new worker within three seconds of a reload, which a slow machine can miss once. */
 async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> {

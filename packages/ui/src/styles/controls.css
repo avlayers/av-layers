@@ -1,6 +1,6 @@
 @layer ui {
   @media (hover: hover) {
-    :is(.fab, .icon-button, .button, .segments button, .stepper button):hover {
+    :is(.fab, .icon-button, .button, .segments button):hover {
       --tint: color-mix(in srgb, currentcolor 9%, transparent);
       background-image: linear-gradient(var(--tint), var(--tint));
     }
@@ -123,46 +123,59 @@
     box-shadow: var(--wm-shadow);
   }
 
-  .stepper {
-    display: grid;
-    grid-template-columns: var(--wm-hit) 46px 1fr 46px;
-    align-items: center;
-    min-height: 54px;
-    padding: 0 var(--wm-space-lg) 0 var(--wm-space-xs);
+  .slider {
+    --track: linear-gradient(90deg, var(--wm-ink) calc(100% * var(--at)), var(--wm-line) 0);
+    --thumb: 24px;
+    position: relative;
+    height: 36px;
+    margin: 0 calc(var(--thumb) / 2);
+    cursor: ew-resize;
+    touch-action: pan-y;
   }
-  .stepper > :first-child {
-    justify-self: center;
+  .slider[data-colours] {
+    --way: 90deg;
+    --track: linear-gradient(
+      var(--way),
+      var(--wm-ok) var(--green),
+      color-mix(in oklab, var(--wm-ok), var(--wm-care)),
+      var(--wm-care) var(--amber),
+      color-mix(in oklab, var(--wm-care), var(--wm-no)),
+      var(--wm-no) var(--red)
+    );
   }
-  .stepper button {
-    display: grid;
-    place-items: center;
-    width: 46px;
-    height: var(--wm-hit);
-    border-radius: var(--wm-radius-md);
-    background: var(--wm-tile);
+  .slider[data-colours='falling'] {
+    --way: 270deg;
   }
-  .stepper > div {
-    display: grid;
-    gap: var(--wm-space-2xs);
-    text-align: center;
+  .slider::before {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 8px;
+    border-radius: var(--wm-radius-sm);
+    background: var(--track);
+    content: '';
+    transform: translateY(-50%);
   }
-  .stepper > div > span {
-    color: var(--wm-ink-soft);
-    font-size: var(--wm-text-xs);
-    font-weight: var(--wm-weight-text);
+  .slider > b {
+    position: absolute;
+    top: 50%;
+    left: calc(100% * var(--at));
+    width: var(--thumb);
+    height: var(--thumb);
+    border-radius: var(--wm-radius-round);
+    background: var(--wm-paper);
+    box-shadow: 0 0 0 2px var(--wm-ink);
+    transform: translate(-50%, -50%);
   }
-  .stepper output {
-    font-size: var(--wm-text-2xl);
-    font-weight: var(--wm-weight-heavy);
-    letter-spacing: var(--wm-tracking);
-    white-space: nowrap;
-  }
-  .stepper small {
-    margin-left: var(--wm-space-xs);
-    color: var(--wm-ink-soft);
-    font-size: var(--wm-text-sm);
-    font-weight: var(--wm-weight-text);
-    letter-spacing: normal;
+  .slider > s {
+    position: absolute;
+    bottom: 3px;
+    left: calc(100% * var(--usual));
+    width: 2px;
+    height: 5px;
+    background: var(--wm-ink-soft);
+    transform: translateX(-50%);
   }
 
   .switch {
@@ -221,10 +234,17 @@
   }
   .blank > span {
     display: flex;
+    align-items: center;
     gap: var(--wm-space-sm);
+    max-width: 92%;
     padding: var(--wm-space-sm) var(--wm-space-xl);
-    border-radius: var(--wm-radius-round);
+    border-radius: var(--wm-radius-2xl);
     background: var(--wm-paper);
+    font-size: var(--wm-text-base);
+    font-weight: var(--wm-weight-text);
+  }
+  .blank .icon {
+    flex: none;
   }
 
   /* for screen readers; visible only with keyboard focus */

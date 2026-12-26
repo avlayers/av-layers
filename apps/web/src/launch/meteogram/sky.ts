@@ -80,7 +80,7 @@ export const sightRow: MakeRow = (day, ids) => {
   const { value } = checkOf(day.here.call, ids) ?? {};
   return failedRow(day, ids, {
     icon: 'haze',
-    name: `Visibility near the ground, ${units.distance}`,
+    name: `Surface visibility, ${units.distance}`,
     value: value === undefined ? NOT_KNOWN : { text: sight(value) }
   });
 };
@@ -114,7 +114,7 @@ export const rainRow: MakeRow = (day, ids) => {
   return {
     high,
     icon: 'rain',
-    name: 'Rain and storms',
+    name: 'Rain and thunderstorms',
     value: rainValue(here, ids),
     draw: y =>
       weather(wet, GUTTER, hours.wide, y, y + high + 1, true) +
@@ -139,7 +139,7 @@ export const climbRow: MakeRow = (day, ids) => {
     high,
     icon: 'lift',
     name: 'Climb rate',
-    legend: 'Dotted: your limit',
+    legend: 'Dotted: limit',
     value: { text: climbText(here.facts?.climb) },
     draw(y) {
       const ground = y + high;

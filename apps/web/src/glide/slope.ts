@@ -46,7 +46,7 @@ export function glideSlope(line: Glide, w: number): string {
   const sheet = {
     width: w,
     height: HIGH,
-    label: `Glide ratio needed ${ratio(neededRatio)}, available ${ratio(wingRatio)}`
+    label: `Required glide ratio ${ratio(neededRatio)}, achievable ${ratio(wingRatio)}`
   };
-  return drawing('', sheet, art, { hold: 'Flag: needed glide. Wing: available glide in this wind' });
+  return drawing('', sheet, art, { hold: 'Flag: required glide ratio. Wing: achievable glide ratio' });
 }

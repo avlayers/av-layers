@@ -21,8 +21,3 @@ export const noise = (x: number, y: number, seed: number): number =>
 /** −1 to 1, in waves across the region. */
 export const wobble = (x: number, y: number, seed: number): number =>
   Math.sin(x * 0.011 + seed * 1.7) * 0.5 + Math.sin(y * 0.013 - seed * 2.3 + x * 0.006) * 0.5;
-/** 0 to 1, always the same for the same pair. */
-export const steady = (a: number, b: number): number => {
-  const n = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
-  return n - Math.floor(n);
-};

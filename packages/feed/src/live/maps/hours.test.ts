@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
-import { call, facts, latLon, PILOTS, type Call, type Spot } from '@av/pilot';
+import { call, facts, latLon, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/sky';
+import { LOOSE } from '../../../../pilot/test/limits.ts';
 import { CLEAR, noon, slope } from '../../../../pilot/test/noon.ts';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import type { Standing } from '../../feed.ts';
@@ -183,7 +184,7 @@ const columnOf = ({ ground, sight, cover, risks, stars }: Hour): Column => ({
 /** The call of a mark, with `?` for a dashed edge. */
 const markOf = ({ verdict, soft }: Call): string => verdict + (soft ? '?' : '');
 describe('a mark on the map', () => {
-  const callOf = (hour: Hour, spot: Spot): string => markOf(call(facts(hour, spot), spot, PILOTS.xc, CLEAR));
+  const callOf = (hour: Hour, spot: Spot): string => markOf(call(facts(hour, spot), spot, LOOSE, CLEAR));
   const onMap = (hour: Hour, spot: Spot): string => callOf(hourAt(tilesOf(hour), hour, spot, columnOf(hour))!, spot);
   it('has the same call as the page of the launch on a calm day', () => {
     expect([onMap(noon(), slope()), callOf(noon(), slope())]).toEqual(['ok', 'ok']);

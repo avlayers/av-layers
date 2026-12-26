@@ -118,26 +118,26 @@ describe('in the search', () => {
     await phone.settle();
   };
   it('letters belong to the field, and Escape closes the page', async () => {
-    await phone.walk(['show:find']);
+    await phone.walk(['show:search']);
     expect(document.activeElement === field()).toBe(true);
-    expect([press('g').defaultPrevented, S.full]).toEqual([false, 'find']);
+    expect([press('g').defaultPrevented, S.full]).toEqual([false, 'search']);
     expect([press('Esc').defaultPrevented, S.full]).toEqual([true, null]);
   });
   it('Enter opens the first result with the focus, or the typed position', async () => {
-    await phone.walk(['show:find']);
+    await phone.walk(['show:search']);
     await type('Seegrube');
     press('Enter');
     await phone.settle();
     expect([S.full, S.site?.id]).toEqual([null, 'seegrube']);
     expect(document.activeElement?.closest('[data-pane-page]')).not.toBeNull();
-    await phone.walk(['show:find']);
+    await phone.walk(['show:search']);
     await type('47.1, 11.32');
     press('Enter');
     await phone.settle();
     expect([S.full, S.site?.lat.toFixed(1)]).toEqual([null, '47.1']);
   });
   it('arrow keys move between the field and the results', async () => {
-    await phone.walk(['show:find']);
+    await phone.walk(['show:search']);
     const lines = [...root.querySelectorAll<HTMLElement>('.page .line')];
     expect(lines.length).toBeGreaterThan(2);
     const at = (): number => lines.indexOf(document.activeElement as HTMLElement);

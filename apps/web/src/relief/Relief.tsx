@@ -17,7 +17,7 @@ function Relief() {
     onCover(redraw);
     onResize(redraw);
     if (view.works3d) view.show(box.current!);
-    else giveUp('No 3D on this device');
+    else giveUp('3D not supported on this device');
     const stop = onBeat(redraw);
     return () => {
       stop();
@@ -46,7 +46,7 @@ function Compass() {
     placed({ x: -12, y: -12 }, path('north', NORTH) + path('south', SOUTH))
   );
   return (
-    <button class="fab" data-act="north" aria-label="Turn north up">
+    <button class="fab" data-act="north" aria-label="North up">
       <Svg of={drawing('', { width: 26, height: 26, view: [0, 0, 24, 24] }, needle)} />
     </button>
   );

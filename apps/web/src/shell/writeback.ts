@@ -14,7 +14,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     waiting = undefined;
     if (!save(store)) toastError('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
-    if (S.full !== 'guest' && S.full !== 'driver')
+    if (S.full !== 'shared' && S.full !== 'pickup')
       history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
   };
   const soon = (): void => {

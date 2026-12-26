@@ -42,7 +42,7 @@ const HEADWIND = kmh(13);
 /** Whether the wind along a route is a headwind that costs time. */
 export const isHeadwind = (tailwind: number): boolean => -tailwind >= HEADWIND;
 function progressCheck(tailwind: number, isStuck: boolean): Judgement {
-  if (isStuck) return no('wind-far');
+  if (isStuck) return no('headwind');
   return isHeadwind(tailwind) ? care('headwind') : FINE;
 }
 /** A climb rate that is weak for a route, m/s. */

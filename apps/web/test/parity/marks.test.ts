@@ -1,7 +1,7 @@
 /** Every warning that v1 shows for an hour has an effect on the verdict of v2, also if the values at the launch itself are fine. */
 import { expect, it } from 'vitest';
 import { assessHour, checkedHour, type PinnedBuild, type PointFrame } from '@av/client';
-import { call, facts, PILOTS } from '@av/pilot';
+import { call, DEFAULT_LIMITS, facts } from '@av/pilot';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { checksIn } from '../../../../packages/feed/src/live/risks.ts';
 import { CLEAR, noon, slope } from '../../../../packages/pilot/test/noon.ts';
@@ -74,7 +74,7 @@ it('have a verdict or an open check in v2', () => {
     if (!hour || !marks.length) continue;
     const { frame, gust, rain } = hour;
     const own = checksIn({ now: frame, next: frame }, build);
-    const { verdict, soft } = call(facts(noon({ ...own, gust, rain }), launch), launch, PILOTS.local, CLEAR);
+    const { verdict, soft } = call(facts(noon({ ...own, gust, rain }), launch), launch, DEFAULT_LIMITS, CLEAR);
     for (const mark of marks) seen.add(mark);
     if (verdict === 'ok' && !soft) lost.set(marks.join(' + '), (lost.get(marks.join(' + ')) ?? 0) + 1);
   }

@@ -8,7 +8,7 @@ import { IconButton } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
-import { LAUNCH_PAGES, S } from '../core/state.ts';
+import { LAUNCH_PAGES, launchPage, S, type LaunchPage } from '../core/state.ts';
 import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, isTight, scrollTo, showPage } from '../parts/pane/index.ts';
@@ -17,17 +17,17 @@ import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
-import { Page, pagesOf, type PageView } from './pages.tsx';
+import { Page, pageTabs } from './pages.tsx';
 import { Reading } from './reading.tsx';
 
 function StepButton() {
-  const higher = S.page ? 'All pages' : 'Whole day';
-  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={S.tall ? 'Smaller' : higher} bold />;
+  const higher = S.page ? 'All charts' : 'Windgram';
+  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={S.tall ? 'Collapse' : higher} bold />;
 }
 /** Least width of the pane for the last button, px. */
 const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
-  <LaunchHead spot={spot} act={S.page ? 'page:' : 'page:sky'}>
+  <LaunchHead spot={spot} act={S.page ? 'page:' : 'page:windgram'}>
     <SaveButton spot={spot} />
     <GlideButton />
     <ShareButton />
@@ -37,33 +37,32 @@ const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
 interface PagesProps {
   readonly spot: Spot;
   readonly w: number;
-  readonly pages: readonly PageView[];
-  readonly open: PageView;
+  readonly open: LaunchPage;
 }
+const [FIRST, ...OTHERS] = LAUNCH_PAGES;
 /**
  * At half height the open page covers the day. On the full screen the view starts at the open page, and the pages below it are added one per
  * frame to keep the pane responsive.
  */
-function Pages({ spot, w, pages, open }: PagesProps) {
-  const [sky, ...others] = pages;
+function Pages({ spot, w, open }: PagesProps) {
   const deep = isDeep();
   const [added, setAdded] = useState(0);
-  const count = Math.max(added, pages.indexOf(open));
-  const openId = useRef(open.id);
-  openId.current = open.id;
+  const count = Math.max(added, LAUNCH_PAGES.indexOf(open));
+  const openId = useRef(open);
+  openId.current = open;
   useLayoutEffect(() => {
     if (deep) showPage(openId.current);
     else setAdded(0);
   }, [deep, added]);
   useEffect(() => {
-    if (deep && added < others.length) setAdded(count + 1);
-  }, [deep, added, count, others.length]);
-  const shown = deep ? others.slice(0, count) : others.filter(page => page === open);
+    if (deep && added < OTHERS.length) setAdded(count + 1);
+  }, [deep, added, count]);
+  const shown = deep ? OTHERS.slice(0, count) : OTHERS.filter(id => id === open);
   return (
     <div class="story" data-deep={deep ? '' : undefined} data-scroll={deep ? '' : undefined}>
-      <Page of={sky!} spot={spot} w={w} />
-      {shown.map(page => (
-        <Page key={page.id} of={page} isOver={!deep} spot={spot} w={w} />
+      <Page id={FIRST} spot={spot} w={w} />
+      {shown.map(id => (
+        <Page key={id} id={id} isOver={!deep} spot={spot} w={w} />
       ))}
     </div>
   );
@@ -79,14 +78,13 @@ function Launch({ w }: { readonly w: number }) {
         {wait && <Nothing of={wait} />}
       </>
     );
-  const pages = pagesOf(spot);
-  const open = pages.find(({ id }) => id === S.page) ?? pages[0]!;
+  const open = launchPage(S) ?? FIRST;
   return (
     <>
       <PhoneHead spot={spot} />
       {/* hidden until a page is open */}
-      <Tabs of={pages} open={open.id} act="page" inert={!S.page} />
-      <Pages spot={spot} w={w} pages={pages} open={open} />
+      <Tabs of={pageTabs} open={open} act="page" inert={!S.page} />
+      <Pages spot={spot} w={w} open={open} />
       <Reading />
     </>
   );

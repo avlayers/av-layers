@@ -11,10 +11,9 @@ import { leavesNoMap, type Cover } from './cover.ts';
 /** Height of the time bar before it is measured, of the head of a launch and of its tabs, px. */
 const BAR = 88;
 const { head: HEAD, hit: TABS } = heights;
-/** Least height of a picture beside the map, and of the map above an open page and with a card on it, px. */
+/** Least height of a picture beside the map, and of the map above an open page, px. */
 const MIN_PICTURE = 120;
 const MIN_MAP = 160;
-const MIN_MAP_FOR_CARD = 290;
 /** Height of a pane at half height, as a share of the screen. */
 const HALF = 0.56;
 
@@ -38,17 +37,13 @@ function safeTop(): number {
   return notch;
 }
 let bar = BAR;
-/** Height of a card above the pane, px. */
-let card = 0;
 /** Measures what is beside the pane once per draw: reading a size while the pane moves would force a layout in every frame. */
 export function measure(): void {
-  const panel = body?.parentElement;
-  bar = panel?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
-  card = isLandscape() ? 0 : (panel?.parentElement?.querySelector<HTMLElement>('[data-card]')?.offsetHeight ?? 0);
+  bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
-export const coverOf = (height: number): number => Math.round(height) + barHeight() + card;
+export const coverOf = (height: number): number => Math.round(height) + barHeight();
 export function fullHeight(): number {
   const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
@@ -90,9 +85,6 @@ export function stops(): readonly number[] {
   if (unrolls()) return launchStops();
   const content = contentHeight();
   const max = Math.min(content, fullHeight());
-  /* the last part of some panes is hidden until the pane is pulled up */
-  const later = findIn('[data-later]');
-  if (later) return [0, Math.min(max, content - later.offsetHeight), max];
   const half = frame.h * HALF;
   return paneView(S.pane)?.half && content > half + 40 ? [0, Math.round(half), max] : [0, max];
 }
@@ -114,9 +106,5 @@ export function rests(): Cover {
 }
 /** Whether the pane covers the whole map. */
 export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);
-/** Whether the pane leaves a map of at least this height, px. */
-const leaves = (height: number): boolean => isPaneBeside() || frame.h - goal() - barHeight() >= height;
 /** Whether the map above the pane has room for only one button. */
-export const isTight = (): boolean => !leaves(MIN_MAP);
-/** Whether a card fits between the pane and the buttons of the map. */
-export const hasRoomForCard = (): boolean => leaves(MIN_MAP_FOR_CARD);
+export const isTight = (): boolean => !isPaneBeside() && frame.h - goal() - barHeight() < MIN_MAP;

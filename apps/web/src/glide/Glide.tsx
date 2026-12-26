@@ -19,25 +19,24 @@ import { reachKey } from './reach/index.ts';
 import { glideSlope } from './slope.ts';
 import { fieldNear, fieldsAround, glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
-import { Wings } from './Wings.tsx';
 
 /** Weaker wind along the path is shown as none, m/s. */
 const NO_WIND = 0.3;
 /** The wind along the path, or at the start without a goal, and what a tap changes. */
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
-  if (S.glide.still) return { value: '0', label: 'Still air. Tap for the forecast wind' };
-  if (wind === null) return { value: UNKNOWN, label: 'No wind forecast, shown for still air' };
-  if (!line) return { value: speed(wind), label: 'Wind at the start. Tap for still air' };
+  if (S.glide.still) return { value: '0', label: 'Still air. Tap: forecast wind' };
+  if (wind === null) return { value: UNKNOWN, label: 'No wind forecast: still air' };
+  if (!line) return { value: speed(wind), label: 'Wind at the start. Tap: still air' };
   const { tailwind } = line;
-  if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap for still air' };
-  return { value: signed(tailwind, speed), label: `${tailwind > 0 ? 'Tailwind' : 'Headwind'}. Tap for still air` };
+  if (Math.abs(tailwind) < NO_WIND) return { value: '0', label: 'No wind along the path. Tap: still air' };
+  return { value: signed(tailwind, speed), label: `${tailwind > 0 ? 'Tailwind' : 'Headwind'}. Tap: still air` };
 }
 function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, label } = windText(now);
   return (
     <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={label}>
-      <Face icon="wind" value={value} unit={format().units.wind} />
+      <Face name="Wind" value={value} unit={format().units.wind} />
     </button>
   );
 }
@@ -66,7 +65,7 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
 }
 const NoFields = () => (
   <div class="glide-blank">
-    <Blank icon="flag" label="No landing here. Tap the map for a goal" size="tile" />
+    <Blank icon="flag" label="No landing listed. Tap the map: goal" size="tile" />
   </div>
 );
 /** While the start or its ground is loading. */
@@ -87,7 +86,7 @@ function Glide({ w }: { readonly w: number }) {
     <>
       <Head {...judged(now)} title={name} text={callText(now, glideReason(now))} why={glideReason(now)}>
         <Numbers now={now} />
-        <IconButton act="glide-route" icon="route" label="Convert to a route" />
+        <IconButton act="glide-route" icon="route" label="Create route" />
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
@@ -96,14 +95,13 @@ function Glide({ w }: { readonly w: number }) {
         <Dials />
         <WindButton now={now} />
       </div>
-      <Wings />
     </>
   );
 }
 
 /** Legend of the reach: height above the ground on arrival. */
 const ReachKey = () => (
-  <div class="ruler" data-hold="Height above the ground on arrival">
+  <div class="ruler" data-hold="Arrival height AGL">
     {reachKey()
       .toReversed()
       .map(({ color, from }) => (
@@ -117,7 +115,7 @@ const ReachKey = () => (
 const Top = () => (
   <>
     <LineCorners back={<Fab act="leave" icon="back" label="Back" />}>
-      {canRide() && <Fab act="ride" icon="play" label="Fly the glide" />}
+      {canRide() && <Fab act="ride" icon="play" label="3D fly-through" />}
     </LineCorners>
     {!isIn3d() && <ReachKey />}
   </>
@@ -125,7 +123,7 @@ const Top = () => (
 const Low = () => (
   <>
     <div />
-    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Landing of the launch" />}</div>
+    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Default landing" />}</div>
   </>
 );
 export const glidePane: PaneView = {

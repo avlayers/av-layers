@@ -1,7 +1,7 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
-import { asSlider } from '@av/sky/svg';
+import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
-import { Icon, spoken, Svg } from '@av/ui';
+import { Icon, Slider, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
@@ -31,8 +31,8 @@ interface LayerProps {
 function LayerButton({ id, isOpen, now }: LayerProps) {
   const info = id === 'call' ? null : LAYERS[id];
   const isBlank = id !== 'call' && layerReading(id).state === 'blank';
-  const short = info?.short ?? 'Plain';
-  const label = spoken(short, info?.name ?? 'Map without colours');
+  const short = info?.short ?? 'None';
+  const label = spoken(short, info?.name ?? 'No layer');
   return (
     <button
       aria-pressed={isOpen}
@@ -48,24 +48,17 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
     </button>
   );
 }
-function Fade() {
-  const share = Math.round(S.map.opacity * 100);
-  return (
-    <div
-      class="opacity"
-      data-slide="fade"
-      {...asSlider({ label: 'Opacity of the colours', now: share, range: [OPACITY[0] * 100, OPACITY[1] * 100] })}
-      style={{ '--share': `${share}%` }}
-    >
-      <i />
-      <b />
-    </div>
-  );
-}
+const PERCENT = OPACITY.map(share => share * 100) as [from: number, to: number];
+const Fade = () => (
+  <>
+    <span aria-hidden="true">Opacity</span>
+    <Slider slide="fade" label="Layer opacity" now={Math.round(S.map.opacity * 100)} range={PERCENT} />
+  </>
+);
 const FADE_STEP = 0.1;
 slider('fade', {
   move({ x }) {
-    fadeTo(x);
+    fadeTo(mix(...OPACITY, x));
     render();
   },
   step: by => fadeTo(S.map.opacity + by * FADE_STEP)
@@ -100,10 +93,10 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
 
 /* ---- the map ---- */
 const STYLES: Readonly<Record<LandName, string>> = {
-  stone: 'Stone',
-  slate: 'Slate',
+  stone: 'Light',
+  slate: 'Dark',
   chart: 'Chart',
-  classic: 'Classic',
+  classic: 'Topographic',
   sat: 'Satellite'
 };
 function ModelChip() {
@@ -133,7 +126,7 @@ const MapStyles = () => (
       3D
     </button>
     <ModelChip />
-    <button class="chip" data-act="frame" aria-label="Save this area for offline use">
+    <button class="chip" data-act="frame" aria-label="Download for offline use">
       <Icon id="save" />
     </button>
   </div>
@@ -149,8 +142,8 @@ function Layers({ w }: { readonly w: number }) {
         ))}
       </div>
       <div class="overlay-head">
-        <b>+</b>
-        {open === 'call' ? <span /> : <Fade />}
+        <h2>Overlays</h2>
+        {open !== 'call' && <Fade />}
       </div>
       <div class="overlay-row">
         {OVERLAYS.map(id => (

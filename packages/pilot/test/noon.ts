@@ -3,7 +3,7 @@ import type { Fit, Hour, Level, Risks } from '@av/sky';
 import { call, type Around, type Call, type Settled } from '../src/call/index.ts';
 import { facts, type Spot } from '../src/facts.ts';
 import { xy } from '../src/geo.ts';
-import { kmh, PILOTS, type Limits } from '../src/limits.ts';
+import { DEFAULT_LIMITS, kmh, type Limits } from '../src/limits.ts';
 
 const NOON = Date.UTC(2026, 7, 15, 11);
 /** The ground of the model, m. */
@@ -91,7 +91,7 @@ interface Judged {
   readonly around?: Around;
   readonly limits?: Limits;
 }
-export const judge = (hour: Hour, { at = slope(), around = CLEAR, limits = PILOTS.local }: Judged = {}): Call =>
+export const judge = (hour: Hour, { at = slope(), around = CLEAR, limits = DEFAULT_LIMITS }: Judged = {}): Call =>
   call(facts(hour, at), at, limits, around);
 /** A verdict in one line: `no in-cloud`, `ok`, `ok? lee-unchecked`. The question mark means unsure. */
 export const inWords = ({ verdict, soft, reason }: Settled): string =>

@@ -24,7 +24,7 @@ import { completeSaved, updatePlace } from './places/open.ts';
 import './register.ts';
 import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
-import { followFocus, listenFocus } from './shell/focus.ts';
+import { followFocus } from './shell/focus.ts';
 import { listen } from './shell/input/index.ts';
 import { listenKeys } from './shell/keys.ts';
 import { fadeOutMissing, partsNow } from './shell/leaving.ts';
@@ -78,7 +78,6 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   onTrend(beat);
   listen(root);
   listenKeys(root);
-  listenFocus(root);
   listenBack();
   void settled.then(() => {
     if (!isSavingData()) whenIdle(() => void warmUp());

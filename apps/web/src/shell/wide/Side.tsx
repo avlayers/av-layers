@@ -11,7 +11,7 @@ import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 
 const PICTURE_H = 150;
 /** Pages of a launch that are always visible. */
-const DAY: readonly LaunchPage[] = ['sky', 'why', 'models'];
+const DAY: readonly LaunchPage[] = ['windgram', 'meteogram', 'models'];
 /** The pane that replaces the launch in this column. */
 export const sidePane = (): PaneView | null => (isAside(S.pane) ? paneView(S.pane) : null);
 
@@ -35,7 +35,7 @@ export function Side() {
   if (!spot) return <NoLaunch />;
   if (S.isLarge) return <Everything spot={spot} />;
   const wait = stillLoading(spot, true);
-  /* a link or a wind station can open another page, which then comes first */
+  /* a link can open another page, which then comes first */
   const page = launchPage(S);
   const asked = page && !DAY.includes(page) ? [page] : [];
   return (

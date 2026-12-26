@@ -14,7 +14,7 @@ import { launchesInView } from '../../map/launches.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import { useLoadedRows } from '../../parts/loadedRows.ts';
 import { isSaved } from '../../places/known.ts';
-import { YouButton } from '../YouButton.tsx';
+import { SettingsButton } from '../SettingsButton.tsx';
 
 /** Width of a week in the list, px. */
 const WEEK_W = BIG.list - 8;
@@ -49,16 +49,9 @@ function MapWeek({ day }: { readonly day: number }) {
     <div class="board-week">
       <b class="wide-map">
         <Icon id="globe" />
-        On this map
+        In view
       </b>
-      <SevenDays
-        id="map"
-        name="All launches on this map"
-        w={WEEK_W}
-        open={day}
-        bars={barsOn}
-        act={one => `day:${one}`}
-      />
+      <SevenDays id="map" name="All launches in view" w={WEEK_W} open={day} bars={barsOn} act={one => `day:${one}`} />
     </div>
   );
 }
@@ -67,13 +60,13 @@ export function Launches() {
   const { site, pane } = S;
   const { list, isLoaded } = useLoadedRows(ROW_H);
   const launches = shownLaunches();
-  const isMine = (spot: Spot): boolean => spot.id === site?.id || isSaved(spot);
-  const assessments = assessAll(launches, row => isLoaded(row) && isMine(launches[row]!));
+  const isOwn = (spot: Spot): boolean => spot.id === site?.id || isSaved(spot);
+  const assessments = assessAll(launches, row => isLoaded(row) && isOwn(launches[row]!));
   return (
     <>
       <div class="wide-top">
-        <YouButton />
-        <button class="wide-find" data-act="show:find" aria-label="Find">
+        <SettingsButton />
+        <button class="wide-find" data-act="show:search" aria-label="Search">
           <Icon id="search" />
         </button>
       </div>
@@ -82,7 +75,7 @@ export function Launches() {
         <MapWeek day={day} />
         {launches.map((spot, i) => {
           const isOpen = spot.id === site?.id && pane !== 'route';
-          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isMine(spot)) : soonBars());
+          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isOwn(spot)) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>
               <WeekRow spot={spot} assessment={assessments[i]!} w={WEEK_W} open={day} bars={bars} />

@@ -13,27 +13,27 @@ const zone = () => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane);
 const frame = () => import('./offline/Frame.tsx').then(({ framePane }) => framePane);
 const relief = () => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts);
 const wide = () => import('./shell/wide/Wide.tsx');
-const you = () => import('./pages/you/You.tsx').then(({ You }) => You);
+const settings = () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings);
 const guide = () => import('./guide/Guide.tsx').then(({ Guide }) => Guide);
 /** Rarely used pages, in one bundle. */
 const more = (page: MorePage) => () => import('./pages/more/index.ts').then(({ PAGES }) => PAGES[page]);
 
 registerPanes({ launch, board, layers, glide, route, zone, frame });
 registerPages({
-  find: { name: 'Find a place', load: () => import('./pages/find/Find.tsx').then(({ Find }) => Find) },
-  offline: { name: 'Saved areas', load: () => import('./offline/Offline.tsx').then(({ Offline }) => Offline) },
+  search: { name: 'Search', load: () => import('./pages/search/Search.tsx').then(({ Search }) => Search) },
+  offline: { name: 'Offline areas', load: () => import('./offline/Offline.tsx').then(({ Offline }) => Offline) },
   share: { name: 'Share', load: () => import('./share/Share.tsx').then(({ Share }) => Share) },
-  driver: { name: 'Pickup', load: () => import('./share/Driver.tsx').then(({ Driver }) => Driver) },
-  guest: { name: 'Shared forecast', load: () => import('./share/Guest.tsx').then(({ Guest }) => Guest) },
-  brief: { name: 'Briefing', load: () => import('./pages/Brief.tsx').then(({ Brief }) => Brief) },
+  pickup: { name: 'Pickup', load: () => import('./share/Pickup.tsx').then(({ Pickup }) => Pickup) },
+  shared: { name: 'Shared forecast', load: () => import('./share/Shared.tsx').then(({ Shared }) => Shared) },
+  briefing: { name: 'Briefing', load: () => import('./pages/Briefing.tsx').then(({ Briefing }) => Briefing) },
   guide: { name: 'Guide', load: guide },
-  you: { name: 'Settings', load: you },
+  settings: { name: 'Settings', load: settings },
   keys: { name: 'Keyboard shortcuts', load: more('keys') },
-  sources: { name: 'Models and sources', load: more('sources') },
+  sources: { name: 'Data sources', load: more('sources') },
   report: { name: 'Report a problem', load: more('report') },
   privacy: { name: 'Privacy', load: more('privacy') },
-  robot: { name: 'AI assistants', load: more('robot') },
-  install: { name: 'Install', load: more('install') }
+  assistants: { name: 'AI assistants', load: more('assistants') },
+  install: { name: 'Install app', load: more('install') }
 });
 registerRelief(relief);
 
@@ -46,6 +46,6 @@ defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
 defineLazy(['relief', 'stand', 'north', 'ride', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
 defineLazy(['big'], wide);
-defineLazy(['units', 'words'], you);
+defineLazy(['units', 'words'], settings);
 defineLazy(['guide'], guide);
 defineRest(() => Promise.all([warmUp(), relief(), wide()]));

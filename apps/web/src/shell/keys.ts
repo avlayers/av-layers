@@ -30,7 +30,7 @@ const STEPS: Commands = {
 };
 const KEYS: Commands = {
   n: 'now',
-  '/': 'show:find',
+  '/': 'show:search',
   f: () => (isIn3d() ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
   b: 'board',
   g: 'glide',
@@ -49,7 +49,6 @@ const KEYS: Commands = {
   o: 'over:cloud',
   i: 'over:pressure',
   z: 'over:airspace',
-  d: 'over:live',
   '#': 'drawn:numbers',
   j: 'drawn:peaks',
   '3': 'relief',
@@ -64,13 +63,13 @@ const KEYS: Commands = {
 define({
   /** Opens and closes the pages of the open launch. */
   charts() {
-    if (S.pane === 'launch') act(S.page ? 'page:' : 'page:why');
+    if (S.pane === 'launch') act(S.page ? 'page:' : 'page:meteogram');
   },
   /** Opens and closes all pages of the open launch at full height. */
   whole() {
     if (S.pane !== 'launch') return;
     S.tall = !S.tall;
-    S.page ??= 'sky';
+    S.page ??= 'windgram';
   },
   zoom(steps) {
     const by = ZOOM ** Number(steps);
@@ -120,12 +119,12 @@ function whileTyping({ key, isComposing }: KeyboardEvent): Action {
   if (key === 'Escape') return command('back');
   if (key !== 'Enter') return null;
   if (S.naming) return command('named');
-  return S.full === 'find' ? command('go-first') : null;
+  return S.full === 'search' ? command('go-first') : null;
 }
 /** In the search the arrow keys move between the field and the results. */
 function amongResults(key: string, focus: Element): Action {
   const by = { ArrowDown: 1, ArrowUp: -1 }[key];
-  if (S.full !== 'find' || !by) return null;
+  if (S.full !== 'search' || !by) return null;
   const stops = [...document.querySelectorAll<HTMLElement>('.page :is([data-type=search], .line)')];
   const next = stops[stops.indexOf(focus as HTMLElement) + by];
   return next ? () => next.focus() : null;

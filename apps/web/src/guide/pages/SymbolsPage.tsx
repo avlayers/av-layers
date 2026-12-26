@@ -1,5 +1,6 @@
 /** The verdicts, the time bar, and every number of the app with its calculation. */
 import type { ComponentType } from 'preact';
+import { VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { circle, path } from '@av/sky/svg';
 import { Blank, chevronsSvg, markSvg, Svg, type MarkKind } from '@av/ui';
@@ -17,12 +18,12 @@ const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boo
 const Calls = () => (
   <>
     <h2>Verdicts</h2>
-    <Line sign={<Call kind="ok" />} of={CALLS.ok} />
-    <Line sign={<Call kind="care" />} of={CALLS.care} />
-    <Line sign={<Call kind="no" />} of={CALLS.no} />
-    <Line sign={<Call kind="ok" isSoft />} of={CALLS.soft} />
-    <Line sign={<Call kind="unknown" />} of={CALLS.unknown} />
-    <Line sign={<Blank icon="wind" label="Not available" />} of={BLANK} />
+    {(['ok', 'care', 'no'] as const).map(verdict => (
+      <Line key={verdict} sign={<Call kind={verdict} />} title={VERDICTS[verdict]} of={CALLS[verdict]} />
+    ))}
+    <Line sign={<Call kind="ok" isSoft />} title="Incomplete" of={CALLS.soft} />
+    <Line sign={<Call kind="unknown" />} title={VERDICTS.unknown} of={CALLS.unknown} />
+    <Line sign={<Blank icon="wind" label="Not available" />} title="Not available" of={BLANK} />
   </>
 );
 const HILL =
@@ -32,8 +33,8 @@ const HILL =
 const BETTER = path('day-turn', 'M-4.5 3.5h9L0 -3.5z');
 const TimeBar = () => (
   <>
-    <h2>Time bar</h2>
-    <Line sign={<Art w={72} h={30} of={HILL} />} of={BAR.hill} />
+    <h2>Timeline</h2>
+    <Line sign={<Art w={72} h={30} of={HILL} />} title="Flyable hours" of={BAR.hill} />
     {!isWide() && <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />}
     <Line
       sign={
@@ -42,6 +43,7 @@ const TimeBar = () => (
           <Art w={12} h={9} from={[-6, -4.5]} of={BETTER} />
         </b>
       }
+      title="Trend"
       of={BAR.turned}
     />
   </>
@@ -89,16 +91,16 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   dew: () => <Curve name="dew" />,
   trigger: () => <Sign id="thermo" />
 };
-export const SignsPage = () => (
+export const SymbolsPage = () => (
   <>
     <Calls />
     <TimeBar />
     {NUMBERS.map(([heading, rows]) => (
       <section key={heading}>
         <h2>{heading}</h2>
-        {rows.map(([id, title, text, how]) => {
+        {rows.map(([id, title, ...entry]) => {
           const Picture = SIGNS[id];
-          return <Line key={id} sign={<Picture />} title={title} of={[text, how]} />;
+          return <Line key={id} sign={<Picture />} title={title} of={entry} />;
         })}
       </section>
     ))}

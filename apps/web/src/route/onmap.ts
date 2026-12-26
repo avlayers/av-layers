@@ -113,7 +113,7 @@ function turnMark(i: number, flown: Flight | null): Extra {
   const time = flown?.times[i];
   const clock = time === undefined ? null : format().clock(hourOf(time));
   const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act: `route-pick:${i}`, on: selected === i } as const;
-  if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start of the route' };
+  if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
   const isLast = i === points.length - 1;
   return {
     ...base,
@@ -135,7 +135,7 @@ function middleMarks(): readonly Extra[] {
     const from = points[i]!;
     if (pixels(from, to) <= LONG) return [];
     const act = `route-bend:${i}`;
-    return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'Add a turnpoint' }];
+    return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'Add turnpoint' }];
   });
 }
 /** At the stretch that decides the verdict. */
