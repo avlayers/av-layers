@@ -9,6 +9,7 @@ import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
+import { viewBox } from '../core/view.ts';
 import { ageText, freshOf, isOver, minutesOld, positionOf, warningsOf } from '../live/stations.ts';
 import type { Extra } from './tools.ts';
 
@@ -80,7 +81,7 @@ export function stationMarks(stage: Stage, pins: readonly PlacedMark[], room: Ro
   if (!S.map.live || !isNow()) return [];
   const used: Point[] = [];
   const marks: Extra[] = [];
-  for (const seen of valueOf(feed().stations(stage.bounds(20))) ?? []) {
+  for (const seen of valueOf(feed().stations(viewBox())) ?? []) {
     const own = stage.at(...positionOf(seen.station));
     const isBeside = ([x, y]: Point, px: number) => Math.hypot(x - own[0], y - own[1]) < px;
     if (seen.now.speed === null || used.some(at => isBeside(at, SAME_PX))) continue;

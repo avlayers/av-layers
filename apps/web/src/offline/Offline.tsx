@@ -15,7 +15,7 @@ const RING = { width: 34, height: 34, view: [-18, -18, 36, 36] } as const;
 /** The progress of a download as a ring. */
 const ring = (share: number, stopped: boolean): string =>
   drawing(
-    'progress',
+    '',
     { ...RING, label: `${Math.round(share * 100)} percent` },
     circle('progress-track', 0, 0, 14) + placed({ turn: -90 }, circle('progress-done', 0, 0, 14, { share, stopped }))
   );

@@ -1,5 +1,6 @@
 /** Drawings of the days, cached until their hours change. The open day animates from its old shape to the new one. */
 import { mix } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import { barsOf, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
 import { dayBars, type BarId } from '../core/bars.ts';
 import { nowT } from '../core/clock.ts';
@@ -9,7 +10,6 @@ import { DAYS } from '../core/time.ts';
 import { isHill } from '../paint/hills.ts';
 import { dayArt, tabArt } from './art.ts';
 
-const GROW_MS = 340;
 /** Today is redrawn this many times an hour. */
 const NOW_STEPS = 12;
 interface Page {
@@ -74,7 +74,7 @@ export class Pages {
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };
     this.growth = growth;
-    animate(`grow-${this.bar}`, GROW_MS, share => {
+    animate(`grow-${this.bar}`, durations.page, share => {
       growth.share = share;
       if (share === 1 && this.growth === growth) this.growth = null;
       beat();

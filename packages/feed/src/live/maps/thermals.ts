@@ -13,7 +13,8 @@ type Lift = Hour['lift'];
 /** `cloudTop` is not known. The top is null without lift, and also if it is not known; the climb rate is then 0 or null. */
 export type LiftAt = (lat: number, lon: number) => Lift;
 
-function cloudsOf(tier: number | null): Lift['clouds'] {
+/** The kind of cumulus from its number in the API. */
+export function cloudsOf(tier: number | null): Lift['clouds'] {
   if (tier === null) return null;
   if (tier < CLOUD_CUMULUS) return 'none';
   return tier === CLOUD_SPREADS ? 'spread' : 'cumulus';

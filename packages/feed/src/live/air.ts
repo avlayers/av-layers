@@ -10,7 +10,7 @@ import { checksIn } from './risks.ts';
 
 /** Greatest updraft of the Lenschow profile per m/s of thermal velocity. */
 const BEST = 4 * Math.cbrt(0.3125) * 0.75;
-/** Net climb rate in a thermal, minus the sink rate of the glider. */
+/** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
 export const climbOf = (velocity: number): number => Math.max(0, velocity * BEST - SINK_RATE_MPS);
 const GAS = 287.05;
 const GRAVITY = 9.80665;
@@ -39,7 +39,9 @@ const min = (...values: readonly (number | null)[]): number | null => {
   const known = values.filter(v => v !== null);
   return known.length ? Math.min(...known) : null;
 };
-const share = (percent: number | null): number | null => (percent === null ? null : clamp(percent / 100));
+/** Percent as a share, also for values a little out of range. */
+export const shareOf = (percent: number): number => clamp(percent / 100);
+const share = (percent: number | null): number | null => percent && shareOf(percent);
 
 export type Frames = Pair<PointFrame>;
 interface When {
@@ -96,6 +98,8 @@ function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
   const spread = derived?.overdeveloped ? derived.mixedLayerLclM : null;
   return min(derived?.effectiveCloudLimitM ?? null, read('surface-lcl-msl'), spread);
 }
+/** The base of cumulus, m. A cloud on the ground is fog, so it is not below the ground. */
+export const baseOver = (lcl: number, ground: number): number => Math.max(lcl, ground);
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
 /** Thermals with their cumulus. */
 function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
@@ -103,8 +107,7 @@ function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: R
   const thermals = thermalsIn(frame, build, ground, read);
   const { velocity, top } = thermals;
   const lcl = condensation(frame, read);
-  /* a cloud on the ground is fog */
-  const base = lcl === null ? null : Math.max(lcl, ground);
+  const base = lcl === null ? null : baseOver(lcl, ground);
   const mixed = read('thermal-top-msl');
   const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
   const isCloudy = overdeveloped || cloudCapped || (base !== null && reach >= base - ALMOST_M);

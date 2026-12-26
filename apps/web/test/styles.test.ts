@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import {
   createSourceFile,
   forEachChild,
+  isCallExpression,
+  isJsxAttribute,
   isStringLiteralLike,
   isTemplateHead,
   isTemplateMiddleOrTemplateTail,
@@ -13,6 +15,7 @@ import {
 } from 'typescript';
 import { expect, it } from 'vitest';
 import { tokensCss } from '../../../packages/tokens/src/css.ts';
+import { PATTERNS } from '../src/launch/models.tsx';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const filesIn = (folder: string, name: RegExp): readonly string[] =>
@@ -63,11 +66,50 @@ function textsIn(file: string): readonly string[] {
   );
   return found;
 }
+const code = ['apps/web/src', 'packages/sky/src', 'packages/ui/src', 'packages/map/src'].flatMap(folder =>
+  filesIn(folder, /\.tsx?$/)
+);
 it('has no styles for classes that the code does not use', () => {
-  const code = ['apps/web/src', 'packages/sky/src', 'packages/ui/src', 'packages/map/src'].flatMap(folder =>
-    filesIn(folder, /\.tsx?$/)
-  );
   const used = new Set([...code.flatMap(textsIn), ...(read('apps/web/index.html').match(/[a-z][\w-]*/g) ?? [])]);
   const names = [...css.values()].flatMap(text => [...text.matchAll(/\.([a-z][\w-]*)/g)].map(([, name]) => name!));
   expect([...new Set(names)].filter(name => !used.has(name))).toEqual([]);
+});
+it('has a line for each model in the comparison', () => {
+  const patterns = css.get('apps/web/src/styles/drawings.css')!.match(/\.model-line\[data-pattern='\d'\]/g) ?? [];
+  /* the first one is solid */
+  expect(new Set(patterns).size + 1).toBe(PATTERNS);
+});
+/** Functions of @av/sky whose first argument is a class. */
+const DRAWS = new Set(['circle', 'drawing', 'group', 'path', 'rect', 'words']);
+/** The classes that a file writes, as far as they do not depend on a value. */
+function classesIn(file: string): readonly string[] {
+  const found: string[] = [];
+  const add = (node: Node | undefined): void => {
+    if (node && isStringLiteralLike(node)) found.push(...node.text.split(' ').filter(Boolean));
+  };
+  const visit = (node: Node): void => {
+    if (isJsxAttribute(node) && node.name.getText(source) === 'class') add(node.initializer);
+    if (isCallExpression(node) && DRAWS.has(node.expression.getText(source))) add(node.arguments[0]);
+    forEachChild(node, visit);
+  };
+  const source = createSourceFile(
+    file,
+    read(file),
+    ScriptTarget.Latest,
+    true,
+    file.endsWith('x') ? ScriptKind.TSX : undefined
+  );
+  visit(source);
+  return found;
+}
+it('has a style for every class', () => {
+  const styled = new Set(
+    [...css.values()].flatMap(text => [...text.matchAll(/\.([a-z][\w-]*)/g)].map(([, name]) => name!))
+  );
+  const bare = code.flatMap(file =>
+    classesIn(file)
+      .filter(name => !styled.has(name))
+      .map(name => `${file}: ${name}`)
+  );
+  expect([...new Set(bare)]).toEqual([]);
 });

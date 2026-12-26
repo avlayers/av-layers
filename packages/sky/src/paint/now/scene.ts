@@ -4,7 +4,7 @@ import { liftStep, type TypeSize } from '@av/tokens';
 import type { Place } from '../../hour.ts';
 import { by, clamp, type Wind } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
-import { isStormy, RULES } from '../../rules.ts';
+import { isCeiling, isStormy, RULES } from '../../rules.ts';
 import { plate, plateWidth, ROOM } from '../../shapes/index.ts';
 import { sideOf, type Side } from '../../slope.ts';
 import type { Strain } from '../../strain.ts';
@@ -31,8 +31,6 @@ export interface NowFrame {
   /** Directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
   readonly sectors?: readonly number[];
   readonly guessed?: boolean;
-  /** Without numbers. */
-  readonly bare?: boolean;
   /** Wind on launch and on the landing as the host judged them. By default it is read from the levels. */
   readonly launchWind?: Wind & { readonly gust: number | null };
   readonly landingWind?: Wind;
@@ -131,7 +129,7 @@ export function sceneOf(air: Air, place: Place, frame: NowFrame): Scene {
     grey: [...air.unplaced, ...layers].some(({ cover }) => cover > RULES.coverGrey),
     layers,
     inCloud:
-      layers.some(({ cover, lo, hi }) => cover > RULES.coverBroken && launch > lo - RULES.baseMargin && launch < hi) ||
+      layers.some(({ cover, lo, hi }) => isCeiling(cover) && launch > lo - RULES.baseMargin && launch < hi) ||
       (air.fog !== null && launch < air.fog),
     wind: launchWindOf(air, place, frame)
   };

@@ -41,11 +41,11 @@ export function medianDifference(
     .sort((a, b) => a - b);
   return off.length < 3 ? null : off[off.length >> 1];
 }
-/** Assumed difference in height for a station without a height, m. It is then never `here`. */
-const UNKNOWN_HEIGHT = 400;
+/** The size of a difference in height, m. A station without a height counts as 400 m away, so it is never `here`. */
+export const heightApart = (up: number | null): number => (up === null ? 400 : Math.abs(up));
 /** How well a station represents a launch: `here` is at the launch, `near` is close and at a similar height. */
 export function closeness(km: number, up: number | null): 'here' | 'near' | 'far' {
-  const height = up === null ? UNKNOWN_HEIGHT : Math.abs(up);
+  const height = heightApart(up);
   if (km <= 1.2 && height <= 150) return 'here';
   return km <= 6 && height <= 500 ? 'near' : 'far';
 }

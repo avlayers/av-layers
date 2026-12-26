@@ -2,7 +2,7 @@
 import { cloudRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
-import { rises, RULES as R } from '../rules.ts';
+import { isCeiling, rises, RULES as R } from '../rules.ts';
 import { decksOf, thermalCloudOf } from './clouds.ts';
 import { column, moistureOf } from './column.ts';
 import type { Air, Band, Deck, ThermalCloud } from './model.ts';
@@ -56,7 +56,7 @@ function unexplained({ cover, bands }: Hour, isHumidityKnown: boolean, cloud: Cl
   ];
   /* without the humidity of the levels, which would show other clouds, the cumulus explain at most a broken sky */
   const isCumulus = (share: number, below: number): boolean =>
-    cumulus !== null && cumulus < below && (isHumidityKnown || share <= R.coverBroken);
+    cumulus !== null && cumulus < below && (isHumidityKnown || !isCeiling(share));
   const unplaced = (share: number | null, from: number, to: number, canBeHigh = false): Unplaced => {
     if (share === null || share <= R.coverFew || isCumulus(share, to)) return [];
     return known.some(({ lo, hi }) => lo < to && hi > from) ? [] : [{ cover: share, from, canBeHigh }];
@@ -85,7 +85,7 @@ function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air
   const { ground, storm, lift } = hour;
   const { top, climb } = lift;
   if (top === null || !rises(climb) || (storm ?? 0) >= R.stormOver) return null;
-  const bases = decks.filter(({ cover, lo }) => cover >= R.coverBroken && lo > ground + LOW_LAYER).map(({ lo }) => lo);
+  const bases = decks.filter(({ cover, lo }) => isCeiling(cover) && lo > ground + LOW_LAYER).map(({ lo }) => lo);
   return {
     top: Math.min(top, ...bases),
     climb,

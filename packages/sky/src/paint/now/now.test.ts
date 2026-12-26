@@ -137,7 +137,6 @@ it('has a question mark at a landing that is not known', () => {
   const landingOf = (svg: string): string | undefined => /data-part="land">(.*?)<\/g>/.exec(svg)?.[1];
   const nowhere = { ...place, landing: null };
   expect(landingOf(paintNow(read(dry()), nowhere, frame))).toMatch(/class="flag".*>\?</);
-  expect(landingOf(paintNow(read(dry()), nowhere, { ...frame, bare: true }))).toBeUndefined();
 });
 describe('numbers', () => {
   type Box = readonly [words: string, left: number, right: number, top: number, bottom: number];

@@ -142,5 +142,5 @@ function compassArt({ w, h }: Paper): string {
 export function cutPicture(cut: Cut, w: number, h: number): string {
   const paper = paperOf(cut, w, h);
   const parts = [skyArt, zonesArt, groundArt, limitsArt, topArt, compassArt].map(paint => paint(paper));
-  return drawing('cut', { width: w, height: h, label: 'Airspace from the side' }, parts.join(''));
+  return drawing('', { width: w, height: h, label: 'Airspace from the side' }, parts.join(''));
 }

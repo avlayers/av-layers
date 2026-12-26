@@ -69,8 +69,7 @@ export function leeLine(scene: Scene): { readonly top: number; readonly bend: Pt
 /** Width of the sign beside the number of a strong wind above, px. */
 export const SIGN = 30;
 /** The wind over the ridge that failed a check: one that falls onto launch, or a strong one above. */
-export const highMark = (scene: Scene): Mark | undefined =>
-  isLee(scene) ? scene.frame.marks.lee : scene.frame.marks.aloft;
+const highMark = (scene: Scene): Mark | undefined => (isLee(scene) ? scene.frame.marks.lee : scene.frame.marks.aloft);
 
 type Room = readonly [left: number, right: number, top: number, bottom: number];
 /** Height of a number above and below its baseline, px. */
@@ -83,7 +82,7 @@ const isApart = (a: Room, b: Room): boolean => a[1] < b[0] || a[0] > b[1] || a[3
 
 function windRooms(scene: Scene): readonly Room[] {
   const { wind, frame, inCloud } = scene;
-  if (frame.bare || inCloud) return [];
+  if (inCloud) return [];
   const rooms: Room[] = [];
   if (isLee(scene)) {
     const { top, bend, tip } = leeLine(scene);

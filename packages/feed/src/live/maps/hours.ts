@@ -9,7 +9,7 @@ import type { Box } from '@av/pilot';
 import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
-import { bandsFrom } from '../air.ts';
+import { bandsFrom, baseOver, shareOf } from '../air.ts';
 import { fineGrid, nativeGrid } from '../cells.ts';
 import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
@@ -85,8 +85,7 @@ export function hourAt(
     sight: column?.sight ?? null,
     cover: { all: read.cover(lat, lon), low: read.lowCover(lat, lon), mid: column?.mid ?? null, high: null },
     bands: read.bands(ground),
-    /* a cloud on the ground is fog */
-    lift: { ...lift, base: lift.base === null || known === null ? lift.base : Math.max(lift.base, known) },
+    lift: { ...lift, base: lift.base === null || known === null ? lift.base : baseOver(lift.base, known) },
     levels: [...(known === null ? windBelow(winds, place) : []), ...winds.levels]
   };
 }
@@ -117,7 +116,7 @@ async function loadReaders(
   ]);
   if (!winds || !lift) return blank('failed');
   const read = (mosaic: FieldMosaic | null, id: LayerId): Reader => (mosaic ? numbers(mosaic, native, id) : NOTHING);
-  const share = (mosaic: FieldMosaic | null, id: LayerId): Reader => converted(read(mosaic, id), value => value / 100);
+  const share = (mosaic: FieldMosaic | null, id: LayerId): Reader => converted(read(mosaic, id), shareOf);
   return {
     key: mapView.view.key,
     read: {

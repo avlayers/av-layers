@@ -1,7 +1,7 @@
 /** Light, layers of cloud and lines on the slopes of the 3D view at one moment. */
 import type { Moment } from '@av/map/relief';
 import type { LatLon } from '@av/pilot';
-import { isStormy, isWet, RULES, type Air, type Hour } from '@av/sky';
+import { isCeiling, isStormy, isWet, type Air, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
 import { msOf } from '../../core/clock.ts';
 import { isDark } from '../../core/state.ts';
@@ -31,7 +31,7 @@ function dullness(air: Air, deck: Deck | null): number {
 /** Fog, as thick as it is high above the valley, unless a closed layer hides it. */
 function layerOf(air: Air, deck: Deck | null): Moment['deck'] {
   const { fog, hour } = air;
-  if (fog !== null && (deck?.cover ?? 0) <= RULES.coverBroken) return { base: hour.ground ?? fog, top: fog, cover: 1 };
+  if (fog !== null && !isCeiling(deck?.cover ?? 0)) return { base: hour.ground ?? fog, top: fog, cover: 1 };
   return deck && { base: deck.lo, top: deck.hi, cover: deck.cover };
 }
 function lidOf({ inversions }: Air): Moment['inversion'] {
@@ -41,7 +41,7 @@ function lidOf({ inversions }: Air): Moment['inversion'] {
 function linesOf(air: Air, deck: Deck | null): Moment['lines'] {
   const { lift, thermalCloud, freezingLevel, storm } = air;
   const lifts = lift !== null && !isStormy(storm);
-  const showsBase = thermalCloud !== null && (deck?.cover ?? 0) <= RULES.coverBroken;
+  const showsBase = thermalCloud !== null && !isCeiling(deck?.cover ?? 0);
   return [lifts ? 1 : 0, showsBase ? 0.8 : 0, freezingLevel !== null && freezingLevel < FREEZES ? 0.85 : 0];
 }
 

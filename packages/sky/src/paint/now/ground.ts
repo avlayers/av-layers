@@ -31,11 +31,11 @@ export function landing(scene: Scene): string {
   const { air, geo, place, frame } = scene;
   const x = landingX(scene);
   const y = geo.ground(x);
-  if (place.landing === null) return frame.bare ? '' : flag(x, y) + number(frame, x + 13, y - 4, '?');
+  if (place.landing === null) return flag(x, y) + number(frame, x + 13, y - 4, '?');
   const verdict = frame.marks.land?.verdict;
   const field = flag(x, y, { verdict });
   const wind = frame.landingWind ?? windAt(air.hour, place.landing + 40);
-  if (!wind || isCalm(wind.speed) || frame.bare) return field;
+  if (!wind || isCalm(wind.speed)) return field;
   const sign = windSign(x + 5, y - 28, wind, place.faces);
   return field + sign + number(frame, x + 17, y - 22, frame.speed(wind.speed), { verdict });
 }
@@ -55,21 +55,19 @@ function launchWind(scene: Scene): string {
 export function launch(scene: Scene): string {
   const { geo, launchY, frame, wind, inCloud } = scene;
   const x = geo.launchX;
-  const hasNumbers = !frame.bare;
   const sock = windsock(x, launchY, wind.own && !inCloud ? wind : null, { data: { hidden: inCloud } });
   const dot = launchDot(x, launchY);
   if (!wind.own) {
-    const unknown = hasNumbers ? number(frame, x - 14, launchY - 12, '?', { anchor: 'end', size: 'xl' }) : '';
-    return sock + unknown + dot;
+    return sock + number(frame, x - 14, launchY - 12, '?', { anchor: 'end', size: 'xl' }) + dot;
   }
-  return sock + (hasNumbers && !inCloud ? launchWind(scene) : '') + dot;
+  return sock + (inCloud ? '' : launchWind(scene)) + dot;
 }
 
 /** Wind that comes over the ridge and falls onto launch. */
 export function lee(scene: Scene): string {
   const { frame, storm, inCloud } = scene;
   if (!isLee(scene) || storm || inCloud) return '';
-  const { w, bare } = frame;
+  const { w } = frame;
   const value = frame.marks.lee?.value;
   const at = highPlace(scene);
   const {
@@ -80,16 +78,14 @@ export function lee(scene: Scene): string {
   const fall = `M${w + 4} ${f(top)}C${f(w - 40)} ${f(top - 4)} ${f(bendX + 24)} ${f(top - 2)} ${f(bendX)} ${f(bendY)}`;
   const d = `${fall}S${f(x + 16)} ${f(y - 9)} ${f(x)} ${f(y)}M${f(x + 3)} ${f(y - 15)}L${f(x)} ${f(y)}l15 1`;
   const speed =
-    value === undefined || bare
-      ? ''
-      : number(frame, at.right, at.y, frame.speed(value), { verdict: 'no', anchor: 'end' });
+    value === undefined ? '' : number(frame, at.right, at.y, frame.speed(value), { verdict: 'no', anchor: 'end' });
   return path('lee', d) + speed;
 }
 /** A strong wind above launch. */
 export function aloft(scene: Scene): string {
   const { air, place, frame, storm, inCloud } = scene;
   const { aloft: mark } = frame.marks;
-  if (!mark || isLee(scene) || storm || inCloud || frame.bare) return '';
+  if (!mark || isLee(scene) || storm || inCloud) return '';
   const { right, y } = highPlace(scene);
   const text = mark.value === undefined ? '' : frame.speed(mark.value);
   const wide = text && plateWidth(text, { size: 'lg' });

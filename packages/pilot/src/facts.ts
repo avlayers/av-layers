@@ -1,5 +1,6 @@
 /** The values of one hour at one place that are compared with limits. Values that the forecast does not have are null. */
 import {
+  isCeiling,
   isStormy,
   jump,
   read,
@@ -87,7 +88,7 @@ export const airOver = (hour: Hour, place: LatLon, ms = hour.at): AirAt => ({
 /** The lowest closed cloud layer. */
 export const closedDeck = ({ decks }: Air): Deck | null =>
   minBy(
-    decks.filter(({ cover }) => cover > RULES.coverBroken),
+    decks.filter(({ cover }) => isCeiling(cover)),
     ({ lo }) => lo
   );
 

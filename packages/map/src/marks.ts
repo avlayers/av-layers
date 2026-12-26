@@ -101,14 +101,9 @@ interface LabelRequest {
   readonly wide: number;
   /** The mark is selected. */
   readonly ring?: boolean;
-  readonly leftFirst?: boolean;
 }
 /** The side of a point with room for its label; null if neither has room. */
-export function placeLabel(
-  { x, y, wide, ring = false, leftFirst = false }: LabelRequest,
-  size: Size,
-  room: Room
-): LabelPlace | null {
+export function placeLabel({ x, y, wide, ring = false }: LabelRequest, size: Size, room: Room): LabelPlace | null {
   const from = ring ? BESIDE_RING : BESIDE;
   const near = from + 2;
   const far = near + 2 + wide;
@@ -117,7 +112,6 @@ export function placeLabel(
     left: [x - far, y - 10, x - near, y + 10]
   } as const;
   const isSeen = (box: Rect) => box[0] > MARGIN && box[2] < edges(size)[0] - MARGIN;
-  const order = leftFirst ? (['left', 'right'] as const) : (['right', 'left'] as const);
-  const side = order.find(one => isSeen(boxes[one]) && room.claim(boxes[one]));
+  const side = (['right', 'left'] as const).find(one => isSeen(boxes[one]) && room.claim(boxes[one]));
   return side ? { side, from } : null;
 }

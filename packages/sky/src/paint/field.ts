@@ -108,7 +108,7 @@ function cloudNumber(field: Field): string {
   const { air, storm, frame } = field;
   const x = frame.w * 0.24;
   const at = (y: number, text: string, on?: 'cloud'): string =>
-    frame.bare ? '' : part('cloud', words('number', x, y, text, { size: 'md', on, anchor: 'middle' }));
+    part('cloud', words('number', x, y, text, { size: 'md', on, anchor: 'middle' }));
   const low = lowLayer(field);
   const base = low ? baseOf(field, low) : null;
   if (low) return base === null ? '' : at(Math.max(16, base - 6), frame.height(low.lo), 'cloud');
@@ -123,7 +123,7 @@ function rungs({ y, frame, rungs: heights }: Field): string {
   return heights
     .map(metres => {
       const line = path('rung', `M44 ${f(y(metres))}H${frame.w - 70}`);
-      return frame.bare ? line : line + words('axis-number', 12, y(metres) + 5, say(metres), { size: 'md' });
+      return line + words('axis-number', 12, y(metres) + 5, say(metres), { size: 'md' });
     })
     .join('');
 }
@@ -153,15 +153,13 @@ function chimney({ air, frame, dark, foot, y, ground, wind }: Field): string {
 function climbs({ air: { lift }, storm, frame, foot }: Field): string {
   if (!lift || storm) return '';
   const x = frame.w * (frame.tow ? 0.62 : 0.4);
-  const arrows = climbArrows(x, 30, foot - 16, lift.climb, lift.torn);
-  if (frame.bare) return arrows;
-  return arrows + liftNumber(frame, x, 18, lift);
+  return climbArrows(x, 30, foot - 16, lift.climb, lift.torn) + liftNumber(frame, x, 18, lift);
 }
-function sock({ frame: { bare, marks }, foot, wind }: Field): string {
+function sock({ frame: { marks }, foot, wind }: Field): string {
   const [x, y] = [76, foot - 12];
-  if (!wind.own) return bare ? '' : words('number', x + 10, y, '?', { size: 'xl' });
+  if (!wind.own) return words('number', x + 10, y, '?', { size: 'xl' });
   const art = windsock(x, foot, { speed: wind.speed, side: 'behind' }, { scale: 0.9 });
-  return bare ? art : art + windNumber(wind, x + 4, y, marks.wind?.verdict);
+  return art + windNumber(wind, x + 4, y, marks.wind?.verdict);
 }
 function fogs({ air, y, ground, frame: { id, w, h } }: Field): string {
   if (air.fog === null) return '';
@@ -193,8 +191,7 @@ const change = ({ y, frame: { w, marks } }: Field): string =>
   marks.shear ? path('wind-change', `M${w - 74} ${f(y(300))}V${f(y(50))}`, { verdict: marks.shear.verdict }) : '';
 
 function winds({ air, ground, y, frame, rungs: heights }: Field): string {
-  const { w, strain, speed, bare } = frame;
-  if (bare) return '';
+  const { w, strain, speed } = frame;
   return heights
     .map(metres => {
       const at = y(metres);

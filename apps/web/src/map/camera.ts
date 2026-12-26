@@ -2,6 +2,7 @@
 import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame, isWide } from '../core/size.ts';
@@ -35,7 +36,7 @@ export function inSight([x, y]: Pos): boolean {
   return px > SIDE && px < right - SIDE && py > ROOF && py < floor - SIDE;
 }
 
-export function flyTo([x, y]: Pos, k = S.map.k, ms = 380): void {
+export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): void {
   const view = S.map;
   const from = { x: view.x, y: view.y, k: view.k };
   /* the 3D view covers the map and has a camera of its own */
@@ -73,7 +74,7 @@ function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>)
   const to: View = fitView(points, settled(), screen.range, { pad, max });
   const { x, y, k } = S.map;
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
-  flyTo([to.x, to.y], to.k, 460);
+  flyTo([to.x, to.y], to.k, durations.fit);
 }
 /** What the pane covers at its next height, and the width of the screen. */
 interface Free {

@@ -296,13 +296,13 @@
     flex: none;
     align-items: center;
     gap: var(--wm-space-lg);
-    min-height: 50px;
+    min-height: var(--wm-head);
     padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
     color: var(--wm-on-strong);
   }
   /* this pane has no time bar below it */
   [data-pane-page='frame'] > .head {
-    min-height: calc(50px + env(safe-area-inset-bottom));
+    min-height: calc(var(--wm-head) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
   }
   .head[data-tone='ok'] {

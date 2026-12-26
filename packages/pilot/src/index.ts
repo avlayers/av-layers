@@ -20,7 +20,6 @@ export {
 } from './geo.ts';
 export {
   isRestrictive,
-  isClosed,
   isUnder,
   limitsOver,
   meetsGround,
@@ -38,6 +37,7 @@ export {
   GLIDE_RANGES,
   isWithin,
   kmh,
+  LIMIT_IDS,
   LIMIT_RANGES,
   PILOT_IDS,
   pilotOf,
@@ -48,6 +48,7 @@ export {
   WING_IDS,
   WING_RANGES,
   WINGS,
+  type LimitId,
   type Limits,
   type PilotId,
   type ValueRange,
@@ -106,12 +107,19 @@ export {
   glideMap,
   glideTo,
   arrivalVerdict,
-  zoneOnWay,
   type Glide,
   type GlideMap
 } from './gliding.ts';
 export { sunlight } from './sunlight.ts';
-export { freshness, medianDifference, closeness, type Observation, type Station, type StationKind } from './live.ts';
+export {
+  closeness,
+  freshness,
+  heightApart,
+  medianDifference,
+  type Observation,
+  type Station,
+  type StationKind
+} from './live.ts';
 export { flyingHeights, flyRoute, isHeadwind, LOW, meanHeight, type Country, type Flight } from './route/index.ts';
 export { MAX_LENGTH_M, MAX_POINTS, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';

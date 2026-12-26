@@ -1,11 +1,10 @@
 /** A day as a small still picture, with the hours of the time bar, for lists and shared pictures. */
-import { clamp, f, mix } from '@av/sky/math';
-import { drawing, path } from '@av/sky/svg';
+import { clamp, mix } from '@av/sky/math';
+import { drawing } from '@av/sky/svg';
 import { typeScale } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
-import { offsetOf } from '../core/time.ts';
 import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
@@ -24,11 +23,9 @@ interface StripStyle {
   /** Width of text over the start of the sky, and over its end, px. */
   readonly label?: number;
   readonly tail?: number;
-  /** An hour with a line. */
-  readonly at?: number;
 }
 export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}): string {
-  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5, at } = style;
+  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5 } = style;
   const hour = (w - left - right) / bars.length;
   const room = h - top;
   const row: Row = {
@@ -38,13 +35,11 @@ export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}):
     tall: height => room * mix(0.24, 1, liftIn(height))
   };
   const isSmall = h < LOW || (sky ?? 0) > 1;
-  const mark = left + offsetOf(at ?? 0) * hour;
   const art =
     (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall)) +
     flats(bars, row) +
     hills(bars, row) +
-    (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '') +
-    (at === undefined ? '' : path('time-line', `M${f(mark)} 0V${f(h)}`));
+    (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '');
   return drawing('strip', { width: w, height: h }, art, { small: isSmall });
 }
 /** A day with the numbers of its hours, for shared pictures. */

@@ -34,12 +34,15 @@ export const spaces = { '2xs': 2, xs: 4, sm: 6, md: 8, lg: 10, xl: 12, '2xl': 16
 /** Free space left and right of the hours in every chart, px: for icons and heights, and for the thumb. */
 export const chart = { gutter: 44, edge: 8 } as const;
 
+/** Heights that also the layout of a pane needs, px. */
+export const heights = { hit: 44, head: 50 } as const;
 export const sizes = {
   font: fontFamily,
   tracking: '-.015em',
   'tracking-tight': '-.03em',
-  /** The smallest touch target. */
-  hit: '44px',
+  /** The smallest touch target, and the head of a pane. */
+  hit: `${heights.hit}px`,
+  head: `${heights.head}px`,
   'radius-xs': '3px',
   'radius-sm': '6px',
   'radius-md': '10px',
@@ -52,5 +55,34 @@ export const sizes = {
 /** Stacking order, from the bottom up. */
 export const layers = ['buttons', 'pane', 'page', 'toast', 'tip'] as const;
 
-/** `quick` is for the response to a touch, `move` for parts that open and close, `loop` for repeated movements while loading. */
-export const motion = { quick: '120ms', move: '260ms', loop: '1.1s', ease: 'cubic-bezier(.2, .8, .2, 1)' } as const;
+/** Durations of movements, ms. */
+export const durations = {
+  /** The response to a touch. */
+  quick: 120,
+  /** Parts that open and close, and the settling after a drag. */
+  move: 260,
+  /** A layer of the map into the next one. */
+  fade: 300,
+  /** To another day on a bar or in a picture, and more for each day on the way. */
+  day: 300,
+  perDay: 60,
+  /** To another page, and the growth of a day that has loaded. */
+  page: 340,
+  /** The hours into the week. */
+  week: 460,
+  /** The map to a place, and to all points of a line. */
+  fly: 380,
+  fit: 460,
+  /** The 3D view: into it, to a place, closer, and to the north. */
+  tilt: 700,
+  orbit: 620,
+  closer: 420,
+  north: 320
+} as const;
+/** The part of the stylesheets. `loop` is for repeated movements while loading. */
+export const motion = {
+  quick: `${durations.quick}ms`,
+  move: `${durations.move}ms`,
+  loop: '1.1s',
+  ease: 'cubic-bezier(.2, .8, .2, 1)'
+} as const;

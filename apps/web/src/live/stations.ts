@@ -5,6 +5,7 @@ import {
   closeness,
   distance,
   freshness,
+  heightApart,
   isWarning,
   windVerdict,
   xy,
@@ -58,10 +59,9 @@ export interface Near extends Seen {
 /** Greatest distance of a station from a launch, m. */
 export const REACH = 15_000;
 const RANK = { here: 0, near: 1, far: 2 } as const;
-/** Weight of a difference in height relative to distance, and the difference assumed for an unknown height, m. */
+/** Weight of a difference in height relative to distance. */
 const HEIGHT_COUNTS = 4.5;
-const UNKNOWN_UP = 400;
-const awayFrom = ({ metres, up }: Near): number => metres + Math.abs(up ?? UNKNOWN_UP) * HEIGHT_COUNTS;
+const awayFrom = ({ metres, up }: Near): number => metres + heightApart(up) * HEIGHT_COUNTS;
 /** Stations near a place, most representative first. */
 export const nearest = (spot: Spot, max = 5): Reading<readonly Near[]> =>
   mapReading(feed().stations(boxAround(spot.at, REACH)), all =>

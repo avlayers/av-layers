@@ -1,9 +1,8 @@
 /** The limits: a pilot type, and each value. */
-import { LIMIT_RANGES, PILOT_IDS, pilotOf, PILOTS, type Limits } from '@av/pilot';
+import { LIMIT_RANGES, PILOT_IDS, pilotOf, PILOTS, type LimitId, type Limits } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Stepper } from '@av/ui';
-import { invalidate } from '../../core/feed.ts';
 import { format } from '../../core/format.ts';
 import { limitsNow, limitsOf } from '../../core/limits.ts';
 import { define, named } from '../../core/run.ts';
@@ -11,7 +10,7 @@ import { S } from '../../core/state.ts';
 import { KINDS } from '../../parts/pilots.ts';
 
 interface Limit {
-  readonly key: Exclude<keyof Limits, 'steps'>;
+  readonly key: LimitId;
   readonly icon: IconName;
   readonly name: string;
   /** Unit of its steps. */
@@ -69,7 +68,6 @@ export const LimitSteppers = () => (
 function setLimits(limits: Limits): void {
   S.limits = limits;
   S.hasLimits = true;
-  invalidate();
 }
 define({
   pilot: id => setLimits({ ...PILOTS[named(PILOT_IDS, id)] }),

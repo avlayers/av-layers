@@ -1,6 +1,7 @@
 /** The scrolling row of days in the time bar, and the marker on it: dragged, scrolling on at an edge, or animated to the current time. */
 import { TAP_PX } from '@av/map';
 import { clamp, mix } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { bestOf, type Bar, type Bars } from '../core/bar.ts';
 import { openBar, type BarId } from '../core/bars.ts';
@@ -19,10 +20,6 @@ import { markerArt } from './art.ts';
 import { FLOOR, NIGHT, tall } from './measures.ts';
 import { Pages } from './pages.ts';
 
-/** Duration of the scroll to another day, more for each day, and of the settling after a drag, ms. */
-const PAN_MS = 300;
-const EACH_DAY_MS = 60;
-const REST_MS = 260;
 /** A drag that ends this close to an edge scrolls the days after this time, px and ms. */
 const RIM = 9;
 const ROLL_AFTER_MS = 260;
@@ -110,7 +107,7 @@ export class Rail {
   private glideTo(page: number): void {
     const from = this.off;
     this.goal = page;
-    animate(this.pan, PAN_MS + EACH_DAY_MS * Math.min(3, Math.abs(from - page)), share => {
+    animate(this.pan, durations.day + durations.perDay * Math.min(3, Math.abs(from - page)), share => {
       this.off = mix(from, page, share);
       beat();
     });
@@ -191,7 +188,7 @@ export class Rail {
     this.goal = open;
     animate(
       this.pan,
-      REST_MS,
+      durations.move,
       share => {
         this.off = mix(off, open, share);
         this.mark = mix(mark, hour, share);

@@ -4,7 +4,7 @@
  */
 import type { Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
-import type { LandName } from '@av/tokens';
+import { durations, type LandName } from '@av/tokens';
 import {
   clampView,
   edges,
@@ -82,8 +82,6 @@ const MIN_SPEED = 0.02;
 const FRAME_MS = 40;
 /** Zoom factor of a double tap. */
 const DOUBLE_TAP_ZOOM = 1.9;
-/** Duration of a cross-fade, ms. */
-const CROSS_FADE_MS = 300;
 /** Device pixels per CSS pixel, at most. Names need the most. */
 const MAX_DENSITY = { top: 3, others: 2 };
 
@@ -246,11 +244,11 @@ export class Stage {
     copy.getContext('2d')!.drawImage(canvas, 0, 0);
     canvas.after(copy);
     copy.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: CROSS_FADE_MS,
+      duration: durations.fade,
       easing: 'ease-in-out',
       fill: 'forwards'
     }).onfinish = () => copy.remove();
-    setTimeout(() => copy.remove(), CROSS_FADE_MS + 200);
+    setTimeout(() => copy.remove(), durations.fade + 200);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
     this.takeOver();

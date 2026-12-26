@@ -10,7 +10,7 @@ import type { Limits } from '../limits.ts';
 import { flyingHeights, meanHeight, type FlyingHeights } from './heights.ts';
 import { judge, zoneBetween } from './judge.ts';
 
-export { flyingHeights, LOW, meanHeight, type FlyingHeights } from './heights.ts';
+export { flyingHeights, LOW, meanHeight } from './heights.ts';
 export { isHeadwind } from './judge.ts';
 
 /** The country below a route, and the air over it. */

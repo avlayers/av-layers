@@ -193,9 +193,5 @@ export function glideProfile(
     ...names.map(({ art }) => art),
     ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
   ];
-  return drawing(
-    'cut',
-    { width: w, height: h, label: `The glide from the side: ${arrivalText(line)}` },
-    parts.join('')
-  );
+  return drawing('', { width: w, height: h, label: `The glide from the side: ${arrivalText(line)}` }, parts.join(''));
 }

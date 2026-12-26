@@ -46,8 +46,8 @@ export function unknownCloud({ air, storm, frame: { id, w } }: Sky): string {
 /** The edge of the layer that decided the check, or else the base of the lowest layer. */
 export function cloudNumber(scene: Scene): string {
   const { air, storm, geo, layers, frame } = scene;
-  const { w, h, marks, bare } = frame;
-  if (bare || storm) return '';
+  const { w, h, marks } = frame;
+  if (storm) return '';
   const [first] = shown(scene);
   const heightAt = (z: number, on?: 'cloud'): string => {
     const text = frame.height(z);
@@ -82,7 +82,7 @@ export function fogNumber(scene: Scene): string {
   const { air, geo, frame, layers } = scene;
   const { fog: top } = air;
   /* a closed layer just above has its own number */
-  if (top === null || frame.bare || layers.some(({ cover, lo }) => cover > R.coverGrey && lo < top + 250)) return '';
+  if (top === null || layers.some(({ cover, lo }) => cover > R.coverGrey && lo < top + 250)) return '';
   return number(frame, frame.w - 14, Math.max(16, geo.y(top) - 6), frame.height(top), {
     anchor: 'end',
     size: 'md',

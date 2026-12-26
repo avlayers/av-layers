@@ -12,7 +12,6 @@ export interface Extra {
   readonly art?: string;
   readonly text?: string;
   readonly label?: string;
-  readonly labelLeft?: boolean;
   readonly name: string;
   /** Command of a tap; null if there is none. */
   readonly act: string | null;

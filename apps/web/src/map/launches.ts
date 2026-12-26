@@ -13,7 +13,6 @@ import { viewBox } from '../core/view.ts';
 const LAUNCHES_FROM = 0.16;
 export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
   S.map.k < LAUNCHES_FROM ? ready([]) : feed().launches(box);
-const launchesIn = (box: Box): readonly Spot[] => valueOf(readLaunches(box)) ?? [];
 /** The launches of the view and their hours, as far as the map shows them. */
 export const launchReadings = (): readonly Reading<unknown>[] =>
   S.map.k < LAUNCHES_FROM ? [] : [feed().launches(viewBox()), launchHoursReading()];
@@ -40,7 +39,7 @@ const assessmentOf = (spot: Spot): Assessment => (S.site?.id === spot.id ? asses
 export function updateLaunches(stage: Stage): readonly Shown[] {
   const [right, floor] = edges(stage.size);
   const open = S.site;
-  const all = launchesIn(stage.bounds(20));
+  const all = valueOf(readLaunches(viewBox())) ?? [];
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);
   const shown = (isMissing ? [...all, open] : all).flatMap(spot => {
     const [x, y] = stage.at(...spot.at);

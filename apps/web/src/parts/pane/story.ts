@@ -1,5 +1,6 @@
 /** At full height the pages of a launch are one long page, and its tabs scroll to their sections. */
 import { easeInOut, mix } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import { render } from '../../core/frames.ts';
 import { animate } from '../../core/motion.ts';
 import { named } from '../../core/run.ts';
@@ -7,7 +8,6 @@ import { LAUNCH_PAGES, S, type LaunchPage } from '../../core/state.ts';
 import { isMoving } from './motion.ts';
 import { findIn } from './stops.ts';
 
-const SCROLL_MS = 340;
 /** The tabs do not follow the scroll position for this long after a tap, ms. */
 const QUIET_MS = 420;
 /** A section is current once its top is above this share of the screen. */
@@ -32,7 +32,7 @@ export function scrollTo(page: LaunchPage): void {
   quietUntil = performance.now() + QUIET_MS;
   animate(
     'story',
-    SCROLL_MS,
+    durations.page,
     share => {
       story.scrollTop = mix(from, to, share);
     },

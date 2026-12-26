@@ -1,6 +1,7 @@
 /** The camera of the 3D view and its movements: around a point, on launch, or behind a flight. */
 import type { Pos } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import type { View } from '../camera.ts';
 import { Animation, linear } from './animation.ts';
 import {
@@ -36,11 +37,6 @@ interface RigHost {
   /** Sets the opacity of the picture over the flat map. */
   fade(opacity: number): void;
 }
-/** Durations of the movements, ms. */
-const FLY_MS = 620;
-const TILT_MS = 700;
-const ZOOM_MS = 420;
-const NORTH_MS = 320;
 /** A double tap reduces the distance by this factor, down to `min` km. */
 const CLOSER = { by: 0.55, min: 3.5 };
 /** The picture is opaque after this part of a tilt. */
@@ -104,13 +100,13 @@ export class Rig {
   /* ---- animated ---- */
   closer([x, y, z]: Vec3): void {
     const { orbit } = this;
-    this.fly(orbit, { ...orbit, x, y, z, d: Math.max(CLOSER.min, orbit.d * CLOSER.by) }, ZOOM_MS);
+    this.fly(orbit, { ...orbit, x, y, z, d: Math.max(CLOSER.min, orbit.d * CLOSER.by) }, durations.closer);
   }
   north(): void {
     const from = this.yaw;
     const to = TURN * Math.round(from / TURN);
     const { isOnLaunch } = this;
-    this.animation.start(NORTH_MS, share => {
+    this.animation.start(durations.north, share => {
       const yaw = mix(from, to, share);
       if (isOnLaunch) this.gaze = { ...this.gaze, yaw };
       else this.orbit = { ...this.orbit, yaw };
@@ -128,7 +124,7 @@ export class Rig {
       return;
     }
     const [x, , z] = world.toPoint(...this.middleIn(old), 0);
-    this.fly({ ...this.orbit, x, z }, goal, FLY_MS);
+    this.fly({ ...this.orbit, x, z }, goal, durations.orbit);
   }
   /** Tilts from the flat map to the subject. */
   rise(subject: Subject, world: World): void {
@@ -176,7 +172,7 @@ export class Rig {
   private tilt(from: Orbit, to: Orbit, way: 'up' | 'down', done?: () => void): void {
     this.orbit = from;
     this.animation.start(
-      TILT_MS,
+      durations.tilt,
       share => {
         this.orbit = between(from, to, share);
         this.host.fade(clamp((way === 'up' ? share : 1 - share) / FADE));

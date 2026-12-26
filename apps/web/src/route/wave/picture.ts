@@ -107,5 +107,5 @@ export function wavePicture(wave: Wave, w: number): string {
   };
   const parts = [airArt, lensArt, groundArt, rotorArt, heightArt, windArt].map(paint => paint(paper));
   const label = `Mountain wave along the wind from ${pointName(wave.from)}`;
-  return drawing('cut', { width: w, height: H, label }, parts.join(''));
+  return drawing('', { width: w, height: H, label }, parts.join(''));
 }

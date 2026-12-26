@@ -18,8 +18,6 @@ interface PictureStyle {
   readonly id?: string;
   readonly w?: number;
   readonly h?: number;
-  /** Without numbers and signs. */
-  readonly bare?: boolean;
   /** Heights with their unit, for people who do not have the app. */
   readonly hasUnits?: boolean;
   /** Drawn on top, for example a measured wind. */
@@ -78,13 +76,12 @@ function frameOf(spot: Spot, t: number, assessment: Assessment, unit: string): O
 }
 /** The contents of the picture, for a drawing that includes it. */
 export function pictureArt(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
-  const { id = spot.id, w = 390, h = PICTURE_H, bare = false, hasUnits = false, over = '' } = style;
+  const { id = spot.id, w = 390, h = PICTURE_H, hasUnits = false, over = '' } = style;
   const frame: NowFrame = {
     ...frameOf(spot, t, assessment, hasUnits ? ` ${format().units.height}` : ''),
     id: `p${id.replace(/\W/g, '')}`,
     w,
     h,
-    bare,
     live: over
   };
   const air = airOf(spot, t);
@@ -97,10 +94,10 @@ export function pictureArt(spot: Spot, t: number, assessment: Assessment, style:
         wing: wing(1.9)
       })
     : paintNow(air, place, frame);
-  return bare ? art : art + closedAirspace(spot, w, h);
+  return art + closedAirspace(spot, w, h);
 }
 export function picture(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
   const { w = 390, h = PICTURE_H } = style;
   const label = `${spot.name}: ${callText(assessment.call)}`;
-  return drawing('picture', { width: w, height: h, label }, pictureArt(spot, t, assessment, style));
+  return drawing('', { width: w, height: h, label }, pictureArt(spot, t, assessment, style));
 }

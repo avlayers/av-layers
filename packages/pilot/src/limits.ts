@@ -18,6 +18,7 @@ export interface Limits {
   /** The steps in which speeds and climbs are displayed, m/s. Values are judged as displayed. */
   readonly steps?: Steps;
 }
+export type LimitId = Exclude<keyof Limits, 'steps'>;
 export interface Steps {
   readonly wind: number;
   readonly climb: number;
@@ -32,20 +33,14 @@ export const PILOTS = {
 export type PilotId = keyof typeof PILOTS;
 export const PILOT_IDS = Object.keys(PILOTS) as readonly PilotId[];
 /** The pilot type with these limits. Null if one of them was changed. */
-export const pilotOf = ({ wind, gust, land, climb, gap }: Limits): PilotId | null =>
-  PILOT_IDS.find(id =>
-    Object.entries({ wind, gust, land, climb, gap }).every(
-      ([name, value]) => Math.abs(PILOTS[id][name as keyof (typeof PILOTS)[PilotId]] - value) < 0.01
-    )
-  ) ?? null;
-/** The stricter one of each limit. */
-export const strictest = (a: Limits, b: Limits): Limits => ({
-  wind: Math.min(a.wind, b.wind),
-  gust: Math.min(a.gust, b.gust),
-  land: Math.min(a.land, b.land),
-  climb: Math.min(a.climb, b.climb),
-  gap: Math.max(a.gap, b.gap)
-});
+export const pilotOf = (limits: Limits): PilotId | null =>
+  PILOT_IDS.find(id => LIMIT_IDS.every(key => Math.abs(PILOTS[id][key] - limits[key]) < 0.01)) ?? null;
+/** The stricter one of each limit: the lower one, or the greater room below the cloud. */
+export const strictest = (a: Limits, b: Limits): Limits =>
+  Object.fromEntries(LIMIT_IDS.map(key => [key, (key === 'gap' ? Math.max : Math.min)(a[key], b[key])])) as Record<
+    LimitId,
+    number
+  >;
 
 export const WINGS = {
   school: { ratio: 7.5, speed: kmh(35), sink: 0 },
@@ -65,7 +60,8 @@ export const LIMIT_RANGES = {
   land: [kmh(5), kmh(40)],
   climb: [0.5, 6],
   gap: [0, 600]
-} as const satisfies Record<Exclude<keyof Limits, 'steps'>, ValueRange>;
+} as const satisfies Record<LimitId, ValueRange>;
+export const LIMIT_IDS = Object.keys(LIMIT_RANGES) as readonly LimitId[];
 export const WING_RANGES = {
   ratio: [4, 20],
   speed: [kmh(20), kmh(80)],

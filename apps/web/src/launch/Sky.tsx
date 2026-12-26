@@ -1,6 +1,7 @@
 /** The sky of a launch: an hour, the day by height, or the week. It zooms with the height of the pane. */
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import { Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { endScrub, holdDays, pickDay, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
@@ -21,8 +22,6 @@ import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { pointAt } from './reading.tsx';
 
 /* ---- a new day slides in ---- */
-const SLIDE_MS = 300;
-const PER_DAY_MS = 60;
 /** Remaining offset of the drawing, in days. */
 let pan = 0;
 let lastDay: number | null = null;
@@ -34,7 +33,7 @@ beforeDraw(() => {
   if (moved === 0 || !isOnDay() || isStill()) return;
   const start = pan - moved;
   pan = start;
-  animate('spin', SLIDE_MS + PER_DAY_MS * Math.min(3, Math.abs(moved)), share => {
+  animate('spin', durations.day + durations.perDay * Math.min(3, Math.abs(moved)), share => {
     pan = start * (1 - share);
     beat();
   });

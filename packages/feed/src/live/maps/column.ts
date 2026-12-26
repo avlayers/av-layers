@@ -3,6 +3,7 @@ import type { FrameSample, PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { Hour } from '@av/sky';
 import { boltonLclHeightMetersAgl } from '@av/thermodynamics';
+import { shareOf } from '../air.ts';
 import type { Pair } from '../frames.ts';
 import { checksIn } from '../risks.ts';
 
@@ -44,7 +45,7 @@ export function columnFrom({ now, next }: Pair<FrameSample>, build: PinnedBuild,
   return {
     ground,
     sight: valueIn(now, 'visibility'),
-    mid: mid === null ? null : mid / 100,
+    mid: mid === null ? null : shareOf(mid),
     checks({ rain, gust }) {
       const here = {
         ...(rain !== null && { 'precip-rate': served(rain) }),

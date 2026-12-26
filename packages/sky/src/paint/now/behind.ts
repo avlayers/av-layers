@@ -94,7 +94,7 @@ export function cumulusNumber(scene: Scene): string {
   const { thermalCloud } = air;
   const { w, h } = frame;
   const base = cumulusBase(scene);
-  if (!thermalCloud || base === null || frame.bare) return '';
+  if (!thermalCloud || base === null) return '';
   if (layers.some(({ cover, lo }) => cover > R.coverSeen && lo <= thermalCloud.lo)) return '';
   const y = base + 15;
   const text = frame.height(thermalCloud.lo);
@@ -119,7 +119,7 @@ interface Climb {
 function climbOf({ air: { lift }, storm, inCloud, geo, frame, tall }: Scene): Climb | null {
   if (!lift || storm || inCloud) return null;
   const top = Math.max(24, geo.y(lift.top));
-  const edge = frame.sectors && !frame.bare && top < 74 ? 86 : 30;
+  const edge = frame.sectors && top < 74 ? 86 : 30;
   return {
     climb: lift.climb,
     height: lift.top,
@@ -140,7 +140,7 @@ export function climbs(scene: Scene): string {
 export function climbNumber(scene: Scene): string {
   const it = climbOf(scene);
   const { frame, geo, launchY } = scene;
-  if (!it || frame.bare || hidesLift(scene)) return '';
+  if (!it || hidesLift(scene)) return '';
   /* one line higher where the wind on launch needs the room */
   const isCrowded = it.x > geo.launchX - 112 && Math.abs(it.top - 3 - (launchY - 14)) < 21;
   const y = Math.max(14, isCrowded ? launchY - 36 : it.top - 3);

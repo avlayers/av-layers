@@ -254,7 +254,7 @@
     display: flex;
     align-items: center;
     gap: var(--wm-space-lg);
-    min-height: 54px;
+    min-height: var(--row);
     padding-right: var(--wm-space-md);
     border-bottom: 1px solid var(--wm-line);
   }
@@ -317,8 +317,8 @@
   .send-none {
     display: grid;
     place-items: center;
-    width: 168px;
-    height: 168px;
+    width: var(--code);
+    height: var(--code);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);
     color: var(--wm-ink-soft);

@@ -1,4 +1,14 @@
-export { chart, iconSizes, markSizes, typeScale, type IconSize, type MarkSize, type TypeSize } from './sizes.ts';
+export {
+  chart,
+  durations,
+  heights,
+  iconSizes,
+  markSizes,
+  typeScale,
+  type IconSize,
+  type MarkSize,
+  type TypeSize
+} from './sizes.ts';
 export { fade, rgb } from './color.ts';
 export { liftArrows, liftBlend, liftColor, liftStep, scales, stepOf, type Scale } from './scales.ts';
 export { land, type LandName, type LandTheme } from './land.ts';

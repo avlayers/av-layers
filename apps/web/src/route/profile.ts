@@ -210,5 +210,5 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
     ...names.map(({ art }) => art),
     worstMark(paper, names)
   ];
-  return drawing('cut', { width: w, height: h, label: 'The route from the side' }, parts.join(''));
+  return drawing('', { width: w, height: h, label: 'The route from the side' }, parts.join(''));
 }

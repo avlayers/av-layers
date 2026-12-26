@@ -1,5 +1,5 @@
 /** The limits in use, for values as they are displayed. */
-import { strictest, type Limits } from '@av/pilot';
+import { LIMIT_IDS, strictest, type Limits } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { format } from './format.ts';
 import { S, type State } from './state.ts';
@@ -21,6 +21,6 @@ export function limitsNow(): Limits {
 }
 /** The limits as part of a cache key. */
 export const limitsKey = (): string => {
-  const { wind, gust, land, climb, gap, steps } = limitsNow();
-  return [wind, gust, land, climb, gap, steps?.wind, steps?.climb].join();
+  const { steps, ...limits } = limitsNow();
+  return [...LIMIT_IDS.map(key => limits[key]), steps?.wind, steps?.climb].join();
 };

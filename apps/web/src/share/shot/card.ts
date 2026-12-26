@@ -118,5 +118,5 @@ export function shot(content: ShotContent): Shot {
     clipShape('shot-clip', rect('', { ...sheet, round: 14 })) +
     group('', rect('plate', sheet) + inside, { clip: 'shot-clip' });
   const said = [`${place}, ${time}: ${verdictText(verdict, call.reason ? why : '')}`, ...facts].join('. ');
-  return { svg: drawing('shot-art', { ...sheet, label: said }, clipped, { look: 'light' }), text: `${said}.` };
+  return { svg: drawing('', { ...sheet, label: said }, clipped, { look: 'light' }), text: `${said}.` };
 }

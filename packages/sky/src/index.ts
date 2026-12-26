@@ -11,7 +11,7 @@ export { paintField } from './paint/field.ts';
 export { paintColumn, type Column } from './paint/column.ts';
 export { streamer, type Fresh, type Measured } from './paint/live.ts';
 export { inversionAt, probe } from './probe.ts';
-export { isCalm, isStormy, isWet, rises, RULES } from './rules.ts';
+export { isCalm, isCeiling, isStormy, isWet, rises, RULES } from './rules.ts';
 export type { Wind } from './math.ts';
 export { sideOf } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';

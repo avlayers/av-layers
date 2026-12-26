@@ -1,5 +1,5 @@
 /** The cloud check at a height. Every cloud layer is checked, and the worst result decides. */
-import { RULES, type Air } from '@av/sky';
+import { isCeiling, RULES, type Air } from '@av/sky';
 import { by } from '@av/sky/math';
 import { care, FINE, no, unchecked, unknown, type Judgement } from './judge.ts';
 
@@ -18,7 +18,7 @@ const cloudsIn = ({ layers, fog, cumulus }: Air): readonly Cloud[] => [
 ];
 /** The value is the top of a layer below, or else the base. */
 function judge({ lo, hi, cover }: Cloud, z: number, gap: number): Judgement {
-  const isBroken = cover > RULES.coverBroken;
+  const isBroken = isCeiling(cover);
   if (z >= hi) return isBroken ? { ...care('over-cloud'), value: hi } : FINE;
   if (z > lo - RULES.baseMargin)
     return { ...(isBroken ? no('in-cloud') : care('in-cloud')), value: Number.isFinite(lo) ? lo : hi };
@@ -42,7 +42,7 @@ export function cloudCheck(air: Air, z: number, gap: number): Judgement {
   if (first && first.verdict !== 'ok') return first;
   const unplaced = unplacedNear(air, z, gap);
   if (unplaced === null) return unknown('missing');
-  const isNear = unplaced.some(({ canBeHigh, cover }) => !canBeHigh && cover > RULES.coverBroken);
+  const isNear = unplaced.some(({ canBeHigh, cover }) => !canBeHigh && isCeiling(cover));
   if (isNear || air.hour.risks?.lowCloud) return care('low-cloud');
   return unplaced.length ? unchecked('cloud-unchecked') : (first ?? FINE);
 }

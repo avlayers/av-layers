@@ -1,5 +1,6 @@
 /** Movement of the pane: a spring, the drag with its resistance past the ends, and the zoom of the sky that follows its height. */
 import { clamp, mix } from '@av/sky/math';
+import { durations } from '@av/tokens';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { animate, isStill } from '../../core/motion.ts';
@@ -24,8 +25,6 @@ import {
 /** A pane that was dragged overshoots a little; one that opens by a tap does not. */
 const bouncy = new Spring(0);
 const soft = new Spring(0, 1, 420);
-/** Duration of the zoom from day to week, ms. */
-const WEEK_MS = 460;
 /** Greatest height of the picture of a day: as a share of the screen, and px. */
 const TALLEST = { share: 0.46, px: 400 };
 /** The pane rests when it is closer to its goal, px, and slower, px/s, than this. */
@@ -136,7 +135,7 @@ function zoomTo(week: boolean): void {
   const from = zoom;
   animate(
     'week',
-    WEEK_MS,
+    durations.week,
     share => {
       zoom = mix(from, week ? 2 : 1, share);
       beat();

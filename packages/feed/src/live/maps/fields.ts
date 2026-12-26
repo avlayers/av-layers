@@ -2,16 +2,16 @@
 import type { FieldMosaic, PinnedBuild } from '@av/client';
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import { convergenceTopMps, type LayerId } from '@av/contracts/layers';
-import { CLOUD_CUMULUS, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
+import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import type { Choice, Field, FieldId } from '../../feed.ts';
 import { blank, isBlank, unserved, type Blank, type Reading } from '../../reading.ts';
-import { capeFactor } from '../air.ts';
+import { capeFactor, shareOf } from '../air.ts';
 import { nativeGrid } from '../cells.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
-import { cloudBase, loadLift, topOf } from './thermals.ts';
+import { cloudBase, cloudsOf, loadLift, topOf } from './thermals.ts';
 import { bits, converted, hasValues, isEmptyIn, lowest, numbers, type Reader } from './tiles.ts';
 
 type MapField = Exclude<FieldId, 'ridge'>;
@@ -53,7 +53,7 @@ function strongestMotion(build: PinnedBuild): number | undefined {
   const grid = nativeGrid(build);
   return grid ? Math.round(convergenceTopMps(gridSpacingM(grid)) * 10) / 10 : undefined;
 }
-const share: Read = (mosaic, grid, layer) => known(converted(numbers(mosaic, grid, layer), percent => percent / 100));
+const share: Read = (mosaic, grid, layer) => known(converted(numbers(mosaic, grid, layer), shareOf));
 
 /** @internal */
 export const RECIPES: Readonly<Record<MapField, Recipe>> = {
@@ -77,8 +77,8 @@ export const RECIPES: Readonly<Record<MapField, Recipe>> = {
   base: fromLayer('surface-lcl-msl', (mosaic, grid) => {
     const { base, tier } = cloudBase(mosaic, grid);
     return (lat, lon) => {
-      const kind = tier(lat, lon);
-      return kind !== null && kind < CLOUD_CUMULUS ? null : (base(lat, lon) ?? undefined);
+      const hasNone = cloudsOf(tier(lat, lon)) === 'none';
+      return hasNone ? null : (base(lat, lon) ?? undefined);
     };
   }),
   cover: fromLayer('cloud-cover-total', share),

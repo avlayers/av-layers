@@ -1,7 +1,7 @@
 /** Single clouds in the 3D view. Their number and height are from the forecast; their positions are arbitrary. */
 import { FINE, type Puff, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
-import { RULES, type Air } from '@av/sky';
+import { isCeiling, RULES, type Air } from '@av/sky';
 import { cellRandom, clamp, smoothstep } from '@av/sky/math';
 
 interface Sky {
@@ -45,7 +45,7 @@ export const towersOver = (world: World, { stormAt, baseAt }: Sky): readonly Puf
 
 export function puffsOver(world: World, { air, stormAt, baseAt }: Sky): readonly Puff[] {
   const cover = air?.thermalCloud?.cover ?? 0;
-  const isClosed = air?.decks.some(deck => deck.level !== 'high' && deck.cover > RULES.coverBroken) ?? false;
+  const isClosed = air?.decks.some(deck => deck.level !== 'high' && isCeiling(deck.cover)) ?? false;
   if (cover <= RULES.coverMin || isClosed) return [];
   return places(world, 15).flatMap(({ at, random }): readonly Puff[] => {
     const ground = world.ground(...at);

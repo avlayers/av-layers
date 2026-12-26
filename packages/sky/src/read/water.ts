@@ -1,7 +1,7 @@
 /** Fog, the freezing level, and precipitation. */
 import { liquidRh, pressureAt, wetBulb } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
-import { isWet, RULES as R } from '../rules.ts';
+import { isCeiling, isWet, RULES as R } from '../rules.ts';
 import { moistureOf } from './column.ts';
 import type { Band, Deck, Precipitation, ThermalCloud } from './model.ts';
 
@@ -32,11 +32,11 @@ export function lowCloudsOf(hour: Hour, levels: readonly Level[], found: readonl
   const top = saturatedTop(levels);
   const deep = top === null ? 0 : top - ground;
   const isDamp = deep >= R.fogMin && deep <= R.fogDeep;
-  const foggy = top !== null && isDamp && (cover.low ?? cover.all ?? 1) > R.coverBroken;
+  const foggy = top !== null && isDamp && isCeiling(cover.low ?? cover.all ?? 1);
   const isOnGround = ({ lo }: Deck): boolean => lo - ground < R.fogBase;
   const isDeep = ({ hi }: Deck): boolean => hi - ground > R.fogDeep;
   /* humid air at the ground below a mostly clear sky is no cloud */
-  const isCloud = (deck: Deck): boolean => !isOnGround(deck) || foggy || isDeep(deck) || deck.cover > R.coverBroken;
+  const isCloud = (deck: Deck): boolean => !isOnGround(deck) || foggy || isDeep(deck) || isCeiling(deck.cover);
   /* the base of a rain cloud is a little above the ground */
   const withRainBase = (deck: Deck): Deck =>
     isOnGround(deck) && isDeep(deck) && !foggy ? { ...deck, lo: ground + R.lowBase } : deck;

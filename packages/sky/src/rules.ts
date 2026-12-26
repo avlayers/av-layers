@@ -88,6 +88,8 @@ export const RULES = {
 /** Weaker wind has no direction, m/s (2 km/h). */
 const CALM = 0.55;
 export const isCalm = (speed: number): boolean => speed < CALM;
+/** Whether cloud with this cover closes the sky: more than half of it. */
+export const isCeiling = (cover: number): boolean => cover > RULES.coverBroken;
 /** Whether lift is strong enough to climb. */
 export const rises = (climb: number | null | undefined): climb is number => (climb ?? 0) >= RULES.climbMin;
 export const isWet = (rain: number | null | undefined): rain is number => (rain ?? 0) > RULES.rainMin;

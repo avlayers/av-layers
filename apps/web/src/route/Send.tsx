@@ -45,7 +45,7 @@ export function Send() {
       {code ? (
         <Svg of={code} />
       ) : (
-        <span class="send-none">
+        <span class="send-none" style={{ '--code': `${CODE}px` }}>
           <Icon id="phone" size="xl" />
         </span>
       )}

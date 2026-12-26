@@ -1,5 +1,6 @@
 /** The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their content. */
 import { clamp } from '@av/sky/math';
+import { heights } from '@av/tokens';
 import { findPresent } from '../../core/present.ts';
 import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
@@ -9,8 +10,7 @@ import { leavesNoMap, type Cover } from './cover.ts';
 
 /** Height of the time bar before it is measured, of the head of a launch and of its tabs, px. */
 const BAR = 88;
-const HEAD = 50;
-const TABS = 44;
+const { head: HEAD, hit: TABS } = heights;
 /** Least height of a picture beside the map, and of the map above an open page and with a card on it, px. */
 const MIN_PICTURE = 120;
 const MIN_MAP = 160;

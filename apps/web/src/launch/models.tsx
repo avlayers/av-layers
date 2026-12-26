@@ -29,8 +29,8 @@ interface ModelRow {
   /** Has data for this day. */
   readonly isKnown: boolean;
 }
-/** Models are told apart by the dashes of their lines. The stylesheet has this many patterns. */
-const PATTERNS = 5;
+/** Models are told apart by the dashes of their lines. The stylesheet has this many patterns. @internal */
+export const PATTERNS = 5;
 const lineStyle = ({ isUsed }: ModelRow, n: number) => ({ pattern: String(n % PATTERNS), used: isUsed });
 
 /** The value of each model beside the time line, with its grid size. Those without room on one side are on the other. */

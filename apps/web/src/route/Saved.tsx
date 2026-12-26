@@ -65,7 +65,7 @@ export function Saved({ flown }: { readonly flown: Flight | null }) {
   const isSaved = routes.some(({ points }) => lineKey(points) === lineKey(route.points));
   const { list, isLoaded } = useLoadedRows(ROW_H);
   return (
-    <div class="rows" data-scroll ref={list}>
+    <div class="rows" data-scroll ref={list} style={{ '--row': `${ROW_H}px` }}>
       {flown && !isSaved && <NewRoute {...flown} />}
       {routes.map((one, i) => (
         <SavedRow key={one.id} route={one} isLoaded={isLoaded(i)} />
