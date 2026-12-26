@@ -40,6 +40,11 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Ensure browser
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
+      # The files that deploy.yml serves. Sets VITE_AIRSPACE.
+      - name: Fetch airspace
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace
       - run: pnpm build:site
       - run: pnpm live:web
       - run: pnpm speed:web --requests

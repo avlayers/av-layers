@@ -26,8 +26,8 @@ const SCREENS = {
 };
 /** Days in the list without a forecast: GFS leaves out Russia, 5 km from Kazbegi, and the finer models end after three days. */
 const NOT_SERVED: Readonly<Record<string, number>> = { Gudauri: 4 };
-/** Only the deployed site has the files of the airspace. */
-const DEPLOYED = 'https://www.windmark.app';
+/** Greatest number of launches in a line. */
+const NAMED = 4;
 const DAYS = 7;
 const TIMEOUT_MS = 90_000;
 /** Without a change for this time the page has loaded, ms. */
@@ -52,17 +52,20 @@ async function settle(page: Page): Promise<boolean> {
 /** The status chip says so after the last hour of the maps. Launches are points without a verdict then. */
 const isMapOver = async (page: Page): Promise<boolean> =>
   (await page.locator('.signal [data-act^="day:"]').count()) > 0;
-/** Launches on the map by verdict. */
-function marksOn(page: Page): Promise<Readonly<Record<string, number>>> {
-  return page.evaluate(() => {
-    const marks: Record<string, number> = {};
+/** The labels of the launches on the map, by verdict. */
+type Marks = Readonly<Record<string, readonly string[]>>;
+const marksOn = (page: Page): Promise<Marks> =>
+  page.evaluate(() => {
+    const marks: Record<string, string[]> = {};
     for (const pin of document.querySelectorAll('.mark-pin[data-mark^="pin:"]')) {
       const verdict = pin.querySelector('.mark')?.getAttribute('data-verdict') ?? 'point';
-      marks[verdict] = (marks[verdict] ?? 0) + 1;
+      (marks[verdict] ??= []).push(pin.getAttribute('aria-label') ?? '');
     }
     return marks;
   });
-}
+/** What the status chip says is missing. */
+const statusOn = (page: Page): Promise<string> =>
+  page.evaluate(() => document.querySelector('.signal button')?.getAttribute('aria-label') ?? 'no status');
 /** Labels of what has no data, without repeats. */
 const blanksOn = (page: Page, within: string): Promise<readonly string[]> =>
   page.evaluate(
@@ -80,32 +83,37 @@ const blanksOn = (page: Page, within: string): Promise<readonly string[]> =>
 
 const faults: string[] = [];
 const lines: string[] = [];
-const told = (marks: Readonly<Record<string, number>>): string =>
+const told = (marks: Marks): string =>
   Object.entries(marks)
-    .map(([verdict, count]) => `${verdict} ${count}`)
+    .map(([verdict, { length }]) => `${verdict} ${length}`)
     .join(', ') || 'no launches';
+/** Requests without an answer, or with an error, and how many. */
+function watchRequests(page: Page): ReadonlyMap<string, number> {
+  const refused = new Map<string, number>();
+  const count = (url: string, why: string | number): void => {
+    const about = `${why} ${url.replace(/runs\/[^/]+/, 'runs/…').slice(0, 140)}`;
+    refused.set(about, (refused.get(about) ?? 0) + 1);
+  };
+  page.on('response', answer => {
+    if (answer.status() >= 400) count(answer.url(), answer.status());
+  });
+  page.on('requestfailed', request => {
+    const why = request.failure()?.errorText ?? '';
+    /* the app cancels what is no longer visible */
+    if (!why.includes('ERR_ABORTED')) count(request.url(), why);
+  });
+  return refused;
+}
 async function look(browser: Browser, address: string, name: string, screen: keyof typeof SCREENS): Promise<void> {
   const context = await browser.newContext(SCREENS[screen]);
   const page = await context.newPage();
-  await page.route('**/airspace/**', async route => {
-    const { pathname } = new URL(route.request().url());
-    await route.fulfill({ response: await route.fetch({ url: DEPLOYED + pathname }) });
-  });
   const say = (what: string, isFault = false): void => {
     const line = `${name}, ${screen}: ${what}`;
     lines.push(line);
     console.log(line);
     if (isFault) faults.push(line);
   };
-  const refused = new Map<string, number>();
-  page.on('response', answer => {
-    if (answer.status() < 400) return;
-    const about = `${answer.status()} ${answer
-      .url()
-      .replace(/runs\/[^/]+/, 'runs/…')
-      .slice(0, 140)}`;
-    refused.set(about, (refused.get(about) ?? 0) + 1);
-  });
+  const refused = watchRequests(page);
   page.on('pageerror', error => say(`error ${error.message}`, true));
   await page.goto(address);
   await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
@@ -124,8 +132,9 @@ async function look(browser: Browser, address: string, name: string, screen: key
     if (day) await page.keyboard.press('PageDown');
     await settle(page);
     const [marks, isOver] = [await marksOn(page), await isMapOver(page)];
-    const isBlank = (marks['point'] ?? 0) + (marks['unknown'] ?? 0) > 0;
-    say(`day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}`, isBlank && !isOver);
+    const blank = isOver ? [] : [...(marks['point'] ?? []), ...(marks['unknown'] ?? [])];
+    const why = blank.length ? ` (${await statusOn(page)}: ${blank.slice(0, NAMED).join('; ')})` : '';
+    say(`day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`, blank.length > 0);
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
   await settle(page);
