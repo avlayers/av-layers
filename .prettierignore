@@ -15,6 +15,7 @@
 !/packages/versions
 !/scripts
 /scripts/*
+!/scripts/built-site.ts
 !/scripts/fronts.ts
 !/scripts/fronts.test.ts
 !/scripts/compare.ts
@@ -22,6 +23,7 @@
 !/scripts/skies.ts
 !/scripts/skies.test.ts
 !/scripts/tokens.ts
+!/scripts/web-live.ts
 !/scripts/web-smoke.ts
 !/scripts/web-speed.ts
 !/scripts/alps*

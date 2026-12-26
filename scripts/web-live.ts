@@ -87,7 +87,10 @@ async function look(browser: Browser, address: string, name: string, screen: key
   const refused = new Map<string, number>();
   page.on('response', answer => {
     if (answer.status() < 400) return;
-    const about = `${answer.status()} ${answer.url().replace(/runs\/[^/]+/, 'runs/…').slice(0, 140)}`;
+    const about = `${answer.status()} ${answer
+      .url()
+      .replace(/runs\/[^/]+/, 'runs/…')
+      .slice(0, 140)}`;
     refused.set(about, (refused.get(about) ?? 0) + 1);
   });
   page.on('pageerror', error => say(`error ${error.message}`, true));
@@ -96,7 +99,10 @@ async function look(browser: Browser, address: string, name: string, screen: key
   if (!(await settle(page))) say('still loading', true);
   if (screen === 'desktop') {
     const [weeks, blank] = [page.locator('.wide-list .seven button'), await blanksOn(page, '.wide-list .seven')];
-    say(`list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`, blank.length > 0);
+    say(
+      `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
+      blank.length > 0
+    );
   }
   for (let day = 0; day < DAYS; day++) {
     if (day) await page.keyboard.press('PageDown');
@@ -130,5 +136,8 @@ try {
   await close();
 }
 if (process.env.GITHUB_STEP_SUMMARY)
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['## Production forecasts in v2', '', ...lines.map(line => `- ${line}`), ''].join('\n'));
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    ['## Production forecasts in v2', '', ...lines.map(line => `- ${line}`), ''].join('\n')
+  );
 if (faults.length) throw new Error(['Without data:', ...faults].join('\n'));

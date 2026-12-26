@@ -8,7 +8,7 @@
 export const GAPS = {
   'map-days': 'Map layers after the last map hour (`mapEndHour` in models.json)',
   'launch-weeks':
-    'The calls of every launch for a week, one small file per run. Until then the time bar uses the central launch',
+    'The week of every launch in small files. Until then each row of a list loads a whole forecast, the time bar uses the central launch, and after the last map hour launches are points',
   lifts: 'Lift stations near a launch. OpenStreetMap has them, but the build drops them',
   'airspace-hours': 'Activation times of airspace. The build drops them',
   layer:
