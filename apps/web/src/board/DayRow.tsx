@@ -35,8 +35,12 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const { id, name } = spot;
   const { call, facts } = assessment;
   const wide = w - MARK;
+  const why = S.words && call.reason ? ` ${REASONS[call.reason].name}` : '';
   const art = bars
-    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md') * textScale(), tail: LIFT })
+    ? strip(bars, wide, HIGH, {
+        ...{ top: 17, sky: 17, signs: true, tail: LIFT },
+        label: widthOf(name + why, 'md') * textScale()
+      })
     : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, isLabelled: isFirst });
   const share = shareOf(spot, day);
   return (
@@ -45,7 +49,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
       <span class="board-hours" style={{ '--at': `${((share ?? 0) * 100).toFixed(2)}%` }}>
         <b>
           {name}
-          {S.words && call.reason && <small> {REASONS[call.reason].name}</small>}
+          {why && <small>{why}</small>}
         </b>
         <Climb spot={spot} facts={facts} />
         <Svg of={art} />
