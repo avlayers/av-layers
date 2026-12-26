@@ -67,7 +67,7 @@ export function writeNames(
     const left = summit ? x + 8 : x - wide / 2;
     const base = y + 4;
     const isSeen = left >= 3 && left + wide <= right - 3 && base >= 12;
-    if (!isSeen || !room.free([left - gap, base - 11 - gap / 2, left + wide + gap, base + 5 + gap / 2])) continue;
+    if (!isSeen || !room.fits([left - gap, base - 11 - gap / 2, left + wide + gap, base + 5 + gap / 2])) continue;
     room.take([left - 3, base - 11, left + wide + 3, base + 5]);
     writeOn(c, lettering, words, left, base);
     if (summit) triangle(c, x, y);

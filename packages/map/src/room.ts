@@ -21,9 +21,13 @@ export class Room {
   take(rect: Rect): void {
     this.taken.push(rect);
   }
-  /** Takes an area for a text if it is free. */
+  /** Whether a text has room. */
+  fits(rect: Rect): boolean {
+    return this.free(rect) && Room.clear(this.covers[1], rect);
+  }
+  /** Takes an area for a text if it has room. */
   claim(rect: Rect): boolean {
-    if (!this.free(rect) || !Room.clear(this.covers[1], rect)) return false;
+    if (!this.fits(rect)) return false;
     this.take(rect);
     return true;
   }

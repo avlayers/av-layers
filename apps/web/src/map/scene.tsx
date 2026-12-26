@@ -154,7 +154,7 @@ export function paint(stage: Stage): void {
   const tool = openTool();
   paintSheets(stage);
 
-  /* room is given to the marks of the open pane first, then to launches, other marks, numbers and names */
+  /* room is given to the marks of the open pane first, then to launches, other marks, names and numbers */
   const room = new Room(covers);
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
@@ -173,11 +173,11 @@ export function paint(stage: Stage): void {
   if (isFlowing()) drawBarbs(stage, 'top', onColours);
   drawPressure(stage, top, onLand, room);
   drawPeaks(stage, top, room);
-  drawNumbers(stage, top, onLand, room);
   writeNames(top, stage.land?.names() ?? [], stage, room, {
     style: onLand.names,
     wordy: S.words,
     height: metres => format().height(metres)
   });
+  drawNumbers(stage, top, onLand, room);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
