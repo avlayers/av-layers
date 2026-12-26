@@ -8,7 +8,7 @@ import { BAR_IDS, openHourText, passingT, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
-import { act, named } from '../core/run.ts';
+import { named } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, offsetOf } from '../core/time.ts';
@@ -38,12 +38,9 @@ slider('bar', {
   step: moveHours
 });
 
-/** The open day at touch down. */
-let before = 0;
 slider('days', {
   start(touch) {
     stopPlay();
-    before = dayOf(S.t);
     holdDays(true);
     pickDay(touch.x);
   },
@@ -51,12 +48,10 @@ slider('days', {
     pickDay(touch.x);
     if (Math.abs(touch.dx) > TAP_PX) railOf(touch).sayDay();
   },
-  end(touch, isTap) {
+  end(touch) {
     holdDays(false);
     railOf(touch).bubble = null;
-    /* a tap on the open day shows the week */
-    if (isTap && before === dayOf(S.t)) act('week');
-    else render();
+    render();
   }
 });
 
@@ -99,7 +94,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
       role="tab"
       aria-selected={i === open}
       data-weekend={isWeekend ? '' : undefined}
-      data-key-act={i === open ? 'week' : `day:${day}`}
+      data-key-act={`day:${day}`}
       aria-label={`${long} ${number}: ${dayVerdictText(pages.bars(i))}${change || ''}`}
     >
       <Svg of={pages.tab(i)} />

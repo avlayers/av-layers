@@ -90,17 +90,18 @@ it('has no hours where there is no forecast', async () => {
   await open('open:elfer');
   expect(dayBars('main', 0).state).toBe('blank');
 });
-it('names the hours of a day in limits, what they lack, and the same days in the week below a glide', async () => {
+it('names the hours of a day in limits, and what they lack', async () => {
   use(rain(t => (t < 24 && (t < 10 || t > 13) ? 6 : 0)));
-  await open('open:elfer', 'glide', 'week');
+  await open('open:elfer', 'glide');
   expect(nameOf('.days [role=tab]')).toMatch(/^Thursday 13: .* 10–13/);
-  const daysIn = (query: string) => findAll(query).map(({ dataset }) => dataset['act'] ?? dataset['keyAct']);
+});
+it('has the seven days from the open one if that is over', async () => {
+  await open('open:elfer');
   for (const day of [0, -1]) {
     S.t = NOON + day * 24;
     await settle();
-    const rows = daysIn('.rows [data-act^="day:"]');
-    expect(rows).toEqual(Array.from({ length: 7 }, (_, i) => `day:${day + i}`));
-    expect(daysIn('.days [data-key-act]')).toEqual(['week', ...rows.slice(1)]);
+    const days = findAll('.days [role=tab]').map(({ dataset }) => dataset['keyAct']);
+    expect(days).toEqual(Array.from({ length: 7 }, (_, i) => `day:${day + i}`));
   }
 });
 

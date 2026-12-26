@@ -16,8 +16,6 @@ export interface PaneView {
   readonly timeless?: true;
   /** Its height cannot be changed. */
   readonly fixed?: true;
-  /** Its week is a row for each day below the content. */
-  readonly weekRows?: true;
   /** A part of it scrolls, not the whole pane. */
   readonly scrolls?: true;
   /** It also rests at half height, or with its head only. */

@@ -54,9 +54,13 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       ),
       press('Saturday 15', 'The map and the launches at the same hour of that day', /^Thaurer Alm, /)
     ],
+    'Which launch on which day?': [
+      press('Launches', 'Launches in view, the best first', /^Seegrube, In limits/),
+      press('7 days', 'Seven days of every launch', /^Seegrube, Saturday: /)
+    ],
     'Where is it good on that day?': [
       press('Saturday 15'),
-      press('Launches', 'Launches in view, the best first, each with its seven days', /^Seegrube, In limits/),
+      press('Launches', 'Launches in view, the best first, with the hours of that day', /^Seegrube, In limits/),
       press('Seegrube', 'Verdict, wind and gusts at the launch, lift, cloud', /^Seegrube: /)
     ],
     'Which of three days is better here?': [

@@ -16,7 +16,7 @@ function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
   return [along(0), along(1)];
 }
 
-function arrival({ id, x, y, floor, hourWide, small }: Paper, feature: Feature<Arrival>): string {
+function arrival({ id, x, y, floor, hourWide }: Paper, feature: Feature<Arrival>): string {
   const { kind } = feature;
   const is: Data = { arrival: kind };
   const foot = x(feature.hours[0]);
@@ -47,7 +47,6 @@ function arrival({ id, x, y, floor, hourWide, small }: Paper, feature: Feature<A
     { x1: foot, x2: head + hourWide * 2.3 }
   );
   const body = fade + path('', `${nose}${tail}Z`, { fill: name }) + path('arrival-edge', nose, is);
-  if (small) return body;
   /* teeth on the side of its movement */
   const count = kind === 'front' ? Math.max(2, Math.round((floor - top) / 44)) : 2;
   const tooth = (_: unknown, i: number): string => {

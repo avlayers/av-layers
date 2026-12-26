@@ -6,11 +6,9 @@ import { cirrus, sinking, waves } from '../../shapes/index.ts';
 import { clipShape, group, path } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
-export const highCloud = ({ all, start, end, small }: Paper): string =>
+export const highCloud = ({ all, start, end }: Paper): string =>
   all('high-cloud')
-    .map(feature =>
-      cirrus(start(feature), end(feature), small ? 3 : 6, small ? 10 : 22, clamp(Math.max(...feature.values)))
-    )
+    .map(feature => cirrus(start(feature), end(feature), 6, 22, clamp(Math.max(...feature.values))))
     .join('');
 
 const ROWS = 21;
@@ -36,12 +34,11 @@ function waveArea({ airs, lo, hi, y, at }: Paper): string {
   );
 }
 export function wave(paper: Paper): string {
-  const { all, hi, id, y, left, right, small } = paper;
+  const { all, hi, id, y, left, right } = paper;
   const features = all('wave').filter(({ lo }) => lo.some(z => z < hi));
   const d = features.length ? waveArea(paper) : '';
   if (!d) return '';
   const shape = path('wave-area', d);
-  if (small) return shape;
   const foot = Math.min(...features.flatMap(({ lo }) => lo));
   const strength = clamp(Math.max(...features.flatMap(({ values }) => values)) / 2.5);
   const lines = waves(left, right, Math.max(0, y(hi)), y(foot), strength);

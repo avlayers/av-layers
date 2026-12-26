@@ -32,13 +32,13 @@ function gloom({ airs }: Paper): Shade {
   };
 }
 
+const STOPS = 24;
 export function light(paper: Paper): string {
-  const { id, left, right, top, floor, from, to, small } = paper;
-  const count = small ? 10 : 24;
+  const { id, left, right, top, floor, from, to } = paper;
   const wash = (name: string, shade: Shade): string => {
-    const stops = Array.from({ length: count + 1 }, (_, i): Stop => {
-      const [what, share] = shade(mix(from, to, i / count));
-      return [what, i / count, { share }];
+    const stops = Array.from({ length: STOPS + 1 }, (_, i): Stop => {
+      const [what, share] = shade(mix(from, to, i / STOPS));
+      return [what, i / STOPS, { share }];
     });
     const sheet = rect('', { x: left, y: top, width: right - left, height: floor + 8 }, { fill: name });
     return gradient(name, stops, { x1: left, x2: right }) + sheet;

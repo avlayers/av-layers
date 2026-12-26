@@ -8,7 +8,7 @@ import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, weekOf } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
-import { dayHours, hourOf, noonOf } from '../core/time.ts';
+import { dayHours, hourOf } from '../core/time.ts';
 import { limitsAround } from './zones.ts';
 
 /* ---- the ground ---- */
@@ -77,9 +77,6 @@ const noHour = (at: number, hour: number, ground: number): Hour => ({
 function missing(spot: Spot, t: number): Hour {
   return noHour(msOf(t), hourOf(t), Math.round(valleyOf(placeOf(spot))));
 }
-/** Whether the forecast reaches the middle of a day. */
-export const dayHeld = (spot: Spot, day: number): boolean => !!hourAt(spot, noonOf(day));
-
 export const airOf = (spot: Spot, t: number): Air => read(hourAt(spot, t) ?? missing(spot, t));
 
 const days = new Cache<string, Day>(20);

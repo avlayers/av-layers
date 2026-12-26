@@ -1,21 +1,21 @@
-/** The sky of a launch: an hour, the day by height, or the week. It zooms with the height of the pane. */
+/** The sky of a launch: an hour, the day by height, or three days. It zooms with the height of the pane. */
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { IconButton, Segments, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
-import { endScrub, firstBarDay, holdDays, pickDay, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
-import { beat, render } from '../core/frames.ts';
+import { endScrub, firstBarDay, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
+import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { showDay } from '../core/navigation.ts';
 import { S, SPANS } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { cameraAt, heightAt, sky } from '../paint/sky/index.ts';
+import { daysOptions } from '../parts/daysOptions.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { ValuesAt } from './reading.tsx';
@@ -32,7 +32,7 @@ function firstShown(): number {
 /** Remaining offset of the picture while other days slide in, in days. */
 let pan = 0;
 let lastShown: number | null = null;
-const isOnDays = (): boolean => S.pane === 'launch' && S.page !== null && S.span < 7 && !S.play;
+const isOnDays = (): boolean => S.pane === 'launch' && S.page !== null && !S.play;
 beforeDraw(() => {
   const shown = firstShown();
   const moved = shown - (lastShown ?? shown);
@@ -84,32 +84,12 @@ slider('turn', {
   end: endScrub
 });
 
-/* ---- a touch on the week picks a day ---- */
-slider('week', {
-  sideways: true,
-  start(touch) {
-    holdDays(true);
-    pickDay(touch.x);
-  },
-  move: ({ x }) => pickDay(x),
-  end() {
-    holdDays(false);
-    showDay();
-    render();
-  }
-});
-
 /** The slider of the drawing at its current zoom. */
 function actionOf(isDay: boolean, w: number) {
   if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:windgram', role: 'button', tabIndex: 0 } as const;
-  if (S.span === 7) return { 'data-slide': 'week', role: 'group' } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
 }
-const SPAN_OPTIONS = SPANS.map(days => ({
-  value: String(days),
-  show: `${days}d`,
-  label: `${days} ${days === 1 ? 'day' : 'days'}`
-}));
+const SPAN_OPTIONS = daysOptions(SPANS);
 /** Below this zoom only the picture of the hour is drawn. */
 const CLOSED = 0.004;
 export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {

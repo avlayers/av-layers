@@ -16,7 +16,7 @@ export interface Frame {
   readonly lo: number;
   readonly hi: number;
   readonly floor: number;
-  readonly detail: 'week' | 'card' | 'full';
+  readonly detail: 'days' | 'card' | 'full';
   readonly strain: Strain;
   /** Lines of equal temperature, °C, with their labels. */
   readonly isotherms?: readonly { readonly level: number; readonly text: string }[];
@@ -25,7 +25,7 @@ export interface Paper extends Frame {
   readonly airs: readonly Air[];
   readonly features: readonly Feature[];
   readonly place: Place;
-  /** `detail` is `week`, or `full`. */
+  /** `detail` is `days`, or `full`. */
   readonly small: boolean;
   readonly big: boolean;
   readonly left: number;
@@ -65,7 +65,7 @@ export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Pa
     airs,
     features,
     place,
-    small: detail === 'week',
+    small: detail === 'days',
     big: detail === 'full',
     left,
     right,

@@ -199,12 +199,12 @@
     font-weight: var(--wm-weight-heavy);
   }
 
-  /* ---- the sky of a day and of a week ---- */
+  /* ---- the sky of a day, and of days beside each other ---- */
   .night {
     fill: var(--wm-night);
   }
-  .night[data-week] {
-    fill-opacity: 0.86;
+  .day-break {
+    fill: var(--wm-paper);
   }
   .moon {
     fill: var(--wm-moon);
@@ -212,10 +212,6 @@
   .far-ahead {
     fill: var(--wm-sky-low);
     fill-opacity: calc(0.05 * var(--ahead));
-  }
-  .open-day {
-    stroke: var(--wm-ink);
-    stroke-width: 2.6;
   }
 
   /* ---- airspace ---- */

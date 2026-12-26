@@ -1,4 +1,4 @@
-/** Positions of the days while the view zooms out: from one hour across the screen to one day, to three days, and to the week. */
+/** Positions of the days while the view zooms out: from one hour across the screen to one day, and to three days. */
 import { clamp, mix } from '@av/sky/math';
 import { firstBarDay } from '../../core/clockwork.ts';
 import { dayHours, DAYS, hourAtOffset, offsetOf } from '../../core/time.ts';
@@ -34,26 +34,20 @@ export interface Shot {
 }
 /** Position of the hour in its picture, as a share of the width: beside the launch. */
 const HOUR_AT = 0.66;
-/** The gaps between days, and the free space beside the week, which is above the days of the time bar, px. */
-const NIGHTS = { day: 26, days: 10, week: 5 } as const;
-const BESIDE = 6.5;
+/** The gaps between days, px. */
+const NIGHTS = { day: 26, days: 6 } as const;
 
 /** Zoom levels, with the days counted from the first one of the bar. */
 function stopsOf({ w, day, hour, from }: Shot, first: number): readonly Stop[] {
-  /** Some days, of which `shown` is the first, between two margins. */
-  const level = (count: number, shown: number, night: number, left: number = GUTTER, right: number = EDGE): Stop => {
-    const wide = (w - left - right - (count - 1) * night) / count;
-    return { wide, night, start: left - (shown - first) * (wide + night) };
+  /** Some days, of which `shown` is the first. */
+  const level = (count: number, shown: number, night: number): Stop => {
+    const wide = (w - GUTTER - EDGE - (count - 1) * night) / count;
+    return { wide, night, start: GUTTER - (shown - first) * (wide + night) };
   };
   /* one hour is as wide as the sheet */
   const wide = dayHours().length * w;
   const start = w * (HOUR_AT - offsetOf(hour)) - (day - first) * (wide + NIGHTS.day);
-  return [
-    { wide, night: NIGHTS.day, start },
-    level(1, day, NIGHTS.day),
-    level(3, from, NIGHTS.days),
-    level(DAYS, first, NIGHTS.week, BESIDE, BESIDE)
-  ];
+  return [{ wide, night: NIGHTS.day, start }, level(1, day, NIGHTS.day), level(3, from, NIGHTS.days)];
 }
 export function cameraAt(shot: Shot): Camera {
   const { zoom, pan } = shot;

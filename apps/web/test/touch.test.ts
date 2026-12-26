@@ -77,11 +77,6 @@ describe('a chart', () => {
     pointer(beside(), 'pointerup', 360, 600, { pointerType: 'mouse' });
     expect(S.t).toBeGreaterThan(NOON);
   });
-  it('of the week opens the day that is tapped', async () => {
-    await open('open:elfer', 'week');
-    finger(find('[data-slide=week]')).down(200, 300).up();
-    expect([dayOf(S.t), S.week, S.page]).toEqual([3, false, 'windgram']);
-  });
 });
 
 describe('the time bar', () => {
@@ -248,7 +243,7 @@ describe('a name', () => {
     await pass(1.2 * HOLD_MS);
     expect(isTipShown()).toBe(true);
     day.up();
-    expect([S.pane, S.week]).toEqual([null, false]);
+    expect([S.pane, S.t]).toEqual([null, NOON]);
   });
   it('is shown while the mouse rests on a button, which then clicks however long it is down', async () => {
     await open();

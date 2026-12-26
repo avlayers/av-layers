@@ -11,7 +11,6 @@ import { attachPane, buttonRows } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
-import { WeekRows } from '../timebar/WeekRows.tsx';
 import { Credit } from './Credit.tsx';
 import { Signal } from './Signal.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
@@ -77,7 +76,7 @@ function grabName(view: View): string {
   return tall || (pane === 'launch' && page) ? 'Collapse' : 'Close';
 }
 function Panel() {
-  const { pane, week } = S;
+  const { pane } = S;
   const view = paneView(pane);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -93,10 +92,7 @@ function Panel() {
       )}
       <div class="pane-body" data-pane ref={body}>
         <div class="pane-page" key={pane ?? 'none'} data-pane-page={pane ?? 'none'}>
-          <Safe>
-            {view && <view.Body w={paneWidth()} />}
-            {week && view?.weekRows && <WeekRows />}
-          </Safe>
+          <Safe>{view && <view.Body w={paneWidth()} />}</Safe>
         </div>
       </div>
       <Safe>{!view?.timeless && <TimeBar />}</Safe>

@@ -138,4 +138,4 @@ function deselect(): boolean {
   select(null);
   return true;
 }
-export const routePane: PaneView = { Body: Route, Corner, weekRows: true, folds: true, undo: 'route-undo', deselect };
+export const routePane: PaneView = { Body: Route, Corner, folds: true, undo: 'route-undo', deselect };

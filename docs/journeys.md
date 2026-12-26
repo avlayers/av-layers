@@ -30,7 +30,7 @@ pnpm vitest run --project web-app journeys -u
 | Task | Conflict | In v2 | Left |
 |---|---|---|---|
 | Choosing a day | Seven days at many launches, but the map shows one hour | Curves of seven days in the time bar for one place, and in the list for every launch | |
-| The day at one launch | The windgram has the whole day, the map one hour | The windgram opens over the map, up to the full screen, with 1, 3 or 7 days. A drag on it moves the hour of the map. The values at the finger stay above it | |
+| The day at one launch | The windgram has the whole day, the map one hour | The windgram opens over the map, up to the full screen, with one or three days. A drag on it moves the hour of the map. The values at the finger stay above it | |
 | Comparing launches | One pane has one launch | The list has all of them at the same hour, the best first. ‹ returns to the launch before | No two windgrams side by side |
 | Flying a route | Every point has its own time, the map has one | The map has the time of the wing. A drag on the side view moves both | |
 | Another layer during a glide or a route | Layers and map need the same space | The legend stays on the map with every pane, and its arrows change the layer. Layers keeps the range and the line on the map and gives the pane back as it was. Dragged down, a pane keeps only its head | |
@@ -43,6 +43,7 @@ pnpm vitest run --project web-app journeys -u
 | Question | Taps | Back |
 |---|---|---|
 | Which day is good here? | 1 | 0 |
+| Which launch on which day? | 2 | 1 |
 | Where is it good on that day? | 3 | 2 |
 | Which of three days is better here? | 3 | 1 |
 | Did the forecast change? | 2 | 1 |
@@ -115,12 +116,21 @@ flowchart LR
 
 1 tap, 0 taps back.
 
+### Which launch on which day?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Launches | Map › Launches | Launches in view, the best first |  |
+| 7 days | Map › Launches | Seven days of every launch |  |
+
+2 taps, 1 tap back: Map.
+
 ### Where is it good on that day?
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Saturday 15 | Map |  | time Sat 13:00 |
-| Launches | Map › Launches | Launches in view, the best first, each with its seven days |  |
+| Launches | Map › Launches | Launches in view, the best first, with the hours of that day |  |
 | Seegrube | Map › Launches › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Seegrube |
 
 3 taps, 2 taps back: Launches, Map.

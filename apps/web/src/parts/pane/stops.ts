@@ -4,7 +4,6 @@
  */
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
-import { showDay } from '../../core/navigation.ts';
 import { findPresent } from '../../core/present.ts';
 import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
@@ -111,10 +110,7 @@ export function goal(): number {
 }
 /** Sets the state for a stop above 0 where a drag has ended. */
 export function restAt(stop: number): void {
-  if (unrolls() && stop === 1) {
-    S.page = null;
-    showDay();
-  }
+  if (unrolls() && stop === 1) S.page = null;
   const { folds } = paneView(S.pane) ?? {};
   S.folded = folds === true && stop === 1 && stops().length > 2;
   S.tall = !folds && stop === (unrolls() ? 3 : 2);

@@ -26,21 +26,21 @@ export function falling({ airs, all, start, end, y, floor, small }: Paper): stri
     .join('');
 }
 
-export const fogs = ({ all, along, floor, small, id }: Paper): string =>
+export const fogs = ({ all, along, floor, id }: Paper): string =>
   all('fog')
     .map((feature, n) => {
-      const top = along(feature, feature.hi).map(([x, y]): Pt => [x, Math.min(y, floor - (small ? 5 : 15))]);
+      const top = along(feature, feature.hi).map(([x, y]): Pt => [x, Math.min(y, floor - 15)]);
       return fog(top, floor + 3, `${id}f${n}`);
     })
     .join('');
 
 /** The freezing level, with a flake at its end. */
-export function freezing({ airs, small, at, x, y, lo, hi, left, right, floor }: Paper): string {
+export function freezing({ airs, at, x, y, lo, hi, left, right, floor }: Paper): string {
   const cold = airs.flatMap(({ hour, freezingLevel }) =>
     freezingLevel === null ? [] : [{ hour, level: freezingLevel }]
   );
   const last = cold.findLast(({ level }) => level < hi - (hi - lo) * 0.04);
-  if (small || cold.length < 2 || !last) return '';
+  if (cold.length < 2 || !last) return '';
   const line = cold.map(({ hour, level }): Pt => [at(hour.hour), y(level)]);
   const d = through([[left, line[0][1]], ...line, [right, line.at(-1)![1]]]);
   const frozen = cold.filter(({ hour, level }) => level <= hour.ground + 30).length > airs.length / 2;

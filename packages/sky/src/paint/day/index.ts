@@ -1,4 +1,4 @@
-/** The air of one day: hours to the right, height up. The same code draws the full screen, a card and a column of the week. */
+/** The air of one day: hours to the right, height up. The same code draws the full screen, a card and one of several days. */
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clipShape, group, rect } from '../../svg.ts';
@@ -45,11 +45,13 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   tops,
   gaps
 ];
+/** What tells days apart that are side by side: the lift, the clouds and what falls from them. */
+const FEW: readonly ((paper: Paper) => string)[] = [lift, decks, falling, cumulus, towers, storms, gaps];
 export function paintDay(day: Day, place: Place, frame: Frame): string {
   if (!day.airs.length) return '';
   const paper = paperOf(day, place, frame);
   const { id, left, right, top, floor, detail } = paper;
   const sheet = rect('', { x: left - 0.5, y: top, width: right - left + 1, height: floor + 12 });
-  const art = LAYERS.map(paint => paint(paper)).join('');
+  const art = (paper.small ? FEW : LAYERS).map(paint => paint(paper)).join('');
   return clipShape(`${id}z`, sheet) + group('day-art', art, { clip: `${id}z`, detail });
 }

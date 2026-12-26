@@ -66,8 +66,8 @@ export const durations = {
   perDay: 60,
   /** To another page, and the growth of a day that has loaded. */
   page: 340,
-  /** One day into three, or into the week. */
-  week: 460,
+  /** One day into three. */
+  days: 460,
   /** The map to a place, and to all points of a line. */
   fly: 380,
   fit: 460,

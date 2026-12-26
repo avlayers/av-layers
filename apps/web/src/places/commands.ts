@@ -1,7 +1,6 @@
 /** Commands for places. */
 import type { Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { showDay } from '../core/navigation.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
 import { openPlace, S } from '../core/state.ts';
 import { flyTo, inSight, lookAt } from '../map/camera.ts';
@@ -66,10 +65,8 @@ define({
   /** One step smaller, for a tap on the handle of the pane. A pane that has only its head left gets its content back. */
   lower() {
     if (S.tall) S.tall = false;
-    else if (S.pane === 'launch' && S.page) {
-      S.page = null;
-      showDay();
-    } else if (paneView(S.pane)?.folds) S.folded = !S.folded;
+    else if (S.pane === 'launch' && S.page) S.page = null;
+    else if (paneView(S.pane)?.folds) S.folded = !S.folded;
     else dismiss();
   },
   /** One step larger, and from the full screen back. */

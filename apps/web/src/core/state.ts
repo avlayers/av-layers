@@ -162,11 +162,11 @@ export interface SavedRoute {
 }
 
 /** Numbers of days that the windgram can have. */
-export const SPANS = [1, 3, 7] as const;
+export const SPANS = [1, 3] as const;
 export type Span = (typeof SPANS)[number];
 
 /** What a pane shows. */
-type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'week' | 'span' | 'site' | 'glide' | 'zone'>;
+type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'span' | 'site' | 'glide' | 'zone'>;
 /** A pane under the open one, and how it was left. */
 export interface Opener {
   readonly pane: Pane;
@@ -203,7 +203,7 @@ export interface State {
   tall: boolean;
   /** Only the head of the pane shows. */
   folded: boolean;
-  /** The rows of a list, or below another pane, have the week. */
+  /** The rows of the list have seven days. Else they have the hours of the open day. */
   week: boolean;
   /** Days in the windgram. */
   span: Span;

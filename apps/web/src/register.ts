@@ -39,8 +39,8 @@ registerPages({
 registerRelief(relief);
 
 /* commands that may run before their part is loaded. Without an entry a command loads every part. */
-defineLazy(['page'], launch);
-defineLazy(['board', 'list', 'cell'], board);
+defineLazy(['page', 'span'], launch);
+defineLazy(['board', 'list', 'list-days', 'cell'], board);
 defineLazy(['glide', 'glide-from'], glide);
 defineLazy(['route', 'route-set', 'route-load'], route);
 defineLazy(['zone'], zone);

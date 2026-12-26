@@ -11,8 +11,8 @@ import { circle, clipShape, group, path } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 /** Columns between two hours, and rows, of the grid that finds the bands. */
-const COLUMNS = { week: 1, card: 3, full: 4 } as const;
-const ROWS = { week: 12, card: 24, full: 40 } as const;
+const COLUMNS = { days: 2, card: 3, full: 4 } as const;
+const ROWS = { days: 24, card: 24, full: 40 } as const;
 
 /** Between two hours, without a bend at either. */
 function mixedBetween(a: Mixed, b: Mixed, share: number): Mixed {

@@ -1,10 +1,10 @@
-/** The list of launches, saved ones or those on the map, best first. By day, or by week. */
+/** The list of launches, saved ones or those on the map, best first, with the hours of the open day or with seven days. */
 import { Fab } from '@av/ui';
 import { soonBars } from '../core/bar.ts';
 import { openPane } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { dayOf, hourOf } from '../core/time.ts';
+import { dayOf, DAYS, hourOf } from '../core/time.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
@@ -55,6 +55,9 @@ define({
   },
   list(which) {
     S.board = which === 'view' ? 'view' : 'saved';
+  },
+  'list-days'(count) {
+    S.week = Number(count) === DAYS;
   },
   /** Opens a launch on a day of the week: `id,day`. */
   cell(text) {

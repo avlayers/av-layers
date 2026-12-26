@@ -74,4 +74,4 @@ function Zone({ w }: { readonly w: number }) {
     </>
   );
 }
-export const zonePane: PaneView = { Body: Zone, weekRows: true, folds: true };
+export const zonePane: PaneView = { Body: Zone, folds: true };

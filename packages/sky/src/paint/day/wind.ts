@@ -19,10 +19,10 @@ const LEVELS = [
 const over = (id: string, d: string, gap: number, verdict: 'care' | 'no'): string =>
   hatching(id, gap, TILT, { verdict }) + path('over-limit', d, { fill: id, verdict });
 
-/** Only in small pictures: in a full one the barbs have the colours. */
-export function strong({ airs, strain, small, big, lo, hi, x, y, left, right, top, floor, id }: Paper): string {
+/** Only on a card. Elsewhere the barbs have the colours. */
+export function strong({ airs, strain, big, lo, hi, x, y, left, right, top, floor, id }: Paper): string {
   if (big) return '';
-  const rows = small ? 14 : 24;
+  const rows = 24;
   const columns = airs.length * 2 - 1;
   const height = (row: number) => mix(lo + 20, hi, row / (rows - 1));
   const strains = airs.map(({ hour }) =>
@@ -49,7 +49,7 @@ export function strong({ airs, strain, small, big, lo, hi, x, y, left, right, to
   };
   return LEVELS.map(({ level, verdict }) => {
     const d = area(value, columns, rows, columnAt, rowAt, level);
-    return d && over(`${id}${verdict}`, d, small ? 5 : 7, verdict);
+    return d && over(`${id}${verdict}`, d, 7, verdict);
   }).join('');
 }
 

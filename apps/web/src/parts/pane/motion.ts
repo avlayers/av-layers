@@ -40,7 +40,7 @@ let spring = soft;
 let swinging: object | null = null;
 let held: { readonly y: number; readonly height: number; readonly speed: Speed } | null = null;
 /** Zoom of the sky for each number of days. */
-const ZOOMS: Readonly<Record<Span, number>> = { 1: ZOOM.day, 3: ZOOM.days, 7: ZOOM.week };
+const ZOOMS: Readonly<Record<Span, number>> = { 1: ZOOM.day, 3: ZOOM.days };
 let zoom = 1;
 let zoomedTo: Span = 1;
 let deep = false;
@@ -139,8 +139,8 @@ function zoomTo(span: Span): void {
   zoomedTo = span;
   const from = zoom;
   animate(
-    'week',
-    durations.week,
+    'days',
+    durations.days,
     share => {
       zoom = mix(from, ZOOMS[span], share);
       beat();

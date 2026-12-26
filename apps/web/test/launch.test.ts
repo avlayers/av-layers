@@ -118,7 +118,7 @@ describe('the windgram', () => {
       ['+1k', '+2k', '+3k', '+4k', '+5k', '+6k']
     ]);
   });
-  it('has the highest lift that can be used in the week', async () => {
+  it('has the highest lift that can be used on each of three days', async () => {
     /* the best lift is while the wind is far over the limit */
     use(
       eachHour((hour, t) =>
@@ -130,13 +130,13 @@ describe('the windgram', () => {
         )
       )
     );
-    await open('open:elfer', 'week');
+    await open('open:elfer', 'span:3');
     const tops = textsOf('.story .number');
     expect([tops.includes('2500'), tops.includes('3600')]).toEqual([true, false]);
   });
 });
 it('has every height at a tow field above the field', async () => {
-  for (const page of [[], ['page:windgram'], ['page:meteogram'], ['week']]) {
+  for (const page of [[], ['page:windgram'], ['page:meteogram'], ['span:3']]) {
     await open(TOW_FIELD, ...page);
     const heights = textsOf('svg :is(.number, .axis-number, .on-zone, .on-plate)').flatMap(
       text => /[+−]?[\d,]{3,}$/.exec(text) ?? []

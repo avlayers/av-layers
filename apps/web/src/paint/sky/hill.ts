@@ -13,8 +13,6 @@ interface Morph {
   readonly down: number;
   /** 0 in the picture, 1 in the gutter. */
   readonly share: number;
-  /** Moved out to the left, px: the week has no gutter. */
-  readonly out: number;
 }
 interface Ground {
   /** Metres from launch, and above the sea. */
@@ -45,8 +43,8 @@ export function hill(paper: Paper, morph: Morph | null = null): string {
     morph ? mix(inPicture + morph.down, inGutter, morph.share) : inGutter;
   const points = outline(paper).map(({ metres, z, inGutter: [x, at] }): shapes.Pt => {
     if (!morph) return [x, at];
-    const { geo, share, out } = morph;
-    return [mix(geo.x(metres), x, share) - out, moved(geo.y(z), at)];
+    const { geo, share } = morph;
+    return [mix(geo.x(metres), x, share), moved(geo.y(z), at)];
   });
   const left = morph ? moved(morph.geo.y(scale.lo), floor) : floor;
   const last = points.at(-1);

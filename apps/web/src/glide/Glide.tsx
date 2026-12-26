@@ -101,4 +101,4 @@ function deselect(): boolean {
   S.glide.along = null;
   return true;
 }
-export const glidePane: PaneView = { Body: Glide, weekRows: true, folds: true, deselect };
+export const glidePane: PaneView = { Body: Glide, folds: true, deselect };

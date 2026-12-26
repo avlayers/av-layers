@@ -35,7 +35,7 @@ const NO_STRAIN: Strain = () => 0;
 const SPACE = {
   full: { head: 28, foot: 16 },
   card: { head: 6, foot: 9 },
-  week: { head: 6, foot: 9 }
+  days: { head: 6, foot: 9 }
 } as const;
 /** First and last hour of a whole day, and the usual height, m above the ground. */
 export const WHOLE = { from: 5.5, to: 20.5 };

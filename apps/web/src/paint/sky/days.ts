@@ -3,7 +3,7 @@ import type { Spot } from '@av/pilot';
 import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
-import { circle, rect } from '@av/sky/svg';
+import { circle, group, rect } from '@av/sky/svg';
 import { noDataAt } from '@av/ui';
 import { hourAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
@@ -45,13 +45,15 @@ function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): str
   return isStill ? painted.of(keyOf(frame), paint, [air, place]) : paint();
 }
 
+/** From this zoom on the days have only what tells them apart. */
+const DAYS_FROM = (ZOOM.day + ZOOM.days) / 2;
 /** Days farther outside than this are not painted, px. */
 const OUT = 30;
-/** Least width of a night with a moon, px. */
-const MOON_NIGHT = 14;
+/** The night between two days. Beside each other days have only a gap. */
 function night({ h }: Paper, { night: wide, zoom }: Camera, left: number): string {
-  const moon = wide > MOON_NIGHT ? circle('moon', left - wide / 2, 26, 6) : '';
-  return rect('night', { x: left - wide, width: wide + 0.3, height: h }, { week: zoom > ZOOM.day }) + moon;
+  const sheet = { x: left - wide, width: wide + 0.3, height: h };
+  const dark = rect('night', sheet) + circle('moon', left - wide / 2, 26, 6);
+  return rect('day-break', sheet) + (zoom < ZOOM.days ? group('shown', dark, { shown: ZOOM.days - zoom }) : '');
 }
 const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough ?? false;
 /** Days with a rough forecast are paler, more so the farther ahead they are. */
@@ -63,7 +65,7 @@ const isEmpty = (spot: Spot, day: number): boolean => dayHours().every(hour => h
 export function days(paper: Paper, camera: Camera, id: string, isStill: boolean): string {
   const { spot, w, h } = paper;
   const { first, zoom, xOf } = camera;
-  const detail = zoom > (ZOOM.days + ZOOM.week) / 2 ? 'week' : 'full';
+  const detail = zoom > DAYS_FROM ? 'days' : 'full';
   return Array.from({ length: DAYS }, (_, i) => {
     const day = first + i;
     const x = xOf(day);

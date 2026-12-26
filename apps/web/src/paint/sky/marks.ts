@@ -1,20 +1,20 @@
 /**
- * Marks on the weather. On a day: wind, airspace and the values of the current hour. On three days: the wind and the top of the lift. On the
- * week: for each day the wind at noon and the highest top of the lift.
+ * Marks on the weather. On a day: wind, airspace and the values of the current hour. On three days, for each of them: the greatest climb rate,
+ * the highest top of the lift, and the wind at midday.
  */
-import { compact, isFlyable, isWarning, type Spot } from '@av/pilot';
-import { paintWind, rises, RULES, shapes, verdictOf, type Wind } from '@av/sky';
+import { compact, isFlyable, type Spot } from '@av/pilot';
+import { paintWind, rises, shapes } from '@av/sky';
 import { clamp } from '@av/sky/math';
-import { circle, rect, words } from '@av/sky/svg';
-import { liftStep, drawnScale } from '@av/tokens';
+import { circle, words } from '@av/sky/svg';
+import { liftStep } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { dayHours, DAYS } from '../../core/time.ts';
-import { windBetween, type Moment } from '../moment.ts';
-import { airOfDay, dayHeld, placeOf, strainAt } from '../place.ts';
+import type { Moment } from '../moment.ts';
+import { airOfDay, placeOf } from '../place.ts';
 import { timeLine } from '../sheet.ts';
 import type { Camera } from './camera.ts';
 import { edgesOf, frameOf } from './days.ts';
@@ -72,13 +72,6 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
   );
 }
 
-const WEEK_BARB = 18;
-function windMark(spot: Spot, x: number, y: number, z: number, blow: Wind): string {
-  const verdict = verdictOf(strainAt(spot)(z, blow.speed));
-  const look = { halo: true, verdict: isWarning(verdict) && verdict, size: WEEK_BARB, south: spot.lat < 0 };
-  return shapes.windMark(S.map.mark, x, y, blow, look);
-}
-
 interface Best {
   readonly hour: number;
   readonly top: number;
@@ -95,25 +88,39 @@ function bestOf(spot: Spot, day: number): Best | null {
   }
   return best;
 }
-/** The hour of the wind in the week. */
+/** The hour of the wind on three days, and the least distance of its marks from each other and from the number, px. */
 const MIDDAY = 13;
-/** Height of the number, and its distance from a wind mark, px. */
-const NUMBER = drawnScale.sm;
-const CLEAR = 9;
-/** Baseline of the number: just above the top of the lift, or above a wind mark there. */
-function numberLine(top: number, marks: readonly number[]): number {
-  const line = top - 7;
-  const mark = marks.find(at => line > at - CLEAR && line - NUMBER < at + CLEAR);
-  return Math.max(NUMBER, mark === undefined ? line : mark - CLEAR);
-}
-/** The highest top of the lift of a day, above the hour that has it. */
-function topNumber({ spot, y }: Paper, x: (hour: number) => number, best: Best, winds: readonly number[] = []): string {
-  const text = compact(heightText(best.top, spot));
+const WIND_APART = 40;
+const WIND_BESIDE = 16;
+/** Baseline of the name of a day, and its distance and that of the climb rate from the edges of the day, px. */
+const NAME = { y: 15, beside: 4 };
+/** Baseline of the highest top of the lift: above the clouds on it, and below the name of the day, px. */
+const topAt = ({ y }: Paper, { top }: Best): number => Math.max(NAME.y + 16, y(top) - 11);
+function topNumber(paper: Paper, x: (hour: number) => number, best: Best): string {
+  const text = compact(heightText(best.top, paper.spot));
   const half = shapes.widthOf(text, 'sm') / 2;
   const [left, right] = edgesOf(x);
   const at = clamp(x(best.hour), left + half, right - half);
   const look = { size: 'sm', anchor: 'middle', lift: liftStep(best.climb) } as const;
-  return words('number', at, numberLine(y(best.top), winds), text, look);
+  return words('number', at, topAt(paper, best), text, look);
+}
+function dayBeside(paper: Paper, camera: Camera, id: string, day: number): string {
+  const { spot, y } = paper;
+  const x = camera.xOf(day);
+  const [left, right] = edgesOf(x);
+  const { short, number } = dayLabel(day);
+  const best = bestOf(spot, day);
+  const isFree = (z: number): boolean => !best || Math.abs(y(z) - topAt(paper, best)) > WIND_BESIDE;
+  const winds = paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, day, x, { id, detail: 'days' }), {
+    hours: [MIDDAY],
+    heights: windHeights(paper, WIND_APART).filter(isFree),
+    style: S.map.mark
+  });
+  const name = words('day-name', left + NAME.beside, NAME.y, `${short} ${number}`, { size: 'sm' });
+  if (!best) return winds + name;
+  const climb = format().climb(best.climb);
+  const chip = climbChip(right - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, right - left);
+  return winds + name + chip + topNumber(paper, x, best);
 }
 /** Days of which the middle is on the sheet. */
 const daysOn = ({ w }: Paper, { first, xOf }: Camera): readonly number[] =>
@@ -121,52 +128,7 @@ const daysOn = ({ w }: Paper, { first, xOf }: Camera): readonly number[] =>
     const middle = xOf(day)(MIDDAY);
     return middle > 0 && middle < w;
   });
-/** Baseline of the name of a day, px. */
-const NAME_Y = 40;
-export function daysMarks(paper: Paper, camera: Camera, id: string): string {
-  const { spot, h } = paper;
-  const marks = daysOn(paper, camera).map(day => {
-    const x = camera.xOf(day);
-    const { short, number } = dayLabel(day);
-    const about = { airs: airOfDay(spot, day).airs, x };
-    const best = bestOf(spot, day);
-    return (
-      windsOf(paper, camera, `${id}${day}`, day, () => true) +
-      coverRow(about) +
-      warmthRow(h, about) +
-      climbRow(about) +
-      words('day-name', edgesOf(x)[0] + 4, NAME_Y, `${short} ${number}`, { size: 'xs' }) +
-      (best ? topNumber(paper, x, best) : '')
-    );
-  });
-  return marks.join('') + roofs(paper);
-}
-/** One day of the week: the wind on launch and high above it, and the highest top of the lift. */
-function dayInWeek(paper: Paper, x: (hour: number) => number, day: number): string {
-  const { spot, scale, y } = paper;
-  const high = Math.min(scale.hi - 330, spot.alt + 1100);
-  const heights = scale.flat
-    ? [{ mark: spot.alt + 300, read: spot.alt + 300 }]
-    : [
-        { mark: spot.alt, read: spot.alt + RULES.overLaunch },
-        { mark: high, read: high }
-      ];
-  const blows = heights.map(({ mark, read }) => {
-    const blow = windBetween(spot, read, day * 24 + MIDDAY);
-    return blow ? windMark(spot, x(MIDDAY), y(mark), read, blow) : '';
-  });
-  const best = bestOf(spot, day);
-  if (!best) return blows.join('');
-  const [left, right] = edgesOf(x);
-  const marks = heights.map(({ mark }) => y(mark));
-  const chip = climbChip((left + right) / 2, format().climb(best.climb), best.climb, right - left);
-  return blows.join('') + topNumber(paper, x, best, marks) + chip;
-}
-export function weekMarks(paper: Paper, camera: Camera, day: number): string {
-  const { xOf } = camera;
-  const [left, right] = edgesOf(xOf(day));
-  const frame = rect('open-day', { x: left - 1, y: 1, width: right - left + 2, height: paper.h - 2, round: 5 });
-  const shown = daysOn(paper, camera).filter(one => dayHeld(paper.spot, one));
-  const covers = shown.map(one => coverRow({ airs: airOfDay(paper.spot, one).airs, x: xOf(one) }));
-  return covers.join('') + shown.map(one => dayInWeek(paper, xOf(one), one)).join('') + frame;
-}
+export const daysMarks = (paper: Paper, camera: Camera, id: string): string =>
+  daysOn(paper, camera)
+    .map(day => dayBeside(paper, camera, `${id}${day}`, day))
+    .join('');

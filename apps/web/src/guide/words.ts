@@ -333,7 +333,6 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     'Timeline',
     [
       ['swipe', 'Drag: hour or day', 'Drag: hour'],
-      ['tap', 'Tap the open day: week', 'Click a day name: open the day'],
       ['play', 'Play all days']
     ]
   ],

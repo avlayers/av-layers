@@ -54,7 +54,7 @@ it('every day can be drawn at every size with valid numbers', () => {
     for (const [detail, w, h] of [
       ['full', W, H],
       ['card', 200, 120],
-      ['week', 50, 200]
+      ['days', 110, 200]
     ] as const) {
       const frame = {
         id: 'x',

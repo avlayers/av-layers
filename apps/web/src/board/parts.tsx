@@ -1,9 +1,13 @@
 /** Above and below the rows of a list of launches, on the pane of a phone and beside the map. */
-import { Button, Icon } from '@av/ui';
+import { Button, Icon, Segments } from '@av/ui';
 import { isWide } from '../core/size.ts';
+import { S } from '../core/state.ts';
+import { DAYS } from '../core/time.ts';
+import { daysOptions } from '../parts/daysOptions.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { launchesHere, type Rows } from './rows.ts';
 
+const DAY_OPTIONS = daysOptions([1, DAYS]);
 export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
   <div class="board-names">
     <button aria-pressed={!isSaved} data-act="list:view">
@@ -13,11 +17,14 @@ export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
       Saved
     </button>
     <span />
-    {/* the wide layout has the search above the list */}
+    {/* the wide layout always has seven days, and the search above the list */}
     {!isWide() && (
-      <button data-act="show:search" aria-label="Add launch">
-        <Icon id="plus" bold />
-      </button>
+      <>
+        <Segments act="list-days:" value={String(S.week ? DAYS : 1)} options={DAY_OPTIONS} label="Days" />
+        <button data-act="show:search" aria-label="Add launch">
+          <Icon id="plus" bold />
+        </button>
+      </>
     )}
   </div>
 );
