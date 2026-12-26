@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FieldMosaic } from '@av/client';
-import { STATUS_NO_LIFT } from '@av/contracts/layers';
+import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
@@ -63,6 +63,19 @@ it('has the same storm energy for every kind of parcel', async () => {
 it('has cloud cover as a share, and storms from the tiles of the rain', async () => {
   expect(await read('cover', { 'cloud-cover-total': evenly(40) })).toBeCloseTo(0.4);
   expect(await read('storm', { 'precip-rate': evenly(0, 2 << PRECIP_STORM_SHIFT) })).toBe(2);
+});
+it('tells a place without a value from one without lift or cloud', async () => {
+  const none = (own: FieldMosaic): FieldMosaic => ({ ...own, flags: own.flags.map(() => STATUS_UNAVAILABLE) });
+  const lost = none(evenly(7));
+  /* the cell of the place, in a layer that has values elsewhere */
+  const holed = { ...lost, flags: lost.flags.map((flag, i) => (i ? flag : STATUS_VALID)) };
+  expect(await read('gust', { 'wind-gust-10m': holed })).toBeUndefined();
+  expect(await read('climb', { ...thermals(0), 'thermal-velocity': lost })).toBeUndefined();
+  expect(await read('base', { 'surface-lcl-msl': holed })).toBeUndefined();
+  expect(await read('gust', { 'wind-gust-10m': lost })).toEqual(unserved('layer'));
+  const { maps } = mapSourceWith({ layers: thermals(0), lift: evenLift(1200, 0, STATUS_NO_LIFT) });
+  const top = await answerOf(() => fieldAt(maps, 'top', 0, BOX, { model: null }));
+  expect(valueOf(top)!.at(195_400, 129_400)).toBeNull();
 });
 it('says which field the model does not have', async () => {
   expect(await read('gust', {})).toEqual(unserved('layer'));

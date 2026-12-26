@@ -3,7 +3,7 @@
  * time is scrubbed, two hours are blended.
  */
 import { valueOf, type Field } from '@av/feed';
-import { paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
+import { isCovering, paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { dataKey, heightKey, layerAt } from './fields.ts';
@@ -22,9 +22,6 @@ interface Sampled {
   readonly key: string;
   readonly grid: ValueGrid;
 }
-type Box = readonly [x0: number, y0: number, x1: number, y1: number];
-const covers = ({ x0, y0, step, cols, rows }: ValueGrid, [left, top, right, bottom]: Box): boolean =>
-  x0 <= left && y0 <= top && x0 + (cols - 1) * step >= right && y0 + (rows - 1) * step >= bottom;
 const isWithin = (a: ValueGrid, b: ValueGrid): boolean =>
   a.x0 === b.x0 && a.y0 === b.y0 && a.cols === b.cols && a.rows === b.rows;
 /** Values in the units of the colour scale. */
@@ -32,7 +29,7 @@ const tonedAt =
   (id: Colour, { at }: Field): Field['at'] =>
   (x, y) => {
     const value = at(x, y);
-    return value === null ? null : toned(id, value);
+    return value == null ? null : toned(id, value);
   };
 /** Samples at the places of another grid. */
 const resample = (read: Field['at'], like: ValueGrid): ValueGrid => ({
@@ -67,7 +64,7 @@ function sample(stage: Stage, id: Colour, hour: number, share: number): void {
   const keyOf = (at: number) => [kind, at, dataKey(), step].join('|');
   if (from?.kind !== kind) from = null;
   const field = valueOf(layerAt(id, hour));
-  if (field && !(from?.key === keyOf(hour) && covers(from.grid, stage.bounds()))) {
+  if (field && !(from?.key === keyOf(hour) && isCovering(from.grid, stage.bounds()))) {
     from = { kind, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), k, GAP) };
     to = null;
   }

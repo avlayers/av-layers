@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** What is drawn on the map: directions, colours and order. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ready, valueOf, type Airspace, type Feed, type FieldId } from '@av/feed';
+import { ready, valueOf, type Airspace, type Feed, type Field, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
 import { kmh, RANK, xy } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -31,7 +31,7 @@ const inkIn = (sheet: Sheet) => inkOn(mapStage()!.sheet(sheet).canvas);
 type Wind = readonly [east: number, north: number];
 const inWind = (wind: Wind): Feed => changed(feed, { wind: () => ready({ at: () => wind }) });
 /** Fields with the same value everywhere, or by position. */
-const withFields = (fields: Partial<Record<FieldId, (x: number, y: number) => number | null>>): Feed =>
+const withFields = (fields: Partial<Record<FieldId, Field['at']>>): Feed =>
   changed(feed, {
     field: (id, ...how) => (fields[id] ? ready({ at: fields[id] }) : feed.field(id, ...how))
   });
@@ -227,6 +227,18 @@ it('draws low airspace stronger than high airspace, in colours for the ground be
   expect([area('ctl', 'light'), area('ctl', 'dark')]).toEqual([drawn.zone.low.fill, undefined]);
 });
 
+it('is hatched where a layer or the rain has no value, but not where there is no lift', async () => {
+  const hatched = async (map: Partial<typeof S.map>, fields: Parameters<typeof withFields>[0]): Promise<boolean> => {
+    await show(withFields(fields), { rain: false, cloud: false, wind: false, ...map });
+    return inkIn('lines').some(({ color }) => color === drawn.noData.color);
+  };
+  const west = (x: number): number | undefined => (x > S.map.x ? undefined : 3);
+  expect(await hatched({ layer: 'gust' }, { gust: () => 3 })).toBe(false);
+  expect(await hatched({ layer: 'gust' }, { gust: west })).toBe(true);
+  expect(await hatched({ layer: 'top' }, { top: () => null })).toBe(false);
+  expect(await hatched({ layer: 'call' }, { rain: west })).toBe(false);
+  expect(await hatched({ layer: 'call', rain: true }, { rain: west })).toBe(true);
+});
 it('is shaded outside of the saved areas while there is no signal', () => {
   const { stage } = sheetOf(47);
   const shadesWith = (online: boolean): number => {

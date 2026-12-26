@@ -11,10 +11,13 @@ export interface ValueGrid {
   /** NaN where there is no value. */
   readonly v: Float32Array;
 }
+type Box = readonly [x0: number, y0: number, x1: number, y1: number];
+export const isCovering = ({ x0, y0, step, cols, rows }: ValueGrid, [left, top, right, bottom]: Box): boolean =>
+  x0 <= left && y0 <= top && x0 + (cols - 1) * step >= right && y0 + (rows - 1) * step >= bottom;
 /** Samples `at` over a box, about `gap` px apart. The grid doubles or halves with the zoom. */
 export function sampleGrid(
-  at: (x: number, y: number) => number | null,
-  [x0, y0, x1, y1]: readonly [number, number, number, number],
+  at: (x: number, y: number) => number | null | undefined,
+  [x0, y0, x1, y1]: Box,
   k: number,
   gap: number
 ): ValueGrid {

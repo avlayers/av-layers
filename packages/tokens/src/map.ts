@@ -14,6 +14,12 @@ export interface Stroke {
   readonly halo: string;
   readonly haloWidth: number;
 }
+/** Diagonal lines over an area without data. */
+export interface Hatching {
+  readonly color: string;
+  readonly width: number;
+  readonly gap: number;
+}
 /** Text with a halo. */
 export interface Lettering {
   readonly font: string;
@@ -103,6 +109,7 @@ export const drawn = {
   halo: WHITE,
   /** The coloured layer. A scale can set its own. */
   layer: { opacity: 0.8 },
+  noData: { color: fade(light['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
   verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
   cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },
   rain: {

@@ -2,7 +2,7 @@
 import { vi } from 'vitest';
 import { WindDataCache, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
-import { STATUS_VALID } from '@av/contracts/layers';
+import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
 import { clockAt } from '../src/clock.ts';
 import { createMapSource, type MapSource, type MapView } from '../src/live/maps/source.ts';
@@ -48,8 +48,8 @@ export function evenLift(top: number, depth: number, status = STATUS_VALID): Lif
 
 type Height = number | 'surface';
 interface Air {
-  /** The wind by height and its reference. */
-  readonly wind?: (height: Height, datum: string) => Wind | null;
+  /** The wind by height and its reference: null below the ground, undefined without a value. */
+  readonly wind?: (height: Height, datum: string) => Wind | null | undefined;
   /** Layers with tiles. An error is the response of the server. */
   readonly layers?: Readonly<Record<string, FieldMosaic | Error>>;
   readonly lift?: LiftMosaic | null;
@@ -69,7 +69,7 @@ interface Air {
   readonly missedTiles?: (() => number) | undefined;
 }
 export function mapSourceWith({
-  wind = () => null,
+  wind = () => undefined,
   layers = {},
   lift = null,
   descriptors = {},
@@ -102,8 +102,10 @@ export function mapSourceWith({
     },
     field: (height: Height, datum = 'agl') => ({
       sample() {
-        const [u, v] = wind(height, datum) ?? [null, null];
-        return { u, v };
+        const blows = wind(height, datum);
+        const [u, v] = blows ?? [null, null];
+        const none = blows === null ? STATUS_NO_LIFT : STATUS_UNAVAILABLE;
+        return { status: blows ? STATUS_VALID : none, u, v };
       }
     })
   } as unknown as WindDataSource;

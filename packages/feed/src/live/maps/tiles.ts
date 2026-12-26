@@ -2,7 +2,7 @@
 import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@av/client';
 import { locateSampleCell, snapGridCoordinate, type Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
-import { sampleCells, type Cell, type Sample } from '@av/contracts/sample-reduction';
+import { sampleCells, type Cell, type Sample, type SamplePlan } from '@av/contracts/sample-reduction';
 import { decodeLift } from '@av/contracts/wind-data';
 import { geometryOf } from '../cells.ts';
 
@@ -10,72 +10,90 @@ export { fieldValue };
 export type Reader = (lat: number, lon: number) => number | null;
 export const NOTHING: Reader = () => null;
 
-/** A cell around a place: its index in the tiles, −1 outside of them, and its weight. */
-interface Neighbour {
-  readonly row: number;
-  readonly column: number;
-  readonly index: number;
-  readonly weight: number;
-}
+/** A cell around a place, in the grid or in a coarser level of it, and its weight. */
+type Corner = SamplePlan['contributors'][number];
 /** Steps to the four cells around a place, in the order of the server. */
-const CORNERS = [
+const STEPS = [
   [0, 0],
-  [1, 0],
   [0, 1],
+  [1, 0],
   [1, 1]
 ] as const;
-/** The cells around a place; null outside of the grid. */
-function neighboursIn(box: MosaicBox, grid: Grid): (lat: number, lon: number) => Neighbour[] | null {
+type CornersAt = (lat: number, lon: number) => readonly Corner[] | null;
+/** The cells around a place; null outside of the grid. A cell of a coarser level covers `stride` cells in each direction. */
+function cornersIn(grid: Grid, stride: number): CornersAt {
   const geometry = geometryOf(grid);
-  const { stride, originX, originY, width, height } = box;
   const world = Math.ceil(grid.width / stride);
-  /* a cell of a wide view covers `stride` cells of the model in each direction */
   const node = (v: number): number => snapGridCoordinate((v - (stride - 1) / 2) / stride);
-  const indexOf = (row: number, column: number): number => {
-    const beside = column - originX;
-    const x = grid.wrapLongitude ? ((beside % world) + world) % world : beside;
-    const y = row - originY;
-    return x < 0 || y < 0 || x >= width || y >= height ? -1 : y * width + x;
-  };
-  return (lat, lon) => {
+  const find: CornersAt = (lat, lon) => {
     const place = locateSampleCell(grid, lat, lon, geometry);
     if (!place) return null;
     const [x, y] = [node(place.column + place.fractionX), node(place.row + place.fractionY)];
     const [left, top] = [Math.floor(x), Math.floor(y)];
     const [across, down] = [x - left, y - top];
-    const found: Neighbour[] = [];
-    for (const [right, below] of CORNERS) {
+    const corners: Corner[] = [];
+    for (const [below, right] of STEPS) {
       const weight = (right ? across : 1 - across) * (below ? down : 1 - down);
       const [row, column] = [top + below, left + right];
-      if (weight) found.push({ row, column, index: indexOf(row, column), weight });
+      if (weight) corners.push({ row, column, index: row * world + column, weight });
     }
-    return found;
+    return corners;
+  };
+  /* several layers are read at the same place, one after another */
+  let last: { readonly lat: number; readonly lon: number; readonly corners: readonly Corner[] | null } | null = null;
+  return (lat, lon) => {
+    if (last?.lat !== lat || last.lon !== lon) last = { lat, lon, corners: find(lat, lon) };
+    return last.corners;
+  };
+}
+const known = new WeakMap<Grid, Map<number, CornersAt>>();
+function cornersOf(grid: Grid, stride: number): CornersAt {
+  const byStride = known.get(grid) ?? new Map<number, CornersAt>();
+  known.set(grid, byStride);
+  const at = byStride.get(stride) ?? cornersIn(grid, stride);
+  byStride.set(stride, at);
+  return at;
+}
+/** The index of a cell in the tiles, −1 outside of them. */
+function indexIn({ stride, originX, originY, width, height }: MosaicBox, grid: Grid): (cell: Corner) => number {
+  const world = Math.ceil(grid.width / stride);
+  return ({ row, column }) => {
+    const beside = column - originX;
+    const x = grid.wrapLongitude ? ((beside % world) + world) % world : beside;
+    const y = row - originY;
+    return x < 0 || y < 0 || x >= width || y >= height ? -1 : y * width + x;
   };
 }
 /** A cell that is not in the tiles. */
 const LOST: Cell = { value: NaN, flags: STATUS_UNAVAILABLE };
 type Sampler = (lat: number, lon: number) => Sample | null;
 function sampler(box: MosaicBox, grid: Grid, layer: LayerId, cellAt: (index: number) => Cell): Sampler {
-  const around = neighboursIn(box, grid);
+  const cornersAt = cornersOf(grid, box.stride);
+  const indexOf = indexIn(box, grid);
+  const read = (corner: Corner): Cell => {
+    const index = indexOf(corner);
+    return index < 0 ? LOST : cellAt(index);
+  };
   return (lat, lon) => {
-    const contributors = around(lat, lon);
-    if (!contributors) return null;
-    const cells = contributors.map(({ index }) => (index < 0 ? LOST : cellAt(index)));
-    return sampleCells({ contributors }, cells, layer);
+    const contributors = cornersAt(lat, lon);
+    return contributors && sampleCells({ contributors }, contributors.map(read), layer);
   };
 }
 /** The value of the nearest cell. At the same distance it is the first one, as on the server. */
 function nearest(box: MosaicBox, grid: Grid, valueAt: (index: number) => number | null): Reader {
-  const around = neighboursIn(box, grid);
+  const cornersAt = cornersOf(grid, box.stride);
+  const indexOf = indexIn(box, grid);
   return (lat, lon) => {
-    const cells = around(lat, lon);
-    if (!cells) return null;
-    const { index } = cells.reduce((best, one) => (one.weight > best.weight ? one : best));
+    const corners = cornersAt(lat, lon);
+    if (!corners) return null;
+    const index = indexOf(corners.reduce((best, one) => (one.weight > best.weight ? one : best)));
     return index < 0 ? null : valueAt(index);
   };
 }
 const statusOf = (flags: number): number => flags & STATUS_MASK;
 
+/** Whether a cell of the layer has a value, or none because there is nothing. */
+export const hasValues = ({ flags }: FieldMosaic): boolean => flags.some(flag => statusOf(flag) < STATUS_UNAVAILABLE);
 /** The values of a layer. */
 export function numbers(mosaic: FieldMosaic, grid: Grid, layer: LayerId): Reader {
   const cellAt = (i: number): Cell => ({ value: fieldValue(mosaic, i) ?? NaN, flags: statusOf(mosaic.flags[i]!) });

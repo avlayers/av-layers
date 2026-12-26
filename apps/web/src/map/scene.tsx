@@ -18,6 +18,7 @@ import { updateLaunches, type Shown } from './launches.ts';
 import { shownLayer } from './layers.ts';
 import { drawAirspace, drawConvergence, drawPressure } from './lines.ts';
 import { Marks, type LaunchMark, type PlacedExtra } from './Marks.tsx';
+import { drawNoData } from './nodata.ts';
 import { drawNumbers, drawPeaks } from './numbers.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
@@ -55,6 +56,7 @@ function paintSheets(stage: Stage): void {
   stage.sheet('colours').canvas.style.setProperty('--fade', String(S.map.opacity));
 
   const lines = stage.clear('lines');
+  drawNoData(stage, lines);
   drawAirspace(stage);
   openTool()?.under?.(stage, lines);
   drawConvergence(stage, lines);

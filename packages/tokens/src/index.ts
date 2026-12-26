@@ -2,5 +2,5 @@ export { chart, iconSizes, markSizes, typeScale, type IconSize, type MarkSize, t
 export { fade, rgb } from './color.ts';
 export { liftArrows, liftBlend, liftColor, liftStep, scales, stepOf, type Scale } from './scales.ts';
 export { land, type LandName, type LandTheme } from './land.ts';
-export { drawn, mapStyle, markFonts, type Lettering, type MapStyle, type Stroke } from './map.ts';
+export { drawn, mapStyle, markFonts, type Hatching, type Lettering, type MapStyle, type Stroke } from './map.ts';
 export { light3d, objects3d, slopeLines } from './relief.ts';

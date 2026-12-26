@@ -63,10 +63,16 @@ describe('the wind on the map', () => {
     ]);
   });
   it('uses the closer height if the other one is below the ground', async () => {
-    const over = mapSourceWith({ wind: height => (height === 2500 ? null : [4, 0]) });
-    const wind = async (metres: number) =>
-      valueOf(await answerOf(() => windAtHeight(over.maps, { kind: 'sea', metres }, 0, BOX, CHOICE)))!.at(X, Y);
-    expect([await wind(2900), await wind(2600)]).toEqual([[4, 0], null]);
+    const wind = (height: unknown): Wind | null => (height === 2500 ? null : [4, 0]);
+    const over = (metres: number) => at({ kind: 'sea', metres }, { wind });
+    expect([await over(2900), await over(2600)]).toEqual([[4, 0], null]);
+  });
+  it('is undefined where the model has no value', async () => {
+    const wind = (): undefined => undefined;
+    expect([await at(LOWEST_WIND, { wind }), await at({ kind: 'top' }, { wind, ground: 1200 })]).toEqual([
+      undefined,
+      undefined
+    ]);
   });
   it('fails if the run has none, and releases its memory', async () => {
     const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });

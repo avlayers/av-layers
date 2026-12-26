@@ -38,6 +38,8 @@ export const liftFrom =
     const lift = usable({ ...dry(lat, lon), velocity: velocity(lat, lon), base: hasCumulus ? base : null });
     return { ...lift, base, cloudTop: null, clouds };
   };
+/** The top for the map: null without lift, undefined if it is not known. */
+export const topOf = ({ top, climb }: Lift): number | null | undefined => top ?? (climb === 0 ? null : undefined);
 const UNKNOWN: DryLift = { top: null, depth: null, isNone: false };
 export function cloudBase(mosaic: FieldMosaic | null, grid: Grid): Pick<Thermals, 'base' | 'tier'> {
   if (!mosaic) return { base: NOTHING, tier: NOTHING };

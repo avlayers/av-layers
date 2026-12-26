@@ -52,7 +52,7 @@ export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: Ma
   c.textAlign = 'center';
   spread(stage.bounds(10), 1 / stage.view.k, GAP, (x, y) => {
     const value = metric.at(x, y);
-    if (value === null || !Number.isFinite(value) || value < metric.min) return;
+    if (value == null || !Number.isFinite(value) || value < metric.min) return;
     const words = metric.format(value);
     const half = halfOf(words);
     const [dx, dy] = behind(wind?.(x, y) ?? null, half);
@@ -89,7 +89,7 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
     for (let px = 16; px < right - 14; px += EVERY) {
       const [x, y] = stage.toWorld(px, py);
       const v = room.open([px, py, px + 1, py + 1]) ? at(x, y) : null;
-      if (v !== null) samples.push({ x, y, v });
+      if (v != null) samples.push({ x, y, v });
     }
   return samples;
 }

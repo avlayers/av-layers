@@ -97,7 +97,8 @@ it('has the values of a point forecast along a route', async () => {
     expect(Math.abs(cell.lift.climb! - own.lift.climb!)).toBeLessThan(0.7);
     expect(Math.abs((cell.lift.top ?? 0) - (own.lift.top ?? 0))).toBeLessThan(400);
   }
-  expect(at(places[0]!, alps.tomorrow(24 + 13))?.rough).toBe(true);
+  const last = Date.parse(alps.build.manifest.frames.at(-1)!.validTime);
+  expect(at(places[0]!, last)?.rough).toBe(true);
 });
 
 describe('the map', () => {
@@ -107,24 +108,33 @@ describe('the map', () => {
     expect(elfer!.alt).toBeGreaterThan(1600);
     expect(elfer!.alt).toBeLessThan(2100);
   });
-  it('has the call of the launch page for nearly every launch', async () => {
+  it.each([7, 10, 13, 16])('has the values and the calls of the launch pages at %s:00', async hour => {
+    const at = alps.tomorrow(hour);
     const list = await alps.launches();
-    const marks = await alps.marksOf(list, noon());
-    const different: string[] = [];
+    const marks = await alps.marksOf(list, at);
+    const different = new Set<string>();
     for (const [i, spot] of list.entries()) {
-      const own = (await alps.weekAt(spot)).at(noon())!;
+      const own = (await alps.weekAt(spot)).at(at)!;
       const mark = marks[i]!;
-      const verdictOf = (hour: Hour) => call(facts(hour, spot), spot, PILOTS.local).verdict;
-      const wind = (hour: Hour) => facts(hour, spot).wind!.speed;
-      expect(mark.risks, spot.name).toEqual(own.risks);
-      expect(Math.abs(wind(mark) - wind(own)), spot.name).toBeLessThan(1.5);
-      expect(Math.abs(mark.gust! - own.gust!), spot.name).toBeLessThan(1.2);
-      expect(Math.abs(mark.lift.climb! - own.lift.climb!), spot.name).toBeLessThan(0.7);
-      expect(mark.lift.base! - own.lift.base!, spot.name).toBeLessThan(40);
-      const [onPage, onMap] = [verdictOf(own), verdictOf(mark)];
-      if (onPage !== onMap) different.push(`${spot.name}: ${onPage} and ${onMap}`);
+      const { ground, stars, risks, sight, cover, rain } = own;
+      const near = (value: number | null, digits = 1): unknown => (value === null ? null : expect.closeTo(value, digits));
+      expect(mark, spot.name).toMatchObject({
+        ...{ ground: near(ground), stars, risks, sight: near(sight), rain: near(rain), gust: near(own.gust) },
+        cover: { mid: near(cover.mid), low: near(cover.low, 0) },
+        lift: { climb: near(own.lift.climb), clouds: own.lift.clouds }
+      });
+      const [here, there] = [facts(mark, spot), facts(own, spot)];
+      /* the page has the wind of one column of the model, and the map interpolates between four */
+      expect(Math.abs(here.wind!.speed - there.wind!.speed), spot.name).toBeLessThan(2.5);
+      if (own.lift.base !== null) expect(Math.abs(mark.lift.base! - own.lift.base), spot.name).toBeLessThan(1);
+      for (const limits of Object.values(PILOTS)) {
+        const [onMap, onPage] = [call(here, spot, limits), call(there, spot, limits)];
+        if (onMap.verdict !== onPage.verdict) different.add(spot.name);
+        const isFirm = onMap.verdict === 'ok' && !onMap.soft;
+        expect(isFirm && onPage.verdict === 'no', spot.name).toBe(false);
+      }
     }
-    expect(different.length, different.join('; ')).toBeLessThanOrEqual(list.length / 8);
+    expect(different.size, [...different].join()).toBeLessThanOrEqual(list.length / 8);
   });
   it('has the values of the launch page in its layers', async () => {
     const spot = (await alps.launches())[0]!;

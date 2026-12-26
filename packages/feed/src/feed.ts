@@ -57,9 +57,10 @@ export type FieldId =
   | 'base'
   | 'cover'
   | 'low-cloud';
-/** Values over a view, in SI units; null where the model has none. */
+/** Values over a view, in SI units. */
 export interface Field {
-  at(x: number, y: number): number | null;
+  /** Null where there is nothing, such as the top of the lift without lift. Undefined where the model has no value. */
+  at(x: number, y: number): number | null | undefined;
 }
 /** Height of the wind on the map: at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight = { readonly kind: 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };
@@ -71,8 +72,8 @@ const WIND_TOP = { sea: 5500, ground: 4000 };
 export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
   metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;
 export interface WindField {
-  /** m/s to the east and to the north. */
-  at(x: number, y: number): readonly [number, number] | null;
+  /** m/s to the east and to the north. Null below the ground or without lift, undefined where the model has no value. */
+  at(x: number, y: number): readonly [number, number] | null | undefined;
 }
 
 export interface Airspace extends AirZone {
