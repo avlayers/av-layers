@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { sunriseSunsetInRange } from '@av/solar';
 import { createClock } from './clock';
+import type { TimelineLink } from '../features/timeline/timeline-types';
 
 const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 18, CENTRE = 195;
 /** A week chip's press point: chips sit 50 px apart from 16 px in. */
@@ -10,13 +11,14 @@ const chipX = (index: number) => 16 + index * 50 + 20;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(DAY0 + 10.5 * HOUR); });
 afterEach(() => { vi.useRealTimers(); });
 
+const GFS: TimelineLink = { name: 'GFS', outlook: true };
 /**
  * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
  * it takes the hour and echoes it through `update`.
  */
-function world(options: { link?: boolean; hours?: number; tail?: number; lane?: number; needle?: number; selected?: number; centre?: [number, number]; zone?: string; start?: number } = {}) {
+function world(options: { link?: TimelineLink; hours?: number; tail?: number; lane?: number; needle?: number; selected?: number; centre?: [number, number]; zone?: string; start?: number } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
-  let clock = 1000, ids = 0, selected = options.selected ?? 30, link = !!options.link, refuse = false;
+  let clock = 1000, ids = 0, selected = options.selected ?? 30, link = options.link ?? null, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
   Object.assign(window, {
     requestAnimationFrame: (run: (time: number) => void) => { frames.set(++ids, run); return ids; },
@@ -47,7 +49,7 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
     timeZone: options.zone ?? 'UTC',
     ...options.centre && { latitude: options.centre[0], longitude: options.centre[1] },
     onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
-    onLinkDay(day) { opened.push(day); },
+    onLinkDay(day, chip) { opened.push(chip.outlook ? day : `${chip.name} ${day}`); },
     onOutlookDay(day) { outlooked.push(day); },
     preview: { prefer: (indices: readonly number[]) => { warmed.push([...indices]); } }
   });
@@ -79,7 +81,7 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
     host,
     doc, window, timeline, track, calls, warmed, opened, outlooked, tape, week, tick, run, pointer, drag, show,
     /** The app redraws the hour it holds with the Clock's link changed, as it does when the device goes offline. */
-    redraw: () => { link = !link; show(selected); },
+    redraw: () => { link = link ? null : GFS; show(selected); },
     /** The app disables the Clock on the hour it holds, as when the forecast expires. */
     disable: () => show(selected, true),
     /** Another run's frames arrive: the same ids a day later. */
@@ -152,7 +154,7 @@ it('takes the day a sloppy week tap pressed, not the one it lifted over', () => 
 });
 
 it('scrubs a week drag that ends over the link chip, and opens no GFS outlook', async () => {
-  const clock = world({ link: true });
+  const clock = world({ link: GFS });
   await vi.dynamicImportSettled();
   const link = clock.chips().findIndex(chip => 'link' in chip.dataset);
   clock.drag(chipX(link) - 40, chipX(link), 8, 120, clock.week);
@@ -205,7 +207,7 @@ it('commits a tapped day at the same clock time and glides there once, and a pre
 });
 
 it('commits a scrub back to the hour a link chip was pressed at, and each key press', async () => {
-  const clock = world({ link: true });
+  const clock = world({ link: GFS });
   // The outlook chips load with their own code.
   await vi.dynamicImportSettled();
   const link = clock.chips().findIndex(chip => 'link' in chip.dataset);
@@ -444,9 +446,19 @@ it('goes to the hour in progress and keeps focus when Now hides', () => {
   expect(clock.doc.activeElement).toBe(clock.tape);
 });
 
+it('names the next model on Auto\'s link chip and opens its day', async () => {
+  const clock = world({ link: { name: 'ICON-CH2', outlook: false } });
+  await vi.dynamicImportSettled();
+  const chip = clock.chips().find(item => 'link' in item.dataset)!;
+  expect([chip.textContent, chip.title]).toEqual(['ICON-CH2 ›', 'Open this day in ICON-CH2']);
+  expect(chip.getAttribute('aria-label')).toBe('ICON-CH2 from Sat');
+  chip.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
+  expect(clock.opened).toEqual([`ICON-CH2 ${chip.dataset.day}`]);
+});
+
 it('opens GFS from the link chip of a day the map only half covers, by pointer and by key', async () => {
   // The map ends at 13:00 on the fifth day: that day keeps its chip and the link chip names the same day.
-  const clock = world({ link: true, hours: 110 });
+  const clock = world({ link: GFS, hours: 110 });
   await vi.dynamicImportSettled();
   const chips = clock.chips(), link = chips.findIndex(chip => 'link' in chip.dataset);
   expect(chips[link]!.dataset.day).toBe(chips[link - 1]!.dataset.day);
@@ -505,13 +517,13 @@ it('paints new stars onto the tape as built: a pan changes them twice and rebuil
 });
 
 it('repaints beside the outlook link, whose hidden lane never has a width', () => {
-  const clock = world({ link: true }), built = clock.chips();
+  const clock = world({ link: GFS }), built = clock.chips();
   clock.timeline.setStars({ stars: new Map([['f30', 3.5]]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' });
   expect(clock.chips().every((chip, index) => chip === built[index])).toBe(true);
 });
 
 it('writes nothing when told what it already shows', async () => {
-  const clock = world({ link: true });
+  const clock = world({ link: GFS });
   const paint = { stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' as const };
   const tell = () => { clock.timeline.setStars(paint); clock.timeline.setShowing('Cloud 14:00'); clock.timeline.setReadiness(4, 10, true); clock.show(30); };
   tell(); clock.run(700);

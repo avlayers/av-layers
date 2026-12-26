@@ -1,11 +1,12 @@
-import { normalizePoint, zoneClock, type GeoPoint } from '@av/client';
+import { AUTO_MODEL_ID, normalizePoint, zoneClock, type GeoPoint } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
 import { OUTLOOK_MODEL, type OutlookView, type PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Site } from '../sites/site-catalog';
+import { online } from '../../platform/network';
 import { distanceM } from '../map/mercator';
-import { ARRIVAL_HOUR } from '../timeline/arrival-hour';
+import { ARRIVAL_HOUR, linkMs } from '../timeline/arrival-hour';
 import { nearestFrameIndexForDay } from '../timeline/day-scale';
 
 /** A place this close to the map centre stands in for it: under one GFS cell. */
@@ -14,6 +15,8 @@ const SNAP_M = 15_000;
 const PROMPT_ZOOM = 8;
 /** The latest tap: a step that runs after an await acts only for it, so a newer tap always wins. */
 let latest = 0;
+/** An Auto link press in flight: a second press waits it out, so the hour to return to stays the first press's. */
+let pressing = false;
 
 /**
  * Opens the Windgram on local `day` (an outlook chip) at its frame nearest 13:00, past the
@@ -81,6 +84,31 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
   if (!point.at() || !ctx.store.view.point.value.expanded) { restore(); return; }
   view.exit = restore;
   if (point.feature.outside) { commands.hint('No GFS outlook here'); leave(); }
+}
+
+/**
+ * Auto's link chip: moves Auto's hour to `day` (`linkMs`), where Auto loads the next model of the area's chain. When Auto
+ * loads another model instead (the next one has no usable answer here), the chip stops naming it (`refuseNext`); when
+ * Auto stays on the build shown, the map also returns to its hour and `day` opens in the GFS outlook. A pan or scrub
+ * meanwhile takes over.
+ */
+export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
+  const build = ctx.build(), frame = ctx.selectedFrame();
+  if (!build || pressing) return;
+  const at = linkMs(day, Date.parse(renderedFrames(build.manifest).at(-1)!.validTime), ctx.forecast().timeZone);
+  const next = ctx.forecastSession.autoNext(at), target = new Date(at).toISOString();
+  ctx.history.cancelRestore();
+  ctx.store.writer.intent({ requestedTime: target });
+  pressing = true;
+  let settled: boolean;
+  try { settled = await ctx.forecastSession.loadAuto(); } finally { pressing = false; }
+  if (!settled || ctx.intent().model !== AUTO_MODEL_ID) return;
+  const shown = ctx.build();
+  // Offline, a failed read says nothing about the next model's coverage.
+  if (next && shown?.manifest.model !== next && online.peek()) ctx.forecastSession.refuseNext(next, build.manifest.buildId);
+  if (shown !== build) return;
+  if (frame) commands.selectFrameId(frame, 'replace');
+  await openLinkDay(ctx, commands, day);
 }
 
 /**

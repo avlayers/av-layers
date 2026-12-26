@@ -1,4 +1,4 @@
-import { zoneClock, zoneDateKey } from '@av/client';
+import { nextDay, zoneClock, zoneDateKey } from '@av/client';
 import type { TimelineFrame } from './timeline-model';
 
 /** Local days for the timeline: civil day grouping and frame lookup by local clock time. */
@@ -6,6 +6,22 @@ interface LocalTime { day: string; hour: number; minute: number }
 export interface DayGroup { day: string; indices: number[] }
 
 const DAY_MS = 86_400_000;
+/** A day whose afternoon the map covers holds a frame at or after this local minute (16:00). */
+const COVERED_MINUTE = 16 * 60;
+
+/**
+ * The Clock's link chip day: the day after the last one whose map holds a frame at or after local 16:00. A day the
+ * map leaves at 13:00 keeps its own chip, and the link follows it. Null with no covered afternoon.
+ */
+export function linkDay(frames: readonly TimelineFrame[], timeZone: string): string | null {
+  let last = '';
+  for (const frame of frames) {
+    const clock = zoneClock(Date.parse(frame.validTime), timeZone);
+    if (clock && clock.minute >= COVERED_MINUTE) last = clock.day;
+  }
+  return last ? nextDay(last) : null;
+}
+
 
 /** Civil date and clock of `ms` in IANA `timeZone`, using that instant's own offset. */
 export function localTimeFromMs(ms: number, timeZone: string): LocalTime | null {

@@ -5,7 +5,9 @@ import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { cloudsPrecluded } from '../features/controls/field-overlays';
-import { modelInView, regionBounds } from '../features/controls/topbar-model';
+import { modelInView, modelLabel, regionBounds } from '../features/controls/topbar-model';
+import { linkDay } from '../features/timeline/day-scale';
+import { linkMs } from '../features/timeline/arrival-hour';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { effectiveMapTheme } from '../features/map/basemap';
 import { themeOption } from '../themes/registry';
@@ -175,17 +177,22 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         freshness: (ctx.intent().model === AUTO_MODEL_ID ? `${current.manifest.model} · ` : '') + formatBuildFreshness(current.manifest, current.expiresAtMs, now),
         runAge: formatRunAge(runCycle(current.manifest), now)
       });
-      // A first catalog read can say GFS publishes its outlook, which adds the regional model's link chip.
+      // A first catalog read names Auto's next model, or says GFS publishes its outlook: either adds the Clock's link chip.
       void ctx.forecastSession.checkNewRun().then(read => { if (read) ops.updateTimeUi(); });
     },
 
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
-      // Another model's Clock ends in a link to GFS's outlook where GFS can answer: online, its latitude band holds the
-      // open point (else the map centre), and its build has frames past the map. A pinned run (`run=`) shows none: the
-      // view would load GFS at that run.
+      // Online, with no pinned run (`run=`), the Clock ends in a link chip on the day after its last covered afternoon.
+      // In Auto it opens the next model Auto ranks there (Alps: ICON-CH1, ICON-CH2, then GFS). Otherwise another model's
+      // Clock links GFS's outlook where GFS can answer: its latitude band holds the open point (else the map centre),
+      // and its build has frames past the map.
       const lat = live.point?.at()?.lat ?? live.map?.getCenter().lat ?? NaN, [, south, , north] = MODEL_OPTIONS.find(option => option.modelId === OUTLOOK_MODEL)!.bounds;
-      const link = !!current && current.manifest.model !== OUTLOOK_MODEL && !ctx.intent().requestedRun && online.peek() && lat >= south! && lat <= north! && ctx.forecastSession.outlook(OUTLOOK_MODEL);
+      const open = !!current && !ctx.intent().requestedRun && online.peek(), timeZone = ctx.forecast().timeZone;
+      const day = open && ctx.intent().model === AUTO_MODEL_ID ? linkDay(frames, timeZone) : null;
+      const next = day ? ctx.forecastSession.autoNext(linkMs(day, Date.parse(frames.at(-1)!.validTime), timeZone)) : null;
+      const link = next && next !== OUTLOOK_MODEL ? { name: modelLabel(next), outlook: false }
+        : open && current.manifest.model !== OUTLOOK_MODEL && lat >= south! && lat <= north! && ctx.forecastSession.outlook(OUTLOOK_MODEL) ? { name: modelLabel(OUTLOOK_MODEL), outlook: true } : null;
       live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link);
     },
 

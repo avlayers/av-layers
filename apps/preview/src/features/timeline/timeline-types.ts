@@ -16,12 +16,14 @@ export interface ClockOptions {
   preview?: FramePreference;
   /** A tap, Enter or Space on an outlook chip: the local day `YYYY-MM-DD`, and whether it is marked. */
   onOutlookDay?(day: string, marked: boolean): void;
-  /** The same on a regional model's link chip (`link` in `update`): the day to open in a temporary GFS view. */
-  onLinkDay?(day: string): void;
+  /** The same on the Clock's last chip (`link` in `update`): the day to open in `link`. */
+  onLinkDay?(day: string, link: TimelineLink): void;
 }
+/** The Clock's last chip, after the map's last covered afternoon: the next model's map in Auto, else the GFS outlook. */
+export interface TimelineLink { readonly name: string; readonly outlook: boolean }
 export interface Clock {
-  /** `tail`: the point-only frames past the map, which become outlook chips; `link` ends the Clock in a link to GFS's. */
-  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: boolean): void;
+  /** `tail`: the point-only frames past the map, which become outlook chips; `link` ends the Clock in a link chip. */
+  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: TimelineLink | null): void;
   /** Ends a gesture in progress; `changed` when it had moved the map to an hour not yet committed. */
   cancelGesture(): { changed: boolean } | null;
   setTimeZone(timeZone: string): void;
