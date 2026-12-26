@@ -223,6 +223,7 @@
     grid-area: 1 / 1 / 2 / 3;
     align-self: end;
     padding-right: calc(var(--wm-space-lg) + var(--in));
+    container: floats / inline-size;
   }
   .app[data-landscape] .floats > div {
     display: flex;
@@ -231,12 +232,42 @@
   .app[data-landscape] .floats > [data-side='left'] {
     min-width: var(--wm-hit);
   }
-  /* between the buttons, which are a row here */
+  /* between the buttons, which are a row here, and as wide as they allow */
   .app[data-landscape] .floats > .key {
     position: relative;
     left: auto;
+    flex: 0 1 auto;
     order: 1;
+    min-width: 0;
     transform: none;
+  }
+  .app[data-landscape] .key > [data-act='layers'] {
+    flex: 0 1 166px;
+    min-width: 122px;
+  }
+  @container floats (max-width: 430px) {
+    .app[data-landscape] .key > :not([data-act='layers']) {
+      display: none;
+    }
+    .app[data-landscape] .key {
+      padding: 0 var(--wm-space-md);
+    }
+  }
+  /* beside as many buttons as the 3D view has there is no room for it */
+  @container floats (max-width: 390px) {
+    .app[data-landscape] .floats > div:has(> :nth-child(4)) ~ .key {
+      display: none;
+    }
+  }
+  @container floats (max-width: 600px) {
+    .app[data-landscape] .floats > div:has(> :nth-child(6)) ~ .key {
+      display: none;
+    }
+  }
+  @container floats (max-width: 300px) {
+    .app[data-landscape] .key {
+      display: none;
+    }
   }
   .app[data-landscape] .floats > div:nth-child(2) {
     order: 2;
@@ -333,10 +364,13 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
-  /* a second line leaves one for the name */
+  /* two lines are smaller above another one */
   .title h1:has(+ small) {
-    font-size: clamp(var(--wm-drawn-xs), var(--one-line), var(--wm-text-xl));
-    -webkit-line-clamp: 1;
+    font-size: clamp(
+      var(--wm-drawn-xs),
+      max(var(--one-line), min(var(--two-lines), var(--wm-text-sm))),
+      var(--wm-text-xl)
+    );
   }
   .named small {
     display: block;
@@ -345,6 +379,14 @@
     font-size: var(--wm-text-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .why > svg {
+    margin-right: var(--wm-space-xs);
+    vertical-align: -2px;
+  }
+  .why[data-verdict] {
+    color: var(--verdict-text);
+    font-weight: var(--wm-weight-strong);
   }
   .title:has(.sizer) {
     justify-content: center;
@@ -496,48 +538,71 @@
     line-height: 1.3;
   }
 
-  .reading {
+  /* the line above a chart, with the values at its cursor: what has no room is left out */
+  .values {
     display: flex;
-    flex-wrap: wrap;
+    flex: none;
     align-items: center;
-    gap: var(--wm-space-2xs) var(--wm-space-md);
-    max-width: 300px;
-    padding: var(--wm-space-sm) var(--wm-space-xl);
-    border-radius: var(--wm-radius-lg);
+    gap: var(--wm-space-xs);
+    height: var(--wm-values);
+    padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
+    background: var(--wm-paper);
+    font-size: var(--wm-text-md);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
+    white-space: nowrap;
   }
-  .reading b {
-    font-size: var(--wm-text-lg);
+  .values > div:first-child,
+  .values > div > button {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 var(--wm-space-md);
+    height: 100%;
+    overflow: hidden;
+    line-height: var(--wm-values);
+  }
+  .values b {
     font-weight: var(--wm-weight-heavy);
   }
-  .reading span {
+  .values span {
     display: inline-flex;
     align-items: center;
     gap: var(--wm-space-2xs);
   }
-  .reading [data-verdict='care'] {
-    color: var(--wm-strap-care);
+  .values small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
   }
-  .reading [data-verdict='no'] {
-    color: var(--wm-strap-no);
+  .values i {
+    color: var(--wm-rain);
+    font-style: normal;
   }
-  .reading em {
-    color: var(--wm-strap-care);
+  .values em {
+    color: var(--wm-ink-soft);
+    font-style: normal;
   }
-  .reading-ring {
-    position: fixed;
-    top: -7px;
-    left: -7px;
-    z-index: var(--wm-z-tip);
-    width: 14px;
-    height: 14px;
-    border: 3px solid var(--wm-time);
-    border-radius: var(--wm-radius-round);
-    background: var(--wm-on-strong);
-    pointer-events: none;
-    transform: translate(var(--x), var(--y));
-    box-shadow: 0 0 0 2px var(--wm-on-strong);
+  .values [data-verdict='care'] {
+    color: var(--wm-care-text);
+  }
+  .values [data-verdict='no'] {
+    color: var(--wm-no-text);
+  }
+  .values .segments {
+    flex: none;
+    gap: 0;
+    padding: var(--wm-space-2xs);
+  }
+  .values .segments button {
+    min-width: 28px;
+    min-height: 22px;
+    border-radius: var(--wm-radius-sm);
+    font-size: var(--wm-text-xs);
+  }
+  .values .icon-button {
+    width: 32px;
+    height: 32px;
   }
 
   .story > .over {

@@ -208,13 +208,8 @@
 
   .key {
     position: relative;
-    display: grid;
-    align-content: center;
-    gap: var(--wm-space-xs);
-    min-width: 176px;
-    height: 48px;
+    display: flex;
     margin: 0 auto;
-    padding: var(--wm-space-sm) var(--wm-space-lg);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     color: var(--wm-ink);
@@ -222,7 +217,19 @@
     touch-action: pan-y;
     box-shadow: var(--wm-shadow);
   }
-  .key[data-wait] > .key-colours {
+  .key > button {
+    display: grid;
+    align-content: center;
+    gap: var(--wm-space-2xs);
+    min-width: 24px;
+    height: 58px;
+    justify-items: center;
+  }
+  .key > [data-act='layers'] {
+    width: clamp(132px, 100vw - 208px, 166px);
+    justify-items: stretch;
+  }
+  .key[data-wait] .key-colours {
     animation: wait var(--wm-motion-loop) infinite alternate ease-in-out;
   }
   @keyframes wait {
@@ -232,11 +239,12 @@
   }
   .floats > .key {
     position: absolute;
+    display: flex;
     bottom: 10px;
     left: 50%;
     transform: translateX(-50%);
   }
-  .key > b {
+  .key b {
     display: flex;
     justify-content: space-between;
     gap: var(--wm-space-xl);
@@ -250,10 +258,19 @@
     font-size: var(--wm-text-xs);
     font-weight: var(--wm-weight-text);
   }
+  .key > button > .key-source {
+    font-size: var(--wm-text-2xs);
+    line-height: 1;
+    text-align: left;
+  }
+  .key-source[data-chosen] {
+    color: var(--wm-plan);
+    font-weight: var(--wm-weight-heavy);
+  }
   .key-colours,
   .key-steps {
     display: grid;
-    grid-auto-columns: 1fr;
+    grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
   }
   .key-colours {

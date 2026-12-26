@@ -47,7 +47,7 @@ const Starts = () => (
   </>
 );
 function Floats({ view }: { readonly view: View }) {
-  const { pane, page } = S;
+  const { pane } = S;
   const rows = buttonRows();
   if (view?.isAlone || rows < 1) return null;
   return (
@@ -65,7 +65,7 @@ function Floats({ view }: { readonly view: View }) {
         )}
         <LayersButton />
       </div>
-      {!page && rows >= ROWS.legend && <Key />}
+      {rows >= ROWS.legend && <Key />}
       {(!pane || feed().invented) && <Credit />}
     </div>
   );

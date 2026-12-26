@@ -18,7 +18,7 @@ function DayRow({ day, w }: { readonly day: number; readonly w: number }) {
       }
       name={`${long} ${number}`}
       act={`day:${day}`}
-      state={day === dayOf(S.t) ? 'open' : undefined}
+      pressed={day === dayOf(S.t)}
       bars={dayBars('main', day)}
       w={w}
     />

@@ -1,5 +1,5 @@
-/** Comparison of the forecast models: a row of hours for each, and their lift and gusts in one chart each. */
-import { blank, type Run } from '@av/feed';
+/** Comparison of the forecast models: their hours, and their lift and gusts in one chart each. */
+import type { Run } from '@av/feed';
 import { isLifting, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { drawnShare, isStormy, UNKNOWN } from '@av/sky';
 import { f, mix } from '@av/sky/math';
@@ -13,7 +13,7 @@ import { runAt } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { dayHours, dayOf, firstHour, noonOf } from '../core/time.ts';
+import { dayHours, dayOf, noonOf } from '../core/time.ts';
 import {
   chart,
   hourBand,
@@ -28,8 +28,8 @@ import {
 } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
-import { HourRow } from '../parts/HourRow.tsx';
-import { ModelName } from '../parts/ModelName.tsx';
+import { familyOf } from '../parts/ModelName.tsx';
+import { ModelRows } from '../parts/ModelRows.tsx';
 import { meteoblue, windy } from '../places/elsewhere.ts';
 import { Tile } from './Tile.tsx';
 
@@ -39,11 +39,17 @@ interface ModelRow {
   /** The model of the rest of the app. */
   readonly isUsed: boolean;
 }
+/** ICON, or with two of them ICON 2 and ICON 7. */
+function shortName({ model, name, gridKm }: Run, all: readonly ModelRow[]): string {
+  const family = familyOf(name);
+  const isAlone = all.every(({ run }) => run.model === model || familyOf(run.name) !== family);
+  return isAlone ? family : `${family} ${gridKm}`;
+}
 /** Models are told apart by the dashes of their lines. The stylesheet has this many patterns. @internal */
 export const PATTERNS = 5;
 const lineStyle = ({ isUsed }: ModelRow, n: number) => ({ pattern: String(n % PATTERNS), used: isUsed });
 
-/** The value of each model beside the time line, with its grid size. Those without room on one side are on the other. */
+/** The value of each model beside the time line, with its name. Those without room on one side are on the other. */
 function numbers(
   told: readonly ModelRow[],
   w: number,
@@ -59,7 +65,7 @@ function numbers(
     .map(({ run, assessments }) => {
       const assessment = assessments[i]!;
       const text = textOf(assessment);
-      const style = { tag: `${run.gridKm} km`, verdict: verdictOf?.(assessment) };
+      const style = { tag: shortName(run, told), verdict: verdictOf?.(assessment) };
       const wide = pillWidth(text, style) + 6;
       const free = sides.find(way => (way > 0 ? next[1] + wide <= w - EDGE : next[-1] - wide >= GUTTER));
       if (!free) return '';
@@ -133,36 +139,26 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   const runs = feed().runs(spot);
   if (runs.state !== 'ready') return <Blank icon="models" label="No model data" size="tile" />;
   const day = dayOf(S.t);
-  const used = runAt(spot, noonOf(day))?.model ?? S.model;
+  const used = runAt(spot, noonOf(day))?.model;
   const all = runs.value.map((run): ModelRow => {
-    return { run, assessments: assessDay(spot, day, { model: run.model }), isUsed: run.model === used };
+    return { run, assessments: assessDay(spot, day, { model: run.model, before: 0 }), isUsed: run.model === used };
   });
   const told = all.filter(({ assessments }) => assessments.some(({ facts }) => facts));
   return (
     <>
-      <div class="rows">
-        {all.map(({ run, isUsed }) => {
-          const { model, name, gridKm, end } = run;
-          const isOver = end < msOf(day * 24 + firstHour());
-          return (
-            <HourRow
-              key={model}
-              label={<ModelName run={run} />}
-              w={w}
-              h={28}
-              act={`model:${model}`}
-              state={isUsed ? 'open' : 'dim'}
-              signs
-              bars={isOver ? blank('outside') : readBars(spot, day, { model })}
-              name={`${name}, ${gridKm} km grid${isOver ? ', ends before this day' : ''}`}
-            />
-          );
-        })}
-      </div>
+      <ModelRows
+        runs={runs.value}
+        best={used}
+        day={day}
+        barsFor={choice => readBars(spot, day, choice)}
+        w={w}
+        h={28}
+        signs
+      />
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
       <div class="tiles">
-        <Tile icon="globe" label="Windy" name="Open in Windy" href={windy(spot, used, msOf(S.t), Date.now())} />
+        <Tile icon="globe" label="Windy" name="Open in Windy" href={windy(spot, used ?? null, msOf(S.t), Date.now())} />
         <Tile icon="globe" label="Meteoblue" name="Open in Meteoblue" href={meteoblue(spot)} />
       </div>
     </>

@@ -1,6 +1,6 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/sky';
-import { callText, signed, type Glide as Line } from '@av/pilot';
+import { signed, type Glide as Line } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
@@ -74,10 +74,10 @@ const Waiting = () => (
 function Glide({ w }: { readonly w: number }) {
   const now = glideNow();
   if (!now) return <Waiting />;
-  const { goal, line } = now;
+  const { goal, line, start } = now;
   return (
     <>
-      <Head {...judged(now)} title="" text={callText(now, glideReason(now))} why={glideReason(now)}>
+      <Head {...judged(now, glideReason(now))} title={start.spot?.name ?? 'Glide'}>
         <Numbers now={now} />
         <IconButton act="glide-route" icon="route" label="Create route" />
         <IconButton act="show:share" icon="share" label="Share" />

@@ -6,6 +6,7 @@ import { IconButton } from '@av/ui';
 import { zonesOver } from '../core/airspace.ts';
 import { assessNow } from '../core/assessment.ts';
 import { canSaveAreas } from '../core/feed.ts';
+import { runAt, runText } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
 import { offerBelow } from '../map/tools.ts';
 import { Head, judged } from '../parts/Head.tsx';
@@ -64,10 +65,11 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
   const { name } = spot;
   const { call } = assessNow(spot);
+  const run = runAt(spot, S.t);
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
-      <Head {...judged(call)} title={name} act={command}>
+      <Head {...judged(call)} title={name} sub={run ? runText(run) : undefined} act={command}>
         {children}
       </Head>
       <Zones over={spot.at} />

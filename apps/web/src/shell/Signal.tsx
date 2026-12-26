@@ -41,8 +41,8 @@ function online(lack: Reading<never> | null, run: Run | null): Status | null {
       label: name ? `Part of the forecast missing. Showing ${name}` : 'Forecast not loaded'
     };
   if (S.model && run && run.model !== S.model) {
-    const label = `Selected model not available here. Showing ${name}`;
-    return { icon: 'models', from: name, label, act: `model:${S.model}`, action: 'Best model' };
+    const label = `Selected model has no forecast here at this time. Showing ${name}`;
+    return { icon: 'models', from: name, label, act: 'model:', action: 'Best model' };
   }
   if (run?.isBehind) return { icon: 'off', from: made, label: `Newer forecast not loaded. Showing ${made}` };
   return run?.late ? { icon: 'clock', from: made, label: `New forecast late. Showing ${made}` } : null;

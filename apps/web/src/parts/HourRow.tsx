@@ -15,10 +15,12 @@ interface HourRowProps {
   readonly w: number;
   readonly h?: number;
   readonly act?: string;
-  readonly state?: 'open' | 'dim' | undefined;
+  /** The row is one of several to choose from, and whether it is the chosen one. */
+  readonly pressed?: boolean;
+  readonly isDim?: boolean;
   readonly signs?: boolean;
 }
-export function HourRow({ label, name, bars, w, h = 26, act, state, signs = false }: HourRowProps) {
+export function HourRow({ label, name, bars, w, h = 26, act, pressed, isDim, signs = false }: HourRowProps) {
   const id = useId();
   const wide = w - GUTTER - EDGE;
   /* a model that ends before this day is not a failure, so its row is empty and not hatched */
@@ -31,10 +33,10 @@ export function HourRow({ label, name, bars, w, h = 26, act, state, signs = fals
       <Svg of={art} />
     </>
   );
-  const look = { class: 'hour-row', 'data-state': state, 'data-hold': name };
+  const look = { class: 'hour-row', 'data-dim': isDim ? '' : undefined, 'data-hold': name };
   const said = isOver ? name : `${name}, ${dayVerdictText(barsOf(bars))}`;
   return act ? (
-    <button {...look} data-act={act} aria-label={said}>
+    <button {...look} data-act={act} aria-label={said} aria-pressed={pressed}>
       {inside}
     </button>
   ) : (

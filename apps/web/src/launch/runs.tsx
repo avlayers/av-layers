@@ -98,7 +98,6 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
               label={before ? <b>{age === null ? '−' : `−${age} h`}</b> : <Icon id="check" size="sm" bold />}
               w={w}
               signs
-              state={before ? undefined : 'open'}
               bars={readBars(spot, day, choice)}
               name={nameOf(one)}
             />
