@@ -212,6 +212,8 @@ export interface State {
   sent: { readonly ms: number } | null;
   guide: {
     readonly page: GuidePage;
+    /** The heading at which the page opens. */
+    readonly part: string | null;
     readonly topic: string | null;
     readonly probe: { readonly id: string; readonly u: number; readonly v: number } | null;
   };
@@ -316,7 +318,7 @@ const initial = (): State => ({
   fullHistory: [],
   linked: null,
   sent: null,
-  guide: { page: 'windgram', topic: null, probe: null },
+  guide: { page: 'windgram', part: null, topic: null, probe: null },
   areaSize: 250,
   relief: null,
   fromLaunch: false,

@@ -95,7 +95,7 @@ export const SymbolsPage = () => (
     <Calls />
     <TimeBar />
     {NUMBERS.map(([heading, rows]) => (
-      <section key={heading}>
+      <section key={heading} data-part={heading}>
         <h2>{heading}</h2>
         {rows.map(([id, title, ...entry]) => {
           const Picture = SIGNS[id];

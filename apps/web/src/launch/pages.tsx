@@ -1,7 +1,7 @@
 /** The pages of a launch. */
 import type { ComponentType } from 'preact';
 import type { Spot } from '@av/pilot';
-import { Svg } from '@av/ui';
+import { IconButton, Svg } from '@av/ui';
 import { isLandscape, isWide } from '../core/size.ts';
 import { LAUNCH_PAGES, type LaunchPage } from '../core/state.ts';
 import { dayHeight, isDeep } from '../parts/pane/index.ts';
@@ -31,7 +31,9 @@ function Sounding({ spot, w }: PageProps) {
   const h = isWide() ? WIDE_H : dayHeight() + (isDeep() ? DEEP : 0);
   return (
     <>
-      <ValuesAt spot={spot} />
+      <ValuesAt spot={spot}>
+        <IconButton act="guide:symbols,Sounding" icon="help" label="Symbols" />
+      </ValuesAt>
       <div data-slide={`column:${h}`}>
         <Svg of={sounding(spot, w, h)} />
       </div>

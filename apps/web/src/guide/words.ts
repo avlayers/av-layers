@@ -3,7 +3,7 @@
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
-import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, SIGHT, type Limits } from '@av/pilot';
+import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Limits } from '@av/pilot';
 import { CHECKED, RULES as R, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import { KNOTS } from '@av/sky/math';
@@ -172,7 +172,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'from',
         'Wind direction',
         'Arrow: downwind. Green: launch sectors',
-        'Amber: crosswind. Red: tailwind. Dashed: sectors estimated from slope aspect'
+        `Other directions: amber from {wind ${OFF_SECTOR.care}}, red from {wind ${OFF_SECTOR.no}}. Dashed: sectors estimated from slope aspect`
       ],
       [
         'aloft',
@@ -268,6 +268,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   ]
 };
 export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
+export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {
   barbs: 'Shaft: into the wind. Half barb 5 kt, full barb 10 kt, pennant 50 kt',
   knots: `10 kt = {wind ${10 / KNOTS}}`,

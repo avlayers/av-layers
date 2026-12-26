@@ -1,5 +1,6 @@
 /** The guide. Its pictures are drawn by the code of the app from example skies. */
 import type { ComponentType } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { lackOf } from '@av/feed';
 import { GUIDE_PAGES, S, type GuidePage } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
@@ -30,13 +31,17 @@ const PAGES: Readonly<Record<GuidePage, Tab>> = {
 };
 const TABS = GUIDE_PAGES.map(id => ({ id, name: PAGES[id].name }));
 export function Guide() {
-  const { page: open } = S.guide;
+  const { page: open, part } = S.guide;
   const { Page, hasSkies = false } = PAGES[open];
   const lack = hasSkies ? lackOf(skies()) : null;
+  const sheet = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (part) sheet.current?.querySelector(`[data-part="${part}"]`)?.scrollIntoView();
+  }, [open, part]);
   return (
     <>
       <PageHead tabs={<Tabs of={TABS} open={open} act="guide" />} />
-      <div class="guide" data-scroll key={open}>
+      <div class="guide" data-scroll key={open} ref={sheet}>
         {lack ? <Nothing of={lack} /> : <Page />}
       </div>
     </>

@@ -2,6 +2,7 @@
 import { shapes } from '@av/sky';
 import { KNOTS } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
+import { drawn } from '@av/tokens';
 import { hatch, Svg } from '@av/ui';
 import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
@@ -9,7 +10,7 @@ import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, COLOURS } from '../../map/layers.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
-import { HATCHED, LAYER, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
+import { HATCHED, LAYER, MEETING, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
 const HATCH = { w: 52, h: 26 };
 /** The layers with their pictures from the picker. */
@@ -49,6 +50,7 @@ const Winds = () => (
     </div>
     <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
     <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
+    <Line sign={<ColorLine color={drawn.convergence.color} />} title="Convergence" of={MEETING} />
   </>
 );
 function Airspace() {

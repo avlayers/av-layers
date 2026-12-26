@@ -21,9 +21,8 @@ import {
 
 /** Wind and gusts from which any speed over the limit of the pilot is a no. */
 export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
-/** A weaker wind has no direction at launch, and from the second speed on a wrong direction is a no. */
-const LIGHT = kmh(5);
-const CROSS_WIND = kmh(10);
+/** Wind from outside the launch sectors. A weaker one has no direction at launch, and from the second speed on it is a no. */
+export const OFF_SECTOR = { care: kmh(5), no: kmh(10) };
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 export const ALOFT = { care: kmh(35), no: kmh(50) };
 /** Wind above launch from which the lee of a ridge can be turbulent. */
@@ -52,8 +51,8 @@ export const strainOver =
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit }: Facts): Known {
-  if (!wind || fit === null || fit === 2 || wind.speed < LIGHT) return 'ok';
-  const isStrong = wind.speed >= CROSS_WIND;
+  if (!wind || fit === null || fit === 2 || wind.speed < OFF_SECTOR.care) return 'ok';
+  const isStrong = wind.speed >= OFF_SECTOR.no;
   if (fit === 1) return isStrong ? 'care' : 'ok';
   return isStrong ? 'no' : 'care';
 }
