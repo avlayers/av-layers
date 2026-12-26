@@ -13,7 +13,7 @@ import type { Hour } from '@av/sky';
 import { start } from '../src/app.ts';
 import type { Bar, Bars } from '../src/core/bar.ts';
 import { dayBars, openBar } from '../src/core/bars.ts';
-import { showTime } from '../src/core/clockwork.ts';
+import { endScrub, stopPlay } from '../src/core/clockwork.ts';
 import { connect, feed as currentFeed } from '../src/core/feed.ts';
 import { isCalculating } from '../src/core/flightbars.ts';
 import { render } from '../src/core/frames.ts';
@@ -127,6 +127,8 @@ start({
 beforeDraw(() => {
   if (S.message && S.message !== said.at(-1)) said.push(S.message);
 });
+/* the app is idle, so the keys load */
+vi.advanceTimersByTime(1200);
 /** Commands that are not defined in the part that is loaded for them. */
 export const undefinedCommands: string[] = [];
 for (const [name, load] of lazyCommands()) {
@@ -163,8 +165,10 @@ export async function go(...acts: readonly string[]): Promise<void> {
 }
 /** Opens the app like a first visit, then runs commands. */
 export async function open(...acts: readonly string[]): Promise<void> {
+  S.still = true;
   stopFlight();
-  showTime(null);
+  stopPlay();
+  endScrub();
   reset({ t: NOON, routes: KEPT, still: true });
   Object.assign(S.map, PLAIN);
   said.length = 0;

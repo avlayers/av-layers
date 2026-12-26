@@ -8,17 +8,20 @@ interface AnimationHost {
   isOnPage(): boolean;
   draw(): void;
 }
-export const linear = (u: number): number => u;
-
 export class Animation {
   private readonly host: AnimationHost;
   private now = 0;
+  private isOn = false;
   constructor(host: AnimationHost) {
     this.host = host;
   }
+  get isRunning(): boolean {
+    return this.isOn;
+  }
   /** `step` gets the progress, 0 to 1. */
-  start(ms: number, step: (share: number) => void, done: () => void = () => {}, ease = easeInOut): void {
-    const own = ++this.now;
+  start(ms: number, step: (share: number) => void, done: () => void = () => {}): void {
+    this.stop();
+    const own = this.now;
     if (this.host.isStill()) {
       step(1);
       this.host.draw();
@@ -27,16 +30,25 @@ export class Animation {
     }
     const from = performance.now();
     const tick = (now: number): void => {
-      if (own !== this.now || !this.host.isOnPage()) return;
+      if (own !== this.now) return;
+      if (!this.host.isOnPage()) {
+        this.stop();
+        return;
+      }
       const u = clamp((now - from) / ms);
-      step(ease(u));
+      step(easeInOut(u));
       this.host.draw();
       if (u < 1) requestAnimationFrame(tick);
-      else done();
+      else {
+        this.isOn = false;
+        done();
+      }
     };
+    this.isOn = true;
     requestAnimationFrame(tick);
   }
   stop(): void {
     this.now++;
+    this.isOn = false;
   }
 }

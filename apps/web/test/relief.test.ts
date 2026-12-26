@@ -2,14 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { distance, xy, type Pos } from '@av/pilot';
-import { shownT } from '../src/core/clockwork.ts';
+import { act as run } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { launchNear, spotById } from '../src/places/known.ts';
-import { openView } from '../src/relief/open.ts';
+import { isInFlight, openView } from '../src/relief/open.ts';
 import { routeNow } from '../src/route/flight.ts';
-import { changed, feed, find, findAll, go, has, open, pass, press, said, settle, use } from './app.ts';
+import { changed, feed, find, findAll, go, has, NOON, open, pass, press, said, settle, use } from './app.ts';
 import { finger } from './hand.ts';
 
 const INNSBRUCK = xy(47.26, 11.39);
@@ -26,13 +26,15 @@ async function openMoving(...acts: readonly string[]): Promise<void> {
 }
 
 describe('opens and closes', () => {
-  it('by its button, and by the back key before the pane', async () => {
-    for (const closes of ['relief', 'back']) {
-      await open('open:elfer', 'relief');
-      expect([S.relief, isMapCovered(), mapStage()!.marks.inert]).toEqual(['open', true, true]);
-      await go(closes);
-      expect([S.relief, S.pane, isMapCovered(), mapStage()!.marks.inert]).toEqual([null, 'launch', false, false]);
-    }
+  it('by its button, and by the back key after the panes over it', async () => {
+    await open('open:elfer', 'relief');
+    expect([S.relief, isMapCovered(), mapStage()!.marks.inert]).toEqual(['open', true, true]);
+    await go('relief');
+    expect([S.relief, S.pane, isMapCovered(), mapStage()!.marks.inert]).toEqual([null, 'launch', false, false]);
+    await go('relief', 'back');
+    expect([S.relief, S.pane]).toEqual(['open', null]);
+    await go('back');
+    expect([S.relief, isMapCovered()]).toEqual([null, false]);
   });
   it('is not stopped by a finger while it closes', async () => {
     await openMoving('open:elfer');
@@ -187,28 +189,34 @@ describe('has', () => {
 });
 
 describe('a flight along a route', () => {
-  it('goes from launch to landing with the time at each place', async () => {
+  it('goes from launch to landing, in the colours of the line on the map', async () => {
     await open('route', 'route-load:stubai');
     const { path, points } = openView();
-    const { times } = routeNow()!;
+    const flown = routeNow()!;
     expect([path[0], path.at(-1)]).toMatchObject([
-      { at: points[0], t: times[0] },
-      { at: points.at(-1), t: times.at(-1) }
+      { at: points[0], metres: 0 },
+      { at: points.at(-1), metres: flown.metres }
     ]);
-    const along = path.map(({ t }) => t);
+    const along = path.map(({ metres }) => metres);
     expect(along).toEqual(along.toSorted((a, b) => a - b));
+    expect(path.slice(1, -1).map(({ verdict }) => verdict)).toEqual(flown.stretches.map(({ verdict }) => verdict));
   });
-  it('moves the time, and ends at the start time by a tap, its button, or when the route or the view closes', async () => {
-    for (const ends of [() => finger(find('.relief')).down(195, 300).up(), 'ride', 'close', 'route-draw']) {
+  it('plays with the wing in the picture, and ends by a tap or the button, with the wing where it is', async () => {
+    for (const ends of [() => finger(find('.relief')).down(195, 300).up(), () => run('play')]) {
       await openMoving('route', 'route-load:stubai');
-      const { t } = S;
-      await go('ride');
-      await pass(300, SLOW);
-      expect([shownT() > t, S.t], String(ends)).toEqual([true, t]);
-      if (typeof ends === 'string') await go(ends);
-      else ends();
+      await go('play');
       await pass(400, SLOW);
-      expect([shownT(), S.t], String(ends)).toEqual([t, t]);
+      const { along } = S.route;
+      expect([along! > 0, S.t, isInFlight(openView())]).toEqual([true, NOON, true]);
+      ends();
+      await pass(400, SLOW);
+      expect([S.route.along! >= along!, S.t, S.play, openView().wing !== null]).toEqual([true, NOON, false, true]);
     }
+  });
+  it('ends when the route closes', async () => {
+    await openMoving('route', 'route-load:stubai', 'play');
+    await go('close');
+    await pass(400, SLOW);
+    expect([S.play, S.relief]).toEqual([false, 'open']);
   });
 });

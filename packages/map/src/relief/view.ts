@@ -7,7 +7,7 @@ import { clamp, RAD } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
 import { scaleOf, type Pose } from './camera.ts';
-import { project, type Mat4, type Vec3 } from './gl.ts';
+import { project, type Mat4 } from './gl.ts';
 import { Painter } from './painter.ts';
 import { groundAt, isHidden } from './pick.ts';
 import { Rig } from './rig.ts';
@@ -36,6 +36,8 @@ interface ReliefHost {
   size(): { readonly w: number; readonly h: number };
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
+  /** Ends a flight at the touch of a finger. False without one. */
+  stopsFlight(): boolean;
   isStill(): boolean;
   /** After every frame in which the picture covers the flat map. Null when it does not any more: then the flat map takes the input. */
   shows(sight: Sight | null): void;
@@ -45,6 +47,8 @@ const FINE_CELL = 110;
 const WIDE_CELL = 600;
 /** A smaller element has no size yet, px. */
 const MIN_PX = 40;
+/** Longest frame, s, so movements continue where they were after a pause. */
+const LONGEST = 0.05;
 
 export class ReliefView {
   readonly canvas = Object.assign(document.createElement('canvas'), { className: 'relief-canvas' });
@@ -100,10 +104,6 @@ export class ReliefView {
   get works3d(): boolean {
     return this.painter !== null;
   }
-  /** The position of the flight that is followed. */
-  get flightPosition(): Vec3 | null {
-    return this.rig.flightPosition;
-  }
   private tell(sight: Sight | null): void {
     this.el?.toggleAttribute('data-live', sight !== null);
     this.host.shows(sight);
@@ -154,19 +154,6 @@ export class ReliefView {
   face(degrees: number): void {
     this.rig.face(degrees);
   }
-  /**
-   * Follows a line of positions and heights for `ms`, `back` km behind. Touch ends it. `step` gets the place in the list of points, `done` is
-   * always called.
-   */
-  followPath(path: readonly Vec3[], ms: number, back: number, step: (point: number) => void, done: () => void): void {
-    this.rig.follow(path, ms, back, step, () => {
-      done();
-      this.redraw();
-    });
-  }
-  stopFollowing(): void {
-    this.rig.stop();
-  }
   /** Turns like a finger that moves by this distance, px. */
   turn(dx: number, dy: number): void {
     this.move(() => this.rig.turn(dx, dy));
@@ -188,9 +175,8 @@ export class ReliefView {
       {
         placeAt: at => this.placeAt(at),
         touchStart: () => {
-          const wasFlying = this.rig.flightPosition !== null;
           if (!this.isClosing) this.rig.stop();
-          return wasFlying;
+          return this.host.stopsFlight();
         },
         drag: (dx, dy) => this.turn(dx, dy),
         slide: (dx, dy) => this.pan(dx, dy),
@@ -272,10 +258,11 @@ export class ReliefView {
     if (!world) return;
     const scene = this.host.scene(world);
     this.resizeCanvas(w, h);
-    const pose = this.rig.poseIn(world, scene.launchView);
+    const dt = this.tick();
+    const pose = this.rig.poseIn(world, scene, dt);
     this.pose = pose;
     const shared = painter.paint({ scene, world, pose, w, h });
-    const context = this.contextFor(world, pose, shared.camera, w, h);
+    const context = this.contextFor(world, pose, shared.camera, { w, h, dt });
     const { flat, free, moves } = scene.build(context);
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
@@ -292,10 +279,19 @@ export class ReliefView {
       has: at => world.ground(...at) !== null && toScreen(world.toPoint(...at, world.land(...at))) !== null
     };
   }
-  private contextFor(world: World, pose: Pose, camera: Mat4, w: number, h: number): FrameContext {
+  /** Seconds since the last frame, at most `LONGEST`, and 0 with reduced motion. */
+  private tick(): number {
     const now = performance.now();
-    const dt = this.host.isStill() ? 0 : clamp((now - this.clock) / 1000, 0, 0.05);
+    const dt = this.host.isStill() ? 0 : clamp((now - this.clock) / 1000, 0, LONGEST);
     this.clock = now;
+    return dt;
+  }
+  private contextFor(
+    world: World,
+    pose: Pose,
+    camera: Mat4,
+    { w, h, dt }: Pick<FrameContext, 'w' | 'h' | 'dt'>
+  ): FrameContext {
     return {
       ...pose,
       world,

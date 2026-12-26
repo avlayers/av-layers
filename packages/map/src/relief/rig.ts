@@ -1,30 +1,27 @@
-/** The camera of the 3D view and its movements: around a point, on launch, or behind a flight. */
+/** The camera of the 3D view and its movements: around a point, on launch, or behind a wing. */
 import type { Pos } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import type { View } from '../camera.ts';
-import { Animation, linear } from './animation.ts';
+import { Animation } from './animation.ts';
 import {
   between,
+  chased,
   flatOrbit,
   gazeTurned,
   gazeZoomed,
   orbitOf,
   over,
   panned,
-  pathOf,
   poseOf,
-  steered,
   TURN,
   turned,
   yawTowards,
   zoomed,
-  type Chase,
   type Gaze,
   type Orbit,
   type Pose
 } from './camera.ts';
-import type { Vec3 } from './gl.ts';
 import type { ReliefScene, Subject } from './scene.ts';
 import type { World } from './world.ts';
 
@@ -48,9 +45,6 @@ export class Rig {
   private readonly animation: Animation;
   private orbit: Orbit = { yaw: -0.5, pitch: 0.55, d: 13, x: 0, y: 1.4, z: 0 };
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
-  private chase: Chase | null = null;
-  /** Called at the end of a flight, however it ends. */
-  private afterFlight = (): void => {};
   private isOnLaunch = false;
 
   constructor(host: RigHost) {
@@ -59,17 +53,13 @@ export class Rig {
   }
   /** Direction of the view, radians. */
   get yaw(): number {
-    if (this.chase) return -this.chase.heading;
     return this.isOnLaunch ? this.gaze.yaw : this.orbit.yaw;
   }
-  /** The position of the flight that is followed. */
-  get flightPosition(): Vec3 | null {
-    return this.chase?.at ?? null;
-  }
-  /** The camera for a frame. `launch` is the launch it is on. */
-  poseIn(world: World, launch: ReliefScene['launchView']): Pose {
-    this.isOnLaunch = launch !== null;
-    return poseOf(world, this.orbit, this.gaze, launch, this.chase);
+  /** The camera for a frame, `dt` seconds after the last one. Behind a wing it stays there when the flight ends. */
+  poseIn(world: World, { launchView, chase }: Pick<ReliefScene, 'launchView' | 'chase'>, dt: number): Pose {
+    this.isOnLaunch = launchView !== null;
+    if (chase && !this.animation.isRunning) this.orbit = chased(chase, world, this.orbit, dt);
+    return poseOf(world, this.orbit, this.gaze, launchView);
   }
   /** The place it looks at from outside. */
   middleIn(world: World): Pos {
@@ -80,9 +70,6 @@ export class Rig {
   stop(): void {
     this.animation.stop();
     this.host.fade(1);
-    if (!this.chase) return;
-    this.chase = null;
-    this.afterFlight();
   }
 
   /* ---- by hand: on launch the view turns, outside the camera moves ---- */
@@ -146,31 +133,6 @@ export class Rig {
         this.orbit = { ...this.orbit, yaw: orbit.yaw, pitch: orbit.pitch };
         done();
       }
-    );
-  }
-  /**
-   * Follows a line of positions and heights for `ms`, `back` km behind. `step` gets the place in the list of points, `done` is always called.
-   */
-  follow(path: readonly Vec3[], ms: number, back: number, step: (point: number) => void, done: () => void): void {
-    this.stop();
-    if (path.length < 3 || this.host.isStill()) {
-      done();
-      return;
-    }
-    const along = pathOf(path);
-    const start = along(0);
-    this.chase = { at: start.at, heading: start.course, distance: back };
-    this.afterFlight = done;
-    this.animation.start(
-      ms,
-      share => {
-        if (!this.chase) return;
-        const { at, course, point } = along(share);
-        this.chase = { at, heading: steered(this.chase.heading, course), distance: back };
-        step(point);
-      },
-      () => this.stop(),
-      linear
     );
   }
   private fly(from: Orbit, to: Orbit, ms: number): void {

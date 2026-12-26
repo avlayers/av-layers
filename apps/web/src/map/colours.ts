@@ -5,12 +5,12 @@
 import { valueOf, type Field } from '@av/feed';
 import { isCovering, paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
 import type { Box } from '@av/pilot';
-import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { viewArea, type Area } from '../core/view.ts';
 import { dataKey, heightKey, layerAt, scalesOf } from './fields.ts';
 import { toned, type Colour } from './layers.ts';
+import { mapMoment } from './tools.ts';
 
 /** Painted pixels for each sample, and the margin of the grid around the view, px. */
 const SIZE = 6;
@@ -116,7 +116,7 @@ export function createColours() {
   }
   /** The colours of a layer at the current time; null without values. */
   return (id: Colour, canvas: Canvas): Drawn | null => {
-    const t = shownT();
+    const t = mapMoment();
     const hour = Math.floor(t);
     const share = Math.round((t - hour) * BLENDS) / BLENDS;
     if (layerAt(id, hour, canvas.area).state === 'blank') from = null;

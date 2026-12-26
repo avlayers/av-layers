@@ -5,7 +5,7 @@ import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
 import { showDay } from './navigation.ts';
 import { define } from './run.ts';
-import { S, usedPane } from './state.ts';
+import { S, usedPane, type Pane } from './state.ts';
 import { dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
 /** Time constant of the movement to a new time, ms. */
@@ -59,34 +59,19 @@ function toward(t: number): void {
   move(performance.now());
 }
 
-/** Shows a time other than `S.t`, for an animation; null ends it. */
-export function showTime(t: number | null): void {
-  shown = t;
-  beat();
+/* ---- playing ---- */
+/** What plays: the hours, or something in the open pane. */
+interface Film {
+  /** Gets ready. False if there is nothing to play. */
+  start(): boolean;
+  /** Moves on by this many seconds. False at the end. */
+  step(seconds: number): boolean;
 }
-
-/** Number of the current run. An older one stops. */
-let run = 0;
-function roll(id: number, before: number): void {
-  nextFrame(now => {
-    if (id !== run || !S.play || shown === null) return;
-    const t = nextT(shown + (frameMs(now, before) / 1000) * HOURS_PER_SECOND);
-    if (t === null) {
-      S.play = false;
-      shown = null;
-      render();
-      return;
-    }
-    shown = t;
-    const whole = wholeHour(t);
-    if (whole === S.t) beat();
-    else {
-      S.t = whole;
-      render();
-    }
-    roll(id, now);
-  });
-}
+const films = new Map<Pane, Film>();
+/** Sets what plays while this pane is open. */
+export const film = (pane: Pane, is: Film): void => {
+  films.set(pane, is);
+};
 /** The same time, or the next morning when the day is over; null after the last day. */
 function nextT(t: number): number | null {
   const hour = hourOf(t);
@@ -94,12 +79,48 @@ function nextT(t: number): number | null {
   const day = dayOf(shownT()) + 1;
   return day < DAYS ? day * 24 + firstHour() - 0.4 : null;
 }
+/** The forecast from the current hour to the end of the last day. */
+const hours: Film = {
+  start() {
+    if (S.t >= (DAYS - 1) * 24 + lastHour()) S.t = dayOf(nowT()) * 24 + firstHour();
+    shown = S.t;
+    return true;
+  },
+  step(seconds) {
+    const t = nextT(shownT() + seconds * HOURS_PER_SECOND);
+    if (t === null) return false;
+    shown = t;
+    const whole = wholeHour(t);
+    if (whole === S.t) beat();
+    else {
+      S.t = whole;
+      render();
+    }
+    return true;
+  }
+};
+function filmNow(): Film {
+  const pane = usedPane(S);
+  return (pane && films.get(pane)) ?? hours;
+}
+/** Number of the current run. An older one stops. */
+let run = 0;
+function roll(is: Film, id: number, before: number): void {
+  nextFrame(now => {
+    if (id !== run) return;
+    if (is === filmNow() && is.step(frameMs(now, before) / 1000)) roll(is, id, now);
+    else {
+      stopPlay();
+      render();
+    }
+  });
+}
 function startPlay(): void {
+  const is = filmNow();
+  if (!is.start()) return;
   S.play = true;
-  if (S.t >= (DAYS - 1) * 24 + lastHour()) S.t = dayOf(nowT()) * 24 + firstHour();
-  shown = S.t;
   run++;
-  if (typeof requestAnimationFrame === 'function') roll(run, performance.now());
+  if (typeof requestAnimationFrame === 'function') roll(is, run, performance.now());
 }
 export function stopPlay(): void {
   if (!S.play) return;

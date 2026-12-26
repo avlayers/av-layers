@@ -7,7 +7,7 @@ const { outline: NAVY, 'on-strong': WHITE } = light;
 export const slopeLines = { lift: '#e8591f', base: '#5c6d83', freezing: '#1f62a8' } as const;
 
 /**
- * Objects over the land. The width of a line, and `end`, its width at the far end, are shares of the distance to the camera.
+ * Objects over the land. The width of a line, and `end`, its width at the far end, are shares of the distance between the subject and the camera.
  * Lift without a colour has the one of its climb rate, airspace the one of its class.
  */
 export const objects3d = {
@@ -23,11 +23,11 @@ export const objects3d = {
     halo: { color: WHITE, opacity: 0.8, width: 0.0075, end: 0.011 },
     line: { opacity: 1, width: 0.0045, end: 0.0085 }
   },
-  /** A flight, with an area down to the ground. */
+  /** A flight in the colours of the route on the map, with an area down to the ground. */
   flight: {
     halo: { color: WHITE, opacity: 0.95, width: 0.0086 },
-    line: { color: light.plan, opacity: 1, width: 0.0045 },
-    area: { color: light.plan, opacity: 0.2 }
+    line: { opacity: 1, width: 0.0045 },
+    area: { opacity: 0.2 }
   },
   airspace: { edge: { opacity: 0.8, width: 0.0016 }, area: { opacity: 0.13 } },
   rain: { color: '#336194', opacity: 0.34, width: 0.0011 },

@@ -1,6 +1,6 @@
 /** All labels and marks over the 3D view. */
 import type { Rect } from '@av/map';
-import { nearestTower, type FrameContext, type Puff, type Vec3 } from '@av/map/relief';
+import { nearestTower, type FrameContext, type Puff } from '@av/map/relief';
 import { REASONS } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { by } from '@av/sky/math';
@@ -8,7 +8,7 @@ import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../objects/index.ts';
-import type { OpenView } from '../open.ts';
+import { isInFlight, type OpenView } from '../open.ts';
 import type { Weather } from '../weather/index.ts';
 import { heights } from './heights.tsx';
 import { names } from './names.tsx';
@@ -43,18 +43,18 @@ interface LabelsProps {
   readonly marks: readonly HeightMark[];
   readonly weather: Weather;
   readonly open: OpenView;
-  /** Position and height of the wing during a flight along the path. */
-  readonly flight: Vec3 | null;
 }
-export function Labels({ context, blocked, marks, weather, open, flight }: LabelsProps) {
+export function Labels({ context, blocked, marks, weather, open }: LabelsProps) {
   const sheet = new LabelSheet(context, blocked);
   pins(sheet, open);
   heights(sheet, marks);
   bolts(sheet, weather.puffs);
-  const at = flight ?? open.wing;
-  const point = at && sheet.at([at[0], at[1]], at[2]);
-  if (point) sign(sheet, 'wing', ...point, WING);
-  if (!flight) names(sheet);
+  if (open.wing) {
+    const [x, y, z] = open.wing.at;
+    const point = sheet.at([x, y], z);
+    if (point) sign(sheet, 'wing', ...point, WING);
+  }
+  if (!isInFlight(open)) names(sheet);
   return (
     <>
       {weather.lacks && <span class="relief-lack">{LACKS[weather.lacks]}</span>}

@@ -1,17 +1,12 @@
 /** Commands of the 3D view. */
-import type { Vec3 } from '@av/map/relief';
-import { mix } from '@av/sky/math';
-import { showTime } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { isIn3d, S } from '../core/state.ts';
-import { dayOf, hourOf, lastHour } from '../core/time.ts';
 import { isInView } from '../core/view.ts';
 import { frameAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
 import { followNow, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
-import { openView, type FlightPoint } from './open.ts';
 
 function enter(): void {
   const { site } = S;
@@ -42,28 +37,6 @@ function leave(): void {
   view.leave(close);
 }
 
-/** Duration of a flight along a route and along a glide, ms, and distance of the camera behind the wing, km. */
-const RIDES = { route: { ms: 26_000, km: 1.7 }, glide: { ms: 11_000, km: 0.95 } } as const;
-/** The time at a place in the list of points. */
-function timeAt(path: readonly FlightPoint[], point: number): number {
-  const i = Math.min(path.length - 2, Math.floor(point));
-  return mix(path[i]!.t, path[i + 1]!.t, point - i);
-}
-/** Flies along the path. On a route the time moves with it; the start time stays the same. */
-function ride(): void {
-  const { path, kind } = openView();
-  const view = reliefView();
-  if (!view || path.length < 2 || (kind !== 'route' && kind !== 'glide')) return;
-  const { t: start, pane } = S;
-  const { ms, km } = RIDES[kind];
-  const line = path.map(({ at: [x, y], z }): Vec3 => [x, y, z]);
-  const step = (point: number): void => {
-    const t = timeAt(path, point);
-    if (S.t !== start || S.pane !== pane) view.stopFollowing();
-    else if (t !== start && dayOf(t) === dayOf(start) && hourOf(t) <= lastHour()) showTime(t);
-  };
-  view.followPath(line, ms, km, step, () => showTime(null));
-}
 /** `dx,dy`, px. */
 const partsOf = (text: string): readonly [number, number] => {
   const [dx = 0, dy = 0] = text.split(',').map(Number);
@@ -92,10 +65,5 @@ define({
     if (!S.fromLaunch) reliefView()?.pan(0, dy);
   },
   /** A tap on the place in the middle. */
-  'relief-tap': () => act(`tap:${middleNow().join()}`),
-  ride() {
-    const view = reliefView();
-    if (view?.flightPosition) view.stopFollowing();
-    else ride();
-  }
+  'relief-tap': () => act(`tap:${middleNow().join()}`)
 });

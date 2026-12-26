@@ -15,6 +15,12 @@ export interface Subject {
   readonly pitch: number;
   readonly up?: number;
 }
+/** A wing that the camera flies behind: its position, x, y and m above the sea, its direction, degrees, and the distance of the camera, km. */
+export interface Chase {
+  readonly at: Vec3;
+  readonly course: number;
+  readonly back: number;
+}
 /** Fog or a cloud layer over the whole ground, m above the sea. */
 export interface Layer {
   readonly base: number;
@@ -85,6 +91,7 @@ export interface ReliefScene {
   readonly puffs: readonly Puff[];
   /** The camera on launch, or null for the view from outside. */
   readonly launchView: { readonly at: Pos; readonly z: number } | null;
+  readonly chase: Chase | null;
   paint(box: Box, size: number): TexImageSource;
   /** Flat shapes, hidden by the land or drawn over it. `moves` requests another frame. */
   build(context: FrameContext): { readonly flat: Corners; readonly free: Corners; readonly moves: boolean };

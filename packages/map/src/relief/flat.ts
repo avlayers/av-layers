@@ -1,4 +1,5 @@
 /** Flat shapes as triangles: areas, lines and arrows. A vertex is east, up, south, red, green, blue, opacity. */
+import { clamp } from '@av/sky/math';
 import earcut, { flatten } from 'earcut';
 import type { Pose } from './camera.ts';
 import type { Vec3 } from './gl.ts';
@@ -9,7 +10,7 @@ interface Ink {
   readonly color: Color;
   readonly opacity: number;
 }
-/** The widths at the start and at the end of a line are shares of the distance to the camera. */
+/** The widths at the start and at the end of a line are shares of the distance between the subject and the camera. */
 interface LineInk extends Ink {
   readonly width: number;
   readonly end?: number;
@@ -18,7 +19,7 @@ interface ArrowInk {
   readonly color: Color;
   readonly halo: Color;
 }
-type Camera = Pick<Pose, 'axes' | 'zoom'>;
+type Camera = Pick<Pose, 'axes' | 'zoom' | 'eye'>;
 
 export function quad(
   out: Corners,
@@ -42,9 +43,12 @@ function band(out: Corners, a: Vec3, b: Vec3, half: readonly [number, number], i
   const [start, end] = half;
   quad(out, [off(a, -start), off(a, start), off(b, -end), off(b, end)], ink);
 }
-export function line(out: Corners, a: Vec3, b: Vec3, ink: LineInk, { axes, zoom }: Camera): void {
+/** A line in front of the subject is as thick on the screen as one at its distance. */
+export function line(out: Corners, a: Vec3, b: Vec3, ink: LineInk, { axes, zoom, eye }: Camera): void {
   const { width, end = width } = ink;
-  band(out, a, b, [zoom * width, zoom * end], ink, axes.z);
+  const [x, y, z] = axes.z;
+  const far = (p: Vec3): number => clamp((eye[0] - p[0]) * x + (eye[1] - p[1]) * y + (eye[2] - p[2]) * z, 0, zoom);
+  band(out, a, b, [far(a) * width, far(b) * end], ink, axes.z);
 }
 /** Proportions of an arrow in shares of its length: half its shaft, half its head, the start of the head. Its halo is wider by `halo`. */
 const ARROW = { shaft: 0.0275, head: 0.1485, neck: 0.72, barb: 0.055, halo: 1.9 };

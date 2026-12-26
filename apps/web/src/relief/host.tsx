@@ -21,6 +21,7 @@ import { cloudSheet } from './clouds.ts';
 import { areaOf } from './ground.ts';
 import { Labels } from './labels/Labels.tsx';
 import { isLandDark } from './land.ts';
+import { isInFlight, openView } from './open.ts';
 import { sceneNow } from './scene.ts';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */
@@ -136,8 +137,7 @@ const makeView = (): ReliefView =>
         drawLabels(context, { marks, weather, open }) {
           const element = labels;
           if (!element) return;
-          const flight = view?.flightPosition ?? null;
-          const props = { context, marks, open, flight, weather, blocked: blocked() };
+          const props = { context, marks, open, weather, blocked: blocked() };
           element.dataset['look'] = isViewDark() ? 'dark' : 'light';
           keepFocus(() => renderInto(<Labels {...props} />, element));
         }
@@ -156,6 +156,11 @@ const makeView = (): ReliefView =>
     },
     failed: () => giveUp('3D view not loaded'),
     tap: at => act(`tap:${at.join()}`),
+    stopsFlight() {
+      if (!isInFlight(openView())) return false;
+      act('play');
+      return true;
+    },
     shows
   });
 /** The view is made on first use. */
