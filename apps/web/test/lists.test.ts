@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { blank, ready, unserved, type Feed, type Found } from '@av/feed';
 import { bareSpot, xy, type Pos, type Spot } from '@av/pilot';
+import { NO_DATA } from '@av/sky';
 import { connect } from '../src/core/feed.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -17,6 +18,7 @@ const elfer = S.site!;
 const weeks = vi.fn<Feed['week']>((...how) => feed.week(...how));
 const along = vi.fn<Feed['along']>((...how) => feed.along(...how));
 const hoursAt = vi.fn<Feed['hoursAt']>((...how) => feed.hoursAt(...how));
+const noWeeks: Feed['launchWeeks'] = () => unserved('launch-weeks');
 beforeEach(() => {
   for (const mock of [weeks, along, hoursAt]) mock.mockClear();
 });
@@ -83,21 +85,24 @@ it('tells how many launches on the map are not in the list', async () => {
   expect(root.querySelectorAll('.board-row').length).toBe(24);
   expect(root.querySelector('.board-list')?.lastElementChild?.textContent).toMatch(/^\+6 /);
 });
-it('loads no forecasts for the launches on the map on a day without map data', async () => {
+it('loads the forecasts of launches on the map whose rows are in view', async () => {
   tall(300);
   await phone.walk([]);
-  const noMaps = { hoursAt: () => unserved('map-days'), launchWeeks: () => unserved('launch-weeks') } as const;
-  connect(changed(feed, { week: weeks, ...noMaps }));
+  connect(changed(feed, { week: weeks, hoursAt: () => unserved('map-days'), launchWeeks: noWeeks }));
   await phone.go('list:view', 'board', 'day:4');
-  const marks = [...root.querySelectorAll('.board-row .mark')].map(mark => mark.getAttribute('data-verdict'));
-  expect(marks.length).toBeGreaterThan(5);
-  expect(new Set(marks)).toEqual(new Set(['unknown']));
-  /* the time bar has the hours of the launch in the middle of the map, which has moved once */
-  expect(places().size).toBeLessThanOrEqual(2);
-  /* saved ones have their own forecast */
-  S.saved = copies(20);
-  await phone.go('list:saved');
-  expect(loaded()).toBe(8);
+  const known = '.board-row .mark:not([data-verdict=unknown])';
+  expect([root.querySelectorAll('.board-row').length, root.querySelectorAll(known).length]).toEqual([12, 8]);
+});
+it('shows the week of every launch on a wide screen, without a server file for all launches', async () => {
+  tall(1900);
+  Object.assign(frame, { w: 1280, h: 800 });
+  await phone.walk([]);
+  S.saved = [];
+  connect(changed(feed, { launchWeeks: noWeeks }));
+  await phone.settle();
+  const days = [...root.querySelectorAll('.wide-list .seven button')].map(day => day.getAttribute('aria-label')!);
+  expect(days.length).toBeGreaterThan(50);
+  expect(days.filter(day => day.endsWith(NO_DATA))).toEqual([]);
 });
 it('checks saved routes from map data when their rows are in view', async () => {
   tall(300);

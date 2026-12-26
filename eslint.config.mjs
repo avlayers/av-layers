@@ -51,7 +51,7 @@ const STYLE_RULES = STYLES.flatMap(pattern =>
   }))
 );
 
-// Size and complexity of v2 and its packages (docs/decisions/0012-two-front-ends.md).
+// Size and complexity of v2 and its packages (docs/decisions/0013-two-front-ends.md).
 const V2 = ['apps/web/**/*.{ts,tsx}', `packages/{${V2_PACKAGES.flat().join(',')}}/**/*.{ts,tsx}`];
 const READABLE = {
   complexity: ['error', 20],

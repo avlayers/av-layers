@@ -5,6 +5,7 @@ import { barsFor } from '../../board/rows.ts';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
 import { assessAll } from '../../core/assessment.ts';
 import { barsOf, soonBars, type Bars } from '../../core/bar.ts';
+import { hasRegion } from '../../core/bars.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
@@ -13,7 +14,6 @@ import { dayOf, weekDays } from '../../core/time.ts';
 import { launchesInView } from '../../map/launches.ts';
 import { mapStage } from '../../map/MapView.tsx';
 import { useLoadedRows } from '../../parts/loadedRows.ts';
-import { isSaved } from '../../places/known.ts';
 import { SettingsButton } from '../SettingsButton.tsx';
 
 /** Width of a week in the list, px. */
@@ -60,8 +60,7 @@ export function Launches() {
   const { site, pane } = S;
   const { list, isLoaded } = useLoadedRows(ROW_H);
   const launches = shownLaunches();
-  const isOwn = (spot: Spot): boolean => spot.id === site?.id || isSaved(spot);
-  const assessments = assessAll(launches, row => isLoaded(row) && isOwn(launches[row]!));
+  const assessments = assessAll(launches, isLoaded);
   return (
     <>
       <div class="wide-top">
@@ -72,10 +71,10 @@ export function Launches() {
       </div>
       <Days day={day} />
       <div data-scroll data-pane-page={pane === 'board' ? pane : undefined} ref={list}>
-        <MapWeek day={day} />
+        {hasRegion() && <MapWeek day={day} />}
         {launches.map((spot, i) => {
           const isOpen = spot.id === site?.id && pane !== 'route';
-          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one, isOwn(spot)) : soonBars());
+          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>
               <WeekRow spot={spot} assessment={assessments[i]!} w={WEEK_W} open={day} bars={bars} />

@@ -3,9 +3,8 @@ import { valueOf, type Reading } from '@av/feed';
 import { viewBounds } from '@av/map';
 import type { Box, Spot } from '@av/pilot';
 import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
-import { soonBars, type Bars } from '../core/bar.ts';
+import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
-import { chosen, viewFeed } from '../core/feed.ts';
 import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -35,10 +34,10 @@ interface Rows {
   /** Number of further launches on the map. */
   readonly more: number;
 }
-/** `isSaved`: saved launches, else those on the map. The forecasts of saved ones may be loaded in the rows for which `isLoaded` is true. */
+/** `isSaved`: saved launches, else those on the map. `isLoaded` tells which rows load the forecast of their launch. */
 export function rows(isSaved: boolean, isLoaded: (row: number) => boolean): Rows {
   const spots = isSaved ? S.saved : (valueOf(launchesHere()) ?? []);
-  const assessments = assessAll(spots, row => isSaved && isLoaded(row));
+  const assessments = assessAll(spots, isLoaded);
   const shown = spots
     .map((spot, i) => ({ spot, assessment: assessments[i]! }))
     .sort(bestFirst)
@@ -46,11 +45,6 @@ export function rows(isSaved: boolean, isLoaded: (row: number) => boolean): Rows
   for (const { spot } of shown) register(spot);
   return { shown, more: spots.length - shown.length };
 }
-/** The hours of a launch in its time zone: from its point forecast if it is saved, else from the launches on the map. Null without data. */
-export function barsFor(spot: Spot, day: number, isSaved: boolean): Bars | null {
-  if (isSaved) return weekOf(spot).state === 'blank' ? null : localBars(spot, day);
-  const weeks = viewFeed().launchWeeks(mapBox(), chosen());
-  if (weeks.state === 'loading') return soonBars();
-  const isKnown = valueOf(weeks)?.some(one => one.spot.id === spot.id);
-  return isKnown ? localBars(spot, day) : null;
-}
+/** The hours of a launch in its time zone. Null without data. Loads the forecast of the launch. */
+export const barsFor = (spot: Spot, day: number): Bars | null =>
+  weekOf(spot).state === 'blank' ? null : localBars(spot, day);

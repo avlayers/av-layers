@@ -48,7 +48,7 @@ it('opens a launch with the hours of its time zone', async () => {
 const byHour = (bars: Bars): ReadonlyMap<number, Bar> => new Map(dayHours().map((hour, i) => [hour, bars[i]!]));
 /** The hours of a day that the list and the page have in common, and their bars in both. */
 async function inBoth(site: Spot, listDay: number, pageDay: number) {
-  const listed = byHour(barsFor(site, listDay, true)!);
+  const listed = byHour(barsFor(site, listDay)!);
   await phone.go('open:elfer');
   const onPage = byHour(launchBars(S.site!, pageDay));
   const common = [...listed.keys()].filter(hour => onPage.has(hour));
