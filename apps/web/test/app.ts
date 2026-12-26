@@ -23,7 +23,7 @@ import { act, beforeDraw, isCommand, lazyCommands } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
 import { reset, S, type Message } from '../src/core/state.ts';
 import { dayOf } from '../src/core/time.ts';
-import { stopFlight } from '../src/map/camera.ts';
+import { handOver } from '../src/map/camera.ts';
 import { follow } from '../src/places/follow.ts';
 import { warmUp } from '../src/register.ts';
 import { furnish } from './pens.ts';
@@ -167,7 +167,7 @@ export async function go(...acts: readonly string[]): Promise<void> {
 /** Opens the app like a first visit, then runs commands. */
 export async function open(...acts: readonly string[]): Promise<void> {
   S.still = true;
-  stopFlight();
+  handOver();
   stopPlay();
   endScrub();
   reset({ t: NOON, routes: KEPT, still: true });

@@ -1,7 +1,7 @@
 /** The launches of a list, best first, and their hours. */
 import { valueOf, type Reading } from '@av/feed';
 import { viewBounds } from '@av/map';
-import type { Box, Spot } from '@av/pilot';
+import { isInBox, type Box, type Spot } from '@av/pilot';
 import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
@@ -10,6 +10,7 @@ import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { isMapMoving, viewBox } from '../core/view.ts';
+import { isOwnSection } from '../map/camera.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { mapHour } from '../map/tools.ts';
@@ -29,6 +30,14 @@ function mapBox(): Box {
   const { w, h } = stage.size;
   return viewBounds(S.map, { w, h, below: barHeight() });
 }
+let section: Box | null = null;
+/** The section of the list. Beside the map it stays while the app shows something that was opened in it. */
+function sectionNow(): Box {
+  const { x, y } = S.map;
+  const stays = isWide() && isOwnSection() && section !== null && isInBox(section, [x, y]);
+  if (!stays) section = mapBox();
+  return section!;
+}
 /** The order of the rows by launch. */
 let order: ReadonlyMap<string, number> = new Map();
 /** The hour that stands for a day: the middle of the lift. */
@@ -47,7 +56,7 @@ function inOrder(all: readonly Row[]): readonly Row[] {
 let rested: Reading<readonly Spot[]> | null = null;
 /** What is known of the launches on the map. */
 export function launchesHere(): Reading<readonly Spot[]> {
-  if (!rested || !isMapMoving()) rested = readLaunches(mapBox());
+  if (!rested || !isMapMoving()) rested = readLaunches(sectionNow());
   return rested;
 }
 /** Whether the list has the saved launches. Beside the map it starts with those on the map. */

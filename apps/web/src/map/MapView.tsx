@@ -8,7 +8,7 @@ import { act, define, positionIn } from '../core/run.ts';
 import { assign, isDarkMap, landNow, S, shownLayer } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover } from '../parts/pane/index.ts';
-import { setScreen, stopFlight } from './camera.ts';
+import { handOver, setScreen } from './camera.ts';
 import { photoNow } from './photo.ts';
 import { paint } from './scene.tsx';
 import { mapHour, openTool } from './tools.ts';
@@ -50,7 +50,7 @@ function create(): Stage {
       },
       startDrag: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
       moved() {
-        stopFlight();
+        handOver();
         assign(S, { frame: null, cameFrom: null });
       },
       settled: render,

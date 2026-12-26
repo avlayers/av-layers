@@ -18,6 +18,7 @@ import {
   has,
   namesOf,
   open,
+  pass,
   resize,
   settle,
   textsOf,
@@ -124,6 +125,17 @@ describe('the wide layout', () => {
     expect([all! > 8, copied]).toEqual([true, 0]);
     S.board = 'saved';
     expect(await listed()).toEqual([30, 30]);
+  });
+  it('keeps its rows when the app moves the map, until the pilot does', async () => {
+    const names = (): readonly string[] => textsOf('.wide-list .board-week > button > b').toSorted();
+    await settle();
+    const all = names();
+    await go('glide');
+    expect([S.map.k > 2, names()]).toEqual([true, all]);
+    mapStage()!.drag(120, 0);
+    await pass(600);
+    await settle();
+    expect(names().length).toBeLessThan(all.length);
   });
   it('keeps its rows while the map moves', async () => {
     const stage = mapStage()!;

@@ -18,7 +18,14 @@ let screen: Screen = { size: { w: frame.w, h: frame.h, below: 0 }, range: WHOLE_
 export const setScreen = (is: Screen): void => {
   screen = is;
 };
-export const stopFlight = (): void => stopAnimation('camera');
+/** Whether the map has its section from the app, which shows what was opened. */
+let isOwn = false;
+export const isOwnSection = (): boolean => isOwn;
+/** The pilot moves the map. */
+export function handOver(): void {
+  stopAnimation('camera');
+  isOwn = false;
+}
 export const isFlying = (): boolean => isAnimating('camera');
 /** Space for half a mark, px. */
 const SIDE = 42;
@@ -44,6 +51,7 @@ export function inSight([x, y]: Pos): boolean {
 }
 
 export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): void {
+  isOwn = true;
   const view = S.map;
   const from = { x: view.x, y: view.y, k: view.k };
   /* the 3D view covers the map and has a camera of its own */
