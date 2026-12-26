@@ -23,7 +23,7 @@ import { fullHour } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { launchOfTurnpoint } from '../places/known.ts';
+import { launchOfTurnpoint } from '../core/placeat.ts';
 import { flightKey, zonesOf } from './flight.ts';
 
 /** Distance between two points, m, and the greatest number of them. */

@@ -20,7 +20,7 @@ import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/sta
 import { flyTo } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
-import { launchOfTurnpoint } from '../places/known.ts';
+import { launchOfTurnpoint } from '../core/placeat.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { reliefOf, routeNow } from './flight.ts';

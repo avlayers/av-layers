@@ -7,10 +7,10 @@ import { isBare } from '@av/pilot';
 import { assessNow } from '../core/assessment.ts';
 import { holdMap, viewFeed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
-import { openPlace, S } from '../core/state.ts';
+import { siteNow } from '../core/placeat.ts';
+import { S } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
-import { requestedPlace } from '../places/open.ts';
 
 /** Longest wait for the launch, which takes this long on a very weak connection and otherwise ends with an error, and for those in view, ms. */
 const LAUNCH_MS = 120_000;
@@ -18,9 +18,9 @@ const MAP_MS = 5000;
 
 /** The launch of the link has its verdict, or cannot get one. */
 function hasLaunch(): boolean {
-  if (S.requested) return requestedPlace(S.requested).state === 'blank';
-  const open = openPlace(S);
-  return !open || !assessNow(open).call.waiting;
+  if (S.pane !== 'launch') return true;
+  const site = siteNow();
+  return site.state === 'ready' ? !assessNow(site.value).call.waiting : site.state === 'blank';
 }
 function hasMap(): boolean {
   const all = viewFeed().launches(viewBox());

@@ -7,7 +7,7 @@ import { Icon, Svg } from '@av/ui';
 import { saveFile } from '../core/files.ts';
 import { act, define, named, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { launchOfTurnpoint } from '../places/known.ts';
+import { launchOfTurnpoint } from '../core/placeat.ts';
 import { reliefOf } from './flight.ts';
 
 function turnpoints(): readonly Waypoint[] {

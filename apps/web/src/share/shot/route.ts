@@ -9,7 +9,7 @@ import { S } from '../../core/state.ts';
 import { hourOf } from '../../core/time.ts';
 import { miniLine } from '../../map/mini.ts';
 import { nameAround } from '../../map/near.ts';
-import { launchOfTurnpoint } from '../../places/known.ts';
+import { launchOfTurnpoint } from '../../core/placeat.ts';
 import { landsAt, reliefOf, routeNow, zonesOf } from '../../route/flight.ts';
 import { routeProfile } from '../../route/profile.ts';
 import { limitsText } from '../limits.ts';

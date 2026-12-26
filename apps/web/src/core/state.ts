@@ -53,7 +53,7 @@ export const OVERLAYS = ['launches', 'live', 'wind', 'rain', 'cloud', 'airspace'
 export type Overlay = (typeof OVERLAYS)[number];
 
 /** A requested place that is still loading. */
-interface RequestedPlace extends LatLon {
+export interface RequestedPlace extends LatLon {
   readonly name?: string;
 }
 

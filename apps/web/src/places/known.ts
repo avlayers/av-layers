@@ -1,8 +1,6 @@
-/** Finds places by id or by position. */
-import { mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
-import { distance, squareAround, type Pos, type Spot } from '@av/pilot';
+/** Finds places by id, or by a touch on the map. */
+import type { Pos, Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
-import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -30,19 +28,3 @@ export function launchNear([x, y]: Pos): Spot | null {
   );
   return nearest && away(nearest) < TOUCH_PX / viewScale() ? nearest : null;
 }
-
-/** Half the side of the box in which launches are searched, units: at least 100 m. */
-const AROUND = 2;
-/** The nearest launch within some metres; null if there is none. */
-function launchWithin(metres: number, at: Pos): Reading<Spot | null> {
-  const around = feed().launches(squareAround(at, AROUND));
-  const away = (spot: Spot): number => distance(spot.at, at);
-  const nearest = minBy(valueOf(around) ?? [], away);
-  return nearest && away(nearest) < metres ? ready(nearest) : mapReading(whole(around), () => null);
-}
-/** The precision of positions in links, m. A launch a few metres away is another one, with other wind directions. */
-const SAME_M = 2;
-export const launchAt = (at: Pos): Reading<Spot | null> => launchWithin(SAME_M, at);
-/** A turnpoint this close to a launch is that launch, m. */
-const TURNPOINT_M = 80;
-export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin(TURNPOINT_M, at);

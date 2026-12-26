@@ -8,6 +8,7 @@ import { dayLabel, hoursThere } from './clock.ts';
 import { chosen, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
+import { siteNow } from './placeat.ts';
 import { regionBars } from './region.ts';
 import { isWide } from './size.ts';
 import { middle, S, type Pane } from './state.ts';
@@ -58,7 +59,10 @@ const providers = new Map<Pane, Provider>();
 export const provideBars = (pane: Pane, provider: Provider): void => {
   providers.set(pane, provider);
 };
-const siteBars: DayBars = day => (S.site ? readBars(S.site, day) : LOADING);
+const siteBars: DayBars = day => {
+  const site = siteNow();
+  return site.state === 'ready' ? readBars(site.value, day) : site;
+};
 provideBars('launch', { bars: siteBars });
 function paneProvider(): Provider | null {
   const provider = S.pane && providers.get(S.pane);

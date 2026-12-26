@@ -131,8 +131,11 @@ it('does not assess places without terrain', async () => {
   await phone.go(`open:${elfer.id}`);
   expect([S.site, S.requested?.name]).toEqual([null, elfer.name]);
   expect(root.querySelector('.nothing [data-act=retry]')).not.toBeNull();
+  const hour = (): string | null => root.querySelector('.timebar [role=slider]')!.getAttribute('aria-valuetext');
+  expect(hour()).toBe('Thursday 13, 13:00, Unknown, No data');
   expect(faults(root)).toEqual([]);
   connect(feed);
   await phone.settle();
   expect(S.site?.alt).toBe(1790);
+  expect(hour()).not.toMatch(/Unknown/);
 });

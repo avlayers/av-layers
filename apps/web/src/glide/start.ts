@@ -5,7 +5,7 @@ import { minBy } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
 import { landingAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { launchAt } from '../places/known.ts';
+import { launchAt } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** Radius and resolution of the ground that is loaded around the start, m. */

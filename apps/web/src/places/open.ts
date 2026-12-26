@@ -1,17 +1,18 @@
 /** Opens and closes places. */
-import { ready, valueOf, type Reading } from '@av/feed';
-import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { valueOf } from '@av/feed';
+import { isBare, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { bestFirst } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
 import { openPane, type Opening } from '../core/navigation.ts';
+import { launchAt, requestedPlace } from '../core/placeat.ts';
 import { isWide } from '../core/size.ts';
 import { act } from '../core/run.ts';
-import { assign, isIn3d, launchPage, S } from '../core/state.ts';
+import { assign, isIn3d, launchPage, S, type RequestedPlace } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
-import { isSaved, launchAt, launchNear, register } from './known.ts';
+import { isSaved, launchNear, register } from './known.ts';
 import { endNaming } from './naming.ts';
 
 /** Scale of the map at an opened place, and the scale below which the map zooms in, px per unit. */
@@ -56,15 +57,8 @@ export function openAt(at: Pos, opening?: Opening): void {
   if (launch) openSpot(launch, opening);
   else requestPlace(latLon(at), opening);
 }
-/** The launch at a requested place, or the place itself. A launch without its ground has the state of that. */
-export function requestedPlace(place: NonNullable<typeof S.requested>): Reading<Spot> {
-  const launch = launchAt(xy(place.lat, place.lon));
-  if (launch.state === 'loading') return launch;
-  const known = valueOf(launch);
-  return known && !isBare(known) ? ready(known) : feed().spot(place, place.name);
-}
 /** Opens the requested place once it has loaded. */
-function openRequested(place: NonNullable<typeof S.requested>): void {
+function openRequested(place: RequestedPlace): void {
   const found = valueOf(requestedPlace(place));
   if (!found) return;
   S.requested = null;

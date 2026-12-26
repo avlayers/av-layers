@@ -23,7 +23,7 @@ import { limitsKey, limitsNow } from '../core/limits.ts';
 import { lineKey } from '../core/routes.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
-import { launchOfTurnpoint } from '../places/known.ts';
+import { launchOfTurnpoint } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** Margin around a line that is loaded, world units, and resolution of the ground, m. */

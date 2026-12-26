@@ -5,7 +5,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark } from '@av/ui';
 import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
 import { format } from '../../core/format.ts';
-import { launchAt } from '../../places/known.ts';
+import { launchAt } from '../../core/placeat.ts';
 import { goTo } from './commands.ts';
 import { searchCentre } from './found.ts';
 
