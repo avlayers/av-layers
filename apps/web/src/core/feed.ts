@@ -26,6 +26,8 @@ export function feed(): Feed {
   if (!connected) throw new Error('No feed is connected');
   return connected;
 }
+/** Call it before every draw of the whole page: the feed keeps what the draw reads. */
+export const beginDraw = (): void => feed().beginDraw();
 /** The selected model. */
 export const chosen = (): Choice => ({ model: S.model });
 /** Whether forecasts can be saved for offline use. */

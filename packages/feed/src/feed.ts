@@ -156,6 +156,8 @@ export interface Feed {
   readonly invented?: true;
   /** Calls back after every change of an answer. Returns a function that stops it. */
   subscribe(listener: () => void): () => void;
+  /** Call it before every draw of the whole page. What was not read since shortly before the last draw is no longer needed. */
+  beginDraw(): void;
   /** Forgets failed requests, so they are sent again. */
   retry(): void;
   /** Whether the last request got an answer. */

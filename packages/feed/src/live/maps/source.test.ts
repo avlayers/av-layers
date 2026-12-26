@@ -22,7 +22,7 @@ afterEach(() => {
 });
 const BOX: Box = [195_000, 129_000, 196_000, 130_000];
 function openDoor(missedTiles?: () => number) {
-  const { maps } = mapSourceWith({ missedTiles });
+  const { maps, requests } = mapSourceWith({ missedTiles });
   const { frame } = valueOf(maps.viewAt(BOX, 0, { model: null }))!;
   type Load = (hold: Hold, optional: Optional) => Promise<string>;
   const read = (what: string, load: Load, box = BOX): Reading<string> =>
@@ -35,11 +35,11 @@ function openDoor(missedTiles?: () => number) {
       max: 10,
       repeat: () => read(what, load, box)
     });
-  return read;
+  return { read, beginDraw: () => requests.beginDraw() };
 }
 
 it('removes answers that are not visible if the memory is full, and tries again', async () => {
-  const read = openDoor();
+  const { read, beginDraw } = openDoor();
   let isFull = true;
   const free = vi.fn(() => {
     isFull = false;
@@ -49,6 +49,7 @@ it('removes answers that are not visible if the memory is full, and tries again'
     return 'noon';
   });
   await vi.advanceTimersByTimeAsync(3000);
+  beginDraw();
   const load = async (): Promise<string> => {
     if (isFull) throw new WindCapacityError();
     return 'one';
@@ -58,7 +59,7 @@ it('removes answers that are not visible if the memory is full, and tries again'
   expect([free.mock.calls.length, read('one', load)]).toEqual([1, ready('one')]);
 });
 it('shows an answer without a part that failed, and requests it again', async () => {
-  const read = openDoor();
+  const { read } = openDoor();
   let isDown = true;
   const part = async (): Promise<string> => {
     if (isDown) throw new Error('503');
@@ -75,7 +76,7 @@ it('shows an answer without a part that failed, and requests it again', async ()
   expect(read('one', load)).toEqual(ready('winds gusts'));
 });
 it('does not clear the memory for another error of its limits', async () => {
-  const read = openDoor();
+  const { read } = openDoor();
   const free = vi.fn();
   read('noon', async hold => {
     hold(free);
@@ -174,7 +175,7 @@ describe('the run of a place', () => {
   });
 });
 it('fails if only visible answers fill the memory', async () => {
-  const read = openDoor();
+  const { read } = openDoor();
   const full = async (): Promise<string> => {
     throw new WindCapacityError();
   };
@@ -184,7 +185,7 @@ it('fails if only visible answers fill the memory', async () => {
   expect(read('noon', load)).toEqual(blank('failed'));
 });
 it('returns the answer of a neighbouring view while the exact one is loading', async () => {
-  const read = openDoor();
+  const { read } = openDoor();
   const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
   const mapView = (view: Box, load: () => Promise<string>): Reading<string> => read('noon', load, view);
   mapView(at(195_000), async () => 'west');
@@ -197,7 +198,7 @@ it('returns the answer of a neighbouring view while the exact one is loading', a
   expect(mapView(at(197_000), broken)).toEqual(ready('west', blank('failed')));
 });
 it('loads views one after another without skipping any', async () => {
-  const read = openDoor();
+  const { read } = openDoor();
   const at = (x: number): Box => [x, 129_000, x + 500, 129_500];
   const load = vi.fn(async (): Promise<string> => 'winds');
   read('noon', load, at(195_000));
@@ -209,7 +210,7 @@ it('loads views one after another without skipping any', async () => {
 it('shows an answer without tiles that the phone does not have, and requests it again', async () => {
   let missed = 0;
   let hasSignal = false;
-  const read = openDoor(() => missed);
+  const { read } = openDoor(() => missed);
   const free = vi.fn();
   const load = vi.fn(async (hold: Hold) => {
     hold(free);

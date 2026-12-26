@@ -20,6 +20,7 @@ import { fullHour, msOf } from '../core/clock.ts';
 import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
+import { lineKey } from '../core/routes.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
 import { launchOfTurnpoint } from '../places/known.ts';
@@ -55,8 +56,6 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   return launch.state === 'ready' ? takeoff(call) : settle([takeoff(call), unsure('start-unchecked')]);
 }
 
-/** A line as part of a cache key, rounded to 0.1 units (7 m). */
-export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
 /** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[], speed: number): string => {
   const { overGround, isDragged } = S.route;

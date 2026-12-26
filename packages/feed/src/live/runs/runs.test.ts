@@ -6,7 +6,7 @@ import type { LatLon } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
-import { blank, lackOf, valueOf } from '../../reading.ts';
+import { blank, lackOf, LOADING, valueOf, type Reading } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
 import { isNewer, isOlderList } from './newer.ts';
@@ -128,6 +128,37 @@ describe('over time', () => {
     /* a new list puts it behind the one that was on time */
     await runs.renew();
     expect(best()?.[0]).toBe('gfs-124');
+  });
+  it('the forecast of the last draw stays until that of a newer run has loaded, however long ago the draw was', async () => {
+    const { state, runs, requests, best } = server(buildAt('gfs'));
+    let isLost = false;
+    const forecast = (): Reading<string> => {
+      const [id] = best() ?? [];
+      const load = async (): Promise<string> => {
+        if (isLost) throw new Error('503');
+        return id!;
+      };
+      return id ? requests.read('series', id, load, { repeat: forecast }) : LOADING;
+    };
+    const draw = (): string | null => {
+      requests.beginDraw();
+      return valueOf(forecast());
+    };
+    await vi.waitFor(() => {
+      expect(draw()).toBe('gfs-100');
+    });
+    const later = performance.now() + 6 * HOUR;
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(later);
+    state.builds = [buildAt('gfs', 6)];
+    state.rows = state.builds.map(build => rowOf(build));
+    isLost = true;
+    await expect(runs.renew()).rejects.toThrow();
+    expect(draw()).toBe('gfs-100');
+    isLost = false;
+    clock.mockReturnValue(later + 60_000);
+    await runs.renew();
+    expect(draw()).toBe('gfs-106');
+    clock.mockRestore();
   });
   it('a newer run replaces an older one, but not the other way round', async () => {
     const { state, api, best, becomes, runs } = server(buildAt('gfs', 6));

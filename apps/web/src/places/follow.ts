@@ -3,6 +3,7 @@ import { latLon, xy, type LatLon } from '@av/pilot';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
+import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
 import { act, toast } from '../core/run.ts';
 import { assign, S } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
@@ -18,7 +19,11 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   if (height) S.map.height = height;
   assign(S.map, map);
 }
+/** The name of an own route that the route of a link has replaced. */
+const REPLACED = 'My route';
 function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>): void {
+  const { points: before } = S.route;
+  if (before.length > 1 && !isSameLine(before, points) && !isKept(before)) keepRoute(before, S.route.name || REPLACED);
   const own = { speed: S.route.speed, overGround: S.route.overGround };
   S.route = { ...S.route, points, overGround, speed: speed ?? own.speed, own };
   act('route');
@@ -44,14 +49,9 @@ function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
   S.tall = tall && page !== null;
   if (!camera) centreOn(site);
 }
-function followSender({ limits }: Linked, ms: number): void {
-  S.sent = { ms };
-  S.senderLimits = limits;
-  S.full = 'guest';
-}
 
 export function follow(link: Linked): void {
-  const { site, route, glide, sent, toDriver } = link;
+  const { site, route, glide, limits, sent, toDriver } = link;
   followMap(link);
   const place = site ?? glide?.from ?? latLon(route?.points[0] ?? [S.map.x, S.map.y]);
   if (route) followRoute(route);
@@ -61,7 +61,11 @@ export function follow(link: Linked): void {
   const start = route?.start ?? null;
   const ms = start ?? link.at;
   if (ms !== null) showMoment({ ms, place, isExact: start !== null });
-  if (sent !== null && site) followSender(link, sent);
+  if (limits || sent !== null) S.senderLimits = limits;
+  if (sent !== null && site) {
+    S.sent = { ms: sent };
+    S.full = 'guest';
+  }
   if (toDriver) openPage('driver');
 }
 /** Says why the day of the opened link is not shown. For the time when the time zones are known. */

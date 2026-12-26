@@ -44,7 +44,7 @@ interface Kind {
   readonly limiter: Limiter | null;
 }
 
-/** Answers read within this time before the latest read are visible. A waiting request this much older than the newest one for the same was skipped, ms. */
+/** What was read within this time before the last draw is visible. A waiting request this much older than the newest one for the same was skipped, ms. */
 const VISIBLE_MS = 1500;
 const SKIPPED_MS = 60;
 /** Listeners are called once for all answers within this time, ms. */
@@ -69,10 +69,10 @@ export class RequestCache {
   private readonly isOnline: () => boolean;
   private readonly clock: () => number;
   private isNotifying = false;
-  /** Start of the current draw. All its reads have this time, however long it takes. Null between two draws. */
-  private drawStart: number | null = null;
-  /** Time of the last read, ms. */
-  private lastRead = -Infinity;
+  /** Start of the current series of reads. All of them have this time, however long it takes. Null between two of them. */
+  private seriesStart: number | null = null;
+  /** Start of the last draw of the whole page, ms. */
+  private drawnAt = -Infinity;
   /** Kinds with a new request, and their greatest number of answers. */
   private readonly toTrim = new Map<Kind, number>();
   private trimTimer: ReturnType<typeof setTimeout> | undefined;
@@ -101,15 +101,18 @@ export class RequestCache {
     }, FRAME_MS);
   }
 
+  /** Starts a draw of the whole page. Reads of single parts, timers and calculations between two draws do not make the others invisible. */
+  beginDraw(): void {
+    this.drawnAt = this.clock();
+  }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
-    const now = this.drawTime();
+    const now = this.readTime();
     const kind = this.kindOf(name, options.atOnce);
     const { entries } = kind;
     const held = entries.get(key);
     if (!held) this.trimLater(kind, options.max ?? MAX);
     /* the reads of `prefetch` do not count, because its answers are not visible */
     const lastRead = this.prefetched ? (held?.lastRead ?? -Infinity) : now;
-    if (!this.prefetched) this.lastRead = now;
     const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
     const entry: Entry = held
       ? Object.assign(held, last)
@@ -188,14 +191,14 @@ export class RequestCache {
   private allEntries(): readonly Entry[] {
     return [...this.kinds.values()].flatMap(({ entries }) => [...entries.values()]);
   }
-  private drawTime(): number {
-    if (this.drawStart === null) {
-      this.drawStart = this.clock();
+  private readTime(): number {
+    if (this.seriesStart === null) {
+      this.seriesStart = this.clock();
       queueMicrotask(() => {
-        this.drawStart = null;
+        this.seriesStart = null;
       });
     }
-    return this.drawStart;
+    return this.seriesStart;
   }
   /** The visible requests that can be repeated. Their answers stay until `prefetch` ends. */
   private visibleEntries(): readonly Entry[] {
@@ -223,7 +226,7 @@ export class RequestCache {
     return kind;
   }
   private isVisible({ lastRead }: Entry): boolean {
-    return this.lastRead - lastRead <= VISIBLE_MS;
+    return this.drawnAt - lastRead <= VISIBLE_MS;
   }
   private isNeeded(entry: Entry): boolean {
     return this.pinned.has(entry) || this.isVisible(entry);

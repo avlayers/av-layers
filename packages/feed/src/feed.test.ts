@@ -62,11 +62,11 @@ describe('a saved area', () => {
 describe('the feed before the live one has loaded', () => {
   it('returns loading for everything, uses the clock of the device, and is not a sample', () => {
     const feed = waitingFeed(() => 0);
-    const { subscribe, retry, online, clock, finds, invented, ...doors } = feed;
+    const { subscribe, beginDraw, retry, online, clock, finds, invented, ...doors } = feed;
     const ask = Object.values(doors) as unknown as readonly (() => unknown)[];
     expect(ask.map(source => source())).toEqual(ask.map(() => LOADING));
     expect(clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect([online, finds, invented]).toEqual([true, ['launch'], undefined]);
-    expect([subscribe(() => {})(), retry()]).toEqual([undefined, undefined]);
+    expect([subscribe(() => {})(), beginDraw(), retry()]).toEqual([undefined, undefined, undefined]);
   });
 });

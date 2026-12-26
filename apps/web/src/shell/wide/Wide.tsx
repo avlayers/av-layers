@@ -53,7 +53,7 @@ export function Wide() {
       </main>
       <aside class="wide-side" data-pane-page={isBeside ? pane : undefined}>
         <Safe>
-          {S.site && !sidePane() && <Question />}
+          <Question />
           <Side />
         </Safe>
       </aside>

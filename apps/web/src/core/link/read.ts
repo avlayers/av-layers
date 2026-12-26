@@ -53,7 +53,7 @@ export interface Linked {
   readonly theme: Theme | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
-  /** The limits of the sender, and when it was sent, epoch ms. */
+  /** The limits of the sender, and when it was sent, epoch ms. An address after a reload has only the limits. */
   readonly limits: Limits | null;
   readonly sent: number | null;
   readonly toDriver: boolean;

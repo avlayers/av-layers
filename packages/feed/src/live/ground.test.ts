@@ -53,22 +53,38 @@ describe('terrain from height tiles', () => {
     expect(fetchTile.mock.calls.length).toBe(asked);
   });
   /** Terrain with some of its tiles, by the HTTP status of each zoom level. */
-  const some = (statusOf: (z: number) => number) =>
+  const some = (statusOf: (z: number) => number, heights = plane) =>
     createGround(
       new RequestCache(),
       (z, x, y) => `${z}/${x}/${y}`,
       async blob => {
         const [z, x] = (await blob.text()).split('/').map(Number);
-        return plane(z!, x!);
+        return heights(z!, x!);
       },
       async url => {
         const status = statusOf(Number(String(url).split('/')[0]));
         return new Response(status === 200 ? String(url) : null, { status, headers: { 'content-length': '0' } });
       }
     );
-  it('is sea where no tile exists, and unknown where a tile is broken', async () => {
-    const sea = some(() => 404);
+  it('is sea where only a coarse tile without land exists', async () => {
+    const sea = some(
+      z => (z > 3 ? 404 : 200),
+      () => new Int16Array(TILE * TILE)
+    );
     await vi.waitFor(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));
+  });
+  it.each([
+    ['the server has no tiles at all', () => 404],
+    ['the server has no content for any tile', () => 204],
+    ['the server has only very coarse tiles of the land', z => (z > 5 ? 404 : 200)]
+  ] as readonly (readonly [string, (z: number) => number])[])(
+    'is unknown, and not sea or a plain, if %s',
+    async (_name, statusOf) => {
+      const ground = some(statusOf);
+      await vi.waitFor(() => expect(ground(around(20), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+    }
+  );
+  it('is unknown where a tile is broken', async () => {
     const broken = createGround(
       new RequestCache(),
       () => 'x',

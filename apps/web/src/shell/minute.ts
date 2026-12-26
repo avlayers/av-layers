@@ -5,6 +5,7 @@ import { MINUTE_MS } from '@av/sky/math';
 import { tick } from '../core/clock.ts';
 import { render } from '../core/frames.ts';
 import { act } from '../core/run.ts';
+import { reloadIfServed } from './reload.ts';
 
 export function keepTime(live: Promise<LiveFeed>): void {
   const minute = (): void => {
@@ -17,7 +18,7 @@ export function keepTime(live: Promise<LiveFeed>): void {
   setInterval(minute, MINUTE_MS);
   addEventListener('online', () => {
     /* some browsers do not request a failed module again */
-    if (hasMissingParts()) location.reload();
-    else act('retry');
+    if (hasMissingParts()) void reloadIfServed();
+    act('retry');
   });
 }

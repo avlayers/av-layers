@@ -73,12 +73,13 @@ function placeParts(state: State): Parts {
     site: placeText(site)
   };
 }
-/** The limits of the sender. */
-function senderParts(state: State, sent: number): Parts {
+/** A shared link has the limits of the sender. The address keeps them for a reader without own limits, so that they survive a reload. */
+function limitParts(state: State, sent: number | undefined): Parts {
+  if (sent === undefined && (state.hasLimits || !state.senderLimits)) return {};
   const { wind, gust, land, climb, gap } = limitsOf(state);
   return {
     limits: [kmhText(wind), kmhText(gust), kmhText(land), rounded(climb), rounded(gap)].join(),
-    sent: `${new Date(sent).toISOString().slice(0, 16)}Z`
+    sent: sent === undefined ? undefined : `${new Date(sent).toISOString().slice(0, 16)}Z`
   };
 }
 
@@ -99,7 +100,7 @@ export function writeLink(state: State, clock: Clock, { sent, toDriver = false }
     ...mapParts(state),
     ...windParts(state),
     ...(routeParts(state, clock) ?? glideParts(state) ?? placeParts(state)),
-    ...(sent === undefined ? {} : senderParts(state, sent)),
+    ...limitParts(state, sent),
     driver: flag(toDriver)
   };
   const query = new URLSearchParams(

@@ -6,6 +6,7 @@ import { LOADING } from './reading.ts';
 const wait = () => LOADING;
 export const waitingFeed = (now: () => number = Date.now): Feed => ({
   subscribe: () => () => {},
+  beginDraw() {},
   retry() {},
   online: true,
   clock: () => deviceClock(now(), LOADING),

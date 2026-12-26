@@ -4,6 +4,7 @@ import { Cache } from '@av/sky/cache';
 import { MINUTE_MS } from '@av/sky/math';
 import { clockAt, deviceClock, type Clock } from '../clock.ts';
 import { blank, LOADING, type Reading } from '../reading.ts';
+import { loadWithRetry } from '../retry.ts';
 
 type ZoneOf = (lat: number, lon: number) => string;
 
@@ -18,11 +19,13 @@ export class Clocks {
   constructor(now: () => number) {
     this.now = now;
   }
-  know(zoneOf: ZoneOf): void {
-    this.zoneOf = zoneOf;
-  }
-  miss(): void {
-    this.lack = blank('failed');
+  /** Until the time zones have loaded all places have the one of the device. */
+  async load(zones: () => Promise<ZoneOf>, onChange: () => void): Promise<void> {
+    this.zoneOf = await loadWithRetry(zones, () => {
+      this.lack = blank('failed');
+      onChange();
+    });
+    onChange();
   }
   at({ lat, lon }: LatLon): Clock {
     const { lack, zoneOf } = this;

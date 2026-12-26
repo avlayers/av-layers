@@ -203,28 +203,45 @@ it('says whether an answer is missing because the app is offline', async () => {
   ]);
 });
 
+/** A draw of the whole page. */
+function draw<T>(read: () => T): T {
+  requests.beginDraw();
+  return read();
+}
 describe('the cache', () => {
   it('removes the oldest answers and releases their memory', async () => {
     const drop = vi.fn();
     for (const key of ['1', '2', '3']) {
-      requests.read('a', key, async () => key, { max: 2, release: drop });
+      draw(() => requests.read('a', key, async () => key, { max: 2, release: drop }));
       await pass(2000);
     }
     expect(drop.mock.calls).toEqual([['1']]);
   });
   it('keeps all visible answers', async () => {
     const load = vi.fn(async () => 1);
-    const draw = () => Array.from({ length: 30 }, (_, i) => requests.read('a', String(i), load, { max: 5 }));
-    draw();
+    const readAll = () => Array.from({ length: 30 }, (_, i) => requests.read('a', String(i), load, { max: 5 }));
+    draw(readAll);
     await settle();
-    expect(draw().every(({ state }) => state === 'ready')).toBe(true);
+    expect(draw(readAll).every(({ state }) => state === 'ready')).toBe(true);
     expect(load).toHaveBeenCalledTimes(30);
+  });
+  it('keeps them while a part of the page moves, or a timer reads', async () => {
+    const { calls, load } = byHand<string>();
+    draw(() => requests.read('a', 'page', load, { max: 1 }));
+    for (let i = 0; i < 40; i++) {
+      requests.read('a', 'a part that moves', load, { max: 1 });
+      await pass(100);
+    }
+    requests.read('a', 'new', load, { max: 1 });
+    await pass(300);
+    expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false, false]);
+    expect(requests.clearHidden(['a'])).toBe(false);
   });
   it('can be cleared, except for visible answers', async () => {
     const load = async () => 1;
-    requests.read('a', 'old', load);
+    draw(() => requests.read('a', 'old', load));
     await pass(2000);
-    requests.read('a', 'new', load);
+    draw(() => requests.read('a', 'new', load));
     await settle();
     expect([
       requests.clearHidden(['a', 'b']),
@@ -235,9 +252,9 @@ describe('the cache', () => {
   it('cancels requests that nobody reads, and releases late answers', async () => {
     const drop = vi.fn();
     const { calls, load } = byHand<string>();
-    requests.read('a', 'old', load, { release: drop });
+    draw(() => requests.read('a', 'old', load, { release: drop }));
     await pass(2000);
-    requests.read('a', 'new', async () => 'now', { release: drop });
+    draw(() => requests.read('a', 'new', async () => 'now', { release: drop }));
     await pass(300);
     expect(calls[0]!.signal.aborted).toBe(true);
     calls[0]!.done('late');
@@ -247,9 +264,9 @@ describe('the cache', () => {
   });
   it('keeps the requests of the next draw after a long pause without draws', async () => {
     const { calls, load } = byHand<string>();
-    requests.read('a', 'old', load);
+    draw(() => requests.read('a', 'old', load));
     await pass(5000);
-    requests.read('a', 'new', load);
+    draw(() => requests.read('a', 'new', load));
     /* the map is drawn one frame after the page */
     await pass(40);
     requests.read('a', 'old', load);
@@ -257,8 +274,8 @@ describe('the cache', () => {
     expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false]);
   });
 });
-describe('a draw', () => {
-  it('reads all answers at the same time', async () => {
+describe('a series of reads', () => {
+  it('has one time, however long it takes', async () => {
     let now = 0;
     const slow = new RequestCache(undefined, () => now);
     const load = vi.fn(async () => 1);
@@ -284,8 +301,7 @@ describe('prefetching a newer run', () => {
     read('seen', async () => 1);
     await pass(2000);
     const { calls, load } = byHand<string>();
-    read('1', load);
-    read('2', load);
+    draw(() => [read('1', load), read('2', load)]);
     await settle();
     calls.forEach(({ done }) => done('old'));
     await settle();

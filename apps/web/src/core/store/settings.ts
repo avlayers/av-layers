@@ -63,6 +63,7 @@ export const SETTINGS: readonly Entry[] = [
   {
     key: 'wm.pilot.v1',
     isShared: true,
+    isUserData: true,
     write: () => textOf(pilotNow()),
     read(text) {
       const fields = fieldsIn(text);

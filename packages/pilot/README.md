@@ -16,8 +16,8 @@ value makes a call `unknown` or `soft` (unsure).
 - [limits.ts](src/limits.ts): pilot types, wings, and the range of each setting.
 - [spot.ts](src/spot.ts): height, slope and wind directions of a place, from the
   list of launches or from the terrain.
-- [glide.ts](src/glide.ts), [gliding.ts](src/gliding.ts): the range of a wing
-  over terrain in wind, and the path to a goal.
+- [glide/](src/glide/index.ts): the range of a wing over terrain in wind, and
+  the path to a goal.
 - [route/](src/route/index.ts): flight time and checks along a route, stretch by
   stretch.
 - [airspace.ts](src/airspace.ts): limits of a zone above the ground or the sea.

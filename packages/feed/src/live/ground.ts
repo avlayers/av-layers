@@ -15,8 +15,10 @@ const FINEST = 12;
 const MAX_TILES = 20;
 const KEPT_TILES = 48;
 const SEA = new Int16Array(TILE * TILE);
-/** The tile does not exist: open sea, or the server has only coarser ones. */
+/** The tile does not exist: open sea, or the server has only coarser ones. All of the coarsest ones exist. */
 const NONE = new Int16Array(0);
+/** Land from a tile that is coarser by more zoom levels is too rough for the height of a launch. */
+const MAX_COARSER = 3;
 const QUARTERS = [{}, {}, {}, {}] as const;
 
 /** A block of tiles, corners included. */
@@ -102,29 +104,42 @@ export function createGround(
   fetchImpl: typeof fetch
 ) {
   const once = createPairCache();
-  const load = async (path: string, signal: AbortSignal, publish: (value: Int16Array) => void) => {
+  const load = async (path: string, z: number, signal: AbortSignal, publish: (value: Int16Array) => void) => {
     const answer = await fetchImpl(path, { signal });
     if (isMissedTerrain(answer)) {
       /* coarser ones until the server answers */
       publish(NONE);
       throw new NoResponse('Terrain not on the phone');
     }
-    if (answer.status === 404 || answer.status === 204) return NONE;
-    if (!answer.ok) throw new Error(`ground ${answer.status}`);
+    if (z > COARSEST && (answer.status === 404 || answer.status === 204)) return NONE;
+    if (!answer.ok || answer.status === 204) throw new Error(`ground ${answer.status}`);
     return (await read(await answer.blob())) ?? blank('failed');
   };
-  /** A tile that does not exist is cut out of the next coarser one. */
-  const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
+  const served = (z: number, x: number, y: number): Reading<Int16Array> => {
     const path = url(z, x, y);
-    const own = requests.read<Int16Array>('ground', path, (signal, publish) => load(path, signal, publish), {
+    return requests.read<Int16Array>('ground', path, (signal, publish) => load(path, z, signal, publish), {
       max: KEPT_TILES
     });
-    if (valueOf(own) !== NONE) return own;
-    if (z <= COARSEST) return ready(SEA);
-    const [right, down] = [x & 1, y & 1];
-    return mapReading(tile(z - 1, x >> 1, y >> 1), above =>
-      above === SEA ? SEA : once(above, QUARTERS[down * 2 + right]!, () => quarterOf(above, right, down))
-    );
+  };
+  /** The part of a tile that a finer one covers, which is `levels` zoom levels deeper at `x` and `y`. */
+  const cutOut = (coarse: Int16Array, levels: number, x: number, y: number): Int16Array => {
+    let part = coarse;
+    for (let level = levels - 1; level >= 0 && part !== SEA; level--) {
+      const [above, right, down] = [part, (x >> level) & 1, (y >> level) & 1];
+      part = once(above, QUARTERS[down * 2 + right]!, () => quarterOf(above, right, down));
+    }
+    return part;
+  };
+  /** A tile that does not exist is cut out of the finest coarser one. */
+  const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
+    for (let coarser = 0; coarser <= z - COARSEST; coarser++) {
+      const own = served(z - coarser, x >> coarser, y >> coarser);
+      const heights = valueOf(own);
+      if (heights === NONE) continue;
+      const part = heights && cutOut(heights, coarser, x, y);
+      return coarser > MAX_COARSER && part && part !== SEA ? blank('failed') : mapReading(own, () => part!);
+    }
+    return blank('failed');
   };
   /* returns the same relief for the same tiles, so results that depend on it stay valid */
   const reliefs = new Cache<string, Relief>(8);

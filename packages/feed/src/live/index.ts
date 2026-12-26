@@ -92,21 +92,16 @@ export function createLiveFeed({
     }));
     requests.notify();
   });
-  const zoned = loadWithRetry(
+  const zoned = clocks.load(
     async () => (await import('@av/client/timezone')).mapClockTimeZone,
-    () => {
-      clocks.miss();
-      requests.notify();
-    }
-  ).then(zoneOf => {
-    clocks.know(zoneOf);
-    requests.notify();
-  });
+    () => requests.notify()
+  );
 
   const launches = createLaunchHours(places, () => maps);
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
     subscribe: listener => requests.subscribe(listener),
+    beginDraw: () => requests.beginDraw(),
     retry() {
       network.tryAgain();
       requests.retry();

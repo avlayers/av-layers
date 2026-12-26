@@ -5,10 +5,11 @@ import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
+import { isKept, isSameLine } from '../core/routes.ts';
 import { S, type SavedRoute } from '../core/state.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { briefCall } from './brief.ts';
-import { lineKey, verdictAlong } from './flight.ts';
+import { verdictAlong } from './flight.ts';
 
 const SIZE = 44;
 const RIM = 5;
@@ -36,7 +37,7 @@ interface SavedRowProps {
 }
 function SavedRow({ route: { id, name, points }, isLoaded }: SavedRowProps) {
   const length = format().distance(lengthOf(points));
-  const isHere = lineKey(points) === lineKey(S.route.points);
+  const isHere = isSameLine(points, S.route.points);
   const call = isLoaded ? callOf(points, isHere) : WAITING;
   return (
     <div class="route-row" data-here={isHere ? '' : undefined}>
@@ -62,11 +63,10 @@ const ROW_H = 54;
 /** `flown` is the open route, null without one. */
 export function Saved({ flown }: { readonly flown: Flight | null }) {
   const { route, routes } = S;
-  const isSaved = routes.some(({ points }) => lineKey(points) === lineKey(route.points));
   const { list, isLoaded } = useLoadedRows(ROW_H);
   return (
     <div class="rows" data-scroll ref={list} style={{ '--row': `${ROW_H}px` }}>
-      {flown && !isSaved && <NewRoute {...flown} />}
+      {flown && !isKept(route.points) && <NewRoute {...flown} />}
       {routes.map((one, i) => (
         <SavedRow key={one.id} route={one} isLoaded={isLoaded(i)} />
       ))}

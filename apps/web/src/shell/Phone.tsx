@@ -85,7 +85,7 @@ export function Phone() {
           {!hidesLegend && !page && <Key />}
           {(!pane || feed().invented) && <Credit />}
         </div>
-        {pane === 'launch' && <Question />}
+        <Question />
         <Panel />
       </div>
     </>

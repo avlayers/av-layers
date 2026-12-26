@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unserved } from '@av/feed';
 import { kmh, latLon, PILOTS } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { clockNow } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { limitsNow } from '../src/core/limits.ts';
-import { readLink } from '../src/core/link/index.ts';
+import { readLink, writeLink } from '../src/core/link/index.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
+import { linkTo } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { shotNow } from '../src/share/shot/index.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
@@ -58,6 +60,41 @@ describe('a reader who has not chosen limits', () => {
     await opened('28,20,30,5,100');
     expect(limitsNow()).toMatchObject({ ...PILOTS.local, gust: kmh(20) });
   });
+  it.each([
+    ['route', ['route', 'route-load:stubai']],
+    ['glide', ['open:elfer', 'glide']]
+  ])('keeps them also for a %s, and is asked for own ones', async (pane, acts) => {
+    await phone.walk(acts);
+    S.limits = { ...PILOTS.student };
+    const link = new URL(linkTo({ sent: Date.now() })).search;
+    await phone.walk([]);
+    S.hasLimits = false;
+    follow(readLink(link));
+    await phone.settle();
+    expect([S.pane, S.full]).toEqual([pane, null]);
+    expect(limitsNow()).toMatchObject(PILOTS.student);
+    await eventually(() => {
+      expect(asks()).toBe(true);
+    });
+    expect(faults(phone.root)).toEqual([]);
+  });
+  it('keeps them over a reload, until there are own ones', async () => {
+    await opened('15,20,15,1.2,300');
+    const reload = async (): Promise<void> => {
+      const address = writeLink(S, clockNow());
+      const { hasLimits, limits } = S;
+      await phone.walk([]);
+      Object.assign(S, { hasLimits, limits });
+      follow(readLink(address));
+      await phone.settle();
+    };
+    await reload();
+    expect([S.full, S.site?.id]).toEqual([null, 'elfer']);
+    expect(limitsNow()).toMatchObject(PILOTS.student);
+    await phone.go('pilot:xc');
+    await reload();
+    expect([S.senderLimits, limitsNow()]).toEqual([null, expect.objectContaining(PILOTS.xc)]);
+  });
   it('can choose the same ones, and has them stored', async () => {
     await opened('15,20,15,1.2,300');
     expect([S.limits, S.hasLimits]).toEqual([PILOTS.local, false]);
@@ -99,6 +136,23 @@ describe('a reader who has not chosen limits', () => {
   });
 });
 
+it('keeps an open route that is not saved when a link brings another one', async () => {
+  await phone.walk(['route', 'route-load:stubai']);
+  const theirs = new URL(linkTo({ sent: Date.now() })).search;
+  await phone.walk([]);
+  S.routes = [];
+  const [x, y] = [S.map.x, S.map.y];
+  await phone.go(`route-set:${x},${y};${x + 40},${y + 10};${x + 60},${y + 70}`);
+  const own = S.route.points;
+  expect(own.length).toBe(3);
+  /* the same link again, for example after a reload */
+  for (let i = 0; i < 2; i++) {
+    follow(readLink(theirs));
+    await phone.settle();
+    expect(S.route.points).not.toEqual(own);
+    expect(S.routes.map(({ name, points }) => ({ name, points }))).toEqual([{ name: 'My route', points: own }]);
+  }
+});
 it('sends the driver to the goal of the glide', async () => {
   connect(changed(phone.feed, { landing: () => unserved('landings'), landings: () => unserved('landings') }));
   const drive = (): string | null | undefined => phone.root.querySelector('.driver a')?.getAttribute('href');

@@ -14,6 +14,7 @@ import {
 import { clamp, minBy, mix } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
+import { isSameLine, keepRoute } from '../core/routes.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
 import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
@@ -22,7 +23,7 @@ import { nameAround } from '../map/near.ts';
 import { launchOfTurnpoint } from '../places/known.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { lineKey, reliefOf, routeNow } from './flight.ts';
+import { reliefOf, routeNow } from './flight.ts';
 import { heightOn } from './way.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -50,7 +51,7 @@ function change(points: readonly Pos[], name = ''): void {
     toastError('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;
   }
-  if (lineKey(line) === lineKey(S.route.points)) return;
+  if (isSameLine(line, S.route.points)) return;
   remember();
   assign(S.route, { points: line, name });
 }
@@ -134,10 +135,8 @@ define({
   'route-keep'() {
     const { points, name } = S.route;
     if (points.length < 2) return;
-    const id = `r${Date.now().toString(36)}`;
     const from = points[0]!;
-    const own = name || valueOf(launchOfTurnpoint(from))?.name || nameAround(from);
-    S.routes = [{ id, name: own, points }, ...S.routes];
+    keepRoute(points, name || valueOf(launchOfTurnpoint(from))?.name || nameAround(from));
   },
   'route-forget'(id) {
     const route = S.routes.find(one => one.id === id);

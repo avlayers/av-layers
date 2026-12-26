@@ -6,7 +6,7 @@ import type { LandName } from '@av/tokens';
 import { startHour } from './core/first.ts';
 import { beat, setDraw } from './core/frames.ts';
 import './core/install.ts';
-import { connect } from './core/feed.ts';
+import { beginDraw, connect } from './core/feed.ts';
 import { isSavingData } from './core/net.ts';
 import { runBeforeDraw } from './core/run.ts';
 import { watchSize } from './core/size.ts';
@@ -32,6 +32,7 @@ import './shell/pages.ts';
 import './shell/wipe.ts';
 
 function drawApp(root: HTMLElement): void {
+  beginDraw();
   updatePlace();
   completeSaved();
   runBeforeDraw();

@@ -280,6 +280,8 @@ describe('stored data that are not valid', () => {
       expect([save(blocked), save(blocked)]).toEqual([false, true]);
       S.saved = [pin('Mine')];
       expect([save(blocked), save(blocked)]).toEqual([false, true]);
+      S.limits = { ...PILOTS.student };
+      expect([save(blocked), save(blocked)]).toEqual([false, true]);
     }
     /* stored once there is room again */
     isFull = false;
