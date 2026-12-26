@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { valueOf } from '@av/feed';
+import { unserved, valueOf } from '@av/feed';
 import { call, facts, PILOTS, type Box, type Verdict } from '@av/pilot';
 import { sampleAssets } from './assets.ts';
 import { createSampleFeed } from './feed/index.ts';
@@ -38,4 +38,26 @@ it('has hours of every kind, with a reason for each one that is not in limits', 
     }
   }
   expect(Math.min(count.ok, count.care, count.no), JSON.stringify(count)).toBeGreaterThan(100);
+});
+
+it('has the same wind over an area as at each of its places', () => {
+  const spot = launches[0]!;
+  const ms = feed.clock(spot).ms(13);
+  const [x, y] = spot.at;
+  const area = valueOf(feed.winds(ms, [x - 50, y - 50, x + 50, y + 50], { model: null }))!;
+  const { levels, ground } = valueOf(feed.week(spot, { model: null }))!.at(ms)!;
+  for (const { z, u, v } of levels.filter(level => level.z > ground + 300 && level.z < 4000)) {
+    const [east, north] = area.at(x, y, z)!;
+    /* the wind of an area is read at places about 1 km apart */
+    expect(Math.hypot(east - u!, north - v!), `${z} m`).toBeLessThan(1.5);
+  }
+});
+it('takes the visibility from GFS where the finest model has none', () => {
+  const { ms } = feed.clock(launches[0]!);
+  const gaps = createSampleFeed({ assets: sampleAssets(), gaps: true });
+  const [own, other] = [feed, gaps].map(from => valueOf(from.field('sight', ms(13), EVERYWHERE, { model: null }, 0))!);
+  expect([own!.model, other!.model]).toEqual([undefined, 'GFS']);
+  const [x, y] = launches[0]!.at;
+  expect(other!.at(x, y)).toBeGreaterThan(1000);
+  expect(gaps.field('sight', ms(13), EVERYWHERE, { model: 'icon-eu' }, 0)).toEqual(unserved('layer'));
 });

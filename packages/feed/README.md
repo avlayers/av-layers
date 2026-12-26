@@ -16,6 +16,10 @@ Every method returns a [`Reading`](src/reading.ts) at once: `ready` with a
 value, `loading`, or `blank` with a reason. Call it again after each
 notification. It returns the same object until the data change.
 
+Call `beginDraw()` before every draw of the page. The feed keeps what was read
+since the last one, loads it from a newer run before it uses that run, and
+cancels the rest.
+
 - [feed.ts](src/feed.ts): the interface. Heights are in m, speeds in m/s, times
   in epoch ms. `clock` converts them to the hours of a place.
 - [gaps.ts](src/gaps.ts): data that no server supplies yet.

@@ -5,7 +5,7 @@ import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import { LOWEST_WIND, windHeight, type WindHeight } from '../../feed.ts';
 import { blank, valueOf } from '../../reading.ts';
-import { windAtHeight, type Wind } from './winds.ts';
+import { windAtHeight, windsOver, type Wind } from './winds.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -93,5 +93,22 @@ describe('the wind on the map', () => {
     const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
     const answer = await answerOf(() => windAtHeight(none.maps, LOWEST_WIND, 0, BOX, CHOICE));
     expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
+  });
+});
+describe('the winds over an area, for the reach of a glide', () => {
+  /** Increases by 1 m/s per 100 m above the ground, from the west. */
+  const rising = (height: number | 'surface' | 'lift'): Wind => [typeof height === 'number' ? height / 100 : 0.1, 0];
+  const areaOver = async (more: Parameters<typeof mapSourceWith>[0]) => {
+    const { maps } = mapSourceWith({ wind: rising, ...more });
+    return answerOf(() => windsOver(maps, 0, BOX, CHOICE));
+  };
+  it('are those of the server at every height above its ground', async () => {
+    const area = valueOf(await areaOver({ ground: 1200 }))!;
+    const east = (z: number): number => area.at(X, Y, z)![0];
+    expect([1300, 1700, 1950, 3200].map(east)).toEqual([1, 5, 7.5, 20].map(value => expect.closeTo(value, 6)));
+  });
+  it('are not known without the ground of the server, or without its answer', async () => {
+    expect(valueOf(await areaOver({}))!.at(X, Y, 1500)).toBeNull();
+    expect(await areaOver({ ground: 1200, state: 'unavailable' })).toEqual(blank('failed'));
   });
 });

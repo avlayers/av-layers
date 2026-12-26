@@ -2,7 +2,7 @@
 /** Places from a link, a search or the storage, before and after the feed has loaded. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
-import { bareSpot, encodePoints, kmh, WINGS, xy, type Spot } from '@av/pilot';
+import { bareSpot, encodePoints, isBare, kmh, WINGS, xy, type Spot } from '@av/pilot';
 import { nowT } from '../src/core/clock.ts';
 import { connect } from '../src/core/feed.ts';
 import { readLink } from '../src/core/link/index.ts';
@@ -113,7 +113,7 @@ describe('the settings of a link', () => {
 describe('a saved place', () => {
   const kept = (own: Pick<Spot, 'lat' | 'lon' | 'kind'>): Spot =>
     bareSpot({ id: `${own.lat},${own.lon}`, name: 'Mine', area: '', ...own });
-  it('keeps its position, name and kind', async () => {
+  it('is completed for a list, and keeps its position, name and kind', async () => {
     await phone.walk([]);
     launchesAre(ready([twin]));
     /* a launch that is no longer listed, a place at a launch, and one a few steps beside another */
@@ -124,6 +124,8 @@ describe('a saved place', () => {
     ];
     S.saved = [gone!, pin!, beside!];
     await phone.settle();
+    expect(S.saved.every(isBare)).toBe(true);
+    await phone.go('board');
     expect(S.saved.map(({ id, lat, kind, name }) => ({ id, lat, kind, name }))).toEqual(
       [gone, pin, beside].map(({ id, lat, kind }) => ({ id, lat, kind, name: 'Mine' }))
     );

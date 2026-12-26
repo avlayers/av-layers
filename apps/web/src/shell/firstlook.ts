@@ -12,8 +12,8 @@ import { viewBox } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 import { requestedPlace } from '../places/open.ts';
 
-/** Longest wait for the launch, which can take this long on a weak connection, and for those in view, ms. */
-const LAUNCH_MS = 30_000;
+/** Longest wait for the launch, which takes this long on a very weak connection and otherwise ends with an error, and for those in view, ms. */
+const LAUNCH_MS = 120_000;
 const MAP_MS = 5000;
 
 /** The launch of the link has its verdict, or cannot get one. */

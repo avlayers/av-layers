@@ -52,6 +52,10 @@ site asks a local one.
 - Verdict: v2 compares the wind, gusts, direction, storms and rain of an hour
   with the limits of the pilot, and names what is over. It asks for the limits
   when the first launch opens. v1 rates hours with stars, the same for everyone.
+- Storm risk: a care in v2 up to three stars, where storm energy limits the
+  day. v1 marks it with more stars too.
+- Visibility: below 5 km a care in v2, and below 1.5 km near the ground a no.
+  v1 marks both as a caution.
 - Units: v2 uses those of the settings. v1 uses those of a link if none are
   saved.
 - Forecast: v2 shows the newest run and ignores `run=` in links of v1. It changes
