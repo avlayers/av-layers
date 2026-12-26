@@ -144,6 +144,9 @@
     display: grid;
     place-items: center;
   }
+  .guide-line > p:only-child {
+    grid-column: 1 / -1;
+  }
   .guide-bands {
     display: grid;
     grid-template-columns: repeat(6, 1fr) auto;

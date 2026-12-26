@@ -25,7 +25,7 @@ interface LineProps {
 /** A sign beside its meaning. */
 export const Line = ({ sign, of: [text, how], title }: LineProps) => (
   <div class="guide-line">
-    <span>{sign}</span>
+    {sign && <span>{sign}</span>}
     <p>
       {title && <b>{title}</b>}
       {written(text)}
