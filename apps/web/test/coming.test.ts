@@ -265,10 +265,8 @@ describe('a link to a place in another time zone', () => {
     await phone.walk([]);
     inZone('Europe/Vienna');
     follow(readLink(LINK));
-    expect(S.t).toBe(22);
-    /* the map of the sample does not reach Utah, and its days are shorter */
     await phone.settle();
-    expect(S.t).toBe(21);
+    expect(S.t).toBe(22);
   };
   it('shows its day although that is over here', async () => {
     /* half past midnight in Vienna, and 16:30 of the day before in Utah */

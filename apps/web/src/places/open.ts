@@ -56,17 +56,17 @@ export function openAt(at: Pos, opening?: Opening): void {
   if (launch) openSpot(launch, opening);
   else requestPlace(latLon(at), opening);
 }
-/** The launch at a requested place, or the place itself. */
+/** The launch at a requested place, or the place itself. A launch without its ground has the state of that. */
 export function requestedPlace(place: NonNullable<typeof S.requested>): Reading<Spot> {
   const launch = launchAt(xy(place.lat, place.lon));
   if (launch.state === 'loading') return launch;
   const known = valueOf(launch);
-  return known ? ready(known) : feed().spot(place, place.name);
+  return known && !isBare(known) ? ready(known) : feed().spot(place, place.name);
 }
 /** Opens the requested place once it has loaded. */
 function openRequested(place: NonNullable<typeof S.requested>): void {
   const found = valueOf(requestedPlace(place));
-  if (!found || isBare(found)) return;
+  if (!found) return;
   S.requested = null;
   S.site = register(found.name ? found : { ...found, name: nameAround(found.at) });
   if (!inSight(found.at)) flyTo(found.at, S.map.k);

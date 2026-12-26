@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /** Everything else waits for the first look: the launch of a link with its verdict, then the launches in view with theirs. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, ready, type Feed } from '@av/feed';
-import type { Box } from '@av/pilot';
+import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
+import { bareSpot, type Box } from '@av/pilot';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { launchesInView } from '../src/map/launches.ts';
@@ -95,9 +95,12 @@ describe('the launch of a link', () => {
     expect([S.site, S.requested]).toEqual([null, ELFER]);
     expect([...asked]).toEqual(['week']);
   });
-  it('does not hold back the map if it cannot be loaded', async () => {
-    const { asked } = await follow(changed(feed, { launches: () => blank('failed'), spot: () => blank('failed') }));
-    await phone.settle();
-    expect(asked.has('field')).toBe(true);
+  it('does not hold back the map if it, or only its ground, cannot be loaded', async () => {
+    const bare: Feed['launches'] = view => mapReading(feed.launches(view), launches => launches.map(bareSpot));
+    for (const launches of [() => blank('failed'), bare]) {
+      const { asked } = await follow(changed(feed, { launches, spot: () => blank('failed') }));
+      await phone.settle();
+      expect(asked.has('field')).toBe(true);
+    }
   });
 });
