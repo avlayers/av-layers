@@ -49,8 +49,14 @@ export function measure(): void {
   bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
-/** What covers the map with the pane at a height, px. */
-export const coverOf = (height: number): number => Math.round(height) + barHeight();
+/** Height of the legend with its edges, and the map above a pane that is too low for a place in its middle and the legend, px. */
+const LEGEND = 68;
+const LOW_MAP = 210;
+/** What covers the map with the pane at a height, px. Above a high pane also the legend, so the open launch is not below it. */
+export function coverOf(height: number): number {
+  const below = Math.round(height) + barHeight();
+  return below + clamp(LOW_MAP - (frame.h - below), 0, LEGEND);
+}
 function fullHeight(): number {
   const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
