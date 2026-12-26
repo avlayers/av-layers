@@ -25,21 +25,21 @@ const grid = (right: number, down: number, from = 0) => {
   const fill = (value: number) => Float32Array.from({ length: SIDE * SIDE }, (_, i) => (i % SIDE < from ? NaN : value));
   return { nx: SIDE, ny: SIDE, gap: 30, u: fill(right), v: fill(down) };
 };
-const linesIn = (wind: ReturnType<typeof grid>): readonly number[][] => {
+const linesIn = (wind: ReturnType<typeof grid>, ms = 20): readonly number[][] => {
   const flow = new Flow(300, 300, LOOK);
   const { c, lines } = pen();
   flow.setGrid(wind);
-  flow.step(c);
+  flow.step(c, ms);
   return lines;
 };
 
-it('moves trails with the wind, faster in stronger wind, and not in calm air', () => {
+it('moves trails with the wind, five times as fast for five times the wind, and not in calm air', () => {
   const mean = (lines: readonly number[][]): readonly number[] =>
     [0, 1].map(axis => lines.reduce((sum, line) => sum + line[axis + 2]! - line[axis]!, 0) / lines.length);
-  const light = mean(linesIn(grid(2, 0)));
-  const strong = mean(linesIn(grid(0, 10)));
-  expect(light).toEqual([expect.closeTo(0.78, 5), expect.closeTo(0, 5)]);
-  expect(strong).toEqual([expect.closeTo(0, 5), expect.closeTo(1.9, 5)]);
+  const [light, strong] = [mean(linesIn(grid(2, 0))), mean(linesIn(grid(0, 10)))];
+  expect(light).toEqual([expect.closeTo(0.32, 5), expect.closeTo(0, 5)]);
+  expect(strong).toEqual([expect.closeTo(0, 5), expect.closeTo(1.6, 5)]);
+  expect(mean(linesIn(grid(2, 0), 10))[0]).toBeCloseTo(light[0]! / 2, 5);
   expect(linesIn(grid(0.1, 0.1))).toHaveLength(0);
 });
 it('draws nothing without wind data', () => {

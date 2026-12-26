@@ -49,14 +49,14 @@ function windIn({ nx, ny, gap, u, v }: WindGrid, x: number, y: number): Wind | n
 /** Square pixels for each trail, and the least and most trails. */
 const AREA_PER_TRAIL = 780;
 const COUNT = { min: 60, max: 1800 };
-/** Frames a trail lasts, and how many more it can. */
-const LIFE = { min: 34, more: 60 };
-/** What is left of the trails after a frame. */
-const FADE = 0.94;
-/** Pixels in a frame: a least step, and more for each m/s. Calm air does not move. */
-const STEP = { min: 0.5, perMetre: 0.14 };
-/** Frames in a still picture. */
-const STILL_FRAMES = 46;
+/** Speed on the screen at every scale of the map, px/s for each m/s: twice the wind is twice as fast, and its trails are twice as long. */
+const PACE = 8;
+/** Seconds a trail lasts, and how many more it can. */
+const LIFE = { min: 0.8, more: 1.6 };
+/** What is left of the trails after a second. */
+const FADE = 0.03;
+/** Frames in a still picture, and the length of one, ms. */
+const STILL = { frames: 46, ms: 1000 / 60 };
 
 interface Trail {
   x: number;
@@ -98,25 +98,26 @@ export class Flow {
     }
   }
   /** Moves a trail on and draws the step. */
-  private advance(c: FlowPen, grid: WindGrid, trail: Trail): void {
+  private advance(c: FlowPen, grid: WindGrid, trail: Trail, seconds: number): void {
     const { x, y } = trail;
-    const wind = trail.age++ > trail.life ? null : windIn(grid, x, y);
+    const wind = trail.age > trail.life ? null : windIn(grid, x, y);
+    trail.age += seconds;
     if (!wind) {
       Object.assign(trail, this.newTrail());
       return;
     }
-    const speed = Math.hypot(...wind);
-    if (isCalm(speed)) return;
-    const factor = (STEP.min + speed * STEP.perMetre) / speed;
-    trail.x += wind[0] * factor;
-    trail.y += wind[1] * factor;
+    if (isCalm(Math.hypot(...wind))) return;
+    trail.x += wind[0] * PACE * seconds;
+    trail.y += wind[1] * PACE * seconds;
     c.moveTo(x, y);
     c.lineTo(trail.x, trail.y);
   }
-  step(c: FlowPen): void {
+  /** `ms`: time since the last step, so the speed does not depend on the frame rate. */
+  step(c: FlowPen, ms: number): void {
     const { grid, look } = this;
+    const seconds = ms / 1000;
     c.globalCompositeOperation = 'destination-in';
-    c.globalAlpha = FADE;
+    c.globalAlpha = FADE ** seconds;
     c.fillStyle = 'black';
     c.fillRect(0, 0, this.w, this.h);
     c.globalAlpha = 1;
@@ -124,7 +125,7 @@ export class Flow {
     if (!grid) return;
     c.lineCap = 'round';
     c.beginPath();
-    for (const trail of this.trails) this.advance(c, grid, trail);
+    for (const trail of this.trails) this.advance(c, grid, trail, seconds);
     /* below what is there already, or the edge of each step would cut the trail into beads */
     c.globalCompositeOperation = 'destination-over';
     c.strokeStyle = look.edge;
@@ -138,6 +139,6 @@ export class Flow {
   /** One picture, for reduced motion. */
   still(c: FlowPen): void {
     c.clearRect(0, 0, this.w, this.h);
-    for (let i = 0; i < STILL_FRAMES; i++) this.step(c);
+    for (let i = 0; i < STILL.frames; i++) this.step(c, STILL.ms);
   }
 }

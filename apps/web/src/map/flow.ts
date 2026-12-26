@@ -27,15 +27,15 @@ let frame = 0;
 
 const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
 const isCovered = (): boolean => S.full !== null || S.tall || S.isLarge;
-/** Least time between two steps, ms, so the speed does not depend on the frame rate of the screen. */
-const STEP_MS = 12;
+/** Least time between two steps, ms, for screens with 120 frames in a second, and the longest that a step counts, for example after a pause. */
+const STEP_MS = { least: 12, most: 50 };
 let stepped = 0;
 function tick(c: CanvasRenderingContext2D, now: number): void {
   frame = 0;
   if (!isWanted() || isCovered() || !flow || isStill()) return;
-  if (now - stepped > STEP_MS) {
+  if (now - stepped > STEP_MS.least) {
+    flow.step(c, Math.min(now - stepped, STEP_MS.most));
     stepped = now;
-    flow.step(c);
   }
   frame = requestAnimationFrame(next => tick(c, next));
 }
