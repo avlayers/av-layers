@@ -19,8 +19,15 @@ const MILE = 1609.344;
 /** Square kilometres per square mile. */
 const MILE_2 = 2.589988;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
+const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60, kt: KNOTS };
 /** Smallest displayed step of a climb rate, m/s. */
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KNOTS };
+/** Displayed steps of a visibility below a distance, km or miles. */
+const SIGHT_STEPS = [
+  { below: 2, step: 0.1 },
+  { below: 5, step: 0.5 },
+  { below: 10, step: 1 }
+] as const;
 /** With commas between thousands in every language. Unlimited airspace has no number. */
 const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
@@ -40,8 +47,10 @@ export function formatter(units: Units) {
   const up = (m: number): string => whole(feet ? to(m * FT, 10) : to(m, 5));
   const wind = (ms: number): string =>
     units.wind === 'm/s' ? ms.toFixed(1) : String(Math.round(ms * PER_MS[units.wind]));
-  const climb = (ms: number): string =>
-    units.climb === 'ft/min' ? String(to(ms * FT * 60, 10)) : (units.climb === 'kt' ? ms * KNOTS : ms).toFixed(1);
+  const climb = (ms: number): string => {
+    const value = ms * CLIMB_PER_MS[units.climb];
+    return units.climb === 'ft/min' ? String(to(value, 10)) : value.toFixed(1);
+  };
   const perDegree = units.temp === '°F' ? 1.8 : 1;
   const degrees = (c: number): string => `${Math.round(c * perDegree + (units.temp === '°F' ? 32 : 0))}°`;
   const clock = (hour: number): string => {
@@ -82,16 +91,23 @@ export function formatter(units: Units) {
       isCalm(ms) || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
     climb,
     climbRate: (ms: number): string => `${climb(ms)} ${units.climb}`,
+    /** The mean motion of the air over a wide area: one digit below 1 m/s, and steps of 1 below 20 ft/min. */
+    drift: (ms: number): string => {
+      const value = ms * CLIMB_PER_MS[units.climb];
+      if (units.climb === 'ft/min') return String(to(value, Math.abs(value) < 20 ? 1 : 10));
+      return String(Number(Math.abs(value) < 1 ? value.toPrecision(1) : value.toFixed(1)));
+    },
     distance: (m: number): string => {
       if (units.distance === 'mi') return `${m / MILE < 10 ? (m / MILE).toFixed(1) : Math.round(m / MILE)} mi`;
       return m < 950 ? `${to(m, 10)} m` : `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
     /** An area, from square kilometres. */
     area: (km2: number): string => (units.distance === 'mi' ? `${whole(km2 / MILE_2)} mi²` : `${whole(km2)} km²`),
-    /** A visibility, without its unit. */
+    /** A visibility, without its unit: rounded down, but not for a missing percent. */
     sight: (m: number): string => {
-      const far = m / (units.distance === 'mi' ? MILE : 1000);
-      return far < 2 ? far.toFixed(1) : String(far < 10 ? Math.round(far) : to(far, 5));
+      const far = (1.01 * m) / (units.distance === 'mi' ? MILE : 1000);
+      const step = SIGHT_STEPS.find(({ below }) => far < below)?.step ?? 5;
+      return String(Number((Math.floor(far / step) * step).toFixed(1)));
     },
     /** Without and with the letter of the unit. */
     degrees,

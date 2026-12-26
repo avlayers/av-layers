@@ -11,6 +11,9 @@ const REACH = 3;
 const OVER_SLOPE = 120;
 /** Share of the updraft that becomes climb. */
 const SOARS = 0.45;
+/** Share of the motion that is left in the mean of a cell, and the strongest mean, m/s. */
+const IN_MEAN = 0.4;
+export const STRONGEST: Partial<Record<FieldId, number>> = { vertical: 1.5 };
 
 /** Gradient to the east and to the south, m per m. */
 function slopeAt(weather: Weather, x: number, y: number): readonly [east: number, south: number] {
@@ -51,7 +54,7 @@ export const VALUES: Readonly<Record<FieldId, Value>> = {
     const isWindy = windSpeed(weather, x, y, 400, t) >= 12;
     const lee = isWindy ? clamp(-upslope(weather, x, y, 400, t) * 0.3, 0, 2.6) : 0;
     const high = clamp((weather.ground(x, y) - weather.floor(x, y)) / 1150);
-    return weather.climb(x, y, t) * (-0.42 + 2 * high) - lee;
+    return IN_MEAN * (weather.climb(x, y, t) * (-0.42 + 2 * high) - lee);
   },
   cape: (weather, x, y, t) => weather.cape(x, y, t),
   sight: (weather, x, y, t) => weather.sight(x, y, t) * 1000,

@@ -53,8 +53,8 @@ export const coverThumb: Draw = ({ facts }) => {
   return circle('thumb-sun', 46, 7, 6) + HILL + clouds.join('');
 };
 /** Visibility of a clear picture, and the one used if it is not known, m. */
-const CLEAR = 55_000;
-const DEFAULT_VISIBILITY = 25_000;
+const CLEAR = 20_000;
+const DEFAULT_VISIBILITY = 10_000;
 /** Farthest first: its opacity in haze, and how much clear air adds. */
 const RIDGES = [
   { d: 'M0 22l9-7 8 4 11-11 10 9 8-5 14 9v19H0z', min: 0.18, more: 0.16 },

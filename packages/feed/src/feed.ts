@@ -63,6 +63,8 @@ export type FieldId =
 export interface Field {
   /** Null where there is nothing, such as the top of the lift without lift. Undefined where the model has no value. */
   at(x: number, y: number): number | null | undefined;
+  /** The strongest value that the grid of the model can show, if it depends on the grid: for `vertical`. */
+  readonly strongest?: number | undefined;
 }
 /** Height of the wind on the map: at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight = { readonly kind: 'top' } | { readonly kind: 'sea' | 'ground'; readonly metres: number };

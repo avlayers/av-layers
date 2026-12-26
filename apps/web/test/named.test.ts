@@ -49,7 +49,8 @@ it('the page of the runs has the hours and the wind of each one, and its age', a
     withHours(feed, (hour, _t, { before = 0 }) => hour && { ...inWind(hour, kmh(6 + before * 6)), rain: before && 4 })
   );
   await phone.walk(['open:elfer', 'page:runs']);
-  expect(textsIn('Wind 750 m above launch')).toEqual(['6', '0', '12', '−6', '18', '−12', '24', '−18', '30', '−24']);
+  const winds = ['6', '0', '12', '−6', '18', '−12', '24', '−18', '30', '−24'];
+  expect(textsIn('Wind 750 m above launch')).toEqual(['+750', ...winds]);
   expect(hillsIn().map(Boolean)).toEqual([true, false, false, false, false]);
 });
 describe('a number beside a sign', () => {
@@ -77,10 +78,18 @@ describe('a number beside a sign', () => {
     expect(needed).not.toBe(available);
     expect(texts.map(({ textContent }) => textContent)).toEqual([needed, available]);
   });
+  const legend = () => [...root.querySelectorAll('.key-steps u')].map(({ textContent }) => textContent);
   it('is the lower end of a step in the legend', async () => {
     await phone.walk(['layer:top']);
-    const steps = [...root.querySelectorAll('.key-steps u')].map(({ textContent }) => Number(textContent));
-    expect(steps).toEqual(LAYERS.top.scale().steps);
+    expect(legend().map(Number)).toEqual(LAYERS.top.scale(1).steps);
+  });
+  it('of rising air follows the grid of the model', async () => {
+    await phone.walk(['layer:vertical']);
+    expect(legend()).toEqual(['−.3', '−.1', '', '.1', '.3', '.6', '1', '1.5']);
+    const coarse: Partial<Feed> = { field: () => ready({ at: () => 0.1, strongest: 0.2 }) };
+    connect(changed(feed, coarse));
+    await phone.walk(['layer:vertical']);
+    expect(legend()).toEqual(['−.04', '−.01', '', '.01', '.04', '.08', '.1', '.2']);
   });
 });
 it('a saved area with a forecast from before today is marked as old', async () => {

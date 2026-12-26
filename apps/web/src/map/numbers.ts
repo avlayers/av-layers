@@ -17,7 +17,7 @@ import { clamp, polar, towards } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { dataKey, heightKey, valueReader, windNow } from './fields.ts';
+import { dataKey, heightKey, scalesOf, valueReader, windNow } from './fields.ts';
 import { LAYERS, shownLayer } from './layers.ts';
 import { GAP } from './windmarks.ts';
 
@@ -25,8 +25,9 @@ interface Metric {
   readonly key: string;
   readonly at: Field['at'];
   readonly format: (value: number) => string;
-  /** Lower values get no number. */
-  readonly min: number;
+  /** Values from `least` and those down from `sinking` get a number. */
+  readonly least: number;
+  readonly sinking: number;
   /** Also tag the lowest places. */
   readonly hasLows: boolean;
 }
@@ -34,12 +35,16 @@ function metricNow(): Metric | null {
   const layer = shownLayer();
   if (!layer) {
     const at = S.map.wind ? valueReader('speed') : null;
-    return at && { key: 'wind', at, format: format().wind, min: -1, hasLows: true };
+    return at && { key: 'wind', at, format: format().wind, least: 0, sinking: -Infinity, hasLows: true };
   }
-  const { scale, step, below, tone, lows, ...info } = LAYERS[layer];
+  const { step, tone, lows, ...info } = LAYERS[layer];
+  const { up, down } = scalesOf(layer);
   const at = valueReader(layer);
-  const min = below || tone ? -Infinity : scale().steps[0]! * 0.5;
-  return at && { key: layer, at, format: info.format ?? step, min, hasLows: lows };
+  const first = up.steps[0]!;
+  const shown = down
+    ? { least: first, sinking: -down.steps[0]! }
+    : { least: tone ? 0 : first * 0.5, sinking: -Infinity };
+  return at && { key: layer, at, format: info.format ?? step, ...shown, hasLows: lows };
 }
 
 /** Half the width of a number, px. */
@@ -52,7 +57,7 @@ export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: Ma
   c.textAlign = 'center';
   spread(stage.bounds(10), 1 / stage.view.k, GAP, (x, y) => {
     const value = metric.at(x, y);
-    if (value == null || !Number.isFinite(value) || value < metric.min) return;
+    if (value == null || !Number.isFinite(value) || (value < metric.least && value > metric.sinking)) return;
     const words = metric.format(value);
     const half = halfOf(words);
     const [dx, dy] = behind(wind?.(x, y) ?? null, half);
@@ -102,7 +107,7 @@ function findPeaks(stage: Stage, metric: Metric, room: Room): void {
   const apart = APART / view.k;
   found = {
     key,
-    highs: peaks(samples, true, apart, HIGHS, metric.min),
+    highs: peaks(samples, true, apart, HIGHS, metric.least),
     lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
   };
 }

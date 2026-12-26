@@ -199,12 +199,12 @@ export const LAYER: Readonly<Record<MainColour, Entry>> = {
   base: ['No colour: no cumulus', `On average ${CHECKED.base.tooHigh} m too high`],
   stars: ['Climb, height, wind. Up to 5 stars', 'For comparing areas'],
   ridge: ['Slopes facing the wind', 'Wind 50 m up minus 1 m/s sink. No colour: lee, too windy. Checked at one site'],
-  vertical: ['Warm colours up, brown down', 'Thermals plus wind over the terrain'],
+  vertical: ['Warm colours up, brown down', 'Mean of a grid cell: convergence, terrain, wave. No single thermals'],
   speed: ['Height on the ruler', 'Amber, red: over your limit'],
   gust: ['10 m up, next three days', 'Exposed launches: more'],
   cape: ['Energy for storms (CAPE), J/kg', `Under ${R.stormCape}: storms rare. Over 1000: fast growth`],
   cover: ['Share of the sky covered'],
-  sight: ['Some models only', 'In the Alps GFS']
+  sight: ['No colour: over 10 km', 'Some models only. In the Alps GFS']
 };
 export const WIND = {
   barbs: 'A barb points into the wind. Half feather 5 knots, full 10, flag 50.',

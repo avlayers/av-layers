@@ -7,8 +7,8 @@ import { isCovering, paintGrid, sampleGrid, type Stage, type ValueGrid } from '@
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
-import { dataKey, heightKey, layerAt } from './fields.ts';
-import { LAYERS, shownLayer, toned, type Colour } from './layers.ts';
+import { dataKey, heightKey, layerAt, scalesOf } from './fields.ts';
+import { shownLayer, toned, type Colour } from './layers.ts';
 
 /** Between two samples, painted pixels for each, and the margin of the grid around the view, px. */
 const GAP = 13;
@@ -92,8 +92,7 @@ function isOutdated(stage: Stage, shown: number, hour: number): boolean {
   return performance.now() - outdatedSince >= OUTDATED_MS;
 }
 function paint(id: Colour, { key, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
-  const { scale: scaleOf, below } = LAYERS[id];
-  const scale = scaleOf();
+  const { up: scale, down: below } = scalesOf(id);
   const { x0, y0, cols, rows, step } = grid;
   const now = [key, x0, y0, cols, rows, next ? share : 0, scale.steps.join()].join();
   if (drawn?.key === now) return drawn;

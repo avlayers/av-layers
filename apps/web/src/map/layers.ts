@@ -1,6 +1,6 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
-import type { Spot } from '@av/pilot';
-import { isWet, rises } from '@av/sky';
+import { signed, type Spot } from '@av/pilot';
+import { isWet, rises, RULES } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
@@ -12,9 +12,10 @@ interface LayerInfo {
   /** For the picker, and in full for a long press and screen readers. */
   readonly short: string;
   readonly name: string;
-  readonly scale: () => Scale;
+  /** `strongest` is that of the field on the map. */
+  readonly scale: (strongest: number) => Scale;
   /** For values below zero. */
-  readonly below?: Scale;
+  readonly below?: (strongest: number) => Scale;
   readonly unit: () => string;
   /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
@@ -28,10 +29,8 @@ interface LayerInfo {
 }
 export type Colour = Exclude<LayerId, 'call'>;
 
-/** A scale in shares of a limit, for this limit. */
-const limited = (scale: Scale, limit: number): Scale => ({ ...scale, steps: scale.steps.map(share => share * limit) });
-/** Visibility without haze, m. */
-const CLEAR = 140_000;
+/** A scale in shares of a value, for this value. */
+const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
 const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): string | null =>
   v == null ? null : textOf(v);
 
@@ -89,16 +88,17 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'Rising',
     name: 'Rising and sinking air',
     lows: true,
-    scale: () => scales.climb,
-    below: scales.sink,
+    scale: strongest => upTo(strongest, scales.rising),
+    below: strongest => upTo(strongest, scales.sinking),
     unit: () => format().units.climb,
-    step: v => format().climb(v)
+    step: v => format().drift(v),
+    format: v => signed(v, format().drift)
   },
   speed: {
     short: 'Speed',
     name: 'Wind speed at a height',
     lows: true,
-    scale: () => limited(scales.wind, limitsNow().wind),
+    scale: () => upTo(limitsNow().wind, scales.wind),
     unit: () => format().units.wind,
     step: v => format().wind(v)
   },
@@ -106,7 +106,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'Gusts',
     name: 'Gusts near the ground',
     lows: true,
-    scale: () => limited(scales.gust, limitsNow().gust),
+    scale: () => upTo(limitsNow().gust, scales.gust),
     unit: () => format().units.wind,
     step: v => format().wind(v),
     at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
@@ -149,13 +149,13 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     step: v => String(Math.round(v * 100))
   },
   sight: {
-    short: 'Haze',
-    name: 'Haze and visibility',
+    short: 'Visibility',
+    name: 'Visibility near the ground',
     lows: false,
-    tone: v => CLEAR - v,
+    tone: v => RULES.haze - v,
     scale: () => scales.haze,
     unit: () => format().units.distance,
-    step: v => `<${format().sight(CLEAR - v)}`,
+    step: v => `<${format().sight(RULES.haze - v)}`,
     format: v => format().sight(v)
   }
 };

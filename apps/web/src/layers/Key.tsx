@@ -1,11 +1,12 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe selects the next layer. */
 import { lackOf } from '@av/feed';
 import { compact } from '@av/pilot';
+import type { Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { act } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { layerReading } from '../map/fields.ts';
+import { layerReading, scalesOf } from '../map/fields.ts';
 import { LAYERS, shownLayer, type Colour } from '../map/layers.ts';
 
 /** Length of a swipe to the next layer, px. */
@@ -27,14 +28,17 @@ interface Cell {
   readonly color: string | null;
   readonly text: string;
 }
+/** Eight steps have no room for the zero of `0.3`. */
+const bare = (text: string): string => text.replace(/^0(?=\.)/, '');
 /** The steps of a scale in ascending order, with sinking air before rising air. */
 function cellsOf(id: Colour): readonly Cell[] {
-  const { scale, below, step } = LAYERS[id];
-  const { steps, colors } = scale();
-  const up = steps.map((value, i) => ({ color: colors[i]!, text: compact(step(value)) }));
-  if (!below) return up;
-  const down = below.steps.map((value, i) => ({ color: below.colors[i]!, text: `−${step(value)}` }));
-  return [...down.reverse(), { color: null, text: '0' }, ...up];
+  const { up, down } = scalesOf(id);
+  const { step } = LAYERS[id];
+  const cells = ({ steps, colors }: Scale, text: (value: number) => string): Cell[] =>
+    steps.map((value, i) => ({ color: colors[i]!, text: text(value) }));
+  if (!down) return cells(up, value => compact(step(value)));
+  const below = cells(down, value => `−${bare(step(value))}`).reverse();
+  return [...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))];
 }
 export function Key() {
   const id = shownLayer();

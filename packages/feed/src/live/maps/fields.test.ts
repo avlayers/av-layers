@@ -77,6 +77,14 @@ it('tells a place without a value from one without lift or cloud', async () => {
   const top = await answerOf(() => fieldAt(maps, 'top', 0, BOX, { model: null }));
   expect(valueOf(top)!.at(195_400, 129_400)).toBeNull();
 });
+it('tells how strong the mean motion of a cell can be on the grid of the model', async () => {
+  const { maps } = mapSourceWith({ layers: { 'bl-w': evenly(0), 'wind-gust-10m': evenly(7) } });
+  const strongest = async (id: Map) => {
+    const field = await answerOf(() => fieldAt(maps, id, 0, BOX, { model: null }));
+    return valueOf(field)!.strongest;
+  };
+  expect([await strongest('vertical'), await strongest('gust')]).toEqual([0.2, undefined]);
+});
 it('says which field the model does not have', async () => {
   expect(await read('gust', {})).toEqual(unserved('layer'));
   expect(await read('sight', {})).toEqual(unserved('sight'));

@@ -22,7 +22,7 @@ import type { Weather } from '../weather/index.ts';
 import { HEIGHT, WIDTH } from '../weather/terrain.ts';
 import { local, type Outside } from './outside.ts';
 import { LAST_MAP, modelOn, versionOf } from './runs.ts';
-import { HEIGHTS, MIN_HEIGHT, SLOPES, VALUES } from './values.ts';
+import { HEIGHTS, MIN_HEIGHT, SLOPES, STRONGEST, VALUES } from './values.ts';
 import { slotOf } from './weeks.ts';
 
 /** Side of a cell, units: smaller for layers that depend on slopes. */
@@ -88,7 +88,7 @@ export function createMaps(outside: Outside, weather: (version: Version) => Weat
       return mapReading(over(t, choice), from => {
         const cells = gridded(keyOf(id, slot, choice), size, (x, y) => VALUES[id](from, x, y, slot));
         const at = smoothed(cells, size);
-        if (!HEIGHTS.has(id)) return { at };
+        if (!HEIGHTS.has(id)) return { at, strongest: STRONGEST[id] };
         return {
           at(x, y) {
             const height = at(x, y);

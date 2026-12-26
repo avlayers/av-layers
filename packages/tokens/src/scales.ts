@@ -25,8 +25,9 @@ export const scales = {
   stars: { steps: [1, 2, 3, 4], colors: LIFT.slice(0, 4) },
   /** Ridge lift, m/s. */
   ridge: { steps: [0.4, 0.8, 1.3, 1.9, 2.6], colors: LIFT },
-  /** Sinking air, m/s downwards. */
-  sink: { steps: [0.3, 0.8, 1.5], colors: ['#dcc5ae', '#b48a63', '#7c532f'] },
+  /** Rising and sinking air relative to the strongest mean motion that the grid of the model can show. */
+  rising: { steps: [1 / 15, 0.2, 0.4, 2 / 3, 1], colors: LIFT },
+  sinking: { steps: [1 / 15, 0.2], colors: ['#dcc5ae', '#a67a51'] },
   /** Storm energy, J/kg. */
   cape: { steps: [250, 500, 1000, 1500], colors: ['#f1d3e4', '#dda0c3', '#bd6296', '#8c2f68'] },
   /** Rain, mm/h. */
@@ -38,8 +39,8 @@ export const scales = {
   /** Wind and gusts relative to the limit of the pilot. */
   wind: { steps: [0.2, 0.4, 0.6, 0.8, 1, 1.4], colors: LIMIT },
   gust: { steps: [0.3, 0.5, 0.7, 0.85, 1, 1.3], colors: LIMIT },
-  /** Haze: difference between the visibility and 140 km, m. */
-  haze: { steps: [100_000, 120_000, 130_000, 135_000], colors: ['#b4c0ce', '#8796a9', '#5c6d83', '#394a60'] },
+  /** Haze: difference between the visibility and 10 km, m. */
+  haze: { steps: [0, 2000, 5000, 8500], colors: ['#b4c0ce', '#8796a9', '#5c6d83', '#394a60'] },
   /** Height above the ground on a glide, in round numbers of each unit. */
   reachMetres: { steps: [0, 100, 300, 600, 1000], colors: REACH },
   reachFeet: { steps: [0, 300, 1000, 2000, 3000], colors: REACH }

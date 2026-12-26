@@ -12,6 +12,7 @@ import {
 import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
+import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { shownT } from '../core/clockwork.ts';
@@ -51,6 +52,14 @@ const speedOf =
 /** A layer at a full hour. Wind speed is one of them. */
 export const layerAt = (id: Colour, t: number): Reading<Field> =>
   id === 'speed' ? mapReading(windField(t), wind => ({ at: speedOf((x, y) => wind.at(x, y)) })) : fieldAt(id, t);
+/** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
+let strongest = 1;
+/** The colours of a layer, and those for values below zero. */
+export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale | null } {
+  strongest = valueOf(layerAt(id, S.t))?.strongest ?? strongest;
+  const { scale, below } = LAYERS[id];
+  return { up: scale(strongest), down: below?.(strongest) ?? null };
+}
 /** Why a layer has no values, or null. */
 export const layerReading = (id: Colour): Reading<unknown> => layerAt(id, S.t);
 export const windReading = (): Reading<WindField> => windField(S.t);

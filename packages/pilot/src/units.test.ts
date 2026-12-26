@@ -58,9 +58,22 @@ describe('numbers in the units of the pilot', () => {
     expect([signed(120, metric.up), signed(-120, metric.up), signed(0, metric.up)]).toEqual(['+120', '−120', '0']);
     expect([signed(0.2, metric.wind), signed(-0.1, metric.wind)]).toEqual(['+1', '0']);
   });
-  it('round long visibilities more', () => {
-    expect([800, 7400, 12_600, 38_000].map(metric.sight)).toEqual(['0.8', '7', '15', '40']);
-    expect(imperial.sight(38_000)).toBe('25');
+  it('write slow air with finer steps', () => {
+    const steps = [0, 0.013, 0.08, 0.33, 0.97, 1.46];
+    expect(steps.map(metric.drift)).toEqual(['0', '0.01', '0.08', '0.3', '1', '1.5']);
+    expect(steps.map(imperial.drift)).toEqual(['0', '3', '16', '60', '190', '290']);
+  });
+  it('round visibilities down, and long ones more', () => {
+    expect([800, 1500, 4900, 7900, 10_000, 12_600, 38_000].map(metric.sight)).toEqual([
+      '0.8',
+      '1.5',
+      '4.5',
+      '7',
+      '10',
+      '10',
+      '35'
+    ]);
+    expect([1500, 5000, 8000, 10_000].map(imperial.sight)).toEqual(['0.9', '3', '5', '6']);
   });
   it('have areas in square kilometres or square miles', () => {
     expect([metric.area(1234.4), imperial.area(1234.4)]).toEqual(['1,234 km²', '477 mi²']);
