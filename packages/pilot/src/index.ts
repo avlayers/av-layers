@@ -7,6 +7,7 @@ export {
   inRing,
   latLon,
   lengthOf,
+  isInBox,
   metresPerUnit,
   nearestOn,
   pointName,

@@ -2,6 +2,7 @@
 import { blank, ready, type Found, type Reading } from '@av/feed';
 import {
   distance,
+  isInBox,
   latLon,
   placeId,
   spotOn,
@@ -28,10 +29,6 @@ interface Entry {
   readonly found: Found;
   readonly at: Pos;
 }
-const inBox =
-  ([x0, y0, x1, y1]: Box) =>
-  ({ at: [x, y] }: { readonly at: Pos }): boolean =>
-    x >= x0 && x <= x1 && y >= y0 && y <= y1;
 type NamedPoint = readonly [x: number, y: number, name: string, ...rest: number[]];
 const namesOf = (kind: Found['kind'], rows: readonly NamedPoint[]): readonly Found[] =>
   rows.map(([x, y, name]) => ({ kind, name, area: '', place: latLon([ORIGIN[0] + x, ORIGIN[1] + y]) }));
@@ -46,7 +43,7 @@ const startsWith =
 function viewOf<T extends { readonly id: string; readonly at: Pos }>(items: readonly T[]) {
   const lists = new Cache<string, readonly T[]>(MAX);
   return (view: Box): readonly T[] => {
-    const list = items.filter(inBox(view));
+    const list = items.filter(({ at }) => isInBox(view, at));
     return lists.of(list.map(({ id }) => id).join(), () => list);
   };
 }

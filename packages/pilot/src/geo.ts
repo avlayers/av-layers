@@ -48,6 +48,8 @@ export const step = (from: Pos, degrees: number, metres: number): Pos => {
 
 /** The square around a place, with half its side in units, and in metres. */
 export const squareAround = ([x, y]: Pos, reach: number): Box => [x - reach, y - reach, x + reach, y + reach];
+export const isInBox = ([left, top, right, bottom]: Box, [x, y]: Pos): boolean =>
+  x >= left && x <= right && y >= top && y <= bottom;
 export const boxAround = (at: Pos, metres: number): Box => squareAround(at, metres / metresPerUnit(at[1]));
 /** The bounding box of all points, with a margin in units. */
 export function boxOf(points: readonly Pos[], margin = 0): Box {
