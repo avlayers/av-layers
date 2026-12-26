@@ -113,7 +113,7 @@ function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFram
 type Hour = ReturnType<typeof hourOf>;
 
 /** A day in one line per fact, to compare places before reading hours. Hours already past are left out. */
-function summary(listed: readonly Hour[]) {
+function summary(listed: readonly Hour[], outlookDay: boolean) {
   const hours = listed.filter(hour => !hour.past);
   const max = (pick: (hour: Hour) => number | null | undefined) => hours.reduce<number | null>((best, hour) => { const v = pick(hour); return v != null && (best === null || v > best) ? v : best; }, null);
   const union = (pick: (hour: Hour) => readonly string[]) => [...new Set(hours.flatMap(pick))];
@@ -124,6 +124,8 @@ function summary(listed: readonly Hour[]) {
     return ids.length ? { [key]: Object.fromEntries(ids.map(id => [id, times(hour => pick(hour).includes(id))])) } : {};
   };
   return {
+    // Hours rated hazard have no stars, so a "hazard" day still shows its window here; rounded like the day's stars.
+    stars_by_hour: Object.fromEntries(hours.flatMap(hour => hour.stars === null || hour.local_time === null ? [] : [[hour.local_time, outlookDay ? wholeStars(hour.stars) : hour.stars]])),
     clear_hours: times(hour => hour.checked === 'clear'),
     unchecked_hours: times(hour => hour.checked === 'unknown'),
     warning_hours: times(hour => hour.checked === 'warning'),
@@ -265,7 +267,7 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
       stars: whole(figure),
       ...(remaining === undefined ? {} : { stars_rest_of_day: remaining === 'none' ? remaining : whole(remaining) }),
       partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
-      summary: summary(hours),
+      summary: summary(hours, classified.kind === 'outlook'),
       ...(request.detail === 'day' ? {} : { hours }),
       ...appLink(options.appOrigin, build, place, linkHour.validTime)
     };
@@ -329,9 +331,9 @@ export async function columnForecast(api: Api, request: ColumnRequest, options: 
 /** What every field and verdict of the answers means; the instructions point here. */
 const GLOSSARY = {
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
-  day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: read the hours for the flyable window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',
+  day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: summary.stars_by_hour shows the window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
-  summary: 'Over the day\'s listed hours not yet past: clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours, caution_hours and advisory_hours (each hazard, wind/gust caution or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
+  summary: 'Over the day\'s listed hours not yet past: stars_by_hour (each rated hour\'s stars; hours rated hazard have none, warning hours such as storm-ring keep capped stars), clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours, caution_hours and advisory_hours (each hazard, wind/gust caution or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
   past: 'The hour is over (present only when true); the summary leaves it out. Today\'s stars cover the whole day; stars_rest_of_day covers the hours not yet over ("none" once 06:00-21:00 is over).',
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
   hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (50 km/h or more on v19 runs; 44 km/h on legacy runs), wind-low (38 km/h at 10 m or 50 km/h in the lowest 500 m, 60 km/h when shielded below a capping inversion), wind-aloft (50 km/h unshielded in the near-terrain band up to min(ridge + 500 m, max(usable top, ridge + 300 m)) or in the lower 1000 m above ridge, 45 km/h through the whole column, or 60 km/h when shielded below a capping inversion or at least 1000 m above both terrain and ridge in a deep climb). wind_low_band_peak and wind_climb_band_peak show supporting profile readings in the lowest 500 m or up to the shown lift top. The exact trigger height is unknown. Any one makes the hour a warning; softer wind and gust exceedances appear in cautions.',

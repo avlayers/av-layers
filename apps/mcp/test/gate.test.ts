@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Ledger } from '../src/budget.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
-import { admit, callerKey } from '../src/http.ts';
+import { admit, callerKey, CORS } from '../src/http.ts';
 import { upstreamClient } from '../src/upstream.ts';
 import { memory } from './memory-storage.ts';
 
@@ -91,6 +91,10 @@ describe('spendGate', () => {
 });
 
 describe('admit', () => {
+  it('lets browser clients read the 405 for GET and DELETE', () => {
+    expect(CORS['access-control-allow-methods'].split(', ')).toEqual(expect.arrayContaining(['GET', 'POST', 'DELETE', 'OPTIONS']));
+  });
+
   const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
   const post = (body: string, ip = '203.0.113.7', type = 'application/json; charset=utf-8') => new Request('https://mcp.test/mcp', { method: 'POST', body, headers: { 'cf-connecting-ip': ip, 'content-type': type } });
 
