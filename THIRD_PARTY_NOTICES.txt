@@ -88,6 +88,7 @@ of the installed packages at the pinned versions.
   @aws-sdk/checksums 3.x                   Apache-2.0
   zarrita 0.x                              MIT
   p-map 7.x                                MIT
+  p-limit 7.x                              MIT
   p-retry 9.x                              MIT
   geotiff 3.x                              MIT
   uqr 0.x                                  MIT

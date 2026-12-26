@@ -47,8 +47,10 @@ pnpm test apps/batch/src/split-grib
   reads it through the pre-signed URL. Receipts, cache keys and errors use the
   stable object path; a resolved URL must point at it.
 - Multi-level objects hold every level as equal-length messages, top level
-  first. A session reads each object once: a 16-byte header, then one range
-  over the selected levels, cached per message as `<object>#L<level>`.
+  first. A session reads each object once ([stac-stage.ts](stac-stage.ts)): a
+  16-byte header, then only the selected levels as contiguous ranges, four at a
+  time, cached per message as `<object>#L<level>`. A frame starts all its
+  objects at once, two in flight.
   Constants files (`CLAT`, `CLON`, `HSURF`, `HHL`) are read whole and split;
   MeteoSwiss re-stamps them every cycle, so they match on the native grid UUID
   instead of the reference time. Forecast planning stages them for the shards
@@ -78,7 +80,8 @@ pnpm test apps/batch/src/split-grib
   and run discovery use the primary URL.
 - `fetchConcurrency` caps in-flight reads per frame; JPEG 2000 decodes share the
   decoder pool. Shard logs emit `downloadMs`, `decodeMs`, bytes, retries,
-  `resumes`, `connectWaits`, and mirror counts beside `phasesMs`.
+  `resumes`, `connectWaits`, mirror counts, and `stacSearchMs` (summed waits on
+  STAC lookups, four at a time per session) beside `phasesMs`.
 
 See [science](../../../../docs/science.md#input-fields) for midpoint heights and
 flux recovery, and [third-party notices](../../../../THIRD_PARTY_NOTICES.txt).
