@@ -4,7 +4,7 @@
  */
 import { compact, isFlyable, type Spot } from '@av/pilot';
 import { paintWind, rises, shapes } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { clamp, minBy } from '@av/sky/math';
 import { circle, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
@@ -71,20 +71,21 @@ export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hou
 }
 
 interface Best {
+  /** The highest top of the lift, and its hour. */
   readonly hour: number;
   readonly top: number;
+  /** The greatest climb rate. */
   readonly climb: number;
 }
-/** The highest top of the lift in an hour that can be flown. */
+/** The best values of a day in the hours that can be flown. */
 function bestOf(spot: Spot, day: number): Best | null {
-  let best: Best | null = null;
-  for (const hour of dayHours()) {
+  const lifts = dayHours().flatMap((hour): Best[] => {
     const { call, facts } = assess(spot, day * 24 + hour);
-    if (!isFlyable(call.verdict) || !facts || facts.top === null) continue;
-    const { top, climb } = facts;
-    if (rises(climb) && top > (best?.top ?? 0)) best = { hour, top, climb };
-  }
-  return best;
+    const { top = null, climb = null } = facts ?? {};
+    return isFlyable(call.verdict) && top !== null && rises(climb) ? [{ hour, top, climb }] : [];
+  });
+  const highest = minBy(lifts, ({ top }) => -top);
+  return highest && { ...highest, climb: Math.max(...lifts.map(({ climb }) => climb)) };
 }
 /** The hour of the wind on three days, and the least distance of its marks from each other and from the number, px. */
 const MIDDAY = 13;

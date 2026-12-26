@@ -10,7 +10,7 @@ import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
-import { S, SPANS } from '../core/state.ts';
+import { S, SPANS, type Span } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
 import { explain, slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
@@ -25,12 +25,16 @@ import { partAt, partText } from './parts.ts';
 import { ValuesAt } from './reading.tsx';
 
 /* ---- the days in the picture ---- */
-/** The first of the days in the picture. It stays during a drag. */
+/** The first of the days in the picture, and their number. The days stay during a drag, and while the open one is among them. */
 let from = 0;
+let span: Span = 1;
 function firstShown(): number {
   const day = dayOf(S.t);
-  if (S.span === 1) from = day;
-  else if (!S.scrub) from = clamp(day - 1, firstBarDay(), firstBarDay() + DAYS - S.span);
+  const isNew = S.span !== span;
+  span = S.span;
+  if (span === 1) from = day;
+  else if (isNew) from = clamp(day - 1, firstBarDay(), firstBarDay() + DAYS - span);
+  else if (!S.scrub) from = clamp(from, day - span + 1, day);
   return from;
 }
 /** Remaining offset of the picture while other days slide in, in days. */

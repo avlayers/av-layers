@@ -118,21 +118,34 @@ describe('the windgram', () => {
       ['+1k', '+2k', '+3k', '+4k', '+5k', '+6k']
     ]);
   });
-  it('has the highest lift that can be used on each of three days', async () => {
+  it('has the highest and the strongest lift that can be used on each of three days', async () => {
     /* the best lift is while the wind is far over the limit */
+    const lifts: Readonly<Record<number, readonly [top: number, climb: number, speed?: number]>> = {
+      13: [2300, 3.4],
+      15: [3600, 5, 120]
+    };
     use(
-      eachHour((hour, t) =>
-        calm(
-          hour,
-          t === 15
-            ? { speed: 120, lift: { ...hour.lift, top: 3600, climb: 2 } }
-            : { lift: { ...hour.lift, top: 2500, climb: 2 } }
-        )
-      )
+      eachHour((hour, t) => {
+        const [top, climb, speed = 3] = lifts[t % 24] ?? [2500, 2];
+        return calm(hour, { speed, lift: { ...hour.lift, top, climb } });
+      })
     );
     await open('open:elfer', 'span:3');
     const tops = textsOf('.story .number');
-    expect([tops.includes('2500'), tops.includes('3600')]).toEqual([true, false]);
+    expect([tops.includes('2500'), tops.includes('3600'), tops.includes('2300')]).toEqual([true, false, false]);
+    expect(new Set(textsOf('.story .climb-number'))).toEqual(new Set(['3.4']));
+  });
+  it('keeps its three days while the open one is among them', async () => {
+    const days = (): readonly string[] => textsOf('.story .day-name');
+    await open('day:3', 'open:elfer', 'page:windgram', 'span:3');
+    const three = days();
+    expect(three).toHaveLength(3);
+    for (const day of [2, 4]) {
+      await go(`day:${day}`);
+      expect(days()).toEqual(three);
+    }
+    await go('day:5');
+    expect(days().slice(0, 2)).toEqual(three.slice(1));
   });
 });
 it('has every height at a tow field above the field', async () => {
