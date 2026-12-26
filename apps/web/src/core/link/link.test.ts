@@ -122,7 +122,7 @@ describe('a link', () => {
     const points = [xy(47, 11), xy(47.1, 11.2)];
     const link = there({ t, pane: 'route', route: { ...S.route, points } });
     expect(exactHour(clock, link.route!.start!)).toBe(t);
-    expect(shownHour(clock, link.at!)).toBe(t < 11.6 ? 11 : 12);
+    expect(shownHour(clock, link.at!)).toBe(t < 11.5 ? 11 : 12);
   });
   it('tells the best model apart from none', () => {
     expect(['?model=auto', '?model=icon-eu', '?model=!', '?'].map(link => readLink(link).model)).toEqual([
@@ -134,10 +134,11 @@ describe('a link', () => {
     expect([there({ model: null }).model, there({ model: 'gfs' }).model]).toEqual([null, 'gfs']);
   });
   it('keeps the limits of the sender', () => {
-    reset({ t: 38, site: elfer, pane: 'launch', limits: { ...PILOTS.student, gust: kmh(23) } });
+    /* 14 mph */
+    reset({ t: 38, site: elfer, pane: 'launch', limits: { ...PILOTS.student, gust: kmh(22.53) } });
     const link = readLink(writeLink(S, clock, { sent: Date.UTC(2026, 7, 13, 6) }));
     expect(link.sent).toBe(Date.UTC(2026, 7, 13, 6));
-    expect(link.limits!.gust).toBeCloseTo(kmh(23), 9);
+    expect(link.limits!.gust).toBeCloseTo(kmh(22.53), 9);
     expect(pilotOf({ ...link.limits!, gust: PILOTS.student.gust })).toBe('student');
   });
 });

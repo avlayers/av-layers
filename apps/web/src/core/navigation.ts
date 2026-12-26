@@ -1,5 +1,4 @@
 /** Opens and closes full pages and panes. Closing one returns to the one it was opened from. */
-import { strictest } from '@av/pilot';
 import { assign, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
 import { wholeHour } from './time.ts';
 
@@ -17,15 +16,10 @@ export function closePage(): void {
   S.full = before;
   S.fullHistory = S.fullHistory.slice(0, -1);
 }
-/**
- * Closes all pages. The limits from a shared forecast are replaced by those of the pilot. Without any the stricter ones apply, so that a
- * shared no does not become a yes.
- */
+/** Closes all pages. */
 export function showMap(): void {
   S.full = null;
   S.fullHistory = [];
-  if (!S.sent) return;
-  S.limits = S.hasLimits ? S.sent.own : strictest(S.sent.own, S.limits);
   S.sent = null;
 }
 export interface Opening {

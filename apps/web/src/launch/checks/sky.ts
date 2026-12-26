@@ -7,7 +7,7 @@ import { liftBlend } from '@av/tokens';
 import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
 import { format, heightText } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { dayHours } from '../../core/time.ts';
 import { limitLine } from '../../paint/chart.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -110,7 +110,7 @@ const WEAKEST = 0.2;
 export function climbRow(day: Day): Row {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
-  const limit = S.limits.climb;
+  const limit = limitsNow().climb;
   const id = `climb-${spot.id.replace(/\W/g, '')}`;
   const climbs = assessments.map(({ facts }) => facts?.climb ?? 0);
   const climbText = (climb: number | null | undefined): string => {

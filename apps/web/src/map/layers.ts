@@ -4,6 +4,7 @@ import { isWet, rises } from '@av/sky';
 import { scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
+import { limitsNow } from '../core/limits.ts';
 import { S, type LayerId } from '../core/state.ts';
 import { paneView } from '../parts/panes.ts';
 
@@ -97,7 +98,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'Speed',
     name: 'Wind speed at a height',
     lows: true,
-    scale: () => limited(scales.wind, S.limits.wind),
+    scale: () => limited(scales.wind, limitsNow().wind),
     unit: () => format().units.wind,
     step: v => format().wind(v)
   },
@@ -105,7 +106,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'Gusts',
     name: 'Gusts near the ground',
     lows: true,
-    scale: () => limited(scales.gust, S.limits.gust),
+    scale: () => limited(scales.gust, limitsNow().gust),
     unit: () => format().units.wind,
     step: v => format().wind(v),
     at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))

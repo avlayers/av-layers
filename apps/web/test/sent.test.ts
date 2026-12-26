@@ -4,6 +4,7 @@ import { unserved } from '@av/feed';
 import { kmh, latLon, PILOTS } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { connect } from '../src/core/feed.ts';
+import { limitsNow } from '../src/core/limits.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
@@ -22,7 +23,7 @@ const words = (): string | null | undefined => phone.root.querySelector('.guest-
 
 it('shows a shared forecast with the limits of the sender, then the map with those of the reader', async () => {
   await phone.walk([]);
-  const own = S.limits;
+  const own = limitsNow();
   follow(readLink(SENT));
   await phone.settle();
   expect([S.full, S.site?.id]).toEqual(['guest', 'elfer']);
@@ -31,7 +32,15 @@ it('shows a shared forecast with the limits of the sender, then the map with tho
   await phone.go('show:guide', 'shut');
   expect(S.full).toBe('guest');
   await phone.go('shut');
-  expect([S.full, S.limits, S.sent]).toEqual([null, own, null]);
+  expect([S.full, limitsNow(), S.sent]).toEqual([null, own, null]);
+});
+it('names the limits of the reader if the link has none, or some that are not valid', async () => {
+  for (const limits of ['', '&limits=15,20,15,1.2', '&limits=15,20,15,1.2,300,7']) {
+    await phone.walk([]);
+    follow(readLink(SENT.replace(/&limits=[^&]*/, limits)));
+    await phone.settle();
+    expect(words(), limits).toBe('Your limits: wind 25, gusts 32, landing 25 km/h');
+  }
 });
 describe('a reader who has not chosen limits', () => {
   const asks = (): boolean => phone.root.querySelector('.ask') !== null;
@@ -44,9 +53,20 @@ describe('a reader who has not chosen limits', () => {
   };
   it('keeps those of the sender that are stricter', async () => {
     await opened('15,20,15,1.2,300');
-    expect(S.limits).toEqual(PILOTS.student);
+    expect(limitsNow()).toMatchObject(PILOTS.student);
     await opened('28,20,30,5,100');
-    expect(S.limits).toEqual({ ...PILOTS.local, gust: kmh(20) });
+    expect(limitsNow()).toMatchObject({ ...PILOTS.local, gust: kmh(20) });
+  });
+  it('can choose the same ones, and has them stored', async () => {
+    await opened('15,20,15,1.2,300');
+    expect([S.limits, S.hasLimits]).toEqual([PILOTS.local, false]);
+    await phone.go('pilot:student');
+    expect([S.limits, S.hasLimits, limitsNow()]).toEqual([PILOTS.student, true, expect.objectContaining(PILOTS.student)]);
+  });
+  it('changes one of the limits in use', async () => {
+    await opened('15,20,15,1.2,300');
+    await phone.go('limit:wind,1');
+    expect(S.limits).toEqual({ ...PILOTS.student, wind: kmh(16) });
   });
   it('is asked for them once, with the launch', async () => {
     await opened('15,20,15,1.2,300');
@@ -148,12 +168,16 @@ describe('a shared picture', () => {
 });
 it('restores the limits of the reader', async () => {
   await phone.walk([]);
-  const own = S.limits;
+  const own = limitsNow();
   for (const way of ['glide', 'route', 'open:kreuzjoch', 'frame', 'shut:all']) {
     follow(readLink(SENT));
     await phone.settle();
-    expect(S.limits).not.toEqual(own);
+    expect(limitsNow()).not.toEqual(own);
+    /* chosen in another window */
+    S.limits = { ...PILOTS.xc };
+    expect(limitsNow()).toMatchObject(PILOTS.student);
+    S.limits = { ...PILOTS.local };
     await phone.go(way);
-    expect([way, S.full, S.limits]).toEqual([way, null, own]);
+    expect([way, S.full, limitsNow()]).toEqual([way, null, own]);
   }
 });

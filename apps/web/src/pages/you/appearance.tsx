@@ -5,6 +5,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Segments } from '@av/ui';
 import { act, define } from '../../core/run.ts';
 import { isDark, S } from '../../core/state.ts';
+import { choose } from '../../core/store/borrowed.ts';
 
 interface Unit {
   readonly key: keyof Units;
@@ -98,6 +99,7 @@ define({
   },
   shade(value) {
     if (isDark() !== (value === 'dark')) S.theme = value === 'dark' ? 'slate' : 'stone';
+    choose('theme');
   },
   words() {
     S.words = !S.words;

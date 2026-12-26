@@ -3,6 +3,7 @@ import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
+import { limitsOf } from '../limits.ts';
 import { isWide } from '../size.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
@@ -15,8 +16,8 @@ const timeText = (ms: number): string => new Date(ms).toISOString().replace('.00
 /** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
 const hourText = (clock: Clock, t: number): string =>
   timeText(Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS);
-const kmhText = (metresPerSecond: number): string => String(Math.round(toKmh(metresPerSecond)));
 const rounded = (value: number): string => String(Math.round(value * 100) / 100);
+const kmhText = (metresPerSecond: number): string => rounded(toKmh(metresPerSecond));
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
 /** Of the overlays the link names only those that differ from a new map. */
@@ -73,8 +74,8 @@ function placeParts(state: State): Parts {
   };
 }
 /** The limits of the sender. */
-function senderParts({ limits }: State, sent: number): Parts {
-  const { wind, gust, land, climb, gap } = limits;
+function senderParts(state: State, sent: number): Parts {
+  const { wind, gust, land, climb, gap } = limitsOf(state);
   return {
     limits: [kmhText(wind), kmhText(gust), kmhText(land), rounded(climb), rounded(gap)].join(),
     sent: `${new Date(sent).toISOString().slice(0, 16)}Z`

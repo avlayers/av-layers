@@ -6,6 +6,7 @@ import { feed } from '../core/feed.ts';
 import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId, type Theme } from '../core/state.ts';
+import { choose } from '../core/store/borrowed.ts';
 import { MAIN, MAIN_COLOURS, type Colour } from '../map/layers.ts';
 import { turnHeights } from './height.ts';
 
@@ -73,6 +74,7 @@ define({
   theme(id) {
     const isStep = id === '+' || id === '-';
     S.theme = isStep ? next(THEMES, S.theme, id === '+' ? 1 : -1) : named(THEMES, id);
+    choose('theme');
   },
   /** Satellite pictures, and back to the last map style. */
   photo() {
@@ -85,6 +87,7 @@ define({
   },
   model(id) {
     S.model = S.model === id ? null : id;
+    choose('model');
   },
   /** Selects the next model of the place, and after the last one the best model. */
   'next-model'() {

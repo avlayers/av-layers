@@ -5,7 +5,7 @@ import { RULES } from '@av/sky';
 import { rect } from '@av/sky/svg';
 import { landingAt, landingWind } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { barsRow } from './bars.ts';
 import { blankRow, dot, hourBoxes, PASSED, signOf, UNKNOWN, type Day, type Row, type Value } from './row.ts';
 
@@ -24,7 +24,7 @@ export const windRow = (day: Day): Row =>
     ids: WIND,
     name: 'Wind at launch',
     legend: `Lighter: gusts. ${LIMIT}`,
-    limit: S.limits.gust,
+    limit: limitsNow().gust,
     windOf: ({ facts }) =>
       facts?.wind ? { mean: facts.wind.speed, gust: Math.max(facts.gust ?? 0, facts.wind.speed) } : null,
     textOf: wind => warningOf(day, WIND) ?? { text: speed(wind?.mean), small: speed(day.here.facts?.gust) }
@@ -50,7 +50,7 @@ const valleyWind = (day: Day, { name }: Landing): Row =>
     ids: ['land'],
     name: `Wind at the landing ${name}`,
     legend: LIMIT,
-    limit: S.limits.land,
+    limit: limitsNow().land,
     windOf(_, hour) {
       const wind = landingWind(day.spot, day.midnight + hour);
       return wind ? { mean: wind.speed, gust: wind.speed } : null;

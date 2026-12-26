@@ -5,6 +5,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Stepper } from '@av/ui';
 import { invalidate } from '../../core/feed.ts';
 import { format } from '../../core/format.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { define, named } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { KINDS } from '../../parts/pilots.ts';
@@ -40,7 +41,7 @@ const LIMITS: readonly Limit[] = [
 ];
 /** `hasWind`: with the greatest wind of each type. */
 export function Kinds({ hasWind = false }: { readonly hasWind?: boolean }) {
-  const current = pilotOf(S.limits);
+  const current = pilotOf(limitsNow());
   return (
     <div class="who">
       {PILOT_IDS.map(id => (
@@ -56,7 +57,7 @@ export function Kinds({ hasWind = false }: { readonly hasWind?: boolean }) {
 export const LimitSteppers = () => (
   <>
     {LIMITS.map(({ key, icon, name, display }) => {
-      const [value, unit] = display(S.limits[key]);
+      const [value, unit] = display(limitsNow()[key]);
       const sign = <Icon id={icon} />;
       return (
         <Stepper key={key} act={`limit:${key},`} icon={sign} label={name} value={value} unit={unit} isNamed={S.words} />
@@ -78,7 +79,8 @@ define({
     const limit = LIMITS.find(({ key }) => key === name);
     if (!limit) throw new Error(`No limit is called ${name}`);
     const { key, turn } = limit;
-    const next = stepped(S.limits[key], format().turns[turn], Number(by));
-    setLimits({ ...S.limits, [key]: clamp(next, ...LIMIT_RANGES[key]) });
+    const { steps, ...limits } = limitsNow();
+    const next = stepped(limits[key], format().turns[turn], Number(by));
+    setLimits({ ...limits, [key]: clamp(next, ...LIMIT_RANGES[key]) });
   }
 });

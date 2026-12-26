@@ -4,7 +4,7 @@
  */
 import { zoomOf } from '@av/map';
 import { latLon, validPosition, xy } from '@av/pilot';
-import { DAY_MS } from '@av/sky/math';
+import { DAY_MS, MINUTE_MS } from '@av/sky/math';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
 import { borrow, endBorrowing } from './borrowed.ts';
@@ -44,10 +44,14 @@ const isChanged = (entry: Entry): boolean => entry.write() !== synced.get(entry.
 /** The last position of the device, written by v1, and its greatest age, ms. */
 const POSITION = 'av.fix.v1';
 const POSITION_MS = DAY_MS;
+/** A position from later than this is from a wrong clock, ms. */
+const CLOCK_MS = MINUTE_MS;
 function restorePosition(store: Store | null, now: number): void {
   const { lat, lon, atMs } = fieldsIn(read(store, POSITION));
   if (typeof lat !== 'number' || typeof lon !== 'number' || typeof atMs !== 'number') return;
-  if (now - atMs < POSITION_MS) S.me = { at: xy(lat, lon), ms: atMs };
+  const at = validPosition(lat, lon);
+  const age = now - atMs;
+  if (at && age > -CLOCK_MS && age < POSITION_MS) S.me = { at: xy(at.lat, at.lon), ms: atMs };
 }
 
 interface Device {

@@ -102,7 +102,7 @@ const LEAST_MOST = 13.3;
 function gustChart(w: number, told: readonly ModelRow[]): string {
   const hasGusts = told.some(({ assessments }) => assessments.some(({ facts }) => facts?.gust != null));
   const what = hasGusts ? 'gust' : 'wind';
-  const limit = S.limits[what];
+  const limit = limitsNow()[what];
   const speedOf = ({ facts }: Assessment): number | null => (hasGusts ? facts?.gust : facts?.wind?.speed) ?? null;
   const max = Math.max(LEAST_MOST, limit * 1.3);
   const y = (speed: number): number => GUSTS_H - 6 - clamp(speed / max) * (GUSTS_H - 14);

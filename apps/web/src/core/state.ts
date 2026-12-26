@@ -173,11 +173,8 @@ export interface State {
   full: FullPage | null;
   fullHistory: readonly FullPage[];
   linked: LinkedMoment | null;
-  /** An opened forecast: when it was sent, epoch ms, and the limits of the reader. */
-  sent: {
-    readonly ms: number;
-    readonly own: Limits;
-  } | null;
+  /** The shared forecast that is open: when it was sent, epoch ms. */
+  sent: { readonly ms: number } | null;
   guide: {
     readonly page: GuidePage;
     readonly topic: string | null;
@@ -215,7 +212,10 @@ export interface State {
 
   /** The pilot has chosen limits. Until then the first open launch asks for them. */
   hasLimits: boolean;
+  /** The limits of the pilot. Those in use can be others: `limitsNow` in limits.ts. */
   limits: Limits;
+  /** The limits in the opened link. */
+  senderLimits: Limits | null;
   wing: Wing;
   units: Units;
   words: boolean;
@@ -308,6 +308,7 @@ const initial = (): State => ({
   routes: [],
   hasLimits: false,
   limits: { ...PILOTS.local },
+  senderLimits: null,
   wing: { ...WINGS.std },
   units: METRIC,
   words: false,

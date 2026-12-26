@@ -9,7 +9,7 @@ import { assessDay } from '../core/assessment.ts';
 import { clockNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
-import { S } from '../core/state.ts';
+import { limitsNow } from '../core/limits.ts';
 import { dayHours, dayOf, firstHour, hourOf, lastHour } from '../core/time.ts';
 import { chart, limitLine, rowIcon, type Hours } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -82,7 +82,7 @@ function arrowsArt(said: readonly ForecastWind[], seen: readonly KnownReading[],
   return group('forecast-winds', forecast.join('')) + measured.join('');
 }
 export function debriefChart(spot: Spot, w: number, day: number, all: readonly TimedReading[]): string {
-  const limit = S.limits.gust;
+  const limit = limitsNow().gust;
   const seen = all.filter(isKnown);
   const said = assessDay(spot, day).flatMap(({ facts }, i): readonly ForecastWind[] => {
     if (!facts?.wind) return [];

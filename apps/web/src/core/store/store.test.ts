@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { bareSpot, encodePoints, IMPERIAL, kmh, METRIC, PILOTS, xy } from '@av/pilot';
 import { UNNAMED } from '../placename.ts';
 import { reset, S } from '../state.ts';
+import { choose } from './borrowed.ts';
 import { borrowSettings, countVisit, isFirstVisit, restore, save, syncWindows, type Store } from './index.ts';
 import { defaultUnits } from './units.ts';
 
@@ -138,6 +139,33 @@ describe('two windows', () => {
   });
 });
 
+describe('the limits of the pilot', () => {
+  const CHOSEN = { limits: { ...PILOTS.student, gap: 150 }, hasLimits: true };
+  it('are asked for again if the storage is cleared or a limit is damaged', () => {
+    const { store, own } = phoneWith({ [PILOT]: JSON.stringify(CHOSEN) });
+    open(store);
+    expect([S.hasLimits, S.limits]).toEqual([true, CHOSEN.limits]);
+    own.clear();
+    syncWindows(store);
+    expect([S.hasLimits, S.limits]).toEqual([false, PILOTS.local]);
+    open(phoneWith({ [PILOT]: JSON.stringify({ ...CHOSEN, limits: { ...CHOSEN.limits, wind: 'x' } }) }).store);
+    expect([S.hasLimits, S.limits.wind, S.limits.gust]).toEqual([false, PILOTS.local.wind, PILOTS.student.gust]);
+  });
+});
+
+describe('the last position of the device', () => {
+  const NOW = Date.UTC(2026, 7, 13, 8);
+  const at = (lat: number, atMs: number) => {
+    open(phoneWith({ 'av.fix.v1': JSON.stringify({ lat, lon: 11, accuracy: 20, atMs }) }).store, { now: NOW });
+    return S.me !== null;
+  };
+  it('is left out if it is old, from the future, or nowhere', () => {
+    const HOUR = 3_600_000;
+    expect([at(47, NOW - HOUR), at(47, NOW + 30_000)]).toEqual([true, true]);
+    expect([at(47, NOW - 25 * HOUR), at(47, NOW + HOUR), at(123, NOW - HOUR)]).toEqual([false, false, false]);
+  });
+});
+
 describe('settings from a link', () => {
   const KEPT = [xy(47, 11), xy(47.1, 11.1)];
   it('apply to the visit and are not stored', () => {
@@ -146,7 +174,7 @@ describe('settings from a link', () => {
     S.route.points = KEPT;
     save(store);
     borrowSettings(() => {
-      Object.assign(S, { theme: 'slate', model: 'gfs', limits: PILOTS.student });
+      Object.assign(S, { theme: 'slate', model: 'gfs' });
       S.map.airspace = true;
       S.route.points = [xy(46, 10), xy(46.1, 10.1)];
     });
@@ -154,14 +182,23 @@ describe('settings from a link', () => {
     S.map.layer = 'base';
     save(store);
     open(store);
-    expect([S.theme, S.model, S.limits, S.map.airspace, S.map.layer]).toEqual([
-      'stone',
-      null,
-      PILOTS.local,
-      false,
-      'base'
-    ]);
+    expect([S.theme, S.model, S.map.airspace, S.map.layer]).toEqual(['stone', null, false, 'base']);
     expect(encodePoints(S.route.points)).toBe(encodePoints(KEPT));
+  });
+  it('are stored once the reader has chosen them, or has changed them in between', () => {
+    const { store } = phoneWith();
+    open(store);
+    borrowSettings(() => {
+      Object.assign(S, { theme: 'slate', model: 'gfs' });
+      S.map.airspace = true;
+    });
+    choose('theme');
+    S.map.airspace = false;
+    save(store);
+    S.map.airspace = true;
+    save(store);
+    open(store);
+    expect([S.theme, S.model, S.map.airspace]).toEqual(['slate', null, true]);
   });
 });
 

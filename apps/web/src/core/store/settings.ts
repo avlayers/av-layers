@@ -49,6 +49,9 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
 });
 
 type Settings = Readonly<Record<string, unknown>>;
+/** Whether all limits are stored and valid. */
+const NO_LIMITS: Limits = { wind: NaN, gust: NaN, land: NaN, climb: NaN, gap: NaN };
+const isComplete = (stored: unknown): boolean => Object.values(limits(stored, NO_LIMITS)).every(Number.isFinite);
 const pilotNow = (): Settings => ({ limits: S.limits, ...pilotReader(S, S) });
 const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map) });
 
@@ -63,8 +66,10 @@ export const SETTINGS: readonly Entry[] = [
     write: () => textOf(pilotNow()),
     read(text) {
       const fields = fieldsIn(text);
-      S.limits = limits(fields['limits'], PILOTS.local);
       assign(S, pilotReader(fields, S));
+      S.limits = limits(fields['limits'], PILOTS.local);
+      /* the storage can be cleared, or damaged; the app then asks for the limits again */
+      S.hasLimits &&= isComplete(fields['limits']);
     }
   },
   {
