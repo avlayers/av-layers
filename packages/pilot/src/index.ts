@@ -19,7 +19,6 @@ export {
   type Pos
 } from './geo.ts';
 export {
-  areasOf,
   isRestrictive,
   isUnder,
   limitsOver,
@@ -30,6 +29,7 @@ export {
   type Bound,
   type Heights
 } from './airspace.ts';
+export { areasOf } from './zoneparts.ts';
 export { gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';

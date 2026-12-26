@@ -30,19 +30,6 @@ function isNear(ring: readonly Pos[], from: Pos, to: Pos): boolean {
 /** A place inside of a hole is in two rings, so an odd number of rings means inside. */
 export const isUnder = ({ rings }: Pick<AirZone, 'rings'>, at: Pos): boolean =>
   rings.filter(ring => isNear(ring, at, at) && inRing(at, ring)).length % 2 === 1;
-/** The parts of a zone by the same rule: each is an outline with the holes in it. */
-export function areasOf({ rings }: Pick<AirZone, 'rings'>): readonly (readonly (readonly Pos[])[])[] {
-  const all = rings.map(ring => ({
-    ring,
-    around: rings.filter(other => other !== ring && inRing(ring[0]!, other))
-  }));
-  return all
-    .filter(({ around }) => around.length % 2 === 0)
-    .map(({ ring: outline, around: { length } }) => [
-      outline,
-      ...all.filter(({ around }) => around.length === length + 1 && around.includes(outline)).map(({ ring }) => ring)
-    ]);
-}
 /** Whether the straight line between two places crosses a zone. */
 export const isCrossed = (zone: Pick<AirZone, 'rings'>, from: Pos, to: Pos): boolean =>
   isUnder(zone, from) ||

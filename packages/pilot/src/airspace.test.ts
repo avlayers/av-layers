@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { areasOf, isCrossed, isUnder, limitsOver, meetsGround } from './airspace.ts';
+import { isCrossed, isUnder, limitsOver, meetsGround } from './airspace.ts';
 import type { Pos } from './geo.ts';
+import { areasOf } from './zoneparts.ts';
 
 const square = (from: number, to: number): readonly Pos[] => [
   [from, from],
