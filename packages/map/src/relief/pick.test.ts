@@ -10,7 +10,7 @@ const SIZE = { w: 400, h: 600 };
 const land: Relief = { at: x => (x - AT[0] > 60 && x - AT[0] < 64 ? 3000 : 1000) };
 const world = new World(AT, land, land);
 const orbit: Orbit = { yaw: 0, pitch: 0.6, d: 8, x: 0, y: world.toPoint(...AT, 1000)[1], z: 0 };
-const pose = poseOf(world, orbit, { yaw: 0, pitch: 0, zoom: 1 }, null, null);
+const pose = poseOf(world, orbit, { yaw: 0, pitch: 0, zoom: 1 }, null);
 const closeTo = (at: Pos): unknown => at.map(value => expect.closeTo(value, 1));
 
 it('has the place the camera looks at in the middle of the picture', () => {
@@ -20,7 +20,7 @@ it('has the place the camera looks at in the middle of the picture', () => {
   expect(groundAt(world, pose, [200, 200], SIZE)![1]).toBeLessThan(AT[1] - 10);
 });
 it('has no place in the sky and none beyond the known land', () => {
-  const low = poseOf(world, { ...orbit, pitch: 0.1 }, { yaw: 0, pitch: 0, zoom: 1 }, null, null);
+  const low = poseOf(world, { ...orbit, pitch: 0.1 }, { yaw: 0, pitch: 0, zoom: 1 }, null);
   expect(groundAt(world, low, [200, 10], SIZE)).toBeNull();
   const small: Relief = { at: (x, y) => (Math.hypot(x - AT[0], y - AT[1]) < 20 ? 1000 : null) };
   expect(groundAt(new World(AT, small, small), low, [200, 300], SIZE)).toBeNull();
