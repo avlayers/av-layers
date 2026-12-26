@@ -28,7 +28,8 @@ export class SlideGesture implements Gesture {
     this.from = from;
     this.last = event;
     this.isDrag = from !== event;
-    this.capture();
+    /* the element with the capture gets the click of the mouse in place of a button on the slider */
+    if (this.isDrag || event.pointerType !== 'mouse') this.capture();
     if (this.slider.start) this.slider.start(this.touch(from));
     else this.slider.move(this.touch(from));
     if (this.isDrag) this.slider.move(this.touch(event));
@@ -68,6 +69,7 @@ export class SlideGesture implements Gesture {
     const touch = this.touch(event);
     if (!this.isDrag && Math.hypot(touch.dx, touch.dy) > TAP_PX) {
       this.isDrag = true;
+      this.capture();
       cancelHold();
     }
     this.slider.move(touch);

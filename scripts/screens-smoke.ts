@@ -1,9 +1,10 @@
 /**
  * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
- * command without effect, or a button that is out of reach or below something else.
+ * command without effect, a button that is out of reach, below something else or without a click, or a part of a page from which it cannot be
+ * scrolled.
  */
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { createServer } from 'vite';
 import { SCREENS } from '../apps/web/test/screens.js';
 
@@ -64,6 +65,31 @@ function covered(): string[] {
     return button.contains(hit) ? [] : [`${button.outerHTML.slice(0, 80)} is below ${hit?.outerHTML.slice(0, 80)}`];
   });
 }
+/** Boxes without anything to scroll that keep the page below them from scrolling. Runs in the page. */
+function stuck(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('[data-scroll] *')]
+    .filter(box => {
+      const { overflowY, overscrollBehaviorY } = getComputedStyle(box);
+      return overflowY === 'auto' && overscrollBehaviorY !== 'auto' && box.scrollHeight <= box.clientHeight;
+    })
+    .map(box => `${box.className} does not let the page scroll`);
+}
+/** Clicks the buttons on sliders with the mouse. A slider that keeps the pointer gets their clicks. */
+async function clickOnSliders(page: Page): Promise<string[]> {
+  const problems: string[] = [];
+  for (const button of await page.$$('.app [data-slide] button[data-act]')) {
+    const box = await button.boundingBox();
+    if (!box) continue;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const isOnTop = await button.evaluate((el, at) => el.contains(document.elementFromPoint(at[0]!, at[1]!)), [x, y]);
+    if (!isOnTop) continue;
+    await button.evaluate(el => el.addEventListener('click', () => (el.dataset['clicked'] = ''), { once: true }));
+    await page.mouse.click(x, y);
+    if (!(await button.evaluate(el => 'clicked' in el.dataset)))
+      problems.push(`${await button.getAttribute('data-act')} gets no click`);
+  }
+  return problems;
+}
 const TRIES = 20;
 const stateOf = ({ S }: Demo): string => JSON.stringify(S);
 /** A draw can request another one. After a few of them the screen is complete. */
@@ -98,7 +124,8 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
       const message = await demo.evaluate(app => app.S.message);
       if (message && !message.done) add(message.words);
     }
-    for (const check of [cutOff, covered]) for (const problem of await page.evaluate(check)) add(problem);
+    for (const check of [cutOff, covered, stuck]) for (const problem of await page.evaluate(check)) add(problem);
+    if (!isPhone) for (const problem of await clickOnSliders(page)) add(problem);
   }
   await page.close();
   return problems;
