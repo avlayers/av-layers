@@ -91,20 +91,20 @@ describe('the focus', () => {
       }
     }
   });
-  it('stays on a launch of the map and of a list while the hour changes their order', async () => {
+  it('stays on a launch of the map and of a list while the time changes their order', async () => {
     const LISTS = [
-      { acts: [], query: '.map-marks > button', id: 'mark' },
-      { acts: ['list:view', 'board'], query: '.board-row', id: 'act' }
+      { acts: [], query: '.map-marks > button', id: 'mark', key: 'ArrowRight' },
+      { acts: ['list:view', 'board'], query: '.board-row', id: 'act', key: 'PageDown' }
     ] as const;
-    for (const { acts, query, id } of LISTS) {
+    for (const { acts, query, id, key } of LISTS) {
       await open(...acts);
       const order = (): readonly (string | undefined)[] => findAll(query).map(({ dataset }) => dataset[id]);
       const first = order();
       const own = `${query}[data-${id}="${first[2]}"]`;
       focus(own);
-      for (let hour = 1; hour <= 4 && has(own); hour++) {
-        await press('ArrowRight');
-        expect(focused(), `${query} after ${hour} h`).toBe(find(own));
+      for (let n = 1; n <= 4 && has(own); n++) {
+        await press(key);
+        expect(focused(), `${query} after ${n} times ${key}`).toBe(find(own));
       }
       expect(order()).not.toEqual(first);
     }
