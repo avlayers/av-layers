@@ -36,6 +36,13 @@ function riseAt({ z, rise }: AirColumn, height: number): number | null {
 /** Vertical wind of the darkest colour, m/s, and the number of steps up to it. Air slower than half a step has no colour. */
 const FULL = { rising: 2.2, sinking: 3 } as const;
 const STEPS = 10;
+type Way = keyof typeof FULL;
+function toneOf(rise: number): readonly [way: Way, step: number] {
+  const way = rise > 0 ? 'rising' : 'sinking';
+  return [way, Math.round(clamp(Math.abs(rise) / FULL[way]) * STEPS)];
+}
+const isCalm = (columns: readonly AirColumn[]): boolean =>
+  columns.every(({ rise }) => rise.every(one => toneOf(one ?? 0)[1] === 0));
 /** Tiles of a cut, a path for each step of rising and of sinking air, blurred into one picture. */
 function airArt({ wave: { columns }, wide, x }: Paper): string {
   const tall = (H - 4) / ROWS;
@@ -46,8 +53,7 @@ function airArt({ wave: { columns }, wide, x }: Paper): string {
     const right = i < columns.length - 1 ? middle(i + 1) : GUTTER + wide;
     for (let row = 0; row < ROWS; row++) {
       const rise = riseAt(column, HIGH - ((row + 0.5) * (HIGH - LOW)) / ROWS) ?? 0;
-      const way = rise > 0 ? 'rising' : 'sinking';
-      const step = Math.round(clamp(Math.abs(rise) / FULL[way]) * STEPS);
+      const [way, step] = toneOf(rise);
       const across = f(right - left + 0.6);
       tiles[way][step] += `M${f(left - 0.3)} ${f(row * tall)}h${across}v${f(tall + 0.6)}h-${across}z`;
     }
@@ -87,6 +93,8 @@ function heightArt({ wide, y }: Paper): string {
     words('label', GUTTER - 6, y(z) + 5, format().axis(z), { size: 'xs', anchor: 'end' });
   return path('grid-line', ticks.map(z => `M${GUTTER} ${f(y(z))}h${wide}`).join('')) + ticks.map(number).join('');
 }
+const calmText = ({ wave: { columns }, wide, y }: Paper): string =>
+  isCalm(columns) ? words('label', GUTTER + wide / 2, y(4500), 'No wave', { anchor: 'middle' }) : '';
 /** Heights with a wind, m. */
 const WINDS = [3000, 4000, 5000, 6000];
 /** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
@@ -118,7 +126,9 @@ export function wavePicture(wave: Wave, w: number): string {
     x: metres => GUTTER + (metres / length) * wide,
     y: z => H - ((z - LOW) / (HIGH - LOW)) * (H - 4)
   };
-  const parts = [airArt, lensArt, groundArt, rotorArt, heightArt, windArt, placeArt].map(paint => paint(paper));
+  const parts = [airArt, lensArt, groundArt, rotorArt, heightArt, windArt, placeArt, calmText].map(paint =>
+    paint(paper)
+  );
   const label = `Mountain wave along the wind from ${pointName(wave.from)}`;
   return drawing('', { width: w, height: H, label }, parts.join(''));
 }

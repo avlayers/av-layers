@@ -159,6 +159,8 @@ describe('the pages', () => {
       Number(turn)
     );
     expect(turned).toEqual([3000, 4000, 5000, 6000].map(z => expect.closeTo(windAt(wave.at, z)!.from + 180, 0)));
+    const still = { ...wave, columns: wave.columns.map(column => ({ ...column, rise: column.rise.map(() => 0.05) })) };
+    expect([svg, wavePicture(still, 360)].map(one => one.includes('No wave'))).toEqual([false, true]);
   });
   it('tell the driver the time by the length of the route, then the calculated one, with room on both sides', async () => {
     const time = (): string => textOf('.pickup-when b')!;
