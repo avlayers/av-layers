@@ -34,7 +34,11 @@ const NO_DATA = 'No data';
 
 /** Waits until nothing loads. Returns false after `TIMEOUT_MS`. */
 async function settle(page: Page): Promise<boolean> {
-  const isLoading = () => document.querySelector('.mark[data-verdict=wait], [aria-label*="Loading"]') !== null;
+  /* rows of a list load once they are on the screen */
+  const isLoading = () =>
+    [...document.querySelectorAll('.mark[data-verdict=wait], [aria-label*="Loading"]')].some(
+      el => el.getBoundingClientRect().top < innerHeight
+    );
   const end = Date.now() + TIMEOUT_MS;
   let rested = 0;
   while (Date.now() < end && rested < REST_MS) {
@@ -98,7 +102,10 @@ async function look(browser: Browser, address: string, name: string, screen: key
   await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
   if (!(await settle(page))) say('still loading', true);
   if (screen === 'desktop') {
-    const [weeks, blank] = [page.locator('.wide-list .seven button'), await blanksOn(page, '.wide-list .seven')];
+    const [weeks, blank] = [
+      page.locator('.wide-list .seven button:not([aria-label$="Loading"])'),
+      await blanksOn(page, '.wide-list .seven')
+    ];
     say(
       `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
       blank.length > 0
