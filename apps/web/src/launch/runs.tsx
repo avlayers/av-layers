@@ -62,14 +62,18 @@ function windChart(w: number, told: readonly RunRow[]): string {
     return (
       circle('run-dot', at, y(aloft), age ? 4 : 6, { newest: !age }) +
       words('value', at, y(aloft) - 10, format().wind(aloft), { size: 'md', anchor: 'middle' }) +
-      words('label', at, HIGH - 5, age ? `−${age}` : '0', { size: 'xs', anchor: 'middle' })
+      words('label', at, HIGH - 5, age ? `−${age} h` : '0', { size: 'xs', anchor: 'middle' })
     );
   };
   const box = { x: GUTTER, y: 6, width: w - GUTTER - EDGE, height: HIGH - 12 };
   const label = `Wind ${format().rise(RULES.aloft)} above launch in each run`;
   const draw = (): string =>
     rowIcon('aloft', 0, HIGH - 26, label) +
-    words('axis-number', GUTTER / 2, HIGH / 2 + 14, `+${format().up(RULES.aloft)}`, { size: 'xs', anchor: 'middle' }) +
+    [`+${format().up(RULES.aloft)}`, format().units.height]
+      .map((text, i) =>
+        words('axis-number', GUTTER / 2, HIGH / 2 + 14 + i * 13, text, { size: 'xs', anchor: 'middle' })
+      )
+      .join('') +
     (points.length > 1 ? path('model-line', `M${line}`) : '') +
     (points.length ? '' : blankAt('runs-wind', box)) +
     points.map(dot).join('');

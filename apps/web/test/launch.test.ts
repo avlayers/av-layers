@@ -206,8 +206,8 @@ describe('the comparison', () => {
       })
     );
     await open('open:elfer', 'page:runs');
-    const winds = ['6', '0', '12', '−6', '18', '−12', '24', '−18', '30', '−24'];
-    expect(textsIn('Wind 750 m above launch')).toEqual(['+750', ...winds]);
+    const winds = ['6', '0', '12', '−6 h', '18', '−12 h', '24', '−18 h', '30', '−24 h'];
+    expect(textsIn('Wind 750 m above launch')).toEqual(['+750', 'm', ...winds]);
   });
   it('says whether a forecast is loading, did not load, or ends before the day', async () => {
     await open('open:elfer', 'page:models');
