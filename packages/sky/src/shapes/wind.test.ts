@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
-import { barbPath } from './wind.ts';
+import { barbKnots, barbPath } from './wind.ts';
 
 const KNOT = 1852 / 3600;
 /** Flags, full and half feathers of a barb. */
 function feathers(knots: number): readonly [number, number, number] | null {
-  const shape = barbPath(knots * KNOT, 100);
+  const shape = barbPath(barbKnots(knots * KNOT), 100);
   if (!shape) return null;
   const lengths = [...shape.line.matchAll(/l(\d+)/g)].map(([, long]) => Number(long));
   return [

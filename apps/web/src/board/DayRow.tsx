@@ -64,7 +64,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const isLive = isNow() && stationAt(spot) !== null;
   const tail = (liftOf(assessment) === null ? 0 : LIFT) + (isLive ? LIVE : 0);
   const art = bars
-    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md', 'name') * textScale(), tail })
+    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md') * textScale(), tail })
     : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, sign: isFirst });
   const share = shareOf(spot, day);
   return (

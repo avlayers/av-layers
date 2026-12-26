@@ -4,7 +4,7 @@ import type { Choice, Feed } from '../src/feed.ts';
 import { valueOf, type Reading } from '../src/reading.ts';
 
 type Method = Exclude<keyof Feed, 'subscribe' | 'beginDraw' | 'retry' | 'online' | 'clock' | 'finds' | 'invented'>;
-export type Questions = Readonly<Record<Method, () => Reading<unknown>>>;
+type Questions = Readonly<Record<Method, () => Reading<unknown>>>;
 interface Subject {
   readonly place: LatLon;
   readonly spot: Spot;

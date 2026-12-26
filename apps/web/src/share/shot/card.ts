@@ -35,9 +35,14 @@ const LEFT = 68;
 const ROOM = SHOT_W - 80;
 /** A longer name does not fit beside the verdict, px. */
 const LONG_NAME = 110;
-const MAX_TITLE = 22;
-const lineWidth = (text: string): number => widthOf(text, 'md', 'name');
-const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+const lineWidth = (text: string): number => widthOf(text, 'md');
+/** Shortens a text that is too long for a line. */
+function cut(text: string): string {
+  if (lineWidth(text) <= ROOM) return text;
+  let end = text.length - 1;
+  while (lineWidth(`${text.slice(0, end)}…`) > ROOM) end--;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
 /** A long name has a line of its own. */
 function headHeight({ line, place = '', time = '' }: HeadText): number {
   const beside = Math.max(lineWidth(place), lineWidth(time));
@@ -46,21 +51,20 @@ function headHeight({ line, place = '', time = '' }: HeadText): number {
 function head(content: HeadText): string {
   const { verdict, soft = false, title, line, place = '', time = '' } = content;
   const h = headHeight(content);
-  const max = Math.floor(ROOM / lineWidth('n'));
   const left = (y: number, text: string, size: DrawnSize, strong: boolean): string =>
     words('shot-text', LEFT, y, text, { size, verdict, soft, strong });
   const right = (y: number, text: string, strong: boolean): string =>
     text && words('shot-text', SHOT_W - 12, y, text, { size: 'md', anchor: 'end', verdict, soft, strong });
   const where =
     h === HEAD_LONG
-      ? right(32, time, false) + left(73, cut(place, max), 'md', true)
+      ? right(32, time, false) + left(73, cut(place), 'md', true)
       : right(32, place, true) + right(53, time, false);
   const mark = placed({ x: 12, y: (h - MARK) / 2, scale: 0.5 }, markSvg(verdict, 'xl', { soft, inverse: !soft }));
   return (
     rect('shot-head', { width: SHOT_W, height: h }, { verdict, soft }) +
     mark +
-    left(32, cut(title, MAX_TITLE), '2xl', true) +
-    left(53, cut(line, max), 'md', false) +
+    left(32, title, '2xl', true) +
+    left(53, cut(line), 'md', false) +
     (place ? where : '')
   );
 }
@@ -70,14 +74,14 @@ const LINE = 18;
 /** Space above the first line and below the last one, px. */
 const FOOT_TOP = 18;
 const FOOT_END = 8;
-/** Letters in a line of the foot. */
-const PER_LINE = Math.floor((SHOT_W - INSET * 2) / widthOf('n', 'sm', 'name'));
 /** Breaks a text at its commas where it is too long for a line. */
 const linesOf = (text: string): readonly string[] =>
   text.split(', ').reduce<readonly string[]>((lines, part) => {
     const last = lines.at(-1);
     const longer = `${last}, ${part}`;
-    return last !== undefined && longer.length < PER_LINE ? [...lines.slice(0, -1), longer] : [...lines, part];
+    return last !== undefined && widthOf(longer, 'sm') < SHOT_W - INSET * 2
+      ? [...lines.slice(0, -1), longer]
+      : [...lines, part];
   }, []);
 const footHeight = (facts: readonly string[]): number => FOOT_TOP + facts.length * LINE + FOOT_END;
 /** The facts, then the forecast and its time: a shared picture may be opened days later. */

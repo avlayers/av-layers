@@ -11,7 +11,6 @@ export {
   strongestWind,
   windAt,
   type Air,
-  type Band,
   type Deck,
   type WindColumn
 } from './read/index.ts';

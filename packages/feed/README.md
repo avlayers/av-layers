@@ -32,6 +32,12 @@ cancels the rest.
 - [`@av/sample`](../sample/README.md) implements the same interface with invented
   data.
 
+## Add a method
+
+Add its signature to [feed.ts](src/feed.ts). The compiler asks for the rest: the
+live feed, the waiting one, the sample, and [test/same.ts](test/same.ts), which
+expects the same object from two calls.
+
 ## Serve a gap
 
 Replace its row in `UNSERVED` ([live/index.ts](src/live/index.ts)) and delete its

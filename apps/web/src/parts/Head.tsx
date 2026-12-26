@@ -2,6 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { callText, isWarning, REASONS, VERDICTS, type Settled } from '@av/pilot';
 import { rises } from '@av/sky';
+import { emsOf } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Chevrons, Icon, Mark, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
@@ -38,8 +39,8 @@ export const judged = (call: Settled): Pick<HeadProps, 'tone' | 'soft' | 'sign' 
   why: call.reason ? REASONS[call.reason].name : ''
 });
 
-/** Letters of the longest word. The stylesheet chooses the size of a name by it and by the length of the whole. */
-const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).map(word => word.length));
+/** Width of the longest word, em. The stylesheet chooses the size of a name by it and by the width of the whole. */
+const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).map(emsOf));
 
 /** Marks in words. */
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, none: 'Nothing', wait: 'Loading' };
@@ -54,7 +55,7 @@ export function Head({ tone, soft = false, title, tools, climb, sign, children, 
       {tools}
       {title && (
         <div class="named">
-          <h1 style={{ '--letters': title.length, '--longest': longestIn(title) }}>{title}</h1>
+          <h1 style={{ '--ems': emsOf(title), '--longest': longestIn(title) }}>{title}</h1>
           {sub && <small>{sub}</small>}
         </div>
       )}

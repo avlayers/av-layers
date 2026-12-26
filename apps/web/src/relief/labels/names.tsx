@@ -13,7 +13,7 @@ const FROM_OUTSIDE = { near: -1, far: 13_500, max: 9 };
 /** Number of summits that are checked. */
 const TRIED = 60;
 /** Half the width of a name with its space, px. */
-const halfOf = (name: string): number => widthOf(name, 'sm', 'name') / 2 + 4;
+const halfOf = (name: string): number => widthOf(name, 'sm') / 2 + 4;
 
 interface Summit {
   readonly text: string;

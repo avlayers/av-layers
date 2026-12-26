@@ -61,11 +61,28 @@ interface TextData extends Data {
 /** Text on its baseline. `small` follows it in a smaller size. */
 export const words = (name: string, x: number, y: number, text: string, data: TextData = {}, small = ''): string =>
   `<text${attributes(name, data)} x="${f(x)}" y="${f(y)}">${escapeText(text)}${small && `<tspan dx="3">${escapeText(small)}</tspan>`}</text>`;
-/** Mean width of a character in our typeface, as a share of the type size: in numbers and capitals, and in names. */
-const SHARES = { number: 0.6, name: 0.55 } as const;
-/** Width of a text, px. */
-export const widthOf = (text: string, size: DrawnSize, kind: keyof typeof SHARES = 'number'): number =>
-  text.length * drawnScale[size] * SHARES[kind];
+/** Widths of characters in our typeface in its strong weight, em. Each has the first one that fits. */
+const WIDTHS: readonly (readonly [letters: RegExp, ems: number])[] = [
+  [/[ijlI .,:;'’|!]/, 0.27],
+  [/[frt1()/-]/, 0.42],
+  [/[mwMW@%]/, 0.93],
+  [/\p{Lu}/u, 0.73],
+  [/\d/, 0.65],
+  [/[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}]/u, 1],
+  [/./su, 0.61]
+];
+const known = new Map<string, number>();
+function emOf(letter: string): number {
+  const cached = known.get(letter);
+  if (cached !== undefined) return cached;
+  const ems = WIDTHS.find(([letters]) => letters.test(letter))![1];
+  known.set(letter, ems);
+  return ems;
+}
+/** Width of a text, em. */
+export const emsOf = (text: string): number => [...text].reduce((sum, letter) => sum + emOf(letter), 0);
+/** Width of a text in a drawing, px. */
+export const widthOf = (text: string, size: DrawnSize): number => emsOf(text) * drawnScale[size];
 
 interface Place {
   readonly x?: number;
