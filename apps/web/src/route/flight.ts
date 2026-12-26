@@ -32,7 +32,7 @@ const MARGIN = 60;
 const GRID = 90;
 export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().relief(boxOf(points, MARGIN), GRID);
 /** While the line is dragged the forecast stays the one of the line before, so the movement needs no requests. */
-export function airOf(points: readonly Pos[]): Reading<Along> {
+function airOf(points: readonly Pos[]): Reading<Along> {
   const { isDragged, history } = S.route;
   const line = isDragged && points === S.route.points ? history.at(-1)!.points : points;
   if (isDragged && line.length < 2) return LOADING;

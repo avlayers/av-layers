@@ -2,7 +2,7 @@
 import type { ComponentType } from 'preact';
 import { VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
-import { circle, path } from '@av/sky/svg';
+import { path } from '@av/sky/svg';
 import { markSvg, Svg, type MarkKind } from '@av/ui';
 import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
@@ -66,10 +66,6 @@ const CLIMBS = flownPath([
   [30, 6],
   [62, 22]
 ]);
-const GROUP =
-  path('group-late', 'M2 10H54', { verdict: 'ok' }) +
-  circle('group-late-end', 58, 10, 4.6, { verdict: 'ok' }) +
-  path('group-line', 'M2 10H36', { verdict: 'ok' });
 const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   wind: () => (
     <b class="guide-number">
@@ -88,7 +84,6 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   tight: () => <b class="guide-number">130</b>,
   flown: () => <Art w={64} h={30} of={path('route-line', CLIMBS)} />,
   along: () => <b class="guide-number">−3</b>,
-  group: () => <Art w={64} h={20} of={GROUP} />,
   models: () => <Sign id="models" />,
   runs: () => <Sign id="history" />,
   temperature: () => <Curve name="temperature" />,

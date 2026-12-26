@@ -11,7 +11,6 @@ import type { IconName } from '@av/tokens/icons';
 import { FLYABLE } from '../core/region.ts';
 import { MIN_CHANGE } from '../core/trend.ts';
 import type { Colour } from '../map/layers.ts';
-import { LATE, SPREAD } from '../route/pace.ts';
 import type { View } from './skies/paint.ts';
 
 const BASE_ERROR = `Error: 50% within {height ${CHECKED.base.half}}, 40% above {height ${CHECKED.base.far}}`;
@@ -153,7 +152,6 @@ export type NumberId =
   | 'tight'
   | 'flown'
   | 'along'
-  | 'group'
   | 'models'
   | 'runs'
   | 'temperature'
@@ -221,13 +219,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'Climb to near the top of lift, glide at set airspeed',
         'Times: ETA at the turnpoints'
       ],
-      ['along', 'Wind component', '+ tailwind, − headwind', 'At flight altitude, included in the ETA'],
-      [
-        'group',
-        'Group',
-        `Airspeed −${SPREAD * 100}%, set value, +${SPREAD * 100}%`,
-        `Ring: arrival after a start ${LATE * 60} min later`
-      ]
+      ['along', 'Wind component', '+ tailwind, − headwind', 'At flight altitude, included in the ETA']
     ]
   ],
   [

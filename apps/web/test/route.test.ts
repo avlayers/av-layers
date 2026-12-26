@@ -6,7 +6,7 @@ import { blow } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
 import { S } from '../src/core/state.ts';
-import { dayHours, hourOf, lastHour } from '../src/core/time.ts';
+import { hourOf, lastHour } from '../src/core/time.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { flight, landsAt, routeNow, verdictAlong, wingNow } from '../src/route/flight.ts';
@@ -18,7 +18,6 @@ import {
   eachHour,
   feed,
   find,
-  findAll,
   fullFeed,
   go,
   has,
@@ -30,7 +29,6 @@ import {
   said,
   settle,
   textOf,
-  textsOf,
   use,
   withHours
 } from './app.ts';
@@ -147,13 +145,6 @@ describe('the pages', () => {
       ['headwind', 'care'],
       ['tailwind', undefined]
     ]);
-  });
-  it('have a group whose middle wing flies at its own speed, and the wind at the landing', async () => {
-    use(eachHour((hour, t) => calm(hour, t % 24 >= 16 ? { speed: 30, gust: kmh(5) } : {})));
-    await open('route', 'route-load:rofan', 'route-page:group');
-    expect(textsOf('.over .value')).toEqual(['18', '24', '30']);
-    expect(textOf('.head small')).toBe(`13:00–${textsOf('.over .number')[1]}`);
-    expect(findAll('.chart .warning')).toHaveLength(dayHours().filter(hour => hour >= 16).length);
   });
   it('have a cut through the wave with its ends, its length, its start and the true winds', async () => {
     use(fullFeed);

@@ -31,7 +31,6 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   glide: [ELFER, 'glide'],
   route: ['route', 'route-load:stubai'],
   legs: ['route', 'route-load:stubai', 'route-page:legs'],
-  group: ['route', 'route-load:stubai', 'route-page:group'],
   wave: ['route', 'route-load:stubai', 'route-page:wave'],
   send: ['route', 'route-load:stubai', 'route-page:send'],
   'saved routes': ['route', 'route-page:saved'],

@@ -1,4 +1,4 @@
-/** The route pane: its picture and tools, and the pages for legs, a group, mountain wave, export and saved routes. */
+/** The route pane: its picture and tools, and the pages for legs, mountain wave, export and saved routes. */
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
@@ -7,7 +7,6 @@ import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
-import { hourScale } from '../paint/chart.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -15,7 +14,6 @@ import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { hasSelection, select } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
-import { groupChart } from './group.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
 import { routeProfile } from './profile.ts';
@@ -32,16 +30,8 @@ interface PageProps {
   readonly w: number;
 }
 const LegsPage = ({ flown }: PageProps) => flown && <Legs flown={flown} />;
-const GroupPage = ({ flown, w }: PageProps) =>
-  flown && (
-    <>
-      <Svg of={groupChart(flown, w)} />
-      {isWide() && <Svg of={hourScale(w)} />}
-    </>
-  );
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
   legs: { name: 'Legs', Body: LegsPage },
-  group: { name: 'Group ETA', Body: GroupPage },
   wave: { name: 'Wave', Body: WavePage },
   send: { name: 'Export', Body: Send },
   saved: { name: 'Saved', Body: Saved }

@@ -282,9 +282,7 @@ describe('an hour that is not known', () => {
   });
   it('is marked on the pages of a route', async () => {
     use(withHours((hour, { t }) => (t > 10 ? null : hour)));
-    await open('route', 'route-load:stubai', 'route-page:group');
-    expect(findAll('.pane-page .unknown-hours').length).toBeGreaterThan(5);
-    await go('route-page:legs');
+    await open('route', 'route-load:stubai', 'route-page:legs');
     expect(namesOf('.leg').at(-1)).toMatch(/no wind data, no lift data/);
   });
   it('makes a glide unknown, from a launch and from any place', async () => {

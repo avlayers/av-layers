@@ -44,7 +44,7 @@ export const isPicker = (pane: Pane | null): boolean => isPane(pane, 'isPicker')
 /** Pages of a launch, in the order of its tabs. */
 export const LAUNCH_PAGES = ['windgram', 'meteogram', 'sounding', 'models', 'runs', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
-export const ROUTE_PAGES = ['legs', 'group', 'wave', 'send', 'saved'] as const;
+export const ROUTE_PAGES = ['legs', 'wave', 'send', 'saved'] as const;
 export type RoutePage = (typeof ROUTE_PAGES)[number];
 /** Pages that cover the whole screen. */
 export const FULL_PAGES = [

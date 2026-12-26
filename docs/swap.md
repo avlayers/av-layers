@@ -95,6 +95,9 @@ site asks a local one.
   to the field opens.
 - Satellite pictures of a season. v2 has the cloud-free ones, the default of v1.
 - Fields for temperature, dew point, pressure and heat flux.
+- Buttons for a slower wing and a later start of a route. The speed is set below
+  the side view and the start on the time bar, and all times, the line and the
+  verdict follow.
 - Links to other forecasts open Windy and Meteoblue with the wind at launch, not
   with the layer of the map.
 
