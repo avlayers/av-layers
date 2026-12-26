@@ -29,7 +29,7 @@ export const REASONS = {
   'gust-unchecked': { icon: 'gust', name: 'No gust data' },
   'wind-far': { icon: 'sock', name: 'Wind over limit' },
   wind: { icon: 'sock', name: 'Wind over limit' },
-  behind: { icon: 'cross', name: 'Tailwind' },
+  behind: { icon: 'behind', name: 'Tailwind' },
   across: { icon: 'cross', name: 'Crosswind' },
   aloft: { icon: 'aloft', name: 'Strong wind aloft' },
   'aloft-unchecked': { icon: 'aloft', name: 'No wind aloft data' },

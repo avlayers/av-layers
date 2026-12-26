@@ -18,7 +18,7 @@ export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
     return (
       <div class="nothing">
         <Button act="retry" label="Loading failed. Retry" tone="strong">
-          <Icon id="loop" size="lg" />
+          <Icon id="refresh" size="lg" />
           Retry
         </Button>
       </div>
