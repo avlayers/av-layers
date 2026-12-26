@@ -2,16 +2,16 @@
 import { liftBlend } from '@av/tokens';
 import type { Feature } from '../../day/index.ts';
 import { f, mix, smoothstep } from '../../math.ts';
-import { rises } from '../../rules.ts';
+import { rises, RULES } from '../../rules.ts';
 import { climbArrows, through, type Pt } from '../../shapes/index.ts';
 import { gradient, path, type Stop } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 function hill({ id, y, at, start, end, floor, hi, small, big }: Paper, feature: Feature): string {
-  /* the hill is lower for weak lift */
+  /* lower only where the lift is too weak to climb, which has no number */
   const tops = feature.hours.map((hour, i): Pt => [
     at(hour),
-    y(mix(feature.lo[i], feature.hi[i], smoothstep(0.15, 0.7, feature.values[i])))
+    y(mix(feature.lo[i], feature.hi[i], smoothstep(0.1, RULES.climbMin, feature.values[i])))
   ]);
   const d = through([[start(feature), floor], ...tops, [end(feature), floor]]);
   const peak = feature.hi.indexOf(Math.max(...feature.hi));

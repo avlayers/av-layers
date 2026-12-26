@@ -1,7 +1,7 @@
 /** The column of air over a place: its levels, the values at any height, and its layers. */
 import { at, liquidRh } from '../air.ts';
 import type { Hour, Level } from '../hour.ts';
-import { isNum, polar } from '../math.ts';
+import { isNum, polar, type Wind } from '../math.ts';
 import { RULES as R } from '../rules.ts';
 import type { Band } from './model.ts';
 
@@ -67,11 +67,13 @@ export function bandsOver(levels: readonly Level[], valueAt: (z: number) => numb
   return found;
 }
 
+/** With its components to the east and north. */
+export interface FullWind extends Wind {
+  readonly u: number;
+  readonly v: number;
+}
 /** Wind at a height. Below the lowest level it approaches the 10 m wind. */
-export function windAt(
-  hour: Hour,
-  z: number
-): { readonly u: number; readonly v: number; readonly speed: number; readonly from: number } | null {
+export function windAt(hour: Hour, z: number): FullWind | null {
   const levels = column(hour);
   const height = Math.max(z, hour.ground + 2);
   const u = at(levels, 'u', height);

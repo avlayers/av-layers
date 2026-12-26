@@ -1,21 +1,15 @@
 /** New air at the ground: the wind changes, or the temperature falls more than the time of day explains. */
 import { at } from '../air.ts';
 import type { Hour } from '../hour.ts';
-import { angleBetween, clamp, isNum, polar } from '../math.ts';
-import { windAt, type Air } from '../read/index.ts';
+import { angleBetween, clamp, isNum, polar, type Wind } from '../math.ts';
+import { windAt, type Air, type FullWind } from '../read/index.ts';
 import { isStormy, RULES as R } from '../rules.ts';
 import { featureOf } from './follow.ts';
 import type { Arrival, Feature } from './model.ts';
 
-interface Wind {
-  readonly u: number;
-  readonly v: number;
-  readonly speed: number;
-  readonly from: number;
-}
-const windOf = ({ u, v }: Hour): Wind | null => (isNum(u) && isNum(v) ? { u, v, ...polar(u, v) } : null);
+const windOf = ({ u, v }: Hour): FullWind | null => (isNum(u) && isNum(v) ? { u, v, ...polar(u, v) } : null);
 /** The wind has changed: another direction, or a jump in speed. */
-const isShift = (was: Wind, now: Wind): boolean =>
+const isShift = (was: FullWind, now: FullWind): boolean =>
   (angleBetween(was.from, now.from) >= R.turn && Math.min(was.speed, now.speed) >= R.turnWind) ||
   Math.hypot(now.u - was.u, now.v - was.v) >= R.turnJump;
 

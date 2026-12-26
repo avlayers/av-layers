@@ -97,6 +97,32 @@ describe('the winds of launch and landing', () => {
     expect(svg).toMatch(/rotate\(45\)"><path class="needle" d="M0 -17V2/);
   });
 });
+describe('a wind that failed a check', () => {
+  const behind = { launchWind: { speed: 4, from: place.faces! + 180, gust: 6 }, sectors: [2, 2, 2, 2, 2, 2, 2, 2] };
+  const verdictOf = (svg: string, name: string): string | undefined =>
+    new RegExp(`class="${name}"[^>]*data-verdict="(\\w+)"`).exec(svg)?.[1];
+  it('from the wrong direction colours the arrow and the compass, and only a strong one its number', () => {
+    const look = (marks: NowFrame['marks']) => {
+      const svg = draw(dry(), { ...behind, marks });
+      return ['launch-wind', 'needle', 'on-plate'].map(name => verdictOf(svg, name));
+    };
+    expect(look({ from: { verdict: 'no' } })).toEqual(['no', 'no', undefined]);
+    expect(look({ wind: { verdict: 'care' } })).toEqual([undefined, undefined, 'care']);
+  });
+  it('above launch has an arrow and its speed over the ridge', () => {
+    const above = (value?: number) => draw(dry(), { marks: { aloft: { verdict: 'care', value } } });
+    const [, art] = /data-part="aloft">(.*?)<\/g><\/g>/.exec(above(12))!;
+    expect(art).toMatch(/class="wind-arrow" data-verdict="care".*class="on-plate"[^>]*>43</);
+    /* the forecast can warn without a value */
+    expect(above()).toMatch(/data-part="aloft"/);
+    expect(above()).not.toContain('class="on-plate"');
+  });
+  it('in the lee of the ridge leaves the number of the wind on launch', () => {
+    const svg = draw(dry(), { ...behind, marks: { lee: { verdict: 'no', value: 14 } } });
+    expect(svg).toMatch(/data-part="wind">.*>14<tspan[^>]*>22</);
+    expect(svg).toMatch(/data-part="lee">.*>50</);
+  });
+});
 it('has the climb rate in place of the top if that is over the limit', () => {
   const lift = { ...hour(13).lift, climb: 4.2 };
   const plates = (marks: NowFrame['marks']): string[] =>
@@ -143,12 +169,13 @@ describe('numbers', () => {
   ])('do not cover each other in %s', (_name, speed, angle) => {
     const launchWind = { speed, from: place.faces! + angle, gust: speed + 4 };
     const lee: NowFrame['marks'] = { lee: { verdict: 'no', value: 14 } };
+    const above: NowFrame['marks'] = { aloft: { verdict: 'care', value: 14 } };
     const bases = Array.from({ length: 28 }, (_, i) => place.launch + 100 + i * 50);
     for (const h of [132, 186, 236, 300])
       for (const [i, base] of bases.entries()) {
         const all = i % 2 ? 0.2 : 0.7;
         const lift = { ...hour(13).lift, top: base, base, cloudTop: base + 400 };
-        const svgs = [{}, ...(angle > 101 ? [lee] : [])].map(marks =>
+        const svgs = [{}, above, ...(angle > 101 ? [lee] : [])].map(marks =>
           draw(hour(13, { lift, cover: { ...NONE, all, low: all } }), { h, launchWind, marks })
         );
         expect(svgs.flatMap(covered), `base ${base}, ${h} px`).toEqual([]);

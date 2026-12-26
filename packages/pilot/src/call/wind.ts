@@ -1,6 +1,6 @@
 /** Checks for the wind at launch, above it, along a tow line and at the landing. */
-import { RULES, sideOf, type Strain } from '@av/sky';
-import type { Facts, Spot, Wind } from '../facts.ts';
+import { RULES, sideOf, type Strain, type Wind } from '@av/sky';
+import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
 import {
   care,

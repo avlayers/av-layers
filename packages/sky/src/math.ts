@@ -45,19 +45,18 @@ export const towards = (degrees: number, length = 1): readonly [east: number, no
   Math.sin(degrees * RAD) * length,
   Math.cos(degrees * RAD) * length
 ];
-/** Wind from its components: speed and the direction it comes from. */
-export const polar = (east: number, north: number): { speed: number; from: number } => ({
+/** Speed, m/s, and the direction it comes from, degrees clockwise from north. */
+export interface Wind {
+  readonly speed: number;
+  readonly from: number;
+}
+/** Wind from its components. */
+export const polar = (east: number, north: number): Wind => ({
   speed: Math.hypot(east, north),
   from: compass(-east, -north)
 });
 /** The components of a wind to the east and north. */
-export const vector = ({
-  speed,
-  from
-}: {
-  readonly speed: number;
-  readonly from: number;
-}): readonly [east: number, north: number] => towards(from + 180, speed);
+export const vector = ({ speed, from }: Wind): readonly [east: number, north: number] => towards(from + 180, speed);
 /** Pseudo-random number from 0 to 1, the same for the same seed. */
 export const seededRandom = (seed: number): number => {
   const s = Math.sin(seed * 127.1 + 11.7) * 43758.5453;

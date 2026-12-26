@@ -2,7 +2,7 @@
 import { solarPosition } from '@av/solar';
 import { liftStep, type TypeSize } from '@av/tokens';
 import type { Place } from '../../hour.ts';
-import { by, clamp } from '../../math.ts';
+import { by, clamp, type Wind } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { isStormy, RULES } from '../../rules.ts';
 import { plate, plateWidth, ROOM } from '../../shapes/index.ts';
@@ -11,9 +11,9 @@ import type { Strain } from '../../strain.ts';
 import { group, widthOf, words, type Data } from '../../svg.ts';
 import { isTall, nowGeo, type NowGeo } from './geo.ts';
 
-type Failed = 'care' | 'no';
+export type Failed = 'care' | 'no';
 /** A check that failed, with the value that decided if it is known: a height, m above the sea, or a speed, m/s. */
-interface Mark {
+export interface Mark {
   readonly verdict: Failed;
   readonly value?: number | undefined;
 }
@@ -26,23 +26,23 @@ export interface NowFrame {
   readonly height: (m: number) => string;
   readonly speed: (ms: number) => string;
   readonly climb: (ms: number) => string;
-  /** Checks that failed. Their numbers are on a plate. */
-  readonly marks: { readonly [name in 'wind' | 'cloud' | 'lift' | 'land' | 'lee' | 'shear']?: Mark };
+  /** Checks that failed. Their numbers are on a plate; a wrong direction (`from`) colours the arrow and the compass. */
+  readonly marks: { readonly [name in 'wind' | 'from' | 'aloft' | 'cloud' | 'lift' | 'land' | 'lee' | 'shear']?: Mark };
   /** Directions the launch works in: eight sectors from north, 2 good, 1 possible, 0 no. */
   readonly sectors?: readonly number[];
   readonly guessed?: boolean;
   /** Without numbers. */
   readonly bare?: boolean;
   /** Wind on launch and on the landing as the host judged them. By default it is read from the levels. */
-  readonly launchWind?: { readonly speed: number; readonly from: number; readonly gust: number | null };
-  readonly landingWind?: { readonly speed: number; readonly from: number };
+  readonly launchWind?: Wind & { readonly gust: number | null };
+  readonly landingWind?: Wind;
   /** Drawn on top, for example a measured wind. */
   readonly live?: string;
 }
 
 /** Wind on launch, and its numbers. */
 export interface LaunchWind {
-  readonly own: { readonly speed: number; readonly from: number } | null;
+  readonly own: Wind | null;
   readonly speed: number;
   readonly side: Side;
   readonly speedText: string;
@@ -171,11 +171,16 @@ export function windNumber({ speedText, gustText }: LaunchWind, x: number, y: nu
     ? plate(x, y, speedText, { size: 'xl', small: gustText, verdict })
     : words('number', x + ROOM, y, speedText, { size: 'xl' }, gustText);
 }
+/** What the picture of a tow field has too. */
+export type Sky = Pick<Scene, 'air' | 'storm' | 'dark' | 'frame'>;
 /** Parts of a picture that have a number or a sign, so that a screen can explain them (`data-part`). */
-export type PartName = 'compass' | 'wind' | 'land' | 'lift' | 'cloud' | 'lee';
+export type PartName = 'compass' | 'wind' | 'aloft' | 'land' | 'lift' | 'cloud' | 'cloud-top' | 'lee';
 export const part = (name: PartName, art: string): string => art && group('', art, { part: name });
 /** The arrow over the ridge takes the room of other numbers. A lee that is only possible has none. */
 export const isLee = ({ frame: { marks } }: Pick<Scene, 'frame'>): boolean => marks.lee?.verdict === 'no';
+/** The number of the lift makes room for the one of a wind that is a no. */
+export const hidesLift = ({ frame: { marks } }: Pick<Scene, 'frame'>): boolean =>
+  [marks.wind, marks.from, marks.lee].some(mark => mark?.verdict === 'no');
 /** The verdict of a cloud height: only the height that decided has one. */
 export const cloudVerdict = ({ frame: { marks } }: Scene, z: number): Failed | undefined =>
   marks.cloud?.value === z ? marks.cloud.verdict : undefined;

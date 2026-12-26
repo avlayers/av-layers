@@ -1,10 +1,11 @@
 /** The air at one height, for the values at a touch. */
 import type { Kind } from './day/index.ts';
+import type { Wind } from './math.ts';
 import { airAt, windAt, type Air, type Band, type Inversion } from './read/index.ts';
 import { isStormy } from './rules.ts';
 
 interface Probe {
-  readonly wind: { readonly speed: number; readonly from: number } | null;
+  readonly wind: Wind | null;
   readonly temp: number | null;
   /** Relative humidity, 0 to 1. */
   readonly rh: number | null;

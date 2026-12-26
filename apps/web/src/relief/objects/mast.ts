@@ -1,7 +1,7 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
-import { windVerdict, type Spot, type Wind } from '@av/pilot';
-import { isCalm, rises } from '@av/sky';
+import { windVerdict, type Spot } from '@av/pilot';
+import { isCalm, rises, type Wind } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';

@@ -4,7 +4,7 @@ import { RULES as R } from '../../rules.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
 import { freePlace } from './rooms.ts';
-import { cloudVerdict, isLee, liftNumber, number, type Scene } from './scene.ts';
+import { cloudVerdict, hidesLift, isLee, liftNumber, number, type Scene } from './scene.ts';
 
 const STARS = [
   [0.18, 22],
@@ -140,7 +140,7 @@ export function climbs(scene: Scene): string {
 export function climbNumber(scene: Scene): string {
   const it = climbOf(scene);
   const { frame, geo, launchY } = scene;
-  if (!it || frame.bare || frame.marks.wind?.verdict === 'no') return '';
+  if (!it || frame.bare || hidesLift(scene)) return '';
   /* one line higher where the wind on launch needs the room */
   const isCrowded = it.x > geo.launchX - 112 && Math.abs(it.top - 3 - (launchY - 14)) < 21;
   const y = Math.max(14, isCrowded ? launchY - 36 : it.top - 3);

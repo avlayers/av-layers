@@ -1,7 +1,7 @@
 /** The measured wind of a day at a station, compared with its forecast. */
 import { valueOf } from '@av/feed';
-import { medianDifference, windOver, type Observation, type Spot, type Station, type Wind } from '@av/pilot';
-import { shapes } from '@av/sky';
+import { medianDifference, windOver, type Observation, type Spot, type Station } from '@av/pilot';
+import { shapes, type Wind } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
 import { blankAt } from '@av/ui';

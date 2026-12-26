@@ -1,6 +1,6 @@
 /** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
-import { facts, windOver, type Spot, type Wind } from '@av/pilot';
-import { RULES, type Storm } from '@av/sky';
+import { facts, windOver, type Spot } from '@av/pilot';
+import { RULES, type Storm, type Wind } from '@av/sky';
 import { mix, polar, vector } from '@av/sky/math';
 import { hourAt } from '../core/forecast.ts';
 

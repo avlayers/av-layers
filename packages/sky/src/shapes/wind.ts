@@ -1,21 +1,15 @@
 /** Wind as arrows and barbs, in the text colour of the drawing. */
-import { clamp, f, KMH, KNOTS } from '../math.ts';
+import { clamp, f, KMH, KNOTS, type Wind } from '../math.ts';
 import { isCalm } from '../rules.ts';
 import { circle, path, placed, type Data } from '../svg.ts';
 
-interface Blowing {
-  /** m/s */
-  readonly speed: number;
-  /** Degrees */
-  readonly from: number;
-}
 interface WindLook extends Data {
   /** A light edge, for a mark on a busy background. */
   readonly halo?: boolean;
 }
 
 /** An arrow that flies with the wind, longer and thicker the stronger it is. A ring is calm. */
-export function arrow(x: number, y: number, wind: Blowing, size = 1, { halo, ...data }: WindLook = {}): string {
+export function arrow(x: number, y: number, wind: Wind, size = 1, { halo, ...data }: WindLook = {}): string {
   if (isCalm(wind.speed)) return circle('wind-calm', x, y, 2.4 * size, data);
   const kmh = wind.speed * KMH;
   const long = clamp(10 + kmh * 0.26, 11, 23);
@@ -61,7 +55,7 @@ interface BarbLook extends WindLook {
   /** South of the equator the feathers are on the other side. */
   readonly south?: boolean;
 }
-export function barb(x: number, y: number, wind: Blowing, look: BarbLook = {}): string {
+export function barb(x: number, y: number, wind: Wind, look: BarbLook = {}): string {
   const { size = 19, south = false, halo, ...data } = look;
   const shape = barbPath(wind.speed, size, south);
   if (!shape) return circle('wind-calm', x, y, size * 0.13, data);
@@ -70,7 +64,7 @@ export function barb(x: number, y: number, wind: Blowing, look: BarbLook = {}): 
   return placed({ x, y, turn: wind.from }, art);
 }
 /** A wind as the pilot chose to see it. */
-export const windMark = (kind: 'barb' | 'arrow', x: number, y: number, wind: Blowing, look: BarbLook = {}): string => {
+export const windMark = (kind: 'barb' | 'arrow', x: number, y: number, wind: Wind, look: BarbLook = {}): string => {
   if (kind === 'barb') return barb(x, y, wind, look);
   const { size: _, south: __, ...rest } = look;
   return arrow(x, y, wind, 0.92, rest);

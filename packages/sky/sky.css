@@ -541,6 +541,9 @@
     stroke: var(--wm-ink);
     stroke-width: 2.4;
   }
+  .needle[data-verdict] {
+    stroke: var(--verdict-text);
+  }
   .needle[data-unknown] {
     stroke-opacity: 0.5;
   }

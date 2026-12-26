@@ -1,6 +1,6 @@
 /** Marks on the weather. On a day: wind, airspace and the time line. On the week: for each day the wind and the highest top of the lift. */
-import { compact, isFlyable, isWarning, type Spot, type Wind } from '@av/pilot';
-import { paintWind, rises, RULES, shapes, verdictOf } from '@av/sky';
+import { compact, isFlyable, isWarning, type Spot } from '@av/pilot';
+import { paintWind, rises, RULES, shapes, verdictOf, type Wind } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { path, rect, words } from '@av/sky/svg';
 import { liftStep, typeScale } from '@av/tokens';

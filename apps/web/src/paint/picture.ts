@@ -1,5 +1,5 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
-import { callText, checkOf, isWarning, limitsOver, signed, type Call, type CheckId, type Spot } from '@av/pilot';
+import { callText, isWarning, limitsOver, signed, windVerdict, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, group, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
@@ -7,6 +7,7 @@ import { airspaceAt } from '../core/airspace.ts';
 import type { Assessment } from '../core/assessment.ts';
 import { landingWind } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
+import { limitsNow } from '../core/limits.ts';
 import { airOf, placeOf, strainAt } from './place.ts';
 import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';
@@ -45,32 +46,30 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
 }
 
 type Marks = NowFrame['marks'];
-/** The checks behind each number of the picture. */
-const MARKED: Readonly<Record<keyof Marks, readonly CheckId[]>> = {
-  wind: ['wind', 'gust'],
-  cloud: ['cloud'],
-  lift: ['lift'],
-  land: ['land'],
-  lee: ['lee'],
-  shear: ['shear']
-};
-function marksOf(call: Call): Marks {
-  /* the number is the wind on launch, which can be within the limits with gusts nearby */
-  const checks = call.checks.filter(({ reason }) => reason !== 'gust-near');
-  const marks = Object.entries(MARKED).flatMap(([name, ids]) => {
-    const { verdict, value } = checkOf({ ...call, checks }, ids) ?? {};
-    return isWarning(verdict) ? [[name, { verdict, value }]] : [];
-  });
-  return Object.fromEntries(marks);
+/** Checks with one number in the picture. */
+const MARKED = ['aloft', 'cloud', 'lift', 'land', 'lee', 'shear'] as const satisfies readonly (CheckId & keyof Marks)[];
+function marksOf({ call: { checks }, facts }: Assessment): Marks {
+  const failed = checks.flatMap(({ id, verdict, value }) =>
+    isWarning(verdict) && MARKED.some(name => name === id) ? [[id, { verdict, value }] as const] : []
+  );
+  /* at launch the number is about the speed, and the arrow about the direction */
+  const speed = facts?.wind ? windVerdict(limitsNow(), facts.wind.speed, facts.gust) : 'ok';
+  const direction = checks.find(({ reason }) => reason === 'behind' || reason === 'across')?.verdict;
+  return {
+    ...(Object.fromEntries(failed) as Marks),
+    ...(isWarning(speed) ? { wind: { verdict: speed } } : {}),
+    ...(isWarning(direction) ? { from: { verdict: direction } } : {})
+  };
 }
-function frameOf(spot: Spot, t: number, { call, facts }: Assessment, unit: string): Omit<NowFrame, 'id' | 'w' | 'h'> {
+function frameOf(spot: Spot, t: number, assessment: Assessment, unit: string): Omit<NowFrame, 'id' | 'w' | 'h'> {
+  const { facts } = assessment;
   const landing = landingWind(spot, t);
   return {
     strain: strainAt(spot),
     height: z => heightText(z, spot) + unit,
     speed: format().wind,
     climb: format().climb,
-    marks: marksOf(call),
+    marks: marksOf(assessment),
     guessed: spot.guessed,
     ...(spot.flat ? {} : { sectors: spot.sectors }),
     ...(facts?.wind ? { launchWind: { ...facts.wind, gust: facts.gust } } : {}),

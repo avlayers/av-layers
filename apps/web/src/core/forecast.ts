@@ -1,7 +1,7 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
 import { known, valueOf, type Choice, type Landing, type Reading, type Run, type Week } from '@av/feed';
-import { latLon, windOnLanding, type LatLon, type Spot, type Wind } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import { latLon, windOnLanding, type LatLon, type Spot } from '@av/pilot';
+import type { Hour, Wind } from '@av/sky';
 import { fullHour, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
 import { S } from './state.ts';

@@ -1,6 +1,7 @@
 /** The checks of a call. Each one is a hazard, judged for a pilot at launch and for one in the air. */
+import type { Wind } from '@av/sky';
 import type { AirZone } from '../airspace.ts';
-import type { AirAt, Facts, Spot, Wind } from '../facts.ts';
+import type { AirAt, Facts, Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { cloudCheck } from './cloud.ts';
 import type { Judgement } from './judge.ts';

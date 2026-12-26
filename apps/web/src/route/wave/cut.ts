@@ -1,6 +1,7 @@
 /** A cut through the air along the wind over the start of the route, with its rotors and lens clouds. */
 import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
-import { bearing, latLon, step, windOver, type Pos, type Wind } from '@av/pilot';
+import { bearing, latLon, step, windOver, type Pos } from '@av/pilot';
+import type { Wind } from '@av/sky';
 import { fullHour } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
 import { hourAt, weekOf } from '../../core/forecast.ts';

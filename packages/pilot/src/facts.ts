@@ -1,5 +1,17 @@
 /** The values of one hour at one place that are compared with limits. Values that the forecast does not have are null. */
-import { isStormy, jump, read, rises, RULES, strongestWind, windAt, type Air, type Deck, type Hour } from '@av/sky';
+import {
+  isStormy,
+  jump,
+  read,
+  rises,
+  RULES,
+  strongestWind,
+  windAt,
+  type Air,
+  type Deck,
+  type Hour,
+  type Wind
+} from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { solarPosition } from '@av/solar';
 import { octant, type LatLon, type Pos } from './geo.ts';
@@ -30,12 +42,6 @@ export interface Spot {
   readonly closed: boolean | null;
   /** The page of the launch at its source. */
   readonly page?: string;
-}
-
-/** Speed in m/s, and the direction the wind comes from in degrees. */
-export interface Wind {
-  readonly speed: number;
-  readonly from: number;
 }
 
 /** The air over a place in one hour. */

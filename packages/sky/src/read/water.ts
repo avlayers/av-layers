@@ -49,19 +49,20 @@ export function lowCloudsOf(hour: Hour, levels: readonly Level[], found: readonl
   return { fog: foggy ? top : thin, layers, decks: layers.flatMap(besideFog) };
 }
 
+/** The greatest height at which a value falls to a limit, going up; null if it does not. */
+function lastFall(values: readonly (readonly [z: number, value: number])[], limit: number): number | null {
+  const i = values.findLastIndex(([, value], n) => n > 0 && values[n - 1][1] > limit && value <= limit);
+  if (i < 0) return null;
+  const [[low, warm], [high, cold]] = [values[i - 1], values[i]];
+  return low + ((high - low) * (warm - limit)) / (warm - cold);
+}
 type Measured = Level & { readonly temp: number };
 const measured = (levels: readonly Level[]): Measured[] =>
   levels.filter((level): level is Measured => level.temp !== null && Number.isFinite(level.temp));
 /** The greatest height with 0 °C, or the ground if it is below 0 °C at all heights. */
 export function freezingHeight(all: readonly Level[], ground: number): number | null {
-  const levels = measured(all);
-  const i = levels.findLastIndex((level, n) => n > 0 && levels[n - 1].temp > 0 && level.temp <= 0);
-  if (i > 0) {
-    const below = levels[i - 1];
-    const above = levels[i];
-    return below.z + ((above.z - below.z) * below.temp) / (below.temp - above.temp);
-  }
-  return levels.length && levels[0].temp <= 0 ? ground : null;
+  const levels = measured(all).map(({ z, temp }) => [z, temp] as const);
+  return lastFall(levels, 0) ?? (levels.length && levels[0][1] <= 0 ? ground : null);
 }
 /** Temperatures for freezing and melting, °C; the greatest height of the cold air and the least depth of the warm air above it, m. */
 const WARM_NOSE = { cold: -0.5, warm: 0.5, floor: 1500, reach: 3500 };
@@ -87,18 +88,13 @@ function kindOf(hour: Hour, warmNose: Band | null): Precipitation['kind'] {
   if (bulb <= R.snow) return warmNose ? 'sleet' : 'snow';
   return bulb <= R.sleet ? 'sleet' : 'rain';
 }
-/** The height at which snow melts. */
+/** The height at which snow melts, which falls from above. */
 function meltingHeight(levels: readonly Level[]): number | null {
-  let below: { readonly z: number; readonly bulb: number } | null = null;
-  for (const level of levels) {
+  const bulbs = levels.flatMap(level => {
     const air = moistureOf(level);
-    if (!air) continue;
-    const bulb = wetBulb(air.temp, air.dew, pressureAt(level.z));
-    if (below && below.bulb > R.snow && bulb <= R.snow)
-      return below.z + ((level.z - below.z) * (below.bulb - R.snow)) / (below.bulb - bulb || 1);
-    below = { z: level.z, bulb };
-  }
-  return null;
+    return air ? [[level.z, wetBulb(air.temp, air.dew, pressureAt(level.z))] as const] : [];
+  });
+  return lastFall(bulbs, R.snow);
 }
 /** Rain falls from a layer with at least this cover, from at least this height above the ground, and without a cloud in the forecast from this height, m. */
 const SOURCE = { cover: 0.4, min: 150, fallback: 1500 };

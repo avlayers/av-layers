@@ -1,10 +1,11 @@
 /** The checks of a stretch: those for any pilot in the air, and those for progress along a route. */
+import type { Wind } from '@av/sky';
 import { by } from '@av/sky/math';
 import { isCrossed, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
 import { airChecks } from '../call/checks.ts';
 import { care, FINE, isFrom, no, settle, unknown, type Judgement, type Settled } from '../call/judge.ts';
 import { landingCheck } from '../call/wind.ts';
-import { windOnLanding, type AirAt, type Wind } from '../facts.ts';
+import { windOnLanding, type AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh, type Limits } from '../limits.ts';
 import type { FlyingHeights } from './heights.ts';

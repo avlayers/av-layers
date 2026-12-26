@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { EDGES, hill, hour as fairHour } from '../../test/make.ts';
+import { describe, expect, it } from 'vitest';
+import { airWith, EDGES, hill, hour as fairHour } from '../../test/make.ts';
 import { EXAMPLES } from '../../test/skies.ts';
 import type { Feature } from '../day/index.ts';
 import {
@@ -13,6 +13,8 @@ import {
   streamer,
   type Hour
 } from '../index.ts';
+import { RULES } from '../rules.ts';
+import type { Frame } from './day/index.ts';
 
 const strain = (_: number, speed: number): number => speed / 7;
 const W = 380;
@@ -33,6 +35,18 @@ const ids = (svg: string, what: string) => {
   const own = new Set([...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
   for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g))
     expect(own.has(id), `${what}: nothing is called ${id}`).toBe(true);
+};
+/** The frame of a picture of an hour. */
+const NOW = {
+  ...{ id: 'n', w: W, h: 132, strain, marks: {} },
+  height: (z: number) => String(Math.round(z)),
+  speed: (v: number) => String(Math.round(v * 3.6)),
+  climb: String
+};
+const FIELD = hill(600, { kind: 'field', launch: 600, landing: null, faces: null });
+const DAY: Frame = {
+  ...{ id: 'x', x: (t: number) => t * 20, y: (z: number) => 300 - z / 20, from: 5.5, to: 20.5 },
+  ...{ lo: 600, hi: 4000, floor: 280, detail: 'full', strain }
 };
 const all: [string, readonly Hour[]][] = [
   ...EXAMPLES.map((e): [string, readonly Hour[]] => [e.id, e.hours]),
@@ -106,21 +120,11 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
     for (const h of hours) {
       const air = read(h);
       const place = hill(h.ground);
-      const now = {
-        id: 'n',
-        w: W,
-        h: 132,
-        strain,
-        height: (z: number) => String(Math.round(z)),
-        speed: (v: number) => String(Math.round(v * 3.6)),
-        climb: String,
-        marks: {}
-      };
       const what = `${id} at ${h.hour}`;
       for (const svg of [
-        paintNow(air, place, now),
-        paintNow(air, place, { ...now, h: 300 }),
-        paintField(air, hill(h.ground, { kind: 'field', landing: null, faces: null }), now)
+        paintNow(air, place, NOW),
+        paintNow(air, place, { ...NOW, h: 300 }),
+        paintField(air, { ...FIELD, launch: h.ground }, NOW)
       ]) {
         sound(svg, what);
         ids(svg, what);
@@ -145,18 +149,7 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
 it('the wind over a field is against the tow, with its gusts', () => {
   for (const from of [0, 90, 180, 270]) {
     const launchWind = { speed: 6, from, gust: 9 };
-    const frame = {
-      id: 'n',
-      w: W,
-      h: 132,
-      strain,
-      height: String,
-      speed: String,
-      climb: String,
-      marks: {},
-      launchWind
-    };
-    const svg = paintField(read(fairHour(13)), hill(600, { kind: 'field', faces: null }), frame);
+    const svg = paintField(read(fairHour(13)), FIELD, { ...NOW, speed: String, launchWind });
     const [, smoke] = /class="smoke" d="M[^c]*c(-?[\d.]+)/.exec(svg)!;
     const [sock] = /<g[^>]*><path class="sock"/.exec(svg)!;
     expect([Number(smoke) < 0, sock.includes('scale(-1')]).toEqual([true, true]);
@@ -176,19 +169,54 @@ it('rain has the right width on a day with one forecast for its first two hours'
 });
 it('missing sky is hatched', () => {
   const day = readDay(EDGES['levels-from-noon'][1]);
-  const svg = paintDay(day, hill(600), {
-    id: 'x',
-    x: t => t * 20,
-    y: z => 300 - z / 20,
-    from: 5.5,
-    to: 20.5,
-    lo: 600,
-    hi: 4000,
-    floor: 280,
-    detail: 'full',
-    strain
+  expect(paintDay(day, hill(600), DAY)).toMatch(/url\(#xh\)/);
+});
+describe('an hour', () => {
+  const pictures = (more: Partial<Hour>) => {
+    const air = read(fairHour(13, more));
+    return [paintNow(air, hill(600), NOW), paintField(air, FIELD, NOW)] as const;
+  };
+  const NO_CLOUD = { top: 2100, climb: 1.8, base: null, cloudTop: null, clouds: 'none' } as const;
+  it.each<[string, Partial<Hour>, RegExp]>([
+    ['cloud without a known height', { cover: { all: 0.65, low: 0.65, mid: 0, high: 0 }, lift: NO_CLOUD }, />\?</],
+    ['no data about cloud', { cover: { all: null, low: null, mid: null, high: null } }, /url\(#nm\)/],
+    ['dry lightning', { storm: 1 }, /class="bolt" data-hollow/],
+    ['haze', { sight: 2000 }, /class="haze-over"/]
+  ])('has a sign for %s at a slope and at a tow field', (_name, more, sign) => {
+    for (const svg of pictures(more)) expect(svg).toMatch(sign);
   });
-  expect(svg).toMatch(/url\(#xh\)/);
+  it('has its numbers above the haze', () => {
+    for (const svg of pictures({ sight: 2000 })) expect(svg.indexOf('haze-over')).toBeLessThan(svg.indexOf('"number'));
+  });
+  it('has the number of a low layer inside of the picture', () => {
+    const levels = airWith([[1100, 1500]]);
+    const [, svg] = pictures({ levels, cover: { all: 1, low: 1, mid: 0, high: 0 }, lift: NO_CLOUD });
+    const [, y] = /class="number"[^>]*data-on="cloud"[^>]* y="([\d.]+)"/.exec(svg)!;
+    expect(Number(y)).toBeGreaterThanOrEqual(16);
+  });
+});
+describe('a day', () => {
+  const dayOf = (more: (hour: number) => Partial<Hour>) =>
+    paintDay(readDay(Array.from({ length: 13 }, (_, i) => fairHour(7 + i, more(7 + i)))), hill(600), DAY);
+  it('has the hill as high as the number of the lift, also for a weak climb', () => {
+    const top = (climb: number): number => {
+      const [, d] = /class="lift-edge"[^>]* d="([^"]+)"/.exec(
+        dayOf(h => ({ lift: { ...fairHour(h).lift, climb: h >= 11 && h <= 15 ? climb : 0 } }))
+      )!;
+      return Math.min(...[...d.matchAll(/[\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y)));
+    };
+    expect(top(RULES.climbMin)).toBe(top(3));
+  });
+  it('has the outflow of a storm in front of the storm', () => {
+    const storm = { storm: 3, rain: 8, cape: 1500 } as const;
+    const after = { u: -9, v: 0, gust: 19, temp: 14 };
+    const svg = dayOf(h => {
+      if (h < 15) return {};
+      return h === 15 ? storm : after;
+    });
+    expect(svg).toContain('data-arrival');
+    expect(svg.indexOf('data-arrival')).toBeGreaterThan(svg.indexOf('storm'));
+  });
 });
 it('measured wind can be calm, without gusts and without a direction', () => {
   for (const r of [

@@ -62,7 +62,6 @@ export {
   OVER_LANDING,
   windOnLanding,
   windOver,
-  type Wind,
   type Facts,
   type Fit,
   type Spot

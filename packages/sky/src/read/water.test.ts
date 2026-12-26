@@ -103,6 +103,11 @@ describe('precipitation', () => {
     expect(wet({ temp: 9.5, dew: 9.5, levels })!.melts).toBeCloseTo(1550, -1);
     expect(wet({ temp: 0, dew: 0, levels })).toMatchObject({ kind: 'snow', melts: null });
   });
+  it('has melted at the greatest such height, although it can freeze again in dry air below', () => {
+    const levels = levelsAt([610, 9, 8], [1000, 4, -20], [1400, 6, 6], [2000, 2, 2], [2400, -4, -4]);
+    const { melts } = wet({ temp: 9.5, dew: 8, levels })!;
+    expect([melts! > 2000, melts! < 2400]).toEqual([true, true]);
+  });
   it('falls from the lowest layer with enough cover, or else from 1,500 m above the ground', () => {
     const from = (found: Parameters<typeof wet>[1], lift: Partial<Hour['lift']> = {}) =>
       wet({ lift: { ...NO_LIFT, ...lift } }, found)!.from;

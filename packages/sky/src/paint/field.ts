@@ -1,7 +1,7 @@
 /** One hour over flat ground: the air above a tow strip or a landing field, with the wind at each height. */
 import type { Place } from '../hour.ts';
 import { clamp, f } from '../math.ts';
-import { windAt, type Air } from '../read/index.ts';
+import { windAt, type Air, type Deck } from '../read/index.ts';
 import { RULES } from '../rules.ts';
 import {
   airspace,
@@ -22,9 +22,11 @@ import {
 } from '../shapes/index.ts';
 import { verdictOf } from '../strain.ts';
 import { circle, group, path, placed, rect, words } from '../svg.ts';
+import { haze, unknownCloud } from './now/before.ts';
 import { backdrop } from './now/behind.ts';
 import { isTall } from './now/geo.ts';
 import type { NowFrame } from './now/index.ts';
+import { UNKNOWN } from './now/rooms.ts';
 import { launchWindOf, liftNumber, lightOf, part, windNumber, type LaunchWind, type Light } from './now/scene.ts';
 
 interface FieldFrame extends NowFrame {
@@ -85,25 +87,34 @@ const inversions = ({ air, ground, roof, foot, y, frame: { id, w } }: Field): st
     })
     .join('');
 
-/** A closed layer with its base, or two small cumulus with theirs. */
-function clouds({ air, storm, ground, y, frame }: Field): string {
-  const { id, w, bare } = frame;
-  const low = air.decks.find(({ level, cover }) => level === 'low' && cover > RULES.coverSeen);
-  if (low) {
-    if (low.lo - ground >= 2500) return '';
-    const base = Math.max(16, y(low.lo - ground));
-    const art = layer(across(w, -9), across(w, base), { id: `${id}d`, bump: 30, cover: low.cover });
-    const number = words('number', w * 0.2, base - 6, frame.height(low.lo), {
-      size: 'md',
-      on: 'cloud',
-      anchor: 'middle'
-    });
-    return bare ? art : art + number;
-  }
+/** A low layer has the room of the cumulus. */
+const lowLayer = ({ air }: Field): Deck | undefined =>
+  air.decks.find(({ level, cover }) => level === 'low' && cover > RULES.coverSeen);
+/** The base of a layer, px; null above the picture. */
+const baseOf = ({ ground, y }: Field, { lo }: Deck): number | null =>
+  lo - ground < 2500 ? Math.max(16, y(lo - ground)) : null;
+/** The low layer, or two small cumulus. */
+function clouds(field: Field): string {
+  const { air, storm, frame } = field;
+  const { id, w } = frame;
+  const low = lowLayer(field);
+  const base = low ? baseOf(field, low) : null;
+  if (low)
+    return base === null ? '' : layer(across(w, -9), across(w, base), { id: `${id}d`, bump: 30, cover: low.cover });
   if (storm || !air.thermalCloud) return '';
-  const puffs = cloud(w * 0.24, 25, 42, 19, { seed: 1 }) + cloud(w * 0.6, 17, 30, 13, { seed: 2 });
-  const base = words('number', w * 0.24, 40, frame.height(air.thermalCloud.lo), { size: 'md', anchor: 'middle' });
-  return bare ? puffs : puffs + base;
+  return cloud(w * 0.24, 25, 42, 19, { seed: 1 }) + cloud(w * 0.6, 17, 30, 13, { seed: 2 });
+}
+function cloudNumber(field: Field): string {
+  const { air, storm, frame } = field;
+  const x = frame.w * 0.24;
+  const at = (y: number, text: string, on?: 'cloud'): string =>
+    frame.bare ? '' : part('cloud', words('number', x, y, text, { size: 'md', on, anchor: 'middle' }));
+  const low = lowLayer(field);
+  const base = low ? baseOf(field, low) : null;
+  if (low) return base === null ? '' : at(Math.max(16, base - 6), frame.height(low.lo), 'cloud');
+  if (storm) return '';
+  if (air.unplaced.length) return at(32, UNKNOWN);
+  return air.thermalCloud ? at(40, frame.height(air.thermalCloud.lo)) : '';
 }
 const zones = ({ place, y, ground, roof, frame: { w } }: Field): string =>
   airspace(place.airspace, z => y(z - ground), w, ground, ground + roof);
@@ -158,7 +169,10 @@ function fogs({ air, y, ground, frame: { id, w, h } }: Field): string {
   const line = [[-6, top] as const, [w / 2, top + 1] as const, [w + 6, top] as const];
   return fog(line, h + 2, `${id}f`);
 }
-const thunder = ({ storm, frame: { w } }: Field): string => (storm ? stormCeiling(w) + bolt(w * 0.32, 48, 3) : '');
+function thunder({ air, storm, frame: { w } }: Field): string {
+  if (storm) return stormCeiling(w) + bolt(w * 0.32, 48, 3);
+  return air.storm === 1 ? bolt(w * 0.32, 24, 1.9, true) : '';
+}
 function falling({ air: { precipitation }, storm, foot, y, ground, frame: { w } }: Field): string {
   if (!precipitation && !storm) return '';
   return fall(8, w + 10, 28, foot, {
@@ -202,8 +216,11 @@ const LAYERS: readonly ((field: Field) => string)[] = [
   backdrop,
   horizon,
   inversions,
+  unknownCloud,
   clouds,
   zones,
+  haze,
+  cloudNumber,
   rungs,
   strip,
   chimney,

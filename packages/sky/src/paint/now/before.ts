@@ -4,7 +4,7 @@ import { RULES as R } from '../../rules.ts';
 import { bolt, fall, flake, flat, flock, fog, ground, layer, stormCeiling, type Pt } from '../../shapes/index.ts';
 import { hatching, path, rect } from '../../svg.ts';
 import { freePlace, UNKNOWN, unknownPlace } from './rooms.ts';
-import { cloudVerdict, number, type Scene } from './scene.ts';
+import { cloudVerdict, number, part, type Scene, type Sky } from './scene.ts';
 
 export const hill = ({ geo, frame: { w, h } }: Scene): string => ground(geo.line, w, h);
 
@@ -34,7 +34,7 @@ export function clouds(scene: Scene): string {
     .join('');
 }
 /** Along the upper edge: cloud without a known height, and hatching where the forecast has no cloud cover. */
-export function unknownCloud({ air, storm, frame: { id, w } }: Scene): string {
+export function unknownCloud({ air, storm, frame: { id, w } }: Sky): string {
   if (storm) return '';
   if (air.unplaced.length) {
     const cover = Math.max(...air.unplaced.map(cloud => cloud.cover));
@@ -56,14 +56,15 @@ export function cloudNumber(scene: Scene): string {
     return number(frame, x, y, text, { verdict: cloudVerdict(scene, z), anchor: 'middle', on });
   };
   const value = marks.cloud?.value;
-  if (value !== undefined && shown(scene).some(({ lo, hi }) => lo === value || hi === value)) return heightAt(value);
+  const decided = shown(scene).find(({ lo, hi }) => lo === value || hi === value);
+  if (value !== undefined && decided) return part(decided.lo === value ? 'cloud' : 'cloud-top', heightAt(value));
   if (air.unplaced.length) {
     const verdict = value === undefined ? marks.cloud?.verdict : undefined;
     const { x, y } = unknownPlace(scene);
-    return number(frame, x, y, UNKNOWN, { verdict, anchor: 'middle' });
+    return part('cloud', number(frame, x, y, UNKNOWN, { verdict, anchor: 'middle' }));
   }
   if (!first || first !== layers[0] || first.cover <= R.coverSeen) return '';
-  return heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined);
+  return part('cloud', heightAt(first.lo, first.cover >= R.coverFull ? 'cloud' : undefined));
 }
 
 export function fogs({ air, geo, frame: { id, w, h } }: Scene): string {
@@ -108,7 +109,7 @@ export function freezing({ air: { freezingLevel }, geo, place, frame: { w } }: S
   const y = geo.y(freezingLevel);
   return path('freezing-level', `M0 ${Math.round(y)}H${w - 24}`) + flake(w - 13, y, 6.5);
 }
-export const haze = ({ air, dark, frame: { w, h } }: Scene): string =>
+export const haze = ({ air, dark, frame: { w, h } }: Sky): string =>
   air.haze > R.hazeMin && !dark
     ? rect('haze-over', { width: w, height: h }, { thick: smoothstep(R.hazeMin, 1, air.haze) })
     : '';

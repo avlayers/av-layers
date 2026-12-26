@@ -1,5 +1,6 @@
 /** Beside the time line: the wind by height on one side, the top of the lift on the other. */
-import { isLifting, type Wind } from '@av/pilot';
+import { isLifting } from '@av/pilot';
+import type { Wind } from '@av/sky';
 import { placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../../core/format.ts';

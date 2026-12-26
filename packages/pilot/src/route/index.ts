@@ -1,10 +1,10 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
-import { windAt, type Air } from '@av/sky';
+import { windAt, type Air, type Wind } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { isRestrictive, worstZone, zoneOnGround, type AirZone, type Heights } from '../airspace.ts';
 import { decisive, settle, unknown, type Settled } from '../call/judge.ts';
 import { SLOWEST, speedOver } from '../drift.ts';
-import type { AirAt, Wind } from '../facts.ts';
+import type { AirAt } from '../facts.ts';
 import { distance, type Pos } from '../geo.ts';
 import type { Limits } from '../limits.ts';
 import { flyingHeights, meanHeight, type FlyingHeights } from './heights.ts';
