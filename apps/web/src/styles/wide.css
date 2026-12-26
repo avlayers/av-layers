@@ -111,16 +111,9 @@
   }
   .wide-key {
     position: absolute;
-    right: 62px;
+    right: 12px;
     bottom: 10px;
-    left: 90px;
     z-index: var(--wm-z-buttons);
-    display: flex;
-    justify-content: center;
-    pointer-events: none;
-  }
-  .wide-key > * {
-    pointer-events: auto;
   }
   .wide main > .wind-altitude {
     top: 12px;
