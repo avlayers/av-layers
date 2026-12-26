@@ -91,7 +91,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
           return (
             <HourRow
               key={before}
-              label={before ? <b>{age === null ? '−' : `−${age}`}</b> : <Icon id="check" size="sm" bold />}
+              label={before ? <b>{age === null ? '−' : `−${age} h`}</b> : <Icon id="check" size="sm" bold />}
               w={w}
               signs
               state={before ? undefined : 'open'}

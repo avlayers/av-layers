@@ -166,6 +166,17 @@
   .hour-row[data-state='dim'] {
     opacity: 0.55;
   }
+  .model-name {
+    display: grid;
+    justify-items: center;
+    font-size: min(var(--wm-text-xs), var(--wm-drawn-md));
+    letter-spacing: var(--wm-tracking-tight);
+    line-height: 1.15;
+  }
+  .model-name > small {
+    color: var(--wm-ink-soft);
+    font-size: inherit;
+  }
 
   .place {
     display: grid;

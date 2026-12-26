@@ -188,7 +188,8 @@ describe('the comparison', () => {
       })
     );
     await go('page:models');
-    const [fineKm, coarseKm] = [fine, coarse].map(run => String(run!.gridKm));
+    expect(textsOf('.hour-row .model-name')).toEqual(['ICON7 km', 'GFS28 km']);
+    const [fineKm, coarseKm] = [fine, coarse].map(run => `${run!.gridKm} km`);
     expect(textsIn('Top of lift')).toEqual(['2,700', fineKm, '2,300', coarseKm]);
     /* over the limit, and not known */
     expect(textsIn('Gusts')).toEqual(['90', fineKm, '?', coarseKm]);

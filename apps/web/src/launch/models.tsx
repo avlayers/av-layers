@@ -29,6 +29,7 @@ import {
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
 import { HourRow } from '../parts/HourRow.tsx';
+import { ModelName } from '../parts/ModelName.tsx';
 import { meteoblue, windy } from '../places/elsewhere.ts';
 import { Tile } from './Tile.tsx';
 
@@ -58,7 +59,7 @@ function numbers(
     .map(({ run, assessments }) => {
       const assessment = assessments[i]!;
       const text = textOf(assessment);
-      const style = { tag: String(run.gridKm), verdict: verdictOf?.(assessment) };
+      const style = { tag: `${run.gridKm} km`, verdict: verdictOf?.(assessment) };
       const wide = pillWidth(text, style) + 6;
       const free = sides.find(way => (way > 0 ? next[1] + wide <= w - EDGE : next[-1] - wide >= GUTTER));
       if (!free) return '';
@@ -140,12 +141,13 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   return (
     <>
       <div class="rows">
-        {all.map(({ run: { model, name, gridKm, end }, isUsed }) => {
+        {all.map(({ run, isUsed }) => {
+          const { model, name, gridKm, end } = run;
           const isOver = end < msOf(day * 24 + firstHour());
           return (
             <HourRow
               key={model}
-              label={gridKm}
+              label={<ModelName run={run} />}
               w={w}
               h={28}
               act={`model:${model}`}

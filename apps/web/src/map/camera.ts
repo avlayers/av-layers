@@ -22,9 +22,9 @@ export const setScreen = (is: Screen): void => {
 };
 export const stopFlight = (): void => stopAnimation('camera');
 export const isFlying = (): boolean => isAnimating('camera');
-/** Space for the buttons at the top, the altitude of the wind on the left and the legend at the bottom, and without them, px. */
-const TOOLS = { top: 70, left: 64, bottom: 78 };
-const SIDE = 34;
+/** Space for half a mark, and more at the buttons at the top, the altitude of the wind on the left and the legend at the bottom, px. */
+const SIDE = 42;
+const TOOLS = { top: 70, left: 58 + SIDE, bottom: 78 };
 
 /** The size of the map once the pane has its next height. */
 const settled = (): Size => {
