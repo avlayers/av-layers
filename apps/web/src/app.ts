@@ -13,10 +13,10 @@ import { watchSize } from './core/size.ts';
 import { S } from './core/state.ts';
 import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
-import { blockedBy } from './map/blocked.ts';
+import { coversOf } from './map/covers.ts';
 import { keepFrame } from './map/camera.ts';
 import { mapStage, setGround, syncMap } from './map/MapView.tsx';
-import { setBlocked } from './map/scene.tsx';
+import { setCovers } from './map/scene.tsx';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
@@ -44,7 +44,7 @@ function drawApp(root: HTMLElement): void {
   mapStage()?.measure();
   keepFrame();
   const map = root.querySelector<HTMLElement>('.map');
-  if (map) setBlocked(blockedBy(map));
+  if (map) setCovers(coversOf(map));
   syncMap();
   keepBack();
   /* browser tests wait for this */

@@ -19,7 +19,7 @@ export { cellsWith, hatch } from './hatch.ts';
 export { placeLabel, placeMarks, type LabelPlace, type PlacedMark } from './marks.ts';
 export { isSummit, isTown, PEAK, writeNames, writePeak, type Name } from './names.ts';
 export { strokeOn, textWidth, trace, writeOn } from './pen.ts';
-export { Room, type Rect } from './room.ts';
+export { Room, type Covers, type Rect } from './room.ts';
 export { landPicture } from './land.ts';
 export { createSheet } from './sheet.ts';
 export { Stage, type Credit, type Ground, type MapDrag, type Photo } from './stage.ts';

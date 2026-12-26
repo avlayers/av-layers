@@ -1,6 +1,6 @@
 /** The labels over the 3D view. They do not overlap each other or the buttons. */
 import type { ComponentChildren } from 'preact';
-import { Room, type Rect } from '@av/map';
+import { Room, type Covers, type Rect } from '@av/map';
 import type { FrameContext } from '@av/map/relief';
 import type { Pos, Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
@@ -32,9 +32,9 @@ export class LabelSheet {
   readonly context: FrameContext;
   readonly room: Room;
   readonly children: ComponentChildren[] = [];
-  constructor(context: FrameContext, blocked: readonly Rect[]) {
+  constructor(context: FrameContext, covers: Covers) {
     this.context = context;
-    this.room = new Room(blocked);
+    this.room = new Room(covers);
   }
   at(at: Pos, z: number): Point | null {
     const point = this.context.toScreen(this.context.world.toPoint(...at, z));

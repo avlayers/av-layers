@@ -1,6 +1,6 @@
 /** The 3D view of the app: the engine of @av/map with its size, its scene and its labels. The flat map below follows it. */
 import { render as renderInto } from 'preact';
-import type { Rect } from '@av/map';
+import type { Covers } from '@av/map';
 import { ReliefView, type Sight, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { feed } from '../core/feed.ts';
@@ -11,7 +11,7 @@ import { act, toastError } from '../core/run.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { isViewDark, setView } from '../core/view.ts';
-import { blockedBy } from '../map/blocked.ts';
+import { coversOf } from '../map/covers.ts';
 import { updateLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { keepFocus } from '../parts/keepFocus.ts';
@@ -39,7 +39,7 @@ function sizeNow(): { readonly w: number; readonly h: number } {
   const [below, beside] = covered();
   return { w: frame.w - beside, h: Math.max(MIN, frame.h - (S.tall ? barHeight() : below) + UNDER) };
 }
-const blocked = (): readonly Rect[] => (labels ? blockedBy(labels) : []);
+const covers = (): Covers => (labels ? coversOf(labels) : [[], []]);
 /** Moves the focus from a mark, which disappears with the view, to the button of the view. */
 export function returnFocus(): void {
   if (labels?.contains(document.activeElement))
@@ -137,7 +137,7 @@ const makeView = (): ReliefView =>
         drawLabels(context, { marks, weather, open }) {
           const element = labels;
           if (!element) return;
-          const props = { context, marks, open, weather, blocked: blocked() };
+          const props = { context, marks, open, weather, covers: covers() };
           element.dataset['look'] = isViewDark() ? 'dark' : 'light';
           keepFocus(() => renderInto(<Labels {...props} />, element));
         }

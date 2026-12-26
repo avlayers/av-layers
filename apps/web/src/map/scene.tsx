@@ -1,6 +1,16 @@
 /** One frame of the map, from the bottom up. The open pane adds to it with its tool (tools.ts). */
 import { render as renderInto } from 'preact';
-import { edges, placeLabel, placeMarks, Room, textWidth, writeNames, type Rect, type Stage } from '@av/map';
+import {
+  edges,
+  placeLabel,
+  placeMarks,
+  Room,
+  textWidth,
+  writeNames,
+  type Covers,
+  type Rect,
+  type Stage
+} from '@av/map';
 import type { Pos, Spot } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
@@ -36,10 +46,10 @@ const OUTSIDE = 40;
 /** Launches this far outside of the free part of the map are also in view, so their marks slide in at the edge, px. */
 const RIM = 10;
 
-/** Areas below buttons, measured after every render of the page. */
-let blocked: readonly Rect[] = [];
-export const setBlocked = (rects: readonly Rect[]): void => {
-  blocked = rects;
+/** What lies over the map, measured after every render of the page. */
+let covers: Covers = [[], []];
+export const setCovers = (is: Covers): void => {
+  covers = is;
 };
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
@@ -145,7 +155,7 @@ export function paint(stage: Stage): void {
   paintSheets(stage);
 
   /* room is given to the marks of the open pane first, then to launches, other marks, numbers and names */
-  const room = new Room(blocked);
+  const room = new Room(covers);
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const inView = updateLaunches(at => isOn(stage, at));

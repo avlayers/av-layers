@@ -1,5 +1,5 @@
 /** All labels and marks over the 3D view. */
-import type { Rect } from '@av/map';
+import type { Covers } from '@av/map';
 import { nearestTower, type FrameContext, type Puff } from '@av/map/relief';
 import { REASONS } from '@av/pilot';
 import { shapes } from '@av/sky';
@@ -39,13 +39,13 @@ const LACKS = { forecast: REASONS.missing.name, cloud: REASONS['cloud-unchecked'
 interface LabelsProps {
   readonly context: FrameContext;
   /** Areas under buttons. */
-  readonly blocked: readonly Rect[];
+  readonly covers: Covers;
   readonly marks: readonly HeightMark[];
   readonly weather: Weather;
   readonly open: OpenView;
 }
-export function Labels({ context, blocked, marks, weather, open }: LabelsProps) {
-  const sheet = new LabelSheet(context, blocked);
+export function Labels({ context, covers, marks, weather, open }: LabelsProps) {
+  const sheet = new LabelSheet(context, covers);
   pins(sheet, open);
   heights(sheet, marks);
   bolts(sheet, weather.puffs);

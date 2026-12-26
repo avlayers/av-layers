@@ -17,7 +17,7 @@ import {
 } from './camera.ts';
 import { paintGrid, sampleGrid } from './colours.ts';
 import { placeLabel, placeMarks, type MarkRequest } from './marks.ts';
-import { Room } from './room.ts';
+import { Room, type Rect } from './room.ts';
 import { peaks, spread, type Value } from './values.ts';
 
 const phone: Size = { w: 390, h: 760, below: 180 };
@@ -121,8 +121,11 @@ describe('marks of launches', () => {
         [wish('a', 100, 100)],
         false,
         new Room([
-          [110, 80, 390, 120],
-          [0, 80, 80, 120]
+          [
+            [110, 80, 390, 120],
+            [0, 80, 80, 120]
+          ],
+          []
         ])
       )[0]!.label
     ).toBeNull();
@@ -150,8 +153,11 @@ describe('marks of launches', () => {
     const side = () => placeLabel(label, phone, room)?.side;
     expect([side(), side(), side()]).toEqual(['right', 'left', undefined]);
   });
-  it('have no label below a button', () => {
-    expect(placeLabel(label, phone, new Room([[110, 90, 200, 110]]))?.side).toBe('left');
+  it('have no label below a button or another text', () => {
+    const area: Rect = [110, 90, 200, 110];
+    expect(placeLabel(label, phone, new Room([[area], []]))?.side).toBe('left');
+    expect(placeLabel(label, phone, new Room([[], [area]]))?.side).toBe('left');
+    expect(place([wish('a', 110, 100)], false, new Room([[], [area]]))).toHaveLength(1);
     expect(placeLabel({ ...label, wide: 400 }, phone, new Room())).toBeNull();
   });
 });
