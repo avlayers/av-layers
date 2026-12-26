@@ -27,7 +27,7 @@ const Corners = ({ view }: { readonly view: View }) => {
   return (
     <>
       <div class="corner" data-side="left">
-        {S.pane ? <WayOut /> : <SettingsButton word="Settings" />}
+        {S.pane || S.relief ? <WayOut /> : <SettingsButton word="Settings" />}
       </div>
       {!view?.isAlone && rows >= ROWS.search && (
         <div class="corner" data-side="right">
