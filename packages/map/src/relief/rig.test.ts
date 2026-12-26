@@ -75,6 +75,26 @@ it('continues from the current place when the subject changes', () => {
   vi.advanceTimersByTime(700);
   expect(rig.middleIn(world2)).toEqual(next.map(value => expect.closeTo(value, 6)));
 });
+it('comes back to a subject as it was left, until the next time in 3D', () => {
+  const { rig, world, pose } = openRig({ isStill: true });
+  const turnAt = (): readonly number[] => [rig.yaw, pose().zoom];
+  rig.goTo(SUBJECT, world, null);
+  const first = turnAt();
+  rig.turn(80, 0);
+  rig.zoom(1.3);
+  rig.pan(world, 40, 20);
+  const [left, middle] = [turnAt(), rig.middleIn(world)];
+  const next: Pos = [AT[0] + 40, AT[1] - 25];
+  const world2 = worldAt(next);
+  rig.goTo({ ...SUBJECT, id: 'glide', at: next, along: 10 }, world2, world);
+  expect(turnAt()).not.toEqual(left);
+  const again = worldAt(AT);
+  rig.goTo(SUBJECT, again, world2);
+  expect(turnAt()).toEqual(left);
+  expect(rig.middleIn(again)).toEqual(middle.map(value => expect.closeTo(value, 6)));
+  rig.rise(SUBJECT, world);
+  expect(turnAt()).toEqual(first.map(value => expect.closeTo(value, 6)));
+});
 it('turns the camera outside, and the view on launch', () => {
   const { rig, world, pose } = openRig();
   rig.goTo(SUBJECT, world, null);

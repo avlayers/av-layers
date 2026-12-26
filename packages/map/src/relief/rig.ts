@@ -40,12 +40,21 @@ const CLOSER = { by: 0.55, min: 3.5 };
 /** The picture is opaque after this part of a tilt. */
 const FADE = 1 / 14;
 
+/** A camera, and the place that it looked at. */
+interface Left {
+  readonly orbit: Orbit;
+  readonly at: Pos;
+}
+
 export class Rig {
   private readonly host: RigHost;
   private readonly animation: Animation;
   private orbit: Orbit = { yaw: -0.5, pitch: 0.55, d: 13, x: 0, y: 1.4, z: 0 };
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
   private isOnLaunch = false;
+  /** The subject by its id, and the camera at the ones before it. */
+  private subject = '';
+  private readonly left = new Map<string, Left>();
 
   constructor(host: RigHost) {
     this.host = host;
@@ -107,9 +116,18 @@ export class Rig {
   face(degrees: number): void {
     this.gaze = { yaw: yawTowards(degrees, this.orbit.yaw), pitch: 0.16, zoom: 1 };
   }
-  /** Moves to another subject. `old` is the world of the current position. */
+  /** The camera for a subject: as it was left, or a new one. */
+  private goalAt(subject: Subject, world: World): Orbit {
+    const before = this.left.get(subject.id);
+    if (!before) return orbitOf(subject, world, this.orbit);
+    const [x, , z] = world.toPoint(...before.at, 0);
+    return over(world, before.orbit, x, z);
+  }
+  /** Moves to another subject, or back to one. `old` is the world of the current position. */
   goTo(subject: Subject, world: World, old: World | null): void {
-    const goal = orbitOf(subject, world, this.orbit);
+    if (old) this.left.set(this.subject, { orbit: this.orbit, at: this.middleIn(old) });
+    const goal = this.goalAt(subject, world);
+    this.subject = subject.id;
     if (!old || this.host.isStill()) {
       this.orbit = goal;
       return;
@@ -119,6 +137,8 @@ export class Rig {
   }
   /** Tilts from the flat map to the subject. */
   rise(subject: Subject, world: World): void {
+    this.subject = subject.id;
+    this.left.clear();
     const goal = orbitOf(subject, world, this.orbit);
     this.tilt(this.flatIn(world), () => goal, 'up');
   }
