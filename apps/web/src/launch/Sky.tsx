@@ -1,5 +1,6 @@
 /** The sky of a launch: an hour, the day by height, or three days. It zooms with the height of the pane. */
 import type { Spot } from '@av/pilot';
+import { NO_DATA, nowGeo, WORDS, type Air } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { IconButton, Segments, Svg } from '@av/ui';
@@ -8,16 +9,19 @@ import { endScrub, firstBarDay, scrubTo, shownT, startScrub } from '../core/cloc
 import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
+import { isWide, paneWidth } from '../core/size.ts';
 import { S, SPANS } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
-import { slider, type Touch } from '../core/touch.ts';
+import { explain, slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
+import { airOf, airOfDay, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { cameraAt, heightAt, sky } from '../paint/sky/index.ts';
 import { daysOptions } from '../parts/daysOptions.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
+import { findingAt } from './finding.ts';
+import { partAt, partText } from './parts.ts';
 import { ValuesAt } from './reading.tsx';
 
 /* ---- the days in the picture ---- */
@@ -47,6 +51,11 @@ beforeDraw(() => {
 });
 
 /* ---- a touch on the days picks the hour, and the height of the values above the picture ---- */
+/** The time at a position in the picture, px. */
+const whenAt = (x: number, w: number) =>
+  cameraAt({ zoom: unrolled().zoom, w, day: dayOf(S.t), hour: hourOf(S.t), from, pan: 0 }).whenAt(
+    clamp(x, GUTTER, w - EDGE)
+  );
 function pick({ x, y, el, arg }: Touch): void {
   const spot = S.site;
   if (!spot) return;
@@ -54,9 +63,7 @@ function pick({ x, y, el, arg }: Touch): void {
   const { width, height } = el.getBoundingClientRect();
   const h = (height * w) / width;
   S.probe = heightAt(spot, clamp(y) * h, h);
-  const { day, hour } = cameraAt({ zoom: unrolled().zoom, w, day: dayOf(S.t), hour: hourOf(S.t), from, pan: 0 }).whenAt(
-    clamp(x * w, GUTTER, w - EDGE)
-  );
+  const { day, hour } = whenAt(x * w, w);
   scrubTo(day, hour);
   beat();
 }
@@ -92,16 +99,16 @@ function actionOf(isDay: boolean, w: number) {
 const SPAN_OPTIONS = daysOptions(SPANS);
 /** Below this zoom only the picture of the hour is drawn. */
 const CLOSED = 0.004;
+const isClosed = (): boolean => unrolled().zoom <= CLOSED;
 export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   useBeat();
   const { zoom, h } = unrolled();
   const t = shownT();
   const low = pictureHeight();
   const whole = wholeHour(t);
-  const art =
-    zoom <= CLOSED
-      ? picture(spot, whole, assess(spot, whole), { w, h: low })
-      : sky(spot, { zoom, t, w, h, from: firstShown(), pan });
+  const art = isClosed()
+    ? picture(spot, whole, assess(spot, whole), { w, h: low })
+    : sky(spot, { zoom, t, w, h, from: firstShown(), pan });
   const isDay = S.page !== null || isWide();
   return (
     <>
@@ -115,3 +122,31 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
     </>
   );
 }
+
+/** The height at a position in the picture of the hour, which has its own scale. */
+function heightInPicture(spot: Spot, air: Air, y: number, h: number): number {
+  const geo = nowGeo(placeOf(spot), air, paneWidth(), h);
+  const floor = geo.y(geo.lo);
+  const perMetre = (floor - geo.y(geo.lo + 100)) / 100;
+  return geo.lo + (floor - y) / perMetre;
+}
+/** What is at a position in the picture: of the hour, or of the days at their own hours. */
+explain('sky', (clientX, clientY, el) => {
+  const spot = S.site;
+  if (!spot) return '';
+  const now = wholeHour(S.t);
+  const part = partAt(el, clientX, clientY);
+  if (part) return partText(part, spot, now) ?? NO_DATA;
+  const isHour = isClosed();
+  if (spot.flat && isHour) return '';
+  const box = el.getBoundingClientRect();
+  const w = Number(el.dataset['w']) || paneWidth();
+  const scale = box.width / w;
+  const [x, y, h] = [(clientX - box.left) / scale, (clientY - box.top) / scale, box.height / scale];
+  const { day, hour } = isHour ? { day: dayOf(now), hour: hourOf(now) } : whenAt(x, w);
+  const z = isHour ? heightInPicture(spot, airOf(spot, now), y, h) : heightAt(spot, y, h);
+  const finding = findingAt(airOfDay(spot, day), hour, z);
+  if (!finding) return '';
+  const { name, means } = WORDS[finding.topic];
+  return `${name}${finding.amount ? ` ${finding.amount}` : ''}. ${means}`;
+});

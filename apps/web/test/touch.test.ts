@@ -261,6 +261,22 @@ describe('a name', () => {
     day.up();
     expect([S.pane, S.t]).toEqual([null, NOON]);
   });
+  it('in the windgram is of the hour under the finger, whichever hour is open', async () => {
+    const textAt = async (x: number, openHour: number): Promise<string> => {
+      await open('open:elfer', 'page:windgram');
+      S.t = openHour;
+      await settle();
+      const hand = finger(find('.sky')).down(x, 450);
+      await pass(1.2 * HOLD_MS);
+      const text = document.querySelector('.tip')!.textContent;
+      hand.up();
+      return text;
+    };
+    const text = await textAt(230, 10);
+    expect(text).toMatch(/^Thermals \d/);
+    expect(await textAt(230, 14)).toBe(text);
+    expect(await textAt(170, 14)).not.toBe(text);
+  });
   it('is shown while the mouse rests on a button, which then clicks however long it is down', async () => {
     await open();
     const layers = find('[data-act=layers]');

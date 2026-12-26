@@ -23,9 +23,19 @@ function amountOf({ kind, layer }: Found, z: number): string {
       return '';
   }
 }
-/** The most important feature at an hour and a height, or the one of a topic if it is there. */
-export function findingAt(day: Day, hour: number, z: number, wanted?: Topic): Finding | null {
-  const found = featuresAt(day, hour, z);
-  const one = found.find(feature => topicOf(feature) === wanted) ?? found[0];
+/** The most important feature at an hour and a height. */
+export function findingAt(day: Day, hour: number, z: number): Finding | null {
+  const [one] = featuresAt(day, hour, z);
   return one ? { topic: topicOf(one), amount: amountOf(one, z) } : null;
+}
+/** The climb rate at an hour and a height, null without lift, and the most important other feature, or the one of a topic if it is there. */
+export function climbAndMore(day: Day, hour: number, z: number, wanted?: Topic) {
+  const found = featuresAt(day, hour, z);
+  const lift = found.find(({ kind }) => kind === 'lift');
+  const others = found.filter(one => topicOf(one) !== 'lift');
+  const more = others.find(one => topicOf(one) === wanted) ?? others[0];
+  return {
+    climb: lift ? amountOf(lift, z) : null,
+    more: more ? { topic: topicOf(more), amount: more === lift ? '' : amountOf(more, z) } : null
+  };
 }
