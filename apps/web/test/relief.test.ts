@@ -60,12 +60,13 @@ describe('opens and closes', () => {
     await settle();
     expect([S.relief, said.map(({ done }) => done)]).toEqual([null, [false]]);
   });
-  it('adds terrain that loads later', async () => {
+  it('with the wide ground, and adds terrain that loads later', async () => {
     const pins = (): string =>
       findAll('.relief .mark-pin')
         .map(pin => pin.getAttribute('style'))
         .join();
-    use(changed({ relief: () => ready({ at: () => 1500 }) }));
+    const isWide = (cell: number): boolean => cell > 200;
+    use(changed({ relief: (_, cell) => (isWide(cell) ? ready({ at: () => 1500 }) : LOADING) }));
     await open('relief');
     const flat = pins();
     use(feed);

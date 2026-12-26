@@ -210,11 +210,12 @@ export class ReliefView {
   }
 
   /* ---- the picture ---- */
+  /** The wide ground loads first and stands in for the fine one, so there is a picture after half of the tiles. */
   private groundAround(at: Pos): readonly [fine: Relief, wide: Relief] | 'coming' | 'lost' {
-    const fine = this.host.relief(squareAround(at, FINE / 2), FINE_CELL);
     const wide = this.host.relief(squareAround(at, WIDE / 2), WIDE_CELL);
-    if (fine === 'lost' || wide === 'lost') return 'lost';
-    return fine === 'coming' || wide === 'coming' ? 'coming' : [fine, wide];
+    if (typeof wide === 'string') return wide;
+    const fine = this.host.relief(squareAround(at, FINE / 2), FINE_CELL);
+    return [typeof fine === 'string' ? wide : fine, wide];
   }
   /** The ground of the subject, null while it loads. */
   private prepareWorld(): World | null {
@@ -232,10 +233,10 @@ export class ReliefView {
     this.isOpening = false;
     return this.world;
   }
-  /** Loads the same ground again, because failed tiles may have loaded since. */
+  /** The same ground with the tiles that have loaded since. The change takes time, so it waits for the end of a flight. */
   private updated(world: World): World {
     const ground = this.groundAround(world.middle);
-    if (typeof ground === 'string' || world.isMadeOf(...ground)) return world;
+    if (typeof ground === 'string' || this.rig.isFlying || world.isMadeOf(...ground)) return world;
     this.world = new World(world.middle, ...ground);
     return this.world;
   }

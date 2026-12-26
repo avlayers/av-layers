@@ -37,12 +37,11 @@ export class Animation {
       }
       const u = clamp((now - from) / ms);
       step(easeInOut(u));
+      /* over before its last frame, which draws what has waited for the end */
+      this.isOn = u < 1;
       this.host.draw();
       if (u < 1) requestAnimationFrame(tick);
-      else {
-        this.isOn = false;
-        done();
-      }
+      else done();
     };
     this.isOn = true;
     requestAnimationFrame(tick);

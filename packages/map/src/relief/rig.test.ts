@@ -24,18 +24,23 @@ const DT = 1 / 60;
 function openRig({ isStill = false } = {}) {
   const world = worldAt(AT);
   const fades: number[] = [];
+  /** For every frame, whether the camera flies. */
+  const flights: boolean[] = [];
   const rig: Rig = new Rig({
     flat: () => ({ x: AT[0], y: AT[1], k: 1.5 }),
     size: () => ({ h: 600 }),
     isStill: () => isStill,
     isOnPage: () => true,
-    draw: () => void rig.poseIn(world, OUTSIDE, DT),
+    draw() {
+      flights.push(rig.isFlying);
+      rig.poseIn(world, OUTSIDE, DT);
+    },
     fade: opacity => fades.push(opacity)
   });
   const pose = () => rig.poseIn(world, OUTSIDE, DT);
   /** 1 looks straight down, 0 to the horizon. */
   const down = (): number => pose().axes.z[1];
-  return { rig, world, fades, pose, down };
+  return { rig, world, fades, flights, pose, down };
 }
 
 it('starts as the flat map and ends at the subject', () => {
@@ -107,6 +112,13 @@ it('comes back to where it was going when a flight was cut short', () => {
   expect([fly(glide, 100) < 13, fly(SUBJECT, 100) > SUBJECT.far]).toEqual([true, true]);
   expect(fly(glide, 2000)).toBeCloseTo(14, 9);
   expect(fly(SUBJECT, 2000)).toBeCloseTo(SUBJECT.far, 9);
+});
+it('has ended a flight before its last frame', () => {
+  const { rig, world, flights } = openRig();
+  rig.goTo(SUBJECT, world, null);
+  rig.goTo({ ...SUBJECT, id: 'glide', far: 14 }, world, world);
+  vi.advanceTimersByTime(2000);
+  expect([flights[0], flights.at(-1)]).toEqual([true, false]);
 });
 it('turns the camera outside, and the view on launch', () => {
   const { rig, world, pose } = openRig();

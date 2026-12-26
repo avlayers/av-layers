@@ -62,6 +62,9 @@ export class Rig {
     this.host = host;
     this.animation = new Animation(host);
   }
+  get isFlying(): boolean {
+    return this.animation.isRunning;
+  }
   /** Direction of the view, radians. */
   get yaw(): number {
     return this.isOnLaunch ? this.gaze.yaw : this.orbit.yaw;
