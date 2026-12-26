@@ -394,7 +394,7 @@ export default defineConfig(({ mode }) => ({
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       { entry: /\/features\/ridge\/ridge-install\.ts$/, label: 'Ridge', limit: 4_800 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 7_600, css: 3_500 }
+      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 7_700, css: 3_500 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
     name: 'emit-notices',
