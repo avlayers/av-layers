@@ -4,11 +4,12 @@ import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
 import { circle, rect } from '@av/sky/svg';
+import { noDataAt } from '@av/ui';
 import { hourAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { limitsKey } from '../../core/limits.ts';
 import { S } from '../../core/state.ts';
-import { DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
+import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { dayWidth, type Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
@@ -55,9 +56,11 @@ const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?
 /** Days with a rough forecast are paler, more so the farther ahead they are. */
 const pale = ({ h }: Paper, day: number, left: number, right: number): string =>
   rect('far-ahead', { x: left, width: right - left, height: h }, { ahead: day - 1 });
+/** Whether the forecast of a day has loaded and has no hour. */
+const isEmpty = (spot: Spot, day: number): boolean => dayHours().every(hour => hourAt(spot, day * 24 + hour) === null);
 /** `isStill`: nothing moves, so the paintings can be cached. */
 export function days(paper: Paper, camera: Camera, id: string, isStill: boolean): string {
-  const { spot, w } = paper;
+  const { spot, w, h } = paper;
   const { first, wide, isWeek, xOf } = camera;
   const detail = wide / dayWidth(w) > 0.5 ? 'full' : 'week';
   return Array.from({ length: DAYS }, (_, i) => {
@@ -69,6 +72,7 @@ export function days(paper: Paper, camera: Camera, id: string, isStill: boolean)
     return (
       (i > 0 ? night(paper, camera, left) : '') +
       weatherOf(spot, day, frame, isStill) +
+      (isEmpty(spot, day) ? noDataAt((left + right) / 2, h / 2, right - left) : '') +
       (isWeek && isRough(spot, day) ? pale(paper, day, left, right) : '')
     );
   }).join('');

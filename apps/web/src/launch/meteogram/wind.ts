@@ -45,9 +45,10 @@ export const aboveRow: MakeRow = (day, ids) => {
   const high = 22;
   const open = (i: number, y: number): string => {
     const x = hours.nth(i);
-    const verdict = checkOf(assessments[i]!.call, ids)?.verdict;
-    if (isWarning(verdict)) return '';
-    if (verdict !== 'unknown') return dot(x, y);
+    const { call } = assessments[i]!;
+    const verdict = checkOf(call, ids)?.verdict;
+    if (call.waiting || isWarning(verdict)) return '';
+    if (verdict === 'ok') return dot(x, y);
     const box = { x: x - hours.wide / 2 + 2.5, y: y + 3, width: hours.wide - 5, height: high - 6, round: 4 };
     return rect('hour-box unknown', box);
   };

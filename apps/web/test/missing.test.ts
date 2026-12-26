@@ -42,6 +42,7 @@ import {
   settle,
   tap,
   textOf,
+  textsOf,
   use,
   withHours
 } from './app.ts';
@@ -99,14 +100,23 @@ describe('the status chip', () => {
     expect(S.map.k).toBeGreaterThan(k * 2);
   });
   it('says where the map data end, and a tap goes there', async () => {
-    const end = feed.clock({ lat: 47, lon: 11 }).ms(24 + 20);
-    const early: Feed['runs'] = place =>
-      mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil: end })));
-    use(changed({ runs: early }));
-    await open('day:3');
-    expect([textOf('.signal'), chip()]).toEqual(['Map to Fri 14', 'Map data until Friday 14. Go there']);
-    await tap('.signal button');
-    expect(S.t).toBe(24 + NOON);
+    /* in the evening of the second day, and in the night after it */
+    for (const end of [20, 25]) {
+      const mapUntil = feed.clock({ lat: 47, lon: 11 }).ms(24 + end);
+      const runs: Feed['runs'] = place => mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil })));
+      use(changed({ runs }));
+      await open('day:3');
+      expect([textOf('.signal'), chip()]).toEqual(['Map to Fri 14', 'Map data until Friday 14. Go there']);
+      await tap('.signal button');
+      expect(S.t).toBe(24 + NOON);
+    }
+  });
+  it('names only airspace after that', async () => {
+    const runs: Feed['runs'] = place => mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil: 0 })));
+    const field: Feed['field'] = () => blank('outside');
+    use(changed({ runs, field, airspace: () => blank('failed') }));
+    await open('over:rain', 'over:airspace');
+    expect(chip()).toMatch(/^Map data until .*\. Missing on the map: airspace\. Go there$/);
   });
   it('is a loading line on the map and in the legend while a layer loads', async () => {
     await open('layer:climb');
@@ -227,6 +237,18 @@ describe('an hour that is not known', () => {
     use(withHours(() => null));
     await settle();
     expect(Object.values(meteogramRows()).filter(row => row.endsWith('in limits'))).toEqual([]);
+    const [passed, unknown] = ['.no-value', '.hour-box.unknown'].map(mark =>
+      findAll(`[data-section=meteogram] ${mark}`)
+    );
+    expect([passed!.length, unknown!.length]).toEqual([0, dayHours().length]);
+  });
+  it('has a label in the windgram once the forecast has loaded', async () => {
+    use(changed({ week: () => LOADING }));
+    await open('open:elfer', 'page:windgram');
+    expect(has('.sky .blank-label')).toBe(false);
+    use(withHours(() => null));
+    await settle();
+    expect(textsOf('.sky .blank-label')).toContain('No data');
   });
   it('is not between two known ones in the minutes around it', async () => {
     use(withHours((hour, { t }) => (t % 24 === 14 ? null : hour && calm(hour))));

@@ -62,7 +62,7 @@ export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: nu
   });
   return boxes.join('');
 }
-/** An hour with nothing to show. */
+/** An hour that passed the check. */
 export const dot = (x: number, y: number): string => circle('no-value', x, y + 19, 1.6);
 /** Dots below the hours without data. */
 export const unknownHours = (
@@ -84,6 +84,9 @@ export function failedRow(day: Day, ids: readonly CheckId[], row: Pick<Row, 'ico
   const { assessments, hours } = day;
   const fails = assessments.map((_, i) => verdictAt(day, i, ids) !== null);
   if (!fails.includes(true)) return null;
-  const passed = (y: number): string => fails.map((is, i) => (is ? '' : dot(hours.nth(i), y))).join('');
-  return { ...row, high: HIGH, draw: y => hourBoxes(day, ids, y, HIGH) + passed(y) };
+  const isKnown = ({ facts }: Assessment): boolean => facts !== null;
+  const passed = (y: number): string =>
+    assessments.map((one, i) => (fails[i] || !isKnown(one) ? '' : dot(hours.nth(i), y))).join('');
+  const draw = (y: number): string => hourBoxes(day, ids, y, HIGH) + passed(y) + unknownHours(day, y + HIGH, isKnown);
+  return { ...row, high: HIGH, draw };
 }

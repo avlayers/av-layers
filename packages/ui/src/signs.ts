@@ -73,15 +73,16 @@ export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'm
 /** The hatching of an area without data. */
 export const hatch = (id: string, box: Box): string =>
   hatching(id, 7, 45) + rect('', { ...box, round: 6 }, { fill: id });
-/** Height of the plate below its words, px. */
+/** Height of the plate below the words of `noDataAt`, px. */
 const PLATE = 18;
+/** Words over an area without data, centred on a point. Nothing if they are wider than `room`. */
+export function noDataAt(x: number, y: number, room: number, label = NO_DATA): string {
+  const wide = widthOf(label, 'sm') + PLATE;
+  if (wide > room) return '';
+  const plate = { x: x - wide / 2, y: y - PLATE / 2, width: wide, height: PLATE, round: PLATE / 2 };
+  return rect('plate', plate) + words('blank-label', x, y + 4, label, { size: 'sm', anchor: 'middle' });
+}
 /** An area without data in a drawing. It has a label if that fits. */
 export function blankAt(id: string, box: Required<Omit<Box, 'round'>>, label = NO_DATA): string {
-  const wide = widthOf(label, 'sm') + PLATE;
-  if (wide > box.width) return hatch(id, box);
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  const plate = { x: x - wide / 2, y: y - PLATE / 2, width: wide, height: PLATE, round: PLATE / 2 };
-  return (
-    hatch(id, box) + rect('plate', plate) + words('blank-label', x, y + 4, label, { size: 'sm', anchor: 'middle' })
-  );
+  return hatch(id, box) + noDataAt(box.x + box.width / 2, box.y + box.height / 2, box.width, label);
 }

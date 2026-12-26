@@ -52,17 +52,18 @@ const WRONG_TIMES: Status = {
   from: 'Device time',
   label: 'Time zone not loaded. Times in the time zone of the device'
 };
-/** After the last hour with map data the map shows only the land and the launches. */
-function mapOver(at: LatLon): Status | null {
+/** After the last hour with map data: the last day that has it at the open hour. Null before that. */
+function lastMapDay(at: LatLon): number | null {
   const until = mapEnd(at);
-  if (until === null || clockNow().ms(S.t) <= until) return null;
-  const last = clockNow().t(until);
-  const { short, long, number } = dayLabel(dayOf(last));
+  return until === null || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
+}
+function mapOver(day: number): Status {
+  const { short, long, number } = dayLabel(day);
   return {
     icon: 'layers',
     from: `Map to ${short} ${number}`,
     label: `Map data until ${long} ${number}`,
-    act: `day:${dayOf(last - hourOf(S.t))}`,
+    act: `day:${day}`,
     action: 'Go there'
   };
 }
@@ -80,25 +81,28 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   const run = at && runAt(at, S.t);
   /* the map can have a forecast that the place does not have */
   if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
-  return online(lack, run) ?? (at && mapOver(at));
+  return online(lack, run);
 }
 interface Lost {
   readonly icon: IconName;
   readonly name: string;
   readonly hint?: string | undefined;
 }
-/** The overlays that are not on the map, although they are on. */
-const lostOverlays = (): readonly Lost[] =>
+/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. */
+const lostOverlays = (isMapOver: boolean): readonly Lost[] =>
   drawnOverlays().flatMap((id): readonly Lost[] => {
     const lack = overlayLack(id);
     const { icon, name, hint } = OVERLAY_INFO[id];
-    if (lack?.state !== 'blank' || lack.gap === 'map-days') return [];
+    if (lack?.state !== 'blank' || lack.gap === 'map-days' || (isMapOver && id !== 'airspace')) return [];
     return [{ icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
   });
 /** Steps closer, for an overlay that a view of this size does not have. */
 const CLOSER = 'zoom:3';
-function Chip({ of: { icon, from, label, act = 'retry', action = 'Retry' } }: { readonly of: Status }) {
-  const lost = lostOverlays();
+interface ChipProps {
+  readonly of: Status;
+  readonly lost: readonly Lost[];
+}
+function Chip({ of: { icon, from, label, act = 'retry', action = 'Retry' }, lost }: ChipProps) {
   if (!label && !lost.length) return null;
   const names = lost.flatMap(({ name, hint }) => (hint ? [] : [name]));
   const hints = lost.flatMap(({ hint }) => hint ?? []);
@@ -126,10 +130,12 @@ export function Signal() {
   const lack = at && lackOf(weekOf(at));
   const { lack: zone } = clockNow();
   const waits = !at || isWaiting(zone) || isWaiting(lack) || isMapLoading();
+  const lastDay = at && lastMapDay(at);
+  const status = statusOf(at, lack, zone ?? null) ?? (lastDay === null ? FINE : mapOver(lastDay));
   return (
     <>
       {waits && <Loading label="Loading the forecast" />}
-      <Chip of={statusOf(at, lack, zone ?? null) ?? FINE} />
+      <Chip of={status} lost={lostOverlays(lastDay !== null)} />
     </>
   );
 }
