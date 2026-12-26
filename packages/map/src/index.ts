@@ -24,4 +24,4 @@ export { landPicture } from './land.ts';
 export { createSheet } from './sheet.ts';
 export { Stage, type Credit, type Ground, type MapDrag, type Photo } from './stage.ts';
 export { peaks, spread, type Value } from './values.ts';
-export { drawWind } from './winds.ts';
+export { drawBarb } from './winds.ts';

@@ -25,7 +25,7 @@ import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
 import { drawClouds, drawRain } from './weather.ts';
-import { drawWindMarks } from './windmarks.ts';
+import { drawBarbs } from './windmarks.ts';
 
 /** Pixels per unit: up to the first one marks are dots, from the second one on saved launches have names, from the third one on all. */
 const DOTS_TO = 0.5;
@@ -65,7 +65,7 @@ function paintSheets(stage: Stage): void {
   if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
   if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
-  if (!isFlowing()) drawWindMarks(stage, 'lines', onColours);
+  if (!isFlowing()) drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }
 /** Barbs are drawn above the trails, and without trails below everything else. */
@@ -161,7 +161,7 @@ export function paint(stage: Stage): void {
 
   stage.clear('top');
   const top = stage.sheet('top');
-  if (isFlowing()) drawWindMarks(stage, 'top', onColours);
+  if (isFlowing()) drawBarbs(stage, 'top', onColours);
   drawPressure(stage, top, onLand, room);
   drawPeaks(stage, top, room);
   drawNumbers(stage, top, onLand, room);

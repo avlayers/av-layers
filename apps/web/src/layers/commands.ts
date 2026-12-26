@@ -31,12 +31,6 @@ function show(id: LayerId): void {
 }
 /** The last map style without pictures. */
 let drawnLand = plainLand;
-/** Selects barbs or arrows, or hides the ones that show. */
-function toggleMarks(mark: 'barb' | 'arrow'): void {
-  const { map } = S;
-  const isShown = map.marks && map.mark === mark;
-  assign(map, isShown ? { marks: false, flow: true } : { marks: true, mark });
-}
 define({
   layers() {
     if (S.pane === 'layers') closePane();
@@ -54,15 +48,13 @@ define({
     const key = named(OVERLAYS, id);
     map[key] = !map[key];
   },
-  /** Toggles moving lines, barbs, arrows, values, or the highest and lowest value. */
-  drawn(id) {
+  /** Toggles the moving lines or the barbs, of which the wind always has one, the values, or the highest and lowest value. */
+  drawn(name) {
     const { map } = S;
-    if (id === 'barb' || id === 'arrow') toggleMarks(id);
-    else if (id === 'numbers' || id === 'peaks') map[id] = !map[id];
-    else if (id === 'flow') {
-      map.flow = !map.flow;
-      map.marks ||= !map.flow;
-    }
+    const id = named(['flow', 'marks', 'numbers', 'peaks'], name);
+    map[id] = !map[id];
+    if (id === 'flow') map.marks ||= !map.flow;
+    if (id === 'marks') map.flow ||= !map.marks;
   },
   bare() {
     S.map.hidesLayer = !S.map.hidesLayer;

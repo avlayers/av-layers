@@ -65,9 +65,3 @@ export function barb(x: number, y: number, wind: Wind, look: BarbLook = {}): str
   const art = (halo ? path('barb halo', d) : '') + path('barb', d, data) + circle('barb-foot', 0, 0, 1.5, data);
   return placed({ x, y, turn: wind.from }, art);
 }
-/** A wind as the pilot chose to see it. */
-export const windMark = (kind: 'barb' | 'arrow', x: number, y: number, wind: Wind, look: BarbLook = {}): string => {
-  if (kind === 'barb') return barb(x, y, wind, look);
-  const { size: _, south: __, ...rest } = look;
-  return arrow(x, y, wind, 0.92, rest);
-};

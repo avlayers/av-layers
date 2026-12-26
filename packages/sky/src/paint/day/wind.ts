@@ -1,10 +1,10 @@
-/** Strong wind as hatched areas, and wind marks at chosen hours and heights. */
+/** Strong wind as hatched areas, and barbs at chosen hours and heights. */
 import { area } from '../../contour.ts';
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { clamp, mix } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
-import { windMark } from '../../shapes/index.ts';
+import { barb } from '../../shapes/index.ts';
 import { verdictOf } from '../../strain.ts';
 import { hatching, path } from '../../svg.ts';
 import type { Frame, Paper } from './paper.ts';
@@ -56,16 +56,14 @@ export function strong({ airs, strain, big, lo, hi, x, y, left, right, top, floo
 interface WindMarks {
   readonly hours: readonly number[];
   readonly heights: readonly number[];
-  readonly style: 'barb' | 'arrow';
 }
 export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Frame, marks: WindMarks): string {
-  const { hours, heights, style } = marks;
+  const { hours, heights } = marks;
   const mark = ({ hour }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);
     if (!wind || z < hour.ground - 50) return '';
     const verdict = verdictOf(strain(z, wind.speed));
-    const look = { halo: true, verdict: verdict !== 'ok' && verdict };
-    return windMark(style, x(t), y(z), wind, { ...look, south: place.lat < 0 });
+    return barb(x(t), y(z), wind, { halo: true, verdict: verdict !== 'ok' && verdict, south: place.lat < 0 });
   };
   if (!airs.length) return '';
   const away = (air: Air, t: number) => Math.abs(air.hour.hour - t);

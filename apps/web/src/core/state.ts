@@ -97,7 +97,6 @@ export interface MapState extends Record<Overlay, boolean>, View {
   /** Styles of the wind: moving lines, marks and numbers. */
   flow: boolean;
   marks: boolean;
-  mark: 'barb' | 'arrow';
   numbers: boolean;
   peaks: boolean;
 }
@@ -290,7 +289,6 @@ export const NEW_MAP: State['map'] = {
   height: { kind: 'surface' },
   flow: true,
   marks: false,
-  mark: 'barb',
   numbers: false,
   peaks: false,
   launches: true,

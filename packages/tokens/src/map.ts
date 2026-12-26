@@ -37,10 +37,7 @@ const DEEP = fade(MIDNIGHT, 0.75);
 /** Lines on a coloured layer have a thinner edge. */
 const DEEP_SOFT = fade(NAVY, 0.6);
 
-const wind = (color: string, halo: string) => ({
-  barb: { color, width: 1.6, halo, haloWidth: 4 },
-  arrow: { color, width: 2.1, halo, haloWidth: 4.6 }
-});
+const barb = (color: string, halo: string) => ({ color, width: 1.6, halo, haloWidth: 4 });
 /** Wind trails, and thinner ones behind barbs or numbers. */
 const trails = (color: string, edge: string) => ({
   alone: { color, edge, width: 1.7, edgeWidth: 3.3 },
@@ -78,7 +75,7 @@ function airspaceIn(look: typeof light): { readonly airspace: Readonly<Record<Zo
 export const mapStyle = {
   light: {
     ...airspaceIn(light),
-    ...wind(NAVY, PALE),
+    barb: barb(NAVY, PALE),
     flow: trails(fade(NAVY, 0.86), fade(WHITE, 0.7)),
     names: lettering('#43566a', PALE, '#5b5148'),
     number: { font: font('strong', 'xs'), color: NAVY, halo: PALE, haloWidth: 3.4 },
@@ -87,7 +84,7 @@ export const mapStyle = {
   },
   dark: {
     ...airspaceIn(dark),
-    ...wind(WHITE, DEEP_SOFT),
+    barb: barb(WHITE, DEEP_SOFT),
     flow: trails(WHITE, fade(NAVY, 0.42)),
     names: lettering('#c9d6e3', DEEP, '#afc0d1'),
     number: { font: font('strong', 'xs'), color: WHITE, halo: DEEP, haloWidth: 3.4 },

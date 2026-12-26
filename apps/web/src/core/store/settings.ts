@@ -42,7 +42,6 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
   layer: (value, now) => (typeof value === 'string' && isLayer(value) ? value : now),
   opacity: within(OPACITY),
   height,
-  mark: oneOf(['barb', 'arrow']),
   ...flags(['flow', 'marks', 'numbers', 'peaks', ...OVERLAYS])
 });
 

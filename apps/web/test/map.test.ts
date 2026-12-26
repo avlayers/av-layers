@@ -24,7 +24,7 @@ import { launchesInView, type Shown } from '../src/map/launches.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
-import { drawWindMarks } from '../src/map/windmarks.ts';
+import { drawBarbs } from '../src/map/windmarks.ts';
 import {
   changed,
   feed,
@@ -80,7 +80,7 @@ describe('the wind', () => {
     compass(to![0]! - from![0]!, from![1]! - to![1]!);
   it('has barbs with the shaft against it', async () => {
     for (const wind of WINDS) {
-      await show(inWind(wind), { ...MARKS, mark: 'barb' });
+      await show(inWind(wind), MARKS);
       const barbs = inkIn('lines').filter(({ kind }) => kind === 'stroke');
       expect(barbs.length).toBeGreaterThan(30);
       for (const { points } of barbs) expect(directionOf(points)).toBeCloseTo(polar(...wind).from, 4);
@@ -109,10 +109,10 @@ describe('the wind', () => {
     cleared.mockRestore();
   });
   it('has its feathers on the other side south of the equator', async () => {
-    await show(inWind([0, -5]), { ...MARKS, mark: 'barb' });
+    await show(inWind([0, -5]), MARKS);
     const feathers = (lat: number): number => {
       const { stage, c } = sheetOf(lat);
-      drawWindMarks(stage, 'lines', mapStyle.light);
+      drawBarbs(stage, 'lines', mapStyle.light);
       const { points } = inkOn(c.canvas).find(({ kind }) => kind === 'stroke')!;
       return Math.sign(points.at(-1)![0] - points[0]![0]);
     };

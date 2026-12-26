@@ -76,8 +76,7 @@ it('every day can be drawn at every size with valid numbers', () => {
         sound(
           paintWind(day, place, frame, {
             hours: [7, 13, 19],
-            heights: [ground + 200, ground + 2500],
-            style: 'barb'
+            heights: [ground + 200, ground + 2500]
           }),
           id
         );

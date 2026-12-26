@@ -11,7 +11,6 @@ import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
-import { S } from '../../core/state.ts';
 import { dayHours, DAYS } from '../../core/time.ts';
 import type { Moment } from '../moment.ts';
 import { airOfDay, placeOf } from '../place.ts';
@@ -45,8 +44,7 @@ function windsOf(paper: Paper, camera: Camera, id: string, day: number, isFree: 
   const hours = dayHours().filter((hour, i) => i > 1 && i % every === 0 && isFree(hour));
   return paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, day, x, { id, detail: 'full' }), {
     hours,
-    heights: windHeights(paper, APART.heights),
-    style: S.map.mark
+    heights: windHeights(paper, APART.heights)
   });
 }
 /** Up to this hour the wind is on the right of the time line, later on the left. */
@@ -113,8 +111,7 @@ function dayBeside(paper: Paper, camera: Camera, id: string, day: number): strin
   const isFree = (z: number): boolean => !best || Math.abs(y(z) - topAt(paper, best)) > WIND_BESIDE;
   const winds = paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, day, x, { id, detail: 'days' }), {
     hours: [MIDDAY],
-    heights: windHeights(paper, WIND_APART).filter(isFree),
-    style: S.map.mark
+    heights: windHeights(paper, WIND_APART).filter(isFree)
   });
   const name = words('day-name', left + NAME.beside, NAME.y, `${short} ${number}`, { size: 'sm' });
   if (!best) return winds + name;
