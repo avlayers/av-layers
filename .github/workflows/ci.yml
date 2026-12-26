@@ -3,11 +3,6 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
-    inputs:
-      deploy:
-        description: The caller deploys this commit
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,7 +30,7 @@ jobs:
       - name: Verify foundation
         run: pnpm verify:ci
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
-        env: &shipped
+        env:
           AV_BUNDLE_REPORT: '1'
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
           VITE_AIRSPACE: airspace-2026-12-14-1
@@ -77,23 +72,6 @@ jobs:
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
           uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python -m unittest discover -s apps/batch/src/ridge -p 'test_*.py'
           wait $SMOKE_PID
-  # Tests v2, then both web apps in one site before and after the swap. A deploy skips it: without v2 it still ships v1 (docs/swap.md).
-  web:
-    if: ${{ !inputs.deploy }}
-    runs-on: *runner
-    timeout-minutes: 20
-    steps:
-      - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
-        if: runner.environment != 'github-hosted'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - *browser
-      - name: Verify v2 and the swap
-        run: pnpm verify:web
-        env: *shipped
   integration:
     runs-on: *runner
     timeout-minutes: 30

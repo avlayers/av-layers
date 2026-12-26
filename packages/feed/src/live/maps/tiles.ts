@@ -1,14 +1,35 @@
 /** Values of map tiles at a place. Several cells are combined like on the server (`sampleCells`), so both have the same numbers. */
 import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@av/client';
 import { locateSampleCell, snapGridCoordinate, type Grid } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
-import { sampleCells, type Cell, type Sample, type SamplePlan } from '@av/contracts/sample-reduction';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import {
+  sampleCells,
+  type Cell,
+  type ReductionSpec,
+  type Sample,
+  type SamplePlan
+} from '@av/contracts/sample-reduction';
 import { decodeLift } from '@av/contracts/wind-data';
 import { geometryOf } from '../cells.ts';
 
 export { fieldValue };
+
+/** The tiles of a layer over a view, their grid, and how the run combines cells of the layer. */
+export interface LayerTiles {
+  readonly mosaic: FieldMosaic;
+  readonly grid: Grid;
+  readonly reduction: ReductionSpec;
+}
+/** The tiles of the usable lift: its top above the sea, and its depth above the ground. */
+export interface LiftTiles {
+  readonly mosaic: LiftMosaic;
+  readonly grid: Grid;
+  readonly top: ReductionSpec;
+  readonly depth: ReductionSpec;
+}
 export type Reader = (lat: number, lon: number) => number | null;
-export const NOTHING: Reader = () => null;
+/** For tiles that are missing. */
+const NOTHING: Reader = () => null;
 
 /** A cell around a place, in the grid or in a coarser level of it, and its weight. */
 type Corner = SamplePlan['contributors'][number];
@@ -67,7 +88,7 @@ function indexIn({ stride, originX, originY, width, height }: MosaicBox, grid: G
 /** A cell that is not in the tiles. */
 const LOST: Cell = { value: NaN, flags: STATUS_UNAVAILABLE };
 type Sampler = (lat: number, lon: number) => Sample | null;
-function sampler(box: MosaicBox, grid: Grid, layer: LayerId, cellAt: (index: number) => Cell): Sampler {
+function sampler(box: MosaicBox, grid: Grid, reduction: ReductionSpec, cellAt: (index: number) => Cell): Sampler {
   const cornersAt = cornersOf(grid, box.stride);
   const indexOf = indexIn(box, grid);
   const read = (corner: Corner): Cell => {
@@ -76,13 +97,13 @@ function sampler(box: MosaicBox, grid: Grid, layer: LayerId, cellAt: (index: num
   };
   return (lat, lon) => {
     const contributors = cornersAt(lat, lon);
-    return contributors && sampleCells({ contributors }, contributors.map(read), layer);
+    return contributors && sampleCells({ contributors }, contributors.map(read), reduction);
   };
 }
 /** The value of the nearest cell. At the same distance it is the first one, as on the server. */
-function nearest(box: MosaicBox, grid: Grid, valueAt: (index: number) => number | null): Reader {
-  const cornersAt = cornersOf(grid, box.stride);
-  const indexOf = indexIn(box, grid);
+function nearest({ mosaic, grid }: LayerTiles, valueAt: (index: number) => number | null): Reader {
+  const cornersAt = cornersOf(grid, mosaic.stride);
+  const indexOf = indexIn(mosaic, grid);
   return (lat, lon) => {
     const corners = cornersAt(lat, lon);
     if (!corners) return null;
@@ -93,28 +114,35 @@ function nearest(box: MosaicBox, grid: Grid, valueAt: (index: number) => number 
 const statusOf = (flags: number): number => flags & STATUS_MASK;
 
 /** Whether a cell of the layer has a value, or none because there is nothing. */
-export const hasValues = ({ flags }: FieldMosaic): boolean => flags.some(flag => statusOf(flag) < STATUS_UNAVAILABLE);
+export const hasValues = ({ mosaic }: LayerTiles): boolean =>
+  mosaic.flags.some(flag => statusOf(flag) < STATUS_UNAVAILABLE);
 /** The values of a layer. */
-export function numbers(mosaic: FieldMosaic, grid: Grid, layer: LayerId): Reader {
+export function numbers(tiles: LayerTiles | null): Reader {
+  if (!tiles) return NOTHING;
+  const { mosaic, grid, reduction } = tiles;
   const cellAt = (i: number): Cell => ({ value: fieldValue(mosaic, i) ?? NaN, flags: statusOf(mosaic.flags[i]!) });
-  const sample = sampler(mosaic, grid, layer, cellAt);
+  const sample = sampler(mosaic, grid, reduction, cellAt);
   return (lat, lon) => sample(lat, lon)?.value ?? null;
 }
 /** The lower one of the value at the place and the one of its cell: for cloud heights, which follow the ground of the cell, and for fog. */
-export function lowest(mosaic: FieldMosaic, grid: Grid, layer: LayerId): Reader {
-  const own = nearest(mosaic, grid, i => fieldValue(mosaic, i));
-  const around = numbers(mosaic, grid, layer);
+export function lowest(tiles: LayerTiles | null): Reader {
+  if (!tiles) return NOTHING;
+  const own = nearest(tiles, i => fieldValue(tiles.mosaic, i));
+  const around = numbers(tiles);
   return (lat, lon) => {
     const [a, b] = [own(lat, lon), around(lat, lon)];
     return a === null || b === null ? null : Math.min(a, b);
   };
 }
 /** The meaning of the flag bits of a layer. */
-export const bits = (mosaic: FieldMosaic, grid: Grid, mask: number, shift: number): Reader =>
-  nearest(mosaic, grid, i => (statusOf(mosaic.flags[i]!) === STATUS_VALID ? (mosaic.flags[i]! & mask) >> shift : null));
+export function bits(tiles: LayerTiles | null, mask: number, shift: number): Reader {
+  if (!tiles) return NOTHING;
+  const { flags } = tiles.mosaic;
+  return nearest(tiles, i => (statusOf(flags[i]!) === STATUS_VALID ? (flags[i]! & mask) >> shift : null));
+}
 /** Whether the cell is empty because there is nothing: no stars because of a hazard. */
-export function isEmptyIn(mosaic: FieldMosaic, grid: Grid): (lat: number, lon: number) => boolean {
-  const status = nearest(mosaic, grid, i => statusOf(mosaic.flags[i]!));
+export function isEmptyIn(tiles: LayerTiles): (lat: number, lon: number) => boolean {
+  const status = nearest(tiles, i => statusOf(tiles.mosaic.flags[i]!));
   return (lat, lon) => status(lat, lon) === STATUS_NO_LIFT;
 }
 
@@ -126,16 +154,19 @@ export interface DryLift {
   /** The model has no usable lift. */
   readonly isNone: boolean;
 }
-export function dryLift({ msl, mslFlags, agl, aglFlags, ...box }: LiftMosaic, grid: Grid) {
+const UNKNOWN: DryLift = { top: null, depth: null, isNone: false };
+export function dryLift(tiles: LiftTiles | null): (lat: number, lon: number) => DryLift {
+  if (!tiles) return () => UNKNOWN;
+  const { msl, mslFlags, agl, aglFlags, ...box } = tiles.mosaic;
   const cells =
     (values: Uint16Array, flags: Uint8Array) =>
     (i: number): Cell => ({
       value: decodeLift(values[i]!),
       flags: statusOf(flags[i]!)
     });
-  const top = sampler(box, grid, 'usable-lift-msl', cells(msl, mslFlags));
-  const depth = sampler(box, grid, 'usable-lift-agl', cells(agl, aglFlags));
-  return (lat: number, lon: number): DryLift => {
+  const top = sampler(box, tiles.grid, tiles.top, cells(msl, mslFlags));
+  const depth = sampler(box, tiles.grid, tiles.depth, cells(agl, aglFlags));
+  return (lat, lon) => {
     const [over, up] = [top(lat, lon), depth(lat, lon)];
     return {
       top: over?.value ?? null,

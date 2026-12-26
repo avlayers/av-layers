@@ -13,7 +13,9 @@ export const FRONT = 'v1' as Front;
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = join(ROOT, 'apps/preview/dist');
-const WEB = join(ROOT, 'apps/web/dist');
+const WEB_APP = join(ROOT, 'apps/web');
+const WEB = join(WEB_APP, 'dist');
+const VITE = join(WEB_APP, 'node_modules/vite/bin/vite.js');
 const exists = (file: string): Promise<boolean> =>
   readFile(file).then(
     () => true,
@@ -82,13 +84,21 @@ const redirectToFront = (site: string, missing: Front): Promise<void> =>
 
 /** Longest build of v2, ms. */
 const BUILD_MS = 10 * 60_000;
-const buildV2 = () =>
-  spawnSync('pnpm', ['--filter', '@av/web', 'build'], { cwd: ROOT, stdio: 'inherit', timeout: BUILD_MS });
-/** Fails if the build fails. One that is stopped has no status. @internal */
-export async function build(run: () => { readonly status: number | null } = buildV2): Promise<void> {
+/** Runs vite itself, because the time limit would stop only pnpm and not the build that pnpm runs. */
+export const viteBuild = (args: readonly string[] = [], env: NodeJS.ProcessEnv = process.env) =>
+  spawnSync(process.execPath, [VITE, 'build', ...args], { cwd: WEB_APP, stdio: 'inherit', env, timeout: BUILD_MS });
+/** Fails if the build fails. One that is stopped has no status. */
+export async function build(run: () => { readonly status: number | null } = viteBuild): Promise<void> {
   if (run().status !== 0) throw new Error('The build of v2 failed');
 }
 
+/** Fails unless the site is a finished build of v1 without v2. */
+async function checkSite(site: string): Promise<void> {
+  const isBuilt = await exists(join(site, 'index.html'));
+  const redirects = isBuilt ? await readFile(join(site, '_redirects'), 'utf8') : '';
+  if (!isBuilt || (await exists(join(site, 'v1/index.html'))) || /^\/v[12] /m.test(redirects))
+    throw new Error('Not a new build of v1: build it again first');
+}
 /** Adds v2 to the built site of v1. With v1 in front an error in v2 leaves v2 out, and the result is false. */
 export async function joinFronts({
   buildWeb = build,
@@ -97,7 +107,7 @@ export async function joinFronts({
   site = SITE,
   web = WEB
 }: Joining): Promise<boolean> {
-  if (await exists(join(site, 'v1/index.html'))) throw new Error('v1 has moved already: build it again first');
+  await checkSite(site);
   if (front === 'v1') await redirectToFront(site, 'v1');
   try {
     await buildWeb();

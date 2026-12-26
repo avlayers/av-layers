@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { waitingFeed } from '@av/feed';
 import { reset } from '../core/state.ts';
+
+const TILES = 'https://tiles.test/v1/satellite/{mode}/{z}/{x}/{y}';
 
 /** Loads the module for a site with a tile server that gives these answers in turn; null is a failure. */
 async function siteWith(...answers: readonly (object | null)[]) {
-  vi.stubEnv('VITE_SATELLITE_TILES', 'https://tiles.test/v1/satellite/{mode}/{z}/{x}/{y}');
+  vi.stubEnv('VITE_SATELLITE_TILES', TILES);
   const fetched = vi.fn<(url: string) => Promise<Response>>();
   for (const answer of answers) fetched.mockResolvedValueOnce(answer ? Response.json(answer) : new Response(null));
   fetched.mockResolvedValue(new Response(null, { status: 503 }));
@@ -26,6 +29,16 @@ afterEach(() => {
   reset();
 });
 
+it('satellite pictures are a map style only with a tile server, or on the sample map', async () => {
+  const styles = async (tiles: string, isInvented: boolean) => {
+    vi.resetModules();
+    vi.stubEnv('VITE_SATELLITE_TILES', tiles);
+    const { connect } = await import('../core/feed.ts');
+    connect({ ...waitingFeed(), ...(isInvented && { invented: true }) });
+    return (await import('./photo.ts')).mapStyles().includes('sat');
+  };
+  expect([await styles('', false), await styles('', true), await styles(TILES, false)]).toEqual([false, true, true]);
+});
 describe('satellite pictures', () => {
   const answered = () => vi.advanceTimersByTimeAsync(0);
   it('wait for the tile server, which announces their size, depth and providers', async () => {

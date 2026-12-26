@@ -26,6 +26,7 @@ function cutOff(): string[] {
   /* parts of a low pane that appear when it is pulled up, and marks at the edge of the map */
   const EXCEPT = '[inert], .map-marks, .credit, .grab, [data-later], .story:not([data-scroll])';
   const TOLERANCE = 3;
+  const CUTS = new Set(['hidden', 'clip']);
   return [...document.querySelectorAll<HTMLElement>('.app :is(button, a, input)')].flatMap(button => {
     const at = button.getBoundingClientRect();
     if (!at.width || !at.height || button.closest(EXCEPT)) return [];
@@ -36,8 +37,8 @@ function cutOff(): string[] {
       const edge = box.getBoundingClientRect();
       canScrollX ||= overflowX === 'auto';
       canScrollY ||= overflowY === 'auto';
-      const isTall = overflowY === 'hidden' && (at.bottom > edge.bottom + TOLERANCE || at.top < edge.top - TOLERANCE);
-      const isWide = overflowX === 'hidden' && (at.right > edge.right + TOLERANCE || at.left < edge.left - TOLERANCE);
+      const isTall = CUTS.has(overflowY) && (at.bottom > edge.bottom + TOLERANCE || at.top < edge.top - TOLERANCE);
+      const isWide = CUTS.has(overflowX) && (at.right > edge.right + TOLERANCE || at.left < edge.left - TOLERANCE);
       if ((isTall && !canScrollY) || (isWide && !canScrollX))
         return [`${button.outerHTML.slice(0, 80)} is cut off by ${box.className}`];
     }

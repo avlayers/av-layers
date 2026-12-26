@@ -126,7 +126,7 @@ pnpm verify
   `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs
   unit and integration tests in one Vitest invocation alongside the static checks and builds.
 - `pnpm verify:web`: builds and tests v2, then runs `smoke:screens` and
-  `smoke:web`. CI runs it for pull requests, not for deploys.
+  `smoke:web`. [web.yml](../.github/workflows/web.yml) runs it for pull requests.
 - [CI](../.github/workflows/ci.yml) runs integration tests, browser smokes,
   the scrub benchmark, airspace release checks and Python tests for masks,
   terrain and Ridge in addition to `pnpm verify:ci`.

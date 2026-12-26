@@ -14,13 +14,13 @@ export interface Units {
 export const METRIC: Units = { height: 'm', distance: 'km', wind: 'km/h', climb: 'm/s', temp: '°C' };
 export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', climb: 'ft/min', temp: '°F' };
 
-const FT = 1 / FOOT;
-const MILE = 1609.344;
+export const FT = 1 / FOOT;
+export const MILE = 1609.344;
 /** Square kilometres per square mile. */
 const MILE_2 = 2.589988;
-const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
-const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60, kt: KNOTS };
-const DEGREES: Record<Units['temp'], { readonly factor: number; readonly offset: number }> = {
+export const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
+export const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60, kt: KNOTS };
+export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly offset: number }> = {
   '°C': { factor: 1, offset: 0 },
   '°F': { factor: 1.8, offset: 32 }
 };
@@ -33,7 +33,7 @@ const SIGHT_STEPS = [
   { below: 10, step: 1 }
 ] as const;
 /** With commas between thousands in every language. Unlimited airspace has no number. */
-const whole = (value: number): string =>
+export const whole = (value: number): string =>
   Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
 /** A number without its commas, for labels with little room. */
 export const compact = (text: string): string => text.replaceAll(',', '');
@@ -62,25 +62,6 @@ function scaleIn({ distance }: Units): (most: number) => { readonly metres: numb
   };
 }
 
-type Kind = readonly [factor: number, unit: string, offset?: number];
-/** Writes the quantities of a text in SI units, such as `{height 300}` or `{wind 4}`, with two digits in the units of the pilot. */
-function fillerFor({ height, distance, wind, climb, temp }: Units): (text: string) => string {
-  const kinds: Readonly<Record<string, Kind>> = {
-    height: [height === 'ft' ? FT : 1, height],
-    distance: [1 / (distance === 'mi' ? MILE : 1000), distance],
-    wind: [PER_MS[wind], wind],
-    climb: [CLIMB_PER_MS[climb], climb],
-    warmth: [DEGREES[temp].factor, temp],
-    temperature: [DEGREES[temp].factor, temp, DEGREES[temp].offset]
-  };
-  return text =>
-    text.replace(/\{(\w+) (-?[\d.]+)\}/g, (_, kind: string, given: string) => {
-      const [factor, unit, offset = 0] = kinds[kind]!;
-      const value = Number((Number(given) * factor + offset).toPrecision(2));
-      return `${value < 100 ? String(value).replace('-', '−') : whole(value)} ${unit}`;
-    });
-}
-
 export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
@@ -99,7 +80,6 @@ export function formatter(units: Units) {
   };
   return {
     units,
-    fill: fillerFor(units),
     scale: scaleIn(units),
     /** Displayed steps of speeds and climb rates, m/s. */
     steps: {

@@ -22,12 +22,10 @@
 !/scripts/skies.test.ts
 !/scripts/tokens.ts
 !/scripts/web-smoke.ts
-!/scripts/alps.integration.test.ts
+!/scripts/alps*
 !/scripts/fixtures
 /scripts/fixtures/*
-!/scripts/fixtures/alps.ts
-!/scripts/fixtures/alps-land.ts
-!/scripts/fixtures/alps-product.ts
+!/scripts/fixtures/alps*
 
 # Generated
 /packages/tokens/tokens.css

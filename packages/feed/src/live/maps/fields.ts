@@ -1,6 +1,6 @@
 /** The fields for the colours of the map. */
-import type { FieldMosaic, PinnedBuild } from '@av/client';
-import { gridSpacingM, type Grid } from '@av/contracts/geometry';
+import type { PinnedBuild } from '@av/client';
+import { gridSpacingM } from '@av/contracts/geometry';
 import { convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import { latLon, type Box } from '@av/pilot';
@@ -12,7 +12,7 @@ import { nativeGrid } from '../cells.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
 import { cloudBase, cloudsOf, loadLift, topOf } from './thermals.ts';
-import { bits, converted, hasValues, isEmptyIn, lowest, numbers, type Reader } from './tiles.ts';
+import { bits, converted, hasValues, isEmptyIn, lowest, numbers, type LayerTiles, type Reader } from './tiles.ts';
 
 type MapField = Exclude<FieldId, 'ridge'>;
 /** Null where there is nothing, undefined where the model has no value. */
@@ -28,54 +28,52 @@ const known =
   (read: Reader): ValueAt =>
   (lat, lon) =>
     read(lat, lon) ?? undefined;
-type Read = (mosaic: FieldMosaic, grid: Grid, layer: LayerId, build: PinnedBuild) => ValueAt;
+type Read = (tiles: LayerTiles, build: PinnedBuild) => ValueAt;
 const fromLayer = (layer: LayerId, read: Read): Recipe => ({
   layer,
   async load(maps, mapView, signal, hold) {
-    const { build } = mapView.frame.run;
-    const grid = nativeGrid(build);
-    const mosaic = grid && (await maps.layer(layer, mapView, signal, hold));
-    if (!mosaic) return blank('failed');
+    const tiles = await maps.layer(layer, mapView, signal, hold);
+    if (!tiles) return blank('failed');
     /* some layers have no values at some hours */
-    return hasValues(mosaic) ? read(mosaic, grid, layer, build) : unserved('layer');
+    return hasValues(tiles) ? read(tiles, mapView.frame.run.build) : unserved('layer');
   }
 });
 const fromLift = (layer: LayerId, value: (lift: Hour['lift']) => number | null | undefined): Recipe => ({
   layer,
   async load(maps, mapView, signal, hold) {
     const lift = await loadLift(maps, mapView, signal, hold);
-    return lift ? (lat, lon) => value(lift(lat, lon)) : blank('failed');
+    return (lat, lon) => value(lift(lat, lon));
   }
 });
-const plain = (mosaic: FieldMosaic, grid: Grid, layer: LayerId): ValueAt => known(numbers(mosaic, grid, layer));
+const plain: Read = tiles => known(numbers(tiles));
 /** The mean motion of the air in a cell is smaller on a coarser grid. */
 function strongestMotion(build: PinnedBuild): number | undefined {
   const grid = nativeGrid(build);
   return grid ? Math.round(convergenceTopMps(gridSpacingM(grid)) * 10) / 10 : undefined;
 }
-const share: Read = (mosaic, grid, layer) => known(converted(numbers(mosaic, grid, layer), shareOf));
+const share: Read = tiles => known(converted(numbers(tiles), shareOf));
 
 /** @internal */
 export const RECIPES: Readonly<Record<MapField, Recipe>> = {
   top: fromLift('usable-lift-msl', topOf),
   climb: fromLift('thermal-velocity', ({ climb }) => climb ?? undefined),
-  stars: fromLayer('star-rating', (mosaic, grid, layer) => {
-    const stars = plain(mosaic, grid, layer);
-    const isForbidden = isEmptyIn(mosaic, grid);
+  stars: fromLayer('star-rating', tiles => {
+    const stars = known(numbers(tiles));
+    const isForbidden = isEmptyIn(tiles);
     return (lat, lon) => (isForbidden(lat, lon) ? 0 : stars(lat, lon));
   }),
   vertical: { ...fromLayer('bl-w', plain), strongest: strongestMotion },
-  cape: fromLayer('cape-jkg', (mosaic, grid, layer, build) => {
+  cape: fromLayer('cape-jkg', (tiles, build) => {
     const factor = capeFactor(build);
-    return known(converted(numbers(mosaic, grid, layer), energy => energy * factor));
+    return known(converted(numbers(tiles), energy => energy * factor));
   }),
-  sight: fromLayer('visibility', (mosaic, grid, layer) => known(lowest(mosaic, grid, layer))),
+  sight: fromLayer('visibility', tiles => known(lowest(tiles))),
   gust: fromLayer('wind-gust-10m', plain),
   rain: fromLayer('precip-rate', plain),
-  storm: fromLayer('precip-rate', (mosaic, grid) => known(bits(mosaic, grid, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT))),
+  storm: fromLayer('precip-rate', tiles => known(bits(tiles, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT))),
   /* a cloud base only where there are clouds */
-  base: fromLayer('surface-lcl-msl', (mosaic, grid) => {
-    const { base, tier } = cloudBase(mosaic, grid);
+  base: fromLayer('surface-lcl-msl', tiles => {
+    const { base, tier } = cloudBase(tiles);
     return (lat, lon) => {
       const hasNone = cloudsOf(tier(lat, lon)) === 'none';
       return hasNone ? null : (base(lat, lon) ?? undefined);

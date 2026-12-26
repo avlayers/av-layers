@@ -24,7 +24,8 @@ import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
-import { launchOfTurnpoint, slopeAt } from '../places/known.ts';
+import { launchOfTurnpoint } from '../places/known.ts';
+import { slopeAt } from '../places/slope.ts';
 
 /** Margin around a line that is loaded, world units, and resolution of the ground, m. */
 const MARGIN = 60;

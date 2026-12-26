@@ -21,12 +21,9 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
-    with:
-      deploy: true
   deploy:
     needs: verify
-    # The default condition is false after a skipped job, and a deploy skips the tests of v2.
-    if: ${{ !cancelled() && needs.verify.result == 'success' && github.ref == 'refs/heads/main' }}
+    if: github.ref == 'refs/heads/main'
     runs-on: runs-on=${{ github.run_id }}/runner=4cpu-linux-x64/spot=false/image=ubuntu24-full-x64
     timeout-minutes: 45
     environment: ${{ inputs.environment || 'production' }}

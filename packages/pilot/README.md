@@ -24,7 +24,8 @@ value makes a call `unknown` or `soft` (unsure).
 - [tasks.ts](src/tasks.ts): route files and codes for flight instruments.
 - [homes.ts](src/homes.ts): the first view of the map by time zone.
 - [geo.ts](src/geo.ts): world units, 1/1024° of longitude on a Mercator map.
-- [units.ts](src/units.ts): converts SI values to text.
+- [units.ts](src/units.ts): converts SI values to text, and
+  [quantities.ts](src/quantities.ts) those in the texts of the guide.
 
 ## Add a check
 

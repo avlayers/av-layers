@@ -36,9 +36,9 @@ export async function checkShell(origin: string, api: string, revision: string, 
     }, { timeout: 45_000 });
     await Promise.all([
       read(path => path === '/v1/catalog'),
-      // v1 requests map tiles first, v2 the hours at the centre of the map.
-      read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && /\/data\/|\/sample$/.test(path)),
-      open(`/?lat=${lat}&lon=${lon}&z=7&model=${model}`)
+      // The tiles of the layer in the link.
+      read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && path.includes('/data/')),
+      open(`/?lat=${lat}&lon=${lon}&z=7&model=${model}&layer=thermal-velocity`)
     ]);
     // The Clock's tape, or the timeline of the shell before it: the still-live shell a deploy checks can be either until the Clock's first deploy is the one being replaced. v2 has a time bar (docs/swap.md).
     await page.locator('.ck-track, .ct-track, [data-shell="ready"] .timebar, [data-shell="ready"] .weekline').first().waitFor();

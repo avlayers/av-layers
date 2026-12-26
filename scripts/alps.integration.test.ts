@@ -130,8 +130,7 @@ describe('the map', () => {
       for (const limits of Object.values(PILOTS)) {
         const [onMap, onPage] = [call(here, spot, limits), call(there, spot, limits)];
         if (onMap.verdict !== onPage.verdict) different.add(spot.name);
-        const isFirm = onMap.verdict === 'ok' && !onMap.soft;
-        expect(isFirm && onPage.verdict === 'no', spot.name).toBe(false);
+        if (onPage.verdict === 'no') expect(onMap.verdict, spot.name).not.toBe('ok');
       }
     }
     expect(different.size, [...different].join()).toBeLessThanOrEqual(list.length / 8);

@@ -1,5 +1,6 @@
 /** Parts of the pages of the guide. */
 import type { ComponentChildren } from 'preact';
+import { fillQuantities } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
@@ -8,9 +9,7 @@ import type { Entry } from './words.ts';
 
 /** A text in the units of the pilot, with each number and its unit on one line. */
 export const written = (text: string): string =>
-  format()
-    .fill(text)
-    .replace(/(\d) (?=(?:m|ft|km|mi|kt|mph|mm|days|hours)\b)/g, '$1\u00a0');
+  fillQuantities(text, format().units).replace(/(\d) (?=(?:m|ft|km|mi|kt|mph|mm|days|hours)\b)/g, '$1\u00a0');
 interface TextProps {
   readonly of: string;
   /** An explanation in small type. */

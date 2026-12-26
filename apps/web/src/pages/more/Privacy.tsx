@@ -6,9 +6,11 @@ import { CONTACT } from './contact.ts';
 
 const LINES = [
   'No cookies, no ads, no account',
-  'Only on this device: launches, limits, routes',
-  'To our server: places of your forecasts, page address with the open view',
+  'Stored only on this device: saved launches, limits, routes',
+  'To our server: places and routes with a forecast, page address with the open view',
   'To OpenFreeMap and Mapterhorn: area on the map',
+  'To Google Maps, Windy and Meteoblue, only on a tap: place of the launch or landing',
+  'In shared links: open view, limits',
   'Page views: Cloudflare Web Analytics, without the details in the address',
   CONTACT
 ];

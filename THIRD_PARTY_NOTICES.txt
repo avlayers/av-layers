@@ -55,7 +55,8 @@ flyxc
   midpoint to insert one, append on a long press or right-click, delete on a
   double-click or right-click) and its XCTrack task encodings (the XCTSK QR
   payload, the .xctsk file and the planner link). No source file is copied;
-  apps/preview/src/features/route/ re-implements them.
+  apps/preview/src/features/route/, apps/web/src/route/ and
+  packages/pilot/src/tasks.ts re-implement them.
   License: MIT, Copyright (c) 2019 Victor Berchet. The MIT text above applies
   with this copyright notice.
 

@@ -5,9 +5,10 @@ import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { closePane, openPane } from '../core/navigation.ts';
 import { act, define, named } from '../core/run.ts';
-import { assign, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId, type Theme } from '../core/state.ts';
+import { assign, middle, OPACITY, OVERLAYS, S, type LayerId, type Theme } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
 import { MAIN, COLOURS, type Colour } from '../map/layers.ts';
+import { mapStyles } from '../map/photo.ts';
 import { turnHeights } from './height.ts';
 
 /** The item `by` places after `from`; after the last one comes the first. */
@@ -73,14 +74,16 @@ define({
   fade: by => fadeTo(S.map.opacity + Number(by)),
   theme(id) {
     const isStep = id === '+' || id === '-';
-    S.theme = isStep ? next(THEMES, S.theme, id === '+' ? 1 : -1) : named(THEMES, id);
+    S.theme = isStep ? next(mapStyles(), S.theme, id === '+' ? 1 : -1) : named(mapStyles(), id);
     choose('theme');
   },
   /** Satellite pictures, and back to the last map style. */
   photo() {
     const { theme } = S;
+    if (!mapStyles().includes('sat')) return;
     S.theme = theme === 'sat' ? drawnLand : 'sat';
     if (theme !== 'sat') drawnLand = theme;
+    choose('theme');
   },
   models() {
     S.models = !S.models;

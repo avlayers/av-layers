@@ -122,11 +122,21 @@ describe('v2 in front', () => {
     await expect(combine('v2')).rejects.toThrow('m-c3.js');
     expect(await read('index.html')).toBe(V1['index.html']);
   });
-  it('fails on a site that is swapped already', async () => {
-    await combine('v2');
-    await expect(combine('v2')).rejects.toThrow('build it again');
-    expect(await read('v1/index.html')).toBe(V1['index.html']);
-  });
+});
+
+it('needs a new build of v1', async () => {
+  const again = 'build it again first';
+  await combine('v2');
+  await expect(combine('v2')).rejects.toThrow(again);
+  expect(await read('v1/index.html')).toBe(V1['index.html']);
+  await rm(join(site, 'v1'), { recursive: true });
+  await rm(join(site, 'index.html'));
+  await expect(combine('v1')).rejects.toThrow(again);
+  /* the redirect of a run without v2 would hide /v2/ */
+  await put(site, V1);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  await combine('v1', () => Promise.reject(new Error('budget')));
+  await expect(combine('v1')).rejects.toThrow(again);
 });
 
 describe('the report', () => {
@@ -152,6 +162,7 @@ it('gives /v2/ its own manifest, before and after the swap', async () => {
     ['v1', '/'],
     ['v2', '/v1/']
   ] as const) {
+    await put(site, V1);
     await combine(front);
     expect(await read('v2/index.html')).toContain(
       `<link rel="manifest" href="/v2/manifest.webmanifest"><meta name="v1" content="${v1}">`

@@ -266,8 +266,8 @@ describe('a ridge that is higher between the cells of the search than in them', 
     const glide = over(16);
     expect([glide.ok, glide.path.length > 2]).toEqual([true, true]);
     expect(callOf(glide).verdict).toBe('ok');
-    /* also if its cells are 95 m below the wing */
-    expect(over(16, 1415, 1320).ok).toBe(true);
+    /* also if its cells are 115 m below its crest */
+    expect(over(16, 1415, 1300).ok).toBe(true);
   });
   it('is a reason of its own without a way around', () => {
     const glide = over(1000);

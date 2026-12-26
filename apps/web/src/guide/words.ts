@@ -150,7 +150,12 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'Arrow downwind, launch directions green',
         'Arrow amber, red: wrong direction. Dashed: guessed from the slope'
       ],
-      ['aloft', 'Strong wind above', `Up to {height ${R.aloft}} above launch`, `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`],
+      [
+        'aloft',
+        'Strong wind above',
+        `Up to {height ${R.aloft}} above launch`,
+        `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`
+      ],
       [
         'land',
         'Landing',
@@ -192,7 +197,12 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
     [
       ['flown', 'Flight line', 'Thermal to near the top, then glide', 'Times: arrival at the turnpoints'],
       ['along', 'Wind on a leg', 'Plus tailwind, minus headwind', 'At flying height, included in the times'],
-      ['group', 'Group', `Your speed, ${SPREAD * 100}% slower, ${SPREAD * 100}% faster`, `Ring: landing if started ${LATE * 60} min later`]
+      [
+        'group',
+        'Group',
+        `Your speed, ${SPREAD * 100}% slower, ${SPREAD * 100}% faster`,
+        `Ring: landing if started ${LATE * 60} min later`
+      ]
     ]
   ],
   [

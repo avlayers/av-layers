@@ -2,7 +2,8 @@
 import { vi } from 'vitest';
 import { WindDataCache, type ApiClient, type FieldMosaic, type LiftMosaic } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
-import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { LAYERS, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { publishedReduction } from '@av/contracts/sample-reduction';
 import { encodeLift } from '@av/contracts/wind-data';
 import { clockAt } from '../src/clock.ts';
 import { createMapSource, type MapSource, type MapView } from '../src/live/maps/source.ts';
@@ -59,8 +60,6 @@ interface Air {
   readonly samples?: ApiClient['samples'];
   /** Height of the ground, m. */
   readonly ground?: number;
-  /** The grids of the run. */
-  readonly surfaces?: readonly (typeof SURFACES)[number][];
   /** The tiles are those of a wide view. */
   readonly isWide?: boolean;
   /** Response for a request of winds. */
@@ -72,10 +71,10 @@ interface Air {
 }
 const NOON = { id: 'f012', shown: true };
 /** A frame of a build with these layers. */
-function frameOf(at: number, { layers = {}, descriptors = {}, surfaces = SURFACES }: Air): MapView['frame'] {
+function frameOf(at: number, { layers = {}, descriptors = {} }: Air): MapView['frame'] {
   const hour = { ...NOON, at };
   const manifest = {
-    surfaces,
+    surfaces: SURFACES,
     layers: ['usable-lift-msl', ...Object.keys(layers)],
     descriptors: { layers: descriptors }
   };
@@ -142,11 +141,16 @@ export function mapSourceWith(air: Air) {
       const groundAt = (): number | null => (withGround ? (ground ?? null) : null);
       return state === 'ready' ? (Object.assign(winds, { groundAt }) as typeof winds) : null;
     },
-    lift: async (_view, _signal, hold) => lift && take(lift, hold),
+    lift: async (_view, _signal, hold) =>
+      lift && {
+        ...{ mosaic: take(lift, hold), grid: GRID },
+        ...{ top: LAYERS['usable-lift-msl'], depth: LAYERS['usable-lift-agl'] }
+      },
     layer: async (layer, _view, _signal, hold) => {
       const served = layers[layer];
       if (served instanceof Error) throw served;
-      return served ? take(served, hold) : null;
+      const reduction = publishedReduction(layer, LAYERS[layer]);
+      return served ? { mosaic: take(served, hold), grid: GRID, reduction } : null;
     }
   };
   return { maps: own, requests, held, loadHeight };

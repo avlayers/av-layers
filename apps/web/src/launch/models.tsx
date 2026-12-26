@@ -14,7 +14,18 @@ import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, noonOf } from '../core/time.ts';
-import { chart, hourBand, hourLine, limitLine, nowOn, pill, pillWidth, rowIcon, windScale, type Hours } from '../paint/chart.ts';
+import {
+  chart,
+  hourBand,
+  hourLine,
+  limitLine,
+  nowOn,
+  pill,
+  pillWidth,
+  rowIcon,
+  windScale,
+  type Hours
+} from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
 import { HourRow } from '../parts/HourRow.tsx';

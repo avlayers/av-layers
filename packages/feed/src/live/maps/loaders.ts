@@ -1,10 +1,13 @@
 /** Loads the tiles of a view for an hour: layers, the top of the lift, and winds. All are null if the run does not have them. */
-import { FieldMapSource, LiftMapSource, type FieldMosaic, type LiftMosaic } from '@av/client';
+import { FieldMapSource, LiftMapSource, type PinnedBuild } from '@av/client';
 import { WindDataSource } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
+import { publishedReduction, type ReductionSpec } from '@av/contracts/sample-reduction';
+import { fineGrid, nativeGrid } from '../cells.ts';
 import { sideOf } from '../frames.ts';
 import type { Hold } from './retained.ts';
 import type { MapView } from './source.ts';
+import type { LayerTiles, LiftTiles } from './tiles.ts';
 
 /** The connection to the server, with the memory for its tiles. */
 export type TileServer = ConstructorParameters<typeof FieldMapSource>[0];
@@ -14,6 +17,11 @@ function held<T extends { release(): void }>(mosaic: T | 'unavailable', hold: Ho
   if (mosaic === 'unavailable') return null;
   hold(() => mosaic.release());
   return mosaic;
+}
+/** How a run combines cells of a layer. Null if it does not have the layer. */
+function reductionOf({ manifest }: PinnedBuild, layer: LayerId): ReductionSpec | null {
+  const spec = manifest.descriptors.layers[layer];
+  return spec && manifest.layers.includes(layer) ? publishedReduction(layer, spec) : null;
 }
 type WindRequest = Parameters<WindDataSource['load']>[0];
 interface WindHeights {
@@ -47,21 +55,31 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: Ti
       { frame, view: { bounds, metresPerPixel } }: MapView,
       signal: AbortSignal,
       hold: Hold
-    ): Promise<FieldMosaic | null> {
+    ): Promise<LayerTiles | null> {
       const { build } = frame.run;
-      if (!build.manifest.layers.includes(layer)) return null;
+      const [grid, reduction] = [nativeGrid(build), reductionOf(build, layer)];
+      if (!grid || !reduction) return null;
       const { id } = sideOf(layer, frame.moment, build);
       const where = { frame: id, bounds, metresPerPixel };
-      return held(await fields.load({ build, layer, ...where, priority: 'foreground', signal }), hold);
+      const mosaic = held(await fields.load({ build, layer, ...where, priority: 'foreground', signal }), hold);
+      return mosaic && { mosaic, grid, reduction };
     },
     /** The top of the lift. */
     async lift(
       { frame, view: { bounds, metresPerPixel } }: MapView,
       signal: AbortSignal,
       hold: Hold
-    ): Promise<LiftMosaic | null> {
+    ): Promise<LiftTiles | null> {
+      const { build } = frame.run;
+      const [grid, top, depth] = [
+        fineGrid(build),
+        reductionOf(build, 'usable-lift-msl'),
+        reductionOf(build, 'usable-lift-agl')
+      ];
+      if (!grid || !top || !depth) return null;
       const where = { frame: frame.moment.now.id, bounds, metresPerPixel };
-      return held(await lifts.load({ build: frame.run.build, ...where, priority: 'foreground', signal }), hold);
+      const mosaic = held(await lifts.load({ build, ...where, priority: 'foreground', signal }), hold);
+      return mosaic && { mosaic, grid, top, depth };
     },
     winds,
     /** Winds at 10 m and at other heights above the ground. */

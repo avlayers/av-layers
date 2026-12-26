@@ -10,9 +10,10 @@ import { S } from './core/state.ts';
 import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from './core/store/index.ts';
 import { follow, tellMissed } from './places/follow.ts';
 import { firstLook } from './shell/firstlook.ts';
-import { keepWorker, reloadOnDeploy } from './shell/fresh.ts';
+import { reloadOnDeploy } from './shell/fresh.ts';
 import { keepTime } from './shell/minute.ts';
 import { welcome } from './shell/welcome.ts';
+import { adoptOnReload, keepWorker } from './shell/worker.ts';
 import { writeBack } from './shell/writeback.ts';
 import './styles/index.css';
 
@@ -20,6 +21,7 @@ import './styles/index.css';
 const WORKER_DELAY_MS = 4000;
 
 function run(root: HTMLElement): void {
+  void adoptOnReload().catch(() => {});
   /** Memory of the device, GB. Safari and Firefox do not report it. */
   const { deviceMemory: memory = 4 } = navigator as Navigator & { readonly deviceMemory?: number };
   const live = loadWithRetry(async () => (await import('@av/feed/live')).createLiveFeed).then(createLiveFeed =>

@@ -2,7 +2,6 @@
  * The hour at the places of a view, for the marks of launches and for lists. It is read from the same tiles as the colours of the map, and
  * from the column of the model that the page of a launch shows.
  */
-import type { FieldMosaic } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
@@ -10,7 +9,6 @@ import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
 import { bandsFrom, baseOver, shareOf } from '../air.ts';
-import { nativeGrid } from '../cells.ts';
 import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
 import type { Column } from './column.ts';
@@ -18,7 +16,7 @@ import type { Columns } from './columns.ts';
 import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView, Optional } from './source.ts';
 import { loadLift, type LiftAt } from './thermals.ts';
-import { bits, converted, NOTHING, numbers, type Reader } from './tiles.ts';
+import { bits, converted, numbers, type LayerTiles, type Reader } from './tiles.ts';
 import { windsFrom, type Winds, type WindsAt } from './winds.ts';
 
 /** The hour at any place of a view: null outside of the forecast, undefined while a part of it is loading. */
@@ -104,8 +102,7 @@ async function loadReaders(
   optional: Optional
 ): Promise<Loaded | Blank> {
   const { build } = mapView.frame.run;
-  const native = nativeGrid(build);
-  const layer = (id: LayerId): Promise<FieldMosaic | null> => optional(maps.layer(id, mapView, signal, hold));
+  const layer = (id: LayerId): Promise<LayerTiles | null> => optional(maps.layer(id, mapView, signal, hold));
   const [rain, gust, cover, lowCover, lift, winds] = await Promise.all([
     layer('precip-rate'),
     layer('wind-gust-10m'),
@@ -114,9 +111,7 @@ async function loadReaders(
     loadLift(maps, mapView, signal, hold, optional),
     maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true }, signal, hold)
   ]);
-  if (!winds || !lift || !native) return blank('failed');
-  const read = (mosaic: FieldMosaic | null, id: LayerId): Reader => (mosaic ? numbers(mosaic, native, id) : NOTHING);
-  const share = (mosaic: FieldMosaic | null, id: LayerId): Reader => converted(read(mosaic, id), shareOf);
+  if (!winds) return blank('failed');
   return {
     key: mapView.view.key,
     read: {
@@ -124,11 +119,11 @@ async function loadReaders(
       isAveraged: winds.overviewStride !== null,
       winds: windsFrom(winds, HEIGHTS),
       bands: ground => bandsFrom(build, ground),
-      gust: read(gust, 'wind-gust-10m'),
-      rain: read(rain, 'precip-rate'),
-      storm: rain ? bits(rain, native, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT) : NOTHING,
-      cover: share(cover, 'cloud-cover-total'),
-      lowCover: share(lowCover, 'cloud-cover-low'),
+      gust: numbers(gust),
+      rain: numbers(rain),
+      storm: bits(rain, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT),
+      cover: converted(numbers(cover), shareOf),
+      lowCover: converted(numbers(lowCover), shareOf),
       lift
     }
   };

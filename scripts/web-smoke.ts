@@ -2,19 +2,17 @@
  * `pnpm smoke:web`: v1 and v2 in one built site, as deployed, with the real API and the Alpine test forecast. First with v1 in front, then with
  * v2 in front, then back again.
  */
-import { spawnSync } from 'node:child_process';
 import { cp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import { chromium, type BrowserContext, type ConsoleMessage, type Page } from 'playwright';
 import { buildWorker } from '../apps/preview/vite.config.js';
 import { startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
-import { joinFronts } from './fronts.js';
+import { build, joinFronts, viteBuild } from './fronts.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const VITE = fileURLToPath(new URL('../apps/web/node_modules/vite/bin/vite.js', import.meta.url));
 /** Elements that each app has once it runs. */
 const V1 = '.ck-track, .ct-track';
 const V2 = '[data-shell="ready"] .timebar';
@@ -40,11 +38,10 @@ const site = stack.outDir!;
 const web = join(data.root, 'web-dist');
 /** v1 as built. */
 const plain = join(data.root, 'v1-dist');
-function buildWeb(): void {
-  const args = [VITE, 'build', '--outDir', web, '--emptyOutDir', '--logLevel', 'warn'];
+function buildWeb(): Promise<void> {
+  const args = ['--outDir', web, '--emptyOutDir', '--logLevel', 'warn'];
   const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
-  const { status } = spawnSync(process.execPath, args, { cwd: join(ROOT, 'apps/web'), stdio: 'inherit', env });
-  if (status) throw new Error('The build of v2 failed');
+  return build(() => viteBuild(args, env));
 }
 /** Joins the two builds again, as a deploy does. */
 async function deploy(front: 'v1' | 'v2'): Promise<void> {
@@ -65,14 +62,17 @@ async function deploy(front: 'v1' | 'v2'): Promise<void> {
 }
 
 /* ---- phones ---- */
-/** Hosts of tiles and airspace. The files of the fixture replace them. */
-const LAND = [
-  'https://tiles.openfreemap.org/**',
-  'https://tiles.mapterhorn.com/**',
-  `**/airspace/${AIRSPACE_RELEASE}/**`
-];
-/** Errors that the browser logs for a missing file and without a signal. */
-const EXPECTED = /404|ERR_INTERNET_DISCONNECTED|ERR_FAILED/;
+/** Tiles of the land and airspace. The files of the fixture replace them. */
+const LAND = ['https://tiles.openfreemap.org/', 'https://tiles.mapterhorn.com/'] as const;
+const AIRSPACE = `${baseUrl}/airspace/${AIRSPACE_RELEASE}/`;
+/** Those of `LAND` that a phone has received tiles from. */
+const received = new Set<string>();
+/** Logged for a tile that does not exist, and without a signal. A missing file of the site itself is an error. */
+function isExpected(message: ConsoleMessage): boolean {
+  const { url } = message.location();
+  const isTile = !url.startsWith(baseUrl) || url.startsWith(AIRSPACE);
+  return /ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(message.text()) || (isTile && /404/.test(message.text()));
+}
 interface Tab {
   readonly page: Page;
   readonly errors: readonly string[];
@@ -82,7 +82,7 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error).slice(0, 300)));
   page.on('console', message => {
-    if (message.type() === 'error' && !EXPECTED.test(message.text())) errors.push(message.text().slice(0, 300));
+    if (message.type() === 'error' && !isExpected(message)) errors.push(message.text().slice(0, 300));
   });
   await page.goto(`${baseUrl}${path}`);
   await page.locator(ready).first().waitFor();
@@ -90,29 +90,31 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
 }
 async function newPhone(): Promise<BrowserContext> {
   const context = await browser.newContext(PHONE);
-  for (const pattern of LAND)
-    await context.route(pattern, async route => {
+  for (const address of [...LAND, AIRSPACE])
+    await context.route(`${address}**`, async route => {
       const answer = landAnswer(route.request().url());
       if (!answer) return route.fulfill({ status: 404, body: '' });
+      received.add(address);
       const { status, type: contentType, body } = answer;
       return route.fulfill({ status, contentType, headers: { 'access-control-allow-origin': '*' }, body });
     });
   return context;
 }
-/** `page.waitForFunction` does not wait for promises. */
-async function until(page: Page, condition: () => Promise<boolean>): Promise<void> {
+async function until(isReached: () => boolean | Promise<boolean>): Promise<void> {
   const end = Date.now() + TIMEOUT_MS;
-  while (!(await page.evaluate(condition))) {
-    if (Date.now() > end) throw new Error(`Timeout for ${condition}`);
-    await page.waitForTimeout(100);
+  while (!(await isReached())) {
+    if (Date.now() > end) throw new Error(`Timeout for ${isReached}`);
+    await new Promise(done => setTimeout(done, 100));
   }
 }
+const hasWaiting = (page: Page): Promise<boolean> =>
+  page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())!.waiting);
 /** After a deploy the new worker waits until the app is hidden. */
 async function updateWorker(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration())!.update();
   });
-  await until(page, async () => !!(await navigator.serviceWorker.getRegistration())!.waiting);
+  await until(() => hasWaiting(page));
 }
 /** Hides the page and shows it again. In between the new worker replaces the old one; then the app reloads. */
 async function leaveAndReturn(page: Page): Promise<void> {
@@ -122,7 +124,7 @@ async function leaveAndReturn(page: Page): Promise<void> {
       document.dispatchEvent(new Event('visibilitychange'));
     }, isHidden);
   await setHidden(true);
-  await until(page, async () => !(await navigator.serviceWorker.getRegistration())!.waiting);
+  await until(async () => !(await hasWaiting(page)));
   await setHidden(false);
 }
 async function checkOffline(context: BrowserContext, page: Page): Promise<void> {
@@ -163,7 +165,8 @@ async function checkSideBySide(context: BrowserContext): Promise<Page> {
   );
   check((await page.locator('.mark-pin svg.mark').count()) > 2, 'v2 has verdicts for the launches');
   await page.locator('canvas.maplibregl-canvas').waitFor();
-  check(true, 'v2 draws the land');
+  await until(() => LAND.every(address => received.has(address)));
+  check(true, 'v2 loads the land');
   await checkInstall(context, page);
   const link = await openLaunch(page);
   check(/&t=\d{4}-/.test(link), 'v2 writes the open launch and the hour into the address');
@@ -208,29 +211,33 @@ async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
   check(true, 'v2 opens without a signal');
 }
 /** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
-async function checkWayBack(context: BrowserContext): Promise<void> {
+async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown>): Promise<void> {
+  const context = await newPhone();
   /* v1 sets this on phones that store forecasts */
   await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
+  await deploy('v2');
   const { page } = await openTab(context, `/?${PLACE}`, V2);
-  await until(page, async () => !!(await navigator.serviceWorker.getRegistration())?.active);
+  await until(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active));
   await checkOffline(context, page);
   check(true, 'v2 installs its worker');
   await deploy('v1');
   await updateWorker(page);
-  await leaveAndReturn(page);
+  await renew(page);
   await page.locator(V1).first().waitFor({ timeout: TIMEOUT_MS });
-  check(true, 'an open v2 becomes v1 after the way back');
+  check(true, `an open v2 becomes v1 after ${name}`);
+  await context.close();
 }
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
 try {
-  buildWeb();
+  await buildWeb();
   await cp(site, plain, { recursive: true });
   await deploy('v1');
   const context = await newPhone();
   await checkSwap(context, await checkSideBySide(context));
   await context.close();
-  await checkWayBack(await newPhone());
+  await checkWayBack('a pause', leaveAndReturn);
+  await checkWayBack('a reload', page => page.reload());
 } finally {
   await browser.close();
   await stack.close();

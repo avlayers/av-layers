@@ -144,13 +144,14 @@ describe('the hours of a view', () => {
       const hours = createHours({ ...maps, read, hourOf: () => 13 }, () => NO_COLUMNS);
       return valueOf(hours({ box, frame, places: [], repeat() {} }))!(PLACE);
     };
-    expect([at('beside', LOADING), at('beside', blank('failed')), at(viewOf(box).key, LOADING)]).toEqual(
-      [undefined, null, null]
-    );
+    expect([at('beside', LOADING), at('beside', blank('failed')), at(viewOf(box).key, LOADING)]).toEqual([
+      undefined,
+      null,
+      null
+    ]);
   });
-  it('fail without winds, or if the run has no grids', async () => {
+  it('fail without winds', async () => {
     expect(await answered({ state: 'unavailable' })).toEqual(blank('failed'));
-    expect(await answered({ surfaces: [] })).toEqual(blank('failed'));
   });
 });
 

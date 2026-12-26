@@ -1,6 +1,5 @@
 /** Isobars and convergence lines. */
-import type { FieldMosaic } from '@av/client';
-import { gridSpacingM, type Grid } from '@av/contracts/geometry';
+import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopMps } from '@av/contracts/layers';
 import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
@@ -8,7 +7,7 @@ import { blank, unserved, type Reading } from '../../reading.ts';
 import { geometryOf, nativeGrid } from '../cells.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { MapSource, MapView } from './source.ts';
-import { fieldValue } from './tiles.ts';
+import { fieldValue, type LayerTiles } from './tiles.ts';
 
 /** Number of points in each direction for the pressure. The field is smooth, so more are not needed. */
 const POINTS = 8;
@@ -56,7 +55,7 @@ const MEETING = 'bl-convergence';
 /** Least distance between the first point of a line and the farthest one, m. */
 const SHORTEST_M = 6000;
 /** Lines of the strongest updraft in convergences, as world positions. */
-function meetings(mosaic: FieldMosaic, grid: Grid): Lines['lines'] {
+function meetings({ mosaic, grid }: LayerTiles): Lines['lines'] {
   const { stride, originX, originY, width: cols, height: rows } = mosaic;
   const geometry = geometryOf(grid);
   /* half of the greatest value on the scale of this layer */
@@ -97,8 +96,8 @@ function meetingLines(maps: MapSource, mapView: MapView, repeat: () => unknown):
     ...mapView,
     what: 'meeting',
     load: async (signal, hold) => {
-      const mosaic = await maps.layer(MEETING, mapView, signal, hold);
-      return mosaic ? { lines: meetings(mosaic, grid) } : blank('failed');
+      const tiles = await maps.layer(MEETING, mapView, signal, hold);
+      return tiles ? { lines: meetings(tiles) } : blank('failed');
     },
     repeat
   });

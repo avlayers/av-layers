@@ -5,11 +5,12 @@ import { Icon, spoken, Svg } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { isIn3d, middle, OPACITY, OVERLAYS, S, THEMES, type LayerId, type Overlay, type Theme } from '../core/state.ts';
+import { isIn3d, middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay, type Theme } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
 import { OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
+import { mapStyles } from '../map/photo.ts';
 import { LayersButton } from '../parts/doors.tsx';
 import { fullHeight, isTight } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
@@ -115,7 +116,7 @@ function ModelChip() {
 }
 const MapStyles = () => (
   <div class="map-styles" role="group" aria-label="Map style">
-    {THEMES.map(id => (
+    {mapStyles().map(id => (
       <button
         key={id}
         aria-pressed={S.theme === id}

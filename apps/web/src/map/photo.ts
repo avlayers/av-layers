@@ -2,8 +2,9 @@
 import { zoomOf, type Photo } from '@av/map';
 import { latLon } from '@av/pilot';
 import { MINUTE_MS } from '@av/sky/math';
+import { feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
-import { S } from '../core/state.ts';
+import { S, THEMES, type Theme } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { creditsIn, type Source } from './credits.ts';
 
@@ -19,6 +20,9 @@ interface Pictures {
 }
 const TEMPLATE = String(import.meta.env.VITE_SATELLITE_TILES ?? '');
 const [HOST = '', TILES] = TEMPLATE.split('/v1/satellite/');
+/** The map styles to choose from. Satellite pictures need a tile server; the sample map has painted ones. */
+export const mapStyles = (): readonly Theme[] =>
+  TILES === undefined && !feed().invented ? THEMES.filter(theme => theme !== 'sat') : THEMES;
 const DEEPEST = 19;
 const picturesOf = ({ tileSize, maxZoom = DEEPEST, sources = [], attribution = '' }: Meta): Pictures => ({
   photo: { tiles: TEMPLATE.replaceAll('{mode}', 'base'), size: tileSize === 512 ? 512 : 256, deepest: maxZoom },

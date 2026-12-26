@@ -11,10 +11,9 @@ import { HARD_LIMITS, isDark, latLon, metresPerUnit, type Box } from '@av/pilot'
 import { clamp } from '@av/sky/math';
 import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
-import { nativeGrid } from '../../cells.ts';
 import type { Hold } from '../retained.ts';
 import type { MapSource, MapView } from '../source.ts';
-import { bits, NOTHING, numbers } from '../tiles.ts';
+import { bits, numbers } from '../tiles.ts';
 import { between, windReader, type Wind } from '../winds.ts';
 import { FACE, LEE_WIND, shelterAt, UPWIND_M } from './shelter.ts';
 import { pixelMetres, PIXELS, type Slopes, type SlopesOver } from './slopes.ts';
@@ -88,11 +87,9 @@ async function loadAir(maps: MapSource, mapView: MapView, signal: AbortSignal, h
     maps.layer('surface-lcl-msl', mapView, signal, hold),
     maps.surfaceWinds(mapView, { heights: [UPPER_M] }, signal, hold)
   ]);
-  const grid = nativeGrid(mapView.frame.run.build);
-  if (!winds || !grid) return blank('failed');
+  if (!winds) return blank('failed');
   if (!gusts) return unserved('layer');
-  const gust = numbers(gusts, grid, 'wind-gust-10m');
-  const stability = base ? bits(base, grid, STABLE_MASK, STABLE_SHIFT) : NOTHING;
+  const [gust, stability] = [numbers(gusts), bits(base, STABLE_MASK, STABLE_SHIFT)];
   const [low, high] = [windReader(winds, 'surface'), windReader(winds, UPPER_M)];
   return (lat, lon) => {
     const [a, b] = [low(lat, lon), high(lat, lon)];

@@ -80,7 +80,8 @@ it('asks for the launches in view once in every draw, and for another model at o
   const asks = (): number => {
     launchHour(elfer, NOON);
     launchHour(elfer, NOON);
-    return launchHours.mock.calls.length;
+    /* the next hour is loaded ahead */
+    return launchHours.mock.calls.filter(([, ms]) => ms === msOf(NOON)).length;
   };
   expect(asks()).toBe(1);
   await phone.settle();

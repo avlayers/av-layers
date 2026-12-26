@@ -4,7 +4,7 @@ import { glideInWind, latLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { clamp, mix } from '@av/sky/math';
 import { assess } from '../core/assessment.ts';
-import { barFrom, barOf, GLIDE_DOWN, skyIn, SOON_BAR, type Bar, type Bars } from '../core/bar.ts';
+import { barFrom, barOf, GLIDE_DOWN, skyIn, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { hourAt } from '../core/forecast.ts';
 import { limitsKey } from '../core/limits.ts';
@@ -26,9 +26,7 @@ function startBar(start: Start, t: number): Bar {
 function barAt(now: GlideNow, t: number): Bar {
   const { start, map, goal, line } = now;
   if (!goal) return startBar(start, t);
-  const wind = windOn(start, t);
-  if (wind === undefined) return SOON_BAR;
-  const flown = line && glideInWind(map, line, wind ?? map.wind);
+  const flown = line && glideInWind(map, line, windOn(start, t) ?? map.wind);
   const call = judgeLine(flown, goal, t, now);
   return barFrom(call, flown ? heightOf(flown.arrivalHeight) : GLIDE_DOWN, skyIn(hourAt(latLon(start.at), t) ?? null));
 }

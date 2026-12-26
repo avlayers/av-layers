@@ -22,7 +22,7 @@ export interface Bar {
 export type Bars = readonly Bar[];
 
 export const NO_BAR: Bar = { verdict: 'unknown', soft: false, height: 0, sky: 0, sign: null, name: 'No data' };
-export const SOON_BAR: Bar = { ...NO_BAR, name: 'Loading', soon: true };
+const SOON_BAR: Bar = { ...NO_BAR, name: 'Loading', soon: true };
 /** A day of equal bars. It stays the same object, so drawings can compare it. */
 function dayOfBars(bar: Bar): () => Bars {
   let bars: Bars = [];

@@ -60,7 +60,7 @@ export default defineConfig(({ command, mode }) => ({
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     /* 2 to 3 % above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 88_000,
+      entry: 90_500,
       firstForecast: 512_000,
       lazy: 149_000,
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),

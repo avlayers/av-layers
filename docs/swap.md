@@ -12,9 +12,9 @@ and v2 ([apps/web](../apps/web/README.md)). `FRONT` in
 `/launches`, `/sites`, `/airspace`, the icons and `_headers` are shared. An
 address of an app that is not in the deploy redirects to `/` with its query.
 
-While v1 is in front, the tests, budgets and build of v2 cannot stop a deploy.
-They run in the `web` job of [ci.yml](../.github/workflows/ci.yml), which a
-deploy skips. If the build of v2 fails, the site deploys without v2 and
+While v1 is in front, the tests, budgets and build of v2 cannot stop a deploy or
+a publication. They run in [web.yml](../.github/workflows/web.yml), for pull
+requests only. If the build of v2 fails, the site deploys without v2 and
 [deploy.yml](../.github/workflows/deploy.yml) opens an issue. Lint, type checks
 and knip cover the whole repository, so their errors in v2 stop a deploy.
 
@@ -72,6 +72,8 @@ site asks a local one.
 - Keys: N is now, L the layer list and C all pages of a launch. In v1 they
   select layers.
 - Links with `driver=1` open the pickup page of v2. v1 ignores it.
+- Browser translation is off in v2, because it replaces text nodes that the app
+  updates.
 
 ## Not in v2
 
@@ -100,16 +102,23 @@ site asks a local one.
 
 ## The swap
 
-Set `FRONT` to `'v2'`, remove the `if` of the `web` job in
-[ci.yml](../.github/workflows/ci.yml) so a deploy waits for the tests of v2, and
-merge. The deploy then
+Set `FRONT` to `'v2'`. So that a deploy waits for the tests of v2, replace the
+trigger `pull_request` of [web.yml](../.github/workflows/web.yml) with
+`workflow_call`, and call it from [ci.yml](../.github/workflows/ci.yml):
+
+```yaml
+  web:
+    uses: ./.github/workflows/web.yml
+```
+
+Merge. The deploy then
 
 1. moves the page of v1 to `/v1/` and puts the page of v2 at `/`,
 2. writes `/sw.js` with the files of v2. An installed v1 receives it as an update
    and opens v2,
 3. checks the new page before and after the release, as for every deploy.
 
-To undo the swap, restore both lines and merge. Links, places and saved areas
+To undo the swap, revert the commit and merge. Links, places and saved areas
 stay valid in both directions.
 
 ## After the swap

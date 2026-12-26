@@ -104,7 +104,7 @@ const loadAtTop: Load = async (maps, mapView, signal, hold) => {
     maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true }, signal, hold),
     loadLift(maps, mapView, signal, hold)
   ]);
-  if (!source || !lift) return blank('failed');
+  if (!source) return blank('failed');
   return {
     at(x, y) {
       const { lat, lon } = latLon([x, y]);

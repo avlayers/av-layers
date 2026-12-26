@@ -65,21 +65,27 @@ describe('declarative workflows', () => {
 
   it('gates deploy on every CI job, smokes included', () => {
     const deploy = record(workflow('deploy.yml').jobs);
-    expect(deploy.verify).toMatchObject({ uses: './.github/workflows/ci.yml', with: { deploy: true } });
+    expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');
     expect(record(deploy.deploy).needs).toBe('verify');
-    expect(record(deploy.deploy).if).toBe("${{ !cancelled() && needs.verify.result == 'success' && github.ref == 'refs/heads/main' }}");
     // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
     expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
-    // With v1 in front a failure of v2 does not stop a deploy (docs/swap.md).
-    expect(record(ci.web).if).toBe(FRONT === 'v1' ? '${{ !inputs.deploy }}' : undefined);
-    expect(steps(ci.web).some(step => step.run === 'pnpm verify:web')).toBe(true);
     const runs = [...steps(ci.smoke), ...steps(ci.integration)].map(step => step.run).join('\n');
     for (const command of ['smoke:packs', 'smoke:resume --wind', 'bench:scrub --fixture --profile full']) {
       expect(runs).toContain('pnpm ' + command);
     }
+  });
+
+  it('tests v2 as it ships, and with v1 in front no other workflow waits for it (docs/swap.md)', () => {
+    const envOf = (file: string, job: string, command: string) => {
+      const step = steps(record(workflow(file).jobs)[job]).find(({ run }) => run === command);
+      return record(step?.env);
+    };
+    expect(envOf('web.yml', 'web', 'pnpm verify:web')).toEqual(envOf('ci.yml', 'verify', 'pnpm verify:ci'));
+    const callers = files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === './.github/workflows/web.yml'));
+    expect(callers).toEqual(FRONT === 'v1' ? [] : ['ci.yml']);
   });
 
   it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {

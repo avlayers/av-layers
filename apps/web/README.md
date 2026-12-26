@@ -30,6 +30,8 @@ server. `?gaps` leaves out the data that no server supplies yet. `?net=off`,
   first use.
 - [shell/firstlook.ts](src/shell/firstlook.ts): the launches in view and their
   calls load first. The land, the other parts and the service worker follow.
+- [shell/worker.ts](src/shell/worker.ts): the service worker, and how an open app
+  changes to a new version.
 
 Folders of `src`, lowest layer first. A folder imports only from those above it
 (`WEB_FOLDERS` in [eslint.config.mjs](../../eslint.config.mjs)).
