@@ -14,6 +14,7 @@ import { launchOfTurnpoint } from '../core/placeat.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { placeNow, reliefOf, wingNow } from './flight.ts';
+import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
@@ -186,6 +187,8 @@ define({
     act(`glide-from:${at.join()};${heightAt(at, z)};${t}`);
     flyTo(at, AT_GLIDE);
   },
+  /** Moves the wing to a distance from the start, m. */
+  'route-at': metres => moveWing(Number(metres)),
   /** The forecast at the selected place, at the hour the wing is there. */
   'route-here'() {
     const place = placeNow();

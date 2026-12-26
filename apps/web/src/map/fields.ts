@@ -26,8 +26,8 @@ import { mapHour, mapMoment } from './tools.ts';
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
 const SAMPLES = 12;
 export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES);
-/** Changes when data arrives or another model is chosen. */
-export const dataKey = (): string => `${S.model ?? ''}|${dataVersion()}`;
+/** Changes when data arrives, or with another model or reference of altitudes. */
+export const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
   const { height } = S.map;
@@ -55,11 +55,11 @@ const speedOf =
   };
 /** A field of the feed, or the wind speed. */
 export type Values = 'speed' | FieldId;
-/** Values at a full hour. */
-export const layerAt = (id: Values, t: number, area = viewArea()): Reading<Field> =>
-  id === 'speed'
-    ? mapReading(windField(t, area), wind => ({ at: speedOf((x, y) => wind.at(x, y)) }))
-    : fieldAt(id, t, area);
+/** Values at a full hour. The top of the lift is above the ground while altitudes are AGL. */
+export function layerAt(id: Values, t: number, area = viewArea()): Reading<Field> {
+  if (id === 'speed') return mapReading(windField(t, area), ({ at, from }) => ({ at: speedOf(at), from }));
+  return fieldAt(id === 'top' && S.above ? 'rise' : id, t, area);
+}
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
 let strongest = 1;
 /** The colours of a layer, and those for values below zero. */
@@ -98,7 +98,7 @@ export function valueReader(id: Colour): Field['at'] | null {
     const wind = windNow();
     return wind && speedOf(wind);
   }
-  const field = valueOf(fieldAt(id, mapHour()));
+  const field = valueOf(layerAt(id, mapHour()));
   return field && ((x, y) => field.at(x, y));
 }
 /** The value of a layer at a launch, as text: from its own forecast if the layer has one there, else from the map. */

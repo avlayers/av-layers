@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { clockAt, LOADING, valueOf, type Feed, type Reading } from '@av/feed';
 import { NO_BAR, type Bar } from './bar.ts';
+import { clockNow } from './clock.ts';
 import { connect, invalidate } from './feed.ts';
 import { flightBars, isCalculating } from './flightbars.ts';
 import { S } from './state.ts';
@@ -8,6 +9,8 @@ import { dayHours } from './time.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
 connect({ clock: () => clock, subscribe: () => () => {} } as unknown as Feed);
+/* the first look at another clock moves the open time to its days */
+clockNow();
 const barAt = vi.fn((t: number): Bar => ({ ...NO_BAR, name: `${key} ${t}` }));
 let key = 'a';
 let lack: Reading<never> | null = null;

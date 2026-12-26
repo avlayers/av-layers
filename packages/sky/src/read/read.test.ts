@@ -114,10 +114,9 @@ it('three-hour steps are joined, a gap of half a day is not', () => {
   expect(ofKind(readDay([hour(9), hour(10), hour(16), hour(17)]), 'lift')).toHaveLength(2);
 });
 it('a probe has the wind and the air at its height', () => {
-  const { wind, temp, rh } = probe(read(hour(13)), 1500);
-  expect([wind, temp]).not.toContain(null);
-  expect(rh).toBeGreaterThan(0);
-  expect(rh).toBeLessThanOrEqual(1);
+  const { wind, temp, dew } = probe(read(hour(13)), 1500);
+  expect([wind, temp, dew]).not.toContain(null);
+  expect(dew).toBeLessThanOrEqual(temp!);
   expect(probe(read(EDGES['no-levels'][1][5]), 3000).temp).toBeNull();
 });
 const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;

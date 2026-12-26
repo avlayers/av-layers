@@ -11,7 +11,17 @@ import { format, heightText } from '../../core/format.ts';
 import { dayHours } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
-import { dot, failedRow, PASSED, NOT_KNOWN, unknownHours, type MakeRow, type Value } from './row.ts';
+import {
+  dot,
+  failedRow,
+  hourNumbers,
+  NOT_KNOWN,
+  NUMBERS,
+  PASSED,
+  unknownHours,
+  type MakeRow,
+  type Value
+} from './row.ts';
 
 /** Whether the forecast has what a check needs. */
 const isChecked = ({ call }: Assessment, ids: readonly CheckId[]): boolean =>
@@ -49,13 +59,14 @@ function cloudsIn(
 export const cloudRow: MakeRow = (day, ids) => {
   const { spot, assessments, here, w, hours } = day;
   const high = 48;
+  const bases = assessments.map(({ facts }) => facts?.air.thermalCloud?.lo ?? null);
   const share = (z: number): number => clamp((z - spot.alt + BELOW) / (ABOVE + BELOW));
   const { verdict, reason, value } = checkOf(here.call, ids) ?? {};
   const known = value === undefined ? null : { text: heightText(value, spot) };
   /* above a layer and in fog the top decides */
   const isTop = reason === 'over-cloud' || (value !== undefined && value === here.facts?.air.fog);
   return {
-    high,
+    high: high + NUMBERS,
     icon: 'cloud',
     name: isTop ? 'Cloud top' : 'Cloud base',
     value: known ?? (verdict === 'ok' ? PASSED : NOT_KNOWN),
@@ -66,7 +77,12 @@ export const cloudRow: MakeRow = (day, ids) => {
         assessments.map((assessment, i) => cloudsIn(assessment, ids, hours.nth(i), hours.wide, yAt)).join('') +
         unknownHours(day, y + high, assessment => isChecked(assessment, ids)) +
         path('launch-level', `M${GUTTER} ${f(ground)}H${w - EDGE}`) +
-        shapes.launchDot(GUTTER, ground, 4.2)
+        shapes.launchDot(GUTTER, ground, 4.2) +
+        hourNumbers(
+          day,
+          y + high + NUMBERS - 2,
+          bases.map(base => (base === null ? null : heightText(base, spot)))
+        )
       );
     }
   };
@@ -133,7 +149,7 @@ export const climbRow: MakeRow = day => {
     return rises(climb) ? format().climb(climb) : '0';
   };
   return {
-    high,
+    high: high + NUMBERS,
     icon: 'lift',
     name: 'Climb rate',
     value: { text: climbText(here.facts?.climb) },
@@ -149,7 +165,12 @@ export const climbRow: MakeRow = day => {
         gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +
         clipShape(`${id}-row`, rect('', { y: y - 2, width: w, height: high + 2 })) +
         path('', hill, { fill: id, clip: `${id}-row` }) +
-        unknownHours(day, ground, ({ facts }) => facts?.climb != null)
+        unknownHours(day, ground, ({ facts }) => facts?.climb != null) +
+        hourNumbers(
+          day,
+          ground + NUMBERS - 2,
+          climbs.map(climb => (rises(climb) ? format().climb(climb) : null))
+        )
       );
     }
   };

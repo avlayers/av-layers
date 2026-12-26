@@ -1,5 +1,6 @@
 /** Keyboard shortcuts. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all. */
 import { drawNow, render } from '../core/frames.ts';
+import { showDay } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { isIn3d, S } from '../core/state.ts';
@@ -95,7 +96,7 @@ define({
     }
     if (S.page) {
       S.page = null;
-      S.week = false;
+      showDay();
       return;
     }
     act('leave');

@@ -13,6 +13,7 @@ import { watchSize } from './core/size.ts';
 import { S } from './core/state.ts';
 import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
+import './timebar/commands.ts';
 import { blockedBy } from './map/blocked.ts';
 import { keepFrame } from './map/camera.ts';
 import { mapStage, setGround, syncMap } from './map/MapView.tsx';

@@ -11,7 +11,7 @@ import { slider } from '../core/touch.ts';
 import { windReading } from '../map/fields.ts';
 import { wing } from '../paint/wing.ts';
 import { rests } from '../parts/pane/index.ts';
-import { heightAbove, heightBeside, RANGE, reference } from './height.ts';
+import { heightAbove, heightBeside, RANGE, reference, setHeight } from './height.ts';
 
 /** Size of the column, and of its two ends, which select the top of the lift and the surface, px. */
 const WIDE = 44;
@@ -42,12 +42,10 @@ function heightAt(y: number, h: number): Height {
 slider('height', {
   move({ y, el }) {
     const h = el.offsetHeight;
-    S.map.height = heightAt(y * h, h);
+    setHeight(heightAt(y * h, h));
     render();
   },
-  step: by => {
-    S.map.height = heightBeside(S.map.height, by);
-  }
+  step: by => setHeight(heightBeside(S.map.height, by))
 });
 
 const REFERENCE = { ground: 'AGL', sea: 'MSL' } as const;

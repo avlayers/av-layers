@@ -11,11 +11,15 @@ interface Tick {
   readonly z: number;
   readonly text: string;
 }
-function ticksOf({ spot: { alt }, scale: { lo, hi, flat } }: Paper): readonly Tick[] {
+/** Least distance between two numbers, px. */
+const APART = 30;
+const HALF = 500;
+function ticksOf({ spot: { alt }, scale: { lo, hi, flat }, y }: Paper): readonly Tick[] {
   const { axis: short, lowTicks, ticks, up: fine } = format();
   if (flat) return lowTicks.map(up => ({ z: alt + up, text: compact(signed(up, fine)) }));
-  if (!S.above) return ticks(lo + 60, hi).map(z => ({ z, text: short(z) }));
-  return ticks(lo - alt, hi - alt).flatMap(up => (up ? [{ z: alt + up, text: signed(up, short) }] : []));
+  const isFine = y(lo) - y(lo + HALF) >= APART;
+  if (!S.above) return ticks(lo + 60, hi, isFine).map(z => ({ z, text: short(z) }));
+  return ticks(lo - alt, hi - alt, isFine).flatMap(up => (up ? [{ z: alt + up, text: signed(up, short) }] : []));
 }
 /** Lines start at `from`, px. `shown` is the opacity of the numbers, which fade between the day and the week. */
 export function axis(paper: Paper, from: number, shown: number): string {

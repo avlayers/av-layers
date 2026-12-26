@@ -1,5 +1,5 @@
-/** The wing on the profile. A drag moves it along the route, and shows the values there. */
-import { nameOf, passingAt, type Flight } from '@av/pilot';
+/** The wing on the profile. A drag moves it along the route, and the line above it has the values there. */
+import { passingAt, type Flight } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { asSlider } from '@av/sky/svg';
 import { format } from '../core/format.ts';
@@ -9,28 +9,9 @@ import { hourOf } from '../core/time.ts';
 import { slider } from '../core/touch.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, isFlying } from '../map/camera.ts';
-import { pointAt } from '../parts/Reading.tsx';
-import { Climb, Push } from './cells.tsx';
 import { routeNow, wingNow } from './flight.ts';
 import { metresUnder } from './profile.ts';
 
-/** The time, the height of the wing, and the air there. */
-function Values() {
-  const place = wingNow();
-  if (!place) return null;
-  const { clock, altitude } = format();
-  const { stretch, t, z } = place;
-  const { air, wind, tailwind, reason, verdict } = stretch;
-  return (
-    <>
-      <b>{clock(hourOf(t))}</b>
-      {z !== null && <span>{altitude(z)}</span>}
-      {air && <Push of={wind && tailwind} />}
-      {air && <Climb rate={air.hour.lift.climb} />}
-      {reason && <em data-verdict={verdict}>{nameOf(reason)}</em>}
-    </>
-  );
-}
 /** Moves the wing. The map follows it to a place that is not on the screen. */
 export function moveWing(metres: number): void {
   assign(S.route, { along: metres, selected: null });
@@ -52,17 +33,12 @@ export function asWing(flown: Flight) {
 const STEP = 1 / 40;
 slider('route', {
   sideways: true,
-  move({ x, arg, clientX, clientY }) {
+  move({ x, arg }) {
     const flown = routeNow();
-    if (!flown) return;
     const w = Number(arg);
-    moveWing(metresUnder(x * w, w, flown.metres));
-    pointAt({ finger: [clientX, clientY], values: () => <Values /> });
+    if (flown) moveWing(metresUnder(x * w, w, flown.metres));
   },
-  end() {
-    pointAt(null);
-    render();
-  },
+  end: render,
   step(by) {
     const flown = routeNow();
     if (flown) moveWing(clamp(metresNow() + by * STEP * flown.metres, 0, flown.metres));

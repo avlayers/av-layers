@@ -41,6 +41,10 @@ function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): vo
   if (drawsOnMap(pane)) closeRelief();
   assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });
 }
+/** Ends the view of the week in the windgram, which is for picking a day. */
+export function showDay(): void {
+  if (S.span === 7) S.span = 1;
+}
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
   assign(S, { relief: null, fromLaunch: false, looksAt: null });
@@ -49,8 +53,8 @@ export const closeRelief = (): void => {
 const section = ({ map: { x, y, k } } = S): Opener['view'] => ({ x, y, k });
 /** How the open pane is left. `t` is its time if it keeps it. */
 function openerOf(pane: Pane, t: number | null): Opener {
-  const { page, tall, folded, week, site, glide, zone } = S;
-  return { pane, shown: { page, tall, folded, week, site, glide, zone }, view: section(), t };
+  const { page, tall, folded, week, span, site, glide, zone } = S;
+  return { pane, shown: { page, tall, folded, week, span, site, glide, zone }, view: section(), t };
 }
 /** There is one list and one route, so opening them again returns to the open one. */
 const SINGLE: readonly Pane[] = ['board', 'route'];

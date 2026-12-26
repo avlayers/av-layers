@@ -41,6 +41,8 @@ const byHeight = (metres: Scale, feet: Scale) => (): Scale => (format().units.he
 const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): string | null =>
   v == null ? null : textOf(v);
 
+const top = byHeight(scales.topMetres, scales.topFeet);
+const rise = byHeight(scales.riseMetres, scales.riseFeet);
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {
     name: 'Thermals',
@@ -53,8 +55,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   top: {
     name: 'Top of lift',
     lows: true,
-    scale: byHeight(scales.topMetres, scales.topFeet),
-    unit: () => format().units.height,
+    scale: () => (S.above ? rise : top)(),
+    unit: () => `${format().units.height} ${S.above ? 'AGL' : 'MSL'}`,
     step: v => format().height(v),
     at: ({ facts }, spot) => {
       if (!facts || facts.climb === null) return null;

@@ -105,9 +105,10 @@ export function formatter(units: Units) {
     exact: (m: number): string => `${whole(feet ? m * FT : m)} ${units.height}`,
     /** Short label for a narrow axis. */
     axis: (m: number): string => (feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m))),
-    /** Round heights between `low` and `high` for an axis: every 1,000 m or 3,000 ft. */
-    ticks: (low: number, high: number): number[] => {
-      const every = feet ? 3000 / FT : 1000;
+    /** Round heights between `low` and `high` for an axis: every 1,000 m or 3,000 ft, or every 500 m or 1,000 ft. */
+    ticks: (low: number, high: number, isFine = false): number[] => {
+      const steps = feet ? [3000 / FT, 1000 / FT] : [1000, 500];
+      const every = steps[Number(isFine)]!;
       const out: number[] = [];
       for (let z = Math.ceil((low + 1) / every) * every; z < high; z += every) out.push(z);
       return out;

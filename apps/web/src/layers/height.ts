@@ -25,6 +25,11 @@ export function heightBeside(height: WindHeight, by: 1 | -1): WindHeight {
   if (metres < from) return { kind: 'surface' };
   return metres > to ? { kind: 'top' } : heightAbove(metres);
 }
+/** Sets the altitude. The values in the charts are at the same one again. */
+export function setHeight(height: WindHeight): void {
+  S.map.height = height;
+  S.probe = null;
+}
 /** Height of the ground without an open place, m. */
 const USUAL_GROUND = 1000;
 /** Switches between altitudes above the ground and above the sea. The wind on the map stays the same. */
@@ -33,5 +38,5 @@ export function turnHeights(): void {
   const { height } = S.map;
   if (height.kind === 'top' || height.kind === 'surface') return;
   const ground = S.site?.alt ?? USUAL_GROUND;
-  S.map.height = heightAbove(height.metres + (S.above ? -ground : ground));
+  setHeight(heightAbove(height.metres + (S.above ? -ground : ground)));
 }

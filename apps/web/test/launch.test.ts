@@ -11,7 +11,6 @@ import { hourAt } from '../src/core/forecast.ts';
 import { limitsNow } from '../src/core/limits.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour } from '../src/core/time.ts';
-import { throughTheDay } from '../src/launch/through.ts';
 import { momentOf } from '../src/paint/moment.ts';
 import {
   changed,
@@ -114,7 +113,10 @@ describe('the windgram', () => {
       await settle();
       return textsOf('.story .axis-number').filter(text => text.startsWith('+'));
     };
-    expect([await numbersIn(METRIC), await numbersIn(IMPERIAL)]).toEqual([['+1000'], ['+3k', '+6k']]);
+    expect([await numbersIn(METRIC), await numbersIn(IMPERIAL)]).toEqual([
+      ['+500', '+1000', '+1500'],
+      ['+1k', '+2k', '+3k', '+4k', '+5k', '+6k']
+    ]);
   });
   it('has the highest lift that can be used in the week', async () => {
     /* the best lift is while the wind is far over the limit */
@@ -157,7 +159,6 @@ describe('the sounding', () => {
     expect(new Set(speeds.map(Number).filter(speed => speed > 10)).size).toBeGreaterThan(3);
   });
   it('has the freezing level of every hour, and the pressure at sea level', async () => {
-    await open('open:elfer', 'page:sounding');
     use(
       eachHour((hour, t) => ({
         ...hour,
@@ -165,10 +166,10 @@ describe('the sounding', () => {
         levels: hour.levels.map(level => ({ ...level, temp: 25 + (t % 24) - level.z / 130 }))
       }))
     );
-    const art = throughTheDay(S.site!, 390);
-    const [, line] = /data-of="freezing" d="([^"]+)"/.exec(art)!;
-    expect(new Set([...line!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(([, y]) => y)).size).toBe(dayHours().length);
-    expect(art).toMatch(/QNH, hPa 101[1-3]"/);
+    await open('open:elfer', 'page:meteogram');
+    const line = find('[data-section=meteogram] [data-of=freezing]').getAttribute('d')!;
+    expect(new Set([...line.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(([, y]) => y)).size).toBe(dayHours().length);
+    expect(meteogramRows()['QNH, hPa']).toMatch(/^101[1-3]$/);
   });
 });
 
@@ -179,7 +180,7 @@ describe('the comparison', () => {
   const twoRuns = (): readonly Run[] => valueOf(feed.runs(S.site!))!.slice(0, 2);
   it('of models has the hours, the lift and the gusts of each one', async () => {
     await open('open:elfer');
-    const [fine, coarse] = twoRuns();
+    const [, coarse] = twoRuns();
     use(
       withHours((hour, { choice: { model } }) => {
         const isCoarse = model === coarse!.model;
@@ -189,10 +190,9 @@ describe('the comparison', () => {
     );
     await go('page:models');
     expect(textsOf('.hour-row .model-name')).toEqual(['ICON7 km', 'GFS28 km']);
-    const [fineKm, coarseKm] = [fine, coarse].map(run => `${run!.gridKm} km`);
-    expect(textsIn('Top of lift')).toEqual(['2,700', fineKm, '2,300', coarseKm]);
+    expect(textsIn('Top of lift')).toEqual(['2,700', 'ICON', '2,300', 'GFS']);
     /* over the limit, and not known */
-    expect(textsIn('Gusts')).toEqual(['90', fineKm, '?', coarseKm]);
+    expect(textsIn('Gusts')).toEqual(['90', 'ICON', '?', 'GFS']);
     expect(findAll('[aria-label^=Gusts] .on-plate:not(.label)').map(({ dataset }) => dataset['verdict'])).toEqual([
       'no',
       undefined
@@ -217,10 +217,10 @@ describe('the comparison', () => {
       changed({ week: (place, choice, first) => (is(choice) ? answer : feed.week(place, choice, first)) });
     const isSecond = (choice: Choice): boolean => choice.model === model;
     const early = valueOf(feed.runs(S.site!))!.map(run => (run.model === model ? { ...run, end: 0 } : run));
-    const said = async (source: Feed, line = 1): Promise<string | null | undefined> => {
+    const said = async (source: Feed): Promise<string | null | undefined> => {
       use(source);
       await settle();
-      return namesOf('.hour-row')[line];
+      return namesOf('.hour-row')[2];
     };
     expect(await said(feed)).toMatch(new RegExp(`^${row}, (In limits|Marginal|No-go)`));
     expect(await said(weekFor(isSecond, LOADING))).toBe(`${row}, Loading`);
@@ -228,8 +228,8 @@ describe('the comparison', () => {
     expect(await said(changed({ runs: () => ready(early) }))).toBe(`${row}, ends before this day`);
     await go('page:runs');
     const isOld = ({ before }: Choice): boolean => before === 2;
-    expect(await said(weekFor(isOld, LOADING), 2)).toBe('Older run, Loading');
-    expect(await said(weekFor(isOld, unserved('archive')), 2)).toBe('Older run, No data');
+    expect(await said(weekFor(isOld, LOADING))).toBe('Older run, Loading');
+    expect(await said(weekFor(isOld, unserved('archive')))).toBe('Older run, No data');
     expect(hillsIn()[2]).toBe(false);
   });
 });

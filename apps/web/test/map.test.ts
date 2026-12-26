@@ -30,6 +30,7 @@ import {
   feed,
   find,
   findAll,
+  FROM,
   fullFeed,
   go,
   has,
@@ -47,10 +48,10 @@ import { inkOn } from './pens.ts';
 type Sheet = Parameters<Stage['sheet']>[0];
 const inkIn = (sheet: Sheet) => inkOn(mapStage()!.sheet(sheet).canvas);
 type Wind = readonly [east: number, north: number];
-const inWind = (wind: Wind): Feed => changed({ wind: () => ready({ at: () => wind }) });
+const inWind = (wind: Wind): Feed => changed({ wind: () => ready({ at: () => wind, from: FROM }) });
 /** Fields with values by position. */
 const withFields = (fields: Partial<Record<FieldId, Field['at']>>): Feed =>
-  changed({ field: (id, ...how) => (fields[id] ? ready({ at: fields[id] }) : feed.field(id, ...how)) });
+  changed({ field: (id, ...how) => (fields[id] ? ready({ at: fields[id], from: FROM }) : feed.field(id, ...how)) });
 /** Draws the map without a pane, with some of its settings changed. */
 async function show(source: Feed, map: Partial<typeof S.map>): Promise<void> {
   use(source);
@@ -104,7 +105,7 @@ describe('the wind', () => {
   });
   it('between two hours is that of the nearest hour if the other one is not known', async () => {
     await open();
-    use(changed({ wind: (_, ms) => ready({ at: () => (ms === clockNow().ms(14) ? null : [4, 0]) }) }));
+    use(changed({ wind: (_, ms) => ready({ at: () => (ms === clockNow().ms(14) ? null : [4, 0]), from: FROM }) }));
     const at = (t: number) => {
       S.t = t;
       return windNow()!(S.map.x, S.map.y);
@@ -203,7 +204,7 @@ describe('the colours', () => {
   });
   it('of the wind have its speed at the selected altitude, also at the launches and in the picker', async () => {
     const strongAloft: Feed['wind'] = height =>
-      ready({ at: () => [kmh('metres' in height && height.metres === 3000 ? 60 : 10), 0] });
+      ready({ at: () => [kmh('metres' in height && height.metres === 3000 ? 60 : 10), 0], from: FROM });
     await show(changed({ wind: strongAloft }), { layer: 'speed', height: { kind: 'sea', metres: 3000 } });
     expect(new Set(textsOf('.mark-pin[data-form=value] b'))).toEqual(new Set(['60']));
     await go('layers');

@@ -3,50 +3,42 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { hasSelection } from './commands.ts';
-import { placeNow } from './flight.ts';
 
 interface ToolProps {
   readonly act: string;
   readonly icon: IconName;
   readonly label: string;
+  /** Beside the icon, if there is room. */
+  readonly word?: string;
   readonly disabled?: boolean;
 }
-const Tool = ({ act, icon, label, disabled }: ToolProps) => (
+const Tool = ({ act, icon, label, word, disabled }: ToolProps) => (
   <button data-act={act} aria-label={label} disabled={disabled}>
     <Icon id={icon} />
+    {word}
   </button>
 );
 function SpeedButton() {
   const { speed, overGround } = S.route;
-  const value = format().wind(speed);
+  const { wind, units } = format();
+  const value = wind(speed);
   const label = overGround ? `Mean ground speed ${value}. Tap: airspeed` : `Mean airspeed ${value}. Tap: ground speed`;
   return (
     <button class="speed" data-act="route-ground" aria-label={label}>
       {value}
-      <Icon id={overGround ? 'route' : 'wind'} size="sm" />
+      <span>
+        <small>{units.wind}</small>
+        <small>{overGround ? 'ground' : 'air'}</small>
+      </span>
     </button>
-  );
-}
-/** The time and the height of the wing at the selected place. */
-function Passing() {
-  const place = placeNow();
-  if (!place) return null;
-  const { clock, altitude } = format();
-  return (
-    <output class="passing">
-      <b>{clock(hourOf(place.t))}</b>
-      {place.z !== null && <small>{altitude(place.z)}</small>}
-    </output>
   );
 }
 const PlaceTools = () => (
   <div class="route-tools">
-    <Passing />
-    <Tool act="route-glide" icon="slope" label="Glide from here" />
-    <Tool act="route-here" icon="lift" label="Forecast here" />
+    <Tool act="route-glide" icon="slope" label="Glide from here" word="Glide" />
+    <Tool act="route-here" icon="lift" label="Forecast here" word="Forecast" />
     {S.route.selected !== null && <Tool act="route-drop" icon="trash" label="Delete turnpoint" />}
     <Tool act="route-pick:" icon="check" label="Done" />
   </div>

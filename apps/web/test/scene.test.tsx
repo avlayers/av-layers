@@ -18,7 +18,7 @@ import { rain } from '../src/relief/objects/rain.ts';
 import type { SceneObjects } from '../src/relief/objects/shared.ts';
 import { weatherFrom, type Weather } from '../src/relief/weather/index.ts';
 import { showers } from '../src/relief/weather/showers.ts';
-import { changed, feed, NOON, open, use, withHours } from './app.ts';
+import { changed, feed, FROM, NOON, open, use, withHours } from './app.ts';
 import { inkOn } from './pens.ts';
 
 const GROUND = 1000;
@@ -28,7 +28,7 @@ const world = new World(elfer.at, land, land);
 const [EAST, SOUTH] = [0, 2];
 const isWest = ({ at }: { readonly at: Pos }): boolean => at[0] < elfer.at[0];
 /** A field with a value in the west only. */
-const inTheWest = (value: number): Field => ({ at: (x, y) => (isWest({ at: [x, y] }) ? value : 0) });
+const inTheWest = (value: number): Field => ({ at: (x, y) => (isWest({ at: [x, y] }) ? value : 0), from: FROM });
 const weatherOf = (hour: Hour, storms: Field | null = null): Weather =>
   weatherFrom(
     world,

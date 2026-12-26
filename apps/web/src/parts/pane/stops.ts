@@ -4,16 +4,17 @@
  */
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
+import { showDay } from '../../core/navigation.ts';
 import { findPresent } from '../../core/present.ts';
 import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
-import { assign, S } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { PICTURE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
 import { leavesNoMap, type Cover } from './cover.ts';
 
-/** Height of the time bar before it is measured, of the head of a launch and of its tabs, px. */
+/** Height of the time bar before it is measured, of the head of a launch, of its tabs and of the values above a chart, px. */
 const BAR = 88;
-const { head: HEAD, hit: TABS } = heights;
+const { head: HEAD, hit: TABS, values: VALUES } = heights;
 /** Least height of a picture beside the map, px. */
 const MIN_PICTURE = 120;
 /** Height of a button on the map with the space to the next one, and the space above and below all of them, px. */
@@ -57,7 +58,7 @@ function fullHeight(): number {
 }
 /** Height of the picture of a day at the middle stop. */
 export function dayHeight(): number {
-  if (isLandscape()) return Math.max(MIN_PICTURE, fullHeight() - HEAD - TABS);
+  if (isLandscape()) return Math.max(MIN_PICTURE, fullHeight() - HEAD - TABS - VALUES);
   return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
 }
 /** Height of the picture of an hour. */
@@ -82,7 +83,7 @@ export const unrolls = (): boolean => S.pane === 'launch' && !S.naming;
 export const launchStops = (): readonly [gone: number, picture: number, day: number, all: number] => [
   0,
   HEAD + PICTURE_H,
-  HEAD + TABS + dayHeight(),
+  HEAD + TABS + VALUES + dayHeight(),
   fullHeight()
 ];
 export function stops(): readonly number[] {
@@ -110,7 +111,10 @@ export function goal(): number {
 }
 /** Sets the state for a stop above 0 where a drag has ended. */
 export function restAt(stop: number): void {
-  if (unrolls() && stop === 1) assign(S, { page: null, week: false });
+  if (unrolls() && stop === 1) {
+    S.page = null;
+    showDay();
+  }
   const { folds } = paneView(S.pane) ?? {};
   S.folded = folds === true && stop === 1 && stops().length > 2;
   S.tall = !folds && stop === (unrolls() ? 3 : 2);

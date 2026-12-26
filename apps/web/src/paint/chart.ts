@@ -137,7 +137,7 @@ export function pill(x: number, y: number, side: 1 | -1, text: string, style: Pi
 
 /* ---- scrubbing on a chart ---- */
 /** The day and hour at a position on a chart, 0 to 1. */
-export const hourUnder = (x: number, w: number): number => hourAtOffset((x * w - GUTTER) / hoursOn(w).wide);
+const hourUnder = (x: number, w: number): number => hourAtOffset((x * w - GUTTER) / hoursOn(w).wide);
 const pick = ({ x, arg }: Touch): void => scrubTo(dayOf(S.t), hourUnder(x, Number(arg)));
 slider('chart', {
   sideways: true,

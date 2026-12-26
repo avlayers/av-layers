@@ -124,7 +124,7 @@ export class Rail {
       floor: FLOOR,
       lean: this.lean,
       apart: this.hourW,
-      joined: S.pane === 'launch' && S.page === 'windgram' && !S.week && !isPaneBeside()
+      joined: S.pane === 'launch' && S.page === 'windgram' && S.span === 1 && !isPaneBeside()
     });
   }
 

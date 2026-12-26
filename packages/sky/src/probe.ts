@@ -10,14 +10,13 @@ export function probe({ hour }: Air, z: number): Values {
   return {
     wind: wind && { speed: wind.speed, from: wind.from },
     temp: at?.temp ?? null,
-    rh: at?.rh ?? null
+    dew: at?.dew ?? null
   };
 }
 interface Values {
   readonly wind: Wind | null;
   readonly temp: number | null;
-  /** Relative humidity, 0 to 1. */
-  readonly rh: number | null;
+  readonly dew: number | null;
 }
 
 /** A feature with its layer in one hour. */

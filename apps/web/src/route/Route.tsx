@@ -2,7 +2,7 @@
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
-import { Fab, Icon, IconButton, Svg } from '@av/ui';
+import { Fab, IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
@@ -24,7 +24,8 @@ import { Saved } from './Saved.tsx';
 import { Send } from './Send.tsx';
 import { Tools } from './Tools.tsx';
 import { WavePage } from './wave/WavePage.tsx';
-import { asWing } from './wing.tsx';
+import { RouteValues } from './Values.tsx';
+import { asWing } from './wing.ts';
 
 interface PageProps {
   /** Null while the ground or the forecast is loading. */
@@ -55,7 +56,7 @@ function NoLine() {
   const isOpen = S.page === 'saved';
   return (
     <>
-      <Head tools={<Icon id="route" size="lg" />}>
+      <Head title="Route" sub={S.route.points.length ? 'Tap the map: goal' : 'Tap the map: start'}>
         <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
@@ -72,6 +73,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   return (
     <Head
       {...judged(verdictAlong(S.route.points))}
+      why={null}
       title={length}
       sub={times ?? undefined}
       act={isWide() ? undefined : more}
@@ -92,9 +94,12 @@ function Picture({ flown, w }: PageProps) {
   if (!flown || !relief) return <Nothing of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
   return (
-    <div data-slide={`route:${w}`} class="route-side" {...asWing(flown)}>
-      <Svg of={routeProfile(flown, land, w, { h: isWide() ? WIDE_H : undefined, along })} />
-    </div>
+    <>
+      <RouteValues flown={flown} />
+      <div data-slide={`route:${w}`} class="route-side" {...asWing(flown)}>
+        <Svg of={routeProfile(flown, land, w, { h: isWide() ? WIDE_H : undefined, along })} />
+      </div>
+    </>
   );
 }
 function Page({ id, ...props }: PageProps & { readonly id: RoutePage }) {

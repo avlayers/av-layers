@@ -1,13 +1,14 @@
 /** The rows of the checks chart. */
 import { REASONS, type CheckId, type Reason, type Spot } from '@av/pilot';
-import { UNKNOWN } from '@av/sky';
-import { circle, rect } from '@av/sky/svg';
+import { NO_DATA, UNKNOWN } from '@av/sky';
+import { circle, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
 import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
+import { spread } from '../../paint/texts.ts';
 
 export interface Day {
   readonly spot: Spot;
@@ -19,9 +20,11 @@ export interface Day {
   readonly w: number;
   readonly hours: Hours;
 }
-/** The value of the current hour: a number, with gusts if there are any, or an icon with its name. */
-export type Value =
-  { readonly text: string; readonly small?: string } | { readonly icon: IconName; readonly said?: string };
+/** The value of the current hour: an icon, or a number with a smaller one beside it. */
+export type Value = ({ readonly text: string; readonly small?: string } | { readonly icon: IconName }) & {
+  /** For screen readers, where the signs do not say it. */
+  readonly said?: string;
+};
 export const NOT_KNOWN: Value = { text: UNKNOWN };
 export const PASSED: Value = { icon: 'check' };
 /** The sign of a check, in place of a number that does not explain it. */
@@ -47,7 +50,7 @@ const BLANK_HIGH = 38;
 export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
   high: BLANK_HIGH,
   icon,
-  name,
+  name: `${name}, ${NO_DATA.toLowerCase()}`,
   value: null,
   draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 })
 });
@@ -61,6 +64,17 @@ export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: nu
     return verdict ? rect('hour-box', box, { verdict }) : '';
   });
   return boxes.join('');
+}
+/** Height of a line of numbers below a row, px. */
+export const NUMBERS = 14;
+/** A number for every hour that has room, with its baseline at `y`. */
+export function hourNumbers({ hours }: Day, y: number, texts: readonly (string | null)[]): string {
+  const shown = spread(texts, hours.wide);
+  return texts
+    .map((text, i) =>
+      text && shown[i] ? words('number', hours.nth(i), y, text, { size: 'xs', anchor: 'middle' }) : ''
+    )
+    .join('');
 }
 /** An hour that passed the check. */
 export const dot = (x: number, y: number): string => circle('no-value', x, y + 19, 1.6);

@@ -6,7 +6,8 @@ import { beat, nextFrame, render } from '../../core/frames.ts';
 import { animate, isStill } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
 import { frame, isLandscape, isWide, paneWidth } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
+import { S, type Span } from '../../core/state.ts';
+import { ZOOM } from '../../paint/sky/index.ts';
 import { cover } from './cover.ts';
 import {
   barHeight,
@@ -38,9 +39,10 @@ let spring = soft;
 /** The running movement; null at rest. */
 let swinging: object | null = null;
 let held: { readonly y: number; readonly height: number; readonly speed: Speed } | null = null;
-/** 1 is the day and 2 the week; between them during the zoom. */
+/** Zoom of the sky for each number of days. */
+const ZOOMS: Readonly<Record<Span, number>> = { 1: ZOOM.day, 3: ZOOM.days, 7: ZOOM.week };
 let zoom = 1;
-let wasWeek = false;
+let zoomedTo: Span = 1;
 let deep = false;
 
 export const isMoving = (): boolean => swinging !== null || held !== null;
@@ -51,7 +53,7 @@ function setDeep(is: boolean): void {
   deep = is;
   render();
 }
-/** Zoom of the sky (0 the hour, 1 the day, 2 the week) and its height, px, at the current height of the pane. */
+/** Zoom of the sky and its height, px, at the current height of the pane. */
 export function unrolled(): { readonly zoom: number; readonly h: number } {
   const day = dayHeight();
   if (isWide()) return { zoom, h: day };
@@ -133,14 +135,14 @@ function go(to: number, speed = 0, by = soft): void {
   swing(swinging, performance.now());
 }
 
-function zoomTo(week: boolean): void {
-  wasWeek = week;
+function zoomTo(span: Span): void {
+  zoomedTo = span;
   const from = zoom;
   animate(
     'week',
     durations.week,
     share => {
-      zoom = mix(from, week ? 2 : 1, share);
+      zoom = mix(from, ZOOMS[span], share);
       beat();
     },
     undefined,
@@ -150,8 +152,8 @@ function zoomTo(week: boolean): void {
 /** After every draw: moves the pane to the height of the state. Not while a finger holds the pane, or a point on the map, which would move. */
 export function settle(): void {
   measure();
-  const week = S.week && S.pane === 'launch';
-  if (week !== wasWeek) zoomTo(week);
+  const span = S.pane === 'launch' || isWide() ? S.span : 1;
+  if (span !== zoomedTo) zoomTo(span);
   if (isWide()) {
     stop();
     deep = false;

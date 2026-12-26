@@ -68,7 +68,7 @@ export const GUIDE_PAGES = ['windgram', 'examples', 'symbols', 'map', 'accuracy'
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 export const REPORT_TOPICS = ['Wind', 'Thermals', 'Clouds', 'Launch'] as const;
 /** Rain, storms and low cloud are drawn as signs, not in colours. */
-export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'storm' | 'low-cloud'>;
+export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'rise' | 'storm' | 'low-cloud'>;
 /** Overlays of the map, in the order of their buttons. */
 export const OVERLAYS = ['launches', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
@@ -157,8 +157,12 @@ export interface SavedRoute {
   readonly points: readonly Pos[];
 }
 
+/** Numbers of days that the windgram can have. */
+export const SPANS = [1, 3, 7] as const;
+export type Span = (typeof SPANS)[number];
+
 /** What a pane shows. */
-type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'week' | 'site' | 'glide' | 'zone'>;
+type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'week' | 'span' | 'site' | 'glide' | 'zone'>;
 /** A pane under the open one, and how it was left. */
 export interface Opener {
   readonly pane: Pane;
@@ -195,7 +199,12 @@ export interface State {
   tall: boolean;
   /** Only the head of the pane shows. */
   folded: boolean;
+  /** The rows of a list, or below another pane, have the week. */
   week: boolean;
+  /** Days in the windgram. */
+  span: Span;
+  /** The height of the values above the charts of a launch, m; null at the altitude of the wind on the map. */
+  probe: number | null;
   /** The open full page, and the ones it was opened from. */
   full: FullPage | null;
   fullHistory: readonly FullPage[];
@@ -303,6 +312,8 @@ const initial = (): State => ({
   tall: false,
   folded: false,
   week: false,
+  span: 1,
+  probe: null,
   full: null,
   fullHistory: [],
   linked: null,

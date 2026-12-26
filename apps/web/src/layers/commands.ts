@@ -86,26 +86,14 @@ define({
   models() {
     S.models = !S.models;
   },
+  /** Without an id the best model for every hour. */
   model(id) {
-    S.model = S.model === id ? null : id;
+    S.model = id || null;
     choose('model');
   },
   /** Selects the next model of the place, and after the last one the best model. */
   'next-model'() {
     const runs = valueOf(feed().runs(middle())) ?? [];
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
-  },
-  /** The week: a page of the open launch, rows below any other pane, or the list of launches. */
-  week() {
-    const { pane, page, week } = S;
-    if (pane === 'launch') {
-      S.week = page !== 'windgram' || !week;
-      S.page = 'windgram';
-      S.tall &&= !S.week;
-    } else if (pane && pane !== 'layers') S.week = !week;
-    else {
-      openPane('board');
-      S.week = true;
-    }
   }
 });

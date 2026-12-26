@@ -4,14 +4,14 @@ import type { Spot } from '@av/pilot';
 import { Svg } from '@av/ui';
 import { isLandscape, isWide } from '../core/size.ts';
 import { LAUNCH_PAGES, type LaunchPage } from '../core/state.ts';
-import { dayHeight } from '../parts/pane/index.ts';
+import { dayHeight, isDeep } from '../parts/pane/index.ts';
 import { meteogram } from './meteogram/index.ts';
 import { ModelsPage } from './models.tsx';
 import { PlacePage } from './PlacePage.tsx';
+import { ValuesAt } from './reading.tsx';
 import { RunsPage } from './runs.tsx';
 import { Sky } from './Sky.tsx';
 import { sounding } from './sounding.ts';
-import { throughTheDay } from './through.ts';
 
 interface PageProps {
   readonly spot: Spot;
@@ -24,14 +24,20 @@ interface PageView {
   readonly Body: ComponentType<PageProps>;
 }
 const Meteogram = ({ spot, w }: PageProps) => <Svg of={meteogram(spot, w)} />;
-/** Height of the sounding in the wide layout, px. */
-const WIDE_H = 268;
-const Sounding = ({ spot, w }: PageProps) => (
-  <>
-    <Svg of={sounding(spot, w, isWide() ? WIDE_H : dayHeight())} />
-    <Svg of={throughTheDay(spot, w)} />
-  </>
-);
+/** Height of the sounding in the wide layout, and how much higher it is on the full screen of a phone, px. */
+const WIDE_H = 360;
+const DEEP = 100;
+function Sounding({ spot, w }: PageProps) {
+  const h = isWide() ? WIDE_H : dayHeight() + (isDeep() ? DEEP : 0);
+  return (
+    <>
+      <ValuesAt spot={spot} />
+      <div data-slide={`column:${h}`}>
+        <Svg of={sounding(spot, w, h)} />
+      </div>
+    </>
+  );
+}
 const PAGES: Readonly<Record<LaunchPage, PageView>> = {
   windgram: { name: 'Windgram', label: 'Wind, thermals and cloud by height', Body: Sky },
   meteogram: { name: 'Meteogram', label: 'Hourly values and limits', Body: Meteogram },

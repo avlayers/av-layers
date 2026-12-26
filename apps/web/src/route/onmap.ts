@@ -13,7 +13,7 @@ import { runsOf } from '../paint/runs.ts';
 import { wing } from '../paint/wing.ts';
 import { addPlace, addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
 import { placeNow, routeNow, wingNow } from './flight.ts';
-import { moveWing } from './wing.tsx';
+import { moveWing } from './wing.ts';
 
 /** Distance on the screen, px. */
 const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) * S.map.k;

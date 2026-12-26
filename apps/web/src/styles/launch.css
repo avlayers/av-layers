@@ -14,6 +14,10 @@
     height: calc(var(--wm-hit) * var(--open));
     opacity: var(--open);
   }
+  [data-pane-page='launch'] section > .values {
+    height: calc(var(--wm-values) * var(--open));
+    opacity: var(--open);
+  }
   .page-names button {
     position: relative;
     flex: auto;
@@ -69,6 +73,9 @@
     cursor: ew-resize;
     touch-action: none;
   }
+  .story [data-slide^='column'] {
+    cursor: ns-resize;
+  }
   .sky {
     width: 100%;
     line-height: 0;
@@ -119,8 +126,12 @@
   .hour-row b {
     font-weight: var(--wm-weight-heavy);
   }
-  .hour-row[data-state='dim'] {
+  .hour-row[data-dim] {
     opacity: 0.55;
+  }
+  .hour-row[aria-pressed='true'] {
+    background: var(--wm-tile);
+    opacity: 1;
   }
   .model-name {
     display: grid;

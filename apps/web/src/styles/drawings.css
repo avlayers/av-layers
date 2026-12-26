@@ -76,6 +76,15 @@
     stroke-opacity: 0.85;
     stroke-width: 5;
   }
+  .cursor {
+    fill: var(--wm-on-strong);
+    stroke: var(--wm-time);
+    stroke-width: 3;
+  }
+  .cursor-line {
+    stroke: var(--wm-time);
+    stroke-width: 1.6;
+  }
   .time-dot,
   .time-chip {
     fill: var(--wm-time);
@@ -359,6 +368,9 @@
   }
   .day-line[data-of='temperature'] {
     stroke: var(--wm-no-text);
+  }
+  .day-line[data-of='dew'] {
+    stroke: var(--wm-rain);
   }
   .day-line[data-of='freezing'] {
     stroke: var(--wm-ice);

@@ -59,6 +59,11 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Launches', 'Launches in view, the best first, each with its seven days', /^Seegrube, In limits/),
       press('Seegrube', 'Verdict, wind and gusts at the launch, lift, cloud', /^Seegrube: /)
     ],
+    'Which of three days is better here?': [
+      ELFER,
+      press('Windgram'),
+      press('3 days', 'Three days side by side, on one scale', /^Elfer, three days\. Thursday, 13:00/)
+    ],
     'Did the forecast change?': [ELFER, press('Previous model runs', 'The day in the last five runs', /^24 h older, /)],
     'Do the models agree?': [
       ELFER,
@@ -84,6 +89,16 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Windgram', 'Climb, wind and cloud for every hour and height', /^Elfer, the day\. Thursday, 13:00/),
       move('Hours to 15', 'later:2', 'The values of that hour, and the map at it', /^Elfer, the day\. Thursday, 15:00/)
     ],
+    'What is the air like at that height and hour?': [
+      ELFER,
+      press('Windgram'),
+      move(
+        'Hour and height on the windgram',
+        () => void Object.assign(S, { t: S.t + 2, probe: 2600 }),
+        'Height, wind, temperature, dew point and climb, also after the touch',
+        /^Values at 15:00$/
+      )
+    ],
     'Is there an inversion?': [ELFER, press('Sounding', 'Temperature and dew point by height', /^Sounding for Elfer/)],
     'Launch and landing at the same hour?': [
       ELFER,
@@ -101,6 +116,11 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
         'Arrival height and the terrain below the path',
         /^Glide profile: /
       )
+    ],
+    'Thermals over the range?': [
+      ELFER,
+      press('Glide'),
+      press('Next layer', 'The range over the next layer, and its scale', /^Thermals, /)
     ],
     'Cloud base over the range?': [
       ELFER,

@@ -18,8 +18,11 @@ interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'name' | 'legend'> {
   /** The wind of an hour, m/s; null if it is not known. */
   readonly windOf: (assessment: Assessment, hour: number) => Blow | null;
   readonly textOf: (blow: Blow | null) => Value;
+  /** Space above the bars for the direction of every hour, and below them for the speed, px. */
+  readonly head?: number;
+  readonly foot?: number;
 }
-export function barsRow(day: Day, { limit, windOf, textOf, ids, ...row }: BarsStyle): Row {
+export function barsRow(day: Day, { limit, windOf, textOf, ids, head = 0, foot: below = 0, ...row }: BarsStyle): Row {
   const { assessments, here, w, hours } = day;
   const { high } = row;
   const winds = assessments.map((assessment, i) => windOf(assessment, dayHours()[i]!));
@@ -27,13 +30,13 @@ export function barsRow(day: Day, { limit, windOf, textOf, ids, ...row }: BarsSt
     limit,
     winds.map(wind => wind?.gust ?? null)
   );
-  const tall = (speed: number): number => (speed / max) * (high - 3);
+  const tall = (speed: number): number => (speed / max) * (high - head - below - 3);
   const width = hours.wide - 4;
   return {
     ...row,
     value: textOf(winds[assessments.indexOf(here)] ?? null),
     draw(y) {
-      const foot = y + high;
+      const foot = y + high - below;
       const bars = winds.map((wind, i) => {
         if (!wind) return '';
         const verdict = verdictAt(day, i, ids);

@@ -2,7 +2,7 @@
 import { climbAt, featuresAt, topicOf, type Day, type Found, type Topic } from '@av/sky';
 import { format } from '../core/format.ts';
 
-interface Finding {
+export interface Finding {
   readonly topic: Topic;
   readonly amount: string;
 }

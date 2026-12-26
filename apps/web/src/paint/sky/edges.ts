@@ -3,19 +3,11 @@ import { shapes, type Air } from '@av/sky';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../../core/format.ts';
+import { spread, TEXT_GAP } from '../texts.ts';
 
 /** The rows above the weather, px from the top. */
 const CHIP = { y: 3, height: 15 };
 const COVER = { y: 21, height: 4 };
-/** Least free space between two texts, px. */
-const GAP = 3;
-/** Texts below or above their hours. If there is no room for all of them, for every second or third hour. */
-function spread(texts: readonly (string | null)[], hourWide: number): readonly boolean[] {
-  const widest = Math.max(0, ...texts.map(text => (text ? shapes.widthOf(text, 'xs') : 0)));
-  const every = Math.max(1, Math.ceil((widest + GAP) / hourWide));
-  const first = texts.findIndex(text => text !== null) % every;
-  return texts.map((text, i) => text !== null && i % every === first);
-}
 /** The hours of a day, and the position of an hour. */
 interface Hours {
   readonly airs: readonly Air[];
@@ -32,7 +24,7 @@ export function climbRow({ airs, x }: Hours): string {
 }
 /** `room` is the most that a chip may be wide with the space beside it, px. */
 export function climbChip(x: number, text: string, climb: number, room: number): string {
-  const wide = Math.min(shapes.widthOf(text, 'xs') + 2 * GAP, Math.max(room - 1.5, shapes.widthOf(text, 'xs')));
+  const wide = Math.min(shapes.widthOf(text, 'xs') + 2 * TEXT_GAP, Math.max(room - 1.5, shapes.widthOf(text, 'xs')));
   const is = { lift: liftStep(climb) };
   return (
     rect('climb-chip', { x: x - wide / 2, y: CHIP.y, width: wide, height: CHIP.height, round: 4 }, is) +

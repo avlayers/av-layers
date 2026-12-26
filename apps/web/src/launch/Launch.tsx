@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
+import { showDay } from '../core/navigation.ts';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, launchPage, S, type LaunchPage } from '../core/state.ts';
@@ -102,7 +103,7 @@ define({
       return;
     }
     S.page = page;
-    S.week = false;
+    showDay();
     if (!page) S.tall = false;
     else if (isOpen && S.tall) scrollTo(page);
   }

@@ -11,7 +11,7 @@ import { limitsKey } from '../../core/limits.ts';
 import { S } from '../../core/state.ts';
 import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
-import { dayWidth, type Camera } from './camera.ts';
+import { ZOOM, type Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
 
 /** The edges of a day, h. */
@@ -48,9 +48,9 @@ function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): str
 const OUT = 30;
 /** Least width of a night with a moon, px. */
 const MOON_NIGHT = 14;
-function night({ h }: Paper, { night: wide, isWeek }: Camera, left: number): string {
+function night({ h }: Paper, { night: wide, zoom }: Camera, left: number): string {
   const moon = wide > MOON_NIGHT ? circle('moon', left - wide / 2, 26, 6) : '';
-  return rect('night', { x: left - wide, width: wide + 0.3, height: h }, { week: isWeek }) + moon;
+  return rect('night', { x: left - wide, width: wide + 0.3, height: h }, { week: zoom > ZOOM.day }) + moon;
 }
 const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough ?? false;
 /** Days with a rough forecast are paler, more so the farther ahead they are. */
@@ -61,8 +61,8 @@ const isEmpty = (spot: Spot, day: number): boolean => dayHours().every(hour => h
 /** `isStill`: nothing moves, so the paintings can be cached. */
 export function days(paper: Paper, camera: Camera, id: string, isStill: boolean): string {
   const { spot, w, h } = paper;
-  const { first, wide, isWeek, xOf } = camera;
-  const detail = wide / dayWidth(w) > 0.5 ? 'full' : 'week';
+  const { first, zoom, xOf } = camera;
+  const detail = zoom > (ZOOM.days + ZOOM.week) / 2 ? 'week' : 'full';
   return Array.from({ length: DAYS }, (_, i) => {
     const day = first + i;
     const x = xOf(day);
@@ -73,7 +73,7 @@ export function days(paper: Paper, camera: Camera, id: string, isStill: boolean)
       (i > 0 ? night(paper, camera, left) : '') +
       weatherOf(spot, day, frame, isStill) +
       (isEmpty(spot, day) ? noDataAt((left + right) / 2, h / 2, right - left) : '') +
-      (isWeek && isRough(spot, day) ? pale(paper, day, left, right) : '')
+      (zoom > ZOOM.day && isRough(spot, day) ? pale(paper, day, left, right) : '')
     );
   }).join('');
 }

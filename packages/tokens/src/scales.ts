@@ -1,5 +1,5 @@
 /** Colour scales of the map layers: thresholds in SI units, and one colour for each step at or above them. */
-import { fade } from './color.ts';
+import { between, fade } from './color.ts';
 import { light } from './theme.ts';
 
 export interface Scale {
@@ -8,6 +8,8 @@ export interface Scale {
   readonly colors: readonly string[];
   /** Of each colour, 0 to 1. Without it they are opaque. */
   readonly opacities?: readonly number[];
+  /** The steps with a number in the legend. Without it all have one. */
+  readonly numbered?: readonly number[];
 }
 /** The colour of a step as it is on the map. */
 export const colorAt = ({ colors, opacities }: Scale, step: number): string =>
@@ -21,11 +23,22 @@ const WARM = ['#ffda80', '#fbae5c', '#f07a56', '#d64654', '#8a1644'] as const;
 const HOT = ['#f8efb5', '#fbde83', '#fcc35d', '#f9a349', '#f17f3e', '#dd503f', '#b12b4c', '#771743'] as const;
 /** Dark for a low cloud base, pale for a high one. */
 const CLOUD = ['#394863', '#445f82', '#50789f', '#5d93b8', '#6faece', '#89c5dd', '#a8dbe8', '#ceeff3'] as const;
-/** Low heights leave most of the map to see. */
-const RISING = [0.25, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1] as const;
+/** The most opaque a pale colour of a low height is, so most of the map stays visible there. */
+const FAINT = 0.25;
+/** Heights in even steps, in fine shades. Every fourth step has a number. */
+function shades(from: number, step: number, count: number): Scale {
+  const steps = Array.from({ length: count }, (_, i) => from + i * step);
+  return {
+    steps,
+    colors: between(HOT, count),
+    opacities: steps.map((_, i) => Math.min(1, FAINT + (1.3 * i) / count)),
+    numbered: steps.filter(height => Math.round(height / step) % 4 === 0)
+  };
+}
 /** Heights above the sea in round numbers of each unit, m. */
 const METRES = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4500] as const;
-const FEET = [2000, 4000, 6000, 8000, 10_000, 12_000, 14_000, 16_000].map(feet => feet * 0.3048);
+const FOOT = 0.3048;
+const FEET = [2000, 4000, 6000, 8000, 10_000, 12_000, 14_000, 16_000].map(feet => feet * FOOT);
 /** Blue within the limit of the pilot. */
 const WITHIN = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0'] as const;
 /** Pale for a small height, dark for a large one. */
@@ -34,9 +47,11 @@ const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
 export const scales = {
   /** Climb rate of a glider, m/s. */
   climb: { steps: [0.35, 0.75, 1.5, 2.5, 3.5, 4.5], colors: CLIMB },
-  /** Top of lift. */
-  topMetres: { steps: METRES, colors: HOT, opacities: RISING },
-  topFeet: { steps: FEET, colors: HOT, opacities: RISING },
+  /** Top of lift above the sea, and above the ground. */
+  topMetres: shades(500, 250, 17),
+  topFeet: shades(2000 * FOOT, 1000 * FOOT, 15),
+  riseMetres: shades(250, 250, 12),
+  riseFeet: shades(1000 * FOOT, 1000 * FOOT, 10),
   /** Soaring rating, stars. */
   stars: { steps: [1, 2, 3, 4], colors: WARM.slice(0, 4) },
   /** Ridge lift, m/s. */

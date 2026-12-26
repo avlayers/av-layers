@@ -32,14 +32,15 @@ export const spaces = { '2xs': 2, xs: 4, sm: 6, md: 8, lg: 10, xl: 12, '2xl': 16
 export const chart = { gutter: 44, edge: 8 } as const;
 
 /** Heights that also the layout of a pane needs, px. */
-export const heights = { hit: 44, head: 50 } as const;
+export const heights = { hit: 44, head: 50, values: 32 } as const;
 export const sizes = {
   font: fontFamily,
   tracking: '-.015em',
   'tracking-tight': '-.03em',
-  /** The smallest touch target, and the head of a pane. */
+  /** The smallest touch target, the head of a pane, and the line of values above a chart. */
   hit: `${heights.hit}px`,
   head: `${heights.head}px`,
+  values: `${heights.values}px`,
   'radius-xs': '3px',
   'radius-sm': '6px',
   'radius-md': '10px',
@@ -65,7 +66,7 @@ export const durations = {
   perDay: 60,
   /** To another page, and the growth of a day that has loaded. */
   page: 340,
-  /** The hours into the week. */
+  /** One day into three, or into the week. */
   week: 460,
   /** The map to a place, and to all points of a line. */
   fly: 380,

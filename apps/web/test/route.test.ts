@@ -312,17 +312,13 @@ describe('the wing', () => {
     await settle();
     expect([S.route.along! / metres, S.t]).toEqual([expect.closeTo(0.5, 2), NOON]);
     const { t, z, at, stretch } = wingNow()!;
-    const { clock, altitude, climb } = format();
-    const [time, height] = [clock(hourOf(t)), altitude(z!)];
-    expect(textOf('.reading')).toMatch(new RegExp(`^${time}${height}.*${climb(stretch.air!.hour.lift.climb!)}$`));
+    const { clock, height, climb } = format();
+    const time = clock(hourOf(t));
+    const values = textOf('.values');
+    expect(values).toMatch(new RegExp(`^${time}${height(z!)}.*${climb(stretch.air!.hour.lift.climb!)}`));
     hand.up();
     await settle();
-    expect(has('.reading')).toBe(false);
-    expect([textOf('.passing b'), textOf('.passing small'), textOf('[data-id=wing] span')]).toEqual([
-      time,
-      height,
-      time
-    ]);
+    expect([textOf('.values'), textOf('[data-id=wing] span')]).toEqual([values, time]);
     await go('route-here');
     expect([S.pane, S.t, distance(S.site!.at, at) < 1]).toEqual(['launch', Math.round(t), true]);
     await go('back', 'route-pick:');

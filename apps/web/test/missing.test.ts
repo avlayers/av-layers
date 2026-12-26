@@ -144,7 +144,8 @@ describe('the status chip', () => {
     await open();
     S.model = 'arome';
     await change(runIs({ name: 'GFS', model: 'gfs' }));
-    expect([textOf('.signal'), chip()]).toEqual(['GFS', 'Selected model not available here. Showing GFS. Best model']);
+    const label = 'Selected model has no forecast here at this time. Showing GFS. Best model';
+    expect([textOf('.signal'), chip()]).toEqual(['GFS', label]);
     await tap('.signal button');
     expect([S.model, chip()]).toEqual([null, null]);
     await change(runIs({ name: 'GFS' }, blank('failed')));

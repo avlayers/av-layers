@@ -1,5 +1,5 @@
 /** The assessment of a launch: the values of one hour, and the call for the limits of the pilot. */
-import { known, LOADING, type Choice, type Reading, type Week } from '@av/feed';
+import { choiceKey, known, LOADING, type Choice, type Reading, type Week } from '@av/feed';
 import {
   airCall,
   airOver,
@@ -61,7 +61,7 @@ function assessmentOf(spot: Spot, hour: Hour): Assessment {
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
   if (isOnlyNamed(spot)) return NO_LAUNCH;
-  const key = [spot.id, ms, choice.model, choice.before ?? 0, limitsKey(), dataVersion()].join('|');
+  const key = [spot.id, ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
   const cached = assessments.get(key);
   if (cached) return cached;
   const hour = hourAtMs(spot, ms, choice);

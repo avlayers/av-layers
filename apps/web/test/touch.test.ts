@@ -7,7 +7,7 @@ import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { finger, pointer } from './hand.ts';
-import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle } from './app.ts';
+import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle, textOf } from './app.ts';
 
 const { getBoundingClientRect } = Element.prototype;
 beforeAll(() => {
@@ -36,6 +36,25 @@ describe('a chart', () => {
     finger(chart()).down(200, 600).to(200, 580).to(200, 300).up();
     await settle();
     expect([S.tall, rests()[0] > low]).toEqual([true, true]);
+  });
+  it('has the values of the last touch above it, by height and hour', async () => {
+    await open('open:elfer', 'page:windgram');
+    const values = (): string => textOf('[data-section=windgram] .values > div')!;
+    const height = (): number => Number(textOf('[data-section=windgram] .values b')!.replace(/\D/g, ''));
+    const first = values();
+    expect(height()).toBe(S.site!.alt);
+    const hand = finger(find('[data-slide^=sky]')).down(200, 600).to(260, 596).to(320, 300);
+    await settle();
+    const during = values();
+    hand.up();
+    await settle();
+    expect(during).not.toBe(first);
+    expect([values(), height() > S.site!.alt, S.t > NOON]).toEqual([during, true, true]);
+  });
+  it('of three days has the hour that is touched', async () => {
+    await open('open:elfer', 'page:windgram', 'span:3');
+    finger(find('[data-slide^=sky]')).down(380, 300).up();
+    expect([dayOf(S.t), S.span]).toEqual([2, 3]);
   });
   it('is no longer dragged when its pane closes', async () => {
     await open('open:elfer', 'page:meteogram');
@@ -153,7 +172,7 @@ describe('a slider', () => {
 describe('a tap', () => {
   it('may move by a few pixels', async () => {
     await open('layer:climb');
-    finger(find('.key')).down(80, 700).to(86, 704).up();
+    finger(find('.key [data-act=layers]')).down(80, 700).to(86, 704).up();
     expect(S.pane).toBe('layers');
   });
   it('is not the click after a drag, also not a late one', async () => {

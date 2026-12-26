@@ -35,7 +35,7 @@ it('opens every example of the sky at its topic', async () => {
   await open('show:guide');
   for (const topic of topics) {
     await go(`guide-topic:${topic}`);
-    expect(textOf('.guide-card[data-open] .guide-read em'), topic).toContain(WORDS[topic].name);
+    expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(WORDS[topic].name);
   }
 });
 it('has all quantities in the units of the pilot', async () => {

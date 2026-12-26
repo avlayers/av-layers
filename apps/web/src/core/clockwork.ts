@@ -3,6 +3,7 @@ import { clamp } from '@av/sky/math';
 import { nowT } from './clock.ts';
 import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
+import { showDay } from './navigation.ts';
 import { define } from './run.ts';
 import { S, usedPane } from './state.ts';
 import { dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
@@ -169,6 +170,7 @@ define({
   day(day) {
     setDay(Number(day));
     if (S.pane !== 'board') S.week = false;
+    showDay();
   },
   'day-by': by => setDay(clamp(dayOf(S.t) + Number(by), 0, DAYS - 1)),
   now() {

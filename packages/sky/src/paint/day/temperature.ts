@@ -39,8 +39,8 @@ export function humid(paper: Paper): string {
   return d && dots(name, 5) + path('', d, { fill: name });
 }
 
-/** Place of the labels: beside the scale of heights, each this far from the next one, px. */
-const LABEL = { left: 13, apart: 15 };
+/** Place of the labels: beside the scale of heights, each this far from the next one, on a sheet of at least this width, px. */
+const LABEL = { left: 13, apart: 15, sheet: 160 };
 /** The greatest height with a temperature, m. Null if the air does not have it. */
 function heightOf({ airs, lo, hi }: Paper, level: number): number | null {
   const [{ hour }] = airs;
@@ -53,13 +53,13 @@ function heightOf({ airs, lo, hi }: Paper, level: number): number | null {
   return null;
 }
 export function isotherms(paper: Paper): string {
-  const { big, isotherms: lines = [], airs, left, place, y } = paper;
+  const { big, isotherms: lines = [], airs, left, right, place, y } = paper;
   if (!big || airs.length < 2) return '';
   const used: number[] = [];
   return lines
     .map(({ level, text }) => {
       const d = reaching(paper, 'temp', level);
-      const height = d ? heightOf(paper, level) : null;
+      const height = d && right - left >= LABEL.sheet ? heightOf(paper, level) : null;
       if (height === null || height < place.launch) return d && path('isotherm', d);
       const at = y(height) + 4;
       const isFree = used.every(other => Math.abs(other - at) >= LABEL.apart);
