@@ -46,6 +46,16 @@ describe('the first look', () => {
     expect(isDone).toEqual([false, true, true]);
   });
 
+  it('has the airspace of the launches with their hours, not after them', async () => {
+    let isAsked = false;
+    const airspace: Feed['airspace'] = view => {
+      isAsked = true;
+      return feed.airspace(view);
+    };
+    await lookWith({ ...UNKNOWN, airspace });
+    expect(isAsked).toBe(true);
+  });
+
   /** The box of the map, not the one of a single launch. */
   const isWide = ([west, , east]: Box): boolean => east - west > 10;
   /** Opens a link to a launch. Returns the data that were requested, and whether the wait is over. */
