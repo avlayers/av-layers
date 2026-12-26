@@ -4,6 +4,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { OUTLOOK_MODEL, type OutlookView, type PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Site } from '../sites/site-catalog';
+import { online } from '../../platform/network';
 import { distanceM } from '../map/mercator';
 import { ARRIVAL_HOUR, linkMs } from '../timeline/arrival-hour';
 import { nearestFrameIndexForDay } from '../timeline/day-scale';
@@ -103,7 +104,8 @@ export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands
   try { settled = await ctx.forecastSession.loadAuto(); } finally { pressing = false; }
   if (!settled || ctx.intent().model !== AUTO_MODEL_ID) return;
   const shown = ctx.build();
-  if (next && shown?.manifest.model !== next) ctx.forecastSession.refuseNext(next, build.manifest.buildId);
+  // Offline, a failed read says nothing about the next model's coverage.
+  if (next && shown?.manifest.model !== next && online.peek()) ctx.forecastSession.refuseNext(next, build.manifest.buildId);
   if (shown !== build) return;
   if (frame) commands.selectFrameId(frame, 'replace');
   await openLinkDay(ctx, commands, day);
