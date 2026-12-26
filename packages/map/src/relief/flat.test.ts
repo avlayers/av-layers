@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { arrow, type Corners } from './flat.ts';
+import { area, arrow, type Corners } from './flat.ts';
+import type { Vec3 } from './gl.ts';
 
 /** Greatest distance of a corner from the start in each direction. */
 function extent(corners: Corners) {
@@ -18,4 +19,21 @@ it.each([
   const size = extent(out);
   expect(size[to]).toBeCloseTo(2, 1);
   expect(size[back]).toBeLessThan(0.1);
+});
+it('fills an area without its hole', () => {
+  const square = (half: number): readonly Vec3[] => [
+    [-half, 2, -half],
+    [half, 2, -half],
+    [half, 2, half],
+    [-half, 2, half]
+  ];
+  const out: Corners = [];
+  area(out, [square(3), square(1)], { color: [0, 0, 1], opacity: 0.5 });
+  const corners = Array.from({ length: out.length / 7 }, (_, i) => out.slice(i * 7, i * 7 + 7));
+  expect(new Set(corners.map(([, up, , ...ink]) => [up, ...ink].join()))).toEqual(new Set(['2,0,0,1,0.5']));
+  const sizes = Array.from({ length: corners.length / 3 }, (_, i) => {
+    const [[ax, , az], [bx, , bz], [cx, , cz]] = corners.slice(i * 3, i * 3 + 3) as [number[], number[], number[]];
+    return Math.abs((bx! - ax!) * (cz! - az!) - (bz! - az!) * (cx! - ax!)) / 2;
+  });
+  expect(sizes.reduce((sum, size) => sum + size, 0)).toBeCloseTo(36 - 4);
 });

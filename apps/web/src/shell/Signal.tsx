@@ -7,10 +7,10 @@ import { forecastPlace } from '../core/bars.ts';
 import { clockNow, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { runAt, weekOf } from '../core/forecast.ts';
-import { OVERLAYS, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { layerReading } from '../map/fields.ts';
 import { shownLayer } from '../map/layers.ts';
-import { missingOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
+import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 
 interface Status {
   readonly icon: IconName;
@@ -51,8 +51,7 @@ const isWaiting = (lack: Reading<never> | null | undefined): boolean => lack?.st
 function isMapLoading(): boolean {
   const layer = shownLayer();
   return (
-    (layer !== null && isWaiting(lackOf(layerReading(layer)))) ||
-    OVERLAYS.some(id => S.map[id] && isWaiting(overlayLack(id)))
+    (layer !== null && isWaiting(lackOf(layerReading(layer)))) || drawnOverlays().some(id => isWaiting(overlayLack(id)))
   );
 }
 
@@ -64,7 +63,9 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   return feed().online ? online(lack, run) : offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
 }
 function Chip({ of: { icon, from, label, act = 'retry', action = 'Try again' } }: { readonly of: Status }) {
-  const missing = missingOverlays().map(id => OVERLAY_INFO[id]);
+  const missing = drawnOverlays()
+    .filter(id => overlayLack(id)?.state === 'blank')
+    .map(id => OVERLAY_INFO[id]);
   const lost = missing.length ? `Missing on the map: ${missing.map(({ name }) => name.toLowerCase()).join(', ')}` : '';
   if (!label && !lost) return null;
   return (

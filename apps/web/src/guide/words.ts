@@ -329,6 +329,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
       ['swipe', 'Swipe the legend: next layer', 'Drag the legend: next layer']
     ]
   ],
+  ['3D view', [['move', 'Drag: turn. Two fingers: move', 'Drag: turn. Right button or Shift: move']]],
   [
     'Glide and route',
     [

@@ -2,12 +2,11 @@
 import { callText, type Spot } from '@av/pilot';
 import { markSvg } from '@av/ui';
 import { assessNow, markOf } from '../../core/assessment.ts';
-import { S } from '../../core/state.ts';
 import { launchesInView, type Shown } from '../../map/launches.ts';
 import { standingMarks } from '../../map/standing.ts';
 import { openTool, opening } from '../../map/tools.ts';
 import { footOf } from '../objects/index.ts';
-import type { OpenView } from '../open.ts';
+import { showsLaunches, type OpenView } from '../open.ts';
 import type { LabelSheet } from './sheet.tsx';
 
 const LOOKS = { open: { size: 'lg' }, near: { size: 'md' }, far: { size: 'sm', form: 'dot' } } as const;
@@ -44,10 +43,11 @@ function others(sheet: LabelSheet): void {
   for (const mark of [...(openTool()?.marks?.() ?? []), ...standingMarks()])
     if (mark.kind !== 'middle' && world.ground(...mark.at) !== null) sheet.pin({ ...mark, z: world.land(...mark.at) });
 }
-export function pins(sheet: LabelSheet, { kind, spot }: OpenView): void {
+export function pins(sheet: LabelSheet, view: OpenView): void {
+  const { spot } = view;
   others(sheet);
   const open = spot?.kind === 'launch' ? spot : null;
   /* in the view from launch the camera is at the mark */
   if (open && !sheet.context.isFromLaunch) launch(sheet, { spot: open, assessment: assessNow(open) }, 'open');
-  if (S.map.launches && kind === 'map') launches(sheet, open);
+  if (showsLaunches(view)) launches(sheet, open);
 }

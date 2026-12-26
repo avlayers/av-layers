@@ -367,6 +367,7 @@
     padding: 0 var(--wm-space-md);
     border-radius: var(--wm-radius-md);
     background: var(--wm-on-strong);
+    color: var(--wm-outline);
     font-size: var(--wm-drawn-md);
     font-weight: var(--wm-weight-heavy);
     text-shadow: none;

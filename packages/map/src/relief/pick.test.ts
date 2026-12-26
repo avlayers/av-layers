@@ -31,3 +31,12 @@ it('hides what is behind a ridge', () => {
   expect(isHidden(world, eye, world.toPoint(AT[0] + 90, AT[1], 1200))).toBe(true);
   expect(isHidden(world, eye, world.toPoint(AT[0] + 90, AT[1], 5000))).toBe(false);
 });
+it('hides what is far behind a narrow ridge', () => {
+  /* 300 m wide, 20 km away */
+  const unit = world.units;
+  const ridge: Relief = { at: x => (Math.abs((x - AT[0]) / unit - 20) < 0.15 ? 2500 : 1000) };
+  const behind = new World(AT, ridge, ridge);
+  const eye = behind.toPoint(AT[0], AT[1], 1500);
+  expect(isHidden(behind, eye, behind.toPoint(AT[0] + 27 * unit, AT[1], 1500))).toBe(true);
+  expect(isHidden(behind, eye, behind.toPoint(AT[0] + 19 * unit, AT[1], 1500))).toBe(false);
+});

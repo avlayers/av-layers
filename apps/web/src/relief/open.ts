@@ -20,6 +20,9 @@ export interface OpenView {
   /** The flight path. */
   readonly path: readonly FlightPoint[];
 }
+/** Whether the launches of the map are marked. On a phone an open launch has the picture for itself. */
+export const showsLaunches = ({ kind }: OpenView): boolean =>
+  S.map.launches && (kind === 'map' || (kind === 'launch' && isWide()));
 
 /** The pane with the subject: the open one, or the one that it was opened from, such as a launch below the layers. */
 function paneBelow(): 'launch' | 'glide' | 'route' | null {

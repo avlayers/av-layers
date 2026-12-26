@@ -99,6 +99,22 @@ it('stays above the fine ground and in its range of distances', () => {
   for (let i = 0; i < 40; i++) rig.zoom(1 / 1.5);
   expect(pose().zoom).toBe(40);
 });
+it('goes closer to a place, and not beyond the fine ground', () => {
+  const { rig, world, pose } = openRig();
+  rig.goTo(SUBJECT, world, null);
+  const near: Pos = [AT[0] + 30, AT[1] - 20];
+  rig.closer(world, near);
+  vi.advanceTimersByTime(700);
+  expect(pose().zoom).toBeLessThan(SUBJECT.far);
+  expect(rig.middleIn(world)).toEqual(near.map(value => expect.closeTo(value, 6)));
+  rig.closer(world, [AT[0] + 400, AT[1]]);
+  vi.advanceTimersByTime(700);
+  const [x, y] = rig.middleIn(world);
+  expect([world.inside(x, y), x > AT[0] + 100]).toEqual([true, true]);
+  /* the next movement starts there */
+  rig.pan(world, 0, 0);
+  expect(rig.middleIn(world)).toEqual([x, y].map(value => expect.closeTo(value, 6)));
+});
 it('turns north up on the shorter side', () => {
   const { rig, world } = openRig();
   rig.goTo({ ...SUBJECT, along: 200 }, world, null);
@@ -118,7 +134,8 @@ it('follows a flight, and calls back once at its end', () => {
   /* to the east */
   expect(rig.yaw).toBeCloseTo(-Math.PI / 2, 2);
   expect(rig.flightPosition![0]).toBeGreaterThan(PATH[7]![0]);
-  expect(step.mock.lastCall![0]).toBeCloseTo(0.5, 1);
+  /* the place in the list of 20 points */
+  expect(step.mock.lastCall![0]).toBeCloseTo(9.5, 0);
   vi.advanceTimersByTime(600);
   expect([rig.flightPosition, done.mock.calls.length]).toEqual([null, 1]);
   rig.stop();

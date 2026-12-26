@@ -1,7 +1,7 @@
 /** The objects in the 3D view: wind and lift over a launch, airspace, the flight path, rain and wind streaks. */
 import type { FrameContext } from '@av/map/relief';
 import { S } from '../../core/state.ts';
-import type { OpenView } from '../open.ts';
+import { showsLaunches, type OpenView } from '../open.ts';
 import type { Weather } from '../weather/index.ts';
 import { airspace } from './airspace.ts';
 import { flight } from './flight.ts';
@@ -30,6 +30,6 @@ export function objects(context: FrameContext, { t, weather, open }: Shown): Sce
     if (context.isFromLaunch) launchWind(out, context, spot, t);
     else mast(out, context, spot, t, weather);
   }
-  if (kind === 'map' && S.map.launches) stems(out, context);
+  if (showsLaunches(open)) stems(out, context, spot);
   return out;
 }

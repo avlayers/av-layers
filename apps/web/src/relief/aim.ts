@@ -52,7 +52,7 @@ function aimAt({ kind, spot, points }: OpenView): Aim {
 }
 /** A route with another turnpoint is a new subject, a glide to another goal is not. */
 const idOf = ({ kind, spot, points }: OpenView): string =>
-  [kind, spot?.id ?? '', kind === 'glide' ? points.length > 0 : points.length].join('|');
+  [kind, spot?.id ?? '', kind === 'glide' ? points.length > 0 : points.join(';')].join('|');
 /** The last subject. The camera stays there when a pane closes. */
 let last: Subject | null = null;
 /** Without an open pane the next view starts over the map. */

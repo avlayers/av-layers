@@ -9,7 +9,7 @@ import { isStill } from '../core/motion.ts';
 import { act, toastError } from '../core/run.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { setView } from '../core/view.ts';
+import { isViewDark, setView } from '../core/view.ts';
 import { blockedBy } from '../map/blocked.ts';
 import { updateLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
@@ -19,6 +19,7 @@ import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { areaOf } from './ground.ts';
 import { Labels } from './labels/Labels.tsx';
+import { isLandDark } from './land.ts';
 import { sceneNow } from './scene.ts';
 
 /** The picture continues this far under the round corners of the pane, and has this least height, px. */
@@ -96,6 +97,11 @@ let sight: Sight | null = null;
 /** The land is in the dark below this height of the sun, degrees. */
 const DUSK = 2;
 let isDusk = false;
+function setSun(height: number): void {
+  if (height < DUSK === isDusk) return;
+  isDusk = height < DUSK;
+  render();
+}
 function shows(now: Sight | null): void {
   sight = now;
   if (!now) {
@@ -113,7 +119,9 @@ function takeView(world: World): void {
     scale: sight?.scale ?? S.map.k,
     north: sight?.north ?? 0,
     isMoving: resting !== undefined,
-    isDark: isDusk || S.theme === 'sat',
+    get isDark() {
+      return isDusk || isLandDark();
+    },
     has: at => sight?.has(at) ?? true
   });
   updateLaunches(at => world.ground(...at) !== null);
@@ -133,11 +141,11 @@ const makeView = (): ReliefView =>
           if (!element) return;
           const flight = view?.flightPosition ?? null;
           const props = { context, marks, open, flight, weather, blocked: blocked() };
-          element.dataset['look'] = isDusk ? 'dark' : 'light';
+          element.dataset['look'] = isViewDark() ? 'dark' : 'light';
           keepFocus(() => renderInto(<Labels {...props} />, element));
         }
       });
-      isDusk = scene.conditions.sun.height < DUSK;
+      setSun(scene.conditions.sun.height);
       return scene;
     },
     size: sizeNow,

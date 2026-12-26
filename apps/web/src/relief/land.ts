@@ -2,13 +2,15 @@
 import { landPicture } from '@av/map';
 import type { World } from '@av/map/relief';
 import { metresPerUnit, type Box } from '@av/pilot';
-import { S } from '../core/state.ts';
+import { isDark, S } from '../core/state.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { hatchLost } from './lost.ts';
 
 /** A picture of the ground from the map, if it offers one; the sample does. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;
 export const hasPhoto = (): boolean => S.theme === 'sat' && mapStage()?.land?.picture !== undefined;
+/** By day. */
+export const isLandDark = (): boolean => isDark() || hasPhoto();
 /** Land coloured by the heights of the 3D view, at half the resolution, and hatched where they are not known. */
 function painted(world: World, box: Box, size: number): HTMLCanvasElement {
   const [x0, y0, x1] = box;

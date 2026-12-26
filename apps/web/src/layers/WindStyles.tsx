@@ -1,7 +1,7 @@
 /** Switches for the style of the wind and for values on the map. */
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
-import { S } from '../core/state.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { shownLayer } from '../map/layers.ts';
 
 interface OptionProps {
@@ -11,8 +11,9 @@ interface OptionProps {
   readonly icon?: IconName;
   readonly text?: string;
 }
+/** The 3D view has none of them. */
 const Option = ({ id, isOn, label, icon, text }: OptionProps) => (
-  <button role="switch" aria-checked={isOn} aria-label={label} data-act={`drawn:${id}`}>
+  <button role="switch" aria-checked={isOn} disabled={isIn3d()} aria-label={label} data-act={`drawn:${id}`}>
     {icon && <Icon id={icon} />}
     {text}
   </button>

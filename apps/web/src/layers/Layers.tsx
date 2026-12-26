@@ -9,7 +9,7 @@ import { isIn3d, middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay, type 
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN } from '../map/layers.ts';
-import { OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
+import { canDraw, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { mapStyles } from '../map/photo.ts';
 import { LayersButton } from '../parts/doors.tsx';
 import { fullHeight, isTight } from '../parts/pane/index.ts';
@@ -75,8 +75,6 @@ slider('fade', {
 const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
   <em>{isBlank ? <Icon id="off" size="xs" /> : <Icon id="check" size="xs" bold />}</em>
 );
-/** The 3D view does not draw these. */
-const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['live', 'meeting', 'pressure']);
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
   const { name, label: long } = OVERLAY_INFO[id];
   const label = spoken(name, long);
@@ -86,7 +84,7 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
     <button
       role="switch"
       aria-checked={isOn}
-      disabled={isIn3d() && ONLY_FLAT.has(id)}
+      disabled={!canDraw(id)}
       aria-label={isBlank ? `${label}, no data for this hour` : label}
       data-act={`over:${id}`}
       data-blank={isBlank ? '' : undefined}

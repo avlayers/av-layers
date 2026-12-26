@@ -1,12 +1,12 @@
 /** The picture over the ground of the 3D view: the colours of the layer or of the reach, and hatching where the map has no data. */
 import type { Tint, World } from '@av/map/relief';
-import { isDark, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import type { Area } from '../core/view.ts';
 import { createColours } from '../map/colours.ts';
 import { shownLayer } from '../map/layers.ts';
 import { lostIn, lostKey, readValues } from '../map/nodata.ts';
 import { areaOf, type Part } from './ground.ts';
-import { hasPhoto } from './land.ts';
+import { isLandDark } from './land.ts';
 import { hatchLost } from './lost.ts';
 import { reachOver } from './open.ts';
 
@@ -52,6 +52,6 @@ export function tintOver(world: World, redraw: () => void): Tint {
     key: [overlays.fine?.key, overlays.wide?.key, lostKey(ids)],
     paint: part => paint(overlays[part], areaOf(world, part), lostIn(ids, areaOf(world, part))),
     opacity: reach ? 1 : S.map.opacity,
-    multiplies: !reach && !isDark() && !hasPhoto()
+    multiplies: !reach && !isLandDark()
   };
 }

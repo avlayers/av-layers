@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isCrossed, isUnder, limitsOver, meetsGround } from './airspace.ts';
+import { areasOf, isCrossed, isUnder, limitsOver, meetsGround } from './airspace.ts';
 import type { Pos } from './geo.ts';
 
 const square = (from: number, to: number): readonly Pos[] => [
@@ -11,6 +11,12 @@ const square = (from: number, to: number): readonly Pos[] => [
 it('has holes', () => {
   const zone = { rings: [square(0, 10), square(4, 6)] };
   expect([isUnder(zone, [1, 1]), isUnder(zone, [5, 5]), isUnder(zone, [11, 5])]).toEqual([true, false, false]);
+});
+it('has parts, each with its own holes', () => {
+  const [near, hole, island, far] = [square(0, 10), square(2, 8), square(4, 6), square(20, 30)];
+  expect(areasOf({ rings: [near, hole, island, far] })).toEqual([[near, hole], [island], [far]]);
+  expect(areasOf({ rings: [hole, near] })).toEqual([[near, hole]]);
+  expect(areasOf({ rings: [] })).toEqual([]);
 });
 it('covers the area inside its line, not the box around it', () => {
   const triangle: readonly Pos[] = [

@@ -28,25 +28,18 @@ function heightsOf(foot: number, top: number): readonly number[] {
 }
 /** Length of an arrow, km at 1 km distance: without wind, for each km/h, and up to this many km/h. */
 const ARROW = { min: 0.07, perKmh: 0.0024, max: 60 };
-function windMark(at: Vec3, z: number, wind: Wind): HeightMark {
+/** An arrow that starts on the mast, and its number. A calm wind has only the number. */
+function blow({ flat, marks }: SceneObjects, context: FrameContext, at: Vec3, z: number, wind: Wind): void {
+  const { speed } = wind;
+  const verdict = windVerdict(limitsNow(), speed);
+  const long = isCalm(speed) ? 0 : context.zoom * (ARROW.min + ARROW.perKmh * Math.min(speed * KMH, ARROW.max));
   const [east, north] = vector({ ...wind, speed: 1 });
-  return {
-    kind: 'wind',
-    at,
-    z,
-    speed: wind.speed,
-    verdict: windVerdict(limitsNow(), wind.speed),
-    tip: [at[0] + east, at[1], at[2] - north]
-  };
+  if (long) arrow(flat, at, [east, north], long, windInk(verdict), context);
+  marks.push({ kind: 'wind', at, z, speed, verdict, head: [at[0] + east * long, at[1], at[2] - north * long] });
 }
-export function mast(
-  { flat, marks }: SceneObjects,
-  context: FrameContext,
-  spot: Spot,
-  t: number,
-  { air }: Weather
-): void {
-  const { world, zoom } = context;
+export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: number, { air }: Weather): void {
+  const { flat, marks } = out;
+  const { world } = context;
   const { climb, top: liftTop, base, storm } = momentOf(spot, t);
   const foot = footOf(context, spot);
   const lifts = rises(climb) && !isStormy(storm);
@@ -55,12 +48,7 @@ export function mast(
   for (const ink of [INK.halo, INK.line]) line(flat, put(foot), put(top), ink, context);
   for (const z of heightsOf(foot, top)) {
     const wind = windBetween(spot, z, t);
-    if (!wind) continue;
-    const at = put(z);
-    const long = zoom * (ARROW.min + ARROW.perKmh * Math.min(wind.speed * KMH, ARROW.max));
-    if (!isCalm(wind.speed))
-      arrow(flat, at, vector(wind), long, windInk(windVerdict(limitsNow(), wind.speed)), context);
-    marks.push(windMark(at, z, wind));
+    if (wind) blow(out, context, put(z), z, wind);
   }
   if (lifts) {
     marks.push({ kind: 'top', at: put(liftTop), z: liftTop, climb });

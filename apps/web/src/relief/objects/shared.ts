@@ -9,11 +9,11 @@ export interface HeightMark {
   readonly at: Vec3;
   /** Height above the sea, m. */
   readonly z: number;
-  /** Of a wind: its speed, m/s, its verdict, and a point downwind. */
+  /** Of a wind: its speed, m/s, its verdict, and the head of its arrow. */
   readonly speed?: number;
   readonly gust?: number | null;
   readonly verdict?: Verdict;
-  readonly tip?: Vec3;
+  readonly head?: Vec3;
   /** Of a lift: its climb rate, m/s. */
   readonly climb?: number;
   /** Of a launch. */

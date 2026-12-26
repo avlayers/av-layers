@@ -48,11 +48,17 @@ function claimBeside(
   const lefts = sides.map(side => (side > 0 ? x + gap : x - gap - wide));
   return lefts.find(left => room.claim([left, y - LINE, left + wide, y + LINE])) ?? null;
 }
-/** Only on the side without the arrows. */
-function wind(sheet: LabelSheet, { z, speed = 0, verdict }: HeightMark, at: Point, side: Side): void {
+/** On the side without the arrows, or else ahead of its own arrow. */
+function wind(sheet: LabelSheet, { z, speed = 0, verdict, head }: HeightMark, at: Point, side: Side): void {
   const text = format().wind(speed);
-  const left = claimBeside(sheet, at, [side], { gap: 7, wide: 14 + text.length * LETTER.wind });
-  if (left !== null) sheet.label(`wind${Math.round(z)}`, [left, at[1] - 10], 'wind', text, { verdict });
+  const put = ([x, y]: Point, on: Side): boolean => {
+    const left = claimBeside(sheet, [x, y], [on], { gap: 7, wide: 14 + text.length * LETTER.wind });
+    if (left !== null) sheet.label(`wind${Math.round(z)}`, [left, y - 10], 'wind', text, { verdict });
+    return left !== null;
+  };
+  if (put(at, side)) return;
+  const ahead = head && sheet.context.toScreen(head);
+  if (ahead) put([ahead[0], ahead[1]], ahead[0] < at[0] ? -1 : 1);
 }
 /** Width of a sign, px. */
 const SIGN = 34;
@@ -81,9 +87,9 @@ function sign(sheet: LabelSheet, mark: HeightMark, kind: keyof typeof SIGNS, at:
 
 /** The side of the mast for the numbers: the one to which less wind blows. */
 function freeSide(marks: readonly HeightMark[], { toScreen }: FrameContext): Side {
-  const blows = marks.reduce((sum, { at, tip }) => {
+  const blows = marks.reduce((sum, { at, head }) => {
     const from = toScreen(at);
-    const to = tip && toScreen(tip);
+    const to = head && toScreen(head);
     return from && to ? sum + to[0] - from[0] : sum;
   }, 0);
   return blows < 0 ? 1 : -1;

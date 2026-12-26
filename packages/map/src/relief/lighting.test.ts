@@ -8,10 +8,10 @@ const conditions = (own: Partial<Conditions> = {}): Conditions => ({
   night: false,
   isRaining: false,
   inversion: null,
-  deck: null,
+  layers: [],
   storm: null,
   lines: [0, 0, 0],
-  heights: () => [0, 0, 0],
+  heights: () => [null, null, null],
   ...own
 });
 const total = (parts: readonly number[]): number => parts.reduce((sum, part) => sum + part, 0);

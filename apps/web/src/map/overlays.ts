@@ -3,7 +3,7 @@ import { lackOf, worstLack, type Reading } from '@av/feed';
 import type { IconName } from '@av/tokens/icons';
 import { isNow } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { OVERLAYS, S, type Overlay } from '../core/state.ts';
+import { isIn3d, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
 import { launchReadings } from './launches.ts';
@@ -47,6 +47,8 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
 };
 /** Why an overlay is empty or incomplete: loading or not available. Null if it is complete. */
 export const overlayLack = (id: Overlay): Reading<never> | null => worstLack(OVERLAY_INFO[id].from().map(lackOf));
-/** Overlays that are on but incomplete. */
-export const missingOverlays = (): readonly Overlay[] =>
-  OVERLAYS.filter(id => S.map[id] && overlayLack(id)?.state === 'blank');
+const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['live', 'meeting', 'pressure']);
+/** The 3D view does not have all overlays. */
+export const canDraw = (id: Overlay): boolean => !(isIn3d() && ONLY_FLAT.has(id));
+/** The overlays in the picture. */
+export const drawnOverlays = (): readonly Overlay[] => OVERLAYS.filter(id => S.map[id] && canDraw(id));
