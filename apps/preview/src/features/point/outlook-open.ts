@@ -93,6 +93,6 @@ function placeNear(ctx: PreviewContext, centre: { lat: number; lng: number }, zo
   const away = (site: GeoPoint) => distanceM(near, site);
   const own = [sites?.nearestSaved(near, SNAP_M), ...ctx.startup.preferences.recentSites()]
     .filter((site): site is Site => !!site && away(site) <= SNAP_M).sort((a, b) => away(a) - away(b))[0];
-  const site = own ?? sites?.nearest(near, SNAP_M);
+  const site = own ?? (ctx.intent().sitesVisible ? sites?.nearest(near, SNAP_M) : null);
   return site ? normalizePoint(site.lat, site.lon) : zoom < PROMPT_ZOOM ? null : near;
 }

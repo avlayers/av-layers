@@ -700,6 +700,16 @@ describe('sheets', () => {
     expect(w.commands.toggleWeatherLayer).toHaveBeenCalledWith('rain');
   });
 
+  it('switches launches from Layers', () => {
+    const w = world(undefined, { sitesVisible: false });
+    const commands = { ...w.commands, setLaunches: vi.fn() };
+    render(<LayersSheet store={w.store} commands={commands as unknown as PreviewCommands} onClose={vi.fn()} onKey={vi.fn()} />, host);
+    const row = host.querySelector<HTMLButtonElement>('#toggle-launches')!;
+    expect([row.textContent, row.getAttribute('aria-checked')]).toEqual(['Launches', 'false']);
+    row.click();
+    expect(commands.setLaunches).toHaveBeenCalledWith(true);
+  });
+
   it('says why a switch will draw nothing when it is turned on, and stays quiet when it is turned off', () => {
     const w = world(undefined, { convergenceLinesVisible: false });
     const commands = { ...w.commands, toggleWeatherLayer: vi.fn(), setAirspace: vi.fn() };
