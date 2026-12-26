@@ -23,8 +23,6 @@ interface Paper {
   readonly h: number;
   readonly lo: number;
   readonly hi: number;
-  /** Width of a stretch, px. */
-  readonly cell: number;
   x(metres: number): number;
   y(z: number): number;
 }
@@ -69,25 +67,27 @@ function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: numb
     h,
     lo,
     hi,
-    cell: wide / stretches.length,
     x: at => EDGE + (at / metres) * wide,
     y: z => h - 5 - ((z - lo) / (hi - lo)) * (h - 10)
   };
 }
 
+const middleOf = ({ metres, length }: Pick<Stretch, 'metres' | 'length'>): number => metres + length / 2;
+const endOf = ({ metres, length }: Stretch): number => metres + length;
+/** The stretch at a position in the picture. */
+const stretchAt = ({ flight: { stretches }, x }: Paper, at: number): Stretch =>
+  stretches.find(one => at < x(endOf(one))) ?? stretches.at(-1)!;
+
 /** The top of the lift along the line. `own` makes ids unique: a picture to share can be on the page twice. */
-function liftArt({ flight: { stretches }, w, h, lo, hi, cell, x, y }: Paper, own: string): string {
+function liftArt({ flight: { stretches }, w, h, lo, hi, x, y }: Paper, own: string): string {
   const topOf = ({ ground, top }: Stretch): number => y(ground === null ? lo : clamp(top ?? ground, ground, hi - 40));
   const points: readonly shapes.Pt[] = [
     [0, topOf(stretches[0]!)],
-    ...stretches.map((one): shapes.Pt => [x(one.metres) + cell / 2, topOf(one)]),
+    ...stretches.map((one): shapes.Pt => [x(middleOf(one)), topOf(one)]),
     [w, topOf(stretches.at(-1)!)]
   ];
   const ridge = shapes.through(points);
-  const stops = stretches.map(({ air }, i): Stop => {
-    const share = (i + 0.5) / stretches.length;
-    return ['lift', share, liftBlend(air?.hour.lift.climb ?? 0)];
-  });
+  const stops = stretches.map((one): Stop => ['lift', x(middleOf(one)) / w, liftBlend(one.air?.hour.lift.climb ?? 0)]);
   return (
     skySheet(`route-sky-${own}`, w, h) +
     gradient(`route-lift-${own}`, stops, { x2: w }) +
@@ -95,20 +95,28 @@ function liftArt({ flight: { stretches }, w, h, lo, hi, cell, x, y }: Paper, own
     path('lift-edge', ridge)
   );
 }
+/** Width of a piece of rain, px. */
+const WET_CELL = 12;
 /** Cumulus at their base where it is dry, and rain and storms. */
-function cloudArt({ flight: { stretches }, w, h, hi, cell, y }: Paper): string {
+function cloudArt(paper: Paper): string {
+  const { w, h, hi, y } = paper;
   const count = Math.ceil((w - 54) / 47);
   const clouds = Array.from({ length: count }, (_, i) => {
     const x = 34 + i * 47;
-    const { air } = stretches[clamp(Math.floor((x - EDGE) / cell), 0, stretches.length - 1)]!;
+    const { air } = stretchAt(paper, x);
     if (!air?.cumulus || air.cumulus >= hi - 60 || wetOf(air.hour)) return '';
     return shapes.cloud(x, y(air.cumulus), 27, 12, { grey: !!air.hour.storm, seed: x });
   });
-  const wet = stretches.map(({ air }) => ({ ...NO_BAR, sky: wetOf(air?.hour ?? null) }));
+  const cells = Math.round((w - 2 * EDGE) / WET_CELL);
+  const cell = (w - 2 * EDGE) / cells;
+  const wet = Array.from({ length: cells }, (_, i) => {
+    const { air } = stretchAt(paper, EDGE + (i + 0.5) * cell);
+    return { ...NO_BAR, sky: wetOf(air?.hour ?? null) };
+  });
   return clouds.join('') + weather(wet, EDGE, cell, 0, h - 10);
 }
 /** Stretches with a warning. */
-function warnings({ flight: { stretches }, w, h, cell, x }: Paper): string {
+function warnings({ flight: { stretches }, w, h, x }: Paper): string {
   const last = stretches.length - 1;
   return stretches
     .map(({ verdict, metres }, i) => {
@@ -117,7 +125,7 @@ function warnings({ flight: { stretches }, w, h, cell, x }: Paper): string {
       const beyond = stretches.findIndex((one, n) => n > i && one.verdict !== verdict);
       const end = beyond < 0 ? last : beyond - 1;
       const left = i ? x(metres) : 0;
-      const right = end < last ? x(stretches[end]!.metres) + cell : w;
+      const right = end < last ? x(endOf(stretches[end]!)) : w;
       const box = { x: left, width: right - left };
       return (
         rect('warning', { ...box, height: h }, { verdict }) + rect('warning-bar', { ...box, height: 5 }, { verdict })
@@ -165,9 +173,9 @@ function wingArt(way: Way, { x, y }: Paper): string {
 const MARK_Y = 21;
 const MARK_R = 13;
 /** Above the stretch that decides the verdict, clear of the names of airspace. */
-function worstMark({ flight: { worst }, w, cell, x }: Paper, names: readonly ZoneName[]): string {
+function worstMark({ flight: { worst }, w, x }: Paper, names: readonly ZoneName[]): string {
   if (!worst || worst.verdict === 'ok') return '';
-  const at = clamp(x(worst.metres) + cell / 2, 16, w - 16);
+  const at = clamp(x(middleOf(worst)), 16, w - 16);
   const covered = names.filter(
     ({ left, right, top }) => left < at + MARK_R && right > at - MARK_R && top < MARK_Y + MARK_R
   );

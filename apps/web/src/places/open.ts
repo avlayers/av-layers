@@ -1,6 +1,7 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
 import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { bestFirst } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
 import { openPane, type Opening } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
@@ -71,7 +72,7 @@ function findLaunch(site: Spot): void {
 function showBest(): void {
   const launches = launchesInView();
   if (launches.some(({ assessment }) => assessment.call.waiting)) return;
-  S.site = launches.find(({ spot }) => !isBare(spot))?.spot ?? null;
+  S.site = launches.filter(({ spot }) => !isBare(spot)).toSorted(bestFirst)[0]?.spot ?? null;
 }
 /** Updates the open place with new data. Called before every draw. */
 export function updatePlace(): void {

@@ -10,27 +10,28 @@ const END = 20;
 const UNKNOWN = flyingHeights(0, null);
 /** `ratio` is the glide ratio of the wing. */
 export function flownWay({ stretches, metres, ends: [from, to] }: Flight, ratio: number): Way {
-  const step = metres / stretches.length;
   let z = (from ?? 0) + START;
   let isClimbing = true;
   const way: [metres: number, z: number][] = [[0, z]];
-  for (const { metres: at, heights } of stretches) {
+  for (const { metres: at, length, heights } of stretches) {
     const { floor, low, high } = heights ?? UNKNOWN;
     if (isClimbing || z < low) {
       z = high;
       way.push([at, z]);
     }
-    z -= step / ratio;
+    z -= length / ratio;
     isClimbing = z < low;
-    way.push([at + step, Math.max(z, floor)]);
+    way.push([at + length, Math.max(z, floor)]);
   }
   way[way.length - 1] = [metres, (to ?? 0) + END];
   return way;
 }
 
+/** Sums of the same lengths in another order differ by less than this, m. */
+const SAME = 1;
 /** Height above the sea at a distance along the route; after a climb there. */
 export function heightOn(way: Way, metres: number): number {
-  const next = way.findIndex(([at]) => at > metres);
+  const next = way.findIndex(([at]) => at > metres + SAME);
   if (next < 0) return way.at(-1)![1];
   const [[a, low], [b, high]] = [way[Math.max(0, next - 1)]!, way[next]!];
   return mix(low, high, clamp((metres - a) / (b - a)));

@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 /** The wide layout: the pages of a launch, and naming a place. */
 import { expect, it } from 'vitest';
+import { rows } from '../src/board/rows.ts';
+import { assess } from '../src/core/assessment.ts';
 import { act } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { pagesOf } from '../src/launch/pages.tsx';
+import { spotById } from '../src/places/known.ts';
 import { faults } from './faults.ts';
 import { openPhone, quietly } from './phone.ts';
 import { SCREENS } from './screens.ts';
@@ -61,6 +64,23 @@ it('moves the focus into a pane that a shortcut opens, and leaves it in the list
   /* one stop for each week */
   const stops = root.querySelectorAll('.wide-list .seven button:not([tabindex="-1"])');
   expect(stops).toHaveLength(root.querySelectorAll('.wide-list .seven').length);
+});
+it('opens the first launch of the list if none is open, also beside a saved one that is a no', async () => {
+  await phone.walk([]);
+  const openedAt = async (t: number, saved: typeof S.saved): Promise<string | undefined> => {
+    /* the narrow layout opens none */
+    Object.assign(frame, { w: 700 });
+    Object.assign(S, { t, saved, site: null, pane: null });
+    await phone.settle();
+    Object.assign(frame, { w: 1280 });
+    await phone.settle();
+    return S.site?.id;
+  };
+  const best = (): string => rows(false, () => false)[0]!.spot.id;
+  for (const t of [10, 13, 16, 36, 60]) expect(await openedAt(t, []), String(t)).toBe(best());
+  const grounded = spotById('habicht')!;
+  expect(assess(grounded, 12).call.verdict).toBe('no');
+  expect(await openedAt(12, [grounded])).toBe(best());
 });
 it('names the place that is loading', async () => {
   await phone.walk(['here:196000,131000']);

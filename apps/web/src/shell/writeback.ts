@@ -10,12 +10,9 @@ import { save, syncWindows, type Store } from '../core/store/index.ts';
 const REST_MS = 260;
 export function writeBack(root: HTMLElement, store: Store | null): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
-  let hasFailed = false;
   const write = (): void => {
     waiting = undefined;
-    const isStored = save(store);
-    if (!isStored && !hasFailed) toastError('save', 'Saving failed on this device');
-    hasFailed = !isStored;
+    if (!save(store)) toastError('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
     if (S.full !== 'guest' && S.full !== 'driver')
       history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);

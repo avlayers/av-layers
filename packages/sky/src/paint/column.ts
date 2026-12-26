@@ -20,12 +20,12 @@ interface ColumnFrame {
   /** °C in the unit of the pilot, without its name. */
   readonly degrees: (celsius: number) => string;
 }
-interface Column {
+export interface Column {
   readonly art: string;
   /** Where the thermal rises, px. */
   readonly thermal: number | null;
-  /** Temperature at the ground from which thermals reach `launch`, °C. Null if they already do, or cannot today. */
-  readonly trigger: number | null;
+  /** Temperature at the ground from which thermals reach `launch`, °C, and its place there, px. Null if they already do, or cannot today. */
+  readonly trigger: { readonly temp: number; readonly at: Pt } | null;
 }
 
 /** Cooling of rising dry air, °C per km. */
@@ -151,7 +151,7 @@ function thermal({ air: { lift }, frame, foot }: Sounding, x: number | null): st
   return path('thermal', d, { lift: liftStep(lift.climb) }) + climbArrows(x, top + 23, base + 5, lift.climb, lift.torn);
 }
 /** The temperature at the ground from which thermals rise well above launch. */
-function triggerOf({ air, foot, lean }: Sounding, launch: number): number | null {
+function triggerOf({ air, frame, foot, lean, x }: Sounding, launch: number): Column['trigger'] {
   const { hour, lift } = air;
   const goal = launch + 250;
   if (lift || launch <= foot || hour.temp === null || !airAt(hour, goal)) return null;
@@ -160,7 +160,8 @@ function triggerOf({ air, foot, lean }: Sounding, launch: number): number | null
     const at = airAt(hour, z);
     if (at) need = Math.max(need, lean(at.temp, z));
   }
-  return need > hour.temp + 0.3 && need < hour.temp + 25 ? need : null;
+  const isPossible = need > hour.temp + 0.3 && need < hour.temp + 25;
+  return isPossible ? { temp: need, at: [inside(frame, x(need, foot)), frame.y(foot)] } : null;
 }
 
 /** One curve, with a gap where data is missing. */

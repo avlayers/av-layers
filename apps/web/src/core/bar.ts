@@ -42,7 +42,7 @@ export const tallFor = (room: number): number => mix(GLIDE_DOWN, 1, clamp(room /
 /** The share of a full bar that is lift. Below 0 for hours in which only some launches are flyable. */
 export const liftIn = (height: number): number => (height - GLIDE_DOWN) / (1 - GLIDE_DOWN);
 /** `alt` is the height of the launch. */
-export function heightOf(verdict: Verdict, known: Pick<Facts, 'climb' | 'top'> | null, alt: number): number {
+function heightOf(verdict: Verdict, known: Pick<Facts, 'climb' | 'top'> | null, alt: number): number {
   if (verdict === 'no' || verdict === 'unknown') return 0;
   const { climb = null, top = null } = known ?? {};
   return top === null || !rises(climb) ? GLIDE_DOWN : tallFor(top - alt);

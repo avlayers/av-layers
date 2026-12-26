@@ -1,11 +1,12 @@
 /** The trend of a day: better or worse than in the previous model run. Calculated in the background, one day at a time. */
+import { lackOf, type Reading } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
 import { launchBars, type BarId } from './bars.ts';
 import { clockNow } from './clock.ts';
 import { chosen } from './feed.ts';
-import { runAt } from './forecast.ts';
+import { runAt, weekOf } from './forecast.ts';
 import { limitsKey } from './limits.ts';
 import { isSavingData } from './net.ts';
 import { S } from './state.ts';
@@ -32,14 +33,17 @@ export const onTrend = (listener: () => void): void => {
 };
 
 const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no: 0, unknown: 0 };
-/** The change in flyable hours, for hours that both runs have; null while one of them is loading, or if another place is open. */
+const isTemporary = (lack: Reading<never> | null): boolean =>
+  lack?.state === 'blank' && (lack.why === 'failed' || lack.why === 'offline');
+/** The change in flyable hours, for hours that both runs have. Null while one of them is loading or has failed, or if another place is open. */
 function changeOn({ spot, day }: Job): number | null {
   if (spot.id !== S.site?.id) return null;
   /* sets the daylight hours of the open place, which have to be the same for both runs */
   clockNow();
+  const earlier = { ...chosen(), before: 1 };
   const now = launchBars(spot, day);
-  const before = launchBars(spot, day, { ...chosen(), before: 1 });
-  if ([...now, ...before].some(({ soon }) => soon)) return null;
+  const before = launchBars(spot, day, earlier);
+  if ([...now, ...before].some(({ soon }) => soon) || isTemporary(lackOf(weekOf(spot, earlier)))) return null;
   return now.reduce((sum, { verdict }, i) => {
     const old = before[i]!.verdict;
     return verdict === 'unknown' || old === 'unknown' ? sum : sum + WEIGHT[verdict] - WEIGHT[old];

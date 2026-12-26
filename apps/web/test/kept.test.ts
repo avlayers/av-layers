@@ -72,24 +72,27 @@ describe('the storage of the device', () => {
     await phone.settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
   });
-  it('reports every time that it becomes full, and stores the changes once there is room', async () => {
-    const saveWhileFull = async (id: string): Promise<readonly string[]> => {
-      isFull = true;
-      await phone.walk([`open:${id}`, 'save']);
-      await new Promise(done => {
-        setTimeout(done, 400);
+  it('reports each launch that it has no room for, and stores them once there is room', async () => {
+    const FAILED = 'Saving failed on this device';
+    const saved = (): string => store.getItem(PLACES) ?? '';
+    const save = async (id: string, said: readonly string[]): Promise<void> => {
+      await phone.go(`open:${id}`, 'save');
+      await eventually(() => {
+        expect(phone.said.map(({ words }) => words)).toEqual(said);
       });
-      await phone.settle();
-      isFull = false;
-      return phone.said.map(({ words }) => words);
     };
-    const LOST = ['Saved', 'Saving failed on this device'];
-    expect(await saveWhileFull('elfer')).toEqual(LOST);
-    expect(store.getItem(PLACES)).not.toContain('47.0986');
     await phone.go('later:1');
     await eventually(() => {
-      expect(store.getItem(PLACES)).toContain('47.0986');
+      expect(saved()).not.toContain('Theirs');
     });
-    expect(await saveWhileFull('kreuzjoch')).toEqual(LOST);
+    isFull = true;
+    await save('elfer', ['Saved', FAILED]);
+    await save('kreuzjoch', ['Saved', FAILED, 'Saved', FAILED]);
+    expect(saved()).not.toContain('47.0986');
+    isFull = false;
+    await phone.go('later:1');
+    await eventually(() => {
+      expect(saved()).toContain('47.0986');
+    });
   });
 });

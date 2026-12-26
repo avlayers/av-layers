@@ -74,17 +74,24 @@ export const borrowSettings = (change: () => void): void =>
   borrow(() => ({ ...settingsNow(), ...routesNow() }), change);
 
 let isStopped = false;
-/** Writes the changes of this window, also those that could not be stored before. Returns false if user data could not be stored. */
+/** The user data that could not be stored, by key. */
+const lost = new Map<string, string | null>();
+/** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
 export function save(store: Store | null): boolean {
   if (isStopped) return true;
-  const changed = ENTRIES.filter(isChanged);
-  const results = changed.map(entry => {
+  let isSafe = true;
+  for (const entry of ENTRIES.filter(isChanged)) {
+    const { key, isUserData } = entry;
     const own = entry.write();
-    const isWritten = write(store, entry.key, own);
-    if (isWritten) synced.set(entry.key, { stored: own, own });
-    return isWritten || !entry.isUserData;
-  });
-  return results.every(Boolean);
+    if (write(store, key, own)) {
+      synced.set(key, { stored: own, own });
+      lost.delete(key);
+    } else if (isUserData && lost.get(key) !== own) {
+      lost.set(key, own);
+      isSafe = false;
+    }
+  }
+  return isSafe;
 }
 /** Reads the changes of other windows, except for entries that also changed in this window. Returns whether there were any. */
 export function syncWindows(store: Store | null): boolean {

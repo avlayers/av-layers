@@ -1,10 +1,9 @@
 /** Launches in view with their calls for the hour, most important first. */
 import { ready, valueOf, type Reading } from '@av/feed';
 import { edges, type Stage } from '@av/map';
-import { RANK, type Box, type Spot } from '@av/pilot';
+import type { Box, Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
-import { assessNow, assessSeen, type Assessment } from '../core/assessment.ts';
-import { heightOf } from '../core/bar.ts';
+import { assessNow, assessSeen, bestFirst, type Assessment } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
 import { launchHoursReading } from '../core/launchhours.ts';
 import { S } from '../core/state.ts';
@@ -50,16 +49,12 @@ export function updateLaunches(stage: Stage): readonly Shown[] {
   });
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
-  const priority = [({ spot }: Shown) => first(spot.id === open?.id), ({ spot }: Shown) => first(saved.has(spot.id))];
-  const order = isWaiting
-    ? by(...priority, ({ spot }) => places.get(spot.id) ?? MAX)
-    : by<Shown>(
-        ...priority,
-        ({ assessment }) => RANK[assessment.call.verdict],
-        ({ assessment }) => Number(assessment.call.soft),
-        ({ spot, assessment }) => -heightOf(assessment.call.verdict, assessment.facts, spot.alt)
-      );
-  inView = shown.sort(order).slice(0, MAX);
+  const byPriority = by<Shown>(
+    ({ spot }) => first(spot.id === open?.id),
+    ({ spot }) => first(saved.has(spot.id))
+  );
+  const byLast = by<Shown>(({ spot }) => places.get(spot.id) ?? MAX);
+  inView = shown.sort((a, b) => byPriority(a, b) || (isWaiting ? byLast : bestFirst)(a, b)).slice(0, MAX);
   if (!isWaiting) places = new Map(inView.map(({ spot }, i) => [spot.id, i]));
   return inView;
 }

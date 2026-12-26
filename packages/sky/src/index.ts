@@ -8,7 +8,7 @@ export { readDay, type Day, type Kind } from './day/index.ts';
 export { paintDay, paintWind, type Frame } from './paint/day/index.ts';
 export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } from './paint/now/index.ts';
 export { paintField } from './paint/field.ts';
-export { paintColumn } from './paint/column.ts';
+export { paintColumn, type Column } from './paint/column.ts';
 export { streamer, type Fresh, type Measured } from './paint/live.ts';
 export { inversionAt, probe } from './probe.ts';
 export { isCalm, isStormy, isWet, rises, RULES } from './rules.ts';

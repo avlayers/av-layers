@@ -9,7 +9,7 @@ import { assessDay, type Assessment } from '../core/assessment.ts';
 import { launchBars } from '../core/bars.ts';
 import { feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
-import { format } from '../core/format.ts';
+import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, noonOf } from '../core/time.ts';
@@ -77,7 +77,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
     }, '');
   const textOf = ({ facts }: Assessment): string => {
     if (!facts || facts.climb === null) return '?';
-    return isLifting(facts) && facts.top !== null ? format().height(facts.top) : '0';
+    return isLifting(facts) && facts.top !== null ? heightText(facts.top, spot) : '–';
   };
   const width = w - GUTTER - EDGE;
   const draw = (hours: Hours): string => {

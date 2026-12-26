@@ -3,6 +3,7 @@ import { lackOf, type Airspace } from '@av/feed';
 import { checkOf, limitsOver, REASONS } from '@av/pilot';
 import { group, rect, words } from '@av/sky/svg';
 import { airspaceAt, zonesOver } from '../../core/airspace.ts';
+import { heightText } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { blankRow, dot, hourBoxes, PASSED, signOf, verdictAt, type Day, type Row } from './row.ts';
@@ -49,7 +50,7 @@ export function lightRow(day: Day): Row | null {
 
 /** A tap shows it from the side. */
 function chipRow({ w, spot }: Day, zone: Airspace): Row {
-  const heights = zoneWords(zone, limitsOver(zone, spot.alt), true);
+  const heights = zoneWords(zone, limitsOver(zone, spot.alt), true, z => heightText(z, spot));
   return {
     high: HIGH,
     icon: 'air',

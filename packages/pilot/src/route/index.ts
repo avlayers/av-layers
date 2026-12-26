@@ -21,13 +21,14 @@ export interface Country {
   readonly airAt: (at: Pos, t: number) => AirAt | null;
 }
 
-/** A point on the route that decides the result. */
-interface RoutePoint extends Settled {
+/** A part of the route that can decide the result: a stretch, or the start with a length of 0. */
+interface RoutePart extends Settled {
   readonly middle: Pos;
-  /** Distance from the start, m. */
+  /** Distance of its beginning from the start, and its length, m. The stretches of a leg are equal, those of two legs are not. */
   readonly metres: number;
+  readonly length: number;
 }
-interface Stretch extends RoutePoint {
+interface Stretch extends RoutePart {
   readonly from: Pos;
   readonly to: Pos;
   /** Number of the leg, from 1. */
@@ -55,7 +56,7 @@ export interface Flight extends Settled {
   /** Height of the ground at the start and at the end, m above the sea; null if it is not known. */
   readonly ends: readonly [start: number | null, end: number | null];
   /** The part of the route that decides the result: a stretch, or the launch. */
-  readonly worst: RoutePoint | null;
+  readonly worst: RoutePart | null;
 }
 export interface RouteOptions {
   /** Mean speed, m/s: in still air, or over the ground with `overGround`. */
@@ -79,8 +80,7 @@ const DEFAULT_CLIMB = 2;
 const FINAL_STRETCHES = 2;
 
 /** An equal part of a leg. */
-interface Piece extends Pick<Stretch, 'from' | 'to' | 'middle' | 'leg'> {
-  readonly length: number;
+interface Piece extends Pick<Stretch, 'from' | 'to' | 'middle' | 'leg' | 'length'> {
   /** Its direction, a unit vector. */
   readonly east: number;
   readonly north: number;
@@ -116,7 +116,7 @@ function groundOn({ from, to, length }: Piece, groundAt: Country['groundAt']): H
 }
 
 /** The first `no` or unknown stretch decides. Otherwise the strongest warning on the route does. */
-const worstOf = (places: readonly RoutePoint[]): RoutePoint | null =>
+const worstOf = (places: readonly RoutePart[]): RoutePart | null =>
   places.find(({ verdict }) => verdict === 'no') ??
   places.find(({ verdict }) => verdict === 'unknown') ??
   decisive(places);
@@ -143,14 +143,14 @@ function zoneOn(piece: Piece, i: number, ground: Heights, heights: FlyingHeights
   return worstZone(met.filter(zone => zone !== null));
 }
 function flyPiece(piece: Piece, i: number, { t, metres }: Pick<Stretch, 't' | 'metres'>, way: RouteContext): Stretch {
-  const { from, to, middle, leg, east, north } = piece;
+  const { from, to, middle, leg, length, east, north } = piece;
   const { airAt, groundAt, last } = way;
   const { speed, overGround, limits, hasAllZones } = way.options;
   const ground = groundOn(piece, groundAt);
   const over = airAt(middle, t);
   const top = over?.air.lift?.top ?? null;
   const heights = ground && flyingHeights(ground[1], top);
-  const place = { from, to, middle, leg, metres, t, ground: ground && ground[1], heights };
+  const place = { from, to, middle, leg, metres, length, t, ground: ground && ground[1], heights };
   if (!over || !ground || !heights) return { ...place, ...NOTHING, speed: speed * paceIn(DEFAULT_CLIMB) };
   const { air } = over;
   const wind = windAt(air.hour, meanHeight(heights));
@@ -187,7 +187,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     metres += piece.length;
     if (pieces[i + 1]?.leg !== piece.leg) times.push(t);
   }
-  const places = [{ ...launch, middle: points[0]!, metres: 0 }, ...stretches];
+  const places = [{ ...launch, middle: points[0]!, metres: 0, length: 0 }, ...stretches];
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
   const reason = worst?.reason ?? null;

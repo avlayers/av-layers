@@ -1,6 +1,6 @@
 /** The sounding of the current hour, on the same scale of heights as the day, with the wind beside it. */
 import type { Spot } from '@av/pilot';
-import { paintColumn, RULES, type Air } from '@av/sky';
+import { paintColumn, RULES, type Air, type Column } from '@av/sky';
 import { drawing, placed, rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { iconAt } from '@av/ui';
@@ -23,15 +23,21 @@ function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number,
     placed({ x, y: y - 6 }, wing(1.25)) + words('number', x + (isRight ? -22 : 22), y + 2, heightText(top, spot), look)
   );
 }
-/** The temperature in the valley from which thermals reach launch. */
-const triggerArt = (celsius: number, h: number): string =>
-  iconAt('thermo', GUTTER + 20, h - 22, 'sm', { on: 'ground' }) +
-  words('number', GUTTER + 32, h - 17, format().degrees(celsius), { size: 'base', on: 'ground' }) +
-  rect(
-    'touch',
-    { x: GUTTER + 8, y: h - 36, width: 64, height: 28 },
-    { hold: 'Valley temperature for thermals at launch' }
+/** Width of the trigger temperature with its sign, px. */
+const TRIGGER_W = 48;
+/** The temperature in the valley from which thermals reach launch, at the foot of the red line. */
+function triggerArt({ temp, at: [x, y] }: NonNullable<Column['trigger']>, right: number): string {
+  const left = Math.min(x - 8, right - TRIGGER_W);
+  return (
+    iconAt('thermo', left + 8, y - 13, 'sm') +
+    words('number', left + 20, y - 8, format().degrees(temp), { size: 'base' }) +
+    rect(
+      'touch',
+      { x: left - 4, y: y - 28, width: TRIGGER_W + 8, height: 30 },
+      { hold: 'Valley temperature for thermals at launch' }
+    )
   );
+}
 
 export function sounding(spot: Spot, w: number, h: number): string {
   const air = airOf(spot, S.t);
@@ -59,6 +65,6 @@ export function sounding(spot: Spot, w: number, h: number): string {
       ? topArt(spot, air.lift, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
       : '';
   const label = `Sounding for ${spot.name}: temperature red, dew point blue. Thermals rise straight up`;
-  const parts = [behind, art, before, top, trigger === null ? '' : triggerArt(trigger, h), ...winds];
+  const parts = [behind, art, before, top, trigger ? triggerArt(trigger, right) : '', ...winds];
   return drawing('sky-art', { width: w, height: h, label }, parts.join('') + axisButton(paper, GUTTER));
 }

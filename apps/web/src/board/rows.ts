@@ -1,9 +1,8 @@
 /** The launches of a list, best first, and their hours. */
 import { valueOf, type Reading } from '@av/feed';
 import { viewBounds } from '@av/map';
-import { RANK, type Box, type Spot } from '@av/pilot';
-import { by } from '@av/sky/math';
-import { assessAll, type Assessment } from '../core/assessment.ts';
+import type { Box, Spot } from '@av/pilot';
+import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
 import { soonBars, type Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { chosen, feed } from '../core/feed.ts';
@@ -37,13 +36,7 @@ export function rows(isMine: boolean, isLoaded: (row: number) => boolean): reado
   const assessments = assessAll(spots, row => isMine && isLoaded(row));
   const best = spots
     .map((spot, i) => ({ spot, assessment: assessments[i]! }))
-    .sort(
-      by(
-        ({ assessment }) => RANK[assessment.call.verdict],
-        ({ assessment }) => Number(assessment.call.soft),
-        ({ assessment }) => -(assessment.facts?.hour.stars ?? 0)
-      )
-    )
+    .sort(bestFirst)
     .slice(0, isMine ? undefined : MAX);
   for (const { spot } of best) register(spot);
   return best;

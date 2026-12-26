@@ -8,6 +8,7 @@ import {
   isBare,
   latLon,
   NO_CALL,
+  RANK,
   WAITING,
   type Call,
   type Facts,
@@ -18,6 +19,7 @@ import {
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
+import { by } from '@av/sky/math';
 import type { MarkKind } from '@av/ui';
 import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
@@ -35,6 +37,13 @@ export interface Assessment {
 const NO_DATA: Assessment = { call: NO_CALL, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
+/** Order of launches: by the verdict, a sure one before an unsure one, then by the rating of the forecast and the top of the lift. */
+export const bestFirst = by<{ readonly assessment: Assessment }>(
+  ({ assessment }) => RANK[assessment.call.verdict],
+  ({ assessment }) => Number(assessment.call.soft),
+  ({ assessment }) => -(assessment.facts?.hour.stars ?? 0),
+  ({ assessment }) => -(assessment.facts?.top ?? 0)
+);
 
 const assessments = new Cache<string, Assessment>(4000);
 /** `landing` is the wind at the landing, m/s; undefined without a known landing. */
