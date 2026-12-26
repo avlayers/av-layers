@@ -25,6 +25,8 @@ export interface NowFrame {
   /** Numbers in the units of the pilot. */
   readonly height: (m: number) => string;
   readonly speed: (ms: number) => string;
+  /** Unit after the wind on launch; none by default. */
+  readonly speedUnit?: string;
   readonly climb: (ms: number) => string;
   /** Checks that failed. Their numbers are on a plate; a wrong direction (`from`) colours the arrow and the compass. */
   readonly marks: { readonly [name in 'wind' | 'from' | 'aloft' | 'cloud' | 'lee' | 'shear']?: Mark };
@@ -80,13 +82,14 @@ export interface Scene extends Light {
   readonly wind: LaunchWind;
 }
 
-export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed }: NowFrame): LaunchWind {
+export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed, speedUnit }: NowFrame): LaunchWind {
   const own = launchWind ?? (hour.u === null || hour.v === null ? null : windAt(hour, place.launch));
   const strength = own?.speed ?? 0;
   const given = launchWind ? launchWind.gust : hour.gust;
   const speedText = speed(strength);
   const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
-  const gustText = given === null ? UNKNOWN : gustsOf(Math.max(given, strength));
+  const gusts = given === null ? UNKNOWN : gustsOf(Math.max(given, strength));
+  const gustText = [gusts, speedUnit].filter(Boolean).join(' ');
   return {
     own,
     speed: strength,

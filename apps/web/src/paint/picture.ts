@@ -17,7 +17,7 @@ interface PictureStyle {
   readonly id?: string;
   readonly w?: number;
   readonly h?: number;
-  /** Heights with their unit, for people who do not have the app. */
+  /** Numbers with their unit, for people who do not have the app. */
   readonly hasUnits?: boolean;
 }
 
@@ -53,13 +53,15 @@ function marksOf({ call: { checks }, facts }: Assessment): Marks {
     ...(isWarning(direction) ? { from: { verdict: direction } } : {})
   };
 }
-function frameOf(spot: Spot, assessment: Assessment, unit: string): Omit<NowFrame, 'id' | 'w' | 'h'> {
+function frameOf(spot: Spot, assessment: Assessment, hasUnits: boolean): Omit<NowFrame, 'id' | 'w' | 'h'> {
   const { facts } = assessment;
+  const { units, wind, climb, climbRate } = format();
   return {
     strain: strainAt(spot),
-    height: z => heightText(z, spot) + unit,
-    speed: format().wind,
-    climb: format().climb,
+    height: z => heightText(z, spot) + (hasUnits ? ` ${units.height}` : ''),
+    speed: wind,
+    ...(hasUnits ? { speedUnit: units.wind } : {}),
+    climb: hasUnits ? climbRate : climb,
     marks: marksOf(assessment),
     ...(facts?.wind ? { launchWind: { ...facts.wind, gust: facts.gust } } : {})
   };
@@ -68,7 +70,7 @@ function frameOf(spot: Spot, assessment: Assessment, unit: string): Omit<NowFram
 export function pictureArt(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
   const { id = spot.id, w = 390, h = PICTURE_H, hasUnits = false } = style;
   const frame: NowFrame = {
-    ...frameOf(spot, assessment, hasUnits ? ` ${format().units.height}` : ''),
+    ...frameOf(spot, assessment, hasUnits),
     id: `p${id.replace(/\W/g, '')}`,
     w,
     h
