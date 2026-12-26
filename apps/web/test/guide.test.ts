@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
+import { IMPERIAL, METRIC, type Units } from '@av/pilot';
+import { WORDS } from '@av/sky';
+import { frame } from '../src/core/size.ts';
+import { S } from '../src/core/state.ts';
+import { written } from '../src/guide/parts.tsx';
 import { openPhone, quietly } from './phone.ts';
 
 quietly();
@@ -27,6 +32,34 @@ it('has weather in its example days, and no forecasts with gaps', async () => {
   await phone.settle();
   const names = [...phone.root.querySelectorAll('.guide-card b')].map(({ textContent }) => textContent);
   expect(names.length).toBeGreaterThan(30);
-  expect(names).toEqual(expect.arrayContaining(['Annecy, FR', 'Cold front', 'Freezing rain']));
+  expect(names).toEqual(expect.arrayContaining(['Annecy, France', 'Cold front', 'Freezing rain']));
   expect(names.filter(name => /data|Outlook/.test(name))).toEqual([]);
+});
+it('has all quantities in the units of the pilot', async () => {
+  const phone = await openPhone();
+  const read = async (units: Units): Promise<string> => {
+    let all = '';
+    for (const page of ['signs', 'map', 'accuracy', 'controls']) {
+      await phone.walk([`guide:${page}`]);
+      S.units = units;
+      await phone.settle();
+      all += phone.root.querySelector('.guide')!.textContent;
+    }
+    const skies = Object.values(WORDS).map(({ how }) => written(how));
+    return (all + skies.join(' ')).replaceAll('\u00a0', ' ');
+  };
+  const [metric, imperial] = [await read(METRIC), await read(IMPERIAL)];
+  expect(metric + imperial).not.toMatch(/[{}]|undefined|NaN/);
+  expect(metric).toContain('Between 50 m and 300 m');
+  expect(imperial).toContain('Between 160 ft and 980 ft');
+  expect([metric, imperial].map(text => text.match(/.{12}\d (?:km\/h|m\/s|m|°C)\b/g))).toEqual([expect.any(Array), null]);
+});
+it('lists the gestures of a mouse in the wide layout', async () => {
+  const phone = await openPhone();
+  Object.assign(frame, { w: 1280, h: 800 });
+  await phone.walk(['guide:controls']);
+  const text = phone.root.querySelector('.guide')!.textContent!;
+  Object.assign(frame, { w: 390, h: 844 });
+  expect(text).toContain('Click the map');
+  expect(text).not.toMatch(/Tap|Swipe|Pull|Touch|finger/);
 });

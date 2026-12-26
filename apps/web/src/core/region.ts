@@ -17,13 +17,13 @@ interface LaunchBar {
   readonly reason: Reason | null;
 }
 /** Least shares of the launches: for a flyable region, and for storms, rain and cloud. */
-const FLYABLE = 0.15;
+export const FLYABLE = 0.15;
 const STORMY = 0.3;
 const WET = 0.4;
 const CLOUDY = 0.5;
 function regionVerdict(ok: number, care: number): Verdict {
   if (ok >= FLYABLE) return 'ok';
-  return ok + care > 0 ? 'care' : 'no';
+  return ok + care >= FLYABLE ? 'care' : 'no';
 }
 type Share = (test: (bar: Bar) => boolean) => number;
 function regionSky(share: Share): Bar['sky'] {

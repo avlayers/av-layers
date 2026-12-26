@@ -124,7 +124,7 @@ const Top = () => (
 const Low = () => (
   <>
     <div />
-    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Back to the launch's own landing" />}</div>
+    <div>{S.glide.goal && <Fab act="glide-goal" icon="flag" label="Landing of the launch" />}</div>
   </>
 );
 export const glidePane: PaneView = {

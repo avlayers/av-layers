@@ -11,8 +11,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['/'], does: 'Find' },
   { keys: ['F'], does: 'Forecast at the centre of the map' },
   { keys: ['B'], does: 'My launches' },
-  { keys: ['Enter'], does: 'Charts of the launch' },
-  { keys: ['C'], does: 'All charts' },
+  { keys: ['Enter', 'C'], does: 'All pages of the launch' },
   { keys: ['G'], does: 'Glide' },
   { keys: ['X'], does: 'Route' },
   { keys: ['Ctrl Z'], does: 'Undo in the route' },
@@ -34,7 +33,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['M'], does: 'Forecast model' },
   { keys: ['+', '−'], does: 'Zoom' },
   { keys: ['Shift ←', 'Shift →', 'Shift ↑', 'Shift ↓'], does: 'Move the map' },
-  { keys: ['U'], does: 'Metres or feet' },
+  { keys: ['U'], does: 'Metric or imperial' },
   { keys: ['?'], does: 'This list' }
 ];
 export const Keys = () => (

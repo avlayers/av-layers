@@ -3,11 +3,13 @@ import type { ComponentType } from 'preact';
 import { rose, shapes } from '@av/sky';
 import { circle, path } from '@av/sky/svg';
 import { Blank, chevronsSvg, markSvg, Svg, type MarkKind } from '@av/ui';
+import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
+import { isWide } from '../../core/size.ts';
 import { wing } from '../../paint/wing.ts';
 import { flownPath } from '../../route/way.ts';
-import { Art, Line, Sign } from '../parts.tsx';
-import { BAR, BLANK, CALLS, NUMBERS, type NumberId } from '../words.ts';
+import { Art, Line, Sign, Text } from '../parts.tsx';
+import { BAR, BLANK, CALLS, NUMBERS, ON_MAP, type NumberId } from '../words.ts';
 
 const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
   <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
@@ -32,6 +34,7 @@ const TimeBar = () => (
   <>
     <h2>Time bar</h2>
     <Line sign={<Art w={72} h={30} of={HILL} />} of={BAR.hill} />
+    {!isWide() && <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />}
     <Line
       sign={
         <b class="guide-number">

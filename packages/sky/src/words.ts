@@ -1,10 +1,10 @@
 /**
  * Names and explanations for everything the pictures show. The guide, the readout of a touched picture and screen readers use them.
- * `see`: how it is drawn. `means`: its effect on a flight. `how`: how it is calculated.
+ * `see`: how it is drawn. `means`: its effect on a flight. `how`: how it is calculated, with quantities in SI units, such as `{height 300}`,
+ * for `fill` in @av/pilot.
  */
 import type { Kind } from './day/index.ts';
-import { KNOTS } from './math.ts';
-import type { ThermalCloud } from './read/index.ts';
+import { TORN, type ThermalCloud } from './read/index.ts';
 import { RULES as R } from './rules.ts';
 
 export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'valley' | 'missing' | 'outlook';
@@ -27,23 +27,23 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Thermals',
     see: 'Coloured hill: height of the lift, hour by hour. One arrow per m/s of climb',
     means: 'Yellow weak, orange good, dark red strong and rough',
-    how: `From sun on the ground and depth of the mixed layer, minus ${R.sink} m/s sink`
+    how: `From sun on the ground and depth of the mixed layer, minus {climb ${R.sink}} sink`
   },
   shear: {
     name: 'Sheared thermals',
     see: 'Broken arrows',
     means: 'Thermals lean over and break up. Cores hard to hold',
-    how: `Wind change inside the lift over ${R.shear} m/s per 1000 m`
+    how: `Wind change of {wind ${R.shear * TORN.times}} per {height 1000}, or {wind ${R.shear}} through half of the lift`
   },
   inversion: {
     name: 'Inversion',
     see: 'Brown line, warm tint above. Thicker line, stronger inversion',
     means: 'Lid of warm air. Stops thermals, smoke and haze until the ground is hot enough',
-    how: `From ${R.inversionGain} °C warmer at the top. Thickest line from ${R.inversionStrong} °C`
+    how: `From {warmth ${R.inversionGain}} warmer at the top. Thickest line from {warmth ${R.inversionStrong}}`
   },
   cold: {
     name: 'Cold valley air',
-    see: 'Blue near the ground, chimney smoke going flat',
+    see: 'Blue near the ground',
     means: 'Calm and smooth. No lift until the sun warms the valley',
     how: 'Inversion from the ground up, after a clear night'
   },
@@ -57,7 +57,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Cumulus',
     see: 'White clouds with flat bottoms',
     means: 'Climb ends at the base. Cloud suck under big ones, leave early',
-    how: `GFS against ${CHECKED.airports} US airports: ${CHECKED.base.tooHigh} m too high on average, within ${CHECKED.base.half} m half the time`
+    how: `GFS against ${CHECKED.airports} US airports: {height ${CHECKED.base.tooHigh}} too high on average, within {height ${CHECKED.base.half}} half the time`
   },
   spread: {
     name: 'Spreading cumulus',
@@ -81,7 +81,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Dry thunderstorm',
     see: 'Hollow bolt',
     means: 'Rain evaporates, cold air hits the ground as hard gusts',
-    how: 'Only in some models. No bolt: still possible'
+    how: 'Only in RRFS (USA). No bolt: still possible'
   },
   rain: {
     name: 'Rain',
@@ -98,20 +98,20 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
   sleet: {
     name: 'Sleet',
     see: 'Flakes and streaks together',
-    means: 'Half snow, half rain. All snow a few hundred metres up',
-    how: 'Wet-bulb temperature around 0 °C at the ground'
+    means: 'Half snow, half rain. Only snow a little higher',
+    how: 'Wet-bulb temperature around {temperature 0} at the ground'
   },
   'freezing-rain': {
     name: 'Freezing rain',
     see: 'Red streaks',
     means: 'Freezes on contact: wing, lines, roads',
-    how: 'Warm layer over ground below 0 °C'
+    how: 'Warm layer over ground below {temperature 0}'
   },
   fog: {
     name: 'Fog',
     see: 'White from the ground up',
     means: 'Can cover the landing under a sunny launch',
-    how: `Saturated air ${R.fogMin} m deep or more, or visibility under ${R.fogSight / 1000} km`
+    how: `Saturated air {height ${R.fogMin}} deep or more, or visibility under {distance ${R.fogSight}}`
   },
   'high-cloud': {
     name: 'High cloud',
@@ -123,31 +123,31 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Haze',
     see: 'Milky tint low down',
     means: 'Poor visibility, often under an inversion',
-    how: `Visibility under ${R.haze / 1000} km. Only in the global and the American models`
+    how: `Visibility under {distance ${R.haze * (1 - R.hazeMin)}}. Only in GFS and RRFS`
   },
   freeze: {
     name: 'Freezing level',
     see: 'Dotted blue line with a snowflake',
     means: 'Below zero above it. Ice on the wing in cloud',
-    how: 'Highest crossing of 0 °C'
+    how: 'Highest crossing of {temperature 0}'
   },
   icing: {
     name: 'Icing',
     see: 'Small blue flakes inside a cloud',
     means: 'Supercooled droplets, ice on contact',
-    how: `Liquid cloud between 0 and −${-R.iceCold} °C`
+    how: `Liquid cloud from {temperature 0} to {temperature ${R.iceCold}}`
   },
   wave: {
     name: 'Mountain wave',
     see: 'Smooth purple lines, sometimes a lens cloud',
     means: 'Strong smooth lift up high, violent rotor below. Wave pilots only',
-    how: `Stable air above the thermals rising ${R.waveUp} m/s or more, wind ${Math.round(R.waveWind * KNOTS)} kt or more. Rotors too small for the model`
+    how: `Stable air above the thermals rising {climb ${R.waveUp}} or more, wind {wind ${R.waveWind}} or more. Rotors too small for the model`
   },
   sink: {
     name: 'Sinking air',
     see: 'Arrows pointing down',
     means: 'High pressure. Blue sky, low inversions, weak thermals',
-    how: `Air above the thermals sinking ${R.sinkDown} m/s or more`
+    how: `Air above the thermals sinking {climb ${R.sinkDown}} or more`
   },
   front: {
     name: 'Front',

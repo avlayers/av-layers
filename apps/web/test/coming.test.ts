@@ -169,7 +169,7 @@ describe('an hour without data', () => {
   it('is not reported as dry', async () => {
     const note = (): string | null | undefined => root.querySelector('p.driver-note')?.textContent;
     await phone.walk(['open:elfer', 'show:driver']);
-    expect(note()).toBe('Dry all day');
+    expect(note()).toBe('Dry from 10:00');
     connect(withHours(feed, hour => hour && { ...hour, rain: null }));
     await phone.walk(['open:elfer', 'show:driver']);
     expect(note()).toBeUndefined();

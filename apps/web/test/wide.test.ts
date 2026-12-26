@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
 /** The wide layout: the pages of a launch, and naming a place. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { rows } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
 import { dayBars, launchBars } from '../src/core/bars.ts';
 import { act } from '../src/core/run.ts';
 import { frame } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
+import { dayOf, hourOf } from '../src/core/time.ts';
 import { pagesOf } from '../src/launch/pages.tsx';
 import { spotById } from '../src/places/known.ts';
 import { faults } from './faults.ts';
-import { openPhone, quietly } from './phone.ts';
+import { finger } from './hand.ts';
+import { NOON, openPhone, quietly } from './phone.ts';
 import { SCREENS } from './screens.ts';
 
 quietly();
@@ -90,6 +92,15 @@ it('has the hours of the open launch on the time bar, whatever else is open', as
     await phone.go(...then);
     expect([S.site?.id, dayBars('main', 0)], then.join()).toEqual(['elfer', { state: 'ready', value: bars }]);
   }
+});
+it('picks a day by its name and an hour by its place', async () => {
+  await phone.walk(['open:elfer']);
+  const week = root.querySelector<HTMLElement>('[data-slide^=weekline]')!;
+  vi.spyOn(week, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1180, 76));
+  finger(week).down(210, 8).up();
+  expect(S.t).toBe(24 + NOON);
+  finger(week).down(440, 50).up();
+  expect([dayOf(S.t), hourOf(S.t) > NOON]).toEqual([2, true]);
 });
 it('names the place that is loading', async () => {
   await phone.walk(['here:196000,131000']);

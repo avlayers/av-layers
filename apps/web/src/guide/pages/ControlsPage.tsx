@@ -36,9 +36,10 @@ export const ControlsPage = () => (
     {CONTROLS.map(([title, rows]) => (
       <section key={title}>
         <h2>{title}</h2>
-        {rows.map(([sign, text]) => (
-          <Line key={text} sign={<ControlSign of={sign} />} of={[text]} />
-        ))}
+        {rows.map(([sign, text, mouse = text]) => {
+          const own = isWide() ? mouse : text;
+          return own && <Line key={text} sign={<ControlSign of={sign} />} of={[own]} />;
+        })}
       </section>
     ))}
     {isWide() && <KeysButton />}

@@ -29,8 +29,8 @@ interface End {
   /** Where the time is from. */
   readonly source: string;
 }
-const FORECAST = 'Planned landing, timed with the forecast wind';
-const NO_WIND = 'Planned landing, timed without wind';
+const FORECAST = 'Landing, with forecast wind';
+const NO_WIND = 'Landing, without wind';
 function nameOf(at: Pos): string {
   const fields = valueOf(feed().landings(boxAround(at, FIELD_M))) ?? [];
   const field = minBy(fields, one => distance(one.at, at));
@@ -56,7 +56,7 @@ function glideEnd(): End | null {
 /** The landing of the open launch, without a time. */
 function launchEnd(): End | null {
   const landing = S.site && valueOf(landingAt(S.site));
-  return landing ? { at: landing.at, t: null, source: 'Wait for the pilot to call' } : null;
+  return landing ? { at: landing.at, t: null, source: 'Time unknown, wait for a call' } : null;
 }
 const endNow = (): End | null => routeEnd() ?? glideEnd() ?? launchEnd();
 
@@ -78,11 +78,12 @@ function weatherNote(at: Pos, t: number): Note | null {
     });
   const isKnown = hours.every(({ call }) => !call.soft);
   const wet = hours.find(({ call }) => isWarning(call.verdict));
-  if (!wet) return isKnown ? { icon: 'sun', text: 'Dry all day' } : null;
+  const { clock } = format();
+  if (!wet) return isKnown && hours[0] ? { icon: 'sun', text: `Dry from ${clock(hours[0].hour)}` } : null;
   const { icon, name } = REASONS[wet.call.reason!];
   /* the rain of an hour falls before it */
   const start = wet.hour - 1;
-  const from = format().clock(start);
+  const from = clock(start);
   const falls = `${name} from ${from}`;
   if (midnight + start < t + AFTER) return { icon, text: `${falls}, early or other landing possible` };
   return { icon, text: isKnown ? `Dry until ${from}` : falls };

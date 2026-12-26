@@ -57,7 +57,7 @@ export const cloudRow: MakeRow = (day, ids) => {
   return {
     high,
     icon: 'cloud',
-    name: 'Cloud above launch',
+    name: 'Cloud base',
     value: known ?? (verdict === 'ok' ? PASSED : UNKNOWN),
     draw(y) {
       const yAt = (height: number): number => y + high - share(height) * (high - 12);

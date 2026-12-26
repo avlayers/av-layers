@@ -28,13 +28,23 @@ const CASES = {
   gaps: ['levels-from-noon', 'far-ahead']
 } as const satisfies Partial<Record<Sky['kind'], readonly (keyof typeof EDGES)[]>>;
 
+const COUNTRIES: Readonly<Record<string, string>> = {
+  AU: 'Australia',
+  CO: 'Colombia',
+  FR: 'France',
+  NZ: 'New Zealand',
+  US: 'USA'
+};
+/** `Annecy, FR · ICON-EU` with the name of the country. */
+const spelled = (title: string): string => title.replace(/\b[A-Z]{2}(?= ·)/, code => COUNTRIES[code]!);
+
 type Example = Omit<Sky, 'at' | 'hours'> & { readonly hours: readonly Hour[] };
 function examples(): readonly Example[] {
   const titles = new Map([...SCENARIOS, ...REAL_DAYS].map(({ id, title }) => [id, title]));
   const recorded = new Set(REAL_DAYS.map(({ id }) => id));
   const days = EXAMPLES.map(({ id, lat, lon, hours }) => {
     const place = { lat: Number(lat.toFixed(2)), lon: Number(lon.toFixed(2)) };
-    return { id, name: titles.get(id)!, kind: recorded.has(id) ? 'recorded' : 'typical', ...place, hours } as const;
+    return { id, name: spelled(titles.get(id)!), kind: recorded.has(id) ? 'recorded' : 'typical', ...place, hours } as const;
   });
   const casesOf = (kind: keyof typeof CASES): readonly Example[] =>
     CASES[kind].map(id => {

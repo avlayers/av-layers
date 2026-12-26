@@ -20,6 +20,10 @@ const MILE = 1609.344;
 const MILE_2 = 2.589988;
 const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
 const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60, kt: KNOTS };
+const DEGREES: Record<Units['temp'], { readonly factor: number; readonly offset: number }> = {
+  '°C': { factor: 1, offset: 0 },
+  '°F': { factor: 1.8, offset: 32 }
+};
 /** Smallest displayed step of a climb rate, m/s. */
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 / (FT * 60), kt: 0.1 / KNOTS };
 /** Displayed steps of a visibility below a distance, km or miles. */
@@ -41,6 +45,25 @@ export function signed(value: number, format: (value: number) => string): string
 }
 const to = (value: number, step: number): number => Math.round(value / step) * step;
 
+type Kind = readonly [factor: number, unit: string, offset?: number];
+/** Writes the quantities of a text in SI units, such as `{height 300}` or `{wind 4}`, with two digits in the units of the pilot. */
+function fillerFor({ height, distance, wind, climb, temp }: Units): (text: string) => string {
+  const kinds: Readonly<Record<string, Kind>> = {
+    height: [height === 'ft' ? FT : 1, height],
+    distance: [1 / (distance === 'mi' ? MILE : 1000), distance],
+    wind: [PER_MS[wind], wind],
+    climb: [CLIMB_PER_MS[climb], climb],
+    warmth: [DEGREES[temp].factor, temp],
+    temperature: [DEGREES[temp].factor, temp, DEGREES[temp].offset]
+  };
+  return text =>
+    text.replace(/\{(\w+) (-?[\d.]+)\}/g, (_, kind: string, given: string) => {
+      const [factor, unit, offset = 0] = kinds[kind]!;
+      const value = Number((Number(given) * factor + offset).toPrecision(2));
+      return `${value < 100 ? String(value).replace('-', '−') : whole(value)} ${unit}`;
+    });
+}
+
 export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
@@ -51,14 +74,15 @@ export function formatter(units: Units) {
     const value = ms * CLIMB_PER_MS[units.climb];
     return units.climb === 'ft/min' ? String(to(value, 10)) : value.toFixed(1);
   };
-  const perDegree = units.temp === '°F' ? 1.8 : 1;
-  const degrees = (c: number): string => `${Math.round(c * perDegree + (units.temp === '°F' ? 32 : 0))}°`;
+  const { factor: perDegree, offset: atZero } = DEGREES[units.temp];
+  const degrees = (c: number): string => `${Math.round(c * perDegree + atZero)}°`;
   const clock = (hour: number): string => {
     const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
   };
   return {
     units,
+    fill: fillerFor(units),
     /** Displayed steps of speeds and climb rates, m/s. */
     steps: {
       wind: units.wind === 'm/s' ? 0.1 : 1 / PER_MS[units.wind],

@@ -140,6 +140,8 @@ it('every topic has a name and an explanation', () => {
   for (const topic of topics) {
     const { name, see, means, how } = WORDS[topic];
     expect([name, see, means, how].map(Boolean), topic).toEqual([true, true, true, true]);
+    /* these are shown without `fill` */
+    expect(name + means, topic).not.toContain('{');
   }
 });
 it('two inversions in one hour keep their own strengths', () => {

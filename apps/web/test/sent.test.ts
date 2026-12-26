@@ -119,7 +119,7 @@ it('sends a route to the driver, who sees the end of it', async () => {
   await phone.go('show:driver');
   const page = (): string | undefined => phone.root.querySelector('.driver')?.textContent;
   const own = page();
-  expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Planned landing, timed with the forecast wind$/);
+  expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Landing, with forecast wind$/);
   await phone.go('send-driver');
   const [link] = copied;
   await phone.walk([]);
@@ -136,7 +136,7 @@ it.each([
 ])('says that the time of a $pane leaves out a wind that is not known', async ({ acts }) => {
   connect(withHours(phone.feed, () => null));
   await phone.walk([...acts, 'show:driver']);
-  expect(phone.root.querySelector('.driver .quiet')?.textContent).toBe('Planned landing, timed without wind');
+  expect(phone.root.querySelector('.driver .quiet')?.textContent).toBe('Landing, without wind');
 });
 describe('a shared picture', () => {
   const glide = async (hour: Parameters<typeof withHours>[1]) => {

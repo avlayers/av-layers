@@ -46,7 +46,7 @@ export const shearRow: MakeRow = (day, ids) =>
         high: 38,
         icon: 'shear',
         ids,
-        name: 'Change of wind between 50 and 300 m',
+        name: `Wind gradient, ${format().up(RULES.towLow)} to ${format().rise(RULES.towHigh)}`,
         legend: 'Dotted: rough on a tow line',
         limit: RULES.towJump,
         windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),

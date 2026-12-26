@@ -51,7 +51,10 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.top,
     unit: () => format().units.height,
     step: v => format().height(v),
-    at: ({ facts }, spot) => facts && textOrNull(facts.top, v => (rises(facts.climb) ? heightText(v, spot) : '–'))
+    at: ({ facts }, spot) => {
+      if (!facts || facts.climb === null) return null;
+      return rises(facts.climb) ? textOrNull(facts.top, v => heightText(v, spot)) : '–';
+    }
   },
   base: {
     short: 'Base',
@@ -112,8 +115,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
   },
   cape: {
-    short: 'Storm',
-    name: 'Storm energy',
+    short: 'CAPE',
+    name: 'Storm energy, CAPE',
     lows: false,
     scale: () => scales.cape,
     unit: () => 'J/kg',

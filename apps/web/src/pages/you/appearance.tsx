@@ -83,6 +83,7 @@ export const Appearance = () => (
   </>
 );
 
+const lastOf: Record<Units['height'], Units> = { m: METRIC, ft: IMPERIAL };
 define({
   /** `wind,kt` */
   unit(text) {
@@ -90,9 +91,11 @@ define({
     const known = [WIND, HEIGHT, ...OTHERS].find(unit => unit.key === key)?.choice.includes(value ?? '');
     if (known) S.units = { ...S.units, [key!]: value };
   },
-  /** Switches between metric and imperial units. */
+  /** Switches between metric and imperial units. A mixture is kept for the way back. */
   units() {
-    S.units = S.units.height === 'm' ? { ...IMPERIAL } : { ...METRIC };
+    const { height } = S.units;
+    lastOf[height] = S.units;
+    S.units = lastOf[height === 'm' ? 'ft' : 'm'];
   },
   heights(from) {
     if (S.above !== (from === 'agl')) act('above');

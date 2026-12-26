@@ -85,7 +85,7 @@ describe('the page for the driver', () => {
     return root.querySelector('p.driver-note')?.textContent;
   };
   it('reports a dry day only if every hour was checked', async () => {
-    expect(await note({})).toBe('Dry all day');
+    expect(await note({})).toBe('Dry from 10:00');
     for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: true }] as const)
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
   });

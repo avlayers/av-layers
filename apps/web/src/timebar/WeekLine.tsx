@@ -6,7 +6,17 @@ import { blankAt, hatch, Icon, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText } from '../core/bars.ts';
 import { dayLabel, nowT } from '../core/clock.ts';
-import { endScrub, firstBarDay, moveHours, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
+import {
+  endScrub,
+  firstBarDay,
+  holdDays,
+  moveHours,
+  pickDay,
+  scrubTo,
+  shownT,
+  startScrub,
+  stopPlay
+} from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
@@ -148,12 +158,22 @@ function scrub({ x: share, arg }: Touch): void {
   const page = clamp(Math.floor((x + GAP / 2) / (day + GAP)), 0, DAYS - 1);
   scrubTo(firstBarDay() + page, hourAtOffset((x - left(page)) / hour));
 }
+/** The touch started on the names of the days: it picks a day and keeps the hour. */
+let isOnNames = false;
+const pull = (touch: Touch): void => (isOnNames ? pickDay(touch.x) : scrub(touch));
 slider('weekline', {
   start(touch) {
-    startScrub();
-    scrub(touch);
+    isOnNames = touch.y * HIGH < TOP - 3;
+    if (isOnNames) {
+      stopPlay();
+      holdDays(true);
+    } else startScrub();
+    pull(touch);
   },
-  move: scrub,
-  end: endScrub,
+  move: pull,
+  end() {
+    if (isOnNames) holdDays(false);
+    else endScrub();
+  },
   step: moveHours
 });

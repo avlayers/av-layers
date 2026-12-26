@@ -58,6 +58,13 @@ describe('numbers in the units of the pilot', () => {
     expect([signed(120, metric.up), signed(-120, metric.up), signed(0, metric.up)]).toEqual(['+120', '−120', '0']);
     expect([signed(0.2, metric.wind), signed(-0.1, metric.wind)]).toEqual(['+1', '0']);
   });
+  it('fill the quantities of a text', () => {
+    const text = '{height 50} to {height 1000}, {wind 4}, {climb 1.2}, {climb 0.35}, {distance 7500}, {warmth 0.5}';
+    expect(metric.fill(text)).toBe('50 m to 1,000 m, 14 km/h, 1.2 m/s, 0.35 m/s, 7.5 km, 0.5 °C');
+    expect(imperial.fill(text)).toBe('160 ft to 3,300 ft, 8.9 mph, 240 ft/min, 69 ft/min, 4.7 mi, 0.9 °F');
+    const cold = '{temperature 0} to {temperature -20}';
+    expect([metric.fill(cold), imperial.fill(cold)]).toEqual(['0 °C to −20 °C', '32 °F to −4 °F']);
+  });
   it('write slow air with finer steps', () => {
     const steps = [0, 0.013, 0.08, 0.33, 0.97, 1.46];
     expect(steps.map(metric.drift)).toEqual(['0', '0.01', '0.08', '0.3', '1', '1.5']);

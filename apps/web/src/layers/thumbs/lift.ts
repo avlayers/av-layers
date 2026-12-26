@@ -1,6 +1,6 @@
 /** Pictures of the layers about lift. */
 import { rises } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { clamp, f, RAD } from '@av/sky/math';
 import { path, placed } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { wing } from '../../paint/wing.ts';
@@ -27,6 +27,8 @@ export const topThumb: Draw = ({ facts }, spot) => {
   });
   return lift + HILL + placed({ x: 30, y: Math.max(11, y - 1) }, wing(1.05));
 };
+/** Wind onto a slope of the strongest arrow, m/s. */
+const STRONG = 7;
 const CORNERS = 10;
 const STARS = [0, 1, 2, 3, 4] as const;
 function star(x: number, isLit: boolean): string {
@@ -42,9 +44,11 @@ export const starsThumb: Draw = ({ facts }) => {
   const count = Math.floor(facts?.hour.stars ?? 0);
   return HILL + STARS.map(i => star(7.6 + i * 11.2, i < count)).join('');
 };
-/** Wind up a ridge. */
-export const ridgeThumb: Draw = ({ facts }) => {
-  const strength = clamp((facts?.wind?.speed ?? 0) / 7.2);
+/** Wind up a ridge: the part of it that blows onto the slope. */
+export const ridgeThumb: Draw = ({ facts }, { faces }) => {
+  const wind = facts?.wind;
+  const onto = wind && faces !== null ? wind.speed * Math.cos((wind.from - faces) * RAD) : 0;
+  const strength = clamp(onto / STRONG);
   const ridge = path('thumb-ground', 'M0 40V35C12 33 20 23 30 11c4-5 8-4 12 1 7 9 11 14 18 16V40z');
   return ridge + line('ridge', 'M2 27C14 25 19 15 27 4.5M18.5 5.5L28 3l1.5 9.5', { strength });
 };

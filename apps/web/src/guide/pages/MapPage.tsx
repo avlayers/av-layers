@@ -29,7 +29,8 @@ const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
 const Winds = () => (
   <>
     <h2>Wind</h2>
-    <Text of={`${WIND.barbs} 10 knots = ${format().wind(10 / KNOTS)} ${format().units.wind}`} />
+    <Text of={WIND.barbs} />
+    {format().units.wind !== 'kt' && <Text of={WIND.knots} isHow />}
     <div class="guide-row">
       {SPEEDS.map(speed => (
         <span key={speed}>

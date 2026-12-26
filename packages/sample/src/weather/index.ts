@@ -18,6 +18,9 @@ const RAIN = 4;
 const STORM_DAY = STORMS * 24;
 const STORM_HOUR = 15.1;
 const STORMS_OVER = STORM_DAY + 25;
+/** From when, relative to its arrival, a storm is near a place, and from when there is dry lightning, h. */
+const NEAR_AHEAD = -2.6;
+const DRY_AHEAD = -1.6;
 /** Valley winds, and the wind over the plain in the early morning, km/h; its direction, degrees. */
 const VALLEY_KMH = 29;
 const JET_KMH = 17;
@@ -102,9 +105,15 @@ export class Weather implements Terrain {
   storm(x: number, y: number, t: number): StormLevel {
     if (t < STORM_DAY || t > STORMS_OVER) return 0;
     const since = this.sinceStorm(x, y, t);
-    if (since < -2.6 || since >= 3) return 0;
+    if (since < DRY_AHEAD || since >= 3) return 0;
     if (since < -0.8) return 1;
     return since < 1.6 ? 3 : 2;
+  }
+  /** The storm is near, but not here yet. */
+  isStormNear(x: number, y: number, t: number): boolean {
+    if (t < STORM_DAY || t > STORMS_OVER) return false;
+    const since = this.sinceStorm(x, y, t);
+    return since >= NEAR_AHEAD && since < DRY_AHEAD;
   }
   /** Additional gusts at the gust front, km/h. */
   gustFront(x: number, y: number, t: number): number {
@@ -127,7 +136,7 @@ export class Weather implements Terrain {
   /** Star rating, 0 to 4.7. */
   stars(x: number, y: number, t: number): number {
     const climb = this.climb(x, y, t);
-    if (this.storm(x, y, t) >= 2 || climb < 0.3) return 0;
+    if (this.storm(x, y, t) || climb < 0.3) return 0;
     const room = clamp((this.top(x, y, t) - this.ground(x, y)) / 2300);
     return (Math.min(1, climb / 3.4) * 0.6 + room * 0.4) * 4.7;
   }

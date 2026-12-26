@@ -3,16 +3,20 @@ import type { ComponentChildren } from 'preact';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
+import { format } from '../core/format.ts';
 import type { Entry } from './words.ts';
 
-/** Keeps a number and its unit on one line. */
-const tied = (text: string): string => text.replace(/(\d) (?=(?:m|km|kt|mph|knots|days|hours)\b)/g, '$1\u00a0');
+/** A text in the units of the pilot, with each number and its unit on one line. */
+export const written = (text: string): string =>
+  format()
+    .fill(text)
+    .replace(/(\d) (?=(?:m|ft|km|mi|kt|mph|mm|days|hours)\b)/g, '$1\u00a0');
 interface TextProps {
   readonly of: string;
   /** An explanation in small type. */
   readonly isHow?: boolean;
 }
-export const Text = ({ of, isHow = false }: TextProps) => <p class={isHow ? 'how' : undefined}>{tied(of)}</p>;
+export const Text = ({ of, isHow = false }: TextProps) => <p class={isHow ? 'how' : undefined}>{written(of)}</p>;
 
 interface LineProps {
   readonly sign: ComponentChildren;
@@ -25,8 +29,8 @@ export const Line = ({ sign, of: [text, how], title }: LineProps) => (
     <span>{sign}</span>
     <p>
       {title && <b>{title}</b>}
-      {tied(text)}
-      {how && <small>{tied(how)}</small>}
+      {written(text)}
+      {how && <small>{written(how)}</small>}
     </p>
   </div>
 );

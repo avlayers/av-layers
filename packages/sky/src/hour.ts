@@ -56,7 +56,7 @@ export interface Hour {
   readonly storm: Storm | null;
   readonly risks: Risks | null;
   readonly cape: number | null;
-  /** Star rating of the forecast, 0 to 4. */
+  /** Star rating of the forecast, 0 to 5. */
   readonly stars: number | null;
   /** Visibility, m. Only some models have it. */
   readonly sight: number | null;

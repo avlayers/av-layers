@@ -69,7 +69,7 @@ function windChart(w: number, told: readonly RunRow[]): string {
 }
 
 function nameOf({ before, run, age }: RunRow): string {
-  if (before) return run ? `The run from ${age} hours earlier` : 'An older run';
+  if (before) return run ? `${age} h older` : 'Older run';
   return `Newest run${run ? `, ${momentText(run.cycle)}` : ''}`;
 }
 export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {

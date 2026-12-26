@@ -139,7 +139,6 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     0.32 * Math.max(0, aloft - 24) +
     weather.gustFront(x, y, t);
 
-  const storm = weather.storm(x, y, t);
   const cape = weather.cape(x, y, t);
   const sight = weather.sight(x, y, t);
   const low = deck ? deck.cover : cumulus;
@@ -155,9 +154,9 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     v,
     gust: rough ? null : gust / KMH,
     rain: weather.rain(x, y, t),
-    storm: storm >= 2 ? storm : 0,
+    storm: weather.storm(x, y, t),
     risks: {
-      storm: storm === 1 ? 1 : 0,
+      storm: weather.isStormNear(x, y, t) ? 1 : 0,
       grows: cape >= GROWS && cumulus > SOME_CUMULUS,
       showers: false,
       gust: 0,

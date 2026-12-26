@@ -189,7 +189,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <Tile icon="slope" label={way ? `${way.ratio}:1` : 'Glide'} name="Glide from here" act="glide" />
         <LiftTile spot={spot} />
         <StationTile spot={spot} />
-        {page && <Tile icon="globe" label="Guide" name="ParaglidingEarth: rules, access, contacts" href={page} />}
+        {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"
           label="GPS"
