@@ -27,11 +27,10 @@
   .fab em {
     position: absolute;
     top: 0;
-    right: 37px;
+    right: calc(100% - 1px);
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 0;
+    max-width: 0;
     height: var(--wm-hit);
     overflow: hidden;
     border-radius: var(--wm-radius-lg) 0 0 var(--wm-radius-lg);
@@ -43,17 +42,28 @@
     opacity: 0;
     pointer-events: none;
     transition:
-      width var(--wm-motion-move) var(--wm-motion-ease),
+      max-width var(--wm-motion-move) var(--wm-motion-ease),
       opacity var(--wm-motion-quick);
+  }
+  .fab em::before {
+    width: var(--wm-space-lg);
+    content: '';
   }
   [data-side='left'] .fab em {
     right: auto;
-    left: 37px;
+    left: calc(100% - 1px);
+    flex-direction: row-reverse;
     border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;
   }
   [data-hello] .fab em {
-    width: 58px;
+    max-width: 120px;
     opacity: 1;
+  }
+  [data-hello] .fab:has(em) {
+    border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;
+  }
+  [data-hello] [data-side='left'] .fab:has(em) {
+    border-radius: var(--wm-radius-lg) 0 0 var(--wm-radius-lg);
   }
 
   .icon-button {

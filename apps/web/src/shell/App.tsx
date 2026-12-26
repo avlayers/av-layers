@@ -65,7 +65,8 @@ export function App() {
       data-wide={flag(isBig)}
       data-landscape={flag(isLandscape())}
       data-short={flag(isShort())}
-      data-hello={flag(showsNames && !pane && !full)}
+      /* in landscape the buttons are in a row, without room for names */
+      data-hello={flag(showsNames && !pane && !full && !isLandscape())}
       data-still={flag(isStill())}
       /* sizes that drawings and stylesheets share */
       style={

@@ -99,7 +99,8 @@
     font-weight: var(--wm-weight-strong);
     text-shadow: none;
   }
-  [data-hello] .credit {
+  /* the names of the buttons beside them need the room */
+  [data-hello] :is(.credit, .key) {
     display: none;
   }
   .direction {
