@@ -3,7 +3,7 @@ import { blowing, eastOf, GOAL, mapFrom, PLAIN, X as x, Y as y } from '../../tes
 import { KREUZJOCH } from '../../test/zones.ts';
 import { distance, metresPerUnit, type Pos } from '../geo.ts';
 import type { Relief } from '../relief.ts';
-import { arrivalVerdict, flownSteps, heightCheck, isLow, type Glide } from './glide.ts';
+import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
 import { bestGlide, flyAlong, glideMap, glideTo, type GlideMap } from './map.ts';
 import type { AreaWind } from './wind.ts';
 
@@ -61,6 +61,15 @@ it('is drawn up to the ground that it meets', () => {
   expect(drawn(500).metres).toBe(far.contact!.metres);
 });
 
+it('has the wing at any distance from the start', () => {
+  const glide = glideTo(map, GOAL)!;
+  const { metres, steps } = glide;
+  const half = glidingAt(glide, metres / 2);
+  expect(half.metres).toBeCloseTo(metres / 2, 6);
+  expect(half.z).toBeCloseTo((glidingAt(glide, 0).z + glidingAt(glide, metres).z) / 2, -1);
+  expect(distance(KREUZJOCH, half.at)).toBeCloseTo(metres / 2, -1);
+  expect([glidingAt(glide, -5).z, glidingAt(glide, metres * 2).z]).toEqual([steps[0]!.z, steps.at(-1)!.z]);
+});
 it('has no path to its own start', () => {
   expect([glideTo(map, KREUZJOCH), glideTo(map, eastOf(0.05))]).toEqual([null, null]);
   expect(glideTo(map, eastOf(1))!.steps.length).toBeGreaterThan(1);

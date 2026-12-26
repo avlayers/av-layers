@@ -99,6 +99,7 @@ export {
   flownSteps,
   glideCall,
   glideMap,
+  glidingAt,
   heightCheck,
   isReached,
   reach,

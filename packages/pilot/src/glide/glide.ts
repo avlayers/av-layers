@@ -1,4 +1,5 @@
 /** A glide to a goal: what is known about its path, and the verdict of its heights. */
+import { clamp, mix } from '@av/sky/math';
 import { care, FINE, no, type Judgement, type Known } from '../call/judge.ts';
 import type { Pos } from '../geo.ts';
 import { CLEARANCE } from './search.ts';
@@ -38,6 +39,27 @@ export interface Glide {
 /** The steps until the glide meets the ground. A step up to `grazes` m below it still counts, because pictures have a coarser ground. */
 export const flownSteps = ({ steps, contact }: Glide, grazes: number): readonly GlideStep[] =>
   steps.filter(({ z, ground, metres }) => z > ground - grazes && (!contact || metres <= contact.metres));
+
+interface Gliding extends GlideStep {
+  /** Over the ground, m/s. */
+  readonly speed: number;
+}
+/** The wing at a distance from the start. */
+export function glidingAt({ steps }: Pick<Glide, 'steps'>, metres: number): Gliding {
+  const next = steps.findIndex((step, i) => i > 0 && step.metres >= metres);
+  const i = next < 0 ? steps.length - 1 : next;
+  const [a, b] = [steps[i - 1]!, steps[i]!];
+  const share = clamp((metres - a.metres) / (b.metres - a.metres || 1));
+  const between = (read: (step: GlideStep) => number): number => mix(read(a), read(b), share);
+  return {
+    metres: between(step => step.metres),
+    minutes: between(step => step.minutes),
+    z: between(step => step.z),
+    ground: between(step => step.ground),
+    at: [between(step => step.at[0]), between(step => step.at[1])],
+    speed: (b.metres - a.metres) / ((b.minutes - a.minutes) * 60 || 1)
+  };
+}
 
 /** Passes a ridge below the least height. */
 export const isLow = ({ lowest }: Pick<Glide, 'lowest'>): boolean => lowest !== null && lowest.height < CLEARANCE;
