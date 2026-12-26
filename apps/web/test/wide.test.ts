@@ -86,9 +86,9 @@ it('opens the first launch of the list if none is open, also beside a saved one 
 it('has the hours of the open launch on the time bar, whatever else is open', async () => {
   await phone.walk(['open:elfer']);
   const bars = launchBars(S.site!, 0);
-  for (const act of [null, 'close', 'board', 'layers']) {
-    if (act) await phone.go(act);
-    expect([S.site?.id, dayBars('main', 0)], String(act)).toEqual(['elfer', { state: 'ready', value: bars }]);
+  for (const then of [[], ['close'], ['board'], ['layers']]) {
+    await phone.go(...then);
+    expect([S.site?.id, dayBars('main', 0)], then.join()).toEqual(['elfer', { state: 'ready', value: bars }]);
   }
 });
 it('names the place that is loading', async () => {
