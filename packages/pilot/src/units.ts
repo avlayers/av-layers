@@ -45,6 +45,23 @@ export function signed(value: number, format: (value: number) => string): string
 }
 const to = (value: number, step: number): number => Math.round(value / step) * step;
 
+/** The greatest of 1, 2 and 5 times a power of ten up to `most`. */
+function roundBelow(most: number): number {
+  const power = 10 ** Math.floor(Math.log10(most));
+  return ([5, 2].find(step => step * power <= most) ?? 1) * power;
+}
+/** Writes the longest round distance up to `most` metres, for the scale of a map. */
+function scaleIn({ distance }: Units): (most: number) => { readonly metres: number; readonly text: string } {
+  const [long, short] = distance === 'mi' ? ([MILE, FOOT] as const) : ([1000, 1] as const);
+  return most => {
+    const isLong = most >= long;
+    const unit = isLong ? long : short;
+    const value = roundBelow(most / unit);
+    const shortName = distance === 'mi' ? 'ft' : 'm';
+    return { metres: value * unit, text: `${value} ${isLong ? distance : shortName}` };
+  };
+}
+
 type Kind = readonly [factor: number, unit: string, offset?: number];
 /** Writes the quantities of a text in SI units, such as `{height 300}` or `{wind 4}`, with two digits in the units of the pilot. */
 function fillerFor({ height, distance, wind, climb, temp }: Units): (text: string) => string {
@@ -83,6 +100,7 @@ export function formatter(units: Units) {
   return {
     units,
     fill: fillerFor(units),
+    scale: scaleIn(units),
     /** Displayed steps of speeds and climb rates, m/s. */
     steps: {
       wind: units.wind === 'm/s' ? 0.1 : 1 / PER_MS[units.wind],

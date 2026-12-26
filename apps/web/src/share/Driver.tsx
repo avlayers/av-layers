@@ -1,12 +1,10 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { valueOf } from '@av/feed';
-import { boxAround, distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Svg } from '@av/ui';
 import { timeText } from '../core/clock.ts';
-import { feed } from '../core/feed.ts';
 import { hourAt, landingAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { define } from '../core/run.ts';
@@ -14,14 +12,12 @@ import { S } from '../core/state.ts';
 import { dayHours, dayOf, hourOf } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
 import { miniMap } from '../map/mini.ts';
-import { nameAround } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
-import { directions } from '../places/directions.ts';
+import { directions } from '../places/elsewhere.ts';
 import { landsAt, routeNow } from '../route/flight.ts';
+import { endName } from './names.ts';
 import { linkTo, sendLink } from './send.ts';
 
-/** The end of a flight has the name of a landing field this close to it, m. */
-const FIELD_M = 1500;
 interface End {
   readonly at: Pos;
   /** Time of the landing; null if it is not planned. */
@@ -31,12 +27,6 @@ interface End {
 }
 const FORECAST = 'Landing, with forecast wind';
 const NO_WIND = 'Landing, without wind';
-function nameOf(at: Pos): string {
-  const fields = valueOf(feed().landings(boxAround(at, FIELD_M))) ?? [];
-  const field = minBy(fields, one => distance(one.at, at));
-  if (field && distance(field.at, at) < FIELD_M) return field.name;
-  return valueOf(feed().spot(latLon(at)))?.name || nameAround(at);
-}
 /** The end of a route. Without a forecast its time is from the mean speed. */
 function routeEnd(): End | null {
   const { points, speed } = S.route;
@@ -125,7 +115,7 @@ function Pickup({ at, t, source }: End) {
   const note = weatherNote(at, t ?? S.t);
   return (
     <>
-      <h2>{nameOf(at)}</h2>
+      <h2>{endName(at)}</h2>
       <When t={t} />
       <div class="driver-map">
         <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
@@ -167,6 +157,6 @@ define({
       const end = endNow();
       if (!end) return undefined;
       const when = end.t === null ? `after ${timeText(inTens(S.t))}` : timeText(inTens(end.t));
-      return `Pickup at ${nameOf(end.at)}, ${when}`;
+      return `Pickup at ${endName(end.at)}, ${when}`;
     })
 });

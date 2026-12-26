@@ -14,10 +14,12 @@ import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { start } from '../src/app.ts';
 import { showTime } from '../src/core/clockwork.ts';
 import { render } from '../src/core/frames.ts';
+import { readLink } from '../src/core/link/index.ts';
 import { act, beforeDraw } from '../src/core/run.ts';
 import { reset, S, type Message } from '../src/core/state.ts';
 import { stopFlight } from '../src/map/camera.ts';
 import { warmUp } from '../src/parts/panes.ts';
+import { follow } from '../src/places/follow.ts';
 import { removeLeaving } from '../src/shell/leaving.ts';
 import { faults } from './faults.ts';
 import { furnish } from './pens.ts';
@@ -74,7 +76,7 @@ interface Phone {
   readonly said: readonly Message[];
   /** Waits for all requested draws, and for the ones they request. */
   settle(): Promise<void>;
-  /** Runs commands in order, with all draws after each. */
+  /** Runs commands in order, or follows links, with all draws after each. */
   go(...acts: readonly string[]): Promise<void>;
   /** Resets the app to noon, runs commands, and returns the errors in the markup of the screen. */
   walk(acts: readonly string[]): Promise<string[]>;
@@ -129,7 +131,8 @@ export async function openPhone({ w = 390, h = 844, begin, ...options }: PhoneOp
     },
     async go(...acts) {
       for (const one of acts) {
-        act(one);
+        if (one.startsWith('?')) follow(readLink(one));
+        else act(one);
         await phone.settle();
       }
     },

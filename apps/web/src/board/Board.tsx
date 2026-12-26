@@ -50,7 +50,7 @@ function Board({ w }: { readonly w: number }) {
   const isMine = S.board === 'mine';
   const day = dayOf(S.t);
   const { list, isLoaded } = useLoadedRows(ROW_H);
-  const shown = rows(isMine, isLoaded);
+  const { shown, more } = rows(isMine, isLoaded);
   const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one, isMine) : soonBars());
   return (
     <>
@@ -72,6 +72,11 @@ function Board({ w }: { readonly w: number }) {
           )
         )}
         {!shown.length && <Empty isMine={isMine} />}
+        {more > 0 && (
+          <p class="board-more">
+            +{more} <small>zoom in</small>
+          </p>
+        )}
       </div>
     </>
   );

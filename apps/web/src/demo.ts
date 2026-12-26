@@ -18,7 +18,9 @@ import valleyUrl from '@av/sample/valley.json?url';
 import { start } from './app.ts';
 import { render } from './core/frames.ts';
 import { act, isCommand } from './core/run.ts';
+import { readLink } from './core/link/index.ts';
 import { reset, S } from './core/state.ts';
+import { follow } from './places/follow.ts';
 import './styles/index.css';
 
 async function greyOf(url: string): Promise<Uint8Array> {
@@ -55,6 +57,10 @@ export async function startDemo(root: HTMLElement, options: Omit<SampleOptions, 
       return sheet;
     }
   });
-  Object.assign(globalThis, { windmark: { act, isCommand, render, reset, S, feed } });
+  const openLink = (search: string): void => {
+    follow(readLink(search));
+    render();
+  };
+  Object.assign(globalThis, { windmark: { act, follow: openLink, isCommand, render, reset, S, feed } });
   return feed;
 }

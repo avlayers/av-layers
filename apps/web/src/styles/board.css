@@ -113,6 +113,11 @@
     height: 92px;
     color: var(--wm-ink-soft);
   }
+  .board-more {
+    padding: var(--wm-space-lg);
+    color: var(--wm-ink-soft);
+    text-align: center;
+  }
   .board-week {
     border-top: 1px solid var(--wm-line);
   }

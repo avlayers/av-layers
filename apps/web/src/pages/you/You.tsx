@@ -7,6 +7,7 @@ import { define } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { PageHead } from '../../parts/Head.tsx';
+import { linkTo, sendLink } from '../../share/send.ts';
 import { GoLine } from '../Line.tsx';
 import { Appearance } from './appearance.tsx';
 import { Kinds, LimitSteppers } from './limits.tsx';
@@ -26,6 +27,7 @@ export function You() {
         <Gap />
         <Appearance />
         <Gap />
+        <GoLine act="send-view" icon="share" name="Send this map" />
         <GoLine act="show:offline" icon="save" name="Saved areas" />
         <GoLine act="show:guide" icon="help" name="Guide" />
         <GoLine act="show:sources" icon="models" name="Models and sources" />
@@ -41,6 +43,7 @@ export function You() {
   );
 }
 define({
+  'send-view': () => sendLink(linkTo({}), async () => undefined),
   /** Opens the same view in v1 (docs/swap.md). */
   v1() {
     const beside = document.querySelector('meta[name="v1"]')?.getAttribute('content') ?? '/v1/';

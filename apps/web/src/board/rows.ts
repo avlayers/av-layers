@@ -30,16 +30,21 @@ function mapBox(): Box {
 }
 /** What is known of the launches on the map. */
 export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(mapBox());
+interface Rows {
+  readonly shown: readonly Row[];
+  /** Number of further launches on the map. */
+  readonly more: number;
+}
 /** `isMine`: saved launches, else those on the map. The forecasts of saved ones may be loaded in the rows for which `isLoaded` is true. */
-export function rows(isMine: boolean, isLoaded: (row: number) => boolean): readonly Row[] {
+export function rows(isMine: boolean, isLoaded: (row: number) => boolean): Rows {
   const spots = isMine ? S.saved : (valueOf(launchesHere()) ?? []);
   const assessments = assessAll(spots, row => isMine && isLoaded(row));
-  const best = spots
+  const shown = spots
     .map((spot, i) => ({ spot, assessment: assessments[i]! }))
     .sort(bestFirst)
     .slice(0, isMine ? undefined : MAX);
-  for (const { spot } of best) register(spot);
-  return best;
+  for (const { spot } of shown) register(spot);
+  return { shown, more: spots.length - shown.length };
 }
 /** The hours of a launch in its time zone: from its point forecast if it is saved, else from the launches on the map. Null without data. */
 export function barsFor(spot: Spot, day: number, isMine: boolean): Bars | null {

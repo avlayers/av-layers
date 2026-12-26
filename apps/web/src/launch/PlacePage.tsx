@@ -1,12 +1,11 @@
 /** Facts about a launch that do not change with the weather: directions, height, landing, access. */
-import type { ComponentChildren } from 'preact';
 import { valueOf, type Landing } from '@av/feed';
 import { distance, signed, type Spot } from '@av/pilot';
 import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
 import type { IconName } from '@av/tokens/icons';
-import { Icon, spoken, Svg } from '@av/ui';
+import { Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { clockNow, momentText, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
@@ -15,7 +14,8 @@ import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { nearest } from '../live/stations.ts';
-import { directions } from '../places/directions.ts';
+import { directions } from '../places/elsewhere.ts';
+import { Tile } from './Tile.tsx';
 
 /* ---- the compass ---- */
 const SIZE = 112;
@@ -58,42 +58,6 @@ const Fact = ({ icon, name, value, more }: FactProps) => (
     </dd>
   </>
 );
-interface TileProps {
-  readonly icon: IconName;
-  readonly name: string;
-  /** Null: not known. */
-  readonly label: string | null;
-  readonly act?: string;
-  readonly href?: string;
-}
-/** A tile with one action, or only a fact without `act` and `href`. */
-function Tile({ icon, label, name: long, act, href }: TileProps) {
-  const name = spoken(label ?? '', long);
-  const inside: ComponentChildren = (
-    <>
-      <Icon id={icon} size="lg" />
-      {label === null ? <Icon id="off" size="sm" /> : <span>{label}</span>}
-    </>
-  );
-  if (href)
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" aria-label={name}>
-        {inside}
-      </a>
-    );
-  if (act)
-    return (
-      <button data-act={act} aria-label={name}>
-        {inside}
-      </button>
-    );
-  return (
-    <div role="img" aria-label={name} data-blank={label === null ? '' : undefined}>
-      {inside}
-    </div>
-  );
-}
-
 /* ---- the page ---- */
 interface LandingPath {
   readonly landing: Landing;
@@ -185,7 +149,8 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         </dl>
       </div>
       <div class="tiles">
-        {way && <Tile icon="car" label="Drive" name="Directions to the landing" href={directions(way.landing.at)} />}
+        <Tile icon="car" label="Launch" name="Directions to the launch" href={directions(spot.at)} />
+        {way && <Tile icon="car" label="Landing" name="Directions to the landing" href={directions(way.landing.at)} />}
         <Tile icon="slope" label={way ? `${way.ratio}:1` : 'Glide'} name="Glide from here" act="glide" />
         <LiftTile spot={spot} />
         <StationTile spot={spot} />

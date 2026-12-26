@@ -79,7 +79,7 @@ it('opens the first launch of the list if none is open, also beside a saved one 
     await phone.settle();
     return S.site?.id;
   };
-  const best = (): string => rows(false, () => false)[0]!.spot.id;
+  const best = (): string => rows(false, () => false).shown[0]!.spot.id;
   for (const t of [10, 13, 16, 36, 60]) expect(await openedAt(t, []), String(t)).toBe(best());
   const grounded = spotById('habicht')!;
   expect(assess(grounded, 12).call.verdict).toBe('no');

@@ -1,10 +1,27 @@
+import { metresPerUnit } from '@av/pilot';
+import { f } from '@av/sky/math';
 import { feed } from '../core/feed.ts';
-import { isDarkMap } from '../core/state.ts';
+import { format } from '../core/format.ts';
+import { isDarkMap, S } from '../core/state.ts';
 import { photoCredits } from '../map/photo.ts';
 
-/** Attribution of the map and its data. */
+/** Greatest width of the scale, px. */
+const SCALE_W = 76;
+/** A round distance at the centre of the map. */
+function Scale() {
+  const { y, k } = S.map;
+  const perPixel = metresPerUnit(y) / k;
+  const { metres, text } = format().scale(SCALE_W * perPixel);
+  return (
+    <i class="scale" aria-hidden="true" style={{ '--w': `${f(metres / perPixel)}px` }}>
+      {text}
+    </i>
+  );
+}
+/** Attribution of the map and its data, and the scale. */
 export const Credit = () => (
   <button class="credit" data-look={isDarkMap() ? 'dark' : 'light'} data-act="show:sources">
+    <Scale />
     <span class="sr-only">Sources: </span>© OSM
     {photoCredits().map(name => (
       <span key={name}>{name}</span>

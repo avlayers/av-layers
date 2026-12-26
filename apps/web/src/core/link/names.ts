@@ -16,7 +16,7 @@ const LAYERS: Readonly<Record<LayerId, readonly [name: string, ...others: string
   top: ['thermal-top-msl', 'usable-lift-msl', 'usable-lift-agl'],
   base: ['surface-lcl-msl'],
   stars: ['star-rating'],
-  vertical: ['bl-w', 'bl-terrain-w'],
+  vertical: ['bl-w', 'bl-terrain-w', 'bl-convergence'],
   gust: ['wind-gust-10m'],
   cape: ['cape-jkg'],
   cover: ['cloud-cover-total'],

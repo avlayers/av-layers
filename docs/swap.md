@@ -69,7 +69,18 @@ site asks a local one.
 - Ridge lift: v2 has no colour where v1 has hatching (lee side, stable air, wind
   above 32 km/h), and no finer tiles at high zoom.
 - Layout: v2 has lists beside the map from 1,180 px, v1 from 761 px.
+- Keys: N is now, L the layer list and C all pages of a launch. In v1 they
+  select layers.
 - Links with `driver=1` open the pickup page of v2. v1 ignores it.
+
+## Not in v2
+
+- The field Convergence. v2 has its lines and the whole vertical motion
+  (**Rising**), which a link to the field opens.
+- Satellite pictures of a season. v2 has the cloud-free ones, the default of v1.
+- Fields for temperature, dew point, pressure and heat flux.
+- Links to other forecasts open Windy and Meteoblue with the wind at launch, not
+  with the layer of the map.
 
 ## Before the swap
 

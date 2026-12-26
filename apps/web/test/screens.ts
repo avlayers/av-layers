@@ -6,7 +6,7 @@ const ELFER = at(47.0986, 11.3243);
 const SEEGRUBE = at(47.3052, 11.3774);
 /** A launch by winch, outside of the first view. */
 export const TOW_FIELD = at(47.9651, 11.7713);
-/** The commands that lead from the map to every screen. */
+/** The commands that lead from the map to every screen, or the link that opens it. */
 export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   map: [],
   words: ['words'],
@@ -42,7 +42,7 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   share: [ELFER, 'show:share'],
   driver: ['route', 'route-load:stubai', 'show:driver'],
   brief: [ELFER, 'show:brief'],
-  guest: [ELFER, 'show:guest'],
+  guest: ['?site=47.09860,11.32430&sent=2026-08-13T06:00:00Z'],
   offline: ['show:offline'],
   guide: ['show:guide'],
   'guide topic': ['show:guide', 'guide-topic:inversion'],

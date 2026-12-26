@@ -78,6 +78,18 @@
     bottom: 62px;
     left: 10px;
   }
+  .scale {
+    display: inline-block;
+    box-sizing: border-box;
+    width: var(--w);
+    margin-right: var(--wm-space-sm);
+    border: solid currentcolor;
+    border-width: 0 1.5px 1.5px;
+    font-style: normal;
+    line-height: 1.15;
+    text-align: center;
+    white-space: nowrap;
+  }
   .credit > b {
     margin-left: var(--wm-space-sm);
     padding: var(--wm-space-2xs) var(--wm-space-sm);
@@ -345,6 +357,9 @@
    * The largest size at which the name fits into one line, or else into two smaller ones. `--letters` and `--longest` are the letters of the
    * name and of its longest word (parts/Head.tsx). A letter is about 0.56 em wide.
    */
+  .named {
+    min-width: 0;
+  }
   .title h1 {
     --letters: 10;
     --longest: 10;
@@ -352,7 +367,6 @@
     --one-line: calc(var(--room) / (0.56 * var(--letters)));
     --two-lines: calc(var(--room) / (0.56 * max(var(--longest), 0.6 * var(--letters))));
     display: -webkit-box;
-    min-width: 0;
     overflow: hidden;
     font-size: clamp(
       var(--wm-drawn-xs),
@@ -366,14 +380,18 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
-  .title h1 small {
+  /* a second line leaves one for the name */
+  .title h1:has(+ small) {
+    font-size: clamp(var(--wm-drawn-xs), var(--one-line), var(--wm-text-xl));
+    -webkit-line-clamp: 1;
+  }
+  .named small {
     display: block;
     margin-top: var(--wm-space-2xs);
     overflow: hidden;
     font-size: var(--wm-text-sm);
-    font-weight: var(--wm-weight-text);
-    letter-spacing: normal;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .title:has(.sizer) {
     justify-content: center;

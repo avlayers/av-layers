@@ -17,6 +17,7 @@ const SIZES = [
 interface Demo {
   readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
   act(text: string): void;
+  follow(search: string): void;
   reset(change: { readonly still: boolean; readonly routes: unknown }): void;
 }
 
@@ -69,7 +70,7 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
     await page.evaluate(settle);
     for (const act of acts) {
       const before = await demo.evaluate(stateOf);
-      await demo.evaluate((app, text) => app.act(text), act);
+      await demo.evaluate((app, text) => (text.startsWith('?') ? app.follow(text) : app.act(text)), act);
       /* the first time its code loads */
       for (let i = 0; i < TRIES && (await demo.evaluate(stateOf)) === before; i++) await page.evaluate(settle);
       await page.evaluate(settle);

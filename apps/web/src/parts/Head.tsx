@@ -53,10 +53,10 @@ export function Head({ tone, soft = false, title, tools, climb, sign, children, 
     <>
       {tools}
       {title && (
-        <h1 style={{ '--letters': title.length, '--longest': longestIn(title) }}>
-          {title}
+        <div class="named">
+          <h1 style={{ '--letters': title.length, '--longest': longestIn(title) }}>{title}</h1>
           {sub && <small>{sub}</small>}
-        </h1>
+        </div>
       )}
       {rises(climb) ? <Chevrons climb={climb} /> : sign && <Icon id={sign} size="lg" />}
     </>

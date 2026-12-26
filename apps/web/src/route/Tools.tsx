@@ -18,7 +18,9 @@ const Tool = ({ act, icon, label, disabled }: ToolProps) => (
 function SpeedButton() {
   const { speed, overGround } = S.route;
   const value = format().wind(speed);
-  const label = overGround ? `Ground speed ${value}. Tap for airspeed` : `Airspeed ${value}. Tap for ground speed`;
+  const label = overGround
+    ? `Mean ground speed ${value}. Tap for airspeed`
+    : `Mean airspeed ${value}. Tap for ground speed`;
   return (
     <button class="speed" data-act="route-ground" aria-label={label}>
       {value}

@@ -155,8 +155,10 @@ describe('a shared picture', () => {
     );
     await phone.walk(['route', 'route-load:stubai']);
     expect(routeShot()!.text).toMatch(
-      /^\d+ km, Thu 13, 13:00–\d\d:\d\d: No, Thunderstorm\. Airspeed 24 km\/h\. Limits: wind/
+      /^Stubai and back, \d+ km, Thu 13, 13:00–\d\d:\d\d: No, Thunderstorm\. Mean airspeed 24 km\/h\. Limits: wind/
     );
+    S.route.name = '';
+    expect(routeShot()!.text).toMatch(/^\p{Lu}\p{L}+ to Fulpmes, \d+ km, /u);
   });
   it('has units and no handles', async () => {
     await phone.walk(['open:elfer', 'glide']);

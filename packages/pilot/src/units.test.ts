@@ -65,6 +65,12 @@ describe('numbers in the units of the pilot', () => {
     const cold = '{temperature 0} to {temperature -20}';
     expect([metric.fill(cold), imperial.fill(cold)]).toEqual(['0 °C to −20 °C', '32 °F to −4 °F']);
   });
+  it('have round distances for the scale of a map', () => {
+    const texts = (scale: typeof metric.scale) => [70, 900, 1999, 7000, 64_000].map(most => scale(most).text);
+    expect(texts(metric.scale)).toEqual(['50 m', '500 m', '1 km', '5 km', '50 km']);
+    expect(texts(imperial.scale)).toEqual(['200 ft', '2000 ft', '1 mi', '2 mi', '20 mi']);
+    expect(imperial.scale(7000).metres).toBeCloseTo(3218.7, 1);
+  });
   it('write slow air with finer steps', () => {
     const steps = [0, 0.013, 0.08, 0.33, 0.97, 1.46];
     expect(steps.map(metric.drift)).toEqual(['0', '0.01', '0.08', '0.3', '1', '1.5']);

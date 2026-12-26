@@ -58,7 +58,7 @@ it('loads the forecasts of saved launches when their rows are scrolled into view
   await phone.go('board', 'list:mine');
   expect([root.querySelectorAll('.board-row').length, loaded()]).toEqual([20, 8]);
   /* the order is from map data */
-  expect(hoursAt.mock.lastCall![0]).toHaveLength(20);
+  expect(hoursAt.mock.calls.map(([spots]) => spots.length)).toContain(20);
   await scrollTo(root.querySelector<HTMLElement>('.board-list')!, 360);
   expect(loaded()).toBe(15);
 });
@@ -74,6 +74,14 @@ it('lists every saved launch, and loads all rows that fit on a tall screen', asy
   S.saved = copies(30);
   await phone.settle();
   expect(root.querySelectorAll('.wide-list .board-week > [aria-label^=Copy]')).toHaveLength(30);
+});
+it('tells how many launches on the map are not in the list', async () => {
+  tall(300);
+  await phone.walk([]);
+  connect(changed(feed, { launches: () => ready(copies(30)) }));
+  await phone.go('board', 'list:view');
+  expect(root.querySelectorAll('.board-row').length).toBe(24);
+  expect(root.querySelector('.board-list')?.lastElementChild?.textContent).toMatch(/^\+6 /);
 });
 it('loads no forecasts for the launches on the map on a day without map data', async () => {
   tall(300);

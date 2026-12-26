@@ -7,6 +7,7 @@ import { path, rect } from '@av/sky/svg';
 import { Blank, Svg } from '@av/ui';
 import { assessDay, type Assessment } from '../core/assessment.ts';
 import { launchBars } from '../core/bars.ts';
+import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
@@ -17,6 +18,8 @@ import { chart, hourBand, hourLine, limitLine, nowOn, pill, pillWidth, rowIcon, 
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { scaleOf } from '../paint/sky/index.ts';
 import { HourRow } from '../parts/HourRow.tsx';
+import { meteoblue, windy } from '../places/elsewhere.ts';
+import { Tile } from './Tile.tsx';
 
 interface ModelRow {
   readonly run: Run;
@@ -160,6 +163,10 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
       </div>
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
+      <div class="tiles">
+        <Tile icon="globe" label="Windy" name="Wind at launch in Windy" href={windy(spot, used, msOf(S.t), Date.now())} />
+        <Tile icon="globe" label="Meteoblue" name="Wind at launch in Meteoblue" href={meteoblue(spot)} />
+      </div>
     </>
   );
 }

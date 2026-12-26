@@ -1,4 +1,4 @@
-/** Keyboard shortcuts, the same as in v1. `pages/more/Keys.tsx` lists them. */
+/** Keyboard shortcuts, those of v1 except N, L and C. `pages/more/Keys.tsx` lists them. */
 import { drawNow, render } from '../core/frames.ts';
 import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
@@ -41,12 +41,18 @@ const KEYS: Commands = {
   v: 'last-layer',
   h: 'bare',
   p: 'bare',
-  s: () => `layer:${S.map.layer === 'vertical' ? 'climb' : 'vertical'}`,
-  z: 'over:airspace',
+  t: 'layer:climb',
+  k: 'layer:stars',
+  s: 'layer:vertical',
   w: 'over:wind',
-  i: 'over:live',
-  k: 'drawn:numbers',
+  r: 'over:rain',
+  o: 'over:cloud',
+  i: 'over:pressure',
+  z: 'over:airspace',
+  d: 'over:live',
+  '#': 'drawn:numbers',
   j: 'drawn:peaks',
+  '3': 'relief',
   e: 'photo',
   '[': 'theme:-',
   ']': 'theme:+',
