@@ -1,0 +1,125 @@
+{
+  "source": {
+    "dataset": "Natural Earth 1:50m Admin 0 Countries",
+    "release": "5.1.1",
+    "url": "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip",
+    "sha256": "5fed433373581fa648920435f937d95f2d3c0200e067409c6478dcdf1b853139",
+    "archiveBytes": 799734,
+    "license": "public-domain",
+    "excludedA3": [],
+    "excludedContinents": [],
+    "includedA3": [],
+    "isoExceptions": [
+      {
+        "admin": "Ashmore and Cartier Islands",
+        "adm0_a3": "ATC",
+        "iso_a3": "-99",
+        "iso_a3_eh": "AUS",
+        "iso_a2": "-99",
+        "iso_a2_eh": "AU"
+      },
+      {
+        "admin": "Northern Cyprus",
+        "adm0_a3": "CYN",
+        "iso_a3": "-99",
+        "iso_a3_eh": "-99",
+        "iso_a2": "-99",
+        "iso_a2_eh": "-99"
+      },
+      {
+        "admin": "France",
+        "adm0_a3": "FRA",
+        "iso_a3": "-99",
+        "iso_a3_eh": "FRA",
+        "iso_a2": "-99",
+        "iso_a2_eh": "FR"
+      },
+      {
+        "admin": "Indian Ocean Territories",
+        "adm0_a3": "IOA",
+        "iso_a3": "-99",
+        "iso_a3_eh": "AUS",
+        "iso_a2": "-99",
+        "iso_a2_eh": "AU"
+      },
+      {
+        "admin": "Siachen Glacier",
+        "adm0_a3": "KAS",
+        "iso_a3": "-99",
+        "iso_a3_eh": "-99",
+        "iso_a2": "-99",
+        "iso_a2_eh": "-99"
+      },
+      {
+        "admin": "Kosovo",
+        "adm0_a3": "KOS",
+        "iso_a3": "-99",
+        "iso_a3_eh": "-99",
+        "iso_a2": "-99",
+        "iso_a2_eh": "XK"
+      },
+      {
+        "admin": "Norway",
+        "adm0_a3": "NOR",
+        "iso_a3": "-99",
+        "iso_a3_eh": "NOR",
+        "iso_a2": "-99",
+        "iso_a2_eh": "NO"
+      },
+      {
+        "admin": "Somaliland",
+        "adm0_a3": "SOL",
+        "iso_a3": "-99",
+        "iso_a3_eh": "-99",
+        "iso_a2": "-99",
+        "iso_a2_eh": "-99"
+      }
+    ],
+    "continentExclusions": []
+  },
+  "grid": {
+    "kind": "regular-latlon",
+    "width": 1566,
+    "height": 733,
+    "earthRadiusM": 6371229,
+    "lon0": 0.8,
+    "lat0": 49.95,
+    "dx": 0.01,
+    "dy": -0.01,
+    "wrapLongitude": false
+  },
+  "gridHash": "12933b65b952846648e845dde026186b654c15122b70fd5a1fc62b29efe963c7",
+  "k": 1,
+  "seaBufferMeters": 50000,
+  "files": {
+    "sparse": {
+      "bytes": 318660,
+      "sha256": "f8d95ddc45eba35f8617dda1c1881887eb7a6fbc6e2af09349cf75e66000fd4e"
+    },
+    "tiles": {
+      "bytes": 174763,
+      "sha256": "a7d2fd374b994a88fea29a45bc4d30ae9d8ed90c5e77a2d675b8f0fe98a2e8de"
+    }
+  },
+  "generator": {
+    "path": "scripts/masks/build_fine_masks.py",
+    "sha256": "acc519818342f9fdcdcd7cc3afcaef5f02ab7eda331f7f52e78460e2a6c795b4",
+    "policySha256": "59ea53b47bdc63e0d1dad93bc20bf9e41c37cd981b477aed47f1f65e042187c0",
+    "python": "3.12.3",
+    "geometrySha256": "c17143a8e894061f23b5025aff68756352ca347eafabcc7b587e8c818802990e",
+    "tilesSha256": "49b028ecd3c84aa40ef2b83271128ba2309f7643e42dceb61c8353ab69f42736",
+    "geos": "3.13.1",
+    "proj": "9.5.1",
+    "packages": {
+      "shapely": "2.1.2",
+      "pyproj": "3.7.2",
+      "pyshp": "2.3.1"
+    },
+    "arguments": [
+      "--model",
+      "icon-ch1",
+      "--k",
+      "1"
+    ]
+  }
+}

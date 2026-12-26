@@ -16,6 +16,8 @@ it('pins every product reader digest', async () => {
   expect(Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product)])))).toEqual({
     gfs: '1afcc0e023a5c2edda4c2619dc28f0ba62958997f0e68d57972158ad9e5e2cab',
     'icon-eu': 'bb35b59a94f7a8c07c00d38d66409e8279a844482857537a52a37d396e700d3a',
+    'icon-ch1': '82eebaf3bc6e5820cd8567b9932bec249a8d98e7391cb652de582c4fbc81cae4',
+    'icon-ch2': '3c977f425f7f7dd11c39fd575c28d78dd5df9a9148db8e6006a24745f988867b',
     icon: '333b2c0c781e27a3e2624707145d42710ea5af95ce075cc5eca07cc5c426b6bb',
     rrfs: '610a46a6d7ef1c734f7fd5cc3c810c355d748860058124a015b91daa057b269a',
     'av-wrf': 'a5607f48769019164f29cbdb6c33ad86c2828e91ba2232b37861344117b13281',

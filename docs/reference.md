@@ -145,6 +145,57 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Publication timing: cycle age at most 30 hours; remaining horizon at least 42 hours.
 - Monitoring: environments `production`; cycle age at most 30 hours; remaining horizon at least 42 hours.
 
+### ICON-CH1 (icon-ch1-soaring)
+
+- Public model ID: `icon-ch1`; model family: `icon`; source configuration: `meteoswiss-icon-ch1-regular-0p01`; domain: `alps`.
+- Attribution: MeteoSwiss ICON-CH1 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers.
+- Grid: `regular-latlon`; 1566 columns × 733 rows; spherical Earth radius 6371229 m; periodic longitude: false.
+- Terrain subdivision factor: `1`; fine grid: 1566 columns × 733 rows.
+- Bounds [west, south, east, north]: `[0.8,42.63,16.45,49.95]`.
+- Coverage: `icon-ch1-land-v1`. Land and 50 km coastal buffer inside the MeteoSwiss ICON-CH1 domain, regridded to a regular lat-lon rectangle 20 km inside its rim (0.8°E–16.45°E, 42.63°N–49.95°N).
+- Native tile zoom: 0–10.
+- Execution: 33 target shards; at most 24 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
+- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33]`; interval: 1 h; frame policy: `all-hours`.
+- Map prefix ends at forecast hour 33; native samples and profiles retain the full selected axis.
+- Vertical coordinate: `model-levels`; maximum levels: 37.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`.
+- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `cloudMidPct`, `cloudHighPct`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`.
+- `precip-rate` definition: `meteoswiss-icon-ch1-tot-prec-interval-mean-v1`.
+- `cape-jkg` definition: `meteoswiss-icon-ch1-cape-ml-v1`.
+- `cloud-cover-total` definition: `meteoswiss-icon-ch1-clct-v1`.
+- `cloud-cover-low` definition: `meteoswiss-icon-ch1-clcl-v1`.
+- `cloud-cover-mid` definition: `meteoswiss-icon-ch1-clcm-v1`.
+- `cloud-cover-high` definition: `meteoswiss-icon-ch1-clch-v1`.
+- Publication timing: cycle age at most 13 hours; remaining horizon at least 30 hours.
+- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 30 hours.
+
+### ICON-CH2 (icon-ch2-soaring)
+
+- Public model ID: `icon-ch2`; model family: `icon`; source configuration: `meteoswiss-icon-ch2-regular-0p02`; domain: `alps`.
+- Attribution: MeteoSwiss ICON-CH2 (CC BY 4.0) · Source: MeteoSwiss · Aviation Forecast Layers.
+- Grid: `regular-latlon`; 753 columns × 346 rows; spherical Earth radius 6371229 m; periodic longitude: false.
+- Terrain subdivision factor: `2`; fine grid: 1505 columns × 691 rows.
+- Bounds [west, south, east, north]: `[1.08,42.86,16.12,49.76]`.
+- Coverage: `icon-ch2-land-v1`. Land and 50 km coastal buffer inside the MeteoSwiss ICON-CH2 domain, regridded to a regular lat-lon rectangle 40 km inside its rim (1.08°E–16.12°E, 42.86°N–49.76°N).
+- Native tile zoom: 0–10.
+- Execution: 76 target shards; at most 24 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
+- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,75,78,81,84,87,90,93,96,99,102,105,108,111,114,117,120]`; interval: 1 h; frame policy: `all-hours`.
+- Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
+- Frames after the map prefix (16 of 88) build 4 per shard.
+- Vertical coordinate: `model-levels`; maximum levels: 37.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v4`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v19`, `native-storm-level-v2`, `native-cloud-bands-v1`.
+- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`, `cloudMidPct`, `cloudHighPct`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`, `star-rating`, `star-rating-reason`, `bl-w`, `storm-level`, `cloud-cover-mid`, `cloud-cover-high`.
+- `precip-rate` definition: `meteoswiss-icon-ch2-tot-prec-interval-mean-v1`.
+- `cape-jkg` definition: `meteoswiss-icon-ch2-cape-ml-v1`.
+- `cloud-cover-total` definition: `meteoswiss-icon-ch2-clct-v1`.
+- `cloud-cover-low` definition: `meteoswiss-icon-ch2-clcl-v1`.
+- `cloud-cover-mid` definition: `meteoswiss-icon-ch2-clcm-v1`.
+- `cloud-cover-high` definition: `meteoswiss-icon-ch2-clch-v1`.
+- Publication timing: cycle age at most 13 hours; remaining horizon at least 66 hours.
+- Monitoring: environments none; cycle age at most 13 hours; remaining horizon at least 66 hours.
+
 ### ICON-EU (icon-eu-soaring)
 
 - Public model ID: `icon-eu`; model family: `icon`; source configuration: `dwd-icon-eu-regular-0p0625`; domain: `europe`.

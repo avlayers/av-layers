@@ -14,8 +14,8 @@ each model's layers and weather field definitions.
 - `usable-lift-agl`: usable depth in metres above the prepared Copernicus
   GLO-90 surface, including vegetation and buildings.
 - `precip-rate`: liquid-water-equivalent interval mean in mm/h (`APCP` on
-  GFS/RRFS/HRDPS, `TOT_PREC` on ICON-EU/ICON, `precip_mm_hr` on WRF).
-- `cloud-cover-total`: percent. HRDPS supplies total cover alone. GFS and both
+  GFS/RRFS/HRDPS, `TOT_PREC` on ICON-EU/ICON/ICON-CH, `precip_mm_hr` on WRF).
+- `cloud-cover-total`: percent. HRDPS supplies total cover alone. GFS and the
   ICON grids also supply low, middle and high cover. RRFS and WRF add low
   cover ([cloud bands](science.md#meteogram-cloud)).
 - `cape-jkg`: CAPE in J/kg (`>= 0`; HRDPS `-1` clamps to `0` and `-999` masks as
@@ -28,7 +28,7 @@ Per-model CAPE and gust source bindings:
   (`CAPE:255-0 mb above ground`); RRFS adds hourly max lightning threat (`LTNG`,
   UPP LTG3) for [storm bolts](science.md#storm-bolts) and uses Eta sea-level
   pressure (`MSLET`).
-- ICON-EU, ICON: mixed-layer `CAPE_ML` and interval-maximum `VMAX_10M`.
+- ICON-EU, ICON, ICON-CH1/CH2: mixed-layer `CAPE_ML` and interval-maximum `VMAX_10M`.
 - WRF: AFWA most-unstable CAPE (`max θ_e`, `p > 500 hPa`) and model gusts
   ([models.json](../packages/contracts/config/models.json)).
 
@@ -62,7 +62,7 @@ Earth polygons plus a 1-cell interpolation halo
 
 Version-5 manifests assign lift to the fine terrain-column surface and weather
 scalars to the native surface; each sample's `surfaceId` names its grid and
-ground reference. ICON-EU and ICON map each output cell to one nearest
+ground reference. ICON-EU, ICON and ICON-CH map each output cell to one nearest
 triangular-mesh column ([split-grib](../apps/batch/src/split-grib/README.md)).
 
 ## Time and retention

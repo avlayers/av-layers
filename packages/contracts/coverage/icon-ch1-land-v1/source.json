@@ -1,0 +1,372 @@
+{
+  "schemaVersion": 1,
+  "id": "icon-ch1-land-v1",
+  "kind": "coverage-mask",
+  "maxZoom": 10,
+  "crs": "EPSG:4326",
+  "source": {
+    "dataset": "Natural Earth 1:50m Admin 0 Countries",
+    "release": "5.1.1",
+    "url": "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip",
+    "sha256": "5fed433373581fa648920435f937d95f2d3c0200e067409c6478dcdf1b853139",
+    "archiveBytes": 799734,
+    "license": "public-domain",
+    "attributes": {
+      "excludeField": "ADM0_A3",
+      "excludeValues": [],
+      "excludeContinents": [],
+      "includeValues": [],
+      "isoFallback": "ISO_A3_EH",
+      "isoExceptionRows": [
+        {
+          "admin": "Ashmore and Cartier Islands",
+          "adm0_a3": "ATC",
+          "iso_a3": "-99",
+          "iso_a3_eh": "AUS",
+          "iso_a2": "-99",
+          "iso_a2_eh": "AU"
+        },
+        {
+          "admin": "Northern Cyprus",
+          "adm0_a3": "CYN",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "-99"
+        },
+        {
+          "admin": "France",
+          "adm0_a3": "FRA",
+          "iso_a3": "-99",
+          "iso_a3_eh": "FRA",
+          "iso_a2": "-99",
+          "iso_a2_eh": "FR"
+        },
+        {
+          "admin": "Indian Ocean Territories",
+          "adm0_a3": "IOA",
+          "iso_a3": "-99",
+          "iso_a3_eh": "AUS",
+          "iso_a2": "-99",
+          "iso_a2_eh": "AU"
+        },
+        {
+          "admin": "Siachen Glacier",
+          "adm0_a3": "KAS",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "-99"
+        },
+        {
+          "admin": "Kosovo",
+          "adm0_a3": "KOS",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "XK"
+        },
+        {
+          "admin": "Norway",
+          "adm0_a3": "NOR",
+          "iso_a3": "-99",
+          "iso_a3_eh": "NOR",
+          "iso_a2": "-99",
+          "iso_a2_eh": "NO"
+        },
+        {
+          "admin": "Somaliland",
+          "adm0_a3": "SOL",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "-99"
+        }
+      ],
+      "continentExclusionRows": []
+    }
+  },
+  "policy": {
+    "id": "icon-ch1-land-v1",
+    "latMin": 42.63,
+    "latMax": 49.95,
+    "seaBufferMeters": 50000,
+    "bufferMethod": "10-degree tiles; source clipped to tile plus 4deg lon/2deg lat; per-tile WGS84 azimuthal-equidistant local metric projection; 50 km planar buffer with 16 quad segments; inverse-projected and clipped to the 10-degree core.",
+    "excludedPrecedence": "No country is excluded.",
+    "inlandLakes": "Interior rings of admitted country polygons are filled before buffering, so inland lakes and enclosed water remain included.",
+    "cellFootprint": "Regular-grid nearest-cell rectangle: longitude center +/-0.005deg, latitude center +/-0.005deg, clipped to bounds [0.8, 42.63, 16.45, 49.95].",
+    "tileRule": "A z0-10 XYZ bit is set iff the tile's exact EPSG:4326 Web-Mercator lon/lat bounding box intersects at least one active cell footprint; tile centers are not tested.",
+    "outputDomain": "union of admitted nearest-cell footprints clipped to the coverage bounds"
+  },
+  "grid": {
+    "name": "meteoswiss-icon-ch1-regular-0p01",
+    "lon0": 0.8,
+    "lat0": 49.95,
+    "width": 1566,
+    "height": 733,
+    "dx": 0.01,
+    "dy": -0.01,
+    "lonPeriodic": false,
+    "rowMajor": "north-to-south",
+    "columns": "west-to-east",
+    "bitOrder": "lsb0: index = row*width + col; byte = index >> 3; bit = index & 7; bit value = 1 << bit.",
+    "cellCount": 1147878,
+    "bitsetBytes": 143485
+  },
+  "files": {
+    "output": "output.bin",
+    "halo": "halo.bin",
+    "tiles": "tiles.bin"
+  },
+  "output": {
+    "file": "output.bin",
+    "encoding": "bitpacked-lsb0",
+    "bytes": 143485,
+    "counts": {
+      "totalCells": 1147878,
+      "activeCellsBeforeExclusion": 1111130,
+      "clearedByExcludedFootprint": 0,
+      "keptByIncludedFootprint": 0,
+      "activeCells": 1111130,
+      "inactiveCells": 36748
+    },
+    "sha256": "a07a90d358ec8ceb8c2fa305f84766eeb262dfcf1dfd282ca3af357acf5c7217"
+  },
+  "halo": {
+    "file": "halo.bin",
+    "encoding": "bitpacked-lsb0",
+    "bytes": 143485,
+    "definition": "Input-only one-cell Chebyshev ring (8-neighbour) around output-active cells, excluding output-active cells.",
+    "counts": {
+      "haloOnlyCells": 2057,
+      "activePlusHaloCells": 1113187,
+      "haloOverheadRatio": 0.001851
+    },
+    "sha256": "e6a796c6aecacc553734e703c910d0826db005ca68a82f3abef2b654c0e0b4a2"
+  },
+  "tiles": {
+    "file": "tiles.bin",
+    "encoding": "bitpacked-lsb0",
+    "zooms": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "offsets": {
+      "0": 0,
+      "1": 1,
+      "2": 5,
+      "3": 21,
+      "4": 85,
+      "5": 341,
+      "6": 1365,
+      "7": 5461,
+      "8": 21845,
+      "9": 87381,
+      "10": 349525
+    },
+    "tileCounts": {
+      "0": 1,
+      "1": 4,
+      "2": 16,
+      "3": 64,
+      "4": 256,
+      "5": 1024,
+      "6": 4096,
+      "7": 16384,
+      "8": 65536,
+      "9": 262144,
+      "10": 1048576
+    },
+    "totalBits": 1398101,
+    "bytes": 174763,
+    "countsByZoom": {
+      "0": 1,
+      "1": 1,
+      "2": 1,
+      "3": 1,
+      "4": 1,
+      "5": 4,
+      "6": 9,
+      "7": 30,
+      "8": 108,
+      "9": 368,
+      "10": 1380
+    },
+    "activeZ5Tiles": [
+      "5/16/10",
+      "5/16/11",
+      "5/17/10",
+      "5/17/11"
+    ],
+    "sha256": "a7d2fd374b994a88fea29a45bc4d30ae9d8ed90c5e77a2d675b8f0fe98a2e8de"
+  },
+  "approximation": {
+    "cellDiagonalDegrees": 0.014142,
+    "cellDiagonalMetersAtEquator": 1569.0,
+    "statement": "Natural Earth 1:50m geometry is generalized; the 50 km buffer is source-geometry seaward buffering, not an exact pixel coastline."
+  },
+  "tinyIslandInspection": {
+    "requiredTestIslandsCovered": [],
+    "knownNaturalEarth50mOmission": "Lord Howe Island is absent from this Natural Earth 1:50m admin-0 release and is not a required v1 test case.",
+    "versionedGeometryCorrection": null
+  },
+  "tests": {
+    "cases": [
+      {
+        "name": "alps_fiesch",
+        "lat": 46.4097,
+        "lon": 8.1361,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 354,
+          "col": 734,
+          "centerLat": 46.41,
+          "centerLon": 8.14
+        }
+      },
+      {
+        "name": "alps_chamonix",
+        "lat": 45.9237,
+        "lon": 6.8694,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 403,
+          "col": 607,
+          "centerLat": 45.92,
+          "centerLon": 6.87
+        }
+      },
+      {
+        "name": "dolomites_marmolada",
+        "lat": 46.4336,
+        "lon": 11.8511,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 352,
+          "col": 1105,
+          "centerLat": 46.43,
+          "centerLon": 11.85
+        }
+      },
+      {
+        "name": "jura_chasseral",
+        "lat": 47.1325,
+        "lon": 7.0597,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 282,
+          "col": 626,
+          "centerLat": 47.13,
+          "centerLon": 7.06
+        }
+      },
+      {
+        "name": "open_sea_gulf_of_lion",
+        "lat": 42.7,
+        "lon": 4.5,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 725,
+          "col": 370,
+          "centerLat": 42.7,
+          "centerLon": 4.5
+        }
+      },
+      {
+        "name": "open_sea_ligurian",
+        "lat": 43.6,
+        "lon": 8.6,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 635,
+          "col": 780,
+          "centerLat": 43.6,
+          "centerLon": 8.6
+        }
+      }
+    ],
+    "datelineShiftSelfChecks": [
+      {
+        "name": "east_179_9_into_west_tile",
+        "sourceLonRange": [
+          179.9,
+          179.95000000000002
+        ],
+        "tileCoreLon": [
+          -180.0,
+          -170.0
+        ],
+        "probeLon": -179.8,
+        "expected": true,
+        "observed": true
+      },
+      {
+        "name": "west_neg179_9_into_east_tile",
+        "sourceLonRange": [
+          -179.95,
+          -179.89999999999998
+        ],
+        "tileCoreLon": [
+          170.0,
+          180.0
+        ],
+        "probeLon": 179.8,
+        "expected": true,
+        "observed": true
+      }
+    ],
+    "xyzTileProbe": {
+      "tile": "2/2/1",
+      "expected": true,
+      "observed": true
+    }
+  },
+  "regional": {},
+  "regeneration": {
+    "tooling": "scripts/masks/build_masks.py",
+    "toolingSha256": "59ea53b47bdc63e0d1dad93bc20bf9e41c37cd981b477aed47f1f65e042187c0",
+    "python": "3.12.3",
+    "pythonVersion": "3.12.3",
+    "pythonImplementation": "CPython",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "nativeLibraries": {
+      "GEOS": "3.13.1",
+      "PROJ": "9.5.1"
+    },
+    "pythonPackages": {
+      "shapely": "2.1.2",
+      "pyproj": "3.7.2",
+      "pyshp": "2.3.1"
+    },
+    "command": "uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py --config packages/contracts/config/models.json --model icon-ch1 --output packages/contracts/coverage/icon-ch1-land-v1",
+    "scheduledBuildGIS": false
+  }
+}

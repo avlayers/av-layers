@@ -27,7 +27,7 @@ const surfaceGroups = new WeakMap<ForecastSurfaceV5, readonly FrameGroup[]>();
 const tileFlights = new WeakMap<R2Bucket, MaterializedReads<SparseTiles>>();
 const COVERAGE_CACHE_BYTES = ISOLATE_CACHE_BUDGETS.coverage;
 // Each configured native/fine surface retains a mask and tile entry; the byte cap stays fixed.
-const COVERAGE_CACHE_ENTRIES = 32;
+const COVERAGE_CACHE_ENTRIES = 48;
 const COVERAGE_BLOB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_SPARSE_BYTES = MAX_SPARSE_COVERAGE_BYTES;
 interface SparseLease { refs: number; loading: boolean; bytes: number; release?: () => void; value?: ResolvedSparseCoverage }

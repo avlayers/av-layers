@@ -20,7 +20,8 @@ export const MAX_ISOLATE_CACHE_BYTES = 32 * 1024 * 1024;
 export const ISOLATE_CACHE_BUDGETS = {
   pointer: 512 * 1024,
   manifest: 4 * 1024 * 1024,
-  coverage: 20 * 1024 * 1024,
+  // Every configured fine and native mask stays resident (worker.test.ts); the ICON-CH masks brought it to ~21.8 MiB.
+  coverage: 22 * 1024 * 1024,
   windObjects: 2 * 1024 * 1024,
   windRoots: 256 * 1024,
   windFrames: 512 * 1024,
