@@ -18,10 +18,9 @@ import { keepFrame } from './map/camera.ts';
 import { mapStage, setGround, syncMap } from './map/MapView.tsx';
 import { setBlocked } from './map/scene.tsx';
 import { settle } from './parts/pane/index.ts';
-import { warmUp } from './parts/panes.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
-import './register.ts';
+import { warmUp } from './register.ts';
 import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
 import { followFocus } from './shell/focus.ts';
@@ -51,10 +50,10 @@ function drawApp(root: HTMLElement): void {
   /* browser tests wait for this */
   root.dataset['shell'] = 'ready';
 }
-/** Delay in Safari, which has no idle callback, ms. */
+/** Longest wait, ms, because a slow phone is never idle while it draws the wind. Safari has no idle callback. */
 const IDLE_MS = 1200;
 function whenIdle(run: () => void): void {
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(run);
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: IDLE_MS });
   else setTimeout(run, IDLE_MS);
 }
 

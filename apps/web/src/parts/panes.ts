@@ -58,8 +58,8 @@ export function pageView(name: FullPage | null): ComponentType | null {
 async function fill<T>(part: Lazy<T>): Promise<void> {
   part.value ??= await part.load().catch(() => null);
 }
-/** Loads every pane and page while the app is idle, so they open at once and work offline. */
-export async function warmUp(): Promise<void> {
+/** Loads every pane and page. */
+export async function fillAll(): Promise<void> {
   for (const part of panes.values()) await fill(part);
   for (const part of pages.values()) await fill(part);
 }

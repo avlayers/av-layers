@@ -1,8 +1,8 @@
-/** The parts that load on first use, each from its own bundle. `warmUp` loads the rest while the app is idle. */
+/** The parts that load on first use, each from its own bundle. */
 import { defineLazy, defineRest } from './core/run.ts';
 import type { MorePage } from './pages/more/index.ts';
 import { registerRelief } from './parts/doors.tsx';
-import { registerPages, registerPanes, warmUp } from './parts/panes.ts';
+import { fillAll, registerPages, registerPanes } from './parts/panes.ts';
 
 const launch = () => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane);
 const board = () => import('./board/Board.tsx').then(({ boardPane }) => boardPane);
@@ -47,4 +47,10 @@ defineLazy(['big'], wide);
 defineLazy(['zoom', 'drag', 'charts', 'whole'], keys);
 defineLazy(['units', 'words'], settings);
 defineLazy(['guide'], guide);
-defineRest(() => Promise.all([warmUp(), relief(), wide()]));
+defineRest(() => Promise.all([fillAll(), relief(), wide()]));
+
+/** Loads one after the other while the app is idle, so they open at once and work offline. */
+export async function warmUp(): Promise<void> {
+  await fillAll();
+  await relief().catch(() => {});
+}

@@ -24,8 +24,8 @@ import { frame } from '../src/core/size.ts';
 import { reset, S, type Message } from '../src/core/state.ts';
 import { dayOf } from '../src/core/time.ts';
 import { stopFlight } from '../src/map/camera.ts';
-import { warmUp } from '../src/parts/panes.ts';
 import { follow } from '../src/places/follow.ts';
+import { warmUp } from '../src/register.ts';
 import { furnish } from './pens.ts';
 
 export const NOON = 13;
