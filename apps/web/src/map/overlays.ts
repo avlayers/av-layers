@@ -6,6 +6,7 @@ import { isIn3d, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
 import { launchReadings } from './launches.ts';
+import { mapHour } from './tools.ts';
 
 interface OverlayInfo {
   readonly name: string;
@@ -28,9 +29,9 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     name: 'Rain',
     label: 'Rain and thunderstorms',
     icon: 'rain',
-    from: () => [fieldAt('rain', S.t), fieldAt('storm', S.t)]
+    from: () => [fieldAt('rain', mapHour()), fieldAt('storm', mapHour())]
   },
-  cloud: { name: 'Clouds', label: 'Clouds', icon: 'cloud', from: () => [fieldAt('cover', S.t)] },
+  cloud: { name: 'Clouds', label: 'Clouds', icon: 'cloud', from: () => [fieldAt('cover', mapHour())] },
   airspace: {
     name: 'Airspace',
     label: 'Airspace',

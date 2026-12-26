@@ -1,11 +1,11 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/sky';
 import { callText, signed, type Glide as Line } from '@av/pilot';
-import { Fab, IconButton, Svg } from '@av/ui';
+import { IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
-import { isIn3d, S } from '../core/state.ts';
-import { canRide, LineCorners } from '../parts/doors.tsx';
+import { S } from '../core/state.ts';
+import { RideButton } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -15,7 +15,6 @@ import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
-import { reachKey } from './reach/index.ts';
 import { glideSlope } from './slope.ts';
 import { glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
@@ -93,38 +92,4 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-/** Legend of the reach: height above the ground on arrival. */
-const ReachKey = () => (
-  <div class="ruler" data-hold="Arrival height AGL">
-    {reachKey()
-      .toReversed()
-      .map(({ color, from }) => (
-        <>
-          <i style={{ '--c': color }} />
-          <u>{from || ''}</u>
-        </>
-      ))}
-  </div>
-);
-const Top = () => (
-  <>
-    <LineCorners back={<Fab act="leave" icon="back" label="Back" />}>
-      {canRide() && <Fab act="ride" icon="play" label="3D fly-through" />}
-    </LineCorners>
-    {!isIn3d() && <ReachKey />}
-  </>
-);
-const Low = () => (
-  <>
-    <div />
-    <div>{S.glide.goal && <Fab act="glide-goal" icon="close" label="Remove goal" />}</div>
-  </>
-);
-export const glidePane: PaneView = {
-  Body: Glide,
-  Top,
-  Low,
-  hidesLegend: true,
-  hidesColours: true,
-  weekRows: true
-};
+export const glidePane: PaneView = { Body: Glide, Corner: RideButton, weekRows: true, folds: true };

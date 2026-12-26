@@ -1,5 +1,4 @@
 /** The heights at which a route is flown, as a line in a picture. */
-import type { Way } from '@av/pilot';
 import { f } from '@av/sky/math';
 
 /** A line is a climb if it moves less than this to the side and more than this up, px. */
@@ -26,12 +25,4 @@ export function flownPath(points: readonly (readonly [x: number, y: number])[]):
       }).join('');
     })
     .join('');
-}
-/** Distance of the wing from the start until it is moved, m: the middle of a long glide in the second half of the route. */
-export function restOn(way: Way): number | null {
-  const from = way.findIndex(([metres, z], i) => {
-    const next = way[i + 1];
-    return i > way.length / 2 && next !== undefined && next[0] - metres > 100 && next[1] < z;
-  });
-  return from < 0 ? null : (way[from]![0] + way[from + 1]![0]) / 2;
 }

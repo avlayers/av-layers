@@ -29,4 +29,4 @@ export function launchHour({ id }: Spot, t: number): Hour | null | undefined {
   return hours && hours.get(id);
 }
 /** The state of the hours of all launches in view. */
-export const launchHoursReading = (): Reading<unknown> => inView(S.t);
+export const launchHoursReading = (t: number): Reading<unknown> => inView(t);

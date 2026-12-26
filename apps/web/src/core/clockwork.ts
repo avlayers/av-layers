@@ -4,7 +4,7 @@ import { nowT } from './clock.ts';
 import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
 import { define } from './run.ts';
-import { S } from './state.ts';
+import { S, usedPane } from './state.ts';
 import { dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
 /** Time constant of the movement to a new time, ms. */
@@ -109,7 +109,7 @@ export function stopPlay(): void {
 
 /* ---- scrubbing ---- */
 /** A route can start at any quarter of an hour, everything else at a full hour. */
-const stepsPerHour = (): number => (S.pane === 'route' ? 4 : 1);
+const stepsPerHour = (): number => (usedPane(S) === 'route' ? 4 : 1);
 export function startScrub(): void {
   stopPlay();
   S.scrub = true;

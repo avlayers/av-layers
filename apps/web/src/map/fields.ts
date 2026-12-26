@@ -16,12 +16,12 @@ import { mix } from '@av/sky/math';
 import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
-import { shownT } from '../core/clockwork.ts';
 import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { viewArea, viewBox, type Area } from '../core/view.ts';
 import { LAYERS, type Colour } from './layers.ts';
+import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
 const SAMPLES = 12;
@@ -64,20 +64,21 @@ export const layerAt = (id: Values, t: number, area = viewArea()): Reading<Field
 let strongest = 1;
 /** The colours of a layer, and those for values below zero. */
 export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale | null } {
-  strongest = valueOf(layerAt(id, S.t))?.strongest ?? strongest;
+  strongest = valueOf(layerAt(id, mapHour()))?.strongest ?? strongest;
   const { scale, below } = LAYERS[id];
   return { up: scale(strongest), down: below?.(strongest) ?? null };
 }
 /** The values of a layer at the current time, or why it has none. */
-export const layerReading = (id: Colour): Reading<Field> => layerAt(id, S.t);
-export const windReading = (): Reading<WindField> => windField(S.t);
-export const linesReading = (id: LineId): Reading<Lines> => viewFeed().lines(id, fullHour(S.t), viewBox(), chosen());
+export const layerReading = (id: Colour): Reading<Field> => layerAt(id, mapHour());
+export const windReading = (): Reading<WindField> => windField(mapHour());
+export const linesReading = (id: LineId): Reading<Lines> =>
+  viewFeed().lines(id, fullHour(mapHour()), viewBox(), chosen());
 
 /** Smaller shares of an hour count as the full hour. */
 const BARELY = 0.02;
 /** Wind at the current moment, m/s to the east and north, blended between two hours. Where one is unknown, the nearest hour counts. */
 export function windNow(): WindAt | null {
-  const t = shownT();
+  const t = mapMoment();
   const hour = Math.floor(t);
   const share = t - hour;
   const from = valueOf(windField(hour));
@@ -97,7 +98,7 @@ export function valueReader(id: Colour): Field['at'] | null {
     const wind = windNow();
     return wind && speedOf(wind);
   }
-  const field = valueOf(fieldAt(id, S.t));
+  const field = valueOf(fieldAt(id, mapHour()));
   return field && ((x, y) => field.at(x, y));
 }
 /** The value of a layer at a launch, as text: from its own forecast if the layer has one there, else from the map. */

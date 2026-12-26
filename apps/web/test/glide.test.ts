@@ -26,7 +26,7 @@ async function glideIn(weather: Weather = {}): Promise<Pos> {
   return S.site!.at;
 }
 async function startFrom([x, y]: Pos, startHeight: number): Promise<void> {
-  Object.assign(S.glide, { from: { kind: 'spot', at: [x, y] }, startHeight });
+  Object.assign(S.glide, { from: { at: [x, y], spot: null }, startHeight });
   await settle();
 }
 
@@ -81,7 +81,7 @@ describe('the verdict', () => {
     /* some hours need a path of their own: the wind turns, and the glide is close to a ridge */
     use(eachHour((hour, t) => calm(hour, { from: (t % 24) * 40, speed: 12 })));
     await open('open:elfer', 'glide');
-    const from = { kind: 'spot', at: [196284, 129589] } as const;
+    const from = { at: [196284, 129589], spot: null } as const;
     Object.assign(S.glide, { from, goal: [196329, 129659], goalHeight: 50, startHeight: 180 });
     await settle();
     const before = barsNow();

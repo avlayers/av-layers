@@ -1,11 +1,17 @@
 import { expect, it } from 'vitest';
-import { routeEast } from '../../../../packages/pilot/test/routes.ts';
-import { restOn } from './way.ts';
+import { flownPath } from './way.ts';
 
-it('the wing is at rest in a long glide of the second half', () => {
-  const { way, metres } = routeEast([20, 3, 9]).flown;
-  const at = restOn(way)!;
-  const next = way.findIndex(([one]) => one > at);
-  const [[from, high], [to, low]] = [way[next - 1]!, way[next]!];
-  expect([at > metres / 2, to - from > 100, low < high]).toEqual([true, true, true]);
+/** Heights of the corners of a path, px. */
+const heightsOf = (path: string): readonly number[] =>
+  [...path.matchAll(/[ML][\d.-]+ ([\d.-]+)/g)].map(([, y]) => Number(y));
+
+it('draws a climb as a spiral, and a glide as a line', () => {
+  const path = flownPath([
+    [10, 100],
+    [10, 60],
+    [90, 90]
+  ]);
+  const heights = heightsOf(path);
+  expect(heights.length).toBeGreaterThan(20);
+  expect([heights[0], heights.at(-2), heights.at(-1)]).toEqual([100, 60, 90]);
 });

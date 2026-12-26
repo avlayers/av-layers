@@ -79,10 +79,10 @@ export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessmen
 }
 /** The assessment of a launch in view from map data. */
 export const assessSeen = (spot: Spot, t: number): Assessment => assessHour(spot, launchHour(spot, t));
-/** The assessment at the current time. It is from map data while the forecast of the launch is loading, or if it is missing. */
-export function assessNow(spot: Spot): Assessment {
-  const own = assess(spot, S.t);
-  const seen = own.facts ? own : assessSeen(spot, S.t);
+/** The assessment at a time, or the current one. It is from map data while the forecast of the launch is loading, or if it is missing. */
+export function assessNow(spot: Spot, t = S.t): Assessment {
+  const own = assess(spot, t);
+  const seen = own.facts ? own : assessSeen(spot, t);
   return seen.facts ? seen : own;
 }
 /**

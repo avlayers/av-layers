@@ -83,9 +83,12 @@ export class Rail {
   private get hourW(): number {
     return this.dayW / dayHours().length;
   }
-  /** Position of the marker, px from the left edge of the hours. */
+  /** Position of an hour, and of the marker, px from the left edge of the hours. */
+  xAt(hour: number): number {
+    return offsetOf(hour) * this.hourW;
+  }
   get x(): number {
-    return this.drag ? this.drag.x : offsetOf(this.mark) * this.hourW;
+    return this.drag ? this.drag.x : this.xAt(this.mark);
   }
 
   /** Runs in every render. */

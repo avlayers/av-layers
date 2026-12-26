@@ -126,6 +126,9 @@
     top: 12px;
     left: 12px;
   }
+  .wide main > .corner ~ .wind-altitude {
+    top: calc(12px + var(--wm-hit) + var(--wm-space-lg));
+  }
   .wide main > .credit {
     left: 10px;
     bottom: 8px;

@@ -13,7 +13,6 @@ import { pointAt } from '../parts/Reading.tsx';
 import { Climb, Push } from './cells.tsx';
 import { routeNow, wingNow } from './flight.ts';
 import { metresUnder } from './profile.ts';
-import { restOn } from './way.ts';
 
 /** The time, the height of the wing, and the air there. */
 function Values() {
@@ -39,12 +38,12 @@ export function moveWing(metres: number): void {
   if (place && !isIn3d() && !isInView(place.at) && !isFlying()) flyTo(place.at);
   beat();
 }
-/** Distance of the wing from the start, m, also at rest. */
-const metresNow = ({ way }: Flight): number => S.route.along ?? restOn(way) ?? 0;
+/** Distance of the wing from the start, m. It rests there, because the time bar has the time of the start. */
+const metresNow = (): number => S.route.along ?? 0;
 /** The attributes of the profile for the keyboard and screen readers. */
 export function asWing(flown: Flight) {
   const { clock, distance } = format();
-  const metres = metresNow(flown);
+  const metres = metresNow();
   const time = clock(hourOf(passingAt(flown, metres).t));
   const range = [0, Math.round(flown.metres)] as const;
   return asSlider({ label: 'Position', now: Math.round(metres), range, text: `${distance(metres)}, ${time}` });
@@ -66,6 +65,6 @@ slider('route', {
   },
   step(by) {
     const flown = routeNow();
-    if (flown) moveWing(clamp(metresNow(flown) + by * STEP * flown.metres, 0, flown.metres));
+    if (flown) moveWing(clamp(metresNow() + by * STEP * flown.metres, 0, flown.metres));
   }
 });

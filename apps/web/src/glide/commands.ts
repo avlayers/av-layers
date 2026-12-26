@@ -1,9 +1,10 @@
 /** Commands of the glide pane. */
-import { isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { distance, isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
-import { openPane, type Opening } from '../core/navigation.ts';
+import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { NEW_GLIDE, S, type State } from '../core/state.ts';
+import { isWide } from '../core/size.ts';
+import { NEW_GLIDE, S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './search.ts';
@@ -28,20 +29,35 @@ function heightAt(spot: Spot | null): number {
   if (!spot) return OVER_GROUND;
   return spot.flat ? OFF_WINCH : OFF_SLOPE;
 }
-function openGlide(from: State['glide']['from'], startHeight: number, opening: Opening): void {
+interface Start {
+  readonly at: Pos;
+  /** Its launch, if it is one. */
+  readonly spot: Spot | null;
+  /** m above the ground. */
+  readonly height: number;
+  /** The time there, if it is not the open one. */
+  readonly t?: number;
+}
+/** Opens the range from a start. The pane below keeps its own glide. */
+function openGlide({ at, spot, height, t }: Start): void {
+  const { glide } = S;
+  openPane('glide', { t });
   /* the settings of a link end with its glide */
-  const last = S.glide.wing ? NEW_GLIDE : S.glide;
-  S.glide = { ...last, from, startHeight, goal: null, still: false };
-  openPane('glide', opening);
+  const last = glide.wing ? NEW_GLIDE : glide;
+  S.glide = { ...last, from: { at, spot }, startHeight: height, goal: null, still: false };
   S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
 }
+/** Two starts this close together are the same, m. */
+const SAME_M = 20;
 function open(): void {
-  const { pane, site, map } = S;
-  const isLaunch = pane === 'launch' && site !== null;
-  const spot = isLaunch ? site : launchInMiddle();
-  if (spot) S.site = spot;
-  const from = spot ? ({ kind: 'site' } as const) : ({ kind: 'spot', at: [map.x, map.y] } as const);
-  openGlide(from, heightAt(spot), { over: isLaunch || pane === 'route' });
+  const { pane, site, map, glide } = S;
+  const isOpen = site !== null && (pane === 'launch' || isWide());
+  const spot = isOpen ? site : launchInMiddle();
+  const at: Pos = spot?.at ?? [map.x, map.y];
+  /* the same glide again, with its goal and its settings */
+  const isAgain = glide.from !== null && !glide.wing && distance(glide.from.at, at) < SAME_M;
+  openGlide({ at, spot, height: heightAt(spot) });
+  if (isAgain) S.glide = glide;
 }
 
 /** Every so many cells of the reach are enough for its extent. */
@@ -65,9 +81,7 @@ define({
   'glide-from'(text) {
     const [place = '', height, t] = text.split(';');
     const at = positionIn(place);
-    if (!at) return;
-    openGlide({ kind: 'spot', at }, Number(height), { over: true, t: Number(t) });
-    S.site = null;
+    if (at) openGlide({ at, spot: null, height: Number(height), t: Number(t) });
   },
   'glide-wind'() {
     S.glide.still = !S.glide.still;

@@ -21,18 +21,13 @@ export interface Start {
   /** Too high above the ground for a launch. */
   readonly isInAir: boolean;
 }
-function startAt(): Pos | null {
-  const { from } = S.glide;
-  return from.kind === 'site' ? (S.site?.at ?? null) : from.at;
-}
 /** The ground around the start; null without a start. */
 export function glideGround(): Reading<unknown> | null {
-  const at = startAt();
-  return at && reliefAround(at);
+  const { from } = S.glide;
+  return from && reliefAround(from.at);
 }
-/** The open place, a listed launch, or else the slope. Null while loading. */
+/** The launch or the slope at a place. Null while loading. */
 function placeUnder(at: Pos): Spot | null {
-  if (S.glide.from.kind === 'site') return S.site;
   const launch = known(launchAt(at));
   if (launch === undefined) return null;
   if (launch && !isBare(launch)) return launch;
@@ -42,10 +37,10 @@ function placeUnder(at: Pos): Spot | null {
 /** From this height above the ground the start is in the air, m. */
 const IN_THE_AIR = 100;
 export function glideStart(): Start | null {
-  const at = startAt();
-  const place = at && placeUnder(at);
+  const { from, startHeight } = S.glide;
+  const place = from && (from.spot ?? placeUnder(from.at));
   if (!place) return null;
-  const { startHeight } = S.glide;
+  const { at } = from;
   const { alt: ground, kind } = place;
   const isInAir = startHeight >= IN_THE_AIR;
   return { at, alt: ground + startHeight, ground, spot: isInAir && kind !== 'launch' ? null : place, isInAir };

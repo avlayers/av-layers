@@ -5,7 +5,7 @@ import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf } from '../limits.ts';
 import { isWide } from '../size.ts';
-import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
+import { glideWing, launchPage, NEW_MAP, OVERLAYS, usedPane, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 
@@ -38,8 +38,9 @@ function windParts({ map }: State): Parts {
   if (height.kind === 'surface') return { ...shown, wheight: 'surface' };
   return { ...shown, wheight: String(height.metres), ref: height.kind === 'sea' ? 'msl' : 'agl' };
 }
-function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
-  if (pane !== 'route' || route.points.length < 2) return null;
+function routeParts(state: State, clock: Clock): Parts | null {
+  const { route, t } = state;
+  if (usedPane(state) !== 'route' || route.points.length < 2) return null;
   return {
     routeAt: timeText(clock.ms(t)),
     routeSpeed: kmhText(route.speed),
@@ -47,11 +48,11 @@ function routeParts({ pane, route, t }: State, clock: Clock): Parts | null {
     route: encodePoints(route.points)
   };
 }
-const glideStart = ({ glide: { from }, site }: State): LatLon | null => (from.kind === 'site' ? site : latLon(from.at));
+const glideStart = ({ glide: { from } }: State): LatLon | null => from && (from.spot ?? latLon(from.at));
 function glideParts(state: State): Parts | null {
-  const { pane, glide } = state;
+  const { glide } = state;
   const { ratio, speed, sink } = glideWing(state);
-  const from = pane === 'glide' ? glideStart(state) : null;
+  const from = usedPane(state) === 'glide' ? glideStart(state) : null;
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
@@ -63,8 +64,8 @@ function glideParts(state: State): Parts | null {
 }
 /** The wide layout has a launch beside every pane. */
 function placeParts(state: State): Parts {
-  const { pane, site, tall } = state;
-  if (!site || (pane !== 'launch' && !isWide())) return {};
+  const { site, tall } = state;
+  if (!site || (usedPane(state) !== 'launch' && !isWide())) return {};
   const page = launchPage(state);
   return {
     view: page ?? undefined,

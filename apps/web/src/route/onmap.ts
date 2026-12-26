@@ -11,8 +11,8 @@ import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
 import { wing } from '../paint/wing.ts';
-import { addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
-import { routeNow, wingNow } from './flight.ts';
+import { addPlace, addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
+import { placeNow, routeNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.tsx';
 
 /** Distance on the screen, px. */
@@ -189,8 +189,8 @@ tool('route', {
     else if (hasSelection()) select(null);
     else addPoint(at);
   },
-  hold: addPoint,
-  picks: true,
+  offer: { icon: 'route', label: 'Add turnpoint', take: addPlace },
+  time: () => placeNow()?.t ?? null,
   take(mark, at) {
     if (S.route.drawing && !mark) return draw(at);
     if (mark === 'wing') return dragWing;

@@ -4,7 +4,7 @@ import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
 import { closePane, openPane } from '../core/navigation.ts';
-import { act, define, named } from '../core/run.ts';
+import { define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
 import { MAIN, COLOURS, type Colour } from '../map/layers.ts';
@@ -40,7 +40,7 @@ function toggleMarks(mark: 'barb' | 'arrow'): void {
 define({
   layers() {
     if (S.pane === 'layers') closePane();
-    else openPane('layers', { over: true });
+    else openPane('layers');
   },
   layer: id => show(named(MAIN, id)),
   'next-layer'(by) {
@@ -53,7 +53,6 @@ define({
     const { map } = S;
     const key = named(OVERLAYS, id);
     map[key] = !map[key];
-    if (key === 'airspace' && !map.airspace && S.pane === 'zone') act('close');
   },
   /** Toggles moving lines, barbs, arrows, values, or the highest and lowest value. */
   drawn(id) {

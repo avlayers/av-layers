@@ -1,10 +1,9 @@
 /** The airspace page: one zone from the side, with the ground and the lift of the hour. */
 import type { ComponentChildren } from 'preact';
 import type { Airspace } from '@av/feed';
-import { Fab, Icon, IconButton, Svg } from '@av/ui';
+import { Icon, IconButton, Svg } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
@@ -65,9 +64,4 @@ function Zone({ w }: { readonly w: number }) {
     </>
   );
 }
-const Top = () => (
-  <LineCorners back={<Fab act="close" icon="close" label="Close" />}>
-    <Fab act="over:airspace" icon="air" label="Airspace" on />
-  </LineCorners>
-);
-export const zonePane: PaneView = { Body: Zone, Top, Low: () => null, hidesLegend: true, weekRows: true };
+export const zonePane: PaneView = { Body: Zone, weekRows: true, folds: true };

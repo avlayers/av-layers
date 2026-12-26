@@ -7,23 +7,22 @@ import { S, type FullPage, type Pane } from '../core/state.ts';
 
 export interface PaneView {
   readonly Body: ComponentType<{ readonly w: number }>;
-  /** Buttons over the map, in the top corners and above the pane, in place of those of the map. */
-  readonly Top?: ComponentType;
-  readonly Low?: ComponentType;
+  /** Further buttons over the map: below the search, and above the pane on the left. */
+  readonly Corner?: ComponentType;
+  readonly Left?: ComponentType;
+  /** The map has no other buttons and no legend. */
+  readonly isAlone?: true;
   /** Without the time bar. */
   readonly timeless?: true;
   /** Its height cannot be changed. */
   readonly fixed?: true;
-  /** The legend of the map is hidden while it is open. */
-  readonly hidesLegend?: true;
-  /** The colours of the map are hidden while it is open, because it has its own. */
-  readonly hidesColours?: true;
   /** Its week is a row for each day below the content. */
   readonly weekRows?: true;
   /** A part of it scrolls, not the whole pane. */
   readonly scrolls?: true;
-  /** It also rests at half height. */
+  /** It also rests at half height, or with its head only. */
   readonly half?: true;
+  readonly folds?: true;
   /** Command of Ctrl+Z. */
   readonly undo?: string;
 }

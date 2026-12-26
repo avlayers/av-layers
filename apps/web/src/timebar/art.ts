@@ -53,6 +53,9 @@ interface Marker {
   /** Distance of the hours beside it, px. */
   readonly apart?: number;
 }
+/** The time of the wing on a route: a line, with the wing at its top. */
+export const passingArt = (floor: number): string =>
+  path('time-line halo', `M0 8V${floor}`) + path('time-line', `M0 8V${floor}`) + placed({ y: 7 }, wing(0.8));
 /** Hills lower than this have no room for the wing, px. */
 const LOW = 9;
 /** Width of the chip with an hour, and with a time, px. */

@@ -1,5 +1,6 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
 import type { FieldId, WindHeight } from '@av/feed';
+import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
   DEFAULT_WING,
@@ -21,21 +22,25 @@ import type { IconName } from '@av/tokens/icons';
 export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
 interface PanePlace {
   /** In the wide layout it takes the place of the launch, in the column beside the map. */
-  readonly isAside: boolean;
+  readonly isAside?: true;
   /** It draws on the flat map, so the 3D view closes. */
-  readonly drawsOnMap: boolean;
+  readonly drawsOnMap?: true;
+  /** It changes the map of the pane below, which stays on it and gets its taps. */
+  readonly isPicker?: true;
 }
 const PANES: Readonly<Record<Pane, PanePlace>> = {
-  launch: { isAside: false, drawsOnMap: false },
-  board: { isAside: false, drawsOnMap: false },
-  layers: { isAside: false, drawsOnMap: false },
-  glide: { isAside: true, drawsOnMap: false },
-  route: { isAside: true, drawsOnMap: false },
+  launch: {},
+  board: {},
+  layers: { isPicker: true },
+  glide: { isAside: true },
+  route: { isAside: true },
   zone: { isAside: true, drawsOnMap: true },
   frame: { isAside: true, drawsOnMap: true }
 };
-export const isAside = (pane: Pane | null): pane is Pane => pane !== null && PANES[pane].isAside;
-export const drawsOnMap = (pane: Pane | null): boolean => pane !== null && PANES[pane].drawsOnMap;
+const isPane = (pane: Pane | null, is: keyof PanePlace): pane is Pane => pane !== null && PANES[pane][is] === true;
+export const isAside = (pane: Pane | null): pane is Pane => isPane(pane, 'isAside');
+export const drawsOnMap = (pane: Pane | null): boolean => isPane(pane, 'drawsOnMap');
+export const isPicker = (pane: Pane | null): boolean => isPane(pane, 'isPicker');
 /** Pages of a launch, in the order of its tabs. */
 export const LAUNCH_PAGES = ['windgram', 'meteogram', 'sounding', 'models', 'runs', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
@@ -86,11 +91,7 @@ export interface LinkedMoment {
 
 /** Range of the opacity of the colours. */
 export const OPACITY: ValueRange = [0.15, 1];
-export interface MapState extends Record<Overlay, boolean> {
-  /** Centre of the map in world units, and scale in px per unit. */
-  x: number;
-  y: number;
-  k: number;
+export interface MapState extends Record<Overlay, boolean>, View {
   layer: LayerId;
   /** Shows the calls while `layer` keeps the selection. */
   hidesLayer: boolean;
@@ -106,8 +107,8 @@ export interface MapState extends Record<Overlay, boolean> {
 }
 
 interface GlideState {
-  /** The open launch, or any place. */
-  from: { readonly kind: 'site' } | { readonly kind: 'spot'; readonly at: Pos };
+  /** The start, and its launch if it is one that was open. Null before the first glide. */
+  from: { readonly at: Pos; readonly spot: Spot | null } | null;
   goal: Pos | null;
   /** Height above the ground at the start, and the least height at the goal, m. */
   startHeight: number;
@@ -156,9 +157,14 @@ export interface SavedRoute {
   readonly points: readonly Pos[];
 }
 
-/** A pane under the open one. */
+/** What a pane shows. */
+type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'week' | 'site' | 'glide' | 'zone'>;
+/** A pane under the open one, and how it was left. */
 export interface Opener {
   readonly pane: Pane;
+  readonly shown: Shown;
+  /** The section of the map. */
+  readonly view: Readonly<View>;
   /** Its time, if the open pane started with another one. */
   readonly t: number | null;
 }
@@ -187,6 +193,8 @@ export interface State {
   paneHistory: readonly Opener[];
   page: LaunchPage | RoutePage | null;
   tall: boolean;
+  /** Only the head of the pane shows. */
+  folded: boolean;
   week: boolean;
   /** The open full page, and the ones it was opened from. */
   full: FullPage | null;
@@ -221,10 +229,12 @@ export interface State {
   showsNames: boolean;
   /** The colours of the map are hidden while a key is held. */
   isPeeking: boolean;
-  /** Heights above the launch or the ground, not above the sea. */
+  /** Heights AGL. Else they are MSL. */
   above: boolean;
   /** Kept in view while the pane changes its height, until the map is moved. */
   frame: Frame | null;
+  /** The map moves to this section with the next draw. */
+  returnsTo: Readonly<View> | null;
   glide: GlideState;
   route: RouteState;
   routes: readonly SavedRoute[];
@@ -250,7 +260,7 @@ export interface State {
 }
 
 export const NEW_GLIDE: GlideState = {
-  from: { kind: 'site' },
+  from: null,
   goal: null,
   startHeight: 10,
   goalHeight: 50,
@@ -289,6 +299,7 @@ const initial = (): State => ({
   paneHistory: [],
   page: null,
   tall: false,
+  folded: false,
   week: false,
   full: null,
   fullHistory: [],
@@ -311,6 +322,7 @@ const initial = (): State => ({
   isPeeking: false,
   above: false,
   frame: null,
+  returnsTo: null,
   glide: { ...NEW_GLIDE },
   route: {
     points: [],
@@ -355,8 +367,11 @@ export function reset(change: Partial<State> = {}): void {
 /** Whether the pages of the app are dark, and whether the land on the map is. */
 export const isDarkPage = (): boolean => land[S.theme].pages === 'dark';
 export const isDarkMap = (): boolean => land[S.theme].isDark;
+/** The open pane, or the one below a picker, which is still in use. */
+export const usedPane = ({ pane, paneHistory }: State): Pane | null =>
+  isPicker(pane) ? (paneHistory.at(-1)?.pane ?? null) : pane;
 /** The place with an open pane. */
-export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
+export const openPlace = (state: State): Spot | null => (usedPane(state) === 'launch' ? state.site : null);
 /** The open page of the launch, null while its first one or another pane is open. */
 export const launchPage = ({ pane, page }: State): LaunchPage | null =>
   (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;

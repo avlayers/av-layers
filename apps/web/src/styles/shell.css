@@ -227,6 +227,10 @@
   .app[data-landscape] .floats > div {
     display: flex;
   }
+  /* the legend is beside the altitude of the wind */
+  .app[data-landscape] .floats > [data-side='left'] {
+    min-width: var(--wm-hit);
+  }
   /* between the buttons, which are a row here */
   .app[data-landscape] .floats > .key {
     position: relative;

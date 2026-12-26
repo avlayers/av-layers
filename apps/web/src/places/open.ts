@@ -1,17 +1,18 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
-import { isBare, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { isBare, latLon, placeId, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { bestFirst } from '../core/assessment.ts';
 import { feed } from '../core/feed.ts';
-import { openPane, type Opening } from '../core/navigation.ts';
+import { closeAll, closePane, dismissPane, openPane, type Opening } from '../core/navigation.ts';
 import { launchAt, requestedPlace } from '../core/placeat.ts';
 import { isWide } from '../core/size.ts';
 import { act } from '../core/run.ts';
-import { assign, isIn3d, launchPage, S, type RequestedPlace } from '../core/state.ts';
+import { assign, isIn3d, launchPage, S, usedPane, type RequestedPlace } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
+import { mapHour } from '../map/tools.ts';
 import { isSaved, launchNear, register } from './known.ts';
 import { endNaming } from './naming.ts';
 
@@ -19,23 +20,22 @@ import { endNaming } from './naming.ts';
 export const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
-/** Opens the pane of a launch. An open page keeps its height. */
-function openLaunch(opening: Opening): void {
-  const tall = S.tall && (opening.page ?? null) !== null;
+/** Opens the pane of a place on the open page. Over a route it has the hour of the map, and the route keeps its start. */
+function openLaunch(id: string, opening: Opening): void {
+  const here: Opening = { id, page: launchPage(S), ...opening };
+  const tall = S.tall && here.page !== null;
   endNaming();
-  openPane('launch', opening);
+  openPane('launch', usedPane(S) === 'route' ? { t: mapHour(), ...here } : here);
   assign(S, { tall, fromLaunch: false });
 }
-/** Opens a place on the current page. */
-export function openSpot(spot: Spot, opening?: Opening): void {
-  const here = { page: launchPage(S), ...opening };
+export function openSpot(spot: Spot, opening: Opening = {}): void {
   if (isBare(spot)) {
-    requestPlace(spot, { name: spot.name, ...here });
+    requestPlace(spot, { name: spot.name, ...opening });
     return;
   }
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
   const isAside = isIn3d() && !isInView(spot.at);
-  openLaunch(here);
+  openLaunch(spot.id, opening);
   S.site = register(spot);
   if (isAside) act('relief-aim');
   if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
@@ -46,7 +46,7 @@ interface Request extends Opening {
 }
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
 export function requestPlace({ lat, lon }: LatLon, { name, ...opening }: Request = {}): void {
-  openLaunch(opening);
+  openLaunch(placeId({ lat, lon }), opening);
   S.requested = { lat, lon, ...(name ? { name } : {}) };
   S.site = null;
   updatePlace();
@@ -99,7 +99,18 @@ function completed(place: Spot): Spot {
   return { ...spot, id, lat, lon, at, kind, name: place.name || spot.name };
 }
 
+/** Closes all panes. */
 export function close(): void {
   endNaming();
-  openPane(null);
+  closeAll();
+}
+/** One step back: to the place that was open before, to the pane below, or to the map. */
+export function leave(): void {
+  endNaming();
+  closePane();
+}
+/** Back to the pane below the open place, or to the map. */
+export function dismiss(): void {
+  endNaming();
+  dismissPane();
 }

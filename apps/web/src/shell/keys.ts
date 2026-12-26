@@ -88,6 +88,7 @@ define({
     if (S.full) return act('shut');
     if (isIn3d()) return act('relief');
     if (S.isLarge) return act('big');
+    if (S.paneHistory.length) return act('leave');
     if (S.tall) {
       S.tall = false;
       return;

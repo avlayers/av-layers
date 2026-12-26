@@ -90,7 +90,7 @@ describe('a link', () => {
       site: elfer,
       wing: { ratio: 8, speed: 10, sink: 0 },
       glide: {
-        from: { kind: 'site' },
+        from: { at: elfer.at, spot: elfer },
         goal: xy(47.13, 11.36),
         startHeight: 40,
         goalHeight: 100,
@@ -106,7 +106,7 @@ describe('a link', () => {
     });
   });
   it('keeps a glide from any place', () => {
-    const glide = { ...S.glide, from: { kind: 'spot', at: xy(47.2, 11.4) }, goal: xy(47.25, 11.45) } as const;
+    const glide = { ...S.glide, from: { at: xy(47.2, 11.4), spot: null }, goal: xy(47.25, 11.45) } as const;
     expect(there({ pane: 'glide', glide }).glide!.from).toEqual({ lat: 47.2, lon: 11.4 });
   });
   it('keeps every overlay, on or off', () => {

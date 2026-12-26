@@ -8,7 +8,7 @@ import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hourScale } from '../paint/chart.ts';
-import { canRide, LineCorners } from '../parts/doors.tsx';
+import { RideButton } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -122,17 +122,10 @@ function Route({ w }: { readonly w: number }) {
     </>
   );
 }
-const Top = () => (
-  <LineCorners back={<Fab act="close" icon="close" label="Close" />}>
-    {canRide() && <Fab act="ride" icon="play" label="3D fly-through" />}
+const Corner = () => (
+  <>
     <Fab act="over:airspace" icon="air" label="Airspace" on={S.map.airspace} />
-  </LineCorners>
+    <RideButton />
+  </>
 );
-export const routePane: PaneView = {
-  Body: Route,
-  Top,
-  Low: () => null,
-  hidesLegend: true,
-  weekRows: true,
-  undo: 'route-undo'
-};
+export const routePane: PaneView = { Body: Route, Corner, weekRows: true, folds: true, undo: 'route-undo' };

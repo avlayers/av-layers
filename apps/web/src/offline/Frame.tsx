@@ -4,10 +4,10 @@ import { edges, type Stage } from '@av/map';
 import { squareAround } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { drawn } from '@av/tokens';
-import { Fab, Icon, IconButton } from '@av/ui';
+import { Icon, IconButton } from '@av/ui';
 import { clockNow, dayLabel } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { openPage, openPane } from '../core/navigation.ts';
+import { closeAll, openPage, openPane } from '../core/navigation.ts';
 import { define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
@@ -57,13 +57,7 @@ export const framePane: PaneView = {
   Body: Frame,
   timeless: true,
   fixed: true,
-  hidesLegend: true,
-  Low: () => null,
-  Top: () => (
-    <div class="corner" data-side="left">
-      <Fab act="close" icon="close" label="Cancel" />
-    </div>
-  )
+  isAlone: true
 };
 
 /** Length of the strong corners, px. */
@@ -99,7 +93,7 @@ function drawFrame(stage: Stage, c: CanvasRenderingContext2D): void {
       c.stroke();
     }
 }
-tool('frame', { tap() {}, hold() {}, picks: true, over: drawFrame });
+tool('frame', { tap() {}, over: drawFrame });
 define({
   frame() {
     if (!valueOf(feed().areas())) {
@@ -116,7 +110,7 @@ define({
   },
   'area-keep'() {
     valueOf(feed().areas())?.keep(nameNow(), extentNow());
-    openPane(null);
+    closeAll();
     openPage('offline');
   }
 });

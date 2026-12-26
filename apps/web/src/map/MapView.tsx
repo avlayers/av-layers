@@ -12,7 +12,7 @@ import { setScreen, stopFlight } from './camera.ts';
 import { shownLayer } from './layers.ts';
 import { photoNow } from './photo.ts';
 import { paint } from './scene.tsx';
-import { openTool } from './tools.ts';
+import { mapHour, openTool } from './tools.ts';
 
 type CreateGround = (look: LandName) => Promise<Ground>;
 let createGround: CreateGround | null = null;
@@ -23,19 +23,18 @@ export const setGround = (make: CreateGround): void => {
 };
 export const mapStage = (): Stage | null => stage;
 
-/** The open tool handles a tap or a long press. Without one it opens the forecast there. */
-function touch(kind: 'tap' | 'hold', text: string): void {
-  const at = positionIn(text);
-  const own = openTool()?.[kind];
-  if (at && own) own(at);
-  else act(`here:${text}`);
-}
 define({
+  /** The open tool handles a tap. Without one it opens the forecast there, as a long press does over every pane. */
   tap(text) {
-    if (S.naming) act('named');
-    else touch('tap', text);
-  },
-  hold: text => touch('hold', text)
+    if (S.naming) {
+      act('named');
+      return;
+    }
+    const at = positionIn(text);
+    const own = openTool()?.tap;
+    if (at && own) own(at);
+    else act(`here:${text}`);
+  }
 });
 /** The map keeps its place below a pane that covers it. */
 function follow(below: number, beside: number): void {
@@ -46,7 +45,7 @@ function create(): Stage {
     S.map,
     {
       tap: at => act(`tap:${at.join()}`),
-      longPress: at => act(`hold:${at.join()}`),
+      longPress: at => act(`here:${at.join()}`),
       pressMark({ dataset: { mark } }) {
         if (mark) act(mark);
       },
@@ -83,7 +82,7 @@ function create(): Stage {
 let shownLook = '';
 let shownColours = '';
 /** When this changes, the coloured layer cross-fades. */
-const coloursKey = (): string => [shownLayer(), S.model, dayOf(S.t)].join();
+const coloursKey = (): string => [shownLayer(), S.model, dayOf(mapHour())].join();
 /** Runs after every render of the page. */
 export function syncMap(): void {
   if (!stage) return;

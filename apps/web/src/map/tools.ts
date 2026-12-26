@@ -1,7 +1,10 @@
-/** What a pane adds to the map while it is open: marks, drawings, and its own handling of taps and drags. */
-import type { MapDrag, Stage } from '@av/map';
+/** What a pane adds to the map: marks, drawings, its time, and its own handling of taps and drags. */
+import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { S, type Pane } from '../core/state.ts';
+import type { IconName } from '@av/tokens/icons';
+import { shownT } from '../core/clockwork.ts';
+import { isPicker, S, type Pane } from '../core/state.ts';
+import { nearestHour } from '../core/time.ts';
 
 /** A mark other than a launch: your position, a turnpoint, a goal. */
 export interface Extra {
@@ -23,23 +26,46 @@ export interface Extra {
   readonly room?: number;
 }
 interface Tool {
-  /** A tap and a long press on the map. */
+  /** A tap on the map, or on the mark of a launch. */
   tap?(at: Pos): void;
-  hold?(at: Pos): void;
-  /** A tap on a launch picks it instead of opening it. */
-  readonly picks?: boolean;
+  /** Takes a place whose forecast is open over the pane, for example as a turnpoint. */
+  readonly offer?: { readonly icon: IconName; readonly label: string; take(at: Pos): void };
   /** What a drag moves that starts on the mark with this id, or on the map. */
   take?(mark: string | null, at: Pos): MapDrag | null;
-  /** Draws below the wind, and above it. */
+  /** The time of the map, if it is not the one of the time bar; else null. */
+  time?(): number | null;
+  /** Draws below the wind, and above everything else, where there is room. */
   under?(stage: Stage): void;
-  over?(stage: Stage, c: CanvasRenderingContext2D): void;
+  over?(stage: Stage, c: CanvasRenderingContext2D, room: Room): void;
   marks?(): readonly Extra[];
 }
 const tools = new Map<Pane, Tool>();
 export const tool = (pane: Pane, is: Tool): void => {
   tools.set(pane, is);
 };
-export const openTool = (): Tool | null => (S.pane && !S.full ? (tools.get(S.pane) ?? null) : null);
+/** Tools of the panes on the map, from the bottom up. A picker leaves the map to the pane below it. */
+function toolsNow(): readonly (Tool | null)[] {
+  if (S.full) return [];
+  const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane].filter(pane => !isPicker(pane));
+  return panes.map(pane => (pane && tools.get(pane)) ?? null);
+}
+/** The tool that handles the map. */
+export const openTool = (): Tool | null => toolsNow().at(-1) ?? null;
+/** The tools of the panes below it. What they draw stays on the map. */
+export const toolsBelow = (): readonly Tool[] =>
+  toolsNow()
+    .slice(0, -1)
+    .filter(one => one !== null);
+/** What the pane below can do with the open place; null if it is no such pane. */
+export const offerBelow = (): Tool['offer'] | null => toolsNow().at(-2)?.offer ?? null;
 /** Command of a tap on the mark of a place. */
 export const opening = (at: Pos, otherwise = `here:${at.join()}`): string =>
-  openTool()?.picks ? `tap:${at.join()}` : otherwise;
+  openTool()?.tap ? `tap:${at.join()}` : otherwise;
+
+const ownTime = (): number | null => openTool()?.time?.() ?? null;
+/** The moment of the map, and the hour of its data. */
+export const mapMoment = (): number => ownTime() ?? shownT();
+export function mapHour(): number {
+  const t = ownTime();
+  return t === null ? S.t : nearestHour(t);
+}

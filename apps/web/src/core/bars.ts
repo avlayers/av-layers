@@ -11,7 +11,7 @@ import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
 import { regionBars } from './region.ts';
 import { isWide } from './size.ts';
-import { middle, S, type Pane } from './state.ts';
+import { middle, S, usedPane, type Pane } from './state.ts';
 import { dayOf, hourIndex } from './time.ts';
 import { isMapMoving, viewBox } from './view.ts';
 
@@ -58,6 +58,8 @@ interface Provider {
   readonly bars: DayBars;
   /** The bar of the current time, for a pane whose time can be between two hours. */
   readonly now?: () => Bar;
+  /** The time at the selected place of a flight; null without one. */
+  readonly passing?: () => number | null;
   /** While it is false the bars are those of the view. */
   readonly has?: () => boolean;
 }
@@ -72,7 +74,8 @@ const siteBars: DayBars = day => {
 };
 provideBars('launch', { bars: siteBars });
 function paneProvider(): Provider | null {
-  const provider = S.pane && providers.get(S.pane);
+  const pane = usedPane(S);
+  const provider = pane && providers.get(pane);
   return provider && (provider.has?.() ?? true) ? provider : null;
 }
 /** `main` follows the open pane, `launch` always has the open launch. */
@@ -91,9 +94,11 @@ export function representative(): Spot | null {
 export function forecastPlace(): LatLon | null {
   const launch = representative();
   if (launch) return launch;
-  return S.pane !== 'launch' && viewFeed().launches(viewBox()).state === 'loading' ? null : middle();
+  return usedPane(S) !== 'launch' && viewFeed().launches(viewBox()).state === 'loading' ? null : middle();
 }
 
+/** The time at the selected place of the open flight, for a second marker. */
+export const passingT = (): number | null => paneProvider()?.passing?.() ?? null;
 /** The bar of the open time. `bars` are those of its day. */
 export const openBar = (id: BarId, bars: Bars): Bar =>
   (id === 'main' ? paneProvider()?.now?.() : null) ?? bars[hourIndex(S.t)] ?? NO_BAR;

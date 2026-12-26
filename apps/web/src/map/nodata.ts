@@ -6,6 +6,7 @@ import { S } from '../core/state.ts';
 import { viewArea, type Area } from '../core/view.ts';
 import { dataKey, heightKey, layerAt, type Values } from './fields.ts';
 import { shownLayer } from './layers.ts';
+import { mapHour } from './tools.ts';
 
 /** Between two samples, and the margin of the grid around the view, px. */
 const GAP = 26;
@@ -21,10 +22,10 @@ export function readValues(): readonly Values[] {
   ];
 }
 /** Changes with the places without a value. */
-export const lostKey = (ids: readonly Values[]): string => [ids, S.t, heightKey(), dataKey()].join('|');
+export const lostKey = (ids: readonly Values[]): string => [ids, mapHour(), heightKey(), dataKey()].join('|');
 /** Whether one of the fields has no value at a place. */
 export function lostIn(ids: readonly Values[], area: Area): (x: number, y: number) => boolean {
-  const fields = ids.map(id => valueOf(layerAt(id, S.t, area))).filter(field => field !== null);
+  const fields = ids.map(id => valueOf(layerAt(id, mapHour(), area))).filter(field => field !== null);
   return (x, y) => fields.some(field => field.at(x, y) === undefined);
 }
 let last: { readonly key: string; readonly grid: ValueGrid } | null = null;

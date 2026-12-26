@@ -107,7 +107,7 @@ describe('the windgram', () => {
     const colours = new Set(findAll('[data-section=windgram] [data-lift]').map(({ dataset }) => dataset['lift']));
     expect(colours.size).toBeGreaterThan(2);
   });
-  it('has round heights above launch, in metres and in feet', async () => {
+  it('has round heights AGL, in metres and in feet', async () => {
     const numbersIn = async (units: typeof S.units): Promise<readonly string[]> => {
       await open('open:elfer', 'page:windgram', 'above');
       S.units = units;
@@ -207,7 +207,7 @@ describe('the comparison', () => {
     );
     await open('open:elfer', 'page:runs');
     const winds = ['6', '0', '12', '−6 h', '18', '−12 h', '24', '−18 h', '30', '−24 h'];
-    expect(textsIn('Wind 750 m above launch')).toEqual(['+750', 'm', ...winds]);
+    expect(textsIn('Wind 750 m AGL')).toEqual(['+750', 'm', ...winds]);
   });
   it('says whether a forecast is loading, did not load, or ends before the day', async () => {
     await open('open:elfer', 'page:models');

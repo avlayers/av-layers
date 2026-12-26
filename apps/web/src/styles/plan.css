@@ -108,42 +108,6 @@
       display: none;
     }
   }
-  .ruler {
-    position: absolute;
-    top: 64px;
-    left: calc(10px + env(safe-area-inset-left));
-    z-index: var(--wm-z-buttons);
-    display: grid;
-    grid-template-columns: 12px auto;
-    color: var(--wm-on-strong);
-  }
-  .ruler > i {
-    width: 12px;
-    height: 22px;
-    background: var(--c);
-    box-shadow: 0 0 0 1.5px var(--wm-on-strong);
-  }
-  .ruler > i:first-of-type {
-    border-radius: var(--wm-radius-sm) var(--wm-radius-sm) 0 0;
-  }
-  .ruler > i:last-of-type {
-    border-radius: 0 0 var(--wm-radius-sm) var(--wm-radius-sm);
-  }
-  .ruler > u {
-    align-self: end;
-    padding-left: var(--wm-space-sm);
-    font-size: var(--wm-text-sm);
-    font-weight: var(--wm-weight-strong);
-    text-shadow:
-      0 0 3px var(--wm-strap),
-      0 0 3px var(--wm-strap),
-      0 0 4px var(--wm-strap);
-    transform: translateY(8px);
-  }
-  .corner ~ .ruler {
-    top: 118px;
-  }
-
   .route-tools {
     display: grid;
     grid-auto-flow: column;

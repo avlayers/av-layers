@@ -1,9 +1,12 @@
-/** The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their content. */
+/**
+ * The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their
+ * content, and some of them also rest with their head only.
+ */
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
 import { findPresent } from '../../core/present.ts';
 import { frame, isLandscape, isPaneBeside, isShort, isWide, paneWidth } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
+import { assign, S } from '../../core/state.ts';
 import { PICTURE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
 import { leavesNoMap, type Cover } from './cover.ts';
@@ -11,9 +14,13 @@ import { leavesNoMap, type Cover } from './cover.ts';
 /** Height of the time bar before it is measured, of the head of a launch and of its tabs, px. */
 const BAR = 88;
 const { head: HEAD, hit: TABS } = heights;
-/** Least height of a picture beside the map, and of the map above an open page, px. */
+/** Least height of a picture beside the map, px. */
 const MIN_PICTURE = 120;
-const MIN_MAP = 160;
+/** Height of a button on the map with the space to the next one, and the space above and below all of them, px. */
+const BUTTON = 52;
+const AROUND = 12;
+/** The map that stays visible above a picker, in buttons. */
+const PICKER_ROWS = 3;
 /** Height of a pane at half height, as a share of the screen. */
 const HALF = 0.56;
 
@@ -44,7 +51,7 @@ export function measure(): void {
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
 export const coverOf = (height: number): number => Math.round(height) + barHeight();
-export function fullHeight(): number {
+function fullHeight(): number {
   const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
 }
@@ -85,8 +92,10 @@ export function stops(): readonly number[] {
   if (unrolls()) return launchStops();
   const content = contentHeight();
   const max = Math.min(content, fullHeight());
-  const half = frame.h * HALF;
-  return paneView(S.pane)?.half && content > half + 40 ? [0, Math.round(half), max] : [0, max];
+  const { half, folds } = paneView(S.pane) ?? {};
+  if (folds && content > HEAD + 40) return [0, HEAD, max];
+  const middle = Math.round(frame.h * HALF);
+  return half && content > middle + 40 ? [0, middle, max] : [0, max];
 }
 function stopNow(): number {
   if (!unrolls()) return S.tall ? 2 : 1;
@@ -96,7 +105,15 @@ function stopNow(): number {
 /** Height of the pane in the current state. */
 export function goal(): number {
   const all = stops();
+  if (paneView(S.pane)?.folds && !isLandscape()) return S.folded ? all[1]! : all.at(-1)!;
   return all[Math.min(stopNow(), all.length - 1)]!;
+}
+/** Sets the state for a stop above 0 where a drag has ended. */
+export function restAt(stop: number): void {
+  if (unrolls() && stop === 1) assign(S, { page: null, week: false });
+  const { folds } = paneView(S.pane) ?? {};
+  S.folded = folds === true && stop === 1 && stops().length > 2;
+  S.tall = !folds && stop === (unrolls() ? 3 : 2);
 }
 /** The covered part of the map at that height. */
 export function rests(): Cover {
@@ -106,5 +123,9 @@ export function rests(): Cover {
 }
 /** Whether the pane covers the whole map. */
 export const hidesMap = (): boolean => leavesNoMap(rests()[0], frame.h);
-/** Whether the map above the pane has room for only one button. */
-export const isTight = (): boolean => !isPaneBeside() && frame.h - goal() - barHeight() < MIN_MAP;
+/** How many buttons have room below each other on the map above the pane. Beside the pane they are in a row. */
+export const buttonRows = (): number =>
+  isPaneBeside() ? Infinity : Math.floor((frame.h - goal() - barHeight() - AROUND) / BUTTON);
+/** Greatest height of a picker, so that its effect on the map can be seen. */
+export const pickerHeight = (): number =>
+  isPaneBeside() ? fullHeight() : frame.h - barHeight() - AROUND - PICKER_ROWS * BUTTON;

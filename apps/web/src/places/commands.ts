@@ -1,14 +1,15 @@
 /** Commands for places. */
 import type { Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { closePane } from '../core/navigation.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
 import { openPlace, S } from '../core/state.ts';
 import { flyTo, inSight, lookAt } from '../map/camera.ts';
+import { offerBelow } from '../map/tools.ts';
+import { paneView } from '../parts/panes.ts';
 import { isSaved, spotById } from './known.ts';
 import { locate } from './locate.ts';
 import { endNaming, rename, startNaming } from './naming.ts';
-import { close, openAt, openSpot } from './open.ts';
+import { close, dismiss, leave, openAt, openSpot } from './open.ts';
 
 /** Least scale of the map at the position of the device, px per unit. */
 const POSITION_SCALE = 1.6;
@@ -43,7 +44,7 @@ define({
     if (!spot) return;
     const isOpen = openPlace(S)?.id === id && !S.full;
     if (!isOpen) openSpot(spot);
-    else if (inSight(spot.at)) close();
+    else if (inSight(spot.at)) dismiss();
     else flyTo(spot.at);
   },
   /** Any position on the map. */
@@ -52,18 +53,23 @@ define({
     if (at) openAt(at);
   },
   close,
-  /** Back to the pane that this one was opened from. */
-  leave() {
-    endNaming();
-    closePane();
+  leave,
+  dismiss,
+  /** Returns to the pane below, which takes the open place. */
+  offer() {
+    const { site } = S;
+    const offer = offerBelow();
+    leave();
+    if (site) offer?.take(site.at);
   },
-  /** One step smaller, for a tap on the handle of the pane. */
+  /** One step smaller, for a tap on the handle of the pane. A pane that has only its head left gets its content back. */
   lower() {
     if (S.tall) S.tall = false;
     else if (S.pane === 'launch' && S.page) {
       S.page = null;
       S.week = false;
-    } else close();
+    } else if (paneView(S.pane)?.folds) S.folded = !S.folded;
+    else dismiss();
   },
   /** One step larger, and from the full screen back. */
   step() {

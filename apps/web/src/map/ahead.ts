@@ -2,9 +2,9 @@
 import { msOf } from '../core/clock.ts';
 import { chosen, viewFeed } from '../core/feed.ts';
 import { isSavingData } from '../core/net.ts';
-import { S } from '../core/state.ts';
 import { barHour, dayOf, firstHour, lastHour } from '../core/time.ts';
 import { viewBox } from '../core/view.ts';
+import { mapHour } from './tools.ts';
 
 type Step = 1 | -1;
 /** Beyond the ends of a day it is the last hour of the previous day or the first of the next. */
@@ -18,9 +18,10 @@ let before = NaN;
 let step: Step = 1;
 /** Runs in every frame of the map. `isLoaded`: the marks of the current hour are complete. */
 export function lookAhead(isLoaded: boolean): void {
-  if (S.t !== before) {
-    step = S.t < before ? -1 : 1;
-    before = S.t;
+  const t = mapHour();
+  if (t !== before) {
+    step = t < before ? -1 : 1;
+    before = t;
   }
-  if (isLoaded && !isSavingData()) viewFeed().launchHours(viewBox(), msOf(nextHour(S.t, step)), chosen());
+  if (isLoaded && !isSavingData()) viewFeed().launchHours(viewBox(), msOf(nextHour(t, step)), chosen());
 }

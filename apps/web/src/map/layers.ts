@@ -6,7 +6,6 @@ import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S, type LayerId } from '../core/state.ts';
-import { paneView } from '../parts/panes.ts';
 
 export interface LayerInfo {
   readonly name: string;
@@ -160,5 +159,4 @@ export const MAIN = [
 export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** The layer on the map, or null. */
-export const shownLayer = (): Colour | null =>
-  S.map.hidesLayer || S.map.layer === 'call' || paneView(S.pane)?.hidesColours ? null : S.map.layer;
+export const shownLayer = (): Colour | null => (S.map.hidesLayer || S.map.layer === 'call' ? null : S.map.layer);

@@ -5,7 +5,6 @@ import { openPane } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { LayersButton } from '../parts/doors.tsx';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
@@ -48,19 +47,10 @@ function Board({ w }: { readonly w: number }) {
     </>
   );
 }
-const Low = () => (
-  <>
-    <div data-side="left">
-      <Fab act="board" icon="list" label="Launches" on />
-    </div>
-    <div>
-      <LayersButton />
-    </div>
-  </>
-);
+const Left = () => <Fab act="board" icon="list" label="Launches" on />;
 define({
   board() {
-    if (S.pane === 'board') act('close');
+    if (S.pane === 'board') act('dismiss');
     else openPane('board');
   },
   list(which) {
@@ -74,4 +64,4 @@ define({
     if (spot) openSpot(spot);
   }
 });
-export const boardPane: PaneView = { Body: Board, Low, hidesLegend: true, scrolls: true, half: true };
+export const boardPane: PaneView = { Body: Board, Left, scrolls: true, half: true };

@@ -1,28 +1,66 @@
 import { beforeEach, expect, it } from 'vitest';
-import { closePage, closePane, openPage, openPane, showMap } from './navigation.ts';
-import { reset, S } from './state.ts';
+import { spotOn } from '@av/pilot';
+import { closeAll, closePage, closePane, openPage, openPane, showMap } from './navigation.ts';
+import { NEW_GLIDE, reset, S } from './state.ts';
 
+const launch = (id: string) =>
+  spotOn(null, {
+    ...{ id, name: id, area: '', lat: 47, lon: 11, kind: 'launch', alt: 1800 },
+    sectors: [2, 2, 2, 2, 2, 2, 2, 2]
+  })!;
 beforeEach(() => {
   reset({ t: 13 });
 });
 
-it('returns to the pane below, also from another page of the same launch', () => {
+it('returns to the pane below as it was left', () => {
+  openPane('launch');
+  const [first, view] = [launch('first'), { x: 10, y: 20, k: 3 }];
+  Object.assign(S, { site: first, page: 'sounding', tall: true });
+  Object.assign(S.map, view);
+  const glide = { ...NEW_GLIDE, goal: [1, 2] as const };
+  openPane('glide');
+  S.glide = glide;
+  openPane('launch');
+  expect([S.page, S.tall]).toEqual([null, false]);
+  Object.assign(S, { site: launch('second'), glide: NEW_GLIDE });
+  Object.assign(S.map, { x: 90, y: 90, k: 1 });
+  closePane();
+  expect([S.pane, S.glide]).toEqual(['glide', glide]);
+  closePane();
+  expect([S.pane, S.site, S.page, S.tall, S.returnsTo]).toEqual(['launch', first, 'sounding', true, view]);
+  closePane();
+  expect([S.pane, S.paneHistory]).toEqual([null, []]);
+});
+it('gives a pane its own time, and the pane below keeps the one it had', () => {
   openPane('route');
   S.t = 13.4;
-  openPane('launch', { over: true, t: 15 });
+  openPane('launch', { t: 15 });
   openPane('launch', { page: 'sounding' });
   expect([S.pane, S.page, S.t]).toEqual(['launch', 'sounding', 15]);
   closePane();
-  expect([S.pane, S.page, S.t]).toEqual(['route', null, 13.4]);
+  expect([S.pane, S.t]).toEqual(['route', 13.4]);
   closePane();
   expect([S.pane, S.t]).toEqual([null, 13]);
 });
-it('forgets the pane below if another one opens in its place', () => {
-  openPane('glide');
-  openPane('launch', { over: true });
+it('leaves the map where a picker was used, and the picker does not stay below another pane', () => {
   openPane('route');
+  openPane('layers');
+  Object.assign(S.map, { x: 90, y: 90 });
   closePane();
-  expect(S.pane).toBeNull();
+  expect([S.pane, S.returnsTo]).toEqual(['route', null]);
+  openPane('layers');
+  openPane('launch');
+  expect(S.paneHistory.map(({ pane }) => pane)).toEqual(['route']);
+});
+it('has one route: opening it again drops what was over it', () => {
+  openPane('route');
+  openPane('launch');
+  openPane('glide');
+  openPane('route');
+  expect([S.pane, S.paneHistory]).toEqual(['route', []]);
+  openPane('glide');
+  closeAll();
+  expect([S.pane, S.paneHistory]).toEqual([null, []]);
 });
 it('returns to the page before', () => {
   openPage('settings');

@@ -5,7 +5,7 @@ import { iconSvg } from '@av/ui';
 import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { tool, type Extra } from '../map/tools.ts';
-import { drawReach } from './reach/index.ts';
+import { drawReach, writeHeights } from './reach/index.ts';
 import { glideGoal, setDragged } from './search.ts';
 import { glideStart } from './start.ts';
 
@@ -18,7 +18,7 @@ function release(): void {
 }
 const dragStart: MapDrag = {
   move(at) {
-    S.glide.from = { kind: 'spot', at };
+    S.glide.from = { at, spot: null };
     setDragged('start');
     render();
   },
@@ -48,13 +48,13 @@ function goalMark(): readonly Extra[] {
 
 tool('glide', {
   tap: setGoal,
-  hold: setGoal,
-  picks: true,
+  offer: { icon: 'pin', label: 'Set as goal', take: setGoal },
   take(mark) {
     const spot = glideStart()?.spot;
     if (mark === 'glide-start' || (spot && mark === spot.id)) return dragStart;
     return mark === 'glide-goal' ? dragGoal : null;
   },
   under: drawReach,
+  over: writeHeights,
   marks: () => [...startMark(), ...goalMark()]
 });

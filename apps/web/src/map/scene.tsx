@@ -7,7 +7,7 @@ import { representative } from '../core/bars.ts';
 import { launchHoursReading } from '../core/launchhours.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { isDarkMap, openPlace, S } from '../core/state.ts';
+import { isDarkMap, openPlace, S, usedPane } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { lookAhead } from './ahead.ts';
@@ -23,7 +23,7 @@ import { drawNoData } from './nodata.ts';
 import { drawNumbers, drawPeaks } from './numbers.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
-import { openTool, type Extra } from './tools.ts';
+import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
 import { drawClouds, drawRain } from './weather.ts';
 import { drawWindMarks } from './windmarks.ts';
 
@@ -59,10 +59,11 @@ function paintSheets(stage: Stage): void {
   stage.clear('lines');
   drawNoData(stage);
   drawAirspace(stage);
-  openTool()?.under?.(stage);
+  for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
-  if (S.map.cloud) drawClouds(stage, fieldAt('cover', S.t));
-  if (S.map.rain) drawRain(stage, fieldAt('rain', S.t), fieldAt('storm', S.t));
+  const t = mapHour();
+  if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
+  if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
   if (!isFlowing()) drawWindMarks(stage, 'lines', onColours);
   drawShade(stage, onLand);
@@ -70,6 +71,8 @@ function paintSheets(stage: Stage): void {
 /** Barbs are drawn above the trails, and without trails below everything else. */
 const isFlowing = (): boolean => S.map.flow && S.map.wind;
 
+/** A mark of a pane that is not open: it shows where something is, and has no action. */
+const still = (extra: Extra): Extra => ({ ...extra, act: null, on: false });
 /** Places the marks other than launches. All of them take their room before the first label is placed. */
 function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readonly PlacedExtra[] {
   const { size } = stage;
@@ -144,11 +147,13 @@ export function paint(stage: Stage): void {
 
   /* room is given to the marks of the open pane first, then to launches, other marks, numbers and names */
   const room = new Room(blocked);
-  const added = placeExtras(stage, room, tool?.marks?.() ?? []);
+  const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
+  const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const inView = updateLaunches(at => isOn(stage, at));
   const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
-  if (S.map.launches) lookAhead(!isWaiting && launchHoursReading().state === 'ready');
-  const open = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
+  if (S.map.launches) lookAhead(!isWaiting && launchHoursReading(mapHour()).state === 'ready');
+  const used = usedPane(S);
+  const open = used === 'launch' || (isWide() && !used) ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
   const others = placeExtras(stage, room, standingMarks());
   const marks = <Marks launches={launches} extras={[...others, ...added]} open={open} />;
@@ -165,5 +170,5 @@ export function paint(stage: Stage): void {
     wordy: S.words,
     height: metres => format().height(metres)
   });
-  tool?.over?.(stage, top);
+  for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }

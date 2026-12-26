@@ -284,7 +284,7 @@ describe('an hour that is not known', () => {
       expect([S.pane, headMark()]).toEqual(['glide', 'ok']);
       use(eachHour(windless));
       await settle();
-      expect(headMark(), S.glide.from.kind).toBe('unknown');
+      expect(headMark(), S.glide.from!.spot?.name).toBe('unknown');
     }
   });
   it('is named in the text of a day and in a message', async () => {

@@ -1,6 +1,6 @@
 /**
  * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
- * command without effect, or a button that is out of reach.
+ * command without effect, or a button that is out of reach or below something else.
  */
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
@@ -45,6 +45,25 @@ function cutOff(): string[] {
     return [];
   });
 }
+/** Buttons below something else, which gets their clicks. Runs in the page. */
+function covered(): string[] {
+  /* some buttons are only for keyboards and screen readers */
+  const EXCEPT = '[inert], .map-marks, .sr-only, .story:not([data-scroll])';
+  const root = document.querySelector('.page') ?? document;
+  return [...root.querySelectorAll<HTMLElement>('.app :is(button, a, input)')].flatMap(button => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    if (!width || !height || button.closest(EXCEPT)) return [];
+    const [x, y] = [left + width / 2, top + height / 2];
+    /* scrolled out of its list, or not on the screen */
+    for (let box = button.parentElement; box; box = box.parentElement) {
+      const edge = box.getBoundingClientRect();
+      const isIn = x > edge.left && x < edge.right && y > edge.top && y < edge.bottom;
+      if (!isIn && (box === document.documentElement || getComputedStyle(box).overflowY !== 'visible')) return [];
+    }
+    const hit = document.elementFromPoint(x, y);
+    return button.contains(hit) ? [] : [`${button.outerHTML.slice(0, 80)} is below ${hit?.outerHTML.slice(0, 80)}`];
+  });
+}
 const TRIES = 20;
 const stateOf = ({ S }: Demo): string => JSON.stringify(S);
 /** A draw can request another one. After a few of them the screen is complete. */
@@ -79,7 +98,7 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
       const message = await demo.evaluate(app => app.S.message);
       if (message && !message.done) add(message.words);
     }
-    for (const problem of await page.evaluate(cutOff)) add(problem);
+    for (const check of [cutOff, covered]) for (const problem of await page.evaluate(check)) add(problem);
   }
   await page.close();
   return problems;

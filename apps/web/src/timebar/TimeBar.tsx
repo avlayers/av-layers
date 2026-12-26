@@ -4,7 +4,7 @@ import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { dayVerdictText } from '../core/bar.ts';
-import { BAR_IDS, openHourText, type BarId } from '../core/bars.ts';
+import { BAR_IDS, openHourText, passingT, type BarId } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
@@ -15,7 +15,8 @@ import { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, offsetOf } from '..
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
-import { HIGH, NIGHT } from './measures.ts';
+import { passingArt } from './art.ts';
+import { FLOOR, HIGH, NIGHT } from './measures.ts';
 import { PlayButton } from './PlayButton.tsx';
 import { Rail } from './rail.ts';
 
@@ -122,6 +123,16 @@ function Days({ rail }: RailProps) {
     </div>
   );
 }
+/** The wing on a route at its own time. */
+function Passing({ rail }: RailProps) {
+  const t = passingT();
+  if (t === null || dayOf(t) !== dayOf(S.t)) return null;
+  return (
+    <span class="marker" style={{ '--x': `${f(rail.xAt(hourOf(t)) - 30)}px` }}>
+      <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, passingArt(FLOOR))} />
+    </span>
+  );
+}
 export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
   const [ref, w] = useWidth<HTMLDivElement>(frame.w);
   const rail = rails[bar];
@@ -143,6 +154,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />
+        <Passing rail={rail} />
         <span class="marker" style={{ '--x': `${f(rail.x - 30)}px` }}>
           <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />
         </span>

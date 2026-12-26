@@ -4,7 +4,7 @@ import { trace, type Stage } from '@av/map';
 import type { MapStyle } from '@av/tokens';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { S } from '../core/state.ts';
+import { mapHour } from './tools.ts';
 
 /** Drawn at half the resolution. */
 const SCALE = 0.5;
@@ -34,7 +34,7 @@ export function drawShade(stage: Stage, style: MapStyle): void {
   if (!areas) return;
   sheet ??= document.createElement('canvas');
   const { w, h } = stage.size;
-  const ms = msOf(S.t);
+  const ms = msOf(mapHour());
   const shade = sheet.getContext('2d')!;
   /* setting the size also clears the canvas */
   sheet.width = Math.ceil(w * SCALE);

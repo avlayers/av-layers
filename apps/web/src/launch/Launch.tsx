@@ -9,13 +9,13 @@ import { stillLoading } from '../core/assessment.ts';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, launchPage, S, type LaunchPage } from '../core/state.ts';
-import { LayersButton, ReliefButton, ReliefTools } from '../parts/doors.tsx';
+import { offerBelow } from '../map/tools.ts';
 import { Nothing } from '../parts/Nothing.tsx';
-import { isDeep, isTight, scrollTo, showPage } from '../parts/pane/index.ts';
+import { isDeep, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
-import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
+import { GlideButton, LaunchHead, OfferButton, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
 
@@ -28,7 +28,7 @@ const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot} act={S.page ? 'page:' : 'page:windgram'}>
     <SaveButton spot={spot} />
-    <GlideButton />
+    {offerBelow() ? <OfferButton /> : <GlideButton />}
     <ShareButton />
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>
@@ -88,26 +88,6 @@ function Launch({ w }: { readonly w: number }) {
   );
 }
 
-/** Above the pane. */
-const Low = () => (
-  <>
-    <div data-side="left">
-      <Away />
-    </div>
-    {!S.tall && (
-      <div>
-        {!isTight() && (
-          <>
-            <ReliefTools />
-            <ReliefButton />
-          </>
-        )}
-        <LayersButton />
-      </div>
-    )}
-  </>
-);
-
 define({
   /** Opens a page of the launch, or without a name the current hour. The tab of the open page opens all pages. */
   page(name) {
@@ -127,4 +107,4 @@ define({
     else if (isOpen && S.tall) scrollTo(page);
   }
 });
-export const launchPane: PaneView = { Body: Launch, Low, scrolls: true };
+export const launchPane: PaneView = { Body: Launch, Left: Away, scrolls: true };

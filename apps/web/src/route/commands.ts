@@ -13,7 +13,7 @@ import { nameAround } from '../map/near.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { placeNow, reliefOf } from './flight.ts';
+import { placeNow, reliefOf, wingNow } from './flight.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
@@ -67,6 +67,12 @@ export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
 export function addPoint(at: Pos): void {
   change([...S.route.points, snapped(at)]);
   S.route.drawing = false;
+}
+/** Makes a place a turnpoint: on the leg of the wing, or else at the end. */
+export function addPlace(at: Pos): void {
+  const { points } = S.route;
+  const leg = wingNow()?.stretch.leg ?? points.length;
+  change([...points.slice(0, leg), at, ...points.slice(leg)]);
 }
 
 /* ---- the selected place ---- */
@@ -183,6 +189,6 @@ define({
   /** The forecast at the selected place, at the hour the wing is there. */
   'route-here'() {
     const place = placeNow();
-    if (place) openAt(place.at, { over: true, t: place.t });
+    if (place) openAt(place.at, { t: place.t });
   }
 });

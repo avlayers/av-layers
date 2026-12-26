@@ -34,7 +34,7 @@ function centreOn({ lat, lon }: LatLon): void {
 }
 function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
   S.glide = {
-    from: { kind: 'spot', at: xy(from.lat, from.lon) },
+    from: { at: xy(from.lat, from.lon), spot: null },
     goal: to && xy(to.lat, to.lon),
     startHeight: polar?.startHeight ?? S.glide.startHeight,
     goalHeight: polar?.goalHeight ?? S.glide.goalHeight,

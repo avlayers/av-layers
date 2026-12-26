@@ -4,7 +4,7 @@ import { clamp, f } from '@av/sky/math';
 import { asSlider, circle, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
-import { dayBars, openBar, openHourText } from '../core/bars.ts';
+import { dayBars, openBar, openHourText, passingT } from '../core/bars.ts';
 import { dayLabel, nowT } from '../core/clock.ts';
 import {
   endScrub,
@@ -24,7 +24,7 @@ import { trendOf, type Trend } from '../core/trend.ts';
 import { groundOf, hillAt, hills, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
-import { markerArt } from './art.ts';
+import { markerArt, passingArt } from './art.ts';
 import { PlayButton } from './PlayButton.tsx';
 
 /** Gap between two days, height of the names, ground line and height of the row, px. */
@@ -126,11 +126,15 @@ export function WeekLine() {
   const first = firstBarDay();
   const { days, art } = useDays(w, first, open);
   const { hour, left } = measuresOf(w);
+  const pageOf = (at: number): number => clamp(dayOf(at) - first, 0, DAYS - 1);
+  const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;
   const t = shownT();
-  const page = clamp(dayOf(t) - first, 0, DAYS - 1);
-  const place = offsetOf(hourOf(t));
-  const x = left(page) + place * hour;
-  const marker = markerArt(hourOf(S.t), { hill: hillAt(days[page]!.bars, place, tall), floor: FLOOR });
+  const x = xAt(t);
+  const hill = hillAt(days[pageOf(t)]!.bars, offsetOf(hourOf(t)), tall);
+  const passing = passingT();
+  const markers =
+    (passing === null ? '' : placed({ x: xAt(passing) }, passingArt(FLOOR))) +
+    placed({ x }, markerArt(hourOf(S.t), { hill, floor: FLOOR }));
   return (
     <div class="weekline">
       <PlayButton size="lg" />
@@ -146,7 +150,7 @@ export function WeekLine() {
         })}
         style={{ '--marker': f(x) }}
       >
-        <Svg of={drawing('strip', { width: w, height: HIGH }, art + placed({ x }, marker))} />
+        <Svg of={drawing('strip', { width: w, height: HIGH }, art + markers)} />
       </div>
     </div>
   );

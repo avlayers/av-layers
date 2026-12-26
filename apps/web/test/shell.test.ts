@@ -265,7 +265,7 @@ describe('a pane', () => {
       return seen;
     };
     expect(await closing('open:elfer', 'glide', 'layers')).toEqual(['layers', 'glide', 'launch']);
-    expect(await closing('open:elfer', 'glide', 'board', 'layers')).toEqual(['layers', 'board']);
+    expect(await closing('open:elfer', 'route', 'layers', 'glide')).toEqual(['glide', 'route', 'launch']);
     await open('open:elfer', 'glide', 'layers', 'close');
     expect([S.pane, S.paneHistory]).toEqual([null, []]);
   });

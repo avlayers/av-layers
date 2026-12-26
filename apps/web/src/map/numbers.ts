@@ -19,6 +19,7 @@ import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dataKey, heightKey, scalesOf, valueReader, windNow } from './fields.ts';
 import { LAYERS, shownLayer } from './layers.ts';
+import { mapHour } from './tools.ts';
 import { GAP } from './windmarks.ts';
 
 interface Metric {
@@ -99,7 +100,7 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
 function findPeaks(stage: Stage, metric: Metric, room: Room): void {
   const { view, size } = stage;
   const place = [view.x.toFixed(0), view.y.toFixed(0), view.k.toFixed(2), ...edges(size)];
-  const key = [metric.key, S.t, heightKey(), dataKey(), ...place].join();
+  const key = [metric.key, mapHour(), heightKey(), dataKey(), ...place].join();
   if (key === found.key || stage.busy || S.scrub) return;
   const samples = samplesOf(stage, metric, room);
   const apart = APART / view.k;

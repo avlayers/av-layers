@@ -12,8 +12,7 @@ import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN, type LayerInfo } from '../map/layers.ts';
 import { canDraw, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { mapStyles } from '../map/photo.ts';
-import { LayersButton } from '../parts/doors.tsx';
-import { fullHeight, isTight } from '../parts/pane/index.ts';
+import { pickerHeight } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { fadeTo } from './commands.ts';
 import { here, type Here } from './here.ts';
@@ -135,7 +134,7 @@ function Layers({ w }: { readonly w: number }) {
   const now = here();
   const open = S.map.hidesLayer ? 'call' : S.map.layer;
   return (
-    <div class="layers" data-scroll style={{ '--max-height': `${fullHeight()}px` }}>
+    <div class="layers" data-scroll style={{ '--max-height': `${pickerHeight()}px` }}>
       <div class="layer-grid">
         {MAIN.map(id => (
           <LayerButton key={id} id={id} isOpen={open === id} now={now} />
@@ -156,10 +155,4 @@ function Layers({ w }: { readonly w: number }) {
     </div>
   );
 }
-const Low = () => (
-  <>
-    <div data-side="left" />
-    <div>{!isTight() && <LayersButton />}</div>
-  </>
-);
-export const layersPane: PaneView = { Body: Layers, Low, hidesLegend: true };
+export const layersPane: PaneView = { Body: Layers };

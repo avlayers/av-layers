@@ -109,7 +109,7 @@ describe('a link from v2 in v1', () => {
     Object.assign(S, {
       pane: 'glide',
       glide: {
-        from: { kind: 'spot', at: xy(47.1451, 11.3078) },
+        from: { at: xy(47.1451, 11.3078), spot: null },
         goal: xy(47.0608, 11.247),
         startHeight: 50,
         goalHeight: 100,

@@ -8,7 +8,6 @@ import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts'
 import { frame, isWide } from '../core/size.ts';
 import { assign, S, type Frame } from '../core/state.ts';
 import { rests } from '../parts/pane/index.ts';
-import { paneView } from '../parts/panes.ts';
 import { shownLayer } from './layers.ts';
 
 interface Screen {
@@ -36,7 +35,7 @@ export function inSight([x, y]: Pos): boolean {
   const [px, py] = toScreen(S.map, size, x, y);
   const [right, floor] = edges(size);
   const left = S.map.wind ? TOOLS.left : SIDE;
-  const bottom = shownLayer() && !paneView(S.pane)?.hidesLegend ? TOOLS.bottom : SIDE;
+  const bottom = shownLayer() ? TOOLS.bottom : SIDE;
   return px > left && px < right - SIDE && py > TOOLS.top && py < floor - bottom;
 }
 
@@ -97,6 +96,7 @@ export const frameAgain = (): void => {
 export function keepFrame(): void {
   const [below, beside] = rests();
   const free: Free = { covered: below + beside, w: frame.w };
+  goBack();
   keepLaunch(free);
   const { frame: now } = S;
   if (!now) {
@@ -108,6 +108,13 @@ export function keepFrame(): void {
   if (!points) return;
   framed = { ...free, frame: now };
   fitTo(points, now);
+}
+/** Back to the section of the map of a pane that is open again. */
+function goBack(): void {
+  const { returnsTo: to } = S;
+  if (!to) return;
+  S.returnsTo = null;
+  flyTo([to.x, to.y], to.k, durations.fit);
 }
 function keepLaunch(free: Free): void {
   const { site, pane } = S;

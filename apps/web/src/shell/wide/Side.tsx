@@ -2,7 +2,7 @@
 import { Icon } from '@av/ui';
 import { stillLoading } from '../../core/assessment.ts';
 import { BIG } from '../../core/size.ts';
-import { isAside, launchPage, S, type LaunchPage } from '../../core/state.ts';
+import { isAside, launchPage, S, usedPane, type LaunchPage } from '../../core/state.ts';
 import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
 import { Nothing } from '../../parts/Nothing.tsx';
 import { paneView, type PaneView } from '../../parts/panes.ts';
@@ -12,7 +12,10 @@ const PICTURE_H = 150;
 /** Pages of a launch that are always visible. */
 const DAY: readonly LaunchPage[] = ['windgram', 'meteogram', 'models'];
 /** The pane that replaces the launch in this column. */
-export const sidePane = (): PaneView | null => (isAside(S.pane) ? paneView(S.pane) : null);
+export function sidePane(): PaneView | null {
+  const pane = usedPane(S);
+  return isAside(pane) ? paneView(pane) : null;
+}
 
 const NoLaunch = () =>
   S.requested ? (

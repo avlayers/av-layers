@@ -16,6 +16,7 @@ import {
   launchStops,
   measure,
   paneBody,
+  restAt,
   scrollIfTall,
   setBody,
   stops,
@@ -106,7 +107,6 @@ function swing(own: object, before: number): void {
       return;
     }
     stop();
-    /* the buttons that move with the pane cover another part of the map */
     render();
   });
 }
@@ -115,7 +115,10 @@ function go(to: number, speed = 0, by = soft): void {
   const isThere = Math.abs(to - height) < THERE && Math.abs(speed) < STILL;
   if (isStill() || isThere) {
     stop();
-    if (to !== height) moveTo(to);
+    if (to === height) return;
+    moveTo(to);
+    /* another number of buttons has room on the map */
+    render();
     return;
   }
   const isRunning = swinging !== null;
@@ -191,16 +194,8 @@ export function drop(): void {
   const to = rest(height, speed, all);
   held = null;
   const at = all.indexOf(to);
-  if (at === 0) {
-    act('close');
-    go(0, speed);
-    return;
-  }
-  if (unrolls() && at === 1) {
-    S.page = null;
-    S.week = false;
-  }
-  S.tall = at === (unrolls() ? 3 : 2);
-  go(to, speed, bouncy);
+  if (at === 0) act('dismiss');
+  else restAt(at);
+  go(to, speed, at ? bouncy : soft);
   render();
 }

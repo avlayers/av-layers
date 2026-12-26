@@ -1,5 +1,9 @@
-/** Opens and closes full pages and panes. Closing one returns to the one it was opened from. */
-import { assign, drawsOnMap, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
+/**
+ * Opens and closes full pages and panes. A pane opens over the one that is open, and closing it returns to that one as it was left: its page,
+ * height, place, time and section of the map.
+ */
+import { isWide } from './size.ts';
+import { assign, drawsOnMap, isPicker, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
 import { wholeHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
@@ -22,36 +26,83 @@ export function showMap(): void {
   S.fullHistory = [];
   S.sent = null;
 }
-export interface Opening {
-  readonly page?: LaunchPage | null;
-  /** The current pane returns when this one is closed. */
-  readonly over?: boolean;
-  /** Its time. The pane below keeps its own. */
-  readonly t?: number;
-}
+
 /** Only a route can start between two full hours. */
 const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
-function show(pane: Pane | null, page: LaunchPage | null, paneHistory: readonly Opener[], at: number): void {
+/** How a pane opens. */
+const NEW = {
+  ...{ page: null, tall: false, folded: false, week: false, models: false },
+  ...{ frame: null, requested: null, looksAt: null }
+};
+/** Shows a pane in its initial state, or none. */
+function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
   if (drawsOnMap(pane)) closeRelief();
-  const t = showsRoute(pane, paneHistory) ? at : wholeHour(at);
-  const closed = { week: false, tall: false, models: false, frame: null, requested: null, looksAt: null };
-  assign(S, { pane, page, paneHistory, t, ...closed });
+  assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });
 }
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
   assign(S, { relief: null, fromLaunch: false, looksAt: null });
 };
-/** Opens a pane in its initial state, or none. */
-export function openPane(pane: Pane | null, { page = null, over = false, t }: Opening = {}): void {
-  const { pane: before, paneHistory } = S;
-  const opener = over && before ? [...paneHistory, { pane: before, t: t === undefined ? null : S.t }] : [];
-  show(pane, page, pane === before ? paneHistory : opener, t ?? S.t);
+
+/** How the open pane is left. `t` is its time if it keeps it. */
+function openerOf(pane: Pane, t: number | null): Opener {
+  const { page, tall, folded, week, site, glide, zone } = S;
+  const { x, y, k } = S.map;
+  return { pane, shown: { page, tall, folded, week, site, glide, zone }, view: { x, y, k }, t };
 }
-/** Closes the pane and returns to the one it was opened from. */
+/** There is one list and one route, so opening them again returns to the open one. */
+const SINGLE: readonly Pane[] = ['board', 'route'];
+/** Most places that stay below the open one. */
+const MAX_PLACES = 8;
+/** The places below a new one, which is not among them. The wide layout has all of them in its list. */
+function placesBelow(all: readonly Opener[], id: string | undefined): readonly Opener[] {
+  const start = all.findLastIndex(({ pane }) => pane !== 'launch') + 1;
+  if (isWide()) return all.slice(0, start);
+  const others = all.slice(start).filter(({ shown: { site } }) => site !== null && site.id !== id);
+  return [...all.slice(0, start), ...others.slice(-MAX_PLACES)];
+}
+/** The panes that stay below a new one. */
+function under(pane: Pane, { id, t }: Opening): readonly Opener[] {
+  const { pane: open, paneHistory } = S;
+  /* a picker does not stay, and of all panes only a launch opens over its like */
+  const stays = open !== null && !isPicker(open) && (open !== pane || pane === 'launch');
+  const all = stays ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
+  if (pane === 'launch') return placesBelow(all, id);
+  const same = SINGLE.includes(pane) ? all.findIndex(opener => opener.pane === pane) : -1;
+  return same < 0 ? all : all.slice(0, same);
+}
+export interface Opening {
+  readonly page?: LaunchPage | null;
+  /** Its time. The pane below keeps its own. */
+  readonly t?: number | undefined;
+  /** The place of a launch. */
+  readonly id?: string;
+}
+/** Opens a pane over the open one. */
+export function openPane(pane: Pane, opening: Opening = {}): void {
+  show(pane, under(pane, opening), opening.t ?? S.t);
+  S.page = opening.page ?? null;
+}
+/** Closes the pane and returns to the one below, or to the place that was open before. */
 export function closePane(): void {
-  const { paneHistory } = S;
+  const { pane, paneHistory } = S;
   const opener = paneHistory.at(-1);
-  show(opener?.pane ?? null, null, paneHistory.slice(0, -1), opener?.t ?? S.t);
+  if (!opener) {
+    closeAll();
+    return;
+  }
+  show(opener.pane, paneHistory.slice(0, -1), opener.t ?? S.t);
+  assign(S, opener.shown);
+  /* a picker works on the map as it is */
+  if (!isPicker(pane)) S.returnsTo = opener.view;
 }
+/** Closes the pane with all places that were open in it. */
+export function dismissPane(): void {
+  const { pane, paneHistory } = S;
+  S.paneHistory = paneHistory.slice(0, paneHistory.findLastIndex(opener => opener.pane !== pane) + 1);
+  closePane();
+}
+/** Closes all panes. */
+export const closeAll = (): void => show(null, [], S.t);

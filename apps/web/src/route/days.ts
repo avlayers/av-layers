@@ -6,7 +6,7 @@ import { barFrom, NO_BAR, offerOf, type Bar } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { flightBars } from '../core/flightbars.ts';
 import { S } from '../core/state.ts';
-import { awaited, flight, flightKey } from './flight.ts';
+import { awaited, flight, flightKey, placeNow } from './flight.ts';
 
 const mean = (values: readonly number[]): number => values.reduce((sum, one) => sum + one, 0) / values.length;
 /** `ground` is the one at the start, m above the sea. */
@@ -28,5 +28,10 @@ const days = flightBars({
   awaited: () => (flight(S.route.points, S.t) ? null : (awaited(S.route.points) ?? LOADING)),
   isDragged: () => S.route.isDragged
 });
-provideBars('route', { bars: days.on, now: () => barAt(S.t), has: () => S.route.points.length > 1 });
+provideBars('route', {
+  bars: days.on,
+  now: () => barAt(S.t),
+  passing: () => placeNow()?.t ?? null,
+  has: () => S.route.points.length > 1
+});
 export const forgetDays = days.forget;

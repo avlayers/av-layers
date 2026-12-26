@@ -11,7 +11,7 @@ import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
-import { flownPath, restOn } from './way.ts';
+import { flownPath } from './way.ts';
 
 type Stretch = Flight['stretches'][number];
 interface Paper {
@@ -200,14 +200,11 @@ function lineArt(way: Way, { x, y }: Paper): string {
   const d = flownPath(way.map(([metres, z]): shapes.Pt => [x(metres), y(z)]));
   return path('route-line halo', d) + path('route-line', d);
 }
-/** The wing at rest, or where it was moved to, with a line across the picture. Without a forecast there it is on the ground. */
+/** The wing at the start, or where it was moved to, with a line across the picture. Without a forecast there it is on the ground. */
 function wingArt({ flight, h, lo, x, y }: Paper, along: number | null): string {
-  const metres = along ?? restOn(flight.way);
-  if (metres === null) return '';
+  const metres = along ?? 0;
   const { stretch, z } = passingAt(flight, metres);
-  const isMoved = along !== null;
-  if (z === null && !isMoved) return '';
-  const line = isMoved ? path('time-line', `M${f(x(metres))} 0V${h}`) : '';
+  const line = along === null ? '' : path('time-line', `M${f(x(metres))} 0V${h}`);
   return line + placed({ x: x(metres), y: y(z ?? stretch.ground ?? lo) - 5, turn: 6 }, wing(1.12));
 }
 /** Middle of the mark from the top, and half its size with the space around it, px. */
