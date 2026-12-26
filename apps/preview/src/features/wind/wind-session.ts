@@ -757,8 +757,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (preparing?.job === job) cancelPreparation();
       if (job.status === 'ready' && job.build === s.build && !restored.has(frame)) {
         const previous = parked.get(frame);
-        if (previous && previous !== job) dispose(previous);
-        parked.set(frame, job);
+        // The field on screen keeps its slot until the new view's field replaces it; a job a pan skipped past goes instead.
+        if (previous && previous !== job && previous === installed) dispose(job);
+        else {
+          if (previous && previous !== job) dispose(previous);
+          parked.set(frame, job);
+        }
       } else dispose(job);
     }
     for (const [frame, job] of restored) {

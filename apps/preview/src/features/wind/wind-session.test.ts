@@ -402,6 +402,25 @@ describe('wind session acquisition and presentation status', () => {
     expect(test.session.installed?.frame).toBe(test.framesA[0]!.id);
   });
 
+  it('keeps the field on screen through a second pan that parks a newer, unshown field of the same hour', async () => {
+    const test = harness();
+    await ready(test);
+    show(test);
+    const shown = test.session.installed?.source;
+    // The first pan's field loads while the clock is still revealing, so it never shows.
+    test.setDisplayed(null);
+    test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
+    test.session.update();
+    await until(() => expect(test.session.current?.source).not.toBe(shown));
+    test.setBounds({ west: 60, east: 80, south: 30, north: 45 });
+    test.session.update();
+    expect(test.clear).not.toHaveBeenCalled();
+    expect(test.session.installed?.source).toBe(shown);
+    show(test);
+    await until(() => expect(test.session.installed?.source).not.toBe(shown));
+    expect(test.session.displayed).toBe(true);
+  });
+
   it('reports unavailable when a replacement request fails, and clears once the clock reaches the failed hour', async () => {
     const test = harness();
     await ready(test);
