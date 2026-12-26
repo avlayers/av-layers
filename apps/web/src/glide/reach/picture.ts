@@ -4,7 +4,7 @@ import { Cache } from '@av/sky/cache';
 import { FOOT } from '@av/sky/math';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
 import { S } from '../../core/state.ts';
-import { lineAt, NEAR_EDGE, shapeOf, valueAt, type Piece, type Shape } from './shape.ts';
+import { lineAt, longLines, shapeOf, valueAt, type Piece, type Shape } from './shape.ts';
 
 type HeightUnit = Units['height'];
 /** Round numbers in the unit of the pilot, and metres in one unit. */
@@ -73,18 +73,22 @@ interface ReachLines {
   readonly edge: Path2D;
   readonly heights: readonly HeightLine[];
 }
+/** Nearer to the edge the heights fall so fast that their lines would only double it, in pieces. */
+const WELL_INSIDE = 0.75;
+/** Shorter lines are left out, in pieces. */
+const LEAST = 12;
 const lines = new Cache<HeightUnit, ReachLines>(2);
 /** The edge of the reach, and the lines of the heights at which the colours of the scale change. In units of cells. */
 export function linesOf(map: GlideMap): ReachLines {
   const unit = S.units.height;
   return lines.of(unit, () => {
     const { n, inside, heights } = shapeNow(map);
-    const isIn = (cell: number): boolean => inside[cell]! > NEAR_EDGE;
+    const isIn = (cell: number): boolean => inside[cell]! > WELL_INSIDE;
     const over = SCALES[unit].steps.filter(height => height > 0);
     return {
       edge: pathOf(lineAt(inside, n, 0.5)),
       heights: over.map(height => {
-        const pieces = lineAt(heights, n, height * METRES[unit], isIn);
+        const pieces = longLines(lineAt(heights, n, height * METRES[unit], isIn), LEAST);
         return { height, pieces, path: pathOf(pieces) };
       })
     };

@@ -29,7 +29,7 @@ function heightFromNeighbours(inHand: Float32Array, height: Float32Array, n: num
   return reached.reduce((sum, at) => sum + inHand[at]!, 0) / reached.length;
 }
 /** Cells farther outside than this are not covered by the smoothed edge, and have no height. */
-export const NEAR_EDGE = 0.2;
+const NEAR_EDGE = 0.2;
 export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const { n, z } = ground;
   const reached = Float32Array.from(height, one => Number(isReached(one)));
@@ -75,4 +75,23 @@ export function lineAt(
       if (cuts.length === 4) pieces.push([cuts[2]!, cuts[3]!]);
     }
   return pieces;
+}
+/** The pieces that are connected to at least `least` ones, so that no short remains of a line are left. */
+export function longLines(pieces: readonly Piece[], least: number): readonly Piece[] {
+  const touching = new Map<string, Piece[]>();
+  for (const piece of pieces)
+    for (const end of piece) touching.set(end.join(), [...(touching.get(end.join()) ?? []), piece]);
+  const left = new Set(pieces);
+  const lineFrom = (first: Piece): readonly Piece[] => {
+    const line = [first];
+    left.delete(first);
+    /* grows while it is read */
+    for (const piece of line)
+      for (const next of piece.flatMap(end => touching.get(end.join())!)) if (left.delete(next)) line.push(next);
+    return line;
+  };
+  return pieces.flatMap(piece => {
+    const line = left.has(piece) ? lineFrom(piece) : [];
+    return line.length < least ? [] : line;
+  });
 }

@@ -8,7 +8,7 @@ import { linesOf, pictureOf } from './picture.ts';
 
 furnish({ w: 390, h: 844 });
 const GROUND = 1000;
-const N = 9;
+const N = 17;
 /** A map on which every place is reached. `heightAt`: m above the ground, by column. */
 function reachedAt(heightAt: (column: number) => number): GlideMap {
   const cells = (valueAt: (column: number) => number) =>
@@ -34,12 +34,12 @@ it.each([
 });
 it('has a line where the height crosses a step of the scale', () => {
   S.units = { ...S.units, height: 'm' };
-  const { heights } = linesOf(reachedAt(column => column * 90 + 20));
+  const { heights } = linesOf(reachedAt(column => column * 60 + 20));
   const crossed = heights.map(({ height, pieces }) => [height, pieces[0]?.[0][0].toFixed(2)]);
   expect(crossed).toEqual([
     [100, undefined],
-    [300, '3.11'],
-    [600, '6.44'],
+    [300, '4.67'],
+    [600, '9.67'],
     [1000, undefined]
   ]);
 });
