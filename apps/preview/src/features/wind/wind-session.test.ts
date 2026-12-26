@@ -402,6 +402,63 @@ describe('wind session acquisition and presentation status', () => {
     expect(test.session.installed?.frame).toBe(test.framesA[0]!.id);
   });
 
+  it('keeps the field on screen through a second pan that parks a newer, unshown field of the same hour', async () => {
+    const test = harness();
+    await ready(test);
+    show(test);
+    const shown = test.session.installed?.source;
+    // The first pan's field loads while the clock is still revealing, so it never shows.
+    test.setDisplayed(null);
+    test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
+    test.session.update();
+    await until(() => expect(test.session.current?.source).not.toBe(shown));
+    test.setBounds({ west: 60, east: 80, south: 30, north: 45 });
+    test.session.update();
+    expect(test.clear).not.toHaveBeenCalled();
+    expect(test.session.installed?.source).toBe(shown);
+    show(test);
+    await until(() => expect(test.session.installed?.source).not.toBe(shown));
+    expect(test.session.displayed).toBe(true);
+  });
+
+  it('frees an off-screen parked hour before the one on screen when the new view hits the memory cap', async () => {
+    const test = harness(5, 3);
+    await ready(test);
+    show(test);
+    await until(() => expect(test.session.ready.size).toBeGreaterThan(1));
+    const shown = test.session.installed?.source;
+    const offscreen = wind.sources.find(source => source.frame === test.framesA[1]!.id && source !== (shown as unknown))!;
+    wind.capacity.add(test.framesA[0]!.id);
+    wind.bytes = 4096;
+    test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
+    test.session.update();
+    await until(() => expect(offscreen.dispose).toHaveBeenCalled());
+    expect(test.clear).not.toHaveBeenCalled();
+    expect(test.session.installed?.source).toBe(shown);
+  });
+
+  it('keeps the new view\'s field of the selected hour when a neighbour hits the memory cap before it shows', async () => {
+    const test = harness(5, 3);
+    const [selectedHour, neighbour] = [test.framesA[0]!.id, test.framesA[1]!.id];
+    let open = () => {}, gate = new Promise<void>(resolve => { open = resolve; });
+    wind.loadGate = frame => frame === selectedHour ? null : frame === neighbour ? gate : new Promise<void>(() => {});
+    await ready(test);
+    show(test);
+    const shown = test.session.installed?.source;
+    test.setDisplayed(null);
+    gate = new Promise<void>(resolve => { open = resolve; });
+    test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
+    test.session.update();
+    await until(() => expect(test.session.current?.source).not.toBe(shown));
+    const fresh = test.session.current!.source;
+    wind.capacity.add(neighbour);
+    wind.bytes = 4096;
+    open();
+    await until(() => expect(wind.loads.filter(frame => frame === neighbour)).toHaveLength(2));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(test.session.current?.source).toBe(fresh);
+  });
+
   it('reports unavailable when a replacement request fails, and clears once the clock reaches the failed hour', async () => {
     const test = harness();
     await ready(test);
