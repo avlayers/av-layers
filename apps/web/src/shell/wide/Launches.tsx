@@ -1,9 +1,8 @@
 /** The left column of the wide layout: launches with their week. */
-import type { Spot } from '@av/pilot';
 import { Icon } from '@av/ui';
-import { barsFor } from '../../board/rows.ts';
+import { Foot, Names } from '../../board/parts.tsx';
+import { barsFor, isSavedList, rows } from '../../board/rows.ts';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
-import { assessAll } from '../../core/assessment.ts';
 import { barsOf, soonBars, type Bars } from '../../core/bar.ts';
 import { hasRegion } from '../../core/bars.ts';
 import { dayLabel } from '../../core/clock.ts';
@@ -11,8 +10,6 @@ import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
-import { launchesInView } from '../../map/launches.ts';
-import { mapStage } from '../../map/MapView.tsx';
 import { useLoadedRows } from '../../parts/loadedRows.ts';
 import { SettingsButton } from '../SettingsButton.tsx';
 
@@ -20,17 +17,6 @@ import { SettingsButton } from '../SettingsButton.tsx';
 const WEEK_W = BIG.list - 8;
 /** Least height of a row, px. */
 const ROW_H = 58;
-/** With fewer saved launches than `below`, launches on the map fill the list up to `max`. */
-const FILL = { below: 6, max: 12 };
-/** The launches on the map, best first, when the map and the time last rested. Each one in the list loads a week. */
-let onMap: readonly Spot[] = [];
-function shownLaunches(): readonly Spot[] {
-  const all = new Map([...S.saved, ...(S.site ? [S.site] : [])].map(spot => [spot.id, spot]));
-  if (all.size >= FILL.below) return [...all.values()];
-  if (!mapStage()?.busy && !S.scrub && !S.play) onMap = launchesInView().map(({ spot }) => spot);
-  for (const spot of onMap) all.set(spot.id, all.get(spot.id) ?? spot);
-  return [...all.values()].slice(0, Math.max(FILL.max, S.saved.length + 1));
-}
 const Days = ({ day }: { readonly day: number }) => (
   <div class="wide-days">
     {weekDays(day).map(one => (
@@ -49,7 +35,7 @@ function MapWeek({ day }: { readonly day: number }) {
     <div class="board-week">
       <b class="wide-map">
         <Icon id="globe" />
-        In view
+        All
       </b>
       <SevenDays id="map" name="All launches in view" w={WEEK_W} open={day} bars={barsOn} act={one => `day:${one}`} />
     </div>
@@ -58,9 +44,9 @@ function MapWeek({ day }: { readonly day: number }) {
 export function Launches() {
   const day = dayOf(S.t);
   const { site, pane } = S;
+  const isSaved = isSavedList();
   const { list, isLoaded } = useLoadedRows(ROW_H);
-  const launches = shownLaunches();
-  const assessments = assessAll(launches, isLoaded);
+  const all = rows(isSaved, isLoaded);
   return (
     <>
       <div class="wide-top">
@@ -69,18 +55,20 @@ export function Launches() {
           <Icon id="search" />
         </button>
       </div>
+      <Names isSaved={isSaved} />
       <Days day={day} />
       <div data-scroll data-pane-page={pane === 'board' ? pane : undefined} ref={list}>
-        {hasRegion() && <MapWeek day={day} />}
-        {launches.map((spot, i) => {
+        {!isSaved && hasRegion() && <MapWeek day={day} />}
+        {all.shown.map(({ spot, assessment }, i) => {
           const isOpen = spot.id === site?.id && pane !== 'route';
           const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>
-              <WeekRow spot={spot} assessment={assessments[i]!} w={WEEK_W} open={day} bars={bars} />
+              <WeekRow spot={spot} assessment={assessment} w={WEEK_W} open={day} bars={bars} />
             </div>
           );
         })}
+        <Foot isSaved={isSaved} of={all} />
       </div>
     </>
   );

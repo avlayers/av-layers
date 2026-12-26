@@ -8,7 +8,7 @@ import { localBars } from '../core/bars.ts';
 import { weekOf } from '../core/forecast.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
+import { isMapMoving, viewBox } from '../core/view.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { barHeight } from '../parts/pane/index.ts';
@@ -36,9 +36,16 @@ function inOrder(all: readonly Row[]): readonly Row[] {
   order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
   return sorted;
 }
+/** The launches where the map last rested. While it moves, each new row would load a forecast. */
+let rested: Reading<readonly Spot[]> | null = null;
 /** What is known of the launches on the map. */
-export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(mapBox());
-interface Rows {
+export function launchesHere(): Reading<readonly Spot[]> {
+  if (!rested || !isMapMoving()) rested = readLaunches(mapBox());
+  return rested;
+}
+/** Whether the list has the saved launches. Beside the map it starts with those on the map. */
+export const isSavedList = (): boolean => (S.board ?? (S.saved.length && !isWide() ? 'saved' : 'view')) === 'saved';
+export interface Rows {
   readonly shown: readonly Row[];
   /** Number of further launches on the map. */
   readonly more: number;

@@ -7,6 +7,7 @@ import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
+import { mapStage } from '../src/map/MapView.tsx';
 import {
   changed,
   DESKTOP,
@@ -102,10 +103,31 @@ describe('the wide layout', () => {
     expect(days.length).toBeGreaterThan(50);
     expect(days.filter(day => day!.endsWith(NO_DATA))).toEqual([]);
   });
-  it('has every saved launch', async () => {
+  it('lists the launches on the map first, and every saved one in its own list', async () => {
     S.saved = copies(30);
-    await settle();
-    expect(findAll('.wide-list .board-week > [aria-label^=Copy]')).toHaveLength(30);
+    const listed = async (): Promise<readonly number[]> => {
+      await settle();
+      return ['', '[aria-label^=Copy]'].map(name => findAll(`.wide-list .board-week > button${name}`).length);
+    };
+    const [all, copied] = await listed();
+    expect([all! > 8, copied]).toEqual([true, 0]);
+    S.board = 'saved';
+    expect(await listed()).toEqual([30, 30]);
+  });
+  it('keeps its rows while the map moves', async () => {
+    const stage = mapStage()!;
+    const rowsWith = async (view: Partial<typeof S.map>, busy: boolean): Promise<readonly string[]> => {
+      Object.assign(S.map, view);
+      stage.busy = busy;
+      await settle();
+      await settle();
+      return textsOf('.wide-list .board-week > button');
+    };
+    const before = await rowsWith({ k: 2.5 }, false);
+    await rowsWith({}, true);
+    const x = S.map.x - 200;
+    expect(await rowsWith({ x }, true)).toEqual(before);
+    expect(await rowsWith({ x }, false)).not.toEqual(before);
   });
   it('opens the best launch that is not under a button if none is open', async () => {
     const inOrder = rows(false, () => false).shown.map(({ spot }) => spot);
