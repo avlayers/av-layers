@@ -113,6 +113,8 @@ interface GlideState {
   /** Height above the ground at the start, and the least height at the goal, m. */
   startHeight: number;
   goalHeight: number;
+  /** Distance of the wing from the start, m; null until it is moved. */
+  along: number | null;
   still: boolean;
   /** The wing of a link; null for the one of the pilot. */
   wing: Wing | null;
@@ -144,10 +146,12 @@ interface RouteStep {
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }
-/** What the map keeps in view: points, the space around them, px, and the greatest scale, px per unit. */
+/** What the map shows of a pane: points, the space around them, px, and the greatest scale, px per unit. */
 export interface Frame {
   /** Null while they are loading. */
   readonly points: () => readonly Pos[] | null;
+  /** The map moves again only if a pane with another height covers one of these; by default one of `points`. */
+  readonly keep?: () => readonly Pos[];
   readonly pad: number;
   readonly max: number;
 }
@@ -275,6 +279,7 @@ export const NEW_GLIDE: GlideState = {
   goal: null,
   startHeight: 10,
   goalHeight: 50,
+  along: null,
   still: false,
   wing: null
 };

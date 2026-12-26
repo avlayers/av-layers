@@ -71,14 +71,22 @@ export function zoomAt(view: View, size: Size, range: Range, px: number, py: num
   view.y += before[1] - after[1];
   clampView(view, size, range);
 }
-/** Room for the buttons at the top and on the right, and for the credit at the bottom, px. */
-const OVER = { top: 62, right: 26, bottom: 24 };
+/** What lies over the edges of the map, px. */
+export interface Insets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+/** On a small map the points may lie under the insets, or they would be too close together: they get this share of it. */
+const LEAST = 0.5;
+const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 /** The view that shows all points, with room around them for names. */
 export function fitView(
   points: readonly Pos[],
   size: Size,
   range: Range,
-  { pad = 40, max = 7 }: { readonly pad?: number; readonly max?: number } = {}
+  { pad = 40, max = 7, over = NO_INSETS }: { readonly pad?: number; readonly max?: number; readonly over?: Insets } = {}
 ): View {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of points) {
@@ -88,15 +96,12 @@ export function fitView(
     y1 = Math.max(y1, y);
   }
   const [right, floor] = edges(size);
-  const k = Math.min(
-    (right - OVER.right - pad * 2) / Math.max(x1 - x0, 1),
-    (floor - OVER.top - OVER.bottom - pad * 1.3) / Math.max(y1 - y0, 1),
-    max,
-    range.max
-  );
+  const wide = Math.max(right - over.left - over.right - pad * 2, right * LEAST);
+  const high = Math.max(floor - over.top - over.bottom - pad * 1.3, floor * LEAST);
+  const k = Math.min(wide / Math.max(x1 - x0, 1), high / Math.max(y1 - y0, 1), max, range.max);
   const view = { x: 0, y: 0, k: Math.max(k, range.min) };
-  view.x = (x0 + x1) / 2 + OVER.right / 2 / view.k;
-  view.y = (y0 + y1) / 2 - (OVER.top - OVER.bottom) / 2 / view.k;
+  view.x = (x0 + x1) / 2 + (over.right - over.left) / 2 / view.k;
+  view.y = (y0 + y1) / 2 - (over.top - over.bottom) / 2 / view.k;
   clampView(view, size, range);
   return view;
 }

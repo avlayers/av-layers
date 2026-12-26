@@ -7,6 +7,7 @@ export {
   viewBounds,
   WHOLE_WORLD,
   zoomOf,
+  type Insets,
   type Range,
   type Size,
   type View

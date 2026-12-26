@@ -1,5 +1,5 @@
 /** Animated movements of the camera, one at a time. Touch on the map stops them. */
-import { edges, fitView, toScreen, WHOLE_WORLD, type Range, type Size, type View } from '@av/map';
+import { edges, fitView, toScreen, WHOLE_WORLD, type Insets, type Range, type Size, type View } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
@@ -21,9 +21,15 @@ export const setScreen = (is: Screen): void => {
 };
 export const stopFlight = (): void => stopAnimation('camera');
 export const isFlying = (): boolean => isAnimating('camera');
-/** Space for half a mark, and more at the buttons at the top, the altitude of the wind on the left and the legend at the bottom, px. */
+/** Space for half a mark, px. */
 const SIDE = 42;
-const TOOLS = { top: 70, left: 58 + SIDE, bottom: 78 };
+/** What lies over the map: the buttons at the top and at the lower right, the altitude of the wind on the left, and the legend, px. */
+const insets = (): Insets => ({
+  top: 62,
+  right: 26,
+  bottom: shownLayer() ? 78 : 24,
+  left: S.map.wind ? 58 : 0
+});
 
 /** The size of the map once the pane has its next height. */
 const settled = (): Size => {
@@ -34,9 +40,8 @@ export function inSight([x, y]: Pos): boolean {
   const size = settled();
   const [px, py] = toScreen(S.map, size, x, y);
   const [right, floor] = edges(size);
-  const left = S.map.wind ? TOOLS.left : SIDE;
-  const bottom = shownLayer() ? TOOLS.bottom : SIDE;
-  return px > left && px < right - SIDE && py > TOOLS.top && py < floor - bottom;
+  const { top, bottom, left } = insets();
+  return px > left + SIDE && px < right - SIDE && py > top + 8 && py < floor - Math.max(bottom, SIDE);
 }
 
 export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): void {
@@ -74,7 +79,7 @@ export function lookAt(at: Pos, k: number): void {
 /** Shows all points above the pane at its next height. */
 function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>): void {
   if (!points.length) return;
-  const to: View = fitView(points, settled(), screen.range, { pad, max });
+  const to: View = fitView(points, settled(), screen.range, { pad, max, over: insets() });
   const { x, y, k } = S.map;
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   flyTo([to.x, to.y], to.k, durations.fit);
@@ -92,7 +97,7 @@ let seen: (Free & { readonly id: string }) | null = null;
 export const frameAgain = (): void => {
   framed = null;
 };
-/** Runs after every render: keeps the subject of the pane in view when the pane has a new height or the phone is turned. */
+/** Runs after every render: shows the subject of the pane, and again when the pane has a new height and covers it. */
 export function keepFrame(): void {
   const [below, beside] = rests();
   const free: Free = { covered: below + beside, w: frame.w };
@@ -103,11 +108,12 @@ export function keepFrame(): void {
     framed = null;
     return;
   }
-  if (framed?.frame === now && isSame(framed, free)) return;
+  const isShown = framed?.frame === now;
+  if (isShown && isSame(framed!, free)) return;
   const points = now.points();
   if (!points) return;
   framed = { ...free, frame: now };
-  fitTo(points, now);
+  if (!isShown || !(now.keep?.() ?? points).every(inSight)) fitTo(points, now);
 }
 /** Whether the middle of the map is in another section too. */
 function isStillIn(to: View): boolean {
