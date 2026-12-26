@@ -17,11 +17,11 @@ import { WeekRow } from './WeekRow.tsx';
 
 const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
   <div class="board-names">
-    <button aria-pressed={isSaved} data-act="list:saved">
-      Saved
-    </button>
     <button aria-pressed={!isSaved} data-act="list:view">
       In view
+    </button>
+    <button aria-pressed={isSaved} data-act="list:saved">
+      Saved
     </button>
     <span />
     <button data-act="show:search" aria-label="Add launch">
@@ -45,7 +45,7 @@ function Empty({ isSaved }: { readonly isSaved: boolean }) {
 /** Least height of a row, px. */
 const ROW_H = 52;
 function Board({ w }: { readonly w: number }) {
-  const isSaved = S.board === 'saved';
+  const isSaved = (S.board ?? (S.saved.length ? 'saved' : 'view')) === 'saved';
   const day = dayOf(S.t);
   const { list, isLoaded } = useLoadedRows(ROW_H);
   const { shown, more } = rows(isSaved, isLoaded);
@@ -82,7 +82,7 @@ function Board({ w }: { readonly w: number }) {
 const Low = () => (
   <>
     <div data-side="left">
-      <Fab act="board" icon="star" label="Saved launches" on />
+      <Fab act="board" icon="list" label="Launches" on />
     </div>
     <div>
       <LayersButton />

@@ -5,10 +5,12 @@ import { asSlider, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
-import { isLandscape, isShort } from '../core/size.ts';
+import { frame, isLandscape } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
+import { windReading } from '../map/fields.ts';
 import { wing } from '../paint/wing.ts';
+import { rests } from '../parts/pane/index.ts';
 import { heightAbove, heightBeside, RANGE, reference } from './height.ts';
 
 /** Size of the column, and of its two ends, which select the top of the lift and the surface, px. */
@@ -16,7 +18,14 @@ const WIDE = 44;
 const HIGH = 236;
 const SHORT = 150;
 const END = 44;
-const columnHeight = (): number => (isLandscape() || (isShort() && S.pane === 'layers') ? SHORT : HIGH);
+/** The button above it, and the button and the scale below it, px. */
+const AROUND = 64 + 88;
+/** As high as there is room on the map; null if there is none. */
+function columnHeight(): number | null {
+  if (isLandscape()) return SHORT;
+  const room = frame.h - rests()[0] - AROUND;
+  return [HIGH, SHORT].find(h => h <= room) ?? null;
+}
 /** The position of an altitude, px, and the altitude at a position. */
 function positionOf(height: Height, h: number): number {
   if (height.kind === 'top') return END / 2;
@@ -31,8 +40,8 @@ function heightAt(y: number, h: number): Height {
   return heightAbove(to - ((y - END) / (h - 2 * END)) * (to - from));
 }
 slider('height', {
-  move({ y }) {
-    const h = columnHeight();
+  move({ y, el }) {
+    const h = el.offsetHeight;
     S.map.height = heightAt(y * h, h);
     render();
   },
@@ -65,8 +74,9 @@ function column(h: number): string {
 }
 export function WindHeight() {
   const { wind, height } = S.map;
-  if (!wind || S.full || S.tall) return null;
   const h = columnHeight();
+  /* without wind on the map there is nothing to set */
+  if (!wind || S.full || h === null || windReading().state === 'blank') return null;
   const { from, to } = RANGE[reference()];
   const now = { surface: from, top: to };
   return (

@@ -22,12 +22,12 @@ const WEEK_W = BIG.list - 8;
 const ROW_H = 58;
 /** With fewer saved launches than `below`, launches on the map fill the list up to `max`. */
 const FILL = { below: 6, max: 12 };
-/** The launches on the map when it last rested. Each one in the list loads a week. */
+/** The launches on the map, best first, when the map and the time last rested. Each one in the list loads a week. */
 let onMap: readonly Spot[] = [];
 function shownLaunches(): readonly Spot[] {
   const all = new Map([...S.saved, ...(S.site ? [S.site] : [])].map(spot => [spot.id, spot]));
   if (all.size >= FILL.below) return [...all.values()];
-  if (!mapStage()?.busy) onMap = launchesInView().map(({ spot }) => spot);
+  if (!mapStage()?.busy && !S.scrub && !S.play) onMap = launchesInView().map(({ spot }) => spot);
   for (const spot of onMap) all.set(spot.id, all.get(spot.id) ?? spot);
   return [...all.values()].slice(0, Math.max(FILL.max, S.saved.length + 1));
 }

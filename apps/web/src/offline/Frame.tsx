@@ -39,7 +39,6 @@ function Frame() {
   const areas = valueOf(feed().areas());
   return (
     <Head
-      tone="plain"
       tools={
         <span class="sizer">
           <IconButton act="area-size:-1" icon="minus" label="Smaller" bold />

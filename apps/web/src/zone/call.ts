@@ -2,8 +2,8 @@
 import { mapReading, type Reading } from '@av/feed';
 import { latLon, LOW, reachCheck, settle, type Settled } from '@av/pilot';
 import { read, rises, type Hour } from '@av/sky';
-import { airCallAt } from '../core/assessment.ts';
-import { barFrom, skyIn, tallFor, type Bar, type Bars } from '../core/bar.ts';
+import { airCallAt, factsAt } from '../core/assessment.ts';
+import { barOf, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { hourAt } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
@@ -34,8 +34,8 @@ export function callAt(cut: Cut, t: number): Settled {
 }
 
 function barAt(cut: Cut, t: number): Bar {
-  const { ground } = cut.middle;
-  return barFrom(callAt(cut, t), tallFor((liftAt(t)?.top ?? ground) - ground), skyIn(hourHere(t)));
+  const { at, ground } = cut.middle;
+  return barOf(callAt(cut, t), factsAt(at, ground, t), ground);
 }
 function barsOn(day: number): Reading<Bars> {
   return mapReading(cutNow(), cut => dayHours().map(hour => barAt(cut, day * 24 + hour)));

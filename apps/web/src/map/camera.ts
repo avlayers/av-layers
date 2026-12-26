@@ -8,6 +8,8 @@ import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts'
 import { frame, isWide } from '../core/size.ts';
 import { assign, S, type Frame } from '../core/state.ts';
 import { rests } from '../parts/pane/index.ts';
+import { paneView } from '../parts/panes.ts';
+import { shownLayer } from './layers.ts';
 
 interface Screen {
   readonly size: Size;
@@ -20,8 +22,8 @@ export const setScreen = (is: Screen): void => {
 };
 export const stopFlight = (): void => stopAnimation('camera');
 export const isFlying = (): boolean => isAnimating('camera');
-/** Between the top of the screen and the marks, for the buttons. */
-const ROOF = 70;
+/** Space for the buttons at the top, the altitude of the wind on the left and the legend at the bottom, and without them, px. */
+const TOOLS = { top: 70, left: 64, bottom: 78 };
 const SIDE = 34;
 
 /** The size of the map once the pane has its next height. */
@@ -33,7 +35,9 @@ export function inSight([x, y]: Pos): boolean {
   const size = settled();
   const [px, py] = toScreen(S.map, size, x, y);
   const [right, floor] = edges(size);
-  return px > SIDE && px < right - SIDE && py > ROOF && py < floor - SIDE;
+  const left = S.map.wind ? TOOLS.left : SIDE;
+  const bottom = shownLayer() && !paneView(S.pane)?.hidesLegend ? TOOLS.bottom : SIDE;
+  return px > left && px < right - SIDE && py > TOOLS.top && py < floor - bottom;
 }
 
 export function flyTo([x, y]: Pos, k = S.map.k, ms: number = durations.fly): void {

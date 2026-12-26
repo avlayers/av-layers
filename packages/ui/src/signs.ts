@@ -1,7 +1,7 @@
 /** Icons, marks and areas without data as SVG text, for drawings and for `Svg`. Their look is in styles/signs.css. */
-import { NO_DATA, rises } from '@av/sky';
+import { NO_DATA } from '@av/sky';
 import { drawing, hatching, path, rect, widthOf, words, type Box, type Data } from '@av/sky/svg';
-import { iconSizes, liftArrows, liftStep, markSizes, type IconSize, type MarkSize } from '@av/tokens';
+import { iconSizes, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconName } from '@av/tokens/icons';
 
 /** The grid of every icon. */
@@ -68,16 +68,6 @@ export const markSvg = (kind: MarkKind, size: MarkSize = 'md', look: MarkLook = 
 export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'md', look: MarkLook = {}): string {
   const wide = markSizes[size];
   return markIn({ x: x - wide / 2, y: y - wide / 2, width: wide, height: wide }, kind, look);
-}
-
-/** The most arrows that fit into the sign. */
-const MOST = 3;
-/** A climb rate as arrows in the colour of its step. A dash is no lift. */
-export function chevronsSvg(climb: number, size: IconSize = 'md'): string {
-  const count = rises(climb) ? liftArrows(climb, MOST) : 0;
-  const arrows = Array.from({ length: count }, (_, i) => `M6 ${19 - i * 6}l6-5 6 5`);
-  const sheet = { width: iconSizes[size], height: iconSizes[size], view: GRID };
-  return drawing('chevrons', sheet, path('', arrows.join('') || 'M6 13h12'), { lift: liftStep(climb) });
 }
 
 /** The hatching of an area without data. */

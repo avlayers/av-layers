@@ -20,13 +20,13 @@ const rounded = (value: number): string => String(Math.round(value * 100) / 100)
 const kmhText = (metresPerSecond: number): string => rounded(toKmh(metresPerSecond));
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
-/** Of the overlays the link names only those that differ from a new map. */
+/** Every overlay is in the link, so it looks the same whatever the reader has selected. Without a layer it has the one of a new map. */
 function mapParts({ map, model }: State): Parts {
-  const overlays = OVERLAYS.filter(id => map[id] !== NEW_MAP[id]);
   return {
     model: model ?? 'auto',
-    layer: map.layer === 'call' ? undefined : layerName(map.layer),
-    ...Object.fromEntries(overlays.map(id => [OVERLAY_NAMES[id], map[id] ? '1' : '0']))
+    field: map.layer === 'call' ? '0' : undefined,
+    layer: map.layer === 'call' || map.layer === NEW_MAP.layer ? undefined : layerName(map.layer),
+    ...Object.fromEntries(OVERLAYS.map(id => [OVERLAY_NAMES[id], map[id] ? '1' : '0']))
   };
 }
 function windParts({ map }: State): Parts {

@@ -13,6 +13,8 @@ export interface MarkRequest {
   readonly named: boolean;
   /** The value of the coloured layer at this launch. */
   readonly value?: string;
+  /** Nothing is known of it. */
+  readonly blank?: boolean;
 }
 /** Where a label is: its side of the mark, its distance from the centre, and its width if it is cut, px. */
 export interface LabelPlace {
@@ -24,7 +26,8 @@ export interface PlacedMark {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  readonly form: 'full' | 'value' | 'dot';
+  /** `point` marks a launch without a forecast. */
+  readonly form: 'full' | 'value' | 'dot' | 'point';
   readonly label: LabelPlace | null;
 }
 interface MarkStyle {
@@ -53,10 +56,10 @@ export function placeMarks(
 ): PlacedMark[] {
   const [edge, floor] = edges(size);
   type Place = Omit<PlacedMark, 'id' | 'x' | 'y'>;
-  const dot = ({ x, y }: MarkRequest): Place | null => {
+  const dot = ({ x, y }: MarkRequest, form: 'dot' | 'point' = 'dot'): Place | null => {
     if (!room.free(square(x, y, DOT))) return null;
     room.take(square(x, y, DOT + 2));
-    return { form: 'dot', label: null };
+    return { form, label: null };
   };
   const value = (wish: MarkRequest, words: string): Place | null => {
     const { x, y } = wish;
@@ -79,7 +82,8 @@ export function placeMarks(
     return { form: 'full', label: { side, from: BESIDE_RING, max: Math.max(x, edge - x) - BESIDE_RING - 6 } };
   };
   const placed = requests.flatMap((wish): (PlacedMark & { readonly wish: MarkRequest })[] => {
-    const place = wish.value === undefined ? full(wish) : value(wish, wish.value);
+    const known = (): Place | null => (wish.value === undefined ? full(wish) : value(wish, wish.value));
+    const place = wish.blank && !wish.open ? dot(wish, 'point') : known();
     return place ? [{ id: wish.id, x: wish.x, y: wish.y, ...place, wish }] : [];
   });
   /* names below a value come after all marks */

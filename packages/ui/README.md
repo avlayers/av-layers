@@ -7,7 +7,7 @@ import { Blank, Fab, Mark } from '@av/ui';
 
 <Fab act="layers" icon="layers" label="Layers" />
 <Mark kind="ok" soft />
-<Blank icon="flag" label="No landing listed" />
+<Blank icon="globe" label="No forecast for this location" />
 ```
 
 - [controls.tsx](src/controls.tsx): components. `act` is a command of the app.

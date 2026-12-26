@@ -96,6 +96,11 @@
   .mark-pin[data-form='dot'] > i {
     inset: 11px;
   }
+  .mark-pin[data-form='point'] > i {
+    inset: 16px;
+    background: var(--wm-ink-soft);
+    box-shadow: 0 0 0 2.5px var(--wm-on-strong);
+  }
   .mark-pin[data-form='value'] > i {
     inset: auto;
     top: 50%;
@@ -136,12 +141,16 @@
       0 0 0 4px var(--wm-time),
       var(--wm-shadow-mark);
   }
-  .mark-pin[data-kind='landing'] > i {
-    inset: 9px;
-    border-radius: var(--wm-radius-sm);
+  /* a cross without a ground */
+  .mark-pin[data-kind='centre'] > i {
+    inset: 12px;
+    background:
+      linear-gradient(var(--wm-ink) 0 0) center / 100% 2.4px no-repeat,
+      linear-gradient(var(--wm-ink) 0 0) center / 2.4px 100% no-repeat;
+    box-shadow: none;
+    filter: drop-shadow(0 0 1.5px var(--wm-paper)) drop-shadow(0 0 1.5px var(--wm-paper));
   }
-  .mark-pin[data-kind='me'],
-  .mark-pin[data-kind='was'] {
+  .mark-pin:is([data-kind='me'], [data-kind='was'], [data-kind='centre']) {
     z-index: -1;
     pointer-events: none;
   }

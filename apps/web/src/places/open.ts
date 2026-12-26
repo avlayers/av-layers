@@ -70,11 +70,12 @@ function findLaunch(site: Spot): void {
   const launch = site.kind === 'pin' && !isSaved(site) ? valueOf(launchAt(site.at)) : null;
   if (launch && !isBare(launch)) S.site = register(launch);
 }
-/** The wide layout opens the best launch in view, once all are assessed. */
+/** The wide layout opens the best launch in view, once all are assessed: one whose mark is not under the buttons, if there is one. */
 function showBest(): void {
   const launches = launchesInView();
   if (launches.some(({ assessment }) => assessment.call.waiting)) return;
-  S.site = launches.filter(({ spot }) => !isBare(spot)).toSorted(bestFirst)[0]?.spot ?? null;
+  const best = launches.filter(({ spot }) => !isBare(spot)).toSorted(bestFirst);
+  S.site = (best.find(({ spot }) => inSight(spot.at)) ?? best[0])?.spot ?? null;
 }
 /** Updates the open place with new data. Called before every draw. */
 export function updatePlace(): void {

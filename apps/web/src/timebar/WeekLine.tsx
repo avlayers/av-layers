@@ -21,7 +21,7 @@ import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
-import { flats, groundOf, hillAt, hills, NUMBERS, signs, type Tall } from '../paint/hills.ts';
+import { groundOf, hillAt, hills, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { markerArt } from './art.ts';
@@ -32,6 +32,8 @@ const GAP = 20;
 const TOP = 22;
 const FLOOR = TOP + 50;
 const HIGH = FLOOR + 4;
+/** The middle of the verdict line below the ground line. */
+const LINE = 2;
 /** Hours with a number, on narrow and on wide days, and the width of an hour between the two, px. */
 const FEW = [9, 15];
 const MANY = [6, 9, 12, 15, 18, 21];
@@ -88,8 +90,8 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
       const hours = isBlank
         ? (isOpen ? blankAt : hatch)(`week-${i}`, blank)
         : weather(bars, x, hour, TOP - 2, FLOOR) +
-          flats(bars, { ...row, floor: FLOOR - 0.5 }) +
-          hills(bars, { ...row, floor: FLOOR + 1 }) +
+          hills(bars, row) +
+          verdicts(bars, row, LINE) +
           signs(bars, row, { foot: NUMBERS });
       const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
       return (

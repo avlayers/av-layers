@@ -39,10 +39,12 @@ interface Paint {
   /** A second grid of the same shape to blend in: the next hour. */
   readonly next?: { readonly v: Float32Array; readonly share: number };
 }
-type Ink = readonly [red: number, green: number, blue: number];
+type Ink = readonly [red: number, green: number, blue: number, opacity: number];
 /** The colour of a value, or null where the layer is transparent. */
 function inkFor(scale: Scale, below: Scale | undefined): { readonly of: (value: number) => Ink | null; clear: Range } {
-  const [inks, downInks] = [scale.colors.map(rgb), below?.colors.map(rgb)];
+  const inksOf = ({ colors, opacities }: Scale): Ink[] =>
+    colors.map((color, i) => [...rgb(color), 255 * drawn.layer.opacity * (opacities?.[i] ?? 1)]);
+  const [inks, downInks] = [inksOf(scale), below && inksOf(below)];
   const low = scale.steps[0]!;
   const down = below ? -below.steps[0]! : -Infinity;
   return {
@@ -76,7 +78,6 @@ export function paintGrid(
   const w = (cols - 1) * size;
   const h = (rows - 1) * size;
   const pixels = new Uint8ClampedArray(w * h * 4);
-  const alpha = 255 * drawn.layer.opacity;
   const { of: ink, clear } = inkFor(scale, below);
   const at = valuesOf(v, next);
   /** The cell between four samples; `first` is its first pixel. */
@@ -92,7 +93,7 @@ export function paintGrid(
         pixels[o] = color[0];
         pixels[o + 1] = color[1];
         pixels[o + 2] = color[2];
-        pixels[o + 3] = alpha;
+        pixels[o + 3] = color[3];
       }
     }
   };

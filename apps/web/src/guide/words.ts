@@ -128,14 +128,15 @@ export const CALLS = {
   unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
 } as const satisfies Record<string, Entry>;
 export const BAR = {
-  hill: ['Height: top of lift above launch', 'Red: no-go'],
+  hill: ['Height: top of lift above launch. Colour: climb rate', 'Flat: night, rain, storm or strong wind aloft'],
+  line: ['In limits, marginal, no-go', 'Dashed: some data missing. Dotted: no data'],
   turned: ['Change since the previous run', `From ${MIN_CHANGE} flyable hours. Marginal hours count half`]
 } as const satisfies Record<string, Entry>;
 
 /** Whose hours they are while no launch is open. */
 export const ON_MAP = {
   all: `Without an open launch: hours flyable at ${FLYABLE * 100}% or more of the launches in view`,
-  one: 'Without an open launch: launch nearest to the map centre'
+  one: 'Without an open launch: launch nearest to the map centre, or the centre itself'
 } as const;
 
 export type NumberId =
@@ -188,7 +189,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         `Between {height ${R.towLow}} and {height ${R.towHigh}} AGL`,
         `Marginal from {wind ${R.towJump}}`
       ],
-      ['climb', 'Climb rate', `Core updraft minus {climb ${R.sink}} sink rate`, 'One chevron per m/s, maximum three'],
+      ['climb', 'Climb rate', `Core updraft minus {climb ${R.sink}} sink rate`, 'Colours as in the windgram'],
       ['base', 'Cloud base', 'Cumulus base, MSL', BASE_ERROR],
       ['freeze', 'Freezing level', 'Highest {temperature 0} crossing, MSL']
     ]

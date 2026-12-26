@@ -207,7 +207,8 @@ export interface State {
   /** Where a command has moved the 3D view, away from what is open. */
   looksAt: Pos | null;
   naming: boolean;
-  board: 'saved' | 'view';
+  /** The open list; null until the pilot selects one. */
+  board: 'saved' | 'view' | null;
   /** Wide layout: the launch covers the map. */
   isLarge: boolean;
   models: boolean;
@@ -254,14 +255,15 @@ export const NEW_GLIDE: GlideState = {
   still: false,
   wing: null
 };
+/** The first view: how high the lift goes, and the wind. */
 export const NEW_MAP: State['map'] = {
   x: 195_960,
   y: 129_300,
   k: 0.92,
-  layer: 'call',
+  layer: 'top',
   hidesLayer: false,
   opacity: 1,
-  wind: false,
+  wind: true,
   height: { kind: 'surface' },
   flow: true,
   marks: false,
@@ -272,7 +274,7 @@ export const NEW_MAP: State['map'] = {
   airspace: false,
   rain: true,
   cloud: false,
-  meeting: false,
+  meeting: true,
   pressure: false
 };
 const initial = (): State => ({
@@ -297,7 +299,7 @@ const initial = (): State => ({
   fromLaunch: false,
   looksAt: null,
   naming: false,
-  board: 'saved',
+  board: null,
   isLarge: false,
   models: false,
   zone: null,

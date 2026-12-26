@@ -4,6 +4,7 @@ import type { Box, Pos, Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { assessNow, assessSeen, bestFirst, type Assessment } from '../core/assessment.ts';
 import { viewFeed } from '../core/feed.ts';
+import { hasWeek } from '../core/forecast.ts';
 import { launchHoursReading } from '../core/launchhours.ts';
 import { S } from '../core/state.ts';
 import { viewBox, viewScale } from '../core/view.ts';
@@ -30,17 +31,19 @@ export const launchesInView = (): readonly Shown[] => inView;
 let places: ReadonlyMap<string, number> = new Map();
 
 const first = (is: boolean): number => (is ? 0 : 1);
-/** From the hour of the map, or from the full forecast if the launch is open. */
-const assessmentOf = (spot: Spot): Assessment => (S.site?.id === spot.id ? assessNow(spot) : assessSeen(spot, S.t));
+/** From the hour of the map. The open launch has its full forecast, and after the last hour with map data so has every launch that has one. */
+const assessmentOf = (spot: Spot, hasMap: boolean): Assessment =>
+  S.site?.id === spot.id || (!hasMap && hasWeek(spot)) ? assessNow(spot) : assessSeen(spot, S.t);
 
 /** Updates the launches in view, which are those that `isIn` accepts: the open one first, then saved ones, then by the call. */
 export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   const open = S.site;
   const all = valueOf(readLaunches(viewBox())) ?? [];
+  const hasMap = launchHoursReading().state !== 'blank';
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);
   const shown = (isMissing ? [...all, open] : all)
     .filter(({ at }) => isIn(at))
-    .map((spot): Shown => ({ spot, assessment: assessmentOf(spot) }));
+    .map((spot): Shown => ({ spot, assessment: assessmentOf(spot, hasMap) }));
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
   const byPriority = by<Shown>(

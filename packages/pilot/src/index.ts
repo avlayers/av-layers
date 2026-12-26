@@ -52,17 +52,7 @@ export {
   type Limits,
   type ValueRange
 } from './limits.ts';
-export {
-  airOver,
-  closedDeck,
-  facts,
-  isDark,
-  isLifting,
-  windOnGround,
-  windOver,
-  type Facts,
-  type Spot
-} from './facts.ts';
+export { airOver, facts, isDark, isLifting, standAt, windOnGround, windOver, type Facts, type Spot } from './facts.ts';
 export { bareSpot, isBare, placeId } from './bare.ts';
 export { spotOn, spotReach, type Listed } from './spot.ts';
 export {
@@ -72,6 +62,7 @@ export {
   call,
   checkOf,
   isFlyable,
+  isGrounded,
   launchBounds,
   longest,
   spansOf,

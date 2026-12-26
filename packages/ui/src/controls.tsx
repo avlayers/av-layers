@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { asSlider } from '@av/sky/svg';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
-import { chevronsSvg, iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
+import { iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
 import { Svg } from './svg.tsx';
 
 interface IconProps extends IconLook {
@@ -17,9 +17,6 @@ interface MarkProps extends MarkLook {
   readonly label?: string;
 }
 export const Mark = ({ kind, size, label, ...look }: MarkProps) => <Svg of={markSvg(kind, size, look, label)} />;
-export const Chevrons = ({ climb, size }: { readonly climb: number; readonly size?: IconSize }) => (
-  <Svg of={chevronsSvg(climb, size)} />
-);
 
 interface Act {
   readonly act: string;

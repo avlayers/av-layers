@@ -18,7 +18,7 @@ import {
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
 import { placeName } from '../placename.ts';
-import { OVERLAYS, type LaunchPage, type LayerId, type Overlay } from '../state.ts';
+import { NEW_MAP, OVERLAYS, type LaunchPage, type LayerId, type Overlay } from '../state.ts';
 import { landFrom, layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
@@ -128,10 +128,12 @@ function glideIn(query: URLSearchParams): LinkedGlide | null {
     }
   );
 }
+/** A link to a view of the map that names no layer has the one of a new map. */
 function layerIn(query: URLSearchParams): LayerId | null {
   if (query.get('field') === '0') return 'call';
   if (query.get('ridge') === '1') return 'ridge';
-  return layerFrom(query.get('layer') ?? '');
+  const name = query.get('layer');
+  return name === null && cameraIn(query) ? NEW_MAP.layer : layerFrom(name ?? '');
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
   const overlays = OVERLAYS.flatMap(id => {

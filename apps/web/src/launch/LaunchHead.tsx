@@ -57,11 +57,11 @@ interface LaunchHeadProps {
 export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
   const { name } = spot;
-  const { call, facts } = assessNow(spot);
+  const { call } = assessNow(spot);
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
-      <Head {...judged(call)} title={name} climb={call.verdict === 'ok' ? (facts?.climb ?? null) : null} act={command}>
+      <Head {...judged(call)} title={name} act={command}>
         {children}
       </Head>
       <Zones over={spot.at} />

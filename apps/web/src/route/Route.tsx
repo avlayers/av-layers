@@ -54,7 +54,7 @@ function NoLine() {
   const isOpen = S.page === 'saved';
   return (
     <>
-      <Head tone="plan" tools={<Icon id="route" size="lg" />}>
+      <Head tools={<Icon id="route" size="lg" />}>
         <IconButton act="route-page:saved" icon="save" label="Saved routes" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}

@@ -27,6 +27,15 @@ function mapBox(): Box {
   const { w, h } = stage.size;
   return viewBounds(S.map, { w, h, below: barHeight() });
 }
+/** The order of the rows by launch. It stays while the time is dragged or played, or the rows would jump. */
+let order: ReadonlyMap<string, number> = new Map();
+function inOrder(all: readonly Row[]): readonly Row[] {
+  const last = ({ spot }: Row): number => order.get(spot.id) ?? all.length;
+  if (S.scrub || S.play) return all.toSorted((a, b) => last(a) - last(b));
+  const sorted = all.toSorted(bestFirst);
+  order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
+  return sorted;
+}
 /** What is known of the launches on the map. */
 export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(mapBox());
 interface Rows {
@@ -38,10 +47,8 @@ interface Rows {
 export function rows(isSaved: boolean, isLoaded: (row: number) => boolean): Rows {
   const spots = isSaved ? S.saved : (valueOf(launchesHere()) ?? []);
   const assessments = assessAll(spots, isLoaded);
-  const shown = spots
-    .map((spot, i) => ({ spot, assessment: assessments[i]! }))
-    .sort(bestFirst)
-    .slice(0, isSaved ? undefined : MAX);
+  const all = spots.map((spot, i) => ({ spot, assessment: assessments[i]! }));
+  const shown = inOrder(all).slice(0, isSaved ? undefined : MAX);
   for (const { spot } of shown) register(spot);
   return { shown, more: spots.length - shown.length };
 }

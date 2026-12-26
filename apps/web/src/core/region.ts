@@ -1,8 +1,8 @@
-/** All launches in view as one bar per hour: the share that is flyable, the lift, the weather, and the main reason against it. */
+/** All launches in view as one bar per hour: their mean lift, the weather, the share that is flyable, and the main reason against it. */
 import { mapReading, type Choice, type LaunchWeek, type Reading } from '@av/feed';
 import { isFlyable, nameOf, REASONS, type Reason, type Verdict } from '@av/pilot';
+import { rises } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import { clamp } from '@av/sky/math';
 import { assessHour } from './assessment.ts';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { msOf } from './clock.ts';
@@ -38,12 +38,22 @@ function mainReason(launches: readonly LaunchBar[]): Reason | null {
   const max = Math.max(0, ...counts.values());
   return [...counts].find(([, count]) => count === max)?.[0] ?? null;
 }
+const mean = (values: readonly number[]): number => values.reduce((sum, one) => sum + one, 0) / values.length;
+/** The mean lift of the launches at which it can be used; none if they are few. */
+function regionLift(launches: readonly LaunchBar[]): Pick<Bar, 'climb' | 'height' | 'isRough'> {
+  const open = launches.map(({ bar }) => bar).filter(({ height }) => height > 0);
+  if (open.length < FLYABLE * launches.length) return { climb: null, height: 0, isRough: false };
+  const climb = mean(open.map(bar => bar.climb ?? 0));
+  return {
+    climb: rises(climb) ? climb : null,
+    height: mean(open.map(({ height }) => height)),
+    isRough: open.every(({ isRough }) => isRough)
+  };
+}
 function regionBar(all: readonly LaunchBar[]): Bar {
   const launches = all.filter(({ bar }) => bar.verdict !== 'unknown');
   if (!launches.length) return NO_BAR;
   const share: Share = test => launches.filter(({ bar }) => test(bar)).length / launches.length;
-  const lift = (of: Verdict): number =>
-    launches.reduce((sum, { bar }) => sum + (bar.verdict === of ? bar.height : 0), 0) / launches.length;
   const verdict = regionVerdict(
     share(bar => bar.verdict === 'ok'),
     share(bar => bar.verdict === 'care')
@@ -53,9 +63,9 @@ function regionBar(all: readonly LaunchBar[]): Bar {
   const flyable = launches.filter(({ bar }) => (verdict === 'ok' ? bar.verdict === 'ok' : isFlyable(bar.verdict)));
   const isComplete = flyable.some(({ bar }) => !bar.soft) && flyable.length >= FLYABLE * all.length;
   return {
+    ...regionLift(launches),
     verdict,
     soft: verdict !== 'no' && !isComplete,
-    height: verdict === 'no' ? 0 : clamp(lift('ok') + 0.5 * lift('care'), 0.16, 1),
     sky: regionSky(share),
     sign: reason ? REASONS[reason].icon : null,
     name: nameOf(reason)

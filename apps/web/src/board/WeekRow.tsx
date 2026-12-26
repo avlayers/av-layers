@@ -7,7 +7,7 @@ import { dayVerdictText, type Bars } from '../core/bar.ts';
 import { dayLabel } from '../core/clock.ts';
 import { DAYS, weekDays } from '../core/time.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
-import { Lift } from './Lift.tsx';
+import { Climb } from '../parts/Climb.tsx';
 import type { Row } from './rows.ts';
 
 const HIGH = 27;
@@ -55,13 +55,13 @@ interface WeekRowProps extends Row {
 }
 export function WeekRow({ spot, assessment, w, open, bars }: WeekRowProps) {
   const { id, name } = spot;
-  const { call } = assessment;
+  const { call, facts } = assessment;
   return (
     <div class="board-week">
       <button data-act={`open:${id}`} aria-label={`${name}, ${callText(call)}`}>
         <Mark kind={markOf(call)} size="sm" soft={call.soft} />
         <b>{name}</b>
-        <Lift assessment={assessment} size="sm" />
+        <Climb spot={spot} facts={facts} />
       </button>
       <SevenDays id={id} name={name} w={w} open={open} bars={bars} act={day => `cell:${id},${day}`} />
     </div>

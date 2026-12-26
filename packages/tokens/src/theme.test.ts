@@ -85,8 +85,10 @@ it('has one colour per step of a scale, and warm colours of decreasing luminance
       name
     ).toEqual(steps);
   }
-  const warm = scales.top.colors.map(luminance);
-  expect([...warm].sort((a, b) => b - a)).toEqual(warm);
+  for (const { colors } of [scales.topMetres, scales.stars, scales.ridge]) {
+    const warm = colors.map(luminance);
+    expect([...warm].sort((a, b) => b - a)).toEqual(warm);
+  }
 });
 it('has no colours in icons', () => {
   for (const [name, body] of Object.entries(icons))

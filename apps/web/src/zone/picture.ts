@@ -117,7 +117,7 @@ function topArt(paper: Paper): string {
   const is = { lift: liftStep(climb) };
   const look = { size: 'md', ...is, anchor: isTaken ? 'end' : undefined } as const;
   const number = words('number', w / 2 + (isTaken ? -20 : 20), at + 5, format().height(top), look);
-  return path('lift-top', `M${w / 2 - 15} ${f(at)}h30`, is) + number;
+  return path('lift-end', `M${w / 2 - 15} ${f(at)}h30`, is) + number;
 }
 /** Length of the needle, px. */
 const NEEDLE = 19;

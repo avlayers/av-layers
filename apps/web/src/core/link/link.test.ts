@@ -176,7 +176,8 @@ describe('a link that is not valid', () => {
       '?route=%%%',
       '?glide=1',
       '?layer=<script>',
-      '?limits=1,2',
+      '?limits=20',
+      '?limits=20,30,40',
       '?t=yesterday',
       '?t=%2B275760-09-13',
       '?page=__proto__',
@@ -197,8 +198,7 @@ describe('a link that is not valid', () => {
       startHeight: 3000,
       goalHeight: 1000
     });
-    const max = Object.entries(LIMIT_RANGES).map(([name, [, greatest]]) => [name, greatest]);
-    expect(readLink('?limits=300,300,300,50,9000').limits).toEqual(Object.fromEntries(max));
+    expect(readLink('?limits=300,1').limits).toEqual({ wind: LIMIT_RANGES.wind[1], gust: LIMIT_RANGES.gust[0] });
     expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(roundedHour(clock, ms) / 24))).toEqual([
       0, 6
     ]);

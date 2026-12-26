@@ -9,6 +9,7 @@ import {
   latLon,
   NO_CALL,
   RANK,
+  standAt,
   WAITING,
   type Call,
   type Facts,
@@ -39,11 +40,16 @@ const NO_DATA: Assessment = { call: NO_CALL, facts: null };
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
-/** Order of launches: by the verdict, a complete one before an incomplete one, then by the rating of the forecast and the top of the lift. */
+/**
+ * Order of launches for a flight across country: by the star rating of the forecast in halves, then by the verdict, a complete one first, the
+ * climb rate and the top of the lift. Launches without a forecast are last.
+ */
 export const bestFirst = by<{ readonly assessment: Assessment }>(
+  ({ assessment }) => Number(assessment.facts === null),
+  ({ assessment }) => -Math.round(2 * (assessment.facts?.hour.stars ?? 0)),
   ({ assessment }) => RANK[assessment.call.verdict],
   ({ assessment }) => Number(assessment.call.soft),
-  ({ assessment }) => -(assessment.facts?.hour.stars ?? 0),
+  ({ assessment }) => -(assessment.facts?.climb ?? 0),
   ({ assessment }) => -(assessment.facts?.top ?? 0)
 );
 
@@ -95,6 +101,12 @@ export function assessAll(
 }
 export const assessDay = (spot: Spot, day: number, choice: Choice = chosen()): readonly Assessment[] =>
   dayHours().map(hour => assess(spot, day * 24 + hour, choice));
+/** The values at any place; null without a forecast, or while it is loading. */
+export function factsAt(at: Pos, ground: number, t: number): Facts | null {
+  const place = latLon(at);
+  const hour = hourAt(place, t);
+  return hour ? facts(hour, standAt(place, ground)) : null;
+}
 /** The call for a pilot in the air between two heights above the sea, over ground of a given height. */
 export function airCallAt(at: Pos, ground: number, heights: Heights, t: number): Settled {
   const place = latLon(at);

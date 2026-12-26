@@ -10,7 +10,7 @@ import { defaultUnits } from './units.ts';
 const PLACES = 'av.places.v1';
 const ROUTES = 'wm.routes.v1';
 const PILOT = 'wm.pilot.v1';
-const MAP = 'wm.map.v1';
+const MAP = 'wm.map.v2';
 const HOME = { language: 'de-AT', zone: 'Europe/Vienna', now: 0 };
 
 /** A device with these entries in its storage. */
@@ -131,17 +131,17 @@ describe('two windows', () => {
   it('share limits but not the map', () => {
     const { store, json } = phoneWith();
     open(store);
-    S.map.layer = 'top';
+    S.map.layer = 'climb';
     save(store);
     elsewhere(store, PILOT, { limits: STRICT });
     elsewhere(store, MAP, { ...(json(MAP) as object), layer: 'rain' });
     syncWindows(store);
-    expect([S.limits, S.map.layer]).toEqual([STRICT, 'top']);
+    expect([S.limits, S.map.layer]).toEqual([STRICT, 'climb']);
   });
 });
 
 describe('the limits of the pilot', () => {
-  const CHOSEN = { limits: { ...STRICT, gap: 150 }, hasLimits: true };
+  const CHOSEN = { limits: STRICT, hasLimits: true };
   it('are the default ones again if the storage is cleared or a limit is damaged', () => {
     const { store, own } = phoneWith({ [PILOT]: JSON.stringify(CHOSEN) });
     open(store);
@@ -257,11 +257,11 @@ describe('stored data that are not valid', () => {
     ]);
   });
   it('are ignored field by field', () => {
-    const limits = { wind: kmh(19), gust: 'x', land: kmh(18), climb: 2 };
+    const limits = { wind: kmh(19), gust: 'x' };
     const map = { layer: 'magic', opacity: 7, mark: 'arrow', height: { kind: 'sea' }, wind: 'yes', airspace: true };
     open(phoneWith({ [PILOT]: JSON.stringify({ limits }), [MAP]: JSON.stringify(map) }).store);
-    expect(S.limits).toEqual({ ...DEFAULT_LIMITS, wind: kmh(19), land: kmh(18), climb: 2 });
-    expect(S.map).toMatchObject({ layer: 'call', opacity: 1, mark: 'arrow', wind: false, airspace: true });
+    expect(S.limits).toEqual({ ...DEFAULT_LIMITS, wind: kmh(19) });
+    expect(S.map).toMatchObject({ layer: 'top', opacity: 1, mark: 'arrow', wind: true, airspace: true });
   });
   it('a full or blocked storage is reported once for each change, and causes no error', () => {
     const { store, own } = phoneWith();

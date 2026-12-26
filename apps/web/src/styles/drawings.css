@@ -89,7 +89,7 @@
     fill: var(--wm-ink);
   }
   .hour-number[data-on='hill'] {
-    fill: var(--on-verdict);
+    fill: var(--on-lift);
   }
   .hour-number[data-now] {
     fill: var(--wm-on-time);
@@ -104,25 +104,27 @@
 
   /* ---- hours as hills ---- */
   .hill {
-    fill: var(--verdict);
+    fill: var(--lift);
   }
-  .hill[data-soft] {
-    fill-opacity: 0.26;
+  .hill[data-lift='none'] {
+    fill: var(--wm-overcast-low);
+    fill-opacity: 0.5;
+  }
+  .hill[data-rough] {
+    fill-opacity: 0.45;
   }
   .hill-edge {
-    stroke: var(--verdict-edge);
+    stroke: var(--wm-lift-top);
     stroke-opacity: 0.55;
-    stroke-width: 1.8;
+    stroke-width: 1.4;
   }
-  .hill-edge[data-soft] {
-    stroke: var(--verdict-line);
-    stroke-opacity: 1;
-    stroke-width: 2.2;
-  }
-  .no-hours {
-    stroke: var(--wm-no-text);
+  .verdict-line {
+    stroke: var(--verdict);
     stroke-linecap: butt;
     stroke-width: 3;
+  }
+  .verdict-line[data-soft] {
+    stroke-dasharray: 5 2.5;
   }
   .unknown-hours {
     stroke: var(--wm-ink-soft);
@@ -131,9 +133,9 @@
     stroke-width: 2.4;
   }
   .strip[data-small] .hill-edge {
-    stroke-width: 1.2;
+    stroke-width: 1;
   }
-  .strip[data-small] :is(.no-hours, .unknown-hours) {
+  .strip[data-small] :is(.verdict-line, .unknown-hours) {
     stroke-width: 2;
   }
   .strip[data-small] .rain {
@@ -517,7 +519,10 @@
     fill: var(--lift);
     fill-opacity: 0.72;
   }
-  .lift-top {
+  .lift-hill {
+    fill-opacity: 0.93;
+  }
+  .lift-end {
     stroke: var(--lift-text);
     stroke-width: 2.6;
   }
@@ -754,17 +759,11 @@
   }
 
   /* ---- shared pictures ---- */
-  .shot-head {
-    fill: var(--verdict);
-  }
-  .shot-head[data-soft] {
-    fill: var(--verdict-tint);
-  }
   .shot-text {
-    fill: var(--on-verdict);
-  }
-  .shot-text[data-soft] {
     fill: var(--wm-ink);
+  }
+  .shot-text[data-verdict] {
+    fill: var(--verdict-text);
   }
   .shot-text[data-strong] {
     font-weight: var(--wm-weight-heavy);

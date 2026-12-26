@@ -38,7 +38,18 @@ export function createRuns(outside: Outside) {
   const run = (id: ModelId, before: number, late: boolean): Run => {
     const { name, gridKm, reach } = MODELS[id];
     const start = NEWEST - EVERY * (before + (late ? 1 : 0));
-    return { model: id, name, gridKm, cycle: clock.ms(0) + start * HOUR_MS, end: clock.ms(reach * 24 + 23), late };
+    const lastOf = (day: number): number => clock.ms(day * 24 + 23);
+    return {
+      model: id,
+      name,
+      gridKm,
+      cycle: clock.ms(0) + start * HOUR_MS,
+      end: lastOf(reach),
+      get mapUntil() {
+        return lastOf(outside.gaps ? Math.min(reach, LAST_MAP) : reach);
+      },
+      late
+    };
   };
   const [onTime, late] = [false, true].map(isLate => IDS.map(id => run(id, 0, isLate)));
   return {

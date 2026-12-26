@@ -3,11 +3,12 @@ import type { ComponentType } from 'preact';
 import { VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { circle, path } from '@av/sky/svg';
-import { chevronsSvg, markSvg, Svg, type MarkKind } from '@av/ui';
+import { markSvg, Svg, type MarkKind } from '@av/ui';
 import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
 import { isWide } from '../../core/size.ts';
 import { wing } from '../../paint/wing.ts';
+import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
 import { Art, Line, Sign, Text } from '../parts.tsx';
 import { BAR, CALLS, NUMBERS, ON_MAP, type NumberId } from '../words.ts';
@@ -25,15 +26,20 @@ const Calls = () => (
     <Line sign={<Call kind="unknown" />} title={VERDICTS.unknown} of={CALLS.unknown} />
   </>
 );
-const HILL =
-  path('no-hours', 'M2 28h12') +
-  path('hill', 'M15 29V24C24 22 30 8 42 6V29Z', { verdict: 'ok' }) +
-  path('hill', 'M42 29V6C52 5 58 12 70 24V29Z', { verdict: 'care' });
+const HILLS =
+  path('hill', 'M2 27V23C12 22 18 10 28 8V27Z', { lift: '2' }) +
+  path('hill', 'M28 27V8C34 5 40 5 46 8V27Z', { lift: '3' }) +
+  path('hill', 'M46 27V8C54 10 60 21 70 23V27Z', { lift: '1' });
+const LINE =
+  path('verdict-line', 'M2 15H24', { verdict: 'ok' }) +
+  path('verdict-line', 'M25 15H47', { verdict: 'care' }) +
+  path('verdict-line', 'M48 15H70', { verdict: 'no' });
 const BETTER = path('day-turn', 'M-4.5 3.5h9L0 -3.5z');
 const TimeBar = () => (
   <>
     <h2>Timeline</h2>
-    <Line sign={<Art w={72} h={30} of={HILL} />} title="Flyable hours" of={BAR.hill} />
+    <Line sign={<Art w={72} h={30} of={HILLS} />} title="Lift" of={BAR.hill} />
+    <Line sign={<Art w={72} h={30} of={LINE} />} title="Launch" of={BAR.line} />
     {!isWide() && <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />}
     <Line
       sign={
@@ -74,7 +80,7 @@ const SIGNS: Readonly<Record<NumberId, ComponentType>> = {
   aloft: () => <Sign id="aloft" />,
   top: () => <b class="guide-number">{format().height(2700)}</b>,
   jump: () => <Sign id="shear" />,
-  climb: () => <Svg of={chevronsSvg(3, 'xl')} />,
+  climb: () => <ClimbRate climb={2.4} />,
   base: () => <Art w={40} h={26} of={shapes.cloud(20, 22, 32, 15, { seed: 3 })} />,
   freeze: () => <Art w={30} h={30} from={[-15, -15]} of={shapes.flake(0, 0, 11)} />,
   get: () => <Art w={40} h={30} from={[-20, -20]} of={wing(1.7)} />,

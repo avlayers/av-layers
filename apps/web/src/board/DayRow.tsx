@@ -10,12 +10,12 @@ import { textScale } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours } from '../core/time.ts';
 import { blankStrip, strip } from '../paint/strip.ts';
-import { Lift, liftOf } from './Lift.tsx';
+import { Climb } from '../parts/Climb.tsx';
 import type { Row } from './rows.ts';
 
-/** Width of the mark and of the climb sign, px. */
+/** Width of the mark and of the lift, px. */
 const MARK = 52;
-const LIFT = 20;
+const LIFT = 76;
 const HIGH = 42;
 /** The current moment in the strip of a launch, 0 to 1; null if it is another day there. */
 function shareOf(spot: Spot, day: number): number | null {
@@ -33,11 +33,10 @@ interface DayRowProps extends Row {
 }
 export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps) {
   const { id, name } = spot;
-  const { call } = assessment;
+  const { call, facts } = assessment;
   const wide = w - MARK;
-  const tail = liftOf(assessment) === null ? 0 : LIFT;
   const art = bars
-    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md') * textScale(), tail })
+    ? strip(bars, wide, HIGH, { top: 17, sky: 17, signs: true, label: widthOf(name, 'md') * textScale(), tail: LIFT })
     : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, isLabelled: isFirst });
   const share = shareOf(spot, day);
   return (
@@ -48,9 +47,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
           {name}
           {S.words && call.reason && <small> {REASONS[call.reason].name}</small>}
         </b>
-        <em>
-          <Lift assessment={assessment} size="sm" />
-        </em>
+        <Climb spot={spot} facts={facts} />
         <Svg of={art} />
         {bars && share !== null && <s />}
       </span>

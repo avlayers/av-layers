@@ -4,10 +4,11 @@ import type { LatLon } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
-import { clockNow, momentText } from '../core/clock.ts';
+import { clockNow, dayLabel, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { runAt, weekOf } from '../core/forecast.ts';
+import { mapEnd, runAt, weekOf } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
+import { dayOf, hourOf } from '../core/time.ts';
 import { layerReading } from '../map/fields.ts';
 import { shownLayer } from '../map/layers.ts';
 import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
@@ -51,6 +52,20 @@ const WRONG_TIMES: Status = {
   from: 'Device time',
   label: 'Time zone not loaded. Times in the time zone of the device'
 };
+/** After the last hour with map data the map shows only the land and the launches. */
+function mapOver(at: LatLon): Status | null {
+  const until = mapEnd(at);
+  if (until === null || clockNow().ms(S.t) <= until) return null;
+  const last = clockNow().t(until);
+  const { short, long, number } = dayLabel(dayOf(last));
+  return {
+    icon: 'layers',
+    from: `Map to ${short} ${number}`,
+    label: `Map data until ${long} ${number}`,
+    act: `day:${dayOf(last - hourOf(S.t))}`,
+    action: 'Go there'
+  };
+}
 const isWaiting = (lack: Reading<never> | null | undefined): boolean => lack?.state === 'loading';
 function isMapLoading(): boolean {
   const layer = shownLayer();
@@ -64,7 +79,8 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   if (zone?.state === 'blank') return WRONG_TIMES;
   const run = at && runAt(at, S.t);
   /* the map can have a forecast that the place does not have */
-  return feed().online ? online(lack, run) : offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
+  if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
+  return online(lack, run) ?? (at && mapOver(at));
 }
 interface Lost {
   readonly icon: IconName;
@@ -76,7 +92,7 @@ const lostOverlays = (): readonly Lost[] =>
   drawnOverlays().flatMap((id): readonly Lost[] => {
     const lack = overlayLack(id);
     const { icon, name, hint } = OVERLAY_INFO[id];
-    if (lack?.state !== 'blank') return [];
+    if (lack?.state !== 'blank' || lack.gap === 'map-days') return [];
     return [{ icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
   });
 /** Steps closer, for an overlay that a view of this size does not have. */

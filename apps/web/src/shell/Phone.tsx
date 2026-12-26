@@ -31,7 +31,7 @@ const Corners = () => (
 const Tools = () => (
   <>
     <div data-side="left">
-      <Fab act="board" icon="star" label="Saved launches" word="Saved" />
+      <Fab act="board" icon="list" label="Launches" word="Launches" />
     </div>
     <div>
       <Fab act="near" icon="near" label="Current location" on={hasPosition()} word="Location" />

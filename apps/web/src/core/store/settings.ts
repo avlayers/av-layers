@@ -72,7 +72,7 @@ export const SETTINGS: readonly Entry[] = [
     }
   },
   {
-    key: 'wm.map.v1',
+    key: 'wm.map.v2',
     write: () => textOf(mapNow()),
     read(text) {
       const fields = fieldsIn(text);

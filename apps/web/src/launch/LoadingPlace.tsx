@@ -11,7 +11,7 @@ export function LoadingPlace() {
   const name = requested ? (requested.name ?? nameAround(xy(requested.lat, requested.lon))) : '';
   return (
     <>
-      <Head tone="plain" title={name} />
+      <Head title={name} />
       <Nothing of={siteNow()} />
     </>
   );

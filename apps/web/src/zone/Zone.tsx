@@ -51,7 +51,7 @@ function Zone({ w }: { readonly w: number }) {
   if (reading.state !== 'ready')
     return (
       <>
-        <Head tone="plain" />
+        <Head />
         <Nothing of={reading} />
       </>
     );

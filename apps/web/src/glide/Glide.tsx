@@ -66,7 +66,7 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
 /** While the start or its ground is loading. */
 const Waiting = () => (
   <>
-    <Head tone="plain">
+    <Head>
       <IconButton act="leave" icon="close" label="Back" />
     </Head>
     <Nothing of={glideGround()} />

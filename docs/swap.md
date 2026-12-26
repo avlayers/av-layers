@@ -68,7 +68,8 @@ site asks a local one.
   to a newer run once that is loaded, at most five minutes after its release.
   v1 asks first.
 - Time bar without an open place: v2 shows the launch closest to the centre of
-  the map, with its name on the map. v1 shows the centre of the map.
+  the map, with its name on the map, and the centre itself only where there are
+  no launches. v1 always shows the centre.
 - Hours: a day of v2 has the hours with light, a day of v1 all 24.
 - Launches without a listed height or direction get them from the terrain. Until
   that is loaded, and in views wider than about 50 km, they have no verdict.

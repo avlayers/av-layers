@@ -126,7 +126,7 @@ export const drawn = {
     boltEdge: NAVY,
     boltWidth: 1.6
   },
-  convergence: { color: light.convergence, width: 7.4, halo: fade(WHITE, 0.75), haloWidth: 12, opacity: 0.85 },
+  convergence: { color: light.convergence, width: 3.6, halo: fade(WHITE, 0.75), haloWidth: 6.4, opacity: 0.85 },
   /** Airspace close to the ground is stronger, high airspace is weaker. */
   zone: {
     low: { fill: 0.15, line: 1, width: 2.2 },

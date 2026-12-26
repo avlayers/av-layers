@@ -18,55 +18,50 @@ export interface Shot {
 
 /* ---- head ---- */
 interface HeadText {
+  readonly place: string;
+  readonly time: string;
   readonly verdict: Verdict;
   /** A check was not possible. */
-  readonly soft?: boolean;
-  readonly title: string;
-  readonly line: string;
-  readonly place?: string;
-  readonly time?: string;
+  readonly soft: boolean;
+  /** The reason of the verdict. */
+  readonly why: string;
 }
-const HEAD_H = 70;
+const HEAD_H = 66;
 const HEAD_LONG = 86;
 /** The mark of a verdict in half of its largest size, px. */
 const MARK = 46;
 /** Left edge and width of the text, px. */
 const LEFT = 68;
 const ROOM = SHOT_W - 80;
-/** A longer name does not fit beside the verdict, px. */
-const LONG_NAME = 110;
-const lineWidth = (text: string): number => widthOf(text, 'md');
 /** Shortens a text that is too long for a line. */
-function cut(text: string): string {
-  if (lineWidth(text) <= ROOM) return text;
+function cut(text: string, size: DrawnSize): string {
+  if (widthOf(text, size) <= ROOM) return text;
   let end = text.length - 1;
-  while (lineWidth(`${text.slice(0, end)}…`) > ROOM) end--;
+  while (widthOf(`${text.slice(0, end)}…`, size) > ROOM) end--;
   return `${text.slice(0, end).trimEnd()}…`;
 }
-/** A long name has a line of its own. */
-function headHeight({ line, place = '', time = '' }: HeadText): number {
-  const beside = Math.max(lineWidth(place), lineWidth(time));
-  return lineWidth(place) > LONG_NAME || lineWidth(line) + beside > ROOM ? HEAD_LONG : HEAD_H;
+/** Least space between the texts of a line, px. */
+const APART = 14;
+const isBeside = ({ place, time, verdict, why }: HeadText): boolean =>
+  widthOf(place, 'xl') + widthOf(VERDICTS[verdict], 'md') + APART <= ROOM &&
+  widthOf(time, 'md') + widthOf(why, 'md') + APART <= ROOM;
+const headHeight = (content: HeadText): number => (isBeside(content) ? HEAD_H : HEAD_LONG);
+interface Look {
+  readonly verdict?: Verdict;
+  readonly strong?: true;
 }
+/** The place and the time, and the verdict beside them, or below them where there is no room. */
 function head(content: HeadText): string {
-  const { verdict, soft = false, title, line, place = '', time = '' } = content;
-  const h = headHeight(content);
-  const left = (y: number, text: string, size: DrawnSize, strong: boolean): string =>
-    words('shot-text', LEFT, y, text, { size, verdict, soft, strong });
-  const right = (y: number, text: string, strong: boolean): string =>
-    text && words('shot-text', SHOT_W - 12, y, text, { size: 'md', anchor: 'end', verdict, soft, strong });
-  const where =
-    h === HEAD_LONG
-      ? right(32, time, false) + left(73, cut(place), 'md', true)
-      : right(32, place, true) + right(53, time, false);
-  const mark = placed({ x: 12, y: (h - MARK) / 2, scale: 0.5 }, markSvg(verdict, 'xl', { soft, inverse: !soft }));
-  return (
-    rect('shot-head', { width: SHOT_W, height: h }, { verdict, soft }) +
-    mark +
-    left(32, title, '2xl', true) +
-    left(53, cut(line), 'md', false) +
-    (place ? where : '')
-  );
+  const { place, time, verdict, soft, why } = content;
+  const left = (y: number, text: string, size: DrawnSize, is: Look): string =>
+    words('shot-text', LEFT, y, cut(text, size), { size, ...is });
+  const right = (y: number, text: string, is: Look): string =>
+    words('shot-text', SHOT_W - 12, y, text, { size: 'md', anchor: 'end', ...is });
+  const mark = placed({ x: 12, y: (headHeight(content) - MARK) / 2, scale: 0.5 }, markSvg(verdict, 'xl', { soft }));
+  const call = isBeside(content)
+    ? right(30, VERDICTS[verdict], { verdict, strong: true }) + right(51, why, {})
+    : left(73, `${VERDICTS[verdict]}: ${why}`, 'md', { verdict, strong: true });
+  return mark + left(30, place, 'xl', { strong: true }) + left(51, time, 'md', {}) + call;
 }
 
 /* ---- foot ---- */
@@ -113,7 +108,7 @@ export function shot(content: ShotContent): Shot {
   const { call, place, time, art, facts } = content;
   const { verdict, soft } = call;
   const why = content.why ?? reasonText(call);
-  const text = { verdict, soft, title: VERDICTS[verdict], line: why, place, time };
+  const text = { place, time, verdict, soft, why };
   let y = headHeight(text);
   let inside = head(text);
   for (const [drawn, height] of art) {

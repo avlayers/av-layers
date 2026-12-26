@@ -84,7 +84,7 @@ export const airOver = (hour: Hour, place: LatLon, ms = hour.at): AirAt => ({
   dark: isDark(place, ms)
 });
 /** The lowest closed cloud layer. */
-export const closedDeck = ({ decks }: Air): Deck | null =>
+const closedDeck = ({ decks }: Air): Deck | null =>
   minBy(
     decks.filter(({ cover }) => isCeiling(cover)),
     ({ lo }) => lo
@@ -98,7 +98,12 @@ export const isLifting = <F extends Pick<Facts, 'climb' | 'storm'>>(air: F): air
 export const windOver = (hour: Hour, z: number): Wind | null => windAt(hour, z);
 export const windOnGround = (hour: Hour, ground: number): Wind | null => windOver(hour, ground + RULES.overGround);
 
-export function facts(hour: Hour, spot: Spot): Facts {
+/** The part of a launch that the values depend on. */
+type Stand = Pick<Spot, 'lat' | 'lon' | 'alt' | 'sectors' | 'flat'>;
+/** Any place on or above the ground, without directions of a launch. */
+export const standAt = ({ lat, lon }: LatLon, alt: number): Stand => ({ lat, lon, alt, sectors: [], flat: true });
+
+export function facts(hour: Hour, spot: Stand): Facts {
   const { air, dark } = airOver(hour, spot);
   const wind = windAt(hour, spot.alt + RULES.overLaunch);
   /* the ground of a coarse model can be above the launch */

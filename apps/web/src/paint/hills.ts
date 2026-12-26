@@ -1,12 +1,12 @@
 /**
- * The hours of a day as hills: a hill where a launch can be flown, higher the higher the lift goes, and flat ground where it cannot. The time
- * bars, lists, model rows and shared pictures draw them.
+ * The hours of a day as hills: as high as the lift goes, in the colours of its climb rate, and flat where nobody can fly. The line below them
+ * is the verdict of the launch, or of the open glide or route. The time bars, lists, model rows and shared pictures draw them.
  */
 import { isWarning } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { group, path, rect, words } from '@av/sky/svg';
-import { iconSizes, drawnScale, type DrawnSize } from '@av/tokens';
+import { iconSizes, drawnScale, liftStep, type DrawnSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import type { Bar, Bars } from '../core/bar.ts';
@@ -36,22 +36,29 @@ function lineOf(bars: Bars, { from, to }: Run<Bar>, { x0, w, floor, tall }: Row)
   }
   return points;
 }
+/** The colour of an hour with lift: the step of its climb rate. */
+const bandOf = ({ climb }: Bar): string => (climb === null ? 'none' : liftStep(climb));
+/** The next hour covers this much of an hour, px, so that no gap shows between two colours. */
+const OVER = 0.4;
 export function hills(bars: Bars, row: Row): string {
   const { floor } = row;
-  const part = (points: readonly shapes.Pt[], { from, to, first: { verdict, soft } }: Run<Bar>): string => {
-    const [a, b] = [points[from * 2]!, points[(to + 1) * 2]!];
-    const top = shapes.smooth(points, from * 2, (to + 1) * 2);
-    return (
-      path('hill', `M${f(a[0])} ${f(floor)}L${f(a[0])} ${f(a[1])}${top}L${f(b[0])} ${f(floor)}Z`, { verdict, soft }) +
-      path('hill-edge', `M${f(a[0])} ${f(a[1])}${top}`, { verdict, soft })
-    );
+  const top = (points: readonly shapes.Pt[], from: number, to: number): string => {
+    const [x, y] = points[from * 2]!;
+    return `${f(x)} ${f(y)}${shapes.smooth(points, from * 2, (to + 1) * 2)}`;
+  };
+  const part = (points: readonly shapes.Pt[], { from, to, first }: Run<Bar>): string => {
+    const [left, right] = [points[from * 2]![0], points[(to + 1) * 2]![0] + OVER];
+    const outline = `M${f(left)} ${f(floor)}L${top(points, from, to)}H${f(right)}V${f(floor)}Z`;
+    return path('hill', outline, { lift: bandOf(first), rough: first.isRough });
   };
   return runsOf(bars, isHill)
     .filter(({ first }) => isHill(first))
     .map(hill => {
       const points = lineOf(bars, hill, row);
-      const parts = runsOf(bars.slice(hill.from, hill.to + 1), bar => `${bar.verdict}${bar.soft}`);
-      return parts.map(one => part(points, one)).join('');
+      const parts = runsOf(bars.slice(hill.from, hill.to + 1), bar => `${bandOf(bar)}${bar.isRough}`);
+      return (
+        parts.map(one => part(points, one)).join('') + path('hill-edge', `M${top(points, 0, hill.to - hill.from)}`)
+      );
     })
     .join('');
 }
@@ -67,19 +74,16 @@ export function hillAt(bars: Bars, hours: number, tall: Tall): number {
 
 /** Hours without data. */
 export const dots = (a: number, b: number, y: number): string => path('unknown-hours', `M${f(a)} ${f(y)}H${f(b)}`);
-/** The ground line of hours that are a no, or unknown. */
-export function flats(bars: Bars, { x0, w, floor }: Row, inset = 1): string {
-  const kindOf = (bar: Bar): 'hill' | 'soon' | 'unknown' | 'no' => {
-    if (isHill(bar)) return 'hill';
-    if (bar.soon) return 'soon';
-    return bar.verdict === 'unknown' ? 'unknown' : 'no';
-  };
-  return runsOf(bars, kindOf)
-    .map(({ from, to, first }) => {
+/** The verdict of every hour, as a line `below` the ground of the hills, px. */
+export function verdicts(bars: Bars, { x0, w, floor }: Row, below: number, inset = 0.75): string {
+  return runsOf(bars, ({ verdict, soft, soon }) => soon ?? `${verdict}${soft}`)
+    .map(({ from, to, first: { verdict, soft, soon } }) => {
       const [a, b] = [x0 + from * w + inset, x0 + (to + 1) * w - inset];
-      const kind = kindOf(first);
-      if (kind === 'unknown') return dots(a, b, floor);
-      return kind === 'no' ? path('no-hours', `M${f(a)} ${f(floor)}H${f(b)}`) : '';
+      const y = floor + below;
+      if (soon) return '';
+      return verdict === 'unknown'
+        ? dots(a, b, y)
+        : path('verdict-line', `M${f(a)} ${f(y)}H${f(b)}`, { verdict, soft });
     })
     .join('');
 }
@@ -108,13 +112,12 @@ export function signs(bars: Bars, row: Row, { label = 0, tail = 0, foot = 0 }: S
     if (!icon || own.every(({ sky }) => sky >= enough)) return '';
     const x = x0 + ((from + to) / 2 + 0.5) * w;
     const isUnderText = x - size / 2 < label || (tail > 0 && x + size / 2 > end);
-    const isNo = first.verdict === 'no';
     const top = Math.max(...own.map(bar => (isHill(bar) ? tall(bar.height) : 0)));
     const at = (y: number, on: 'sky' | 'hill'): string =>
       group('sign', iconAt(icon, x, Math.max(1 + size / 2, y), 'xs', { verdict: first.verdict, on }), { x });
     const fitsInside = top >= size + foot + 6;
-    if (isUnderText && (isNo || !fitsInside)) return '';
-    if (isNo) return at(floor - 16 - size / 2, 'sky');
+    if (isUnderText && !fitsInside) return '';
+    if (top === 0) return at(floor - 16 - size / 2, 'sky');
     if (!isUnderText && (top + size + 3 < floor || !fitsInside)) return at(floor - top - size / 2 - 2, 'sky');
     return at(floor - top + size / 2 + 3, 'hill');
   };
@@ -124,8 +127,10 @@ export function signs(bars: Bars, row: Row, { label = 0, tail = 0, foot = 0 }: S
 }
 
 /** What the number of an hour is on: a solid hill, a pale one, or the ground. */
-export const groundOf = (bar: Bar) =>
-  isHill(bar) ? { verdict: bar.soft ? null : bar.verdict, on: bar.soft ? 'pale' : 'hill' } : { on: 'ground' };
+export function groundOf(bar: Bar) {
+  if (!isHill(bar)) return { on: 'ground' };
+  return bar.isRough || bar.climb === null ? { on: 'pale' } : { lift: bandOf(bar), on: 'hill' };
+}
 /** The number of each hour, on the hill or on the ground. `marked` is the current one. */
 export function hourNumbers(bars: Bars, w: number, y: number, size: DrawnSize, marked?: number): string {
   const high = drawnScale[size];

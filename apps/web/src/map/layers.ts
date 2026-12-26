@@ -37,6 +37,8 @@ function windColours(what: 'wind' | 'gust'): Scale {
   const { steps, colors } = upTo(care, scales[what]);
   return { steps: [...steps, care, no], colors: [...colors, overLimit.care, overLimit.no] };
 }
+/** A scale in round numbers of the unit in use. */
+const byHeight = (metres: Scale, feet: Scale) => (): Scale => (format().units.height === 'ft' ? feet : metres);
 const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): string | null =>
   v == null ? null : textOf(v);
 
@@ -52,7 +54,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   top: {
     name: 'Top of lift',
     lows: true,
-    scale: () => scales.top,
+    scale: byHeight(scales.topMetres, scales.topFeet),
     unit: () => format().units.height,
     step: v => format().height(v),
     at: ({ facts }, spot) => {
@@ -63,7 +65,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   base: {
     name: 'Cloud base',
     lows: true,
-    scale: () => scales.base,
+    scale: byHeight(scales.baseMetres, scales.baseFeet),
     unit: () => format().units.height,
     step: v => format().height(v),
     at: ({ facts }, spot) => {
@@ -141,18 +143,18 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
 };
 /** Order in the picker. */
 export const MAIN = [
-  'call',
-  'climb',
   'top',
-  'base',
+  'climb',
   'stars',
+  'base',
   'ridge',
   'vertical',
   'speed',
   'gust',
   'cape',
   'cover',
-  'sight'
+  'sight',
+  'call'
 ] as const satisfies readonly LayerId[];
 /** Those with colours and a legend. */
 export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');

@@ -4,6 +4,7 @@ import { edges, placeLabel, placeMarks, Room, textWidth, writeNames, type Rect, 
 import type { Pos, Spot } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
+import { launchHoursReading } from '../core/launchhours.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S } from '../core/state.ts';
@@ -104,12 +105,13 @@ function placeLaunches(
   const marks = new Map(
     shown.map(one => [one.spot.id, { shown: one, value: valueAt?.(one.assessment, one.spot) ?? null }])
   );
-  const requests = [...marks.values()].map(({ shown: { spot }, value }) => {
+  const requests = [...marks.values()].map(({ shown: { spot, assessment }, value }) => {
     const [x, y] = stage.at(...spot.at);
     return {
       ...{ id: spot.id, x, y, name: spot.name },
       open: spot.id === open,
       named: isNamed(spot),
+      blank: assessment.facts === null && !assessment.call.waiting,
       ...(value === null ? {} : { value })
     };
   });
@@ -145,8 +147,7 @@ export function paint(stage: Stage): void {
   const added = placeExtras(stage, room, tool?.marks?.() ?? []);
   const inView = updateLaunches(at => isOn(stage, at));
   const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
-  /* after a failure no mark has a forecast */
-  if (S.map.launches) lookAhead(!isWaiting && inView.some(({ assessment }) => assessment.facts));
+  if (S.map.launches) lookAhead(!isWaiting && launchHoursReading().state === 'ready');
   const open = S.pane === 'launch' || (isWide() && !S.pane) ? S.site?.id : undefined;
   const launches = placeLaunches(stage, room, inView, open);
   const others = placeExtras(stage, room, standingMarks());

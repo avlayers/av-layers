@@ -1,11 +1,11 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. The wide layout always has an open launch. */
-import { blank, LOADING, mapReading, valueOf, type Choice, type Reading } from '@av/feed';
-import type { LatLon, Spot } from '@av/pilot';
+import { mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
+import { latLon, type LatLon, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, barText, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { dayLabel, hoursThere } from './clock.ts';
-import { chosen, viewFeed } from './feed.ts';
+import { chosen, feed, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
@@ -26,24 +26,31 @@ export const localBars = (spot: Spot, day: number): Bars =>
     spot
   );
 
-let near: Spot | null = null;
-/** The launch nearest to the centre of the map. It stays the same while the map moves, or every launch on the way would load. */
-function nearest(): Spot | null {
+let near: Reading<Spot> | null = null;
+/**
+ * The place that stands for the view: the launch nearest to the centre of the map, or the centre itself if there are no launches. It stays the
+ * same while the map moves, or every place on the way would load.
+ */
+function nearest(): Reading<Spot> {
+  if (near && isMapMoving()) return near;
   const { x, y } = S.map;
-  if (!near || !isMapMoving())
-    near = minBy(valueOf(viewFeed().launches(viewBox())) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  const launches = viewFeed().launches(viewBox());
+  const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
+  near = launch ? ready(launch) : centre();
   return near;
 }
+const wideSite = (): Spot | null => (isWide() ? S.site : null);
 /** The bars of a launch, or why they are missing. */
 export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
   mapReading(weekOf(spot, choice), () => launchBars(spot, day, choice));
-/** The bars of the open launch in the wide layout. On a phone those of all launches in view, or of one of them if the feed cannot serve all. */
+/** The bars of the open launch in the wide layout. On a phone those of all launches in view, or of one place if the feed cannot serve all. */
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   const all = isWide() ? null : regionBars(day, choice);
   if (all && all.state !== 'blank') return all;
-  const launch = isWide() ? S.site : nearest();
-  if (launch) return readBars(launch, day, choice);
-  return viewFeed().launches(viewBox()).state === 'loading' ? LOADING : (all ?? blank('outside'));
+  const site = wideSite();
+  const place = site ? ready(site) : nearest();
+  return place.state === 'ready' ? readBars(place.value, day, choice) : place;
 }
 
 type DayBars = (day: number) => Reading<Bars>;
@@ -75,11 +82,10 @@ export const dayBars = (id: BarId, day: number): Reading<Bars> =>
   (id === 'launch' ? siteBars : (paneProvider()?.bars ?? viewBars))(day);
 /** Whether the feed has the hours of all launches in view. */
 export const hasRegion = (): boolean => viewFeed().launchWeeks(viewBox(), chosen()).state !== 'blank';
-/** The launch whose bars stand for the view; null if the bars are those of all launches or of a pane. */
+/** The place whose bars stand for the view; null if the bars are those of all launches or of a pane. */
 export function representative(): Spot | null {
-  if (paneProvider()) return null;
-  if (isWide()) return S.site;
-  return hasRegion() ? null : nearest();
+  if (paneProvider() || (hasRegion() && !isWide())) return null;
+  return wideSite() ?? valueOf(nearest());
 }
 /** The place whose forecast is on the screen; null while the launches are loading. */
 export function forecastPlace(): LatLon | null {

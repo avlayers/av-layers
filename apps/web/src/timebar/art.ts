@@ -6,21 +6,21 @@ import type { Bars } from '../core/bar.ts';
 import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { dayOf, hourOf, offsetOf } from '../core/time.ts';
-import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from '../paint/hills.ts';
+import { hills, hourNumbers, NUMBERS, signs, verdicts, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
-import { FLOOR, HIGH, small, TAB_H, tall } from './measures.ts';
+import { FLOOR, HIGH, LINE, small, TAB_FLOOR, TAB_H, tall } from './measures.ts';
 
 /** The hours of one day. `blank` is an id for the hatching of a day without data. */
 export function dayArt(bars: Bars, w: number, day: number, blank: string | null): string {
   const hour = w / bars.length;
-  const row: Row = { x0: 0, w: hour, floor: FLOOR + 2, tall };
+  const row: Row = { x0: 0, w: hour, floor: FLOOR, tall };
   const hours = blank
     ? blankAt(blank, { x: 0, y: 2, width: w, height: 24 }) + hourNumbers(bars, hour, FLOOR - 2, 'xs')
     : weather(bars, 0, hour, 0, FLOOR) +
-      flats(bars, { ...row, floor: FLOOR + 0.5 }, 1.5) +
       hills(bars, row) +
-      signs(bars, { ...row, floor: FLOOR }, { foot: NUMBERS }) +
+      verdicts(bars, row, LINE) +
+      signs(bars, row, { foot: NUMBERS }) +
       hourNumbers(bars, hour, FLOOR - 4, 'xs');
   const now = nowT();
   return hours + (day === dayOf(now) ? gone(offsetOf(hourOf(now)) * hour, w) : '');
@@ -32,12 +32,10 @@ const gone = (x: number, w: number): string =>
 const TAB_EDGE = 3.5;
 export function tabArt(bars: Bars, w: number, blank: string | null): string {
   const hour = (w - 2 * TAB_EDGE) / bars.length;
-  const row: Row = { x0: TAB_EDGE, w: hour, floor: TAB_H - 0.5, tall: small };
+  const row: Row = { x0: TAB_EDGE, w: hour, floor: TAB_FLOOR, tall: small };
   const art = blank
     ? hatch(`${blank}-tab`, { x: TAB_EDGE, y: 17, width: w - 2 * TAB_EDGE, height: TAB_H - 20 })
-    : weather(bars, TAB_EDGE, hour, 14, TAB_H - 2, true) +
-      flats(bars, { ...row, floor: TAB_H - 1.5 }, 0) +
-      hills(bars, row);
+    : weather(bars, TAB_EDGE, hour, 14, TAB_FLOOR, true) + hills(bars, row) + verdicts(bars, row, 1, 0);
   return drawing('strip', { width: w, height: TAB_H }, art, { small: true });
 }
 

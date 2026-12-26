@@ -47,7 +47,7 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
     >
       <i>
-        <Mark kind={markOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />
+        {form !== 'point' && <Mark kind={markOf(call)} size={form === 'full' ? 'lg' : 'sm'} soft={call.soft} />}
         {form === 'value' && <b>{value}</b>}
       </i>
       {label && <Label at={label}>{spot.name}</Label>}

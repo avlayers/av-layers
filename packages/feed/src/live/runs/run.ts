@@ -1,7 +1,7 @@
 /** A run of a model, and the order of several runs for a moment. */
 import { lateRun, type PinnedBuild } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import type { ModelId } from '@av/contracts/publication';
+import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import type { Clock } from '../../clock.ts';
 import type { Run } from '../../feed.ts';
 import { momentIn, type Moment } from '../frames.ts';
@@ -27,6 +27,7 @@ export function runFrom(build: PinnedBuild, now: () => number, isBehind = false)
     gridKm: gridOf(option?.nominalDxMeters ?? UNLISTED_GRID),
     cycle: Date.parse(manifest.cycle),
     end: Date.parse(manifest.frames.at(-1)?.validTime ?? manifest.cycle),
+    mapUntil: Date.parse(renderedFrames(manifest).at(-1)?.validTime ?? manifest.cycle),
     isStored: build.fromDevice === true,
     isBehind,
     /* a run can become outdated while the app is open */

@@ -20,7 +20,7 @@ export const fadeTo = (share: number): void => {
   S.map.opacity = Math.round(clamp(share, ...OPACITY) * 20) / 20;
 };
 /** The last coloured layer, for the shortcut that toggles it. */
-let before: Colour = 'climb';
+let before: Colour = 'top';
 function show(id: LayerId): void {
   const { map } = S;
   if (map.layer !== 'call') before = map.layer;

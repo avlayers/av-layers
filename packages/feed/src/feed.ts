@@ -18,6 +18,8 @@ export interface Run {
   /** Epoch ms: start of the run, and its last hour. */
   readonly cycle: number;
   readonly end: number;
+  /** Epoch ms: the last hour with map data. Places have data to the end. */
+  readonly mapUntil: number;
   /** A newer run is overdue. */
   readonly late: boolean;
   /** From the storage of the phone, because the server did not answer. It can have a newer one. */

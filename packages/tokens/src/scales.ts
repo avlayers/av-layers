@@ -1,16 +1,31 @@
 /** Colour scales of the map layers: thresholds in SI units, and one colour for each step at or above them. */
+import { fade } from './color.ts';
 import { light } from './theme.ts';
 
 export interface Scale {
   /** Lower limit of each step, ascending. Lower values have no colour. */
   readonly steps: readonly number[];
   readonly colors: readonly string[];
+  /** Of each colour, 0 to 1. Without it they are opaque. */
+  readonly opacities?: readonly number[];
 }
+/** The colour of a step as it is on the map. */
+export const colorAt = ({ colors, opacities }: Scale, step: number): string =>
+  opacities ? fade(colors[step]!, opacities[step]!) : colors[step]!;
 
 /** The climb rates of the windgram, as pilots know them from v1. */
 const CLIMB = ([1, 2, 3, 4, 5, 6] as const).map(step => light[`lift-${step}`]);
 /** Pale for little, dark red for much. The luminance decreases with every step, so the scale does not depend on colour vision. */
 const WARM = ['#ffda80', '#fbae5c', '#f07a56', '#d64654', '#8a1644'] as const;
+/** The same way in more steps, for heights above the sea, which differ more between flat land and high mountains. */
+const HOT = ['#f8efb5', '#fbde83', '#fcc35d', '#f9a349', '#f17f3e', '#dd503f', '#b12b4c', '#771743'] as const;
+/** Dark for a low cloud base, pale for a high one. */
+const CLOUD = ['#394863', '#445f82', '#50789f', '#5d93b8', '#6faece', '#89c5dd', '#a8dbe8', '#ceeff3'] as const;
+/** Low heights leave most of the map to see. */
+const RISING = [0.25, 0.4, 0.55, 0.7, 0.8, 0.88, 0.95, 1] as const;
+/** Heights above the sea in round numbers of each unit, m. */
+const METRES = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4500] as const;
+const FEET = [2000, 4000, 6000, 8000, 10_000, 12_000, 14_000, 16_000].map(feet => feet * 0.3048);
 /** Blue within the limit of the pilot. */
 const WITHIN = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0'] as const;
 /** Pale for a small height, dark for a large one. */
@@ -19,8 +34,9 @@ const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
 export const scales = {
   /** Climb rate of a glider, m/s. */
   climb: { steps: [0.35, 0.75, 1.5, 2.5, 3.5, 4.5], colors: CLIMB },
-  /** Top of lift, m above sea level. */
-  top: { steps: [1600, 2100, 2600, 3000, 3400], colors: WARM },
+  /** Top of lift. */
+  topMetres: { steps: METRES, colors: HOT, opacities: RISING },
+  topFeet: { steps: FEET, colors: HOT, opacities: RISING },
   /** Soaring rating, stars. */
   stars: { steps: [1, 2, 3, 4], colors: WARM.slice(0, 4) },
   /** Ridge lift, m/s. */
@@ -30,8 +46,9 @@ export const scales = {
   sinking: { steps: [1 / 15, 0.2], colors: ['#dcc5ae', '#a67a51'] },
   /** Storm energy, J/kg. */
   cape: { steps: [250, 500, 1000, 1500], colors: ['#f1d3e4', '#dda0c3', '#bd6296', '#8c2f68'] },
-  /** Cloud base, m above sea level. */
-  base: { steps: [1000, 1500, 2000, 2500, 3000], colors: ['#51657f', '#6b8fb0', '#83b2cf', '#a3d0e2', '#cdebf0'] },
+  /** Cloud base. */
+  baseMetres: { steps: METRES, colors: CLOUD },
+  baseFeet: { steps: FEET, colors: CLOUD },
   /** Cloud cover, 0 to 1. */
   cover: { steps: [0.15, 0.35, 0.55, 0.75, 0.9], colors: ['#f4f7fa', '#d3dce6', '#afbcca', '#8696a9', '#5d6f85'] },
   /** Wind and gusts relative to the limit of the pilot. */

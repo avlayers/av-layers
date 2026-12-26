@@ -2,7 +2,7 @@
 import { lackOf, valueOf } from '@av/feed';
 import { compact } from '@av/pilot';
 import { NO_DATA } from '@av/sky';
-import type { Scale } from '@av/tokens';
+import { colorAt, type Scale } from '@av/tokens';
 import { act } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
@@ -28,14 +28,19 @@ interface Cell {
   readonly color: string | null;
   readonly text: string;
 }
+/** Of more steps than this every second one has a number. */
+const MANY = 6;
 /** Eight steps have no room for the zero of `0.3`. */
 const bare = (text: string): string => text.replace(/^0(?=\.)/, '');
 /** The steps of a scale in ascending order, with sinking air before rising air. */
 function cellsOf(id: Colour): readonly Cell[] {
   const { up, down } = scalesOf(id);
   const { step } = LAYERS[id];
-  const cells = ({ steps, colors }: Scale, text: (value: number) => string): Cell[] =>
-    steps.map((value, i) => ({ color: colors[i]!, text: text(value) }));
+  const cells = (scale: Scale, text: (value: number) => string): Cell[] =>
+    scale.steps.map((value, i, { length }) => ({
+      color: colorAt(scale, i),
+      text: length > MANY && i % 2 === 0 ? '' : text(value)
+    }));
   if (!down) return cells(up, value => compact(step(value)));
   const below = cells(down, value => `−${bare(step(value))}`).reverse();
   return [...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))];

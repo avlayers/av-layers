@@ -4,11 +4,13 @@ import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
-import { flats, hills, hourNumbers, NUMBERS, signs, type Row } from './hills.ts';
+import { hills, hourNumbers, NUMBERS, signs, verdicts, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
-/** In a lower strip the weather is smaller, px. */
+/** In a lower strip the weather and the line of the verdict are smaller, px. */
 const LOW = 28;
+/** Width of that line, px. */
+const LINE = { large: 3, small: 2 };
 
 interface StripStyle {
   /** Free space around the hills, px. */
@@ -24,20 +26,21 @@ interface StripStyle {
   readonly tail?: number;
 }
 export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}): string {
-  const { left = 0, right = 0, top = 4, bottom = 1.5, sky = 0.5 } = style;
+  const { left = 0, right = 0, top = 4, bottom = 0.5, sky = 0.5 } = style;
   const hour = (w - left - right) / bars.length;
-  const room = h - top;
+  const isSmall = h < LOW || (sky ?? 0) > 1;
+  const line = isSmall ? LINE.small : LINE.large;
+  const floor = h - bottom - line;
   const row: Row = {
     x0: left,
     w: hour,
-    floor: h - bottom,
-    tall: height => room * mix(0.24, 1, liftIn(height))
+    floor,
+    tall: height => (floor - top) * mix(0.18, 1, liftIn(height))
   };
-  const isSmall = h < LOW || (sky ?? 0) > 1;
   const art =
     (sky === null ? '' : weather(bars, left, hour, sky, row.floor, isSmall)) +
-    flats(bars, row) +
     hills(bars, row) +
+    verdicts(bars, row, line / 2) +
     (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '');
   return drawing('strip', { width: w, height: h }, art, { small: isSmall });
 }
@@ -48,13 +51,13 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
   const row: Row = {
     x0: 0,
     w: hour,
-    floor: h - 1,
-    tall: height => letters + 6 + clamp(liftIn(height)) * (h - letters - 10)
+    floor: h - LINE.large - 0.5,
+    tall: height => letters + 6 + clamp(liftIn(height)) * (h - letters - LINE.large - 10)
   };
   const art =
     weather(bars, 0, hour, 0, row.floor) +
-    flats(bars, { ...row, floor: row.floor - 0.5 }) +
     hills(bars, row) +
+    verdicts(bars, row, LINE.large / 2) +
     signs(bars, row, { label: letters + 2, foot: NUMBERS }) +
     hourNumbers(bars, hour, row.floor - 4, 'xs', marked);
   return drawing('strip', { width: w, height: h }, art);
