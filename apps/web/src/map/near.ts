@@ -5,7 +5,7 @@ import { minBy } from '@av/sky/math';
 import { mapStage } from './MapView.tsx';
 
 const SUMMIT_M = 600;
-const VILLAGE_M = 6000;
+const VILLAGE_M = 3000;
 const landNames = (): readonly Name[] => mapStage()?.land?.names() ?? [];
 /** The town nearest to a position, at any distance. */
 export const townNear = (at: Pos): string | null =>
