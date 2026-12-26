@@ -36,10 +36,10 @@ export const Appearance = () => (
       <Segments
         act="heights:"
         label="Altitude reference"
-        value={S.above ? 'launch' : 'msl'}
+        value={S.above ? 'agl' : 'msl'}
         options={[
           { value: 'msl', show: 'MSL' },
-          { value: 'launch', show: 'Launch' }
+          { value: 'agl', show: 'AGL' }
         ]}
       />
     </Row>
@@ -72,7 +72,7 @@ define({
     S.units = lastOf[height === 'm' ? 'ft' : 'm'];
   },
   heights(from) {
-    if (S.above !== (from === 'launch')) act('above');
+    if (S.above !== (from === 'agl')) act('above');
   },
   shade(value) {
     if (land[S.theme].pages !== value) S.theme = landNames.find(id => land[id].pages === value) ?? S.theme;

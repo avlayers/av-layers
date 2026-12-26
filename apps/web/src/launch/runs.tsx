@@ -66,7 +66,7 @@ function windChart(w: number, told: readonly RunRow[]): string {
     );
   };
   const box = { x: GUTTER, y: 6, width: w - GUTTER - EDGE, height: HIGH - 12 };
-  const label = `Wind ${format().rise(RULES.aloft)} above launch in each run`;
+  const label = `Wind ${format().rise(RULES.aloft)} AGL in each run`;
   const draw = (): string =>
     rowIcon('aloft', 0, HIGH - 26, label) +
     [`+${format().up(RULES.aloft)}`, format().units.height]

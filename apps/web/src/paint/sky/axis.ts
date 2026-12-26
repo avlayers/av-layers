@@ -39,9 +39,9 @@ export function launchLine({ spot, scale, w, y }: Paper, from: number, hasNumber
   const number = hasNumber ? words('number', GUTTER - 9, at - 8, text, { size: 'xs', anchor: 'end' }) : '';
   return path('launch-line', `M${from} ${f(at)}H${w}`) + number;
 }
-/** A tap on the scale switches between heights above launch and above the sea. */
+/** A tap on the scale switches between heights above the ground at launch and above the sea. */
 export function axisButton({ h, scale }: Paper, width: number): string {
   const area = { width, height: h };
   if (scale.flat) return rect('touch', area, { hold: 'Heights above the field' });
-  return rect('touch tap', area, { act: 'above', hold: S.above ? 'Heights above launch' : 'Heights MSL' });
+  return rect('touch tap', area, { act: 'above', hold: S.above ? 'Heights AGL' : 'Heights MSL' });
 }

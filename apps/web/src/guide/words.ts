@@ -128,7 +128,7 @@ export const CALLS = {
   unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
 } as const satisfies Record<string, Entry>;
 export const BAR = {
-  hill: ['Height: top of lift above launch. Colour: climb rate', 'Flat: night, rain, storm or strong wind aloft'],
+  hill: ['Height: top of lift AGL. Colour: climb rate', 'Flat: night, rain, storm or strong wind aloft'],
   line: ['In limits, marginal, no-go', 'Dashed: some data missing. Dotted: no data'],
   turned: ['Change since the previous run', `From ${MIN_CHANGE} flyable hours. Marginal hours count half`]
 } as const satisfies Record<string, Entry>;
@@ -179,10 +179,10 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
       [
         'aloft',
         'Wind aloft',
-        `Maximum up to {height ${R.aloft}} above launch`,
+        `Maximum up to {height ${R.aloft}} AGL`,
         `Marginal from {wind ${ALOFT.care}}, no-go from {wind ${ALOFT.no}}`
       ],
-      ['top', 'Top of lift', 'Height of zero net climb, MSL', 'Tap the scale: heights above launch'],
+      ['top', 'Top of lift', 'Height of zero net climb, MSL', 'Tap the scale: heights AGL'],
       [
         'jump',
         'Wind shear on tow',

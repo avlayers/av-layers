@@ -25,7 +25,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['H'], does: 'Hide the layer' },
   { keys: ['Space'], does: 'Hide the layer while held' },
   { keys: [',', '.'], does: 'Layer opacity' },
-  { keys: ['A'], does: 'Altitudes MSL or above launch' },
+  { keys: ['A'], does: 'Altitudes MSL or AGL' },
   { keys: ['Z'], does: 'Airspace' },
   { keys: ['3'], does: '3D' },
   { keys: ['E'], does: 'Satellite' },

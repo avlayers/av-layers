@@ -24,7 +24,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
     const { wind, up, units } = format();
     return above == null
       ? null
-      : `Maximum wind up to ${up(RULES.aloft)} ${units.height} above launch ${wind(above)} ${units.wind}`;
+      : `Maximum wind up to ${up(RULES.aloft)} ${units.height} AGL ${wind(above)} ${units.wind}`;
   },
   lift(spot, t) {
     const { climb = null, top = null } = assess(spot, t).facts ?? {};
