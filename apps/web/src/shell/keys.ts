@@ -148,15 +148,17 @@ function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
   if (key.length === 1 && key > '\u036f' && code.startsWith('Key')) return code.slice(3).toLowerCase();
   return shiftKey && key.startsWith('Arrow') ? `Shift ${key}` : key;
 }
+/** Undo. With Shift it means redo, which there is not. */
+function withControl({ key, shiftKey }: KeyboardEvent): Action {
+  const undo = S.full ? undefined : paneView(S.pane)?.undo;
+  return key === 'z' && !shiftKey && undo ? command(undo) : null;
+}
 function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const { repeat, altKey, metaKey, ctrlKey } = event;
   const key = nameOf(event);
   const target = event.target as Element;
   if (target.matches('input,textarea')) return amongResults(key, target) ?? whileTyping(event);
-  if (metaKey || ctrlKey) {
-    const undo = S.full ? undefined : paneView(S.pane)?.undo;
-    return key === 'z' && undo ? command(undo) : null;
-  }
+  if (metaKey || ctrlKey) return withControl(event);
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
