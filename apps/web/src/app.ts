@@ -27,7 +27,6 @@ import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
 import { followFocus } from './shell/focus.ts';
 import { listen } from './shell/input/index.ts';
-import { listenKeys } from './shell/keys.ts';
 import { fadeOutMissing, partsNow } from './shell/leaving.ts';
 import './shell/pages.ts';
 import './shell/wipe.ts';
@@ -78,8 +77,8 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   setDraw(() => drawApp(root));
   onTrend(beat);
   listen(root);
-  listenKeys(root);
   listenBack();
+  whenIdle(() => void import('./shell/keys.ts').then(({ listenKeys }) => listenKeys(root)));
   void settled.then(() => {
     if (!isSavingData()) whenIdle(() => void warmUp());
   });

@@ -25,6 +25,8 @@ export interface PaneView {
   readonly folds?: true;
   /** Command of Ctrl+Z. */
   readonly undo?: string;
+  /** A step back ends the selection first. False if nothing is selected. */
+  readonly deselect?: () => boolean;
 }
 interface PagePart {
   /** For screen readers. */

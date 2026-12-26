@@ -1,6 +1,7 @@
-/** Keyboard shortcuts. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all. */
+/**
+ * Keyboard shortcuts, loaded after the first draw. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
+ */
 import { drawNow, render } from '../core/frames.ts';
-import { showDay } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { isIn3d, S } from '../core/state.ts';
@@ -82,24 +83,6 @@ define({
     const [dx = 0, dy = 0] = text.split(',').map(Number);
     if (isIn3d()) act(`relief-step:${text}`);
     else mapStage()?.drag(dx, dy);
-  },
-  /** Closes the topmost part. */
-  back() {
-    if (S.naming) return act('named');
-    if (S.full) return act('shut');
-    if (isIn3d()) return act('relief');
-    if (S.isLarge) return act('big');
-    if (S.paneHistory.length) return act('leave');
-    if (S.tall) {
-      S.tall = false;
-      return;
-    }
-    if (S.page) {
-      S.page = null;
-      showDay();
-      return;
-    }
-    act('leave');
   }
 });
 /** Hides the colours of the map while the space bar is held. */
