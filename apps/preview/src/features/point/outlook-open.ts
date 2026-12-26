@@ -87,11 +87,12 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
 
 /**
  * Auto's link chip: moves Auto's hour to `day` (`linkMs`), where Auto loads the next model of the area's chain. When Auto
- * stays on the build shown (the next model has no usable answer here), the map returns to its hour, the chip stops naming
- * that model (`refuseNext`), and `day` opens in the GFS outlook. A pan or scrub meanwhile takes over.
+ * loads another model instead (the next one has no usable answer here), the chip stops naming it (`refuseNext`); when
+ * Auto stays on the build shown, the map also returns to its hour and `day` opens in the GFS outlook. A pan or scrub
+ * meanwhile takes over.
  */
 export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
-  const build = ctx.build(), frame = ctx.selectedFrame(), requestedTime = ctx.intent().requestedTime;
+  const build = ctx.build(), frame = ctx.selectedFrame();
   if (!build || pressing) return;
   const at = linkMs(day, Date.parse(renderedFrames(build.manifest).at(-1)!.validTime), ctx.forecast().timeZone);
   const next = ctx.forecastSession.autoNext(at), target = new Date(at).toISOString();
@@ -100,11 +101,11 @@ export async function openNextDay(ctx: PreviewContext, commands: PreviewCommands
   pressing = true;
   let settled: boolean;
   try { settled = await ctx.forecastSession.loadAuto(); } finally { pressing = false; }
-  if (ctx.intent().model !== AUTO_MODEL_ID || ctx.build() !== build || (!settled && ctx.intent().requestedTime !== target)) return;
+  if (!settled || ctx.intent().model !== AUTO_MODEL_ID) return;
+  const shown = ctx.build();
+  if (next && shown?.manifest.model !== next) ctx.forecastSession.refuseNext(next, build.manifest.buildId);
+  if (shown !== build) return;
   if (frame) commands.selectFrameId(frame, 'replace');
-  ctx.store.writer.intent({ requestedTime });
-  if (!settled) return;
-  if (next) ctx.forecastSession.refuseNext(next);
   await openLinkDay(ctx, commands, day);
 }
 

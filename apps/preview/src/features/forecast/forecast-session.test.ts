@@ -325,9 +325,13 @@ describe('forecast session', () => {
     // Past every map, none.
     expect(test.session.autoNext(Date.parse('2026-11-02T01:00:00Z'))).toBeNull();
     // A refused model gives way to the next, here GFS, the one shown.
-    test.session.refuseNext('icon-ch2');
+    const shown = test.session.build!.manifest.buildId;
+    test.session.refuseNext('icon-ch2', 'another-build');
+    expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBe('icon-ch2');
+    test.session.refuseNext('icon-ch2', shown);
     expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBeNull();
-    expect(test.session.autoNext(Date.parse('2026-10-31T06:00:00Z'))).toBe('icon-ch1');
+    test.session.refuseNext('icon-ch1', shown);
+    expect(test.session.autoNext(Date.parse('2026-10-31T06:00:00Z'))).toBeNull();
   });
 
   it('notices a newer cycle of the pinned model without reloading, throttles the check and adopts it on update', async () => {

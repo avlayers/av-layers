@@ -381,12 +381,24 @@ describe('the regional link to the GFS outlook', () => {
     expect(t.writes).not.toContain('push');
   });
 
-  it('opens the GFS outlook from Auto\'s link chip when Auto stays on the model shown, and keeps the hour it left', async () => {
+  it('opens the GFS outlook from Auto\'s link chip when Auto stays on the build shown, and returns to the hour it left', async () => {
     const t = setup();
     await t.start();
-    const hour = t.ctx.intent().requestedTime;
+    const frame = t.ctx.selectedFrame();
     await t.tapNext();
     expect([t.model(), t.shown(), t.state.outlook?.from]).toEqual(['gfs', 'gfs', AUTO_MODEL_ID]);
-    expect(t.state.outlook?.requestedTime).toBe(hour);
+    // The hour it left, pinned as the Clock had it.
+    expect(t.state.outlook?.requestedTime).toBe(iconEu.manifest.frames.find(item => item.id === frame)!.validTime);
+  });
+
+  it('stops naming the next model on Auto\'s link chip when Auto loads another one there', async () => {
+    const t = setup();
+    await t.start();
+    vi.spyOn(t.ctx.forecastSession, 'autoNext').mockReturnValue('icon-ch2');
+    const refuse = vi.spyOn(t.ctx.forecastSession, 'refuseNext');
+    auto.build = gfs;
+    await t.tapNext();
+    expect(refuse).toHaveBeenCalledWith('icon-ch2', iconEu.manifest.buildId);
+    expect([t.model(), t.shown(), t.state.outlook]).toEqual([AUTO_MODEL_ID, 'gfs', null]);
   });
 });
