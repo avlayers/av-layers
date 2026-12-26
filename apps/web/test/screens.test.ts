@@ -3,12 +3,15 @@ import { expect, it } from 'vitest';
 import { LOADING } from '@av/feed';
 import { connect } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
-import { changed, DESKTOP, find, open, resize, root, textsOf } from './app.ts';
+import { changed, DESKTOP, feed, find, fullFeed, open, resize, root, textsOf } from './app.ts';
 import { faults } from './faults.ts';
 import { SCREENS } from './screens.ts';
 
 const screens = Object.entries(SCREENS);
+/** The weeks of all launches take long to calculate. */
+const FULL = changed({ launchWeeks: feed.launchWeeks }, fullFeed);
 it.each(screens)('%s', async (_, acts) => {
+  connect(FULL);
   await open(...acts);
   expect(faults(root)).toEqual([]);
 });
