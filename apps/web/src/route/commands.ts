@@ -6,6 +6,7 @@ import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
 import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
+import { isWide } from '../core/size.ts';
 import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
@@ -126,7 +127,11 @@ define({
   'route-set': line => setRoute(pointsIn(line)),
   'route-load'(id) {
     const route = S.routes.find(one => one.id === id);
-    if (route) setRoute(route.points, route.name);
+    if (!route) return;
+    const { page } = S;
+    setRoute(route.points, route.name);
+    /* the wide layout has room for the list too, so the next one is a click away */
+    if (isWide()) S.page = page;
   },
   'route-keep'() {
     const { points, name } = S.route;

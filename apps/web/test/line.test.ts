@@ -105,6 +105,15 @@ describe('the line', () => {
     const [other, own] = S.routes;
     expect([own!.name, other!.name]).toEqual(['Elfer', expect.stringMatching(/^(?!Elfer$)[A-Z]/)]);
   });
+  it('is opened from the list, which stays open on a wide screen', async () => {
+    const load = async (): Promise<unknown> => {
+      await open('route', 'route-page:saved', 'route-load:stubai');
+      return S.page;
+    };
+    const onPhone = await load();
+    resize(DESKTOP);
+    expect([onPhone, await load()]).toEqual([null, 'saved']);
+  });
   it('is saved and removed with the same star', async () => {
     await open('route', setLine(A, B), 'route-page:saved');
     const kept = S.routes.length;
