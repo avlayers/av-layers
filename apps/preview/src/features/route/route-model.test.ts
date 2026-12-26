@@ -255,13 +255,13 @@ it('leaves interior gaps and pre-run arrivals without weather', () => {
   expect(nearestFrame(frames, 5_400_000)).toBe('a');
 });
 
-describe('scheduled 3-hourly tail frames (builds from before hourly maps)', () => {
-  const cycle = '2026-07-10T00:00:00.000Z', cycleMs = Date.parse(cycle);
-  const buildSchedule = (model: string, hourlyThrough: number, endHour: number) => {
-    const manifest = { model, cycle, frames: [] };
+// GFS's 3 h tail past 72 h as a fixture for steps over 1 h: the live planner stops at mapEndHour, the day strip reads it.
+describe('scheduled 3-hourly tail frames (GFS tail schedule)', () => {
+  const cycle = '2026-07-10T00:00:00.000Z', cycleMs = Date.parse(cycle), manifest = { model: 'gfs', cycle };
+  const buildSchedule = (endHour: number) => {
     const hours: number[] = [];
-    for (let h = 1; h <= hourlyThrough; h++) hours.push(h);
-    for (let h = hourlyThrough + 3; h <= endHour; h += 3) hours.push(h);
+    for (let h = 1; h <= 72; h++) hours.push(h);
+    for (let h = 75; h <= endHour; h += 3) hours.push(h);
     return hours.map(h => {
       const validMs = cycleMs + h * HOUR;
       const validTime = new Date(validMs).toISOString();
@@ -270,77 +270,62 @@ describe('scheduled 3-hourly tail frames (builds from before hourly maps)', () =
     });
   };
 
-  it('matches 37/37 route samples across scheduled 3-hourly Day 2-3 frames for GFS, ICON-EU, HRDPS and ICON-NZ', () => {
+  it('matches 37/37 route samples across scheduled 3-hourly tail frames and the hourly -> 3-hourly boundary', () => {
     // 120 km at 20 km/h (6 h flight) with 36 intervals = 37 samples.
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 120_000 / 111_195 }];
-    const cases: readonly { model: string; hourlyThrough: number; endHour: number; startHour: number }[] = [
-      { model: 'gfs', hourlyThrough: 24, endHour: 72, startHour: 30 },
-      { model: 'icon-eu', hourlyThrough: 24, endHour: 72, startHour: 30 },
-      { model: 'hrdps', hourlyThrough: 24, endHour: 48, startHour: 30 },
-      { model: 'icon', hourlyThrough: 48, endHour: 72, startHour: 54 }
-    ];
-    for (const { model, hourlyThrough, endHour, startHour } of cases) {
-      const schedule = buildSchedule(model, hourlyThrough, endHour);
-      const tailFrame = schedule.find(f => f.id === `f${String(startHour).padStart(3, '0')}`)!;
-      expect(tailFrame.stepMs).toBe(3 * HOUR);
+    const schedule = buildSchedule(120);
+    expect(schedule.find(f => f.id === 'f078')!.stepMs).toBe(3 * HOUR);
+    // Starting inside the tail (f078) and across the boundary (f072 -> f075).
+    for (const startHour of [78, 72]) {
       const samples = planSamples(points, {
         startMs: cycleMs + startHour * HOUR, speedMps: 20 / 3.6, minSpacingM: 120_000 / 36, perFrame: 16, frames: schedule
       });
       expect(samples).toHaveLength(37);
       expect(samples.filter(s => s.frame !== null)).toHaveLength(37);
     }
-    // Across the hourly -> 3-hourly boundary (f024 -> f027 on GFS): all 37 samples still match.
-    const gfs = buildSchedule('gfs', 24, 72);
-    const boundary = planSamples(points, {
-      startMs: cycleMs + 24 * HOUR, speedMps: 20 / 3.6, minSpacingM: 120_000 / 36, perFrame: 16, frames: gfs
-    });
-    expect(boundary).toHaveLength(37);
-    expect(boundary.filter(s => s.frame !== null)).toHaveLength(37);
   });
 
-  it('steps a build hourly once it has a frame inside the legacy tail step, and keeps legacy builds 3-hourly', () => {
+  it('steps hourly through the model tail start, 3-hourly past it, and hourly on models without a tail', () => {
     const frame = (h: number) => {
       const validTime = new Date(cycleMs + h * HOUR).toISOString();
       return { validTime, intervalStart: new Date(cycleMs + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
     };
-    const hourly = { model: 'gfs', cycle, frames: Array.from({ length: 72 }, (_, i) => frame(i + 1)) };
-    const legacy = { model: 'gfs', cycle, frames: [...Array.from({ length: 24 }, (_, i) => frame(i + 1)), frame(27), frame(30)] };
-    expect(frameStepMs(hourly, frame(30))).toBe(HOUR);
-    expect(frameStepMs(hourly, frame(75))).toBe(3 * HOUR);
-    expect(frameStepMs(legacy, frame(30))).toBe(3 * HOUR);
-    expect(frameStepMs({ ...hourly, model: 'icon' }, frame(60))).toBe(HOUR);
+    expect(frameStepMs(manifest, frame(30))).toBe(HOUR);
+    expect(frameStepMs(manifest, frame(72))).toBe(HOUR);
+    expect(frameStepMs(manifest, frame(75))).toBe(3 * HOUR);
+    expect(frameStepMs({ model: 'icon', cycle }, frame(60))).toBe(HOUR);
   });
 
   it('still rejects genuine missing-frame gaps in a 3-hourly tail and honours frame intervals', () => {
-    const gfs = buildSchedule('gfs', 24, 48).filter(frame => frame.id !== 'f033');
-    // f030 -> f036 (f033 dropped): 33h is 3h from both, well outside ±90 min.
-    expect(nearestFrame(gfs, cycleMs + 33 * HOUR)).toBeNull();
-    expect(nearestFrame(gfs, cycleMs + 31.5 * HOUR)).toBe('f030');
-    expect(nearestFrame(gfs, cycleMs + 34.5 * HOUR)).toBe('f036');
-    // Past the last 3-hourly frame (>90 min after f048): null.
-    expect(nearestFrame(gfs, cycleMs + 50 * HOUR)).toBeNull();
+    const gfs = buildSchedule(96).filter(frame => frame.id !== 'f081');
+    // f078 -> f084 (f081 dropped): 81h is 3h from both, well outside ±90 min.
+    expect(nearestFrame(gfs, cycleMs + 81 * HOUR)).toBeNull();
+    expect(nearestFrame(gfs, cycleMs + 79.5 * HOUR)).toBe('f078');
+    expect(nearestFrame(gfs, cycleMs + 82.5 * HOUR)).toBe('f084');
+    // Past the last 3-hourly frame (>90 min after f096): null.
+    expect(nearestFrame(gfs, cycleMs + 98 * HOUR)).toBeNull();
     // Explicit 3h intervalEnd - intervalStart on any model gives 3h step; hourly-only RRFS stays 1h.
-    expect(frameStepMs({ model: 'custom', cycle, frames: [] }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
-    expect(frameStepMs({ model: 'rrfs', cycle, frames: [] }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
+    expect(frameStepMs({ model: 'custom', cycle }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
+    expect(frameStepMs({ model: 'rrfs', cycle }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
   });
 
   it('derives contiguous half-step frame support intervals matching nearestFrame across transitions and gaps', () => {
-    const gfs = buildSchedule('gfs', 24, 36).filter(frame => frame.id !== 'f033');
+    const gfs = buildSchedule(84).filter(frame => frame.id !== 'f081');
     const intervals = frameIntervals(gfs);
-    const f23 = intervals.find(iv => iv.id === 'f023')!;
-    const f24 = intervals.find(iv => iv.id === 'f024')!;
-    const f27 = intervals.find(iv => iv.id === 'f027')!;
-    const f30 = intervals.find(iv => iv.id === 'f030')!;
-    const f36 = intervals.find(iv => iv.id === 'f036')!;
-    // Hourly f023 ends at 23.5h; transition frame f024 spans [23.5h, 25.5h]; 3-hourly f027 spans [25.5h, 28.5h].
-    expect(f23.endMs).toBe(cycleMs + 23.5 * HOUR);
-    expect(f24.startMs).toBe(cycleMs + 23.5 * HOUR);
-    expect(f24.endMs).toBe(cycleMs + 25.5 * HOUR);
-    expect(f27.startMs).toBe(cycleMs + 25.5 * HOUR);
-    expect(f27.endMs).toBe(cycleMs + 28.5 * HOUR);
-    // Dropped f033 leaves a gap between f030 (ends 31.5h) and f036 (starts 34.5h).
-    expect(f30.endMs).toBe(cycleMs + 31.5 * HOUR);
-    expect(f36.startMs).toBe(cycleMs + 34.5 * HOUR);
+    const f71 = intervals.find(iv => iv.id === 'f071')!;
+    const f72 = intervals.find(iv => iv.id === 'f072')!;
+    const f75 = intervals.find(iv => iv.id === 'f075')!;
+    const f78 = intervals.find(iv => iv.id === 'f078')!;
+    const f84 = intervals.find(iv => iv.id === 'f084')!;
+    // Hourly f071 ends at 71.5h; transition frame f072 spans [71.5h, 73.5h]; 3-hourly f075 spans [73.5h, 76.5h].
+    expect(f71.endMs).toBe(cycleMs + 71.5 * HOUR);
+    expect(f72.startMs).toBe(cycleMs + 71.5 * HOUR);
+    expect(f72.endMs).toBe(cycleMs + 73.5 * HOUR);
+    expect(f75.startMs).toBe(cycleMs + 73.5 * HOUR);
+    expect(f75.endMs).toBe(cycleMs + 76.5 * HOUR);
+    // Dropped f081 leaves a gap between f078 (ends 79.5h) and f084 (starts 82.5h).
+    expect(f78.endMs).toBe(cycleMs + 79.5 * HOUR);
+    expect(f84.startMs).toBe(cycleMs + 82.5 * HOUR);
     for (const iv of intervals) {
       const mid = (iv.startMs + iv.endMs) / 2;
       expect(nearestFrame(gfs, mid)).toBe(iv.id);
