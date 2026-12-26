@@ -68,6 +68,14 @@ describe('the status chip', () => {
     await change(runIs({ cycle: TODAY, isStored: true }));
     expect(sign()).toBe('Saved forecast from 08:00. Try again');
   });
+  it('says that times are those of the phone if the time zone of the place is not known', async () => {
+    await phone.walk([]);
+    const zoneIs = (lack: Reading<never>) => change({ clock: at => ({ ...feed.clock(at), lack }) });
+    await zoneIs(LOADING);
+    expect([isLoading(), sign()]).toEqual([true, null]);
+    await zoneIs(blank('failed'));
+    expect([isLoading(), sign()]).toEqual([false, 'Time zone not loaded. Times of this phone. Try again']);
+  });
   it('names the model that replaces the selected one, and a tap returns to the best model', async () => {
     await phone.walk([]);
     S.model = 'arome';

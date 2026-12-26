@@ -7,6 +7,7 @@ import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, MAIN_COLOURS } from '../../map/layers.ts';
+import { zoneWords } from '../../paint/zones.ts';
 import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
 import { LAYER, LIVE, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
@@ -72,12 +73,11 @@ const Stations = () => (
 );
 const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
 function Airspace() {
-  const { height } = format();
   return (
     <>
       <h2>Airspace</h2>
-      <Line sign={<Chip text={`D ${height(2900)}`} />} of={ZONES.roof} />
-      <Line sign={<Chip text={`D 0–${height(900)}`} />} of={ZONES.ground} />
+      <Line sign={<Chip text={zoneWords({ cls: 'D' }, [2900, 3900], false)} />} of={ZONES.roof} />
+      <Line sign={<Chip text={zoneWords({ cls: 'D' }, [0, 900], true)} />} of={ZONES.ground} />
       {ZONE_KINDS.map(([kind, text, how]) => {
         const zone = { zone: kind };
         const art = rect('airspace-area', { width: 52, height: 11 }, zone) + path('airspace-edge', 'M0 11H52', zone);

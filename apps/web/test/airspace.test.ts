@@ -91,6 +91,22 @@ describe('limits', () => {
     expect(shut({ ceiling: { metres: elfer.alt - 100, overGround: false } })).toBeUndefined();
     expect(shut({ kind: 'notice' })).toBeUndefined();
   });
+  it('start at the ground in the pictures, also below the launch', async () => {
+    const drawn = async (floor: Airspace['floor']) => {
+      airspaceIs(() => ready([zone({ floor, ceiling: { metres: 3000, overGround: false } })]));
+      await phone.walk(['open:elfer', 'page:sky']);
+      const chip = root.querySelector('.pane-page .zone-chip')!;
+      const area = root.querySelector('.pane-page .airspace-area')!;
+      const [top, high] = ['y', 'height'].map(name => Number(area.getAttribute(name)));
+      return { text: chip.textContent, label: chip.getAttribute('data-hold'), foot: top! + high! };
+    };
+    const [ground, sea] = [await drawn(fromGround(0)), await drawn({ metres: 0, overGround: false })];
+    const said = { text: 'D to 3,000', label: 'Stubai, from the ground to 3,000 m above the sea' };
+    expect([ground, sea]).toMatchObject([said, said]);
+    const above = await drawn(fromGround(400));
+    expect(above).toMatchObject({ text: 'D 2,190' });
+    expect([ground, sea].map(({ foot }) => foot > above.foot + 40)).toEqual([true, true]);
+  });
   it('end at a hole', () => {
     airspaceIs(() => ready([zone({ rings: [squareOver(elfer.at, 60), squareOver(elfer.at, 20)] })]));
     expect([airspaceAt(elfer), assess(elfer, NOON).call.soft]).toEqual([null, false]);

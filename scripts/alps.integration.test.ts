@@ -117,7 +117,8 @@ describe('the map', () => {
       const own = (await alps.weekAt(spot)).at(at)!;
       const mark = marks[i]!;
       const { ground, stars, risks, sight, cover, rain } = own;
-      const near = (value: number | null, digits = 1): unknown => (value === null ? null : expect.closeTo(value, digits));
+      const near = (value: number | null, digits = 1): unknown =>
+        value === null ? null : expect.closeTo(value, digits);
       expect(mark, spot.name).toMatchObject({
         ...{ ground: near(ground), stars, risks, sight: near(sight), rain: near(rain), gust: near(own.gust) },
         cover: { mid: near(cover.mid), low: near(cover.low, 0) },

@@ -65,6 +65,12 @@ describe('cumulus and layers', () => {
   it('are the storm cloud if there is one', () => {
     expect(both({ cloudTop: 5200 }, 0.9, [2150, 2500])).toEqual(['tower', 0]);
   });
+  it('are both there if the layer starts lower, as for the verdict', () => {
+    expect([both({}, 0.7, [1700, 2400]), both({ cloudTop: 5200 }, 0.7, [1700, 2400])]).toEqual([
+      ['cumulus', 1],
+      ['tower', 1]
+    ]);
+  });
 });
 
 describe('low cloud of the forecast', () => {

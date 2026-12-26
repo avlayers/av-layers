@@ -20,9 +20,9 @@ const isAbsorbed = (heap: ThermalCloud, decks: readonly Deck[]): boolean =>
   decks.some(({ cover, lo, hi }) => cover >= R.coverFull && lo <= heap.lo + ABSORBED.lo && hi > heap.lo + ABSORBED.hi);
 /** Least distance between a layer and the cumulus, m. */
 const MIN_GAP = 100;
-/** A broken layer at the height of the cumulus is the cumulus, and all layers within a storm cloud are the storm cloud. */
-const isSeparate = (heap: ThermalCloud, { lo, hi, cover }: Deck): boolean =>
-  hi < heap.lo - MIN_GAP ||
+/** A broken layer at the height of the cumulus is the cumulus, and all layers within a storm cloud are the storm cloud. One that starts lower is not. */
+const isSeparate = (heap: ThermalCloud, { lo, cover }: Deck): boolean =>
+  lo < heap.lo - MIN_GAP ||
   lo > heap.hi + (heap.kind === 'tower' ? 0 : MIN_GAP) ||
   (heap.kind !== 'tower' && cover >= R.coverFull);
 

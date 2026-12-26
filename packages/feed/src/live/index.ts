@@ -92,7 +92,13 @@ export function createLiveFeed({
     }));
     requests.notify();
   });
-  const zoned = loadWithRetry(async () => (await import('@av/client/timezone')).mapClockTimeZone).then(zoneOf => {
+  const zoned = loadWithRetry(
+    async () => (await import('@av/client/timezone')).mapClockTimeZone,
+    () => {
+      clocks.miss();
+      requests.notify();
+    }
+  ).then(zoneOf => {
     clocks.know(zoneOf);
     requests.notify();
   });

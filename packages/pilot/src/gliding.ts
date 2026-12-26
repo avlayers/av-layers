@@ -1,6 +1,6 @@
 /** A glide on the map: the range from a point, the arrival height at a goal, and the obstacles on the way. */
 import { isClosed, zoneOver, type AirZone } from './airspace.ts';
-import { care, FINE, no, settle, type Judgement, type Known, type Settled } from './call/judge.ts';
+import { care, FINE, no, RANK, settle, type Judgement, type Known, type Settled } from './call/judge.ts';
 import { LANDING, landingCheck } from './call/wind.ts';
 import { zoneCheck } from './call/zone.ts';
 import { metresPerUnit, type Pos } from './geo.ts';
@@ -35,8 +35,10 @@ interface GlideStep {
   readonly at: Pos;
 }
 export interface Glide {
-  /** The goal is within range, with enough height over all obstacles. */
+  /** The goal is within range, and nothing is in the way. */
   readonly ok: boolean;
+  /** Passes a ridge below the least height. */
+  readonly isLow: boolean;
   /** The search found the path. Otherwise it is the straight line to a goal out of range. */
   readonly isFound: boolean;
   /** Corners of the path, start first. */
@@ -148,14 +150,15 @@ function withMoreRoom(map: GlideMap): GlideMap | null {
 }
 /**
  * The best path to a goal. Null for a goal outside of the grid or below the start. The ground between two cells can be higher than in them.
- * If that blocks the best path, a second search keeps more height.
+ * If the best path is too close to it, a second search keeps more height.
  */
 export function glideTo(map: GlideMap, goal: Pos): Glide | null {
   const glide = bestPath(map, goal);
-  if (!glide || glide.ok || !glide.isFound) return glide;
+  if (!glide?.isFound || (glide.ok && !glide.isLow)) return glide;
   const wide = withMoreRoom(map);
   const again = wide && bestPath(wide, goal);
-  return again?.ok ? again : glide;
+  const rankOf = (one: Glide): number => RANK[arrivalVerdict(one, map.goalHeight)];
+  return again?.ok && rankOf(again) <= rankOf(glide) ? again : glide;
 }
 /** The same path in other wind: the next hour, or still air. */
 export function glideInWind(map: GlideMap, glide: Glide, wind: WindAt): Glide {
@@ -171,9 +174,9 @@ export function glideInWind(map: GlideMap, glide: Glide, wind: WindAt): Glide {
 function heightCheck(glide: Glide | null, goalHeight: number): Judgement {
   if (!glide || glide.arrivalHeight < goalHeight) return no('too-low');
   if (!glide.ok) return no('terrain');
-  return glide.arrivalHeight < goalHeight + 100 ? care('just') : FINE;
+  return glide.isLow || glide.arrivalHeight < goalHeight + 100 ? care('just') : FINE;
 }
-/** The verdict of a glide by its heights alone: too low, in limits, or with less than 100 m to spare. */
+/** The verdict of a glide by its heights alone. */
 export const arrivalVerdict = (glide: Glide | null, goalHeight: number): Known =>
   heightCheck(glide, goalHeight).verdict as Known;
 

@@ -1,6 +1,6 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, groundCut, latLon, limitsOver, strainOver, type Spot } from '@av/pilot';
+import { boxAround, groundCut, latLon, strainOver, type Spot } from '@av/pilot';
 import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { zonesOver } from '../core/airspace.ts';
@@ -9,6 +9,7 @@ import { feed } from '../core/feed.ts';
 import { hourAt, landingAt, weekOf } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
 import { dayHours, hourOf, noonOf } from '../core/time.ts';
+import { limitsAround } from './zones.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m, and how fine, m. */
@@ -32,7 +33,7 @@ export function placeOf(spot: Spot): Place {
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat } = spot;
   const airspace = zones.map(zone => {
-    const [from, to] = limitsOver(zone, spot.alt);
+    const [from, to] = limitsAround(zone, spot);
     return { name: zone.name, kind: zone.kind, from, to };
   });
   const key = [name, alt, faces, flat, landing?.name, landing?.alt, JSON.stringify(airspace)].join('|');

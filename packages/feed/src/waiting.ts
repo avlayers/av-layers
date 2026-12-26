@@ -1,5 +1,5 @@
 /** The feed until the live one has loaded: every answer is "loading", and the clock is the one of the device. */
-import { clockAt } from './clock.ts';
+import { deviceClock } from './clock.ts';
 import type { Feed } from './feed.ts';
 import { LOADING } from './reading.ts';
 
@@ -8,7 +8,7 @@ export const waitingFeed = (now: () => number = Date.now): Feed => ({
   subscribe: () => () => {},
   retry() {},
   online: true,
-  clock: () => clockAt(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', now()),
+  clock: () => deviceClock(now(), LOADING),
   runs: wait,
   week: wait,
   along: wait,

@@ -1,4 +1,5 @@
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@av/sky/math';
+import type { Reading } from './reading.ts';
 import { aheadOf } from './zone.ts';
 
 /**
@@ -7,6 +8,8 @@ import { aheadOf } from './zone.ts';
  */
 export interface Clock {
   readonly zone: string;
+  /** The state of an unknown time zone. The clock then has the one of the device. */
+  readonly lack?: Reading<never>;
   readonly now: number;
   ms(t: number): number;
   t(ms: number): number;
@@ -40,6 +43,12 @@ export function clockAt(zone: string, nowMs: number): Clock {
     day: date => (Date.parse(date) - first) / DAY_MS
   };
 }
+
+/** The clock of the device, for a place whose time zone is not known. */
+export const deviceClock = (nowMs: number, lack: Reading<never>): Clock => ({
+  ...clockAt(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', nowMs),
+  lack
+});
 
 /** The hour of the day at a moment. */
 export const hourOfDay = (clock: Clock, ms: number): number => ((clock.t(ms) % 24) + 24) % 24;

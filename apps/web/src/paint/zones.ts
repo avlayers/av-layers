@@ -1,17 +1,22 @@
 /** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
-import { compact, isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
+import { compact, isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
 import { path, widthOf, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
 
-/** Class and heights of a zone: `D 0–2,900` from the ground up, `D 2,900` for its floor. */
+/** Class and height of a zone: `D to 2,900` from the ground up, `D 2,900` for its floor. */
 export const zoneWords = (
   { cls }: Pick<Airspace, 'cls'>,
-  [low, high]: ReturnType<typeof limitsOver>,
+  [low, high]: Heights,
   isOnGround: boolean,
   height = format().height
-): string => (cls ? `${cls} ` : '') + (isOnGround ? `0–${height(high)}` : height(low));
+): string => (cls ? `${cls} ` : '') + (isOnGround ? `to ${height(high)}` : height(low));
+/** The limits of a zone in a picture of a launch. One that starts at the ground includes the lower ground below the launch. */
+export function limitsAround(zone: Airspace, { alt }: Spot): Heights {
+  const [low, high] = limitsOver(zone, alt);
+  return [zone.floor.overGround && meetsGround(zone, alt) ? -Infinity : low, high];
+}
 
 /** A place on a line: metres from its start, and the ground there, m above the sea. */
 export interface Along {

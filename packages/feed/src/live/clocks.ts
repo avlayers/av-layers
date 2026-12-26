@@ -2,7 +2,8 @@
 import type { LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { MINUTE_MS } from '@av/sky/math';
-import { clockAt, type Clock } from '../clock.ts';
+import { clockAt, deviceClock, type Clock } from '../clock.ts';
+import { blank, LOADING, type Reading } from '../reading.ts';
 
 type ZoneOf = (lat: number, lon: number) => string;
 
@@ -11,22 +12,24 @@ export class Clocks {
   /** Time zones by place, rounded to about a kilometre. */
   private readonly zones = new Cache<string, string>(500);
   private readonly clocks = new Cache<string, Clock>(20);
-  /** Until the time zones have loaded, every place has the time zone of the device. */
   private zoneOf: ZoneOf | null = null;
+  /** The state of the time zones until they have loaded. */
+  private lack: Reading<never> = LOADING;
   constructor(now: () => number) {
     this.now = now;
   }
   know(zoneOf: ZoneOf): void {
     this.zoneOf = zoneOf;
   }
-  at(place: LatLon): Clock {
-    const zone = this.zoneAt(place);
-    const now = this.now();
-    return this.clocks.of(zone, () => clockAt(zone, now), [Math.floor(now / MINUTE_MS)]);
+  miss(): void {
+    this.lack = blank('failed');
   }
-  private zoneAt({ lat, lon }: LatLon): string {
-    const { zoneOf } = this;
-    if (!zoneOf) return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    return this.zones.of(`${lat.toFixed(2)},${lon.toFixed(2)}`, () => zoneOf(lat, lon));
+  at({ lat, lon }: LatLon): Clock {
+    const { lack, zoneOf } = this;
+    const now = this.now();
+    const minute = Math.floor(now / MINUTE_MS);
+    if (!zoneOf) return this.clocks.of('', () => deviceClock(now, lack), [minute, lack]);
+    const zone = this.zones.of(`${lat.toFixed(2)},${lon.toFixed(2)}`, () => zoneOf(lat, lon));
+    return this.clocks.of(zone, () => clockAt(zone, now), [minute]);
   }
 }

@@ -236,15 +236,15 @@ describe('the call of a glide', () => {
 
 describe('a ridge that is higher between the cells of the search than in them', () => {
   /** The wing is 70 m above the cells of the ridge 1.5 km away, and at the height of its crest. It ends some units to the north. */
-  const crest = (end: number): Relief => ({
+  const crest = (end: number, top: number): Relief => ({
     at(a, b) {
       const [east, north] = [a - x, y - b];
       if (east < 19 || east > 23 || north > end) return 600;
       const isBetween = Math.abs(((east + 1) % 2) - 1) > 0.8;
-      return isBetween ? 1415 : 1345;
+      return isBetween ? top : 1345;
     }
   });
-  const over = (end: number) => glideTo(glideMap(crest(end), KREUZJOCH, setup(1600, 50))!, goal)!;
+  const over = (end: number, top = 1415) => glideTo(glideMap(crest(end, top), KREUZJOCH, setup(1600, 50))!, goal)!;
   it('is flown around with a second search', () => {
     const glide = over(16);
     expect([glide.ok, glide.path.length > 2]).toEqual([true, true]);
@@ -255,5 +255,12 @@ describe('a ridge that is higher between the cells of the search than in them', 
     expect([glide.ok, glide.isFound, glide.arrivalHeight > 300]).toEqual([false, true, true]);
     expect(callOf(glide)).toMatchObject({ verdict: 'no', reason: 'terrain' });
     expect(callOf(glideTo(map, [x + 400, y])).reason).toBe('too-low');
+  });
+  it('is a care if the wing passes it below the least height', () => {
+    const glide = over(1000, 1355);
+    expect(glide.lowest!.height).toBeCloseTo(35, -1);
+    expect(callOf(glide)).toMatchObject({ verdict: 'care', reason: 'just' });
+    /* the way around has enough height */
+    expect(callOf(over(16, 1355)).verdict).toBe('ok');
   });
 });

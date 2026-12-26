@@ -275,8 +275,10 @@ type Lowest = Pick<Step, 'm' | 'east' | 'north'> & { readonly height: number };
 interface Obstacles {
   /** The least height above the ground on the way, without the start and the goal. */
   readonly lowest: Lowest | null;
-  /** Passes every ridge at the least height or more. */
+  /** Passes every ridge at the least height, or at half of it on a path of the search. */
   readonly clears: boolean;
+  /** Passes a ridge below the least height. */
+  readonly isLow: boolean;
   /** The first contact with the ground before the goal. */
   readonly contact: Pick<Step, 'm' | 'east' | 'north'> | null;
 }
@@ -285,7 +287,7 @@ const GROUND_ERROR = 8;
 /** Distance from the goal at which low heights are normal, and at which contact is a landing, m. */
 const FINAL_GLIDE = 500;
 const LANDING = 60;
-/** Share of the least height that is enough on a path of the search, which has only the heights of the cells. */
+/** Share of the least height with which a path of the search is not refused. The search has only the heights of the cells. */
 const PATH_SHARE = 0.5;
 /** Checks the steps of a path. */
 function obstaclesOn(steps: readonly Step[], goal: Corner, isFound: boolean): Obstacles {
@@ -298,9 +300,12 @@ function obstaclesOn(steps: readonly Step[], goal: Corner, isFound: boolean): Ob
   const hit = steps.find(
     step => away(step) > LANDING && over(step) < (isLeaving(step) ? -LAUNCH_BELOW : -GROUND_ERROR)
   );
+  const keeps = (share: number): boolean =>
+    between.every(step => over(step) >= clearanceAfter(start.z - step.z) * share);
   return {
     lowest: lowest && { height: over(lowest), m: lowest.m, east: lowest.east, north: lowest.north },
-    clears: between.every(step => over(step) >= clearanceAfter(start.z - step.z) * (isFound ? PATH_SHARE : 1)),
+    clears: keeps(isFound ? PATH_SHARE : 1),
+    isLow: !keeps(1),
     contact: hit ?? null
   };
 }
