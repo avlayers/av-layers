@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type ConsoleMessage, type Page } from 'playwright';
 import { buildWorker } from '../apps/preview/vite.config.js';
+import { LAUNCH } from './built-site.js';
 import { startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
@@ -146,7 +147,7 @@ async function checkInstall(context: BrowserContext, page: Page): Promise<void> 
 }
 /** Opens a launch in v2. Returns the link in the address bar. */
 async function openLaunch(page: Page): Promise<string> {
-  await page.locator('.mark-pin[data-mark^="pin:"][data-form="full"]').first().click();
+  await page.locator(LAUNCH).first().click();
   await page.locator('.pane-page[data-pane-page="launch"] svg').first().waitFor();
   await page.waitForFunction(() => /[?&]site=/.test(location.search));
   return new URL(page.url()).search;

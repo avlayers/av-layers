@@ -164,14 +164,16 @@ describe('the map', () => {
   });
   it('has ridge lift at slopes, in proportion to the wind', async () => {
     const field = await known(() => feed.field('ridge', noon(), VIEW, CHOICE, 0));
-    const wind = await known(() => feed.wind({ kind: 'surface' }, noon(), VIEW, CHOICE));
+    /* it uses the wind between these two heights */
+    const surface = await known(() => feed.wind({ kind: 'surface' }, noon(), VIEW, CHOICE));
+    const above = await known(() => feed.wind({ kind: 'ground', metres: 100 }, noon(), VIEW, CHOICE));
     const places = Array.from({ length: 900 }, (_, i) => [VIEW[0] + (i % 30) * 20, VIEW[1] + Math.floor(i / 30) * 20]);
     const climbs = places.map(([x, y]) => field.at(x!, y!));
     expect(climbs.filter(climb => climb !== null).length).toBeGreaterThan(500);
     expect(climbs.filter(climb => climb).length).toBeGreaterThan(20);
     places.forEach(([x, y], i) => {
-      const max = 0.85 * Math.hypot(...(wind.at(x!, y!) ?? [0, 0]));
-      expect(climbs[i] ?? 0).toBeLessThan(Math.max(0.01, max));
+      const speeds = [surface, above].map(wind => Math.hypot(...(wind.at(x!, y!) ?? [0, 0])));
+      expect(climbs[i] ?? 0).toBeLessThan(Math.max(0.01, 0.85 * Math.max(...speeds)));
     });
   });
   it('has airspace with its limits', async () => {

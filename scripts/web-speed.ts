@@ -1,12 +1,12 @@
 /**
- * `pnpm speed:web [--url <site>] [--requests]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a table. Without `--url`
- * it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests` lists what v2 has received
- * before the first forecast.
+ * `pnpm speed:web [--url <site>] [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a
+ * table. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests`
+ * lists what v2 has received before the first forecast.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { Browser, CDPSession, Page } from 'playwright';
-import { openBrowser, openSite } from './built-site.js';
+import { LAUNCH, openBrowser, openSite } from './built-site.js';
 
 /** 5 Mbit/s and 100 ms, and a CPU four times slower than this one. */
 const NETWORK = { offline: false, latency: 100, downloadThroughput: 625_000, uploadThroughput: 125_000 };
@@ -19,7 +19,7 @@ const TIMEOUT_MS = 90_000;
 
 type AppId = 'v1' | 'v2';
 const PATHS: Readonly<Record<AppId, string>> = { v1: '/', v2: '/v2/' };
-/** Runs in the page. Stores when the first forecast was on the map: in v1 its layer, in v2 the verdict of every launch in view. */
+/** Runs in the page. Stores when the first forecast was on the map: in v1 its layer, in v2 the layer and the verdict of every launch in view. */
 function watchForecast(): void {
   const page = globalThis as { shownAt?: number };
   new PerformanceObserver(list => {
@@ -27,9 +27,9 @@ function watchForecast(): void {
   }).observe({ type: 'mark', buffered: true });
   new MutationObserver(() => {
     const marks = [...document.querySelectorAll('.mark-pin .mark')];
-    if (marks.length && marks.every(mark => mark.getAttribute('data-verdict') !== 'wait'))
-      page.shownAt ??= performance.now();
-  }).observe(document, { subtree: true, childList: true, attributeFilter: ['data-verdict'] });
+    const areReady = marks.length && marks.every(mark => mark.getAttribute('data-verdict') !== 'wait');
+    if (areReady && document.querySelector('[data-sheet="colours"]:not([hidden])')) page.shownAt ??= performance.now();
+  }).observe(document, { subtree: true, childList: true, attributeFilter: ['data-verdict', 'hidden'] });
 }
 
 /* ---- one page ---- */
@@ -128,7 +128,11 @@ const millis = (ms: number): string => `${Math.round(ms)} ms`;
 const kilobytes = (of: readonly Received[]): number => of.reduce((sum, { bytes }) => sum + bytes, 0) / 1000;
 
 const { values: options } = parseArgs({
-  options: { url: { type: 'string' }, requests: { type: 'boolean', default: false } }
+  options: {
+    url: { type: 'string' },
+    place: { type: 'string', multiple: true, default: Object.keys(PLACES) },
+    requests: { type: 'boolean', default: false }
+  }
 });
 function printRequests(place: string, { received }: Visit): void {
   const lines = received
@@ -165,11 +169,7 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
   const { page } = slow;
   /* the code of the other parts loads after the first look */
   await page.waitForTimeout(8000);
-  const launch = await click(
-    page,
-    '.mark-pin[data-mark^="pin:"][data-form="full"]',
-    '[data-pane-page="launch"] .sky svg'
-  );
+  const launch = await click(page, LAUNCH, '[data-pane-page="launch"] .sky svg');
   await page.waitForTimeout(3000);
   const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
   await click(page, '[data-act="layers"]', '[data-act="layer:climb"]');
@@ -199,7 +199,8 @@ const { url: site, close } = await openSite(options.url);
 const browser = await openBrowser();
 try {
   const rows: Row[] = [];
-  for (const [place, query] of Object.entries(PLACES)) rows.push(...(await visitRows(browser, site, place, query)));
+  for (const [place, query] of Object.entries(PLACES))
+    if (options.place.includes(place)) rows.push(...(await visitRows(browser, site, place, query)));
   print([...rows, ...(await handRows(browser, site, PLACES.Stubai))]);
 } finally {
   await browser.close();

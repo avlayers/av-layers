@@ -1,4 +1,4 @@
-/** The built site for the checks that read production's forecasts, and the browser that opens it. */
+/** The built site for the checks of v2, and the browser that opens it. */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
@@ -10,6 +10,8 @@ interface Site {
   readonly close: () => Promise<void>;
 }
 const ROOT = fileURLToPath(new URL('../apps/preview', import.meta.url));
+/** A launch on the map of v2 that a tap opens. */
+export const LAUNCH = '.mark-pin[data-mark^="pin:"]:is([data-form="full"], [data-form="value"])';
 /** A site at an address, or without one the site of `pnpm build:site`, served compressed as when deployed. */
 export async function openSite(address?: string): Promise<Site> {
   if (address) return { url: address.replace(/\/$/, ''), close: async () => {} };

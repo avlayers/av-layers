@@ -6,7 +6,7 @@
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { Browser, Page } from 'playwright';
-import { openBrowser, openSite } from './built-site.js';
+import { LAUNCH, openBrowser, openSite } from './built-site.js';
 
 const PLACES = {
   Queenstown: 'lat=-44.95&lon=168.75&z=9',
@@ -43,12 +43,12 @@ async function settle(page: Page): Promise<boolean> {
   }
   return rested >= REST_MS;
 }
-/** Launches on the map by verdict. */
+/** Launches on the map by verdict. After the last hour of the maps they are points without one. */
 function marksOn(page: Page): Promise<Readonly<Record<string, number>>> {
   return page.evaluate(() => {
     const marks: Record<string, number> = {};
-    for (const mark of document.querySelectorAll('.mark-pin .mark')) {
-      const verdict = mark.getAttribute('data-verdict')!;
+    for (const pin of document.querySelectorAll('.mark-pin[data-mark^="pin:"]')) {
+      const verdict = pin.querySelector('.mark')?.getAttribute('data-verdict') ?? 'point';
       marks[verdict] = (marks[verdict] ?? 0) + 1;
     }
     return marks;
@@ -106,7 +106,7 @@ async function look(browser: Browser, address: string, name: string, screen: key
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
   await settle(page);
-  const pin = page.locator('.mark-pin[data-mark^="pin:"][data-form="full"]').first();
+  const pin = page.locator(LAUNCH).first();
   if (await pin.count()) {
     await pin.evaluate((el: HTMLElement) => el.click());
     await settle(page);
