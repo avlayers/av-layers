@@ -365,6 +365,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     [
       ['tap', 'Tap the map: goal or turnpoint', 'Click the map: goal or turnpoint'],
       ['move', 'Drag start, goal or turnpoint. Small handle: new turnpoint'],
+      ['swipe', 'Drag along the route profile: time, altitude, wind, climb rate'],
       ['swipe', 'Drag a value sideways: adjust'],
       ['edit', 'Freehand route']
     ]

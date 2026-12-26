@@ -1,7 +1,7 @@
 /** The values at a position of the sky: height, wind, temperature, humidity, and what is there. */
 import { windVerdict, type Spot } from '@av/pilot';
 import { NO_DATA, nowGeo, probe, shapes, UNKNOWN, verdictOf, WORDS, type Air, type Day, type Topic } from '@av/sky';
-import { clamp, f, minBy } from '@av/sky/math';
+import { minBy } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format, heightText } from '../core/format.ts';
@@ -12,7 +12,6 @@ import { dayOf, hourOf, wholeHour } from '../core/time.ts';
 import { explain } from '../core/touch.ts';
 import { airOf, airOfDay, placeOf, strainAt } from '../paint/place.ts';
 import { heightAt } from '../paint/sky/index.ts';
-import { useBeat } from '../parts/hooks.ts';
 import { findingAt } from './finding.ts';
 import { partAt, partText } from './parts.ts';
 
@@ -52,40 +51,6 @@ export function AirValues({ day, hour, z, spot, topic }: AirProps) {
           {WORDS[finding.topic].name} {finding.amount}
         </em>
       )}
-    </>
-  );
-}
-
-/** The hour and height below a finger, and the positions of the text and of the ring on the screen. */
-interface Touched {
-  readonly spot: Spot;
-  readonly t: number;
-  readonly z: number;
-  readonly finger: readonly [x: number, y: number];
-  readonly ring: readonly [x: number, y: number];
-}
-let touched: Touched | null = null;
-export function pointAt(now: Touched | null): void {
-  touched = now;
-}
-/** Half the width of the text, its distance from the finger, and the least from the top of the screen, px. */
-const HALF = 90;
-const OVER_FINGER = 46;
-const TOP = 48;
-export function Reading() {
-  useBeat();
-  if (!touched) return null;
-  const { spot, t, z, finger, ring } = touched;
-  const [x, y] = finger;
-  const [ringX, ringY] = ring;
-  const left = clamp(x, HALF, innerWidth - HALF);
-  const top = Math.max(TOP, y - OVER_FINGER);
-  return (
-    <>
-      <div class="callout reading" style={{ '--x': `${f(left)}px`, '--y': `${f(top)}px` }}>
-        <AirValues day={airOfDay(spot, dayOf(t))} hour={hourOf(t)} z={z} spot={spot} />
-      </div>
-      <i class="reading-ring" style={{ '--x': `${f(ringX)}px`, '--y': `${f(ringY)}px` }} />
     </>
   );
 }

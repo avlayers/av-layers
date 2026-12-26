@@ -15,10 +15,12 @@ import { slider, type Touch } from '../core/touch.ts';
 import { hoursOn, hourUnder } from '../paint/chart.ts';
 import { picture } from '../paint/picture.ts';
 import { GUTTER } from '../paint/sheet.ts';
+import { airOfDay } from '../paint/place.ts';
 import { heightAt, sky } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
-import { pointAt } from './reading.tsx';
+import { pointAt } from '../parts/Reading.tsx';
+import { AirValues } from './reading.tsx';
 
 /* ---- a new day slides in ---- */
 /** Remaining offset of the drawing, in days. */
@@ -57,12 +59,11 @@ function read({ el, arg, y: down, clientX, clientY }: Touch): void {
     return;
   }
   const x = hoursOn(w).at(hourOf(t));
+  const z = heightAt(spot, y, h);
   pointAt({
-    spot,
-    t,
-    z: heightAt(spot, y, h),
     finger: [clientX, clientY],
-    ring: [box.left + x * scale, box.top + clamp(y, INSIDE.top, h - INSIDE.bottom) * scale]
+    ring: [box.left + x * scale, box.top + clamp(y, INSIDE.top, h - INSIDE.bottom) * scale],
+    values: () => <AirValues day={airOfDay(spot, dayOf(t))} hour={hourOf(t)} z={z} spot={spot} />
   });
 }
 function pick(touch: Touch): void {

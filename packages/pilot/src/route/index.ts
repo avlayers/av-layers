@@ -1,5 +1,6 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
 import { windAt, type Air, type Wind } from '@av/sky';
+import { clamp } from '@av/sky/math';
 import { isRestrictive, worstZone, zoneOnGround, type AirZone, type Heights } from '../airspace.ts';
 import { decisive, settle, unknown, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';
@@ -13,15 +14,16 @@ import {
   climbTo,
   flownWay,
   flyingHeights,
+  heightOn,
   heightsNeeded,
   meanHeight,
   type FlyingHeights,
   type Way
 } from './heights.ts';
 import { judge, zoneBetween } from './judge.ts';
-import { groundsOn, piecesAlong, type Piece } from './pieces.ts';
+import { between, groundsOn, piecesAlong, type Piece } from './pieces.ts';
 
-export { LOW, meanHeight, type Way } from './heights.ts';
+export { LOW, meanHeight, SAME, type Way } from './heights.ts';
 export { isHeadwind } from './judge.ts';
 
 /** A part of the route that can decide the result: a stretch, or the start with a length of 0. */
@@ -120,13 +122,16 @@ function flyPiece(
     ...{ over, grounds, arriving, isStuck: made === 0 }
   };
 }
+/** The time at a share of a piece. */
+const timeIn = ({ t, length, speed }: Pick<Flown, 't' | 'length' | 'speed'>, share: number): number =>
+  t + (share * length) / speed / 3600;
 /** Flies all pieces one after the other. */
 function flyPieces(pieces: readonly Piece[], start: State, country: Country, options: RouteOptions) {
   let state = start;
   const flown = pieces.map((piece): InFlight => {
     const now = flyPiece(piece, state, country, options);
     state = {
-      t: now.t + now.length / now.speed / 3600,
+      t: timeIn(now, 1),
       metres: now.metres + now.length,
       arriving: Math.max(now.arriving, climbTo(now.top)) - now.sinks
     };
@@ -202,5 +207,25 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     verdict,
     reason: worst?.reason ?? null,
     soft
+  };
+}
+
+/** A place on the way, as the wing passes it. */
+interface Passing {
+  readonly stretch: Stretch;
+  readonly at: Pos;
+  readonly t: number;
+  /** Height of the wing, m above the sea; null without a forecast. */
+  readonly z: number | null;
+}
+/** The place at a distance from the start, m. */
+export function passingAt({ stretches, way }: Flight, metres: number): Passing {
+  const stretch = stretches.find(one => metres <= one.metres + one.length) ?? stretches.at(-1)!;
+  const share = clamp((metres - stretch.metres) / stretch.length);
+  return {
+    stretch,
+    at: between(stretch.from, stretch.to, share),
+    t: timeIn(stretch, share),
+    z: stretch.air && heightOn(way, metres)
   };
 }

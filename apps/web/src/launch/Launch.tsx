@@ -18,7 +18,6 @@ import { Away } from './Away.tsx';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
-import { Reading } from './reading.tsx';
 
 function StepButton() {
   const higher = S.page ? 'All charts' : 'Windgram';
@@ -85,7 +84,6 @@ function Launch({ w }: { readonly w: number }) {
       {/* hidden until a page is open */}
       <Tabs of={pageTabs} open={open} act="page" inert={!S.page} />
       <Pages spot={spot} w={w} open={open} />
-      <Reading />
     </>
   );
 }

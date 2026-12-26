@@ -59,3 +59,22 @@ it('is hatched where there is no forecast, without the line of a flight', () => 
   expect(partsOf(east => east < middle)).toEqual([1, 1, 1]);
   expect(partsOf(() => false)).toEqual([0, 1, 1]);
 });
+it('has the wing where it was moved to, on the ground without a forecast', () => {
+  const START = xy(47.1, 11.3);
+  const points = [START, step(START, 90, 30_000)];
+  const middle = (points[0]![0] + points[1]![0]) / 2;
+  const flown = flyRoute(
+    points,
+    13,
+    options,
+    country(([east]) => (east < middle ? over() : null))
+  );
+  const wingAt = (along: number | null): readonly number[] => {
+    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W, { along });
+    const [, x, y] = /translate\(([\d.]+) ([\d.]+)\) rotate\(6\)"><g class="wing"/.exec(svg) ?? [];
+    return [Number(x), Number(y)];
+  };
+  const [aloft, below] = [wingAt(0.2 * flown.metres), wingAt(0.8 * flown.metres)];
+  expect([aloft[0], below[0]]).toEqual([0.2, 0.8].map(share => expect.closeTo(EDGE + share * (W - 2 * EDGE), 0)));
+  expect(below[1]! - aloft[1]!).toBeGreaterThan(20);
+});

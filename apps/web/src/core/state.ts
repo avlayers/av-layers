@@ -128,6 +128,8 @@ interface RouteState {
   own: Pick<RouteState, 'speed' | 'overGround'> | null;
   /** Index of the selected turnpoint. */
   selected: number | null;
+  /** Distance of the wing from the start, m; null until it is moved. */
+  along: number | null;
   /** Drawing by hand is on. */
   drawing: boolean;
   /** The line or a turnpoint is being dragged. */
@@ -317,6 +319,7 @@ const initial = (): State => ({
     overGround: false,
     own: null,
     selected: null,
+    along: null,
     drawing: false,
     isDragged: false,
     history: []

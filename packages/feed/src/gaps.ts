@@ -6,10 +6,10 @@
  * the United States (only RRFS has it), and visibility at a launch from models without it (all but GFS and RRFS). The search has launches and the towns near them, but no summits and no small villages.
  */
 export const GAPS = {
-  'map-days': 'Map layers after the last map hour, `mapEndHour` in models.json (#1546)',
+  'map-days': 'Map layers after the last map hour, `mapEndHour` in models.json. Issue 1546',
   'launch-weeks':
-    'The week of every launch in small files. Until then each row of a list loads a whole forecast, the time bar uses the central launch, and after the last map hour launches are points (#1545)',
-  lifts: 'Lift stations near a launch. OpenStreetMap has them, but the build drops them (#1549)',
+    'The week of every launch in small files. Until then each row of a list loads a whole forecast, the time bar uses the central launch, and after the last map hour launches are points. Issue 1545',
+  lifts: 'Lift stations near a launch. OpenStreetMap has them, but the build drops them. Issue 1549',
   'airspace-hours': 'Activation times of airspace. The build drops them',
   layer:
     'A map layer that neither the finest model nor one with cells up to twice as large has. Visibility can be from any model',

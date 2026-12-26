@@ -1,8 +1,12 @@
-/** Tools for the route, or for the selected turnpoint. */
+/** Tools for the route, or for the selected place on it. */
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
+import { hourOf } from '../core/time.ts';
+import { useBeat } from '../parts/hooks.ts';
+import { hasSelection } from './commands.ts';
+import { placeNow } from './flight.ts';
 
 interface ToolProps {
   readonly act: string;
@@ -26,16 +30,30 @@ function SpeedButton() {
     </button>
   );
 }
+/** The time and the height of the wing at the selected place. */
+function Passing() {
+  const place = placeNow();
+  if (!place) return null;
+  const { clock, altitude } = format();
+  return (
+    <output class="passing">
+      <b>{clock(hourOf(place.t))}</b>
+      {place.z !== null && <small>{altitude(place.z)}</small>}
+    </output>
+  );
+}
+const PlaceTools = () => (
+  <div class="route-tools">
+    <Passing />
+    <Tool act="route-glide" icon="slope" label="Glide from here" />
+    <Tool act="route-here" icon="lift" label="Forecast here" />
+    {S.route.selected !== null && <Tool act="route-drop" icon="trash" label="Delete turnpoint" />}
+    <Tool act="route-pick:" icon="check" label="Done" />
+  </div>
+);
 export function Tools() {
-  if (S.route.selected !== null)
-    return (
-      <div class="route-tools">
-        <Tool act="route-glide" icon="slope" label="Glide from here" />
-        <Tool act="route-here" icon="lift" label="Forecast here" />
-        <Tool act="route-drop" icon="trash" label="Delete turnpoint" />
-        <Tool act="route-pick:" icon="check" label="Done" />
-      </div>
-    );
+  useBeat();
+  if (hasSelection()) return <PlaceTools />;
   return (
     <div class="route-tools">
       <Tool act="route-speed:-1" icon="minus" label="Slower" />

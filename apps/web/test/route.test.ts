@@ -4,10 +4,11 @@ import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
 import { distance, isDark, kmh, latLon, lengthOf, pointName, WAITING, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
+import { format } from '../src/core/format.ts';
 import { S } from '../src/core/state.ts';
-import { dayHours, lastHour } from '../src/core/time.ts';
+import { dayHours, hourOf, lastHour } from '../src/core/time.ts';
 import { mapStage } from '../src/map/MapView.tsx';
-import { flight, landsAt, routeNow, verdictAlong } from '../src/route/flight.ts';
+import { flight, landsAt, routeNow, verdictAlong, wingNow } from '../src/route/flight.ts';
 import { waveThrough, windAt } from '../src/route/wave/cut.ts';
 import { wavePicture } from '../src/route/wave/picture.ts';
 import {
@@ -19,6 +20,7 @@ import {
   findAll,
   fullFeed,
   go,
+  has,
   headText,
   nameOf,
   NOON,
@@ -293,4 +295,65 @@ it('has the wind at a landing from above the ground there, not the one at 10 m',
     eachHour(hour => ({ ...calm(hour), levels: calm(hour).levels.map(level => ({ ...level, ...blow(45, 60) })) }))
   );
   expect(reason).toMatch(/^(wind|aloft)/);
+});
+
+describe('the wing', () => {
+  const profile = (): HTMLElement => {
+    const picture = find('[data-slide^=route]');
+    picture.getBoundingClientRect = () => new DOMRect(0, 500, 390, 132);
+    return picture;
+  };
+  const wingMark = (): HTMLElement => find('[data-id=wing]');
+  it('moves along the route with a drag on the profile, and not the time', async () => {
+    await fly();
+    const { metres } = routeNow()!;
+    expect(has('[data-id=wing]')).toBe(false);
+    const hand = finger(profile()).down(100, 560).to(140, 562).to(195, 562);
+    await settle();
+    expect([S.route.along! / metres, S.t]).toEqual([expect.closeTo(0.5, 2), NOON]);
+    const { t, z, at, stretch } = wingNow()!;
+    const { clock, altitude, climb } = format();
+    const [time, height] = [clock(hourOf(t)), altitude(z!)];
+    expect(textOf('.reading')).toMatch(new RegExp(`^${time}${height}.*${climb(stretch.air!.hour.lift.climb!)}$`));
+    hand.up();
+    await settle();
+    expect(has('.reading')).toBe(false);
+    expect([textOf('.passing b'), textOf('.passing small'), textOf('[data-id=wing] span')]).toEqual([
+      time,
+      height,
+      time
+    ]);
+    await go('route-here');
+    expect([S.pane, S.t, distance(S.site!.at, at) < 1]).toEqual(['launch', Math.round(t), true]);
+    await go('back', 'route-pick:');
+    expect([S.route.along, has('[data-id=wing]'), S.t]).toEqual([null, false, NOON]);
+  });
+  it('moves with the arrow keys, and along the line on the map', async () => {
+    await fly();
+    const { metres } = routeNow()!;
+    const keep = (): number => Math.round((S.route.along! / metres) * 40) / 40;
+    S.route.along = metres / 2;
+    await settle();
+    profile().focus();
+    profile().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await settle();
+    expect([keep(), profile().getAttribute('aria-valuetext')]).toEqual([
+      0.525,
+      expect.stringMatching(/ km, \d\d:\d\d$/)
+    ]);
+    const stage = mapStage()!;
+    const [x, y] = stage.at(...line()[1]!);
+    finger(wingMark()).down(100, 100).to(120, 120).to(x, y).up();
+    await settle();
+    expect(S.route.along! / distance(line()[0]!, line()[1]!)).toBeCloseTo(1, 1);
+    expect(S.route.points).toHaveLength(3);
+  });
+  it('is at rest on another line, and when a turnpoint is selected', async () => {
+    await fly();
+    for (const act of ['route-turn', 'route-pick:1']) {
+      S.route.along = 1000;
+      await go(act);
+      expect(S.route.along, act).toBeNull();
+    }
+  });
 });

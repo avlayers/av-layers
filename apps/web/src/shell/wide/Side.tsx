@@ -4,7 +4,6 @@ import { stillLoading } from '../../core/assessment.ts';
 import { BIG } from '../../core/size.ts';
 import { isAside, launchPage, S, type LaunchPage } from '../../core/state.ts';
 import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
-import { Reading } from '../../launch/reading.tsx';
 import { Nothing } from '../../parts/Nothing.tsx';
 import { paneView, type PaneView } from '../../parts/panes.ts';
 import { Column, Everything, Picture, WideHead } from './Everything.tsx';
@@ -48,7 +47,6 @@ export function Side() {
           <Picture spot={spot} w={BIG.side} h={PICTURE_H} />
         </Column>
       )}
-      <Reading />
     </>
   );
 }

@@ -19,7 +19,10 @@ export interface Piece {
   readonly east: number;
   readonly north: number;
 }
-const between = (from: Pos, to: Pos, share: number): Pos => [mix(from[0], to[0], share), mix(from[1], to[1], share)];
+export const between = (from: Pos, to: Pos, share: number): Pos => [
+  mix(from[0], to[0], share),
+  mix(from[1], to[1], share)
+];
 function piecesOf(from: Pos, to: Pos, leg: number): readonly Piece[] {
   const metres = distance(from, to);
   const count = Math.max(2, Math.ceil(metres / LONGEST_M));

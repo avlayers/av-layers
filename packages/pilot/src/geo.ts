@@ -2,7 +2,7 @@
  * Positions, distances and directions. Positions are in world units: 1/1024 of a degree of longitude on a Web Mercator map, x to the east,
  * y to the south. One unit is about 73 m at 47° north, and one pixel at zoom 9.5.
  */
-import { compass, octant, RAD, towards } from '@av/sky/math';
+import { clamp, compass, octant, RAD, towards } from '@av/sky/math';
 
 export type Pos = readonly [x: number, y: number];
 export interface LatLon {
@@ -59,6 +59,12 @@ export function boxOf(points: readonly Pos[], margin = 0): Box {
 export const lengthOf = (points: readonly Pos[]): number =>
   points.slice(1).reduce((sum, at, i) => sum + distance(points[i]!, at), 0);
 
+/** The place nearest to `at` on the straight line from `a` to `b`: its share of the way, and its distance from `at`, units. */
+export function nearestOn(a: Pos, b: Pos, at: Pos): { readonly share: number; readonly off: number } {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const share = clamp(((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / (dx * dx + dy * dy || 1));
+  return { share, off: Math.hypot(a[0] + dx * share - at[0], a[1] + dy * share - at[1]) };
+}
 /** Whether a position is inside a closed ring. */
 export function inRing([x, y]: Pos, ring: readonly Pos[]): boolean {
   let inside = false;

@@ -1,7 +1,7 @@
 /** Glides: the same weather as on the page of a launch, in the pane, on the time bar and after a link. */
 import { describe, expect, it } from 'vitest';
 import { ready, type Airspace } from '@av/feed';
-import { distance, kmh, lengthOf, type Pos } from '@av/pilot';
+import { distance, kmh, lengthOf, passingAt, type Pos } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import { clockNow } from '../src/core/clock.ts';
@@ -11,7 +11,6 @@ import { dayHours } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { arrivalText } from '../src/glide/texts.ts';
 import { routeNow } from '../src/route/flight.ts';
-import { heightOn } from '../src/route/way.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { barNow, barsNow, changed, eachHour, find, go, has, headText, open, settle, use, withHours } from './app.ts';
 import { TOW_FIELD } from './screens.ts';
@@ -147,10 +146,10 @@ it('from a turnpoint starts at the height and the time of the route there', asyn
   S.t = 11.25;
   await settle();
   const flown = routeNow()!;
-  const height = heightOn(flown.way, lengthOf(S.route.points.slice(0, 2)));
+  const { z: height } = passingAt(flown, lengthOf(S.route.points.slice(0, 2)));
   await go('route-pick:1', 'route-glide');
   /* the route has terrain of a lower resolution */
-  expect(Math.abs(glideNow()!.start.alt - height)).toBeLessThan(30);
+  expect(Math.abs(glideNow()!.start.alt - height!)).toBeLessThan(30);
   expect([S.t, S.site]).toEqual([Math.round(flown.times[1]!), null]);
   await go('back');
   expect([S.pane, S.t]).toEqual(['route', 11.25]);

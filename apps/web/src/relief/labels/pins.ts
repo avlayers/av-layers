@@ -35,11 +35,12 @@ function launches(sheet: LabelSheet, open: Spot | null): void {
     count++;
   }
 }
-/** All except the handles that only a drag uses. */
+/** All except the handles that only a drag uses, and the wing, which is not on the ground. */
 function others(sheet: LabelSheet): void {
   const { world } = sheet.context;
-  for (const mark of [...(openTool()?.marks?.() ?? []), ...standingMarks()])
-    if (mark.kind !== 'middle' && world.ground(...mark.at) !== null) sheet.pin({ ...mark, z: world.land(...mark.at) });
+  const marks = [...(openTool()?.marks?.() ?? []), ...standingMarks()];
+  for (const mark of marks.filter(({ kind }) => kind !== 'middle' && kind !== 'wing'))
+    if (world.ground(...mark.at) !== null) sheet.pin({ ...mark, z: world.land(...mark.at) });
 }
 export function pins(sheet: LabelSheet, view: OpenView): void {
   const { spot } = view;

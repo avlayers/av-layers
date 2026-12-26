@@ -1,11 +1,10 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
-import { UNKNOWN } from '@av/sky';
-import { distance, isHeadwind, REASONS, settle, signed, type Flight } from '@av/pilot';
-import { liftStep } from '@av/tokens';
+import { distance, REASONS, settle, type Flight } from '@av/pilot';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
+import { Climb, Push } from './cells.tsx';
 
 /** Mean of the known values; null without any. */
 function mean(values: readonly (number | null)[]): number | null {
@@ -24,7 +23,6 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
   const own = flown.stretches.filter(({ leg }) => leg === i);
   const push = mean(own.map(one => (one.wind ? one.tailwind : null)));
   const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
-  const climbs = climb === null ? UNKNOWN : rate(climb);
   const { verdict, reason, soft } = settle(own);
   const metres = far(distance(points[i - 1]!, points[i]!));
   const arrive = clock(hourOf(flown.times[i]!));
@@ -32,7 +30,7 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
     `Leg ${i}: ${metres}`,
     `arrive ${arrive}`,
     windText(push, wind),
-    climb === null ? 'no lift data' : `climbs ${climbs}`,
+    climb === null ? 'no lift data' : `climbs ${rate(climb)}`,
     ...(reason ? [REASONS[reason].name] : [])
   ];
   return (
@@ -42,14 +40,8 @@ function Leg({ i, flown }: { readonly i: number; readonly flown: Flight }) {
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>
       </b>
-      <span data-verdict={push !== null && isHeadwind(push) ? 'care' : undefined}>
-        <Icon id="wind" size="sm" />
-        {push === null ? UNKNOWN : signed(push, wind)}
-      </span>
-      <span data-lift={liftStep(climb ?? 0)}>
-        <Icon id="lift" size="sm" />
-        {climbs}
-      </span>
+      <Push of={push} />
+      <Climb rate={climb} />
       <time>{arrive}</time>
     </button>
   );

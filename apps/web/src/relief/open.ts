@@ -1,5 +1,7 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
+import type { Vec3 } from '@av/map/relief';
 import { flownSteps, meanHeight, type Flight, type Pos, type Spot } from '@av/pilot';
+import { mix } from '@av/sky/math';
 import { lazy, loaded } from '../core/lazy.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -19,6 +21,8 @@ export interface OpenView {
   readonly points: readonly Pos[];
   /** The flight path. */
   readonly path: readonly FlightPoint[];
+  /** The place on the path that the wing was moved to. */
+  readonly wing: Vec3 | null;
 }
 /** Whether the launches of the map are marked. On a phone an open launch has the picture for itself. */
 export const showsLaunches = ({ kind }: OpenView): boolean =>
@@ -45,8 +49,8 @@ const nothing = (): void => {};
 /** The parts of the open glide; null without one, and while its code is loading. */
 const glide = () => (paneBelow() === 'glide' ? loaded(glideParts, nothing) : null);
 
-const NO_FLIGHT = { points: [], path: [] } as const;
-type Line = Pick<OpenView, 'points' | 'path'>;
+const NO_FLIGHT = { points: [], path: [], wing: null } as const;
+type Line = Pick<OpenView, 'points' | 'path' | 'wing'>;
 /** The path ends where it is this far below the ground of the 3D view, m. */
 const GRAZES = 20;
 /** A glide is over within the hour. */
@@ -56,7 +60,7 @@ function glideLine(): Line {
   if (!parts || !start) return NO_FLIGHT;
   const { goal, line } = parts.glideNow() ?? {};
   const path = line ? flownSteps(line, GRAZES).map(({ at, z, ground }) => ({ at, z, ground, t: S.t })) : [];
-  return { points: goal ? [start.at, goal] : [start.at], path };
+  return { points: goal ? [start.at, goal] : [start.at], path, wing: null };
 }
 const HOUR_S = 3600;
 /** From the launch through the middle of every stretch to the landing. Stretches without a height are left out. */
@@ -72,10 +76,22 @@ function pathOf({ stretches, times, ends }: Flight): readonly FlightPoint[] {
     ...onGround(last.to, ends[1], times.at(-1)!)
   ];
 }
+/** The place on the path at a time. */
+function placeAt(path: readonly FlightPoint[], t: number): Vec3 | null {
+  const next = path.findIndex(point => point.t >= t);
+  const [from, to] = [path[next - 1], path[next]];
+  if (!to) return null;
+  const share = from ? (t - from.t) / (to.t - from.t) : 1;
+  const { at, z } = from ?? to;
+  return [mix(at[0], to.at[0], share), mix(at[1], to.at[1], share), mix(z, to.z, share)];
+}
 function routeLine(): Line {
   const { points } = S.route;
-  const flown = loaded(routeParts, nothing)?.routeNow();
-  return { points, path: flown ? pathOf(flown) : [] };
+  const parts = loaded(routeParts, nothing);
+  const flown = parts?.routeNow();
+  const path = flown ? pathOf(flown) : [];
+  const moved = parts?.wingNow();
+  return { points, path, wing: moved ? placeAt(path, moved.t) : null };
 }
 export function openView(): OpenView {
   const pane = paneBelow();

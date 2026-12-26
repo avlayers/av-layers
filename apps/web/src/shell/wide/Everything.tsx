@@ -7,7 +7,6 @@ import { BIG, frame } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { GlideButton, LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
-import { Reading } from '../../launch/reading.tsx';
 import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
 
@@ -72,7 +71,6 @@ export function Everything({ spot }: { readonly spot: Spot }) {
           </Column>
         ))}
       </div>
-      <Reading />
     </>
   );
 }

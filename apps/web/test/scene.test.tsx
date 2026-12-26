@@ -163,7 +163,7 @@ describe('the wind', () => {
       { kind: 'base', at: place(2600), z: 2600 },
       ...[8, 34, 15, 9, 11].map((speed, i) => wind(2000 + i * 50, speed))
     ];
-    const view = { kind: 'launch', spot: null, points: [], path: [] } as const;
+    const view = { kind: 'launch', spot: null, points: [], path: [], wing: null } as const;
     render(<Labels {...{ context, marks, open: view, weather: weatherOf(noon()) }} blocked={[]} flight={null} />, page);
     const textsOf = (kind: string): readonly string[] =>
       [...page.querySelectorAll(`.relief-label[data-kind=${kind}]`)].map(({ textContent }) => textContent);

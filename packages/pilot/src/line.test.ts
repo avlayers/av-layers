@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { KREUZJOCH, NEDER } from '../test/zones.ts';
 import type { Pos } from './geo.ts';
-import { isSendable, MAX_LENGTH_M, MAX_POINTS, simplified, withoutRepeats } from './line.ts';
+import { distance } from './geo.ts';
+import { isSendable, MAX_LENGTH_M, MAX_POINTS, metresTo, simplified, withoutRepeats } from './line.ts';
 
 const [ax, ay] = KREUZJOCH;
 describe('a line', () => {
@@ -18,6 +19,17 @@ describe('a line', () => {
     expect([isSendable(zigzag(30)), isSendable(zigzag(31))]).toEqual([true, false]);
     expect(isSendable([KREUZJOCH, [ax + 7000, ay]])).toBe(false);
     expect([MAX_POINTS, MAX_LENGTH_M]).toEqual([30, 500_000]);
+  });
+  it('has the nearest place to any other, on the way back the next one to the last', () => {
+    const [start, turn, end]: readonly Pos[] = [KREUZJOCH, [ax + 100, ay], [ax, ay + 2]];
+    const line = [start!, turn!, end!];
+    const out = distance(start!, turn!);
+    const near = (x: number, y: number, metres: number) =>
+      metresTo(line, [ax + x, ay + y], { metres, within: 4 }) / out;
+    expect([near(-50, -9, 0), near(30, -9, 0), near(100, 40, 0)]).toEqual(
+      [0, 0.3, 1].map(one => expect.closeTo(one, 2))
+    );
+    expect([near(60, 1, out * 0.5), near(60, 1, out * 1.5)]).toEqual([0.6, 1.4].map(one => expect.closeTo(one, 1)));
   });
 });
 describe('a line drawn by hand', () => {

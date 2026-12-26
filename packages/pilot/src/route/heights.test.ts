@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GROUND, HIGHEST, options, routeEast } from '../../test/routes.ts';
+import { country, fly, GROUND, HIGHEST, options, over, routeEast } from '../../test/routes.ts';
+import { distance, lengthOf } from '../geo.ts';
+import { flyRoute, passingAt } from './index.ts';
 
 const { ratio } = options.wing;
 /** The greatest loss on a stretch, m. */
@@ -31,5 +33,39 @@ describe('the heights that are drawn', () => {
     const [metres] = way.findLast(([, z]) => z === HIGHEST)!;
     expect(HIGHEST - (way.at(-1)![0] - metres) / ratio).toBeGreaterThan(GROUND + 50);
     expect(way.at(-1)![1]).toBe(GROUND + 20);
+  });
+});
+describe('a place on the way', () => {
+  it('has its position, its time and the height of the wing', () => {
+    const { points, flown } = routeEast([4, 6]);
+    const { times, metres } = flown;
+    for (const share of [0, 0.31, 0.5, 1]) {
+      const { at, t, z } = passingAt(flown, share * metres);
+      expect(distance(points[0]!, at)).toBeCloseTo(share * metres, -1);
+      expect(t).toBeCloseTo(times[0]! + share * (times.at(-1)! - times[0]!), 3);
+      expect(z).toBeGreaterThan(GROUND);
+    }
+  });
+  it('is reached after the climb there', () => {
+    /* climbs start after the same number of stretches, so some of them are at a turnpoint */
+    const climbs = Array.from({ length: 60 }, (_, i) => routeEast([2 + i * 0.3, 5, 5])).flatMap(({ points, flown }) => {
+      const metres = lengthOf(points.slice(0, 2));
+      const at = flown.way.filter(([one]) => Math.abs(one - metres) < 0.01).map(([, z]) => z);
+      return at.length > 1 ? [[passingAt(flown, metres).z, Math.max(...at)]] : [];
+    });
+    expect(climbs.length).toBeGreaterThan(2);
+    for (const [here, after] of climbs) expect(here).toBeCloseTo(after!, 6);
+  });
+  it('has no height without a forecast', () => {
+    const { points } = routeEast([10]);
+    const middle = (points[0]![0] + points[1]![0]) / 2;
+    const half = flyRoute(
+      points,
+      13,
+      options,
+      country(([x]) => (x < middle ? over() : null))
+    );
+    expect([0.2, 0.8].map(share => passingAt(half, share * half.metres).z === null)).toEqual([false, true]);
+    expect(passingAt(fly(null), 0).z).toBeNull();
   });
 });

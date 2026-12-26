@@ -166,6 +166,19 @@
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
   }
+  .passing {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    height: 46px;
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-strong);
+    line-height: 1.15;
+  }
+  .passing small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-md);
+  }
   .rows {
     overflow-y: auto;
     overscroll-behavior: contain;

@@ -10,6 +10,7 @@ import { BIG, isLandscape, isShort, isWide, paneWidth } from '../core/size.ts';
 import { isDarkPage, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
 import { ReliefView } from '../parts/doors.tsx';
+import { Reading } from '../parts/Reading.tsx';
 import { Cover } from './Cover.tsx';
 import { Phone } from './Phone.tsx';
 
@@ -76,6 +77,7 @@ export function App() {
       <MapView />
       <ReliefView />
       {isBig ? <WideLayout /> : <Phone />}
+      <Reading />
       {full && isBig && <i class="page-veil" data-act="shut:all" />}
       {full && <Cover key={full} id={full} />}
       {isLoadingCommand() && <Loading label="Loading" />}

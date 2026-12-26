@@ -182,6 +182,14 @@
       0 0 0 3px var(--wm-on-strong),
       0 0 0 6.5px var(--wm-time);
   }
+  .mark-pin[data-kind='wing'] {
+    z-index: 3;
+  }
+  .mark-pin[data-kind='wing'] > i {
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
   .mark-pin[data-kind='middle'] > i {
     inset: 15px;
     background: var(--wm-on-strong);

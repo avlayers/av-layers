@@ -1,6 +1,6 @@
 /** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
-import { distance, isWarning, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
+import { distance, isWarning, passingAt, SAME, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, drawing, gradient, path, placed, rect, words, type Stop } from '@av/sky/svg';
@@ -11,7 +11,7 @@ import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
-import { flownPath, SAME, wingOn } from './way.ts';
+import { flownPath, restOn } from './way.ts';
 
 type Stretch = Flight['stretches'][number];
 interface Paper {
@@ -27,6 +27,9 @@ interface Paper {
 }
 /** Free space at both ends of the line, px. */
 const EDGE = 15;
+/** The place at a position in a picture `w` px wide, for a route of `metres`. */
+export const metresUnder = (x: number, w: number, metres: number): number =>
+  clamp((x - EDGE) / (w - EDGE * 2)) * metres;
 /** Samples of the ground along the line, and at least on each leg. */
 const STEPS = 150;
 const LEG_STEPS = 4;
@@ -98,8 +101,8 @@ function boxOf({ flight: { stretches }, w, x }: Paper, { first, last }: Group<un
 const known = (paper: Paper): readonly Group<boolean>[] => groupsOf(paper, ({ air }) => air !== null);
 
 /** The stretch at a position in the picture. */
-const stretchAt = ({ flight: { stretches }, x }: Paper, at: number): Stretch =>
-  stretches.find(one => at < x(endOf(one))) ?? stretches.at(-1)!;
+const stretchAt = ({ flight, w }: Paper, x: number): Stretch =>
+  passingAt(flight, metresUnder(x, w, flight.metres)).stretch;
 
 /** The top of the lift along the line. `own` makes ids unique: a picture to share can be on the page twice. */
 function liftArt({ flight: { stretches }, w, h, hi, x, y }: Paper, own: string): string {
@@ -197,11 +200,15 @@ function lineArt(way: Way, { x, y }: Paper): string {
   const d = flownPath(way.map(([metres, z]): shapes.Pt => [x(metres), y(z)]));
   return path('route-line halo', d) + path('route-line', d);
 }
-function wingArt(paper: Paper): string {
-  const { flight, x, y } = paper;
-  const [metres, z] = wingOn(flight.way) ?? [];
-  if (metres === undefined || z === undefined || !stretchAt(paper, x(metres)).air) return '';
-  return placed({ x: x(metres), y: y(z) - 5, turn: 6 }, wing(1.12));
+/** The wing at rest, or where it was moved to, with a line across the picture. Without a forecast there it is on the ground. */
+function wingArt({ flight, h, lo, x, y }: Paper, along: number | null): string {
+  const metres = along ?? restOn(flight.way);
+  if (metres === null) return '';
+  const { stretch, z } = passingAt(flight, metres);
+  const isMoved = along !== null;
+  if (z === null && !isMoved) return '';
+  const line = isMoved ? path('time-line', `M${f(x(metres))} 0V${h}`) : '';
+  return line + placed({ x: x(metres), y: y(z ?? stretch.ground ?? lo) - 5, turn: 6 }, wing(1.12));
 }
 /** Middle of the mark from the top, and half its size with the space around it, px. */
 const MARK_Y = 21;
@@ -222,8 +229,17 @@ interface Land {
   readonly relief: Relief;
   readonly zones: readonly Airspace[];
 }
-const HIGH = 132;
-export function routeProfile(flight: Flight, { points, relief, zones }: Land, w: number, h = HIGH): string {
+interface Look {
+  readonly h?: number | undefined;
+  /** The place that the wing was moved to, m from the start. */
+  readonly along?: number | null;
+}
+export function routeProfile(
+  flight: Flight,
+  { points, relief, zones }: Land,
+  w: number,
+  { h = 132, along = null }: Look = {}
+): string {
   const paper = paperOf(flight, points, relief, w, h);
   const { under, x, y } = paper;
   const own = `${Math.round(w)}-${Math.round(h)}`;
@@ -242,7 +258,7 @@ export function routeProfile(flight: Flight, { points, relief, zones }: Land, w:
     ...ways(paper).map(way => lineArt(way, paper)),
     turnpoints(paper),
     endsArt(paper),
-    wingArt(paper),
+    wingArt(paper, along),
     ...names.map(({ art }) => art),
     worstMark(paper, names)
   ];

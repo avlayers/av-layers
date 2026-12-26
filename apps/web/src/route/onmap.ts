@@ -1,6 +1,7 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { reasonText, simplified, type Flight, type Pos } from '@av/pilot';
+import { metresTo, reasonText, simplified, type Flight, type Pos } from '@av/pilot';
+import { drawing } from '@av/sky/svg';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -9,8 +10,10 @@ import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { addPoint, fromLaunch, halfway, pull, remember, settle } from './commands.ts';
-import { routeNow } from './flight.ts';
+import { wing } from '../paint/wing.ts';
+import { addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
+import { routeNow, wingNow } from './flight.ts';
+import { moveWing } from './wing.tsx';
 
 /** Distance on the screen, px. */
 const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) * S.map.k;
@@ -56,6 +59,17 @@ const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
     to => [...before, to, ...after],
     () => (before.length ? S.route.points : fromLaunch(S.route.points))
   );
+
+/** Places on the line that are this close together are equally near to a finger, px. */
+const EQUAL = 16;
+/** Moves the wing along the line. */
+const dragWing: MapDrag = {
+  move(to) {
+    const { points, along } = S.route;
+    moveWing(metresTo(points, to, { metres: along ?? 0, within: EQUAL / S.map.k }));
+  },
+  end: render
+};
 
 /* ---- the line ---- */
 interface Look {
@@ -158,16 +172,28 @@ function worstMark({ worst, reason }: Flight): readonly Extra[] {
   ];
 }
 
+const WING = drawing('', { width: 34, height: 27, view: [-17, -15, 34, 27] }, wing(1.4));
+/** Where the wing was moved to. */
+function wingMark(): readonly Extra[] {
+  const place = wingNow();
+  if (!place) return [];
+  const clock = format().clock(hourOf(place.t));
+  return [
+    { id: 'wing', at: place.at, kind: 'wing', art: WING, label: clock, act: 'route-pick:', name: `Position, ${clock}` }
+  ];
+}
+
 tool('route', {
   tap(at) {
     if (S.page) S.page = null;
-    else if (S.route.selected !== null) S.route.selected = null;
+    else if (hasSelection()) select(null);
     else addPoint(at);
   },
   hold: addPoint,
   picks: true,
   take(mark, at) {
     if (S.route.drawing && !mark) return draw(at);
+    if (mark === 'wing') return dragWing;
     const [, kind, number] = /^(turn|middle)-(\d+)$/.exec(mark ?? '') ?? [];
     if (!kind) return null;
     const { points } = S.route;
@@ -181,6 +207,6 @@ tool('route', {
   },
   marks() {
     const flown = routeNow();
-    return [...turnMarks(flown), ...middleMarks(), ...(flown ? worstMark(flown) : [])];
+    return [...turnMarks(flown), ...middleMarks(), ...(flown ? worstMark(flown) : []), ...wingMark()];
   }
 });

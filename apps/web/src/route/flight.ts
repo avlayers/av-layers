@@ -3,7 +3,9 @@ import { LOADING, missing, valueOf, type Along, type Reading } from '@av/feed';
 import {
   boxOf,
   flyRoute,
+  lengthOf,
   NO_CALL,
+  passingAt,
   settle,
   openCall,
   WAITING,
@@ -83,5 +85,26 @@ export const routeNow = (): Flight | null => flight(S.route.points, S.t);
 /** The verdict of a line from the current time, also while it is loading and without data. */
 export const verdictAlong = (points: readonly Pos[]): Settled =>
   flight(points, S.t) ?? (awaited(points)?.state === 'blank' ? NO_CALL : WAITING);
+/** The place that the wing was moved to. */
+export function wingNow() {
+  const { along } = S.route;
+  const flown = along === null ? null : routeNow();
+  return flown && passingAt(flown, along!);
+}
+/** A selected place: the time there, h, and the height of the wing, m above the sea; null without a forecast. */
+interface RoutePlace {
+  readonly at: Pos;
+  readonly t: number;
+  readonly z: number | null;
+}
+/** The selected turnpoint, or the place that the wing was moved to. */
+export function placeNow(): RoutePlace | null {
+  const { points, selected } = S.route;
+  if (selected === null) return wingNow();
+  const at = points[selected];
+  const flown = routeNow();
+  if (!at) return null;
+  return { t: S.t, z: null, ...(flown && passingAt(flown, lengthOf(points.slice(0, selected + 1)))), at };
+}
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

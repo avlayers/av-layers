@@ -1,16 +1,6 @@
 /** The heights at which a route is flown, as a line in a picture. */
 import type { Way } from '@av/pilot';
-import { clamp, f, mix } from '@av/sky/math';
-
-/** Sums of the same lengths in another order differ by less than this, m. */
-export const SAME = 1;
-/** Height above the sea at a distance along the route; after a climb there. */
-export function heightOn(way: Way, metres: number): number {
-  const next = way.findIndex(([at]) => at > metres + SAME);
-  if (next < 0) return way.at(-1)![1];
-  const [[a, low], [b, high]] = [way[Math.max(0, next - 1)]!, way[next]!];
-  return mix(low, high, clamp((metres - a) / (b - a)));
-}
+import { f } from '@av/sky/math';
 
 /** A line is a climb if it moves less than this to the side and more than this up, px. */
 const STRAIGHT = 1.5;
@@ -37,13 +27,11 @@ export function flownPath(points: readonly (readonly [x: number, y: number])[]):
     })
     .join('');
 }
-/** The place of the wing: the middle of a long glide in the second half of the route. */
-export function wingOn(way: Way): readonly [metres: number, z: number] | null {
+/** Distance of the wing from the start until it is moved, m: the middle of a long glide in the second half of the route. */
+export function restOn(way: Way): number | null {
   const from = way.findIndex(([metres, z], i) => {
     const next = way[i + 1];
     return i > way.length / 2 && next !== undefined && next[0] - metres > 100 && next[1] < z;
   });
-  if (from < 0) return null;
-  const [a, b] = [way[from]!, way[from + 1]!];
-  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return from < 0 ? null : (way[from]![0] + way[from + 1]![0]) / 2;
 }

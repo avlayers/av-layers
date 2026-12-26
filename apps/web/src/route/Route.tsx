@@ -8,9 +8,9 @@ import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hourScale } from '../paint/chart.ts';
-import { GUTTER } from '../paint/sheet.ts';
 import { canRide, LineCorners } from '../parts/doors.tsx';
 import { Head, judged } from '../parts/Head.tsx';
+import { useBeat } from '../parts/hooks.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
@@ -24,6 +24,7 @@ import { Saved } from './Saved.tsx';
 import { Send } from './Send.tsx';
 import { Tools } from './Tools.tsx';
 import { WavePage } from './wave/WavePage.tsx';
+import { asWing } from './wing.tsx';
 
 interface PageProps {
   /** Null while the ground or the forecast is loading. */
@@ -85,13 +86,14 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   );
 }
 function Picture({ flown, w }: PageProps) {
-  const { points } = S.route;
+  useBeat();
+  const { points, along } = S.route;
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <Nothing of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
   return (
-    <div data-slide={`chart:${w}`} data-gutter={GUTTER} class="route-side">
-      <Svg of={routeProfile(flown, land, w, isWide() ? WIDE_H : undefined)} />
+    <div data-slide={`route:${w}`} class="route-side" {...asWing(flown)}>
+      <Svg of={routeProfile(flown, land, w, { h: isWide() ? WIDE_H : undefined, along })} />
     </div>
   );
 }

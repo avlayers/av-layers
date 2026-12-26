@@ -8,6 +8,7 @@ export {
   latLon,
   lengthOf,
   metresPerUnit,
+  nearestOn,
   pointName,
   squareAround,
   step,
@@ -111,7 +112,7 @@ export {
 } from './glide/index.ts';
 export { sunlight } from './sunlight.ts';
 export type { Country } from './country.ts';
-export { flyRoute, isHeadwind, LOW, meanHeight, type Flight, type Way } from './route/index.ts';
-export { MAX_LENGTH_M, MAX_POINTS, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';
+export { flyRoute, isHeadwind, LOW, meanHeight, passingAt, SAME, type Flight, type Way } from './route/index.ts';
+export { MAX_LENGTH_M, MAX_POINTS, metresTo, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

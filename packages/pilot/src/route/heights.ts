@@ -1,4 +1,5 @@
 /** The heights of a wing along a route, m above the sea. */
+import { clamp, mix } from '@av/sky/math';
 import { CLEARANCE } from '../glide/search.ts';
 
 /** The range of heights in which the wing can fly on a stretch. */
@@ -82,4 +83,13 @@ export function flownWay(
   }
   way[way.length - 1] = [metres, (to ?? 0) + AT_END];
   return way;
+}
+/** Sums of the same lengths in another order differ by less than this, m. */
+export const SAME = 1;
+/** Height at a distance from the start; after a climb there. */
+export function heightOn(way: Way, metres: number): number {
+  const next = way.findIndex(([at]) => at > metres + SAME);
+  if (next < 0) return way.at(-1)![1];
+  const [[a, low], [b, high]] = [way[Math.max(0, next - 1)]!, way[next]!];
+  return mix(low, high, clamp((metres - a) / (b - a)));
 }
