@@ -16,6 +16,8 @@ import { SlideGesture } from './slidegesture.ts';
 let gesture: Gesture | null = null;
 /** The last touch was a drag, or the stray half of a double tap. The click after it is ignored, even if it is late. */
 let isIgnored = false;
+/** The touch came down on the map. A long press there brings a pane under the finger, which the click at touch up is not for. */
+let isFromMap = false;
 
 /** The icons left of a chart are not part of its slider. */
 function isOnIcons({ clientX }: PointerEvent, slide: HTMLElement): boolean {
@@ -43,6 +45,7 @@ function down(event: PointerEvent): void {
   if (event.button > 0) return;
   finish(null);
   isIgnored = isStray(event);
+  isFromMap = isOnMap(event);
   if (isIgnored) return;
   startHold(event);
   const slide = slideAt(event);
@@ -67,7 +70,7 @@ function up(event: PointerEvent): void {
 /** `detail` is 0 for a click made with the keyboard. */
 function click(event: MouseEvent): void {
   const isFinger = event.detail > 0;
-  if (isFinger && (wasHold() || isIgnored)) {
+  if (isFinger && (wasHold() || isIgnored || (isFromMap && !isOnMap(event)))) {
     /* also not a link */
     event.preventDefault();
     return;

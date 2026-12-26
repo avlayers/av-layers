@@ -224,6 +224,22 @@ describe('a tap', () => {
     for (const probe of findAll('[data-slide^=probe-test]')) probe.remove();
     expect(heard).toEqual(['a down', 'a 30', 'a up', 'b down', 'b tap']);
   });
+  it('is not the end of a long press on the map, which has brought a pane under the finger', async () => {
+    await open();
+    const map = finger(find('[data-map]')).down(200, 600);
+    await pass(1.2 * HOLD_MS);
+    expect(S.pane).toBe('launch');
+    map.up();
+    const click = (): boolean =>
+      find('.sky').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    click();
+    expect(S.page).toBeNull();
+    await pass(LATE_MS);
+    pointer(find('.sky'), 'pointerdown', 200, 600);
+    pointer(find('.sky'), 'pointerup', 200, 600);
+    click();
+    expect(S.page).toBe('windgram');
+  });
   it('ends the naming of a place, and opens no other one', async () => {
     await open();
     const { x, y } = S.map;
