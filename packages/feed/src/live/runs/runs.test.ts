@@ -9,7 +9,7 @@ import type { Choice } from '../../feed.ts';
 import { blank, lackOf, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from './index.ts';
-import { isBehind, isNewer } from './newer.ts';
+import { isNewer, isOlderList } from './newer.ts';
 import { runFrom, runsWith, type LiveRun } from './run.ts';
 
 const SPACING: Readonly<Record<string, number>> = { hrdps: 2500, rrfs: 3000, 'icon-eu': 7000, gfs: 25_000 };
@@ -33,6 +33,8 @@ function server(...builds: PinnedBuild[]) {
     builds,
     rows: builds.map(build => rowOf(build)),
     isOut: (_model: string, _place: LatLon): boolean => false,
+    /** The list is from the storage of the phone. */
+    isListStored: false,
     now: NOW
   };
   const api = {
@@ -49,7 +51,8 @@ function server(...builds: PinnedBuild[]) {
     })
   };
   const requests = new RequestCache();
-  const runs = createRuns(api as unknown as ApiClient, requests, () => state.now);
+  const storage = { setStored: vi.fn(), isListStored: () => state.isListStored };
+  const runs = createRuns(api as unknown as ApiClient, requests, () => state.now, storage);
   const best = (place = PLACE, choice: Choice = { model: null }, isSure = false) =>
     valueOf(runs.chain(place, choice, isSure))?.map(({ build }) => build.manifest.buildId);
   /** The runs for a place once they have settled. */
@@ -57,7 +60,7 @@ function server(...builds: PinnedBuild[]) {
     vi.waitFor(() => {
       expect(best(...how)).toEqual(ids);
     });
-  return { state, api, runs, requests, best, becomes };
+  return { state, api, runs, requests, storage, best, becomes };
 }
 
 describe('the runs for a place', () => {
@@ -175,9 +178,46 @@ describe('over time', () => {
     await becomes(['icon-eu-100']);
     expect(lackOf(runs.chain(PLACE, { model: null }))).toBeNull();
   });
+  it('a list from the phone says nothing about other places, and is requested again', async () => {
+    const [fine, coarse] = [buildAt('icon-eu'), buildAt('gfs')];
+    const { state, runs, requests, becomes } = server(fine, coarse);
+    const saved = rowOf(fine, { bounds: [-23, 29, 45, 70] });
+    Object.assign(state, { rows: [saved], isListStored: true });
+    const denver = { lat: 39.742, lon: -105.241 };
+    const lack = (place: LatLon) => lackOf(runs.chain(place, { model: null }));
+    await vi.waitFor(() => expect([lack(denver), lack(PLACE)]).toEqual([blank('failed'), blank('failed')]));
+    await becomes(['icon-eu-100']);
+    expect(await runs.renew()).toBe(false);
+    Object.assign(state, { rows: [saved, rowOf(coarse)], isListStored: false });
+    requests.retry();
+    await becomes(['gfs-100'], denver);
+    expect([lack(denver), await runs.renew()]).toEqual([null, true]);
+  });
+  it('a list of the server replaces one from the phone, also if it has fewer models', async () => {
+    const { state, runs, becomes } = server(buildAt('icon-eu'), buildAt('gfs'));
+    state.isListStored = true;
+    await becomes(['icon-eu-100']);
+    Object.assign(state, { rows: state.rows.slice(1), isListStored: false });
+    await runs.renew();
+    await becomes(['gfs-100']);
+  });
+  it('a run is behind once its successor has failed twice, until that has loaded', async () => {
+    const { state, api, runs, best, becomes } = server(buildAt('gfs'));
+    await becomes(['gfs-100']);
+    const isBehind = () => valueOf(runs.chain(PLACE, { model: null }))![0]!.isBehind;
+    state.rows = [rowOf(buildAt('gfs', 6))];
+    api.latest.mockRejectedValue(new Error('500'));
+    await expect(runs.renew()).rejects.toThrow('500');
+    expect(isBehind()).toBe(false);
+    await expect(runs.renew()).rejects.toThrow('500');
+    expect([best(), isBehind()]).toEqual([['gfs-100'], true]);
+    api.latest.mockResolvedValue(buildAt('gfs', 6));
+    await runs.renew();
+    expect([best(), isBehind()]).toEqual([['gfs-106'], false]);
+  });
   it('a run from the phone is replaced by the one of the server, also if that is the same', async () => {
     const stored = { ...buildAt('gfs'), fromDevice: true };
-    const { state, runs, becomes } = server(stored);
+    const { state, runs, storage, becomes } = server(stored);
     await becomes(['gfs-100']);
     const isStored = () => valueOf(runs.chain(PLACE, { model: null }))![0]!.isStored;
     expect([isStored(), await runs.renew()]).toEqual([true, false]);
@@ -186,8 +226,12 @@ describe('over time', () => {
     /* and never the other way round */
     state.builds = [{ ...buildAt('gfs', 6), fromDevice: true }];
     state.rows = [rowOf(buildAt('gfs', 6))];
-    await runs.renew();
+    await expect(runs.renew()).rejects.toThrow('did not answer');
     expect([isStored(), valueOf(runs.over(PLACE))!.length]).toEqual([false, 1]);
+    expect(storage.setStored.mock.calls).toEqual([
+      ['gfs-100', true],
+      ['gfs-100', false]
+    ]);
   });
 });
 
@@ -203,11 +247,11 @@ describe('comparison of runs', () => {
   });
   it('a list without a model, or with an older run of it, is older', () => {
     const list = [buildAt('icon-eu', 6), buildAt('gfs', 6)].map(build => rowOf(build));
-    expect(isBehind(list, list)).toBe(false);
-    expect(isBehind(list.slice(1), list)).toBe(true);
-    expect(isBehind([rowOf(buildAt('icon-eu')), list[1]!], list)).toBe(true);
-    expect(isBehind([rowOf(buildAt('icon-eu'), { rolledBackFrom: ['icon-eu-106'] }), list[1]!], list)).toBe(false);
-    expect(isBehind([...list, rowOf(buildAt('rrfs'))], list)).toBe(false);
+    expect(isOlderList(list, list)).toBe(false);
+    expect(isOlderList(list.slice(1), list)).toBe(true);
+    expect(isOlderList([rowOf(buildAt('icon-eu')), list[1]!], list)).toBe(true);
+    expect(isOlderList([rowOf(buildAt('icon-eu'), { rolledBackFrom: ['icon-eu-106'] }), list[1]!], list)).toBe(false);
+    expect(isOlderList([...list, rowOf(buildAt('rrfs'))], list)).toBe(false);
   });
 });
 

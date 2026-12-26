@@ -74,6 +74,20 @@ it('does not take answers from the phone for a connection', async () => {
   expect(isNoResponse(await ask(NOWHERE, `${RUN}/samples`))).toBe(true);
   expect(missedTiles()).toBe(3);
 });
+it('knows whether the list of models is from the phone', async () => {
+  const { ask, isListStored } = connect();
+  const after = [];
+  for (const [answer, url] of [
+    [PHONE, undefined],
+    [SERVER, RUN],
+    [SERVER, undefined],
+    [PHONE, RUN]
+  ] as const) {
+    await ask(answer, url);
+    after.push(isListStored());
+  }
+  expect(after).toEqual([true, true, false, false]);
+});
 it('does not wait for the server for data of a run from the phone', async () => {
   vi.useFakeTimers();
   const { ask, setStored, missedTiles } = connect();

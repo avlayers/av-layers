@@ -6,6 +6,7 @@ import { valueOf, type Field } from '@av/feed';
 import { isCovering, paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
 import { shownT } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
+import { dayOf } from '../core/time.ts';
 import { dataKey, heightKey, layerAt } from './fields.ts';
 import { LAYERS, shownLayer, toned, type Colour } from './layers.ts';
 
@@ -15,10 +16,13 @@ const SIZE = 6;
 const MARGIN = 110;
 /** Steps between two hours. */
 const BLENDS = 24;
+/** While an hour loads, the colours of another hour of its day stay for this long, ms. */
+const OUTDATED_MS = 300;
 
 interface Sampled {
   /** Layer, height and forecast. The hour and the view can be older than the requested ones. */
   readonly kind: string;
+  readonly hour: number;
   readonly key: string;
   readonly grid: ValueGrid;
 }
@@ -65,13 +69,27 @@ function sample(stage: Stage, id: Colour, hour: number, share: number): void {
   if (from?.kind !== kind) from = null;
   const field = valueOf(layerAt(id, hour));
   if (field && !(from?.key === keyOf(hour) && isCovering(from.grid, stage.bounds()))) {
-    from = { kind, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), k, GAP) };
+    from = { kind, hour, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), stage.bounds(MARGIN), k, GAP) };
     to = null;
   }
   if (!from || !share) return;
   if (to?.key === keyOf(hour + 1) && isWithin(to.grid, from.grid)) return;
   const next = valueOf(layerAt(id, hour + 1));
-  to = next && { kind, key: keyOf(hour + 1), grid: resample(tonedAt(id, next), from.grid) };
+  to = next && { kind, hour: hour + 1, key: keyOf(hour + 1), grid: resample(tonedAt(id, next), from.grid) };
+}
+/** Since when the colours are those of another hour, ms. */
+let outdatedSince: number | null = null;
+function isOutdated(stage: Stage, shown: number, hour: number): boolean {
+  if (shown === hour) {
+    outdatedSince = null;
+    return false;
+  }
+  if (dayOf(shown) !== dayOf(hour)) return true;
+  if (outdatedSince === null) {
+    outdatedSince = performance.now();
+    setTimeout(() => stage.redraw(), OUTDATED_MS);
+  }
+  return performance.now() - outdatedSince >= OUTDATED_MS;
 }
 function paint(id: Colour, { key, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
   const { scale: scaleOf, below } = LAYERS[id];
@@ -99,8 +117,8 @@ export function drawColours(stage: Stage, id: Colour): void {
     drawn = null;
     return;
   }
-  /* while an hour loads, the colours of the previous one stay; the key shows that it loads */
   sample(stage, id, hour, share);
+  if (from && isOutdated(stage, from.hour, hour)) from = null;
   if (!from) {
     drawn = null;
     return;

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** What is drawn on the map: directions, colours and order. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ready, valueOf, type Airspace, type Feed, type Field, type FieldId } from '@av/feed';
+import { LOADING, ready, valueOf, type Airspace, type Feed, type Field, type FieldId } from '@av/feed';
 import { Stage } from '@av/map';
 import { kmh, RANK, xy } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -21,7 +21,7 @@ import { drawShade } from '../src/map/shade.ts';
 import { drawClouds } from '../src/map/weather.ts';
 import { drawWindMarks } from '../src/map/windmarks.ts';
 import { inkOn } from './pens.ts';
-import { changed, NOON, openPhone, quietly } from './phone.ts';
+import { changed, eventually, NOON, openPhone, quietly } from './phone.ts';
 
 quietly();
 const phone = await openPhone();
@@ -166,6 +166,25 @@ describe('weather', () => {
     S.t = NOON + 0.5;
     await phone.settle();
     expect(drawnColours()!.key).toMatch(new RegExp(`\\|${NOON}\\|.*,0\\.5,`));
+  });
+  it('keeps the colours of the last hour only for a moment while the next one loads, and never those of another day', async () => {
+    const onlyNoon = changed(feed, {
+      field: (id, ms, ...how) => (ms === clockNow().ms(NOON) ? feed.field(id, ms, ...how) : LOADING)
+    });
+    const isDrawn = (): boolean => drawnColours() !== null;
+    await show(onlyNoon, { layer: 'climb' });
+    S.t = NOON + 1;
+    await phone.settle();
+    expect(isDrawn()).toBe(true);
+    await eventually(() => {
+      expect(isDrawn()).toBe(false);
+    });
+    S.t = NOON;
+    await phone.settle();
+    expect(isDrawn()).toBe(true);
+    S.t = NOON + 24;
+    await phone.settle();
+    expect(isDrawn()).toBe(false);
   });
   it('tags the highest values and the lowest ones', async () => {
     const { x } = S.map;

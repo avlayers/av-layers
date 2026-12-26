@@ -67,6 +67,8 @@ describe('the status chip', () => {
     expect(sign()).toBe('Offline. Forecast from 08:00. Try again');
     await change(runIs({ cycle: TODAY, isStored: true }));
     expect(sign()).toBe('Saved forecast from 08:00. Try again');
+    await change(runIs({ cycle: TODAY, isBehind: true }));
+    expect(sign()).toBe('Newer forecast not loaded. Showing 08:00. Try again');
   });
   it('says that times are those of the phone if the time zone of the place is not known', async () => {
     await phone.walk([]);

@@ -8,10 +8,11 @@ import { HOUR_MS } from '@av/sky/math';
 import type { Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
-import { createCatalogue, type ModelList, type OnRun } from './catalogue.ts';
+import { createCatalogue, type ModelList, type Storage } from './catalogue.ts';
 import { isUnread } from './newer.ts';
 import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
+import { createSuccession } from './succession.ts';
 
 export { runsWith, type LiveRun } from './run.ts';
 
@@ -33,19 +34,22 @@ const rank = ({ entries, at }: ModelList, { lat, lon }: LatLon): readonly ModelI
 
 /** Least additional time of a run that is added, ms. */
 const MIN_EXTENSION_MS = 6 * HOUR_MS;
-export function createRuns(api: ApiClient, requests: RequestCache, now: () => number, onRun: OnRun = () => {}) {
-  const { listed, run, renew } = createCatalogue(api, requests, now, onRun);
+export function createRuns(api: ApiClient, requests: RequestCache, now: () => number, storage: Storage) {
+  const catalogue = createCatalogue(api, requests, now, storage);
+  const { listed, run } = catalogue;
+  const renew = createSuccession(catalogue, api, requests, now);
   const reach = createReach(api, requests);
   const ranked = new Cache<string, readonly ModelId[]>(1000);
-  /** The usable models for a place. If there are others, some data is missing: they could not be read, or all have expired. */
+  /** The usable models for a place. Some are missing if they could not be read, if all have expired, or in a list from the phone. */
   const models = (place: LatLon): Reading<readonly ModelId[]> => {
     const list = listed();
     if (list.state !== 'ready') return list;
+    const { entries, isStored } = list.value;
     const { lat, lon } = place;
     const ids = ranked.of(`${lat},${lon}`, () => rank(list.value, place), [list.value]);
-    const others = list.value.entries.filter(({ bounds }) => withinGeographicBounds(lat, lon, bounds));
-    if (!ids.length && others.length) return blank('failed');
-    return ready(ids, others.some(isUnread) ? blank('failed') : null);
+    const others = entries.filter(({ bounds }) => withinGeographicBounds(lat, lon, bounds));
+    if (!ids.length && (isStored || others.length)) return blank('failed');
+    return ready(ids, isStored || others.some(isUnread) ? blank('failed') : null);
   };
   /** All models for a place. */
   const over = (place: LatLon): Reading<readonly LiveRun[]> => {

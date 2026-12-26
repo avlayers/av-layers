@@ -63,7 +63,7 @@ describe('terrain from height tiles', () => {
       },
       async url => {
         const status = statusOf(Number(String(url).split('/')[0]));
-        return new Response(status === 200 ? String(url) : null, { status });
+        return new Response(status === 200 ? String(url) : null, { status, headers: { 'content-length': '0' } });
       }
     );
   it('is sea where no tile exists, and unknown where a tile is broken', async () => {
@@ -90,6 +90,38 @@ describe('terrain from height tiles', () => {
     /* a coarser tile that failed does not mean sea */
     const cut = some(z => (z > 7 ? 404 : 503));
     await vi.waitFor(() => expect(cut(around(150), 100)).toMatchObject({ state: 'blank', why: 'failed' }));
+  });
+  it('uses a coarser tile until the server answers, if the phone does not have the fine one', async () => {
+    let isOffline = true;
+    const requests = new RequestCache(() => !isOffline);
+    const asked: string[] = [];
+    const ground = createGround(
+      requests,
+      (z, x, y) => `${z}/${x}/${y}`,
+      async blob => {
+        const [z, x] = (await blob.text()).split('/').map(Number);
+        return plane(z!, x!);
+      },
+      async url => {
+        asked.push(String(url));
+        /* the service worker answers without headers */
+        return Number(String(url).split('/')[0]) > 7 && isOffline
+          ? new Response(null, { status: 404 })
+          : new Response(String(url));
+      }
+    );
+    const isReady = () =>
+      vi.waitFor(() => {
+        expect(valueOf(ground(around(150), 100))).not.toBeNull();
+      });
+    await isReady();
+    asked.length = 0;
+    isOffline = false;
+    requests.retry();
+    await vi.waitFor(() => {
+      ground(around(150), 100);
+      expect(asked.map(path => path.split('/')[0])).toContain(String(tilesFor(around(150), 100).zoom));
+    });
   });
   it('has a gap for a failed tile, and is a new object once it has loaded', async () => {
     let isDown = true;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
-import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '../../test/served.ts';
+import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW, PLACE, valid } from '../../test/served.ts';
 import { clockAt } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, valueOf } from '../reading.ts';
@@ -19,7 +19,7 @@ const BEST: Choice = { model: null };
 /** The parts of the feed that a week needs, with a server for them. */
 function weeksOver(api: ApiClient, clockOf = () => VIENNA, now = () => NOW) {
   const requests = new RequestCache();
-  const runs = createRuns(api, requests, now);
+  const runs = createRuns(api, requests, now, NO_STORAGE);
   const series = createSeries(api, requests, runs.leaveOut);
   const weeks = createWeeks(series, runs, clockOf);
   return { requests, runs, series, weeks };

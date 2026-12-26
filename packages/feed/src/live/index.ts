@@ -72,7 +72,7 @@ export function createLiveFeed({
   const server = connectServer({ baseUrl: base, fetchImpl: network.fetch, now, memory });
   const { api } = server;
   const requests = new RequestCache(network.isOnline);
-  const runs = createRuns(api, requests, now, network.setStored);
+  const runs = createRuns(api, requests, now, network);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const fetchFile = withStallTimeout(network.fetch);

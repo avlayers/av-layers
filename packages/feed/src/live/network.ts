@@ -11,6 +11,10 @@ export const isNoResponse = (error: unknown): boolean =>
 /** Set by the service worker (apps/preview/src/platform/discovery.ts): the phone has the answer, or neither the phone nor the server. */
 const STORED_HEADER = 'x-av-device';
 const MISS_HEADER = 'x-av-miss';
+/** Its answer for terrain that neither the phone nor the server has. The answer of a server has headers. */
+export const isMissedTerrain = ({ status, headers }: Response): boolean => status === 404 && ![...headers].length;
+/** The list of models. The worker answers with the models of the saved areas if the server is slow. */
+const LIST = /\/v1\/catalog$/;
 /** Tiles of the map. An answer can be put together without some of them. */
 const TILE = /\/data\//;
 /** The app counts as offline after this number of requests in a row without a response. */
@@ -38,7 +42,7 @@ interface NetworkOptions {
   /** Called when the app goes offline or online. */
   readonly onChange: () => void;
 }
-interface Network {
+export interface Network {
   readonly fetch: typeof fetch;
   /** False while the browser reports no connection, or while the API does not answer. */
   readonly isOnline: () => boolean;
@@ -46,12 +50,15 @@ interface Network {
   readonly tryAgain: () => void;
   /** Whether a run is from the phone, because the server did not answer. */
   readonly setStored: (buildId: string, isStored: boolean) => void;
+  /** Whether the last list of models was from the phone. */
+  readonly isListStored: () => boolean;
   /** Number of map tiles that neither the server nor the phone had so far. */
   readonly missedTiles: () => number;
 }
 export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Network {
   const impatient = withPatience(fetchImpl);
   const storedRuns = new Set<string>();
+  let isListStored = false;
   let lostInARow = 0;
   let missed = 0;
   const isOnline = (): boolean =>
@@ -75,6 +82,7 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
       if (isStored) storedRuns.add(buildId);
       else storedRuns.delete(buildId);
     },
+    isListStored: () => isListStored,
     missedTiles: () => missed,
     async fetch(to, init) {
       const url = to instanceof Request ? to.url : String(to);
@@ -92,7 +100,10 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
         }
       }
       if (!response || response.headers.has(MISS_HEADER)) return miss(url);
-      if (isApi && !response.headers.has(STORED_HEADER)) count(0);
+      if (!isApi) return response;
+      const isFromPhone = response.headers.has(STORED_HEADER);
+      if (!isFromPhone) count(0);
+      if (LIST.test(url)) isListStored = isFromPhone;
       return response;
     }
   };

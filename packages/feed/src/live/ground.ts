@@ -3,6 +3,7 @@ import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix4 } from '@av/sky/math';
 import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { isMissedTerrain, NoResponse } from './network.ts';
 import { createPairCache } from './paircache.ts';
 import type { RequestCache } from './requests.ts';
 
@@ -101,15 +102,23 @@ export function createGround(
   fetchImpl: typeof fetch
 ) {
   const once = createPairCache();
-  const load = async (z: number, x: number, y: number, signal: AbortSignal) => {
-    const answer = await fetchImpl(url(z, x, y), { signal });
+  const load = async (path: string, signal: AbortSignal, publish: (value: Int16Array) => void) => {
+    const answer = await fetchImpl(path, { signal });
+    if (isMissedTerrain(answer)) {
+      /* coarser ones until the server answers */
+      publish(NONE);
+      throw new NoResponse('Terrain not on the phone');
+    }
     if (answer.status === 404 || answer.status === 204) return NONE;
     if (!answer.ok) throw new Error(`ground ${answer.status}`);
     return (await read(await answer.blob())) ?? blank('failed');
   };
   /** A tile that does not exist is cut out of the next coarser one. */
   const tile = (z: number, x: number, y: number): Reading<Int16Array> => {
-    const own = requests.read('ground', `${z}/${x}/${y}`, signal => load(z, x, y, signal), { max: KEPT_TILES });
+    const path = url(z, x, y);
+    const own = requests.read<Int16Array>('ground', path, (signal, publish) => load(path, signal, publish), {
+      max: KEPT_TILES
+    });
     if (valueOf(own) !== NONE) return own;
     if (z <= COARSEST) return ready(SEA);
     const [right, down] = [x & 1, y & 1];

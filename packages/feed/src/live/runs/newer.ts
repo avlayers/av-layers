@@ -35,7 +35,7 @@ export const withLast = (
     return last?.available && Date.parse(last.expiresAt ?? '') > now ? last : entry;
   });
 /** Whether a list has fewer models than the one before, or an older run of one. */
-export const isBehind = (list: readonly CatalogModelEntry[], before: readonly CatalogModelEntry[]): boolean =>
+export const isOlderList = (list: readonly CatalogModelEntry[], before: readonly CatalogModelEntry[]): boolean =>
   before.some(entry => {
     const now = list.find(({ model }) => model === entry.model);
     if (!now) return true;

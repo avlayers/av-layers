@@ -43,6 +43,7 @@ function online(lack: Reading<never> | null, run: Run | null): Status | null {
     const label = `Chosen model not available here. Showing ${name}`;
     return { icon: 'models', from: name, label, act: `model:${S.model}`, action: 'Use the best model' };
   }
+  if (run?.isBehind) return { icon: 'off', from: made, label: `Newer forecast not loaded. Showing ${made}` };
   return run?.late ? { icon: 'clock', from: made, label: `New forecast late. Showing ${made}` } : null;
 }
 const WRONG_TIMES: Status = { icon: 'clock', from: 'Phone time', label: 'Time zone not loaded. Times of this phone' };

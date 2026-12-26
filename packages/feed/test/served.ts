@@ -7,6 +7,8 @@ export const HOUR = 3_600_000;
 export const NOW = Date.UTC(2026, 7, 13, 8);
 export const CYCLE = Date.UTC(2026, 7, 13, 0);
 export const PLACE = { lat: 47.1, lon: 11.3 };
+/** All answers are from the server. */
+export const NO_STORAGE = { setStored() {}, isListStored: () => false };
 /** Frames for the first hours of a run. */
 export const firstHours = (count: number): readonly number[] => Array.from({ length: count }, (_, i) => i + 1);
 

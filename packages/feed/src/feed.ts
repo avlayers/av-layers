@@ -22,6 +22,8 @@ export interface Run {
   readonly late: boolean;
   /** From the storage of the phone, because the server did not answer. It can have a newer one. */
   readonly isStored?: boolean;
+  /** The server has a newer run, but parts of it did not load. */
+  readonly isBehind?: boolean;
 }
 
 /** The days that a run covers, at least one. */

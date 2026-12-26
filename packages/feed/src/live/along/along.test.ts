@@ -12,7 +12,7 @@ import {
 } from '@av/contracts/route-pack';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { starReasonCode } from '@av/soaring';
-import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW } from '../../../test/served.ts';
+import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -102,7 +102,7 @@ function serve({
     routePack
   } as unknown as ApiClient;
   const requests = new RequestCache();
-  const runs = createRuns(api, requests, () => NOW);
+  const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
   const clockOf = () => CLOCK;
   const weeks = createWeeks(createSeries(api, requests, runs.leaveOut), runs, clockOf);
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
