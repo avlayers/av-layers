@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createForecastRequestScheduler } from '@av/client';
 import { blank, LOADING, ready, unserved } from '../reading.ts';
 import { NoResponse } from './network.ts';
 import { RequestCache } from './requests.ts';
@@ -99,6 +100,23 @@ describe('requests', () => {
     await settle();
     expect(calls).toHaveLength(3);
   });
+});
+
+it('wait while the queue of the client is full', async () => {
+  const { fetch } = createForecastRequestScheduler({
+    fetchImpl: () => new Promise(() => {}),
+    maxActive: 1,
+    maxQueued: 0
+  });
+  void fetch('https://api.test/first');
+  let isFull = true;
+  const read = () => requests.read('a', 'k', async () => (isFull ? (await fetch('https://api.test/next')).status : 7));
+  read();
+  await pass(1000);
+  expect(read()).toBe(LOADING);
+  isFull = false;
+  await pass(250);
+  expect(read()).toEqual(ready(7));
 });
 
 describe('an answer in parts', () => {

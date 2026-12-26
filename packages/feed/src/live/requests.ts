@@ -56,6 +56,8 @@ const MAX = 40;
 const TRIM_MS = 250;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
+/** Pause before a request for which the client had no room, ms. */
+const FULL_MS = 200;
 
 /** A programming error, as opposed to a failed request. */
 const isProgrammingError = (error: unknown): boolean =>
@@ -64,6 +66,21 @@ const pause = (ms: number): Promise<void> =>
   new Promise(done => {
     setTimeout(done, ms);
   });
+/** The client refuses requests beyond its queue. A wide view of a fine model and a list need more than it takes at once. */
+const isQueueFull = (error: unknown): boolean =>
+  error instanceof Error && (/queue is full/.test(error.message) || isQueueFull(error.cause));
+/** Tries until the queue has room, so a request that has not been sent does not count as failed. */
+async function onceSent<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await load();
+    } catch (error) {
+      if (signal.aborted || !isQueueFull(error)) throw error;
+      await pause(FULL_MS);
+      signal.throwIfAborted();
+    }
+  }
+}
 
 export class RequestCache {
   private readonly kinds = new Map<string, Kind>();
@@ -268,7 +285,7 @@ export class RequestCache {
   }
   private async load(kind: Kind, key: string, entry: Entry): Promise<void> {
     const { signal } = entry.controller;
-    const { reading, options } = entry;
+    const { options } = entry;
     let releaseSlot: (() => void) | undefined;
     try {
       if (options.wait) {
@@ -282,8 +299,10 @@ export class RequestCache {
         }
       }
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
-      const before = reading.state === 'ready' ? reading.value : null;
-      const value = await entry.load(signal, part => this.update(entry, ready(part, LOADING)), before);
+      const value = await onceSent(signal, () => {
+        const before = entry.reading.state === 'ready' ? entry.reading.value : null;
+        return entry.load(signal, part => this.update(entry, ready(part, LOADING)), before);
+      });
       if (isBlank(value) && value.why === 'failed') this.fail(entry, value.why);
       else {
         entry.failures = 0;
