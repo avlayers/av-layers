@@ -21,18 +21,22 @@ const CLIMB = ([1, 2, 3, 4, 5, 6] as const).map(step => light[`lift-${step}`]);
 const WARM = ['#ffda80', '#fbae5c', '#f07a56', '#d64654', '#8a1644'] as const;
 /** The same way in more steps, for heights above the sea, which differ more between flat land and high mountains. */
 const HOT = ['#f8efb5', '#fbde83', '#fcc35d', '#f9a349', '#f17f3e', '#dd503f', '#b12b4c', '#771743'] as const;
+/** On from there, for the deep thermals over deserts. */
+const DEEP = ['#651a51', '#4f1b55', '#371848'] as const;
 /** Dark for a low cloud base, pale for a high one. */
 const CLOUD = ['#394863', '#445f82', '#50789f', '#5d93b8', '#6faece', '#89c5dd', '#a8dbe8', '#ceeff3'] as const;
 /** The most opaque a pale colour of a low height is, so most of the map stays visible there. */
 const FAINT = 0.25;
-/** Heights in even steps, in fine shades. Every fourth step has a number. */
-function shades(from: number, step: number, count: number): Scale {
-  const steps = Array.from({ length: count }, (_, i) => from + i * step);
+/** With more steps than this the legend has room for a number at every eighth one, else at every fourth. */
+const MANY = 20;
+/** Heights in even steps, in fine shades: `count` usual ones, and some more for deep thermals. */
+function shades(from: number, step: number, count: number, deep: number): Scale {
+  const steps = Array.from({ length: count + deep }, (_, i) => from + i * step);
   return {
     steps,
-    colors: between(HOT, count),
+    colors: [...between(HOT, count), ...between(DEEP, deep)],
     opacities: steps.map((_, i) => Math.min(1, FAINT + (1.3 * i) / count)),
-    numbered: steps.filter(height => Math.round(height / step) % 4 === 0)
+    numbered: steps.filter(height => Math.round(height / step) % (steps.length > MANY ? 8 : 4) === 0)
   };
 }
 /** Heights above the sea in round numbers of each unit, m. */
@@ -48,10 +52,10 @@ export const scales = {
   /** Climb rate of a glider, m/s. */
   climb: { steps: [0.35, 0.75, 1.5, 2.5, 3.5, 4.5], colors: CLIMB },
   /** Top of lift above the sea, and above the ground. */
-  topMetres: shades(500, 250, 17),
-  topFeet: shades(2000 * FOOT, 1000 * FOOT, 15),
-  riseMetres: shades(250, 250, 12),
-  riseFeet: shades(1000 * FOOT, 1000 * FOOT, 10),
+  topMetres: shades(500, 250, 17, 5),
+  topFeet: shades(2000 * FOOT, 1000 * FOOT, 15, 3),
+  riseMetres: shades(250, 250, 12, 6),
+  riseFeet: shades(1000 * FOOT, 1000 * FOOT, 10, 5),
   /** Soaring rating, stars. */
   stars: { steps: [1, 2, 3, 4], colors: WARM.slice(0, 4) },
   /** Ridge lift, m/s. */
