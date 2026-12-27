@@ -23,6 +23,7 @@ const PLACES: Readonly<Record<string, Place>> = {
   Stubai: { lat: 47.12, lon: 11.33, z: 9.6 },
   Annecy: { lat: 45.8, lon: 6.25, z: 9.6 },
   'Annecy, wide': { lat: 45.8, lon: 6.25, z: 8.4 },
+  'Alps, wide': { lat: 46.8, lon: 10.5, z: 7 },
   Utah: { lat: 40.48, lon: -111.9, z: 9.6 },
   Valle: { lat: 19.1, lon: -100.1, z: 9.6 }
 };
