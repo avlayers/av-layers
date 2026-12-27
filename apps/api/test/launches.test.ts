@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { gunzipSync as gunzip, gzipSync } from 'node:zlib';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assessHour, checkedHour, launchTileHours, pointCardValues, profileWindAtAgl, pointSelection, type PinnedBuild, type PointFrame } from '@av/client';
 import { LAYER_IDS, layerSurface, type LayerId, type ManifestV5 } from '@av/contracts';
+import { historyKeys } from '@av/contracts/history';
 import { decodeLaunchTile, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
 import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
 import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
@@ -39,16 +41,22 @@ type Range = { offset: number; length: number };
 const buckets = new WeakMap<Map<string, Uint8Array>, unknown>();
 /** The ranges read of each launch file, and an error the next one gives. */
 const reads: { offsets: number[]; error?: Error } = { offsets: [] };
+const lists: string[] = [];
 /** The fixture's API over `objects`, one bucket a set. A range past an object's end is cut short, as R2 cuts it. */
 function request(f: Fixture, path: string, objects = f.objects) {
   if (!buckets.has(objects)) buckets.set(objects, { get: async (key: string, options?: { range?: Range }) => {
-    if (key.startsWith('launches/')) {
+    if (key.startsWith('launches/') || key.startsWith('history/') && key.endsWith('.bin')) {
       reads.offsets.push(options!.range!.offset);
       const { error } = reads; delete reads.error;
       if (error) throw error;
     }
     const whole = objects.get(key), range = options?.range, part = whole && (range ? whole.slice(range.offset, range.offset + range.length) : whole);
     return part ? { size: whole!.length, ...range && { range }, customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() } : null;
+  }, head: async (key: string) => objects.has(key) ? { size: objects.get(key)!.length } : null,
+  list: async ({ prefix, startAfter = '', limit, cursor }: { prefix: string; startAfter?: string; limit: number; cursor?: string }) => {
+    const keys = [...objects.keys()].filter(key => key.startsWith(prefix) && key > (cursor ?? startAfter)).sort(), page = keys.slice(0, limit);
+    lists.push(prefix);
+    return { objects: page.map(key => ({ key })), truncated: keys.length > limit, ...keys.length > limit && { cursor: page.at(-1) } };
   } });
   return fetchApi(f.app, path, workerEnv(buckets.get(objects), { NUMERIC_RATE_LIMITER: limiter() }));
 }
@@ -189,4 +197,70 @@ it('refuses a damaged file and one of another build', async () => {
   const other = build();
   other.manifest.buildId = other.manifest.buildId.replace(/1$/, '2');
   expect(await status((await buildLaunchFile(storeOf(other), other.manifest, { sites, pge, osm })).bytes)).toEqual([503, 'publication-invalid']);
+});
+
+describe('the launch history', () => {
+  /** A published build kept as `scripts/launch-file.ts` keeps it, read a week after it expired. */
+  async function keptRun() {
+    const { f } = await published(), { model } = f.manifest, keys = historyKeys(model, f.buildId);
+    f.objects.set(keys.file, f.objects.get(launchFileKey(model, f.buildId))!);
+    f.objects.set(keys.manifest, gzipSync(f.objects.get(`builds/${model}/${f.buildId}/manifest.json`)!));
+    const live = await (await request(f, tilePath(f, pge[0]!))).arrayBuffer();
+    vi.setSystemTime(Date.parse(f.manifest.expiresAt) + 7 * 86_400_000);
+    const base = `/v1/history/${model}/runs`, tile = tilePath(f, pge[0]!).replace(/^.*\/launches\//, `${base}/${f.buildId}/launches/`);
+    const answer = async (path: string, objects = f.objects) => { const response = await request(f, path, objects); return { status: response.status, body: response.ok ? response : await response.json() as { title: string } }; };
+    return { f, keys, live, base, tile, answer };
+  }
+
+  it('serves a kept run after its build expired, as it was published', async () => {
+    const { f, live, base, tile, answer } = await keptRun();
+    expect((await request(f, tilePath(f, pge[0]!))).status).toBe(404);
+    const list = await (await request(f, base)).json() as { runs: { buildId: string; created: string }[]; complete: boolean };
+    expect(list).toMatchObject({ complete: true, runs: [{ buildId: f.buildId, created: '2026-11-01T00:00:00.000Z' }] });
+    const run = await answer(`${base}/${f.buildId}`);
+    expect(run.status).toBe(200);
+    expect(await (run.body as Response).json()).toEqual(JSON.parse(new TextDecoder().decode(f.objects.get(`builds/${f.manifest.model}/${f.buildId}/manifest.json`)!)));
+    const kept = await answer(tile);
+    expect(kept.status).toBe(200);
+    expect(new Uint8Array(await (kept.body as Response).arrayBuffer())).toEqual(new Uint8Array(live));
+    expect((await (await request(f, tile.replace(/\d+\/\d+$/, '0/0'))).json() as { title: string }).title).toBe('no-launches');
+  });
+
+  it('leaves out a withdrawn run and one without its manifest, and answers not-kept for it', async () => {
+    const { f, keys, base, tile, answer } = await keptRun();
+    const withdrawn = new Map(f.objects).set(keys.withdrawn, new Uint8Array(0)), bare = new Map(f.objects);
+    bare.delete(keys.manifest);
+    for (const objects of [withdrawn, bare]) {
+      expect((await (await request(f, base, objects)).json() as { runs: unknown[] }).runs).toEqual([]);
+      for (const path of [`${base}/${f.buildId}`, tile]) expect(await answer(path, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    }
+  });
+
+  it('answers not-kept for a deleted launch file, before or after its index was read', async () => {
+    const { keys, f, tile, answer } = await keptRun(), gone = new Map(f.objects);
+    gone.delete(keys.file);
+    expect(await answer(tile, gone)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    expect((await answer(tile)).status).toBe(200);
+    f.objects.delete(keys.file);
+    // The index is held: the tile read comes back empty.
+    expect(await answer(tile)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+  });
+
+  it('refuses a stored manifest that is too large, damaged or of another run, and an id publication never writes', async () => {
+    const { f, keys, base, answer } = await keptRun(), path = `${base}/${f.buildId}`, stored = JSON.parse(new TextDecoder().decode(gunzip(f.objects.get(keys.manifest)!)));
+    const status = async (bytes: Uint8Array) => { const { status, body } = await answer(path, new Map(f.objects).set(keys.manifest, bytes)); return [status, (body as { title?: string }).title]; };
+    expect(await status(gzipSync(new Uint8Array(600 * 1024)))).toEqual([503, 'publication-invalid']);
+    expect(await status(Uint8Array.of(1, 2, 3))).toEqual([503, 'publication-invalid']);
+    expect(await status(gzipSync(JSON.stringify({ ...stored, buildId: stored.buildId.replace(/1$/, '2') })))).toEqual([503, 'publication-invalid']);
+    expect((await answer(`${base}/not-a-build`)).status).toBe(400);
+    expect((await answer(`/v1/history/nope/runs`)).status).toBe(404);
+  });
+
+  it('lists only the last 30 UTC days', async () => {
+    const { f, base } = await keptRun();
+    lists.length = 0;
+    vi.setSystemTime(Date.parse('2026-11-01T00:00:00Z') + 30 * 86_400_000);
+    expect((await (await request(f, base)).json() as { runs: unknown[]; from: string })).toMatchObject({ from: '2026-11-02', runs: [] });
+    expect(lists).toEqual([`history/v1/${f.manifest.model}/`]);
+  });
 });

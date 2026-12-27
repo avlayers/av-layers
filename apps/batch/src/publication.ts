@@ -14,24 +14,19 @@ import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData, parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
+import { buildIdTime, safeId } from '@av/contracts/history';
+
+export { buildIdTime, safeId };
 
 type RetainedBuild = StoredModelPointer['retained'][number];
 const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buildId === b.buildId && a.manifestKey === b.manifestKey && a.cycle === b.cycle
   && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
-export const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
 export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 const MAX_UPLOAD_RESERVED_BYTES = 2 * MAX_UPLOAD_ARTIFACT_BYTES;
 export const SMOKE_VERIFY_RESERVE_MS = 60_000;
 
-export function buildIdTime(id: string): number {
-  if (!safeId(id)) throw new Error('Invalid build ID');
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-/.exec(id)!;
-  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}.000Z`, time = Date.parse(iso);
-  if (!Number.isFinite(time) || new Date(time).toISOString() !== iso) throw new Error('Invalid build ID timestamp');
-  return time;
-}
 
 function assertLifetime(manifest: ManifestV5, now: number): void {
   const start = buildIdTime(manifest.buildId);

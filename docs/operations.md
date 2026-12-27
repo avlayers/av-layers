@@ -176,11 +176,15 @@ In production the job also copies each retained build's launch file, with its
 gzipped manifest, to `history/v1/{model}/` before it removes any, so a past
 day's forecast can be read after its build expires. The
 [archive](#forecast-archive) keeps the same launches for studies, in parts too
-large to read per question and without the 750 m wind. Nothing reads or prunes
-`history/` yet; it grows by about 0.2 GB a day (estimated). A run whose launch
-file was never written has no history: dispatch it before its build expires. To
-withdraw one, delete its launch file, then the history `.json.gz`, then the
-`.bin`.
+large to read per question and without the 750 m wind. The API serves the last
+30 UTC days of it under `/v1/history/{model}/runs`
+([history.ts](../apps/api/src/history.ts)); nothing prunes it; it grows by about
+0.2 GB a day (estimated). A run whose launch file was never written has no
+history: dispatch it before its build expires. To withdraw one, write an empty
+`history/v1/{model}/{buildId}.withdrawn`, which the job never copies past and
+the API never serves, then delete the history `.json.gz` and `.bin`. History
+answers are cached to the end of the UTC hour, so a withdrawn run stops being
+served within the hour.
 
 ### Lift map delivery
 
