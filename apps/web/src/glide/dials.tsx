@@ -21,7 +21,6 @@ interface Dial {
   readonly turn: (steps: number) => void;
   readonly say: () => readonly [value: string, unit: string];
 }
-const plain = (metres: number): string => compact(format().up(metres));
 /** Changes the wing of the glide. The one of a link does not replace the wing of the pilot. */
 function refit(change: Partial<Wing>): void {
   const holder = S.glide.wing ? S.glide : S;
@@ -81,8 +80,8 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     turn: climbSteps,
     say() {
       const { startHeight } = S.glide;
-      const { height, units } = format();
-      return [S.above ? `+${plain(startHeight)}` : compact(height(zero() + startHeight)), units.height];
+      const { height, up, units } = format();
+      return [compact(S.above ? `+${up(startHeight)}` : height(zero() + startHeight)), units.height];
     }
   },
   goalHeight: {
@@ -93,7 +92,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     turn(steps) {
       S.glide.goalHeight = clamp(stepped(S.glide.goalHeight, format().turns.height, steps), ...GLIDE_RANGES.goal);
     },
-    say: () => [`+${plain(S.glide.goalHeight)}`, format().units.height]
+    say: () => [`+${format().up(S.glide.goalHeight)}`, format().units.height]
   }
 };
 

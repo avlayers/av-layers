@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { formatter, IMPERIAL, METRIC, signed, UNITS } from './units.ts';
+import { formatter, IMPERIAL, METRIC, signed, UNITS, whole } from './units.ts';
 
 const metric = formatter(METRIC);
 const imperial = formatter(IMPERIAL);
 describe('numbers in the units of the pilot', () => {
   it('round heights to the precision of a forecast', () => {
-    expect([metric.height(1783), metric.height(12), imperial.height(1783)]).toEqual(['1,780', '10', '5,850']);
-    expect([metric.altitude(2134), metric.rise(212), metric.exact(1783.4)]).toEqual(['2,130 m', '210 m', '1,783 m']);
+    expect([metric.height(1783), metric.height(12), imperial.height(1783)]).toEqual(['1780', '10', '5850']);
+    expect([imperial.height(3048), whole(9999), whole(10_000), whole(-12_345)]).toEqual([
+      '10,000',
+      '9999',
+      '10,000',
+      '-12,345'
+    ]);
+    expect([metric.altitude(2134), metric.rise(212), metric.exact(1783.4)]).toEqual(['2130 m', '210 m', '1783 m']);
   });
   it('have a symbol for an unlimited ceiling', () => {
     expect([metric.height(Infinity), imperial.altitude(Infinity)]).toEqual(['∞', '∞ ft']);
@@ -97,7 +103,7 @@ describe('numbers in the units of the pilot', () => {
   it('have ticks at round heights', () => {
     expect(metric.ticks(900, 3100)).toEqual([1000, 2000, 3000]);
     expect(imperial.ticks(900, 3100)).toHaveLength(3);
-    expect(metric.lowTicks.map(metric.up)).toEqual(['100', '300', '500', '1,000', '2,000']);
-    expect(imperial.lowTicks.map(imperial.up)).toEqual(['300', '1,000', '1,500', '3,000', '6,000']);
+    expect(metric.lowTicks.map(metric.up)).toEqual(['100', '300', '500', '1000', '2000']);
+    expect(imperial.lowTicks.map(imperial.up)).toEqual(['300', '1000', '1500', '3000', '6000']);
   });
 });

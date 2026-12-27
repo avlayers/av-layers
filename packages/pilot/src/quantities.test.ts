@@ -7,8 +7,8 @@ const inBoth = (text: string): readonly string[] => [METRIC, IMPERIAL].map(units
 it('writes the quantities of a text with two digits', () => {
   const text = '{height 50} to {height 1000}, {wind 4}, {climb 1.2}, {climb 0.35}, {distance 7500}';
   expect(inBoth(text)).toEqual([
-    '50 m to 1,000 m, 14 km/h, 1.2 m/s, 0.35 m/s, 7.5 km',
-    '160 ft to 3,300 ft, 8.9 mph, 240 ft/min, 69 ft/min, 4.7 mi'
+    '50 m to 1000 m, 14 km/h, 1.2 m/s, 0.35 m/s, 7.5 km',
+    '160 ft to 3300 ft, 8.9 mph, 240 ft/min, 69 ft/min, 4.7 mi'
   ]);
 });
 it('writes a difference in temperature without the zero of the scale', () => {

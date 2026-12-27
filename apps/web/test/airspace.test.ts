@@ -95,8 +95,8 @@ describe('the limits of a zone', () => {
       return { text: chip.textContent, label: chip.getAttribute('data-hold'), foot: top + high };
     };
     const [ground, sea, above] = [await drawn(fromGround(0)), await drawn(fromSea(0)), await drawn(fromGround(400))];
-    const said = { text: 'D to 3,000', label: 'Stubai, GND–3,000 m MSL' };
-    expect([ground, sea, above]).toMatchObject([said, said, { text: 'D 2,190' }]);
+    const said = { text: 'D to 3000', label: 'Stubai, GND–3000 m MSL' };
+    expect([ground, sea, above]).toMatchObject([said, said, { text: 'D 2190' }]);
     expect([ground, sea].map(({ foot }) => foot > above.foot + 40)).toEqual([true, true]);
   });
 });

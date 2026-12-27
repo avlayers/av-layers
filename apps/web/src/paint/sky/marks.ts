@@ -2,7 +2,7 @@
  * Marks on the weather. On a day: wind, airspace and the values of the current hour. On three days, for each of them: the greatest climb rate,
  * the highest top of the lift, the wind at midday, and a few hours on the ground.
  */
-import { compact, isFlyable, type Spot } from '@av/pilot';
+import { isFlyable, type Spot } from '@av/pilot';
 import { paintWind, rises, shapes } from '@av/sky';
 import { clamp, minBy } from '@av/sky/math';
 import { circle, words } from '@av/sky/svg';
@@ -97,7 +97,7 @@ const NAME = { y: 15, beside: 4 };
 /** Baseline of the highest top of the lift: above the clouds on it, and below the name of the day, px. */
 const topAt = ({ y }: Paper, { top }: Best): number => Math.max(NAME.y + 16, y(top) - 11);
 function topNumber(paper: Paper, x: (hour: number) => number, best: Best): string {
-  const text = compact(heightText(best.top, paper.spot));
+  const text = heightText(best.top, paper.spot);
   const half = shapes.widthOf(text, 'sm') / 2;
   const [left, right] = edgesOf(x);
   const at = clamp(x(best.hour), left + half, right - half);

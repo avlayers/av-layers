@@ -167,7 +167,7 @@ describe('the wind', () => {
     render(<Labels {...{ context, marks, open: view, weather: weatherOf(noon()) }} covers={[[], []]} />, page);
     const textsOf = (kind: string): readonly string[] =>
       [...page.querySelectorAll(`.relief-label[data-kind=${kind}]`)].map(({ textContent }) => textContent);
-    expect([textsOf('top'), textsOf('base')]).toEqual([['2,600'], ['2,600']]);
+    expect([textsOf('top'), textsOf('base')]).toEqual([['2600'], ['2600']]);
     expect([textsOf('wind').includes('34'), textsOf('wind').length < 5]).toEqual([true, true]);
     render(null, page);
   });

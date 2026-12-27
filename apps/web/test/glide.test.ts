@@ -192,7 +192,7 @@ it('has the values at the wing, which a drag on the side view moves', async () =
   const { line } = glideNow()!;
   const [picture, values] = [find('.glide-picture'), (): string => textOf('.values')!];
   const start = values();
-  expect(start).toMatch(/^1,800 m\+10 m AGL/);
+  expect(start).toMatch(/^1800 m\+10 m AGL/);
   picture.getBoundingClientRect = () => new DOMRect(0, 500, 390, 136);
   finger(picture).down(100, 560).to(140, 562).to(206, 562).up();
   await settle();

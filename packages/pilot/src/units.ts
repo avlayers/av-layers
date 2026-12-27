@@ -39,10 +39,13 @@ const SIGHT_STEPS = [
   { below: 5, step: 0.5 },
   { below: 10, step: 1 }
 ] as const;
-/** With commas between thousands in every language. Unlimited airspace has no number. */
-export const whole = (value: number): string =>
-  Number.isFinite(value) ? String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '∞';
-/** A number without its commas, for labels with little room. */
+/** With a comma from 10,000 up, in every language. Unlimited airspace has no number. */
+export function whole(value: number): string {
+  if (!Number.isFinite(value)) return '∞';
+  const digits = String(Math.round(value));
+  return Math.abs(value) < 9999.5 ? digits : digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+/** Without the comma, for a scale. */
 export const compact = (text: string): string => text.replaceAll(',', '');
 /** With its sign, unless it is rounded to zero. The minus has the width of the plus. */
 export function signed(value: number, format: (value: number) => string): string {

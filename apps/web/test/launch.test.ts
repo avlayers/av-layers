@@ -214,7 +214,7 @@ describe('the comparison', () => {
     );
     await go('page:models');
     expect(textsOf('.hour-row .model-name')).toEqual(['ICON7 km', 'GFS28 km']);
-    expect(textsIn('Top of lift')).toEqual(['2,700', 'ICON', '2,300', 'GFS']);
+    expect(textsIn('Top of lift')).toEqual(['2700', 'ICON', '2300', 'GFS']);
     /* over the limit, and not known */
     expect(textsIn('Gusts')).toEqual(['90', 'ICON', '?', 'GFS']);
     expect(findAll('[aria-label^=Gusts] .on-plate:not(.label)').map(({ dataset }) => dataset['verdict'])).toEqual([
@@ -234,7 +234,7 @@ describe('the comparison', () => {
     use({ ...changedHours, runs: () => ready([best!, ...others]) });
     await go('page:models');
     expect(textsOf('.hour-row .model-name')).toHaveLength(5);
-    expect(textsIn('Top of lift')).toEqual(['2,800', 'ICON 7', '2,400–2,700', 'Others']);
+    expect(textsIn('Top of lift')).toEqual(['2800', 'ICON 7', '2400–2700', 'Others']);
     expect(textsIn('Gusts')).toEqual(['19', 'ICON 7', '20–23', 'Others']);
   });
   it('of runs has the hours and the wind of each one', async () => {
@@ -290,7 +290,7 @@ it('has the time of the run, with its day if it is not from today, and the groun
     )
   );
   await go('page:info');
-  expect(textOf('[data-hold="Forecast model"] small')).toMatch(/^7 km, Wed 06:00, terrain 1,230\sm$/);
+  expect(textOf('[data-hold="Forecast model"] small')).toMatch(/^7 km, Wed 06:00, terrain 1230\sm$/);
 });
 it('has values between those of two hours at half past', async () => {
   await open('open:elfer');

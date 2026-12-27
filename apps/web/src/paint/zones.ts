@@ -1,6 +1,6 @@
 /** Airspace seen from the side: which parts of a line are in a zone, and the edges of the zone above them. */
 import type { Airspace } from '@av/feed';
-import { compact, isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
+import { isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
@@ -91,7 +91,7 @@ const TOUCH = 26;
 function labelOver(zone: Airspace, piece: Piece): { readonly text: string; readonly wide: number } {
   const { ground } = middleOf(piece);
   const room = limitsOver(zone, ground);
-  const text = compact(zoneWords(zone, room, room[0] <= ground));
+  const text = zoneWords(zone, room, room[0] <= ground);
   return { text, wide: widthOf(text, 'xs') + 6 };
 }
 /** The name of a zone in a picture, which opens it, and the space it takes, px. */

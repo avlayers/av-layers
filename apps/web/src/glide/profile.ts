@@ -2,7 +2,6 @@
 import type { Airspace } from '@av/feed';
 import {
   bearing,
-  compact,
   flownSteps,
   GLIDE_RANGES,
   glidingAt,
@@ -99,8 +98,6 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
     y
   };
 }
-const plain = (metres: number): string => compact(format().height(metres));
-
 /** The sky, with cumulus if the launch has them. */
 function skyArt({ start: { spot }, w, h }: Paper): string {
   const facts = spot && assess(spot, S.t).facts;
@@ -170,13 +167,13 @@ function lowPlaceArt({ line, w, h, x, y }: Paper): string {
   const near = line.steps.find(({ metres }) => metres >= place.metres)!;
   const at = x(place.metres);
   const foot = y(near.ground);
-  const number = tag(clamp(at, 74, w - 96), Math.min(foot + 22, h - 8), plain(place.height), place.verdict);
+  const number = tag(clamp(at, 74, w - 96), Math.min(foot + 22, h - 8), format().height(place.height), place.verdict);
   return path('height-line', `M${f(at)} ${f(y(near.z) + 3)}V${f(foot)}`) + number;
 }
 const flagArt = ({ end, w, y }: Paper): string => shapes.flag(w - RIGHT, y(end.ground));
 /** The height above the goal. */
 function arriveArt({ line, end, w, y }: Paper): string {
-  const text = signed(line.arrivalHeight, plain);
+  const text = signed(line.arrivalHeight, format().height);
   const x = Math.min(w - RIGHT, w - shapes.plateWidth(text, { size: 'lg' }) / 2 - 4);
   return (
     path('arrival-line', `M${w - RIGHT} ${f(y(end.z) + 3)}V${f(y(end.ground) - 18)}`) +
