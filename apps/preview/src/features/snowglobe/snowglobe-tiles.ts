@@ -1,5 +1,5 @@
 import type { ForecastRequestSpec, GeoPoint } from '@av/client';
-import { eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { setSnowglobeCacheTeardown } from '../../app/snowglobe-state';
 import { constrainedNetwork } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
@@ -28,7 +28,7 @@ import {
   type RidgeDetail,
   type RidgeTile
 } from '../ridge/ridge-tile';
-import { paraglidingExcludedName, shortenSiteLabel, tilesFor, type SiteCatalog } from '../sites/site-catalog';
+import { shortenSiteLabel, tilesFor, type SiteCatalog } from '../sites/site-catalog';
 import { SITE_TILES } from '../sites/site-tiles';
 
 /** Radius of the circular 3D terrain basin in metres (30.0 km diameter). */

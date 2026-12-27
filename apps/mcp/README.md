@@ -24,14 +24,17 @@ where applicable and a `_meta` envelope.
 ## Tools
 
 [server.ts](src/server.ts) registers the read-only tools. [Forecasts](src/forecast.ts)
-and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/client/README.md).
+and [place lookup](src/resolve.ts) (by name or near a point) use the app's [`@av/client`](../../packages/client/README.md).
 
 | Tool | Answers |
 |---|---|
-| `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
-| `resolve` | A launch or town `name`, optionally filtered by two-letter `country`, to candidates with coordinates, available region and country, and attribution |
-| `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, app link for mapped hours |
+| `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary's keys. `words` explains the fields and verdicts asked; `model` lists that model's runs still readable |
+| `resolve` | A launch or town `name`, or the launches within `radius_km` of `lat`/`lon`, optionally filtered by two-letter `country`, to candidates with coordinates, region and country, each launch's height and wind directions, and attribution |
+| `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature |
+| `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
+
+The [question set](eval/README.md) scores answers given with these tools.
 
 Ask the pilot to choose among matches or confirm a similar spelling. A
 `truncated` list needs a narrower name or country. Empty `candidates` means no
@@ -39,12 +42,32 @@ match. Keep the attribution. Use launch coordinates for launch forecasts.
 
 Each isolate reads the [versioned site index](../preview/src/features/sites/README.md)
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or
-mismatched releases during deploy or rollback make only `resolve` unavailable.
+mismatched releases during deploy or rollback make only `resolve` and `find` unavailable.
 The next lookup retries. A cold or warm lookup costs one unit.
+A name lookup also reads its launches' z6 site tiles from there, 4 at a time
+under a 1.5 s deadline; a failed or late tile answers `wind_directions:
+"not_read"`. Near mode reads its tiles under the same deadline, and a failure
+there is the catalogue-unavailable error. Tiles cost nothing more.
+
+[`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
+one zoom 8 tile at a time, and falls back to the newest earlier run that has
+one, then to the global model. It costs about one unit a tile and run: 10-20
+for 200 km, at most 130 ranked tiles a call, and asks for no more after 25 seconds.
+Launches and days it could not read are marked in the answer. The worst search in the Alps
+(300 km, 1,972 launches, 7 days) takes about 2 s of CPU in Node, which the
+spend cap does not count.
 
 The tools read heights above sea level or model ground. `point` defaults to
-three local days with hours. Ask for `detail: "day"` for summaries alone.
-Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
+three local days of summaries; one day, or `detail: "hours"`, lists hours, and
+`include_night: true` lists every hour the run has (two days by default). An
+argument a tool does not take is refused by name. `point` and `find` share one
+rule for the hours that count ([hours.ts](src/hours.ts)): `goal`, the pilot's
+own `limits` and the local hours `between`. `point` reads a launch's height and
+facing from the site catalogue within 100 m; `launch_altitude_msl_m` gives a
+height. Goal `wind` finds wind that fits a slope, not whether it can be soared.
+Two to six `places` answer in one call ([places.ts](src/places.ts)), at most 14
+place-days or 24 listed hours. `point` reads only the asked days' hours of a
+run. Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
 Three-hourly outlook points lack the launch gust check and can only return
 `warning` or `unknown`.
 
@@ -95,7 +118,7 @@ domains to intercept floods before the Worker.
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages. It passes `AV_APP_ORIGIN`,
 `AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`,
-`point` and `resolve`. A failure triggers rollback when possible and leaves
+`point`, `resolve` and `find`. A failure triggers rollback when possible and leaves
 the release green. A production failure opens an issue that closes after a
 successful MCP deploy. A first deploy may still be waiting for a certificate.
 

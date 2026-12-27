@@ -1,5 +1,4 @@
-export { distanceText } from '../../ui/distance';
-import { distanceM, lonNear } from '../map/mercator';
+import { distanceM, lonNear } from '@av/contracts/geometry';
 
 /** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
 export interface Turnpoint {
@@ -341,9 +340,4 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
     if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }
   }
   return points.filter((_, i) => keep[i]);
-}
-
-/** The newest route first, without repeats, at most `max`. */
-export function withRecent(list: readonly string[], encoded: string, savedMs: number, max = 5): string[] {
-  return [`${encoded} ${savedMs}`, ...list.filter(item => item.split(' ')[0] !== encoded)].slice(0, max);
 }

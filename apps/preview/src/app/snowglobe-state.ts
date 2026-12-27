@@ -1,7 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import type { GeoPoint } from '@av/client';
 import type { Settings as GlideSettings } from '../features/glide/glide-model';
-import type { SpeedSpan, Turnpoint } from '../features/route/route-model';
+import type { SpeedSpan, Turnpoint } from '@av/client/route/model';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
 

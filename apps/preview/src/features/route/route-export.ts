@@ -1,6 +1,6 @@
 import { renderSVG } from 'uqr';
 import { distanceM } from '../map/mercator';
-import { encodeIntegers, type Turnpoint } from './route-model';
+import { encodeIntegers, type Turnpoint } from '@av/client/route/model';
 
 /** Provenance of a waypoint's exported elevation. */
 type ElevationSource = 'dem' | 'launch' | 'unknown';

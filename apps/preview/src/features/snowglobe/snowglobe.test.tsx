@@ -956,7 +956,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
 
     // 3. Encode a 3-turnpoint XC route and verify turnpoint stepping, Hazard verdict cue, and attribution credits
-    const { encodeRoute } = await import('../route/route-model');
+    const { encodeRoute } = await import('@av/client/route/model');
     const routeStr = encodeRoute([
       { lat: 19.062, lon: -100.106 },
       { lat: 19.098, lon: -100.132 },

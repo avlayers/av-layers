@@ -8,7 +8,7 @@ import type { GlideFlight, Launch, Mode, Settings } from '../features/glide/glid
 import { closeCredits } from '../features/map/map-controller';
 import { lonNear, METRES_PER_DEGREE } from '../features/map/mercator';
 import { groundTile, releaseGround } from '../features/route/route-ground';
-import { encodeRoute, MAX_TURNPOINTS, simplify } from '../features/route/route-model';
+import { encodeRoute, MAX_TURNPOINTS, simplify } from '@av/client/route/model';
 import type { PreviewContext } from './context';
 import { glideOpen } from './exclusive-panels';
 import { routeOpen } from './route-wiring';

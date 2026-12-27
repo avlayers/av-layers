@@ -4,7 +4,8 @@ import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
-import { paraglidingExcludedName, shortenSiteLabel, tilesFor, type Site, type SiteCatalog } from './site-catalog';
+import { paraglidingExcludedName } from '@av/client/sites';
+import { shortenSiteLabel, tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { hazardDotIcon, starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, UNKNOWN_RING, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';

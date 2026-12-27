@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contourLines, type GeoPt } from './contours';
+import { contourLines, type GeoPt } from './client-contours.ts';
 
 // Row 0 is north: grid y grows southward, latitude northward.
 const toGeo = (gx: number, gy: number): GeoPt => [gx, -gy];

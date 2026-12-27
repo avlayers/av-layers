@@ -9,7 +9,7 @@ import {
   WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, windLayout, windOverviewLayout, type WindFrame
 } from '@av/contracts/wind-data';
 import { describe, expect, it, vi } from 'vitest';
-import type { RouteSample } from './route-model';
+import type { RouteSample } from '@av/client/route/model';
 import { bracket, RouteWinds } from './route-winds';
 
 const DIGEST = 'a'.repeat(64);

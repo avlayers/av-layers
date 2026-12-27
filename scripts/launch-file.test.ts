@@ -1,5 +1,7 @@
+import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
+import { historyKeys } from '@av/contracts/history';
 import { launchFileKey } from '@av/contracts/launch-file';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
@@ -39,6 +41,48 @@ it('writes nothing for a build that is not retained, fails to read, or is not th
   await expect(writeLaunchFile(store, 'gfs')).rejects.toThrow('Shard range missing');
   expect(files(store)).toEqual([]);
   expect(await writeLaunchFile(new MemoryStorage(), 'gfs')).toEqual({ status: 'unavailable' });
+});
+
+const kept = (id: string) => { const { file, manifest } = historyKeys('gfs', id); return [file, manifest]; };
+
+it('keeps each retained file with its manifest once, before any is removed, and makes up for a failed copy', async () => {
+  const store = published(), encoded = (id: string) => new TextEncoder().encode(`{"buildId":"${id}"}`);
+  for (const id of [older, latest]) store.set(`builds/gfs/${id}/manifest.json`, encoded(id));
+  store.set(launchFileKey('gfs', older), Uint8Array.of(9)); store.set(launchFileKey('gfs', gone), Uint8Array.of(0));
+  const history = () => [...store.objects.keys()].filter(key => key.startsWith('history/')).sort();
+  store.failKey = historyKeys('gfs', latest).manifest;
+  await expect(writeLaunchFile(store, 'gfs', { history: true })).rejects.toThrow('injected failure');
+  expect(store.bytes(launchFileKey('gfs', gone))).toBeDefined();
+  store.failKey = '';
+  const { history: added } = await writeLaunchFile(store, 'gfs', { history: true });
+  expect(added).toBeGreaterThan(0);
+  expect(history()).toEqual([older, latest].flatMap(id => kept(id)).sort());
+  for (const [id, bytes] of [[older, [9]], [latest, [1, 2]]] as const) {
+    const keys = historyKeys('gfs', id);
+    expect([...store.bytes(keys.file)!]).toEqual(bytes);
+    expect(new Uint8Array(gunzipSync(store.bytes(keys.manifest)!))).toEqual(encoded(id));
+  }
+  expect(await writeLaunchFile(store, 'gfs', { history: true })).toEqual({ status: 'present', buildId: latest, deleted: 0, history: 0 });
+  // A build the pointer still names after its manifest went does not stop the job.
+  for (const key of [...kept(older), `builds/gfs/${older}/manifest.json`]) store.objects.delete(key);
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(await writeLaunchFile(store, 'gfs', { history: true })).toMatchObject({ status: 'present', history: 0 });
+  expect(logged).toHaveBeenCalledOnce();
+  logged.mockRestore();
+  // The launch file's cleanup never reaches a kept one.
+  store.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: latest, retained: [row(latest)] })));
+  expect(await writeLaunchFile(store, 'gfs', { history: true })).toMatchObject({ deleted: 1 });
+  expect(history()).toEqual(kept(latest).sort());
+});
+
+it('never copies a withdrawn run again', async () => {
+  const store = published();
+  for (const id of [older, latest]) store.set(`builds/gfs/${id}/manifest.json`, new TextEncoder().encode('{}'));
+  store.set(launchFileKey('gfs', older), Uint8Array.of(9));
+  store.set(historyKeys('gfs', older).withdrawn, new Uint8Array(0));
+  await writeLaunchFile(store, 'gfs', { history: true });
+  const history = [...store.objects.keys()].filter(key => key.startsWith('history/')).sort();
+  expect(history).toEqual([historyKeys('gfs', older).withdrawn, ...kept(latest)].sort());
 });
 
 it('reads the named launches of the app', async () => {

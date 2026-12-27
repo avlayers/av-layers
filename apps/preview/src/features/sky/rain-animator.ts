@@ -2,7 +2,8 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { prefersReducedMotion } from '../../platform/layout';
 import { calibrateMercatorProjector, invMercY, type FastMercatorProjector } from '../map/mercator';
 import { alignedTo, lonWindow } from './lon-window';
-import { MIN_RAIN_MMH, samplePrecipMmh, type PrecipBounds, type PrecipField } from './precip-field';
+import { MIN_RAIN_MMH } from '@av/contracts/wind-data';
+import { samplePrecipMmh, type PrecipBounds, type PrecipField } from './precip-field';
 import {
   buildViewportSpawnDistribution,
   pickFromCdf,

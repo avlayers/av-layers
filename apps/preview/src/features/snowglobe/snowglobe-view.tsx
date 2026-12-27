@@ -73,7 +73,7 @@ import {
   flightMs,
   nearestFrame,
   type RouteFrame
-} from '../route/route-model';
+} from '@av/client/route/model';
 import { GUST_CROSS_KMH, tailWind } from '../sites/launch-fit';
 import type { SiteCatalog } from '../sites/site-catalog';
 import {
@@ -493,7 +493,7 @@ export function SnowglobeView({
     []
   );
 
-  // Multi-turnpoint XC route plan using single-owner `route-model.ts` & `previewQuery` (`url-state.ts`).
+  // Multi-turnpoint XC route plan using single-owner `@av/client/route/model` & `previewQuery` (`url-state.ts`).
   const routePlan = useMemo(() => {
     let points = liveRoute && liveRoute.points.length >= 2 ? liveRoute.points : null;
     let speedMps = liveRoute?.speedMps ?? (DEFAULT_SPEED_KMH / 3.6);

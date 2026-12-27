@@ -5,7 +5,7 @@ import type { MapChannel } from '../../channels/channel';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewOps } from '../../app/display-ops';
 import type { PreviewStore } from '../../stores/app-store';
-import type { SpeedMode, Turnpoint } from './route-model';
+import type { SpeedMode, Turnpoint } from '@av/client/route/model';
 
 /** What the planner needs from the app. */
 export interface RouteHost {

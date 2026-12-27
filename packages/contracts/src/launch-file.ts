@@ -19,7 +19,7 @@ import { fromBytePlanes, toBytePlanes } from './wind-data.ts';
 export const LAUNCH_ZOOM = 8;
 export const LAUNCH_HEAD_BYTES = 256 * 1024;
 /** A stored tile (the fullest, 329 launches over 104 GFS frames, takes about 425 kB), and one inflated. */
-const LAUNCH_TILE_BYTES = 2 * 1024 * 1024;
+export const LAUNCH_TILE_BYTES = 2 * 1024 * 1024;
 const LAUNCH_TILE_RAW_BYTES = 16 * 1024 * 1024;
 const MAGIC = 0x31_57_4c_41; // "ALW1"
 const ROW_BYTES = 44, PREFIX_BYTES = 12, JSON_LIMIT = 16 * 1024, JSON_TOKENS = 2048;
@@ -142,7 +142,7 @@ export function encodeLaunchTile(tile: LaunchTile): Uint8Array {
   return out;
 }
 
-/** Inflates and reads one stored tile. @public */
+/** Inflates and reads one stored tile. */
 export async function decodeLaunchTile(stored: Uint8Array): Promise<LaunchTile> {
   const raw = await inflate(stored), view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const jsonBytes = raw.length < 4 ? Infinity : view.getUint32(0, true);

@@ -33,6 +33,6 @@ the [glide panel](../glide/glide-panel.tsx) header, the
   (`@av/soaring`), launch wind-sector fans ([launch-fit.ts](../sites/launch-fit.ts)),
   terrain-following wind filaments, pinned-target LZ windsocks, upslope
   ridge-lift arrows ([ridge-rules.ts](../ridge/ridge-rules.ts)), airspace
-  curtains and breach rings, XC turnpoint cylinders ([route-model.ts](../route/route-model.ts)),
+  curtains and breach rings, XC turnpoint cylinders ([model.ts](../../../../../packages/client/src/route/model.ts)),
   and a `129 × 129` 3D terrain-avoiding glide ring ([glide-model.ts](../glide/glide-model.ts)).
   Sleeps at 0 fps when hidden, idle, or under `prefers-reduced-motion`.
