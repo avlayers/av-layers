@@ -6,4 +6,4 @@ export type { Vec3 } from './gl.ts';
 export type { FrameContext, Conditions, Layer, Puff, ReliefScene, Subject, Tint } from './scene.ts';
 export { MAX_LAYERS } from './shaders.ts';
 export { ReliefView, type Sight } from './view.ts';
-export { FINE, WIDE, World } from './world.ts';
+export { FINE, groundAround, WIDE, World } from './world.ts';

@@ -1,8 +1,8 @@
 /** The 3D view of the app: the engine of @av/map with its size, its scene and its labels. The flat map below follows it. */
 import { render as renderInto } from 'preact';
 import type { Covers } from '@av/map';
-import { ReliefView, type PictureSize, type Sight, type World } from '@av/map/relief';
-import type { Pos } from '@av/pilot';
+import { groundAround, ReliefView, type PictureSize, type Sight, type World } from '@av/map/relief';
+import type { Box, Pos, Relief } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
@@ -134,6 +134,15 @@ function takeView(world: World): void {
   updateLaunches(at => world.ground(...at) !== null);
 }
 
+function readHeights(box: Box, cell: number): Relief | 'coming' | 'lost' {
+  const ground = feed().relief(box, cell);
+  if (ground.state === 'ready') return ground.value;
+  return ground.state === 'loading' ? 'coming' : 'lost';
+}
+/** Asks for the ground at once, because the start of the engine takes a while on a slow phone. */
+export function loadGround(): void {
+  groundAround(subjectNow().at, readHeights);
+}
 let view: ReliefView | null = null;
 const makeView = (): ReliefView =>
   new ReliefView({
@@ -158,11 +167,7 @@ const makeView = (): ReliefView =>
     clouds: cloudSheet,
     isStill,
     flat: () => ({ x: S.map.x - aside(), y: S.map.y, k: S.map.k }),
-    relief(box, cell) {
-      const ground = feed().relief(box, cell);
-      if (ground.state === 'ready') return ground.value;
-      return ground.state === 'loading' ? 'coming' : 'lost';
-    },
+    relief: readHeights,
     failed: () => giveUp('3D view not loaded'),
     tap: at => act(`tap:${at.join()}`),
     stopsFlight() {

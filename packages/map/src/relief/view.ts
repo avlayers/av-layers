@@ -2,7 +2,7 @@
  * The 3D view with the sun of the hour. One finger turns, two fingers zoom and move, as does the right mouse button; a tap selects a place. The host supplies a scene; this
  * file connects camera, input and painter.
  */
-import { GROUND_CELL, squareAround, type Box, type Pos, type Relief } from '@av/pilot';
+import type { Pos } from '@av/pilot';
 import { clamp, RAD } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
@@ -12,7 +12,7 @@ import { Painter } from './painter.ts';
 import { groundAt, isHidden } from './pick.ts';
 import { Rig } from './rig.ts';
 import type { FrameContext, ReliefScene, Subject } from './scene.ts';
-import { FINE, WIDE, World } from './world.ts';
+import { groundAround, World, type ReadHeights } from './world.ts';
 
 /** What the picture shows. */
 export interface Sight {
@@ -28,7 +28,7 @@ interface ReliefHost {
   subject(): Subject;
   scene(world: World): ReliefScene;
   /** Heights of a box, about `cell` metres apart. The host requests a new frame when they arrive. */
-  relief(box: Box, cell: number): Relief | 'coming' | 'lost';
+  readonly relief: ReadHeights;
   /** The ground could not be loaded: there is no picture. */
   failed(): void;
   /** The view of the flat map, where the animation starts. */
@@ -42,8 +42,6 @@ interface ReliefHost {
   /** After every frame in which the picture covers the flat map. Null when it does not any more: then the flat map takes the input. */
   shows(sight: Sight | null): void;
 }
-/** Metres between two heights of the wide ground. */
-const WIDE_CELL = 600;
 /** A smaller element has no size yet, px. */
 const MIN_PX = 40;
 /** Longest frame, s, so movements continue where they were after a pause. */
@@ -209,19 +207,12 @@ export class ReliefView {
   }
 
   /* ---- the picture ---- */
-  /** The wide ground loads first and stands in for the fine one, so there is a picture after a third of the tiles. */
-  private groundAround(at: Pos): readonly [fine: Relief, wide: Relief] | 'coming' | 'lost' {
-    const wide = this.host.relief(squareAround(at, WIDE / 2), WIDE_CELL);
-    if (typeof wide === 'string') return wide;
-    const fine = this.host.relief(squareAround(at, FINE / 2), GROUND_CELL);
-    return [typeof fine === 'string' ? wide : fine, wide];
-  }
   /** The ground of the subject, null while it loads. */
   private prepareWorld(): World | null {
     const subject = this.host.subject();
     if (this.world && (subject.id === this.subject || this.isClosing)) return this.updated(this.world);
     if (!this.isOpening) this.rig.stop();
-    const ground = this.groundAround(subject.at);
+    const ground = groundAround(subject.at, this.host.relief);
     if (ground === 'lost') this.host.failed();
     if (typeof ground === 'string') return null;
     const old = this.world;
@@ -234,7 +225,7 @@ export class ReliefView {
   }
   /** The same ground with the tiles that have loaded since. The change takes time, so it waits for the end of a flight. */
   private updated(world: World): World {
-    const ground = this.groundAround(world.middle);
+    const ground = groundAround(world.middle, this.host.relief);
     if (typeof ground === 'string' || this.rig.isFlying || world.isMadeOf(...ground)) return world;
     this.world = new World(world.middle, ...ground);
     return this.world;

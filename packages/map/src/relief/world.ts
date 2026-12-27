@@ -12,6 +12,9 @@ export const LIGHT_N = 181;
 export const FIELD_N = 25;
 const FINE_N = 241;
 const WIDE_N = 128;
+/** Metres between two heights of both, as they are loaded. */
+const FINE_CELL = 110;
+const WIDE_CELL = 600;
 /** Height of a full byte in a texture, m: above all land but the highest summits, and so without a line on the slopes. */
 export const HIGHEST_M = 8500;
 const byte = (metres: number): number => Math.max(0, Math.min(255, (metres / HIGHEST_M) * 255));
@@ -164,4 +167,14 @@ export class World {
         });
     return out;
   }
+}
+
+/** Heights of a box, about `cell` metres apart, or the state of a request for them. */
+export type ReadHeights = (box: Box, cell: number) => Relief | 'coming' | 'lost';
+/** The wide ground loads first and stands in for the fine one, so there is a picture after half of the tiles. */
+export function groundAround(at: Pos, read: ReadHeights): readonly [fine: Relief, wide: Relief] | 'coming' | 'lost' {
+  const wide = read(squareAround(at, WIDE / 2), WIDE_CELL);
+  if (typeof wide === 'string') return wide;
+  const fine = read(squareAround(at, FINE / 2), FINE_CELL);
+  return [typeof fine === 'string' ? wide : fine, wide];
 }

@@ -5,13 +5,14 @@ import { act, define } from '../core/run.ts';
 import { isIn3d, S } from '../core/state.ts';
 import { frameAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
-import { followNow, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
+import { followNow, loadGround, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
 
 function enter(): void {
   startOverMap();
   startOver([S.map.x, S.map.y]);
   S.relief = 'open';
   S.tall = false;
+  loadGround();
 }
 function close(): void {
   closeRelief();
