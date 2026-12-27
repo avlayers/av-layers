@@ -5,7 +5,7 @@ import { moveList, openPane } from '../core/navigation.ts';
 import { act, beforeDraw, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { dayOf, DAYS, hourOf } from '../core/time.ts';
+import { dayOf, hourOf } from '../core/time.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
@@ -68,8 +68,9 @@ define({
   list(which) {
     S.board = which === 'view' ? 'view' : 'saved';
   },
-  'list-days'(count) {
-    S.week = Number(count) === DAYS;
+  /** Seven days or the hours of one day in each row. */
+  'list-week'() {
+    S.week = !S.week;
   },
   /** Opens a launch on a day of the week: `id,day`. */
   cell(text) {

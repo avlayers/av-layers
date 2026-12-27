@@ -2,7 +2,7 @@
 import { NO_DATA, UNKNOWN } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
-import { Icon, Slider, spoken, Svg } from '@av/ui';
+import { Icon, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
@@ -48,13 +48,6 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
     </button>
   );
 }
-const PERCENT = OPACITY.map(share => share * 100) as [from: number, to: number];
-const Fade = () => (
-  <>
-    <span aria-hidden="true">Opacity</span>
-    <Slider slide="fade" label="Layer opacity" now={Math.round(S.map.opacity * 100)} range={PERCENT} />
-  </>
-);
 const FADE_STEP = 0.1;
 slider('fade', {
   move({ x }) {
@@ -99,15 +92,8 @@ const STYLES: Readonly<Record<LandName, string>> = {
   classic: 'Topographic',
   sat: 'Satellite'
 };
-function ModelChip() {
-  const run = runAt(forecastPlace() ?? middle(), S.t);
-  const used = run ? `: ${run.name}, ${run.gridKm} km` : '';
-  return (
-    <button class="chip" data-act="models" aria-pressed={S.models} aria-label={`Forecast model${used}`}>
-      {run?.name ?? 'Model'}
-    </button>
-  );
-}
+const PERCENT = OPACITY.map(share => share * 100) as [from: number, to: number];
+/** The styles of the map, and the opacity of the layer on it. */
 const MapStyles = () => (
   <div class="map-styles" role="group" aria-label="Map style">
     {mapStyles().map(id => (
@@ -121,10 +107,31 @@ const MapStyles = () => (
         <i />
       </button>
     ))}
-    <span />
-    <ModelChip />
+    <span aria-hidden="true">Opacity</span>
+    <Slider slide="fade" label="Layer opacity" now={Math.round(S.map.opacity * 100)} range={PERCENT} />
   </div>
 );
+/** What is needed less often is folded: the models and the map styles. */
+function More({ w }: { readonly w: number }) {
+  const run = runAt(forecastPlace() ?? middle(), S.t);
+  const used = run ? `: ${run.name}, ${run.gridKm} km` : '';
+  const { more } = S;
+  return (
+    <>
+      {more === 'models' && <Models w={w} />}
+      {more === 'land' && <MapStyles />}
+      <div class="layer-options">
+        <Toggle act="more:models" label={`Forecast model${used}`} on={more === 'models'}>
+          {run?.name ?? 'Model'}
+        </Toggle>
+        <span />
+        <Toggle act="more:land" label="Map style" on={more === 'land'}>
+          Map style
+        </Toggle>
+      </div>
+    </>
+  );
+}
 function Layers({ w }: { readonly w: number }) {
   /* what is on the map loads before the other layers */
   readMap();
@@ -137,18 +144,14 @@ function Layers({ w }: { readonly w: number }) {
           <LayerButton key={id} id={id} isOpen={open === id} now={now} />
         ))}
       </div>
-      <div class="overlay-head">
-        <h2>Overlays</h2>
-        {open !== 'call' && <Fade />}
-      </div>
+      <h2>Overlays</h2>
       <div class="overlay-row">
         {OVERLAYS.map(id => (
           <OverlayButton key={id} id={id} now={now} />
         ))}
       </div>
       <WindStyles />
-      {S.models && <Models w={w} />}
-      <MapStyles />
+      <More w={w} />
     </div>
   );
 }

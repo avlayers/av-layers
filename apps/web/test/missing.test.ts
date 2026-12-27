@@ -107,7 +107,7 @@ describe('the status chip', () => {
       const runs: Feed['runs'] = place => mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil })));
       use(changed({ runs }));
       await open('day:3');
-      expect([textOf('.signal'), chip()]).toEqual(['Map to Fri 14', 'Map data until Friday 14. Go there']);
+      expect([textOf('.signal'), chip()]).toEqual(['No map after Fri 14', 'Map data until Friday 14. Go there']);
       await tap('.signal button');
       expect(S.t).toBe(24 + NOON);
     }

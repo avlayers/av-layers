@@ -230,7 +230,8 @@ export interface State {
   board: 'saved' | 'view' | null;
   /** Wide layout: the list of launches is open beside the map. */
   hasList: boolean;
-  models: boolean;
+  /** The part of the layer picker that is unfolded. */
+  more: 'models' | 'land' | null;
   /** The cut through the airspace: its place, its direction, degrees, and the selected zone. */
   zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
   query: string;
@@ -326,7 +327,7 @@ const initial = (): State => ({
   naming: false,
   board: null,
   hasList: false,
-  models: false,
+  more: null,
   zone: null,
   query: '',
   message: null,

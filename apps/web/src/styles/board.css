@@ -2,37 +2,12 @@
   .board-names {
     display: flex;
     flex: none;
-    height: var(--wm-hit);
-    overflow: auto hidden;
-    padding: 0 var(--wm-space-sm);
-    scrollbar-width: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--wm-space-lg) 0 var(--wm-space-sm);
   }
-  .board-names > span {
-    flex: 1;
-  }
-  .board-names button {
-    position: relative;
-    display: grid;
-    place-items: center;
-    padding: 0 var(--wm-space-lg);
-    color: var(--wm-ink-soft);
-    font-size: var(--wm-text-md);
-    font-weight: var(--wm-weight-text);
-    white-space: nowrap;
-  }
-  .board-names [aria-pressed='true'] {
-    color: var(--wm-ink);
-    font-weight: var(--wm-weight-heavy);
-  }
-  .board-names [aria-pressed='true']::after {
-    position: absolute;
-    right: 9px;
-    bottom: 0;
-    left: 9px;
-    height: 3px;
-    border-radius: var(--wm-radius-xs) var(--wm-radius-xs) 0 0;
-    background: var(--wm-ink);
-    content: '';
+  .board-names > .page-names {
+    gap: var(--wm-space-lg);
   }
   .board-list {
     flex: 1 1 0;

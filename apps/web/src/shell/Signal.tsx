@@ -72,7 +72,7 @@ function mapOver(day: number): Status {
   const { short, long, number } = dayLabel(day);
   return {
     icon: 'layers',
-    from: `Map to ${short} ${number}`,
+    from: `No map after ${short} ${number}`,
     label: `Map data until ${long} ${number}`,
     act: `day:${day}`,
     action: 'Go there'

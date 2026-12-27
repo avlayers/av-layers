@@ -12,6 +12,7 @@ export {
   Slider,
   spoken,
   Switch,
+  Toggle,
   Word
 } from './controls.tsx';
 export { follow, rest, Speed, Spring } from './pane.ts';

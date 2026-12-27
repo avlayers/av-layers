@@ -87,6 +87,19 @@ export const Button = ({
   </button>
 );
 
+/** An option that is on or off. */
+export const Toggle = ({
+  act,
+  label,
+  on,
+  disabled,
+  children
+}: Act & { readonly on: boolean; readonly disabled?: boolean; readonly children: ComponentChildren }) => (
+  <button class="toggle" data-act={act} aria-label={label} aria-pressed={on} disabled={disabled}>
+    {children}
+  </button>
+);
+
 interface Option<T extends string> {
   readonly value: T;
   readonly show: ComponentChildren;

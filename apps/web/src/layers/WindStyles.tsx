@@ -1,4 +1,5 @@
 /** Switches for the style of the wind and for values on the map. */
+import { Toggle } from '@av/ui';
 import { isIn3d, S, shownLayer } from '../core/state.ts';
 
 interface OptionProps {
@@ -9,15 +10,15 @@ interface OptionProps {
 }
 /** The 3D view has none of them. */
 const Option = ({ id, isOn, label, text }: OptionProps) => (
-  <button role="switch" aria-checked={isOn} disabled={isIn3d()} aria-label={label} data-act={`drawn:${id}`}>
+  <Toggle act={`drawn:${id}`} label={label} on={isOn} disabled={isIn3d()}>
     {text}
-  </button>
+  </Toggle>
 );
 export function WindStyles() {
   const { wind, flow, marks, numbers, peaks } = S.map;
   if (!wind && !shownLayer()) return null;
   return (
-    <div class="wind-styles">
+    <div class="layer-options">
       {wind && (
         <>
           <Option id="flow" isOn={flow} label="Trails: moving lines" text="Trails" />

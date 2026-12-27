@@ -441,10 +441,10 @@
   }
 
   /* the touch target is at least 44 px, also for smaller buttons */
-  :is(.icon-button, .segments button, .chip) {
+  :is(.icon-button, .segments button, .toggle) {
     position: relative;
   }
-  :is(.icon-button, .segments button, .chip)::before {
+  :is(.icon-button, .segments button, .toggle)::before {
     position: absolute;
     inset: min(0px, 50% - var(--wm-hit) / 2);
     content: '';
@@ -612,14 +612,10 @@
   .ratios > b + svg {
     margin-left: var(--wm-space-sm);
   }
-  .values .segments {
+  .values .toggle {
     flex: none;
-    gap: 0;
-    padding: var(--wm-space-2xs);
-  }
-  .values .segments button {
-    min-width: 28px;
-    min-height: 22px;
+    height: 24px;
+    padding: 0 var(--wm-space-md);
     border-radius: var(--wm-radius-sm);
     font-size: var(--wm-text-xs);
   }

@@ -4,21 +4,20 @@ import type { Spot } from '@av/pilot';
 import { NO_DATA, nowGeo, WORDS, type Air } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
-import { IconButton, Segments, Svg } from '@av/ui';
+import { IconButton, Svg, Toggle } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { endScrub, firstBarDay, scrubTo, shownT, startScrub } from '../core/clockwork.ts';
 import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
-import { S, SPANS } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
 import { explain, slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
 import { airOf, airOfDay, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { cameraAt, heightAt, sky, type Change, type Shown, type Strip } from '../paint/sky/index.ts';
-import { daysOptions } from '../parts/daysOptions.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { findingAt } from './finding.ts';
@@ -106,7 +105,6 @@ function actionOf(w: number) {
   if (!isOnDays()) return { 'data-slide': 'turn', 'data-act': 'page:windgram', role: 'button', tabIndex: 0 } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
 }
-const SPAN_OPTIONS = daysOptions(SPANS);
 /** Up to here only the picture of the hour is drawn. */
 const CLOSED = 0.004;
 const isClosed = (): boolean => unrolled().open <= CLOSED;
@@ -124,7 +122,9 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   return (
     <>
       <ValuesAt spot={spot}>
-        <Segments act="span:" value={String(S.span)} options={SPAN_OPTIONS} label="Days" />
+        <Toggle act={`span:${S.span === 3 ? 1 : 3}`} label="3 days" on={S.span === 3}>
+          3 days
+        </Toggle>
         <IconButton act="guide:windgram" icon="help" label="Symbols" word="" />
       </ValuesAt>
       <div class="sky" ref={el} data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(w)}>

@@ -75,8 +75,10 @@ define({
     if (theme !== photo) drawnLand = theme;
     choose('theme');
   },
-  models() {
-    S.models = !S.models;
+  /** Unfolds the models or the map styles in the picker, or folds them. */
+  more(name) {
+    const id = named(['models', 'land'], name);
+    S.more = S.more === id ? null : id;
   },
   /** Without an id the best model for every hour. */
   model(id) {

@@ -32,7 +32,7 @@ const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
 /** How a pane opens. */
 const NEW = {
-  ...{ page: null, tall: false, folded: false, models: false },
+  ...{ page: null, tall: false, folded: false, more: null },
   ...{ extent: null, requested: null, looksAt: null }
 };
 /** Shows a pane in its initial state, or none. */

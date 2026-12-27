@@ -1,24 +1,26 @@
 /** Above and below the rows of a list of launches, on the pane of a phone and beside the map. */
-import { Button, Segments } from '@av/ui';
+import { Button, Toggle } from '@av/ui';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { DAYS } from '../core/time.ts';
-import { daysOptions } from '../parts/daysOptions.ts';
 import { Nothing } from '../parts/Nothing.tsx';
+import { Tabs } from '../parts/Tabs.tsx';
 import { launchesHere, type Rows } from './rows.ts';
 
-const DAY_OPTIONS = daysOptions([1, DAYS]);
+const LISTS = [
+  { id: 'view', name: 'In view' },
+  { id: 'saved', name: 'Saved' }
+];
+const WEEK = `${DAYS} days`;
 export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
   <div class="board-names">
-    <button aria-pressed={!isSaved} data-act="list:view">
-      In view
-    </button>
-    <button aria-pressed={isSaved} data-act="list:saved">
-      Saved
-    </button>
-    <span />
+    <Tabs of={LISTS} open={isSaved ? 'saved' : 'view'} act="list" />
     {/* the wide layout always has seven days */}
-    {!isWide() && <Segments act="list-days:" value={String(S.week ? DAYS : 1)} options={DAY_OPTIONS} label="Days" />}
+    {!isWide() && (
+      <Toggle act="list-week" label={WEEK} on={S.week}>
+        {WEEK}
+      </Toggle>
+    )}
   </div>
 );
 function Empty({ isSaved }: { readonly isSaved: boolean }) {

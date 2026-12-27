@@ -1,6 +1,6 @@
 @layer ui {
   @media (hover: hover) {
-    :is(.fab, .icon-button, .button, .segments button):hover {
+    :is(.fab, .icon-button, .button, .toggle, .segments button):hover {
       --tint: color-mix(in srgb, currentcolor 9%, transparent);
       background-image: linear-gradient(var(--tint), var(--tint));
     }
@@ -129,6 +129,20 @@
   }
   button:disabled {
     opacity: 0.45;
+  }
+
+  .toggle {
+    height: 36px;
+    padding: 0 var(--wm-space-lg);
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-tile);
+    font-size: var(--wm-text-sm);
+    font-weight: var(--wm-weight-strong);
+    white-space: nowrap;
+  }
+  .toggle[aria-pressed='true'] {
+    background: var(--wm-ink);
+    color: var(--wm-paper);
   }
 
   .segments {
