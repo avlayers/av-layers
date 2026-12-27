@@ -27,12 +27,15 @@ it('adds the hours to sunrise once each, cut at both ends', async () => {
   // 1 mm/h from 01:00: half an hour, five whole ones, and half of the one the sun rises in.
   expect(await rain(() => 1, client, { ...night, from: cycle + HOUR / 2, to: cycle + 6.5 * HOUR })).toEqual({ from: '01:30', to: '07:30', mm: 6 });
   expect(latest).not.toHaveBeenCalled();
+  // Frames that hold three hours each, an hour apart, still add each hour once.
+  const wide = frames(() => 1).map(frame => ({ ...frame, intervalStart: new Date(Date.parse(frame.validTime) - 3 * HOUR).toISOString() }));
+  expect(await overnightRain(client, build, wide, { lat: 46, lon: 9 }, { ...night, from: cycle })).toMatchObject({ mm: 6 });
 });
 
 it('takes the hours before the run from the newest kept run that has them', async () => {
   const { client, run, sample } = api(hour => hour <= 0 ? 2 : 50);
   expect(await rain(() => 0, client)).toEqual({ from: '18:00', to: '07:00', mm: 14, from_run: 'long' });
-  expect(run).toHaveBeenCalledWith(build.manifest.model, 'long', { signal });
+  expect(run).toHaveBeenCalledWith(build.manifest.model, 'long', { signal: expect.any(AbortSignal) });
   expect(sample.mock.calls[0]![1]).toMatchObject({ layers: ['precip-rate'], frames: ['h-6', 'h-5', 'h-4', 'h-3', 'h-2', 'h-1', 'h0'] });
 });
 
@@ -42,7 +45,20 @@ it('never calls a night dry that it did not read', async () => {
   const { client, run } = api(() => 2);
   run.mockRejectedValue(new Error('gone'));
   expect(await rain(() => 0, client)).toEqual(partial);
+  // Expiring within minutes, it may be gone before it is read.
+  const { client: old, run: opened } = api(() => 2, [{ ...row(-12, 'long'), expiresAt: new Date(night.now + 5 * 60_000).toISOString() }]);
+  expect(await rain(() => 0, old)).toEqual(partial);
+  expect(opened).not.toHaveBeenCalled();
   // One unread hour of the run's own, and a night nobody read.
   expect(await rain(hour => hour === 3 ? null : 0, api(() => 0).client)).toMatchObject({ mm_partial: 0, hours_not_read: 1 });
   expect(await rain(() => null, api(() => null).client)).toEqual({ from: '18:00', to: '07:00', mm_partial: null, hours_not_read: 13 });
+});
+
+it('does not wait long for an earlier run, and stops with its caller', async () => {
+  const { client, run } = api(() => 2);
+  run.mockImplementation((async (_: string, __: string, { signal: reads }: { signal: AbortSignal }) => new Promise((_done, fail) => { if (reads.aborted) fail(reads.reason as Error); reads.addEventListener('abort', () => { fail(reads.reason as Error); }); })) as never);
+  const started = Date.now();
+  expect(await rain(() => 0, client)).toMatchObject({ mm_partial: 0, hours_not_read: 7 });
+  expect(Date.now() - started).toBeLessThan(4_500);
+  await expect(rain(() => 0, client, { ...night, signal: AbortSignal.abort() })).rejects.toThrow();
 });

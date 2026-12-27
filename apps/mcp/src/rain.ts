@@ -4,6 +4,8 @@ import { localTime, round } from './hours.ts';
 
 type RainFrame = Pick<PointFrame, 'validTime' | 'intervalStart' | 'intervalEnd'> & { readonly layers: Partial<Record<string, { readonly status: string; readonly value: number | null }>> };
 const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000;
+/** The rest of the forecast is in hand by now: an answer waits this long for an earlier run. */
+const EARLIER_MS = 3_000;
 
 /** The rain `frames` hold from `from` to `to`, no hour twice: how much, how much of the time they cover, and when they start. A frame without a rate over a span of time counts for none of it. */
 function fallen(frames: readonly RainFrame[], build: PinnedBuild, from: number, to: number) {
@@ -24,18 +26,20 @@ export async function overnightRain(api: Api, build: PinnedBuild, frames: readon
   const own = fallen(frames, build, from, to);
   let mm = own.mm, coveredMs = own.coveredMs, earlierRun: string | undefined;
   if (Date.parse(build.manifest.cycle) > from) {
+    const reads = AbortSignal.any([signal, AbortSignal.timeout(EARLIER_MS)]);
     try {
-      const { model } = build.manifest, retained = build.retained ?? (await api.latest(model, { signal })).retained ?? [];
+      const { model } = build.manifest, retained = build.retained ?? (await api.latest(model, { signal: reads })).retained ?? [];
       const older = retained.filter(row => Date.parse(row.cycle) <= from && Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > now).sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0];
       if (older) {
-        const run = await api.run(model, older.buildId, { signal });
+        const run = await api.run(model, older.buildId, { signal: reads });
         const wanted = run.manifest.frames.filter(frame => Date.parse(frame.validTime) > from && Date.parse(frame.intervalStart) < own.startMs).map(frame => frame.id);
-        const before = wanted.length ? fallen((await api.sample(run, { ...place, frames: wanted, layers: ['precip-rate'], signal })).frames, run, from, own.startMs) : null;
+        const before = wanted.length ? fallen((await api.sample(run, { ...place, frames: wanted, layers: ['precip-rate'], signal: reads })).frames, run, from, own.startMs) : null;
         if (before?.coveredMs) { mm += before.mm; coveredMs += before.coveredMs; earlierRun = older.buildId; }
       }
     } catch (error) {
       // The hours stay unread, and said.
       if (signal.aborted) throw error;
+      console.error('MCP overnight rain failed', String(error));
     }
   }
   const unreadH = round((to - from - coveredMs) / HOUR_MS, 1)!;

@@ -157,8 +157,8 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   const reasons: Reason[] = [], out = (id: string, kind: Reason['kind']) => { reasons.push({ id, kind }); }, unread = () => { out('unchecked', 'unchecked'); };
   if (hour.checked === 'warning') { if (hour.hazards.length) for (const id of hour.hazards) out(id, 'hazard'); else out('warning', 'hazard'); }
   if (suits === null) { if (offWind === 'unchecked') unread(); else out(offWind, 'launch_fit'); }
-  // Wind on the face of a slope is all of this goal: from an unknown side it says nothing.
-  if (rules.goal === 'wind' && !faced && limits?.wind_from_deg === undefined) out('direction-not-known', 'unchecked');
+  // Wind on the face of a slope is all of this goal: a launch that takes any wind, such as a tow field, or an unknown one, has no face.
+  if (rules.goal === 'wind' && site.wind === ALL_GOOD && limits?.wind_from_deg === undefined) out('direction-not-known', 'unchecked');
   if (mapped && hour.checked === 'unknown') unread();
   if (liftUnread) unread();
   if (launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude) out('cloudbase-below-launch', 'height');
@@ -276,8 +276,9 @@ export function cause(all: readonly JudgedHour[], over: boolean): string {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (over ? 'no-daylight-left' : 'unchecked');
 }
 
+const shortfall = (wind: number, least: number) => wind < least ? least / Math.max(wind, 0.1) : 0;
 /** How far an hour is past the wind, gust and climb it may have, or short of the wind it needs: its worst share of one. */
-const strain = ({ readings }: JudgedHour, rules: Rules) => Math.max((rules.limits?.min_wind_kmh ?? 0) / Math.max(readings.wind ?? 0, 0.1), ...ceilings(rules).map(({ about, max }) => (readings[about] ?? (about === 'wind' ? Infinity : 0)) / Math.max(max, 0.1)));
+const strain = ({ readings }: JudgedHour, rules: Rules) => Math.max(shortfall(readings.wind ?? 0, rules.limits?.min_wind_kmh ?? 0), ...ceilings(rules).map(({ about, max }) => (readings[about] ?? (about === 'wind' ? Infinity : 0)) / Math.max(max, 0.1)));
 const onlyLimits = ({ reasons }: JudgedHour) => reasons.every(({ kind }) => kind === 'limit');
 /** How near an hour without a window is to one: no hazard, then wind that suits, then one that only a limit of the pilot's keeps out, then the nearest to the wind, gust and climb asked for, then stars and the least gust. */
 export const nearness = (a: JudgedHour, b: JudgedHour, rules: Rules) => Number(a.hour.checked === 'warning') - Number(b.hour.checked === 'warning') || Number(a.suits === null) - Number(b.suits === null)

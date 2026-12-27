@@ -1,4 +1,5 @@
 import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { ALL_GOOD } from '@av/client/launch-fit';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
@@ -161,8 +162,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const radius = request.radius_km ?? 200, rules: Rules = { goal: request.goal ?? 'soaring', limits: request.limits, between: request.between }, dates = [request.date ?? localToday];
   while (dates.length < (request.days ?? 3)) dates.push(nextDay(dates.at(-1)!));
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
-  // A closed launch has no direction either, so one without is counted and never suggested.
-  const known = near.filter(launch => launch.wind), first = tilesOf(known)[0];
+  // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
+  const known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD)), first = tilesOf(known)[0];
   const head = {
     now_utc: new Date(now).toISOString(),
     place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
