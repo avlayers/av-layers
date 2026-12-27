@@ -57,6 +57,9 @@
     fill: none;
     pointer-events: all;
   }
+  [data-grip] {
+    cursor: grab;
+  }
   .shown {
     opacity: var(--shown);
   }

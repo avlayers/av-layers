@@ -2,7 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { paintColumn, RULES, type Air, type Column } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
-import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { drawing, path, placed, rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { iconAt } from '@av/ui';
 import { cursorOver } from '../core/cursor.ts';
@@ -12,7 +12,7 @@ import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { windBetween } from '../paint/moment.ts';
 import { airOf, placeOf } from '../paint/place.ts';
-import { GUTTER } from '../paint/sheet.ts';
+import { GUTTER, ring } from '../paint/sheet.ts';
 import { axisButton, emptySky, heightAt, paperOf, windHeights } from '../paint/sky/index.ts';
 import { windChip } from '../paint/windchip.ts';
 import { wing } from '../paint/wing.ts';
@@ -49,8 +49,8 @@ export function sounding(spot: Spot, w: number, h: number): string {
   const air = airOf(spot, S.t);
   const paper = paperOf(spot, w, h);
   const { y, scale } = paper;
-  const { behind, before } = emptySky(paper, S.t, 'sounding');
   const right = w - WINDS;
+  const { behind, before } = emptySky(paper, S.t, 'sounding', right);
   const { lo, hi } = scale;
   const { art, thermal, trigger } = paintColumn(air, placeOf(spot), {
     id: 'sounding',
@@ -72,10 +72,15 @@ export function sounding(spot: Spot, w: number, h: number): string {
       ? topArt(spot, air.lift, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
       : '';
   const at = f(y(cursorOver(spot) ?? spot.alt));
-  const cursor = path('cursor-line', `M${GUTTER} ${at}H${w}`) + circle('cursor', GUTTER, +at, 5);
+  const line = path('cursor-line', `M${GUTTER} ${at}H${w}`);
   const label = `Sounding for ${spot.name}: temperature red, dew point blue. Vertical: dry-adiabatic`;
-  const parts = [behind, art, before, cursor, top, trigger ? triggerArt(trigger, right) : '', ...winds];
-  return drawing('sky-art', { width: w, height: h, label }, parts.join('') + axisButton(paper, GUTTER));
+  const parts = [behind, art, before, line, top, trigger ? triggerArt(trigger, right) : '', ...winds];
+  /* the ring is over the button of the scale */
+  return drawing(
+    'sky-art',
+    { width: w, height: h, label },
+    parts.join('') + axisButton(paper, GUTTER) + ring(GUTTER, +at)
+  );
 }
 
 /* a drag up or down moves the height of the values above the picture */

@@ -20,6 +20,7 @@ import { days } from './days.ts';
 import { hill, hillSigns } from './hill.ts';
 import { cursor, dayMarks, daysMarks, lineAt, type Now } from './marks.ts';
 import { paperOf, type Paper } from './paper.ts';
+import { roofs } from './roofs.ts';
 import { ZOOM } from './zoom.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
@@ -100,11 +101,15 @@ export function sky(spot: Spot, { t, h: full, ...shot }: SkyView): string {
   return drawing('sky-art', { width: w, height: h, label }, parts.join(''));
 }
 
-/** An empty sky with the hill and the scale of heights, for the sounding. */
-export function emptySky(paper: Paper, t: number, id: string): { readonly behind: string; readonly before: string } {
+/** An empty sky with the airspace, the hill and the scale of heights, for the sounding. `right` is where the winds begin. */
+export function emptySky(paper: Paper, t: number, id: string, right: number) {
   return {
     behind: skySheet(`${id}b`, paper.w, paper.h),
     before:
-      hill(paper) + axis(paper, GUTTER) + launchLine(paper, GUTTER + 2) + hillSigns(paper, momentOf(paper.spot, t).wind)
+      roofs(paper, right) +
+      hill(paper) +
+      axis(paper, GUTTER) +
+      launchLine(paper, GUTTER + 2) +
+      hillSigns(paper, momentOf(paper.spot, t).wind)
   };
 }

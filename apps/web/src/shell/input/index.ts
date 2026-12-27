@@ -18,6 +18,8 @@ let gesture: Gesture | null = null;
 let isIgnored = false;
 /** The touch came down on the map. A long press there brings a pane under the finger, which the click at touch up is not for. */
 let isFromMap = false;
+/** The touch came down on the ring of a chart, which moves in every direction with the finger. */
+let isOnGrip = false;
 
 /** The icons left of a chart are not part of its slider. */
 function isOnIcons({ clientX }: PointerEvent, slide: HTMLElement): boolean {
@@ -36,6 +38,7 @@ function slideAt(event: PointerEvent): HTMLElement | null {
 }
 /** Vertical movements scroll the list around the slider, or move the pane. */
 function needsDirection({ pointerType }: PointerEvent, slide: HTMLElement, isOnPane: boolean): boolean {
+  if (isOnGrip) return false;
   const isFinger = pointerType !== 'mouse';
   return (isFinger && scrollerOf(slide) !== null) || ((isFinger || isOnPane) && !!sliderOf(slide)?.[0].sideways);
 }
@@ -51,6 +54,7 @@ function down(event: PointerEvent): void {
   finish(null);
   isIgnored = isStray(event);
   isFromMap = isOnMap(event);
+  isOnGrip = (event.target as Element).closest('[data-grip]') !== null;
   if (isIgnored) return;
   startHold(event);
   const slide = slideAt(event);
@@ -86,7 +90,7 @@ function click(event: MouseEvent): void {
   drawNow();
 }
 /**
- * Prevents scrolling while the pane is dragged. The listener is on the touched node itself: if a draw removes the node, it still gets its
+ * Prevents scrolling while the pane or a ring is dragged. The listener is on the touched node itself: if a draw removes the node, it still gets its
  * touches, but its former ancestors do not.
  */
 function preventScroll({ target }: TouchEvent): void {
@@ -97,7 +101,8 @@ function preventScroll({ target }: TouchEvent): void {
     'touchmove',
     event => {
       const y = event.touches[0]?.clientY ?? 0;
-      if (gesture instanceof PaneGesture && gesture.preventsScroll(y) && event.cancelable) event.preventDefault();
+      const isHeld = isOnGrip || (gesture instanceof PaneGesture && gesture.preventsScroll(y));
+      if (isHeld && event.cancelable) event.preventDefault();
     },
     { passive: false, signal }
   );

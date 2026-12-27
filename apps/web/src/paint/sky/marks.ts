@@ -5,7 +5,7 @@
 import { isFlyable, type Spot } from '@av/pilot';
 import { paintWind, rises, shapes } from '@av/sky';
 import { clamp, minBy } from '@av/sky/math';
-import { circle, words } from '@av/sky/svg';
+import { words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';
@@ -14,7 +14,7 @@ import { format, heightText } from '../../core/format.ts';
 import { dayHours, DAYS } from '../../core/time.ts';
 import type { Moment } from '../moment.ts';
 import { airOfDay, placeOf } from '../place.ts';
-import { timeLine } from '../sheet.ts';
+import { ring, timeLine } from '../sheet.ts';
 import type { Camera } from './camera.ts';
 import { edgesOf, frameOf } from './days.ts';
 import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
@@ -31,8 +31,7 @@ export interface Now {
 /** The line of the current time. */
 export const lineAt = ({ h }: Paper, x: number): string => timeLine(x, h);
 /** The place of the values above the chart: the current time, and the height of the last touch or of the launch. */
-export const cursor = ({ spot, y }: Paper, x: number): string =>
-  circle('cursor', x, y(cursorOver(spot) ?? spot.alt), 5);
+export const cursor = ({ spot, y }: Paper, x: number): string => ring(x, y(cursorOver(spot) ?? spot.alt));
 
 /** The wind at every hour and height that has room. The first hours have the labels of the isotherms. */
 function windsOf(paper: Paper, camera: Camera, id: string, day: number, isFree: (hour: number) => boolean): string {

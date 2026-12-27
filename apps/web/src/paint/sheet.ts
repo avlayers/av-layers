@@ -1,6 +1,6 @@
 /** Measures and parts that all drawings share. */
 import { f } from '@av/sky/math';
-import { gradient, path, rect } from '@av/sky/svg';
+import { circle, gradient, group, path, rect } from '@av/sky/svg';
 import { chart } from '@av/tokens';
 
 /** Free space left and right of the hours, px. */
@@ -15,6 +15,11 @@ export const skySheet = (id: string, width: number, height: number): string =>
     ['sky-top', 0],
     ['sky-low', 1]
   ]) + rect('', { width, height }, { fill: id });
+/** Around the ring, for a finger, px. */
+const GRIP = 20;
+/** The ring at the values above a chart. It can be pulled in every direction. */
+export const ring = (x: number, y: number): string =>
+  group('', circle('touch', x, y, GRIP) + circle('cursor', x, y, 5), { grip: true });
 /** The line of the current time, from the top of a drawing to `y`. */
 export function timeLine(x: number, y: number): string {
   const d = `M${f(x)} 0V${f(y)}`;

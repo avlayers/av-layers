@@ -60,6 +60,19 @@ describe('a chart', () => {
     finger(sounding).down(200, 400).up();
     expect(S.probe).toBeGreaterThan(S.site!.alt);
   });
+  it('has a ring that is pulled up and down where the pane or the page would move', async () => {
+    for (const page of ['windgram', 'sounding']) {
+      await open('open:elfer', `page:${page}`, 'step');
+      const story = find('.story');
+      Object.defineProperty(story, 'scrollHeight', { value: 3000 });
+      finger(find(`[data-section=${page}] [data-grip]`))
+        .down(200, 500)
+        .to(201, 480)
+        .to(202, 300)
+        .up();
+      expect([S.tall, S.probe! > S.site!.alt], page).toEqual([true, true]);
+    }
+  });
   it('of three days has the hour that is touched', async () => {
     await open('open:elfer', 'page:windgram', 'span:3');
     finger(find('[data-slide^=sky]')).down(380, 300).up();
