@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
 import { RULES, type Risks } from '@av/sky';
 import {
-  SINK_RATE_MPS,
   STAR_CHECK_BOUNDARY_INCOMPLETE,
   STAR_CHECK_GUSTS,
   STAR_CHECK_HAZARD_INPUT_MISSING,
@@ -69,10 +68,9 @@ describe('an hour from the API', () => {
     /* −1 Pa/s is about 10 cm/s upwards */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
   });
-  it('has the sink rate and the distances of storms that the guide names', () => {
+  it('has the distances of storms that the guide names', () => {
     const { stormDilationRadiusM, stormRingRadiusM } = STAR_RATING_PARAMETERS;
-    const { sink, stormNear, stormAround } = RULES;
-    expect([sink, stormNear, stormAround]).toEqual([SINK_RATE_MPS, stormDilationRadiusM, stormRingRadiusM]);
+    expect([RULES.stormNear, RULES.stormAround]).toEqual([stormDilationRadiusM, stormRingRadiusM]);
   });
   it('has thermals with or without clouds if the condensation level is missing', () => {
     const none = { status: 'unavailable', value: null } as const;
@@ -87,7 +85,9 @@ describe('an hour from the API', () => {
       const change = { derived: { ...derived!, buoyancyShearRatio } } as unknown as Partial<PointFrame>;
       return hourOf(frameOf('f1', { 'precip-rate': valid(rain) }, change))!.lift.torn;
     };
-    expect([tornAt(0.3), tornAt(0.4), tornAt(0.3, 1), tornAt()]).toEqual([true, false, false, undefined]);
+    const { shearRatio } = RULES;
+    expect([shearRatio, shearRatio + 0.01].map(ratio => tornAt(ratio))).toEqual([true, false]);
+    expect([tornAt(shearRatio, 1), tornAt()]).toEqual([false, undefined]);
   });
   it('has null for missing values', () => {
     const none = {

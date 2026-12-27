@@ -6,7 +6,6 @@
 import type { Kind } from './day/index.ts';
 import { NO_DATA } from './hour.ts';
 import type { Found } from './probe.ts';
-import { TORN } from './read/index.ts';
 import { RULES as R } from './rules.ts';
 
 export type Topic = Kind | 'spread' | 'tower' | 'dry' | 'cold' | 'freeze' | 'limit' | 'missing' | 'outlook';
@@ -28,14 +27,14 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
   lift: {
     name: 'Thermals',
     see: 'Colour: climb rate at each height. Line: top of lift',
-    means: 'Green: light. Yellow: moderate. Orange: good. Red: strong, turbulent',
+    means: 'Blue: weak. Green: light. Yellow: moderate. Orange: good. Red: strong. Purple: very strong, turbulent',
     how: `Surface heating and boundary layer depth, {climb ${R.sink}} sink rate subtracted`
   },
   shear: {
     name: 'Sheared thermals',
     see: 'Broken chevrons',
     means: 'Tilted, broken thermals. Cores difficult to centre',
-    how: `Shear per {height 1000}: {wind ${R.shear * TORN.times}}, or {wind ${R.shear}} through half of the lift`
+    how: `Buoyancy/shear ratio up to ${R.shearRatio}, without rain`
   },
   inversion: {
     name: 'Inversion',

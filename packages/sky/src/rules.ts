@@ -2,15 +2,17 @@
  * Thresholds that decide what counts as lift, an inversion, cloud, fog, wave or a storm. Thresholds of a single reader are in its file.
  * `av`: the same as in v1 (packages/windgram, packages/soaring). `new`: chosen here, not yet checked against flights.
  */
+import { SINK_RATE_MPS } from '@av/soaring/velocity';
+import { scales } from '@av/tokens';
 import { smoothstep } from './math.ts';
 
 export const RULES = {
-  /** Least net climb rate in which a glider climbs, m/s. (av: without the sink rate) */
-  climbMin: 0.35,
+  /** Least net climb rate in which a glider climbs, m/s: the first colour. (av: without the sink rate) */
+  climbMin: scales.climb.steps[0]!,
   /** The same for thermals below a cumulus. (new) */
   climbCloud: 0.2,
   /** Sink rate of a glider, which the climb rate of the forecast already leaves out, m/s. (av) */
-  sink: 1.2,
+  sink: SINK_RATE_MPS,
   /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */
   inversionGain: 0.5,
   inversionStrong: 4,
@@ -49,8 +51,9 @@ export const RULES = {
   /** Least wind for a wave, m/s (12 kt), and greatest lapse rate, °C per km. (av) */
   waveWind: 6.2,
   waveLapse: -8,
-  /** Change of wind with height that tears thermals, m/s per km. (av) */
+  /** Change of wind with height that tears thermals, m/s per km, and the ratio of buoyancy to shear from the forecast that does. (av) */
   shear: 6,
+  shearRatio: 0.35,
   /** Heights of a tow above the ground, m, and the change of wind between them that is a warning, m/s. (new) */
   towLow: 50,
   towHigh: 300,
