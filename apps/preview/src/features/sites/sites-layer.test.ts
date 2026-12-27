@@ -10,6 +10,7 @@ import { roseFit } from '../point/point-widgets';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
+import { hourLaunchHazard } from './site-hazards';
 import { spotKey } from './saved-places';
 import { traceMark } from '../../platform/trace';
 import { gustReader, type GustLoad } from './launch-gust';
@@ -415,6 +416,77 @@ describe('SitesChannel', () => {
       update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'North ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
     });
     expect(channel.snap({ lat: 46.1, lon: 7.1 }, 9)?.name).toBe('North ridge');
+  });
+
+  it('populates 2D av-sites for tiles pre-loaded by 3D view via SiteCatalog.loadTile without duplicate fetches and exposes savedSites()', async () => {
+    const fetcher = vi.fn((url: string) => {
+      const body = bodies[Number(/(\d+)\.json$/.exec(url)![1])];
+      return body ? Promise.resolve(body) : Promise.reject(new Error('missing'));
+    });
+    const catalog = new SiteCatalog(fetcher);
+    // Pre-load tile (46, 7) as 3D view does before 2D SitesChannel requests it.
+    await catalog.loadTile(tileKey(46, 7));
+    catalog.setSaved([
+      { name: 'Launch', lat: 46, lon: 7 },
+      { name: 'Custom LZ', lat: 46.02, lon: 7.02, own: true }
+    ]);
+    expect(catalog.savedSites()).toEqual([
+      { name: 'Launch', lat: 46, lon: 7, wind: 512 },
+      { name: 'Custom LZ', lat: 46.02, lon: 7.02, own: true }
+    ]);
+    const callsAfter3D = fetcher.mock.calls.filter(([u]) => u.includes(`/${tileKey(46, 7)}.json`)).length;
+    expect(callsAfter3D).toBe(1);
+
+    const map = fakeMap();
+    const channel = new SitesChannel(map as unknown as Map, view(), catalog);
+    await settle();
+    expect(map.sources['av-sites']!.data.features.map(f => f.properties.n)).toEqual(['Launch', 'A very long launch name tha…', 'Custom LZ']);
+    expect(fetcher.mock.calls.filter(([u]) => u.includes(`/${tileKey(46, 7)}.json`))).toHaveLength(1);
+
+    // Pre-load neighbour tile (46, 13) in 3D while 2D is open at lon=7, then pan 2D to lon=13.
+    await catalog.loadTile(tileKey(46, 13));
+    map.lon = 13;
+    map.fire('moveend');
+    await settle();
+    const added = map.sources['av-sites']!.updateData.mock.calls.map(([diff]) => (diff as { add: Feature[] }).add);
+    expect(added).toHaveLength(1);
+    expect(added[0]!.map(f => f.properties.n)).toEqual(['Neighbour']);
+    expect(fetcher.mock.calls.filter(([u]) => u.includes(`/${tileKey(46, 13)}.json`))).toHaveLength(1);
+    channel.destroy();
+  });
+
+  it('maps HourAssessment states through single-owner hourLaunchHazard including unavailable frames', () => {
+    expect(hourLaunchHazard(null)).toEqual({ mark: 'unknown', caution: false });
+    expect(hourLaunchHazard({
+      status: 'unavailable',
+      stars: null,
+      text: 'Unavailable',
+      limit: null,
+      factor: null,
+      hazards: [],
+      cautions: [],
+      advisories: [],
+      missing: [],
+      windChecks: 'read',
+      hazardInputs: 'read',
+      boundaryIncomplete: false,
+      rain: { state: 'dry', mmPerHour: 0 }
+    } as never)).toEqual({ mark: 'unknown', caution: false });
+    expect(hourLaunchHazard({
+      status: 'valid',
+      stars: 4,
+      text: '4★',
+      limit: null,
+      factor: null,
+      hazards: [],
+      cautions: [{ id: 'gusts', severity: 'caution' }],
+      advisories: [],
+      missing: [],
+      windChecks: 'read',
+      hazardInputs: 'read',
+      boundaryIncomplete: false,
+      rain: { state: 'dry', mmPerHour: 0 }
+    } as never)).toEqual({ mark: 'clear', caution: true });
   });
 });
 

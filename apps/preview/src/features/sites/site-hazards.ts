@@ -1,4 +1,4 @@
-import { assessHour, launchGustKmh, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
+import { assessHour, launchGustKmh, type ApiClient, type FrameSample, type GeoPoint, type HourAssessment, type PinnedBuild } from '@av/client';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
@@ -52,15 +52,25 @@ function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
   return [verdict.mark, gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value) : undefined, verdict.caution];
 }
 
+/** Maps an `HourAssessment` to the shared 2D/3D launch hazard state (`'clear'`, `'hazard'`, or `'unknown'`) and caution flag. */
+export function hourLaunchHazard(hour: HourAssessment | null | undefined): { readonly mark: LaunchHazard; readonly caution: boolean } {
+  if (!hour) return { mark: 'unknown', caution: false };
+  const caution = (hour.cautions?.length ?? 0) > 0;
+  if (hour.status === 'hazard' || hour.hazards.length > 0) return { mark: 'hazard', caution: false };
+  if (hour.status !== 'valid' || hour.windChecks === 'unknown' || hour.hazardInputs === 'missing' || hour.missing.length > 0 || hour.factor === 'hazard-data-missing') {
+    return { mark: 'unknown', caution };
+  }
+  return { mark: 'clear', caution };
+}
+
 function evaluate(frame: FrameSample, build: PinnedBuild): { readonly mark: LaunchHazard; readonly caution: boolean } {
-  const hour = assessHour(frame, build), caution = (hour.cautions?.length ?? 0) > 0;
-  if (hour.status === 'hazard' || hour.hazards.length) return { mark: 'hazard', caution: false };
-  if (hour.windChecks === 'unknown' || hour.hazardInputs === 'missing' || hour.missing.length || hour.factor === 'hazard-data-missing') return { mark: 'unknown', caution };
+  const verdict = hourLaunchHazard(assessHour(frame, build));
+  if (verdict.mark !== 'clear') return verdict;
   if (!layersOf(build).every(layer => {
     const value = frame.layers[layer];
     return value?.status === 'valid' && Number.isFinite(value.value);
-  })) return { mark: 'unknown', caution };
-  return { mark: 'clear', caution };
+  })) return { mark: 'unknown', caution: verdict.caution };
+  return verdict;
 }
 
 interface SitePriority {

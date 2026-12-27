@@ -20,15 +20,17 @@ import { createStartup } from '../../app/startup';
 import { App } from '../../shell/app';
 import { createPreviewStore } from '../../stores/app-store';
 import { GlidePanel } from '../glide/glide-panel';
+import { SiteCatalog, tileKey } from '../sites/site-catalog';
 import {
   buildSnowglobeFrameData,
   CLOUD_VOL_XZ,
   CLOUD_VOL_Y,
-  loadSnowglobeDayFrames,
-  resolveDaylightFrames,
+  loadSnowglobeFrame,
   sunDirectionWorld
 } from './snowglobe-data';
 import { SnowglobeRenderer } from './snowglobe-gl';
+import { parseCreditSegments } from './snowglobe-pins';
+import { buildSnowglobeSceneGeometry } from './snowglobe-scene';
 import * as snowglobeTiles from './snowglobe-tiles';
 import { TERRAIN_GRID, type SnowglobeTerrain } from './snowglobe-tiles';
 
@@ -86,6 +88,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
   });
 
   afterEach(() => {
+    window.dispatchEvent(new Event('online'));
     window.history.replaceState(null, '', '/');
     resetSnowglobeState();
     render(null, host);
@@ -93,29 +96,145 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     vi.restoreAllMocks();
   });
 
-  it('filters out night frames and keeps chronological daylight hours for the selected local day', () => {
-    const startMs = Date.UTC(2026, 11, 21, 11, 0, 0);
-    const frames = Array.from({ length: 36 }, (_, step) => {
-      const iso = new Date(startMs + step * 3_600_000).toISOString();
-      return { id: `f${String(step).padStart(2, '0')}`, validTime: iso, intervalStart: iso, intervalEnd: iso };
-    });
+  it('loads one frame on demand (2 /samples, 0 duplicate /profile when co-located, 1 center /profile off-center, and 0 /samples offline)', async () => {
+    const terrain = makeSyntheticTerrain();
     const base = fixtureBuild();
     const build = {
       ...base,
-      manifest: { ...base.manifest, frames }
+      manifest: {
+        ...base.manifest,
+        layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'wind-10m-u', 'wind-10m-v', 'sfc-temp-c'] as never,
+        surfaces: [
+          {
+            ...base.manifest.surfaces[0]!,
+            kind: 'native' as const,
+            layers: ['wind-10m-u', 'sfc-temp-c'] as never,
+            profiles: {} as never
+          }
+        ]
+      }
     };
-    const wanaka = { lat: -44.67, lon: 169.19 };
-    const middayUtcMs = Date.UTC(2026, 11, 22, 1, 0, 0);
-    const daylight = resolveDaylightFrames(build, wanaka, middayUtcMs, 'Pacific/Auckland');
+    const frame0 = build.manifest.frames[0]!;
+    const validMs = Date.parse(frame0.validTime);
+    const cell = (value: number, support = 0) => ({
+      value,
+      status: 'valid' as const,
+      support,
+      interpolated: false,
+      surfaceId: 's0'
+    });
+    const samples = vi.fn().mockImplementation(async (_b, req: { points: unknown[] }) => ({
+      points: req.points.map((_, index) => ({
+        index,
+        sample: {
+          frames: [{
+            id: frame0.id,
+            layers: {
+              'usable-lift-msl': cell(1950, 32),
+              'thermal-velocity': cell(2.0, 32),
+              'surface-lcl-msl': cell(2050, 32),
+              'cloud-cover-low': cell(25),
+              'wind-10m-u': cell(3.0),
+              'wind-10m-v': cell(1.0),
+              'sfc-temp-c': cell(14)
+            }
+          }]
+        }
+      }))
+    }));
+    const profileFrame = {
+      id: frame0.id,
+      validTime: frame0.validTime,
+      intervalStart: frame0.intervalStart,
+      intervalEnd: frame0.intervalEnd,
+      layers: { 'sfc-temp-c': cell(14) },
+      profile: {
+        status: 'valid' as const,
+        modelTerrainM: 860,
+        surfacePressureHpa: 915,
+        levels: [
+          { pressureHpa: 900, heightM: 920, temperatureC: 12, dewPointC: 6, uWindMps: 3.1, vWindMps: 0.8, omegaPaS: 0 },
+          { pressureHpa: 820, heightM: 1650, temperatureC: 7, dewPointC: 2, uWindMps: 5.4, vWindMps: 2.2, omegaPaS: -0.5 }
+        ]
+      }
+    };
+    const profile = vi.fn().mockResolvedValue({ frames: [profileFrame] });
+    const ac = new AbortController();
 
-    expect(daylight.length).toBeGreaterThanOrEqual(12);
-    expect(daylight.length).toBeLessThan(20);
-    for (const item of daylight) {
-      expect(item.sunElevationDeg).toBeGreaterThan(-3);
-    }
-    for (let i = 1; i < daylight.length; i++) {
-      expect(daylight[i]!.validMs).toBeGreaterThan(daylight[i - 1]!.validMs);
-    }
+    // 1. Co-located PointSeries already holds `/profile`: 2 `/samples`, 0 `/profile`.
+    const warm = await loadSnowglobeFrame({
+      api: { samples, profile } as never,
+      build,
+      frameId: frame0.id,
+      validMs,
+      terrain,
+      pointFrame: profileFrame as never,
+      profileAtCenter: true,
+      signal: ac.signal
+    });
+    expect(samples).toHaveBeenCalledTimes(2);
+    expect(profile).not.toHaveBeenCalled();
+    expect(warm?.spatialReady).toBe(true);
+    expect(warm?.levels.length).toBe(2);
+
+    // 2. Co-located cold open with `PointSeries` in flight (`skipProfileFetch: true`): 2 `/samples`, 0 duplicate `/profile`.
+    samples.mockClear();
+    const deferred = await loadSnowglobeFrame({
+      api: { samples, profile } as never,
+      build,
+      frameId: frame0.id,
+      validMs,
+      terrain,
+      profileAtCenter: true,
+      skipProfileFetch: true,
+      signal: ac.signal
+    });
+    expect(samples).toHaveBeenCalledTimes(2);
+    expect(profile).not.toHaveBeenCalled();
+    expect(deferred?.spatialReady).toBe(true);
+    expect(deferred?.levels.length).toBe(0);
+
+    // 3. Hopped off-center (`profileAtCenter: false`): 2 `/samples` + 1 canonical `terrain.center` `/profile`.
+    samples.mockClear();
+    const hopped = await loadSnowglobeFrame({
+      api: { samples, profile } as never,
+      build,
+      frameId: frame0.id,
+      validMs,
+      terrain,
+      pointFrame: profileFrame as never,
+      profileAtCenter: false,
+      signal: ac.signal
+    });
+    expect(samples).toHaveBeenCalledTimes(2);
+    expect(profile).toHaveBeenCalledTimes(1);
+    expect(profile.mock.calls[0]?.[1]).toMatchObject({
+      lat: terrain.center.lat,
+      lon: terrain.center.lon,
+      frames: [frame0.id],
+      layers: ['sfc-temp-c']
+    });
+    expect(hopped?.levels.length).toBe(2);
+
+    // 4. Offline device pack (`offline` event, `build.fromDevice = true`): 0 `/samples`, 1 pack `/profile`.
+    samples.mockClear();
+    profile.mockClear();
+    window.dispatchEvent(new Event('offline'));
+    const offlineHop = { lat: 47.55, lon: -122.02 };
+    const offlineData = await loadSnowglobeFrame({
+      api: { samples, profile } as never,
+      build: { ...build, fromDevice: true },
+      frameId: frame0.id,
+      validMs,
+      terrain,
+      offlineProfileAt: offlineHop,
+      signal: ac.signal
+    });
+    expect(samples).not.toHaveBeenCalled();
+    expect(profile).toHaveBeenCalledTimes(1);
+    expect(profile.mock.calls[0]?.[1]).toMatchObject({ lat: offlineHop.lat, lon: offlineHop.lon });
+    expect(offlineData?.spatialReady).toBe(false);
+    expect(offlineData?.levels.length).toBe(2);
   });
 
   it('maps solar azimuth and elevation into Y-up world coordinates (+X east, -Z north)', () => {
@@ -280,6 +399,10 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(sg?.querySelector('button[aria-label="Ridge lift"]')?.getAttribute('aria-pressed')).toBe('false');
     expect(sg?.querySelector('button[aria-label="Glide"]')?.getAttribute('aria-pressed')).toBe('false');
     expect(sg?.querySelector('button[aria-label="Top of lift"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(sg?.querySelector('.sg-head button[aria-label="Share"]')).not.toBeNull();
+    expect(sg?.querySelector('button[aria-label="Orbit"]')).toBeNull();
+    expect(sg?.querySelector('button[aria-label="Save image"]')).toBeNull();
+    expect(sg?.querySelector('button[aria-label="Play daylight"]')).toBeNull();
     expect(sg?.textContent).toContain('MSL');
     expect(sg?.textContent).toContain('Mt Maude');
     expect(sg?.textContent).not.toContain('Point only');
@@ -395,8 +518,9 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     let cloudyColumns = 0;
     let clearSkyColumns = 0;
     let dryValleyFogVoxels = 0;
-    for (let iz = 16; iz < CLOUD_VOL_XZ - 16; iz++) {
-      for (let ix = 16; ix < CLOUD_VOL_XZ - 16; ix++) {
+    const innerMargin = Math.round(CLOUD_VOL_XZ / 6);
+    for (let iz = innerMargin; iz < CLOUD_VOL_XZ - innerMargin; iz++) {
+      for (let ix = innerMargin; ix < CLOUD_VOL_XZ - innerMargin; ix++) {
         let colMax = 0;
         for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
           const off = (ix + iz * CLOUD_VOL_XZ + iy * CLOUD_VOL_XZ * CLOUD_VOL_XZ) * 2;
@@ -582,101 +706,346 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(midOvercastFrame.hasClouds).toBe(true);
     // Off-center profile omits `sfc-temp-c` in `layers`: `profileSfcTempC` stays `null` (no cross-elevation grid substitution).
     expect(midOvercastFrame.profileSfcTempC).toBeNull();
+
+    // 9. Thin 120 m valley fog under high cirrus (`cloudMaxAltM - cloudMinAltM > 4,500 m`, slice spacing > 95 m)
+    // is preserved by vertical slab overlap integration, while 35% scattered stratus keeps open sky gaps and cirrus aligns with upper wind.
+    const thinFogAndCirrus = buildSnowglobeFrameData(
+      'f9',
+      Date.UTC(2026, 11, 22, 15),
+      terrain,
+      null,
+      {
+        id: 'f9',
+        validTime: '2026-12-22T15:00:00Z',
+        intervalStart: '2026-12-22T15:00:00Z',
+        intervalEnd: '2026-12-22T15:00:00Z',
+        layers: {
+          'usable-lift-msl': cell(null),
+          'surface-lcl-msl': cell(260),
+          'cloud-cover-low': cell(55),
+          'cloud-cover-high': cell(45),
+          'sfc-temp-c': cell(3.0),
+          'sfc-dewpoint-c': cell(2.5)
+        },
+        profile: {
+          status: 'valid',
+          modelTerrainM: 300,
+          surfacePressureHpa: 980,
+          levels: [
+            { level: 1, heightM: 400, uWindMps: 1, vWindMps: 0, omegaPaS: 0, temperatureC: 3, dewPointC: 2.5, pressureHpa: 965 },
+            { level: 2, heightM: 4800, uWindMps: 22, vWindMps: 0, omegaPaS: 0, temperatureC: -18, dewPointC: -20, pressureHpa: 555 }
+          ]
+        } as never
+      },
+      null
+    );
+    expect(thinFogAndCirrus.cloudMaxAltM - thinFogAndCirrus.cloudMinAltM).toBeGreaterThan(4_400);
+    let thinFogVoxels = 0;
+    let cirrusVoxels = 0;
+    for (let i = 0; i < thinFogAndCirrus.cloudVolume.length; i += 2) {
+      const d = thinFogAndCirrus.cloudVolume[i]!;
+      const reg = thinFogAndCirrus.cloudVolume[i + 1]!;
+      if (d > 15 && reg === 20) thinFogVoxels++;
+      if (d > 10 && reg === 240) cirrusVoxels++;
+    }
+    expect(thinFogVoxels).toBeGreaterThan(50);
+    expect(cirrusVoxels).toBeGreaterThan(50);
+
+    const scatteredStratus = buildSnowglobeFrameData('f10', Date.UTC(2026, 11, 22, 17), terrain, null, {
+      id: 'f10',
+      validTime: '2026-12-22T17:00:00Z',
+      intervalStart: '2026-12-22T17:00:00Z',
+      intervalEnd: '2026-12-22T17:00:00Z',
+      layers: {
+        'usable-lift-msl': cell(null),
+        'surface-lcl-msl': cell(1750),
+        'cloud-cover-low': cell(38),
+        'sfc-temp-c': cell(10),
+        'sfc-dewpoint-c': cell(5)
+      }
+    }, null);
+    let stratusCloudyCols = 0, stratusClearCols = 0;
+    for (let iz = 16; iz < CLOUD_VOL_XZ - 16; iz++) {
+      for (let ix = 16; ix < CLOUD_VOL_XZ - 16; ix++) {
+        let maxD = 0;
+        for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+          const d = scatteredStratus.cloudVolume[(ix + iz * CLOUD_VOL_XZ + iy * CLOUD_VOL_XZ * CLOUD_VOL_XZ) * 2]!;
+          if (d > maxD) maxD = d;
+        }
+        if (maxD > 20) stratusCloudyCols++;
+        else stratusClearCols++;
+      }
+    }
+    expect(stratusCloudyCols).toBeGreaterThan(80);
+    expect(stratusClearCols).toBeGreaterThan(300);
   });
 
-  it('re-emits the priority frame with vertical wind levels when /profile resolves after 320 ms', async () => {
-    const terrain = makeSyntheticTerrain();
-    const base = fixtureBuild();
-    const build = {
-      ...base,
-      manifest: {
-        ...base.manifest,
-        layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'wind-10m-u', 'wind-10m-v'] as never,
-        surfaces: [
-          {
-            ...base.manifest.surfaces[0]!,
-            kind: 'native' as const,
-            layers: ['usable-lift-msl'] as never,
-            profiles: {} as never
-          }
-        ]
-      }
-    };
-    const frameId = build.manifest.frames[0]!.id;
-    const validMs = Date.parse(build.manifest.frames[0]!.validTime);
+  it('debounces rapid 100 ms Clock scrubs without leaking stale previous-hour frames and packs uLiftTex.a LCL', async () => {
+    vi.useFakeTimers();
+    try {
+      let lastLiftUpload: Float32Array | null = null;
+      const texImage2D = vi.fn((_target, _level, internalFormat, _w, _h, _border, _format, _type, pixels) => {
+        if (pixels instanceof Float32Array && pixels.length === 64 * 64 * 4 && internalFormat === 1) {
+          lastLiftUpload = pixels;
+        }
+      });
+      const fakeGl = new Proxy({}, {
+        get: (_target, prop) => {
+          if (prop === 'texImage2D') return texImage2D;
+          if (prop === 'getShaderParameter' || prop === 'getProgramParameter') return () => true;
+          if (prop === 'getExtension') return () => null;
+          if (typeof prop === 'string' && prop.startsWith('create')) return () => ({});
+          if (typeof prop === 'string' && prop === prop.toUpperCase()) return 1;
+          return () => {};
+        }
+      }) as unknown as WebGL2RenderingContext;
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => (
+        contextId === 'webgl2' ? fakeGl : null
+      ) as never);
+      vi.spyOn(SnowglobeRenderer.prototype, 'start').mockImplementation(() => {});
+      vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(makeSyntheticTerrain());
 
-    let resolveProfile!: (val: unknown) => void;
-    const slowProfile = new Promise(resolve => { resolveProfile = resolve; });
-    const cell = (value: number, support = 0) => ({
-      value,
-      status: 'valid' as const,
-      support,
-      interpolated: false,
-      surfaceId: 's0'
-    });
-    const samples = vi.fn().mockImplementation(async (_build, req: { points: unknown[] }) => ({
-      points: req.points.map((_, index) => ({
-        index,
-        sample: {
-          frames: [
-            {
-              id: frameId,
+      const base = fixtureBuild();
+      const startMs = Date.UTC(2026, 11, 22, 18, 0, 0);
+      const frames = [0, 1, 2, 3].map(h => {
+        const iso = new Date(startMs + h * 3_600_000).toISOString();
+        return { id: `f0${h}`, validTime: iso, intervalStart: iso, intervalEnd: iso };
+      });
+      const build = {
+        ...base,
+        manifest: {
+          ...base.manifest,
+          frames,
+          layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'wind-10m-u', 'wind-10m-v', 'sfc-temp-c'] as never
+        }
+      };
+      const cell = (value: number, support = 0) => ({
+        value,
+        status: 'valid' as const,
+        support,
+        interpolated: false,
+        surfaceId: 's0'
+      });
+      const samples = vi.fn().mockImplementation(async (_b, req: { frames: string[]; points: unknown[] }) => ({
+        points: req.points.map((_, index) => ({
+          index,
+          sample: {
+            frames: [{
+              id: req.frames[0]!,
               layers: {
-                'usable-lift-msl': cell(1950, 32),
-                'thermal-velocity': cell(2.0, 32),
-                'surface-lcl-msl': cell(2050),
-                'wind-10m-u': cell(3.0),
-                'wind-10m-v': cell(1.0),
-                'cloud-cover-low': cell(25)
+                'usable-lift-msl': cell(2100, 32),
+                'thermal-velocity': cell(2.2, 32),
+                'surface-lcl-msl': cell(2240, 32),
+                'cloud-cover-low': cell(35),
+                'wind-10m-u': cell(3.5),
+                'wind-10m-v': cell(1.2)
               }
-            }
-          ]
-        }
-      }))
-    }));
-    const profile = vi.fn().mockReturnValue(slowProfile);
-
-    const emitted: Array<{ levelsCount: number; spatialReady: boolean }> = [];
-    const ac = new AbortController();
-    const runPromise = loadSnowglobeDayFrames({
-      api: { samples, profile } as never,
-      build,
-      terrain,
-      daylight: [{ id: frameId, validMs }],
-      priorityFrameId: frameId,
-      signal: ac.signal,
-      onFrame: frame => {
-        emitted.push({ levelsCount: frame.levels.length, spatialReady: frame.spatialReady });
-      }
-    });
-
-    await vi.waitFor(() => {
-      expect(emitted.length).toBe(1);
-    }, { timeout: 1500 });
-    expect(emitted[0]).toEqual({ levelsCount: 0, spatialReady: true });
-
-    resolveProfile({
-      frames: [
-        {
-          id: frameId,
-          profile: {
-            status: 'valid',
-            modelTerrainM: 800,
-            surfacePressureHpa: 920,
-            levels: [
-              { pressureHpa: 900, heightM: 920, temperatureC: 12, dewPointC: 6, uWindMps: 3.1, vWindMps: 0.8, omegaPaS: 0 },
-              { pressureHpa: 820, heightM: 1650, temperatureC: 7, dewPointC: 2, uWindMps: 5.4, vWindMps: 2.2, omegaPaS: -0.5 }
-            ]
+            }]
           }
-        }
-      ]
-    });
-    await runPromise;
+        }))
+      }));
+      const profile = vi.fn().mockResolvedValue({ frames: [] });
+      const setFrameSpy = vi.spyOn(SnowglobeRenderer.prototype, 'setFrame');
 
-    await vi.waitFor(() => {
-      expect(emitted.length).toBe(2);
+      window.history.replaceState(null, '', '/?lat=47.503&lon=-121.983&z=12');
+      const store = createPreviewStore(createStartup('', null, false).initial);
+      store.writer.forecast({ build, selectedFrame: 'f00', timeZone: 'America/Los_Angeles' });
+      store.writer.point({
+        open: true,
+        at: { lat: 47.503, lon: -121.983 },
+        location: 'Tiger Mountain',
+        elevationM: 880,
+        validMs: startMs
+      });
+      const commands = {
+        selectLayer: vi.fn(),
+        selectRidge: vi.fn(),
+        prepareLayer: vi.fn(),
+        hint: vi.fn(),
+        setWind: vi.fn(),
+        showReticle: vi.fn(),
+        toggleWeatherLayer: vi.fn(),
+        prepareWeatherChannel: vi.fn(),
+        selectReference: vi.fn(),
+        selectFrameId: vi.fn(),
+        pointElsewhere: () => null,
+        closePoint: vi.fn(),
+        toggleSaved: vi.fn(),
+        retryPacks: vi.fn(),
+        pointAction: vi.fn(),
+        revealPoint: vi.fn()
+      } as unknown as PreviewCommands;
+
+      snowglobeOpen.value = true;
+      await act(async () => {
+        render(
+          <App
+            store={store}
+            commands={commands}
+            services={{ api: { samples, profile } as never, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }}
+          />,
+          host
+        );
+      });
+      for (let tick = 0; tick < 6; tick++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5);
+        });
+      }
+      // Initial frame loads at 0 ms delay with 2 /samples calls and packs LCL (2,240 m) into uLiftTex alpha channel.
+      expect(samples).toHaveBeenCalledTimes(2);
+      expect(lastLiftUpload).not.toBeNull();
+      expect(lastLiftUpload![3]).toBeCloseTo(2240, 0);
+      // Opening 3D view without orbiting keeps `&3da=` / `&3de=` out of the browser URL.
+      expect(window.location.search).toContain('3d=1');
+      expect(window.location.search).not.toContain('3da=');
+      expect(window.location.search).not.toContain('3de=');
+
+      // Rapidly scrub Clock across f01 -> f02 -> f03 within 80 ms (< 100 ms debounce):
+      samples.mockClear();
+      setFrameSpy.mockClear();
+      await act(async () => { store.writer.forecast({ selectedFrame: 'f01' }); });
+      // Immediately clears previous hour's spatial frame (`setFrame(null, ...)`) so f00 never lingers under f01.
+      expect(setFrameSpy).toHaveBeenCalledWith(null, expect.any(Array));
+      await act(async () => { await vi.advanceTimersByTimeAsync(40); });
+      await act(async () => { store.writer.forecast({ selectedFrame: 'f02' }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(40); });
+      await act(async () => { store.writer.forecast({ selectedFrame: 'f03' }); });
+      expect(samples).not.toHaveBeenCalled();
+
+      // Settle past 100 ms: only f03 fires 2 /samples calls.
+      await act(async () => { await vi.advanceTimersByTimeAsync(110); });
+      expect(samples).toHaveBeenCalledTimes(2);
+      expect(samples.mock.calls.every(([, req]) => (req as { frames: string[] }).frames[0] === 'f03')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('builds per-Part scanline-unioned enclosing-TMA floor shelves, crossed-vane ridge arrows, single-owner SiteCatalog POIs, and safe credit segments', async () => {
+    const terrain = makeSyntheticTerrain({ lat: 46.0, lon: 7.0 }, 920, 420);
+    const frame = buildSnowglobeFrameData('f0', Date.UTC(2026, 11, 22, 13), terrain, null, {
+      id: 'f0',
+      validTime: '2026-12-22T13:00:00Z',
+      intervalStart: '2026-12-22T13:00:00Z',
+      intervalEnd: '2026-12-22T13:00:00Z',
+      layers: {
+        'sfc-temp-c': { value: 14, status: 'valid', support: 0, interpolated: false, surfaceId: 's0' }
+      },
+      profile: {
+        status: 'valid',
+        modelTerrainM: 500,
+        surfacePressureHpa: 955,
+        levels: [
+          { pressureHpa: 950, heightM: 540, temperatureC: 13.5, dewPointC: 6, uWindMps: 0, vWindMps: 7.5, omegaPaS: 0 },
+          { pressureHpa: 935, heightM: 650, temperatureC: 12.2, dewPointC: 5, uWindMps: 0, vWindMps: 8.0, omegaPaS: 0 },
+          { pressureHpa: 800, heightM: 1950, temperatureC: 2.0, dewPointC: -2, uWindMps: 0, vWindMps: 9.5, omegaPaS: 0 }
+        ]
+      } as never
+    }, null, true);
+
+    // 1. Wide 50 km enclosing TMA split across two overlapping z7 tile parts (`[-25 km, +500 m]` and `[-500 m, +25 km]`)
+    const enclosingTma: snowglobeTiles.SnowglobeAirspaceVolume = {
+      id: 'geneva-tma',
+      kind: 'ctl',
+      cls: 'C',
+      label: 'GENEVA TMA · 5500 FT–FL195',
+      floorM: 1676,
+      ceilingM: 5944,
+      floorAglM: null,
+      ceilingAglM: null,
+      surfaceFloor: false,
+      limitsFlight: true,
+      parts: [
+        [{
+          points: [[-25_000, -25_000], [500, -25_000], [500, 25_000], [-25_000, 25_000], [-25_000, -25_000]],
+          clipEdge: [false, true, false, false]
+        }],
+        [{
+          points: [[-500, -25_000], [25_000, -25_000], [25_000, 25_000], [-500, 25_000], [-500, -25_000]],
+          clipEdge: [false, false, false, true]
+        }]
+      ]
+    };
+
+    // Ridge response grid with one active windward south-facing cell (`(7, 7)` at `-1 km, -1 km`, `rgba[idx + 1] = 210` -> strong positive north wind response)
+    const side = 16;
+    const ridgeRgba = new Uint8Array(side * side * 4);
+    for (let i = 0; i < side * side; i++) {
+      ridgeRgba[i * 4] = 128;
+      ridgeRgba[i * 4 + 1] = 128;
+      ridgeRgba[i * 4 + 3] = 128;
+    }
+    const windwardCell = (7 * side + 7) * 4;
+    ridgeRgba[windwardCell + 1] = 210;
+    ridgeRgba[windwardCell + 3] = 255;
+
+    const geom = buildSnowglobeSceneGeometry({
+      terrain,
+      frame,
+      layers: { lift: false, clouds: false, wind: false, ridge: true, airspace: true, imperial: false },
+      sunElDeg: 35,
+      isMobile: false,
+      point: {
+        eastM: 0,
+        northM: 0,
+        siteName: 'Launch',
+        liftMslM: null,
+        dryLiftMslM: null,
+        lclMslM: null,
+        climbMps: null,
+        rawWStarMps: null,
+        noLift: true,
+        weatherHazard: false,
+        weatherCaution: false,
+        windSectors: 0,
+        windEstimated: false,
+        surfaceWindFromDeg: null,
+        surfaceWindMps: 0,
+        aloftWind: null,
+        launchGustKmh: 18,
+        pointLevels: []
+      },
+      ridge: { side, rgba: ridgeRgba },
+      glide: null,
+      launchPois: [],
+      airspaceVolumes: [enclosingTma],
+      routeTurnpoints: [],
+      activeRouteIdx: 0
     });
-    expect(emitted[1]).toEqual({ levelsCount: 2, spatialReady: true });
+
+    // Crossed 2-vane 3D ridge arrow emits 10 triangles (2 vanes × [4 shaft + 1 head] = 210 floats), and enclosing TMA emits horizontal floor shelf lines + label.
+    expect(geom.triVerts.length).toBe(10 * 3 * 7);
+    expect(geom.lineVerts.length).toBeGreaterThan(20 * 2 * 7);
+    expect(geom.airspaceLabelSpecs[0]?.label).toContain('GENEVA TMA');
+
+    // 2. Single-owner `SiteCatalog` POI loading (`sitesVisible = true` vs `sitesVisible = false` starred + own saved places)
+    const tileFetcher = vi.fn(async (url: string) => (
+      url.includes(`/${tileKey(46, 7)}.json`)
+        ? { pge: { name: ['Verbier', 'Closed Cliff (no PG)'], lat: [4_601_000, 1_000], lon: [701_000, 1_000], wind: [2 << 8, 2 << 8] } }
+        : {}
+    ));
+    const catalog = new SiteCatalog(tileFetcher);
+    catalog.setSaved([
+      { name: 'Verbier', lat: 46.01, lon: 7.01 },
+      { name: 'Valley Field', lat: 46.03, lon: 7.02, own: true }
+    ]);
+    const ac = new AbortController();
+    const savedOnlyPois = await snowglobeTiles.loadSnowglobeLaunchPois(terrain, ac.signal, catalog, false);
+    expect(tileFetcher).not.toHaveBeenCalled();
+    expect(savedOnlyPois.map(p => p.name).sort()).toEqual(['Valley Field', 'Verbier']);
+
+    const allPois = await snowglobeTiles.loadSnowglobeLaunchPois(terrain, ac.signal, catalog, true);
+    expect(tileFetcher).toHaveBeenCalled();
+    expect(allPois.map(p => p.name).sort()).toEqual(['Valley Field', 'Verbier']);
+
+    // 3. `parseCreditSegments` entity decoding and `https:` validation
+    expect(parseCreditSegments('&copy; ECCC &amp; Co &#39;26 <a href="https://example.com/lic?a=1&amp;b=2">Licence &#169;</a> <a href="javascript:alert(1)">Bad</a>'))
+      .toEqual([
+        { text: '© ECCC & Co \'26 ' },
+        { text: 'Licence ©', href: 'https://example.com/lic?a=1&b=2' },
+        { text: ' <a href="javascript:alert(1)">Bad</a>' }
+      ]);
   });
 
   it('renders the 3D view button next to Share in GlidePanel and promotes latest snapshot on open', async () => {
@@ -842,6 +1211,11 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     }, { timeout: 4000 });
 
     // Before upper-air `/profile` + spatial wind arrive, Forecast glide ring is withheld.
+    // Every `.sg-dock-btn` SVG glyph preserves a visible `currentColor` stroke or fill (crucial for icon-only <= 520 px viewports).
+    const dockSvgs = [...host.querySelectorAll<SVGElement>('#snowglobe-view .sg-dock-btn svg')];
+    expect(dockSvgs.length).toBeGreaterThanOrEqual(5);
+    expect(dockSvgs.every(svg => svg.getAttribute('stroke') === 'currentColor' || svg.getAttribute('fill') === 'currentColor')).toBe(true);
+
     const glideBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Glide"]')!;
     await act(async () => {
       glideBtn.click();
@@ -913,6 +1287,35 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 5, clientX: 315, clientY: 150, bubbles: true }));
     });
     expect(moveLaunch).toHaveBeenCalledTimes(1);
+
+    // Frame-scoped `SnowglobeGlideState`: a stale or pending 2D snapshot from another hour (`frameId: 'stale-hour'`, `pending: true`)
+    // never leaks stale 2D arrival AGL into the active 3D hour (`frame0.id`).
+    await act(async () => {
+      snowglobe3D?.([
+        { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
+        880,
+        { extraM: 10, ratio: 8.5, speedKmh: 36 },
+        'Forecast',
+        { lat: 47.690, lon: -122.240 },
+        {
+          missing: '',
+          flight: {
+            arrival: 420,
+            distance: 28_500,
+            path: [
+              { xy: [-121.983, 47.503], altitude: 890, ground: 880, distance: 0 },
+              { xy: [-122.240, 47.690], altitude: 540, ground: 120, distance: 28_500 }
+            ]
+          }
+        },
+        glidePick,
+        moveLaunch,
+        setRatio,
+        'stale-hour',
+        true
+      ]);
+    });
+    expect(host.querySelector('#snowglobe-view')?.textContent ?? '').not.toContain('420 m AGL');
   });
 
   it('validates 3D URL parameters (rejecting Null Island), renders Hazard cues & credits, and steps XC routes', async () => {

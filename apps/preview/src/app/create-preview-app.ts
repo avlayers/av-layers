@@ -325,7 +325,10 @@ export function createPreviewApp(options: {
       read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking,
       html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units, { map, lat, lon })
     });
-    const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
+    const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, {
+      signal: AbortSignal.any([ctx.lifecycle.signal, AbortSignal.timeout(8_000)]),
+      priority: 'low'
+    }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
       return response.json();

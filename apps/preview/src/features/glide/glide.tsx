@@ -31,7 +31,7 @@ interface GlideHost {
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
   changed?(): void;
-  on3D?(payload?: readonly [Launch, number | null, Settings, 'Forecast' | 'Still air', GeoPoint | null, ReturnType<typeof inspectGlide> | null, (pt: GeoPoint | null) => unknown, (pt: GeoPoint) => void, (ratio: number) => void] | null): void;
+  on3D?(payload?: readonly [Launch, number | null, Settings, 'Forecast' | 'Still air', GeoPoint | null, ReturnType<typeof inspectGlide> | null, (pt: GeoPoint | null) => unknown, (pt: GeoPoint) => void, (ratio: number) => void, (string | null)?, boolean?] | null): void;
   share?(): void;
   plan?(flight: GlideFlight, speedKmh: number, current: () => boolean, height?: (point: GeoPoint) => number, minArrival?: number): void;
 }
@@ -402,7 +402,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
       hit,
       pt => { if (pt) return pick(pt); release(); return true; },
       p => moveLaunch(p, true),
-      r => { settings.value = { ...settings.peek(), ratio: r }; options.changed?.(); }
+      r => { settings.value = { ...settings.peek(), ratio: r }; options.changed?.(); },
+      frame.value ?? null,
+      busy
     ]);
     const panel = <GlidePanel mode={mode.value} units={units.value} settings={settings.value} at={at} ground={ground}
       wind={flow} status={status} pending={busy} judgement={dragging.value ? undefined : judged.value?.get(frame.value ?? '')}
