@@ -3,7 +3,7 @@ import { WindDataCache, WindDataSource, type WindReference } from '@av/client/wi
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { OVERVIEW_TERRAIN_FIELD, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { lonNear } from '../map/mercator';
-import { unwrapped, type RouteSample } from './route-model';
+import { unwrapped, type RouteSample } from '@av/client/route/model';
 
 /** Wind at one height over one point of the route. */
 export interface RouteWind {

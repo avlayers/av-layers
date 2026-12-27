@@ -9,7 +9,7 @@ import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
 import { DEFAULT_CHART_THEME } from '../themes/windgram';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
-import type { ParentRequest } from '../features/point/parent-forecast';
+import type { ParentRequest } from '../features/point/parent-check';
 import type { PointHour } from '../features/point/point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
 import type { LayerOption } from '../features/forecast/forecast-model';

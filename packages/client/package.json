@@ -16,7 +16,8 @@
     "./rollback": "./src/client-rollback.ts",
     "./retry": "./src/client-retry.ts",
     "./pack-plan": "./src/client-pack-plan.ts",
-    "./transect": "./src/client-transect.ts"
+    "./transect": "./src/client-transect.ts",
+    "./route/*": "./src/route/*.ts"
   },
   "dependencies": {
     "@av/contracts": "workspace:*",

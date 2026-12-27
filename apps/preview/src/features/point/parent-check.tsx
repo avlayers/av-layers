@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ParentRequest } from './parent-forecast';
+import type { ParentReader } from '@av/client/route/parent';
 import type { compareParent } from './parent-badge';
-import type { DisplayUnits, PointCardStars } from '@av/client';
+import type { DisplayUnits, GeoPoint, PinnedBuild, PointCardStars } from '@av/client';
+
+/** One point's parent comparison: the forcing model's reading at the child's hour; `cold` reads the saved pack offline. */
+export interface ParentRequest {
+  api: ParentReader;
+  withdrawn?: ReadonlyMap<string, unknown> | undefined;
+  cold?: () => Promise<typeof import('../packs/held-parent').fromPack>;
+  child: PinnedBuild;
+  point: GeoPoint;
+  validMs: number;
+}
 
 /** The nested hour paints before its parent comparison starts. */
 export function ParentCheck({ request, stars, units, onClear }: { request: ParentRequest; stars?: PointCardStars | null; units: DisplayUnits; onClear?: (clear: boolean) => void }) {

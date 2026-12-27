@@ -12,7 +12,7 @@ export * from './client-view.ts';
 export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, STORM_WORD_FACTORS, type CautionId, type HazardId, type HourAssessment } from './client-assessment.ts';
 /** @public The parts of an `HourAssessment`, for readers that name them. */
 export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
-export { isHazard, routePackHazardValues, routePackReads, routePackValues, routeSampleValues, usableCeilingM, type RoutePackKey, type RouteSampleValues, type RouteWeatherCap } from './client-route.ts';
+export { isHazard, routePackReads, routePackValues, routeSampleValues, type RouteSampleValues } from './client-route.ts';
 export { launchTileHours } from './client-launches.ts';
 export * from './client-seam.ts';
 
