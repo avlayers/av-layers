@@ -25,6 +25,7 @@ import {
   NOON,
   open,
   settle,
+  textOf,
   textsOf,
   use,
   withHours
@@ -278,8 +279,7 @@ describe('the comparison', () => {
 it('has the time of the run, with its day if it is not from today, and the ground of the model', async () => {
   await open('open:elfer');
   const cycle = feed.clock(S.site!).ms(-24 + 6);
-  const { alt } = S.site!;
-  const source = eachHour(hour => ({ ...hour, ground: alt - 200 }));
+  const source = eachHour(hour => ({ ...hour, ground: 1230 }));
   use(
     changed(
       {
@@ -290,8 +290,7 @@ it('has the time of the run, with its day if it is not from today, and the groun
     )
   );
   await go('page:info');
-  expect(find('[data-hold="Forecast model"]').textContent).toContain('Wed 06:00');
-  expect(find('.place dt[aria-label^="Model terrain in"] + dd small').textContent).toBe('−200');
+  expect(textOf('[data-hold="Forecast model"] small')).toMatch(/^7 km, Wed 06:00, terrain 1,230\sm$/);
 });
 it('has values between those of two hours at half past', async () => {
   await open('open:elfer');

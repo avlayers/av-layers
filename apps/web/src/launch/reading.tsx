@@ -48,7 +48,8 @@ export function AirValues({ day, hour, z, spot, ground, topic }: AirProps) {
           {dew !== null && <i>{degrees(dew)}</i>}
         </span>
       )}
-      {climb && (
+      {/* at launch the lift only begins: the climb rate of the hour is above the windgram */}
+      {climb && !ground && (
         <span>
           <span class="sr-only">{WORDS.lift.name} </span>
           <Icon id="lift" size="sm" />
