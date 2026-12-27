@@ -69,7 +69,8 @@ describe('route verdict', () => {
     const gusty = flown(km => km >= 8 && km < 10 ? null : { weatherCap: 'gusts' });
     expect(gusty.verdict.verdict).toMatchObject({ kind: 'advisory', factor: 'gusts' });
     const weak = flown(km => km >= 8 && km < 12 ? null : { climbMps: 0.2 });
-    expect(weak.verdict.verdict).toMatchObject({ kind: 'partial', covered_to_km: 8 });
+    expect(weak.verdict.verdict).toEqual({ kind: 'partial', covered_to_km: 8, weak: true });
+    expect(flown(km => km >= 8 && km < 12 ? null : {}).verdict.verdict).toEqual({ kind: 'partial', covered_to_km: 8 });
     expect(weak.end).toMatchObject({ stop: { why: 'unknown' } });
   });
 
@@ -107,6 +108,16 @@ describe('route verdict', () => {
     expect(gaps.end).toMatchObject({ stop: { why: 'no_lift', km: 7 } });
     const dusk = flown(km => [3, 7, 11, 15].includes(Math.round(km)) ? NO_LIFT : {}, Date.parse('2026-06-14T18:55:00Z'));
     expect(dusk.end).toMatchObject({ stop: { why: 'no_lift' } });
+  });
+
+  it('reads no wind on a leg past the stop', () => {
+    const bent = [points[0]!, { lat: 46.09, lon: 8 }, points[1]!];
+    const samples = Array.from({ length: 21 }, (_, i) => ({ atM: length * i / 20, lat: 46 + 0.009 * i, lon: 8, leg: i < 10 ? 0 : 1, etaMs: start + length * i / 20 / speed * 1000, frame: 'f0' }));
+    // Unread from km 4 to 10: the flight stops there, before the second leg's 12 m/s headwind.
+    const values = samples.map((_, i) => i < 4 ? clear : i < 10 ? null : { ...clear, windMps: 12, windFromDeg: 0 });
+    const judged = judge(bent, modelGround(bent, samples, values), { samples, values, legs: legWinds(bent, samples, values), legSpeedMps: [speed, speed],
+      speedSpans: [{ startM: 0, endM: length, speedMps: speed }], blockedAtM: null, hazardSpans: [] }, start, speed, 'air', frames, 'Europe/Zurich');
+    expect(judged.verdict.verdict.kind).toBe('partial');
   });
 
   it('names the headwind on a line the wind blocks at launch', () => {

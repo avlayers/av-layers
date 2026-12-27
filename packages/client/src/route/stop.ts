@@ -8,7 +8,6 @@ type StopWhy = 'wind_blocks' | 'night' | 'past_run' | 'no_lift' | 'unknown';
 /** Where a flight ends, `atM` along the line, and why. */
 export interface Stop { readonly atM: number; readonly why: StopWhy }
 
-const ORDER: readonly StopWhy[] = ['wind_blocks', 'night', 'past_run', 'no_lift', 'unknown'];
 const JOINED: Partial<Record<Condition, StopWhy>> = { nolift: 'no_lift', none: 'unknown' };
 
 /** Whether the sun is down where and when the pilot reaches `sample`. */
@@ -17,7 +16,7 @@ export const darkAt = (sample: Pick<RouteSample, 'lat' | 'lon' | 'etaMs'>): bool
 /**
  * The first place a flight ends: where the wind stops progress, the first arrival after dark, the first arrival past the
  * run's last frame, or the start of the first stretch of no lift and unknown (adjacent ones joined) of `NAMED_MIN_M` or
- * more, named by its first condition. The earliest wins; a tie goes by `StopWhy` order. Null when the line is flown to its end.
+ * more, named by its first condition. The earliest wins; a tie goes to the first in `StopWhy` order, the order they are looked for. Null when the line is flown to its end.
  * `conditions` are per sample, as `condition()` gives them.
  */
 export function firstStop(
@@ -42,5 +41,5 @@ export function firstStop(
     if (endM - runStart >= NAMED_MIN_M) { found.push({ atM: runStart, why: runWhy }); break; }
   }
   return found.reduce<Stop | null>((best, stop) =>
-    !best || stop.atM < best.atM || (stop.atM === best.atM && ORDER.indexOf(stop.why) < ORDER.indexOf(best.why)) ? stop : best, null);
+    !best || stop.atM < best.atM ? stop : best, null);
 }

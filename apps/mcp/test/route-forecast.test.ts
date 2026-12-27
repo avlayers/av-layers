@@ -31,13 +31,13 @@ const STORMS = starReasonCode({ status: 'valid', stars: 2, factor: 'storms', che
 const gusts = starReasonCode({ status: 'hazard', stars: 0, factor: 'gusts', checks: rating.checks, flags: 0 })!;
 
 /** A pack of 2400 m MSL lift 1400 m above ground, calm, with that rating everywhere; no lift reading at `unread` frames. */
-function pack(build: PinnedBuild, block: readonly [number, number], day: number, unread: ReadonlySet<string> = new Set(), stormy: ReadonlySet<string> = new Set()) {
+function pack(build: PinnedBuild, block: readonly [number, number], day: number, unread: ReadonlySet<string> = new Set(), stormy: ReadonlySet<string> = new Set(), northerlyMps = 0) {
   const fine = routePackSurface(build.manifest.surfaces)!.grid, native = build.manifest.surfaces.find(s => s.kind === 'native')!.grid;
   const [first, count] = routePackDays(build.manifest.frames, fine)[day]!;
   const ids = build.manifest.frames.slice(first, first + count).map(f => f.id);
   const [columns, rows] = routePackCells(fine, block), size = columns * rows, cells = routePackNativeCells(fine, native, block);
   const fill = (perLayer: readonly number[], n: number) => Int16Array.from({ length: perLayer.length * ids.length * n }, (_, i) => perLayer[Math.floor(i / (ids.length * n))]!);
-  const values = fill([2400, 1400, 250, 0, 0], size), nValues = fill([rating.stars! * 100, starReasonCode(rating)! * 100, 400, 5000, 0, 0], cells.length);
+  const values = fill([2400, 1400, 250, 0, -northerlyMps * 100], size), nValues = fill([rating.stars! * 100, starReasonCode(rating)! * 100, 400, 5000, 0, 0], cells.length);
   ids.forEach((id, f) => {
     if (stormy.has(id)) nValues.fill(STORMS * 100, (ids.length + f) * cells.length, (ids.length + f + 1) * cells.length);
     if (unread.has(id)) for (const layer of [0, 1]) values.fill(ROUTE_PACK_NULL, (layer * ids.length + f) * size, (layer * ids.length + f + 1) * size);
@@ -49,14 +49,14 @@ function pack(build: PinnedBuild, block: readonly [number, number], day: number,
   }));
 }
 
-function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; now?: number; count?: boolean; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
+function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; now?: number; count?: boolean; northerlyMps?: number; basis?: 'ground_average'; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
   const meter = { units: options.units ?? 0, closed: false, limit: 50 };
   let first = true;
   // With `count`, each request is metered as the Worker's upstream client meters it.
   const metered = <A extends unknown[], R>(work: (...args: A) => R) => (...args: A) => { if (options.count) meter.units++; return work(...args); };
   const routePack = vi.fn(metered(async (pinned: PinnedBuild, block: readonly [number, number], day: number) => {
     if (options.lose && first) { first = false; throw new Error('lost'); }
-    return pack(pinned, block, day, options.unread, options.stormy);
+    return pack(pinned, block, day, options.unread, options.stormy, options.northerlyMps);
   }));
   // Without `parent` the forcing model is never found and its check stays unread; with it, it warns of gusts at `gusty` frames.
   const latest = metered(async (model: string) => model === 'av-wrf' ? build : options.parent ?? Promise.reject(new Error('no parent')));
@@ -64,7 +64,7 @@ function call(build: PinnedBuild, options: { units?: number; lose?: boolean; sta
     points: asked.map((_, index) => ({ index, sample: { frames: [{ ...(options.gusty?.has(frame!) ? starHour('hazard', gusts, 0, WEATHER) : starHour(rating.stars!, starReasonCode(rating)!, 0, WEATHER)), id: frame! }] } }))
   })));
   const api = { latest, routePack, samples, meter } as unknown as LaunchClient;
-  const answer = routeForecast(api, { ...request, ...(options.start ? { start: options.start } : {}), ...(options.speed ? { speed_kmh: options.speed } : {}) }, { appOrigin: 'https://windmark.app', now: () => options.now ?? cycleMs + 5 * HOUR, signal: new AbortController().signal });
+  const answer = routeForecast(api, { ...request, ...(options.start ? { start: options.start } : {}), ...(options.speed ? { speed_kmh: options.speed } : {}), ...(options.basis ? { speed_basis: options.basis } : {}) }, { appOrigin: 'https://windmark.app', now: () => options.now ?? cycleMs + 5 * HOUR, signal: new AbortController().signal });
   return { answer: answer as Promise<Awaited<typeof answer> & { stretches: { kind: string }[] }>, routePack, samples, meter };
 }
 
@@ -137,11 +137,21 @@ describe('route through the tool', () => {
     expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
   });
 
+  it('applies no wind to a ground average, and says when the wind would not let it hold', async () => {
+    // 22 km north at 20 km/h into a 6 m/s (22 km/h) northerly.
+    const still = await call(plain, { northerlyMps: 6 }).answer;
+    expect(still).toMatchObject({ verdict: { kind: 'headwind' }, stop: { why: 'wind_blocks', km: 0 } });
+    expect(still).not.toHaveProperty('ground_average_unlikely');
+    const ground = await call(plain, { northerlyMps: 6, basis: 'ground_average' }).answer;
+    expect(ground).toMatchObject({ goal: { local_time: '11:05' }, ground_average_unlikely: { km: 0, tailwind_kmh: -22, crosswind_kmh: 0 } });
+    expect(await call(plain, { northerlyMps: 3, basis: 'ground_average' }).answer).not.toHaveProperty('ground_average_unlikely');
+  });
+
   it('lists the unknown stretch a line stops on whole, until dark', async () => {
     // Read again after dark: those samples are no-lift by the sun alone, and are not listed.
     const unread = new Set(['f013', 'f014']);
     const result = await call(plain, { start: '2026-10-30T16:30', speed: 8, unread }).answer;
-    expect(result).toMatchObject({ stop: { why: 'unknown' } });
+    expect(result).toMatchObject({ stop: { why: 'unknown' }, turnpoints: [{ km: 0, arrival: '16:30' }, { km: 22, arrival: null }] });
     const last = result.stretches.at(-1)! as { kind: string; to_km: number };
     expect(last).toMatchObject({ kind: 'unknown' });
     expect(last.to_km).toBeGreaterThan(result.stop!.km);
