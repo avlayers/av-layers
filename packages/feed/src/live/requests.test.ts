@@ -59,7 +59,7 @@ describe('requests', () => {
     expect(requests.read('a', 'gap', broken)).toEqual(unserved('wave'));
     expect(requests.read('a', 'broken', broken)).toEqual(blank('failed'));
   });
-  it('are delayed while the time is dragged, and skipped hours are never requested', async () => {
+  it('are sent at once, and while the time is dragged only for the hour where it stops', async () => {
     const load = vi.fn(async (hour: string) => hour);
     const read = (hour: string) => requests.read('hours', hour, async () => load(hour), HOUR);
     for (const hour of ['10', '11', '12', '13']) {
@@ -67,8 +67,8 @@ describe('requests', () => {
       await pass(70);
     }
     await pass(200);
-    expect(load.mock.calls).toEqual([['13']]);
-    expect(draw(() => [read('13'), read('10')])).toEqual([ready('13'), LOADING]);
+    expect(load.mock.calls).toEqual([['10'], ['13']]);
+    expect(draw(() => [read('13'), read('11')])).toEqual([ready('13'), LOADING]);
   });
   it('are sent for everything on the screen, such as the open hour and the next one', async () => {
     const load = vi.fn(async () => 1);

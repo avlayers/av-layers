@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
-import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import type { LatLon } from '@av/pilot';
 import { STAR_FLAG_STORM, starReasonCode } from '@av/soaring';
 import { boltonLclHeightMetersAgl } from '@av/thermodynamics';
@@ -100,7 +99,25 @@ it('requests every unknown cell once, at its centre, in batches the server accep
   await pass();
   expect(samples.mock.lastCall![1].points).toEqual([place(51)]);
 });
-it('asks for at most as many places as the server accepts, for one frame or two', async () => {
+it('does not ask again for a place on its way when the view moves', async () => {
+  const samples = served();
+  const slow = vi.fn(async (...how: Parameters<typeof samples>) => {
+    await new Promise(done => {
+      setTimeout(done, 3 * COLLECTED_MS);
+    });
+    return samples(...how);
+  });
+  const columns = start(slow);
+  const look = (...lats: readonly number[]) => columns(frame('f1'), lats.map(place));
+  look(47, 48);
+  await pass();
+  look(48, 49);
+  await pass();
+  expect(slow.mock.calls.map(([, { points }]) => points)).toEqual([[place(47), place(48)], [place(49)]]);
+  await vi.advanceTimersByTimeAsync(4 * COLLECTED_MS);
+  expect([look(48, 49).at(place(48)), look(48, 49).lack]).toEqual([expect.anything(), null]);
+});
+it('asks for few places in a request, for more if there are many, and for no more than the server accepts', async () => {
   const sizes = async (one: MapFrame, places: readonly LatLon[]): Promise<readonly number[]> => {
     const samples = served();
     const columns = start(samples);
@@ -109,11 +126,11 @@ it('asks for at most as many places as the server accepts, for one frame or two'
     return samples.mock.calls.map(([, { points }]) => points.length);
   };
   const five = [47, 48, 49, 50, 51].map(place);
-  /* three layers, so twelve values are those of four places in one frame */
-  expect(await sizes(frame('f1', { most: 12 }), five)).toEqual([4, 1]);
+  expect(await sizes(frame('f1', { most: 1e6 }), five)).toEqual([4, 1]);
+  /* three layers, so twelve values are those of two places in two frames */
   expect(await sizes(frame('f1', { next: 'f2', most: 12 }), five)).toEqual([2, 2, 1]);
-  const many = Array.from({ length: 100 }, (_, i) => ({ lat: 60 - Math.floor(i / 20), lon: 6 + (i % 20) }));
-  expect(await sizes(frame('f1', { most: 1e6 }), many)).toEqual([MAX_SAMPLE_POINTS, 100 - MAX_SAMPLE_POINTS]);
+  const many = Array.from({ length: 160 }, (_, i) => ({ lat: 60 - Math.floor(i / 20), lon: 6 + (i % 20) }));
+  expect(await sizes(frame('f1', { most: 1e6 }), many)).toEqual(Array(16).fill(10));
 });
 it('ignores a value without a valid status', async () => {
   const samples = served((lat, id) => ({ ...rated(lat, id), visibility: { status: 'unavailable', value: 300 } }));

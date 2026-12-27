@@ -19,7 +19,10 @@ interface ReadOptions<T> {
   readonly atOnce?: number;
   /** Releases the resources of an answer when it is removed. */
   readonly release?: (value: T) => void;
-  /** Delay before the request, ms. It is not sent if nobody needs it any more, so scrubbing loads only the last hour. */
+  /**
+   * Delay before the request, ms, if an earlier draw has asked for something else less than this ago. It is not sent if nobody needs it any
+   * more, so scrubbing loads only the first and the last hour.
+   */
   readonly wait?: number;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
@@ -91,6 +94,8 @@ export class RequestCache {
   /** Start of the last draw, and of the last one that has ended, ms. */
   private drawnAt = 0;
   private completeAt = 0;
+  /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
+  private lastAsked = { at: -Infinity, isSoon: false };
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
@@ -283,12 +288,18 @@ export class RequestCache {
       entry.running = null;
     });
   }
+  /** Whether requests that can wait do so in the running draw. */
+  private isScrubbed(wait: number): boolean {
+    const at = this.readTime();
+    if (at !== this.lastAsked.at) this.lastAsked = { at, isSoon: at - this.lastAsked.at < wait };
+    return this.lastAsked.isSoon;
+  }
   private async load(kind: Kind, key: string, entry: Entry): Promise<void> {
     const { signal } = entry.controller;
     const { options } = entry;
     let releaseSlot: (() => void) | undefined;
     try {
-      if (options.wait) {
+      if (options.wait && this.isScrubbed(options.wait)) {
         await pause(options.wait);
         if (signal.aborted) return;
         if (!this.isNeeded(entry)) {
