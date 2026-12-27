@@ -35,7 +35,7 @@ function amountOf({ kind, layer }: Found, z: number): string {
   }
 }
 /** The most important feature at an hour and a height. */
-export function findingAt(day: Day, hour: number, z: number): Finding | null {
+function findingAt(day: Day, hour: number, z: number): Finding | null {
   const [one] = featuresAt(day, hour, z);
   return one ? { topic: topicOf(one), amount: amountOf(one, z) } : null;
 }
