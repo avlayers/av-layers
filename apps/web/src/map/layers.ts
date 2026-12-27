@@ -67,11 +67,12 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     name: 'Cloud base',
     lows: true,
     scale: byHeight(scales.baseMetres, scales.baseFeet),
-    unit: () => format().units.height,
+    /* no server has it above the ground */
+    unit: () => `${format().units.height} MSL`,
     step: v => format().height(v),
-    at: ({ facts }, spot) => {
+    at: ({ facts }) => {
       if (!facts) return null;
-      if (facts.air.cumulus !== null) return heightText(facts.air.cumulus, spot);
+      if (facts.air.cumulus !== null) return format().height(facts.air.cumulus);
       return facts.hour.lift.clouds === null ? UNKNOWN : '–';
     }
   },

@@ -1,7 +1,8 @@
 import { beforeEach, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Verdict } from '@av/pilot';
+import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Spot, type Verdict } from '@av/pilot';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
+import type { Assessment } from '../core/assessment.ts';
 import { limitsNow } from '../core/limits.ts';
 import { reset, S } from '../core/state.ts';
 import { LAYERS } from './layers.ts';
@@ -20,6 +21,18 @@ function shown(what: 'speed' | 'gust', speed: number): Verdict {
   return colour === overLimit.care ? 'care' : 'ok';
 }
 
+it('has the cloud base above the sea in both modes, on the map and in the legend', () => {
+  const { at, unit } = LAYERS.base;
+  const facts = { air: { cumulus: 2600 } } as Assessment['facts'];
+  const said = [false, true].map(above => {
+    S.above = above;
+    return [at!({ facts } as Assessment, { alt: 1800 } as Spot), unit()];
+  });
+  expect(said).toEqual([
+    ['2600', 'm MSL'],
+    ['2600', 'm MSL']
+  ]);
+});
 it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch, %o', units => {
   for (const limits of PEOPLE) {
     Object.assign(S, { units, limits });
