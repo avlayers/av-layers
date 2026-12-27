@@ -97,12 +97,12 @@ describe('a wind is compared as it is displayed', () => {
     const limits = { ...DEFAULT_LIMITS, step };
     expect(Number(wind(kmh(under)))).toBeLessThanOrEqual(Number(wind(limits.wind)));
     expect(Number(wind(kmh(over)))).toBeGreaterThan(Number(wind(limits.wind)));
-    expect([windVerdict(limits, kmh(under)), windVerdict(limits, kmh(over))]).toEqual(['ok', 'care']);
+    expect([windVerdict(limits, kmh(under), null), windVerdict(limits, kmh(over), null)]).toEqual(['ok', 'care']);
     /* the same speed on the screen is never a care here and a no there */
     const byText = new Map<string, Set<string>>();
     for (let speed = kmh(20); speed < kmh(50); speed += kmh(0.1)) {
       const text = wind(speed);
-      byText.set(text, (byText.get(text) ?? new Set()).add(windVerdict(limits, speed)));
+      byText.set(text, (byText.get(text) ?? new Set()).add(windVerdict(limits, speed, null)));
     }
     expect([...byText].filter(([, verdicts]) => verdicts.size > 1)).toEqual([]);
   });

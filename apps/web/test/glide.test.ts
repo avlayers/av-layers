@@ -229,6 +229,24 @@ it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any
   await startFrom([x + 3, y], 10);
   expect(has('[data-id="glide-start"]')).toBe(true);
 });
+it('starts at the launch that was open last, at one near the middle of the map, or at the middle, but in view', async () => {
+  const startNow = async (): Promise<string | undefined> => {
+    await go('glide');
+    return S.glide.from!.spot?.id;
+  };
+  const middle = await launchInMiddle();
+  await go('open:elfer', 'close');
+  expect(await startNow()).toBe('elfer');
+  /* the map has returned from the launch of this route */
+  await open('route', 'route-load:rofan', 'close');
+  expect(await startNow()).toBe(middle.id);
+  const startBeside = async (px: number): Promise<string | undefined> => {
+    await open();
+    Object.assign(S.map, { x: middle.at[0] + px / 8, y: middle.at[1], k: 8 });
+    return startNow();
+  };
+  expect([await startBeside(140), await startBeside(160)]).toEqual([middle.id, undefined]);
+});
 it('starts at the height of a launch whose ground is still loading', async () => {
   const { id } = await launchInMiddle();
   const heightWith = async (isKnown: boolean): Promise<number> => {

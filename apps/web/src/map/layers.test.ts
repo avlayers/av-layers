@@ -37,12 +37,13 @@ it('has the cloud base above the sea in both modes, on the map and in the legend
 it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch, %o', units => {
   for (const limits of PEOPLE) {
     Object.assign(S, { units, limits });
-    expect(SPEEDS.filter(speed => shown('speed', speed) !== windVerdict(limitsNow(), speed))).toEqual([]);
+    expect(SPEEDS.filter(speed => shown('speed', speed) !== windVerdict(limitsNow(), speed, null))).toEqual([]);
     expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
   }
 });
-it('colours the wind at an altitude like the winds of a windgram', () => {
+it('colours the wind at an altitude like the winds of a windgram, and the gusts still like those at launch', () => {
   Object.assign(S, { limits: STRICT });
   S.map.height = { kind: 'sea', metres: 2500 };
   expect(SPEEDS.filter(speed => shown('speed', speed) !== verdictOf(strainNow()(speed)))).toEqual([]);
+  expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
 });

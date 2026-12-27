@@ -27,6 +27,7 @@ import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
 import { drawBarbs } from '../src/map/windmarks.ts';
+import { spotById } from '../src/places/known.ts';
 import {
   changed,
   DESKTOP,
@@ -74,15 +75,17 @@ function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRender
 
 it('has its values at the mouse in the wide layout, but not over a mark or during a press', async () => {
   resize(DESKTOP);
-  const valuesAfter = async (type: string, on: Element = mapStage()!.el): Promise<string | undefined> => {
-    pointer(on, type, 400, 300, { pointerType: 'mouse' });
+  const valuesAfter = async (type: string, on: Element = mapStage()!.el, buttons = 0): Promise<string | undefined> => {
+    pointer(on, type, 400, 300, { pointerType: 'mouse', buttons });
     await settle();
     return textOf('.pointed');
   };
   await show(withFields({ climb: () => 2.4 }), { layer: 'climb' });
   expect(await valuesAfter('pointermove')).toBe('2.4 m/s');
   expect(await valuesAfter('pointermove', find('[data-mark]'))).toBeUndefined();
-  expect([await valuesAfter('pointermove'), await valuesAfter('pointerdown')]).toEqual(['2.4 m/s', undefined]);
+  for (const type of ['pointerdown', 'wheel'])
+    expect([await valuesAfter('pointermove'), await valuesAfter(type)], type).toEqual(['2.4 m/s', undefined]);
+  expect(await valuesAfter('pointermove', mapStage()!.el, 1)).toBeUndefined();
   await show(inWind([5, 0]), { wind: true });
   expect(await valuesAfter('pointermove')).toBe('18 km/h');
   /* the unit once, and none for nothing */
@@ -387,7 +390,7 @@ describe('the launches', () => {
     await settle();
     expect(names()[0]).toBe(opened);
   });
-  it('without an hour are points, except those with a forecast on another part of the screen, and those that were open', async () => {
+  it('without an hour are points, except those with a forecast on another part of the screen, or open before, or saved', async () => {
     await open();
     S.map.k = 0.5;
     use(changed({ launchHours: () => unserved('map-days') }));
@@ -405,5 +408,8 @@ describe('the launches', () => {
     use(changed({ launchHours: () => unserved('map-days') }));
     await settle();
     expect(known().toSorted()).toEqual(['bergeralm', 'elfer']);
+    S.saved = [spotById('patscherkofel')!];
+    await settle();
+    expect(known().toSorted()).toEqual(['bergeralm', 'elfer', 'patscherkofel']);
   });
 });

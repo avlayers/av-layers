@@ -126,6 +126,24 @@ describe('the map', () => {
     };
     expect([isSeenBelow(0), isSeenBelow(59)]).toEqual([true, false]);
   });
+  it('does not count a launch behind the altitude or the legend as in sight, or one whose mark or name is cut off', async () => {
+    await open();
+    const stage = mapStage()!;
+    const floor = stage.size.h - stage.size.below;
+    const seen = (): readonly boolean[] =>
+      (
+        [
+          [30, 300],
+          [80, 300],
+          [200, floor - 50],
+          [200, floor - 100]
+        ] as const
+      ).map(([x, y]) => inSight(stage.toWorld(x, y)));
+    expect(seen()).toEqual([false, true, false, true]);
+    S.map.wind = true;
+    await go('layer:top');
+    expect(seen()).toEqual([false, false, false, false]);
+  });
   it('stays on the way back where the pilot has moved it, as long as the places of the pane are in sight', async () => {
     const back = async (east: number): Promise<readonly [boolean, boolean]> => {
       await open('route', 'route-load:stubai', 'open:elfer');
@@ -280,4 +298,7 @@ it('marks the launch whose hours the time bar has, while none is open', async ()
   S.me = { at: other.at, ms: Date.now() };
   await go('near');
   expect(barsName()).toBe(other.name);
+  /* the map has returned from the launch of this route */
+  await open('route', 'route-load:rofan', 'close');
+  expect([S.lastSite!.name, barsName()]).toEqual(['Rofan', named.spot.name]);
 });

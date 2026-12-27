@@ -33,8 +33,8 @@ const LEE = kmh(20);
 /** Added to the limits for wind and gusts at launch, because stronger wind is acceptable in the air, m/s. */
 const IN_AIR = { wind: kmh(8), gust: kmh(4) };
 
-/** A wind compared with the limits for launching. */
-export const windVerdict = (limits: Limits, speed: number, gust: number | null = null): Known =>
+/** A wind and its gusts compared with the limits for launching. Unknown gusts are null. */
+export const windVerdict = (limits: Limits, speed: number, gust: number | null): Known =>
   worse(
     compare(speed, limits.wind, limits, HARD_LIMITS.wind),
     gust === null ? 'ok' : compare(gust, limits.gust, limits, HARD_LIMITS.gust)

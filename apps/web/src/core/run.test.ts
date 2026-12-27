@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { bareSpot, type Spot } from '@av/pilot';
 
 vi.mock('./frames.ts', () => ({ render: () => {} }));
 type Run = typeof import('./run.ts');
@@ -9,6 +10,7 @@ beforeEach(async () => {
   run = await import('./run.ts');
   state = await import('./state.ts');
 });
+const launch = (id: string): Spot => bareSpot({ id, name: id, area: '', lat: 47, lon: 11, kind: 'launch' });
 const settled = (): Promise<void> => new Promise(done => setTimeout(done));
 
 it('runs a command after its part has loaded', async () => {
@@ -27,11 +29,16 @@ it('runs a command after its part has loaded', async () => {
   await settled();
   expect([done, run.isLoadingCommand()]).toEqual([['near1', 'near3', 'far2'], false]);
 });
-it('drops a command for a pane that is not open any more', async () => {
+it.each([
+  ['pane', { pane: 'route' }],
+  ['page', { full: 'settings' }],
+  ['launch', { site: launch('other') }]
+] as const)('drops a command for a %s that is not open any more', async (_, change) => {
   const done: string[] = [];
+  state.S.site = launch('own');
   run.defineRest(async () => run.define({ far: () => done.push('far') }));
   run.act('far');
-  state.S.pane = 'route';
+  state.assign(state.S, change);
   await settled();
   expect([done, run.isLoadingCommand()]).toEqual([[], false]);
   run.act('far');

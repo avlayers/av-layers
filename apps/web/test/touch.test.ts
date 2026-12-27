@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { shownT } from '../src/core/clockwork.ts';
-import { define, defineLazy, watch } from '../src/core/run.ts';
+import { define, defineLazy, toast, watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
@@ -156,16 +156,18 @@ describe('the time bar', () => {
     expect(dayOf(S.t)).toBeGreaterThan(1);
     hand.to(200, 800).up();
   });
-  it('has its time again when the system cancels the touch', async () => {
+  it('has its time again when the system cancels the touch, without a message that is over', async () => {
     for (const name of ['days:main', 'bar:main']) {
       await open();
       const bar = find(`[data-slide="${name}"]`);
+      toast('star', 'Saved');
       pointer(bar, 'pointerdown', 385, 820);
       pointer(bar, 'pointermove', 370, 820);
       expect(S.t, name).not.toBe(NOON);
+      await pass(6000, 200);
       pointer(bar, 'pointercancel', 365, 820);
       await settle();
-      expect(S.t, name).toBe(NOON);
+      expect([S.t, S.message], name).toEqual([NOON, null]);
     }
   });
   it('stops the film with a touch, also one that the system cancels', async () => {
