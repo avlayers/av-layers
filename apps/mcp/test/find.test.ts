@@ -530,6 +530,8 @@ it('finds the hours the wind fits a slope, without stars or lift', async () => {
   vi.stubGlobal('fetch', siteFiles(section => { const { wind: sectors } = section as { wind?: number[] }; if (sectors) section.wind = sectors.map(() => 0xaaaa); }));
   const tow = { ...options, appOrigin: release() }, { lat, lon } = await languard(), field = { lat, lon, model: 'gfs', date: near.date, days: 1, ...wind({ min_wind_kmh: 10 }) } as const;
   expect(await pointForecast(api(windy).client, field, tow)).toMatchObject({ days: [{ windows: [], kept_out: 'direction-not-known' }] });
+  // Given a side by the pilot, it is judged by that alone, and says so.
+  expect(await pointForecast(api(windy).client, { ...field, limits: { min_wind_kmh: 10, wind_from_deg: 180, wind_to_deg: 270 } }, tow)).toMatchObject({ launch_wind_direction: 'your_directions', not_assessed: expect.arrayContaining(['launch-fit']), days: [{ windows: [{ launch_fit: 'not_checked' }] }] });
   expect(await findLaunches(api(windy).client, { ...near, days: 1, goal: 'wind', limits: { min_wind_kmh: 10, wind_from_deg: 180, wind_to_deg: 270 } }, tow)).toMatchObject({ days: [], reason: 'no_launch_with_known_direction' });
   expect((await pointAt(windy, { ...dune, ...wind({ min_wind_kmh: 10 }) })).day).toMatchObject({ windows: [], kept_out: 'direction-not-known' });
   expect((await pointAt(windy, { ...dune, ...wind({ min_wind_kmh: 10, wind_from_deg: 180, wind_to_deg: 270 }) })).day.windows).toHaveLength(1);
