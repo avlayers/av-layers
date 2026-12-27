@@ -97,7 +97,7 @@ function click(event: MouseEvent): void {
   if (!text) return;
   if (isFinger) rememberTap(event);
   act(text);
-  if (isLoadingCommand()) setBusy(el);
+  if (isLoadingCommand(text)) setBusy(el);
   drawNow();
 }
 /**

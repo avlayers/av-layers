@@ -375,4 +375,10 @@ it('marks the launch whose hours and name the time bar has, while none is open',
   expect([marked(), barsName()]).toEqual([[named.spot.id], named.spot.name]);
   await go('open:elfer');
   expect([marked(), textOf('.whose')]).toEqual([[], undefined]);
+  /* the launch that was open last, but for a new route the one at its start */
+  const other = launchesInView().find(({ spot }) => spot.id !== 'elfer' && spot.id !== named.spot.id)!.spot;
+  await go('close');
+  const last = textOf('.whose');
+  await go('route', `tap:${other.at.join()}`);
+  expect([last, S.route.points.length, textOf('.whose')]).toEqual(['Elfer', 1, other.name]);
 });

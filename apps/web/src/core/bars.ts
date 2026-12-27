@@ -26,20 +26,22 @@ export const localBars = (spot: Spot, day: number): Bars =>
   );
 
 let near: Reading<Spot> | null = null;
-/** The centre of the map, or the start of a route that has no goal yet. */
-const anchor = (): Pos => (S.pane === 'route' && S.route.points[0]) || [S.map.x, S.map.y];
+/** The start of a route that has no goal yet. */
+const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0] : undefined);
 /**
- * The place that stands for the view: the launch that was open last, else the one nearest to the anchor, or the anchor itself if there are no
- * launches. It stays the same while the map moves, or every place on the way would load.
+ * The place that stands for the view: the launch nearest to the start of a new route, else the one that was open last, else the one nearest to
+ * the centre of the map. Without launches it is the start or the centre itself. It stays the same while the map moves, or every place on the way
+ * would load.
  */
 function nearest(): Reading<Spot> {
   const { lastSite } = S;
-  if (lastSite && isInView(lastSite.at)) {
+  const start = startOnly();
+  if (!start && lastSite && isInView(lastSite.at)) {
     if (!near || valueOf(near) !== lastSite) near = ready(lastSite);
     return near;
   }
   if (near && isMapMoving()) return near;
-  const [x, y] = anchor();
+  const [x, y] = start ?? [S.map.x, S.map.y];
   const launches = viewFeed().launches(wholeBox());
   const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));

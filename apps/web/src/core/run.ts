@@ -63,7 +63,8 @@ export function watch(listener: Watcher): () => void {
 
 /** The command whose part is loading. A newer one that has to load too takes its place. */
 let pending: string | null = null;
-export const isLoadingCommand = (): boolean => pending !== null;
+/** Whether this command waits for its part, or any at all. */
+export const isLoadingCommand = (text = pending): boolean => pending !== null && pending === text;
 export function act(text: string): void {
   const [name, arg] = splitCommand(text);
   const command = commands.get(name);

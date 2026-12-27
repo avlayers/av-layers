@@ -377,6 +377,8 @@ it('shows at once which button waits for its code', async () => {
   const isBusy = (): boolean => 'busy' in button.dataset;
   await tap('[data-act=slow]');
   expect(isBusy()).toBe(true);
+  await tap('[data-act=play]');
+  expect([isBusy(), findAll('[data-busy]').length]).toEqual([true, 1]);
   arrive();
   await settle();
   expect(isBusy()).toBe(false);
