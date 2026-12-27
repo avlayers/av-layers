@@ -446,7 +446,7 @@ flowchart LR
 | 3D view | 3D › Launch | Slopes, wind, lift, cloud and airspace from the side |  |
 | View from launch | 3D › Launch |  |  |
 
-3 taps, 2 taps back: 3D, Map.
+3 taps, 2 taps back: Launch, Map.
 
 ## Reality, share and fly
 

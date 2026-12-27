@@ -83,15 +83,16 @@ export function ValuesAt({ spot, children }: ValuesProps) {
   const t = wholeHour(S.t);
   const z = cursorOver(spot);
   const { facts } = assess(spot, t);
+  const isAtLaunch = z === spot.alt;
   return (
-    <div class="values" role="group" aria-label={`Values at ${format().clock(hourOf(t))}`}>
+    <div class="values" role="group" aria-label={`Values at ${format().clock(t)}`}>
       <div>
         <AirValues
           day={airOfDay(spot, dayOf(t))}
           hour={hourOf(t)}
-          z={z ?? spot.alt}
+          z={z}
           spot={spot}
-          ground={(z === null && facts) || undefined}
+          ground={(isAtLaunch && facts) || undefined}
         />
       </div>
       {children}

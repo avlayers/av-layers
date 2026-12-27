@@ -1,9 +1,8 @@
-/** Cloud above launch, visibility, rain and storms, and the climb rate. */
+/** Cloud above launch, visibility, and rain and storms. */
 import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
-import { isWet, rises, shapes, UNKNOWN } from '@av/sky';
+import { isWet, shapes } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
-import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
+import { group, path, rect } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
@@ -129,50 +128,5 @@ export const rainRow: MakeRow = (day, ids) => {
       weather(wet, GUTTER, hours.wide, y, y + high + 1, 'small') +
       assessments.map((assessment, i) => hour(assessment, i, y)).join('') +
       unknownHours(day, y + high, assessment => isChecked(assessment, ids))
-  };
-};
-
-/** Climb rate at the upper edge of the row, m/s. */
-const STRONGEST = 3.7;
-export const climbRow: MakeRow = day => {
-  const { spot, assessments, here, w, hours } = day;
-  const high = 48;
-  const id = `climb-${spot.id.replace(/\W/g, '')}`;
-  const climbs = assessments.map(({ facts }) => facts?.climb ?? 0);
-  const climbText = (climb: number | null | undefined): string => {
-    if (climb == null) return UNKNOWN;
-    return rises(climb) ? format().climb(climb) : '0';
-  };
-  const value = { text: climbText(here.facts?.climb) };
-  const base = high + LINE - 2;
-  return {
-    high: high + LINE,
-    icon: 'lift',
-    name: 'Climb rate',
-    value,
-    base,
-    draw(y) {
-      const ground = y + high;
-      const points = climbs.map((climb, i): shapes.Pt => [
-        hours.nth(i),
-        ground - (rises(climb) ? clamp(climb / STRONGEST) : 0) * high
-      ]);
-      const stops = climbs.flatMap((climb, i): Stop[] =>
-        [i, i + 1].map(at => ['lift', at / climbs.length, { lift: liftStep(climb) }])
-      );
-      const hill = `${shapes.through(points)}V${f(ground)}H${f(points[0]![0])}Z`;
-      return (
-        gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +
-        clipShape(`${id}-row`, rect('', { y: y - 2, width: w, height: high + 2 })) +
-        path('', hill, { fill: id, clip: `${id}-row` }) +
-        unknownHours(day, ground, ({ facts }) => facts?.climb != null) +
-        hourNumbers(
-          day,
-          y + base,
-          climbs.map(climb => (rises(climb) ? format().climb(climb) : null)),
-          { value }
-        )
-      );
-    }
   };
 };

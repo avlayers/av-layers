@@ -17,7 +17,7 @@ import { explain, slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
 import { airOf, airOfDay, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
-import { cameraAt, heightAt, sky, type Change, type Shown, type Strip } from '../paint/sky/index.ts';
+import { cameraAt, heightAt, sky, touchedAt, type Change, type Shown, type Strip } from '../paint/sky/index.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { findingAt } from './finding.ts';
@@ -71,7 +71,7 @@ function pick({ x, y, el, arg }: Touch): void {
   const w = Number(arg);
   const { width, height } = el.getBoundingClientRect();
   const h = (height * w) / width;
-  S.probe = heightAt(spot, clamp(y) * h, h);
+  S.probe = touchedAt(spot, clamp(y) * h, h);
   const { day, hour } = whenAt(x * w, w);
   scrubTo(day, hour);
   beat();

@@ -13,7 +13,7 @@ import { slider } from '../core/touch.ts';
 import { momentOf } from '../paint/moment.ts';
 import { airOf, placeOf } from '../paint/place.ts';
 import { GUTTER, ring } from '../paint/sheet.ts';
-import { axisButton, emptySky, heightAt, paperOf, winds } from '../paint/sky/index.ts';
+import { axisButton, emptySky, paperOf, touchedAt, winds } from '../paint/sky/index.ts';
 import { wing } from '../paint/wing.ts';
 
 /** Width of the column of winds, and the space above and below it, px. */
@@ -63,7 +63,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
     thermal !== null && air.lift
       ? topArt(spot, air.lift, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
       : '';
-  const at = f(y(cursorOver(spot) ?? spot.alt));
+  const at = f(y(cursorOver(spot)));
   const line = path('cursor-line', `M${GUTTER} ${at}H${w}`);
   const label = `Sounding for ${spot.name}: temperature red, dew point blue. Vertical: dry-adiabatic`;
   const beside = winds(paper, { x: w, side: -1, t: S.t, now: momentOf(spot, S.t) }, AROUND);
@@ -80,7 +80,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
 slider('column', {
   move({ y, arg }) {
     const h = Number(arg);
-    if (S.site) S.probe = heightAt(S.site, clamp(y) * h, h);
+    if (S.site) S.probe = touchedAt(S.site, clamp(y) * h, h);
     beat();
   }
 });

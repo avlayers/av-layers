@@ -107,7 +107,7 @@ describe('the status chip', () => {
       const runs: Feed['runs'] = place => mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil })));
       use(changed({ runs }));
       await open('day:3');
-      expect([textOf('.signal'), chip()]).toEqual(['No map after Fri 14', 'Map data until Friday 14. Go there']);
+      expect([textOf('.signal'), chip()]).toEqual(['No map after Fri 14', 'No map after Fri 14. Go there']);
       await tap('.signal button');
       expect(S.t).toBe(24 + NOON);
     }
@@ -117,7 +117,7 @@ describe('the status chip', () => {
     const field: Feed['field'] = () => blank('outside');
     use(changed({ runs, field, airspace: () => blank('failed') }));
     await open('over:rain', 'over:airspace');
-    expect(chip()).toMatch(/^Map data until .*\. Missing on the map: airspace\. Go there$/);
+    expect(chip()).toMatch(/^No map after .*\. Missing on the map: airspace\. Go there$/);
   });
   it('is a loading line on the map and in the legend while a layer loads', async () => {
     await open('layer:climb');
@@ -207,7 +207,7 @@ describe('while data are loading', () => {
     use(withHours((hour, { t }) => (t === NOON ? hour : undefined)));
     await settle();
     expect(isWaiting()).toBe(false);
-    const known = valueOf(dayBars('main', 0))!.filter(bar => !bar.soon);
+    const known = valueOf(dayBars(0))!.filter(bar => !bar.soon);
     expect(known.map(bar => bar.verdict)).toEqual(['ok']);
   });
   it('the time bar waits for the launches, and a route for the forecast along it', async () => {
@@ -218,7 +218,7 @@ describe('while data are loading', () => {
     const dayWith = async (along: Feed['along']): Promise<string> => {
       use(changed({ along }));
       await open('route', 'route-load:stubai');
-      return dayVerdictText(barsOf(dayBars('main', 0)));
+      return dayVerdictText(barsOf(dayBars(0)));
     };
     expect([await dayWith(() => LOADING), await dayWith(() => blank('outside'))]).toEqual(['Loading', 'No data']);
   });
@@ -250,16 +250,16 @@ describe('while data are loading', () => {
 describe('an hour that is not known', () => {
   it('is hatched in the meteogram and passes no check', async () => {
     const later = dayHours().filter(hour => hour >= 15).length;
-    /** Hatched hours of the wind, the wind aloft, the cloud and the rain. */
+    /** Hatched hours of the wind, the cloud and the rain. */
     const hatchedIn = async (more: Weather | null): Promise<readonly number[]> => {
       use(withHours((hour, { t }) => (t % 24 < 15 ? hour && calm(hour) : hour && more && calm(hour, more))));
       await open('open:elfer', 'page:meteogram');
       const rows = find('[data-section=meteogram] svg').innerHTML.split('class="row-line"');
-      return rows.slice(0, 4).map(row => row.split('class="unknown-hours"').length - 1);
+      return rows.slice(0, 3).map(row => row.split('class="unknown-hours"').length - 1);
     };
-    expect(await hatchedIn({})).toEqual([0, 0, 0, 0]);
-    expect(await hatchedIn({ rain: null })).toEqual([0, 0, 0, later]);
-    expect(await hatchedIn(null)).toEqual([later, later, later, later]);
+    expect(await hatchedIn({})).toEqual([0, 0, 0]);
+    expect(await hatchedIn({ rain: null })).toEqual([0, 0, later]);
+    expect(await hatchedIn(null)).toEqual([later, later, later]);
     use(withHours(() => null));
     await settle();
     expect(Object.values(meteogramRows()).filter(row => row.endsWith('in limits'))).toEqual([]);
@@ -315,7 +315,7 @@ describe('an hour that is not known', () => {
     await open('open:elfer');
     use(changed({ relief: () => blank('failed') }));
     await go('glide');
-    expect(dayBars('main', 0)).toEqual(blank('failed'));
+    expect(dayBars(0)).toEqual(blank('failed'));
   });
   it('is named in the text of a day and in a message', async () => {
     const said = async (more: Weather): Promise<readonly (string | undefined)[]> => {
@@ -326,7 +326,7 @@ describe('an hour that is not known', () => {
     };
     const [day] = await said({});
     expect(day).toMatch(/^In limits \d+–\d+$/);
-    expect(await said({ rough: 'outlook' })).toEqual([`${day}: Outlook`, 'In limits, Outlook']);
+    expect(await said({ rough: 'outlook' })).toEqual([`${day}: Day 4 or later`, 'In limits, Day 4 or later']);
     expect(await said({ storm: null, risks: null })).toEqual([`${day}: No storm data`, 'In limits, No storm data']);
     /* for some hours only */
     use(eachHour((hour, t) => calm(hour, t % 24 === 15 ? { gust: null } : {})));

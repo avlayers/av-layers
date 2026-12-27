@@ -290,6 +290,14 @@ describe('a pane', () => {
     await open('open:elfer', 'glide', 'layers', 'close');
     expect([inPane(), S.paneHistory]).toEqual([null, []]);
   });
+  it('that was lowered to the picture of the hour opens again on the page it had', async () => {
+    for (const lowers of ['lower', 'back', 'page:', 'rest:1']) {
+      await open('open:elfer', 'page:sounding', lowers);
+      expect(S.page, lowers).toBeNull();
+      await go('step');
+      expect(S.page, lowers).toBe('sounding');
+    }
+  });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');
     S.still = false;

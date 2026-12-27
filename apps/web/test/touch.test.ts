@@ -5,6 +5,7 @@ import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
+import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { finger, pointer } from './hand.ts';
 import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle, textOf } from './app.ts';
@@ -50,6 +51,26 @@ describe('a chart', () => {
     await settle();
     expect(during).not.toBe(first);
     expect([values(), height() > S.site!.alt, S.t > NOON]).toEqual([during, true, true]);
+  });
+  it('has the wind at launch, with its gusts, for a finger beside the launch', async () => {
+    await open('open:elfer', 'page:windgram');
+    const values = (): string => textOf('[data-section=windgram] .values > div')!;
+    const atLaunch = values();
+    const h = 844;
+    const launch = Array.from({ length: h }, (_, y) => y).find(y => heightAt(S.site!, y, h) <= S.site!.alt)!;
+    const { t } = S;
+    for (const [aside, isSame] of [
+      [-6, true],
+      [6, true],
+      [-40, false]
+    ] as const) {
+      finger(find('[data-slide^=sky]'))
+        .down(200, launch + aside)
+        .up();
+      S.t = t;
+      await settle();
+      expect(values() === atLaunch, String(aside)).toBe(isSame);
+    }
   });
   it('in a page that scrolls takes a tap, but not the finger that scrolls', async () => {
     await open('open:elfer', 'page:sounding', 'step');

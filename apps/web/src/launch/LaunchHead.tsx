@@ -5,9 +5,11 @@ import type { Pos, Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
 import { zonesOver } from '../core/airspace.ts';
 import { assessNow } from '../core/assessment.ts';
+import { goodHoursText } from '../core/bar.ts';
+import { launchBars } from '../core/bars.ts';
 import { canSaveAreas } from '../core/feed.ts';
-import { runAt, runText } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
+import { dayOf } from '../core/time.ts';
 import { offerBelow } from '../map/tools.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { isSaved } from '../places/known.ts';
@@ -63,6 +65,11 @@ const Zones = ({ over }: { readonly over: Pos }) => (
     ))}
   </>
 );
+/** The good hours of a day in words; undefined while some are loading. */
+function hoursOf(spot: Spot, day: number): string | undefined {
+  const bars = launchBars(spot, day);
+  return bars.some(({ soon }) => soon) ? undefined : goodHoursText(bars);
+}
 interface LaunchHeadProps {
   readonly spot: Spot;
   /** The command of a tap on the name. A saved place is renamed instead. */
@@ -74,11 +81,10 @@ export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
   const { name } = spot;
   const { call } = assessNow(spot);
-  const run = runAt(spot, S.t);
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
-      <Head {...judged(call)} title={name} sub={run ? runText(run) : undefined} act={command}>
+      <Head {...judged(call)} title={name} sub={hoursOf(spot, dayOf(S.t))} act={command}>
         {children}
       </Head>
       <Zones over={spot.at} />

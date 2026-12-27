@@ -14,10 +14,9 @@ import { watchSize } from './core/size.ts';
 import { S } from './core/state.ts';
 import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
-import { coversOf } from './map/covers.ts';
+import { measureCovers } from './map/covers.ts';
 import { keepInSight } from './map/camera.ts';
 import { mapStage, setGround, syncMap } from './map/MapView.tsx';
-import { setCovers } from './map/scene.tsx';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
@@ -46,7 +45,7 @@ function drawApp(root: HTMLElement): void {
   mapStage()?.measure();
   keepInSight();
   const map = root.querySelector<HTMLElement>('.map');
-  if (map) setCovers(coversOf(map));
+  if (map) measureCovers(map);
   syncMap();
   keepBack();
   /* browser tests wait for this */

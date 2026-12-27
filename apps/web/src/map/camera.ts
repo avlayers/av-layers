@@ -172,5 +172,7 @@ function goBack(): void {
   const { returnsTo: to } = S;
   if (!to) return;
   S.returnsTo = null;
+  /* the flat map follows the camera of the 3D view */
+  if (S.relief) return;
   if (!to.isLeft || !kept().every(at => isFree(at, NO_INSETS))) move(to, durations.fit);
 }

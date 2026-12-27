@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { IconButton } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
+import { foldPages } from '../core/navigation.ts';
 import { define, named } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, launchPage, S, SPANS, type LaunchPage } from '../core/state.ts';
@@ -20,14 +21,14 @@ import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
 
 function StepButton() {
-  const higher = S.page ? 'All charts' : 'Windgram';
+  const higher = S.page ? 'All charts' : pageTabs.find(({ id }) => id === S.lastPage)!.name;
   const [label, word] = S.tall ? ['Collapse', 'Less'] : [higher, 'Charts'];
   return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={label} word={word} bold />;
 }
 /** Least width of the pane for the last button, px. */
 const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
-  <LaunchHead spot={spot} act={S.page ? 'page:' : 'page:windgram'}>
+  <LaunchHead spot={spot} act={`page:${S.page ? '' : S.lastPage}`}>
     <SaveButton spot={spot} />
     {offerBelow() ? <OfferButton /> : <GlideButton />}
     <ShareButton />
@@ -106,15 +107,15 @@ function Launch({ w }: { readonly w: number }) {
 define({
   /** Opens a page of the launch, or without a name the current hour. The tab of the open page opens all pages. */
   page(name) {
-    const page = name ? named(LAUNCH_PAGES, name) : null;
-    const isOpen = S.pane === 'launch';
-    if (isOpen && page && S.page === page && !S.tall && !isWide()) {
-      S.tall = true;
+    if (!name) {
+      foldPages();
       return;
     }
+    const page = named(LAUNCH_PAGES, name);
+    const isOpen = S.pane === 'launch';
+    if (isOpen && S.page === page && !isWide()) S.tall = true;
     S.page = page;
-    if (!page) S.tall = false;
-    else if (isOpen && S.tall) scrollTo(page);
+    if (isOpen && S.tall) scrollTo(page);
   },
   /** The number of days in the windgram. */
   span(days) {

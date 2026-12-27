@@ -9,7 +9,6 @@ import {
   textWidth,
   viewBounds,
   writeNames,
-  type Covers,
   type Parts,
   type Rect,
   type Stage
@@ -27,6 +26,7 @@ import { barHeight, isMapHidden } from '../parts/pane/index.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
+import { coversNow } from './covers.ts';
 import { fieldAt, sampleStep, textReader } from './fields.ts';
 import { drawFlow } from './flow.ts';
 import { updateLaunches, type Shown } from './launches.ts';
@@ -50,11 +50,6 @@ const OUTSIDE = 40;
 /** Launches this far outside of the free part of the map are also in view, so their marks slide in at the edge, px. */
 const RIM = 10;
 
-/** What lies over the map, measured after every render of the page. */
-let covers: Covers = [[], []];
-export const setCovers = (is: Covers): void => {
-  covers = is;
-};
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
@@ -174,7 +169,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   if (parts === 'all') paintSheets(stage);
 
   /* room is given to the marks of the open pane first, then to launches, other marks, names and numbers */
-  const room = new Room(covers);
+  const room = new Room(coversNow());
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const used = S.pane;

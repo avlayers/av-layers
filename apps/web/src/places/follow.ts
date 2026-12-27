@@ -5,7 +5,7 @@ import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
 import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
 import { act, toast } from '../core/run.ts';
-import { assign, S } from '../core/state.ts';
+import { assign, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, height, map }: Linked): void {
@@ -33,15 +33,18 @@ function centreOn({ lat, lon }: LatLon): void {
   [S.map.x, S.map.y] = xy(lat, lon);
   S.map.k = PLACE_SCALE;
 }
+/** Whether the settings of a glide are those of the pilot, which the address of the page has too, in round numbers. */
+const isOwn = (wing: GlideSettings): boolean =>
+  (Object.keys(wing) as (keyof GlideSettings)[]).every(key => Math.abs(wing[key] - S.wing[key]) < 0.05);
 function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
+  const wing = polar && { ...polar.wing, goalHeight: polar.goalHeight };
   S.glide = {
     from: { at: xy(from.lat, from.lon), spot: null },
     goal: to && xy(to.lat, to.lon),
     startHeight: polar?.startHeight ?? S.glide.startHeight,
-    goalHeight: polar?.goalHeight ?? S.glide.goalHeight,
     along: null,
     still,
-    wing: polar?.wing ?? S.wing
+    wing: wing && !isOwn(wing) ? wing : null
   };
   openPane('glide');
   if (!camera) centreOn(from);

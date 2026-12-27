@@ -30,12 +30,14 @@ async function openMoving(...acts: readonly string[]): Promise<void> {
 }
 
 describe('opens and closes', () => {
-  it('by its button, and by the back key after the panes over it', async () => {
+  it('by its button, and by a step back once the panes that opened after it are closed', async () => {
     await open('open:elfer', 'relief');
     expect([S.relief, isMapCovered(), mapStage()!.marks.inert]).toEqual(['open', true, true]);
     await go('relief');
     expect([S.relief, S.pane, isMapCovered(), mapStage()!.marks.inert]).toEqual([null, 'launch', false, false]);
     await go('relief', 'back');
+    expect([S.relief, S.pane]).toEqual([null, 'launch']);
+    await open('relief', 'open:elfer', 'back');
     expect([S.relief, S.pane]).toEqual(['open', null]);
     await go('back');
     expect([S.relief, isMapCovered()]).toEqual([null, false]);
@@ -206,6 +208,16 @@ describe('has', () => {
     S.me = { at: [at[0] + 20, at[1]], ms: Date.now() };
     await go('close', 'near');
     expect([S.fromLaunch, S.relief, has('.relief [data-kind=me]')]).toEqual([false, 'open', true]);
+  });
+  it('the view from launch only with its launch', async () => {
+    await open('open:elfer', 'relief', 'stand', 'glide');
+    const seen = [S.fromLaunch];
+    for (const act of ['back', 'relief', 'glide', 'back']) {
+      await go(act);
+      seen.push(S.fromLaunch);
+    }
+    /* back from the glide it is there again, but not after the 3D view was closed */
+    expect(seen).toEqual([false, true, false, false, false]);
   });
   it('the colours of the layer with the reach of a glide', async () => {
     const level = { at: () => 1000 };

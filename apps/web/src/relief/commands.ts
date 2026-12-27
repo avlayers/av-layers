@@ -1,7 +1,7 @@
 /** Commands of the 3D view. */
 import type { View } from '@av/map';
 import { render } from '../core/frames.ts';
-import { closeRelief } from '../core/navigation.ts';
+import { closeRelief, putOverPanes } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { assign, isIn3d, S } from '../core/state.ts';
 import { showAgain } from '../map/camera.ts';
@@ -16,6 +16,7 @@ function enter(): void {
   startOverMap();
   startOver([S.map.x, S.map.y]);
   S.relief = 'open';
+  putOverPanes();
   S.tall = false;
   loadGround();
 }

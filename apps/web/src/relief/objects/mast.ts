@@ -19,7 +19,7 @@ export const footOf = ({ world }: Pick<FrameContext, 'world'>, spot: Spot): numb
 /** Least height of the mast, and its height above the lift, m. */
 const MIN = 1200;
 const OVER_LIFT = 350;
-/** The heights of the arrows. */
+/** The heights of the arrows. The lowest one is that of the wind at launch. */
 function heightsOf(foot: number, top: number): readonly number[] {
   const step = top - foot > 2300 ? 500 : 400;
   const heights = [foot + 60];
@@ -47,8 +47,8 @@ export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: nu
   const top = Math.max(foot + MIN, lifts ? liftTop + OVER_LIFT : 0);
   const put = (z: number): Vec3 => world.toPoint(...spot.at, z);
   for (const ink of [INK.halo, INK.line]) line(flat, put(foot), put(top), ink, context);
-  for (const z of heightsOf(foot, top)) {
-    const wind = windBetween(spot, z, t);
+  for (const [i, z] of heightsOf(foot, top).entries()) {
+    const wind = i ? windBetween(spot, z, t) : moment.wind;
     if (wind) blow(out, context, put(z), z, wind);
   }
   if (lifts) {

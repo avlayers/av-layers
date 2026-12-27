@@ -3,7 +3,17 @@
  * height, place, time and section of the map.
  */
 import { isWide } from './size.ts';
-import { assign, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
+import {
+  assign,
+  isIn3d,
+  launchPage,
+  S,
+  shownNow,
+  type FullPage,
+  type LaunchPage,
+  type Opener,
+  type Pane
+} from './state.ts';
 import { wholeHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
@@ -33,7 +43,7 @@ const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
 /** How a pane opens. */
 const NEW = {
   ...{ page: null, tall: false, folded: false, isPicking: false },
-  ...{ extent: null, requested: null, looksAt: null }
+  ...{ extent: null, requested: null, looksAt: null, fromLaunch: false }
 };
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
@@ -44,16 +54,25 @@ function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): vo
   /* on the map alone, the hours are those of its centre */
   if (!pane) S.site = null;
 }
+const openPanes = (): number => S.paneHistory.length + (S.pane ? 1 : 0);
+/** For the 3D view that opens now. */
+export function putOverPanes(): void {
+  S.reliefOver = openPanes();
+}
+/** Whether a step back closes the 3D view: it opened after the panes that are open. */
+export const isReliefLast = (): boolean => isIn3d() && openPanes() <= S.reliefOver;
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
   assign(S, { relief: null, fromLaunch: false, looksAt: null });
 };
 
-const section = ({ map: { x, y, k } } = S): Opener['view'] => ({ x, y, k });
+const section = (): Opener['view'] => {
+  const { x, y, k } = S.map;
+  return { x, y, k };
+};
 /** How the open pane is left. `t` is its time if it keeps it. */
 function openerOf(pane: Pane, t: number | null): Opener {
-  const { page, tall, folded, span, site, requested, glide, zone } = S;
-  return { pane, shown: { page, tall, folded, span, site, requested, glide, zone }, view: section(), t };
+  return { pane, shown: shownNow(), view: section(), t };
 }
 /** There is one list and one route, so opening them again returns to the open one. */
 const SINGLE: readonly Pane[] = ['board', 'route'];
@@ -79,6 +98,11 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   show(pane, under(pane, opening), opening.t ?? S.t);
   S.page = opening.page ?? null;
 }
+/** The pane of a launch shows only the picture of the hour, and with `unfoldPages` the page from before again. */
+export const foldPages = (): void => assign(S, { lastPage: launchPage(S) ?? S.lastPage, page: null, tall: false });
+export function unfoldPages(): void {
+  S.page ??= S.lastPage;
+}
 /** The time of a pane, also while another one with its own time is open over it. */
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** The pilot moves the map: it is not in a section of the app any more. */
@@ -89,6 +113,7 @@ export function leaveSections(): void {
 /** A glide and a cut are restored with their own pane only. Below another pane the last ones stay, for when they open again. */
 function restore({ pane, shown: { glide, zone, ...shown } }: Opener): void {
   assign(S, shown);
+  S.fromLaunch &&= isIn3d();
   if (pane === 'glide') S.glide = glide;
   if (pane === 'zone') S.zone = zone;
 }

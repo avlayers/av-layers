@@ -25,7 +25,7 @@ function openLaunch({ page = launchPage(S), t }: Opening): void {
   endNaming();
   if (t !== undefined && !isOverRoute) S.t = t;
   openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
-  assign(S, { tall, fromLaunch: false, probe: null });
+  assign(S, { tall, probe: null });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {
   if (isBare(spot)) {

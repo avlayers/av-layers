@@ -3,28 +3,40 @@ import { isStill } from '../core/motion.ts';
 import { findPresent } from '../core/present.ts';
 import { isPaneBeside } from '../core/size.ts';
 
+const listsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-scroll]')];
+interface Part {
+  readonly el: HTMLElement;
+  /** How far its lists are scrolled, px. They forget it when a draw removes them. */
+  readonly scrolled: readonly number[];
+}
+/** `copy` takes the place of an element that is used again. */
+const partOf = (el: HTMLElement | null, copy = el): Part | null =>
+  el && copy && { el: copy, scrolled: listsOf(el).map(({ scrollTop }) => scrollTop) };
 interface Parts {
-  readonly pane: HTMLElement | null;
-  readonly launchPage: HTMLElement | null;
-  readonly page: HTMLElement | null;
+  readonly pane: Part | null;
+  readonly launchPage: Part | null;
+  readonly page: Part | null;
 }
 /** Call it before a draw. */
-export const partsNow = (root: HTMLElement): Parts => ({
-  pane: findPresent(root, '.pane-page'),
-  /* its element is used again for the next page, so it is copied */
-  launchPage: (findPresent(root, '.story > .over')?.cloneNode(true) as HTMLElement | null) ?? null,
-  page: findPresent(root, '.page')
-});
+export function partsNow(root: HTMLElement): Parts {
+  const launchPage = findPresent(root, '.story > .over');
+  return {
+    pane: partOf(findPresent(root, '.pane-page')),
+    launchPage: partOf(launchPage, launchPage?.cloneNode(true) as HTMLElement | null),
+    page: partOf(findPresent(root, '.page'))
+  };
+}
 
 /** Longer than the animations, in case one does not run, ms. */
 const REMOVED_MS = 500;
-function fadeOut(part: HTMLElement, into: HTMLElement): void {
-  part.dataset['leaving'] = '';
-  part.inert = true;
-  into.append(part);
-  const remove = (): void => part.remove();
-  part.addEventListener('animationend', ({ target }) => {
-    if (target === part) remove();
+function fadeOut({ el, scrolled }: Part, into: HTMLElement): void {
+  el.dataset['leaving'] = '';
+  el.inert = true;
+  into.append(el);
+  for (const [i, list] of listsOf(el).entries()) list.scrollTop = scrolled[i]!;
+  const remove = (): void => el.remove();
+  el.addEventListener('animationend', ({ target }) => {
+    if (target === el) remove();
   });
   setTimeout(remove, REMOVED_MS);
 }
@@ -33,10 +45,10 @@ export function fadeOutMissing(root: HTMLElement, { pane, launchPage, page }: Pa
   if (isStill() || isPaneBeside()) return;
   const body = root.querySelector<HTMLElement>('.pane-body');
   const story = findPresent(root, '.story');
-  if (pane && !pane.isConnected && body && pane.childElementCount) fadeOut(pane, body);
+  if (pane && !pane.el.isConnected && body && pane.el.childElementCount) fadeOut(pane, body);
   if (launchPage && story && story.dataset['deep'] === undefined) {
     const now = findPresent(root, '.story > .over');
-    if (!now || now.dataset['section'] !== launchPage.dataset['section']) fadeOut(launchPage, story);
+    if (now?.dataset['section'] !== launchPage.el.dataset['section']) fadeOut(launchPage, story);
   }
-  if (page && !page.isConnected) fadeOut(page, root.querySelector<HTMLElement>('.app') ?? root);
+  if (page && !page.el.isConnected) fadeOut(page, root.querySelector<HTMLElement>('.app') ?? root);
 }

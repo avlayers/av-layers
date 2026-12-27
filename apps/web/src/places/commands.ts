@@ -1,6 +1,7 @@
 /** Commands for places. */
 import type { Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
+import { foldPages, unfoldPages } from '../core/navigation.ts';
 import { define, positionIn, toast } from '../core/run.ts';
 import { isIn3d, openPlace, S } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
@@ -69,14 +70,14 @@ define({
   lower() {
     if (S.isPicking) S.isPicking = false;
     else if (S.tall) S.tall = false;
-    else if (S.pane === 'launch' && S.page) S.page = null;
+    else if (S.pane === 'launch' && S.page) foldPages();
     else if (paneView(S.pane)?.folds) S.folded = !S.folded;
     else leave();
   },
   /** One step larger, and from the full screen back. */
   step() {
-    if (!S.page) S.page = 'windgram';
-    else S.tall = !S.tall;
+    if (S.page) S.tall = !S.tall;
+    else unfoldPages();
   },
 
   save() {

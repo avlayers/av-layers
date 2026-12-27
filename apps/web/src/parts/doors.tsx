@@ -3,8 +3,8 @@ import type { ComponentType } from 'preact';
 import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { closeRelief } from '../core/navigation.ts';
-import { hasPosition, isIn3d, openPlace, S } from '../core/state.ts';
+import { closeRelief, isReliefLast } from '../core/navigation.ts';
+import { positionNow, isIn3d, openPlace, S } from '../core/state.ts';
 
 interface ToolProps {
   readonly pane: 'glide' | 'route';
@@ -20,7 +20,7 @@ const ToolButton = ({ pane, ...look }: ToolProps) => {
 /** What can be opened from the map. */
 export const Starts = () => (
   <>
-    <Fab act="near" icon="near" label="Current location" on={hasPosition()} word="Location" />
+    <Fab act="near" icon="near" label="Current location" on={positionNow() !== null} word="Location" />
     <ToolButton pane="glide" icon="slope" label="Glide range" word="Glide" />
     <ToolButton pane="route" icon="route" label="Route planner" word="Route" />
   </>
@@ -57,7 +57,7 @@ export function ReliefTools() {
 /** The way out of what is in the pane, back to what is below it or to the map, or out of the 3D view. */
 export function WayOut() {
   const { pane, isPicking } = S;
+  if (isReliefLast() && !isPicking) return <Fab act="relief" icon="close" label="Close 3D view" />;
   if (S.paneHistory.length || (pane && isPicking)) return <Fab act="leave" icon="back" label="Back" />;
-  const isOpen = pane !== null || isPicking;
-  return <Fab act={isOpen ? 'close' : 'relief'} icon="close" label={isOpen ? 'Close' : 'Close 3D view'} />;
+  return <Fab act="close" icon="close" label="Close" />;
 }

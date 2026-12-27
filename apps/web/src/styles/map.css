@@ -376,6 +376,10 @@
   .relief:not([data-live]) > .map-marks {
     visibility: hidden;
   }
+  /* its labels come when those of the flat map are gone */
+  .relief[data-live]:not([data-still] *) > .map-marks {
+    animation: fade-in var(--wm-motion-move) var(--wm-motion-move) backwards;
+  }
   .relief:not([data-waits]) > .loading {
     display: none;
   }

@@ -1,4 +1,4 @@
-/** The meteogram: the climb rate, the values that decide the verdict, and the air at launch, for each hour of the day. */
+/** The meteogram: the values that decide the verdict, and the air at launch, for each hour of the day. */
 import { checkOf, VERDICTS, type CheckId, type Spot } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { path } from '@av/sky/svg';
@@ -11,7 +11,7 @@ import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { freezingRow, pressureRow, temperatureRow } from './air.ts';
 import { lightRow, siteRow, zoneRow } from './place.ts';
 import type { Day, MakeRow, Row } from './row.ts';
-import { climbRow, cloudRow, rainRow, sightRow } from './sky.ts';
+import { cloudRow, rainRow, sightRow } from './sky.ts';
 import { valueAt, type Value } from './value.ts';
 import { aboveRow, shearRow, windRow } from './wind.ts';
 
@@ -36,8 +36,8 @@ const ROWS: Readonly<Record<CheckId, MakeRow>> = {
   lee: aboveRow
 };
 const CHECKS = Object.keys(ROWS) as CheckId[];
-/** No check depends on the first row and on the last ones. */
-const MAKERS = [climbRow, ...new Set(Object.values(ROWS)), temperatureRow, freezingRow, pressureRow].map(make => ({
+/** No check depends on the last rows. */
+const MAKERS = [...new Set(Object.values(ROWS)), temperatureRow, freezingRow, pressureRow].map(make => ({
   make,
   ids: CHECKS.filter(id => ROWS[id] === make)
 }));

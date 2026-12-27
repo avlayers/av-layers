@@ -49,7 +49,7 @@ export function tintOver(world: World, redraw: () => void): Tint {
       pen.globalAlpha = S.map.opacity;
       if (overlay) pen.drawImage(overlay.picture, ...at(overlay.x, overlay.y), overlay.w * k, overlay.h * k);
       pen.globalAlpha = 1;
-      reach?.paint(pen, { w: size, h: size, k, at });
+      reach?.paint(pen, { k, at });
       hatchLost(pen, area.box, size, lost[part]);
       return canvas;
     },

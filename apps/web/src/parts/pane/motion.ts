@@ -3,6 +3,7 @@ import { clamp, mix } from '@av/sky/math';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { isStill } from '../../core/motion.ts';
+import { unfoldPages } from '../../core/navigation.ts';
 import { act, define } from '../../core/run.ts';
 import { isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
@@ -151,7 +152,7 @@ export function attachPane(el: HTMLElement | null): void {
 export function grab(y: number): void {
   stop();
   if (unrolls() && !S.page) {
-    S.page = 'windgram';
+    unfoldPages();
     render();
   }
   held = { y, height, speed: new Speed() };

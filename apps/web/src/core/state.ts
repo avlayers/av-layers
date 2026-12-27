@@ -40,7 +40,7 @@ export const FULL_PAGES = [
   'install'
 ] as const;
 export type FullPage = (typeof FULL_PAGES)[number];
-export const GUIDE_PAGES = ['windgram', 'examples', 'symbols', 'map', 'accuracy', 'controls'] as const;
+export const GUIDE_PAGES = ['symbols', 'windgram', 'map', 'examples', 'controls', 'accuracy'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 /** Rain, storms and low cloud are drawn as signs, not in colours. */
 export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'rise' | 'storm' | 'low-cloud'>;
@@ -81,18 +81,21 @@ export interface MapState extends Record<Overlay, boolean>, View {
   peaks: boolean;
 }
 
+/** What a pilot sets once for all glides: the wing, and the least height at a goal, m above the ground. */
+export interface GlideSettings extends Wing {
+  readonly goalHeight: number;
+}
 interface GlideState {
   /** The start, and its launch if it is one that was open. Null before the first glide. */
   from: { readonly at: Pos; readonly spot: Spot | null } | null;
   goal: Pos | null;
-  /** Height above the ground at the start, and the least height at the goal, m. */
+  /** m above the ground. */
   startHeight: number;
-  goalHeight: number;
   /** Distance of the wing from the start, m; null until it is moved. */
   along: number | null;
   still: boolean;
-  /** The wing of a link; null for the one of the pilot. */
-  wing: Wing | null;
+  /** The settings of a link; null for those of the pilot. */
+  wing: GlideSettings | null;
 }
 
 /** The open route. Distances and times are calculated from it (route/flight.ts). */
@@ -137,8 +140,10 @@ export interface SavedRoute {
 export const SPANS = [1, 3] as const;
 export type Span = (typeof SPANS)[number];
 
-/** What a pane shows. */
-type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'span' | 'site' | 'requested' | 'glide' | 'zone'>;
+/** What a pane shows, and returns to. */
+const SHOWN = ['page', 'tall', 'folded', 'span', 'fromLaunch', 'site', 'requested', 'glide', 'zone'] as const;
+type Shown = Pick<State, (typeof SHOWN)[number]>;
+export const shownNow = (): Shown => Object.fromEntries(SHOWN.map(key => [key, S[key]])) as Shown;
 /** A section of the map to return to. */
 interface Section extends Readonly<View> {
   /** The pilot has moved the map since: it stays, unless the pane that opens again has a place out of sight. */
@@ -174,6 +179,8 @@ export interface State {
   pane: Pane | null;
   paneHistory: readonly Opener[];
   page: LaunchPage | RoutePage | null;
+  /** The page of a launch before its pane was lowered to the picture of the hour. It opens again with it. */
+  lastPage: LaunchPage;
   /** The pane has its full height. In the wide layout a launch has all its charts, over the whole map. */
   tall: boolean;
   /** Only the head of the pane shows. */
@@ -201,6 +208,8 @@ export interface State {
   areaSize: number;
   /** The 3D view. While it closes it tilts back to the map. */
   relief: 'open' | 'closing' | null;
+  /** The number of panes that were open when it opened. A step back closes it before them. */
+  reliefOver: number;
   /** The 3D view is the view from launch. */
   fromLaunch: boolean;
   /** Where a command has moved the 3D view, away from what is open. */
@@ -239,7 +248,7 @@ export interface State {
   limits: Limits;
   /** The limits in the opened link. */
   senderLimits: Limits | null;
-  wing: Wing;
+  wing: GlideSettings;
   units: Units;
   words: boolean;
   hasNoLetterKeys: boolean;
@@ -253,11 +262,12 @@ export interface State {
   map: MapState;
 }
 
+/** Height above the ground of a start from a slope, m. */
+export const OFF_SLOPE = 10;
 export const NEW_GLIDE: GlideState = {
   from: null,
   goal: null,
-  startHeight: 10,
-  goalHeight: 50,
+  startHeight: OFF_SLOPE,
   along: null,
   still: false,
   wing: null
@@ -292,6 +302,7 @@ const initial = (): State => ({
   pane: null,
   paneHistory: [],
   page: null,
+  lastPage: 'windgram',
   tall: false,
   folded: false,
   week: false,
@@ -301,9 +312,10 @@ const initial = (): State => ({
   fullHistory: [],
   linked: null,
   sent: null,
-  guide: { page: 'windgram', part: null, topic: null, probe: null },
-  areaSize: 250,
+  guide: { page: 'symbols', part: null, topic: null, probe: null },
+  areaSize: 0,
   relief: null,
+  reliefOver: 0,
   fromLaunch: false,
   looksAt: null,
   naming: false,
@@ -336,7 +348,7 @@ const initial = (): State => ({
   hasLimits: false,
   limits: DEFAULT_LIMITS,
   senderLimits: null,
-  wing: DEFAULT_WING,
+  wing: { ...DEFAULT_WING, goalHeight: 50 },
   units: METRIC,
   words: false,
   hasNoLetterKeys: false,
@@ -385,12 +397,12 @@ export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'laun
 export const launchPage = ({ pane, page }: State): LaunchPage | null =>
   (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
 
-/** The wing of the open glide. */
-export const glideWing = ({ glide, wing }: State): Wing => glide.wing ?? wing;
+/** The settings of the open glide. */
+export const glideWing = ({ glide, wing }: State): GlideSettings => glide.wing ?? wing;
 
 /** The open place, also while it is loading, or else the centre of the map. */
 export const middle = (): LatLon => S.requested ?? S.site ?? latLon([S.map.x, S.map.y]);
 /** Greatest age of a position of the device, ms. */
 const POSITION_MS = 10 * MINUTE_MS;
-export const hasPosition = (): boolean => S.me !== null && Date.now() - S.me.ms < POSITION_MS;
+export const positionNow = (): Pos | null => (S.me && Date.now() - S.me.ms < POSITION_MS ? S.me.at : null);
 export const isIn3d = (): boolean => S.relief === 'open';
