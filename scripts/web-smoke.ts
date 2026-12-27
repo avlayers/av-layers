@@ -19,6 +19,7 @@ const V1 = '.ck-track, .ct-track';
 const V2 = '[data-shell="ready"] .timebar';
 const PLACE = 'lat=47.1200&lon=11.3300&z=10.6';
 const TIMEOUT_MS = 30_000;
+const DOUBLE_TAP_MS = 400;
 const PHONE = {
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -183,6 +184,8 @@ async function checkSwitch(page: Page): Promise<void> {
   const site = siteNow();
   const toV1 = async (): Promise<void> => {
     await page.locator('[data-act="show:search"]').click();
+    /* both buttons are at the same place, where a fast second tap is that of a double tap */
+    await page.waitForTimeout(DOUBLE_TAP_MS);
     await page.locator('[data-act="show:settings"]').click();
     await page.locator('[data-act="version:/"]').click();
     await page.locator('#point-summary').waitFor();
