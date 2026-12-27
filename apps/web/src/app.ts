@@ -25,6 +25,7 @@ import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
 import { followFocus } from './shell/focus.ts';
 import { listen } from './shell/input/index.ts';
+import { keepTip } from './shell/input/tip.ts';
 import { fadeOutMissing, partsNow } from './shell/leaving.ts';
 import './shell/pages.ts';
 import './shell/wipe.ts';
@@ -40,6 +41,7 @@ function drawApp(root: HTMLElement): void {
   renderInto(h(App, {}), root);
   settle();
   follow();
+  keepTip();
   fadeOutMissing(root, before);
   /* another layout gives the map another size */
   mapStage()?.measure();

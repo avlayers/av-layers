@@ -4,7 +4,7 @@ import { inPane, isPaneBeside } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { drag, drop, grab } from '../../parts/pane/index.ts';
 import type { Gesture } from './gesture.ts';
-import { cancelHold, isTipShown } from './hold.ts';
+import { cancelHold, isHeld } from './hold.ts';
 import { SlideGesture } from './slidegesture.ts';
 
 /** What the touch moves. A list is scrolled by the browser. */
@@ -55,7 +55,7 @@ export class PaneGesture implements Gesture {
       return;
     }
     const { slide } = this;
-    const isTap = this.target === 'unknown' && event?.type === 'pointerup' && !isTipShown();
+    const isTap = this.target === 'unknown' && event?.type === 'pointerup' && !isHeld();
     /* a tap on a chart selects the hour */
     if (isTap && slide?.isConnected && !sliderOf(slide)?.[0].pullOnly) SlideGesture.start(slide, event)?.end(event);
   }

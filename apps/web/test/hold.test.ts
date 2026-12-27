@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { S } from '../src/core/state.ts';
-import { find, NOON, open, pass, settle, textOf } from './app.ts';
+import { DESKTOP, find, go, NOON, open, pass, PHONE, resize, settle, textOf } from './app.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 
 fillScreen();
@@ -12,12 +12,34 @@ const MOUSE = { pointerType: 'mouse' };
 describe('a name', () => {
   it('is shown by a long press without opening anything', async () => {
     await open();
-    const day = finger(find('.days > [role=tab][aria-selected=true]')).down(20, 820);
+    const act = finger(find('[data-act=route]')).down(20, 300);
     await pass(1.2 * HOLD_MS);
     expect(isTipShown()).toBe(true);
-    day.up();
-    expect([S.pane, S.t]).toEqual([null, NOON]);
+    act.up();
+    expect(S.pane).toBeNull();
   });
+  it.each([
+    ['.days', PHONE, 820, 'Friday 14: No-go all day'],
+    ['.hours', PHONE, 780, '09:00 No-go, In cloud'],
+    ['.weekline-days', DESKTOP, 100, 'Friday 14: No-go all day'],
+    ['.weekline-days', DESKTOP, 500, '14:00 No-go, Wind over limit. Thermals 1.0 m/s']
+  ])(
+    'of a day or an hour is shown while a finger is held on it, and nothing changes: %s',
+    async (bar, screen, y, words) => {
+      resize(screen);
+      await open('open:elfer');
+      const hand = finger(find(bar)).down(80, y);
+      await pass(1.2 * HOLD_MS);
+      const said = document.querySelector('.tip')!.textContent;
+      hand.up();
+      await settle();
+      expect([said, S.t]).toEqual([words, NOON]);
+      /* a tap is for the day or the hour */
+      finger(find(bar)).down(80, y).up();
+      await settle();
+      expect(S.t).not.toBe(NOON);
+    }
+  );
   it('of a sign is shown by a tap, which runs no command around it', async () => {
     await open('open:elfer');
     S.t = 8;
@@ -28,6 +50,13 @@ describe('a name', () => {
     expect([S.pane, S.page]).toEqual(['launch', null]);
     await pass(5000);
     expect(isTipShown()).toBe(false);
+  });
+  it('of a sign goes with it', async () => {
+    await open('open:elfer');
+    find('.head [data-hold]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    const wasShown = isTipShown();
+    await go('close');
+    expect([wasShown, isTipShown()]).toEqual([true, false]);
   });
   it('in the windgram is of the hour under the finger, whichever hour is open', async () => {
     const textAt = async (x: number, openHour: number): Promise<string> => {
@@ -53,10 +82,13 @@ describe('a name', () => {
     };
     await open('open:elfer', 'page:windgram');
     expect(await restOn(find('[data-act="show:share"]'))).toBe('Share');
-    expect(await restOn(find('.days > [role=tab]'))).toBeNull();
+    expect(await restOn(find('.days > [role=tab]'), 4 * HOLD_MS)).toMatch(/^Monday 17: /);
     expect(await restOn(find('[aria-label="Map"]'))).toBeNull();
     const sky = find('.sky');
-    expect([await restOn(sky), await restOn(sky, 4 * HOLD_MS)]).toEqual([null, expect.stringMatching(/^Thermals/)]);
+    expect([await restOn(sky, 1.5 * HOLD_MS), await restOn(sky, 4 * HOLD_MS)]).toEqual([
+      null,
+      expect.stringMatching(/^Thermals/)
+    ]);
     pointer(sky, 'pointerdown', 230, 545, MOUSE);
     pointer(sky, 'pointerup', 230, 545, MOUSE);
     expect([await restOn(sky, 4 * HOLD_MS, 575), await restOn(find('[data-act="show:share"]'))]).toEqual([null, null]);

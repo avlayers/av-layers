@@ -7,14 +7,15 @@ import { hideTip, showTip } from './tip.ts';
 const HIDE_MS = 900;
 const READ_MS = 4000;
 /** The mouse rests this long on a drawing before it is explained, ms: the explanation covers a part of it. */
-const REST_MS = 1500;
+const REST_MS = 900;
 /** Distance of an explanation above the touch, px. */
 const OVER_TOUCH = 26;
 /** The start of the hold, or where the mouse came to rest. */
 let from: PointerEvent | null = null;
 /** Until the text is shown, and after the release until it is hidden. */
 let timer: ReturnType<typeof setTimeout> | undefined;
-let isShown = false;
+/** The press was a hold, with or without a text. */
+let isPressed = false;
 /** The last press of the mouse, and the button or drawing there. There is no text until the mouse has left both: the press can show another button there. */
 let press: { readonly at: PointerEvent; readonly on: Element | null } | null = null;
 /** The visible text of a control. Its word is hidden, unless labels are on. */
@@ -24,14 +25,12 @@ const ownText = (el: Element): string =>
 const isSign = (el: Element): boolean =>
   el.matches('[data-hold],[data-explain],.mark,.mark-pin') || !(ownText(el) || el.querySelector('svg:not(.icon)'));
 
-/** Shows `data-hold`, or the explanation of the drawing, or the label for screen readers. */
-function show(element: HTMLElement, drawing: HTMLElement | null, x: number, y: number): void {
-  const name = element.dataset['hold'];
-  const explain = name === undefined && drawing ? explanationOf(drawing) : null;
-  const text = name ?? (explain ? explain(x, y, drawing!) : element.getAttribute('aria-label')) ?? '';
-  if (!text) return;
-  isShown = true;
-  showTip(text, explain ? { x, y: y - OVER_TOUCH } : element);
+/** Shows `data-hold`, or the explanation of the drawing at this position, or the label for screen readers. */
+function show(element: HTMLElement, { clientX: x, clientY: y }: PointerEvent): void {
+  isPressed = true;
+  const explain = explanationOf(element);
+  const text = element.dataset['hold'] ?? (explain ? explain(x, y, element) : element.getAttribute('aria-label'));
+  if (text) showTip(text, element, explain ? { x, y: y - OVER_TOUCH } : undefined);
 }
 const isMouse = ({ pointerType }: PointerEvent): boolean => pointerType === 'mouse';
 const isSteady = (a: PointerEvent, b: PointerEvent): boolean =>
@@ -39,12 +38,11 @@ const isSteady = (a: PointerEvent, b: PointerEvent): boolean =>
 function start(event: PointerEvent): void {
   cancelHold();
   const at = event.target as Element;
-  const element = at.closest<HTMLElement>('[data-hold],[aria-label],[data-explain]');
+  const element = at.closest<HTMLElement>('[data-hold],[data-explain]') ?? at.closest<HTMLElement>('[aria-label]');
   if (!element || element.matches('[data-map]') || (isMouse(event) && !isSign(element))) return;
-  const drawing = at.closest<HTMLElement>('[data-explain]');
   from = event;
-  const wait = isMouse(event) && drawing ? REST_MS : HOLD_MS;
-  timer = setTimeout(() => show(element, drawing, event.clientX, event.clientY), wait);
+  const wait = isMouse(event) && explanationOf(element) ? REST_MS : HOLD_MS;
+  timer = setTimeout(() => show(element, event), wait);
 }
 /** A tap on something with a name and without a command. The name stays until the next touch, or for some seconds. */
 export function showName(el: HTMLElement): void {
@@ -71,7 +69,7 @@ export function cancelHold(): void {
   endHold();
   hideTip();
   from = null;
-  isShown = false;
+  isPressed = false;
 }
 /** The mouse has left the page. A finger leaves it at every touch up, and its text stays for a moment. */
 export function leaveHold(event: PointerEvent): void {
@@ -82,16 +80,17 @@ export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;
   if (isSteady(from, event)) return;
   if (isMouse(event)) hover(event);
-  else if (!isShown) cancelHold();
+  else if (!isPressed) cancelHold();
   else if ((from.target as Element).closest('[data-mark]')) hideTip();
 }
-export const isTipShown = (): boolean => isShown;
+/** Whether the touch is a hold, which changes nothing. */
+export const isHeld = (): boolean => isPressed;
 export function hideSoon(): void {
-  if (isShown) timer = setTimeout(hideTip, HIDE_MS);
+  if (isPressed) timer = setTimeout(hideTip, HIDE_MS);
 }
-/** Whether the last touch showed a text. The click after it is ignored. */
+/** Whether the last touch was a hold. The click after it is ignored. */
 export function wasHold(): boolean {
-  const was = isShown;
-  isShown = false;
+  const was = isPressed;
+  isPressed = false;
   return was;
 }

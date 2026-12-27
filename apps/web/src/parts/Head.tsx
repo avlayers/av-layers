@@ -76,7 +76,11 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
   return (
     <header class="head" tabIndex={-1}>
       {isColumn && isBack && <IconButton act="leave" icon="back" label="Back" word="" />}
-      {mark && <Mark kind={mark} size="lg" soft={soft} {...(act ? {} : { label: verdictLabel! })} />}
+      {mark && (
+        <span data-hold={verdictLabel}>
+          <Mark kind={mark} size="lg" soft={soft} {...(act ? {} : { label: verdictLabel! })} />
+        </span>
+      )}
       {act ? (
         <button class="title" data-act={act} aria-label={[name, verdictLabel].filter(Boolean).join(', ')}>
           {inside}

@@ -13,6 +13,7 @@ import type { Gesture } from './gesture.ts';
 import { endHold, hideSoon, hover, leaveHold, moveHold, showName, startHold, wasHold } from './hold.ts';
 import { PaneGesture, scrollerOf } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
+import { WaitGesture } from './waitgesture.ts';
 
 let gesture: Gesture | null = null;
 /** The last touch was a drag, or the stray half of a double tap. The click after it is ignored, even if it is late. */
@@ -43,6 +44,11 @@ function needsDirection({ pointerType }: PointerEvent, slide: HTMLElement, isOnP
   const isFinger = pointerType !== 'mouse';
   return (isFinger && scrollerOf(slide) !== null) || ((isFinger || isOnPane) && !!sliderOf(slide)?.[0].sideways);
 }
+/** A finger can also be there to ask what it is on. */
+const startSlide = (slide: HTMLElement, event: PointerEvent): Gesture | null =>
+  slide.dataset['explain'] !== undefined && event.pointerType !== 'mouse'
+    ? new WaitGesture(slide, event)
+    : SlideGesture.start(slide, event);
 function finish(event: PointerEvent | null): void {
   const last = gesture;
   gesture = null;
@@ -60,7 +66,7 @@ function down(event: PointerEvent): void {
   startHold(event);
   const slide = slideAt(event);
   const isOnPane = !isWide() && (event.target as Element).closest('[data-pane]') !== null;
-  if (slide && !needsDirection(event, slide, isOnPane)) gesture = SlideGesture.start(slide, event);
+  if (slide && !needsDirection(event, slide, isOnPane)) gesture = startSlide(slide, event);
   else if (slide || isOnPane) gesture = new PaneGesture(event, slide);
 }
 function move(event: PointerEvent): void {

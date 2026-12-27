@@ -6,21 +6,13 @@ import type { Limits } from '../limits.ts';
 import { airChecks, launchChecks, type Around, type Check, type CheckId, type InAir } from './checks.ts';
 import { isWarning, settle, type Settled, type Verdict } from './judge.ts';
 import { nameOf } from './reasons.ts';
+import { isDirection } from './wind.ts';
 
 export { isGrounded, type Around, type Check, type CheckId } from './checks.ts';
 export { FAR_OVER, RANK, settle, isWarning, openCall, strainIn, type Settled, type Verdict } from './judge.ts';
 export { nameOf, REASONS, wayReason, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
-export {
-  ALOFT,
-  aloftBounds,
-  HARD_LIMITS,
-  isDirection,
-  launchBounds,
-  OFF_SECTOR,
-  strainAloft,
-  windVerdict
-} from './wind.ts';
+export { ALOFT, aloftBounds, HARD_LIMITS, launchBounds, OFF_SECTOR, strainAloft, windVerdict } from './wind.ts';
 export { reachCheck } from './zone.ts';
 
 export interface Call extends Settled {
@@ -45,6 +37,9 @@ export function checkOf({ checks }: Call, ids: readonly CheckId[]): Check | unde
   const own = checks.filter(({ id }) => ids.includes(id));
   return minBy(own, ({ verdict }) => WORST.indexOf(verdict)) ?? undefined;
 }
+
+/** The warning about the direction of the wind at launch, for its arrow. Numbers have the warnings about speeds. */
+export const directionCheck = ({ checks }: Call): Check | undefined => checks.find(({ reason }) => isDirection(reason));
 
 /** Without a forecast, without a signal to load it, and while it is loading. */
 const NOTHING = { verdict: 'unknown', soft: true, checks: [] } as const;

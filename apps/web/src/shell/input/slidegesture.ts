@@ -4,7 +4,7 @@ import { render } from '../../core/frames.ts';
 import { remembered } from '../../core/state.ts';
 import { sliderOf, type Slider, type Touch } from '../../core/touch.ts';
 import type { Gesture } from './gesture.ts';
-import { cancelHold, isTipShown } from './hold.ts';
+import { cancelHold, isHeld } from './hold.ts';
 
 export class SlideGesture implements Gesture {
   readonly id: number;
@@ -80,7 +80,7 @@ export class SlideGesture implements Gesture {
       this.restore();
       render();
     }
-    const isTap = event?.type === 'pointerup' && !this.isDrag && !isTipShown();
+    const isTap = event?.type === 'pointerup' && !this.isDrag && !isHeld();
     this.slider.end?.(this.touch(event ?? this.last), isTap);
   }
 }
