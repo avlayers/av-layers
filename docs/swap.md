@@ -38,7 +38,7 @@ pnpm build:site       # both apps in one site
 pnpm build:site v2    # with v2 in front
 pnpm compare          # both apps side by side at the same place and hour
 pnpm smoke:web        # both apps against a local API, the swap, and the way back
-pnpm speed:web        # first forecast and drawing times of both on a slow phone
+pnpm speed:web        # first forecast and drawing times of both, phone and desktop
 ```
 
 `build:site` takes the address of the API from `AV_API_BASE`. Without it the

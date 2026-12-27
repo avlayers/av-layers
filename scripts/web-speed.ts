@@ -1,17 +1,44 @@
 /**
- * `pnpm speed:web [--url <site>] [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow connection, as a
- * table. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the site was built for. `--requests`
- * lists what v2 has received before the first forecast, and for a launch and the 3D view after their taps.
+ * `pnpm speed:web [--url <site>] [--device <name>]… [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow
+ * connection and on a desktop, as tables. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the
+ * site was built for. `--requests` lists what v2 has received before the first forecast, and for a launch and the 3D view after their taps.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import type { Browser, CDPSession, Page } from 'playwright';
+import type { Browser, BrowserContextOptions, CDPSession, Page } from 'playwright';
 import { LAUNCH, openBrowser, openSite } from './built-site.js';
 
-/** 5 Mbit/s and 100 ms, and a CPU four times slower than this one. */
-const NETWORK = { offline: false, latency: 100, downloadThroughput: 625_000, uploadThroughput: 125_000 };
-const SLOWDOWN = 4;
-const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+interface Device {
+  readonly title: string;
+  readonly screen: BrowserContextOptions;
+  /** Mbit/s down, a fifth of it up, and ms. */
+  readonly speed: number;
+  readonly latency: number;
+  /** How many times slower than the CPU of this machine. */
+  readonly slowdown: number;
+  /** What a tap on a launch opens. */
+  readonly opens: string;
+}
+const DEVICES: Readonly<Record<string, Device>> = {
+  phone: {
+    title: 'Phone, 5 Mbit/s, CPU ÷ 4',
+    screen: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+    speed: 5,
+    latency: 100,
+    slowdown: 4,
+    opens: 'Open a launch'
+  },
+  desktop: {
+    title: 'Desktop, 50 Mbit/s',
+    screen: { viewport: { width: 1440, height: 900 } },
+    speed: 50,
+    latency: 30,
+    slowdown: 1,
+    opens: 'Open a launch and its windgram'
+  }
+};
+/** Bytes per second in a Mbit/s. */
+const MEGABIT = 125_000;
 const PLACES = { Utah: 'lat=40.4800&lon=-111.9000&z=10', Stubai: 'lat=47.1200&lon=11.3300&z=10.6' };
 /** Visits of which the median counts. */
 const VISITS = 3;
@@ -55,8 +82,12 @@ interface Visit {
   readonly all: readonly Received[];
 }
 /** Opens an address for the first time. */
-async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
-  const context = await browser.newContext(PHONE);
+async function visit(
+  browser: Browser,
+  { screen, speed, latency, slowdown }: Device,
+  url: string
+): Promise<Slow & Visit> {
+  const context = await browser.newContext(screen);
   await context.addInitScript(watchForecast);
   const page = await context.newPage();
   const tools = await context.newCDPSession(page);
@@ -72,8 +103,13 @@ async function visit(browser: Browser, url: string): Promise<Slow & Visit> {
     if (own) received.push({ url: own.url, start: own.at - first, end: timestamp - first, bytes: encodedDataLength });
   });
   await tools.send('Network.enable');
-  await tools.send('Network.emulateNetworkConditions', NETWORK);
-  await tools.send('Emulation.setCPUThrottlingRate', { rate: SLOWDOWN });
+  await tools.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency,
+    downloadThroughput: speed * MEGABIT,
+    uploadThroughput: (speed * MEGABIT) / 5
+  });
+  await tools.send('Emulation.setCPUThrottlingRate', { rate: slowdown });
   await page.goto(url, { waitUntil: 'commit' });
   const shown = await page.waitForFunction(() => (globalThis as { shownAt?: number }).shownAt, undefined, {
     polling: 100,
@@ -147,6 +183,7 @@ const kilobytes = (of: readonly Received[]): number => of.reduce((sum, { bytes }
 const { values: options } = parseArgs({
   options: {
     url: { type: 'string' },
+    device: { type: 'string', multiple: true, default: Object.keys(DEVICES) },
     place: { type: 'string', multiple: true, default: Object.keys(PLACES) },
     requests: { type: 'boolean', default: false }
   }
@@ -160,11 +197,17 @@ function printRequests(what: string, received: readonly Received[]): void {
   console.log([`${what}: from, to (s), kB`, ...lines].join('\n'));
 }
 
-async function visitRows(browser: Browser, site: string, place: string, query: string): Promise<readonly Row[]> {
+/** What a visit needs. */
+interface Test {
+  readonly browser: Browser;
+  readonly device: Device;
+  readonly site: string;
+}
+async function visitRows({ browser, device, site }: Test, place: string, query: string): Promise<readonly Row[]> {
   const told = async (id: AppId): Promise<readonly string[]> => {
     const all: Visit[] = [];
     for (let i = 0; i < VISITS; i++) {
-      const slow = await visit(browser, `${site}${PATHS[id]}?${query}`);
+      const slow = await visit(browser, device, `${site}${PATHS[id]}?${query}`);
       all.push(slow);
       await slow.close();
     }
@@ -181,8 +224,8 @@ async function visitRows(browser: Browser, site: string, place: string, query: s
   return names.map((what, i) => [`${place}: ${what}`, { v1: v1[i]!, v2: v2[i]! }]);
 }
 /** What a tap or a key takes in v2. */
-async function handRows(browser: Browser, site: string, query: string): Promise<readonly Row[]> {
-  const slow = await visit(browser, `${site}${PATHS.v2}?${query}`);
+async function handRows({ browser, device, site }: Test, query: string): Promise<readonly Row[]> {
+  const slow = await visit(browser, device, `${site}${PATHS.v2}?${query}`);
   const { page } = slow;
   /** The time of a tap, and with `--requests` what it has loaded. */
   const tap = async (what: string, control: string, result: string): Promise<number> => {
@@ -197,7 +240,7 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
   await page.waitForTimeout(5000);
   const nextDay = await change(page, 'PageDown');
   await page.waitForTimeout(5000);
-  const launch = await tap('Open a launch', LAUNCH, '[data-pane-page="launch"] .sky svg');
+  const launch = await tap(device.opens, LAUNCH, '[data-pane-page="launch"] .sky svg');
   await page.waitForTimeout(3000);
   const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
   await click(page, '[data-act="layers"]', '[data-act="layer:climb"]');
@@ -211,27 +254,31 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
   return [
     ['Next hour on the map', { v2: millis(nextHour) }],
     ['Next day on the map', { v2: millis(nextDay) }],
-    ['Open a launch', { v2: millis(launch) }],
+    [device.opens, { v2: millis(launch) }],
     ['Next hour, main thread', { v2: millis(hour) }],
     ['Next day, main thread', { v2: millis(day) }],
     ['Select a layer', { v2: millis(median(layers)) }],
     ['Open the 3D view', { v2: millis(relief) }]
   ];
 }
-function print(rows: readonly Row[]): void {
+function print({ title }: Device, rows: readonly Row[]): void {
   const lines = rows.map(([what, { v1 = '', v2 = '' }]) => `| ${what} | ${v1} | ${v2} |`);
-  const table = ['| Phone, 5 Mbit/s, CPU ÷ 4 | v1 | v2 |', '|---|---:|---:|', ...lines].join('\n');
+  const table = [`| ${title} | v1 | v2 |`, '|---|---:|---:|', ...lines].join('\n');
   console.log(table);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n\n`);
 }
 
 const { url: site, close } = await openSite(options.url);
 const browser = await openBrowser();
 try {
-  const rows: Row[] = [];
-  for (const [place, query] of Object.entries(PLACES))
-    if (options.place.includes(place)) rows.push(...(await visitRows(browser, site, place, query)));
-  print([...rows, ...(await handRows(browser, site, PLACES.Stubai))]);
+  for (const [name, device] of Object.entries(DEVICES)) {
+    if (!options.device.includes(name)) continue;
+    const test: Test = { browser, device, site };
+    const rows: Row[] = [];
+    for (const [place, query] of Object.entries(PLACES))
+      if (options.place.includes(place)) rows.push(...(await visitRows(test, place, query)));
+    print(device, [...rows, ...(await handRows(test, PLACES.Stubai))]);
+  }
 } finally {
   await browser.close();
   await close();
