@@ -43,7 +43,7 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   },
   meeting: {
     name: 'Convergence',
-    label: 'Convergence lines',
+    label: 'Convergence lines, beta',
     icon: 'conv',
     from: t => [linesReading('meeting', t)]
   },

@@ -256,6 +256,13 @@ describe('a coloured picture', () => {
     const next = { v: grid.v.map(() => 3.5), share: 1 };
     expect([...paintGrid(grid, 4, { scale, next }).pixels.slice(0, 3)]).toEqual([112, 128, 144]);
   });
+  it('is that of the nearest hour where the other one has no data', () => {
+    const [some, none] = [1.5, null].map(value => sampleGrid(() => value, placesOver([0, 0, 64, 64], 32)));
+    const isPainted = (now: typeof some, next: typeof some, share: number): boolean =>
+      paintGrid(now!, 4, { scale, next: { v: next!.v, share } }).pixels[3]! > 0;
+    expect([0.4, 0.6].map(share => isPainted(some, none, share))).toEqual([true, false]);
+    expect([0.4, 0.6].map(share => isPainted(none, some, share))).toEqual([false, true]);
+  });
 });
 
 it('returns heights of the terrain for the 3D view', async () => {

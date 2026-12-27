@@ -59,13 +59,13 @@ const bandsOf = ({ scale, below }: Paint): Bands => ({
   limits: [...(below?.steps.map(step => -step).toReversed() ?? []), ...scale.steps],
   inks: [...(below ? inksOf(below).toReversed() : []), 0, ...inksOf(scale)]
 });
-/** The samples, blended with the next hour. If one of the two is missing, the other one counts. */
+/** The samples, blended with the next hour. If one of the two is missing, the nearest hour counts. */
 function valuesOf(v: Float32Array, next: Paint['next']): Float32Array {
   if (!next) return v;
   return v.map((now, n) => {
     const then = next.v[n]!;
-    if (Number.isNaN(now)) return then;
-    return Number.isNaN(then) ? now : now + (then - now) * next.share;
+    if (Number.isNaN(now) || Number.isNaN(then)) return next.share < 0.5 ? now : then;
+    return now + (then - now) * next.share;
   });
 }
 /** RGBA pixels, `size` for each cell of the grid, an even number. */

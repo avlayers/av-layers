@@ -11,9 +11,10 @@ export interface Lack {
   readonly icon: IconName;
   readonly name: string;
 }
-const NOTHING: Lack = { icon: 'help', name: NO_DATA };
+/** The data have loaded, and there is nothing. */
+export const NOTHING_THERE: Lack = { icon: 'help', name: NO_DATA };
 /** Null for data that are there or loading. */
 export const whyMissing = (of: Reading<unknown> | null): Lack | null => {
   if (of?.state !== 'blank') return null;
-  return isOffline(of) ? REASONS.offline : NOTHING;
+  return isOffline(of) ? REASONS.offline : NOTHING_THERE;
 };

@@ -3,6 +3,7 @@ import { lackOf, type Airspace } from '@av/feed';
 import { checkOf, limitsOver, REASONS } from '@av/pilot';
 import { rect, words } from '@av/sky/svg';
 import { airspaceAt, zonesOver } from '../../core/airspace.ts';
+import { whyMissing } from '../../core/lack.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneChip, zoneWords } from '../../paint/zones.ts';
 import { blankRow, failedRow, HIGH, type Day, type MakeRow, type Row } from './row.ts';
@@ -60,5 +61,6 @@ function chipRow({ w, spot }: Day, zone: Airspace): Row {
 export const zoneRow: MakeRow = day => {
   const zone = airspaceAt(day.spot);
   if (zone) return chipRow(day, zone);
-  return lackOf(zonesOver(day.spot.at))?.state === 'blank' ? blankRow(day, 'air', 'Airspace') : null;
+  const missing = whyMissing(lackOf(zonesOver(day.spot.at)));
+  return missing && blankRow(day, 'air', 'Airspace', missing);
 };

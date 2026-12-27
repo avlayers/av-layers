@@ -47,7 +47,9 @@ const said = (value: Value): string => value.said ?? ('icon' in value ? '' : val
 /** A row for screen readers: `Wind on launch: 12, gusts 18, care`. */
 function rowText({ call }: Day['here'], { name, ids, value }: OwnRow): string {
   const verdict = checkOf(call, ids)?.verdict;
-  const words = [value && said(value), verdict && VERDICTS[verdict].toLowerCase()].filter(Boolean);
+  /* the name of a row without data says why */
+  const isBlank = !value && verdict === 'unknown';
+  const words = [value && said(value), verdict && !isBlank && VERDICTS[verdict].toLowerCase()].filter(Boolean);
   return words.length ? `${name}: ${words.join(', ')}` : name;
 }
 export function meteogram(spot: Spot, w: number): string {

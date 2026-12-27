@@ -1,10 +1,11 @@
 /** The rows of the meteogram. */
 import type { CheckId, Spot } from '@av/pilot';
-import { NO_DATA, shapes } from '@av/sky';
+import { shapes } from '@av/sky';
 import { circle, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
+import { NOTHING_THERE } from '../../core/lack.ts';
 import { failed, type Hours } from '../../paint/chart.ts';
 import { dots } from '../../paint/hills.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
@@ -38,13 +39,16 @@ export interface Row {
 export type MakeRow = (day: Day, ids: readonly CheckId[]) => Row | null;
 const BLANK_HIGH = 38;
 /** A check without data. */
-export const blankRow = ({ w }: Day, icon: IconName, name: string): Row => ({
+export const blankRow = ({ w }: Day, icon: IconName, name: string, why = NOTHING_THERE): Row => ({
   high: BLANK_HIGH,
   icon,
-  name: `${name}, ${NO_DATA.toLowerCase()}`,
+  name: `${name}, ${why.name.toLowerCase()}`,
   value: null,
   base: 0,
-  draw: y => blankAt(`${icon}-blank`, { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 })
+  draw(y) {
+    const box = { x: GUTTER, y: y + 3, width: w - EDGE - GUTTER, height: BLANK_HIGH - 6 };
+    return blankAt(`${icon}-blank`, box, why.icon);
+  }
 });
 /** The hours that failed as boxes, with their upper edge at `y`. */
 export function hourBoxes(day: Day, ids: readonly CheckId[], y: number, high: number): string {

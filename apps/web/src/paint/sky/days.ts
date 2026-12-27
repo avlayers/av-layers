@@ -1,13 +1,15 @@
 /** The weather of the days in view, and the nights between them. */
-import { VERDICTS, type Spot } from '@av/pilot';
+import { lackOf } from '@av/feed';
+import type { Spot } from '@av/pilot';
 import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
 import { circle, placed, rect } from '@av/sky/svg';
 import { noDataAt } from '@av/ui';
 import { firstBarDay } from '../../core/clockwork.ts';
-import { hourAt } from '../../core/forecast.ts';
+import { hourAt, weekOf } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
+import { NOTHING_THERE, whyMissing } from '../../core/lack.ts';
 import { limitsKey, strainNow } from '../../core/limits.ts';
 import { S, type Span } from '../../core/state.ts';
 import { dayHours, firstHour, lastHour, noonOf, weekDays } from '../../core/time.ts';
@@ -44,8 +46,12 @@ function nightBefore({ h }: Paper, { night }: Camera, span: Span): string {
   return rect('day-break', sheet) + (span === 1 ? rect('night', sheet) + circle('moon', -night / 2, 26, 6) : '');
 }
 const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough === 'outlook';
-/** Whether the forecast of a day has loaded and has no hour. */
-const isEmpty = (spot: Spot, day: number): boolean => dayHours().every(hour => hourAt(spot, day * 24 + hour) === null);
+/** The sign for a day whose forecast has loaded and has no hour. */
+function emptySign(spot: Spot, day: number, x: number, y: number): string {
+  if (dayHours().some(hour => hourAt(spot, day * 24 + hour) !== null)) return '';
+  const { icon, name } = whyMissing(lackOf(weekOf(spot))) ?? NOTHING_THERE;
+  return noDataAt(x, y, { icon, hold: name });
+}
 /** The part of the sheet with the days, px. */
 export interface Field {
   readonly left: number;
@@ -74,7 +80,7 @@ export function weatherOn(paper: Paper, camera: Camera, days: readonly number[],
       const parts = [
         day > firstBarDay() ? nightBefore(paper, camera, span) : '',
         weatherOf(spot, day, frame, isStill),
-        isEmpty(spot, day) ? noDataAt(wide / 2, h / 2, { hold: VERDICTS.unknown }) : '',
+        emptySign(spot, day, wide / 2, h / 2),
         isRough(spot, day) ? pale : ''
       ];
       return placed({ x: leftOf(day) }, parts.join(''));

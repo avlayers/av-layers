@@ -9,6 +9,7 @@ import {
   DESKTOP,
   feed,
   find,
+  findAll,
   go,
   has,
   nameOf,
@@ -147,18 +148,24 @@ describe('the status chip', () => {
 });
 it('is a missing signal in the same words everywhere, and no missing forecast', async () => {
   const off = (): Reading<never> => blank('offline');
-  const lost = { week: off, day: off, launchHours: off, hoursAt: off, launchWeeks: off, field: off, along: off };
+  const ofWeather = { week: off, day: off, launchHours: off, hoursAt: off, launchWeeks: off, field: off, along: off };
+  const lost = { ...ofWeather, airspace: off, wind: off, lines: off };
   const wrong: string[] = [];
   const look = async (...acts: readonly string[]): Promise<void> => {
     await open('layer:top', 'over:rain', ...acts);
     const app = find('.app');
-    const all = [app.textContent, ...namesOf('.app [aria-label]')];
+    const signs = findAll('.app [data-hold]').map(({ dataset }) => dataset['hold']!);
+    const all = [app.textContent, ...namesOf('.app [aria-label]'), ...signs];
     wrong.push(...all.filter(text => /no forecast|no data/i.test(text ?? '')).map(text => `${acts.join()}: ${text}`));
   };
   await open();
   const saved = launchesInView().slice(0, 3);
+  /* the airspace alone, then everything */
+  use(changed({ online: false, airspace: off }));
+  await look('over:airspace', 'open:elfer', 'page:meteogram');
+  expect(has('[data-section=meteogram] [data-hold="Airspace, no signal"]')).toBe(true);
   use(changed({ online: false, ...lost }));
-  await look('open:elfer', 'page:windgram');
+  for (const page of ['meteogram', 'models', 'runs', 'info', 'windgram']) await look('open:elfer', `page:${page}`);
   expect([textOf('.signal'), nameOf('.key [data-act=layers]')]).toEqual(['2 h', expect.stringContaining('no signal')]);
   for (const acts of [['layers'], ['route', 'route-load:stubai'], ['route', 'route-page:saved'], ['glide', GOAL]])
     await look(...acts);

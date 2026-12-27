@@ -1,7 +1,7 @@
 /**
  * The sky over a launch: an hour, which opens into the day by height or into three days. @av/sky draws the weather. This folder
  * adds the hill, the scale of heights and everything along the time line. What moves with the time is a small drawing of its own over the
- * large one, which stays while the hours are dragged.
+ * large one, which changes only where the time line needs room.
  */
 import { callText, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
