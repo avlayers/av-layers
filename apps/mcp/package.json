@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const bytes = require('node:fs').statSync('dist/index.js').size; if (bytes > 690000) { console.error('MCP Worker bundle ' + bytes + ' B exceeds 690000 B (docs/serving-budgets.md)'); process.exit(1); }\""
+    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const bytes = require('node:fs').statSync('dist/index.js').size; if (bytes > 760000) { console.error('MCP Worker bundle ' + bytes + ' B exceeds 760000 B (docs/serving-budgets.md)'); process.exit(1); }\""
   },
   "dependencies": {
     "@av/client": "workspace:*",

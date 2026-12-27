@@ -52,7 +52,9 @@ Launches and days it could not read are marked in the answer. The worst search i
 spend cap does not count.
 
 The tools read heights above sea level or model ground. `point` defaults to
-three local days with hours. Ask for `detail: "day"` for summaries alone.
+three local days of summaries; one day, or `detail: "hours"`, lists hours, and
+`include_night: true` lists every hour of each date. An argument a tool does not
+take is refused by name.
 Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
 Three-hourly outlook points lack the launch gust check and can only return
 `warning` or `unknown`.
