@@ -64,7 +64,7 @@ const served = (answer: Answer = rated) =>
   }));
 const start = (samples: ReturnType<typeof served>, leaveOut = vi.fn()) => {
   const columns = createColumns({ api: { samples } as unknown as ApiClient, requests: new RequestCache(), leaveOut });
-  return (one: MapFrame, places: readonly LatLon[]) => columns(one, places, 'here');
+  return (one: MapFrame, places: readonly LatLon[]) => columns(one, places);
 };
 /** Longer than cells are collected for one request, ms. */
 const COLLECTED_MS = 200;

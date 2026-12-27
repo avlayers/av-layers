@@ -3,7 +3,10 @@ import { squareAround, xy, type LatLon, type Spot } from '@av/pilot';
 import type { Choice, Feed } from '../src/feed.ts';
 import { valueOf, type Reading } from '../src/reading.ts';
 
-type Method = Exclude<keyof Feed, 'subscribe' | 'beginDraw' | 'retry' | 'online' | 'clock' | 'finds' | 'invented'>;
+type Method = Exclude<
+  keyof Feed,
+  'subscribe' | 'beginDraw' | 'endDraw' | 'retry' | 'online' | 'clock' | 'finds' | 'invented'
+>;
 type Questions = Readonly<Record<Method, () => Reading<unknown>>>;
 interface Subject {
   readonly place: LatLon;
