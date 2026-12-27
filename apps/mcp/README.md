@@ -53,11 +53,10 @@ spend cap does not count.
 
 The tools read heights above sea level or model ground. `point` defaults to
 three local days of summaries; one day, or `detail: "hours"`, lists hours, and
-`include_night: true` lists every hour the run has (two days by default). An argument a tool does not
-take is refused by name.
-Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
-Three-hourly outlook points lack the launch gust check and can only return
-`warning` or `unknown`.
+`include_night: true` lists every hour the run has (two days by default). An
+argument a tool does not take is refused by name. Auto tries 18:00 then 13:00
+local for each day, then the GFS outlook. Three-hourly outlook points lack the
+launch gust check and can only return `warning` or `unknown`.
 
 A forecast day's `run` identifies its entry in `runs`, including the model,
 data age, next cycle and model ground height. Pass both `model` and `run` to
