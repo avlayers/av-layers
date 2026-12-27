@@ -4,6 +4,10 @@
     padding: var(--wm-space-lg) var(--wm-space-md) var(--wm-space-md);
     container-type: inline-size;
   }
+  /* the hours are above those of the time bar, so the rows are as wide as the pane */
+  .layers > .rows {
+    margin: 0 calc(-1 * var(--wm-space-md));
+  }
   .layer-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
