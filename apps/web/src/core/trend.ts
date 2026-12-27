@@ -37,8 +37,6 @@ const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no:
 /** The change in flyable hours, for hours that both runs have. Null while one of them is loading or has failed, or if another place is open. */
 function changeOn({ spot, day, model }: Job): number | null {
   if (spot.id !== S.site?.id) return null;
-  /* sets the daylight hours of the open place, which have to be the same for both runs */
-  clockNow();
   const earlier = { model, before: 1 };
   const now = launchBars(spot, day);
   const before = launchBars(spot, day, earlier);

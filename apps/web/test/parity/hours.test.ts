@@ -5,7 +5,7 @@ import { xy } from '@av/pilot';
 import { momentIn } from '../../../../packages/feed/src/live/frames.ts';
 import { buildOf, firstHours } from '../../../../packages/feed/test/served.ts';
 import { committedFrame } from '../../../preview/src/features/timeline/timeline-model';
-import { clockNow, fullHour, missedMoment, showMoment } from '../../src/core/clock.ts';
+import { clockNow, fullHour, missedMoment, showMoment, syncClock } from '../../src/core/clock.ts';
 import { connect } from '../../src/core/feed.ts';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
 import { reset, S } from '../../src/core/state.ts';
@@ -28,6 +28,7 @@ it.each([
 ])('in $zone', ({ zone, lat, lon }) => {
   [S.map.x, S.map.y] = xy(lat, lon);
   connect({ ...waitingFeed(), clock: () => clockAt(zone, NOW) });
+  syncClock();
   for (const hour of [32, 35, 38, 41]) {
     const frame = Math.ceil(clockNow().ms(hour) / 3_600_000) * 3_600_000;
     const link = `?t=${new Date(frame).toISOString()}`;

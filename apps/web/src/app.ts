@@ -3,6 +3,7 @@ import { h, render as renderInto } from 'preact';
 import type { Feed } from '@av/feed';
 import type { Ground } from '@av/map';
 import type { LandTheme } from '@av/tokens';
+import { syncClock } from './core/clock.ts';
 import { startHour } from './core/first.ts';
 import { beat, setDraw } from './core/frames.ts';
 import './core/install.ts';
@@ -32,6 +33,7 @@ import './shell/wipe.ts';
 function drawApp(root: HTMLElement): void {
   beginDraw();
   updatePlace();
+  syncClock();
   completeSaved();
   runBeforeDraw();
   const before = partsNow(root);

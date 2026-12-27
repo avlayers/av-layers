@@ -8,15 +8,18 @@ import { middle, S, type LinkedMoment } from './state.ts';
 import { dayHours, dayOf, DAYS, exactHour, heldToDay, hourOf, nearestHour, setDayHours, roundedHour } from './time.ts';
 
 let cached: { readonly key: string; readonly clock: Clock; readonly version: number } | null = null;
-/** The next call of `clockNow` reads the time again. */
+/** The next draw reads the time again. */
 export const tick = (): void => {
   if (cached) cached = { ...cached, version: -1 };
 };
-export function clockNow(): Clock {
+/** The clock at the last `syncClock`, which `S.t` belongs to. */
+export const clockNow = (): Clock => cached?.clock ?? feed().clock(middle());
+/** Changes to the clock of the place that is open now, with its daylight hours and the same moment. Every draw begins with it. */
+export function syncClock(): void {
   const at = middle();
   const key = `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
   const same = cached?.key === key ? cached : null;
-  if (same?.version === dataVersion()) return same.clock;
+  if (same?.version === dataVersion()) return;
   const clock = feed().clock(at);
   cached = { key, clock, version: dataVersion() };
   const before = same?.clock ?? clock;
@@ -28,7 +31,6 @@ export function clockNow(): Clock {
     invalidate();
     cached = { key, clock, version: dataVersion() };
   }
-  return clock;
 }
 
 /** Whether the day of a moment at a place is on the time bar. */

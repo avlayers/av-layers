@@ -1,7 +1,7 @@
 /** The place and the hour that the app shows at the start, without a link. */
 import { homeOf, xy } from '@av/pilot';
 import { solarPosition } from '@av/solar';
-import { msOf, nowT } from './clock.ts';
+import { msOf, nowT, syncClock } from './clock.ts';
 import { scaleOfZoom } from './link/index.ts';
 import { middle, S } from './state.ts';
 import { dayOf, heldToDay, hourOf, noonOf } from './time.ts';
@@ -22,6 +22,7 @@ export function firstPlace(
 }
 /** The current hour, or noon of the day ahead while it is dark. A first visit in the morning also starts at noon. */
 export function startHour(first: boolean): number {
+  syncClock();
   const now = nowT();
   const { lat, lon } = middle();
   const isLight = (t: number): boolean => solarPosition(lat, lon, msOf(t)).isDaylight;
