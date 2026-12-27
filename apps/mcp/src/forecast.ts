@@ -138,7 +138,7 @@ export function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () 
   };
 }
 
-interface PointRequest extends Place {
+export interface PointRequest extends Place {
   /** Site-local first day, YYYY-MM-DD; today there when absent. */
   readonly date?: string;
   readonly days?: number;
@@ -194,7 +194,10 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
   }
   const series = new Map(await Promise.all([...builds].map(async ([id, build]) => {
     const loader = api.pointSeries(build, place, { terrain: false, visibility: true });
-    try { return [id, (await loader.load('forecast', options.signal)).frames] as const; } finally { loader.dispose(); }
+    // Only the asked days' hours: a whole run is up to seven days of pages.
+    const only = new Set(build.manifest.frames.filter(({ validTime }) => byDate.get(today(Date.parse(validTime), timeZone)) === build).map(frame => frame.id));
+    if (!only.size) return [id, []] as const;
+    try { return [id, (await loader.load('forecast', options.signal, { only })).frames] as const; } finally { loader.dispose(); }
   })));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const found = await Promise.race([lookup, new Promise<null>(done => { timer = setTimeout(done, LOOKUP_MS, null); })]);
@@ -310,7 +313,7 @@ const GLOSSARY = {
   wind_10m: 'Wind 10 m above the model\'s ground, from_deg where it blows from. gust_mps is the strongest gust over the gust_window_h hours up to the hour (0: at the hour), at least the mean wind.',
   wind_750m_above_model_ground: 'Wind 750 m above the model\'s ground.',
   lift_top_msl_m: 'The usable ceiling above sea level: the top of usable thermals or the cloudbase, whichever is lower (ceiling_is_cloudbase). At or below a launch\'s elevation, thermals do not reach that launch and the hour\'s stars and climb do not apply there. dry_top_msl_m is the dry thermal top when cloudbase caps it.',
-  lift_top_above_model_ground_m: 'The same ceiling above the model\'s ground, about runs[].model_ground_m (column: basis.model_ground_m), the nearest model cell\'s height. Above a real launch it is lift_top_msl_m minus the launch\'s elevation.',
+  lift_top_above_model_ground_m: 'The same ceiling above the model\'s ground, about runs[].model_ground_m (column: basis.model_ground_m; places: each day\'s), the nearest model cell\'s height. Above a real launch it is lift_top_msl_m minus the launch\'s elevation.',
   climb_mps: 'Peak climb in a thermal core after a glider\'s 1.2 m/s sink; average climbs are lower.',
   rain_mm_h: 'Mean precipitation rate, snow included, over the rain_window_h hours up to the hour (0: at the hour).',
   no_lift: 'No usable thermals this hour (present only when true).',
@@ -318,6 +321,7 @@ const GLOSSARY = {
   runs: 'Each run\'s model, grid, cycle_utc and age_hours (for a nested regional model, of the global run feeding it), late (older than the model usually is, counted from its own cycle), next_run_cycle_utc (the next run appears hours later, a day later for nested regional runs) and model_ground_m.',
   kinds: 'map: hourly map day. not_covered: the asked model\'s domain does not hold the place. outlook: past every hourly map, 3-hourly global-model points with no launch gust check. dropped: too few daytime hours to rate. past: before today at the place. out_of_horizon: past the run\'s last hour. column: outside_run (time not in the run), no_hours_in_run.',
   find: 'Each day\'s groups rank the named launches of one run; a second group, on the coarser global model, holds launches the regional run does not reach or could not give: never compare ranks across groups. newer_run_available: the newest run has no launch file yet, so an earlier one was read. launches_without_direction are not ranked: closed sites are among them. launches_unread could not be read: say so. reason no_launch_with_known_direction: none can be checked against the wind; use point and ask which way the launch faces. also_within_3_km: up to five other launches there with a window, and where their wind should blow from. Without altitude_msl_m the launch\'s height is unknown: lift and cloudbase were not checked against it.',
+  places: 'Several places, each its own forecast in the order asked, not ranked. Each day has its model_ground_m. same_model_cell_as: both places read one model cell that day: stars and wind aloft are the same data, and small differences in lift, climb and 10 m wind are only interpolation, so the forecast cannot tell them apart. unread: time, request_limit or failed: ask for that place alone. With detail hours only the hours in between are listed; windows keep to them too, the summary is the whole day\'s.',
   windows: 'Runs of daylight hours that count: every check made, no hazard, wind the launch takes, cloudbase above it, the pilot\'s limits kept and, for soaring, stars above 0 and lift above launch; for mellow, no caution, storm-risk or rain, wind under 15 km/h, gusts under 20, climb under 1.2 m/s, and with launch_wind_uncertain the 750 m wind under 15 too. from and to are the first and last hour that count: to 15:00 means until 16:00, or sunset if sooner. Times are the asked place\'s (own_time_zone: the launch\'s, when it differs); sunset is the launch\'s. hour_before and hour_after say what ends it (hourly-forecast-ends: the data stops, not the flying); without them the daylight, the run\'s start or the present hour does. The best two are listed, more_windows counts the rest; launches_with_window counts launches (on an early_look day, those with a usable three-hourly point). stars is the window\'s best; best_hour is the hour with most stars, then climb (mellow: least gusts), and launch_fit and from_deg are that hour\'s; hours under 1500 m of visibility count for none of these when the window has clearer ones; max_ and min_ values are the whole window\'s. cross_hours: wind from the side of the launch. gusty_hours: gusts of 30 km/h or more. min_cloudbase_above_launch_m: the lowest cumulus base; the real one can be a few hundred metres lower. min_visibility_m: shown under 5 km.',
   launch: 'In point: the catalogued launch within 100 m of the coordinates, whose facing and height the windows use. no_direction: the catalogue gives none, so any wind direction counted; it may be closed: say so before any window. direction_unread or lookup_failed: the facing (and height) could not be read: call again. none_within_100_m: only the wind\'s strength was judged; if nearest is the pilot\'s launch, call again with its coordinates. also_here: others at the spot, which the windows are not for. launch_wind_direction: checked, estimated_from_terrain (a guess: ask), your_directions (only limits.wind_from_deg to wind_to_deg; in point they replace a guessed facing, in find they are one more filter over every launch), not_checked. launch_height, what lift and cloudbase were compared with: given, catalogue, model_ground (the place itself, wrong for a summit or a launch on a slope) or not_checked.',
   rank: 'The two best hours\' stars (mellow: up to 4 hours that are not foggy, and light wind), half a star less for each of: a wind from the side, gusts from 30 km/h or an estimated facing at the best hour or for half the window, uncertain launch wind, a caution, an advisory, low cloud, low visibility, a hazard right before or after, under 300 m of lift (mellow: of cloudbase) above launch.',

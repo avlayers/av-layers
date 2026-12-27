@@ -6,6 +6,7 @@ import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
+import { pointPlaces } from './places.ts';
 import { resolveName, SiteIndexUnavailable } from './resolve.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
@@ -30,6 +31,14 @@ const strictArgs = <T extends z.ZodRawShape>(shape: T, owner = 'this tool') => z
   error: issue => issue.code === 'unrecognized_keys' ? `Unknown argument ${issue.keys.join(', ')}: ${owner} takes ${Object.keys(shape).join(', ')}` : undefined
 });
 const DEGREES = z.number().min(0).max(360), CLOCK = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'HH:MM, such as 09:00', abort: true });
+/** The winds a launch takes, and what makes the pair one. */
+const SECTOR = {
+  wind_from_deg: DEGREES.optional().describe('Wind direction from here, clockwise to wind_to_deg. West: 225 to 315. North: 315 to 45'),
+  wind_to_deg: DEGREES.optional().describe('The clockwise end of that sector')
+};
+type Sector = { readonly wind_from_deg?: number | undefined; readonly wind_to_deg?: number | undefined };
+const BOTH_ENDS = [(given: Sector) => (given.wind_from_deg === undefined) === (given.wind_to_deg === undefined), 'give wind_from_deg and wind_to_deg together'] as const;
+const A_SECTOR = [(given: Sector) => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector'] as const;
 /** How point and find decide which hours count: one rule, one shape. */
 const RULES = {
   goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default): hours with thermal stars and lift above launch. mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s'),
@@ -38,19 +47,27 @@ const RULES = {
     max_gust_kmh: z.number().min(0).max(150).optional().describe('Gust, at most. The launch check still keeps out gusts from 36 km/h'),
     max_climb_mps: z.number().min(0).max(10).optional().describe('Peak climb in the core, at most, for someone who wants gentle air'),
     min_lift_above_launch_m: z.number().min(0).max(5000).optional().describe('Top of lift this far above launch, at least'),
-    wind_from_deg: DEGREES.optional().describe('Wind direction from here, clockwise to wind_to_deg. West: 225 to 315. North: 315 to 45'),
-    wind_to_deg: DEGREES.optional().describe('The clockwise end of that sector')
+    ...SECTOR
   }, 'limits').refine(given => Object.keys(given).length > 0, 'give at least one limit or leave limits out')
-    .refine(given => (given.wind_from_deg === undefined) === (given.wind_to_deg === undefined), 'give wind_from_deg and wind_to_deg together')
-    .refine(given => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector')
+    .refine(...BOTH_ENDS).refine(...A_SECTOR)
     .optional().describe('The pilot\'s own numbers. With goal mellow, a number here replaces mellow\'s. An hour whose value was not read never passes'),
   between: strictArgs({ from: CLOCK, to: CLOCK }, 'between').refine(({ from, to }) => from < to, 'from must be before to on the same day').optional()
     .describe('Only hours that start in this local span count, such as {"from":"17:00","to":"21:00"} for after work. Hazards of the rest of the day are still listed. Days past the hourly map have a point every three hours: ask a wider span there')
 };
+const ALTITUDE = z.number().min(-450).max(8900);
+/** What one call for several places may list: whole days, or hours of one day. */
+const PLACE_DAYS = 14, PLACE_HOURS = 24;
+const PLACES = z.array(strictArgs({
+  lat: LAT, lon: LON, label: z.string().trim().min(1).max(60).optional().describe('Your name for it, given back in the answer'),
+  launch_altitude_msl_m: ALTITUDE.optional().describe('As for one place'), ...SECTOR
+}, 'a place').refine(...BOTH_ENDS).refine(...A_SECTOR)).min(2).max(6);
+const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
-const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
+const DAYS = z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() }));
+const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }).optional(), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: DAYS.optional(),
+  places: z.array(z.looseObject({ label: z.string().optional(), lat: z.number(), lon: z.number(), unread: z.string().optional(), days: DAYS.optional() })).optional() });
 const FIND_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), launches_in_radius: z.number(), attribution: z.string(), days: z.array(z.looseObject({ date: z.string(), kind: z.string() })).optional() });
 const ROW = z.array(z.number().nullable()).nullable(), NONE = z.literal(0);
 const COLUMN_HOUR = { profile_status: z.string().optional(), wind: z.array(ROW).optional(), inversions: z.union([z.array(z.array(z.number())), NONE]).optional(),
@@ -119,20 +136,31 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('point', {
     title: 'Forecast at a place',
-    description: 'The flying forecast at one place for 1-7 local days: per day its stars, the flying windows (hours with every check clear that meet the goal and the pilot\'s limits, and suit the launch\'s facing when it is a catalogued launch) or what kept the day out, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), sunrise and sunset, the run it came from and a link for mapped hours; per hour (one day, detail hours or include_night) stars, temperature, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day at X", "when is the window" and "is it within my limits". Several days come as summaries, to choose the day: before you advise on one, ask for that day alone (date, days 1) and read its hours. To choose among launches or for "where", use find; to compare a few named places, call it for each with detail day.',
+    description: 'The flying forecast at one place (lat and lon) or at 2 to 6 places at once (places), for 1-7 local days: per day its stars, the flying windows (hours with every check clear that meet the goal and the pilot\'s limits, and suit the launch\'s facing when it is a catalogued launch) or what kept the day out, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), sunrise and sunset, the run it came from and a link for mapped hours; per hour (one day, detail hours or include_night) stars, temperature, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day at X", "when is the window" and "is it within my limits". Several days come as summaries, to choose the day: before you advise on one, ask for that day alone (date, days 1) and read its hours. To choose among launches or for "where", use find; for a few places the pilot names (six launches this morning, a launch and its landing field), give them all in places: each keeps its own forecast, unranked.',
     inputSchema: strictArgs({
-      lat: LAT, lon: LON,
+      lat: LAT.optional().describe('Latitude, decimal degrees, of the launch or place itself. Give lat and lon, or places'), lon: LON.optional(),
+      places: PLACES.optional().describe(`2 to 6 places instead of lat and lon, at most ${PLACE_DAYS} place-days. The wind a launch takes goes in its own wind_from_deg and wind_to_deg`),
       date: DATE.optional(),
-      days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3, or 2 with include_night'),
-      detail: z.enum(['hours', 'day']).optional().describe('hours lists each daytime hour (default for one day); day gives the summaries only (default for more)'),
+      days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3, 2 with include_night, 1 with places'),
+      detail: z.enum(['hours', 'day']).optional().describe('hours lists each daytime hour (default for one day); day gives the summaries only (default for more, and for places). Places with hours: one day and between, such as 13:00 to 14:00'),
       include_night: z.boolean().optional().describe('true lists every hour the run has for each date, for a camp, a dawn start or a pick-up after dark. A night runs into the next date: give the evening\'s date and days 2. The summary still covers the day only: night_warning_hours and night_unchecked_hours name the hours of the night with a warning or not checked; an hour not listed is not in that day\'s run: a model that reaches further (catalog) may have it'),
       ...RULES,
-      launch_altitude_msl_m: z.number().min(-450).max(8900).optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: lift and cloudbase are compared with it'),
+      launch_altitude_msl_m: ALTITUDE.optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: lift and cloudbase are compared with it'),
       model: MODEL.optional(), run: RUN.optional()
-    }).refine(pinned, PINNED).refine(given => !(given.include_night && given.detail === 'day'), { message: 'include_night lists hours: leave out detail', path: ['include_night'] }),
+    }).refine(pinned, PINNED).refine(given => !(given.include_night && given.detail === 'day'), { message: 'include_night lists hours: leave out detail', path: ['include_night'] })
+      .refine(given => given.places ? given.lat === undefined && given.lon === undefined && given.launch_altitude_msl_m === undefined : given.lat !== undefined && given.lon !== undefined,
+        { message: 'give lat and lon for one place, or places for 2 to 6, such as "places":[{"lat":46.4,"lon":8.1,"label":"Fiesch"},{"lat":46.5,"lon":8.0}], each with its own launch_altitude_msl_m', path: ['lat'] })
+      .refine(given => !given.places || given.limits?.wind_from_deg === undefined, { message: 'places face different ways: give each its own wind_from_deg and wind_to_deg', path: ['limits'] })
+      .refine(given => !given.places || !given.include_night, { message: 'include_night takes one place', path: ['include_night'] })
+      .refine(given => !given.places || given.places.length * (given.days ?? 1) <= PLACE_DAYS, { message: `at most ${PLACE_DAYS} place-days a call: fewer days, or two calls`, path: ['days'] })
+      .refine(given => !given.places || given.detail !== 'hours' || (given.days ?? 1) === 1 && !!given.between && given.places.length * Math.ceil((minutes(given.between.to) - minutes(given.between.from)) / 60) <= PLACE_HOURS,
+        { message: `places with detail hours: one day, and between a span of at most ${PLACE_HOURS} hours over all places together (6 places: 4 hours each)`, path: ['detail'] }),
     outputSchema: POINT_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => pointForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
+  }, ({ places, lat, lon, include_night, launch_altitude_msl_m, ...args }, ctx) => run(async api => {
+    const options = { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal };
+    return places ? pointPlaces(api, { ...args, places }, options) : pointForecast(api, { ...args, lat: lat!, lon: lon!, include_night, launch_altitude_msl_m }, options);
+  }, !!args.run));
 
   server.registerTool('find', {
     title: 'Where to fly',

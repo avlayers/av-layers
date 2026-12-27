@@ -180,7 +180,7 @@ export function createPointSeriesLoader(
         const assertActive = () => { live.throwIfAborted(); assertLive(); };
         assertActive();
         if (!layers.length) throw new Error('Point fields are unavailable');
-        const frames = pointFrames(m, horizon);
+        const frames = pointFrames(m, horizon).filter(id => !options?.only || options.only.has(id));
         const first = frames.find(id => id === options?.frameId) ?? frames[0];
         const plans = sources.map(source => {
           const missing = frames.filter(id => (!source.frames || source.frames.has(id)) && !source.ready.has(id));

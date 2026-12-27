@@ -51,6 +51,8 @@ export interface PointSeries {
 export interface PointSeriesLoader {
   load(horizon: PointHorizon, signal?: AbortSignal, options?: {
     frameId?: string | null;
+    /** Reads only these frame ids of the horizon. */
+    only?: ReadonlySet<string>;
     /** Loading tracks outstanding routes, including profiles for frames with samples. */
     onProgress?(series: PointSeries, totalFrames: number, loading: boolean): void;
   }): Promise<PointSeries>;
