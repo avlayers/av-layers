@@ -14,7 +14,7 @@ export function useList(...how: Parameters<typeof useLoadedRows>) {
   const isSaved = isSavedList();
   const { list, isLoaded } = useLoadedRows(...how);
   const all = rows(isSaved);
-  const barsAt = (row: number, day: number) => (isLoaded(row) ? barsFor(all.shown[row]!.spot, day) : LOADING);
+  const barsAt = (row: number, day: number) => (isLoaded(row) ? barsFor(all, row, day) : LOADING);
   return { list, isSaved, all, barsAt };
 }
 const LISTS = [

@@ -18,6 +18,7 @@ export const waitingFeed = (): Feed => ({
   cut: wait,
   launches: wait,
   launchHours: wait,
+  launchWeek: wait,
   hoursAt: wait,
   spot: wait,
   find: wait,
@@ -28,6 +29,5 @@ export const waitingFeed = (): Feed => ({
   winds: wait,
   lines: wait,
   airspace: wait,
-  areas: wait,
-  launchWeeks: wait
+  areas: wait
 });

@@ -9,7 +9,6 @@ import { chosen, feed, isHeld, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
-import { regionBars } from './region.ts';
 import { middle, S, type Pane } from './state.ts';
 import { dayOf, hourIndex, noonOf } from './time.ts';
 import { isInView, isMapMoving, wholeBox } from './view.ts';
@@ -19,11 +18,8 @@ const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
 export const launchBars = (spot: Spot, day: number, choice: Choice = chosen()): Bars =>
   barsFrom(assessDay(spot, day, choice), spot);
 /** The bars of a day by the clock of the launch. The launches of a list can be in different time zones. */
-export const localBars = (spot: Spot, day: number): Bars =>
-  barsFrom(
-    hoursThere(spot, day).map(ms => assessAt(spot, ms)),
-    spot
-  );
+export const localBars = (spot: Spot, day: number, assess = (ms: number): Assessment => assessAt(spot, ms)): Bars =>
+  barsFrom(hoursThere(spot, day).map(assess), spot);
 
 let near: Reading<Spot> | null = null;
 /** The start of a route that has no goal yet. */
@@ -51,10 +47,8 @@ function nearest(): Reading<Spot> {
 /** The bars of a launch, or why they are missing. */
 export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
   mapReading(weekOf(spot, choice, msOf(noonOf(day))), () => launchBars(spot, day, choice));
-/** The bars of all launches in view, or of one place if the feed cannot serve all. */
+/** The bars of the place that stands for the view. */
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
-  const all = regionBars(day, choice);
-  if (all.state !== 'blank') return all;
   if (isHeld('bars')) return LOADING;
   const place = nearest();
   return place.state === 'ready' ? readBars(place.value, day, choice) : place;
@@ -104,13 +98,9 @@ export function hillsBefore(day: number): Bars {
   const bars = last.get(day);
   return bars ? hillsOf(bars) : soonBars();
 }
-/** Whether the feed has the hours of all launches in view. */
-export const hasRegion = (): boolean => viewFeed().launchWeeks(wholeBox(), chosen()).state !== 'blank';
-/** The place whose bars stand for the view; null if the bars are those of all launches or of a pane. */
-export function representative(): Spot | null {
-  return paneProvider() || hasRegion() ? null : valueOf(nearest());
-}
-const viewName = (): string => representative()?.name ?? 'In view';
+/** The place whose bars stand for the view; null while the bars are those of a pane. */
+export const representative = (): Spot | null => (paneProvider() ? null : valueOf(nearest()));
+const viewName = (): string => representative()?.name ?? '';
 const isLaunchOpen = (): boolean => S.pane === 'launch';
 /** The place that the screen is about: the open one, or the one that stands for the view, also during a flight. */
 export const placeNow = (): Reading<Spot> => (isLaunchOpen() ? siteNow() : nearest());

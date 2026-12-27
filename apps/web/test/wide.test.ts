@@ -1,6 +1,5 @@
 /** The wide layout: its buttons, a pane over the map, and the list of launches. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { unserved } from '@av/feed';
 import { NO_DATA } from '@av/sky';
 import { rows } from '../src/board/rows.ts';
 import { bestFirst } from '../src/core/assessment.ts';
@@ -176,11 +175,11 @@ it('has the launches below a low pane on the map', async () => {
 describe('the list', () => {
   const names = (): readonly string[] => textsOf('.wide-list .board-week > button > b');
   it('is closed at first, and loads nothing until it opens', async () => {
-    const week = vi.fn(feed.week);
-    use(changed({ week, launchWeeks: () => unserved('launch-weeks') }));
+    const [week, launchWeek] = [vi.fn(feed.week), vi.fn(feed.launchWeek)];
+    use(changed({ week, launchWeek }));
     await settle();
     /* the launch at the centre has the hours of the time bar */
-    const places = (): number => new Set(week.mock.calls.map(([{ lat }]) => lat)).size;
+    const places = (): number => new Set([...week.mock.calls, ...launchWeek.mock.calls].map(([{ lat }]) => lat)).size;
     expect([has('.wide-list'), S.pane, places()]).toEqual([false, null, 1]);
     await go('board');
     expect([has('.wide-list'), S.pane, places() > 8]).toEqual([true, null, true]);
@@ -216,8 +215,7 @@ describe('the list', () => {
     await go('back');
     expect(S.pane).toBeNull();
   });
-  it('has the week of every launch, also if the server has no file for all of them', async () => {
-    use(changed({ launchWeeks: () => unserved('launch-weeks') }));
+  it('has the week of every launch', async () => {
     await go('board');
     const days = namesOf('.wide-list .seven button');
     expect(days.length).toBeGreaterThan(50);

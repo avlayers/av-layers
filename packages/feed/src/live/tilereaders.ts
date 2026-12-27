@@ -10,3 +10,4 @@ export const createTileReaders = ({ maps, airspace }: TileOptions) => ({
   maps: createMaps(maps),
   airspaceOver: createAirspace(airspace)
 });
+export type TileReaders = ReturnType<typeof createTileReaders>;

@@ -7,7 +7,6 @@ import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Reason
 import { BASE_ERROR, CHECKED, RULES as R, WORDS, type shapes, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
-import { FLYABLE } from '../core/region.ts';
 import { MIN_CHANGE } from '../core/trend.ts';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
@@ -162,10 +161,8 @@ export const BAR = {
 } as const satisfies Record<string, Entry>;
 
 /** Whose hours they are while no launch is open. */
-export const ON_MAP = {
-  all: `Without an open launch: hours flyable at ${FLYABLE * 100}% or more of the launches in view`,
-  one: 'Without an open launch: launch with the orange ring, nearest to the map centre, or the centre itself'
-} as const;
+export const ON_MAP =
+  'Without an open launch: launch with the orange ring, nearest to the map centre, or the centre itself';
 
 export type NumberId =
   | 'wind'

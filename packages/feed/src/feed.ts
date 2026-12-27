@@ -145,12 +145,6 @@ export interface AirColumn {
   readonly humidity: readonly (number | null)[];
 }
 
-/** The forecast of a launch. */
-export interface LaunchWeek {
-  readonly spot: Spot;
-  readonly week: Week;
-}
-
 /** A place with its height, if known. A launch is assessed at its own height. */
 export type Standing = LatLon & Partial<Pick<Spot, 'alt'>>;
 
@@ -184,10 +178,15 @@ export interface Feed {
 
   launches(view: Box): Reading<readonly Spot[]>;
   /**
-   * The air at the launches in view, by id. Those without an entry are still loading. Many launches have the values of the map, which is read at
-   * places `step` world units apart.
+   * The air at the launches in view, by id. Those without an entry are still loading. Many launches have the values of their files, or those of
+   * the map, which is read at places `step` world units apart.
    */
   launchHours(view: Box, ms: number, choice: Choice, step: number): Reading<ReadonlyMap<string, Hour | null>>;
+  /**
+   * The week of a launch in a list `among` others. Launches that are close together have it from one file, with the wind above them at one height
+   * only. `first` is the moment whose day loads first.
+   */
+  launchWeek(launch: LatLon, among: readonly LatLon[], choice: Choice, first?: number): Reading<Week>;
   /** The air at places anywhere, in their order, as in the week of each. */
   hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
   /** Any place on the map, with its terrain. */
@@ -208,7 +207,4 @@ export interface Feed {
 
   /** Areas saved for offline use. */
   areas(): Reading<Areas>;
-
-  /** All launches in view with all their hours, for the time bar of the map. */
-  launchWeeks(view: Box, choice: Choice): Reading<readonly LaunchWeek[]>;
 }

@@ -1,7 +1,8 @@
 /**
- * `pnpm live:marks [--url <site>] [--place <name>]…`: compares the launches of the map with their pages, with the forecasts of the API in
- * `AV_API_BASE`. A mark has the verdict and the wind of the page. The marks of a wide view are read from averages: another verdict is only
- * counted. Fails if another mark differs, and for a mark, a page or a place without data.
+ * `pnpm live:marks [--url <site>] [--place <name>]…`: compares the launches of the map and of a list by week with their pages, with the forecasts of
+ * the API in `AV_API_BASE`. A mark has the verdict and the wind of the page. The marks of a wide view and the weeks of a list are read from the
+ * launch files, or from averages: another verdict is only counted. Fails if another mark differs, and for a mark, a week, a page or a place without
+ * data.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -63,8 +64,12 @@ function shownIn(hour: Hour | null | undefined, spot: Spot): string {
   return `${verdict} ${reason ?? ''} ${((values.wind?.speed ?? NaN) * KMH).toFixed(1)}`;
 }
 const verdictIn = (shown: string): string => shown.split(' ')[0]!;
-/** Whether an hour is from the tiles of the map, which have no temperature. */
-const isAveraged = (hour: Hour | null | undefined): boolean => hour?.temp === null;
+/** Only a page has the temperature, and only the tiles of the map have the total cover without it. */
+type Source = 'page' | 'file' | 'average';
+function sourceOf(hour: Hour | null | undefined): Source {
+  if (!hour || hour.temp !== null) return 'page';
+  return hour.cover.all === null ? 'file' : 'average';
+}
 
 const { values: options } = parseArgs({
   options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
@@ -100,9 +105,17 @@ async function compare(name: string): Promise<void> {
   const listed = ((await complete(() => feed.launches(view))) ?? []).filter(spot => !isOnlyNamed(spot));
   const spots = listed.toSorted(by(({ at }) => Math.hypot(at[0] - x, at[1] - y))).slice(0, MOST);
   const times: string[] = [];
-  const count = { exact: 0, averaged: 0 };
-  const wrong = { exact: [] as string[], averaged: [] as string[] };
-  if (!spots.length) wrong.exact.push('no launches');
+  const count: Record<Source, number> = { page: 0, file: 0, average: 0 };
+  const wrong: Record<Source, string[]> = { page: [], file: [], average: [] };
+  /** Compares what the map or the list shows with the page. Without data on one side only, it is a fault. */
+  const check = (hour: Hour | null | undefined, own: string, spot: Spot, where: string): void => {
+    const shown = shownIn(hour, spot);
+    const from = [shown, own].includes(NO_DATA) ? 'page' : sourceOf(hour);
+    count[from]++;
+    const isSame = from === 'page' ? shown === own && own !== NO_DATA : verdictIn(shown) === verdictIn(own);
+    if (!isSame) wrong[from].push(`${where} ${spot.name}: ${shown}, page ${own}`);
+  };
+  if (!spots.length) wrong.page.push('no launches');
   for (const ms of HOURS.map(hour => sunTime(place.lon, 1, hour))) {
     const start = performance.now();
     took = [];
@@ -110,18 +123,18 @@ async function compare(name: string): Promise<void> {
     times.push(`${Math.round(performance.now() - start)} ms, ${took.length} requests of ${Math.round(middleOf(took))} ms`);
     for (const spot of spots) {
       const page = (await complete(() => feed.week(spot, BEST, ms)))?.at(ms);
-      const hour = hours?.get(spot.id);
-      const [mark, own] = [shownIn(hour, spot), shownIn(page, spot)];
-      const kind = isAveraged(hour) && own !== NO_DATA ? 'averaged' : 'exact';
-      count[kind]++;
-      const isSame = kind === 'averaged' ? verdictIn(mark) === verdictIn(own) : mark === own && own !== NO_DATA;
-      if (!isSame) wrong[kind].push(`${new Date(ms).toISOString().slice(5, 16)} ${spot.name}: ${mark}, page ${own}`);
+      const inList = (await complete(() => feed.launchWeek(spot, spots, BEST, ms)))?.at(ms);
+      const [own, at] = [shownIn(page, spot), new Date(ms).toISOString().slice(5, 16)];
+      check(hours?.get(spot.id), own, spot, `map ${at}`);
+      check(inList, own, spot, `list ${at}`);
     }
   }
-  const counted = (['exact', 'averaged'] as const).map(kind => `${wrong[kind].length} of ${count[kind]} ${kind}`);
+  const counted = (['page', 'file', 'average'] as const).map(
+    from => `${wrong[from].length} of ${count[from]} from the ${from}`
+  );
   say(`${name}: ${listed.length} launches; differ from the page: ${counted.join(', ')}; an hour: ${times.join('; ')}`);
-  for (const one of [...wrong.exact, ...wrong.averaged].slice(0, LINES)) say(`  ${one}`);
-  faults += wrong.exact.length;
+  for (const one of [...wrong.page, ...wrong.file, ...wrong.average].slice(0, LINES)) say(`  ${one}`);
+  faults += wrong.page.length;
 }
 for (const name of options.place) await compare(name);
 if (process.env.GITHUB_STEP_SUMMARY)

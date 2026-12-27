@@ -111,7 +111,7 @@ describe('the map', () => {
   it.each([7, 10, 13, 16])('has the values and the calls of the launch pages at %s:00', async hour => {
     const at = alps.tomorrow(hour);
     const list = await alps.launches();
-    const marks = await alps.marksOf(list, at);
+    const marks = await alps.marksOf(list, at, 'tiles');
     const different = new Set<string>();
     for (const [i, spot] of list.entries()) {
       const own = (await alps.weekAt(spot)).at(at)!;
@@ -144,7 +144,7 @@ describe('the map', () => {
       () => feed.launchHours(VIEW, noon(), CHOICE, 0),
       all => list.every(({ id }) => all.get(id))
     );
-    const later = await alps.marksOf(list, last);
+    const later = await alps.marksOf(list, last, 'tiles');
     for (const [i, spot] of list.entries()) {
       const week = await whole(
         () => feed.week(spot, CHOICE),
@@ -213,6 +213,40 @@ describe('the map', () => {
       const [low, high] = limitsOver(zone, 0);
       expect(high, zone.name).toBeGreaterThan(low);
     }
+  });
+});
+
+describe('the launch files', () => {
+  /** The hours of a day at launches, from the files and from the pages. */
+  const HOURS = [8, 10, 12, 14, 16, 18];
+  const SAME = ['ground', 'u', 'v', 'gust', 'rain', 'storm', 'risks', 'stars', 'sight'] as const;
+  it('have the values of the launch pages, and nearly always their calls', async () => {
+    const list = await alps.launches();
+    let [asked, different] = [0, 0];
+    for (const spot of list) {
+      const page = await alps.weekAt(spot);
+      const week = await whole(
+        () => feed.launchWeek(spot, list, CHOICE),
+        ({ at }) => HOURS.every(hour => at(alps.tomorrow(hour)))
+      );
+      for (const at of HOURS.map(alps.tomorrow)) {
+        const [own, there] = [week.at(at)!, page.at(at)!];
+        /* the file has single precision */
+        const near = (value: unknown): unknown => (typeof value === 'number' ? expect.closeTo(value, 2) : value);
+        expect(own, spot.name).toMatchObject(Object.fromEntries(SAME.map(name => [name, near(there[name])])));
+        expect(own.lift, spot.name).toMatchObject({ top: near(there.lift.top), climb: near(there.lift.climb) });
+        const [mine, its] = [own, there].map(hour => call(facts(hour, spot), spot, DEFAULT_LIMITS));
+        asked++;
+        if (mine!.verdict !== its!.verdict) different++;
+      }
+    }
+    expect(different / asked).toBeLessThan(0.1);
+  });
+  it('have the marks of a wide view', async () => {
+    const marks = await alps.marksOf(await alps.launches(), noon(), 'files');
+    /* the tiles of the map have the total cover, and the file does not. It has named launches only */
+    const fromFile = marks.filter(({ cover }) => cover.all === null);
+    expect(fromFile.length).toBeGreaterThan(marks.length * 0.7);
   });
 });
 

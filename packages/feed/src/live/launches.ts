@@ -1,6 +1,6 @@
 /**
- * The hour at the launches of the map and at the places of a list: like on their pages, or for many launches from the tiles of the map. Each
- * place uses the run of its own forecast.
+ * The hour at the launches of the map and at the places of a list: like on their pages, or for many launches from their files, or else from the
+ * tiles of the map. Each place uses the run of its own forecast.
  */
 import { isOnlyNamed, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
@@ -8,6 +8,7 @@ import { Cache } from '@av/sky/cache';
 import { by, mix } from '@av/sky/math';
 import { choiceKey, type Choice, type Standing } from '../feed.ts';
 import { known, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import type { LaunchFiles } from './launchfiles.ts';
 import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
 import type { PlaceHours, PlacesAt } from './placehours.ts';
@@ -16,6 +17,7 @@ import type { Places } from './places/index.ts';
 interface Sources {
   /** Null until their code has loaded. */
   readonly maps: () => Maps | null;
+  readonly files: LaunchFiles;
   readonly single: PlaceHours;
 }
 interface Request extends PlacesAt {
@@ -49,10 +51,15 @@ function hoursFromTiles(maps: Maps, single: PlaceHours, request: Request): reado
   });
 }
 /** The hour at the launches of the map. Those in a few cells are read like their pages, so both have the same values. */
-function hoursOf({ maps, single }: Sources, request: Request): readonly Reading<HourThere>[] {
+function hoursOf({ maps, files, single }: Sources, request: Request): readonly Reading<HourThere>[] {
+  const { places } = request;
   if (single.areFew(request)) return single.hoursAt(request);
+  const told = files.hoursAt(request);
+  const others = places.filter((_, i) => !told[i]);
   const own = maps();
-  return own ? hoursFromTiles(own, single, request) : request.places.map(() => LOADING);
+  const read = own ? hoursFromTiles(own, single, { ...request, places: others }) : others.map(() => LOADING);
+  const rest = new Map(others.map((place, i) => [place, read[i]!]));
+  return places.map((place, i) => told[i] ?? rest.get(place)!);
 }
 /** Greatest number of hours that stand in for others. */
 const KEPT = 4000;
@@ -127,5 +134,5 @@ export function createLaunchHours(places: Places, sources: Sources) {
       lackIn(answers)
     );
   }
-  return { launchHours, hoursAt };
+  return { launchHours, hoursAt, launchWeek: sources.files.week };
 }

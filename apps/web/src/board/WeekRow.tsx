@@ -12,18 +12,14 @@ import type { Row } from './rows.ts';
 
 const HIGH = 27;
 const STYLE = { left: 3, right: 3, bottom: 2.5, top: 6 };
-interface SevenDaysProps {
-  /** Unique in the list. */
-  readonly id: string;
-  readonly name: string;
+interface WeekRowProps extends Row {
   readonly w: number;
   /** The open day. */
   readonly open: number;
   readonly bars: (day: number) => Reading<Bars>;
-  readonly act: (day: number) => string;
 }
 /** The Tab key stops at the open day only. PageUp and PageDown change it. */
-export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
+function SevenDays({ spot: { id, name }, w, open, bars }: Omit<WeekRowProps, 'assessment'>) {
   const own = (w - 8) / DAYS;
   const pattern = `seven-${id.replace(/\W/g, '')}`;
   return (
@@ -35,7 +31,7 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
             key={i}
             tabIndex={day === open ? undefined : -1}
             aria-pressed={day === open}
-            data-act={act(day)}
+            data-act={`cell:${id},${day}`}
             aria-label={`${name}, ${dayLabel(day).long}: ${words}`}
           >
             <Svg of={art} />
@@ -44,11 +40,6 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
       })}
     </div>
   );
-}
-interface WeekRowProps extends Row {
-  readonly w: number;
-  readonly open: number;
-  readonly bars: SevenDaysProps['bars'];
 }
 export function WeekRow({ spot, assessment, w, open, bars }: WeekRowProps) {
   const { id, name } = spot;
@@ -60,7 +51,7 @@ export function WeekRow({ spot, assessment, w, open, bars }: WeekRowProps) {
         <b>{name}</b>
         <Climb spot={spot} facts={facts} />
       </button>
-      <SevenDays id={id} name={name} w={w} open={open} bars={bars} act={day => `cell:${id},${day}`} />
+      <SevenDays spot={spot} w={w} open={open} bars={bars} />
     </div>
   );
 }

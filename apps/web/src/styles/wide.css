@@ -119,15 +119,6 @@
     color: var(--wm-ink);
     font-weight: var(--wm-weight-heavy);
   }
-  .wide-map {
-    display: flex;
-    align-items: center;
-    gap: var(--wm-space-md);
-    height: 26px;
-    padding: 0 var(--wm-space-sm);
-    font-size: var(--wm-text-md);
-    font-weight: var(--wm-weight-strong);
-  }
   .wide-list [data-open] {
     background: var(--wm-tile);
   }

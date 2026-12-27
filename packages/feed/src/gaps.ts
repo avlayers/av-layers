@@ -8,11 +8,6 @@
 export type GapId =
   /** Map layers after the last map hour, `mapEndHour` in models.json. Issue 1546. */
   | 'map-days'
-  /**
-   * The week of every launch in small files. Until then each row of a list loads a whole forecast, the time bar uses the central launch, and
-   * every cell with a launch is a request for each hour. Issue 1545.
-   */
-  | 'launch-weeks'
   /** Activation times of airspace. The build drops them. */
   | 'airspace-hours'
   /** A map layer that neither the finest model nor one with cells up to twice as large has. Visibility can be from any model. */

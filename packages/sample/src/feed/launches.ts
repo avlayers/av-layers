@@ -1,5 +1,5 @@
-/** The hours and weeks of the launches in view, and the hours of a list of places. */
-import { choiceKey, mapReading, ready, unserved, type Choice, type Feed, type LaunchWeek } from '@av/feed';
+/** The hours of the launches in view, and of a list of places. */
+import { choiceKey, mapReading, type Choice, type Feed } from '@av/feed';
 import type { Box, LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -10,7 +10,7 @@ import type { Weeks } from './weeks.ts';
 
 /** Greatest number of cached answers of each kind. */
 const MAX = 80;
-type Doors = Pick<Feed, 'launchHours' | 'hoursAt' | 'launchWeeks'>;
+type Doors = Pick<Feed, 'launchHours' | 'hoursAt'>;
 interface Sources {
   readonly outside: Outside;
   readonly maps: Maps;
@@ -21,7 +21,6 @@ interface Sources {
 export function createLaunchHours({ outside, maps, places, weeks }: Sources): Doors & { clear(): void } {
   const inView = new Cache<string, ReadonlyMap<string, Hour | null>>(MAX);
   const ofList = new Cache<string, readonly (Hour | null)[]>(MAX);
-  const weeksInView = new Cache<string, readonly LaunchWeek[]>(MAX);
   const hourAt = (place: LatLon, ms: number, choice: Choice): Hour | null =>
     isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
   const { clock } = outside;
@@ -41,14 +40,8 @@ export function createLaunchHours({ outside, maps, places, weeks }: Sources): Do
         const key = [ms, choiceKey(choice), ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
         return ofList.of(key, () => list.map(place => hourAt(place, ms, choice)));
       }),
-    launchWeeks(view, choice) {
-      if (outside.gaps) return unserved('launch-weeks');
-      const { spots, ids } = launchesIn(view);
-      const make = () => spots.map((spot): LaunchWeek => ({ spot, week: weeks.at(spot, choice) }));
-      return outside.shut() ?? ready(weeksInView.of([choiceKey(choice), ids].join('|'), make));
-    },
     clear() {
-      for (const kept of [inView, ofList, weeksInView]) kept.clear();
+      for (const kept of [inView, ofList]) kept.clear();
     }
   };
 }

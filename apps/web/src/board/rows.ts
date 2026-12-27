@@ -1,9 +1,11 @@
 /** The launches of a list, best first, and their hours. */
-import { known, ready, valueOf, type Reading } from '@av/feed';
+import { known, mapReading, ready, valueOf, type Reading } from '@av/feed';
 import { isInBox, type Box, type Spot } from '@av/pilot';
-import { assessAll, assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
+import { assessAll, assessHour, assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
+import { msOf } from '../core/clock.ts';
+import { chosen, feed } from '../core/feed.ts';
 import { weekOf } from '../core/forecast.ts';
 import { launchHoursIn } from '../core/launchhours.ts';
 import { isWide, listWidth } from '../core/size.ts';
@@ -77,8 +79,16 @@ export function rows(isSaved: boolean): Rows {
   for (const { spot } of shown) register(spot);
   return { shown, more: spots.length - shown.length };
 }
-/** The hours of a launch in its time zone. Loads the forecast of the launch. */
-export function barsFor(spot: Spot, day: number): Reading<Bars> {
-  const week = weekOf(spot);
-  return week.state === 'blank' ? week : ready(localBars(spot, day));
+/** Whether the rows have seven days, as always beside the map. */
+const hasWeeks = (): boolean => S.week || isWide();
+/** The hours of a launch in its time zone. One day is from its whole forecast, seven days are from what loads for all rows at once. */
+export function barsFor({ shown }: Rows, row: number, day: number): Reading<Bars> {
+  const { spot } = shown[row]!;
+  if (!hasWeeks()) {
+    const own = weekOf(spot);
+    return own.state === 'blank' ? own : ready(localBars(spot, day));
+  }
+  const among = shown.map(one => one.spot);
+  const week = feed().launchWeek(spot, among, chosen(), msOf(S.t));
+  return mapReading(week, hours => localBars(spot, day, ms => assessHour(spot, hours.at(ms))));
 }

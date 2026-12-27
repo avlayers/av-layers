@@ -1,10 +1,8 @@
 /** The left column of the wide layout: launches with their week. */
-import { Fab, Icon } from '@av/ui';
+import { Fab } from '@av/ui';
 import { Foot, Names, useList } from '../../board/parts.tsx';
-import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
-import { hasRegion } from '../../core/bars.ts';
+import { WeekRow } from '../../board/WeekRow.tsx';
 import { dayLabel } from '../../core/clock.ts';
-import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
@@ -22,24 +20,6 @@ const Days = ({ day }: { readonly day: number }) => (
     ))}
   </div>
 );
-function MapWeek({ day }: { readonly day: number }) {
-  return (
-    <div class="board-week">
-      <b class="wide-map">
-        <Icon id="globe" />
-        All
-      </b>
-      <SevenDays
-        id="map"
-        name="All launches in view"
-        w={WEEK_W}
-        open={day}
-        bars={regionBars}
-        act={one => `day:${one}`}
-      />
-    </div>
-  );
-}
 /** Opens and closes the list. It is in the corner of the window in both states. */
 export const ListButton = () => <Fab act="board" icon="list" label="Launches" word="Launches" on={S.hasList} />;
 export function Launches() {
@@ -54,7 +34,6 @@ export function Launches() {
       </div>
       <Days day={day} />
       <div data-scroll ref={list}>
-        {!isSaved && hasRegion() && <MapWeek day={day} />}
         {all.shown.map(({ spot, assessment }, i) => {
           const isOpen = spot.id === site?.id && S.pane === 'launch';
           return (

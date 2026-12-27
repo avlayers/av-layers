@@ -5,6 +5,7 @@ import { slope } from '../../../pilot/test/noon.ts';
 import type { Standing } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
 import { createLaunchHours } from './launches.ts';
+import type { LaunchFiles } from './launchfiles.ts';
 import type { Maps } from './maps/index.ts';
 import type { PlaceHours } from './placehours.ts';
 import type { Places } from './places/index.ts';
@@ -26,17 +27,20 @@ interface World {
   /** The hour like on the page of a place, and whether the launches in view are few enough for it. */
   readonly page?: AtPlace;
   readonly areFew?: boolean;
+  /** The hour from the file of a launch; null if that does not have it. */
+  readonly file?: (place: Standing) => ReturnType<AtPlace> | null;
 }
 const PAGE: AtPlace = () => ready(hourOf('page'));
 function hoursOver(
   all: readonly Spot[],
-  { answer = run => ready(() => hourOf(run)), frame, page = PAGE, areFew = false }: World = {}
+  { answer = run => ready(() => hourOf(run)), frame, page = PAGE, areFew = false, file = () => null }: World = {}
 ) {
   const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
   const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
   const places = { launches: () => ready(all), isLost: ({ id }: Spot) => id === 'lost' } as unknown as Places;
   const hoursAt = vi.fn<PlaceHours['hoursAt']>(asked => asked.places.map(page));
-  const own = createLaunchHours(places, { maps: () => maps, single: { areFew: () => areFew, hoursAt } });
+  const files: LaunchFiles = { hoursAt: asked => asked.places.map(file), week: () => LOADING };
+  const own = createLaunchHours(places, { maps: () => maps, files, single: { areFew: () => areFew, hoursAt } });
   return { ...own, hours, pages: hoursAt };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
@@ -53,6 +57,16 @@ it('reads every launch from the run of its own forecast, and each run once', () 
     [VIEW, 2],
     [VIEW, 1]
   ]);
+});
+it('reads many launches from their files, and those without one from the tiles of the map', () => {
+  const file = ({ lat }: Standing) => (lat === high.lat ? null : ready(hourOf('file')));
+  const { launchHours, hours } = hoursOver([low, high, fine], { file });
+  expect(byId(launchHours(VIEW, 7, BEST))).toEqual({
+    low: hourOf('file'),
+    high: hourOf('icon-eu'),
+    fine: hourOf('file')
+  });
+  expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([1]);
 });
 it('returns loaded launches while another run is loading, and null without a forecast', () => {
   const { launchHours } = hoursOver([low, high, fine], {

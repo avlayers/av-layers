@@ -148,7 +148,7 @@ describe('the status chip', () => {
 });
 it('is a missing signal in the same words everywhere, and no missing forecast', async () => {
   const off = (): Reading<never> => blank('offline');
-  const ofWeather = { week: off, day: off, launchHours: off, hoursAt: off, launchWeeks: off, field: off, along: off };
+  const ofWeather = { week: off, day: off, launchHours: off, hoursAt: off, launchWeek: off, field: off, along: off };
   const lost = { ...ofWeather, airspace: off, wind: off, lines: off };
   const wrong: string[] = [];
   const look = async (...acts: readonly string[]): Promise<void> => {

@@ -1,6 +1,6 @@
 /** Data that are loading, missing, old, or from another source: they are named, and never shown as calm, dry or in limits. */
 import { describe, expect, it } from 'vitest';
-import { blank, LOADING, mapReading, ready, unserved, valueOf, waitingFeed, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, valueOf, waitingFeed, type Feed } from '@av/feed';
 import { bareSpot, kmh, type Spot } from '@av/pilot';
 import { valleyOf, type Hour } from '@av/sky';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
@@ -101,8 +101,7 @@ describe('while data are loading', () => {
     expect(valleys).toEqual([1500, 1500]);
   });
   it('the time bar waits for the launches, and a route for the forecast along it', async () => {
-    const weeks = { launchWeeks: () => unserved('launch-weeks') };
-    use(changed({ ...weeks, launches: () => LOADING }));
+    use(changed({ launches: () => LOADING }));
     await open();
     expect(viewBars(0)).toBe(LOADING);
     const dayWith = async (along: Feed['along']): Promise<string> => {

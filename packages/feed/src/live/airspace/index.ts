@@ -7,7 +7,6 @@ import { tilesUnder } from '../block.ts';
 import type { RequestCache } from '../requests.ts';
 import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';
 
-export type AirspaceOver = (view: Box) => Reading<readonly Airspace[]>;
 interface AirspaceOptions {
   readonly requests: RequestCache;
   readonly base: string;
@@ -41,7 +40,12 @@ function zonesOf(parts: readonly Part[]): Airspace[] {
   });
 }
 
-export function createAirspace({ requests, base, release, fetchImpl }: AirspaceOptions): AirspaceOver {
+export function createAirspace({
+  requests,
+  base,
+  release,
+  fetchImpl
+}: AirspaceOptions): (view: Box) => Reading<readonly Airspace[]> {
   const load = async (file: string, signal: AbortSignal): Promise<Response> => {
     const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
     if (!answer.ok) throw new Error(`airspace ${answer.status}`);

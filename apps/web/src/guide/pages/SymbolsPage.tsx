@@ -4,7 +4,6 @@ import { REASONS, VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
 import { Icon, markSvg, Svg, type MarkKind } from '@av/ui';
-import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
 import { wing } from '../../paint/wing.ts';
 import { ClimbRate } from '../../parts/Climb.tsx';
@@ -51,7 +50,7 @@ const TimeBar = () => (
     <h2>Timeline</h2>
     <Line sign={<Art w={72} h={30} of={HILLS} />} title="Lift" of={BAR.hill} />
     <Line sign={<Art w={72} h={30} of={LINE} />} title="Launch" of={BAR.line} />
-    <Text of={hasRegion() ? ON_MAP.all : ON_MAP.one} isHow />
+    <Text of={ON_MAP} isHow />
     <Line
       sign={
         <b class="guide-number">

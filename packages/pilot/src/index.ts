@@ -68,7 +68,6 @@ export {
   aloftBounds,
   call,
   checkOf,
-  isFlyable,
   isGrounded,
   launchBounds,
   longest,

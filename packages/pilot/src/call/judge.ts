@@ -8,7 +8,6 @@ export type Verdict = 'ok' | 'care' | 'no' | 'unknown';
 export type Known = Exclude<Verdict, 'unknown'>;
 export const isWarning = (verdict: Verdict | undefined): verdict is 'care' | 'no' =>
   verdict === 'care' || verdict === 'no';
-export const isFlyable = (verdict: Verdict): boolean => verdict === 'ok' || verdict === 'care';
 /** Best first. */
 export const RANK: Readonly<Record<Verdict, number>> = { ok: 0, care: 1, no: 2, unknown: 3 };
 export const worse = (a: Known, b: Known): Known => (RANK[a] > RANK[b] ? a : b);

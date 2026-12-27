@@ -5,18 +5,7 @@ import { blow, field, judge, noon, QUIET, say, slope } from '../../test/noon.ts'
 import { bareSpot } from '../bare.ts';
 import { airOver, facts } from '../facts.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
-import {
-  airCall,
-  checkOf,
-  isFlyable,
-  isWarning,
-  longest,
-  spansOf,
-  RANK,
-  REASONS,
-  type CheckId,
-  type Verdict
-} from './index.ts';
+import { airCall, checkOf, isWarning, longest, spansOf, RANK, REASONS, type CheckId, type Verdict } from './index.ts';
 
 describe('the call', () => {
   it('is ok on a calm day at noon', () => {
@@ -179,9 +168,8 @@ it('finds every run of hours, and the longest one, the first of two equal ones',
   expect(longestOf('ooonoocoo')).toEqual([6, 8]);
   expect(longestOf('nnooco', 'unknown')).toBeNull();
 });
-it('counts flyable hours and orders verdicts', () => {
+it('has its verdicts in an order, with two of them as warnings', () => {
   const verdicts = ['ok', 'care', 'no', 'unknown'] as const;
-  expect(verdicts.filter(isFlyable)).toEqual(['ok', 'care']);
   expect(verdicts.filter(isWarning)).toEqual(['care', 'no']);
   expect(verdicts.toSorted((a, b) => RANK[a] - RANK[b])).toEqual(verdicts);
 });

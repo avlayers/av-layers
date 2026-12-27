@@ -138,7 +138,7 @@ describe('the launches', () => {
     expect(inView()).toEqual(before);
   });
   it('have a forecast on days without map data', async () => {
-    use(changed({ hoursAt: () => unserved('map-days'), launchWeeks: () => unserved('launch-weeks') }));
+    use(changed({ hoursAt: () => unserved('map-days') }));
     await go('list:view', 'board', 'day:4');
     expect(findAll('.board-row').length).toBeGreaterThan(8);
     expect(has('.board-row .mark[data-verdict=unknown]')).toBe(false);

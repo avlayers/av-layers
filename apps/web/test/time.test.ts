@@ -1,15 +1,14 @@
 /** The time bar: what it shows of an hour and of a day, its days in other seasons and time zones, and the trend since the last run. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, clockAt, LOADING, ready, unserved, valueOf, type Feed, type LaunchWeek } from '@av/feed';
+import { blank, clockAt, LOADING, ready, valueOf, type Feed } from '@av/feed';
 import { isInBox, type Spot } from '@av/pilot';
 import { createSampleFeed } from '@av/sample';
-import type { Hour } from '@av/sky';
 import { icons, type IconName } from '@av/tokens/icons';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { barsFor } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
 import type { Bar, Bars } from '../src/core/bar.ts';
-import { barsName, dayBars, launchBars, modelBars, viewBars } from '../src/core/bars.ts';
+import { barsName, dayBars, launchBars, modelBars } from '../src/core/bars.ts';
 import { dayLabel, msOf, tick } from '../src/core/clock.ts';
 import { drawNow, render } from '../src/core/frames.ts';
 import { leaveSections } from '../src/core/navigation.ts';
@@ -27,7 +26,6 @@ import {
   feed,
   find,
   findAll,
-  fullFeed,
   go,
   has,
   nameOf,
@@ -53,44 +51,8 @@ const rain = (inRun: (t: number, isBefore: boolean) => number | null): Feed =>
     return hour && fallen !== null ? { ...CALM, at: hour.at, hour: hour.hour, rain: fallen } : null;
   });
 
-describe('the hours of all launches in view', () => {
-  const KINDS = {
-    ok: CALM,
-    rough: { ...CALM, rough: 'outlook' },
-    care: { ...CALM, rain: 0.25 },
-    no: { ...CALM, storm: 2 },
-    none: null
-  } as const satisfies Record<string, Hour | null>;
-  type Kind = keyof typeof KINDS;
-  /** The bar of noon for launches like these. */
-  async function barOf(...kinds: readonly Kind[]): Promise<Bar> {
-    await open('open:elfer');
-    const spot = S.site!;
-    const weeks = kinds.map((kind): LaunchWeek => ({ spot, week: { at: () => KINDS[kind], run: () => null } }));
-    use(changed({ launchWeeks: () => ready(weeks) }));
-    return valueOf(viewBars(0))![NOON - firstHour()]!;
-  }
-  const many = (kind: Kind, count: number): Kind[] => Array.from({ length: count }, () => kind);
-  it('are flyable from the same share of green and of amber launches', async () => {
-    expect(await barOf('ok', ...many('no', 10))).toMatchObject({ verdict: 'no' });
-    expect(await barOf('ok', 'ok', ...many('no', 10))).toMatchObject({ verdict: 'ok' });
-    expect(await barOf('care', 'care', ...many('no', 10))).toMatchObject({ verdict: 'care' });
-  });
-  it('are incomplete if a complete forecast of all launches could change them', async () => {
-    expect(await barOf('rough', 'rough', 'care')).toMatchObject({ verdict: 'ok', soft: true });
-    expect(await barOf('rough', 'ok', 'care')).toMatchObject({ verdict: 'ok', soft: false });
-    expect(await barOf('ok', ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: true });
-    expect(await barOf(...many('ok', 3), ...many('none', 14))).toMatchObject({ verdict: 'ok', soft: false });
-    expect(await barOf(...many('no', 3), ...many('none', 14))).toMatchObject({ verdict: 'no', soft: false });
-  });
-  it('have the lift of the launches at which it can be used', async () => {
-    const [all, most, none] = [await barOf('ok', 'ok'), await barOf('ok', 'no'), await barOf('no', 'no')];
-    expect([all.climb, most.climb, none.climb]).toEqual([CALM.lift.climb, CALM.lift.climb, null]);
-    expect([most.height, none.height]).toEqual([all.height, 0]);
-  });
-});
 it('has the forecast of the centre of the map if there is no launch', async () => {
-  use(changed({ launches: () => ready([]), launchWeeks: () => unserved('launch-weeks') }));
+  use(changed({ launches: () => ready([]) }));
   await open();
   expect(valueOf(dayBars(0))!.some(({ verdict }) => verdict !== 'unknown')).toBe(true);
   expect(has('[data-kind=centre]')).toBe(true);
@@ -108,7 +70,6 @@ it('has the same launch when a pane covers it', async () => {
   expect([before, barsName()]).toEqual(['Elfer', 'Elfer']);
 });
 it('has the place of the pictures of the layers, and of the strips of the models', async () => {
-  use(changed({ launchWeeks: () => unserved('launch-weeks') }));
   await open('open:bergeralm', 'layers');
   expect([here()!.spot.name, valueOf(modelBars(0, { model: null }))]).toEqual(['Bergeralm', barsNow()]);
   /* its hours stay until the pilot moves the map */
@@ -202,12 +163,10 @@ it('names whose hours they are during a drag', async () => {
   expect([
     await nameAfter('open:elfer'),
     await nameAfter('open:elfer', 'glide'),
-    await nameAfter('route', 'route-load:stubai')
-  ]).toEqual(['Elfer', 'Elfer', 'Start']);
-  /* over the bare map: the launch in the middle, or all of them if the server has their hours */
-  const alone = await nameAfter();
-  use(fullFeed);
-  expect([alone, await nameAfter()]).toEqual(['Seegrube', 'In view']);
+    await nameAfter('route', 'route-load:stubai'),
+    /* over the bare map: the launch in the middle */
+    await nameAfter()
+  ]).toEqual(['Elfer', 'Elfer', 'Start', 'Seegrube']);
 });
 
 describe('the daylight', () => {
@@ -247,7 +206,6 @@ describe('a launch in another time zone than the centre of the map', () => {
     use(
       changed({
         launches: () => ready([site]),
-        launchWeeks: () => unserved('launch-weeks'),
         clock: ({ lon }) => (lon < site.lon + 0.04 ? VIENNA : east)
       })
     );
@@ -269,7 +227,8 @@ describe('a launch in another time zone than the centre of the map', () => {
       ['America/Los_Angeles', 0, 5]
     ] as const) {
       const site = await across(zone);
-      const listed = byHour(valueOf(barsFor(site, 1))!);
+      const row = { spot: site, assessment: assess(site, NOON) };
+      const listed = byHour(valueOf(barsFor({ shown: [row], more: 0 }, 0, 1))!);
       await go('open:elfer');
       const onPage = byHour(launchBars(S.site!, pageDay));
       const common = [...listed.keys()].filter(hour => onPage.has(hour));

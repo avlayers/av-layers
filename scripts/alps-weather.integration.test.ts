@@ -56,34 +56,40 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => alps?.close());
 
-it.each(Object.entries(WEATHER))('the map knows what the page of a launch knows, %s:00', async (hour, { reason }) => {
-  const at = alps.tomorrow(Number(hour));
-  const spots = await alps.launches();
-  const marks = await alps.marksOf(spots, at);
-  const reasons = new Set<string | null>();
-  const wrong: string[] = [];
-  for (const [i, spot] of spots.entries()) {
-    const own = (await alps.weekAt(spot)).at(at)!;
-    const { verdict, reason: why } = judge(own, { at: spot });
-    const [page, map] = [say(own, { at: spot }), say(marks[i]!, { at: spot })];
-    reasons.add(why);
-    /* a cloud can be left open on the map, which does not know its height */
-    const isMissed = verdict === 'no' && why !== 'in-cloud' ? /^ok/.test(map) : page !== 'ok' && map === 'ok';
-    if (isMissed) wrong.push(`${spot.name}: ${page}, map ${map}`);
+/** The marks of many launches are from the launch file, or without one from the tiles of the map. */
+const SOURCES = ['files', 'tiles'] as const;
+const CASES = SOURCES.flatMap(from => Object.entries(WEATHER).map(([hour, { reason }]) => ({ from, hour, reason })));
+it.each(CASES)(
+  'the map knows from the $from what the page of a launch knows, $hour:00',
+  async ({ from, hour, reason }) => {
+    const at = alps.tomorrow(Number(hour));
+    const spots = await alps.launches();
+    const marks = await alps.marksOf(spots, at, from);
+    const reasons = new Set<string | null>();
+    const wrong: string[] = [];
+    for (const [i, spot] of spots.entries()) {
+      const own = (await alps.weekAt(spot)).at(at)!;
+      const { verdict, reason: why } = judge(own, { at: spot });
+      const [page, map] = [say(own, { at: spot }), say(marks[i]!, { at: spot })];
+      reasons.add(why);
+      /* a cloud can be left open on the map, which does not know its height */
+      const isMissed = verdict === 'no' && why !== 'in-cloud' ? /^ok/.test(map) : page !== 'ok' && map === 'ok';
+      if (isMissed) wrong.push(`${spot.name}: ${page}, map ${map}`);
+    }
+    expect(wrong).toEqual([]);
+    expect([...reasons]).toContain(reason);
   }
-  expect(wrong).toEqual([]);
-  expect([...reasons]).toContain(reason);
-});
+);
 it('a hazard of v1 is never in limits, on the page or on the map', async () => {
   const at = alps.tomorrow(12);
   const spots = await alps.launches();
-  const marks = await alps.marksOf(spots, at);
+  const marks = await Promise.all(SOURCES.map(from => alps.marksOf(spots, at, from)));
   let hazards = 0;
   for (const [i, spot] of spots.entries()) {
     const frame = (await alps.framesAt(spot)).find(({ validTime }) => Date.parse(validTime) === at)!;
     if (assessHour(frame, alps.build).status !== 'hazard') continue;
     hazards++;
-    for (const own of [(await alps.weekAt(spot)).at(at)!, marks[i]!])
+    for (const own of [(await alps.weekAt(spot)).at(at)!, ...marks.map(all => all[i]!)])
       expect(judge(own, { at: spot }).verdict, spot.name).toBe('no');
   }
   expect(hazards).toBeGreaterThan(0);

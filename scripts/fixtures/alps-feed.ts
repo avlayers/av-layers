@@ -33,6 +33,11 @@ const outside = async (url: string | URL | Request, init?: RequestInit): Promise
     : new Response(null, { status: 404 });
 };
 
+const withoutFiles = async (url: string | URL | Request, init?: RequestInit): Promise<Response> =>
+  String(url).includes('/launches/')
+    ? Response.json({ code: 'launches-not-ready' }, { status: 404 })
+    : outside(url, init);
+
 const PATIENCE = { timeout: 20_000, interval: 40 };
 /** Repeats a request until it has an answer, as the screen does. */
 export const settled = <T>(ask: () => Reading<T>): Promise<Reading<T>> =>
@@ -71,9 +76,12 @@ export async function openAlps(changes?: Changes) {
       ...more
     });
   const feed = open();
-  /** Reads every mark from the tiles of the map, as in a wide view. */
-  const wide = open({ fewCells: 0 });
-  await Promise.all([feed.zoned, wide.zoned]);
+  /** Read every mark as in a wide view: from the launch file, and for a run without one from the tiles of the map. */
+  const wide = {
+    files: open({ fewCells: 0 }),
+    tiles: open({ fewCells: 0, fetch: withoutFiles as typeof fetch })
+  };
+  await Promise.all([feed, wide.files, wide.tiles].map(({ zoned }) => zoned));
   const api = new ApiClient({ baseUrl: origin });
   const [entry] = await api.catalog();
   const build = await api.latest(entry!.model);
@@ -93,10 +101,9 @@ export async function openAlps(changes?: Changes) {
         () => feed.launches(VIEW),
         list => list.length > 8 && !list.some(isBare)
       ),
-    /** The hours of launches from the tiles of the map. */
-    marksOf: async (spots: readonly Spot[], at: number): Promise<readonly Hour[]> => {
+    marksOf: async (spots: readonly Spot[], at: number, from: keyof typeof wide): Promise<readonly Hour[]> => {
       const hours = await whole(
-        () => wide.launchHours(VIEW, at, CHOICE, 0),
+        () => wide[from].launchHours(VIEW, at, CHOICE, 0),
         all => spots.every(({ id }) => all.get(id))
       );
       return spots.map(({ id }) => hours.get(id)!);
@@ -110,7 +117,8 @@ export async function openAlps(changes?: Changes) {
     },
     async close(): Promise<void> {
       feed.dispose();
-      wide.dispose();
+      wide.files.dispose();
+      wide.tiles.dispose();
       await worker.stop();
       await data.dispose();
     }

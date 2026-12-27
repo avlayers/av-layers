@@ -8,17 +8,7 @@ import { isWarning, settle, type Settled, type Verdict } from './judge.ts';
 import { nameOf } from './reasons.ts';
 
 export { isGrounded, type Around, type Check, type CheckId } from './checks.ts';
-export {
-  FAR_OVER,
-  isFlyable,
-  RANK,
-  settle,
-  isWarning,
-  openCall,
-  strainIn,
-  type Settled,
-  type Verdict
-} from './judge.ts';
+export { FAR_OVER, RANK, settle, isWarning, openCall, strainIn, type Settled, type Verdict } from './judge.ts';
 export { nameOf, REASONS, wayReason, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
 export {

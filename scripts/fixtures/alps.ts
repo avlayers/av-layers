@@ -2,11 +2,12 @@
  * One degree of the Alps as a small model, for tests of v2 without a download. The batch job calculates it from the week of `@av/sample`, so
  * the API serves the same tiles, samples and profiles as for any other model.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { planWholeDomainGrid, type Grid } from '@av/contracts';
+import { planWholeDomainGrid, type Grid, type ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
+import { launchFileKey } from '@av/contracts/launch-file';
 import { clockAt } from '@av/feed';
 import type { AuxField, IsobaricFrame } from '@av/forecast';
 import { xy } from '@av/pilot';
@@ -14,6 +15,7 @@ import { ORIGIN, pressureAt, REGION, reliefFrom, sampleHour, terrainOf, Weather 
 import { sampleAssets } from '@av/sample/assets';
 import type { Hour } from '@av/sky';
 import { mix } from '@av/sky/math';
+import { buildLaunchFile } from '../../apps/archive/src/launch-file.js';
 import { buildForecast } from '../../apps/batch/src/build.js';
 import { describeSparseCoverage } from '../../apps/batch/src/coverage.js';
 import { sha256 } from '../../apps/batch/src/local-file.js';
@@ -22,7 +24,8 @@ import { TERRAIN_SOURCE } from '../../apps/batch/src/terrain/contract.js';
 import { localTerrainStorage } from '../../apps/batch/src/terrain/local-store.js';
 import { writeSparsePreparedTerrain } from '../../apps/batch/src/terrain/sparse.js';
 import { nativeSparseMask } from '../../apps/batch/src/whole-domain/coverage.js';
-import { seedLocalBuild } from '../sample-preview.js';
+import { siteLaunches } from '../launch-file.js';
+import { openLocalPreviewStore, seedLocalBuild } from '../sample-preview.js';
 import { ALPS_LEVELS as LEVELS, ALPS_PRODUCT } from './alps-product.js';
 import { fillTarget } from './normalized-provider.js';
 import { denseFixtureMask } from './whole-domain.js';
@@ -262,6 +265,31 @@ async function domain(out: string) {
   return { fine, terrain };
 }
 
+/** The launch file of the build, which is written after it. */
+async function addLaunchFile(out: string, persistTo: string, manifest: ManifestV5): Promise<void> {
+  const read = async (key: string) => {
+    const bytes = await readFile(join(out, key));
+    return { bytes, size: bytes.length, etag: sha256(bytes) };
+  };
+  const { bytes } = await buildLaunchFile(
+    {
+      head: read,
+      get: async (key, range) => {
+        const { bytes: all, ...about } = await read(key);
+        return { ...about, bytes: range ? all.subarray(range.offset, range.offset + range.length) : all };
+      }
+    },
+    manifest,
+    await siteLaunches()
+  );
+  const store = await openLocalPreviewStore(persistTo);
+  await store.put(launchFileKey(manifest.model, manifest.buildId), bytes, {
+    httpMetadata: { contentType: 'application/octet-stream' },
+    customMetadata: { sha256: sha256(bytes) }
+  });
+  await store.dispose();
+}
+
 /** `start` is the hour at which the run begins, counted from the start of today. Without it the age of the run is the same at any time. */
 export async function prepareAlpsData(changes: Changes = {}, start?: number) {
   const root = await mkdtemp(join(tmpdir(), 'av-alps-'));
@@ -284,6 +312,7 @@ export async function prepareAlpsData(changes: Changes = {}, start?: number) {
     fixture: true,
     trustedProduct: ALPS_PRODUCT
   });
+  await addLaunchFile(out, seeded.persistTo, seeded.manifest);
   return {
     root,
     persistTo: seeded.persistTo,

@@ -3,15 +3,14 @@ import type { Feed } from '../feed.ts';
 import { LOADING, unserved } from '../reading.ts';
 import { loadWithRetry } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
-import type { AirspaceOver } from './airspace/index.ts';
 import { createAlong } from './along/index.ts';
 import { createPacks } from './along/packs.ts';
 import { Clocks } from './clocks.ts';
 import { sectionBetween } from './cut.ts';
 import { createDays } from './days.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
+import { createLaunchFiles } from './launchfiles.ts';
 import { createLaunchHours } from './launches.ts';
-import type { Maps } from './maps/index.ts';
 import { connectNetwork } from './network.ts';
 import { createPlaceHours } from './placehours.ts';
 import { createPlaces } from './places/index.ts';
@@ -19,6 +18,7 @@ import { createRenewal } from './renewal.ts';
 import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
 import { connectServer } from './server.ts';
+import type { createTileReaders, TileReaders } from './tilereaders.ts';
 import { createStallTimeout } from './timeout.ts';
 import { createWeeks } from './weeks.ts';
 
@@ -54,9 +54,18 @@ const heightTile = (z: number, x: number, y: number): string =>
 
 /** Data that no server supplies yet. A new server replaces its row here. */
 const UNSERVED = {
-  areas: () => unserved('areas'),
-  launchWeeks: () => unserved('launch-weeks')
+  areas: () => unserved('areas')
 } satisfies Partial<Feed>;
+
+/** The code for map tiles, which the first draw does not need. */
+function laterReaders(options: Parameters<typeof createTileReaders>[0], onLoad: () => void): () => TileReaders | null {
+  let readers: TileReaders | null = null;
+  void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
+    readers = create(options);
+    onLoad();
+  });
+  return () => readers;
+}
 
 export function createLiveFeed({
   api: base,
@@ -79,27 +88,26 @@ export function createLiveFeed({
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const relief = createGround(requests, ground, readHeights, load);
-  const weeks = createWeeks({ requests, runs, dayOf: createDays(api, requests, runs.leaveOut), clockOf });
+  const wholeDay = createDays(api, requests, runs.leaveOut);
+  const weeks = createWeeks({ requests, runs, dayOf: wholeDay, clockOf });
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
 
-  /* the first draw does not need the code for map tiles and the time zones */
-  let maps: Maps | null = null;
-  let airspaceOver: AirspaceOver | null = null;
-  void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
-    ({ maps, airspaceOver } = create({
+  const readers = laterReaders(
+    {
       maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles: network.missedTiles, fetchFile: load },
       airspace: { requests, base: files, release, fetchImpl: load }
-    }));
-    requests.notify();
-  });
+    },
+    () => requests.notify()
+  );
   const zoned = clocks.load(
     async () => (await import('@av/client/timezone')).mapClockTimeZone,
     () => requests.notify()
   );
 
   const single = createPlaceHours({ api, requests, runs, weeks, clockOf, few: fewCells });
-  const launches = createLaunchHours(places, { maps: () => maps, single });
+  const inFiles = createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay });
+  const launches = createLaunchHours(places, { maps: () => readers()?.maps ?? null, files: inFiles, single });
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
     subscribe: listener => requests.subscribe(listener),
@@ -127,11 +135,11 @@ export function createLiveFeed({
     finds: ['launch', 'town'],
 
     relief,
-    field: (id, ms, view, choice, step) => maps?.field(id, ms, view, choice, step) ?? LOADING,
-    wind: (height, ms, view, choice, step) => maps?.wind(height, ms, view, choice, step) ?? LOADING,
-    winds: (ms, view, choice) => maps?.winds(ms, view, choice) ?? LOADING,
-    lines: (id, ms, view, choice) => maps?.lines(id, ms, view, choice) ?? LOADING,
-    airspace: view => airspaceOver?.(view) ?? LOADING,
+    field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
+    wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
+    winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
+    lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
+    airspace: view => readers()?.airspaceOver(view) ?? LOADING,
 
     ...UNSERVED,
     zoned,
@@ -139,7 +147,7 @@ export function createLiveFeed({
     dispose() {
       renewal.stop();
       requests.dispose();
-      maps?.dispose();
+      readers()?.maps.dispose();
       server.dispose();
     }
   };

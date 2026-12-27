@@ -29,7 +29,7 @@ export function questionsTo(feed: Feed, { place, spot, ms }: Subject): Questions
     launches: () => feed.launches(view),
     launchHours: () => feed.launchHours(view, ms, CHOICE, 0),
     hoursAt: () => feed.hoursAt([spot], ms, CHOICE),
-    launchWeeks: () => feed.launchWeeks(view, CHOICE),
+    launchWeek: () => feed.launchWeek(spot, [spot], CHOICE),
     spot: () => feed.spot(place),
     find: () => feed.find('el', place),
     relief: () => feed.relief(view, 200),
