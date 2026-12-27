@@ -147,7 +147,7 @@ export function previewQuery(search: string, offline: boolean) {
     ribbon,
     /** The Glide planner state, when open. */
     glide,
-    /** The route planner's encoded turnpoints (`@av/client/route`), validated when the planner decodes it. */
+    /** The route planner's encoded turnpoints (`@av/client/route/model`), validated when the planner decodes it. */
     route,
     routeAt: route && departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
     routeSpeed: route ? routeSpeed : null,

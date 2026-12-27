@@ -115,12 +115,12 @@ interface RoutePoint extends GeoPoint { indices: number[] }
 export type HeldParent = (child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) => Promise<ParentReading[]>;
 
 /** Batch route locations by pinned parent and exact hour, preserving the order of the profile. */
-export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, held?: HeldParent) {
+export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, savedPack?: HeldParent) {
   const parent = await parentLookup(api, child, signal);
   if (!parent) return [];
   const checks = locations.map(parent.lookup), readings = checks.map(c => c.reading);
-  if (held && globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
-    const saved = await held(child, locations, readings, signal).catch(() => readings);
+  if (savedPack && globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
+    const saved = await savedPack(child, locations, readings, signal).catch(() => readings);
     return parent.finish(saved, invalidate);
   }
   const groups = new Map<string, Map<string, RoutePoint>>();

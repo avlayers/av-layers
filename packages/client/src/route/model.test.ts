@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { frameStepMs } from '../client-time.ts';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, simplify, withRecent, frameIntervals, nearestFrame,
+  pathBetween, planSamples, pointAlong, simplify, frameIntervals, nearestFrame,
   answers, distanceAt, etaAt, flightMs
 } from './model.ts';
 import { distanceM } from '@av/contracts/geometry';
@@ -140,13 +140,6 @@ describe('route encoding', () => {
 
   it('writes plain signed integers for XCTrack', () => {
     expect(encodeIntegers([0, 1, -1, 400])).toBe('?A@_X');
-  });
-});
-
-describe('withRecent', () => {
-  it('puts the newest first with its time, drops repeats and keeps five', () => {
-    expect(withRecent(['a', 'b 5', 'c'], 'b', 9)).toEqual(['b 9', 'a', 'c']);
-    expect(withRecent(['a', 'b', 'c', 'd', 'e'], 'f', 1)).toEqual(['f 1', 'a', 'b', 'c', 'd']);
   });
 });
 
