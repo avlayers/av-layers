@@ -1,11 +1,11 @@
 /**
- * The first look: the launch of a link with its verdict, then the launches in view with theirs. Everything else loads after it, to keep slow
- * connections free for it.
+ * The first look: the launch of a link with its verdict, then the launches in view with theirs. Everything else loads after it, also the week in
+ * the time bar, to keep slow connections and slow phones free for it.
  */
 import { valueOf } from '@av/feed';
 import { isOnlyNamed } from '@av/pilot';
 import { assessNow } from '../core/assessment.ts';
-import { holdMap, viewFeed } from '../core/feed.ts';
+import { hold, viewFeed } from '../core/feed.ts';
 import { nextFrame } from '../core/frames.ts';
 import { beforeDraw } from '../core/run.ts';
 import { siteNow } from '../core/placeat.ts';
@@ -56,10 +56,12 @@ export function preloadLand(): void {
 }
 /** Resolves once it is complete. */
 export async function firstLook(isLaunchLinked: boolean): Promise<void> {
+  hold('bars', true);
   if (isLaunchLinked) {
-    holdMap(true);
+    hold('map', true);
     await until(hasLaunch, LAUNCH_MS);
-    holdMap(false);
+    hold('map', false);
   }
   await until(hasMap, MAP_MS);
+  hold('bars', false);
 }

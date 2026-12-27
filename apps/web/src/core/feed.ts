@@ -26,17 +26,21 @@ export function feed(): Feed {
   if (!connected) throw new Error('No feed is connected');
   return connected;
 }
-let isHeld = false;
-const waiting = waitingFeed();
-/** Holds back all data for the whole map. */
-export function holdMap(is: boolean): void {
-  if (isHeld === is) return;
-  isHeld = is;
+/** The whole map, and the hours of the view in the time bar. */
+type Part = 'map' | 'bars';
+const held = new Set<Part>();
+/** Holds back the data of a part, which keeps the connection free for the rest. */
+export function hold(part: Part, is: boolean): void {
+  if (is === held.has(part)) return;
+  if (is) held.add(part);
+  else held.delete(part);
   invalidate();
   render();
 }
+export const isHeld = (part: Part): boolean => held.has(part);
+const waiting = waitingFeed();
 /** The feed for the data of the whole map. */
-export const viewFeed = (): Feed => (isHeld ? waiting : feed());
+export const viewFeed = (): Feed => (isHeld('map') ? waiting : feed());
 /** Call it before every draw of the whole page: the feed keeps what the draw reads. */
 export const beginDraw = (): void => feed().beginDraw();
 /** The selected model. */

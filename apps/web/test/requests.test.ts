@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import { bareSpot, type Box } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
+import { dayBars } from '../src/core/bars.ts';
 import { launchHour } from '../src/core/launchhours.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
@@ -46,6 +47,13 @@ describe('the first look', () => {
     expect(isDone).toEqual([false, true, true]);
   });
 
+  it('comes before the hours of the time bar', async () => {
+    await lookWith({ launchHours: () => LOADING });
+    expect(dayBars('main', 0).state).toBe('loading');
+    use(feed);
+    await settle();
+    expect(dayBars('main', 0).state).toBe('ready');
+  });
   it('has the airspace of the launches with their hours, not after them', async () => {
     let isAsked = false;
     const airspace: Feed['airspace'] = view => {

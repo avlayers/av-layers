@@ -1,11 +1,11 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. */
-import { mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
+import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
 import { latLon, type LatLon, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, barText, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
 import { dayLabel, hoursThere } from './clock.ts';
-import { chosen, feed, viewFeed } from './feed.ts';
+import { chosen, feed, isHeld, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
@@ -46,6 +46,7 @@ export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Re
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   const all = regionBars(day, choice);
   if (all.state !== 'blank') return all;
+  if (isHeld('bars')) return LOADING;
   const place = nearest();
   return place.state === 'ready' ? readBars(place.value, day, choice) : place;
 }
@@ -104,11 +105,11 @@ export function representative(): Spot | null {
 const viewName = (): string => representative()?.name ?? 'In view';
 /** What the bars are the hours of. */
 export const barsName = (id: BarId): string => (id === 'launch' ? siteName : (paneProvider()?.name ?? viewName))();
-/** The place whose forecast is on the screen; null while the launches are loading. */
+/** The place whose forecast is on the screen; null while the launches are loading, and while the hours of the view are held back. */
 export function forecastPlace(): LatLon | null {
-  const launch = representative();
-  if (launch) return launch;
-  return usedPane(S) !== 'launch' && viewFeed().launches(wholeBox()).state === 'loading' ? null : middle();
+  if (usedPane(S) === 'launch') return middle();
+  if (isHeld('bars')) return null;
+  return representative() ?? (viewFeed().launches(wholeBox()).state === 'loading' ? null : middle());
 }
 
 /** The time at the selected place of the open flight, for a second marker. */
