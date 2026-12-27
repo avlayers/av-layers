@@ -82,7 +82,7 @@ export function cumulus(scene: Scene): string {
   const base = cumulusBase(scene);
   if (!thermalCloud || base === null) return '';
   const deep = clamp(base - geo.y(thermalCloud.hi), 0, tall ? 70 : base);
-  const grey = thermalCloud.kind !== 'cumulus' && thermalCloud.cover > R.coverGrey;
+  const grey = thermalCloud.kind !== 'cumulus';
   const puffs = puffsOf(thermalCloud).map(([at, size], seed) =>
     cloud(w * at, base, 52 * size * (tall ? 1.25 : 1), Math.max(24 * size, deep * size), { grey, seed })
   );

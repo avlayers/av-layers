@@ -1,5 +1,6 @@
 /** Cloud layers, and the clouds of thermals. */
 import { at, cloudRh } from '../air.ts';
+import { perObject } from '../cache.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
 import { isStormy, RULES as R } from '../rules.ts';
@@ -8,7 +9,8 @@ import type { Band, Deck, ThermalCloud } from './model.ts';
 
 /** A cloud with its top at this height consists of ice. */
 const isIce = (levels: readonly Level[], top: number): boolean => (at(levels, 'temp', top) ?? 0) <= R.glaciated;
-const isDeep = ({ lo, hi }: Band): boolean => hi - lo > R.stormDepth;
+const depthOf = ({ lo, hi }: Band): number => hi - lo;
+const isDeep = (band: Band): boolean => depthOf(band) > R.stormDepth;
 const hasEnergy = ({ storm, cape }: Hour): boolean => isStormy(storm) || (cape ?? 0) >= R.stormCape;
 
 /** Least depth of a part of a layer, m. The levels of the models are farther apart, so a thinner one comes from the interpolation. */
@@ -80,17 +82,23 @@ function fromBase({ saturated, ...deck }: Part, base: number | null): Deck {
   const isMixedAir = deck.lo > base - HUMID_BELOW[saturated ? 'saturated' : 'humid'];
   return isMixedAir ? { ...deck, lo: base, hi: Math.max(deck.hi, base + CUMULUS.min) } : deck;
 }
-/** The mixed air is humid up to this height above its top, m. */
-const HUMID_TOP = 150;
-/** Saturated layers, and humid ones that do not saturate but still have broken cloud. `mixed` is the top of the mixed air. */
-export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): Deck[] {
+/** Humid air from a humidity on. */
+function humidOver(levels: readonly Level[], least: number): readonly Band[] {
   const humidity = (z: number) => {
     const temp = at(levels, 'temp', z);
     const dew = at(levels, 'dew', z);
     return temp === null || dew === null ? null : cloudRh(temp, Math.min(temp, dew));
   };
-  const solid = bandsOver(levels, humidity, R.cloudEdge).filter(({ value }) => value >= R.cloudFull);
-  const damp = bandsOver(levels, humidity, R.cloudRh).filter(({ value }) => value < R.cloudFull);
+  return bandsOver(levels, humidity, least);
+}
+/** Air humid enough for cloud. Its hour never changes. */
+const humidAir = perObject((levels: readonly Level[]) => humidOver(levels, R.cloudRh));
+/** The mixed air is humid up to this height above its top, m. */
+const HUMID_TOP = 150;
+/** Saturated layers, and humid ones that do not saturate but still have broken cloud. `mixed` is the top of the mixed air. */
+export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): Deck[] {
+  const solid = humidOver(levels, R.cloudEdge).filter(({ value }) => value >= R.cloudFull);
+  const damp = humidAir(levels).filter(({ value }) => value < R.cloudFull);
   const parts = [
     ...solid.flatMap(band => partsOf(hour, levels, band, true)),
     ...damp.flatMap(band => partsOf(hour, levels, band, false))
@@ -113,17 +121,44 @@ export function withLenses(decks: readonly Deck[], wave: readonly Band[]): reado
   return decks.map(deck => (isLens(deck) ? { ...deck, isLens: true } : deck));
 }
 
-/** Cover of thermal clouds: at least the first value if they spread; otherwise the cover of the model, or a share that grows with their depth, m. */
-const COVER = { spread: 0.72, known: 0.08, shallow: 0.22, fullDepth: 3200, min: 0.1, max: 0.86 };
-function thermalCover({ lift, cover }: Hour, depth: number): number {
-  const low = cover.low ?? cover.all;
-  if (lift.clouds === 'spread') return clamp(Math.max(low ?? 0, COVER.spread));
-  const share = low !== null && low >= COVER.known ? low : COVER.shallow + depth / COVER.fullDepth;
-  return clamp(share, COVER.min, COVER.max);
+/**
+ * Cover of thermal clouds: at least the first value, or this share of the total cover, if they spread; otherwise the low cover, or the total one
+ * if it is not closed, or a share that grows with their depth, m. (av)
+ */
+const COVER = {
+  spread: 0.72,
+  ofAll: 0.85,
+  known: 0.08,
+  open: 0.6,
+  shallow: 0.22,
+  fullDepth: 3200,
+  min: 0.1,
+  max: 0.86
+};
+function thermalCover({ lift, cover: { low, all } }: Hour, depth: number): number {
+  if (lift.clouds === 'spread') return clamp(Math.max(low ?? all ?? 0, (all ?? 0) * COVER.ofAll, COVER.spread));
+  const isKnown = (cover: number | null): cover is number => cover !== null && cover >= COVER.known;
+  const total = isKnown(all) && (low === null || all <= COVER.open) ? all : COVER.shallow + depth / COVER.fullDepth;
+  return clamp(isKnown(low) ? low : total, COVER.min, COVER.max);
 }
 function thermalKind(clouds: Hour['lift']['clouds'], storm: boolean, depth: number): ThermalCloud['kind'] {
   if (storm || depth > R.towerDepth) return 'tower';
   return clouds === 'spread' ? 'spread' : 'cumulus';
+}
+/** Whether a cloud is deep enough to stand alone, with an anvil if it is frozen. The cloud of a storm can be lower. */
+export const isTower = (cloud: ThermalCloud | Deck): boolean =>
+  'kind' in cloud && cloud.kind === 'tower' && depthOf(cloud) > R.towerDepth;
+/** A cloud that is this many times as deep as the one of the hour beside it stands alone if it has this depth, m, or spreads. (av) */
+const SUDDEN = { times: 3, from: 1500 };
+type AnyCloud = ThermalCloud | Deck;
+const spreads = (cloud: AnyCloud): boolean => 'kind' in cloud && cloud.kind !== 'cumulus';
+/** Whether the clouds of two neighbouring hours are one: they have a height in common, and more of it with a change of their kind. (av) */
+export function areOneCloud(one: AnyCloud, other: AnyCloud): boolean {
+  const [low, deep] = depthOf(one) < depthOf(other) ? [one, other] : [other, one];
+  const isSudden = depthOf(deep) > SUDDEN.times * depthOf(low) && (spreads(deep) || depthOf(deep) >= SUDDEN.from);
+  if (isTower(one) || isTower(other)) return isTower(one) && isTower(other);
+  const common = Math.min(one.hi, other.hi) - Math.max(one.lo, other.lo);
+  return !isSudden && common > (spreads(one) === spreads(other) ? 0 : depthOf(low) / 2);
 }
 /** Height range for the base of a storm cloud, and least height for the base of a cumulus above the ground, m. */
 const BASE = { storm: 300, stormMax: 3000, min: 150 };
@@ -143,9 +178,11 @@ export function thermalCloudOf(hour: Hour, levels: readonly Level[], decks: read
     };
   if (!clouds || clouds === 'none' || base === null) return null;
   if ((climb ?? 0) < R.climbCloud || base - hour.ground < BASE.min) return null;
-  const inside = decks.find(({ lo, hi }) => lo <= base + CUMULUS.over && hi >= base - CUMULUS.under);
+  const isAround = ({ lo, hi }: Band): boolean => lo <= base + CUMULUS.over && hi >= base - CUMULUS.under;
+  const inside = decks.find(isAround);
   const storm = isStormy(hour.storm) || (!!inside && isDeep(inside) && hasEnergy(hour));
-  const top = Math.max(cloudTop ?? base, storm && inside ? inside.hi : base);
+  /* the clouds fill the humid air around their base (av) */
+  const top = Math.max(cloudTop ?? base, humidAir(levels).find(isAround)?.hi ?? base);
   const depth = top - base;
   const cover = thermalCover(hour, depth);
   const hi = Math.max(top, base + CUMULUS.min);
@@ -154,7 +191,7 @@ export function thermalCloudOf(hour: Hour, levels: readonly Level[], decks: read
     hi,
     value: cover,
     cover,
-    kind: thermalKind(clouds, storm, depth),
+    kind: thermalKind(clouds, storm, (cloudTop ?? base) - base),
     ice: isIce(levels, hi),
     cloudSuck: depth >= R.suckDepth && (climb ?? 0) >= R.suckClimb
   };

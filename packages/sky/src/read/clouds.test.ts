@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { airWith, hour } from '../../test/make.ts';
 import type { Hour } from '../hour.ts';
-import { decksOf, thermalCloudOf } from './clouds.ts';
-import type { Deck } from './model.ts';
+import { areOneCloud, decksOf, thermalCloudOf } from './clouds.ts';
+import type { Deck, ThermalCloud } from './model.ts';
 
 const NO_LIFT = { top: null, climb: 0, base: null, cloudTop: null, clouds: 'none' } as const;
 /* ground at 600 m, low cloud up to 2,600 m, medium cloud up to 6,600 m */
@@ -79,6 +79,13 @@ describe('clouds of thermals', () => {
     ]).toEqual([null, null, null, null]);
     expect([cloudOf({ climb: 0.2 }), cloudOf({ base: 750 })].every(Boolean)).toBe(true);
   });
+  it('fill the humid air around their base', () => {
+    const topIn = (lo: number, hi: number) => thermalCloudOf(hour(12, { lift: LIFT }), airWith([[lo, hi, 2]]), [])!.hi;
+    expect([topIn(1450, 2500), topIn(1650, 2500), topIn(1750, 2500), topIn(1450, 1700)]).toEqual([
+      ...[about(2500), about(2500)],
+      ...[1900, 1900]
+    ]);
+  });
   it('have the cover of the model, or more with increasing depth', () => {
     const cover = (lift: Partial<Hour['lift']>, low: number | null, all: number | null = null) =>
       cloudOf(lift, { cover: { all, low, mid: 0, high: 0 } })!.cover;
@@ -89,6 +96,12 @@ describe('clouds of thermals', () => {
       0.22 + 400 / 3200
     ]);
     expect([cover({ clouds: 'spread' }, 0.2), cover({ clouds: 'spread' }, 0.9)]).toEqual([0.72, 0.9]);
+    /* with a base above the low clouds they are in the total cover, unless a closed layer is */
+    expect([cover({}, 0, 0.4), cover({}, 0, 0.61), cover({ clouds: 'spread' }, 0, 1)]).toEqual([
+      0.4,
+      0.22 + 400 / 3200,
+      0.85
+    ]);
   });
   it('are storm clouds if they are deep, or with a storm in the hour', () => {
     const kind = (cloudTop: number, more: Partial<Hour> = {}) => cloudOf({ cloudTop }, more)!.kind;
@@ -119,5 +132,25 @@ describe('clouds of thermals', () => {
     expect([cloudOf(none, { cape: 900 }, [deck(700, 5200)]), cloudOf(none, { cape: 900 }, [deck(3600, 9000)])]).toEqual(
       [null, null]
     );
+  });
+});
+describe('the clouds of two neighbouring hours', () => {
+  const cloud = (lo: number, hi: number, kind: ThermalCloud['kind'] = 'cumulus'): ThermalCloud => ({
+    ...{ lo, hi, kind, value: 0.4, cover: 0.4 },
+    ...{ ice: false, cloudSuck: false }
+  });
+  it('are one with a height in common, or with half of the shallower one if one of them spreads', () => {
+    const next = (lo: number, kind?: ThermalCloud['kind']) => areOneCloud(cloud(1000, 1500), cloud(lo, lo + 500, kind));
+    expect([next(1499), next(1500), next(1249, 'spread'), next(1251, 'spread')]).toEqual([true, false, true, false]);
+  });
+  it('are two if one is suddenly three times as deep and a tower, or spreads', () => {
+    const next = (depth: number, times: number, kind?: ThermalCloud['kind']) =>
+      areOneCloud(cloud(1000, 1000 + depth / times), cloud(1000, 1000 + depth, kind));
+    expect([next(1800, 2.5), next(1800, 3.2), next(900, 3.2), next(900, 3.2, 'spread')]).toEqual([
+      true,
+      false,
+      true,
+      false
+    ]);
   });
 });
