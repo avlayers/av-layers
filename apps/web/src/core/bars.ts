@@ -68,10 +68,10 @@ const providers = new Map<Pane, Provider>();
 export const provideBars = (pane: Pane, provider: Provider): void => {
   providers.set(pane, provider);
 };
-const siteBars: DayBars = day => {
+function siteBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   const site = siteNow();
-  return site.state === 'ready' ? readBars(site.value, day) : site;
-};
+  return site.state === 'ready' ? readBars(site.value, day, choice) : site;
+}
 const siteName = (): string => S.site?.name ?? '';
 provideBars('launch', { bars: siteBars, name: siteName });
 function paneProvider(): Provider | null {
@@ -103,11 +103,17 @@ export function representative(): Spot | null {
   return paneProvider() || hasRegion() ? null : valueOf(nearest());
 }
 const viewName = (): string => representative()?.name ?? 'In view';
+const isLaunchOpen = (): boolean => usedPane(S) === 'launch';
+/** The place that the screen is about: the open one, or the one that stands for the view, also during a flight. */
+export const placeNow = (): Reading<Spot> => (isLaunchOpen() ? siteNow() : nearest());
+/** Its bars from one model. */
+export const modelBars = (day: number, choice: Choice): Reading<Bars> =>
+  isLaunchOpen() ? siteBars(day, choice) : viewBars(day, choice);
 /** What the bars are the hours of. */
 export const barsName = (id: BarId): string => (id === 'launch' ? siteName : (paneProvider()?.name ?? viewName))();
 /** The place whose forecast is on the screen; null while the launches are loading, and while the hours of the view are held back. */
 export function forecastPlace(): LatLon | null {
-  if (usedPane(S) === 'launch') return middle();
+  if (isLaunchOpen()) return middle();
   if (isHeld('bars')) return null;
   return representative() ?? (viewFeed().launches(wholeBox()).state === 'loading' ? null : middle());
 }

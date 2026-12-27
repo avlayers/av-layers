@@ -8,15 +8,17 @@ import { noon } from '../../../packages/pilot/test/noon.ts';
 import { barsFor } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
 import type { Bar, Bars } from '../src/core/bar.ts';
-import { barsName, dayBars, launchBars, viewBars } from '../src/core/bars.ts';
+import { barsName, dayBars, launchBars, modelBars, viewBars } from '../src/core/bars.ts';
 import { dayLabel, msOf, tick } from '../src/core/clock.ts';
 import { drawNow, render } from '../src/core/frames.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour, lastHour } from '../src/core/time.ts';
+import { here } from '../src/layers/here.ts';
 import { airOfDay } from '../src/paint/place.ts';
 import {
   assets,
+  barsNow,
   changed,
   feed,
   find,
@@ -97,6 +99,14 @@ it('has the same launch when a pane covers it', async () => {
   const before = barsName('main');
   await go('board');
   expect([before, barsName('main')]).toEqual(['Elfer', 'Elfer']);
+});
+it('has the place of the pictures of the layers, and of the strips of the models', async () => {
+  use(changed({ launchWeeks: () => unserved('launch-weeks') }));
+  await open('open:bergeralm', 'layers');
+  expect([here()!.spot.name, valueOf(modelBars(0, { model: null }))]).toEqual(['Bergeralm', barsNow()]);
+  await go('close');
+  expect(here()!.spot.name).toBe(barsName('main'));
+  expect(barsName('main')).not.toBe('Bergeralm');
 });
 it('has no hours where there is no forecast', async () => {
   use(changed({ week: () => blank('outside') }));
