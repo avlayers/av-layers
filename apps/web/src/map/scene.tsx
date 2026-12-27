@@ -18,6 +18,7 @@ import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
 import { endDraw } from '../core/feed.ts';
 import { format } from '../core/format.ts';
+import { lazy, loaded } from '../core/lazy.ts';
 import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S, shownLayer } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
@@ -33,7 +34,6 @@ import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence, drawPressure } from './lines.ts';
 import { Marks, type LaunchMark, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
-import { drawNumbers, drawPeaks } from './numbers.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
@@ -51,6 +51,14 @@ const OUTSIDE = 40;
 const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
+
+/** The numbers of a layer, which are off at first. */
+const numbers = lazy(() => import('./numbers.ts').then(({ drawNumbers, drawPeaks }) => ({ drawNumbers, drawPeaks })));
+const numbersNow = () =>
+  loaded(numbers, () => {
+    S.map.numbers = false;
+    S.map.peaks = false;
+  });
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
@@ -183,13 +191,13 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const top = stage.sheet('top');
   if (isFlowing()) drawBarbs(stage, 'top', onColours);
   drawPressure(stage, top, onLand, room);
-  drawPeaks(stage, top, room);
+  if (S.map.peaks) numbersNow()?.drawPeaks(stage, top, room);
   writeNames(top, stage.land?.names() ?? [], stage, room, {
     style: onLand.names,
     wordy: S.words,
     height: metres => format().height(metres)
   });
-  drawNumbers(stage, top, onLand, room);
+  if (S.map.numbers) numbersNow()?.drawNumbers(stage, top, onLand, room);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {

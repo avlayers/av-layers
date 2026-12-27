@@ -16,6 +16,35 @@
   .wide > * {
     pointer-events: auto;
   }
+  /* the values below the mouse */
+  .wide > .pointed {
+    position: absolute;
+    top: var(--y);
+    left: var(--x);
+    z-index: var(--wm-z-buttons);
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    padding: var(--wm-space-xs) var(--wm-space-md);
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-paper);
+    color: var(--wm-ink);
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-strong);
+    line-height: 1.2;
+    box-shadow: var(--wm-shadow-mark);
+    pointer-events: none;
+    white-space: nowrap;
+    transform: translate(-50%, calc(-100% - 14px));
+  }
+  .pointed[data-side='below'] {
+    transform: translate(-50%, 24px);
+  }
+  .pointed > span {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-2xs);
+  }
   .wide > main {
     position: relative;
     grid-area: 1 / 2;

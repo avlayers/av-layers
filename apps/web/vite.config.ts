@@ -73,7 +73,7 @@ export default defineConfig(({ command, mode }) => ({
     browserBundleBudget({
       entry: 96_500,
       firstForecast: 518_000,
-      lazy: 164_000,
+      lazy: 168_000,
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
       css: { entry: 18_000, firstForecast: 18_000, lazy: 0 }

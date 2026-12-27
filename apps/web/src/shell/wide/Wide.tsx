@@ -9,6 +9,7 @@ import { S } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
+import { Pointer } from '../../map/Pointer.tsx';
 import { LayersButton, ReliefButton, ReliefTools, Starts } from '../../parts/doors.tsx';
 import { attachPane } from '../../parts/pane/index.ts';
 import { paneView, type PaneView } from '../../parts/panes.ts';
@@ -51,6 +52,7 @@ export function Wide() {
   }, []);
   return (
     <div class="wide" data-big={isPaneFull() ? '' : undefined}>
+      <Pointer />
       {hasList && (
         <aside class="wide-list">
           <Safe>

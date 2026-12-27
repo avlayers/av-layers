@@ -50,5 +50,5 @@ defineRest(() => Promise.all([fillAll(), relief()]));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   await fillAll();
-  await relief().catch(() => {});
+  for (const load of [relief, () => import('./map/numbers.ts')]) await load().catch(() => {});
 }

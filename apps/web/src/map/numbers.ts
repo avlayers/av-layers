@@ -49,7 +49,7 @@ function metricNow(): Metric | null {
 }
 
 export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: MapStyle, room: Room): void {
-  const metric = S.map.numbers ? metricNow() : null;
+  const metric = metricNow();
   if (!metric) return;
   const wind = !shownLayer() && S.map.marks ? windNow() : null;
   const { w } = stage.size;
@@ -145,7 +145,7 @@ function cornerOf(stage: Stage, [x, y]: readonly [number, number], width: number
   return corner ?? null;
 }
 export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room): void {
-  const metric = S.map.peaks ? metricNow() : null;
+  const metric = metricNow();
   if (!metric) return;
   const { highs, lows } = peaksIn(stage, metric, room);
   const write = ({ x, y, v }: Value, isHigh: boolean): void => {
