@@ -37,7 +37,7 @@ const SCREENS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
 };
-/** GFS leaves out Russia, 5 km from this launch, and the finer models end after three days. */
+/** GFS leaves out Russia, 5 km from this launch. The finer models have neither the hours before their newest run nor those after three days. */
 const NOT_SERVED = 'Kazbegi, ';
 /** Greatest number of launches in a line. */
 const NAMED = 4;
@@ -180,7 +180,7 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
     const why = blank.length ? ` (${status}: ${blank.slice(0, NAMED).join('; ')})` : '';
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
-      isEmpty || (!isTooEarly(status) && !blank.every(label => isOver && label.startsWith(NOT_SERVED)))
+      isEmpty || (!isTooEarly(status) && !blank.every(label => label.startsWith(NOT_SERVED)))
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
