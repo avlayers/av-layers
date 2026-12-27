@@ -60,6 +60,16 @@ describe('a name', () => {
     finger(find('[data-slide^=column]')).down(200, 500).up();
     expect(S.probe).not.toBeNull();
   });
+  it('of a sign in the picture of the hour is shown by a tap on it, and a tap beside it opens the day', async () => {
+    await open('open:elfer');
+    const tapOn = (el: Element): void => void el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    tapOn(find('.sky [data-part=wind]'));
+    expect([isTipShown(), S.page]).toEqual([true, null]);
+    await pass(5000);
+    tapOn(find('.sky svg'));
+    expect([isTipShown(), S.page]).toEqual([false, 'windgram']);
+    await pass(1000);
+  });
   it('of a sign goes with it', async () => {
     await open('open:elfer');
     find('.head [data-hold]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));

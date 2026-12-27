@@ -49,6 +49,15 @@ export function showName(el: HTMLElement): void {
   showTip(el.dataset['hold']!, el);
   timer = setTimeout(hideTip, READ_MS);
 }
+/** A tap on a sign with a name of its own inside an explained drawing: its word, in place of the command of the drawing. */
+export function showPart({ target, clientX, clientY }: MouseEvent): boolean {
+  const drawing = (target as Element).closest<HTMLElement>('[data-part]')?.closest<HTMLElement>('[data-explain]');
+  const text = drawing && explanationOf(drawing)?.(clientX, clientY, drawing);
+  if (!text) return false;
+  showTip(text, drawing, { x: clientX, y: clientY - OVER_TOUCH });
+  timer = setTimeout(hideTip, READ_MS);
+  return true;
+}
 /** The mouse button is for clicks only. */
 export function startHold(event: PointerEvent): void {
   if (!isMouse(event)) {

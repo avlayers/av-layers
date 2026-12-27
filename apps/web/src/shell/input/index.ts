@@ -10,7 +10,7 @@ import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
-import { endHold, hideSoon, hover, leaveHold, moveHold, showName, startHold, wasHold } from './hold.ts';
+import { endHold, hideSoon, hover, leaveHold, moveHold, showName, showPart, startHold, wasHold } from './hold.ts';
 import { PaneGesture, scrollerOf } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 import { WaitGesture } from './waitgesture.ts';
@@ -105,6 +105,7 @@ function click(event: MouseEvent): void {
     if (el?.dataset['hold']) showName(el);
     return;
   }
+  if (isFinger && showPart(event)) return;
   if (isFinger) rememberTap(event);
   act(text);
   if (isLoadingCommand(text)) setBusy(el);
