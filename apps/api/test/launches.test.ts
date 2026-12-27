@@ -146,6 +146,11 @@ it('refuses a damaged file and one of another build', async () => {
   expect(await status(file.bytes)).toEqual([200, null]);
   expect(await status(file.bytes.slice(0, 40))).toEqual([503, 'publication-invalid']);
   expect(await status(file.bytes.map((byte, i) => i < 300 ? byte : byte ^ 1))).toEqual([503, 'publication-invalid']);
+  // Written anew under an index already read: one refusal, then the new file.
+  const anew = await buildLaunchFile(storeOf(f), f.manifest, { pge: [...pge, ...osm], osm: [] });
+  expect((await request(f, path)).status).toBe(200);
+  f.objects.set(key, anew.bytes);
+  expect([(await request(f, path)).status, (await request(f, path)).status]).toEqual([503, 200]);
   const other = build();
   other.manifest.buildId = other.manifest.buildId.replace(/1$/, '2');
   expect(await status((await buildLaunchFile(storeOf(other), other.manifest, { pge, osm })).bytes)).toEqual([503, 'publication-invalid']);

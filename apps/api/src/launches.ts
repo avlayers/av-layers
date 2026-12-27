@@ -37,11 +37,12 @@ export async function launchTile(bucket: R2Bucket, m: ManifestV5, { z, x, y }: {
   if (index === 'absent') return notReady();
   const tile = index.tile(Number(x), Number(y));
   if (!tile) return fail(404, 'no-launches', 'No launches in this tile');
-  const bytes = await range(tile.offset, tile.bytes);
-  // The file was withdrawn after its index was read.
-  if (!bytes.length) { cache.delete(file); return notReady(); }
-  // The file was written anew, or is damaged: the next request reads its index again.
-  if (await sha256Hex(bytes) !== tile.sha256) { cache.delete(file); return fail(503, 'publication-invalid', 'Launch tile digest mismatch'); }
+  // Withdrawn, written anew or damaged since its index was read: the next request reads the index again.
+  const bytes = await range(tile.offset, tile.bytes).catch((error: unknown) => { cache.delete(file); throw error; });
+  if (await sha256Hex(bytes) !== tile.sha256) {
+    cache.delete(file);
+    return bytes.length ? fail(503, 'publication-invalid', 'Launch tile digest mismatch') : notReady();
+  }
   ensureLive(m.expiresAt);
   signal.throwIfAborted();
   return { bytes: bytes as Uint8Array<ArrayBuffer>, sha256: tile.sha256 };
