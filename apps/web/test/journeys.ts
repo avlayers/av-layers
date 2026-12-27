@@ -76,7 +76,10 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Windgram'),
       press('3 days', 'Three days side by side, on one scale', /^Elfer, three days\. Thursday, 13:00/)
     ],
-    'Did the forecast change?': [ELFER, press('Previous model runs', 'The day in the last five runs', /^24 h older, /)],
+    'Did the forecast change?': [
+      ELFER,
+      press('Previous model runs', 'The day in the last five runs', /^Run of Wed 08:00, /)
+    ],
     'Do the models agree?': [
       ELFER,
       press('Models', 'The day in each model, with lift and gusts in one chart', /^Gusts in each forecast/)

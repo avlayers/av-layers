@@ -113,6 +113,17 @@
     background: var(--wm-tile);
   }
 
+  .hour-rows {
+    position: relative;
+  }
+  .hour-rows::after {
+    position: absolute;
+    inset: 0 auto 0 calc(var(--now) - 1px);
+    width: 2px;
+    background: var(--wm-time);
+    pointer-events: none;
+    content: '';
+  }
   .hour-row {
     display: grid;
     grid-template-columns: var(--wm-chart-gutter) 1fr;

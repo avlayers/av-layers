@@ -91,9 +91,9 @@ export function missedText(ms: number): string {
   const t = clockNow().t(ms);
   return `${dayText(t)} ${t < 0 ? 'is over' : 'is not in the forecast yet'}`;
 }
-/** The time of a moment, with the day unless it is today. */
-export function momentText(ms: number): string {
+/** The day of a moment, empty for today, and its time. */
+export function momentParts(ms: number): readonly [day: string, time: string] {
   const t = clockNow().t(ms);
-  const hour = format().clock(hourOf(t));
-  return dayOf(t) === dayOf(nowT()) ? hour : `${dayLabel(dayOf(t)).short} ${hour}`;
+  return [dayOf(t) === dayOf(nowT()) ? '' : dayLabel(dayOf(t)).short, format().clock(hourOf(t))];
 }
+export const momentText = (ms: number): string => momentParts(ms).join(' ').trim();

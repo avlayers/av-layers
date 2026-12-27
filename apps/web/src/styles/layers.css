@@ -5,7 +5,7 @@
     container-type: inline-size;
   }
   /* the hours are above those of the time bar, so the rows are as wide as the pane */
-  .layers > .rows {
+  .layers > .hour-rows {
     margin: 0 calc(-1 * var(--wm-space-md));
   }
   .layer-grid {

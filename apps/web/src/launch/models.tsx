@@ -100,6 +100,7 @@ function numbers(
   return besideLine(answers, w, y) ?? besideLine([...used, rangeOf(others)], w, y) ?? '';
 }
 
+const LIFT = 'Top of lift in each forecast';
 const LIFT_H = 118;
 const GROUND_H = 4;
 function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
@@ -121,7 +122,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
     const below = (values: readonly (number | null)[]) => values.map(top => (top === null ? null : lo));
     return (
       rect('chart-sky', { x: GUTTER, width, height: LIFT_H }) +
-      rowIcon('top', 0, LIFT_H, 'Top of lift in each forecast') +
+      rowIcon('top', 0, LIFT_H, { name: LIFT, under: [format().units.height] }) +
       tops.map(values => path('model-lift', hourBand(below(values), values, hours, y))).join('') +
       tops
         .map((values, n) => path('model-line lift-line', hourLine(values, hours, y), lineStyle(told[n]!, n)))
@@ -130,7 +131,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
       rect('chart-ground', { x: GUTTER, y: LIFT_H - GROUND_H, width, height: GROUND_H })
     );
   };
-  return chart(w, LIFT_H, draw, { label: 'Top of lift in each forecast', over: numbers(told, w, 16, answerOf) });
+  return chart(w, LIFT_H, draw, { label: LIFT, over: numbers(told, w, 16, answerOf) });
 }
 
 const GUSTS_H = 74;
@@ -147,7 +148,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
       return known.length ? pick(...known) : null;
     });
   const draw = (hours: Hours): string =>
-    rowIcon('gust', 0, GUSTS_H, `${label}. Dotted: limit`) +
+    rowIcon('gust', 0, GUSTS_H, { name: `${label}. Dotted: limit`, under: [format().units.wind] }) +
     path('model-range', hourBand(edge(Math.min), edge(Math.max), hours, y)) +
     limitLine(y(limit), w) +
     told.map((one, n) => path('model-line', hourLine(gusts[n]!, hours, y), lineStyle(one, n))).join('');

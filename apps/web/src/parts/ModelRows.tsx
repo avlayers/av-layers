@@ -4,7 +4,7 @@ import type { Bars } from '../core/bar.ts';
 import { msOf } from '../core/clock.ts';
 import { S } from '../core/state.ts';
 import { firstHour, lastHour } from '../core/time.ts';
-import { HourRow } from './HourRow.tsx';
+import { HourRow, HourRows } from './HourRow.tsx';
 import { ModelName } from './ModelName.tsx';
 
 /** Why a run has nothing for a day. Empty if it has something. */
@@ -24,7 +24,7 @@ interface ModelRowsProps {
 export function ModelRows({ runs, best, day, barsFor, ...look }: ModelRowsProps) {
   const { model: chosen } = S;
   return (
-    <div class="rows">
+    <HourRows w={look.w} areButtons>
       <HourRow
         {...look}
         label={<b>Auto</b>}
@@ -49,6 +49,6 @@ export function ModelRows({ runs, best, day, barsFor, ...look }: ModelRowsProps)
           />
         );
       })}
-    </div>
+    </HourRows>
   );
 }

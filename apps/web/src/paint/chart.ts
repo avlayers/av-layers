@@ -2,13 +2,13 @@
 import { checkOf, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
-import { drawing, path, rect, words, type Data } from '@av/sky/svg';
+import { drawing, path, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { iconAt } from '@av/ui';
 import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { barHour, dayHours, dayOf, hourAtOffset, hourIndex, hourOf, offsetOf } from '../core/time.ts';
-import { slider, type Touch } from '../core/touch.ts';
+import { slider, type Slider, type Touch } from '../core/touch.ts';
 import { runsOf, type Run } from './runs.ts';
 import { EDGE, GUTTER, SCALE_H } from './sheet.ts';
 
@@ -39,10 +39,27 @@ export function failed(call: Call, ids: readonly CheckId[]): 'care' | 'no' | nul
 
 /** The limit of the pilot across a chart. */
 export const limitLine = (y: number, w: number): string => path('limit-line', `M${GUTTER} ${f(y)}H${w - EDGE}`);
-/** The icon left of a row. A long press shows the name of the row. */
-export function rowIcon(icon: IconName, y: number, height: number, name: string, data: Data = {}): string {
+interface RowName {
+  /** Shown by a long press. */
+  readonly name: string;
+  readonly verdict?: 'care' | 'no' | null;
+  /** Short lines below the icon: what is measured, and its unit. */
+  readonly under?: readonly string[];
+}
+const LINE_H = 13;
+/** The icon left of a row. */
+export function rowIcon(
+  icon: IconName,
+  y: number,
+  height: number,
+  { name, verdict = null, under = [] }: RowName
+): string {
   const area = rect('touch', { y, width: GUTTER - 5, height }, { hold: name });
-  return iconAt(icon, GUTTER / 2, y + height / 2, 'md', data) + area;
+  const middle = y + (height - under.length * LINE_H) / 2;
+  const lines = under.map((text, i) =>
+    words('axis-number', GUTTER / 2, middle + 24 + i * LINE_H, text, { size: 'xs', anchor: 'middle' })
+  );
+  return iconAt(icon, GUTTER / 2, middle, 'md', { verdict }) + lines.join('') + area;
 }
 
 interface ChartStyle {
@@ -132,7 +149,7 @@ export function pill(x: number, y: number, side: 1 | -1, text: string, style: Pi
 /** The day and hour at a position on a chart, 0 to 1. */
 const hourUnder = (x: number, w: number): number => hourAtOffset((x * w - GUTTER) / hoursOn(w).wide);
 const pick = ({ x, arg }: Touch): void => scrubTo(dayOf(S.t), hourUnder(x, Number(arg)));
-slider('chart', {
+const scrub: Slider = {
   sideways: true,
   start(touch) {
     startScrub();
@@ -140,4 +157,7 @@ slider('chart', {
   },
   move: pick,
   end: endScrub
-});
+};
+slider('chart', scrub);
+/** Rows that are buttons. */
+slider('chart-buttons', { ...scrub, pullOnly: true });

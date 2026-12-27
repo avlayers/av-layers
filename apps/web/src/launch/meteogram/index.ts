@@ -67,7 +67,7 @@ export function meteogram(spot: Spot, w: number): string {
     y += high + GAP;
     const verdict = failed(here.call, ids);
     const art =
-      rowIcon(icon, top, high, legend ? `${name}. ${legend}` : name, { verdict }) +
+      rowIcon(icon, top, high, { name: legend ? `${name}. ${legend}` : name, verdict }) +
       row.draw(top) +
       path('row-line', `M${GUTTER} ${f(top + high + TO_LINE)}H${w - EDGE}`);
     const style = { verdict: checkOf(here.call, ids)?.verdict, w };
