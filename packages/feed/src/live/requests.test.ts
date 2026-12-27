@@ -66,6 +66,16 @@ describe('requests', () => {
       LOADING
     ]);
   });
+  it('are not skipped for an older one that is still read, such as the open hour while the next one loads', async () => {
+    const load = vi.fn(async () => 1);
+    requests.read('hours', '10', load, MAP);
+    await pass(200);
+    requests.read('hours', '11', load, MAP);
+    await pass(80);
+    requests.read('hours', '10', load, MAP);
+    await pass(200);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
   it('are not skipped for a newer one of another reader', async () => {
     const load = vi.fn(async () => 1);
     requests.read('hours', 'the list', load, LIST);

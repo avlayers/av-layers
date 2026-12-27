@@ -25,6 +25,8 @@ interface ReadOptions<T> {
   readonly repeat?: () => unknown;
 }
 interface Entry {
+  /** Number of the entry, in the order of the first reads. */
+  readonly made: number;
   /** The latest version of the request. */
   load: Load<unknown>;
   options: ReadOptions<unknown>;
@@ -88,6 +90,7 @@ export class RequestCache {
   private readonly isOnline: () => boolean;
   private readonly clock: () => number;
   private isNotifying = false;
+  private made = 0;
   /** Start of the current series of reads. All of them have this time, however long it takes. Null between two of them. */
   private seriesStart: number | null = null;
   /** Start of the last draw of the whole page, and of the one before it, ms. */
@@ -137,7 +140,11 @@ export class RequestCache {
     const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
     const entry: Entry = held
       ? Object.assign(held, last)
-      : { ...last, controller: new AbortController(), reading: LOADING, running: null, failures: 0, retryAt: 0 };
+      : {
+          ...last,
+          ...{ made: ++this.made, controller: new AbortController(), reading: LOADING },
+          ...{ running: null, failures: 0, retryAt: 0 }
+        };
     entries.delete(key);
     entries.set(key, entry);
     this.prefetched?.add(entry);
@@ -322,8 +329,9 @@ export class RequestCache {
     }
   }
   private isSkipped({ entries }: Kind, entry: Entry): boolean {
-    const others = [...entries.values()].filter(({ options }) => options.wait?.for === entry.options.wait?.for);
-    const newest = Math.max(...others.map(({ lastRead }) => lastRead));
+    const isNewer = ({ made, options }: Entry): boolean =>
+      made > entry.made && options.wait?.for === entry.options.wait?.for;
+    const newest = Math.max(...[...entries.values()].filter(isNewer).map(({ lastRead }) => lastRead));
     return !this.pinned.has(entry) && newest - entry.lastRead > SKIPPED_MS;
   }
   /** A late answer is released at once. */
