@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { routePackHazardValues } from '@av/client';
+import { routePackHazardValues } from '../client-route.ts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { RouteForecast } from './route-forecast';
-import type { RouteSample } from './route-model';
+import { RouteForecast } from './forecast.ts';
+import type { RouteSample } from './model.ts';
 
 it('tells a read that lost a pack from one past the run, and reads the pack again next time', async () => {
   const build = fixtureBuild(), point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!;

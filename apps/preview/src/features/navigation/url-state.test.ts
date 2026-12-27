@@ -197,6 +197,10 @@ it('round-trips briefing departure and cruise independently of the scrubbed map 
   expect(url).not.toContain('routeMode=');
   expect(previewQuery(url.slice(1), false)).toMatchObject({ route, routeAt, routeSpeed, routeSpeedMode: 'air', model: 'gfs', run: '20261208T120000Z-00000000-0000-0000-0000-000000000001', validTime: '2026-12-08T15:00:00.000Z' });
   expect(previewQuery('?route=??????', false)).toMatchObject({ routeAt: null, routeSpeed: null, routeSpeedMode: null });
+  // A start off the hour (a 3-hourly tail or a custom minute) reloads to the same instant.
+  for (const at of ['2026-12-08T13:30:00.000Z', '2026-12-08T13:45:00.000Z', '2026-07-13T10:30:00.000Z']) {
+    expect(previewQuery(previewUrl('/', { model: 'gfs', reference: 'agl', lat: 46, lon: 7, zoom: 8, route, routeAt: at }).slice(1), false).routeAt).toBe(at);
+  }
   expect(previewQuery('?routeAt=garbage&routeSpeed=90&routeMode=ground', false)).toMatchObject({ routeAt: null, routeSpeed: null, routeSpeedMode: null });
 });
 

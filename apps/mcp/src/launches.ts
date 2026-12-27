@@ -2,17 +2,14 @@ import { readBoundedBody } from '@av/client';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
+import { distanceM } from '@av/contracts/geometry';
 import { launchTileAt } from '@av/contracts/launch-file';
 import { catalogue, SiteIndexUnavailable } from './resolve.ts';
 
 /** A named launch near a place, with its wind sectors where the catalogue has them. */
 export interface NearLaunch extends Site { readonly distanceKm: number }
 
-const RAD = Math.PI / 180;
-export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const h = Math.sin((b.lat - a.lat) * RAD / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin((b.lon - a.lon) * RAD / 2) ** 2;
-  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+export const distanceKm = (a: { lat: number; lon: number }, b: { lat: number; lon: number }): number => distanceM(a, b) / 1000;
 /** One key for a launch in the site index, its site tile and the launch file. */
 export const spot = (latE5: number, lonE5: number) => `${latE5},${lonE5}`;
 export const spotOf = ({ lat, lon }: { lat: number; lon: number }) => spot(Math.round(lat * 1e5), Math.round(lon * 1e5));

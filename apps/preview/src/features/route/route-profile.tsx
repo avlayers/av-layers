@@ -3,41 +3,28 @@ import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { online } from '../../platform/network';
-import type { ParentReading } from '../point/parent-forecast';
+import type { ParentReading } from '@av/client/route/parent';
+import { etaAt, flightMs, pointAlong, type SpeedSpan } from '@av/client/route/model';
+import { applyHazardSpans } from '@av/client/route/hazards';
+import { crux, groundNear, unforecastM, type GroundLine } from '@av/client/route/reading';
+import type { FlownRoute } from '@av/client/route/hours';
 import { hazardItems } from '../point/hazard-items';
 import { cardHour, cardWeekday } from '../point/point-card';
-import { etaAt, flightMs, pointAlong, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
-import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
-import { crux, groundNear, unforecastM, type GroundLine, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
-export interface RouteProfile extends GroundLine {
-  readonly points: readonly Turnpoint[];
-  readonly startMs: number;
-  readonly speedMps: number;
-  readonly speedMode?: SpeedMode;
-  /** Reached distance timed without wind data, in metres. */
-  readonly unforecastM?: number;
+export interface RouteProfile extends FlownRoute {
   /** The build read. */
   readonly buildId: string;
+  /** Reached distance timed without wind data, in metres. */
+  readonly unforecastM?: number;
+  /** The forcing model's readings once read: no undefined entries, unlike FlownRoute's. */
   readonly parent?: readonly ParentReading[];
-  /** Average ground speed (m/s) over the reached part of each leg, null for a blocked or unreached leg. */
-  readonly legSpeedMps: readonly (number | null)[];
-  /** Winds encountered along each leg, including the wind that stopped progress. */
-  readonly legs: readonly LegWind[];
-  readonly samples: readonly RouteSample[];
-  readonly values: readonly (RouteSampleValues | null)[];
   /** After wind blocks progress, the chart samples at nominal speed. Arrival remains unknown. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Causal ground-speed intervals from `integrateRoute`, when available. */
   readonly speedSpans?: readonly SpeedSpan[];
-  /** Distance along the route (m) where wind blocks progress mid-leg. A blocked leg start uses a null `legSpeedMps` entry. */
-  readonly blockedAtM?: number | null;
-  /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
-  readonly hazardSpans?: readonly RouteHazardSpan[];
-  readonly crossedChecksIncomplete?: boolean;
   /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
   /** The lowest ground there: airspace floors AGL count from it. */

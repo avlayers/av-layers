@@ -12,14 +12,14 @@ import { RouteStrip, type RouteActions } from './route-strip';
 import { verdictBadge } from './route-verdict';
 import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
-import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from './route-reading';
-import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { ownHour, hourCondition } from './route-hours';
+import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from '@av/client/route/reading';
+import { cumulativeM, planSamples, type RouteFrame } from '@av/client/route/model';
+import { ownHour, hourCondition } from '@av/client/route/hours';
+import type { SensitivityScenario } from '@av/client/route/sensitivity';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import * as airspace from '../airspace/airspace-query';
 import { RouteProfileChart, chartGround, clockText, coarseClockText, blockedAlong, blockedInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
-import type { SensitivityScenario } from './route-sensitivity';
 
 it('reprojects airspace when one terrain gap fills and another remains', async () => {
   const win = new Window();

@@ -1,11 +1,11 @@
-import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, type RouteWeatherCap } from '@av/client';
-import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
+import { isHazard, usableCeilingM, type RouteSampleValues, type RouteWeatherCap } from '../client-route.ts';
+import { windFromComponents } from '../client-view.ts';
+import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
-import { StrongestHazard } from './route-hazards';
-import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from './route-model';
-import type { GroundEnvelope } from './route-ground';
-import type { RouteHazardSpan } from './route-hazards';
-import type { ParentReading } from '../point/parent-forecast';
+import { StrongestHazard } from './hazards.ts';
+import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from './model.ts';
+import type { RouteHazardSpan } from './hazards.ts';
+import type { ParentReading } from './parent.ts';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
 export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'advisory' | 'weak' | 'good' | 'none';
@@ -21,14 +21,6 @@ const RAD = Math.PI / 180;
 
 /** The conditions, worst first. */
 export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'unstable', 'advisory', 'weak', 'good', 'none'];
-
-/**
- * Chip colours per condition, as the line and the verdict show them: the app's hazard red and warning yellow, the
- * line's no-lift grey, and the Windgram's climb bands under (weak) and from (good) its light band.
- */
-export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
-  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', unstable: 'var(--av-warn)', advisory: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
-};
 
 /** Whether a sample carries an instability advisory (`storm-risk` or `unstable`, distinct from a direct hazard). */
 const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
@@ -65,17 +57,6 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
 }
 
-/**
- * Map line colour for one route sample from its accessible subcloud net climb: `'none'` where forecast or hazard data
- * is missing, `CONDITION_COLOUR.nolift` (dashed) when there is no lift or no positive subcloud climb, else the Windgram
- * band of `value.climbMps`. Covered, hazard-checked stretches keep their climb colour when ground is unknown (`NaN`).
- */
-export function segmentColour(value: RouteSampleValues | null | undefined, kind: Condition): string {
-  if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
-  if (kind === 'nolift' || value.noLift || value.night || value.climbMps === null) return CONDITION_COLOUR.nolift;
-  return climbBandForNet(value.climbMps)?.color ?? CONDITION_COLOUR.nolift;
-}
-
 /** Ground (m MSL, NaN unknown) nearest `atM` on a profile's ground line. */
 export function groundNear(groundAt: readonly number[], ground: ArrayLike<number>, atM: number): number {
   const length = groundAt.at(-1) ?? 0;
@@ -85,7 +66,9 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
 }
 
 /** The ground along a route: the evenly spaced line and the turnpoints (m MSL, NaN unknown). */
-export interface GroundLine extends Pick<GroundEnvelope, 'approach'> {
+export interface GroundLine {
+  /** Highest ground in the final half-spacing before the landing (m MSL). */
+  readonly approach?: { readonly atM: number; readonly m: number };
   readonly groundAt: readonly number[];
   readonly ground: ArrayLike<number>;
   readonly cumulative: readonly number[];

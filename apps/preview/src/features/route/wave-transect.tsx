@@ -6,7 +6,8 @@ import type { TransectColumn, TransectResponse } from '@av/contracts/transect';
 import type { WindgramTheme } from '@av/windgram';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { online } from '../../platform/network';
-import { distanceText, type Turnpoint } from './route-model';
+import { distanceText } from '../../ui/distance';
+import type { Turnpoint } from '@av/client/route/model';
 
 const W_MASK_MPS = 0.5;
 const CLOUD_RH_THRESHOLD = 90;
