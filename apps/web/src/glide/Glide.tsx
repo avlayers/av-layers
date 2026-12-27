@@ -40,10 +40,13 @@ function WindButton({ now }: { readonly now: GlideNow }) {
     </button>
   );
 }
+/** The time, or the height at the goal while the picture that has it is folded away. */
+const restText = ({ minutes, arrivalHeight }: Line): string =>
+  S.folded ? signed(arrivalHeight, format().height) : `${Math.max(1, Math.round(minutes))}′`;
 const Numbers = ({ now }: { readonly now: GlideNow }) => (
   <output class="numbers">
     {lengthText(now)}
-    {now.line?.ok && <small>{Math.max(1, Math.round(now.line.minutes))}′</small>}
+    {now.line?.ok && <small>{restText(now.line)}</small>}
   </output>
 );
 /** Height of the picture, px. */
