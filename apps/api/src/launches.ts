@@ -1,8 +1,8 @@
 import { sha256Hex, type ManifestV5 } from '@av/contracts';
-import { LAUNCH_HEAD_BYTES, LAUNCH_ZOOM, launchFileKey, parseLaunchFile, type LaunchFileIndex } from '@av/contracts/launch-weeks';
+import { LAUNCH_HEAD_BYTES, LAUNCH_ZOOM, launchFileKey, parseLaunchFile, type LaunchFileIndex } from '@av/contracts/launch-file';
 import { ensureLive } from './http';
 import { fail } from './problem';
-import { binaryRead, ByteCache, countCacheHit, getR2Object, ISOLATE_CACHE_BUDGETS, perBucket, readObjectBytes, type WaitContext } from './resources';
+import { binaryRead, ByteCache, countCacheHit, getR2Object, ISOLATE_CACHE_BUDGETS, perBucket, readObjectBytes, StorageUnavailableError, type WaitContext } from './resources';
 
 /** A build without a file is asked about again after this long: the file lands minutes after the build publishes. */
 const ABSENT_MS = 60_000;
@@ -11,7 +11,7 @@ const HEADER_BYTES = 8 * 1024;
 const indexes = new WeakMap<R2Bucket, ByteCache<string, LaunchFileIndex | 'absent'>>();
 const notReady = (): never => fail(404, 'launches-not-ready', 'This run has no launch file yet');
 
-/** One tile of the build's launch file (`@av/contracts/launch-weeks`), as stored: `launches-not-ready` without a file, `no-launches` where the tile has none. */
+/** One tile of the build's launch file (`@av/contracts/launch-file`), as stored: `launches-not-ready` without a file, `no-launches` where the tile has none inside the model. */
 export async function launchTile(bucket: R2Bucket, m: ManifestV5, { z, x, y }: { z: string; x: string; y: string }, ctx: WaitContext, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; sha256: string }> {
   if (z !== String(LAUNCH_ZOOM) || ![x, y].every(v => /^(0|[1-9]\d{0,2})$/.test(v) && Number(v) < 2 ** LAUNCH_ZOOM)) fail(400, 'invalid-tile', 'Invalid launch tile address');
   const file = launchFileKey(m.model, m.buildId), cache = perBucket(indexes, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.launchIndexes));
@@ -36,9 +36,9 @@ export async function launchTile(bucket: R2Bucket, m: ManifestV5, { z, x, y }: {
   }
   if (index === 'absent') return notReady();
   const tile = index.tile(Number(x), Number(y));
-  if (!tile) return fail(404, 'no-launches', 'No launches in this tile');
+  if (!tile) return fail(404, 'no-launches', `No launch of site catalogue ${index.header.sites} in this tile is inside the model`);
   // Withdrawn, written anew or damaged since its index was read: the next request reads the index again.
-  const bytes = await range(tile.offset, tile.bytes).catch((error: unknown) => { cache.delete(file); throw error; });
+  const bytes = await range(tile.offset, tile.bytes).catch((error: unknown) => { if (error instanceof StorageUnavailableError) cache.delete(file); throw error; });
   if (await sha256Hex(bytes) !== tile.sha256) {
     cache.delete(file);
     return bytes.length ? fail(503, 'publication-invalid', 'Launch tile digest mismatch') : notReady();

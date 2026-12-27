@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { launchFileKey } from '@av/contracts/launch-weeks';
+import { launchFileKey } from '@av/contracts/launch-file';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
-import { buildLaunchFile } from '../apps/archive/src/launch-weeks.js';
-import { siteLaunches, writeLaunchFile } from './launch-weeks.js';
+import { buildLaunchFile } from '../apps/archive/src/launch-file.js';
+import { siteLaunches, writeLaunchFile } from './launch-file.js';
 
 // What the file holds is checked against the point forecast in apps/api/test/launches.test.ts.
 vi.mock('../apps/archive/src/build-reader.js', async original => ({ ...await original<typeof BuildReader>(), readBuildManifest: async () => ({ manifest: {} }) }));
-vi.mock('../apps/archive/src/launch-weeks.js', () => ({ buildLaunchFile: vi.fn(async () => ({ bytes: Uint8Array.of(1, 2), tiles: 1, launches: 3, largestTile: 1 })) }));
+vi.mock('../apps/archive/src/launch-file.js', () => ({ buildLaunchFile: vi.fn(async () => ({ bytes: Uint8Array.of(1, 2), tiles: 1, launches: 3, largestTile: 1 })) }));
 afterEach(() => { vi.clearAllMocks(); });
 
 const [older, latest, gone] = ['20261227T000000Z-aaaaaaaa', '20261227T060000Z-bbbbbbbb', '20261226T000000Z-cccccccc'] as const;

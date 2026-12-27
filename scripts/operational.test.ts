@@ -134,7 +134,7 @@ describe('declarative workflows', () => {
       expect(record(jobs[name]).environment).toBe('${{ inputs.environment }}');
       expect(stepSecret(jobs[name], run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
-    for (const [name, run] of [['series', 'pnpm operations forecast-series'], ['launches', 'pnpm operations launch-weeks']]) {
+    for (const [name, run] of [['series', 'pnpm operations forecast-series'], ['launches', 'pnpm operations launch-file']]) {
       const copy = record(record(workflow('forecast-series.yml').jobs)[name]);
       expect(copy.environment).toBe('${{ matrix.environment }}');
       expect(stepSecret(copy, run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
@@ -163,7 +163,7 @@ describe('declarative workflows', () => {
     expect(record(pin.with).name).toBe('forecast-published-${{ env.MODEL }}');
     const series = workflow('forecast-series.yml'), jobs = record(series.jobs);
     expect(record(series.on).workflow_run).toEqual({ workflows: ['Forecast'], types: ['completed'] });
-    for (const [name, group, run] of [['series', 'forecast-series', 'forecast-series'], ['launches', 'launch-weeks', 'launch-weeks']]) {
+    for (const [name, group, run] of [['series', 'forecast-series', 'forecast-series'], ['launches', 'launch-file', 'launch-file']]) {
       const copy = record(jobs[name]);
       // Neither waits for the other: the launch file lands even when the larger copy fails.
       expect(copy.needs).toBe('discover');

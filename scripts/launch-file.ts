@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import type { ModelId } from '@av/contracts';
-import { launchFileKey } from '@av/contracts/launch-weeks';
+import { launchFileKey } from '@av/contracts/launch-file';
 import { SITE_INDEX_SHA256, SITE_TILES } from '@av/client/site-version';
 import { readBuildManifest } from '../apps/archive/src/build-reader.js';
-import { buildLaunchFile } from '../apps/archive/src/launch-weeks.js';
+import { buildLaunchFile } from '../apps/archive/src/launch-file.js';
 import { loadLaunchCoordinates } from '../apps/archive/src/launches.js';
 import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
@@ -25,11 +25,11 @@ interface LaunchFileOutcome {
 export async function siteLaunches() {
   const bytes = await readFile(new URL(`../apps/preview/public/sites/${SITE_TILES.version}/index.json`, import.meta.url));
   if (sha256(bytes) !== SITE_INDEX_SHA256) throw new Error('Site index differs from its published digest');
-  return loadLaunchCoordinates(JSON.parse(bytes.toString('utf8'))).bySource;
+  return { sites: SITE_TILES.version, ...loadLaunchCoordinates(JSON.parse(bytes.toString('utf8'))).bySource };
 }
 
 /**
- * Writes the launch file (`@av/contracts/launch-weeks`) of `options.buildId` when the pointer retains it, otherwise of the
+ * Writes the launch file (`@av/contracts/launch-file`) of `options.buildId` when the pointer retains it, otherwise of the
  * model's latest build, unless it is there, then removes the files of builds the pointer no longer retains.
  */
 export async function writeLaunchFile(store: ObjectStorage, model: ModelId, options: { buildId?: string; signal?: AbortSignal } = {}): Promise<LaunchFileOutcome> {

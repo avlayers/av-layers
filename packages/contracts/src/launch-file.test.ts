@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { expect, it } from 'vitest';
-import { LAUNCH_HEAD_BYTES, LAUNCH_READ, decodeLaunchTile, encodeLaunchFile, encodeLaunchTile, launchTileAt, parseLaunchFile, type LaunchTile } from './launch-weeks.js';
+import { LAUNCH_HEAD_BYTES, LAUNCH_READ, decodeLaunchTile, encodeLaunchFile, encodeLaunchTile, launchTileAt, parseLaunchFile, type LaunchTile } from './launch-file.js';
 
-const header = { model: 'gfs', buildId: 'build', frames: ['f0', 'f1'] };
+const header = { model: 'gfs', buildId: 'build', sites: 'a1', frames: ['f0', 'f1'] };
 const tile: LaunchTile = { ...header, layers: ['wind-10m-u', 'star-rating'], pge: 1, osm: 1,
   latE5: Int32Array.of(4655010, -3300000), lonE5: Int32Array.of(704421, -7000000), groundM: Float32Array.of(1200.5, NaN),
   aloftMps: Float32Array.of(1, 2, 3, NaN), aloftFromDeg: Float32Array.of(10, 20, 359.5, NaN),
@@ -17,6 +17,13 @@ it('reads back a tile, and finds it in the file', async () => {
   expect(index.tile(133, 91)).toBeUndefined();
   expect(row.sha256).toBe(stored(133, bytes).sha256);
   expect(await decodeLaunchTile(file.slice(row.offset, row.offset + row.bytes))).toEqual(tile);
+});
+
+it('keeps the stored layout', () => {
+  // Retained files and deployed readers hold these bytes: a change here is a new version.
+  const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+  expect(digest(encodeLaunchTile(tile))).toBe('61d287c0bf48a1fb0b74d9c0f4cc1530a08c7874424101725517653068003570');
+  expect(digest(encodeLaunchFile(header, [stored(133, Uint8Array.of(1, 2)), stored(134, Uint8Array.of(3))]))).toBe('f177bc83b4e33c986bf44eb0d401f1341233c3318feb4539c6d12ad8f25714b7');
 });
 
 it('refuses a damaged file or tile', async () => {

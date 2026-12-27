@@ -162,12 +162,14 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
 ### Launch file
 
 The same workflow writes `launches/v1/{model}/{buildId}.bin`
-([launch-weeks.ts](../packages/contracts/src/launch-weeks.ts)): the point
-forecast of every named launch for the whole run, served one zoom 8 tile at a
+([launch-file.ts](../packages/contracts/src/launch-file.ts)): the
+stars, wind, lift and hazard inputs of every named launch for the whole run, served one zoom 8 tile at a
 time by `GET .../launches/8/{x}/{y}`. The job skips a build that has its file
 and removes files of builds the pointer no longer retains. Until the file lands
 the route answers 404 `launches-not-ready`. The job summary gives its size,
-reads, time and memory. Both dispatch commands above also write it. To withdraw a
+reads, time and memory. A job that fails or runs past 45 minutes leaves the run
+without a file; both dispatch commands above write it. A retired model's last
+files stay until deleted; the storage report counts them. To withdraw a
 file, delete it and purge its `/launches/` paths from
 [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
 
@@ -277,7 +279,7 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-- **Storage report**: measures retained/unreferenced builds by part and series
+- **Storage report**: measures retained/unreferenced builds by part, launch files and series
   copies (`report-<env>-<model>` lock).
 
 ```sh

@@ -4,7 +4,7 @@ import type { LayerId } from './layers.ts';
 import { fromBytePlanes, toBytePlanes } from './wind-data.ts';
 
 /**
- * The launch file of a build: the point forecast of every named launch, all frames, so a list of launches is one read a
+ * The launch file of a build: what a list reads of the point forecast, for every named launch and all frames, so a list of launches is one read a
  * z8 tile instead of a point forecast a launch.
  *
  * `launches/v1/{model}/{buildId}.bin`, one object, so a build has the whole file or none:
@@ -12,7 +12,9 @@ import { fromBytePlanes, toBytePlanes } from './wind-data.ts';
  *   `u8` x, `u8` y, `u16` 0, `u32` offset, `u32` bytes, 32-byte SHA-256. All within `LAUNCH_HEAD_BYTES`.
  * - the tiles, each deflate-raw of `encodeLaunchTile`. The API returns one as stored.
  *
- * Values are what a point forecast reads (`pointSelection` in @av/client), rounded to Float32.
+ * Values are what a point forecast reads (`pointSelection` in @av/client), rounded to Float32; units and times are the
+ * build manifest's. Every launch of site catalogue `sites` that has a point forecast is in it: one missing under the same
+ * catalogue is outside the model, under another it may be new or moved.
  */
 export const LAUNCH_ZOOM = 8;
 export const LAUNCH_HEAD_BYTES = 256 * 1024;
@@ -24,7 +26,7 @@ const ROW_BYTES = 44, PREFIX_BYTES = 12, JSON_LIMIT = 16 * 1024, JSON_TOKENS = 2
 /** `marks` bits: the point forecast has the layer at this frame; its value is a blend of cells. */
 export const LAUNCH_READ = 1, LAUNCH_INTERPOLATED = 2;
 
-/** What a list of launches reads of a point forecast, where the build publishes it. */
+/** What a list of launches reads of a point forecast, where the build publishes it. Readers refuse a layer they don't know: deploy them before a writer that adds one. */
 export const LAUNCH_LAYERS = [
   'star-rating', 'star-rating-reason', 'storm-level', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'precip-rate', 'cape-jkg',
   'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'cloud-cover-low', 'visibility'
@@ -35,8 +37,9 @@ export const launchFileKey = (model: string, buildId: string): string => `launch
 
 const count = z.number().check(z.int(), z.nonnegative(), z.lte(100_000));
 const frames = z.array(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/))).check(z.minLength(1), z.maxLength(256));
-const headerSchema = z.strictObject({ model: z.string(), buildId: z.string(), frames });
-const tileSchema = z.strictObject({ model: z.string(), buildId: z.string(), frames,
+const sites = z.string().check(z.regex(/^[a-z0-9]{1,64}$/));
+const headerSchema = z.strictObject({ model: z.string(), buildId: z.string(), sites, frames });
+const tileSchema = z.strictObject({ model: z.string(), buildId: z.string(), sites, frames,
   layers: z.array(z.enum(LAUNCH_LAYERS)).check(z.minLength(1), z.maxLength(LAUNCH_LAYERS.length)), pge: count, osm: count });
 
 type LaunchFileHeader = z.infer<typeof headerSchema>;
@@ -52,6 +55,8 @@ export interface LaunchFileIndex {
 export interface LaunchTile {
   readonly model: string;
   readonly buildId: string;
+  /** The site catalogue's version (`SITE_TILES`). */
+  readonly sites: string;
   readonly frames: readonly string[];
   readonly layers: readonly LaunchLayer[];
   readonly pge: number;
@@ -123,7 +128,7 @@ const parts = (tile: LaunchTile): { words: (Int32Array | Float32Array)[]; bytes:
 
 /** A tile's bytes before deflate: `u32` JSON bytes, the JSON, 4-byte arrays as four byte planes each, then byte arrays. */
 export function encodeLaunchTile(tile: LaunchTile): Uint8Array {
-  const { model, buildId, frames, layers, pge, osm } = tile, json = new TextEncoder().encode(JSON.stringify(tileSchema.parse({ model, buildId, frames, layers, pge, osm })));
+  const { model, buildId, sites, frames, layers, pge, osm } = tile, json = new TextEncoder().encode(JSON.stringify(tileSchema.parse({ model, buildId, sites, frames, layers, pge, osm })));
   const { words, bytes } = parts(tile), launches = pge + osm, hours = launches * frames.length;
   if (words.some((array, i) => array.length !== (i < 3 ? launches : hours)) || bytes.some(array => array.length !== hours)
     || [tile.values, tile.states, tile.marks].some(list => list.length !== layers.length)) throw new RangeError('Launch tile arrays differ from its header');

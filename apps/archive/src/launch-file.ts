@@ -1,7 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 import { pointSelection, profileWindAtAgl } from '@av/client';
 import { CELL_BYTES, STATUS_OUTSIDE, type ManifestV5 } from '@av/contracts';
-import { encodeLaunchFile, encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt, type LaunchTile } from '@av/contracts/launch-weeks';
+import { encodeLaunchFile, encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import {
   packedChannelCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, publishedReduction,
   readProfileRecord, SAMPLE_SHARD_TARGET_BYTES, sampleCells, samplingCovered, type Sample, type SamplePlan
@@ -18,8 +18,8 @@ const JOINING = { gap: 4 * 1024 * 1024, span: 8 * 1024 * 1024 };
 interface Launch { readonly latE5: number; readonly lonE5: number }
 interface PlacedLaunch extends Launch { readonly osm: boolean; readonly tile: number; readonly donor: SamplePlan['contributors'][number] | null }
 
-/** The launch file (`@av/contracts/launch-weeks`) of `manifest`'s build: each launch's point forecast, read from the build's own shards. */
-export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, launches: { readonly pge: readonly Launch[]; readonly osm: readonly Launch[] }, signal?: AbortSignal):
+/** The launch file (`@av/contracts/launch-file`) of `manifest`'s build: each launch's point forecast, read from the build's own shards. */
+export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, launches: { readonly sites: string; readonly pge: readonly Launch[]; readonly osm: readonly Launch[] }, signal?: AbortSignal):
   Promise<{ bytes: Uint8Array; tiles: number; launches: number; largestTile: number }> {
   const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
   const { sample, profile } = pointSelection({ manifest }, true);
@@ -27,10 +27,10 @@ export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, l
   const layers = LAUNCH_LAYERS.filter(layer => sample.layers.includes(layer) || profile.layers.includes(layer));
   const nativeMask = await readSurfaceMask(store, native, signal), fineMask = fine && await readSurfaceMask(store, fine, signal);
 
-  // A launch outside the native surface is outside the model: no tile holds it.
+  // A launch on neither surface is outside the model: no tile holds it. At the model's edge one can have the fine surface's lift alone.
   const place = (list: readonly Launch[], osm: boolean): PlacedLaunch[] => list.flatMap(launch => {
     const lat = launch.latE5 / 1e5, lon = launch.lonE5 / 1e5;
-    if (!samplingCovered(nativeMask, lat, lon)) return [];
+    if (!samplingCovered(nativeMask, lat, lon) && !(fineMask && samplingCovered(fineMask, lat, lon))) return [];
     const { x, y } = launchTileAt(lat, lon);
     return [{ ...launch, osm, tile: x << 8 | y, donor: profileDonor(nativeMask, lat, lon) }];
   });
@@ -105,7 +105,7 @@ export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, l
     }, signal, JOINING);
   }
 
-  const identity = { model: manifest.model, buildId: manifest.buildId, frames: manifest.frames.map(frame => frame.id) }, tiles = [];
+  const identity = { model: manifest.model, buildId: manifest.buildId, sites: launches.sites, frames: manifest.frames.map(frame => frame.id) }, tiles = [];
   for (let from = 0, to = 0; from < placed.length; from = to) {
     const { tile } = placed[from]!;
     while (to < placed.length && placed[to]!.tile === tile) to++;

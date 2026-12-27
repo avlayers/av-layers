@@ -12,7 +12,7 @@ apply across all grids touched by a request.
 | Pointer cache | 32 entries, 512 KiB | 15 s positive / 5 s unavailable | Shared via Cache API; build-ID miss coalesces refresh at 1 req/s |
 | Discovery response cache | Shared response pool | Remaining pointer/build TTL | Catalog, latest, and retained-run lists; ETags with browser revalidation |
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |
-| Coverage cache | 32 entries, 20 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
+| Coverage cache | 32 entries, 22 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
 | Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 2 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 1.5 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
 | Launch file indexes ([launches.ts](../apps/api/src/launches.ts)) | 512 KiB | Shared binary-read queue | A tile is one more range read, at most 2 MiB |
 | Binary sample & provenance reads | Shared stream pool | 32 active, 128 queued FIFO, 192 waiters; <= 8/request | Coalesces identical range reads; 15 s deadline including queue time |
@@ -77,9 +77,9 @@ cap each tile at 28 KB gzip and the search index at 280 KB gzip.
 Budget **110 MiB** for 20 concurrent requests. The [local replay](#local-replay)
 checks a small working set. Production coverage sizing remains in #401.
 
-- 32 MiB isolate caches (pointer 512 KiB, manifest 4 MiB, coverage 20 MiB,
+- 32 MiB isolate caches (pointer 512 KiB, manifest 4 MiB, coverage 22 MiB,
   wind metadata 3 MiB, wind series indexes 1.5 MiB, launch indexes 512 KiB, donor-cell
-  profiles 512 KiB, 2 MiB unallocated)
+  profiles 512 KiB)
 - 32 MiB active stream and verification buffers
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata

@@ -16,6 +16,8 @@ export interface StorageReport {
   cleanupBlocked?: 'no pointer' | 'latest manifest missing';
   /** `series/v1/{model}/`: the copies the next series run of the latest build keeps, the ones it removes (`unindexed`: never finished), and any copies present without a pointer (`unreferenced`). */
   series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number }; unreferenced?: Bytes & { builds: number; unindexed: number }; unknownSizes: number };
+  /** `launches/v1/{model}/`: a file a run, removed by the next run's launch job. */
+  launches: Bytes & { unknownSizes: number };
 }
 
 const empty = (): Bytes => ({ objects: 0, bytes: 0 });
@@ -29,7 +31,7 @@ function part(key: string, rest: readonly string[]): string {
 }
 
 /**
- * Measures what a model holds in R2 and what cleanup and the next series copy would remove: a dry run of both sweeps,
+ * Measures what a model holds in R2 and what cleanup and the next series copy would remove, and its launch files: a dry run of both sweeps,
  * with their rules (`cleanupEligible`, `seriesKept`). Reads the pointer, heads the retained manifests and lists; writes
  * nothing. Without a pointer neither sweep deletes. A copy in progress belongs to the latest build, which the series
  * rule keeps; the pointer is read again before the series listing.
@@ -74,19 +76,22 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
     const bucket = current ? removable : unreferenced;
     bucket.builds++; bucket.objects += copy.objects; bucket.bytes += copy.bytes; if (!copy.indexed) bucket.unindexed++;
   }
+  const launches = { ...empty(), unknownSizes: 0 };
+  for (const { size } of await store.list(`launches/v1/${model}/`, signal)) { add(launches, size); if (size === undefined) launches.unknownSizes++; }
   return {
     model, observedAt: new Date(now).toISOString(), latestBuildId: pointer?.latestBuildId ?? null, builds, ...cleanupBlocked && { cleanupBlocked },
     series: {
       kept: [...copies].filter(([id]) => kept.has(id)).map(([buildId, copy]) => ({ buildId, ...copy })),
       removable, ...unreferenced.builds && { unreferenced }, unknownSizes: seriesUnknownSizes
-    }
+    },
+    launches
   };
 }
 
 /** The report as a Markdown table for a job summary, in GiB. */
 export function storageSummary(report: StorageReport): string {
-  const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2), { builds, series } = report;
-  const unknownSizes = builds.unknownSizes + series.unknownSizes;
+  const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2), { builds, series, launches } = report;
+  const unknownSizes = builds.unknownSizes + series.unknownSizes + launches.unknownSizes;
   const rows: [string, number, number][] = [
     ...Object.entries(builds.retained.parts).sort().map(([part, bytes]) => [`Retained builds: ${part}`, NaN, bytes] as [string, number, number]),
     ['Retained builds', builds.retained.objects, builds.retained.bytes],
@@ -95,7 +100,8 @@ export function storageSummary(report: StorageReport): string {
     ['Cleanup would delete', builds.cleanupEligible.objects, builds.cleanupEligible.bytes],
     ...series.kept.map(copy => [`Series copy kept (${copy.buildId}${copy.indexed ? '' : ', unfinished'})`, copy.objects, copy.bytes] as [string, number, number]),
     ...series.unreferenced ? [[`Unreferenced series copies (${series.unreferenced.builds} copies, ${series.unreferenced.unindexed} unfinished)`, series.unreferenced.objects, series.unreferenced.bytes] as [string, number, number]] : [],
-    [`Series run would delete (${series.removable.builds} copies, ${series.removable.unindexed} unfinished)`, series.removable.objects, series.removable.bytes]
+    [`Series run would delete (${series.removable.builds} copies, ${series.removable.unindexed} unfinished)`, series.removable.objects, series.removable.bytes],
+    ['Launch files', launches.objects, launches.bytes]
   ];
   return [`### Storage, ${report.model}, ${report.observedAt}`, '', ...report.cleanupBlocked ? [`Cleanup deletes nothing: ${report.cleanupBlocked}.`, ''] : [],
     ...unknownSizes ? [`${unknownSizes} objects listed without a size count as 0 B.`, ''] : [], '| | Objects | GiB |', '| --- | ---: | ---: |',

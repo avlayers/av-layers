@@ -3562,7 +3562,7 @@
                 }
               }
             },
-            "description": "Every named launch of a z8 tile with its point forecast for each frame; layout in `@av/contracts/launch-weeks`. 404 `launches-not-ready` until the run has its launch file, `no-launches` where the tile has none"
+            "description": "Every named launch of a z8 tile inside the model, with its forecast for each frame; layout in `@av/contracts/launch-file`. 404 `launches-not-ready` until the run has its launch file, `no-launches` where the tile has none inside the model"
           },
           "304": {
             "description": "Not modified"

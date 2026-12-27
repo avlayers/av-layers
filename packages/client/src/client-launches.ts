@@ -1,5 +1,5 @@
 import { sampleStatusName, STATUS_MASK, SUPPORT_MASK } from '@av/contracts/layers';
-import { LAUNCH_INTERPOLATED, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-weeks';
+import { LAUNCH_INTERPOLATED, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-file';
 import type { FrameSampleLayer, PinnedBuild, PointFrame } from './client-types.ts';
 
 interface LaunchHour {
