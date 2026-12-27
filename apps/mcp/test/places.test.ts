@@ -66,6 +66,12 @@ it('reads the hours of the asked local day, far from UTC too', async () => {
   }
 });
 
+it('adds the rain of the evening before to a day, up to its own sunrise', async () => {
+  const { client } = api({ edit: ({ layers }) => { if (layers['precip-rate']) Object.assign(layers['precip-rate'], { status: 'valid', value: 1 }); } });
+  const { days } = await pointForecast(client, { lat: -45, lon: 168.7, date: '2026-10-31', model: 'gfs', days: 1 }, options);
+  expect(days[0]).toMatchObject({ sunrise: '06:26', rain_before_sunrise: { from: '18:00', to: '06:26', mm: 12.4 } });
+});
+
 it('says which places the model cannot tell apart', async () => {
   const [first, second, third] = rows(await ask()).map(({ days }) => days[0]!.same_model_cell_as);
   expect([first, second, third]).toEqual([undefined, 'Languard', undefined]);
