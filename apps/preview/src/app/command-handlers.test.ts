@@ -624,6 +624,25 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     expect(loadAuto).toHaveBeenCalledTimes(1);
     expect(openSpy).not.toHaveBeenCalled();
     expect(test.ctx.state.pendingSite).toEqual({ lat: 37.5, lon: -122.25 });
+
+    // In-bounds `pickPoint` while Auto is still resolving (`resolving: true`) or while a model switch is pending (`pendingModel !== null`) defers via `pendingSite`.
+    loadAuto.mockClear();
+    openSpy.mockClear();
+    test.pointClose.mockClear();
+    test.store.writer.forecast({ resolving: true });
+    test.commands.pickPoint?.({ lat: 46.2, lon: 7.5 }, 'Sion');
+    expect(test.pointClose).toHaveBeenCalledTimes(1);
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(test.ctx.state.pendingSite).toEqual({ lat: 46.2, lon: 7.5, name: 'Sion' });
+
+    test.store.writer.intent({ model: 'gfs' });
+    test.store.writer.forecast({ resolving: false, pendingModel: 'gfs' });
+    test.pointClose.mockClear();
+    test.commands.pickPoint?.({ lat: 46.25, lon: 7.5 }, 'Sierre');
+    expect(test.pointClose).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(test.ctx.state.pendingSite).toEqual({ lat: 46.25, lon: 7.5, name: 'Sierre' });
   } finally {
     lifecycle.abort();
   }

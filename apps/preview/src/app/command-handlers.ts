@@ -530,11 +530,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       state.arriving = false;
       const pt = normalizePoint(at.lat, at.lon);
       ops.syncTimeZone(pt);
-      const named = live.sites?.launchAt(pt) ?? (siteName ? { ...pt, name: siteName } : pt);
+      const named = live.sites?.at(pt) ?? (siteName ? { ...pt, name: siteName } : pt);
       const curBuild = ctx.build();
       const inCurrentBounds = Boolean(curBuild && withinGeographicBounds(pt.lat, pt.lon, curBuild.manifest.descriptors.bounds));
       const pendingView = keepWind ? { mode: 'card' as const, windOpen: true } : null;
-      if (ctx.intent().model === AUTO_MODEL_ID && !inCurrentBounds) {
+      if (ctx.intent().model === AUTO_MODEL_ID && (!inCurrentBounds || ctx.forecast().resolving)) {
         live.point.close();
         state.pendingSite = named;
         state.pendingPointView = pendingView;
@@ -542,7 +542,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         return;
       }
       live.map.jumpTo({ center: [pt.lon, pt.lat] }, inCurrentBounds ? { pointCamera: true } : undefined);
-      if (commands.autoAfterJump(pt)) {
+      if (commands.autoAfterJump(pt) || !curBuild || ctx.forecast().pendingModel !== null) {
         live.point.close();
         state.pendingSite = named;
         state.pendingPointView = pendingView;

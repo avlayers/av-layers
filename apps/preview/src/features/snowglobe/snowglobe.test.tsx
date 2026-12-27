@@ -2152,5 +2152,138 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(setFocusSpy).toHaveBeenLastCalledWith(expect.objectContaining({
       pointLevels: expect.arrayContaining([expect.objectContaining({ heightM: 1200 })])
     }));
+
+    // Coarse model-grid ground (`elevationModel: true`) never overrides 30 m 3D DEM terrain (`480 m MSL`).
+    await act(async () => {
+      store.writer.point({ elevationM: 1420, elevationModel: true });
+    });
+    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('480 m MSL');
+    expect(host.querySelector('#snowglobe-view')?.textContent).not.toContain('1,420 m MSL');
+  });
+
+  it('standalone Glide 3D fallback PointSeries loader completes multi-phase onProgress + full day pages without self-aborting on progress or glideState ticks', async () => {
+    const fakeGl = makeFakeWebGL2();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((ctxId: string) => (ctxId === 'webgl2' ? fakeGl : null) as never);
+    vi.spyOn(SnowglobeRenderer.prototype, 'start').mockImplementation(() => {});
+    const terrain = makeSyntheticTerrain({ lat: 45.853, lon: 6.223 }, 960, 610);
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(terrain);
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeLaunchPois').mockResolvedValue([]);
+
+    const base = fixtureBuild();
+    const build = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'star-rating', 'star-rating-reason'] as never,
+        surfaces: [{ ...base.manifest.surfaces[0]!, kind: 'native' as const, layers: ['wind-10m-u'] as never, profiles: {} as never }]
+      }
+    };
+    const frame0 = build.manifest.frames[0]!;
+    const frame1 = build.manifest.frames[1]!;
+    const cell = (value: number, support = 0) => ({ value, status: 'valid' as const, support, interpolated: false, surfaceId: 's0' });
+
+    const samples = vi.fn().mockResolvedValue({ points: [] });
+    const profile = vi.fn().mockResolvedValue({ frames: [] });
+
+    let abortedFallbackLoads = 0;
+    const apiPointSeries = vi.fn((_b: unknown, _pt: GeoPoint): PointSeriesLoader => ({
+      load(_horizon, signal, opts) {
+        const onAbort = () => { abortedFallbackLoads++; };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        return new Promise((resolve, reject) => {
+          // Phase 1 (`t = 5 ms`): `/sample` page 0 resolves before `/profile` page 0 and remaining day pages (`frame1`)
+          setTimeout(() => {
+            if (signal?.aborted) return;
+            opts?.onProgress?.({
+              frames: [{
+                id: frame0.id, validTime: frame0.validTime, intervalStart: frame0.intervalStart, intervalEnd: frame0.intervalEnd,
+                layers: { 'usable-lift-msl': cell(2300, 32), 'thermal-velocity': cell(2.2, 32), 'wind-10m-u': cell(2.5), 'wind-10m-v': cell(1.0), 'star-rating': cell(4), 'star-rating-reason': cell(0) }
+              }]
+            } as never, 2, true);
+          }, 5);
+          // Phase 2 (`t = 25 ms`): `/profile` levels + remaining day frames (`frame1`) resolve completely
+          setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            if (signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+            const fullSeries = {
+              frames: [
+                {
+                  id: frame0.id, validTime: frame0.validTime, intervalStart: frame0.intervalStart, intervalEnd: frame0.intervalEnd,
+                  layers: { 'usable-lift-msl': cell(2300, 32), 'thermal-velocity': cell(2.2, 32), 'wind-10m-u': cell(2.5), 'wind-10m-v': cell(1.0), 'star-rating': cell(4), 'star-rating-reason': cell(0) },
+                  profile: {
+                    status: 'valid', modelTerrainM: 610, surfacePressureHpa: 940,
+                    levels: [{ pressureHpa: 850, heightM: 1520, temperatureC: 8, dewPointC: 1, uWindMps: 4.0, vWindMps: 1.5, omegaPaS: 0 }]
+                  }
+                },
+                {
+                  id: frame1.id, validTime: frame1.validTime, intervalStart: frame1.intervalStart, intervalEnd: frame1.intervalEnd,
+                  layers: { 'usable-lift-msl': cell(2680, 32), 'thermal-velocity': cell(3.1, 32), 'wind-10m-u': cell(3.0), 'wind-10m-v': cell(1.2), 'star-rating': cell(5), 'star-rating-reason': cell(0) },
+                  profile: {
+                    status: 'valid', modelTerrainM: 610, surfacePressureHpa: 940,
+                    levels: [{ pressureHpa: 820, heightM: 1810, temperatureC: 6, dewPointC: 0, uWindMps: 5.0, vWindMps: 2.0, omegaPaS: 0 }]
+                  }
+                }
+              ]
+            };
+            resolve(fullSeries as never);
+          }, 25);
+        });
+      },
+      dispose: vi.fn()
+    }));
+
+    const setFocusSpy = vi.spyOn(SnowglobeRenderer.prototype, 'setPointFocus');
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.intent({ units: 'metric' });
+    store.writer.forecast({ build, selectedFrame: frame0.id, timeZone: 'Europe/Paris' });
+    // PointCard is closed (`point.open = false`), standalone Glide 3D owns `selectedAt` at an off-center launch
+    const glideBase = {
+      from: { lat: 45.875, lon: 6.195, name: 'Semnoz Crest' },
+      groundM: 610, startM: 620, ratio: 8,
+      settings: { extraM: 10, ratio: 8, speedKmh: 36, extraSinkMs: 0, minArrival: 0 },
+      mode: 'Forecast' as const, to: null, arrivalM: null, distanceM: null, missing: null, path: [], frameId: frame0.id
+    };
+    snowglobeGlide.value = glideBase;
+    snowglobeOpen.value = true;
+
+    const commands = {
+      selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(),
+      showReticle: vi.fn(), toggleWeatherLayer: vi.fn(), prepareWeatherChannel: vi.fn(), selectReference: vi.fn(),
+      selectFrameId: vi.fn(), pointElsewhere: () => null, closePoint: vi.fn(), toggleSaved: vi.fn(),
+      retryPacks: vi.fn(), pointAction: vi.fn(), revealPoint: vi.fn()
+    } as unknown as PreviewCommands;
+
+    await act(async () => {
+      render(
+        <App store={store} commands={commands} services={{ api: { samples, profile, pointSeries: apiPointSeries } as never, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }} />,
+        host
+      );
+    });
+
+    // Mid-load `glideState` emission for the same launch coordinates must NOT abort or restart the in-flight fallback `api.pointSeries` load!
+    await new Promise(r => setTimeout(r, 12));
+    await act(async () => { snowglobeGlide.value = { ...glideBase, ratio: 10 }; });
+
+    await vi.waitFor(() => {
+      expect(setFocusSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+        pointLevels: expect.arrayContaining([expect.objectContaining({ heightM: 1520 })])
+      }));
+    });
+    expect(abortedFallbackLoads).toBe(0);
+    expect(apiPointSeries).toHaveBeenCalledTimes(1);
+
+    // Scrubbing `#clock-foot` to `frame1` immediately displays `frame1`'s loaded series (`TOL 2,680 m MSL`) without extra loads!
+    await act(async () => {
+      store.writer.forecast({ selectedFrame: frame1.id });
+      snowglobeGlide.value = { ...glideBase, ratio: 10, frameId: frame1.id };
+    });
+    await vi.waitFor(() => {
+      const txt = host.querySelector('#snowglobe-view')?.textContent ?? '';
+      expect(txt).toContain('2,680 m MSL');
+      expect(txt).toContain('5★');
+    });
+    expect(abortedFallbackLoads).toBe(0);
+    expect(apiPointSeries).toHaveBeenCalledTimes(1);
+    snowglobeGlide.value = null;
   });
 });

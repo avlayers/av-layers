@@ -558,6 +558,7 @@ describe('point wiring history', () => {
     const startup = createStartup('', null);
     const store = createPreviewStore(startup.initial);
     store.writer.forecast({ build, selectedFrame: frameId });
+    let deferLoad: (() => void) | null = null;
     const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
       load: (_horizon, _signal, options) => {
         const payload = {
@@ -571,6 +572,7 @@ describe('point wiring history', () => {
             profile: { modelTerrainM: 1213, surfacePressureHpa: 875, status: 'valid', levels: [] }
           }))
         } as unknown as PointSeries;
+        if (deferLoad !== null) return new Promise<PointSeries>(resolve => { deferLoad = () => { options?.onProgress?.(payload, payload.frames.length, false); resolve(payload); }; });
         options?.onProgress?.(payload, payload.frames.length, false);
         return Promise.resolve(payload);
       },
@@ -605,5 +607,18 @@ describe('point wiring history', () => {
     expect(store.view.point.value.elevationM).toBe(1213);
     expect(store.view.point.value.elevationModel).toBe(true);
     expect(store.view.point.value.detailLocation).toContain('model 1,213 m MSL');
+
+    // Hopping to a new coordinate clears stale `elevationM` and `elevationModel` as soon as the new point identity commits (`opened`), before its series loads.
+    deferLoad = () => {};
+    let elevWhileLoading: number | null | undefined = 999;
+    let modelWhileLoading: boolean | undefined = true;
+    const pendingOpen = point.open({ lat: -45.025, lon: 168.64 }, 'card', () => {
+      elevWhileLoading = store.view.point.value.elevationM;
+      modelWhileLoading = store.view.point.value.elevationModel;
+    });
+    await vi.waitFor(() => expect(elevWhileLoading).toBeNull());
+    expect(modelWhileLoading).toBe(false);
+    deferLoad();
+    await pendingOpen;
   });
 });
