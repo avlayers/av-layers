@@ -8,7 +8,7 @@ import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
 import { cloudBaseM } from '@av/contracts/units';
 import { appLink, autoPicker, basis, covers, hourOf, localTime, NOT_ASSESSED, round, today, weekday, type Api, type Options, type Place } from './forecast.ts';
-import { distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
+import { distanceKm, nearbyLaunches, spot, spotOf, windDirections as directions, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 import type { LaunchClient } from './upstream.ts';
 
@@ -42,7 +42,6 @@ const LOW_VISIBILITY_M = 5_000;
 const FOG_M = 1_500;
 /** The launch check's reasons whose names a hazard or `not_assessed` already uses, with its own lower limits. */
 const LAUNCH_LIMIT: Readonly<Record<string, string>> = { 'strong-wind': 'wind-over-launch-limit', gusts: 'gusts-over-launch-limit', 'wind-aloft': 'wind-aloft-over-launch-limit', lee: 'wind-aloft-from-behind' };
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 /** Runs `work` over `items`, `TILE_READS` at a time: a full tile takes megabytes to unpack. */
 async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
@@ -217,10 +216,6 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
 }
 type Judged = ReturnType<typeof judge>;
 
-const directions = ({ wind = 0, windEstimated }: NearLaunch) => {
-  const level = (wanted: number) => COMPASS.filter((_, sector) => sectorLevel(wind, sector) === wanted);
-  return { good: level(2), possible: level(1), ...(windEstimated ? { estimated_from_terrain: true } : {}) };
-};
 const launchFacts = ({ launch, groundM, uncertain, sunset }: Judged, timeZone: string, ms: number) => {
   const own = resolveSiteTimeZone(launch.lat, launch.lon).timeZone;
   return {

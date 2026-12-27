@@ -111,7 +111,7 @@
     {"id": "glossary", "persona": "first visit", "from": "now, 1e",
      "user": {"place": null, "units": "metric"},
      "question": "What does 'ceiling is cloudbase' mean, and what do 3 stars mean?",
-     "reference_calls": [["catalog", {}]],
+     "reference_calls": [["catalog", {"words": ["ceiling_is_cloudbase", "stars"]}]],
      "expect": {"must_call": [], "must_not_call": ["find", "point", "column"], "max_calls": 2},
      "must": ["Explains ceiling is cloudbase as the top of lift being capped by cloudbase.", "Explains stars as a thermal soaring rating, not a safety or flyability verdict."],
      "should": []},

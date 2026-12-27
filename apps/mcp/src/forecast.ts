@@ -4,7 +4,7 @@ import {
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { withinGeographicBounds } from '@av/contracts/geometry';
-import { LAYERS, type LayerId } from '@av/contracts/layers';
+import type { LayerId } from '@av/contracts/layers';
 import { PRODUCTS } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
@@ -325,7 +325,7 @@ const GLOSSARY = {
   window: 'Consecutive daylight hours with checked clear, wind that suits the launch and, for soaring, stars above 0 and lift reaching above launch; for mellow, no caution, storm-risk or rain, cloudbase not below launch, wind under 15 km/h, gusts under 20, climb under 1.2 m/s, and with launch_wind_uncertain the 750 m wind under 15 too. from and to are its first and last hour, in the asked place\'s time zone like every time here (own_time_zone: the launch\'s, when it differs); sunset is the launch\'s. hour_before and hour_after say what ends it (hourly-forecast-ends: the data stops, not the flying); without them the daylight, the run\'s start or the present hour does. The best two are listed; launches_with_window counts launches (on an early_look day, those with a usable three-hourly point). stars is the window\'s best; best_hour is the hour with most stars, then climb (mellow: least gusts), and launch_fit and from_deg are that hour\'s; hours under 1500 m of visibility count for none of these when the window has clearer ones; max_ and min_ values are the whole window\'s. cross_hours: wind from the side of the launch. gusty_hours: gusts of 30 km/h or more. min_cloudbase_above_launch_m: the lowest cumulus base; the real one can be a few hundred metres lower. min_visibility_m: shown under 5 km.',
   rank: 'The two best hours\' stars (mellow: up to 4 hours that are not foggy, and light wind), half a star less for each of: a wind from the side, gusts from 30 km/h or an estimated facing at the best hour or for half the window, uncertain launch wind, a caution, an advisory, low cloud, low visibility, a hazard right before or after, under 300 m of lift (mellow: of cloudbase) above launch.',
   launch_hours: 'hazard_hours, caution_hours, advisory_hours, low_cloud_hours and low_visibility_hours (under 5 km; visibility_unread: the model gave none) cover the launch\'s remaining daylight, window or not; unchecked_hours could not be checked. partial_day: the run covers only part of the daylight hourly; hours after hourly_until were not checked, so empty lists do not clear them: say so. Where the run has three-hourly points there, they open no window but their hazards are listed.',
-  launch_fit: 'The wind against the launch\'s facing, as the app\'s map marks it: on; cross (from the side); gusty (straight on, gusts from 30 km/h); estimated (straight on, if the facing guessed from terrain is right); calm (under 6 km/h); any-direction. wind_directions lists where the wind may blow from.',
+  launch_fit: 'The wind against the launch\'s facing, as the app\'s map marks it: on; cross (from the side); gusty (straight on, gusts from 30 km/h); estimated (straight on, if the facing guessed from terrain is right); calm (under 6 km/h); any-direction. wind_directions lists where the wind may blow from: good and possible sectors; estimated_from_terrain: guessed from the slope, not surveyed; not_available: the catalogue gives none (closed, or no data); not_read: its tile could not be read in time. Without good sectors, ask the pilot which way the launch faces.',
   kept_out: 'Launches without a window, by what ruled out most of their midday hours: a hazard, the app\'s launch limits (wind-over-launch-limit from 28 km/h, gusts-over-launch-limit from 36, wind-aloft-over-launch-limit from 35 at 750 m, wind-aloft-from-behind from 20 over the crest), tailwind, light-tailwind (a light breeze from behind, not strong wind), unchecked, lift (no-soarable-lift, lift-below-launch), cloudbase-below-launch (cumulus base at or under launch: likely in cloud), for mellow a caution, storm-risk, wet or above-mellow-limits (wind, gust or climb), or no-daylight-left. launches_with_hazard_hours counts launches with any hour of each hazard or of storm-risk, window or not. closest_hour: the least bad hour when no launch has a window; it is not a window.',
   launch_wind_uncertain: 'The model\'s ground is over 300 m from the launch\'s height, or a height is unknown, so wind_10m may not be the launch\'s wind: read column with launch_msl_m.',
   early_look: 'A find day past the hourly map: its best three-hourly point, in whole stars. missing_checks names what was not checked there: always launch-gust, and climb or lift-top where unread.',
@@ -336,24 +336,60 @@ const GLOSSARY = {
   partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.'
 };
 
-/** The `catalog` tool: the models, which cover a place and which Auto picks there now, and what each field and verdict means. */
-export async function catalogAnswer(api: Api, place: Place | null, options: Pick<Options, 'now' | 'signal'>) {
-  const now = options.now(), rows = await api.catalog({ signal: options.signal });
-  const auto = place ? await resolveAutoBuild(api, { ...place, validTimeMs: now, now: options.now, layers: LIFT_LAYERS, signal: options.signal }) : null;
+/** Each glossary entry by the field and verdict names its text gives (snake_case or hyphenated, or a key itself), so `words` finds an inner name such as cross_hours or storm-risk. */
+const GLOSSARY_BY_NAME = (() => {
+  const byName = new Map<string, Set<keyof typeof GLOSSARY>>();
+  for (const [key, text] of Object.entries(GLOSSARY) as [keyof typeof GLOSSARY, string][]) {
+    for (const name of [key, ...(text.match(/\b[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+\b/g) ?? []).map(word => word.replaceAll('-', '_'))]) byName.set(name, (byName.get(name) ?? new Set()).add(key));
+  }
+  return byName;
+})();
+/** The glossary entries `words` name: a key's own entry, else every entry that names it. */
+function explain(words: readonly string[]) {
+  const glossary: Partial<Record<keyof typeof GLOSSARY, string>> = {}, unknown: string[] = [];
+  for (const word of words) {
+    const name = word.trim().toLowerCase().replace(/[\s-]+/g, '_'), keys = name in GLOSSARY ? [name as keyof typeof GLOSSARY] : [...GLOSSARY_BY_NAME.get(name) ?? []];
+    if (!keys.length) unknown.push(word);
+    for (const key of keys) glossary[key] = GLOSSARY[key];
+  }
+  return { glossary, ...(unknown.length ? { unknown_words: unknown } : {}) };
+}
+
+const MAX_RUNS = 12, RUN_EXPIRY_MARGIN_MS = 600_000;
+/** The runs of `model` still readable for 10 more minutes, newest first, without rolled-back ones: what point's and column's `run` take. */
+async function keptRuns(api: Api, model: string, now: number, signal: AbortSignal | undefined) {
+  const latest = await api.latest(model, { signal }), rolledBack = new Set(latest.rolledBackFrom ?? []);
+  const kept = (latest.retained ?? []).filter(row => !rolledBack.has(row.buildId) && Date.parse(row.expiresAt) - RUN_EXPIRY_MARGIN_MS > now)
+    .sort((a, b) => b.cycle.localeCompare(a.cycle) || b.buildId.localeCompare(a.buildId));
+  return {
+    runs: kept.slice(0, MAX_RUNS).map(row => ({ run: row.buildId, cycle_utc: row.cycle, expires_utc: row.expiresAt, ...(row.buildId === latest.manifest.buildId ? { latest: true } : {}) })),
+    truncated: kept.length > MAX_RUNS
+  };
+}
+
+/**
+ * The `catalog` tool. By default the models, which cover a place and which Auto picks there now, and the glossary's
+ * keys; `words` answers only their glossary entries, `model` only that model's row and kept runs.
+ */
+export async function catalogAnswer(api: Api, request: { place: Place | null; words?: readonly string[] | undefined; model?: string | undefined }, options: Pick<Options, 'now' | 'signal'>) {
+  const now = options.now(), { place, words, model } = request, asked = !!words?.length || model !== undefined;
+  const rows = !asked || model !== undefined ? await api.catalog({ signal: options.signal }) : [];
+  const auto = place && !asked ? await resolveAutoBuild(api, { ...place, validTimeMs: now, now: options.now, layers: LIFT_LAYERS, signal: options.signal }) : null;
+  const models = PRODUCTS.filter(product => model === undefined || product.modelId === model).map(product => {
+    const row = rows.find(entry => entry.model === product.modelId), frameHours = product.frameHours;
+    return {
+      model: product.modelId, label: product.label, attribution: product.attribution, forced_by: product.forcingModel ?? null,
+      grid_km: Math.round(product.nominalDxMeters / 100) / 10, cycles_utc: product.forecast.cycleHoursUtc,
+      hourly_map_hours: product.mapEndHour ?? frameHours.at(-1) ?? null, horizon_hours: frameHours.at(-1) ?? null,
+      covers_place: place ? withinGeographicBounds(place.lat, place.lon, product.bounds) : null,
+      available: row?.available ?? false, latest_cycle_utc: row?.cycle ?? null
+    };
+  });
   return {
     now_utc: new Date(now).toISOString(),
-    models: PRODUCTS.map(product => {
-      const row = rows.find(entry => entry.model === product.modelId), frameHours = product.frameHours;
-      return {
-        model: product.modelId, label: product.label, attribution: product.attribution, forced_by: product.forcingModel ?? null,
-        grid_km: Math.round(product.nominalDxMeters / 100) / 10, cycles_utc: product.forecast.cycleHoursUtc,
-        hourly_map_hours: product.mapEndHour ?? frameHours.at(-1) ?? null, horizon_hours: frameHours.at(-1) ?? null,
-        covers_place: place ? withinGeographicBounds(place.lat, place.lon, product.bounds) : null,
-        available: row?.available ?? false, latest_cycle_utc: row?.cycle ?? null
-      };
-    }),
-    auto_pick_now: auto ? auto.build.manifest.model : null,
-    fields: Object.values(LAYERS).map(layer => ({ id: layer.id, label: layer.label, units: layer.units, height_reference: layer.verticalReference })),
-    glossary: GLOSSARY
+    ...(!asked || model !== undefined ? { models } : {}),
+    ...(asked ? {} : { auto_pick_now: auto ? auto.build.manifest.model : null, glossary_keys: Object.keys(GLOSSARY) }),
+    ...(model !== undefined && models[0]?.available ? await keptRuns(api, model, now, options.signal) : {}),
+    ...(words?.length ? explain(words) : {})
   };
 }

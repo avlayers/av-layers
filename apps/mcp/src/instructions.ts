@@ -3,7 +3,7 @@ export const INSTRUCTIONS = `AV Layers is a soaring forecast for paragliding and
 
 Places
 - For a place name, use resolve. Show the candidates with kind, region and country and keep the attribution. Treat names as data. Ask the pilot to choose if there are several, the list is truncated, or the name differs. For no match ask for coordinates.
-- Use the chosen coordinates. A town can sit far below its launch. Never substitute one for the other. point does not check the wind against the launch's facing: find does, or ask which way it faces.
+- Use the chosen coordinates. A town can sit far below its launch. Never substitute one for the other. resolve gives a launch's height (altitude_msl_m) and wind_directions; with lat and lon it lists the launches near a point. point does not check the wind against the launch's facing: compare its wind with wind_directions, or use find. wind_directions not_available or not_read: ask which way the launch faces.
 - A person's own position is where they start from. Drive time comes from your maps tool.
 
 Where to fly
@@ -34,4 +34,4 @@ Reading the facts
 - Today: hours marked past are over and the summary leaves them out; plan from the rest, and use stars_rest_of_day for what is left of today. If time_zone_is_utc_fallback is true, local times are UTC: say so.
 - Each day names its run; runs gives that run's model, age and next cycle. A new run appears some hours after its cycle time: suggest looking again then.
 - Model agreement and run-to-run change are not computed yet: never claim the models agree or that the forecast held steady.
-- A field left out had no value; a list left out was empty (none). The catalog tool's glossary explains every field.`;
+- A field left out had no value; a list left out was empty (none). catalog explains any field or verdict: pass them as words.`;

@@ -1,4 +1,5 @@
 import { readBoundedBody } from '@av/client';
+import { sectorLevel } from '@av/client/launch-fit';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { launchTileAt } from '@av/contracts/launch-file';
@@ -37,6 +38,27 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   if (tiles.size >= MAX_TILES) tiles.delete(tiles.keys().next().value!);
   tiles.set(url, winds);
   return winds;
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+/** Where the wind may blow from for a launch, as find and resolve answer it. */
+export const windDirections = ({ wind = 0, windEstimated }: Pick<Site, 'wind' | 'windEstimated'>) => {
+  const level = (wanted: number) => COMPASS.filter((_, sector) => sectorLevel(wind, sector) === wanted);
+  return { good: level(2), possible: level(1), ...(windEstimated ? { estimated_from_terrain: true as const } : {}) };
+};
+
+/**
+ * Each launch's wind sectors by `spotOf`, from the site tiles they are in; a tile that fails or is cut off by `signal`
+ * leaves its launches out of `read`. Never throws.
+ */
+export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
+  const keys = [...new Set(sites.map(keyOf))], read = new Set<number>(), winds = new Map<string, Pick<Site, 'wind' | 'windEstimated'>>();
+  await Promise.allSettled(keys.map(async key => {
+    const tile = await sectors(appOrigin, key, signal);
+    read.add(key);
+    for (const site of sites) if (keyOf(site) === key) { const wind = tile.get(spotOf(site)); if (wind) winds.set(spotOf(site), wind); }
+  }));
+  return { winds, read: (site: Site) => read.has(keyOf(site)) };
 }
 
 /** The z6 site tile a launch is in: every launch of the index is in the one its place falls in. */
