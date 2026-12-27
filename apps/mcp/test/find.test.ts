@@ -409,6 +409,17 @@ it('answers through the server, small and without nulls', async () => {
   expect(result.content[0]!.text.length).toBeLessThan(12_000);
 });
 
+/** The site files with every section edited. */
+const siteFiles = (edit: (section: Record<string, unknown>) => void, tilesFail = false) => vi.fn(async (url: string) => {
+  const { pathname } = new URL(url);
+  if (tilesFail && !pathname.endsWith('/index.json')) return new Response('', { status: 503 });
+  const body = JSON.parse(readFileSync(new URL(`../../preview/public${pathname}`, import.meta.url), 'utf8')) as Record<string, Record<string, unknown> | undefined>;
+  if (!pathname.endsWith('/index.json')) for (const section of [body.osm, body.pge]) if (section) edit(section);
+  return new Response(pathname.endsWith('/index.json') ? readFileSync(new URL(`../../preview/public${pathname}`, import.meta.url)) : JSON.stringify(body));
+});
+/** Another release of the app each time, so nothing is held from an earlier call. */
+const release = (() => { let n = 0; return () => `https://release-${n++}.test`; })();
+
 /** A launch that faces south-west; the wind there is 5 m/s (18 km/h) from 217 degrees. */
 const languard = async () => (await nearbyLaunches(options.appOrigin, place, 20, undefined, signal)).launches.find(launch => launch.name === 'Alp Languard-2550')!;
 const pointAt = async (edit: Edit, request: Partial<Parameters<typeof pointForecast>[1]> = {}, at = now) => {
@@ -501,6 +512,46 @@ it('replaces one mellow number with the pilot\'s', async () => {
   expect(own.day.windows).toHaveLength(1);
 });
 
+it('finds the hours the wind fits a slope, without stars or lift', async () => {
+  // 18 km/h on a south-west launch at 1500 m, no stars and the lift under it.
+  const windy = and(({ layers }) => { if (layers['star-rating']) layers['star-rating'].value = 0; if (layers['usable-lift-msl']) layers['usable-lift-msl'].value = 1400; });
+  const wind = (limits: object) => ({ goal: 'wind', launch_altitude_msl_m: 1500, limits } as const);
+  const fits = await pointAt(windy, wind({ min_wind_kmh: 17 }));
+  expect(fits.day.windows).toMatchObject([{ launch_fit: 'on', stars: 0 }]);
+  expect(fits.answer.not_assessed).toContain('ridge-lift');
+  expect((await pointAt(windy, wind({ min_wind_kmh: 19 }))).day).toMatchObject({ windows: [], kept_out: 'under-your-wind' });
+  // The launch check and the hazards still hold.
+  const turned = and(({ layers }) => { for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (layers[layer]?.value) layers[layer].value *= -1; });
+  expect((await pointAt(turned, wind({ min_wind_kmh: 10 }))).day).toMatchObject({ windows: [], kept_out: 'tailwind' });
+  expect(spans(await pointAt(and(frame => { windy(frame, place); if (utcHour(frame) >= 12 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16; }), wind({ min_wind_kmh: 10 })))[0]).toMatch(/-12:00$/);
+  // From an unknown side the wind says nothing.
+  const dune = { lat: 46.2, lon: 10.35 };
+  // A tow field takes any wind: it has no face.
+  vi.stubGlobal('fetch', siteFiles(section => { const { wind: sectors } = section as { wind?: number[] }; if (sectors) section.wind = sectors.map(() => 0xaaaa); }));
+  const tow = { ...options, appOrigin: release() }, { lat, lon } = await languard(), field = { lat, lon, model: 'gfs', date: near.date, days: 1, ...wind({ min_wind_kmh: 10 }) } as const;
+  expect(await pointForecast(api(windy).client, field, tow)).toMatchObject({ days: [{ windows: [], kept_out: 'direction-not-known' }] });
+  // Given a side by the pilot, it is judged by that alone, and says so.
+  expect(await pointForecast(api(windy).client, { ...field, limits: { min_wind_kmh: 10, wind_from_deg: 180, wind_to_deg: 270 } }, tow)).toMatchObject({ launch_wind_direction: 'your_directions', not_assessed: expect.arrayContaining(['launch-fit']), days: [{ windows: [{ launch_fit: 'not_checked' }] }] });
+  expect(await findLaunches(api(windy).client, { ...near, days: 1, goal: 'wind', limits: { min_wind_kmh: 10, wind_from_deg: 180, wind_to_deg: 270 } }, tow)).toMatchObject({ days: [], reason: 'no_launch_with_known_direction' });
+  expect((await pointAt(windy, { ...dune, ...wind({ min_wind_kmh: 10 }) })).day).toMatchObject({ windows: [], kept_out: 'direction-not-known' });
+  expect((await pointAt(windy, { ...dune, ...wind({ min_wind_kmh: 10, wind_from_deg: 180, wind_to_deg: 270 }) })).day.windows).toHaveLength(1);
+});
+
+it('ranks steady wind first, names the hour nearest to enough of it, and agrees with point', async () => {
+  const request = { goal: 'wind', limits: { min_wind_kmh: 15 } } as const;
+  const steady = and((frame, { lat }) => { if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = lat > 46.489 && lat < 46.49 || utcHour(frame) === 11 ? 5.2 : 7.5; }), { day } = await find(steady, request), [best] = day.groups[0]!.launches as unknown as { name: string; lat: number; lon: number; windows: unknown[] }[];
+  expect(best).toMatchObject({ name: 'Alp Languard-2550' });
+  expect((await pointAt(steady, { lat: best!.lat, lon: best!.lon, ...request })).day.windows).toEqual(best!.windows);
+  // Low cumulus over the hill costs rank; low lift does not.
+  const scored = async (edit: Edit) => (await find(edit, request)).day.groups[0]!.launches.map(({ name }) => name);
+  expect(await scored(and((frame, { lat }) => { if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].support = SUPPORT_CUMULUS; if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'].value = lat > 46.489 && lat < 46.49 ? 2600 : 4000; }))).not.toContain('Alp Languard-2550');
+  // Steady is the gust over the mean, not the least gust.
+  const rising = and(frame => { const more = utcHour(frame) === 12 ? 1.4 : 1; for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]?.value) frame.layers[layer].value *= more; if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = more > 1 ? 7.2 : 6.5; });
+  expect((await pointAt(rising, request)).day.windows).toMatchObject([{ best_hour: '13:00' }]);
+  const weak = and(frame => { for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]?.value) frame.layers[layer].value *= utcHour(frame) === 13 ? 0.8 : 0.6; });
+  expect((await find(weak, request)).day.groups[0]).toMatchObject({ launches: [], closest_hour: { local_time: '14:00', kept_out: 'under-your-wind' } });
+});
+
 it('judges a place of no known launch by the wind\'s strength, and says what it did not check', async () => {
   const away = { lat: 46.2, lon: 10.35 }, quiet = await pointAt(good, away);
   expect(quiet.answer).toMatchObject({ launch: { none_within_100_m: true, nearest: { name: expect.any(String), distance_km: expect.any(Number) } }, launch_wind_direction: 'not_checked' });
@@ -535,17 +586,6 @@ it('counts the windows it leaves out, and opens none past the hourly map or afte
   expect((await pointAt(good, {}, Date.parse(`${near.date}T18:00:00Z`))).day).toMatchObject({ windows: [], kept_out: 'no-daylight-left' });
 });
 
-/** The site files with every section edited. */
-const siteFiles = (edit: (section: Record<string, unknown>) => void, tilesFail = false) => vi.fn(async (url: string) => {
-  const { pathname } = new URL(url);
-  if (tilesFail && !pathname.endsWith('/index.json')) return new Response('', { status: 503 });
-  const body = JSON.parse(readFileSync(new URL(`../../preview/public${pathname}`, import.meta.url), 'utf8')) as Record<string, Record<string, unknown> | undefined>;
-  if (!pathname.endsWith('/index.json')) for (const section of [body.osm, body.pge]) if (section) edit(section);
-  return new Response(pathname.endsWith('/index.json') ? readFileSync(new URL(`../../preview/public${pathname}`, import.meta.url)) : JSON.stringify(body));
-});
-/** Another release of the app each time, so nothing is held from an earlier call. */
-const release = (() => { let n = 0; return () => `https://release-${n++}.test`; })();
-
 it('says when a launch has no direction, could not be read, or is only guessed', async () => {
   const { lat, lon } = await languard(), ask = async (request = {}) => pointForecast(api(good).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, appOrigin: release() });
   vi.stubGlobal('fetch', siteFiles(section => { delete section.wind; delete section.est; }));
@@ -576,11 +616,12 @@ it('refuses limits and hours that make no sense', async () => {
   const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   for (const [args, said] of [
     [{ limits: {} }, 'at least one limit'], [{ limits: { wind_from_deg: 90 } }, 'together'], [{ limits: { wind_from_deg: 0, wind_to_deg: 360 } }, 'same direction'], [{ limits: { max_gust: 3 } }, 'Unknown argument max_gust'],
-    [{ between: { from: '17:00', to: '09:00' } }, 'from must be before to'], [{ between: { from: '9:00', to: '17:00' } }, 'HH:MM']
-  ] as const) {
+    [{ between: { from: '17:00', to: '09:00' } }, 'from must be before to'], [{ between: { from: '9:00', to: '17:00' } }, 'HH:MM'],
+    [{ goal: 'wind' }, 'goal wind needs limits.min_wind_kmh'], [{ goal: 'mellow', limits: { min_wind_kmh: 15 } }, 'give max_wind_kmh too'], [{ limits: { min_wind_kmh: 20, max_wind_kmh: 15 } }, 'above max_wind_kmh']
+  ] as const) for (const name of ['point', 'find']) {
     const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'point', arguments: { ...place, ...args } } }) }));
-    expect(await response.text(), JSON.stringify(args)).toContain(said);
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { ...place, ...args } } }) }));
+    expect(await response.text(), `${name} ${JSON.stringify(args)}`).toContain(said);
   }
 });
 
