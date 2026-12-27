@@ -12,7 +12,7 @@ interface LaunchHour {
   readonly aloft: { readonly mps: number; readonly fromDeg: number } | null;
 }
 
-/** One launch of a tile as its point forecast's hours, each layer rounded to Float32. `only` picks frames by index. @public */
+/** One launch of a tile as its point forecast's hours, each layer rounded to Float32. `only` picks frames by index. */
 export function launchTileHours(tile: LaunchTile, launch: number, { manifest }: Pick<PinnedBuild, 'manifest'>, only?: (frame: number) => boolean): LaunchHour[] {
   if (tile.model !== manifest.model || tile.buildId !== manifest.buildId || tile.frames.length !== manifest.frames.length
     || tile.frames.some((id, i) => id !== manifest.frames[i]!.id)) throw new Error('Launch tile belongs to another build');

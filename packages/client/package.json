@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./launch-fit": "./src/client-launch-fit.ts",
     "./sites": "./src/client-sites.ts",
     "./site-version": "./src/site-version.ts",
     "./timezone": "./src/client-timezone.ts",

@@ -6,12 +6,13 @@ import { sha256Hex } from '@av/contracts';
 export class SiteIndexUnavailable extends Error {}
 
 const MAX_MATCHES = 8;
-const ATTRIBUTION = 'ParaglidingEarth (https://www.paragliding.earth/, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/), © OpenStreetMap contributors (ODbL 1.0 https://www.openstreetmap.org/copyright), Natural Earth (public domain)';
+export const ATTRIBUTION = 'ParaglidingEarth (https://www.paragliding.earth/, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/), © OpenStreetMap contributors (ODbL 1.0 https://www.openstreetmap.org/copyright), Natural Earth (public domain)';
 
 // Only plain, verified data survives a request. Each caller owns its abort signal and stream.
 let cached: { url: string; index: ReturnType<typeof decodeIndex> } | undefined;
 
-async function catalogue(appOrigin: string, caller: AbortSignal) {
+/** The site index: every named launch, and the towns near them. */
+export async function catalogue(appOrigin: string, caller: AbortSignal) {
   const url = new URL(`/sites/${SITE_TILES.version}/index.json`, appOrigin).href;
   caller.throwIfAborted();
   if (cached?.url === url) return cached.index;
