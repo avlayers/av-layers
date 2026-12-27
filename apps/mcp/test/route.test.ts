@@ -113,6 +113,15 @@ describe('route verdict', () => {
     expect(judged.unchecked(3)).toBe(true);
   });
 
+  it('names the wind where a block starts mid-line, not the stretch before it', () => {
+    const samples = Array.from({ length: 21 }, (_, i) => ({ atM: length * i / 20, lat: 46 + 0.009 * i, lon: 8, leg: 0, etaMs: i <= 10 ? start + length * i / 20 / speed * 1000 : Infinity, frame: 'f0' }));
+    const values = samples.map(() => clear), half = length / 2;
+    const legs = [{ ...legWinds(points, samples, values)[0]!, parts: [[5, 0, half], [-12, -3, half]] as const, partBounds: [[0, half], [half, length]] as const }];
+    const judged = judge(points, modelGround(points, samples, values), { samples, values, legs, legSpeedMps: [null],
+      speedSpans: [{ startM: 0, endM: half, speedMps: speed }], blockedAtM: half, hazardSpans: [] }, start, speed, 'air', frames, 'Europe/Zurich');
+    expect(judged.end).toMatchObject({ stop: { why: 'wind_blocks', tailwind_kmh: -43, crosswind_kmh: 11 } });
+  });
+
   it('misses no forcing reading after dark, where the pack is unread too', () => {
     const samples = Array.from({ length: 21 }, (_, i) => ({ atM: length * i / 20, lat: 46 + 0.009 * i, lon: 8, leg: 0, etaMs: Date.parse('2026-06-14T19:05:00Z') + length * i / 20 / speed * 1000, frame: 'f0' }));
     // Sunset is about 19:27 UTC: neither model is read after dark.

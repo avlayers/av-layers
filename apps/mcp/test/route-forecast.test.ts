@@ -151,6 +151,10 @@ describe('route through the tool', () => {
     expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame).every(frame => frame! <= 'f014')).toBe(true);
   });
 
+  it('says a past start has passed, not that the forecast is missing', async () => {
+    await expect(call(plain, { start: '2026-10-29T10:00' }).answer).rejects.toThrow(/^That start has passed/);
+  });
+
   it('refuses a line past the read budget before reading anything', async () => {
     const { answer, routePack } = call(plain, { units: 44 });
     await expect(answer).rejects.toBeInstanceOf(RouteRefusal);

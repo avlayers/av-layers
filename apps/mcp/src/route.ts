@@ -133,7 +133,8 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
   const frames = frameList(build), start = departure(frames, startMs, timeZone);
   if (!start?.covered) {
     const hint = start ? ` The nearest start this run holds is ${localDay(start.suggested.ms, timeZone)} ${localTime(start.suggested.ms, timeZone)}` : '';
-    throw new RouteRefusal(`The latest ${build.manifest.model} run holds no forecast at that start.${hint}`);
+    const passed = startMs < now ? 'That start has passed: route flies the coming hours of a run, not past days. ' : '';
+    throw new RouteRefusal(`${passed}The latest ${build.manifest.model} run holds no forecast at that start.${hint}`);
   }
 
   const cut = AbortSignal.any([options.signal, AbortSignal.timeout(CUT_OFF_MS)]), failed = new Set<string>();
@@ -343,11 +344,12 @@ function clock(ms: number, startMs: number, timeZone: string): string | null {
 
 function stopFacts(stop: Stop, points: readonly Turnpoint[], line: GroundLine, at: (m: number) => number | null, time: (ms: number | null) => string | null, legs: Flown['legs']) {
   const place = pointAlong(points, line.cumulative, stop.atM);
-  // A leg's mean can be light where the wind that blocks is strong: name the wind at the block.
+  // A leg's mean can be light where the wind that blocks is strong: name the wind at the block, the part that starts there
+  // (the one before ends at the same metre).
   const part = stop.why === 'wind_blocks' ? legs.flatMap(leg => (leg.parts ?? []).map((wind, i) => ({ wind, bounds: leg.partBounds?.[i] })))
-    .find(({ bounds }) => bounds && bounds[0] <= stop.atM && stop.atM <= bounds[1])?.wind : undefined;
+    .findLast(({ bounds }) => bounds && bounds[0] <= stop.atM && stop.atM <= bounds[1])?.wind : undefined;
   return { lat: round(place.lat, 4), lon: round(place.lon, 4), km: km(stop.atM), local_time: time(at(stop.atM)), why: stop.why,
-    ...(part ? { tailwind_kmh: kmh(part[0]), crosswind_kmh: kmh(part[1]) } : {}) };
+    ...(part ? { tailwind_kmh: kmh(part[0]), crosswind_kmh: kmh(Math.abs(part[1])) } : {}) };
 }
 
 function verdictFacts(shown: Verdict, line: GroundLine, flight: Flown, at: (m: number) => number | null, time: (ms: number | null) => string | null, stop: Stop | null) {

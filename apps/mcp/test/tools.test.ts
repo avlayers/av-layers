@@ -291,6 +291,8 @@ describe('catalog', () => {
     const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
     expect(JSON.stringify(many).length).toBeLessThan(4096);
     expect(many.ask_again!.length).toBeGreaterThan(0);
+    // The Lines instruction asks for route's four words at once.
+    expect(await catalogAnswer(client(), { place: null, words: ['route', 'route_verdict', 'route_stop', 'route_stretches'] }, options)).not.toHaveProperty('ask_again');
     const values = await catalogAnswer(client(), { place: null, words: ['lee', 'unchecked', 'airspace'] }, options);
     expect(values).toMatchObject({ glossary: { not_assessed: expect.stringContaining('lee') } });
     expect(values).not.toHaveProperty('unknown_words');
