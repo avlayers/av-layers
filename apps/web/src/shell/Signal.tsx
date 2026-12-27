@@ -1,6 +1,7 @@
 /** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
 import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
 import { REASONS, type LatLon } from '@av/pilot';
+import { HOUR_MS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
@@ -21,7 +22,6 @@ interface Status {
   readonly act?: string;
   readonly action?: string;
 }
-const HOUR_MS = 3_600_000;
 /** `Run 22 h old`. A time would read as that of the map. */
 const ageText = ({ cycle }: Run): string => `Run ${Math.round((msOf(nowT()) - cycle) / HOUR_MS)} h old`;
 function offline(run: Run | null | undefined): Status {

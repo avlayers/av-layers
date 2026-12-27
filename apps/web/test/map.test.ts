@@ -19,6 +19,7 @@ import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { barsName } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { invalidate } from '../src/core/feed.ts';
+import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { windNow } from '../src/map/fields.ts';
@@ -84,6 +85,14 @@ it('has its values at the mouse in the wide layout, but not over a mark or durin
   expect([await valuesAfter('pointermove'), await valuesAfter('pointerdown')]).toEqual(['2.4 m/s', undefined]);
   await show(inWind([5, 0]), { wind: true });
   expect(await valuesAfter('pointermove')).toBe('18 km/h');
+  /* the unit once, and none for nothing */
+  const fields = { cover: () => 0.4, ridge: () => 0, top: () => 2512 };
+  const texts = [];
+  for (const layer of ['cover', 'ridge', 'top'] as const) {
+    await show(withFields(fields), { layer });
+    texts.push(await valuesAfter('pointermove'));
+  }
+  expect(texts).toEqual(['40%', '–', '2510 m MSL']);
 });
 
 describe('the wind', () => {
@@ -285,6 +294,13 @@ describe('the colours', () => {
     expect(speeds()).toEqual(new Set(['60']));
     await go('layers');
     expect(textOf('[data-act="layer:speed"] .thumb-value')).toBe('60');
+    /* in the colours of the map: the limits apply at the surface only */
+    const colourAt = async (height: typeof S.map.height): Promise<string | undefined> => {
+      await show(inWind([kmh(34), 0]), { layer: 'speed', height });
+      await go('layers');
+      return find('[data-act="layer:speed"] [data-verdict]:not(.halo)').dataset['verdict'];
+    };
+    expect([await colourAt({ kind: 'surface' }), await colourAt({ kind: 'sea', metres: 3000 })]).toEqual(['no', 'ok']);
     /* at the surface every launch has its own wind */
     await show(changed({ wind: strongAloft }), { layer: 'speed', height: { kind: 'surface' } });
     expect(speeds().size).toBeGreaterThan(1);
@@ -381,4 +397,13 @@ it('marks the launch whose hours and name the time bar has, while none is open',
   const last = textOf('.whose');
   await go('route', `tap:${other.at.join()}`);
   expect([last, S.route.points.length, textOf('.whose')]).toEqual(['Elfer', 1, other.name]);
+  /* it stays the one of the closed route, also if the map was moved for it, until the pilot moves the map again */
+  const [x, y] = other.at;
+  await go(`tap:${x + 60},${y}`);
+  leaveSections();
+  await go('close');
+  const ofRoute = textOf('.whose');
+  leaveSections();
+  await settle();
+  expect([ofRoute, textOf('.whose')]).toEqual([other.name, named.spot.name]);
 });

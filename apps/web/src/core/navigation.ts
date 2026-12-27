@@ -2,7 +2,9 @@
  * Opens and closes full pages and panes. A pane opens over the one that is open, and closing it returns to that one as it was left: its page,
  * height, place, time and section of the map.
  */
-import type { Spot } from '@av/pilot';
+import { valueOf } from '@av/feed';
+import { isBare, type Spot } from '@av/pilot';
+import { completeAt, launchOfTurnpoint } from './placeat.ts';
 import { isWide } from './size.ts';
 import {
   assign,
@@ -46,6 +48,14 @@ const NEW = {
   ...{ page: null, tall: false, folded: false, isPicking: false },
   ...{ extent: null, requested: null, looksAt: null, fromLaunch: false }
 };
+/** The launch of the open pane: the open one, or the one where its route or its glide starts. */
+function ownLaunch(): Spot | null {
+  const { pane, site, route, glide } = S;
+  if (pane === 'glide') return glide.from && completeAt(glide.from.at);
+  const [start] = pane === 'route' ? route.points : [];
+  const launch = start ? valueOf(launchOfTurnpoint(start)) : site;
+  return launch?.kind === 'launch' && !isBare(launch) ? launch : null;
+}
 /** Greatest number of launches that keep their own forecasts on the map. */
 const MAX_VISITED = 20;
 function remember(launch: Spot): void {
@@ -55,7 +65,8 @@ function remember(launch: Spot): void {
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
-  if (S.site?.kind === 'launch') remember(S.site);
+  const launch = ownLaunch();
+  if (launch) remember(launch);
   /* the frame is drawn on the flat map */
   if (pane === 'frame') closeRelief();
   assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });

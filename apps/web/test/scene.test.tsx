@@ -158,7 +158,8 @@ describe('the wind', () => {
     };
     expect([kindsFor(noon()).has('top'), kindsFor(noon({ storm: 2, rain: 3 })).has('top')]).toEqual([true, false]);
   });
-  it('has the strongest of its numbers if there is not room for all, and always the top of the lift and the cloud base', () => {
+  it('has the strongest of its numbers if there is not room for all, and always the top of the lift and the cloud base', async () => {
+    await open();
     const page = document.createElement('div');
     const place = (z: number): Vec3 => [0, z / 1000, 0];
     const wind = (z: number, speed: number): HeightMark => ({

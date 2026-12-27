@@ -28,7 +28,7 @@ interface Sampled {
   readonly grid: ValueGrid;
 }
 /** A picture and the area of the map it covers. Each picture is another object. */
-interface Drawn {
+export interface Drawn {
   /** The moment that it shows, and the samples of its hour. */
   readonly at: number;
   readonly grid: ValueGrid;

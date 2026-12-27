@@ -1,10 +1,9 @@
 /** Pictures of the layers about wind, clouds, storms and haze. */
-import { windVerdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, group, path } from '@av/sky/svg';
-import { limitsNow } from '../../core/limits.ts';
 import { valueReader } from '../../map/fields.ts';
+import { verdictOnMap } from '../../map/layers.ts';
 import { HILL, line, type Draw } from './pieces.ts';
 
 /** Longer lines are stronger wind at the height of the layer. */
@@ -14,7 +13,7 @@ export const speedThumb: Draw = (_, spot) => {
   const lines = [5, 13, 21].map(
     (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`
   );
-  return HILL + line('wind', lines.join(''), { verdict: windVerdict(limitsNow(), speed) });
+  return HILL + line('wind', lines.join(''), { verdict: verdictOnMap(speed) });
 };
 export const gustThumb: Draw = ({ facts }) => {
   const speed = facts?.gust ?? facts?.wind?.speed ?? 0;

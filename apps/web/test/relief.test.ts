@@ -4,6 +4,8 @@ import { blank, LOADING, ready } from '@av/feed';
 import { World } from '@av/map/relief';
 import { distance, xy, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
+import { representative } from '../src/core/bars.ts';
+import { clockNow } from '../src/core/clock.ts';
 import { act as run } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
@@ -12,7 +14,7 @@ import { launchNear, spotById } from '../src/places/known.ts';
 import { isInFlight, openView } from '../src/relief/open.ts';
 import { tintOver } from '../src/relief/tint.ts';
 import { routeNow } from '../src/route/flight.ts';
-import { changed, feed, find, findAll, go, has, NOON, open, pass, press, said, settle, use } from './app.ts';
+import { changed, feed, find, findAll, FROM, go, has, NOON, open, pass, press, said, settle, use } from './app.ts';
 import { finger } from './hand.ts';
 import { inkOn } from './pens.ts';
 
@@ -134,6 +136,13 @@ describe('the camera', () => {
       expect([compass(), distance(middle(), before) < 50], opens).toEqual([north, true]);
     }
   });
+  it('has the launch that was open last until it moves on, as the map', async () => {
+    await open('open:elfer', 'relief', 'close');
+    const ofLast = representative()?.name;
+    await go('relief-step:0,-200');
+    await rest();
+    expect([ofLast, S.lastSite]).toEqual(['Elfer', null]);
+  });
   it('gives the map its section back, unless it has moved on', async () => {
     const section = { x: 195_800, y: 129_400, k: 1.4 };
     for (const [acts, stays] of [
@@ -235,6 +244,23 @@ describe('has', () => {
     expect(paint()).toEqual([false, 1]);
     await go('layer:call');
     expect(paint()).toEqual([true, 1]);
+  });
+  it('hatching on the mountains above the altitude of the wind, also on small ones', async () => {
+    const [{ at }, level] = [spotById('elfer')!, { at: () => 1000 }];
+    /* one sample of the colours is on it, two hours after noon */
+    const [x, y] = at.map(own => Math.round(own / 8) * 8 + 4) as [number, number];
+    const isOver = (px: number, py: number, ms: number): boolean =>
+      ms > clockNow().ms(NOON + 1) && Math.max(Math.abs(px - x), Math.abs(py - y)) < 2.5;
+    use(changed({ wind: (_, ms) => ready({ at: (px, py) => (isOver(px, py, ms) ? null : [5, 0]), from: FROM }) }));
+    await open('layer:speed');
+    const world = new World(at, level, level);
+    const isHatchedAt = async (t: number): Promise<boolean> => {
+      S.t = t;
+      await settle();
+      const picture = tintOver(world, () => {}).paint('fine') as HTMLCanvasElement;
+      return inkOn(picture).some(({ color }) => color === drawn.noData.color);
+    };
+    expect([await isHatchedAt(NOON), await isHatchedAt(NOON + 2)]).toEqual([false, true]);
   });
   it('no switches without an effect', async () => {
     const isOff = (act: string): boolean => find(`.layers [data-act="${act}"]`).hasAttribute('disabled');

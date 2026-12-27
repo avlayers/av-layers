@@ -18,7 +18,7 @@ import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
 import { endDraw } from '../core/feed.ts';
 import { format } from '../core/format.ts';
-import { lazy, loaded } from '../core/lazy.ts';
+import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S, shownLayer } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
@@ -53,12 +53,10 @@ const RIM = 10;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 /** The numbers of a layer, which are off at first. */
-const numbers = lazy(() => import('./numbers.ts').then(({ drawNumbers, drawPeaks }) => ({ drawNumbers, drawPeaks })));
-const numbersNow = () =>
-  loaded(numbers, () => {
-    S.map.numbers = false;
-    S.map.peaks = false;
-  });
+const numbers = lazyUntilLoaded(() =>
+  import('./numbers.ts').then(({ drawNumbers, drawPeaks }) => ({ drawNumbers, drawPeaks }))
+);
+const numbersNow = () => loaded(numbers);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {

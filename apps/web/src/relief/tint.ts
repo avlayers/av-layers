@@ -4,8 +4,8 @@ import type { Tint, World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { S, shownLayer } from '../core/state.ts';
-import { createColours } from '../map/colours.ts';
-import { lostIn } from '../map/nodata.ts';
+import { createColours, type Drawn } from '../map/colours.ts';
+import { lostIn, summitsIn } from '../map/nodata.ts';
 import { areaOf, type Part } from './ground.ts';
 import { isLandDark } from './land.ts';
 import { hatchLost, lostParts } from './lost.ts';
@@ -17,24 +17,24 @@ const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
   fine: createColours(),
   wide: createColours()
 };
-type Overlay = ReturnType<(typeof coloursOn)[Part]>;
 /** The parts of the ground without data. They stay while the hour does. */
 const lostOn = new Cache<Part, readonly Rect[]>(2);
-function lostOver(world: World, part: Part): readonly Rect[] {
+function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rect[] {
   const area = areaOf(world, part);
   const lost = lostIn(area);
-  return lostOn.of(part, () => lostParts(area.box, lost.at), [...area.box, ...lost.fields]);
+  const make = (): readonly Rect[] => [...lostParts(area.box, lost.at), ...summitsIn(colours)];
+  return lostOn.of(part, make, [...area.box, ...lost.fields, colours?.grid]);
 }
 
 export function tintOver(world: World, redraw: () => void): Tint {
   const layer = shownLayer();
   const reach = reachOver();
-  const colours = (part: Part): Overlay | null => {
+  const colours = (part: Part): Drawn | null => {
     const area = areaOf(world, part);
     return layer && coloursOn[part](layer, { area, needed: area.box, sampled: area.box, redraw });
   };
   const overlays = { fine: colours('fine'), wide: colours('wide') };
-  const lost = { fine: lostOver(world, 'fine'), wide: lostOver(world, 'wide') };
+  const lost = { fine: lostOver(world, 'fine', overlays.fine), wide: lostOver(world, 'wide', overlays.wide) };
   const size = SIZE[reach ? 'reach' : 'colours'];
   return {
     key: [overlays.fine, overlays.wide, S.map.opacity, reach?.key, lost.fine, lost.wide],

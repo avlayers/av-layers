@@ -110,6 +110,10 @@ describe('a chart', () => {
     expect([S.page, rests().below > low]).toEqual(['legs', true]);
     await pull(400, 640);
     expect([S.pane, S.page, rests().below]).toEqual(['route', null, low]);
+    /* a new route has no pages yet */
+    await open('route');
+    await pull(500, 400);
+    expect([S.route.points.length, S.page]).toEqual([0, null]);
     box.mockRestore();
   });
   it('is no longer dragged when its pane closes', async () => {

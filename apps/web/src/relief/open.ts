@@ -2,7 +2,7 @@
 import type { Vec3 } from '@av/map/relief';
 import { bearing, flownSteps, meanHeight, type Flight, type Pos, type Spot, type Verdict } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
-import { lazy, loaded } from '../core/lazy.ts';
+import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 
@@ -38,7 +38,7 @@ function paneBelow(): 'launch' | 'glide' | 'route' | null {
   return panes.findLast(pane => pane === 'launch' || pane === 'glide' || pane === 'route') ?? null;
 }
 
-const glideParts = lazy(async () => {
+const glideParts = lazyUntilLoaded(async () => {
   const [{ glideNow }, { glideStart }, { reachPaint }] = await Promise.all([
     import('../glide/model.ts'),
     import('../glide/start.ts'),
@@ -46,10 +46,9 @@ const glideParts = lazy(async () => {
   ]);
   return { glideNow, glideStart, reachPaint };
 });
-const routeParts = lazy(() => import('../route/flight.ts'));
-const nothing = (): void => {};
+const routeParts = lazyUntilLoaded(() => import('../route/flight.ts'));
 /** The parts of the open glide; null without one, and while its code is loading. */
-const glide = () => (paneBelow() === 'glide' ? loaded(glideParts, nothing) : null);
+const glide = () => (paneBelow() === 'glide' ? loaded(glideParts) : null);
 
 const NO_FLIGHT = { points: [], path: [], wing: null } as const;
 type Line = Pick<OpenView, 'points' | 'path' | 'wing'>;
@@ -94,7 +93,7 @@ function pathOf({ stretches, ends, metres: length }: Flight): readonly FlightPoi
 }
 function routeLine(): Line {
   const { points } = S.route;
-  const parts = loaded(routeParts, nothing);
+  const parts = loaded(routeParts);
   const flown = parts?.routeNow();
   const path = flown ? pathOf(flown) : [];
   return { points, path, wing: wingAt(path, parts?.metresNow() ?? null) };

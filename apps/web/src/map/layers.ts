@@ -1,6 +1,6 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
-import { aloftBounds, launchBounds, signed, type Spot } from '@av/pilot';
-import { UNKNOWN, rises, RULES } from '@av/sky';
+import { aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
+import { UNKNOWN, rises, RULES, verdictOf } from '@av/sky';
 import { overLimit, scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
@@ -21,6 +21,8 @@ export interface LayerInfo {
   /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
   readonly format?: (v: number) => string;
+  /** `format` writes the unit too. */
+  readonly hasUnit?: true;
   /** The value at a launch from its own forecast. Without this it is read from the map. */
   readonly at?: (assessment: Assessment, spot: Spot) => string | null;
   /** Also tag the lowest places in view. */
@@ -29,13 +31,21 @@ export interface LayerInfo {
   readonly tone?: (v: number) => number;
 }
 export type Colour = Exclude<LayerId, 'call'>;
+/** The text where a layer has no lift or no cloud. */
+export const NOTHING = '–';
 
 /** A scale in shares of a value, for this value. */
 const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
-/** A scale of wind: blue up to a care, then the colours of a care and of a no: at launch for the surface, else in the air. */
-function windColours(what: 'wind' | 'gust'): Scale {
+/** The speeds from which a wind on the map is a care, and a no: at launch for the surface, else in the air. */
+function boundsOf(what: 'wind' | 'gust'): readonly [care: number, no: number] {
   const isAloft = what === 'wind' && S.map.height.kind !== 'surface';
-  const [care, no] = isAloft ? aloftBounds(limitsNow()) : launchBounds(limitsNow(), what);
+  return isAloft ? aloftBounds(limitsNow()) : launchBounds(limitsNow(), what);
+}
+/** The verdict of a wind on the map. */
+export const verdictOnMap = (speed: number): Verdict => verdictOf(strainIn(speed, boundsOf('wind')));
+/** A scale of wind: blue up to a care, then the colours of a care and of a no. */
+function windColours(what: 'wind' | 'gust'): Scale {
+  const [care, no] = boundsOf(what);
   const { steps, colors } = upTo(care, scales[what]);
   return { steps: [...steps, care, no], colors: [...colors, overLimit.care, overLimit.no] };
 }
@@ -63,7 +73,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     step: v => format().height(v),
     at: ({ facts }, spot) => {
       if (!facts || facts.climb === null) return null;
-      return rises(facts.climb) ? textOrNull(facts.top, v => heightText(v, spot)) : '–';
+      return rises(facts.climb) ? textOrNull(facts.top, v => heightText(v, spot)) : NOTHING;
     }
   },
   base: {
@@ -76,7 +86,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     at: ({ facts }) => {
       if (!facts) return null;
       if (facts.air.cumulus !== null) return format().height(facts.air.cumulus);
-      return facts.hour.lift.clouds === null ? UNKNOWN : '–';
+      return facts.hour.lift.clouds === null ? UNKNOWN : NOTHING;
     }
   },
   stars: {
@@ -85,7 +95,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.stars,
     unit: () => 'stars',
     step: String,
-    format: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`
+    format: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`,
+    hasUnit: true
   },
   ridge: {
     name: 'Ridge lift',
@@ -94,7 +105,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.ridge,
     unit: () => format().units.climb,
     step: v => format().climb(v),
-    format: v => (v > 0 ? format().climb(v) : '–')
+    format: v => (v > 0 ? format().climb(v) : NOTHING)
   },
   vertical: {
     name: 'Vertical velocity',
@@ -136,7 +147,8 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => scales.cover,
     unit: () => '%',
     step: v => String(Math.round(v * 100)),
-    format: v => `${Math.round(v * 20) * 5}%`
+    format: v => `${Math.round(v * 20) * 5}%`,
+    hasUnit: true
   },
   sight: {
     name: 'Visibility',

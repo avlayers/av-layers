@@ -131,12 +131,12 @@ export function restAt(stop: number): void {
   if (S.isPicking) return;
   const { length } = stops();
   const at = Math.min(stop, length - 1);
-  const { folds, firstPage = null } = view() ?? {};
+  const { folds, firstPage } = view() ?? {};
   const isBelowPage = unrolls() ? at === 1 : at === 2 && length > 3;
   if (isBelowPage) foldPages();
   S.tall = !folds && at === (unrolls() ? 3 : 2);
   S.folded = folds === true && at === 1 && length > 2;
-  if (stop > at) S.page ??= firstPage;
+  if (stop > at) S.page ??= firstPage?.() ?? null;
 }
 /** The part of the map under a pane beside it at a width, px. In the wide layout the time bar is below the map. */
 export function coverBeside(width: number): Cover {

@@ -75,10 +75,11 @@ function bestOf(spot: Spot, day: number): Best | null {
   const highest = minBy(lifts, ({ top }) => -top);
   return highest && { ...highest, climb: Math.max(...lifts.map(({ climb }) => climb)) };
 }
-/** The hours with a number on three days, if the days have them. */
+/** The hours with a number on three days, and those with wind: on a wide day, px, before and after midday too. */
 const HOURS = [9, 12, 15, 18];
-/** Hours with wind: on a wide day, px, before and after midday too. */
 const WINDY = { wide: 200, hours: [MIDDAY - 3, MIDDAY, MIDDAY + 3] };
+/** In winter a day does not have all of them. */
+const inDay = (hours: readonly number[]): readonly number[] => hours.filter(hour => dayHours().includes(hour));
 /** Least distance of the wind at midday from the number of the highest top, px. */
 const WIND_BESIDE = 16;
 /** Baseline of the name of a day, and its distance and that of the climb rate from the edges of the day, px. */
@@ -102,13 +103,14 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
     placeOf(spot),
     { x: within, y, strain: strainNow() },
     {
-      hours: wide < WINDY.wide ? [MIDDAY] : WINDY.hours,
+      hours: wide < WINDY.wide ? [MIDDAY] : inDay(WINDY.hours),
       heights: windHeights(paper).filter(isFree)
     }
   );
   const name = words('day-name', NAME.beside, NAME.y, dayText(day), { size: 'sm' });
-  const shown = HOURS.filter(hour => dayHours().includes(hour));
-  const hours = shown.map(hour => groundNumber(within(hour), paper.h, String(hour))).join('');
+  const hours = inDay(HOURS)
+    .map(hour => groundNumber(within(hour), paper.h, String(hour)))
+    .join('');
   if (!best) return winds + name + hours;
   const climb = format().climb(best.climb);
   const chip = climbChip(wide - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, wide);

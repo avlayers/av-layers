@@ -37,6 +37,8 @@ interface ReliefHost {
   size(): PictureSize;
   clouds(): Promise<TexImageSource | null>;
   tap(at: Pos): void;
+  /** The pilot moved over the land. */
+  moved(): void;
   /** Ends a flight at the touch of a finger. False without one. */
   stopsFlight(): boolean;
   isStill(): boolean;
@@ -171,7 +173,9 @@ export class ReliefView {
   /** Moves over the land like a finger that moves it by this distance, px. */
   pan(dx: number, dy: number): void {
     this.move(() => {
-      if (this.world) this.rig.pan(this.world, dx, dy);
+      if (!this.world) return;
+      this.rig.pan(this.world, dx, dy);
+      this.host.moved();
     });
   }
   zoom(by: number): void {

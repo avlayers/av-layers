@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { IMPERIAL, kmh, METRIC } from '@av/pilot';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
+import { firstHour, lastHour, setDayHours } from '../src/core/time.ts';
 import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
-import { eachHour, find, findAll, go, has, open, pass, settle, textOf, textsOf, use } from './app.ts';
+import { sky } from '../src/paint/sky/index.ts';
+import { eachHour, find, findAll, go, has, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
 import { SEEGRUBE, TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, type Weather } from './weather.ts';
 
@@ -123,6 +125,26 @@ describe('the windgram', () => {
     await go('span:1');
     expect(three.length).toBeGreaterThan(0);
     expect(zones()).toEqual(three);
+  });
+  it('has the winds of a short day at hours that it has', async () => {
+    await open('open:elfer', 'page:windgram');
+    const [first, last] = [firstHour(), lastHour()];
+    const shot = { open: 1, w: 720, h: 300, t: NOON, shown: { from: 0, span: 3 }, change: null } as const;
+    const columnsIn = (from: number, to: number): readonly number[] => {
+      setDayHours(from, to);
+      const page = Object.assign(document.createElement('div'), { innerHTML: sky(S.site!, shot).still });
+      return [...page.querySelectorAll('.sky-names > g')].map(day => {
+        const barbs = [...day.querySelectorAll('.barb:not(.halo)')];
+        return new Set(
+          barbs.map(({ parentElement }) => /\(([\d.]+)/.exec(parentElement!.getAttribute('transform')!)![1])
+        ).size;
+      });
+    };
+    expect([columnsIn(6, 20), columnsIn(9, 15)]).toEqual([
+      [3, 3, 3],
+      [2, 2, 2]
+    ]);
+    setDayHours(first, last);
   });
   it('keeps its three days while the open one is among them', async () => {
     const days = (): readonly string[] => textsOf('.story .day-name');

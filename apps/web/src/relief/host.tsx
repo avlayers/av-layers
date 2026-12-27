@@ -6,7 +6,7 @@ import type { Box, Pos, Relief } from '@av/pilot';
 import { endDraw, feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
-import { closeRelief } from '../core/navigation.ts';
+import { closeRelief, leaveSections } from '../core/navigation.ts';
 import { act, toast } from '../core/run.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -177,6 +177,7 @@ const makeView = (): ReliefView =>
     relief: readHeights,
     failed: () => giveUp('3D view not loaded'),
     tap: at => act(tapFor(`tap:${at.join()}`)),
+    moved: leaveSections,
     stopsFlight() {
       if (!isInFlight(openView())) return false;
       act('play');

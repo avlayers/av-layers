@@ -14,6 +14,7 @@ import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, noonOf } from '../core/time.ts';
+import { NOTHING } from '../map/layers.ts';
 import {
   chart,
   hourBand,
@@ -111,7 +112,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
     return isLifting(facts) ? facts.top : lo;
   };
   const answerOf = ({ facts }: Assessment): Answer => {
-    if (facts && facts.climb !== null && !isLifting(facts)) return { value: null, text: '–' };
+    if (facts && facts.climb !== null && !isLifting(facts)) return { value: null, text: NOTHING };
     const top = facts?.climb == null ? null : facts.top;
     return top === null ? { value: undefined, text: UNKNOWN } : { value: top, text: heightText(top, spot) };
   };

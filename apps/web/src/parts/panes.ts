@@ -17,8 +17,8 @@ export interface PaneView {
   /** It also rests at half height, or with its head only. */
   readonly half?: true;
   readonly folds?: true;
-  /** The page that opens when it is pulled above its height. */
-  readonly firstPage?: RoutePage;
+  /** The page that opens when it is pulled above its height, if there is one now. */
+  readonly firstPage?: () => RoutePage | null;
   /** Command of Ctrl+Z. */
   readonly undo?: string;
   /** A step back ends the selection first. False if nothing is selected. */

@@ -118,8 +118,9 @@ function Page({ id, ...props }: PageProps & { readonly id: RoutePage }) {
     </>
   );
 }
+const hasLine = (): boolean => S.route.points.length > 1;
 function Route({ w }: { readonly w: number }) {
-  if (S.route.points.length < 2) return <NoLine />;
+  if (!hasLine()) return <NoLine />;
   const flown = routeNow();
   /* the wide layout has room for a page and the tools */
   const open = ROUTE_PAGES.find(id => id === (S.page ?? (isWide() ? 'legs' : null)));
@@ -142,7 +143,7 @@ export const routePane: PaneView = {
   Body: Route,
   Corner,
   folds: true,
-  firstPage: 'legs',
+  firstPage: () => (hasLine() ? 'legs' : null),
   undo: 'route-undo',
   deselect
 };
