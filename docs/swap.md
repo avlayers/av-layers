@@ -47,8 +47,8 @@ pnpm speed:web        # first forecast and drawing times of both, phone and desk
 site asks a local one.
 
 - Links work in both apps. `/v2` before the `?` opens a link in v2.
-- Saved places, the open route, the last view and the units have the same
-  storage keys in both. Settings of v2 have keys with `wm.`.
+- Saved places, the open route and its speed, the last view and the units have
+  the same storage keys in both. Settings of v2 have keys with `wm.`.
 - [apps/web/test/parity](../apps/web/test/parity/links.test.ts) compares v2 with
   the functions of v1: links, stored data, route files, glides, airspace limits,
   ridge lift and the order of runs.
