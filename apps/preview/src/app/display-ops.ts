@@ -14,6 +14,7 @@ import { themeOption } from '../themes/registry';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
 import { effect, untracked } from '@preact/signals';
 import { shownTimeNote } from './overlay-status';
+import { snowglobeOpen } from './snowglobe-state';
 import { traceMark } from '../platform/trace';
 import { online } from '../platform/network';
 import { AIRSPACE_MIN_ZOOM } from '../features/airspace/airspace-release';
@@ -303,7 +304,7 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
     }),
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '', newRunState: 'offered' })); }),
     effect(() => {
-      const note = shownTimeNote(view.overlay.value, view.forecast.value.timeZone);
+      const note = snowglobeOpen.value ? '' : shownTimeNote(view.overlay.value, view.forecast.value.timeZone);
       untracked(() => ctx.live.timeline?.setShowing(note));
     }),
     // The frames to prepare follow overview readiness, the requested layer, lift visibility and the theme.

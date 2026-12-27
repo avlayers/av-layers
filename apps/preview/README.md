@@ -100,6 +100,8 @@ pnpm --filter @av/preview build
 - **Feature guides**:
   - [Glide reach](src/features/glide/README.md): opened from the point card wing
     icon or a route turnpoint.
+  - [3D launch view](src/features/snowglobe/README.md): 30 km WebGL2 basin for
+    launch columns, clouds, wind, glide reach, airspace, and XC routes.
   - [Flying sites](src/features/sites/README.md): launch POIs, wind fit, search
     (`/`), and saved places (`av.places.v1`).
   - [Airspace](src/features/airspace/README.md): openAIP map tiles (`Z`) and

@@ -227,7 +227,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => afterSpot(() => {
     scheduleFrame(() => {
       anchor.sync();
-      if (!options.destroyed() && ease === token && view.point.value.open) afterSpot(() => easePointIntoClearView(map, root, token.point));
+      const inSnowglobe = typeof root.hasAttribute === 'function' && root.hasAttribute('data-snowglobe');
+      if (!options.destroyed() && ease === token && view.point.value.open && !inSnowglobe) {
+        afterSpot(() => easePointIntoClearView(map, root, token.point));
+      }
     });
   });
   // The Models view of the point card. Nothing loads until it is shown; it stays open across a

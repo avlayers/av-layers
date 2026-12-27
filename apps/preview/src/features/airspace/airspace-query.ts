@@ -9,7 +9,8 @@ import {
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { pathBetween, pointAlong, type Turnpoint } from '@av/client/route/model';
 
-export { limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
+export { flightLevelM, limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
+export { ceilingHighM, floorLowM, isSurface, limitMetres, tagText, TILE_EXTENT } from './airspace-format';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
 interface Part {
@@ -265,6 +266,7 @@ function pointToSegmentDistSq(px: number, py: number, ax: number, ay: number, bx
 
 /** Loads all z7 tiles overlapping a `radiusM` square around `(lat, lon)`, with center coords in each tile. */
 export async function tilesAround(lat: number, lon: number, radiusM: number) {
+  resetAirspacePresence();
   const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
   const a = world(Math.min(85, lat + dLat), lon - dLon), b = world(Math.max(-85, lat - dLat), lon + dLon);
   const y0 = Math.max(0, Math.floor(Math.min(a.fy, b.fy))), y1 = Math.min(TILES - 1, Math.floor(Math.max(a.fy, b.fy)));

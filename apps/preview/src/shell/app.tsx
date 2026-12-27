@@ -4,7 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { FirstVisitArea } from '../app/first-visit';
 import type { PreviewCommands } from '../app/preview-commands';
-import { offlineFixture } from '../app/services';
+import { offlineFixture, type Services } from '../app/services';
+import { closeSnowglobe, openSnowglobe, snowglobeOpen } from '../app/snowglobe-state';
+import type { SiteCatalog } from '../features/sites/site-catalog';
 import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
 import { DayViewSwitch } from '../features/point/day-view-switch';
@@ -147,6 +149,24 @@ async function importWithStyles<T>(importer: () => Promise<T>): Promise<T> {
 
 type WindRibbonView = typeof import('../features/point/point-wind-ribbon').PointWindRibbon;
 type HourLoupeView = typeof import('./hour-loupe').HourLoupe;
+type SnowglobeComponent = typeof import('../features/snowglobe/snowglobe-view').SnowglobeView;
+
+function useSnowglobe(wanted: boolean, onFail: () => void): SnowglobeComponent | null {
+  const [View, setView] = useState<SnowglobeComponent | null>(null);
+  const pending = useRef<Promise<void> | null>(null);
+  const load = useCallback(() => pending.current ??= (async () => {
+    const loaded = await importWithStyles(async () => (await import('../features/snowglobe/snowglobe-view')).SnowglobeView);
+    setView(() => loaded);
+  })().catch(error => { pending.current = null; throw error; }), []);
+  const waiting = wanted && !View;
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    let live = true;
+    void load().catch(() => { if (live) onFail(); });
+    return () => { live = false; };
+  }, [waiting, load, onFail]);
+  return View;
+}
 
 function useHourLoupe(pointOpen: boolean): HourLoupeView | null {
   const [Loupe, setLoupe] = useState<HourLoupeView | null>(null);
@@ -182,7 +202,7 @@ function usePointWindRibbon(pointOpen: boolean, wanted: boolean, onFail: () => v
 }
 
 /** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
-function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void }) {
+function PlaceSheet({ store, commands, onLayers, onSnowglobe }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void; onSnowglobe?: () => void }) {
   const open = useComputed(() => store.view.point.value.open).value;
   const expanded = useComputed(() => Boolean(store.view.point.value.expanded)).value;
   const full = useComputed(() => Boolean(store.view.point.value.full)).value;
@@ -246,7 +266,7 @@ function PlaceSheet({ store, commands, onLayers }: { store: PreviewStore; comman
       <button type="button" class="sh-grip" aria-label={expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={expanded} onClick={toggle}>
         <i aria-hidden="true" />
       </button>
-      <PointCard store={store} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} />
+      <PointCard store={store} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} onSnowglobe={onSnowglobe} />
       {ribbonMounted && Ribbon ? <Ribbon store={store} commands={commands} onClose={() => commands.togglePointWind?.(false)} /> : null}
       {quickRibbonMounted && Ribbon ? (
         <div ref={quickRef} class="sh-quick-wind" role="region" aria-label="Hourly wind quick glance">
@@ -317,11 +337,21 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
  * right, peek at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
  * sheet and Clock. The controllers find their hosts by the ids given here.
  */
-export function App({ store, commands, Example }: { store: PreviewStore; commands: PreviewCommands; Example?: FirstVisitArea['Example'] }) {
+export function App({ store, commands, services, Example }: {
+  store: PreviewStore;
+  commands: PreviewCommands;
+  services?: Pick<Services, 'api' | 'mapSource'> & Partial<Pick<Services, 'pointSeries'>> & { readonly sites?: () => SiteCatalog | null };
+  Example?: FirstVisitArea['Example'];
+}) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
+  const snowglobe = useComputed(() => snowglobeOpen.value).value;
   const close = useCallback(() => setSheet(null), []);
+  const handleCloseSnowglobe = useCallback(() => { closeSnowglobe(); }, []);
+  const openPointSnowglobe = useCallback(() => { openSnowglobe(); }, []);
   const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
+  const failSnowglobe = useCallback(() => { handleCloseSnowglobe(); commands.hint("Couldn't load: try again"); }, [handleCloseSnowglobe, commands]);
   const sheets = useSheets(store, sheet !== null, fail);
+  const Snowglobe = useSnowglobe(snowglobe, failSnowglobe);
   const loading = sheets ? null : sheet;
   const dockLoading = loading === 'layers' || loading === 'key' || loading === 'clouds' || loading === 'rain' ? loading : null;
   const dock = <FieldDock store={store} commands={commands} loading={dockLoading} onLayers={() => setSheet('layers')} onKey={overlay => setSheet(overlay ?? 'key')} />;
@@ -331,6 +361,7 @@ export function App({ store, commands, Example }: { store: PreviewStore; command
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div><RouteButton store={store} commands={commands} /></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
+      {snowglobe && Snowglobe ? <Snowglobe store={store} commands={commands} services={services} onClose={handleCloseSnowglobe} /> : null}
       <Bottom store={store}>
         <div class="sh-float">
           <MapTools store={store} commands={commands} />
@@ -339,7 +370,7 @@ export function App({ store, commands, Example }: { store: PreviewStore; command
         </div>
         <div id="map-dock" class="sh-stack">
           {dock}
-          <PlaceSheet store={store} commands={commands} onLayers={() => setSheet('layers')} />
+          <PlaceSheet store={store} commands={commands} onLayers={() => setSheet('layers')} onSnowglobe={!offlineFixture ? openPointSnowglobe : undefined} />
           <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="clock" /></footer>
           <FrameStatus store={store} />
         </div>
