@@ -1,5 +1,5 @@
 @layer features {
-  .app[data-snowglobe] :is(.glide-panel, .route-strip) {
+  :where(.app)[data-snowglobe] :is(.glide-panel, .route-strip) {
     display: none;
   }
 
@@ -30,8 +30,7 @@
   }
 
   .sg-canvas:focus-visible {
-    outline: 2px solid var(--av-focus);
-    outline-offset: -3px;
+    outline-offset: var(--av-focus-inset);
   }
 
   .sg-head {
@@ -47,6 +46,18 @@
     border-radius: 24px;
     background: var(--av-surface-glass);
     box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
+  }
+
+  .sg-head:has([open]) {
+    z-index: var(--av-z-open);
+  }
+
+  .sg-head .point-cue {
+    top: calc(100% + 6px);
+    left: 0;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 32px));
+    max-height: calc(100dvh - var(--sg-foot, var(--av-clock-height, 95px)) - 110px);
   }
 
   .sg-back {
@@ -100,7 +111,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: 6px 5px;
     min-width: 0;
     font-size: var(--av-type-1);
   }
@@ -133,11 +144,6 @@
   .sg-chip-warn {
     border: 1px solid var(--av-warn);
     background: color-mix(in srgb, var(--av-warn) 18%, var(--av-surface-hover));
-  }
-
-  .sg-chip-hazard {
-    border: 1px solid var(--av-error);
-    background: color-mix(in srgb, var(--av-error) 18%, var(--av-surface-hover));
   }
 
   .sg-chip-btn {
@@ -206,17 +212,14 @@
     position: absolute;
     top: calc(max(10px, env(safe-area-inset-top)) + 154px);
     right: max(var(--av-edge), env(safe-area-inset-right));
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 9px;
-    border-radius: var(--av-radius-pill);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
     background: var(--av-surface-glass);
     box-shadow: var(--av-shadow-card);
     color: var(--av-text-muted);
-    font-size: var(--av-type-1);
-    font-weight: 650;
   }
 
   .sg-status .glyph {
@@ -285,6 +288,11 @@
     white-space: nowrap;
   }
 
+  .sg-play-btn {
+    width: var(--av-hit);
+    padding: 0;
+  }
+
   .sg-dock-btn:disabled {
     opacity: var(--av-disabled);
     cursor: default;
@@ -292,11 +300,6 @@
 
   .sg-dock-btn[aria-pressed="true"] {
     background: var(--av-accent);
-    color: var(--av-accent-on);
-  }
-
-  .sg-play-btn[aria-pressed="true"] {
-    background: var(--av-playhead);
     color: var(--av-accent-on);
   }
 
@@ -380,7 +383,7 @@
     flex: none;
   }
 
-  .sg-pin-arrival[data-low] .sg-arr-warn {
+  :where(.sg-pin-arrival)[data-low] .sg-arr-warn {
     display: block;
     color: var(--av-warn);
   }
@@ -425,7 +428,7 @@
     background: var(--av-surface-inverse);
   }
 
-  .sg-lz[data-strong] .sg-lz-warn {
+  :where(.sg-lz)[data-strong] .sg-lz-warn {
     display: block;
     color: var(--av-error);
   }
@@ -460,14 +463,18 @@
     background: var(--av-surface-inverse);
   }
 
-  .sg-airspace:is([data-kind="nogo"], [data-clip]) .sg-as-nogo {
+  :where(.sg-airspace)[data-kind="nogo"] .sg-as-nogo {
     display: block;
     color: var(--av-error);
   }
 
-  .sg-airspace[data-kind="danger"]:not([data-clip]) .sg-as-warn {
+  :where(.sg-airspace):is([data-kind="danger"], [data-clip]:not([data-kind="nogo"])) .sg-as-warn {
     display: block;
     color: var(--av-warn);
+  }
+
+  :where(.sg-airspace)[data-clip] .sg-as-warn {
+    color: var(--av-error);
   }
 
   .sg-tp {
@@ -511,13 +518,13 @@
   }
 
   @media (hover: hover) {
-    :is(.sg-back, .sg-tool, .sg-dock-btn, .sg-chip-btn):hover:not(:disabled, [aria-pressed="true"]) {
+    :where(.sg-back, .sg-tool, .sg-dock-btn, .sg-chip-btn):hover:not(:disabled, [aria-pressed="true"]) {
       background: var(--av-surface-hover);
     }
 
     .sg-poi:hover {
       opacity: 1;
-      border-color: var(--av-accent);
+      border-color: var(--av-accent-inverse);
       background: var(--av-surface-inverse);
     }
   }
@@ -530,7 +537,7 @@
     margin: 0;
     padding: 2px 6px;
     border-radius: 8px;
-    background: color-mix(in srgb, var(--av-surface) 74%, transparent);
+    background: var(--av-surface-glass);
     color: var(--av-text-muted);
     font-size: var(--av-type-1);
     line-height: 1.25;
@@ -549,8 +556,12 @@
       font-size: var(--av-type-1);
     }
 
-    .sg-dock-btn:not(.sg-play-btn) > span {
+    :where(.sg-dock-btn) > span {
       display: none;
+    }
+
+    .sg-play-btn {
+      padding: 0;
     }
   }
 
@@ -565,12 +576,13 @@
     }
 
     .sg-dock-btn {
-      min-width: 36px;
+      min-width: 38px;
       padding: 0 6px;
     }
 
-    .sg-play-btn > span {
-      display: none;
+    .sg-play-btn {
+      width: 38px;
+      padding: 0;
     }
   }
 
@@ -580,9 +592,19 @@
       gap: 5px;
     }
 
+    .sg-dock {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
     .sg-dock-btn {
-      min-width: 32px;
-      padding: 0 4px;
+      min-width: var(--av-hit);
+      padding: 0 6px;
+    }
+
+    .sg-play-btn {
+      width: var(--av-hit);
+      padding: 0;
     }
   }
 
@@ -619,15 +641,15 @@
 }
 
 @layer shell {
-  .app[data-snowglobe] :is(.topbar, .right-rail, .sh-float, .sh-dock, .sh-place, .sh-clock-ramp, .ck-note) {
+  :where(.app)[data-snowglobe] :is(.topbar, .right-rail, .sh-float, .sh-dock, .sh-place, .sh-clock-ramp) {
     display: none;
   }
 
-  .app[data-snowglobe] .map {
+  :where(.app)[data-snowglobe] .map {
     visibility: hidden;
   }
 
-  .app[data-snowglobe] .sh-bottom {
+  :where(.app)[data-snowglobe] .sh-bottom {
     z-index: var(--av-z-toast);
   }
 }

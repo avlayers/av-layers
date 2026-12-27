@@ -22,6 +22,29 @@ const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|
 
 /** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
 export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
+const SITE_LABEL_CHARS = 28;
+const TRAILING_SITE_BRACKET = /\s*(\([^()]*\)|\[[^[\]]*\])\s*$/;
+const SITE_RESTRICTION_KEYWORD = /\b(?:no[\s-]*fly|closed|do[\s-]+not[\s-]+fly|prohibited|banned|forbidden|restricted|private|permit|stengt)\b/i;
+
+/** Truncates a launch title to 28 chars while keeping trailing restriction notices such as `(CLOSED)` or `(no-fly)`. */
+export function shortenSiteLabel(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length <= SITE_LABEL_CHARS) return trimmed;
+  const match = TRAILING_SITE_BRACKET.exec(trimmed);
+  if (match) {
+    const suffix = match[1]!;
+    if (paraglidingExcludedName(suffix) || SITE_RESTRICTION_KEYWORD.test(suffix)) {
+      const base = trimmed.slice(0, match.index).trimEnd();
+      const keep = SITE_LABEL_CHARS - suffix.length - 2;
+      if (base) {
+        if (base.length <= keep + 1) return `${base} ${suffix}`;
+        const head = base.slice(0, keep).trimEnd();
+        if (keep >= 4 && head) return `${head}… ${suffix}`;
+      }
+    }
+  }
+  return `${trimmed.slice(0, SITE_LABEL_CHARS - 1).trimEnd()}…`;
+}
 const N = 2 ** TILE_ZOOM;
 export const hasSiteTile = (key: number): boolean =>
   Number.isInteger(key) && key >= 0 && key < N * N && (SITE_TILE_MASK[key >> 5]! & (1 << (key & 31))) !== 0;

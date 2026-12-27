@@ -2,7 +2,7 @@ import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type Di
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
-import { openRouteSnowglobe } from '../../app/snowglobe-state';
+import { openRouteSnowglobe, syncRouteSnowglobe } from '../../app/snowglobe-state';
 import { offlineFixture } from '../../app/services';
 import { cardHour } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
@@ -227,6 +227,22 @@ export function RouteStrip(props: StripProps) {
   const stripRef = useRef<HTMLElement>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
+  useEffect(() => {
+    if (offlineFixture || props.points.length < 2) {
+      syncRouteSnowglobe(null);
+      return;
+    }
+    syncRouteSnowglobe({
+      points: props.points,
+      cumulative: fresh?.cumulative,
+      startMs: fresh?.startMs,
+      speedMps: fresh?.speedMps ?? props.speedKmh / 3.6,
+      legSpeedMps: fresh?.legSpeedMps,
+      speedSpans: fresh?.speedSpans,
+      scrub: actions.scrub
+    });
+  }, [props.points, props.speedKmh, fresh, actions.scrub]);
+  useEffect(() => () => syncRouteSnowglobe(null), []);
   useEffect(() => {
     const el = stripRef.current;
     if (!el) return;

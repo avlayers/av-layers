@@ -981,3 +981,11 @@ export class BasemapChannel implements MapChannel {
     }
   }
 }
+
+/** Maximum published satellite zoom for `mode` from `/v1/satellite/meta` (single owner with `BasemapChannel`). */
+export function satelliteMaxZoom(mode: string, tilesUrl = SATELLITE_TILES): number {
+  const meta = getMeta(tilesUrl);
+  const baseMax = meta?.maxZoom ?? DEFAULT_SATELLITE_MAX_ZOOM;
+  const seasonalMax = meta?.seasonalMaxZoom ?? Math.min(baseMax, DEFAULT_SEASONAL_MAX_ZOOM);
+  return mode === 'base' ? baseMax : seasonalMax;
+}

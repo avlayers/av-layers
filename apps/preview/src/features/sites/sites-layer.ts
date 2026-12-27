@@ -4,7 +4,7 @@ import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
-import { paraglidingExcludedName, tilesFor, type Site, type SiteCatalog } from './site-catalog';
+import { paraglidingExcludedName, shortenSiteLabel, tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { hazardDotIcon, starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, UNKNOWN_RING, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
@@ -42,28 +42,8 @@ function filterOf(id: string, launches: boolean): ExpressionSpecification | null
   const own = FILTERS[id] ?? null;
   return launches ? own : own ? ['all', own, SAVED] : SAVED;
 }
-const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
-const TRAILING_BRACKET = /\s*(\([^()]*\)|\[[^[\]]*\])\s*$/;
-const RESTRICTION_KEYWORD = /\b(?:no[\s-]*fly|closed|do[\s-]+not[\s-]+fly|prohibited|banned|forbidden|restricted|private|permit|stengt)\b/i;
-
-function shortenLabel(name: string): string {
-  const trimmed = name.trim();
-  if (trimmed.length <= LABEL_CHARS) return trimmed;
-  const match = TRAILING_BRACKET.exec(trimmed);
-  if (match) {
-    const suffix = match[1]!;
-    if (paraglidingExcludedName(suffix) || RESTRICTION_KEYWORD.test(suffix)) {
-      const base = trimmed.slice(0, match.index).trimEnd();
-      const keep = LABEL_CHARS - suffix.length - 2;
-      if (base) {
-        if (base.length <= keep + 1) return `${base} ${suffix}`;
-        const head = base.slice(0, keep).trimEnd();
-        if (keep >= 4 && head) return `${head}… ${suffix}`;
-      }
-    }
-  }
-  return `${trimmed.slice(0, LABEL_CHARS - 1).trimEnd()}…`;
-}
+const SNAP_MAX_M = 2_000;
+const shortenLabel = shortenSiteLabel;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
   + '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>';
 

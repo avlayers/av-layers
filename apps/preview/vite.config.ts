@@ -385,7 +385,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 262_500,
     features: [
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 16_100, css: 2_800 },
-      { entry: /\/features\/snowglobe\/snowglobe-view\.tsx$/, label: 'Snowglobe', limit: 54_000, css: 2_600 },
+      { entry: /\/features\/snowglobe\/snowglobe-view\.tsx$/, label: 'Snowglobe', limit: 57_000, css: 2_600 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       { entry: /\/features\/ridge\/ridge-install\.ts$/, label: 'Ridge', limit: 4_800 },

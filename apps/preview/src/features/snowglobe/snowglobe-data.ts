@@ -14,7 +14,8 @@ import {
   type LayerId
 } from '@av/contracts/layers';
 import type { MultiPointSampleResponse } from '@av/contracts/point-products';
-import { cappedPeakNetClimbMps, cloudBaseM } from '@av/contracts/units';
+import { renderedFrames } from '@av/contracts/publication';
+import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { solarPosition } from '@av/solar';
 import { constrainedNetwork } from '../../platform/connection';
 import { online } from '../../platform/network';
@@ -36,7 +37,7 @@ export const CLOUD_VOL_Y = 56;
 const DEG_TO_RAD = Math.PI / 180;
 const MAX_WARM_DAYLIGHT_FRAMES = 8;
 
-export type ForecastApiSeam = Pick<ApiClient, 'samples' | 'profile'>;
+export type ForecastApiSeam = Pick<ApiClient, 'samples' | 'profile'> & Partial<Pick<ApiClient, 'pointSeries'>>;
 
 export interface VerticalWindLevel {
   readonly heightM: number;
@@ -44,6 +45,8 @@ export interface VerticalWindLevel {
   readonly v: number;
   readonly w: number;
   readonly rh: number;
+  readonly tempC: number | null;
+  readonly pressureHpa: number | null;
 }
 
 export interface SpatialWindGrid {
@@ -52,6 +55,7 @@ export interface SpatialWindGrid {
   readonly v10: Float32Array;
   readonly uBl: Float32Array;
   readonly vBl: Float32Array;
+  readonly blValid: boolean;
   readonly coverMid: Float32Array;
   readonly coverHigh: Float32Array;
   readonly tempC: Float32Array;
@@ -63,9 +67,15 @@ export interface SnowglobeFrameData {
   readonly validMs: number;
   readonly spatialReady: boolean;
   readonly hasForecastData: boolean;
+  /** `pilotCeiling`-capped usable lift top (m MSL). */
   readonly liftMsl64: Float32Array;
+  /** Uncapped dry `usable-lift-msl` (m MSL) for Lenschow $z_i$ depth scaling. */
+  readonly dryLiftMsl64: Float32Array;
   readonly liftMask64: Float32Array;
+  /** Raw $w_*$ (`thermal-velocity`, m/s). */
   readonly climb64: Float32Array;
+  /** `cappedPeakNetClimbMps` net climb rate (m/s), capped for shallow subcloud layers. */
+  readonly cappedClimb64: Float32Array;
   readonly lclMsl64: Float32Array;
   readonly cloudCapped64: Uint8Array;
   /** `96 x 96 x 56 x 2` `RG8` (`Uint8Array`) 3D cloud volume: `R` = density, `G` = regime (`fog/cu/od/cirrus`). */
@@ -74,11 +84,13 @@ export interface SnowglobeFrameData {
   readonly cloudMaxAltM: number;
   readonly hasClouds: boolean;
   readonly centerLiftMslM: number | null;
+  readonly centerDryLiftMslM: number | null;
   readonly centerLclMslM: number | null;
   readonly centerWStarMps: number | null;
   readonly centerClimbMps: number | null;
   readonly centerCloudCapped: boolean;
   readonly levels: readonly VerticalWindLevel[];
+  readonly profileGaps: ReadonlyArray<readonly [number, number]>;
   readonly spatialWind: SpatialWindGrid | null;
   readonly wind50U: number;
   readonly wind50V: number;
@@ -92,14 +104,14 @@ interface DaylightFrameInfo {
   readonly sunAzimuthDeg: number;
 }
 
-/** Daylight frames (`sunElevationDeg > -3`) for the local day containing `anchorMs`. */
+/** Rendered daylight frames (`sunElevationDeg > -3`) for the local day containing `anchorMs`. */
 export function resolveDaylightFrames(
   build: PinnedBuild,
   at: GeoPoint,
   anchorMs: number | null,
   timeZone: string
 ): readonly DaylightFrameInfo[] {
-  const frames = build.manifest.frames;
+  const frames = renderedFrames(build.manifest);
   if (!frames.length) return [];
   const parsed = frames.map(frame => {
     const validMs = Date.parse(frame.validTime);
@@ -151,24 +163,46 @@ function omegaToVerticalMps(omegaPaS: number | null, pressureHpa: number | null,
   return Math.max(-6, Math.min(6, -omegaPaS / (rho * 9.80665)));
 }
 
-/** Extracts real model sounding levels from `/profile`; returns `[]` when profile levels are unavailable. */
-function extractLevels(frame: PointFrame | undefined): VerticalWindLevel[] {
+/** Extracts real model sounding levels from `/profile` (checking `status === 'valid'`) and records missing-wind gaps. */
+export function extractLevels(frame: PointFrame | undefined): {
+  readonly levels: VerticalWindLevel[];
+  readonly gaps: Array<readonly [number, number]>;
+} {
+  if (frame?.profile && frame.profile.status !== undefined && frame.profile.status !== 'valid') {
+    return { levels: [], gaps: [] };
+  }
   const raw = frame?.profile?.levels;
   const out: VerticalWindLevel[] = [];
+  const gaps: Array<readonly [number, number]> = [];
   if (raw?.length) {
+    let sawMissingSinceLast = false;
+    let lastValidH: number | null = null;
     for (const lv of raw) {
-      if (lv.heightM === null || lv.uWindMps === null || lv.vWindMps === null) continue;
-      if (!Number.isFinite(lv.heightM) || !Number.isFinite(lv.uWindMps) || !Number.isFinite(lv.vWindMps)) continue;
+      if (lv.heightM === null || !Number.isFinite(lv.heightM)) {
+        sawMissingSinceLast = true;
+        continue;
+      }
+      if (lv.uWindMps === null || lv.vWindMps === null || !Number.isFinite(lv.uWindMps) || !Number.isFinite(lv.vWindMps)) {
+        sawMissingSinceLast = true;
+        continue;
+      }
+      if (lastValidH !== null && (sawMissingSinceLast || lv.heightM - lastValidH > 1_200)) {
+        gaps.push([lastValidH, lv.heightM]);
+      }
+      sawMissingSinceLast = false;
+      lastValidH = lv.heightM;
       out.push({
         heightM: lv.heightM,
         u: lv.uWindMps,
         v: lv.vWindMps,
         w: omegaToVerticalMps(lv.omegaPaS, lv.pressureHpa, lv.temperatureC),
-        rh: relativeHumidity(lv.temperatureC, lv.dewPointC)
+        rh: relativeHumidity(lv.temperatureC, lv.dewPointC),
+        tempC: lv.temperatureC !== null && Number.isFinite(lv.temperatureC) ? lv.temperatureC : null,
+        pressureHpa: lv.pressureHpa !== null && Number.isFinite(lv.pressureHpa) ? lv.pressureHpa : null
       });
     }
   }
-  return out;
+  return { levels: out, gaps };
 }
 
 function windAtHeight(levels: readonly VerticalWindLevel[], targetM: number): [number, number] {
@@ -283,7 +317,7 @@ function validLayerValue(cell: { readonly status?: string; readonly value?: numb
 }
 
 /**
- * Builds one frame's 3D lift field, multi-regime `96 x 96 x 56` `RG8` volumetric cloud & valley-fog field, and wind field.
+ * Builds one frame's 3D lift field (`pilotCeiling`-capped), multi-regime `96 x 96 x 56` `RG8` volumetric cloud & valley-fog field, and wind field.
  * Regimes (`G` channel):
  * - `0.08` (`20`): Valley fog / saturated low stratus
  * - `0.38` (`97`): Scattered / broken fair-weather Cumulus (flat LCL base + discrete cauliflower turrets)
@@ -299,11 +333,13 @@ export function buildSnowglobeFrameData(
   spatialWind: SpatialWindGrid | null
 ): SnowglobeFrameData {
   const lift8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
+  const dryLift8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const mask8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const rawLcl8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const supportedLcl8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const coverLow8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const climb8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
+  const cappedClimb8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const support8 = new Uint16Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
 
   const fallbackLayers = pointFrame?.layers;
@@ -319,6 +355,12 @@ export function buildSnowglobeFrameData(
 
   let anyValidSample = Boolean(pointFrame);
   for (let i = 0; i < LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE; i++) {
+    const col = i % LIFT_SAMPLE_SIDE;
+    const row = Math.floor(i / LIFT_SAMPLE_SIDE);
+    const eastM = ((col / (LIFT_SAMPLE_SIDE - 1)) * 2 - 1) * SNOWGLOBE_RADIUS_M;
+    const northM = ((row / (LIFT_SAMPLE_SIDE - 1)) * 2 - 1) * SNOWGLOBE_RADIUS_M;
+    const cellGndM = terrain.elevAt(eastM, northM);
+
     const ptLayers = batch?.points[i]?.sample.frames[0]?.layers;
     if (ptLayers) anyValidSample = true;
     const liftCell = ptLayers?.['usable-lift-msl'] ?? fallbackLift;
@@ -326,10 +368,8 @@ export function buildSnowglobeFrameData(
     const covCell = ptLayers?.['cloud-cover-low'] ?? fallbackCoverLow;
     const clmCell = ptLayers?.['thermal-velocity'] ?? fallbackClimb;
 
-    const liftVal = validLayerValue(liftCell);
+    const dryLiftVal = validLayerValue(liftCell);
     const sup = (liftCell?.support ?? 0) | (clmCell?.support ?? 0) | (lclCell?.support ?? 0);
-    mask8[i] = liftVal !== null ? 1 : 0;
-    lift8[i] = liftVal ?? terrain.centerElevM;
     support8[i] = sup;
 
     const lclVal = validLayerValue(lclCell);
@@ -338,8 +378,24 @@ export function buildSnowglobeFrameData(
     supportedLcl8[i] = supportedBase !== null && supportedBase > 40 ? supportedBase : 0;
     coverLow8[i] = normCover(validLayerValue(covCell));
 
+    const ceil = pilotCeiling(dryLiftVal, supportedBase);
+    const cappedTop = ceil ? ceil.m : null;
+    const usableAboveGnd = cappedTop !== null && cappedTop > cellGndM;
+    mask8[i] = usableAboveGnd ? 1 : 0;
+    lift8[i] = usableAboveGnd ? cappedTop! : cellGndM;
+    dryLift8[i] = dryLiftVal !== null && dryLiftVal > cellGndM ? dryLiftVal : cellGndM;
+
     const rawClm = validLayerValue(clmCell);
-    climb8[i] = rawClm !== null ? Math.max(0, rawClm) : 0;
+    climb8[i] = usableAboveGnd && rawClm !== null ? Math.max(0, rawClm) : 0;
+    const cappedClm = usableAboveGnd && rawClm !== null && rawClm > 0.02
+      ? cappedPeakNetClimbMps(
+        rawClm,
+        dryLiftVal,
+        dryLiftVal !== null ? Math.max(0, dryLiftVal - cellGndM) : null,
+        supportedBase
+      )
+      : null;
+    cappedClimb8[i] = cappedClm !== null && cappedClm > 0 ? cappedClm : 0;
   }
 
   for (let pass = 0; pass < 4; pass++) {
@@ -347,21 +403,30 @@ export function buildSnowglobeFrameData(
       for (let x = 0; x < LIFT_SAMPLE_SIDE; x++) {
         const idx = y * LIFT_SAMPLE_SIDE + x;
         if (mask8[idx]! > 0.5) continue;
-        let sum = 0, count = 0;
+        let sum = 0, sumDry = 0, count = 0;
         for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= LIFT_SAMPLE_SIDE || ny >= LIFT_SAMPLE_SIDE) continue;
           const nIdx = ny * LIFT_SAMPLE_SIDE + nx;
-          if (mask8[nIdx]! > 0.5) { sum += lift8[nIdx]!; count++; }
+          if (mask8[nIdx]! > 0.5) {
+            sum += lift8[nIdx]!;
+            sumDry += dryLift8[nIdx]!;
+            count++;
+          }
         }
-        if (count > 0) lift8[idx] = sum / count;
+        if (count > 0) {
+          lift8[idx] = sum / count;
+          dryLift8[idx] = sumDry / count;
+        }
       }
     }
   }
 
   const liftMsl64 = new Float32Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
+  const dryLiftMsl64 = new Float32Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
   const liftMask64 = new Float32Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
   const climb64 = new Float32Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
+  const cappedClimb64 = new Float32Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
   const lclMsl64 = new Float32Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
   const cloudCapped64 = new Uint8Array(FIELD_TEX_SIDE * FIELD_TEX_SIDE);
   let maxLiftM = terrain.maxElevM + 800;
@@ -376,11 +441,14 @@ export function buildSnowglobeFrameData(
       const m = bilerpGrid(mask8, LIFT_SAMPLE_SIDE, u, v);
       const h = bilerpGrid(lift8, LIFT_SAMPLE_SIDE, u, v);
       const sup = support8[nearY * LIFT_SAMPLE_SIDE + nearX]!;
+      const supLcl = (sup & CLOUD_SUPPORT_MASK) !== 0 ? bilerpGrid(supportedLcl8, LIFT_SAMPLE_SIDE, u, v) : 0;
       liftMask64[outIdx] = m;
       liftMsl64[outIdx] = h;
+      dryLiftMsl64[outIdx] = Math.max(h, bilerpGrid(dryLift8, LIFT_SAMPLE_SIDE, u, v));
       climb64[outIdx] = bilerpGrid(climb8, LIFT_SAMPLE_SIDE, u, v);
-      lclMsl64[outIdx] = (sup & CLOUD_SUPPORT_MASK) !== 0 ? bilerpGrid(supportedLcl8, LIFT_SAMPLE_SIDE, u, v) : 0;
-      cloudCapped64[outIdx] = (sup & SUPPORT_CLOUD_CAPPED) !== 0 ? 1 : 0;
+      cappedClimb64[outIdx] = bilerpGrid(cappedClimb8, LIFT_SAMPLE_SIDE, u, v);
+      lclMsl64[outIdx] = supLcl;
+      cloudCapped64[outIdx] = (sup & SUPPORT_CLOUD_CAPPED) !== 0 || (supLcl > 40 && supLcl <= h + 5) ? 1 : 0;
       if (m > 0.4 && h > maxLiftM) maxLiftM = h;
     }
   }
@@ -389,18 +457,19 @@ export function buildSnowglobeFrameData(
   if (!effSpatialWind && fallbackLayers) {
     const pfU10 = validLayerValue(fallbackLayers['wind-10m-u']);
     const pfV10 = validLayerValue(fallbackLayers['wind-10m-v']);
-    const pfUBl = validLayerValue(fallbackLayers['bl-mean-wind-u']) ?? pfU10;
-    const pfVBl = validLayerValue(fallbackLayers['bl-mean-wind-v']) ?? pfV10;
-    const u0 = pfU10 ?? pfUBl;
-    const v0 = pfV10 ?? pfVBl;
+    const rawUBl = validLayerValue(fallbackLayers['bl-mean-wind-u']);
+    const rawVBl = validLayerValue(fallbackLayers['bl-mean-wind-v']);
+    const u0 = pfU10 ?? rawUBl;
+    const v0 = pfV10 ?? rawVBl;
     if (u0 !== null && v0 !== null) {
       const n = WIND_GRID_SIDE * WIND_GRID_SIDE;
       effSpatialWind = {
         windValid: true,
         u10: new Float32Array(n).fill(u0),
         v10: new Float32Array(n).fill(v0),
-        uBl: new Float32Array(n).fill(pfUBl ?? u0),
-        vBl: new Float32Array(n).fill(pfVBl ?? v0),
+        uBl: new Float32Array(n).fill(rawUBl ?? u0),
+        vBl: new Float32Array(n).fill(rawVBl ?? v0),
+        blValid: rawUBl !== null && rawVBl !== null,
         coverMid: new Float32Array(n).fill(fallbackCoverMid),
         coverHigh: new Float32Array(n).fill(fallbackCoverHigh),
         tempC: new Float32Array(n).fill(fallbackTempC ?? NaN),
@@ -409,7 +478,7 @@ export function buildSnowglobeFrameData(
     }
   }
 
-  const levels = extractLevels(pointFrame);
+  const { levels, gaps: profileGaps } = extractLevels(pointFrame);
   let [wind50U, wind50V] = windAtHeight(levels, terrain.centerElevM + 50);
   if (!levels.length && effSpatialWind?.windValid) {
     const u10 = bilerpGrid(effSpatialWind.u10, WIND_GRID_SIDE, 0.5, 0.5);
@@ -433,9 +502,7 @@ export function buildSnowglobeFrameData(
 
   let lowestActiveM = Infinity;
   let highestActiveM = -Infinity;
-  const visFogGlobal = pointVisibilityM !== null && pointVisibilityM < 8000
-    ? Math.max(0.38, Math.min(0.96, 1 - pointVisibilityM / 8500))
-    : 0;
+  const lowPointVis = pointVisibilityM !== null && pointVisibilityM < 2_000;
 
   for (let i = 0; i < LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE; i++) {
     const col = i % LIFT_SAMPLE_SIDE;
@@ -448,8 +515,6 @@ export function buildSnowglobeFrameData(
     const locLow = coverLow8[i]!;
     const locRawLcl = rawLcl8[i]!;
     const locSupLcl = supportedLcl8[i]!;
-    const locLift = lift8[i]!;
-    const locMask = mask8[i]!;
     const sup = support8[i]!;
     const locMid = spatialWind ? bilerpGrid(spatialWind.coverMid, WIND_GRID_SIDE, u01, v01) : fallbackCoverMid;
     const locHigh = spatialWind ? bilerpGrid(spatialWind.coverHigh, WIND_GRID_SIDE, u01, v01) : fallbackCoverHigh;
@@ -459,10 +524,9 @@ export function buildSnowglobeFrameData(
       ? Math.max(0, locT - locTd)
       : 99;
 
-    // Valley fog / saturated low stratus requires genuine surface saturation or LCL hugging the valley floor (<= 220 m AGL)
-    const hasFog = visFogGlobal > 0.08
-      || (dSpread <= 2.4 && locLow >= 0.14)
-      || (locLow >= 0.45 && locRawLcl > 40 && locRawLcl - cellGndM <= 220);
+    // Valley fog / saturated low stratus requires genuine near-surface saturation or LCL hugging ground (<= 180 m AGL)
+    const hasFog = (dSpread <= 2.0 && (locLow >= 0.14 || lowPointVis))
+      || (locLow >= 0.45 && locRawLcl > 40 && locRawLcl - cellGndM <= 180);
     if (hasFog) {
       const fTop = locRawLcl > 40 && locRawLcl - cellGndM <= 360
         ? Math.max(terrain.minElevM + 180, locRawLcl + 120)
@@ -471,17 +535,16 @@ export function buildSnowglobeFrameData(
       highestActiveM = Math.max(highestActiveM, fTop + 90);
     }
 
-    const lclCov = locRawLcl >= 2000 ? Math.max(locLow, locMid * 0.92) : locLow;
-    const hasCu = (sup & CLOUD_SUPPORT_MASK) !== 0 || (locMask > 0.35 && lclCov >= 0.08);
-    if (hasCu && (lclCov >= 0.04 || locSupLcl > 80)) {
-      const cBase = locSupLcl > 80 ? locSupLcl : locRawLcl > 80 ? locRawLcl : Math.max(cellGndM + 450, locLift);
+    const hasCu = (sup & CLOUD_SUPPORT_MASK) !== 0 && locSupLcl > 80;
+    if (hasCu) {
+      const cBase = locSupLcl;
       const isCellOd = (sup & SUPPORT_OVERDEVELOPED) !== 0;
-      const cTop = cBase + (isCellOd ? 1850 : 650 + lclCov * 950) * 1.25;
+      const cTop = cBase + (isCellOd ? 1850 : 650 + locLow * 950) * 1.25;
       lowestActiveM = Math.min(lowestActiveM, cBase - 70);
       highestActiveM = Math.max(highestActiveM, cTop + 90);
     }
 
-    if (locMid >= 0.20 && locRawLcl < 2100) {
+    if (locMid >= 0.20) {
       lowestActiveM = Math.min(lowestActiveM, midPeakAltM - 300);
       highestActiveM = Math.max(highestActiveM, midPeakAltM + 480);
     }
@@ -517,8 +580,6 @@ export function buildSnowglobeFrameData(
 
       const groundM = terrain.elevAt(eastM, northM);
       const ridgeBias = Math.max(0, Math.min(1, (groundM - terrain.minElevM) / elevRange));
-      const localLiftM = bilerpGrid(lift8, LIFT_SAMPLE_SIDE, u01, v01);
-      const localMask = bilerpGrid(mask8, LIFT_SAMPLE_SIDE, u01, v01);
       const localRawLclM = bilerpGrid(rawLcl8, LIFT_SAMPLE_SIDE, u01, v01);
       const localSupLclM = bilerpGrid(supportedLcl8, LIFT_SAMPLE_SIDE, u01, v01);
       const localLow = bilerpGrid(coverLow8, LIFT_SAMPLE_SIDE, u01, v01);
@@ -537,38 +598,38 @@ export function buildSnowglobeFrameData(
       const hasCuFlag = (sup & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED)) !== 0;
       const isOd = (sup & SUPPORT_OVERDEVELOPED) !== 0;
 
-      const lclCover = localRawLclM >= 2000 ? Math.max(localLow, localMid * 0.92) : localLow;
-
-      // 1. VALLEY FOG & SATURATED LOW STRATUS (strictly saturated boundary layer or LCL hugging valley floor)
-      const spreadFog = dewSpread <= 2.4 && (localLow >= 0.14 || visFogGlobal > 0)
-        ? Math.min(0.95, (1 - dewSpread / 2.7) * Math.max(0.55, localLow * 1.15))
+      // 1. VALLEY FOG & SATURATED LOW STRATUS (strictly saturated near-surface air or LCL <= 180 m AGL)
+      const visCorrob = lowPointVis && dewSpread <= 2.0
+        ? Math.max(0.45, Math.min(0.92, 1 - (pointVisibilityM ?? 2000) / 2200))
         : 0;
-      const lowDeckFog = localLow >= 0.45 && localRawLclM > 40 && localRawLclM - groundM <= 220
+      const spreadFog = dewSpread <= 2.0 && localLow >= 0.14
+        ? Math.min(0.95, (1 - dewSpread / 2.3) * Math.max(0.55, localLow * 1.15))
+        : 0;
+      const lowDeckFog = localLow >= 0.45 && localRawLclM > 40 && localRawLclM - groundM <= 180
         ? Math.min(0.92, localLow)
         : 0;
-      const fogStrength = Math.max(visFogGlobal, spreadFog, lowDeckFog);
+      const fogStrength = Math.max(visCorrob, spreadFog, lowDeckFog);
       const fogTopM = localRawLclM > 40 && localRawLclM - groundM <= 360
         ? Math.max(terrain.minElevM + 180, localRawLclM + 115)
         : terrain.minElevM + 310;
 
-      // 2. DISCRETE SCULPTED CUMULUS & OVERDEVELOPED CONGESTUS TOWERS (requires CLOUD_SUPPORT_MASK or usable lift + cover)
-      const cuActive = hasCuFlag || (localMask > 0.35 && lclCover >= 0.08);
-      const cuBaseM = localSupLclM > 80 ? localSupLclM : localRawLclM > 80 ? localRawLclM : Math.max(groundM + 400, localLiftM);
-      const cuCover = Math.min(0.95, Math.max(
-        lclCover,
-        isOd ? 0.66 : hasCuFlag ? 0.34 : 0
-      ));
+      // 2. DISCRETE SCULPTED CUMULUS & OVERDEVELOPED CONGESTUS TOWERS (strictly gated on CLOUD_SUPPORT_MASK & supported LCL)
+      const cuActive = hasCuFlag && localSupLclM > 80;
+      const cuBaseM = cuActive ? localSupLclM : groundM + 4000;
+      const cuCover = cuActive
+        ? Math.min(0.95, Math.max(localLow, isOd ? 0.66 : 0.34))
+        : 0;
       const ridgeTrigger = ridgeBias * 0.07 + Math.min(0.08, localClimb * 0.025);
       const footRadius = Math.min(0.76, 0.24 + 0.50 * Math.pow(cuCover, 0.58) + ridgeTrigger);
       const cluster = cumulusClusterField(u01 * 8.8 + 1.4, v01 * 8.8 + 2.9, footRadius);
       const overcastBridge = cuCover > 0.84 ? ((cuCover - 0.84) / 0.16) * 0.62 : 0;
       const cellEnv = Math.max(cluster.envelope, overcastBridge);
-      const baseDepthM = isOd ? 1550 : hasCuFlag ? 980 : 580 + cuCover * 780;
-      const cuTopM = cuBaseM + baseDepthM * cluster.turretScale;
+      const baseDepthM = isOd ? 1550 : 620 + cuCover * 720;
+      const cuTopM = cuActive ? cuBaseM + baseDepthM * cluster.turretScale : 0;
 
       // 3. SEPARATE MID-LEVEL ALTOCUMULUS DECK
-      const midDistinct = localMid >= 0.20 && Math.abs(midPeakAltM - cuBaseM) > 700 && localRawLclM < 2100;
-      const midBaseM = Math.max(cuTopM + 280, midPeakAltM - 210);
+      const midDistinct = localMid >= 0.20 && (!cuActive || Math.abs(midPeakAltM - cuBaseM) > 650);
+      const midBaseM = cuActive ? Math.max(cuTopM + 260, midPeakAltM - 210) : midPeakAltM - 210;
       const midTopM = midBaseM + 340 + localMid * 260;
 
       // 4. HIGH WIND-STREAKED CIRRUS VEIL
@@ -601,9 +662,9 @@ export function buildSnowglobeFrameData(
           }
         }
 
-        if (cuActive && cuCover > 0.03 && cellEnv > 0.04 && altM >= cuBaseM - 22 && altM <= cuTopM) {
+        if (cuActive && cuCover > 0.03 && cellEnv > 0.04 && altM >= cuBaseM - 8 && altM <= cuTopM) {
           const hNorm = Math.max(0, (altM - cuBaseM) / Math.max(110, cuTopM - cuBaseM));
-          const flatBase = Math.max(0, Math.min(1, (altM - (cuBaseM - 18)) / 38));
+          const flatBase = Math.max(0, Math.min(1, (altM - (cuBaseM - 6)) / 24));
           const taper = Math.max(0.22, 1 - hNorm * (isOd ? 0.44 : 0.58));
           const billow = fbm3(u01 * 10.5 + 2.1, hNorm * 2.8 + 1.3, v01 * 10.5 + 4.7);
           const coreDensity = cellEnv * taper * (0.62 + 0.56 * billow);
@@ -687,18 +748,20 @@ export function buildSnowglobeFrameData(
 
   const centerMask = bilerpGrid(mask8, LIFT_SAMPLE_SIDE, 0.5, 0.5);
   const centerLift = centerMask > 0.4 ? bilerpGrid(lift8, LIFT_SAMPLE_SIDE, 0.5, 0.5) : null;
+  const centerDryLift = centerMask > 0.4 ? bilerpGrid(dryLift8, LIFT_SAMPLE_SIDE, 0.5, 0.5) : null;
   const centerSup = support8[Math.floor(LIFT_SAMPLE_SIDE / 2) * LIFT_SAMPLE_SIDE + Math.floor(LIFT_SAMPLE_SIDE / 2)]!;
   const rawCenterSupLcl = (centerSup & CLOUD_SUPPORT_MASK) !== 0
     ? bilerpGrid(supportedLcl8, LIFT_SAMPLE_SIDE, 0.5, 0.5)
     : 0;
   const centerLcl = rawCenterSupLcl > 40 ? rawCenterSupLcl : null;
   const rawCenterWStar = bilerpGrid(climb8, LIFT_SAMPLE_SIDE, 0.5, 0.5);
-  const centerCloudCapped = (centerSup & SUPPORT_CLOUD_CAPPED) !== 0;
+  const centerCloudCapped = (centerSup & SUPPORT_CLOUD_CAPPED) !== 0
+    || (centerLcl !== null && centerLift !== null && centerLcl <= centerLift + 5);
   const centerClimb = centerMask > 0.4 && rawCenterWStar > 0.02
     ? cappedPeakNetClimbMps(
       rawCenterWStar,
-      centerLift,
-      centerLift !== null ? Math.max(0, centerLift - terrain.centerElevM) : null,
+      centerDryLift,
+      centerDryLift !== null ? Math.max(0, centerDryLift - terrain.centerElevM) : null,
       centerLcl
     )
     : null;
@@ -709,8 +772,10 @@ export function buildSnowglobeFrameData(
     spatialReady: batch !== null,
     hasForecastData: anyValidSample || Boolean(effSpatialWind?.windValid) || levels.length > 0,
     liftMsl64,
+    dryLiftMsl64,
     liftMask64,
     climb64,
+    cappedClimb64,
     lclMsl64,
     cloudCapped64,
     cloudVolume,
@@ -718,11 +783,13 @@ export function buildSnowglobeFrameData(
     cloudMaxAltM,
     hasClouds: nonZeroVoxels > 40,
     centerLiftMslM: centerLift,
+    centerDryLiftMslM: centerDryLift,
     centerLclMslM: centerLcl,
     centerWStarMps: centerMask > 0.4 && rawCenterWStar > 0.02 ? rawCenterWStar : null,
     centerClimbMps: centerClimb,
     centerCloudCapped,
     levels,
+    profileGaps,
     spatialWind: effSpatialWind,
     wind50U,
     wind50V
@@ -773,14 +840,21 @@ export async function loadSnowglobeDayFrames(options: {
 
   const nativeSurface = build.manifest.surfaces.find(s => s.kind === 'native' && s.profiles);
   const profileProbeLayer = nativeSurface?.layers[0];
-  const isConstrained = online.peek() === false || constrainedNetwork();
-  const targetFrames = isConstrained
-    ? daylight.filter(d => d.id === priorityFrameId).slice(0, 1)
-    : daylight;
-  const framesToLoad = targetFrames.length ? targetFrames : [daylight[0]!];
+  const isOffline = online.peek() === false;
+  const canReadApi = !isOffline || Boolean(build.fromDevice);
+  const isConstrained = isOffline || constrainedNetwork();
+
+  const first = daylight.find(d => d.id === priorityFrameId) ?? daylight[0]!;
+  const rest = isConstrained
+    ? []
+    : daylight
+      .filter(d => d.id !== first.id)
+      .sort((a, b) => Math.abs(a.validMs - first.validMs) - Math.abs(b.validMs - first.validMs))
+      .slice(0, MAX_WARM_DAYLIGHT_FRAMES);
+  const orderedFrames = [first, ...rest];
 
   const missingProfiles = profileProbeLayer
-    ? framesToLoad.map(d => d.id).filter(id => !profileByFrame.get(id)?.profile?.levels?.length)
+    ? orderedFrames.map(d => d.id).filter(id => !profileByFrame.get(id)?.profile?.levels?.length)
     : [];
 
   const batchesByFrame = new Map<string, { readonly info: Pick<DaylightFrameInfo, 'id' | 'validMs'>; readonly batch: MultiPointSampleResponse | null }>();
@@ -805,7 +879,7 @@ export async function loadSnowglobeDayFrames(options: {
   };
 
   const fetchProfilesPromise = (async () => {
-    if (!profileProbeLayer || !missingProfiles.length || online.peek() === false) return;
+    if (!profileProbeLayer || !missingProfiles.length || !canReadApi) return;
     for (let i = 0; i < missingProfiles.length; i += 6) {
       if (signal.aborted) return;
       const slice = missingProfiles.slice(i, i + 6);
@@ -827,7 +901,7 @@ export async function loadSnowglobeDayFrames(options: {
   })();
 
   const fetchMesoBatch = async (frameIds: readonly string[], priority: 'foreground' | 'background') => {
-    if (!mesoLayers.length || !frameIds.length || signal.aborted || online.peek() === false) return;
+    if (!mesoLayers.length || !frameIds.length || signal.aborted || !canReadApi) return;
     const res = await api.samples(build, {
       points: mesoPoints16,
       frames: frameIds,
@@ -843,12 +917,16 @@ export async function loadSnowglobeDayFrames(options: {
       const coverMid = new Float32Array(n), coverHigh = new Float32Array(n);
       const tempC = new Float32Array(n).fill(NaN), dewC = new Float32Array(n).fill(NaN);
       let validCount = 0;
+      let blCount = 0;
       for (let p = 0; p < n; p++) {
         const frame = res.points[p]?.sample.frames.find(fr => fr.id === fid);
         const u0 = validLayerValue(frame?.layers['wind-10m-u']);
         const v0 = validLayerValue(frame?.layers['wind-10m-v']);
-        const ub = validLayerValue(frame?.layers['bl-mean-wind-u']) ?? u0;
-        const vb = validLayerValue(frame?.layers['bl-mean-wind-v']) ?? v0;
+        const rawUb = validLayerValue(frame?.layers['bl-mean-wind-u']);
+        const rawVb = validLayerValue(frame?.layers['bl-mean-wind-v']);
+        if (rawUb !== null && rawVb !== null) blCount++;
+        const ub = rawUb ?? u0;
+        const vb = rawVb ?? v0;
         if (u0 !== null && v0 !== null) {
           u10[p] = u0;
           v10[p] = v0;
@@ -870,7 +948,18 @@ export async function loadSnowglobeDayFrames(options: {
           if (!Number.isFinite(uBl[p]!)) { uBl[p] = u10[p]!; vBl[p] = v10[p]!; }
         }
       }
-      windByFrame.set(fid, { windValid: validCount === n, u10, v10, uBl, vBl, coverMid, coverHigh, tempC, dewC });
+      windByFrame.set(fid, {
+        windValid: validCount === n,
+        u10,
+        v10,
+        uBl,
+        vBl,
+        blValid: blCount === n,
+        coverMid,
+        coverHigh,
+        tempC,
+        dewC
+      });
     }
   };
 
@@ -878,7 +967,7 @@ export async function loadSnowglobeDayFrames(options: {
     info: Pick<DaylightFrameInfo, 'id' | 'validMs'>,
     priority: 'foreground' | 'background'
   ): Promise<SnowglobeFrameData | null> => {
-    const batch = liftLayers.length && online.peek() !== false
+    const batch = liftLayers.length && canReadApi
       ? await api.samples(build, {
         points: samplePoints64,
         frames: [info.id],
@@ -905,7 +994,6 @@ export async function loadSnowglobeDayFrames(options: {
     );
   };
 
-  const first = framesToLoad.find(d => d.id === priorityFrameId) ?? framesToLoad[0]!;
   await Promise.all([
     fetchMesoBatch([first.id], 'foreground'),
     Promise.race([fetchProfilesPromise, new Promise<void>(r => setTimeout(r, 320))])
@@ -916,17 +1004,14 @@ export async function loadSnowglobeDayFrames(options: {
   if (signal.aborted) return;
   if (firstData) onFrame(firstData);
 
-  if (isConstrained) {
+  if (isConstrained || !rest.length) {
     await fetchProfilesPromise;
     return;
   }
 
-  const rest = framesToLoad
-    .filter(d => d.id !== first.id)
-    .sort((a, b) => Math.abs(a.validMs - first.validMs) - Math.abs(b.validMs - first.validMs))
-    .slice(0, MAX_WARM_DAYLIGHT_FRAMES);
+  const maxValues = build.manifest.descriptors.maxSampleValues ?? 256;
   const maxFramesPerMesoCall = mesoLayers.length > 0
-    ? Math.max(1, Math.floor(256 / (WIND_GRID_SIDE * WIND_GRID_SIDE * mesoLayers.length)))
+    ? Math.max(1, Math.floor(maxValues / (WIND_GRID_SIDE * WIND_GRID_SIDE * mesoLayers.length)))
     : 2;
 
   let cursor = 0;

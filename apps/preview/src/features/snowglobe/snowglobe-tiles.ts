@@ -1,5 +1,6 @@
 import type { ForecastRequestSpec, GeoPoint } from '@av/client';
 import { eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { setSnowglobeCacheTeardown } from '../../app/snowglobe-state';
 import { constrainedNetwork } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
 import { online } from '../../platform/network';
@@ -9,12 +10,14 @@ import {
   SATELLITE_CREDIT,
   SATELLITE_TILES,
   satelliteCreditsForView,
+  satelliteMaxZoom,
   satelliteTileUrl,
   type SatelliteChoice
 } from '../map/basemap';
 import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
 import { decodeTerrarium } from '../map/dem-decode';
 import { RIDGE_BUILD, RIDGE_DETAIL_BUILD, RIDGE_MAX_ZOOM } from '../ridge/ridge-release';
+import { CLIFF_SLOPE, RELIEF_MIN_M } from '../ridge/ridge-rules';
 import {
   decodeDetail,
   decodeRidgeTile,
@@ -22,9 +25,10 @@ import {
   readRidgeManifest,
   RIDGE_SIZE,
   RIDGE_ZOOM,
-  type RidgeDetail
+  type RidgeDetail,
+  type RidgeTile
 } from '../ridge/ridge-tile';
-import { paraglidingExcludedName, tilesFor, type SiteCatalog } from '../sites/site-catalog';
+import { paraglidingExcludedName, shortenSiteLabel, tilesFor, type SiteCatalog } from '../sites/site-catalog';
 import { SITE_TILES } from '../sites/site-tiles';
 
 /** Radius of the circular 3D terrain basin in metres (30.0 km diameter). */
@@ -38,7 +42,9 @@ export const FIELD_TEX_SIDE = 64;
 
 const METRES_PER_LAT = 111_320;
 const DEG_TO_RAD = Math.PI / 180;
-const MAX_CACHED_DEM_TILES = 48;
+/** Bounded Mercator tile fan-out and cache caps (`docs/serving-budgets.md`). */
+const MAX_MERCATOR_TILES = 16;
+const MAX_CACHED_DEM_TILES = 16;
 const MAX_CACHED_SITE_TILES = 16;
 const SATELLITE_CONCURRENCY = 8;
 
@@ -84,7 +90,39 @@ function latLonToMercatorNorm(lat: number, lon: number): [number, number] {
   return [x, y];
 }
 
+function mercatorTileCount(westU: number, eastU: number, northV: number, southV: number, zoom: number): number {
+  const n = 2 ** zoom;
+  const tx0 = Math.floor(westU * n);
+  const tx1 = Math.floor((eastU < westU ? eastU + 1 : eastU) * n);
+  const ty0 = Math.max(0, Math.floor(northV * n));
+  const ty1 = Math.min(n - 1, Math.floor(southV * n));
+  return Math.max(1, (tx1 - tx0 + 1) * (ty1 - ty0 + 1));
+}
+
+function pickBoundedZoom(
+  westU: number,
+  eastU: number,
+  northV: number,
+  southV: number,
+  maxZoom: number,
+  minZoom: number
+): number {
+  let z = maxZoom;
+  while (z > minZoom && mercatorTileCount(westU, eastU, northV, southV, z) > MAX_MERCATOR_TILES) {
+    z--;
+  }
+  return z;
+}
+
 const demTileCache = new Map<string, Promise<Int16Array | null>>();
+const rawSiteTileCache = new Map<number, Promise<readonly Site[]>>();
+
+export function clearSnowglobeTileCaches(): void {
+  demTileCache.clear();
+  rawSiteTileCache.clear();
+}
+
+setSnowglobeCacheTeardown(clearSnowglobeTileCaches);
 
 function fetchDemTile(z: number, x: number, y: number): Promise<Int16Array | null> {
   const n = 2 ** z;
@@ -113,23 +151,23 @@ function fetchDemTile(z: number, x: number, y: number): Promise<Int16Array | nul
 }
 
 /**
- * Loads Terrarium `z11` (with `z10` fallback, or `z10` directly offline where packs store `DEM_PACK_ZOOM = 10`)
- * over the 30 km basin. Returns `null` when DEM tiles are unavailable so missing terrain never renders as `0 m MSL`.
+ * Loads Terrarium `z11` (stepping down when Mercator tile count exceeds `MAX_MERCATOR_TILES = 16`, or reading `z10`
+ * directly offline where packs store `DEM_PACK_ZOOM = 10`) over the 30 km basin. Returns `null` when DEM fails.
  */
 export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal): Promise<SnowglobeTerrain | null> {
   const metresPerLon = lonScale(center.lat);
   const pad = SNOWGLOBE_RADIUS_M + 240;
   const sw = localToLatLon(center, metresPerLon, -pad, -pad);
   const ne = localToLatLon(center, metresPerLon, pad, pad);
+  const [u0, v1] = latLonToMercatorNorm(sw.lat, sw.lon);
+  const [rawU1, v0] = latLonToMercatorNorm(ne.lat, ne.lon);
+  const u1 = rawU1 < u0 ? rawU1 + 1 : rawU1;
 
   const loadAtZoom = async (zoom: number): Promise<Map<string, Int16Array> | null> => {
     if (signal.aborted) return null;
     const n = 2 ** zoom;
-    const [u0, v1] = latLonToMercatorNorm(sw.lat, sw.lon);
-    const [u1, v0] = latLonToMercatorNorm(ne.lat, ne.lon);
     const tx0 = Math.floor(u0 * n);
-    let tx1 = Math.floor(u1 * n);
-    if (tx1 < tx0) tx1 += n;
+    const tx1 = Math.floor(u1 * n);
     const ty0 = Math.max(0, Math.floor(v0 * n));
     const ty1 = Math.min(n - 1, Math.floor(v1 * n));
     const entries: Array<readonly [string, Promise<Int16Array | null>]> = [];
@@ -149,12 +187,13 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
     return map;
   };
 
-  const tryZ11 = online.peek() !== false;
-  let zoom = tryZ11 ? 11 : 10;
+  const isOnline = online.peek() !== false;
+  const preferredZoom = pickBoundedZoom(u0, u1, v0, v1, isOnline ? 11 : 10, 5);
+  let zoom = preferredZoom;
   let tiles = await loadAtZoom(zoom);
-  if (!tiles && tryZ11 && !signal.aborted) {
-    zoom = 10;
-    tiles = await loadAtZoom(10);
+  if (!tiles && isOnline && zoom > 10 && !signal.aborted) {
+    zoom = pickBoundedZoom(u0, u1, v0, v1, 10, 5);
+    tiles = await loadAtZoom(zoom);
   }
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (!tiles) return null;
@@ -227,10 +266,8 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
 }
 
 /**
- * Progressive multi-resolution satellite drape via `basemap.ts` (`SATELLITE_TILES`):
- * 1) `z11`/`z12` panorama across the 30 km mountain basin,
- * 2) Radial-feathered `z13` launch core over the inner 7.5 km radius, throttled to 8 concurrent fetches
- *    and skipped when offline or on constrained (`Save-Data` / `2G`) networks.
+ * Progressive multi-resolution satellite drape via `basemap.ts` (`SATELLITE_TILES`), bounded to `<= 16` Mercator tiles
+ * per pass and clamped to `satelliteMaxZoom(mode)` from `/v1/satellite/meta`.
  */
 export async function loadSnowglobeSatellite(
   terrain: SnowglobeTerrain,
@@ -266,7 +303,6 @@ export async function loadSnowglobeSatellite(
           onUpdate(canvas, refreshed.length ? refreshed : [SATELLITE_CREDIT]);
         }
       });
-      // `ensureSatelliteMeta` returns synchronously when already cached.
       queueMicrotask(() => { if (!SATELLITE_TILES.includes('/v1/satellite')) finish(); });
       setTimeout(finish, 450);
     }),
@@ -275,6 +311,7 @@ export async function loadSnowglobeSatellite(
   if (signal.aborted) return;
 
   const mode = resolveSatelliteMode(satelliteChoice, validTime);
+  const maxCatalogZoom = satelliteMaxZoom(mode);
   const template = satelliteTileUrl(SATELLITE_TILES, mode);
 
   const [uWest, vSouth] = latLonToMercatorNorm(sw.lat, sw.lon);
@@ -315,7 +352,10 @@ export async function loadSnowglobeSatellite(
           .replaceAll('{z}', String(zoom))
           .replaceAll('{x}', String(wx))
           .replaceAll('{y}', String(ty));
-        const ok = await fetch(url, { signal })
+        const tileSignal = typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+          : signal;
+        const ok = await fetch(url, { signal: tileSignal })
           .then(res => (res.ok ? res.blob() : null))
           .then(blob => (blob ? createImageBitmap(blob) : null))
           .then(bmp => {
@@ -336,7 +376,7 @@ export async function loadSnowglobeSatellite(
     return painted;
   };
 
-  const wideZoom = isMobile ? 11 : 12;
+  const wideZoom = pickBoundedZoom(uWest, uEast, vNorth, vSouth, Math.min(maxCatalogZoom, isMobile ? 11 : 12), 5);
   const wideOk = await paintRegion(ctx, wideZoom, uWest, uEast, vNorth, vSouth, size, size);
   if (signal.aborted) return;
   if (wideOk) {
@@ -352,12 +392,14 @@ export async function loadSnowglobeSatellite(
   const [iuW, ivS] = latLonToMercatorNorm(innerSw.lat, innerSw.lon);
   const [rawIuE, ivN] = latLonToMercatorNorm(innerNe.lat, innerNe.lon);
   const iuE = rawIuE < iuW ? rawIuE + 1 : rawIuE;
+  const coreZoom = pickBoundedZoom(iuW, iuE, ivN, ivS, Math.min(maxCatalogZoom, isMobile ? 12 : 13), wideZoom);
+  if (coreZoom <= wideZoom) return;
+
   const innerSize = isMobile ? 768 : 1024;
   const innerCanvas = document.createElement('canvas');
   innerCanvas.width = innerSize;
   innerCanvas.height = innerSize;
   const innerCtx = innerCanvas.getContext('2d');
-  const coreZoom = 13;
   if (innerCtx) {
     const coreOk = await paintRegion(innerCtx, coreZoom, iuW, iuE, ivN, ivS, innerSize, innerSize);
     if (!signal.aborted && coreOk) {
@@ -436,92 +478,192 @@ function getRidgeManifests(tileSource: TileRequestSource | undefined, baseUrl: s
   return promise;
 }
 
-/** Samples 50 m ridge `w/U` east/north response via `/v1/terrain/ridge/...` onto a `96 x 96` `RGBA8` texture. */
+const N10 = 2 ** RIDGE_ZOOM;
+
+function manifestBit(plane: Uint8Array, x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < N10 && y < N10 && ((plane[(y * N10 + x) >> 3]! >> (x & 7)) & 1) === 1;
+}
+
+/**
+ * Samples 50 m ridge `w/U` east/north response, `rix`, `relief`, and `cliff` status via `/v1/terrain/ridge/...`
+ * onto a `96 x 96` `RGBA8` grid (`R`: east, `G`: north, `B`: `rix * 255`, `A`: `0` unknown/cliff, `128` flat, `255` hilly).
+ */
 export async function loadSnowglobeRidge(
   terrain: SnowglobeTerrain,
   tileSource: TileRequestSource | undefined,
   baseUrl: string,
   signal: AbortSignal
-): Promise<{ readonly side: number; readonly rgba: Uint8Array } | null> {
-  if (!RIDGE_BUILD) return null;
+): Promise<{ readonly side: number; readonly rgba: Uint8Array; readonly unknown: boolean } | null> {
+  if (!RIDGE_BUILD || online.peek() === false) return null;
   const manifests = await getRidgeManifests(tileSource, baseUrl);
   if (signal.aborted || !manifests.base) return null;
 
   const sw = localToLatLon(terrain.center, terrain.metresPerLon, -SNOWGLOBE_RADIUS_M, -SNOWGLOBE_RADIUS_M);
   const ne = localToLatLon(terrain.center, terrain.metresPerLon, SNOWGLOBE_RADIUS_M, SNOWGLOBE_RADIUS_M);
-
-  const useDetail = Boolean(RIDGE_DETAIL_BUILD && manifests.detail);
-  const zoom = useDetail ? RIDGE_MAX_ZOOM : RIDGE_ZOOM;
-  const n = 2 ** zoom;
   const [u0, v1] = latLonToMercatorNorm(sw.lat, sw.lon);
-  const [u1, v0] = latLonToMercatorNorm(ne.lat, ne.lon);
-  const tx0 = Math.floor(u0 * n);
-  let tx1 = Math.floor(u1 * n);
-  if (tx1 < tx0) tx1 += n;
-  const ty0 = Math.max(0, Math.floor(v0 * n));
-  const ty1 = Math.min(n - 1, Math.floor(v1 * n));
+  const [rawU1, v0] = latLonToMercatorNorm(ne.lat, ne.lon);
+  const u1 = rawU1 < u0 ? rawU1 + 1 : rawU1;
 
-  const decoded = new Map<string, RidgeDetail>();
-  const jobs: Array<Promise<void>> = [];
-  for (let ty = ty0; ty <= ty1; ty++) {
-    for (let tx = tx0; tx <= tx1; tx++) {
-      const wx = ((tx % n) + n) % n;
-      jobs.push((async () => {
-        if (useDetail && manifests.detail && hasDetail(manifests.detail, wx, ty)) {
-          const bytes = await requestRidgeBytes(tileSource, baseUrl, RIDGE_DETAIL_BUILD, `${RIDGE_MAX_ZOOM}/${wx}/${ty}`, signal);
-          if (bytes) {
-            const tile = await decodeDetail(bytes, { x: wx, y: ty }).catch(() => null);
-            if (tile) { decoded.set(`${RIDGE_MAX_ZOOM}/${wx}/${ty}`, tile); return; }
-          }
-        }
-        const bx = useDetail ? wx >> 1 : wx;
-        const by = useDetail ? ty >> 1 : ty;
-        const key10 = `${RIDGE_ZOOM}/${bx}/${by}`;
-        if (decoded.has(key10)) return;
-        const bytes = await requestRidgeBytes(tileSource, baseUrl, RIDGE_BUILD, `${RIDGE_ZOOM}/${bx}/${by}`, signal);
-        if (bytes) {
-          const tile = await decodeRidgeTile(bytes, { x: bx, y: by }).catch(() => null);
-          if (tile) decoded.set(key10, tile);
-        }
-      })());
+  if (mercatorTileCount(u0, u1, v0, v1, RIDGE_ZOOM) > MAX_MERCATOR_TILES) return null;
+
+  const wantDetail = Boolean(
+    RIDGE_DETAIL_BUILD &&
+    manifests.detail &&
+    mercatorTileCount(u0, u1, v0, v1, RIDGE_MAX_ZOOM) <= MAX_MERCATOR_TILES
+  );
+
+  const tx0_10 = Math.floor(u0 * N10);
+  const tx1_10 = Math.floor(u1 * N10);
+  const ty0_10 = Math.max(0, Math.floor(v0 * N10));
+  const ty1_10 = Math.min(N10 - 1, Math.floor(v1 * N10));
+
+  const decoded10 = new Map<string, RidgeTile>();
+  const pending10 = new Map<string, Promise<RidgeTile | null>>();
+  let unknown = false;
+
+  const loadBase10 = (bx: number, by: number): Promise<RidgeTile | null> => {
+    const k10 = `${bx}/${by}`;
+    const existing = pending10.get(k10);
+    if (existing) return existing;
+    const isBuilt = manifestBit(manifests.base!.built, bx, by);
+    const isStored = manifestBit(manifests.base!.stored, bx, by);
+    if (!isBuilt || !isStored) {
+      const p = Promise.resolve(null);
+      pending10.set(k10, p);
+      return p;
+    }
+    const p = requestRidgeBytes(tileSource, baseUrl, RIDGE_BUILD, `${RIDGE_ZOOM}/${bx}/${by}`, signal)
+      .then(bytes => (bytes ? decodeRidgeTile(bytes, { x: bx, y: by }).catch(() => null) : null))
+      .then(tile => {
+        if (tile) decoded10.set(k10, tile);
+        else if (!signal.aborted) unknown = true;
+        return tile;
+      });
+    pending10.set(k10, p);
+    return p;
+  };
+
+  const baseJobs: Array<Promise<unknown>> = [];
+  for (let ty = ty0_10; ty <= ty1_10; ty++) {
+    for (let tx = tx0_10; tx <= tx1_10; tx++) {
+      baseJobs.push(loadBase10(((tx % N10) + N10) % N10, ty));
     }
   }
-  await Promise.all(jobs);
-  if (signal.aborted || !decoded.size) return null;
+
+  const decoded11 = new Map<string, RidgeDetail>();
+  if (wantDetail && manifests.detail) {
+    const n11 = 2 ** RIDGE_MAX_ZOOM;
+    const tx0_11 = Math.floor(u0 * n11);
+    const tx1_11 = Math.floor(u1 * n11);
+    const ty0_11 = Math.max(0, Math.floor(v0 * n11));
+    const ty1_11 = Math.min(n11 - 1, Math.floor(v1 * n11));
+    for (let ty = ty0_11; ty <= ty1_11; ty++) {
+      for (let tx = tx0_11; tx <= tx1_11; tx++) {
+        const wx = ((tx % n11) + n11) % n11;
+        if (!hasDetail(manifests.detail, wx, ty)) continue;
+        baseJobs.push(
+          requestRidgeBytes(tileSource, baseUrl, RIDGE_DETAIL_BUILD, `${RIDGE_MAX_ZOOM}/${wx}/${ty}`, signal)
+            .then(bytes => (bytes ? decodeDetail(bytes, { x: wx, y: ty }).catch(() => null) : null))
+            .then(tile => { if (tile) decoded11.set(`${wx}/${ty}`, tile); })
+        );
+      }
+    }
+  }
+
+  await Promise.all(baseJobs);
+  if (signal.aborted) return null;
 
   const side = 96;
   const rgba = new Uint8Array(side * side * 4);
+  const n11 = 2 ** RIDGE_MAX_ZOOM;
+  const cliffSq = CLIFF_SLOPE * CLIFF_SLOPE;
+
   for (let row = 0; row < side; row++) {
     const northM = ((row / (side - 1)) * 2 - 1) * SNOWGLOBE_RADIUS_M;
     for (let col = 0; col < side; col++) {
       const eastM = ((col / (side - 1)) * 2 - 1) * SNOWGLOBE_RADIUS_M;
       const pt = localToLatLon(terrain.center, terrain.metresPerLon, eastM, northM);
       const [u, v] = latLonToMercatorNorm(pt.lat, pt.lon);
-      let eastResp = 0, northResp = 0;
-      const sampleZoom = (z: number): boolean => {
-        const nz = 2 ** z;
-        const gx = u * nz * RIDGE_SIZE;
-        const gy = v * nz * RIDGE_SIZE;
-        const tx = ((Math.floor(gx / RIDGE_SIZE) % nz) + nz) % nz;
-        const ty = Math.max(0, Math.min(nz - 1, Math.floor(gy / RIDGE_SIZE)));
-        const tile = decoded.get(`${z}/${tx}/${ty}`);
-        if (!tile) return false;
-        const lx = Math.max(0, Math.min(RIDGE_SIZE - 1, Math.floor(gx - Math.floor(gx / RIDGE_SIZE) * RIDGE_SIZE)));
-        const ly = Math.max(0, Math.min(RIDGE_SIZE - 1, Math.floor(gy - ty * RIDGE_SIZE)));
-        const idx = ly * RIDGE_SIZE + lx;
-        eastResp = (tile.east[idx] ?? 0) * tile.step;
-        northResp = (tile.north[idx] ?? 0) * tile.step;
-        return true;
-      };
-      if (!sampleZoom(RIDGE_MAX_ZOOM)) sampleZoom(RIDGE_ZOOM);
+      const gx10 = u * N10 * RIDGE_SIZE;
+      const gy10 = v * N10 * RIDGE_SIZE;
+      const tx10 = ((Math.floor(gx10 / RIDGE_SIZE) % N10) + N10) % N10;
+      const ty10 = Math.max(0, Math.min(N10 - 1, Math.floor(gy10 / RIDGE_SIZE)));
       const outIdx = (row * side + col) * 4;
-      rgba[outIdx] = Math.max(0, Math.min(255, Math.round(128 + eastResp * 110)));
-      rgba[outIdx + 1] = Math.max(0, Math.min(255, Math.round(128 + northResp * 110)));
-      rgba[outIdx + 2] = 0;
-      rgba[outIdx + 3] = 255;
+
+      const isBuilt = manifestBit(manifests.base.built, tx10, ty10);
+      const isStored = manifestBit(manifests.base.stored, tx10, ty10);
+      if (!isBuilt) {
+        const polar = Math.abs(pt.lat) > 70;
+        if (polar) unknown = true;
+        rgba[outIdx] = 128;
+        rgba[outIdx + 1] = 128;
+        rgba[outIdx + 2] = 0;
+        rgba[outIdx + 3] = polar ? 0 : 128;
+        continue;
+      }
+      if (!isStored) {
+        rgba[outIdx] = 128;
+        rgba[outIdx + 1] = 128;
+        rgba[outIdx + 2] = 0;
+        rgba[outIdx + 3] = 128;
+        continue;
+      }
+      const tile10 = decoded10.get(`${tx10}/${ty10}`);
+      if (!tile10) {
+        rgba[outIdx] = 128;
+        rgba[outIdx + 1] = 128;
+        rgba[outIdx + 2] = 0;
+        rgba[outIdx + 3] = 0;
+        continue;
+      }
+
+      const lx10 = Math.max(0, Math.min(RIDGE_SIZE - 1, Math.floor(gx10 - Math.floor(gx10 / RIDGE_SIZE) * RIDGE_SIZE)));
+      const ly10 = Math.max(0, Math.min(RIDGE_SIZE - 1, Math.floor(gy10 - ty10 * RIDGE_SIZE)));
+      const relief = tile10.relief[(ly10 >> 2) * 128 + (lx10 >> 2)] ?? 0;
+      if (relief < RELIEF_MIN_M) {
+        rgba[outIdx] = 128;
+        rgba[outIdx + 1] = 128;
+        rgba[outIdx + 2] = 0;
+        rgba[outIdx + 3] = 128;
+        continue;
+      }
+
+      const idx10 = ly10 * RIDGE_SIZE + lx10;
+      let eastResp = (tile10.east[idx10] ?? 0) * tile10.step;
+      let northResp = (tile10.north[idx10] ?? 0) * tile10.step;
+      let cliff = eastResp * eastResp + northResp * northResp > cliffSq;
+
+      if (wantDetail) {
+        const gx11 = u * n11 * RIDGE_SIZE;
+        const gy11 = v * n11 * RIDGE_SIZE;
+        const tx11 = ((Math.floor(gx11 / RIDGE_SIZE) % n11) + n11) % n11;
+        const ty11 = Math.max(0, Math.min(n11 - 1, Math.floor(gy11 / RIDGE_SIZE)));
+        const tile11 = decoded11.get(`${tx11}/${ty11}`);
+        if (tile11) {
+          const lx11 = Math.max(0, Math.min(RIDGE_SIZE - 1, Math.floor(gx11 - Math.floor(gx11 / RIDGE_SIZE) * RIDGE_SIZE)));
+          const ly11 = Math.max(0, Math.min(RIDGE_SIZE - 1, Math.floor(gy11 - ty11 * RIDGE_SIZE)));
+          const idx11 = ly11 * RIDGE_SIZE + lx11;
+          const e11 = (tile11.east[idx11] ?? 0) * tile11.step;
+          const n11 = (tile11.north[idx11] ?? 0) * tile11.step;
+          cliff ||= e11 * e11 + n11 * n11 > cliffSq;
+          // Conservative minimum response across base (z10) and detail (z11), matching `weaker = Math.min(base, lift)` in `ridge-render.ts:100`.
+          const mag10 = Math.hypot(eastResp, northResp);
+          const mag11 = Math.hypot(e11, n11);
+          if (mag11 < mag10) {
+            eastResp = e11;
+            northResp = n11;
+          }
+        }
+      }
+
+      const rix = tile10.rix[(ly10 >> 4) * 32 + (lx10 >> 4)] ?? 0;
+      rgba[outIdx] = cliff ? 128 : Math.max(0, Math.min(255, Math.round(128 + eastResp * 110)));
+      rgba[outIdx + 1] = cliff ? 128 : Math.max(0, Math.min(255, Math.round(128 + northResp * 110)));
+      rgba[outIdx + 2] = Math.max(0, Math.min(255, Math.round(rix * 255)));
+      rgba[outIdx + 3] = cliff ? 0 : 255;
     }
   }
-  return { side, rgba };
+  return { side, rgba, unknown };
 }
 
 export interface SnowglobeLaunchPoi {
@@ -555,27 +697,24 @@ export interface SnowglobeAirspaceVolume {
   /** Non-null when `ceiling` is measured `AGL` (`GND` datum); added to local `terrain.elevAt(e, n)`. */
   readonly ceilingAglM: number | null;
   readonly surfaceFloor: boolean;
+  /** True when the volume limits flight (`limitsFlight` in `@av/windgram/airspace`); false for advisory Class G `radio` zones. */
+  readonly limitsFlight: boolean;
   /** Per-tile parts kept separate so buffered `z7` tile-seam overlaps never cancel under even-odd containment. */
   readonly parts: ReadonlyArray<ReadonlyArray<SnowglobeAirspaceRing>>;
 }
 
-const rawSiteTileCache = new Map<number, Promise<readonly Site[]>>();
-
-function shortenLaunchName(name: string): string {
-  const dash = name.lastIndexOf(' - ');
-  if (dash > 0 && name.length - (dash + 3) >= 3) return name.slice(dash + 3).trim();
-  return name.trim();
-}
-
-/** Loads catalogued and saved launch POIs inside the 30 km 3D basin via `SiteCatalog` (with bounded `z6` fallback). */
+/** Loads catalogued (when `sitesVisible` is true) and saved (`own`) launch POIs inside the 30 km 3D basin. */
 export async function loadSnowglobeLaunchPois(
   terrain: SnowglobeTerrain,
   signal: AbortSignal,
-  siteCatalog?: SiteCatalog | null
+  siteCatalog?: SiteCatalog | null,
+  sitesVisible = true
 ): Promise<readonly SnowglobeLaunchPoi[]> {
   const sw = localToLatLon(terrain.center, terrain.metresPerLon, -SNOWGLOBE_RADIUS_M, -SNOWGLOBE_RADIUS_M);
   const ne = localToLatLon(terrain.center, terrain.metresPerLon, SNOWGLOBE_RADIUS_M, SNOWGLOBE_RADIUS_M);
-  const keys = tilesFor({ west: sw.lon, south: sw.lat, east: ne.lon, north: ne.lat }, terrain.center).slice(0, 4);
+  const keys = sitesVisible
+    ? tilesFor({ west: sw.lon, south: sw.lat, east: ne.lon, north: ne.lat }, terrain.center).slice(0, 4)
+    : [];
 
   let sourceSites: readonly Site[] = [];
   if (siteCatalog) {
@@ -589,15 +728,15 @@ export async function loadSnowglobeLaunchPois(
               if (--pending <= 0) resolve();
             });
           }
-          // `want` is synchronous-noop for already-loaded tiles; settle on microtask if none queued.
           setTimeout(resolve, 350);
         }),
         new Promise<void>(resolve => { signal.addEventListener('abort', () => resolve(), { once: true }); })
       ]);
     }
     if (signal.aborted) return [];
-    sourceSites = siteCatalog.named();
-  } else if (keys.length) {
+    const allNamed = siteCatalog.named();
+    sourceSites = sitesVisible ? allNamed : allNamed.filter(s => s.own);
+  } else if (sitesVisible && keys.length) {
     const loadKey = (key: number) => {
       const cached = rawSiteTileCache.get(key);
       if (cached) {
@@ -643,14 +782,15 @@ export async function loadSnowglobeLaunchPois(
   const maxR = SNOWGLOBE_RADIUS_M * 0.88;
   const candidates: Array<SnowglobeLaunchPoi & { readonly distM: number }> = [];
   for (const s of sourceSites) {
+    if (!sitesVisible && !s.own) continue;
     const rawName = s.name?.trim() ?? '';
-    if (!rawName || paraglidingExcludedName(rawName)) continue;
+    if (!rawName || (!s.own && paraglidingExcludedName(rawName))) continue;
     const [eastM, northM] = latLonToLocal(terrain.center, terrain.metresPerLon, s);
     const distM = Math.hypot(eastM, northM);
     if (distM > maxR) continue;
     candidates.push({
       name: rawName,
-      shortName: shortenLaunchName(rawName),
+      shortName: shortenSiteLabel(rawName),
       lat: s.lat,
       lon: s.lon,
       eastM,
@@ -686,7 +826,7 @@ export async function loadSnowglobeLaunchPois(
 
 /**
  * Loads 3D OpenAIP airspace volumes overlapping the 30 km basin via `airspace-query`,
- * preserving per-tile `Part` parity, `GND`/`AGL` local terrain offsets, and `unknown` tile-failure reporting.
+ * preserving per-tile `Part` parity, `GND`/`AGL` local terrain offsets, `limitsFlight` semantics, and `unknown` reporting.
  */
 export async function loadSnowglobeAirspace3D(
   terrain: SnowglobeTerrain,
@@ -724,6 +864,7 @@ export async function loadSnowglobeAirspace3D(
     floorAglM: number | null;
     ceilingAglM: number | null;
     surfaceFloor: boolean;
+    limitsFlight: boolean;
     parts: Array<Array<SnowglobeAirspaceRing>>;
   }>();
 
@@ -742,7 +883,8 @@ export async function loadSnowglobeAirspace3D(
       let entry = byId.get(props.id);
       if (!entry) {
         const { floor, ceiling } = aq.limits(props);
-        if (!hasEquip && !aq.limitsFlight(k, props.c, ceiling.u === 'UNL')) continue;
+        const doesLimit = aq.limitsFlight(k, props.c, ceiling.u === 'UNL');
+        if (!hasEquip && !doesLimit) continue;
         const surfaceFloor = aq.isSurface(floor);
         const floorAglM = !surfaceFloor && floor.u !== 'UNL' && floor.u !== 'FL' && floor.d === 'GND'
           ? aq.limitMetres(floor)
@@ -779,6 +921,7 @@ export async function loadSnowglobeAirspace3D(
           floorAglM,
           ceilingAglM,
           surfaceFloor,
+          limitsFlight: doesLimit,
           parts: []
         };
         byId.set(props.id, entry);

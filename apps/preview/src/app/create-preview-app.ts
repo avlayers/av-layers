@@ -58,7 +58,7 @@ import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from 
 import { COARSE_MEDIA } from '../platform/layout';
 import type { GlideUrlMode, GlideUrlSettings } from '../features/navigation/url-state';
 import { createPointWiring } from './point-wiring';
-import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
+import { closeSnowglobe, resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
@@ -534,7 +534,17 @@ export function createPreviewApp(options: {
       ops.selectIndex(next, 'replace');
       return true;
     };
-    const popovers = createDismissStack(document, signal, layerDepth(ctx.history));
+    const syncLayerDepth = layerDepth(ctx.history);
+    const popovers = createDismissStack(document, signal, () => syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0)));
+    let wasSnowglobe = snowglobeOpen.peek();
+    signal.addEventListener('abort', effect(() => {
+      const open = snowglobeOpen.value;
+      if (open === wasSnowglobe) return;
+      wasSnowglobe = open;
+      queueMicrotask(() => {
+        if (!signal.aborted) syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0));
+      });
+    }), { once: true });
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
@@ -800,7 +810,15 @@ export function createPreviewApp(options: {
     window.addEventListener('focus', () => ops.updateFreshness(), { signal });
     window.addEventListener('pagehide', page.pageHide, { signal });
     window.addEventListener('pageshow', page.pageShow, { signal });
-    window.addEventListener('popstate', layerPop(ctx.history, popovers, ops), { signal });
+    const layerStack = {
+      get depth() { return popovers.depth + (snowglobeOpen.peek() ? 1 : 0); },
+      closeTop(target?: EventTarget | null) {
+        if (popovers.closeTop(target)) return true;
+        if (snowglobeOpen.peek()) { closeSnowglobe(true); return true; }
+        return false;
+      }
+    };
+    window.addEventListener('popstate', layerPop(ctx.history, layerStack, ops), { signal });
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
@@ -822,7 +840,7 @@ export function createPreviewApp(options: {
     void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 
-  const snowglobeServices = { api: services.api, mapSource: services.mapSource, sites: () => live.sites };
+  const snowglobeServices = { api: services.api, mapSource: services.mapSource, pointSeries: services.pointSeries, sites: () => live.sites };
   return {
     store,
     commands,

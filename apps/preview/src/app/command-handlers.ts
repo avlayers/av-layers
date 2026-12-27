@@ -535,6 +535,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         state.pendingSite = named;
         return;
       }
+      if (ctx.intent().model === AUTO_MODEL_ID) {
+        const curBuild = ctx.build();
+        if (!curBuild || ctx.forecast().resolving || !withinGeographicBounds(pt.lat, pt.lon, curBuild.manifest.descriptors.bounds)) {
+          state.pendingSite = named;
+        }
+      }
       void live.point.open(named, undefined, undefined, { push: false });
     },
     pointAction(id) {

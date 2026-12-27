@@ -272,10 +272,11 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(sg).not.toBeNull();
     expect(host.dataset.snowglobe).toBe('');
     expect(sg?.querySelector('button[aria-label="Ridge lift"]')?.getAttribute('aria-pressed')).toBe('false');
-    expect(sg?.querySelector('button[aria-label="Glide ring"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(sg?.querySelector('button[aria-label="Glide"]')?.getAttribute('aria-pressed')).toBe('false');
     expect(sg?.querySelector('button[aria-label="Top of lift"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(sg?.textContent).toContain('MSL');
     expect(sg?.textContent).toContain('Mt Maude');
+    expect(sg?.textContent).not.toContain('Point only');
 
     const clockFoot = host.querySelector<HTMLElement>('#clock-foot');
     expect(clockFoot).not.toBeNull();
@@ -423,6 +424,59 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     }, null);
     expect(blueFrame.centerLclMslM).toBeNull();
     expect(blueFrame.hasClouds).toBe(false);
+
+    // 4. Dry wildfire smoke (`visibility = 4,000 m`, bone-dry 21 K dewpoint spread): zero fabricated valley fog!
+    const smokeFrame = buildSnowglobeFrameData('f3', Date.UTC(2026, 11, 22, 21), terrain, null, {
+      id: 'f3',
+      validTime: '2026-12-22T21:00:00Z',
+      intervalStart: '2026-12-22T21:00:00Z',
+      intervalEnd: '2026-12-22T21:00:00Z',
+      layers: {
+        'usable-lift-msl': cell(2200, 0),
+        'thermal-velocity': cell(2.0),
+        'surface-lcl-msl': cell(3500),
+        'cloud-cover-low': cell(0),
+        'cloud-cover-mid': cell(0),
+        'cloud-cover-high': cell(0),
+        visibility: cell(4000),
+        'sfc-temp-c': cell(26),
+        'sfc-dewpoint-c': cell(5)
+      }
+    }, null);
+    expect(smokeFrame.hasClouds).toBe(false);
+
+    // 5. Cloud-capped Cumulus (`dry usable-lift-msl = 3,101 m`, `surface-lcl-msl = 2,493 m`, `SUPPORT_CUMULUS = 32`):
+    // `pilotCeiling` caps `centerLiftMslM` and `liftMsl64` at `2,493 m` (`<= LCL`), and cloud-on-launch (`LCL <= ground`) zeroes lift!
+    const cappedFrame = buildSnowglobeFrameData('f4', Date.UTC(2026, 11, 22, 20), terrain, null, {
+      id: 'f4',
+      validTime: '2026-12-22T20:00:00Z',
+      intervalStart: '2026-12-22T20:00:00Z',
+      intervalEnd: '2026-12-22T20:00:00Z',
+      layers: {
+        'usable-lift-msl': cell(3101, 32),
+        'thermal-velocity': cell(3.0, 32),
+        'surface-lcl-msl': cell(2493, 32),
+        'cloud-cover-low': cell(45)
+      }
+    }, null);
+    expect(cappedFrame.centerLiftMslM).toBeCloseTo(2493, 0);
+    expect(cappedFrame.centerDryLiftMslM).toBeCloseTo(3101, 0);
+
+    const sockedInFrame = buildSnowglobeFrameData('f5', Date.UTC(2026, 11, 22, 20), terrain, null, {
+      id: 'f5',
+      validTime: '2026-12-22T20:00:00Z',
+      intervalStart: '2026-12-22T20:00:00Z',
+      intervalEnd: '2026-12-22T20:00:00Z',
+      layers: {
+        'usable-lift-msl': cell(1600, 96),
+        'thermal-velocity': cell(1.8, 96),
+        'surface-lcl-msl': cell(1250, 96),
+        'cloud-cover-low': cell(85)
+      }
+    }, null);
+    // Center summit is 1,350 m (> 1,250 m LCL), so center usable lift is zeroed (`null`)!
+    expect(sockedInFrame.centerLiftMslM).toBeNull();
+    expect(sockedInFrame.centerClimbMps).toBeNull();
   });
 
   it('re-emits the priority frame with vertical wind levels when /profile resolves after 320 ms', async () => {
@@ -577,6 +631,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
         }
       },
       () => {},
+      () => {},
       () => {}
     ]);
     expect(snowglobeGlide.value).toBeNull();
@@ -681,8 +736,8 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       expect(setTerrainSpy).toHaveBeenCalledTimes(1);
     }, { timeout: 4000 });
 
-    // Before wind arrives, Forecast glide ring is withheld (solveGlideTarget returns null)
-    const glideBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Glide ring"]')!;
+    // Before upper-air `/profile` + spatial wind arrive, Forecast glide ring is withheld (even if single-point 10 m wind exists!)
+    const glideBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Glide"]')!;
     await act(async () => {
       glideBtn.click();
     });
@@ -691,7 +746,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     const canvas = host.querySelector<HTMLCanvasElement>('#snowglobe-view .sg-canvas')!;
     canvas.setPointerCapture = vi.fn();
 
-    // Clicking terrain while wind is missing does NOT pin a false calm-air arrival; it hops launch and loads `windSeries`!
+    // Clicking terrain while upper-air `/profile` wind is missing does NOT pin a false Forecast arrival; it hops launch!
     await act(async () => {
       canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 240, clientY: 200, bubbles: true }));
       canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 241, clientY: 200, bubbles: true }));
@@ -703,28 +758,11 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     }));
     expect(setTerrainSpy).toHaveBeenCalledTimes(1);
 
-    // Now that valid wind is active at the 880 m launch, clicking inside the reachable 120 m valley pins arrival via `solveGlide`!
-    pickTerrainSpy.mockReturnValue({ eastM: 4_200, northM: -1_400, elevM: 120 });
-    await act(async () => {
-      canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, clientX: 260, clientY: 210, bubbles: true }));
-      canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, clientX: 260, clientY: 210, bubbles: true }));
-    });
-    expect(pickPoint).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('AGL');
-
-    // Clicking outside the ~6.1 km reachable glide ring (at 9.3 km, still inside the 11.5 km basin) hops launch!
-    pickTerrainSpy.mockReturnValue({ eastM: 8_200, northM: 4_500, elevM: 120 });
-    await act(async () => {
-      canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, clientX: 310, clientY: 160, bubbles: true }));
-      canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 3, clientX: 310, clientY: 160, bubbles: true }));
-    });
-    expect(pickPoint).toHaveBeenCalledTimes(2);
-    expect(glideBtn.getAttribute('aria-pressed')).toBe('true');
-
-    // When synced with 2D GlidePanel (`snowglobe3D`), clicking inside the glide ring forwards to `glidePick`,
-    // and clicking outside calls `moveLaunch` to preserve the 2D Glide session!
+    // When synced with 2D GlidePanel (`snowglobe3D`) in Still air mode, clicking inside the glide ring solves via `solveGlide`
+    // and forwards to `glidePick`; `Clear arrival` calls `glidePick(null)`; and clicking outside calls `moveLaunch`!
     const glidePick = vi.fn();
     const moveLaunch = vi.fn();
+    const setRatio = vi.fn();
     await act(async () => {
       snowglobe3D?.([
         { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
@@ -734,15 +772,31 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
         null,
         null,
         glidePick,
-        moveLaunch
+        moveLaunch,
+        setRatio
       ]);
     });
+    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('Still air');
+
     pickTerrainSpy.mockReturnValue({ eastM: 2_600, northM: 0, elevM: 120 });
     await act(async () => {
       canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 4, clientX: 270, clientY: 205, bubbles: true }));
       canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 4, clientX: 270, clientY: 205, bubbles: true }));
     });
     expect(glidePick).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('AGL');
+
+    const clearBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Clear arrival"]')!;
+    await act(async () => {
+      clearBtn.click();
+    });
+    expect(glidePick).toHaveBeenLastCalledWith(null);
+
+    const ratioBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Glide ratio"]')!;
+    await act(async () => {
+      ratioBtn.click();
+    });
+    expect(setRatio).toHaveBeenCalledTimes(1);
 
     pickTerrainSpy.mockReturnValue({ eastM: 13_000, northM: 6_500, elevM: 880 });
     await act(async () => {
@@ -882,7 +936,8 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
     await vi.waitFor(() => {
       expect(host.querySelector('#snowglobe-view')).not.toBeNull();
-      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('ParaglidingEarth');
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('© OpenStreetMap contributors');
     }, { timeout: 4000 });
 
     expect(setFocusSpy).toHaveBeenCalledWith(expect.objectContaining({
@@ -915,12 +970,148 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(pickPoint).toHaveBeenCalledWith(expect.objectContaining({ lat: expect.closeTo(19.098, 2) }), 'TP1');
     expect(selectFrameId).toHaveBeenCalled();
 
-    const shareBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Share 3D view"]')!;
+    const shareBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Share"]')!;
     await act(async () => {
       shareBtn.click();
     });
     expect(shareView).toHaveBeenCalledTimes(1);
 
+    // 4. Expiring the active forecast build immediately clears 3D weather and withholds wind/climb/stars
+    await act(async () => {
+      store.writer.forecast({ expired: true });
+    });
+    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('Expired');
+    expect(host.querySelector('#snowglobe-view .point-hazard[data-hazard]')).toBeNull();
+
     window.history.replaceState(null, '', prevHref);
+  });
+
+  it('invalidates cached 3D frames across buildId switches and loads launch safety verdicts in Glide 3D when PointCard is closed', async () => {
+    const fakeGl = makeFakeWebGL2();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => (
+      contextId === 'webgl2' ? fakeGl : null
+    ) as never);
+    vi.spyOn(SnowglobeRenderer.prototype, 'start').mockImplementation(() => {});
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(makeSyntheticTerrain());
+
+    const buildA = fixtureBuild();
+    const frame0 = buildA.manifest.frames[0]!;
+    const buildB = {
+      ...buildA,
+      manifest: {
+        ...buildA.manifest,
+        buildId: `${buildA.manifest.buildId}-next`,
+        model: 'hrrr' as const
+      }
+    };
+
+    const cell = (value: number, support = 0) => ({
+      value,
+      status: 'valid' as const,
+      support,
+      interpolated: false,
+      surfaceId: 's0'
+    });
+    const samples = vi.fn().mockImplementation(async () => ({
+      points: Array.from({ length: 64 }, (_, index) => ({
+        index,
+        sample: {
+          frames: [{
+            id: frame0.id,
+            layers: {
+              'usable-lift-msl': cell(1850, 0),
+              'thermal-velocity': cell(2.0, 0),
+              'wind-10m-u': cell(4.0),
+              'wind-10m-v': cell(0.0)
+            }
+          }]
+        }
+      }))
+    }));
+    const profile = vi.fn().mockResolvedValue({ frames: [] });
+    const pointSeries = vi.fn().mockReturnValue({
+      load: async () => ({
+        siteTerrain: { status: 'valid', elevationM: 880 },
+        frames: [{
+          id: frame0.id,
+          validTime: frame0.validTime,
+          intervalStart: frame0.intervalStart,
+          intervalEnd: frame0.intervalEnd,
+          layers: {
+            'wind-10m-u': cell(11.0),
+            'wind-10m-v': cell(0.0),
+            'wind-gust-10m': cell(18.5),
+            'star-rating': cell(0),
+            'star-rating-reason': cell(2)
+          }
+        }]
+      }),
+      dispose: vi.fn()
+    });
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    // PointCard is closed (`point.open === false`), simulating entering 3D directly from Glide 3D!
+    store.writer.forecast({ build: buildA, selectedFrame: frame0.id, timeZone: 'America/Los_Angeles' });
+
+    snowglobeOpen.value = true;
+    snowglobe3D?.([
+      { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
+      880,
+      { extraM: 10, ratio: 8.5, speedKmh: 36 },
+      'Still air',
+      null,
+      null,
+      () => {},
+      () => {},
+      () => {}
+    ]);
+
+    const commands = {
+      selectLayer: vi.fn(),
+      selectRidge: vi.fn(),
+      prepareLayer: vi.fn(),
+      hint: vi.fn(),
+      setWind: vi.fn(),
+      showReticle: vi.fn(),
+      toggleWeatherLayer: vi.fn(),
+      prepareWeatherChannel: vi.fn(),
+      selectReference: vi.fn(),
+      selectFrameId: vi.fn(),
+      openSite: vi.fn(),
+      pointElsewhere: () => null,
+      closePoint: vi.fn(),
+      toggleSaved: vi.fn(),
+      retryPacks: vi.fn(),
+      pointAction: vi.fn(),
+      revealPoint: vi.fn()
+    } as unknown as PreviewCommands;
+
+    await act(async () => {
+      render(
+        <App
+          store={store}
+          commands={commands}
+          services={{ api: { samples, profile, pointSeries } as never, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }}
+        />,
+        host
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(pointSeries).toHaveBeenCalledTimes(1);
+      // Gusts (`G...`) and safety Verdict load even with PointCard closed!
+      expect(host.querySelector('#snowglobe-view')?.textContent).toMatch(/G\d+/);
+    }, { timeout: 4000 });
+    const callsBeforeSwitch = samples.mock.calls.length;
+    expect(callsBeforeSwitch).toBeGreaterThan(0);
+
+    // Switching to `buildB` with the same `frame0.id` (`f000`) must invalidate `framesCacheRef` and fetch `buildB`!
+    await act(async () => {
+      store.writer.forecast({ build: buildB, selectedFrame: frame0.id });
+    });
+    await vi.waitFor(() => {
+      expect(samples.mock.calls.length).toBeGreaterThan(callsBeforeSwitch);
+      expect(host.querySelector('#snowglobe-view')?.textContent).toContain('HRRR');
+    }, { timeout: 4000 });
   });
 });

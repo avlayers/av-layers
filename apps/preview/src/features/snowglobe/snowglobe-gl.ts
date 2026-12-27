@@ -12,17 +12,19 @@ import {
   usableLiftDepthM
 } from '@av/soaring';
 import type { SnowglobeGlideState } from '../../app/snowglobe-state';
-import { glidePath, solveGlide, type Settings as GlideSettings } from '../glide/glide-model';
+import { glidePath, moveLoss, sinkMs, solveGlide, type Settings as GlideSettings } from '../glide/glide-model';
 import type { WindField } from '../glide/glide-wind';
 import {
-  CLIFF_SLOPE,
+  FACE_SLOPE,
   LEE_CARRY,
   LEE_MIN_MPS,
-  RELIEF_MIN_M,
   RIX_K,
   SINK_MPS as RIDGE_SINK_MPS,
+  STABLE_MAX_MPS,
+  TOO_STRONG_GUST_MPS,
   TOO_STRONG_MPS,
-  WAKE_DROP_M
+  WAKE_DROP_M,
+  WAKE_MAX_M
 } from '../ridge/ridge-rules';
 import { FIT_CROSS, FIT_OFF, FIT_ON, launchFit, STRONG_MPS } from '../sites/launch-fit';
 import {
@@ -49,8 +51,9 @@ import {
 
 const GLIDE_TEX_SIDE = 129;
 const GLIDE_STEP_M = (2 * SNOWGLOBE_RADIUS_M) / (GLIDE_TEX_SIDE - 1);
-const GLIDE_WIND_LEVELS: readonly number[] = [10, 120, 350, 750, 1400, 2400, 3800];
+const GLIDE_WIND_LEVELS: readonly number[] = [10, 80, 200, 400, 750, 1200, 1800, 2500, 3300, 4200, 5200];
 const DEFAULT_GLIDE_SETTINGS: GlideSettings = { extraM: 10, ratio: 8, speedKmh: 36, extraSinkMs: 0, minArrival: 0 };
+const IDLE_SLEEP_MS = 12_000;
 
 interface SnowglobeLayersState {
   readonly lift: boolean;
@@ -140,6 +143,7 @@ interface SnowglobePointFocus {
   readonly eastM: number;
   readonly northM: number;
   readonly liftMslM?: number | null;
+  readonly dryLiftMslM?: number | null;
   readonly lclMslM?: number | null;
   readonly climbMps?: number | null;
   readonly rawWStarMps?: number | null;
@@ -151,6 +155,7 @@ interface SnowglobePointFocus {
   readonly surfaceWindMps?: number | null;
   readonly aloftWind?: { readonly mps: number; readonly fromDeg: number } | null;
   readonly launchGustKmh?: number | null;
+  readonly pointLevels?: readonly VerticalWindLevel[];
   readonly animate?: boolean;
 }
 
@@ -205,6 +210,14 @@ function windTierRgb(speedMps: number): [number, number, number] {
   return [0.98, 0.36, 0.32];
 }
 
+/** Neutral launch wind pointer RGB when `launchFit` returns `FIT_PLAIN` (never emerald green). */
+function plainLaunchWindRgb(speedMps: number): [number, number, number] {
+  const kt = speedMps * KNOTS_PER_MPS;
+  if (kt < WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt) return [0.94, 0.97, 1.0];
+  if (kt < WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt) return [0.99, 0.76, 0.18];
+  return [0.98, 0.36, 0.32];
+}
+
 function hexToRgb01(hex: string): [number, number, number] {
   return [
     parseInt(hex.slice(1, 3), 16) / 255,
@@ -240,21 +253,23 @@ function windgramClimbRgb(netClimbMps: number | null): [number, number, number] 
   return band ? hexToRgb01(band.color) : DEFAULT_MARGINAL_RGB;
 }
 
-/** Evaluates Windgram Lenschow & Stephens (1980) net climb rate (m/s) at `zMsl` inside `[groundM, usableTopM]`. */
+/** Evaluates Windgram Lenschow & Stephens (1980) net climb rate (m/s) at `zMsl` inside `[groundM, usableTopM]` using dry $z_i$. */
 function lenschowNetClimbAt(
   zMsl: number,
   groundM: number,
   usableTopM: number,
+  dryTopM: number,
   wStarMps: number,
-  cloudCapped: boolean
+  maxNetCapMps: number | null
 ): number {
   const usableDepthM = usableTopM - groundM;
   if (usableDepthM <= 10 || wStarMps <= 0 || wStarMps * LENSCHOW_F_MAX <= SINK_RATE_MPS) return 0;
+  const dryDepthM = Math.max(usableDepthM, dryTopM - groundM);
   const unitCrit = usableLiftDepthM(1, wStarMps);
-  const dryConvDepthM = unitCrit !== null && unitCrit > 0 ? usableDepthM / unitCrit : usableDepthM;
-  const convDepthM = cloudCapped ? Math.max(dryConvDepthM, usableDepthM / 0.82) : dryConvDepthM;
+  const convDepthM = unitCrit !== null && unitCrit > 0 ? Math.max(usableDepthM, dryDepthM / unitCrit) : dryDepthM;
   const zeta = Math.max(0, Math.min(1, (zMsl - groundM) / Math.max(1, convDepthM)));
-  return Math.max(0, wStarMps * lenschowNormalizedUpdraft(zeta) - SINK_RATE_MPS);
+  const rawNet = Math.max(0, wStarMps * lenschowNormalizedUpdraft(zeta) - SINK_RATE_MPS);
+  return maxNetCapMps !== null && maxNetCapMps >= 0 ? Math.min(rawNet, maxNetCapMps) : rawNet;
 }
 
 function mat4Perspective(fovRad: number, aspect: number, near: number, far: number): Mat4 {
@@ -494,8 +509,8 @@ vec3 horizonSkyColor(vec3 dir, vec3 sun) {
 }
 
 // Exact Windgram 6-band net-climb palette in GLSL (CLIMB_BANDS: 0.75 / 1.5 / 2.5 / 3.5 / 4.5 m/s)
-vec3 windgramClimbVec(float wStar) {
-  float net = max(0.05, wStar * ${LENSCHOW_F_MAX.toFixed(4)} - ${SINK_RATE_MPS.toFixed(4)});
+vec3 windgramClimbVec(float netClimb) {
+  float net = max(0.05, netClimb);
   if (net < 0.75) return vec3(0.231, 0.510, 0.769);
   if (net < 1.50) return vec3(0.243, 0.769, 0.514);
   if (net < 2.50) return vec3(0.949, 0.757, 0.180);
@@ -585,23 +600,13 @@ void main() {
     lit += sunCol * spec * waterMask * 0.65;
   }
 
-  // Whisper-subtle windward ridge rim highlight (gated on positive net climb and below gale cap)
-  if (uShowRidge > 0.5 && uRidgeReady > 0.5 && length(uWind50) < 10.0) {
-    vec2 rg = (texture(uRidgeTex, uv).rg * 255.0 - 128.0) / 110.0;
-    float netRidge = uWind50.x * rg.x + uWind50.y * rg.y - 1.0;
-    if (netRidge > 0.08) {
-      float strength = clamp(netRidge / 1.6, 0.0, 1.0);
-      lit = mix(lit, vec3(0.32, 0.94, 0.74), strength * 0.11);
-    }
-  }
-
-  // Subtle Top-of-Lift mountain-slope iso-contour on high peaks reaching TOL
+  // Subtle Top-of-Lift mountain-slope iso-contour on high peaks reaching pilotCeiling-capped TOL
   if (uShowLift > 0.5) {
     vec4 liftCell = texture(uLiftTex, uv);
     float liftM = liftCell.r;
     float liftMask = liftCell.g;
-    float wStar = liftCell.b;
-    if (liftMask > 0.45) {
+    float cappedNet = liftCell.b;
+    if (liftMask > 0.45 && cappedNet > 0.02) {
       float diffM = vElevM - liftM;
       float aboveTol = smoothstep(0.0, 130.0, diffM);
       float luma = dot(lit, vec3(0.299, 0.587, 0.114));
@@ -609,7 +614,7 @@ void main() {
 
       float fwM = max(fwidth(diffM), 2.4);
       float shoreCore = 1.0 - smoothstep(0.0, fwM * 1.25, abs(diffM));
-      vec3 climbCol = windgramClimbVec(wStar);
+      vec3 climbCol = windgramClimbVec(cappedNet);
       lit = mix(lit, climbCol, shoreCore * 0.72);
     }
   }
@@ -993,23 +998,13 @@ vec2 sampleCloudField(vec3 worldPos) {
   vec2 cg = texture(uCloudTex, vec3(uv, zNorm)).rg;
   if (cg.r <= 0.012) return vec2(0.0);
 
-  // Analytically enforce a razor-flat horizontal LCL condensation base on Cumulus & Congestus so Cloud Base is unmistakable!
-  float lclShelf = 1.0;
-  float baseHeightM = 9999.0;
-  if (uLclM > 60.0 && cg.g >= 0.20 && cg.g <= 0.68) {
-    if (altM < uLclM - 6.0) return vec2(0.0);
-    baseHeightM = altM - uLclM;
-    lclShelf = smoothstep(-6.0, 22.0, baseHeightM);
-  }
-
   float detail = cauliflowerDetail(worldPos);
   float erodeStrength = cg.g < 0.20 ? 0.05 : (cg.g > 0.84 ? 0.34 : 0.32);
-  // Organic ragged cotton perimeter in XZ + razor-flat horizontal condensation altitude in Y = uLclM!
   float eroded = smoothstep(0.04, 0.82, cg.r - (1.0 - detail) * erodeStrength);
   eroded *= eroded * (3.0 - 2.0 * eroded);
   float rimFade = smoothstep(0.94, 0.62, r / uRadius);
   float groundFeather = smoothstep(4.0, 36.0, altM - terrM);
-  return vec2(eroded * lclShelf * groundFeather * rimFade, cg.g);
+  return vec2(eroded * groundFeather * rimFade, cg.g);
 }
 
 void main() {
@@ -1251,6 +1246,7 @@ export class SnowglobeRenderer {
   private hoverActive = false;
   private heroTolWorld: [number, number, number] | null = null;
   private pointLiftMslM: number | null = null;
+  private pointDryLiftMslM: number | null = null;
   private pointLclMslM: number | null = null;
   private pointClimbMps: number | null = null;
   private pointRawWStarMps: number | null = null;
@@ -1262,6 +1258,9 @@ export class SnowglobeRenderer {
   private pointSurfaceMps: number | null = null;
   private pointAloftWind: { readonly mps: number; readonly fromDeg: number } | null = null;
   private pointLaunchGustKmh: number | null = null;
+  private pointLevels: readonly VerticalWindLevel[] = [];
+  private headClearancePx = 98;
+  private lastWakeInteractionMs = 0;
   private activePointLiftMsl: number | null = null;
   private activePointLclMsl: number | null = null;
   private focusX = 0;
@@ -1452,6 +1451,43 @@ export class SnowglobeRenderer {
     return Boolean(f && (f.levels.length > 0 || f.spatialWind?.windValid));
   }
 
+  /** Strict `Forecast` glide wind readiness: requires spatial boundary-layer winds plus vertical `/profile` levels. */
+  private hasValidGlideWind(): boolean {
+    const f = this.frame;
+    return Boolean(f && f.spatialReady && f.spatialWind?.windValid && f.levels.length >= 2);
+  }
+
+  /** Pure `/profile` sounding interpolation without surface/BL mixing or multi-kilometre clamping. */
+  private sampleProfileLevelWind(levels: readonly VerticalWindLevel[], mslM: number): [number, number] | null {
+    if (!levels.length) return null;
+    const first = levels[0]!;
+    const last = levels[levels.length - 1]!;
+    if (mslM < first.heightM - 120 || mslM > last.heightM + 150) return null;
+    if (mslM <= first.heightM) return [first.u, first.v];
+    if (mslM >= last.heightM) return [last.u, last.v];
+    for (let i = 0; i + 1 < levels.length; i++) {
+      const a = levels[i]!, b = levels[i + 1]!;
+      if (mslM >= a.heightM && mslM <= b.heightM) {
+        const t = (mslM - a.heightM) / Math.max(1, b.heightM - a.heightM);
+        return [a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t];
+      }
+    }
+    return null;
+  }
+
+  /** Glide solver 3D wind sample: returns `[NaN, NaN]` across unmeasured upper-air gaps so `solveGlide` marks `missingWind`. */
+  private sampleWind3DForGlide(eastM: number, northM: number, mslM: number, groundM: number): [number, number] {
+    const f = this.frame;
+    if (!f || !f.spatialWind?.windValid || f.levels.length < 2) return [NaN, NaN];
+    const topM = f.levels[f.levels.length - 1]!.heightM;
+    if (mslM > topM + 150) return [NaN, NaN];
+    for (const [lo, hi] of f.profileGaps) {
+      if (mslM > lo && mslM < hi) return [NaN, NaN];
+    }
+    const [u, v] = this.sampleWind3D(eastM, northM, mslM, groundM);
+    return [u, v];
+  }
+
   /** Spatially & vertically interpolated real 3D wind vector `[u, v, w]` in `m/s` at `(eastM, northM, mslM)`. */
   private sampleWind3D(eastM: number, northM: number, mslM: number, groundM: number): [number, number, number] {
     const f = this.frame;
@@ -1586,7 +1622,7 @@ export class SnowglobeRenderer {
 
   /**
    * Builds continuous, terrain-curved two-tier wind-tunnel streamlines across the 30 km basin.
-   * Instead of shooting short neon darts, each streamline is a long 3.4-5.8 km steady curve
+   * Each streamline traces a 3.4–5.8 km terrain-curved path
    * with a smooth downwind-traveling breath wave whose cadence & drift scale linearly with real wind speed.
    */
   private buildStreamlineVertices(dt: number): number {
@@ -1734,6 +1770,7 @@ export class SnowglobeRenderer {
     }
     this.syncCameraGoal(!this.hasInitialFocus);
     this.hasInitialFocus = true;
+    if (this.contextLost) return;
     const { gl } = this;
     const N = TERRAIN_GRID;
     const stepM = (2 * SNOWGLOBE_RADIUS_M) / (N - 1);
@@ -1834,16 +1871,24 @@ export class SnowglobeRenderer {
 
   setRidgeGrid(side: number, rgba: Uint8Array): void {
     if (this.destroyed) return;
-    const { gl } = this;
-    gl.bindTexture(gl.TEXTURE_2D, this.ridgeTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     this.ridgeReady = 1;
     this.ridgeSide = side;
     this.ridgeRgba = rgba;
+    if (this.contextLost) return;
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, this.ridgeTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     if (this.layers.ridge) {
       this.rebuildBeaconLines();
     }
     this.wake();
+  }
+
+  setHeadClearancePx(px: number): void {
+    if (Number.isFinite(px) && px > 40 && Math.abs(px - this.headClearancePx) > 2) {
+      this.headClearancePx = px;
+      this.wake();
+    }
   }
 
   setLaunchPois(pois: readonly SnowglobeLaunchPoi[]): void {
@@ -1892,7 +1937,7 @@ export class SnowglobeRenderer {
     for (let i = 0; i < FIELD_TEX_SIDE * FIELD_TEX_SIDE; i++) {
       packed[i * 4] = frame.liftMsl64[i]!;
       packed[i * 4 + 1] = frame.liftMask64[i]!;
-      packed[i * 4 + 2] = frame.climb64[i]!;
+      packed[i * 4 + 2] = frame.cappedClimb64[i]!;
       packed[i * 4 + 3] = 1;
     }
     gl.bindTexture(gl.TEXTURE_2D, this.liftTex);
@@ -2002,7 +2047,7 @@ export class SnowglobeRenderer {
   private updateBasinGlide(): void {
     if (this.destroyed || this.contextLost || !this.layers.glide || !this.terrain) return;
     const mode = this.layers.glideMode ?? 'Forecast';
-    if (mode !== 'Still air' && !this.hasValidWind()) {
+    if (mode !== 'Still air' && !this.hasValidGlideWind()) {
       this.glideReach = null;
       this.glideSolveGround = null;
       this.glideSigned129 = null;
@@ -2070,12 +2115,12 @@ export class SnowglobeRenderer {
           for (let c = 0; c < wSize; c++) {
             const wE = launchE + (c - wMid) * wStep;
             const gM = this.terrain.elevAt(wE, wN);
-            const [u, v] = this.sampleWind3D(wE, wN, gM + agl, gM);
+            const [u, v] = this.sampleWind3DForGlide(wE, wN, gM + agl, gM);
             const off = (li * wSize + r) * wSize + c;
             east[off] = u;
             north[off] = v;
             const spd = Math.hypot(u, v);
-            if (spd > maxWindMs) maxWindMs = spd;
+            if (Number.isFinite(spd) && spd > maxWindMs) maxWindMs = spd;
           }
         }
       }
@@ -2234,12 +2279,44 @@ export class SnowglobeRenderer {
     const endGround = t.elevAt(toEastM, toNorthM);
     const targetArr = reach.arrival[targetIdx]!;
     const lastNode = rawPts[rawPts.length - 1]!;
-    const tailDist = Math.hypot(toEastM - lastNode.eastM, toNorthM - lastNode.northM);
-    const ratio = Math.max(3, Math.min(18, this.layers.glideRatio ?? this.layers.glideSettings?.ratio ?? 8));
-    const endAlt = Math.min(lastNode.altM, lastNode.altM - tailDist / ratio);
+    const prevNode = rawPts.length >= 2 ? rawPts[rawPts.length - 2]! : null;
+    const distFromPrev = prevNode ? Math.hypot(toEastM - prevNode.eastM, toNorthM - prevNode.northM) : Infinity;
+    const usePrevAnchor = prevNode !== null && distFromPrev <= GLIDE_STEP_M * 1.45 && distFromPrev > 1e-3;
+    const anchor = usePrevAnchor ? prevNode! : lastNode;
+    const dE = toEastM - anchor.eastM;
+    const dN = toNorthM - anchor.northM;
+    const tailDist = Math.hypot(dE, dN);
+    const baseCfg = this.layers.glideSettings ?? DEFAULT_GLIDE_SETTINGS;
+    const ratio = Math.max(3, Math.min(18, this.layers.glideRatio ?? baseCfg.ratio));
+    const cfg: GlideSettings = { ...baseCfg, ratio };
+    const sink = sinkMs(cfg);
+    const speedMs = Math.max(5, cfg.speedKmh / 3.6);
+    const mode = this.layers.glideMode ?? 'Forecast';
+    let tailDrop = 0;
+    if (tailDist > 1e-3) {
+      if (mode === 'Still air') {
+        tailDrop = tailDist / ratio;
+      } else {
+        const midE = (anchor.eastM + toEastM) * 0.5;
+        const midN = (anchor.northM + toNorthM) * 0.5;
+        const midG = (anchor.gndM + endGround) * 0.5;
+        const [wU, wV] = this.sampleWind3DForGlide(midE, midN, Math.max(midG + 10, anchor.altM), midG);
+        if (!Number.isFinite(wU) || !Number.isFinite(wV)) return null;
+        tailDrop = moveLoss(
+          { east: dE / tailDist, north: dN / tailDist, distanceM: tailDist },
+          speedMs,
+          sink,
+          { eastMs: wU, northMs: wV }
+        );
+      }
+    }
+    if (!Number.isFinite(tailDrop)) return null;
+    const endAlt = Math.min(anchor.altM, anchor.altM - tailDrop);
     const arrivalM = endAlt - endGround;
     if (!Number.isFinite(arrivalM) || arrivalM < this.glideMinArrival || targetArr < this.glideMinArrival) return null;
-    if (tailDist > 18) {
+    if (usePrevAnchor) {
+      rawPts[rawPts.length - 1] = { eastM: toEastM, northM: toNorthM, altM: endAlt, gndM: endGround };
+    } else if (tailDist > 18) {
       rawPts.push({ eastM: toEastM, northM: toNorthM, altM: endAlt, gndM: endGround });
     } else {
       rawPts[rawPts.length - 1] = { eastM: toEastM, northM: toNorthM, altM: endGround + Math.max(this.glideMinArrival, arrivalM), gndM: endGround };
@@ -2335,12 +2412,15 @@ export class SnowglobeRenderer {
     const nextAloft = focus.aloftWind ?? null;
     const nextGust = focus.launchGustKmh ?? null;
     const nextRawWStar = focus.rawWStarMps ?? null;
+    const nextDryLift = focus.dryLiftMslM ?? null;
     const nextCapped = focus.cloudCapped ?? null;
+    const nextLevels = focus.pointLevels ?? [];
     const aloftChanged =
       (nextAloft?.mps ?? null) !== (this.pointAloftWind?.mps ?? null) ||
       (nextAloft?.fromDeg ?? null) !== (this.pointAloftWind?.fromDeg ?? null);
     const metaChanged =
       (focus.liftMslM ?? null) !== this.pointLiftMslM ||
+      nextDryLift !== this.pointDryLiftMslM ||
       (focus.lclMslM ?? null) !== this.pointLclMslM ||
       (focus.climbMps ?? null) !== this.pointClimbMps ||
       nextRawWStar !== this.pointRawWStarMps ||
@@ -2351,7 +2431,8 @@ export class SnowglobeRenderer {
       nextFromDeg !== this.pointSurfaceFromDeg ||
       nextMps !== this.pointSurfaceMps ||
       aloftChanged ||
-      nextGust !== this.pointLaunchGustKmh;
+      nextGust !== this.pointLaunchGustKmh ||
+      nextLevels.length !== this.pointLevels.length;
     if (moved && this.hasInitialFocus && !this.layers.reducedMotion && focus.animate !== false) {
       this.prevPointEastM = this.pointEastM;
       this.prevPointNorthM = this.pointNorthM;
@@ -2360,6 +2441,7 @@ export class SnowglobeRenderer {
     this.pointEastM = focus.eastM;
     this.pointNorthM = focus.northM;
     this.pointLiftMslM = focus.liftMslM ?? null;
+    this.pointDryLiftMslM = nextDryLift;
     this.pointLclMslM = focus.lclMslM ?? null;
     this.pointClimbMps = focus.climbMps ?? null;
     this.pointRawWStarMps = nextRawWStar;
@@ -2371,6 +2453,7 @@ export class SnowglobeRenderer {
     this.pointSurfaceMps = nextMps;
     this.pointAloftWind = nextAloft;
     this.pointLaunchGustKmh = nextGust;
+    this.pointLevels = nextLevels;
     this.updateBasinGlide();
     this.syncCameraGoal(focus.animate === false || Boolean(this.layers.reducedMotion) || !this.hasInitialFocus);
     if (this.terrain) this.hasInitialFocus = true;
@@ -2561,13 +2644,14 @@ export class SnowglobeRenderer {
       srcNorthM: number,
       groundM: number,
       topLiftM: number,
+      dryTopM: number,
       wStar: number,
-      cloudCapped: boolean,
+      cappedPeakNet: number | null,
       baseAlpha: number,
       radiusScale: number,
       withTickCollars: boolean
     ): { readonly topWx: number; readonly topWy: number; readonly topWz: number; readonly peakNet: number } => {
-      const peakNet = Math.max(0.15, peakNetClimbMps(wStar) ?? 0.25);
+      const peakNet = Math.max(0.12, cappedPeakNet ?? peakNetClimbMps(wStar) ?? 0.25);
       const pulseSpeed = 1.6 + Math.min(3.8, peakNet * 0.95);
       const cxArr = new Float32Array(THERMAL_SLICES + 1);
       const cyArr = new Float32Array(THERMAL_SLICES + 1);
@@ -2582,7 +2666,7 @@ export class SnowglobeRenderer {
       for (let k = 0; k <= THERMAL_SLICES; k++) {
         const frac = k / THERMAL_SLICES;
         const alt = groundM + frac * (topLiftM - groundM);
-        const net = lenschowNetClimbAt(alt, groundM, topLiftM, wStar, cloudCapped);
+        const net = lenschowNetClimbAt(alt, groundM, topLiftM, dryTopM, wStar, cappedPeakNet);
         const [cr, cg, cb] = windgramClimbRgb(net);
 
         // Smoothly compress horizontal drift only beyond 2.4 km so extreme gales stay inside frame while preserving exact shear angle
@@ -2679,16 +2763,20 @@ export class SnowglobeRenderer {
 
     const u01Pt = Math.max(0, Math.min(1, this.pointEastM / (2 * SNOWGLOBE_RADIUS_M) + 0.5));
     const v01Pt = Math.max(0, Math.min(1, this.pointNorthM / (2 * SNOWGLOBE_RADIUS_M) + 0.5));
-    const nearCenter = Math.hypot(this.pointEastM, this.pointNorthM) < 90;
     const spatialMaskPt = f ? bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
     const spatialLiftPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
-    const spatialWStarPt = f ? bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
+    const spatialDryLiftPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.dryLiftMsl64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
+    const spatialWStarPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : 0;
+    const spatialCappedClimbPt = f && spatialMaskPt >= 0.45 ? bilerpGrid(f.cappedClimb64, FIELD_TEX_SIDE, u01Pt, v01Pt) : null;
 
     const liftMsl = this.pointNoLift
       ? null
-      : (this.pointLiftMslM ?? (nearCenter ? (f?.centerLiftMslM ?? null) : spatialLiftPt));
+      : (this.pointLiftMslM !== null ? this.pointLiftMslM : spatialLiftPt);
+    const dryLiftMsl = this.pointNoLift
+      ? null
+      : (this.pointDryLiftMslM ?? spatialDryLiftPt ?? liftMsl);
     const hasLiftBar = liftMsl !== null && liftMsl > pGroundM + 25;
-    const lclMsl = this.pointLclMslM ?? f?.centerLclMslM ?? null;
+    const lclMsl = this.pointLclMslM;
     this.activePointLiftMsl = hasLiftBar ? liftMsl : null;
     this.activePointLclMsl = lclMsl !== null && lclMsl > pGroundM + 40 ? lclMsl : null;
     this.heroTolWorld = null;
@@ -2704,22 +2792,21 @@ export class SnowglobeRenderer {
     pushLine(px, pGroundY + 6, pz, px, topY + 130, pz, 0.86, 0.92, 1.0, 0.42);
 
     // 1. Hero Wind-Drifted 3D Volumetric Thermal Column (`Launch -> Drifted TOL`) + Drift Footprint Reference!
-    const nearCappedIdx = Math.min(FIELD_TEX_SIDE - 1, Math.round(v01Pt * (FIELD_TEX_SIDE - 1))) * FIELD_TEX_SIDE
-      + Math.min(FIELD_TEX_SIDE - 1, Math.round(u01Pt * (FIELD_TEX_SIDE - 1)));
+    const heroCapClimb = this.pointClimbMps !== null ? this.pointClimbMps : spatialCappedClimbPt;
     const heroWStar = this.pointRawWStarMps !== null && this.pointRawWStarMps > 0
       ? this.pointRawWStarMps
-      : this.pointClimbMps !== null && this.pointClimbMps > 0
-        ? (this.pointClimbMps + SINK_RATE_MPS) / LENSCHOW_F_MAX
-        : (nearCenter ? (f?.centerWStarMps ?? spatialWStarPt) : spatialWStarPt);
-    const heroCloudCapped = this.pointCloudCapped ?? (f ? (f.cloudCapped64[nearCappedIdx] === 1 || (nearCenter && f.centerCloudCapped)) : false);
-    if (hasLiftBar && this.layers.lift) {
+      : heroCapClimb !== null && heroCapClimb > 0
+        ? (heroCapClimb + SINK_RATE_MPS) / LENSCHOW_F_MAX
+        : spatialWStarPt;
+    if (hasLiftBar && this.layers.lift && (heroCapClimb === null || heroCapClimb > 0.02)) {
       const hero = buildDriftedThermalColumn(
         this.pointEastM,
         this.pointNorthM,
         pGroundM,
         liftMsl!,
+        Math.max(liftMsl!, dryLiftMsl ?? liftMsl!),
         heroWStar,
-        heroCloudCapped,
+        heroCapClimb,
         0.88,
         1.18,
         true
@@ -2749,16 +2836,15 @@ export class SnowglobeRenderer {
 
     // 1b. Surrounding Basin Wind-Drifted 3D Thermal Columns (only when real 8x8 spatial `/samples` grid loaded)
     if (f && f.spatialReady && this.layers.lift) {
-      const sampleLiftAt = (eastM: number, northM: number): { liftM: number; mask: number; wStar: number; capped: boolean } => {
+      const sampleLiftAt = (eastM: number, northM: number): { liftM: number; dryLiftM: number; mask: number; wStar: number; cappedNet: number } => {
         const u01 = Math.max(0, Math.min(1, eastM / (2 * SNOWGLOBE_RADIUS_M) + 0.5));
         const v01 = Math.max(0, Math.min(1, northM / (2 * SNOWGLOBE_RADIUS_M) + 0.5));
-        const ci = Math.min(FIELD_TEX_SIDE - 1, Math.round(v01 * (FIELD_TEX_SIDE - 1))) * FIELD_TEX_SIDE
-          + Math.min(FIELD_TEX_SIDE - 1, Math.round(u01 * (FIELD_TEX_SIDE - 1)));
         return {
           liftM: bilerpGrid(f.liftMsl64, FIELD_TEX_SIDE, u01, v01),
+          dryLiftM: bilerpGrid(f.dryLiftMsl64, FIELD_TEX_SIDE, u01, v01),
           mask: bilerpGrid(f.liftMask64, FIELD_TEX_SIDE, u01, v01),
           wStar: bilerpGrid(f.climb64, FIELD_TEX_SIDE, u01, v01),
-          capped: f.cloudCapped64[ci] === 1
+          cappedNet: bilerpGrid(f.cappedClimb64, FIELD_TEX_SIDE, u01, v01)
         };
       };
 
@@ -2776,7 +2862,9 @@ export class SnowglobeRenderer {
           const s0 = sampleLiftAt(e0, n0), s1 = sampleLiftAt(e1, n1);
           const g0 = t.elevAt(e0, n0), g1 = t.elevAt(e1, n1);
           if (s0.mask < 0.45 || s1.mask < 0.45 || s0.liftM < g0 + 20 || s1.liftM < g1 + 20) continue;
-          const [rr, rg, rb] = windgramClimbRgb(peakNetClimbMps((s0.wStar + s1.wStar) * 0.5));
+          const meanNet = (s0.cappedNet + s1.cappedNet) * 0.5;
+          if (meanNet <= 0.02) continue;
+          const [rr, rg, rb] = windgramClimbRgb(meanNet);
           pushLine(
             e0, this.mslToWorldY(s0.liftM), -n0,
             e1, this.mslToWorldY(s1.liftM), -n1,
@@ -2808,9 +2896,9 @@ export class SnowglobeRenderer {
           }
           if (Math.hypot(bestE - this.pointEastM, bestN - this.pointNorthM) < 1_800) continue;
           const s = sampleLiftAt(bestE, bestN);
-          if (s.mask < 0.48 || s.liftM < bestG + 140) continue;
+          if (s.mask < 0.48 || s.liftM < bestG + 140 || s.cappedNet <= 0.05) continue;
 
-          const col = buildDriftedThermalColumn(bestE, bestN, bestG, s.liftM, s.wStar, s.capped, 0.36, 1.25, false);
+          const col = buildDriftedThermalColumn(bestE, bestN, bestG, s.liftM, Math.max(s.liftM, s.dryLiftM), s.wStar, s.cappedNet, 0.36, 1.25, false);
           const [pr, pg, pb] = windgramClimbRgb(col.peakNet);
           pushRingAt(col.topWx, col.topWy, col.topWz, 270, pr, pg, pb, 0.38, true);
           addedCols++;
@@ -2818,16 +2906,20 @@ export class SnowglobeRenderer {
       }
     }
 
-    // 2. Wind Speeds on the Way Up (only when real `/profile` vertical levels are present)
+    // 2. Wind Speeds on the Way Up (strictly from the selected point's real `/profile` sounding levels)
     this.climbRungSpecs = [];
-    if (f && this.layers.wind && f.levels.length > 0) {
+    const nearBasinCenter = Math.hypot(this.pointEastM, this.pointNorthM) < 350;
+    const rungLevels = this.pointLevels.length > 0 ? this.pointLevels : (nearBasinCenter && f ? f.levels : []);
+    if (f && this.layers.wind && rungLevels.length > 0) {
       const climbTopMsl = hasLiftBar ? liftMsl! : pGroundM + 1200;
       const climbSpanM = Math.max(240, climbTopMsl - pGroundM);
       const rungStepM = Math.max(140, Math.min(280, climbSpanM / 6));
       const hodoTips: Array<{ x: number; y: number; z: number; msl: number; r: number; g: number; b: number; u: number; v: number; spd: number }> = [];
 
       for (let msl = pGroundM + 45; msl <= topMsl + 220; msl += rungStepM) {
-        const [u, v] = this.sampleWind3D(this.pointEastM, this.pointNorthM, msl, pGroundM);
+        const uv = this.sampleProfileLevelWind(rungLevels, msl);
+        if (!uv) continue;
+        const [u, v] = uv;
         const spd = Math.hypot(u, v);
         if (!Number.isFinite(spd) || spd < 0.25) continue;
         const y = this.mslToWorldY(msl);
@@ -2851,7 +2943,9 @@ export class SnowglobeRenderer {
       }
 
       if (hasLiftBar) {
-        const [uTol, vTol] = this.sampleWind3D(this.pointEastM, this.pointNorthM, liftMsl!, pGroundM);
+        const uvTol = this.sampleProfileLevelWind(rungLevels, liftMsl!);
+        const uTol = uvTol ? uvTol[0] : NaN;
+        const vTol = uvTol ? uvTol[1] : NaN;
         const spdTol = Math.hypot(uTol, vTol);
         if (Number.isFinite(spdTol) && spdTol >= 0.25) {
           const yTol = this.mslToWorldY(liftMsl!);
@@ -2927,69 +3021,79 @@ export class SnowglobeRenderer {
       pushLine(pwx, py + 7, pwz, pwx, py + 58, pwz, 0.98, 0.96, 0.90, 0.55);
     }
 
-    // 2c. 3D Upslope-Curving Ridge-Lift Climb Arrows (`ridge-rules.ts` parity: net climb after `SINK_MPS`, cliff/gale/wake suppression)
-    if (this.layers.ridge && this.ridgeRgba && this.ridgeSide > 4 && f && this.hasValidWind() && (this.pointLaunchGustKmh ?? 0) < 44) {
+    // 2c. 3D Upslope-Curving Ridge-Lift Climb Arrows (`ridge-render.ts` / `ridge-rules.ts` parity)
+    const daylightRidge = this.sunDir[3] > 0;
+    const gustReadAndSafe = this.pointLaunchGustKmh !== null && this.pointLaunchGustKmh < TOO_STRONG_GUST_MPS * 3.6;
+    if (this.layers.ridge && daylightRidge && gustReadAndSafe && this.ridgeRgba && this.ridgeSide > 4 && f && f.levels.length > 0) {
       const side = this.ridgeSide;
       const rgba = this.ridgeRgba;
       const sp = f.spatialWind?.windValid ? f.spatialWind : null;
+      const centerU10 = sp ? bilerpGrid(sp.u10, WIND_GRID_SIDE, 0.5, 0.5) : 0;
+      const centerV10 = sp ? bilerpGrid(sp.v10, WIND_GRID_SIDE, 0.5, 0.5) : 0;
+
+      // Low-level potential-temperature stability class (`STABLE_MAX_MPS` in `ridge-rules.ts`)
+      let stableClass = 0;
+      const lv0 = f.levels[0];
+      const lvHi = f.levels.find(l => lv0 && l.heightM >= lv0.heightM + 250 && l.tempC !== null);
+      if (lv0 && lv0.tempC !== null && lvHi && lvHi.tempC !== null) {
+        const dThetaPerKm = ((lvHi.tempC - lv0.tempC) / Math.max(100, lvHi.heightM - lv0.heightM)) * 1000 + 9.8;
+        if (dThetaPerKm >= 12) stableClass = 2;
+        else if (dThetaPerKm >= 5) stableClass = 1;
+      }
+      const minStableWindMps = STABLE_MAX_MPS[stableClass] ?? 0;
+
       const candidates: Array<{ eastM: number; northM: number; netRidge: number }> = [];
+      const maxDemR = SNOWGLOBE_RADIUS_M * 0.96;
 
       const evalCell = (row: number, col: number): { eastM: number; northM: number; netRidge: number } | null => {
+        const idx = (row * side + col) * 4;
+        // `rgba[idx + 3] === 255` encodes hilly (`relief >= RELIEF_MIN_M`), non-cliff (`<= CLIFF_SLOPE`), and valid decoded tile
+        if (rgba[idx + 3] !== 255) return null;
+
         const u01 = col / (side - 1);
         const v01 = row / (side - 1);
         const eastM = (u01 * 2 - 1) * SNOWGLOBE_RADIUS_M;
         const northM = (v01 * 2 - 1) * SNOWGLOBE_RADIUS_M;
         if (Math.hypot(eastM, northM) > SNOWGLOBE_RADIUS_M * 0.89) return null;
-        const uW = sp
-          ? bilerpGrid(sp.u10, WIND_GRID_SIDE, u01, v01) * 0.65 + bilerpGrid(sp.uBl, WIND_GRID_SIDE, u01, v01) * 0.35
-          : f.wind50U;
-        const vW = sp
-          ? bilerpGrid(sp.v10, WIND_GRID_SIDE, u01, v01) * 0.65 + bilerpGrid(sp.vBl, WIND_GRID_SIDE, u01, v01) * 0.35
-          : f.wind50V;
-        const spd50 = Math.hypot(uW, vW);
-        if (!Number.isFinite(spd50) || spd50 < 1.2 || spd50 >= TOO_STRONG_MPS) return null;
-
         const gnd = t.elevAt(eastM, northM);
-        const localSlope = Math.hypot(
-          t.elevAt(eastM + 85, northM) - t.elevAt(eastM - 85, northM),
-          t.elevAt(eastM, northM + 85) - t.elevAt(eastM, northM - 85)
-        ) / 170;
-        if (localSlope > CLIFF_SLOPE) return null;
 
-        // Require local relief (`RELIEF_MIN_M`) and compute ruggedness attenuation (`RIX_K`)
-        let minG = gnd, maxG = gnd, rugged = 0;
-        for (const [de, dn] of [[-420, 0], [420, 0], [0, -420], [0, 420], [-320, -320], [320, -320], [-320, 320], [320, 320]] as const) {
-          const ng = t.elevAt(eastM + de, northM + dn);
-          if (ng < minG) minG = ng;
-          if (ng > maxG) maxG = ng;
-          if (Math.abs(ng - gnd) / Math.hypot(de, dn) > 0.3) rugged++;
-        }
-        if (maxG - minG < RELIEF_MIN_M) return null;
+        // 50 m AGL wind from `/profile` + spatial wind offset (`docs/science.md:169`)
+        const prof50 = this.sampleProfileLevelWind(f.levels, gnd + 50);
+        if (!prof50) return null;
+        const dU = sp ? (bilerpGrid(sp.u10, WIND_GRID_SIDE, u01, v01) - centerU10) * 0.75 : 0;
+        const dV = sp ? (bilerpGrid(sp.v10, WIND_GRID_SIDE, u01, v01) - centerV10) * 0.75 : 0;
+        const uW = prof50[0] + (Number.isFinite(dU) ? dU : 0);
+        const vW = prof50[1] + (Number.isFinite(dV) ? dV : 0);
+        const spd50 = Math.hypot(uW, vW);
+        if (!Number.isFinite(spd50) || spd50 <= minStableWindMps || spd50 < 1.2 || spd50 >= TOO_STRONG_MPS) return null;
 
-        // Suppress faces sitting inside an upwind ridge's lee wake (`WAKE_DROP_M`, `1:LEE_CARRY` wake line)
+        const rgE = (rgba[idx]! - 128) / 110;
+        const rgN = (rgba[idx + 1]! - 128) / 110;
+        const baseLift = uW * rgE + vW * rgN;
+        if (baseLift <= FACE_SLOPE * spd50) return null;
+
+        // Upwind ridge/plateau/massif lee-wake suppression (`WAKE_DROP_M`, `1:LEE_CARRY`, `WAKE_MAX_M = 6,000 m`)
         if (spd50 >= LEE_MIN_MPS) {
           const upX = -uW / spd50, upY = -vW / spd50;
-          let prevUpG = gnd;
-          let peakUpG = gnd;
-          let peakDist = 0;
-          for (const dM of [380, 760, 1_250, 1_900, 2_750, 3_800, 5_000]) {
-            const ug = t.elevAt(eastM + upX * dM, northM + upY * dM);
-            if (ug > peakUpG) {
-              peakUpG = ug;
-              peakDist = dM;
-            } else if (peakUpG - prevUpG >= 18 && peakUpG - gnd >= WAKE_DROP_M && (peakUpG - gnd) > peakDist / LEE_CARRY) {
+          let minBetweenG = gnd;
+          for (let dM = 200; dM <= WAKE_MAX_M; dM += 200) {
+            const ue = eastM + upX * dM;
+            const un = northM + upY * dM;
+            if (Math.hypot(ue, un) > maxDemR) {
+              // Upwind ray exits the 15 km DEM disc before clearing `WAKE_MAX_M` -> withhold unknown shelter
+              if (dM < 2_400) return null;
+              break;
+            }
+            const ug = t.elevAt(ue, un);
+            if (ug < minBetweenG) minBetweenG = ug;
+            if (ug - minBetweenG >= WAKE_DROP_M && (ug - gnd) > dM / LEE_CARRY) {
               return null;
             }
-            prevUpG = ug;
           }
         }
 
-        const idx = (row * side + col) * 4;
-        const rgE = (rgba[idx]! - 128) / 110;
-        const rgN = (rgba[idx + 1]! - 128) / 110;
-        const rix = rugged / 8;
-        const wAir = (uW * rgE + vW * rgN) / (1 + RIX_K * rix);
-        const netRidge = wAir - RIDGE_SINK_MPS;
+        const rix = rgba[idx + 2]! / 255;
+        const netRidge = Math.exp(-RIX_K * rix) * baseLift - RIDGE_SINK_MPS;
         return netRidge > 0.08 ? { eastM, northM, netRidge } : null;
       };
 
@@ -3243,7 +3347,7 @@ export class SnowglobeRenderer {
             ? [0.22, 0.96, 0.54]
             : fit === FIT_CROSS
               ? [0.99, 0.78, 0.18]
-              : windTierRgb(liveMps);
+              : plainLaunchWindRgb(liveMps);
         const tailP = slopePt(liveFromDeg, 255, 18);
         const q1P = slopePt(liveFromDeg, 212, 17);
         const q2P = slopePt(liveFromDeg, 182, 17);
@@ -3336,20 +3440,21 @@ export class SnowglobeRenderer {
       const climbDz = (climbTop - pGroundM) / climbSteps;
       const climbTrace: Array<{ eM: number; nM: number; altM: number }> = [];
       let driftE = 0, driftN = 0;
-      for (let k = 0; k <= climbSteps; k++) {
-        const altM = pGroundM + k * climbDz;
-        const ce = this.pointEastM + driftE;
-        const cn = this.pointNorthM + driftN;
-        climbTrace.push({ eM: ce, nM: cn, altM });
-        if (k < climbSteps && hasLiftBar && this.hasValidWind()) {
-          const [u, v] = this.sampleWind3D(ce, cn, altM, pGroundM);
-          const net = lenschowNetClimbAt(altM, pGroundM, climbTop, heroWStar, heroCloudCapped);
-          const wClimb = Math.max(0.45, net);
-          // Full circling pilot drift (`dx/dz = u / w_net`) for conservative airspace breach detection
-          driftE += u * (climbDz / wClimb);
-          driftN += v * (climbDz / wClimb);
+        const climbDryTop = Math.max(climbTop, dryLiftMsl ?? climbTop);
+        for (let k = 0; k <= climbSteps; k++) {
+          const altM = pGroundM + k * climbDz;
+          const ce = this.pointEastM + driftE;
+          const cn = this.pointNorthM + driftN;
+          climbTrace.push({ eM: ce, nM: cn, altM });
+          if (k < climbSteps && hasLiftBar && this.hasValidWind()) {
+            const [u, v] = this.sampleWind3D(ce, cn, altM, pGroundM);
+            const net = lenschowNetClimbAt(altM, pGroundM, climbTop, climbDryTop, heroWStar, heroCapClimb);
+            const wClimb = Math.max(0.45, net);
+            // Full circling pilot drift (`dx/dz = u / w_net`) for conservative airspace breach detection
+            driftE += u * (climbDz / wClimb);
+            driftN += v * (climbDz / wClimb);
+          }
         }
-      }
 
       const scoredLabels: Array<{
         distM: number;
@@ -3365,23 +3470,25 @@ export class SnowglobeRenderer {
         if (!vol.surfaceFloor && vol.floorAglM === null && vol.floorM > relevantTopM) continue;
         let clips = false;
 
-        // Dense 50 m vertical climb-column breach check
-        for (const pt of climbTrace) {
-          if (!pointInAirspace(vol, pt.eM, pt.nM)) continue;
-          const locG = t.elevAt(pt.eM, pt.nM);
-          const flM = airspaceFloorAt(vol, locG);
-          const clM = airspaceCeilingAt(vol, locG, flM);
-          if (pt.altM >= flM - 20 && pt.altM <= clM + 20) {
-            clips = true;
-            const breachY = this.mslToWorldY(Math.max(locG + 20, pt.altM));
-            pushRingAt(pt.eM, breachY, -pt.nM, 310, 0.99, 0.18, 0.36, 0.96, true);
-            pushRingAt(pt.eM, breachY, -pt.nM, 235, 0.99, 0.18, 0.36, 0.78);
-            break;
+        // Dense 50 m vertical climb-column breach check (only for volumes that limit flight; skips advisory Class G `radio`)
+        if (vol.limitsFlight) {
+          for (const pt of climbTrace) {
+            if (!pointInAirspace(vol, pt.eM, pt.nM)) continue;
+            const locG = t.elevAt(pt.eM, pt.nM);
+            const flM = airspaceFloorAt(vol, locG);
+            const clM = airspaceCeilingAt(vol, locG, flM);
+            if (pt.altM >= flM - 20 && pt.altM <= clM + 20) {
+              clips = true;
+              const breachY = this.mslToWorldY(Math.max(locG + 20, pt.altM));
+              pushRingAt(pt.eM, breachY, -pt.nM, 310, 0.99, 0.18, 0.36, 0.96, true);
+              pushRingAt(pt.eM, breachY, -pt.nM, 235, 0.99, 0.18, 0.36, 0.78);
+              break;
+            }
           }
         }
 
         // Dense `<= 120 m` sub-stepped 3D Glide Flight Path breach check
-        if (!clips && this.glide && this.glide.path.length >= 2) {
+        if (!clips && vol.limitsFlight && this.glide && this.glide.path.length >= 2) {
           outerGlide: for (let i = 0; i + 1 < this.glide.path.length; i++) {
             const gA = this.glide.path[i]!, gB = this.glide.path[i + 1]!;
             const [eA, nA] = latLonToLocal(t.center, t.metresPerLon, gA);
@@ -3645,9 +3752,10 @@ export class SnowglobeRenderer {
   /** Wakes the WebGL render loop from `0 fps` battery-governor idle sleep whenever scene or camera inputs change. */
   wake(): void {
     this.forceNextRender = true;
+    this.lastWakeInteractionMs = performance.now();
     if (!this.started || this.rafId || this.destroyed || this.contextLost) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    this.lastNow = performance.now();
+    this.lastNow = this.lastWakeInteractionMs;
     const tick = (now: number) => {
       this.rafId = 0;
       if (this.destroyed || this.contextLost || (typeof document !== 'undefined' && document.hidden)) return;
@@ -3658,7 +3766,8 @@ export class SnowglobeRenderer {
         this.selectAge < 1.05 ||
         Math.abs(this.targetDistance - this.distance) > 2
       );
-      const ambientWind = Boolean(this.frame && this.layers.wind && !reduced && this.hasValidWind());
+      const idleAwake = now - this.lastWakeInteractionMs < IDLE_SLEEP_MS;
+      const ambientWind = Boolean(this.frame && this.layers.wind && !reduced && idleAwake && this.hasValidWind());
 
       if (!this.forceNextRender && !cameraMoving && ambientWind && this.isMobile && now - this.lastDrawNow < 31) {
         this.rafId = requestAnimationFrame(tick);
@@ -3895,18 +4004,32 @@ export class SnowglobeRenderer {
       const tolX = this.heroTolWorld ? this.heroTolWorld[0] : px;
       const tolY = this.heroTolWorld ? this.heroTolWorld[1] : (liftM !== null ? this.mslToWorldY(liftM) : 0);
       const tolZ = this.heroTolWorld ? this.heroTolWorld[2] : pz;
-      const topSafeY = cssW < 520 ? 116 : 98;
+      const topSafeY = Math.max(this.headClearancePx + 14, cssW < 520 ? 116 : 98);
       const botSafeY = cssH - (cssW < 1160 ? 104 : 82);
       const rightSafeX = cssW - 68;
       const hitsTopTools = (x: number, y: number) => y < 178 && x > cssW - 134;
-      const liftAnchor = this.layers.lift && liftM !== null
-        ? projectToCss(vp, tolX - rightX * 480, tolY, tolZ - rightZ * 480, cssW, cssH)
-        : null;
-      let lclAnchor = this.layers.clouds && lclM !== null
-        ? projectToCss(vp, tolX + rightX * 520, this.mslToWorldY(lclM), tolZ + rightZ * 520, cssW, cssH)
-        : null;
+      const inSafeBox = (p: ScreenAnchor | null, minX = 56): ScreenAnchor | null => {
+        if (!p || !p.visible) return null;
+        if (p.y < topSafeY || p.y > botSafeY || p.x < minX || p.x > rightSafeX || hitsTopTools(p.x, p.y)) {
+          return { x: p.x, y: p.y, visible: false };
+        }
+        return p;
+      };
+      const liftAnchor = inSafeBox(
+        this.layers.lift && liftM !== null
+          ? projectToCss(vp, tolX - rightX * 480, tolY, tolZ - rightZ * 480, cssW, cssH)
+          : null,
+        64
+      );
+      let lclAnchor = inSafeBox(
+        this.layers.clouds && lclM !== null
+          ? projectToCss(vp, tolX + rightX * 520, this.mslToWorldY(lclM), tolZ + rightZ * 520, cssW, cssH)
+          : null,
+        56
+      );
       if (liftAnchor?.visible && lclAnchor?.visible && Math.abs(lclAnchor.y - liftAnchor.y) < 28 && Math.abs(lclAnchor.x - liftAnchor.x) < 160) {
-        lclAnchor = { x: lclAnchor.x, y: Math.min(lclAnchor.y, liftAnchor.y - 30), visible: true };
+        const shiftedY = Math.min(lclAnchor.y, liftAnchor.y - 30);
+        lclAnchor = shiftedY >= topSafeY ? { x: lclAnchor.x, y: shiftedY, visible: true } : { x: lclAnchor.x, y: shiftedY, visible: false };
       }
 
       const windRungs: WindClimbRungAnchor[] = [];
@@ -3942,9 +4065,12 @@ export class SnowglobeRenderer {
         const vis = p.visible && p.y >= topSafeY && p.y <= botSafeY && p.x >= 28 && p.x <= rightSafeX && !hitsTopTools(p.x, p.y);
         return { label, x: p.x, y: p.y, visible: vis };
       });
-      const glideArrival = this.glideArrivalWorld
-        ? projectToCss(vp, this.glideArrivalWorld[0], this.glideArrivalWorld[1], this.glideArrivalWorld[2], cssW, cssH)
-        : null;
+      const glideArrival = inSafeBox(
+        this.glideArrivalWorld
+          ? projectToCss(vp, this.glideArrivalWorld[0], this.glideArrivalWorld[1], this.glideArrivalWorld[2], cssW, cssH)
+          : null,
+        64
+      );
 
       let valleyLz: PinnedLzAnchor | null = null;
       if (this.valleyLzSpec) {
@@ -4034,5 +4160,12 @@ export class SnowglobeRenderer {
     for (const vao of [this.emptyVao, this.terrainVao, this.lineVao, this.barVao, this.thermalVao, this.streamVao]) {
       if (vao) gl.deleteVertexArray(vao);
     }
+    try {
+      gl.getExtension?.('WEBGL_lose_context')?.loseContext();
+    } catch {
+      /* optional extension in test mocks */
+    }
+    this.canvas.width = 1;
+    this.canvas.height = 1;
   }
 }

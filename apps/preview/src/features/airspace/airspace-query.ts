@@ -266,6 +266,7 @@ function pointToSegmentDistSq(px: number, py: number, ax: number, ay: number, bx
 
 /** Loads all z7 tiles overlapping a `radiusM` square around `(lat, lon)`, with center coords in each tile. */
 export async function tilesAround(lat: number, lon: number, radiusM: number) {
+  resetAirspacePresence();
   const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
   const a = world(Math.min(85, lat + dLat), lon - dLon), b = world(Math.max(-85, lat - dLat), lon + dLon);
   const y0 = Math.max(0, Math.floor(Math.min(a.fy, b.fy))), y1 = Math.min(TILES - 1, Math.floor(Math.max(a.fy, b.fy)));

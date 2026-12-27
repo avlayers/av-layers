@@ -3,10 +3,10 @@ import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contra
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
-import { distanceText } from '../../ui/distance';
+import { distanceText, formatClearance } from '../../ui/distance';
 import type { HourJudgement } from './glide-hours';
 import { sinkMs } from './glide-model';
-import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
+import { arrivalColour, arrivalPosition, gradient, heightTicks } from './glide-scale';
 import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type GlideFlight, type Wind } from './glide-view';
 
 interface PanelProps {

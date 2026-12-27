@@ -25,8 +25,9 @@ export interface SnowglobeGlideState {
   readonly distanceM: number | null;
   readonly missing: string | null;
   readonly path: readonly SnowglobeGlideSample[];
-  readonly pick?: (at: GeoPoint) => unknown;
+  readonly pick?: (at: GeoPoint | null) => unknown;
   readonly moveLaunch?: (at: GeoPoint) => void;
+  readonly setRatio?: (ratio: number) => void;
 }
 
 interface SnowglobeRouteState {
@@ -77,13 +78,14 @@ export function parseSnowglobeSearch(search: string): SnowglobeUrlConfig | null 
   const az = finiteNum(p.get('3da'));
   const el = finiteNum(p.get('3de'));
   const gr = finiteNum(p.get('3dg'));
+  const validGr = gr !== null && gr >= 3 && gr <= 18 ? gr : null;
   const glideTo = parseLatLon(p.get('3dt'));
-  const hasGlide = gr !== null || p.get('3dtol') === '1' || glideTo !== null;
+  const hasGlide = validGr !== null || p.get('3dtol') === '1' || glideTo !== null;
   return {
     ...(az !== null ? { azimuthDeg: ((az % 360) + 360) % 360 } : {}),
     ...(el !== null ? { elevDeg: Math.max(3, Math.min(68, el)) } : {}),
     ...(hasGlide ? { glide: true } : {}),
-    ...(gr !== null && gr >= 3 && gr <= 18 ? { glideRatio: gr } : {}),
+    ...(validGr !== null ? { glideRatio: validGr } : {}),
     ...(p.get('3dtol') === '1' ? { glideFromTol: true } : {}),
     ...(glideTo ? { glideTo } : {}),
     ...(p.get('3dr') === '1' ? { ridge: true } : {}),
@@ -110,8 +112,10 @@ export const snowglobeZoom = signal<((factor: number) => void) | null>(null);
 
 let liveUrlCfg: SnowglobeUrlConfig | null = initialUrlCfg;
 let latestGlideSnapshot: SnowglobeGlideState | null = null;
+let latestRouteSnapshot: SnowglobeRouteState | null = null;
 let openerElement: HTMLElement | null = null;
-let historyPushedOnOpen = false;
+let beforeCloseHook: (() => void) | null = null;
+let teardownCacheHook: (() => void) | null = null;
 
 function rememberOpener(): void {
   if (typeof document === 'undefined') return;
@@ -119,79 +123,80 @@ function rememberOpener(): void {
   openerElement = active instanceof HTMLElement && active !== document.body ? active : null;
 }
 
+export function setOnBeforeSnowglobeClose(hook: (() => void) | null): void {
+  beforeCloseHook = hook;
+}
+
+export function setSnowglobeCacheTeardown(hook: (() => void) | null): void {
+  teardownCacheHook = hook;
+}
+
+export function syncRouteSnowglobe(route: SnowglobeRouteState | null): void {
+  latestRouteSnapshot = route;
+  if (!route) {
+    snowglobeRoute.value = null;
+  } else if (snowglobeOpen.peek()) {
+    snowglobeRoute.value = route;
+  }
+}
+
 export function openSnowglobe(): void {
   if (offlineFixture) return;
   rememberOpener();
   snowglobeGlide.value = null;
-  openWithHistoryPush();
+  snowglobeUrlConfig.value = null;
+  liveUrlCfg = null;
+  snowglobeOpen.value = true;
 }
 
 export function openRouteSnowglobe(route: SnowglobeRouteState): void {
   if (offlineFixture) return;
   rememberOpener();
   snowglobeGlide.value = null;
+  snowglobeUrlConfig.value = null;
+  liveUrlCfg = null;
+  latestRouteSnapshot = route;
   snowglobeRoute.value = route;
-  openWithHistoryPush();
+  snowglobeOpen.value = true;
 }
 
 export function closeSnowglobe(fromPopState = false): void {
   if (!snowglobeOpen.peek()) return;
+  beforeCloseHook?.();
+  beforeCloseHook = null;
   const route = snowglobeRoute.peek();
   route?.scrub?.(null);
   snowglobeRoute.value = null;
-  snowglobeOpen.value = false;
+  snowglobeUrlConfig.value = null;
   liveUrlCfg = null;
-  if (!fromPopState && historyPushedOnOpen && typeof window !== 'undefined' && typeof window.history?.back === 'function') {
-    historyPushedOnOpen = false;
-    syncSnowglobeBrowserUrl();
-  } else {
-    historyPushedOnOpen = false;
+  snowglobeOpen.value = false;
+  teardownCacheHook?.();
+  if (!fromPopState) {
     syncSnowglobeBrowserUrl();
   }
   const target = openerElement;
   openerElement = null;
   if (target) {
-    queueMicrotask(() => {
-      if (target.isConnected) target.focus({ preventScroll: true });
-    });
+    setTimeout(() => {
+      const closedDetails = target.closest<HTMLDetailsElement>('details:not([open])');
+      const focusTarget = closedDetails?.querySelector<HTMLElement>('summary') ?? target;
+      if (focusTarget.isConnected) focusTarget.focus({ preventScroll: true });
+    }, 0);
   }
 }
 
 export function resetSnowglobeState(): void {
   liveUrlCfg = null;
   latestGlideSnapshot = null;
+  latestRouteSnapshot = null;
   openerElement = null;
-  historyPushedOnOpen = false;
+  beforeCloseHook = null;
+  teardownCacheHook?.();
   snowglobeZoom.value = null;
   snowglobeRoute.value = null;
   snowglobeGlide.value = null;
   snowglobeUrlConfig.value = null;
   snowglobeOpen.value = false;
-}
-
-let suppressUrlEffect = false;
-
-function openWithHistoryPush(): void {
-  const alreadyOpen = snowglobeOpen.peek();
-  const prevUrl = typeof window !== 'undefined'
-    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
-    : '';
-  suppressUrlEffect = true;
-  snowglobeOpen.value = true;
-  suppressUrlEffect = false;
-  if (!alreadyOpen && typeof window !== 'undefined' && typeof window.history?.pushState === 'function') {
-    const next = withSnowglobeUrl(prevUrl);
-    if (next !== prevUrl) {
-      try {
-        window.history.pushState(window.history.state, '', next);
-        historyPushedOnOpen = true;
-        return;
-      } catch {
-        /* Safari rate-limit */
-      }
-    }
-  }
-  syncSnowglobeBrowserUrl();
 }
 
 export function setSnowglobeLiveUrlConfig(cfg: SnowglobeUrlConfig | null): void {
@@ -204,7 +209,12 @@ export function withSnowglobeUrl(urlOrPath: string): string {
   const hasOrigin = /^https?:\/\//i.test(urlOrPath);
   const rawOrigin = typeof window !== 'undefined' ? window.location?.origin : undefined;
   const base = rawOrigin && /^https?:\/\//i.test(rawOrigin) ? rawOrigin : 'https://windmark.app';
-  const u = new URL(urlOrPath, base);
+  let u: URL;
+  try {
+    u = new URL(urlOrPath, base);
+  } catch {
+    return urlOrPath;
+  }
   for (const k of PARAM_KEYS) u.searchParams.delete(k);
   if (snowglobeOpen.peek()) {
     u.searchParams.set('3d', '1');
@@ -217,9 +227,10 @@ export function withSnowglobeUrl(urlOrPath: string): string {
         u.searchParams.set('3de', String(Math.round(Math.max(3, Math.min(68, c.elevDeg)))));
       }
       if (c.glide) {
-        u.searchParams.set('3dg', String(c.glideRatio ?? 8));
+        const gr = c.glideRatio !== undefined && Number.isFinite(c.glideRatio) ? c.glideRatio : 8;
+        u.searchParams.set('3dg', String(gr));
         if (c.glideFromTol) u.searchParams.set('3dtol', '1');
-        if (c.glideTo) {
+        if (c.glideTo && Number.isFinite(c.glideTo.lat) && Number.isFinite(c.glideTo.lon)) {
           u.searchParams.set('3dt', `${c.glideTo.lat.toFixed(4)},${c.glideTo.lon.toFixed(4)}`);
         }
       }
@@ -248,6 +259,9 @@ export function syncSnowglobeFromSearch(search: string): void {
   if (parsed) {
     liveUrlCfg = parsed;
     snowglobeUrlConfig.value = parsed;
+    if (latestRouteSnapshot && !snowglobeRoute.peek()) {
+      snowglobeRoute.value = latestRouteSnapshot;
+    }
     snowglobeOpen.value = true;
   } else if (snowglobeOpen.peek()) {
     closeSnowglobe(true);
@@ -257,10 +271,10 @@ export function syncSnowglobeFromSearch(search: string): void {
 effect(() => {
   if (!snowglobeOpen.value) {
     liveUrlCfg = null;
+  } else if (latestRouteSnapshot && !snowglobeRoute.peek()) {
+    snowglobeRoute.value = latestRouteSnapshot;
   }
-  if (!suppressUrlEffect) {
-    syncSnowglobeBrowserUrl();
-  }
+  syncSnowglobeBrowserUrl();
 });
 
 effect(() => {
@@ -286,19 +300,22 @@ type Glide3DPayload = readonly [
   mode: 'Forecast' | 'Still air',
   to: GeoPoint | null,
   hit: GlideHitLike | null,
-  pick: (pt: GeoPoint) => unknown,
-  moveLaunch: (pt: GeoPoint) => void
+  pick: (pt: GeoPoint | null) => unknown,
+  moveLaunch: (pt: GeoPoint) => void,
+  setRatio: (ratio: number) => void
 ];
 
 function handleGlide3D(payload?: Glide3DPayload | null): void {
   if (offlineFixture) return;
   if (!payload) {
     rememberOpener();
+    snowglobeUrlConfig.value = null;
+    liveUrlCfg = null;
     if (latestGlideSnapshot) snowglobeGlide.value = latestGlideSnapshot;
-    openWithHistoryPush();
+    snowglobeOpen.value = true;
     return;
   }
-  const [at, ground, cfg, mode, to, hit, pick, moveLaunch] = payload;
+  const [at, ground, cfg, mode, to, hit, pick, moveLaunch, setRatio] = payload;
   const flight = hit?.flight ?? null;
   const validGround = ground !== null && Number.isFinite(ground) ? ground : null;
   const snap: SnowglobeGlideState = {
@@ -322,7 +339,8 @@ function handleGlide3D(payload?: Glide3DPayload | null): void {
       }))
       : [],
     pick,
-    moveLaunch
+    moveLaunch,
+    setRatio
   };
   latestGlideSnapshot = snap;
   if (snowglobeOpen.peek()) {
