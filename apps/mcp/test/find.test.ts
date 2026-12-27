@@ -5,7 +5,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
 import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-weeks';
+import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
 import { STAR_CHECK_LOW_CLOUD } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
@@ -66,7 +66,7 @@ function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = (
   async function tileOf(run: PinnedBuild, launches: readonly NearLaunch[]): Promise<Uint8Array> {
     const frames = await Promise.all(launches.map(launch => series(run, launch))), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, 750));
     const cells = layers.map(layer => flat.map(frame => frame.layers[layer]));
-    return deflateRawSync(encodeLaunchTile({ model: run.manifest.model, buildId: run.manifest.buildId, frames: run.manifest.frames.map(frame => frame.id), layers, pge: launches.length, osm: 0,
+    return deflateRawSync(encodeLaunchTile({ model: run.manifest.model, buildId: run.manifest.buildId, sites: 'a1', frames: run.manifest.frames.map(frame => frame.id), layers, pge: launches.length, osm: 0,
       latE5: Int32Array.from(launches, launch => Math.round(launch.lat * 1e5)), lonE5: Int32Array.from(launches, launch => Math.round(launch.lon * 1e5)),
       groundM: Float32Array.from(frames, ([frame]) => frame!.profile?.modelTerrainM ?? NaN),
       aloftMps: Float32Array.from(winds, wind => wind?.mps ?? NaN), aloftFromDeg: Float32Array.from(winds, wind => wind?.fromDeg ?? NaN),

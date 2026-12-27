@@ -1,7 +1,7 @@
 import { readBoundedBody } from '@av/client';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
-import { launchTileAt } from '@av/contracts/launch-weeks';
+import { launchTileAt } from '@av/contracts/launch-file';
 import { catalogue, SiteIndexUnavailable } from './resolve.ts';
 
 /** A named launch near a place, with its wind sectors where the catalogue has them. */

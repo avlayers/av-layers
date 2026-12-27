@@ -3,7 +3,7 @@ import { assessLaunchFit, FIT_CROSS, FIT_OFF, FIT_ON, sectorLevel } from '@av/cl
 import { paraglidingExcludedName } from '@av/client/sites';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { CLOUD_SUPPORT_MASK } from '@av/contracts/layers';
-import { launchTileAt, type LaunchTile } from '@av/contracts/launch-weeks';
+import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
 import { cloudBaseM } from '@av/contracts/units';
