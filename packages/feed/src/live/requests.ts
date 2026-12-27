@@ -49,8 +49,6 @@ export const DELAY_MS = 90;
 /** What was read within this time before the last draw is visible. A waiting request this much older than the newest one for the same was skipped, ms. */
 const VISIBLE_MS = 1500;
 const SKIPPED_MS = 60;
-/** Listeners are called once for all answers within this time, ms. */
-const FRAME_MS = 16;
 const MAX = 40;
 /** Answers without a reader are removed this long after a draw, ms. The page and the map are drawn in two frames. */
 const TRIM_MS = 250;
@@ -111,13 +109,14 @@ export class RequestCache {
       this.listeners.delete(listener);
     };
   }
+  /** Calls the listeners once for all answers of a task. A longer pause could miss the next frame, which takes long on a busy phone. */
   notify(): void {
     if (this.isNotifying) return;
     this.isNotifying = true;
     setTimeout(() => {
       this.isNotifying = false;
       for (const listener of this.listeners) listener();
-    }, FRAME_MS);
+    });
   }
 
   /** Starts a draw of the whole page. Reads of single parts, timers and calculations between two draws do not make the others invisible. */

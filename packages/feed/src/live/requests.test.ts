@@ -79,7 +79,7 @@ describe('requests', () => {
     requests.read('hours', '10', load, MAP);
     await pass(70);
     requests.read('hours', '11', load, MAP);
-    await pass(21);
+    await pass(19);
     expect([load.mock.calls.length, told.mock.calls.length]).toEqual([0, 0]);
     await settle();
     expect(told).toHaveBeenCalledTimes(1);
