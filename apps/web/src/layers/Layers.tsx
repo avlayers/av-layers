@@ -23,6 +23,10 @@ import { layerThumb } from './thumbs/layers.ts';
 import { overlayThumb } from './thumbs/overlays.ts';
 import { WindStyles } from './WindStyles.tsx';
 
+/** For screen readers: a layer, and why it is not on the map. */
+const withLack = (name: string, missing: string | null): string =>
+  missing ? `${name}, ${missing.toLowerCase()}` : name;
+
 /* ---- the coloured layer ---- */
 interface LayerProps {
   readonly id: LayerId;
@@ -37,7 +41,7 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
   return (
     <button
       aria-pressed={isOpen}
-      aria-label={missing ? `${name}, ${missing.toLowerCase()}` : name}
+      aria-label={withLack(name, missing)}
       data-act={`layer:${id}`}
       data-blank={missing ? '' : undefined}
     >
@@ -59,26 +63,23 @@ slider('fade', {
 });
 
 /* ---- overlays ---- */
-const Corner = ({ isBlank }: { readonly isBlank: boolean }) => (
-  <em>{isBlank ? UNKNOWN : <Icon id="check" size="xs" bold />}</em>
-);
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
   const { name, label: long } = OVERLAY_INFO[id];
   const label = spoken(name, long);
   const isOn = S.map[id];
-  const isBlank = overlayLack(id)?.state === 'blank';
+  const missing = whyMissing(overlayLack(id));
   return (
     <button
       role="switch"
       aria-checked={isOn}
       disabled={!canDraw(id)}
-      aria-label={isBlank ? `${label}, no data for this hour` : label}
+      aria-label={withLack(label, missing)}
       data-act={`over:${id}`}
-      data-blank={isBlank ? '' : undefined}
+      data-blank={missing ? '' : undefined}
     >
       <i>
         {now && <Svg of={overlayThumb(id, now.assessment)} />}
-        {(isBlank || isOn) && <Corner isBlank={isBlank} />}
+        {(missing || isOn) && <em>{missing ? UNKNOWN : <Icon id="check" size="xs" bold />}</em>}
       </i>
       <span>{name}</span>
     </button>

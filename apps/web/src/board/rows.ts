@@ -1,5 +1,5 @@
 /** The launches of a list, best first, and their hours. */
-import { known, valueOf, type Reading } from '@av/feed';
+import { known, ready, valueOf, type Reading } from '@av/feed';
 import { isInBox, type Box, type Spot } from '@av/pilot';
 import { assessAll, assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
@@ -77,6 +77,8 @@ export function rows(isSaved: boolean): Rows {
   for (const { spot } of shown) register(spot);
   return { shown, more: spots.length - shown.length };
 }
-/** The hours of a launch in its time zone. Null without data. Loads the forecast of the launch. */
-export const barsFor = (spot: Spot, day: number): Bars | null =>
-  weekOf(spot).state === 'blank' ? null : localBars(spot, day);
+/** The hours of a launch in its time zone. Loads the forecast of the launch. */
+export function barsFor(spot: Spot, day: number): Reading<Bars> {
+  const week = weekOf(spot);
+  return week.state === 'blank' ? week : ready(localBars(spot, day));
+}

@@ -3,7 +3,6 @@ import { TAP_PX } from '@av/map';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
-import { dayVerdictText } from '../core/bar.ts';
 import { openHourText, passingT } from '../core/bars.ts';
 import { dayLabel, dayText } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
@@ -98,7 +97,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
       aria-selected={i === open}
       data-weekend={isWeekend ? '' : undefined}
       data-key-act={`day:${day}`}
-      aria-label={`${long} ${number}: ${dayVerdictText(pages.bars(i))}${change || ''}`}
+      aria-label={`${long} ${number}: ${pages.words(i)}${change || ''}`}
     >
       <Svg of={pages.tab(i)} />
       <b>

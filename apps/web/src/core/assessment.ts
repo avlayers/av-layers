@@ -26,7 +26,7 @@ import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
 import { hasWeek, hourAt, hourAtMs, weekOf } from './forecast.ts';
-import { isOffline } from './lack.ts';
+import { callWithout, isOffline } from './lack.ts';
 import { launchHour } from './launchhours.ts';
 import { limitsKey, limitsNow } from './limits.ts';
 import { S } from './state.ts';
@@ -36,8 +36,6 @@ export interface Assessment {
   readonly call: Call;
   readonly facts: Facts | null;
 }
-const NO_DATA: Assessment = { call: NO_CALL, facts: null };
-const NO_SIGNAL: Assessment = { call: { ...NO_CALL, reason: 'offline' }, facts: null };
 /** Of a launch whose height is not known. */
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
@@ -62,7 +60,7 @@ function assessmentOf(spot: Spot, hour: Hour): Assessment {
 }
 /** The assessment without an hour. While the hour is loading, the airspace of the launch loads too, not after it. */
 function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): Assessment {
-  if (hour === null) return hasSignal ? NO_DATA : NO_SIGNAL;
+  if (hour === null) return { call: callWithout(hasSignal), facts: null };
   airspaceOf(spot);
   return IS_LOADING;
 }
@@ -116,7 +114,7 @@ export function factsAt(at: Pos, ground: number, t: number): Facts | null {
 export function airCallAt(at: Pos, ground: number, heights: Heights, t: number): Settled {
   const place = latLon(at);
   const hour = hourAt(place, t);
-  if (!hour) return hour === undefined ? WAITING : NO_CALL;
+  if (!hour) return hour === undefined ? WAITING : callWithout(!isOffline(weekOf(place)));
   return airCall(airOver(hour, place), heights[1], limitsNow(), airspaceBetween(at, ground, heights));
 }
 /** The data that a picture of the current hour, or of the whole day, still waits for. */

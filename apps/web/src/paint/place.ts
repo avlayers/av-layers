@@ -3,12 +3,12 @@ import { valueOf } from '@av/feed';
 import { boxAround, GROUND_CELL, groundCut, latLon, type Spot } from '@av/pilot';
 import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/sky';
 import { Cache } from '@av/sky/cache';
+import { isNum } from '@av/sky/math';
 import { zonesOver } from '../core/airspace.ts';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, weekOf } from '../core/forecast.ts';
-import { S } from '../core/state.ts';
-import { dayHours, hourOf } from '../core/time.ts';
+import { DAYS, dayHours, hourOf, noonOf } from '../core/time.ts';
 import { limitsAround } from './zones.ts';
 
 /* ---- the ground ---- */
@@ -25,13 +25,15 @@ const slopeOver = (valley: number, alt: number): Pick<Place, 'front' | 'back'> =
     [900, alt]
   ]
 });
+/** The ground of the forecast, m, which is about as low as the valley: the same at every hour, also where another model takes over. */
+const lowGround = (spot: Spot): number | undefined =>
+  Array.from({ length: DAYS }, (_, day) => hourAt(spot, noonOf(day))?.ground).find(isNum);
 const places = new Cache<string, Place>(60);
 export function placeOf(spot: Spot): Place {
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GROUND_CELL));
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat, sectors, guessed } = spot;
-  /* the ground of the forecast is about as low as the valley */
-  const valley = relief || flat ? alt : (hourAt(spot, S.t)?.ground ?? alt);
+  const valley = relief || flat ? alt : (lowGround(spot) ?? alt);
   const airspace = zones.map(zone => {
     const [from, to] = limitsAround(zone, spot);
     return { name: zone.name, kind: zone.kind, from, to };

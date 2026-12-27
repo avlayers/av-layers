@@ -6,7 +6,6 @@ import {
   glideCall,
   isLow,
   latLon,
-  NO_CALL,
   settle,
   openCall,
   WAITING,
@@ -25,6 +24,7 @@ import { fullHour } from '../core/clock.ts';
 import { countryOf, hourOver } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { hourAt } from '../core/forecast.ts';
+import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
 import { glideWing, S } from '../core/state.ts';
 import { glideGoal, isDragged, lineAt, lineTo, reachNow } from './search.ts';
@@ -78,7 +78,7 @@ export function glideAt(t: number): Judged | null {
   const air = airTo(start, goal);
   const along = valueOf(air);
   if (!along) {
-    const call = air.state === 'loading' ? WAITING : settle([ownCall, NO_CALL]);
+    const call = air.state === 'loading' ? WAITING : settle([ownCall, callWithout(!isOffline(air))]);
     return { ...call, ...NOWHERE, goal, line: lineTo(goal) };
   }
   const country = countryOf(relief, along);

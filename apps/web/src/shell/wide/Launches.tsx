@@ -2,7 +2,6 @@
 import { Fab, Icon } from '@av/ui';
 import { Foot, Names, useList } from '../../board/parts.tsx';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
-import { barsOf, type Bars } from '../../core/bar.ts';
 import { hasRegion } from '../../core/bars.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { regionBars } from '../../core/region.ts';
@@ -23,10 +22,6 @@ const Days = ({ day }: { readonly day: number }) => (
     ))}
   </div>
 );
-function barsOn(day: number): Bars | null {
-  const bars = regionBars(day);
-  return bars.state === 'blank' ? null : barsOf(bars);
-}
 function MapWeek({ day }: { readonly day: number }) {
   return (
     <div class="board-week">
@@ -34,7 +29,14 @@ function MapWeek({ day }: { readonly day: number }) {
         <Icon id="globe" />
         All
       </b>
-      <SevenDays id="map" name="All launches in view" w={WEEK_W} open={day} bars={barsOn} act={one => `day:${one}`} />
+      <SevenDays
+        id="map"
+        name="All launches in view"
+        w={WEEK_W}
+        open={day}
+        bars={regionBars}
+        act={one => `day:${one}`}
+      />
     </div>
   );
 }

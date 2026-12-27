@@ -253,7 +253,7 @@ describe('a launch in another time zone than the centre of the map', () => {
       ['America/Los_Angeles', 0, 5]
     ] as const) {
       const site = await across(zone);
-      const listed = byHour(barsFor(site, 1)!);
+      const listed = byHour(valueOf(barsFor(site, 1))!);
       await go('open:elfer');
       const onPage = byHour(launchBars(S.site!, pageDay));
       const common = [...listed.keys()].filter(hour => onPage.has(hour));

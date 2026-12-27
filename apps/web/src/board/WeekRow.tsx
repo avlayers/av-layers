@@ -1,12 +1,12 @@
 /** A launch in the list by week: its name with seven days below. */
+import type { Reading } from '@av/feed';
 import { callText } from '@av/pilot';
-import { NO_DATA } from '@av/sky';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
-import { dayVerdictText, type Bars } from '../core/bar.ts';
+import type { Bars } from '../core/bar.ts';
 import { dayLabel } from '../core/clock.ts';
 import { DAYS, weekDays } from '../core/time.ts';
-import { blankStrip, strip } from '../paint/strip.ts';
+import { dayStrip } from '../paint/strip.ts';
 import { Climb } from '../parts/Climb.tsx';
 import type { Row } from './rows.ts';
 
@@ -19,8 +19,7 @@ interface SevenDaysProps {
   readonly w: number;
   /** The open day. */
   readonly open: number;
-  /** Null without data. */
-  readonly bars: (day: number) => Bars | null;
+  readonly bars: (day: number) => Reading<Bars>;
   readonly act: (day: number) => string;
 }
 /** The Tab key stops at the open day only. PageUp and PageDown change it. */
@@ -30,16 +29,14 @@ export function SevenDays({ id, name, w, open, bars, act }: SevenDaysProps) {
   return (
     <div class="seven">
       {weekDays(open).map((day, i) => {
-        const hours = bars(day);
-        const art = hours ? strip(hours, own, HIGH, STYLE) : blankStrip(`${pattern}-${i}`, own, HIGH);
-        const dayText = hours ? dayVerdictText(hours) : NO_DATA;
+        const { art, words } = dayStrip(`${pattern}-${i}`, bars(day), own, HIGH, STYLE);
         return (
           <button
             key={i}
             tabIndex={day === open ? undefined : -1}
             aria-pressed={day === open}
             data-act={act(day)}
-            aria-label={`${name}, ${dayLabel(day).long}: ${dayText}`}
+            aria-label={`${name}, ${dayLabel(day).long}: ${words}`}
           >
             <Svg of={art} />
           </button>

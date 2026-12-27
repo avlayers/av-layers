@@ -23,6 +23,7 @@ import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
+import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
 import { lineKey } from '../core/routes.ts';
 import { timeOf } from '../core/navigation.ts';
@@ -91,8 +92,10 @@ export const climbOn = ({ air }: Flight['stretches'][number]): number | null => 
 /** The open route from its start. */
 export const routeNow = (): Flight | null => flight(S.route.points, startNow());
 /** The verdict of a line from that time, also while it is loading and without data. */
-export const verdictAlong = (points: readonly Pos[]): Settled =>
-  flight(points, startNow()) ?? (awaited(points)?.state === 'blank' ? NO_CALL : WAITING);
+export function verdictAlong(points: readonly Pos[]): Settled {
+  const lack = awaited(points);
+  return flight(points, startNow()) ?? (lack?.state === 'blank' ? callWithout(!isOffline(lack)) : WAITING);
+}
 /** Distance of the selected place from the start, m: where the wing was moved to, or the selected turnpoint. Null without one. */
 export function metresNow(): number | null {
   const { along, selected, points } = S.route;

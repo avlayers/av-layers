@@ -152,5 +152,7 @@ export function dayVerdictText(bars: Bars): string {
     return `${VERDICTS[verdict]} ${all}${why ? reason : ''}`;
   }
   if (bars.every(bar => bar.verdict === 'no')) return `${VERDICTS.no} all day`;
-  return bars.some(bar => bar.verdict === 'no') ? `${VERDICTS.no}, some hours without data` : VERDICTS.unknown;
+  if (bars.some(bar => bar.verdict === 'no')) return `${VERDICTS.no}, some hours without data`;
+  const [why, ...others] = new Set(bars.map(({ name }) => name));
+  return (!others.length && why) || VERDICTS.unknown;
 }

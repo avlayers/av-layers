@@ -1,9 +1,11 @@
 /** A day as a still picture, with the hours of the time bar, for lists and shared pictures. */
+import type { Reading } from '@av/feed';
 import { clamp, mix } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
 import { blankAt, hatch } from '@av/ui';
-import { liftIn, soonBars, type Bars } from '../core/bar.ts';
+import { barsOf, dayVerdictText, liftIn, soonBars, type Bars } from '../core/bar.ts';
+import { whyMissing } from '../core/lack.ts';
 import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
@@ -63,13 +65,27 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
 }
 interface BlankStyle {
   readonly top?: number;
+  /** In a column of strips without data only one has a label. */
   readonly isLabelled?: boolean;
-  /** In place of `No data`. */
-  readonly words?: string;
 }
-/** A strip without data. In a column of them only one has a label. */
-export function blankStrip(id: string, w: number, h: number, style: BlankStyle = {}): string {
-  const { top = 1, isLabelled = true, words } = style;
+function blankStrip(id: string, w: number, h: number, why: string, { top = 1, isLabelled = true }: BlankStyle): string {
   const box = { x: 0, y: top, width: w, height: h - top - 1 };
-  return drawing('strip', { width: w, height: h }, isLabelled ? blankAt(id, box, words) : hatch(id, box));
+  return drawing('strip', { width: w, height: h }, isLabelled ? blankAt(id, box, why) : hatch(id, box));
+}
+interface DayStyle extends StripStyle {
+  /** Without data. */
+  readonly blank?: BlankStyle;
+}
+/** The hours of a day as a drawing and in words, or why they are missing. */
+export function dayStrip(
+  id: string,
+  day: Reading<Bars>,
+  w: number,
+  h: number,
+  { blank = {}, ...style }: DayStyle = {}
+): { readonly art: string; readonly words: string } {
+  const why = whyMissing(day);
+  if (why) return { art: blankStrip(id, w, h, why, blank), words: why };
+  const bars = barsOf(day);
+  return { art: strip(bars, w, h, style), words: dayVerdictText(bars) };
 }

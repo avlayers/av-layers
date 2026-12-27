@@ -1,6 +1,6 @@
 /** What the list of launches has on the pane of a phone and beside the map: its rows, and what is above and below them. */
+import { LOADING } from '@av/feed';
 import { Button, Toggle } from '@av/ui';
-import { soonBars } from '../core/bar.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { DAYS } from '../core/time.ts';
@@ -14,7 +14,7 @@ export function useList(...how: Parameters<typeof useLoadedRows>) {
   const isSaved = isSavedList();
   const { list, isLoaded } = useLoadedRows(...how);
   const all = rows(isSaved);
-  const barsAt = (row: number, day: number) => (isLoaded(row) ? barsFor(all.shown[row]!.spot, day) : soonBars());
+  const barsAt = (row: number, day: number) => (isLoaded(row) ? barsFor(all.shown[row]!.spot, day) : LOADING);
   return { list, isSaved, all, barsAt };
 }
 const LISTS = [

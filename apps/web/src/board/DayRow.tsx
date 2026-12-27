@@ -1,4 +1,5 @@
 /** A launch in the list by day: its hours in a strip. */
+import type { Reading } from '@av/feed';
 import { callText, REASONS, type Spot } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { widthOf } from '@av/sky/svg';
@@ -9,7 +10,7 @@ import { hoursThere, msOf } from '../core/clock.ts';
 import { textScale } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours } from '../core/time.ts';
-import { blankStrip, strip } from '../paint/strip.ts';
+import { dayStrip } from '../paint/strip.ts';
 import { Climb } from '../parts/Climb.tsx';
 import type { Row } from './rows.ts';
 
@@ -24,8 +25,7 @@ function shareOf(spot: Spot, day: number): number | null {
   return share >= 0 && share <= 1 ? share : null;
 }
 interface DayRowProps extends Row {
-  /** Null without data. */
-  readonly bars: Bars | null;
+  readonly bars: Reading<Bars>;
   readonly w: number;
   readonly day: number;
   /** Without data only the first row has a label. */
@@ -36,12 +36,11 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const { call, facts } = assessment;
   const wide = w - MARK;
   const why = S.words && call.reason ? ` ${REASONS[call.reason].name}` : '';
-  const art = bars
-    ? strip(bars, wide, HIGH, {
-        ...{ top: 17, sky: 17, signs: true, tail: LIFT },
-        label: widthOf(name + why, 'md') * textScale()
-      })
-    : blankStrip(`board-${id.replace(/\W/g, '')}`, wide, HIGH, { top: 18, isLabelled: isFirst });
+  const { art } = dayStrip(`board-${id.replace(/\W/g, '')}`, bars, wide, HIGH, {
+    ...{ top: 17, sky: 17, signs: true, tail: LIFT },
+    label: widthOf(name + why, 'md') * textScale(),
+    blank: { top: 18, isLabelled: isFirst }
+  });
   const share = shareOf(spot, day);
   return (
     <button class="board-row" data-act={`open:${id}`} aria-label={`${name}, ${callText(call)}`}>
@@ -53,7 +52,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
         </b>
         <Climb spot={spot} facts={facts} />
         <Svg of={art} />
-        {bars && share !== null && <s />}
+        {bars.state !== 'blank' && share !== null && <s />}
       </span>
     </button>
   );

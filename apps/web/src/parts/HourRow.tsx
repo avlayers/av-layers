@@ -1,15 +1,14 @@
 /** The hours of a day, a model or a run as a row, and several of them. Without data a row is hatched. */
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
-import type { Reading } from '@av/feed';
+import { ready, type Reading } from '@av/feed';
 import { Svg } from '@av/ui';
-import { barsOf, dayVerdictText, type Bars } from '../core/bar.ts';
-import { whyMissing } from '../core/lack.ts';
+import { barsOf, type Bars } from '../core/bar.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hoursOn } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
-import { blankStrip, strip } from '../paint/strip.ts';
+import { dayStrip } from '../paint/strip.ts';
 
 interface HourRowProps {
   readonly label: ComponentChildren;
@@ -46,9 +45,7 @@ export function HourRow({ label, name, bars, w, act, pressed, isDim, signs = fal
   const wide = w - GUTTER - EDGE;
   /* a model without this day is not a failure, so its row is empty and not hatched */
   const isOver = bars.state === 'blank' && bars.why === 'outside';
-  const why = isOver ? null : whyMissing(bars);
-  const words = why ?? dayVerdictText(barsOf(bars));
-  const art = why ? blankStrip(`row-${id}`, wide, HIGH, { words }) : strip(barsOf(bars), wide, HIGH, { signs });
+  const { art, words } = dayStrip(`row-${id}`, isOver ? ready(barsOf(bars)) : bars, wide, HIGH, { signs });
   const inside = (
     <>
       <span>{label}</span>

@@ -6,7 +6,6 @@ import {
   flyRoute,
   latLon,
   lengthOf,
-  NO_CALL,
   stopsOn,
   openCall,
   WAITING,
@@ -20,6 +19,7 @@ import { minBy } from '@av/sky/math';
 import { assessHour } from '../core/assessment.ts';
 import { fullHour } from '../core/clock.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
+import { callWithout } from '../core/lack.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
@@ -47,7 +47,7 @@ function judge(points: readonly Pos[]): Settled {
   });
   const relief = known(reliefOf(points, GRID));
   if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;
-  if (!relief || stops.every(({ hour }) => hour === null)) return NO_CALL;
+  if (!relief || stops.every(({ hour }) => hour === null)) return callWithout(feed().online);
   const nearest = (at: Pos) => minBy(stops, one => distance(one.at, at))!;
   const country: Country = {
     groundAt: at => relief.at(...at),
