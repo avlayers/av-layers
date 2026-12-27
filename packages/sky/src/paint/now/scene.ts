@@ -28,7 +28,7 @@ export interface NowFrame {
   /** Unit after the wind on launch; none by default. */
   readonly speedUnit?: string;
   readonly climb: (ms: number) => string;
-  /** Checks that failed. Their numbers are on a plate; a wrong direction (`from`) colours the arrow and the compass. */
+  /** Checks that failed. Their numbers are on a plate; a wrong direction (`from`) colours the compass. */
   readonly marks: { readonly [name in 'wind' | 'from' | 'aloft' | 'cloud' | 'lee' | 'shear']?: Mark };
   /** Wind on launch as the host judged it. By default it is read from the levels. */
   readonly launchWind?: Wind & { readonly gust: number | null };
@@ -42,8 +42,6 @@ export interface LaunchWind {
   readonly speedText: string;
   readonly gustText: string;
   readonly width: number;
-  /** Length of the arrow, px. */
-  readonly arrowLength: number;
 }
 export interface Light {
   readonly storm: boolean;
@@ -96,8 +94,7 @@ export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed, s
     side: own ? sideOf(own.from, place) : 'front',
     speedText,
     gustText,
-    width: plateWidth(speedText, { size: 'xl', small: gustText }),
-    arrowLength: clamp(20 + strength * 3.6, 24, 48)
+    width: plateWidth(speedText, { size: 'xl', small: gustText })
   };
 }
 

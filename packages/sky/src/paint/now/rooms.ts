@@ -1,25 +1,19 @@
 /** The places of the wind on launch and of the wind over the ridge. The other numbers keep clear of them. */
-import { UNKNOWN } from '../../hour.ts';
-import { clamp } from '../../math.ts';
+import { UNKNOWN, type Zone } from '../../hour.ts';
+import { clamp, minBy } from '../../math.ts';
 import { isLight } from '../../rules.ts';
 import { plateWidth, type Pt } from '../../shapes/index.ts';
+import { widthOf } from '../../svg.ts';
 import { hidesLift, isLee, liftWidth, type Climbs, type Mark, type Scene } from './scene.ts';
 
+/** Left edge of the numbers of the wind on launch, and their middle, px. */
 interface WindPlace {
-  /** 1 behind the launch, -1 in front of it. */
-  readonly way: 1 | -1;
-  /** The arrow, from its tail to its tip; null if there is none. */
-  readonly arrow: { readonly tail: number; readonly tip: number } | null;
-  /** Left edge of the numbers, and the height of both, px. */
   readonly left: number;
   readonly y: number;
 }
-/** Distance of the arrow from the windsock, length of its cloth, and distance of the numbers from the arrow, px. */
+/** Distance of the numbers from the windsock, and length of its cloth, px. */
 const FROM_SOCK = 13;
 const CLOTH = 20;
-const FROM_ARROW = 3;
-/** Least length of an arrow, px. */
-const SHORT = 13;
 /** The compass in the upper left corner: its middle and its radius, px. */
 export const COMPASS = { at: 27, r: 19 };
 /** The climbs are this far in front of the launch, px. */
@@ -39,32 +33,20 @@ function climbsEnd(scene: Scene): number {
 }
 /** The wind over the ridge that failed a check: one that falls onto launch, or a strong one above. */
 const highMark = (scene: Scene): Mark | undefined => (isLee(scene) ? scene.frame.marks.lee : scene.frame.marks.aloft);
-/**
- * The arrow is beside the windsock, or above the ground behind it. Its numbers are beside it, or in front of the launch if those of the wind
- * over the ridge are behind it. A light wind, one across the picture, and one from behind below the arrow of a lee have no arrow.
- */
+/** In front of the launch, on the side of the valley. A wind from behind blows the windsock there, so its numbers are behind the launch, if those of a wind over the ridge leave them the room. */
 export function windPlace(scene: Scene): WindPlace {
   const { air, wind, geo, launchY } = scene;
   const { launchX } = geo;
   const y = launchY - 17;
-  const beside = { way: -1, arrow: null, left: launchX - FROM_SOCK + 2 - wind.width, y } as const;
-  if (isLight(wind.speed) || wind.side === 'side') return beside;
-  if (wind.side === 'behind' && isLee(scene)) return { ...beside, left: beside.left - CLOTH };
-  if (wind.side === 'front') {
-    const room = launchX - 20 - wind.width - climbsEnd(scene);
-    const tip = launchX - FROM_SOCK;
-    const tail = tip - Math.min(wind.arrowLength, Math.max(SHORT, room));
-    return { way: -1, arrow: { tail, tip }, left: tail - FROM_ARROW - wind.width, y };
-  }
-  const tip = launchX + FROM_SOCK;
-  const tail = tip + wind.arrowLength;
-  const inFront = beside.left - CLOTH;
-  const hasRoom = inFront > climbsEnd(scene) + 4 && !air.unplaced.length;
-  const left = highMark(scene) && hasRoom ? inFront : tail + FROM_ARROW;
-  const end = Math.max(tail, left + wind.width) + 10;
+  const inFront = launchX - FROM_SOCK + 2 - wind.width;
+  if (isLight(wind.speed) || wind.side !== 'behind') return { left: inFront, y };
+  const pastCloth = inFront - CLOTH;
+  const hasRoom = pastCloth > climbsEnd(scene) + 4 && !air.unplaced.length;
+  if (isLee(scene) || (highMark(scene) && hasRoom)) return { left: pastCloth, y };
+  const left = launchX + FROM_SOCK;
   let high = y;
-  for (let x = tip; x < end; x += 7) high = Math.min(high, geo.ground(x) - 15);
-  return { way: 1, arrow: { tail, tip }, left, y: Math.max(15, high) };
+  for (let x = left; x < left + wind.width + 10; x += 7) high = Math.min(high, geo.ground(x) - 15);
+  return { left, y: Math.max(15, high) };
 }
 /** The number of a wind over the ridge: its right edge and its baseline, px. */
 export function highPlace({ place, geo, launchY, frame: { w } }: Scene): {
@@ -109,9 +91,8 @@ function windRooms(scene: Scene): readonly Room[] {
     rooms.push([right - wide - (isLee(scene) ? 0 : SIGN), right, y - ABOVE, y + BELOW]);
   }
   if (wind.own) {
-    const { left, arrow, y } = windPlace(scene);
-    const ends = [left, left + wind.width, ...(arrow ? [arrow.tail, arrow.tip] : [])];
-    rooms.push([Math.min(...ends), Math.max(...ends), y - ABOVE, y + ABOVE]);
+    const { left, y } = windPlace(scene);
+    rooms.push([left, left + wind.width, y - ABOVE, y + ABOVE]);
   }
   return rooms;
 }
@@ -123,11 +104,25 @@ export function unknownPlace(scene: Scene): { readonly x: number; readonly y: nu
   const isFree = (x: number) => windRooms(scene).every(room => isApart(room, roomOf(x, y, UNKNOWN)));
   return { x: places.find(isFree) ?? places[0]!, y };
 }
-/** The first of several places for a number, as its middle, that is inside of the picture and clear of both winds and of the question mark. */
+/** The label of the lowest airspace over launch, at the right end of the line of its floor. Null without one in the picture. */
+export function zoneLabel({
+  place,
+  geo,
+  frame: { w }
+}: Scene): { readonly zone: Zone; readonly y: number; readonly room: Room } | null {
+  const over = (place.airspace ?? []).filter(({ from, label }) => label && from > place.launch && from < geo.hi);
+  const zone = minBy(over, ({ from }) => from);
+  if (!zone) return null;
+  const line = geo.y(zone.from);
+  const y = line < 18 ? line + 14 : line - 5;
+  return { zone, y, room: [w - 6 - widthOf(zone.label!, 'xs'), w, y - 11, y + 4] };
+}
+/** The first of several places for a number, as its middle, that is inside of the picture and clear of both winds, of the question mark and of the airspace. */
 export function freePlace(scene: Scene, places: readonly number[], y: number, text: string): number | undefined {
   const { w } = scene.frame;
   const unknown = scene.air.unplaced.length ? [unknownPlace(scene)].map(at => roomOf(at.x, at.y, UNKNOWN)) : [];
-  const taken = [...windRooms(scene), ...unknown];
+  const label = zoneLabel(scene);
+  const taken = [...windRooms(scene), ...unknown, ...(label ? [label.room] : [])];
   return places
     .map(x => clamp(x, halfOf(text), w - halfOf(text)))
     .find(x => taken.every(room => isApart(room, roomOf(x, y, text))));

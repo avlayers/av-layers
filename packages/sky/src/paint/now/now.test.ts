@@ -84,23 +84,22 @@ it('has a layer below its lower edge only if that decided the check', () => {
 });
 
 describe('the wind of launch', () => {
-  /** The way the arrow points, or the number of windsocks seen from their end. */
-  const sign = (from: number): string | number => {
+  /** The way the windsock blows, seen from the side or from its end, and the side of the number. */
+  const sign = (from: number): readonly string[] => {
     const svg = draw(dry(), { launchWind: { speed: 5, from, gust: 8 } });
-    const [, tail, tip] = /class="launch-wind"[^>]* d="M([\d.]+) [\d.]+H([\d.]+)M/.exec(svg) ?? [];
-    if (!tail) return svg.split('class="sock-ring"').length - 1;
-    return Number(tip) > Number(tail) ? 'right' : 'left';
+    const [, pole, number] = /data-part="wind">.*?<g transform="translate\(([\d.]+).*?x="([\d.]+)"/.exec(svg)!;
+    const way = /scale\(-1 1\)[^"]*"><path class="sock"/.test(svg) ? 'left' : 'right';
+    return [svg.includes('class="sock-ring"') ? 'across' : way, Number(number) < Number(pole) ? 'in front' : 'behind'];
   };
   const { faces } = place;
   it('blows from the valley, from the ridge or across, as seen from the side', () => {
-    expect([0, 59, 60, 101, 102, 180].map(angle => sign(faces! + angle))).toEqual([
-      'right',
-      'right',
-      1,
-      1,
-      'left',
-      'left'
-    ]);
+    const [up, across, down] = [
+      ['right', 'in front'],
+      ['across', 'in front'],
+      ['left', 'behind']
+    ];
+    const signs = [0, 59, 60, 101, 102, 180].map(angle => sign(faces! + angle));
+    expect(signs).toEqual([up, up, across, across, down, down]);
   });
   it('comes through its direction on the compass', () => {
     const launch = { ...place, sectors: [0, 2, 0, 0, 0, 0, 0, 0] } as const;
@@ -108,18 +107,24 @@ describe('the wind of launch', () => {
     expect(svg).toMatch(/rotate\(45\)"><path class="needle" d="M0 -17V2/);
   });
 });
+it('has the class and the limit of the lowest airspace over launch, clear of the number of the clouds', () => {
+  const zone = (from: number, label: string) => ({ name: 'Zone', kind: 'ctl', from, to: 5000, label }) as const;
+  const zones = [zone(2900, 'C 2900'), zone(2300, 'D 2300'), zone(place.launch - 200, 'E 1400')];
+  const svg = draw(hour(13), {}, { ...place, airspace: zones });
+  expect([...svg.matchAll(/class="airspace-name"[^>]*>([^<]*)</g)].map(([, words]) => words)).toEqual(['D 2300']);
+});
 describe('a wind that failed a check', () => {
   const launch = { ...place, sectors: [0, 0, 0, 1, 2, 1, 0, 0] } as const;
   const behind = { launchWind: { speed: 4, from: place.faces! + 180, gust: 6 } };
   const verdictOf = (svg: string, name: string): string | undefined =>
     new RegExp(`class="${name}"[^>]*data-verdict="(\\w+)"`).exec(svg)?.[1];
-  it('from the wrong direction colours the arrow and the compass, and only a strong one its number', () => {
+  it('from the wrong direction colours the compass, and only a strong one its number', () => {
     const look = (marks: NowFrame['marks']) => {
       const svg = draw(dry(), { ...behind, marks }, launch);
-      return ['launch-wind', 'needle', 'on-plate'].map(name => verdictOf(svg, name));
+      return ['needle', 'on-plate'].map(name => verdictOf(svg, name));
     };
-    expect(look({ from: { verdict: 'no' } })).toEqual(['no', 'no', undefined]);
-    expect(look({ wind: { verdict: 'care' } })).toEqual([undefined, undefined, 'care']);
+    expect(look({ from: { verdict: 'no' } })).toEqual(['no', undefined]);
+    expect(look({ wind: { verdict: 'care' } })).toEqual([undefined, 'care']);
   });
   it('above launch has an arrow and its speed over the ridge', () => {
     const above = (value?: number) => draw(dry(), { marks: { aloft: { verdict: 'care', value } } });

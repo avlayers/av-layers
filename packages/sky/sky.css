@@ -537,12 +537,13 @@
       --wind: var(--on-verdict);
     }
   }
-  .launch-wind {
-    stroke: var(--wm-ink);
-    stroke-width: calc(2.6px + 2.4px * var(--force));
-  }
-  .launch-wind[data-verdict] {
-    stroke: var(--verdict-text);
+  .airspace-name {
+    fill: var(--zone-line);
+    font-weight: var(--wm-weight-strong);
+    paint-order: stroke;
+    stroke: var(--wm-sky-low);
+    stroke-opacity: 0.7;
+    stroke-width: 3;
   }
   .lee {
     stroke: var(--wm-no-text);

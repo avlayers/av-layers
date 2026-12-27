@@ -1,6 +1,6 @@
 /** On the ground: launch with its wind, and the valley below. */
 import { UNKNOWN } from '../../hour.ts';
-import { clamp, f, KMH, type Wind } from '../../math.ts';
+import { clamp, f, type Wind } from '../../math.ts';
 import { windAt } from '../../read/index.ts';
 import { RULES } from '../../rules.ts';
 import { arrow, launchDot, plateWidth, smoke, sockFromEnd, windsock } from '../../shapes/index.ts';
@@ -25,17 +25,11 @@ function windSign(x: number, y: number, { speed, from }: Wind, slope: Slope, dat
   const side = sideOf(from, slope);
   return side === 'side' ? sockFromEnd(x, y) : arrow(x, y, { speed, from: FROM[side] }, 1, data);
 }
-/** An arrow into the windsock, with the wind and its gusts beside it. The windsock alone shows calm air and a wind across the picture. */
+/** The wind and its gusts. The windsock shows whether it comes up the slope, over the ridge, or across the picture; the compass has its direction. */
 function launchWind(scene: Scene): string {
   const { frame, wind } = scene;
-  const { wind: speed, from } = frame.marks;
-  const { way, arrow: shaft, left, y } = windPlace(scene);
-  const numbers = windNumber(wind, left, y + 6.5, speed?.verdict);
-  if (!shaft) return numbers;
-  const { tail, tip } = shaft;
-  const force = clamp((wind.speed * KMH) / 34);
-  const d = `M${f(tail)} ${f(y)}H${f(tip)}M${f(tip + way * 9)} ${f(y - 8)}l${-way * 9} 8 ${way * 9} 8`;
-  return path('launch-wind', d, { force, verdict: from?.verdict }) + numbers;
+  const { left, y } = windPlace(scene);
+  return windNumber(wind, left, y + 6.5, frame.marks.wind?.verdict);
 }
 export function launch(scene: Scene): string {
   const { geo, launchY, frame, wind, inCloud } = scene;

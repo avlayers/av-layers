@@ -101,6 +101,8 @@ export interface Hour {
 /** Airspace over a place, m above the sea, in the five kinds of the OpenAIP data. */
 export interface Zone {
   readonly name: string;
+  /** Its class and lower limit, for the line of its floor. */
+  readonly label?: string;
   /** −∞ for a zone that starts at the ground. */
   readonly from: number;
   readonly to: number;

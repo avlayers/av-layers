@@ -9,7 +9,7 @@ import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, weekOf } from '../core/forecast.ts';
 import { DAYS, dayHours, hourOf, noonOf } from '../core/time.ts';
-import { limitsAround } from './zones.ts';
+import { limitsAround, zoneWords } from './zones.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m. */
@@ -36,7 +36,7 @@ export function placeOf(spot: Spot): Place {
   const valley = relief || flat ? alt : (lowGround(spot) ?? alt);
   const airspace = zones.map(zone => {
     const [from, to] = limitsAround(zone, spot);
-    return { name: zone.name, kind: zone.kind, from, to };
+    return { name: zone.name, kind: zone.kind, from, to, label: zoneWords(zone, [from, to], false, spot) };
   });
   const key = [name, alt, faces, flat, sectors, guessed, valley, JSON.stringify(airspace)].join('|');
   const make = (): Place => ({
