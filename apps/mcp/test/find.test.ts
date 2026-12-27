@@ -771,6 +771,21 @@ describe('past days', () => {
     expect(calls.filter(path => /\/(sample|profile|series|latest)/.test(path))).toEqual([]);
   });
 
+  it('reads find\'s partial-day run in point as find did, from its first hour', async () => {
+    const noon = copy({ buildId: '20261030T110000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T11:00:00.000Z' });
+    const setup = { runs: [noon], kept: [noon] }, { answer } = await find(good, {}, setup, later), { client } = api(good, setup);
+    const best = (answer.days[0] as { groups: { launches: { lat: number; lon: number; windows: { from: string; to: string }[] }[] }[] }).groups[0]!.launches[0]!;
+    for (const by of [{}, { model: 'gfs' as const, run: noon.manifest.buildId }]) {
+      const point = await pointForecast(client, { lat: best.lat, lon: best.lon, date: '2026-10-30', days: 1, ...by }, { ...options, now: () => later });
+      const [day] = point.days as unknown as { partial_day: boolean; hourly_from: string; windows: { from: string; to: string }[]; hours: { local_time: string; past?: boolean }[]; summary: object }[];
+      expect(day).toMatchObject({ partial_day: true, hourly_from: '12:00' });
+      expect(day!.windows[0]).toMatchObject({ from: best.windows[0]!.from, to: best.windows[0]!.to });
+      expect(day!.hours.every(hour => hour.local_time >= '12:00' && !hour.past)).toBe(true);
+      // Cu and capping are not in the launch file: unknown, so not listed as none.
+      expect(day!.summary).not.toHaveProperty('cu_hours');
+    }
+  });
+
   it('keeps past days at named launches only, and says the nearest', async () => {
     const { client, calls } = api(good, { kept: [build] });
     const point = await pointForecast(client, { lat: 46.5, lon: 10, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
