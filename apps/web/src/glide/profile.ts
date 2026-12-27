@@ -205,9 +205,8 @@ export function glideProfile(
   { along, hasHandle = true }: Look
 ): string {
   const paper = paperOf(line, start, relief, w, h);
-  const { x, y } = paper;
   const { contact } = line;
-  const { areas, names } = airspaceAlong(line.steps, zones, { x, y, h });
+  const { areas, names } = airspaceAlong(line.steps, zones, paper);
   const parts = [
     skyArt(paper),
     areas,

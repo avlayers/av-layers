@@ -271,7 +271,7 @@ interface Land {
 function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
   const { under, w, h, x, y } = paper;
   const own = `${Math.round(w)}-${Math.round(h)}`;
-  const { areas, names } = airspaceAlong(under, zones, { x, y, h });
+  const { areas, names } = airspaceAlong(under, zones, paper);
   return [
     liftArt(paper, own),
     blanks(paper, own),
