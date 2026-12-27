@@ -1,6 +1,7 @@
 /** Temperature and humidity: lines of equal temperature, and humid air. */
+import { perObject } from '../../cache.ts';
 import { area } from '../../contour.ts';
-import { mix } from '../../math.ts';
+import { clamp, mix } from '../../math.ts';
 import { airAt } from '../../read/index.ts';
 import { dots, path, words } from '../../svg.ts';
 import type { Paper } from './paper.ts';
@@ -11,26 +12,30 @@ const HUMID = 0.8;
 /** The areas end this far outside of the sheet, so their edges do not show, px. */
 const OUT = 6;
 type Value = 'temp' | 'rh';
+const heightIn = ({ lo, hi }: Paper, row: number): number => mix(lo, hi, (row - 1) / (ROWS - 3));
+/** The air on a grid over the sheet, from the first hour to the last one and from the ground up. */
+const gridOf = perObject((paper: Paper) =>
+  paper.airs.map(({ hour }) =>
+    Array.from({ length: ROWS }, (_, row) => airAt(hour, Math.min(paper.hi, Math.max(paper.lo, heightIn(paper, row)))))
+  )
+);
 /** The area in which a value of the air reaches a level. */
-function reaching({ airs, lo, hi, at, y, left, right, top, floor }: Paper, value: Value, level: number): string {
-  const height = (row: number): number => mix(lo, hi, (row - 1) / (ROWS - 3));
-  const columns = [
-    { x: left - OUT, hour: airs[0].hour },
-    ...airs.map(({ hour }) => ({ x: at(hour.hour), hour })),
-    { x: right + OUT, hour: airs.at(-1)!.hour }
-  ];
+function reaching(paper: Paper, value: Value, level: number): string {
+  const { airs, at, y, left, right, top, floor } = paper;
+  const grid = gridOf(paper);
+  /* the first and the last hour continue to the edges */
+  const last = airs.length + 1;
+  const hourAt = (column: number): number => clamp(column - 1, 0, airs.length - 1);
+  const columnAt = (column: number): number => {
+    if (column === 0) return left - OUT;
+    return column === last ? right + OUT : at(airs[hourAt(column)].hour.hour);
+  };
   const rowAt = (row: number): number => {
     if (row === 0) return floor + OUT;
-    return row === ROWS - 1 ? top - OUT : y(height(row));
+    return row === ROWS - 1 ? top - OUT : y(heightIn(paper, row));
   };
-  return area(
-    (column, row) => airAt(columns[column].hour, Math.min(hi, Math.max(lo, height(row))))?.[value] ?? NaN,
-    columns.length,
-    ROWS,
-    column => columns[column].x,
-    rowAt,
-    level
-  );
+  const valueAt = (column: number, row: number): number => grid[hourAt(column)][row]?.[value] ?? NaN;
+  return area(valueAt, last + 1, ROWS, columnAt, rowAt, level);
 }
 export function humid(paper: Paper): string {
   if (!paper.big) return '';

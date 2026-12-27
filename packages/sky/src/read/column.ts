@@ -1,5 +1,6 @@
 /** The column of air over a place: its levels, the values at any height, and its layers. */
 import { at, liquidRh } from '../air.ts';
+import { perObject } from '../cache.ts';
 import type { Hour, Level } from '../hour.ts';
 import { isNum, polar, type Wind } from '../math.ts';
 import { RULES as R } from '../rules.ts';
@@ -7,11 +8,12 @@ import type { Band } from './model.ts';
 
 /** The winds of an hour. */
 export type WindColumn = Pick<Hour, 'ground' | 'u' | 'v' | 'levels'>;
+type AirColumn = WindColumn & Partial<Pick<Hour, 'temp' | 'dew'>>;
 /** The ground is the lowest level, with the 2 m temperature and the 10 m wind. */
-export const column = (hour: WindColumn & Pick<Hour, 'temp' | 'dew'>): Level[] => [
-  { z: hour.ground + 2, temp: hour.temp, dew: hour.dew, u: hour.u, v: hour.v, up: null },
-  ...hour.levels.filter(({ z }) => z > hour.ground + 12)
-];
+export const column = perObject(({ ground, temp = null, dew = null, u, v, levels }: AirColumn): readonly Level[] => [
+  { z: ground + 2, temp, dew, u, v, up: null },
+  ...levels.filter(({ z }) => z > ground + 12)
+]);
 /** Change in temperature between two levels, °C per km. */
 export const lapse = (a: Level, b: Level): number | null =>
   isNum(a.temp) && isNum(b.temp) && b.z > a.z ? ((b.temp - a.temp) / (b.z - a.z)) * 1000 : null;
@@ -76,7 +78,7 @@ export interface FullWind extends Wind {
 }
 /** Wind at a height. Below the lowest level it approaches the 10 m wind. */
 export function windAt(hour: WindColumn, z: number): FullWind | null {
-  const levels = column({ temp: null, dew: null, ...hour });
+  const levels = column(hour);
   const height = Math.max(z, hour.ground + 2);
   const u = at(levels, 'u', height);
   const v = at(levels, 'v', height);
