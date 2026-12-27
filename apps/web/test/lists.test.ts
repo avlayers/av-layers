@@ -2,29 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, ready, unserved, type Feed, type Found } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
-import { NO_DATA, type Hour } from '@av/sky';
+import type { Hour } from '@av/sky';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { S } from '../src/core/state.ts';
-import { mapStage } from '../src/map/MapView.tsx';
-import {
-  changed,
-  DESKTOP,
-  feed,
-  find,
-  findAll,
-  go,
-  has,
-  namesOf,
-  open,
-  pass,
-  resize,
-  settle,
-  textOf,
-  textsOf,
-  use,
-  withHours
-} from './app.ts';
+import { changed, feed, find, findAll, go, has, open, settle, textOf, textsOf, use, withHours } from './app.ts';
 
 let elfer: Spot;
 beforeEach(async () => {
@@ -104,71 +86,6 @@ describe('the launches', () => {
     use(changed({ launches: () => ready(copies(30)) }));
     await go('board', 'list:view');
     expect([findAll('.board-row').length, textsOf('.board-more')]).toEqual([24, [expect.stringMatching(/^\+6 /)]]);
-  });
-});
-
-describe('the list of the wide layout', () => {
-  beforeEach(async () => {
-    resize(DESKTOP);
-    await open();
-  });
-  it('is closed at first, and loads nothing until it opens', async () => {
-    const week = vi.fn(feed.week);
-    use(changed({ week, launchWeeks: () => unserved('launch-weeks') }));
-    await settle();
-    /* the launch at the centre has the hours of the time bar */
-    const places = (): number => new Set(week.mock.calls.map(([{ lat }]) => lat)).size;
-    expect([has('.wide-list'), S.pane, places()]).toEqual([false, null, 1]);
-    await go('board');
-    expect([has('.wide-list'), S.pane, places() > 8]).toEqual([true, null, true]);
-    /* Telfs is under the list */
-    const names = textsOf('.wide-list .board-week > button > b');
-    expect(['Telfs', 'Seegrube'].map(name => names.includes(name))).toEqual([false, true]);
-    await go('board');
-    expect(has('.wide-list')).toBe(false);
-  });
-  it('is where the pane was if the window gets wide', async () => {
-    resize({ w: 800, h: DESKTOP.h });
-    await open('board', 'open:elfer');
-    resize(DESKTOP);
-    await settle();
-    expect([has('.wide-list'), S.pane, S.site?.id]).toEqual([true, 'launch', elfer.id]);
-    await go('back');
-    expect(S.pane).toBeNull();
-  });
-  it('has the week of every launch, also if the server has no file for all of them', async () => {
-    use(changed({ launchWeeks: () => unserved('launch-weeks') }));
-    await go('board');
-    const days = namesOf('.wide-list .seven button');
-    expect(days.length).toBeGreaterThan(50);
-    expect(days.filter(day => day!.endsWith(NO_DATA))).toEqual([]);
-  });
-  it('keeps its rows when the app moves the map, until the pilot does', async () => {
-    const names = (): readonly string[] => textsOf('.wide-list .board-week > button > b').toSorted();
-    await go('board', 'open:elfer');
-    const all = names();
-    await go('glide');
-    expect([S.map.k > 2, names()]).toEqual([true, all]);
-    mapStage()!.drag(120, 0);
-    await pass(600);
-    await settle();
-    expect(names().length).toBeLessThan(all.length);
-  });
-  it('keeps its rows while the map moves', async () => {
-    await go('board');
-    const stage = mapStage()!;
-    const rowsWith = async (view: Partial<typeof S.map>, busy: boolean): Promise<readonly string[]> => {
-      Object.assign(S.map, view);
-      stage.busy = busy;
-      await settle();
-      await settle();
-      return textsOf('.wide-list .board-week > button');
-    };
-    const before = await rowsWith({ k: 2.5 }, false);
-    await rowsWith({}, true);
-    const x = S.map.x - 200;
-    expect(await rowsWith({ x }, true)).toEqual(before);
-    expect(await rowsWith({ x }, false)).not.toEqual(before);
   });
 });
 

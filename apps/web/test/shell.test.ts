@@ -1,16 +1,12 @@
 /** The keyboard, the back button, panes over panes, messages, and parts that fail. */
 import { describe, expect, it, vi } from 'vitest';
-import { barsName } from '../src/core/bars.ts';
 import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
-import { inSight } from '../src/map/camera.ts';
-import { launchesInView } from '../src/map/launches.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
 import {
   changed,
-  DESKTOP,
   feed,
   find,
   findAll,
@@ -21,7 +17,6 @@ import {
   open,
   pass,
   press,
-  resize,
   settle,
   tap,
   textOf,
@@ -62,27 +57,6 @@ describe('the focus', () => {
     await go('glide');
     expect(focused()).toBe(find('.head'));
   });
-  it('is where the wide layout opens something', async () => {
-    resize(DESKTOP);
-    for (const [key, where] of [
-      ['g', '.wide-side'],
-      ['l', '.wide-layers']
-    ] as const) {
-      await open();
-      (focused() as HTMLElement | null)?.blur();
-      await press(key);
-      expect(focused()!.closest(where), key).not.toBeNull();
-    }
-  });
-  it('stays on the button of the list, which moves with it', async () => {
-    resize(DESKTOP);
-    await open();
-    focus('[data-act="board"]');
-    for (const where of ['.wide-list', '.corner']) {
-      await go('board');
-      expect(focused()).toBe(find(`${where} [data-act="board"]`));
-    }
-  });
   it('stays on a slider while keys move it', async () => {
     const seen = (): string => JSON.stringify([S.map, S.wing, S.glide, S.zone, S.guide, S.t]);
     for (const name of ['map', 'glide', 'layers', 'zone', 'guide topic']) {
@@ -104,18 +78,18 @@ describe('the focus', () => {
   });
   it('stays on a launch of the map and of a list while the time changes their order', async () => {
     const LISTS = [
-      { acts: [], query: '.map-marks > button', id: 'mark', key: 'ArrowRight' },
-      { acts: ['list:view', 'board'], query: '.board-row', id: 'act', key: 'PageDown' }
+      { acts: [], query: '.map-marks > button', id: 'mark' },
+      { acts: ['list:view', 'board'], query: '.board-row', id: 'act' }
     ] as const;
-    for (const { acts, query, id, key } of LISTS) {
+    for (const { acts, query, id } of LISTS) {
       await open(...acts);
       const order = (): readonly (string | undefined)[] => findAll(query).map(({ dataset }) => dataset[id]);
       const first = order();
       const own = `${query}[data-${id}="${first[2]}"]`;
       focus(own);
       for (let n = 1; n <= 4 && has(own); n++) {
-        await press(key);
-        expect(focused(), `${query} after ${n} times ${key}`).toBe(find(own));
+        await press('PageDown');
+        expect(focused(), `${query} on day ${n}`).toBe(find(own));
       }
       expect(order()).not.toEqual(first);
     }
@@ -280,43 +254,6 @@ describe('a pane', () => {
     expect(await closing('open:elfer', 'route', 'layers', 'glide')).toEqual(['glide', 'route', 'launch']);
     await open('open:elfer', 'glide', 'layers', 'close');
     expect([S.pane, S.paneHistory]).toEqual([null, []]);
-  });
-  it('is left with the button that opened it, and no button of the wide layout moves', async () => {
-    resize(DESKTOP);
-    await open('open:elfer');
-    const tools = (): readonly (string | null)[] => namesOf('.wide-tools > :first-child button').slice(-5);
-    const inPlace = tools();
-    expect(inPlace).toEqual(['Current location', 'Glide range', 'Route planner', '3D view', 'Layers']);
-    for (const name of inPlace.slice(1)) {
-      const button = `.wide-tools [aria-label="${name}"]`;
-      await tap(button);
-      expect([has(`${button}[aria-pressed=true]`), tools()]).toEqual([true, inPlace]);
-      await tap(button);
-      expect([has(`${button}[aria-pressed=true]`), S.pane]).toEqual([false, 'launch']);
-    }
-  });
-  it('slides over the map of the wide layout, which only moves for a place behind the pane or the list', async () => {
-    resize(DESKTOP);
-    await open();
-    const fromWest = launchesInView()
-      .map(({ spot }) => spot)
-      .toSorted((a, b) => a.at[0] - b.at[0]);
-    const { x } = S.map;
-    const moves = [];
-    for (const spot of [fromWest[2]!, fromWest.at(-2)!]) {
-      await open();
-      await go(`open:${spot.id}`);
-      expect(inSight(spot.at), spot.name).toBe(true);
-      moves.push(S.map.x !== x);
-      await go('close');
-      expect(S.map.x, spot.name).toBeCloseTo(x, 6);
-    }
-    expect(moves).toEqual([false, true]);
-    const hours = barsName('main');
-    await go('board');
-    expect([S.map.x, barsName('main')]).toEqual([x, hours]);
-    await go(`open:${fromWest[2]!.id}`);
-    expect([S.map.x < x, inSight(fromWest[2]!.at)]).toEqual([true, true]);
   });
   it('has a full hour, except for a route', async () => {
     const startAtHalfPast = async (...then: readonly string[]): Promise<number> => {

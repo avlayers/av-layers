@@ -192,6 +192,7 @@ export interface State {
   pane: Pane | null;
   paneHistory: readonly Opener[];
   page: LaunchPage | RoutePage | null;
+  /** The pane has its full height. In the wide layout a launch has all its charts, over the whole map. */
   tall: boolean;
   /** Only the head of the pane shows. */
   folded: boolean;
@@ -227,8 +228,6 @@ export interface State {
   board: 'saved' | 'view' | null;
   /** Wide layout: the list of launches is open beside the map. */
   hasList: boolean;
-  /** Wide layout: the launch covers the map. */
-  isLarge: boolean;
   models: boolean;
   /** The cut through the airspace: its place, its direction, degrees, and the selected zone. */
   zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
@@ -325,7 +324,6 @@ const initial = (): State => ({
   naming: false,
   board: null,
   hasList: false,
-  isLarge: false,
   models: false,
   zone: null,
   query: '',

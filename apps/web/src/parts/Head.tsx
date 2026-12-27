@@ -77,7 +77,7 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
     </>
   );
   /* in the wide layout the way out is here, on a phone it is over the map */
-  const isColumn = isWide() && !S.isLarge;
+  const isColumn = isWide();
   const isBack = hasBelow();
   return (
     <header class="head" tabIndex={-1}>

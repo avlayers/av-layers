@@ -1,6 +1,6 @@
 /** The size of the app, and the layout that follows from it. */
 import { render } from './frames.ts';
-import { S } from './state.ts';
+import { S, usedPane } from './state.ts';
 
 export const frame = { w: 390, h: 844 };
 /** Least size of the wide layout, px. At this width the map between the list and a pane is as wide as on a large phone. */
@@ -27,6 +27,8 @@ export function paneWidth(): number {
 export const BIG = { list: 330, layers: 360, days: 88 } as const;
 /** Width of the list beside the map, 0 while it is closed. */
 export const listWidth = (): number => (isWide() && S.hasList ? BIG.list : 0);
+/** Whether the pane covers the whole map. In the wide layout only a launch does. */
+export const isPaneFull = (): boolean => S.tall && (!isWide() || usedPane(S) === 'launch');
 /** On short screens panes are lower. */
 export const isShort = (): boolean => frame.h < 740;
 

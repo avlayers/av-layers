@@ -12,9 +12,9 @@ import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 
 /** The picture of the hour, and one page. */
 function LaunchSide() {
-  const { site: spot, isLarge } = S;
+  const { site: spot } = S;
   if (!spot) return <LoadingPlace />;
-  if (isLarge) return <Everything spot={spot} />;
+  if (S.tall) return <Everything spot={spot} />;
   const w = paneWidth();
   const page = launchPage(S) ?? 'windgram';
   const wait = stillLoading(spot, true);

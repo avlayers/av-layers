@@ -8,7 +8,7 @@ import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, toastError } from '../core/run.ts';
-import { frame, isWide } from '../core/size.ts';
+import { frame, isPaneFull, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { isViewDark, setView } from '../core/view.ts';
 import { coversOf } from '../map/covers.ts';
@@ -141,7 +141,7 @@ const makeView = (): ReliefView =>
     scene(world) {
       if (S.relief === 'open') takeView(world);
       const scene = sceneNow(world, {
-        isCovered: S.full !== null || S.tall || S.isLarge,
+        isCovered: S.full !== null || isPaneFull(),
         redraw,
         drawLabels(context, { marks, weather, open }) {
           const element = labels;

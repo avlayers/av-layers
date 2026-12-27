@@ -30,10 +30,10 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
     <SaveButton spot={spot} />
     <ShareButton />
     <IconButton
-      act="big"
-      icon={S.isLarge ? 'shrink' : 'grow'}
-      label={S.isLarge ? 'Back to the map' : 'All charts'}
-      word={S.isLarge ? 'Map' : 'Charts'}
+      act="whole"
+      icon={S.tall ? 'shrink' : 'grow'}
+      label={S.tall ? 'Back to the map' : 'All charts'}
+      word={S.tall ? 'Map' : 'Charts'}
     />
   </LaunchHead>
 );

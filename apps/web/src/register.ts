@@ -12,7 +12,6 @@ const route = () => import('./route/Route.tsx').then(({ routePane }) => routePan
 const zone = () => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane);
 const frame = () => import('./offline/Frame.tsx').then(({ framePane }) => framePane);
 const relief = () => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts);
-const wide = () => import('./shell/wide/Wide.tsx');
 const keys = () => import('./shell/keys.ts');
 const settings = () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings);
 const guide = () => import('./guide/Guide.tsx').then(({ Guide }) => Guide);
@@ -43,11 +42,10 @@ defineLazy(['route', 'route-set', 'route-load'], route);
 defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
 defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
-defineLazy(['big'], wide);
 defineLazy(['zoom', 'drag', 'charts', 'whole'], keys);
 defineLazy(['units', 'words'], settings);
 defineLazy(['guide'], guide);
-defineRest(() => Promise.all([fillAll(), relief(), wide()]));
+defineRest(() => Promise.all([fillAll(), relief()]));
 
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {

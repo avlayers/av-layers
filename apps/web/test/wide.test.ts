@@ -1,0 +1,147 @@
+/** The wide layout: its buttons, a pane over the map, and the list of launches. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { unserved } from '@av/feed';
+import { NO_DATA } from '@av/sky';
+import { barsName } from '../src/core/bars.ts';
+import { S } from '../src/core/state.ts';
+import { inSight } from '../src/map/camera.ts';
+import { launchesInView } from '../src/map/launches.ts';
+import { mapStage } from '../src/map/MapView.tsx';
+import {
+  changed,
+  DESKTOP,
+  feed,
+  find,
+  go,
+  has,
+  namesOf,
+  open,
+  pass,
+  press,
+  resize,
+  settle,
+  tap,
+  textsOf,
+  use
+} from './app.ts';
+
+beforeEach(async () => {
+  resize(DESKTOP);
+  await open();
+});
+
+describe('a pane', () => {
+  it('has the focus, also a picker', async () => {
+    for (const [key, where] of [
+      ['g', '.wide-side'],
+      ['l', '.wide-layers']
+    ] as const) {
+      await open();
+      (document.activeElement as HTMLElement | null)?.blur();
+      await press(key);
+      expect(document.activeElement!.closest(where), key).not.toBeNull();
+    }
+  });
+  it('is left with the button that opened it, and no button moves', async () => {
+    await go('open:elfer');
+    const tools = (): readonly (string | null)[] => namesOf('.wide-tools > :first-child button').slice(-5);
+    const inPlace = tools();
+    expect(inPlace).toEqual(['Current location', 'Glide range', 'Route planner', '3D view', 'Layers']);
+    for (const name of inPlace.slice(1)) {
+      const button = `.wide-tools [aria-label="${name}"]`;
+      await tap(button);
+      expect([has(`${button}[aria-pressed=true]`), tools()]).toEqual([true, inPlace]);
+      await tap(button);
+      expect([has(`${button}[aria-pressed=true]`), S.pane]).toEqual([false, 'launch']);
+    }
+  });
+  it('with all charts covers the map as long as it is on top, and has its buttons in place', async () => {
+    await go('open:elfer');
+    const isWhole = (): boolean => has('.wide[data-big]');
+    const buttons = (): readonly (string | null)[] => namesOf('.wide-side .head button');
+    const before = buttons();
+    await tap('.wide-side [aria-label="All charts"]');
+    expect([isWhole(), buttons()]).toEqual([true, before.with(-2, 'Back to the map')]);
+    await press('g');
+    expect([isWhole(), S.pane]).toEqual([false, 'glide']);
+    await press('Escape');
+    expect([isWhole(), S.pane]).toEqual([true, 'launch']);
+    await press('Escape');
+    expect([isWhole(), S.pane]).toEqual([false, 'launch']);
+    await press('Escape');
+    expect(S.pane).toBeNull();
+  });
+  it('slides over the map, which only moves for a place behind it or behind the list', async () => {
+    const fromWest = launchesInView()
+      .map(({ spot }) => spot)
+      .toSorted((a, b) => a.at[0] - b.at[0]);
+    const { x } = S.map;
+    const moves = [];
+    for (const spot of [fromWest[2]!, fromWest.at(-2)!]) {
+      await open();
+      await go(`open:${spot.id}`);
+      expect(inSight(spot.at), spot.name).toBe(true);
+      moves.push(S.map.x !== x);
+      await go('close');
+      expect(S.map.x, spot.name).toBeCloseTo(x, 6);
+    }
+    expect(moves).toEqual([false, true]);
+    const hours = barsName('main');
+    await go('board');
+    expect([S.map.x, barsName('main')]).toEqual([x, hours]);
+    await go(`open:${fromWest[2]!.id}`);
+    expect([S.map.x < x, inSight(fromWest[2]!.at)]).toEqual([true, true]);
+  });
+});
+
+describe('the list', () => {
+  const names = (): readonly string[] => textsOf('.wide-list .board-week > button > b');
+  it('is closed at first, and loads nothing until it opens', async () => {
+    const week = vi.fn(feed.week);
+    use(changed({ week, launchWeeks: () => unserved('launch-weeks') }));
+    await settle();
+    /* the launch at the centre has the hours of the time bar */
+    const places = (): number => new Set(week.mock.calls.map(([{ lat }]) => lat)).size;
+    expect([has('.wide-list'), S.pane, places()]).toEqual([false, null, 1]);
+    await go('board');
+    expect([has('.wide-list'), S.pane, places() > 8]).toEqual([true, null, true]);
+    /* Telfs is under the list */
+    expect(['Telfs', 'Seegrube'].map(name => names().includes(name))).toEqual([false, true]);
+    await go('board');
+    expect(has('.wide-list')).toBe(false);
+  });
+  it('keeps the focus on its button, which moves with it', async () => {
+    find('[data-act="board"]').focus();
+    for (const where of ['.wide-list', '.corner']) {
+      await go('board');
+      expect(document.activeElement).toBe(find(`${where} [data-act="board"]`));
+    }
+  });
+  it('is where the pane was if the window gets wide', async () => {
+    resize({ w: 800, h: DESKTOP.h });
+    await open('board', 'open:elfer');
+    resize(DESKTOP);
+    await settle();
+    expect([has('.wide-list'), S.pane, S.site?.name]).toEqual([true, 'launch', 'Elfer']);
+    await go('back');
+    expect(S.pane).toBeNull();
+  });
+  it('has the week of every launch, also if the server has no file for all of them', async () => {
+    use(changed({ launchWeeks: () => unserved('launch-weeks') }));
+    await go('board');
+    const days = namesOf('.wide-list .seven button');
+    expect(days.length).toBeGreaterThan(50);
+    expect(days.filter(day => day!.endsWith(NO_DATA))).toEqual([]);
+  });
+  it('keeps its rows when the app moves the map, and while the pilot does', async () => {
+    await go('board', 'open:elfer');
+    const all = names().toSorted();
+    await go('glide');
+    expect([S.map.k > 2, names().toSorted()]).toEqual([true, all]);
+    mapStage()!.drag(120, 0);
+    await go('later:1');
+    expect(names().toSorted()).toEqual(all);
+    await pass(300);
+    expect(names().length).toBeLessThan(all.length);
+  });
+});

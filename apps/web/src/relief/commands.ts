@@ -3,17 +3,13 @@ import { render } from '../core/frames.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { isIn3d, S } from '../core/state.ts';
-import { isInView } from '../core/view.ts';
 import { frameAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
 import { followNow, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
 
 function enter(): void {
-  const { site } = S;
   startOverMap();
   startOver([S.map.x, S.map.y]);
-  /* the wide layout has an open launch, which the map can have left */
-  if (site && !S.pane && !isInView(site.at)) S.looksAt = [S.map.x, S.map.y];
   S.relief = 'open';
   S.tall = false;
 }

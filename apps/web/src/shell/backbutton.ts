@@ -1,18 +1,18 @@
 /** The back button of the device closes panes and pages before it leaves the app. While one is open, the history has one entry for it. */
 import { render } from '../core/frames.ts';
 import { act, define } from '../core/run.ts';
-import { isIn3d, S, usedPane } from '../core/state.ts';
+import { isWide } from '../core/size.ts';
+import { isIn3d, S } from '../core/state.ts';
 import { paneView } from '../parts/panes.ts';
 
 define({
-  /** Closes the topmost part. The 3D view is below the panes. */
+  /** Closes the topmost part. The 3D view is below the panes. In the wide layout a launch always shows a page. */
   back() {
     if (S.naming) return act('named');
     if (S.full) return act('shut');
-    if (S.isLarge && usedPane(S) === 'launch') return act('big');
     if (paneView(S.pane)?.deselect?.()) return;
     if (S.tall) S.tall = false;
-    else if (S.page && !S.paneHistory.length) S.page = null;
+    else if (S.page && !S.paneHistory.length && !isWide()) S.page = null;
     else act(isIn3d() && !S.pane ? 'relief' : 'leave');
   }
 });

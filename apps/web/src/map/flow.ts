@@ -2,6 +2,7 @@
 import { Flow, type Stage } from '@av/map';
 import type { MapStyle } from '@av/tokens';
 import { isStill } from '../core/motion.ts';
+import { isPaneFull } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dataKey, heightKey, windNow, windReading } from './fields.ts';
 import { mapMoment } from './tools.ts';
@@ -26,7 +27,7 @@ let seen: Seen | null = null;
 let frame = 0;
 
 const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
-const isCovered = (): boolean => S.full !== null || S.tall || S.isLarge;
+const isCovered = (): boolean => S.full !== null || isPaneFull();
 /** Least time between two steps, ms, for screens with 120 frames in a second, and the longest that a step counts, for example after a pause. */
 const STEP_MS = { least: 12, most: 50 };
 let stepped = 0;

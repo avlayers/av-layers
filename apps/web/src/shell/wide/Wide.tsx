@@ -4,8 +4,7 @@
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
-import { define } from '../../core/run.ts';
-import { BIG } from '../../core/size.ts';
+import { BIG, isPaneFull } from '../../core/size.ts';
 import { S, usedPane } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
@@ -52,7 +51,7 @@ export function Wide() {
     return () => attachPane(null);
   }, []);
   return (
-    <div class="wide" data-big={S.isLarge && used === 'launch' ? '' : undefined}>
+    <div class="wide" data-big={isPaneFull() ? '' : undefined}>
       {hasList && (
         <aside class="wide-list">
           <Safe>
@@ -84,8 +83,3 @@ export function Wide() {
     </div>
   );
 }
-define({
-  big() {
-    if (usedPane(S) === 'launch' && S.site) S.isLarge = !S.isLarge;
-  }
-});

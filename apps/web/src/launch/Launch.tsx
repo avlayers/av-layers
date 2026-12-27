@@ -107,10 +107,6 @@ define({
   /** Opens a page of the launch, or without a name the current hour. The tab of the open page opens all pages. */
   page(name) {
     const page = name ? named(LAUNCH_PAGES, name) : null;
-    if (page && isWide() && S.isLarge) {
-      scrollTo(page);
-      return;
-    }
     const isOpen = S.pane === 'launch';
     if (isOpen && page && S.page === page && !S.tall && !isWide()) {
       S.tall = true;
