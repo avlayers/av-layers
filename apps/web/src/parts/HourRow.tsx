@@ -4,6 +4,7 @@ import { useId } from 'preact/hooks';
 import type { Reading } from '@av/feed';
 import { Svg } from '@av/ui';
 import { barsOf, dayVerdictText, type Bars } from '../core/bar.ts';
+import { whyMissing } from '../core/lack.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { hoursOn } from '../paint/chart.ts';
@@ -45,9 +46,9 @@ export function HourRow({ label, name, bars, w, act, pressed, isDim, signs = fal
   const wide = w - GUTTER - EDGE;
   /* a model without this day is not a failure, so its row is empty and not hatched */
   const isOver = bars.state === 'blank' && bars.why === 'outside';
-  const isBlank = bars.state === 'blank' && !isOver;
-  const words = isBlank && bars.why === 'offline' ? 'No signal' : dayVerdictText(barsOf(bars));
-  const art = isBlank ? blankStrip(`row-${id}`, wide, HIGH, { words }) : strip(barsOf(bars), wide, HIGH, { signs });
+  const why = isOver ? null : whyMissing(bars);
+  const words = why ?? dayVerdictText(barsOf(bars));
+  const art = why ? blankStrip(`row-${id}`, wide, HIGH, { words }) : strip(barsOf(bars), wide, HIGH, { signs });
   const inside = (
     <>
       <span>{label}</span>

@@ -130,11 +130,11 @@ describe('the status chip', () => {
     await open();
     const [YESTERDAY, TODAY] = [Date.UTC(2026, 7, 12, 12), Date.UTC(2026, 7, 13, 6)];
     await change(runIs({ late: true, cycle: YESTERDAY }));
-    expect([textOf('.signal'), chip()]).toEqual(['Run Wed 14:00', 'New forecast late. Showing Wed 14:00. Retry']);
+    expect([textOf('.signal'), chip()]).toEqual(['Run 20 h old', 'New forecast late. Showing Wed 14:00. Retry']);
     await tap('.signal button');
     expect(textOf('.toast')).toBe('New forecast late. Showing Wed 14:00');
     await change({ ...runIs({ cycle: TODAY }), online: false });
-    expect(chip()).toBe('Offline. Forecast from 08:00. Retry');
+    expect(chip()).toBe('No signal. Forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isStored: true }));
     expect(chip()).toBe('Saved forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isBehind: true }));
@@ -152,7 +152,7 @@ describe('the status chip', () => {
       runs: place => mapReading(feed.runs(place), runs => runs.map(run => ({ ...run, start: first }))),
       week: (...how) => mapReading(feed.week(...how), ({ at, run }) => ({ at: from(at), run: from(run) }))
     });
-    expect(chip()).toBe('Forecast starts 08:00. Now');
+    expect([textOf('.signal'), chip()]).toEqual(['From 08:00', 'Forecast starts 08:00. Now']);
     await tap('.signal button');
     expect(chip()).toBeNull();
   });
@@ -399,4 +399,12 @@ it('gusts that no model has are not calm', async () => {
   use(eachHour(hour => calm(hour, { speed: 12, gust: kmh(60) })));
   await settle();
   expect(assess(S.site!, NOON).call.verdict).toBe('no');
+});
+it('is a missing signal in the same words everywhere, and no missing forecast', async () => {
+  const off = (): Reading<never> => blank('offline');
+  use(changed({ online: false, week: off, launchHours: off, hoursAt: off, field: off }));
+  await open('layer:top', 'over:rain', 'open:elfer', 'page:windgram');
+  const text = find('.app').textContent;
+  expect([textOf('.signal'), textOf('.key small')]).toEqual(['Run 2 h old', 'No signal']);
+  expect(text).not.toMatch(/No forecast|No data/);
 });

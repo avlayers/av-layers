@@ -7,6 +7,7 @@ import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
 import { writeLink } from '../src/core/link/index.ts';
+import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
@@ -192,6 +193,16 @@ it('from a turnpoint starts at the height and the time of the route there', asyn
   expect([S.t, S.site]).toEqual([Math.round(flown.times[1]!), null]);
   await go('back');
   expect([S.pane, S.t]).toEqual(['route', 11.25]);
+});
+it('starts at the launch that was open last, until the pilot moves the map', async () => {
+  const startOf = async (move: () => void): Promise<string | undefined> => {
+    await open('open:bergeralm', 'close');
+    move();
+    await settle();
+    await go('glide');
+    return S.glide.from?.spot?.id;
+  };
+  expect([await startOf(() => {}), await startOf(leaveSections)]).toEqual(['bergeralm', 'seegrube']);
 });
 it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any other start', async () => {
   const heights = [];

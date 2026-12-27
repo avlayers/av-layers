@@ -1,5 +1,6 @@
 /** The search for launches, towns, summits and coordinates. Without text it lists the saved places and the nearest launches. */
 import { lackOf } from '@av/feed';
+import { REASONS } from '@av/pilot';
 import { Blank, Button, Icon, IconButton, Loading } from '@av/ui';
 import { feed } from '../../core/feed.ts';
 import { isWide } from '../../core/size.ts';
@@ -47,7 +48,8 @@ const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: n
     </b>
   </button>
 );
-const OFFLINE = { icon: 'nosignal', label: 'No signal' } as const;
+const { icon, name: label } = REASONS.offline;
+const OFFLINE = { icon, label } as const;
 const BROKEN = { icon: 'search', label: 'Search not available' } as const;
 function Found() {
   const found = foundNow();

@@ -178,6 +178,10 @@ export interface State {
 
   site: Spot | null;
   requested: RequestedPlace | null;
+  /** The launches that have been open, the last one first. */
+  visited: readonly Spot[];
+  /** The one whose hours the time bar keeps after it was closed, until the pilot moves the map. */
+  lastSite: Spot | null;
   /** The open pane, and the ones it was opened from. */
   pane: Pane | null;
   paneHistory: readonly Opener[];
@@ -302,6 +306,8 @@ const initial = (): State => ({
   play: false,
   site: null,
   requested: null,
+  visited: [],
+  lastSite: null,
   pane: null,
   paneHistory: [],
   page: null,

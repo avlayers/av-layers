@@ -1,4 +1,9 @@
 @layer ui {
+  /* its command waits for code that is loading */
+  [data-busy]:not(.fab) {
+    --tint: color-mix(in srgb, currentcolor 18%, transparent);
+    background-image: linear-gradient(var(--tint), var(--tint));
+  }
   @media (hover: hover) {
     :is(.fab, .icon-button, .button, .toggle, .segments button):hover {
       --tint: color-mix(in srgb, currentcolor 9%, transparent);
@@ -19,7 +24,7 @@
       background var(--wm-motion-quick),
       color var(--wm-motion-quick);
   }
-  .fab[aria-pressed='true'] {
+  .fab:is([aria-pressed='true'], [data-busy]) {
     background: var(--wm-ink);
     color: var(--wm-paper);
   }

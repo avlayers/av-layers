@@ -2,14 +2,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { shownT } from '../src/core/clockwork.ts';
-import { watch } from '../src/core/run.ts';
+import { define, defineLazy, watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
 import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
-import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle, textOf } from './app.ts';
+import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle, tap, textOf } from './app.ts';
 
 fillScreen();
 /** A second tap after this long is not the second one of a double tap, ms. */
@@ -364,4 +364,21 @@ describe('a tap', () => {
     await go(`tap:${x + 60},${y + 60}`);
     expect([S.naming, S.site?.id]).toEqual([false, id]);
   });
+});
+it('shows at once which button waits for its code', async () => {
+  await open();
+  let arrive = (): void => {};
+  const part = new Promise<void>(done => {
+    arrive = done;
+  });
+  defineLazy(['slow'], () => part.then(() => define({ slow() {} })));
+  const button = find('[data-act="show:search"]');
+  button.dataset['act'] = 'slow';
+  const isBusy = (): boolean => 'busy' in button.dataset;
+  await tap('[data-act=slow]');
+  expect(isBusy()).toBe(true);
+  arrive();
+  await settle();
+  expect(isBusy()).toBe(false);
+  button.dataset['act'] = 'show:search';
 });

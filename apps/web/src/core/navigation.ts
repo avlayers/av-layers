@@ -2,6 +2,7 @@
  * Opens and closes full pages and panes. A pane opens over the one that is open, and closing it returns to that one as it was left: its page,
  * height, place, time and section of the map.
  */
+import type { Spot } from '@av/pilot';
 import { isWide } from './size.ts';
 import {
   assign,
@@ -45,13 +46,19 @@ const NEW = {
   ...{ page: null, tall: false, folded: false, isPicking: false },
   ...{ extent: null, requested: null, looksAt: null, fromLaunch: false }
 };
+/** Greatest number of launches that keep their own forecasts on the map. */
+const MAX_VISITED = 20;
+function remember(launch: Spot): void {
+  const others = S.visited.filter(({ id }) => id !== launch.id);
+  assign(S, { visited: [launch, ...others].slice(0, MAX_VISITED), lastSite: launch });
+}
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
+  if (S.site?.kind === 'launch') remember(S.site);
   /* the frame is drawn on the flat map */
   if (pane === 'frame') closeRelief();
   assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });
-  /* on the map alone, the hours are those of its centre */
   if (!pane) S.site = null;
 }
 /** For the 3D view that opens now: it is over the open panes. */
@@ -108,7 +115,7 @@ export function unfoldPages(): void {
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** The pilot moves the map: it is not in a section of the app any more. */
 export function leaveSections(): void {
-  assign(S, { extent: null, cameFrom: null });
+  assign(S, { extent: null, cameFrom: null, lastSite: null });
   S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
 }
 /** A glide and a cut are restored with their own pane only. Below another pane the last ones stay, for when they open again. */

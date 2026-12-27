@@ -3,7 +3,7 @@
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field.
  */
 import { drawNow, render } from '../../core/frames.ts';
-import { act } from '../../core/run.ts';
+import { act, beforeDraw, isLoadingCommand } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
@@ -74,6 +74,16 @@ function up(event: PointerEvent): void {
   if (gesture?.id === event.pointerId) finish(event);
   hideSoon();
 }
+/** The button whose command waits for its code. It looks pressed until then. */
+let busy: HTMLElement | null = null;
+function setBusy(el: HTMLElement | null): void {
+  delete busy?.dataset['busy'];
+  busy = el;
+  if (busy) busy.dataset['busy'] = '';
+}
+beforeDraw(() => {
+  if (busy && !isLoadingCommand()) setBusy(null);
+});
 /** `detail` is 0 for a click made with the keyboard. */
 function click(event: MouseEvent): void {
   const isFinger = event.detail > 0;
@@ -87,6 +97,7 @@ function click(event: MouseEvent): void {
   if (!text) return;
   if (isFinger) rememberTap(event);
   act(text);
+  if (isLoadingCommand()) setBusy(el);
   drawNow();
 }
 /**

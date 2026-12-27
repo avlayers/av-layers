@@ -1,6 +1,6 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
 import { choiceKey, known, valueOf, type Choice, type Reading, type Run, type Week } from '@av/feed';
-import type { LatLon } from '@av/pilot';
+import type { LatLon, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour, momentText, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
@@ -23,10 +23,11 @@ export function weekOf(place: LatLon, choice: Choice = chosen(), ms = msOf(S.t))
     ? feed().week(place, choice, msOf(S.t))
     : feed().day(place, choice, ms);
 }
-/** Whether something else on the screen has the forecast of a place. Loads nothing. */
-export function hasWeek(place: LatLon): boolean {
-  const key = keyOf(place, chosen());
-  return (read.has(key) || readBefore.has(key)) && weekOf(place).state === 'ready';
+/** Whether a launch has a forecast of its own: something else on the screen shows it, or the launch was open, or is saved. */
+export function hasWeek(launch: Spot): boolean {
+  const key = keyOf(launch, chosen());
+  const isKnown = [S.visited, S.saved].some(list => list.some(({ id }) => id === launch.id));
+  return (isKnown || read.has(key) || readBefore.has(key)) && weekOf(launch).state === 'ready';
 }
 /** The first and the last moment of the forecasts for a place, and the last one with map data, epoch ms; null while the runs are loading. */
 export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapUntil', number>> | null {

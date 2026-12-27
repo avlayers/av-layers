@@ -1,11 +1,12 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
-import { NO_DATA, UNKNOWN } from '@av/sky';
+import { UNKNOWN } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
+import { whyMissing } from '../core/lack.ts';
 import { middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
@@ -32,17 +33,17 @@ interface LayerProps {
 const NO_LAYER: Pick<LayerInfo, 'name' | 'short'> = { name: 'None' };
 function LayerButton({ id, isOpen, now }: LayerProps) {
   const { name, short = name } = id === 'call' ? NO_LAYER : LAYERS[id];
-  const isBlank = id !== 'call' && layerReading(id).state === 'blank';
+  const missing = id === 'call' ? null : whyMissing(layerReading(id));
   return (
     <button
       aria-pressed={isOpen}
-      aria-label={isBlank ? `${name}, no data for this hour` : name}
+      aria-label={missing ? `${name}, ${missing.toLowerCase()}` : name}
       data-act={`layer:${id}`}
-      data-blank={isBlank ? '' : undefined}
+      data-blank={missing ? '' : undefined}
     >
       <i>
         {now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}
-        {isBlank && <em>{NO_DATA}</em>}
+        {missing && <em>{missing}</em>}
       </i>
       <span>{short}</span>
     </button>

@@ -2,10 +2,10 @@
 import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
 import { compact } from '@av/pilot';
-import { NO_DATA } from '@av/sky';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { runText } from '../core/forecast.ts';
+import { whyMissing } from '../core/lack.ts';
 import { act } from '../core/run.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { inSteps, slider } from '../core/touch.ts';
@@ -49,11 +49,11 @@ export function Key() {
   const cells = cellsOf(id);
   const reading = layerReading(id);
   const lack = lackOf(reading);
-  const isBlank = lack?.state === 'blank';
+  const missing = whyMissing(lack);
   const from = valueOf(reading)?.from;
   if (from) source.current = runText(from);
-  if (isBlank) source.current = null;
-  const about = [name, isBlank ? NO_DATA.toLowerCase() : unit(), source.current].filter(Boolean).join(', ');
+  if (missing) source.current = null;
+  const about = [name, missing?.toLowerCase() ?? unit(), source.current].filter(Boolean).join(', ');
   return (
     <div class="key" data-slide="key" data-wait={lack?.state === 'loading' ? '' : undefined}>
       <button data-act="next-layer:-1" aria-label="Previous layer">
@@ -62,7 +62,7 @@ export function Key() {
       <button data-act="layers" aria-label={`${about}. Tap: all layers`}>
         <b>
           {short}
-          <small>{isBlank ? NO_DATA : unit()}</small>
+          <small>{missing ?? unit()}</small>
         </b>
         <span class="key-colours" style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}>
           {cells.map(({ color }, i) => (

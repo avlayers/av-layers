@@ -4,6 +4,7 @@ import { durations } from '@av/tokens';
 import { barsOf, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
 import { dayBars } from '../core/bars.ts';
 import { beat } from '../core/frames.ts';
+import { whyMissing } from '../core/lack.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { dayHours, DAYS } from '../core/time.ts';
 import { isHill } from '../paint/hills.ts';
@@ -14,7 +15,8 @@ interface Page {
   readonly bars: Bars;
   /** Of the day, which are others at another place. */
   readonly all: readonly number[];
-  readonly isBlank: boolean;
+  /** Why it has no data; null if it has. */
+  readonly why: string | null;
   /** Width of the hours, and for today the time it was drawn for. */
   readonly w: number;
   readonly now: number;
@@ -57,7 +59,8 @@ export class Pages {
       const page = this.pageFor(i, old, tabW);
       if (page === old) continue;
       const isGrowing = i === open && old?.day === page.day && old.bars.length === page.bars.length && !isStill();
-      if (isGrowing && !old.isBlank && !page.isBlank) this.grow(this.growth ? this.shape(i) : old.bars, page.bars);
+      if (isGrowing && old.why === null && page.why === null)
+        this.grow(this.growth ? this.shape(i) : old.bars, page.bars);
       this.pages[i] = page;
     }
   }
@@ -66,20 +69,20 @@ export class Pages {
     const day = this.first + i;
     const reading = dayBars(day);
     const bars = barsOf(reading);
-    const isBlank = reading.state === 'blank';
+    const why = whyMissing(reading);
     const now = day === 0 ? nowStep() : 0;
     const all = dayHours();
     if (
       old?.w === w &&
       old.day === day &&
       old.all === all &&
-      old.isBlank === isBlank &&
+      old.why === why &&
       old.now === now &&
       same(old.bars, bars)
     )
       return old;
-    const blank = isBlank ? `hours-${this.name}-${i}` : null;
-    return { day, bars, all, isBlank, w, now, hours: dayArt(bars, w, day, blank), tab: tabArt(bars, tabW, blank) };
+    const missing = why === null ? null : { id: `hours-${this.name}-${i}`, why };
+    return { day, bars, all, why, w, now, hours: dayArt(bars, w, day, missing), tab: tabArt(bars, tabW, missing) };
   }
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };

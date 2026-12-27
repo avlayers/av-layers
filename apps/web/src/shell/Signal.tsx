@@ -1,10 +1,10 @@
 /** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
 import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
-import type { LatLon } from '@av/pilot';
+import { REASONS, type LatLon } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
-import { clockNow, dayText, momentText } from '../core/clock.ts';
+import { clockNow, dayText, momentText, msOf, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { extentAt, runAt, weekOf } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
@@ -21,16 +21,19 @@ interface Status {
   readonly act?: string;
   readonly action?: string;
 }
-const madeAt = (run: Run | null | undefined): string => (run ? momentText(run.cycle) : '');
-const runText = (run: Run | null | undefined): string => (run ? `Run ${madeAt(run)}` : '');
+const HOUR_MS = 3_600_000;
+/** `Run 22 h old`. A time would read as that of the map. */
+const ageText = ({ cycle }: Run): string => `Run ${Math.round((msOf(nowT()) - cycle) / HOUR_MS)} h old`;
 function offline(run: Run | null | undefined): Status {
-  const made = madeAt(run);
-  return { icon: 'nosignal', from: runText(run), label: made ? `Offline. Forecast from ${made}` : 'Offline' };
+  const { icon, name } = REASONS.offline;
+  return run
+    ? { icon, from: ageText(run), label: `${name}. Forecast from ${momentText(run.cycle)}` }
+    : { icon, from: name, label: name };
 }
 /** The time is before the first hour of the forecasts, or after their last one. */
 const outOf = (what: 'starts' | 'ends', ms: number): Status => ({
   icon: 'clock',
-  from: momentText(ms),
+  from: `${what === 'ends' ? 'Ends' : 'From'} ${momentText(ms)}`,
   label: `Forecast ${what} ${momentText(ms)}`,
   act: 'now',
   action: 'Now'
@@ -49,14 +52,14 @@ function noForecast(at: LatLon, lack: Reading<never> | null): Status | null {
 /** What is wrong with the run of this time. */
 function doubt(run: Run, lack: Reading<never> | null): Status | null {
   const { name } = run;
-  const made = madeAt(run);
+  const made = momentText(run.cycle);
   if (lack?.state === 'blank')
     return { icon: 'off', from: name, label: `Part of the forecast missing. Showing ${name}` };
   if (S.model && run.model !== S.model) {
     const label = `Selected model has no forecast here at this time. Showing ${name}`;
     return { icon: 'models', from: name, label, act: 'model:', action: 'Best model' };
   }
-  const from = runText(run);
+  const from = ageText(run);
   if (run.isBehind) return { icon: 'off', from, label: `Newer forecast not loaded. Showing ${made}` };
   return run.late ? { icon: 'clock', from, label: `New forecast late. Showing ${made}` } : null;
 }
@@ -89,7 +92,8 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
   if (!at || !run) return at && noForecast(at, lack);
   /* the server did not answer in time, although other requests get through */
-  if (run.isStored) return { icon: 'nosignal', from: runText(run), label: `Saved forecast from ${madeAt(run)}` };
+  if (run.isStored)
+    return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.cycle)}` };
   const lastDay = lastMapDay(at);
   return lastDay === null ? doubt(run, lack) : mapOver(lastDay);
 }
@@ -98,14 +102,16 @@ interface Lost {
   readonly name: string;
   readonly hint?: string | undefined;
 }
-/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. */
-const lostOverlays = (isMapOver: boolean): readonly Lost[] =>
-  drawnOverlays().flatMap((id): readonly Lost[] => {
+/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. Without a signal nothing new is. */
+function lostOverlays(isMapOver: boolean): readonly Lost[] {
+  if (!feed().online) return [];
+  return drawnOverlays().flatMap((id): readonly Lost[] => {
     const lack = overlayLack(id);
     const { icon, name, hint } = OVERLAY_INFO[id];
     if (lack?.state !== 'blank' || lack.gap === 'map-days' || (isMapOver && id !== 'airspace')) return [];
     return [{ icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
   });
+}
 /** Steps closer, for an overlay that a view of this size does not have. */
 const CLOSER = 'zoom:3';
 interface ChipProps {

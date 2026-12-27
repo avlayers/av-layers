@@ -94,6 +94,17 @@ describe('the storage', () => {
   });
 });
 
+it('writes the address once the map has come to rest', async () => {
+  const [before, section] = [location.search, { x: S.map.x, y: S.map.y, k: S.map.k }];
+  await go('layer:climb');
+  S.returnsTo = section;
+  await pass(3 * REST_MS);
+  expect(location.search).toBe(before);
+  S.returnsTo = null;
+  await pass(REST_MS);
+  expect(location.search).toContain('layer=thermal-velocity');
+});
+
 describe('an area for offline use', () => {
   it('is the one inside the frame', async () => {
     const boxes: Box[] = [];

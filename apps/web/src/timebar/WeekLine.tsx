@@ -17,6 +17,7 @@ import {
   startScrub,
   stopPlay
 } from '../core/clockwork.ts';
+import { whyMissing } from '../core/lack.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
@@ -51,7 +52,8 @@ const measuresOf = (w: number) => {
 
 interface DayView {
   readonly bars: Bars;
-  readonly isBlank: boolean;
+  /** Why it has no data; null if it has. */
+  readonly why: string | null;
   readonly turn: Trend;
 }
 /** An arrow after the name of a day that got better or worse. */
@@ -78,22 +80,23 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
   const { day: dayW, hour, left } = measuresOf(w);
   const now = nowT();
   return days
-    .map(({ bars, isBlank, turn }, i) => {
+    .map(({ bars, why, turn }, i) => {
       const x = left(i);
       const day = first + i;
       const isOpen = day === open;
       const row = { x0: x, w: hour, floor: FLOOR, tall };
       const card = isOpen ? rect('day-card', { x: x - 3, y: -4, width: dayW + 6, height: HIGH + 8, round: 9 }) : '';
-      const blank = { x, y: TOP + 1, width: dayW, height: 28 };
-      const hours = isBlank
-        ? (isOpen ? blankAt : hatch)(`week-${i}`, blank)
+      const box = { x, y: TOP + 1, width: dayW, height: 28 };
+      const empty = (text: string): string => (isOpen ? blankAt(`week-${i}`, box, text) : hatch(`week-${i}`, box));
+      const hours = why
+        ? empty(why)
         : weather(bars, x, hour, TOP - 2, FLOOR) + hills(bars, row) + verdicts(bars, row, LINE);
       const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
       /* all reasons and the hours only for the open day */
       const known = isOpen
         ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour)
         : signs(bars, row, { isBrief: true });
-      const more = isBlank ? '' : known;
+      const more = why ? '' : known;
       const past = { x, y: TOP - 3, width: over, height: FLOOR - TOP + 3 };
       const gone = day === dayOf(now) ? goneArt(past, isOpen ? 'card' : 'bar') : '';
       return card + nameArt(x, day, isOpen, turn) + hours + more + gone;
@@ -106,11 +109,11 @@ const drawn = new Cache<'week', string>(1);
 function daysNow(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
     const reading = dayBars(first + i);
-    return { bars: barsOf(reading), isBlank: reading.state === 'blank', turn: trendOf(first + i) };
+    return { bars: barsOf(reading), why: whyMissing(reading), turn: trendOf(first + i) };
   });
   const numbers = numbered(measuresOf(w).hour).join();
   const inputs = [w, first, open, numbers, nowStep(), dayHours()];
-  const shown = days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn]);
+  const shown = days.flatMap(({ bars, why, turn }) => [bars, why, turn]);
   return { days, art: drawn.of('week', () => daysArt(days, w, first, open), [...inputs, ...shown]) };
 }
 export function WeekLine() {

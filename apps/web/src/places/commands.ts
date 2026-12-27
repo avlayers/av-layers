@@ -1,14 +1,14 @@
 /** Commands for places. */
-import type { Spot } from '@av/pilot';
+import type { Pos, Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { foldPages, unfoldPages } from '../core/navigation.ts';
-import { define, positionIn, toast } from '../core/run.ts';
+import { act, define, positionIn, toast } from '../core/run.ts';
 import { isIn3d, openPlace, S } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, inSight, lookAt } from '../map/camera.ts';
 import { offerBelow } from '../map/tools.ts';
 import { paneView } from '../parts/panes.ts';
-import { isSaved, spotById } from './known.ts';
+import { isSaved, launchNear, spotById } from './known.ts';
 import { locate } from './locate.ts';
 import { endNaming, rename, startNaming } from './naming.ts';
 import { close, leave, openAt, openSpot } from './open.ts';
@@ -38,7 +38,18 @@ const copy =
     else fail();
   };
 
+/** Without an open launch a glide starts at one this close to the centre of the map, px. */
+const MIDDLE_PX = 150;
+/** The open place, the launch that was open last, or the one in the middle of the map; else the middle itself. */
+function startOfGlide(): Pos {
+  const { lastSite, map } = S;
+  const centre = [map.x, map.y] as const;
+  const last = lastSite && isInView(lastSite.at) ? lastSite : null;
+  return (openPlace(S) ?? last ?? launchNear(centre, MIDDLE_PX))?.at ?? centre;
+}
 define({
+  /** The start is that of the tap, also if the code of the glide has to load first. */
+  glide: () => act(`glide-from:${startOfGlide().join()}`),
   open(id) {
     const spot = spotById(id);
     if (spot) openSpot(spot);

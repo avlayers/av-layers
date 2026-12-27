@@ -12,7 +12,7 @@ import { siteNow } from './placeat.ts';
 import { regionBars } from './region.ts';
 import { middle, S, type Pane } from './state.ts';
 import { dayOf, hourIndex, noonOf } from './time.ts';
-import { isMapMoving, wholeBox } from './view.ts';
+import { isInView, isMapMoving, wholeBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
   assessments.map(({ call, facts }) => barOf(call, facts, alt));
@@ -29,10 +29,15 @@ let near: Reading<Spot> | null = null;
 /** The centre of the map, or the start of a route that has no goal yet. */
 const anchor = (): Pos => (S.pane === 'route' && S.route.points[0]) || [S.map.x, S.map.y];
 /**
- * The place that stands for the view: the launch nearest to its anchor, or the anchor itself if there are no launches. It stays the same while
- * the map moves, or every place on the way would load.
+ * The place that stands for the view: the launch that was open last, else the one nearest to the anchor, or the anchor itself if there are no
+ * launches. It stays the same while the map moves, or every place on the way would load.
  */
 function nearest(): Reading<Spot> {
+  const { lastSite } = S;
+  if (lastSite && isInView(lastSite.at)) {
+    if (!near || valueOf(near) !== lastSite) near = ready(lastSite);
+    return near;
+  }
   if (near && isMapMoving()) return near;
   const [x, y] = anchor();
   const launches = viewFeed().launches(wholeBox());

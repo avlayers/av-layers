@@ -314,7 +314,7 @@ describe('the launches', () => {
     await settle();
     expect(names()[0]).toBe(opened);
   });
-  it('without an hour are points, except those with a forecast that is loaded for another part of the screen', async () => {
+  it('without an hour are points, except those with a forecast on another part of the screen, and those that were open', async () => {
     await open();
     S.map.k = 0.5;
     use(changed({ launchHours: () => unserved('map-days') }));
@@ -326,6 +326,12 @@ describe('the launches', () => {
     expect(findAll('.mark-pin[data-form=point]').length).toBeGreaterThan(5);
     await go('open:elfer');
     expect(known()).toEqual(['elfer', 'seegrube']);
+    /* other hours have map data in between */
+    use(feed);
+    await go('open:bergeralm', 'close');
+    use(changed({ launchHours: () => unserved('map-days') }));
+    await settle();
+    expect(known().toSorted()).toEqual(['bergeralm', 'elfer']);
   });
 });
 

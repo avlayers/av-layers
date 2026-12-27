@@ -11,6 +11,7 @@ import type { Bar, Bars } from '../src/core/bar.ts';
 import { barsName, dayBars, launchBars, modelBars, viewBars } from '../src/core/bars.ts';
 import { dayLabel, msOf, tick } from '../src/core/clock.ts';
 import { drawNow, render } from '../src/core/frames.ts';
+import { leaveSections } from '../src/core/navigation.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour, lastHour } from '../src/core/time.ts';
@@ -106,7 +107,11 @@ it('has the place of the pictures of the layers, and of the strips of the models
   use(changed({ launchWeeks: () => unserved('launch-weeks') }));
   await open('open:bergeralm', 'layers');
   expect([here()!.spot.name, valueOf(modelBars(0, { model: null }))]).toEqual(['Bergeralm', barsNow()]);
+  /* its hours stay until the pilot moves the map */
   await go('close');
+  expect([here()!.spot.name, barsName()]).toEqual(['Bergeralm', 'Bergeralm']);
+  leaveSections();
+  await settle();
   expect(here()!.spot.name).toBe(barsName());
   expect(barsName()).not.toBe('Bergeralm');
 });

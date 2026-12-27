@@ -11,12 +11,18 @@ import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { FLOOR, HIGH, LINE, small, TAB_FLOOR, TAB_H, tall } from './measures.ts';
 
-/** The hours of one day. `blank` is an id for the hatching of a day without data. */
-export function dayArt(bars: Bars, w: number, day: number, blank: string | null): string {
+/** A day without data: an id for its hatching, and why. */
+interface Missing {
+  readonly id: string;
+  readonly why: string;
+}
+/** The hours of one day. */
+export function dayArt(bars: Bars, w: number, day: number, missing: Missing | null): string {
   const hour = w / bars.length;
   const row: Row = { x0: 0, w: hour, floor: FLOOR, tall };
-  const hours = blank
-    ? blankAt(blank, { x: 0, y: 2, width: w, height: 24 }) + barNumbers(bars, hour, { y: FLOOR - 2, size: 'xs' })
+  const hours = missing
+    ? blankAt(missing.id, { x: 0, y: 2, width: w, height: 24 }, missing.why) +
+      barNumbers(bars, hour, { y: FLOOR - 2, size: 'xs' })
     : weather(bars, 0, hour, 0, FLOOR) +
       hills(bars, row) +
       verdicts(bars, row, LINE) +
@@ -35,11 +41,11 @@ export const goneArt = (past: Box, on?: 'card' | 'bar'): string =>
 export const nowStep = (): number => Math.floor(nowT() * 12);
 
 const TAB_EDGE = 3.5;
-export function tabArt(bars: Bars, w: number, blank: string | null): string {
+export function tabArt(bars: Bars, w: number, missing: Missing | null): string {
   const hour = (w - 2 * TAB_EDGE) / bars.length;
   const row: Row = { x0: TAB_EDGE, w: hour, floor: TAB_FLOOR, tall: small };
-  const art = blank
-    ? hatch(`${blank}-tab`, { x: TAB_EDGE, y: 17, width: w - 2 * TAB_EDGE, height: TAB_H - 20 })
+  const art = missing
+    ? hatch(`${missing.id}-tab`, { x: TAB_EDGE, y: 17, width: w - 2 * TAB_EDGE, height: TAB_H - 20 })
     : weather(bars, TAB_EDGE, hour, 14, TAB_FLOOR, 'small') +
       hills(bars, row) +
       verdicts(bars, row, 1, 0) +

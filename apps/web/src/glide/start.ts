@@ -1,9 +1,9 @@
 /** The start of a glide. */
-import { known, valueOf, type Reading } from '@av/feed';
-import { boxAround, GROUND_CELL, isBare, type Pos, type Relief, type Spot } from '@av/pilot';
+import { valueOf, type Reading } from '@av/feed';
+import { boxAround, GROUND_CELL, type Pos, type Relief, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
-import { launchAt } from '../core/placeat.ts';
+import { completeAt, launchAt } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** Radius of the ground that is loaded around the start, m. */
@@ -27,9 +27,9 @@ export function glideGround(): Reading<unknown> | null {
 }
 /** The launch or the slope at a place. Null while loading. */
 function placeUnder(at: Pos): Spot | null {
-  const launch = known(launchAt(at));
-  if (launch === undefined) return null;
-  if (launch && !isBare(launch)) return launch;
+  if (launchAt(at).state === 'loading') return null;
+  const launch = completeAt(at);
+  if (launch) return launch;
   const relief = valueOf(reliefAround(at));
   return relief && slopeAt(at, relief);
 }

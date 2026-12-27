@@ -3,6 +3,7 @@ export const REASONS = {
   closed: { icon: 'lock', name: 'Closed to PG' },
   unlisted: { icon: 'help', name: 'Status not listed' },
   missing: { icon: 'help', name: 'No forecast' },
+  offline: { icon: 'nosignal', name: 'No signal' },
   dark: { icon: 'moon', name: 'Night' },
   storm: { icon: 'storm', name: 'Thunderstorm' },
   'storm-near': { icon: 'storm', name: 'Storms nearby' },

@@ -17,6 +17,11 @@ function launchWithin(metres: number, at: Pos): Reading<Spot | null> {
 /** The precision of positions in links, m. A launch a few metres away is another one, with other wind directions. */
 const LINK_M = 2;
 export const launchAt = (at: Pos): Reading<Spot | null> => launchWithin(LINK_M, at);
+/** The launch at a position with its ground; null while that is loading too. */
+export function completeAt(at: Pos): Spot | null {
+  const launch = valueOf(launchAt(at));
+  return launch && !isBare(launch) ? launch : null;
+}
 /** A turnpoint this close to a launch is that launch, m. */
 const TURNPOINT_M = 80;
 export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin(TURNPOINT_M, at);
@@ -27,10 +32,11 @@ export const isSamePlace = (one: Pos, other: Pos): boolean => distance(one, othe
 
 /** The launch at a requested place, or the place itself. A launch without its ground has the state of that. */
 export function requestedPlace(place: RequestedPlace): Reading<Spot> {
-  const launch = launchAt(xy(place.lat, place.lon));
+  const at = xy(place.lat, place.lon);
+  const launch = launchAt(at);
   if (launch.state === 'loading') return launch;
-  const known = valueOf(launch);
-  return known && !isBare(known) ? ready(known) : feed().spot(place, place.name);
+  const known = completeAt(at);
+  return known ? ready(known) : feed().spot(place, place.name);
 }
 /** The place of the open pane, or why it is missing. */
 export function siteNow(): Reading<Spot> {

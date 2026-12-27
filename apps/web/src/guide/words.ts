@@ -148,7 +148,7 @@ export const CALLS = {
     `Maximum: wind {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
   ],
   soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
-  unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
+  unknown: ['No forecast for this location or time, or no signal']
 } as const satisfies Record<string, Entry>;
 /** The warnings of a launch, whose signs are also above the hours. */
 export const WARNINGS: readonly Reason[] = [

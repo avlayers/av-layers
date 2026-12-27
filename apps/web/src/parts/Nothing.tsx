@@ -1,5 +1,6 @@
 /** Shown in place of data that is loading or missing. */
 import type { Reading } from '@av/feed';
+import { REASONS } from '@av/pilot';
 import { Blank, Button, Icon, Loading } from '@av/ui';
 
 interface NothingProps {
@@ -7,7 +8,7 @@ interface NothingProps {
 }
 const WORDS = {
   outside: 'No forecast for this location',
-  offline: 'Offline, location not saved',
+  offline: REASONS.offline.name,
   unserved: 'No data yet'
 } as const;
 /** In place of a picture that has a line of values above it. It is as high, so nothing moves once it is there. */

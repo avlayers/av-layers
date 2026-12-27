@@ -26,6 +26,7 @@ import { airspaceAt, airspaceBetween } from './airspace.ts';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed } from './feed.ts';
 import { hasWeek, hourAt, hourAtMs, weekOf } from './forecast.ts';
+import { isOffline } from './lack.ts';
 import { launchHour } from './launchhours.ts';
 import { limitsKey, limitsNow } from './limits.ts';
 import { S } from './state.ts';
@@ -36,6 +37,7 @@ export interface Assessment {
   readonly facts: Facts | null;
 }
 const NO_DATA: Assessment = { call: NO_CALL, facts: null };
+const NO_SIGNAL: Assessment = { call: { ...NO_CALL, reason: 'offline' }, facts: null };
 /** Of a launch whose height is not known. */
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
@@ -59,8 +61,8 @@ function assessmentOf(spot: Spot, hour: Hour): Assessment {
   return { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceOf(spot) }) };
 }
 /** The assessment without an hour. While the hour is loading, the airspace of the launch loads too, not after it. */
-function withoutHour(spot: Spot, hour: null | undefined): Assessment {
-  if (hour === null) return NO_DATA;
+function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): Assessment {
+  if (hour === null) return hasSignal ? NO_DATA : NO_SIGNAL;
   airspaceOf(spot);
   return IS_LOADING;
 }
@@ -71,7 +73,7 @@ export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Ass
   const cached = assessments.get(key);
   if (cached) return cached;
   const hour = hourAtMs(spot, ms, choice);
-  if (!hour) return withoutHour(spot, hour);
+  if (!hour) return withoutHour(spot, hour, !isOffline(weekOf(spot, choice, ms)));
   return assessments.put(key, assessmentOf(spot, hour));
 }
 export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assessment =>
@@ -79,7 +81,7 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
 /** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (isOnlyNamed(spot)) return NO_LAUNCH;
-  if (!hour) return withoutHour(spot, hour);
+  if (!hour) return withoutHour(spot, hour, feed().online);
   const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
 }
@@ -93,7 +95,7 @@ export function assessNow(spot: Spot, t = S.t): Assessment {
 }
 /**
  * The assessment of one launch of many. `seen` is its hour from the data that are loaded for all of them at once, null without one. The open
- * launch has its own forecast, and so has a launch without an hour if its forecast is on the screen.
+ * launch has its own forecast, and so has a launch without an hour that the pilot has looked at (`hasWeek`).
  */
 export const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined): Assessment =>
   spot.id === S.site?.id || (seen === null && hasWeek(spot)) ? assessNow(spot, t) : assessHour(spot, seen);

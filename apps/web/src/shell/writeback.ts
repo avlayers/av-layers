@@ -6,6 +6,7 @@ import { writeLink } from '../core/link/index.ts';
 import { toast, watch } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { save, syncWindows, type Store } from '../core/store/index.ts';
+import { isMapMoving } from '../core/view.ts';
 
 const REST_MS = 260;
 export function writeBack(root: HTMLElement, store: Store | null): void {
@@ -17,10 +18,11 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     if (S.full !== 'shared' && S.full !== 'pickup')
       history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
   };
-  const soon = (): void => {
+  function soon(): void {
     clearTimeout(waiting);
-    waiting = setTimeout(write, REST_MS);
-  };
+    /* until the map has come to rest, after a throw or on its way back */
+    waiting = setTimeout(() => (isMapMoving() ? soon : write)(), REST_MS);
+  }
   const follow = (): void => {
     if (!document.hidden && syncWindows(store)) {
       invalidate();
