@@ -70,6 +70,7 @@
   [data-hello] .fab .word {
     max-width: 120px;
     opacity: 1;
+    pointer-events: auto;
   }
   [data-hello] .fab:has(.word) {
     border-radius: 0 var(--wm-radius-lg) var(--wm-radius-lg) 0;

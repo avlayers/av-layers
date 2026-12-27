@@ -100,7 +100,7 @@
     text-shadow: none;
   }
   /* the names of the buttons beside them need the room */
-  [data-hello] :is(.credit, .key) {
+  [data-hello] .floats > :is(.credit, .key) {
     display: none;
   }
   .direction {

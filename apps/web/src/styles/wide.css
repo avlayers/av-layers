@@ -142,6 +142,22 @@
     display: flex;
     gap: var(--wm-space-md);
   }
+  /* in a row the name of a button, on the first visits, is a part of it */
+  .app:not([data-words]) .wide .fab:has(.word) {
+    display: flex;
+    justify-content: center;
+    width: auto;
+    min-width: var(--wm-hit);
+    padding: 0 var(--wm-space-lg);
+    border-radius: var(--wm-radius-lg);
+  }
+  .app:not([data-words]) .wide .fab .word {
+    position: static;
+    flex-direction: row;
+    height: auto;
+    background: none;
+    color: inherit;
+  }
   /* below the buttons, which have no room between them on a narrow map */
   .wide main > :is(.wind-altitude, .signal) {
     top: var(--second);

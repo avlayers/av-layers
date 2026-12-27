@@ -1,7 +1,7 @@
 /**
  * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
- * command without effect, a button that is out of reach, below something else or without a click, a part of a page from which it cannot be
- * scrolled, or a chart that is not drawn at its own size.
+ * command without effect, a button that is out of reach, below something else or without a click, a name of a button below something else, a
+ * part of a page from which it cannot be scrolled, or a chart that is not drawn at its own size.
  */
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -19,7 +19,13 @@ interface Demo {
   readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
   act(text: string): void;
   follow(search: string): void;
-  reset(change: { readonly still: boolean; readonly routes: unknown }): void;
+  reset(change: Start): void;
+  render(): void;
+}
+interface Start {
+  readonly still: boolean;
+  readonly routes: unknown;
+  readonly showsNames: boolean;
 }
 
 /** Buttons that are cut off, without a way to scroll to them. Runs in the page. */
@@ -63,6 +69,16 @@ function covered(): string[] {
     }
     const hit = document.elementFromPoint(x, y);
     return button.contains(hit) ? [] : [`${button.outerHTML.slice(0, 80)} is below ${hit?.outerHTML.slice(0, 80)}`];
+  });
+}
+/** Names of buttons below something else. Runs in the page. */
+async function coveredNames(): Promise<string[]> {
+  const opening = document.getAnimations().filter(one => one instanceof CSSTransition);
+  await Promise.allSettled(opening.map(({ finished }) => finished));
+  return [...document.querySelectorAll<HTMLElement>('.fab .word')].flatMap(name => {
+    const { left, right, top, bottom } = name.getBoundingClientRect();
+    const isFree = [left + 3, right - 3].every(x => name.contains(document.elementFromPoint(x, (top + bottom) / 2)));
+    return isFree || left === right ? [] : [`The name ${name.textContent} is below something else`];
   });
 }
 /** Boxes without anything to scroll that keep the page below them from scrolling. Runs in the page. */
@@ -117,10 +133,21 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
   await page.waitForSelector('[data-shell="ready"] :is(.timebar, .weekline)');
   const demo = await page.evaluateHandle(() => (globalThis as unknown as { windmark: Demo }).windmark);
   const routes = await demo.evaluate(app => app.S.routes);
+  const start = async (showsNames: boolean): Promise<void> => {
+    await demo.evaluate(
+      (app, change) => {
+        app.reset(change);
+        app.render();
+      },
+      { still: true, routes, showsNames }
+    );
+    await page.evaluate(settle);
+  };
+  await start(true);
+  for (const problem of await page.evaluate(coveredNames)) add(problem);
   for (const [name, acts] of Object.entries(SCREENS)) {
     screen = name;
-    await demo.evaluate((app, kept) => app.reset({ still: true, routes: kept }), routes);
-    await page.evaluate(settle);
+    await start(false);
     for (const act of acts) {
       const before = await demo.evaluate(stateOf);
       await demo.evaluate((app, text) => (text.startsWith('?') ? app.follow(text) : app.act(text)), act);
