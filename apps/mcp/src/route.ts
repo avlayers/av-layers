@@ -115,6 +115,10 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
   const asked = request.model && request.model !== 'auto' ? request.model : null;
   let build = asked ? await pinnedBuild(api, asked, request.run, options.signal) : await autoBuild(api, points, startMs, options);
   if (!build || !hasPacks(build)) throw new RouteRefusal(asked ? `${asked} has no route data for this line` : 'No model with route data covers this line at that start');
+  // A model that reaches no turnpoint is the wrong one, not a line with no forecast.
+  if (asked && !points.some(point => withinGeographicBounds(point.lat, point.lon, build!.manifest.descriptors.bounds))) {
+    throw new RouteRefusal(`${asked} does not cover this line: call without model, or with one that covers it`);
+  }
   let { packs, frames: hours } = planned(build, points, startMs, speedMps, mode), fallback: { from: string } | null = null;
   if (!asked && packs > FALLBACK_PACKS) {
     for (const product of coarser(build.manifest.model, points)) {
@@ -204,7 +208,6 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
 
 type Flown = Flight & { readonly speedSpans: readonly SpeedSpan[] };
 
-
 /**
  * The model's ground under the line (packs hold no terrain): lift MSL minus lift AGL at the nearest sample with lift,
  * on an even ground line, as `groundOver` expects; NaN without lift anywhere.
@@ -241,6 +244,12 @@ const localDay = (ms: number, timeZone: string) => zoneClock(ms, timeZone)?.day 
  * unread parent leave at best `unchecked`; (b) 3-hourly frames too, flagged; (c) an arrival in the dark has no lift;
  * (d) the first joined no-lift or unknown stretch of 2 km stops the flight and sets the verdict it implies.
  */
+/** Unforecast metres before `end`, counting only the samples up to it. */
+const unforecastFor = (flight: Flown, end: number) => {
+  const upTo = flight.samples.findIndex(sample => sample.atM >= end), n = upTo < 0 ? flight.samples.length : upTo;
+  return unforecastM(flight.samples.slice(0, n), flight.values.slice(0, n), end);
+};
+
 export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Flown, startMs: number, speedMps: number, mode: SpeedMode, frames: readonly { id: string; stepMs?: number }[], timeZone: string) {
   const length = line.cumulative.at(-1) ?? 0;
   // (c): the app's own night flag, set by the sun where and when the pilot arrives.
@@ -317,7 +326,7 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
     .reduce((sum, [from, to, kind]) => kind === 'known' && from < end ? sum + Math.min(to, end) - from : sum, 0);
   return {
     stop, conditions, values, reached, unchecked, gap, nightM,
-    verdict: { verdict: { kind: KINDS[shown.kind], ...verdictFacts(shown, line, beyond ? lit : scored, at, time, stop), ...extra }, covered_km: km(coveredM), unforecast_km: km(unforecastM(flight.samples, flight.values, stop?.atM ?? length)) },
+    verdict: { verdict: { kind: KINDS[shown.kind], ...verdictFacts(shown, line, beyond ? lit : scored, at, time, stop), ...extra }, covered_km: km(coveredM), unforecast_km: km(unforecastFor(flight, stop?.atM ?? length)) },
     end: stop ? { stop: stopFacts(stop, points, line, at, time, flight.legs) } : { goal: { local_time: time(at(length)) } },
     checks_incomplete: incomplete, parent_unread: parentUnread
   };
@@ -447,7 +456,9 @@ function stretches(samples: readonly RouteSample[], judged: ReturnType<typeof ju
   const all = conditionRuns(samples, kinds, length), after = all.findIndex(([from, , kind]) => from >= end && kind === 'past');
   const runs = all.slice(0, after < 0 ? all.length : after)
     .filter(([from, , kind]) => kind !== 'past' && (whole ? true : from < end) && from < length)
-    .map(([from, to, kind]) => ({ from, to: whole && from >= end ? to : Math.min(to, end), kind }));
+    .filter(([from]) => from < judged.nightM)
+    // Past the stop its stretch goes on only until dark, where rule (c) alone would make it no-lift.
+    .map(([from, to, kind]) => ({ from, to: whole && from >= end ? Math.min(to, judged.nightM) : Math.min(to, end), kind }));
   const keep = (run: { from: number; kind: Kind }) => run.kind === 'hazard' || run.kind === 'none' || run.kind === 'unchecked' || (whole && run.from >= end);
   for (let i = 0; i < runs.length;) {
     const run = runs[i]!;

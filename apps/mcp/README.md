@@ -59,9 +59,8 @@ Launches and days it could not read are marked in the answer. The worst search i
 spend cap does not count.
 
 [`route`](src/route.ts) flies the app's [route method](../../packages/client/src/route/hours.ts)
-on route packs: 6-20 pack reads a line (up to 44), plus 2 and one per forecast hour flown for each flight's forcing-model check on a nested run.
-It refuses a line planned past 44 reads, reserves 50 units, reads each pack for at
-most 15 s and the whole line for 20 s, and runs at most 3 calls at once per isolate.
+on route packs: 6-20 pack reads a line, plus 2 and one per forecast hour flown for each flight's forcing-model check on a nested run.
+Its read budget, unit reservation, time limits and calls per isolate are constants at the top of route.ts.
 Ground is the model's: lift MSL minus lift AGL.
 
 The tools read heights above sea level or model ground. `point` defaults to

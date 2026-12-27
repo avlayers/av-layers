@@ -49,21 +49,23 @@ function pack(build: PinnedBuild, block: readonly [number, number], day: number,
   }));
 }
 
-function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; now?: number; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
+function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; now?: number; count?: boolean; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
   const meter = { units: options.units ?? 0, closed: false, limit: 50 };
   let first = true;
-  const routePack = vi.fn(async (pinned: PinnedBuild, block: readonly [number, number], day: number) => {
+  // With `count`, each request is metered as the Worker's upstream client meters it.
+  const metered = <A extends unknown[], R>(work: (...args: A) => R) => (...args: A) => { if (options.count) meter.units++; return work(...args); };
+  const routePack = vi.fn(metered(async (pinned: PinnedBuild, block: readonly [number, number], day: number) => {
     if (options.lose && first) { first = false; throw new Error('lost'); }
     return pack(pinned, block, day, options.unread, options.stormy);
-  });
-  // Without `parent` the forcing model is never found and its check stays unread; with it, it warns of gusts at `gusty` frames.
-  const latest = async (model: string) => model === 'av-wrf' ? build : options.parent ?? Promise.reject(new Error('no parent'));
-  const samples = vi.fn(async (_: PinnedBuild, { points: asked, frames: [frame] }: { points: unknown[]; frames: string[] }) => ({
-    points: asked.map((_, index) => ({ index, sample: { frames: [{ ...(options.gusty?.has(frame!) ? starHour('hazard', gusts, 0, WEATHER) : starHour(rating.stars!, starReasonCode(rating)!, 0, WEATHER)), id: frame! }] } }))
   }));
+  // Without `parent` the forcing model is never found and its check stays unread; with it, it warns of gusts at `gusty` frames.
+  const latest = metered(async (model: string) => model === 'av-wrf' ? build : options.parent ?? Promise.reject(new Error('no parent')));
+  const samples = vi.fn(metered(async (_: PinnedBuild, { points: asked, frames: [frame] }: { points: unknown[]; frames: string[] }) => ({
+    points: asked.map((_, index) => ({ index, sample: { frames: [{ ...(options.gusty?.has(frame!) ? starHour('hazard', gusts, 0, WEATHER) : starHour(rating.stars!, starReasonCode(rating)!, 0, WEATHER)), id: frame! }] } }))
+  })));
   const api = { latest, routePack, samples, meter } as unknown as LaunchClient;
   const answer = routeForecast(api, { ...request, ...(options.start ? { start: options.start } : {}), ...(options.speed ? { speed_kmh: options.speed } : {}) }, { appOrigin: 'https://windmark.app', now: () => options.now ?? cycleMs + 5 * HOUR, signal: new AbortController().signal });
-  return { answer: answer as Promise<Awaited<typeof answer> & { stretches: { kind: string }[] }>, routePack, samples };
+  return { answer: answer as Promise<Awaited<typeof answer> & { stretches: { kind: string }[] }>, routePack, samples, meter };
 }
 
 describe('route through the tool', () => {
@@ -74,6 +76,9 @@ describe('route through the tool', () => {
     const result = await answer;
     expect(result).toMatchObject({ verdict: { kind: 'ceiling', lift_top_msl_m: 2400 }, goal: { local_time: '11:05' }, length_km: 22 });
     expect(result.stretches).toEqual([{ kind: 'good', from_km: 0, to_km: 22, local_time: '10:00' }]);
+    // A later start reads new hours; a slower wing only the base's.
+    expect(result.alternatives.start_plus_60_min).not.toHaveProperty('same_hours_read');
+    expect(result.alternatives.speed_minus_5_kmh).toMatchObject({ same_hours_read: true });
     expect(JSON.stringify(result).length).toBeLessThan(6000);
     expect(routePack).toHaveBeenCalled();
   });
@@ -131,6 +136,35 @@ describe('route through the tool', () => {
     expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
   });
 
+  it('lists the unknown stretch a line stops on whole, until dark', async () => {
+    const unread = new Set(['f013', 'f014', 'f015', 'f016', 'f017', 'f018', 'f019', 'f020']);
+    const result = await call(plain, { start: '2026-10-30T16:30', speed: 8, unread }).answer;
+    expect(result).toMatchObject({ stop: { why: 'unknown' } });
+    const last = result.stretches.at(-1)! as { kind: string; to_km: number };
+    expect(last).toMatchObject({ kind: 'unknown' });
+    expect(last.to_km).toBeGreaterThan(result.stop!.km);
+    expect(last.to_km).toBeLessThan(22);
+  });
+
+  it('never reads past the budget: alternatives skip the forcing check it has no room for', async () => {
+    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
+    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
+    const { answer, meter } = call(nested, { parent, count: true, units: 37 });
+    const result = await answer as Awaited<ReturnType<typeof call>['answer']> & { alternatives: Record<string, object> };
+    expect(result).toMatchObject({ verdict: { kind: 'ceiling' } });
+    expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
+    expect(meter.units).toBeLessThanOrEqual(44);
+  });
+
+  it('reads nothing of the forcing model for a line flown wholly in the dark', async () => {
+    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
+    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
+    const { answer, meter, routePack } = call(nested, { parent, count: true, start: '2026-10-30T20:00' });
+    expect(await answer).toMatchObject({ stop: { why: 'night' } });
+    // One latest for the line's own model, then its packs.
+    expect(meter.units).toBe(1 + routePack.mock.calls.length);
+  });
+
   it('lists storm risk on course whatever the verdict', async () => {
     const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
     const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
@@ -149,6 +183,13 @@ describe('route through the tool', () => {
     expect(result).toMatchObject({ stop: { why: 'night' } });
     expect(result).not.toHaveProperty('parent_unread');
     expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame).every(frame => frame! <= 'f014')).toBe(true);
+  });
+
+  it('refuses a named model that reaches no turnpoint, rather than answer no_forecast', async () => {
+    const api = { latest: async () => plain, meter: { units: 0, closed: false, limit: 50 } } as unknown as LaunchClient;
+    const far = { ...request, points: [{ lat: 10, lon: 10 }, { lat: 10.2, lon: 10 }] };
+    await expect(routeForecast(api, far, { appOrigin: 'https://windmark.app', now: () => cycleMs + 5 * HOUR, signal: new AbortController().signal }))
+      .rejects.toThrow('av-wrf does not cover this line');
   });
 
   it('says a past start has passed, not that the forecast is missing', async () => {

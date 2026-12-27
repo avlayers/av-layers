@@ -37,6 +37,10 @@ describe('route verdict', () => {
     expect(judged.verdict.verdict.kind).toBe('no_lift');
     // The stretch starts halfway between the last sample with lift and the first without.
     expect(judged.end).toMatchObject({ stop: { why: 'no_lift', km: 12 } });
+    // Nothing past the stop counts as unforecast, even unread.
+    const atLaunch = flown(km => km < 3 ? { noLift: true, liftMslM: null, liftAglM: null } : km >= 15 ? null : {});
+    expect(atLaunch.end).toMatchObject({ stop: { why: 'no_lift', km: 0 } });
+    expect(atLaunch.verdict.unforecast_km).toBe(0);
   });
 
   it('keeps advisory past a short gap of no reads, and stops a weak line at an unknown stretch as partial', () => {
