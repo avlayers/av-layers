@@ -31,6 +31,7 @@ interface GlideHost {
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
   changed?(): void;
+  on3D?(payload?: readonly [Launch, number | null, Settings, 'Forecast' | 'Still air', GeoPoint | null, ReturnType<typeof inspectGlide> | null, (pt: GeoPoint | null) => unknown, (pt: GeoPoint) => void, (ratio: number) => void] | null): void;
   share?(): void;
   plan?(flight: GlideFlight, speedKmh: number, current: () => boolean, height?: (point: GeoPoint) => number, minArrival?: number): void;
 }
@@ -392,10 +393,21 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const ground = grid?.ground[grid.ground.length >> 1] ?? null;
     const busy = pending.value || (!!area && !currentArea);
     overlay.ground(dragging.value ? ground : null, units.value);
+    options.on3D?.([
+      at,
+      ground,
+      settings.value,
+      mode.value,
+      target.value,
+      hit,
+      pt => { if (pt) return pick(pt); release(); return true; },
+      p => moveLaunch(p, true),
+      r => { settings.value = { ...settings.peek(), ratio: r }; options.changed?.(); }
+    ]);
     const panel = <GlidePanel mode={mode.value} units={units.value} settings={settings.value} at={at} ground={ground}
       wind={flow} status={status} pending={busy} judgement={dragging.value ? undefined : judged.value?.get(frame.value ?? '')}
       area={area} hit={hit} pinned={pinned.value} onMode={v => { mode.value = v; options.changed?.(); }}
-      onChange={v => { settings.value = v; options.changed?.(); }} onFit={() => fit()} onShare={options.share} onClose={close}
+      onChange={v => { settings.value = v; options.changed?.(); }} onFit={() => fit()} on3D={options.on3D && (() => options.on3D!(null))} onShare={options.share} onClose={close}
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe} onForecast={options.forecast} onRelease={release}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />;

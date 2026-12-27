@@ -3,10 +3,10 @@ import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contra
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
-import { distanceText } from '../../ui/distance';
+import { distanceText, formatClearance } from '../../ui/distance';
 import type { HourJudgement } from './glide-hours';
 import { sinkMs } from './glide-model';
-import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
+import { arrivalColour, arrivalPosition, gradient, heightTicks } from './glide-scale';
 import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type GlideFlight, type Wind } from './glide-view';
 
 interface PanelProps {
@@ -25,6 +25,7 @@ interface PanelProps {
   onChange(settings: Settings): void;
   onRelease(): void;
   onFit(): void;
+  on3D?(): void;
   onShare?(): void;
   onClose(): void;
   onRetry(): void;
@@ -126,7 +127,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
 }
 
 export function GlidePanel(props: PanelProps) {
-  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival ?? 0;
+  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, on3D, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
   const alt = (m: number | null) => formatAltitude(m, units);
@@ -146,6 +147,7 @@ export function GlidePanel(props: PanelProps) {
       {tool('Launch forecast', 'launch', 24, () => onForecast(at))}
       <strong>{at.name || (start !== null ? alt(start) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>
       {tool('Fit glide', 'fit', 18, onFit)}
+      {on3D && tool('3D view', 'snowglobe', 18, on3D)}
       {onShare && tool('Share', 'share', 18, onShare)}
       {tool(returning ? 'Back to route' : 'Close glide', returning ? 'undo' : 'close', returning ? 19 : 12, onClose)}
     </div>

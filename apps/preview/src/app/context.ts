@@ -21,6 +21,7 @@ import { createStartup } from './startup';
 import { safeStorage } from '../features/navigation/stored-view';
 import { createSavedPlaces } from '../features/sites/saved-places';
 import { createServices, offlineFixture, type Services } from './services';
+import { withoutSnowglobeSearch, withSnowglobeUrl } from './snowglobe-state';
 import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
 import type { FirstVisitArea } from './first-visit';
@@ -75,11 +76,11 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
   const { view } = store;
   const history = createHistoryController({
     pathname: () => window.location.pathname,
-    search: () => window.location.search,
+    search: () => withoutSnowglobeSearch(window.location.search),
     state: () => window.history.state,
     // Safari throws after 100 history writes in 30 s; the URL then catches up on the next write.
-    push: (url, data) => { try { window.history.pushState(data ?? null, '', url); } catch { /* rate-limited */ } },
-    replace: (url, data) => { try { window.history.replaceState(data ?? null, '', url); } catch { /* rate-limited */ } },
+    push: (url, data) => { try { window.history.pushState(data ?? null, '', withSnowglobeUrl(url)); } catch { /* rate-limited */ } },
+    replace: (url, data) => { try { window.history.replaceState(data ?? null, '', withSnowglobeUrl(url)); } catch { /* rate-limited */ } },
     go: delta => window.history.go(delta)
   }, offlineFixture);
   const services = given ?? createServices();

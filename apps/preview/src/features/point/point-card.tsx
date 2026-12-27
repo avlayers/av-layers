@@ -147,11 +147,12 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   );
 }
 
-export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
+export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSnowglobe }: {
   store: PreviewStore;
   commands: PreviewCommands;
   ribbonMounted?: boolean;
   ribbonLoading?: boolean;
+  onSnowglobe?: () => void;
 }) {
   const open = useComputed(() => Boolean(store.view.point.value.open && !store.view.point.value.expanded)).value;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
@@ -379,6 +380,9 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {place && <strong class="point-place-full">{place}</strong>}
+              {onSnowglobe && !failed && !outside && !actionsOff && (
+                <button type="button" class="point-action" data-point-action="snowglobe" data-dismiss onClick={onSnowglobe}><Glyph id="snowglobe" width={13} height={13} />3D view</button>
+              )}
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
               <button type="button" id="point-share" class="point-action" data-dismiss onClick={commands.shareView}><Glyph id="share" width={13} height={13} />Share</button>
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={commands.copyPointCoords}><Glyph id="copy" width={13} height={13} />Copy</button>

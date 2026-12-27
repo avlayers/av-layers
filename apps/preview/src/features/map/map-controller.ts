@@ -3,7 +3,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './maplibre.css';
 import { baseUnitSystem, formatNumber, type DisplayUnits } from '@av/client';
 import { constrainedNetwork } from '../../platform/connection';
-import { compositeBasemapStyle, DEM_BASE_ZOOM, SATELLITE_CREDIT, TERRAIN_SOURCE_ID } from './basemap';
+import { compositeBasemapStyle, DEM_BASE_ZOOM, modelCreditHtml, SATELLITE_CREDIT, TERRAIN_SOURCE_ID } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
 import { spotCameraTarget } from './spot-camera';
@@ -27,20 +27,12 @@ const CREDITS_OPEN_MS = 5_000;
 const closers = new WeakMap<maplibregl.Map, () => void>();
 const controls = new WeakMap<maplibregl.Map, maplibregl.AttributionControl>();
 const MAPLIBRE_CREDIT = '<a href="https://maplibre.org/" target="_blank">MapLibre</a>';
-const CC_BY = '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>, modified';
-const NOAA = 'NOAA', DWD = `DWD (${CC_BY})`, METEOSWISS = `Source: MeteoSwiss (${CC_BY})`;
-/** The forecast data credit each model's licence asks for. */
-const MODEL_CREDITS: Readonly<Record<string, string>> = {
-  gfs: NOAA, rrfs: NOAA, 'icon-eu': DWD, icon: DWD, 'icon-ch1': METEOSWISS, 'icon-ch2': METEOSWISS,
-  hrdps: 'ECCC (<a href="https://eccc-msc.github.io/open-data/en/licence/" target="_blank">Data Servers End-use Licence</a>)',
-  'av-wrf': `WRF · ${DWD}`, 'wrf-va-1km': `WRF · ${NOAA}`, 'wrf-nz-alps-1p5km': `WRF · ${DWD}`
-};
 
 /** Credits `model`'s forecast data (and active satellite imagery sources while visible) in the map credits. */
 export function setModelCredit(map: maplibregl.Map, model: string | null, satellite: boolean | string | readonly string[] = false): void {
   const credits = controls.get(map);
   if (!credits) return;
-  const modelCredit = model ? MODEL_CREDITS[model] : undefined;
+  const modelCredit = modelCreditHtml(model);
   const satCredits = satellite === true ? [SATELLITE_CREDIT] : typeof satellite === 'string' ? [satellite] : satellite ? satellite : [];
   const parts = [...satCredits, modelCredit, MAPLIBRE_CREDIT].filter((part): part is string => Boolean(part));
   credits.options.customAttribution = parts.length === 1 ? parts[0]! : parts;
