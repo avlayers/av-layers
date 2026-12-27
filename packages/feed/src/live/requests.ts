@@ -40,6 +40,14 @@ interface Entry {
   failures: number;
   retryAt: number;
 }
+const unread = (made: number): Omit<Entry, 'load' | 'options' | 'lastRead'> => ({
+  made,
+  controller: new AbortController(),
+  reading: LOADING,
+  running: null,
+  failures: 0,
+  retryAt: 0
+});
 interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
@@ -138,13 +146,7 @@ export class RequestCache {
     /* the reads of `prefetch` do not count, because its answers are not visible */
     const lastRead = this.prefetched ? (held?.lastRead ?? -Infinity) : now;
     const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
-    const entry: Entry = held
-      ? Object.assign(held, last)
-      : {
-          ...last,
-          ...{ made: ++this.made, controller: new AbortController(), reading: LOADING },
-          ...{ running: null, failures: 0, retryAt: 0 }
-        };
+    const entry: Entry = Object.assign(held ?? unread(++this.made), last);
     entries.delete(key);
     entries.set(key, entry);
     this.prefetched?.add(entry);
