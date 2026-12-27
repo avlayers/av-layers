@@ -5,11 +5,20 @@
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
 import { findPresent } from '../../core/present.ts';
-import { frame, isLandscape, isPaneBeside, isShort, isWide, listWidth, paneWidth } from '../../core/size.ts';
+import {
+  frame,
+  isLandscape,
+  isPaneBeside,
+  isPaneFull,
+  isShort,
+  isWide,
+  listWidth,
+  paneWidth
+} from '../../core/size.ts';
 import { S, usedPane } from '../../core/state.ts';
 import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
-import { leavesNoMap, NOTHING, type Cover } from './cover.ts';
+import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
 
 /** Height of the time bar before it is measured, of the head of a launch, of its tabs and of the values above a chart, px. */
 const BAR = 88;
@@ -132,8 +141,11 @@ export function coverBeside(width: number): Cover {
 }
 /** The covered part of the map in the current state. */
 export const rests = (): Cover => (isPaneBeside() ? coverBeside(goal()) : { ...NOTHING, below: coverOf(goal()) });
-/** Whether the pane covers the whole map. */
-export const hidesMap = (): boolean => leavesNoMap(rests().below, frame.h);
+const hides = ({ below }: Cover): boolean => (isWide() ? isPaneFull() : leavesNoMap(below, frame.h));
+/** Whether the pane covers the whole map in the current state. */
+export const hidesMap = (): boolean => hides(rests());
+/** Whether nothing of the map can be seen now, also while a pane moves. It is not drawn then, and loads nothing. */
+export const isMapHidden = (): boolean => (S.full !== null && !isWide()) || hides(covered());
 /** How many buttons have room below each other on the map above the pane. Beside the pane they are in a row. */
 export const buttonRows = (): number =>
   isPaneBeside() ? Infinity : Math.floor((frame.h - goal() - barHeight() - AROUND) / BUTTON);

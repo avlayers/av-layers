@@ -1,9 +1,11 @@
-/** Weeks with known weather. */
+/** Weeks with known weather, and a route in them. */
 import type { Feed } from '@av/feed';
 import { kmh } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
-import { eachHour } from './app.ts';
+import { S } from '../src/core/state.ts';
+import { routeNow } from '../src/route/flight.ts';
+import { eachHour, go, open, setLine, use } from './app.ts';
 
 /** What makes an hour dry and clear, with all of its checks made. */
 const DRY = {
@@ -25,3 +27,11 @@ export function calm(hour: Hour, { from = 45, speed = 3, ...change }: Weather = 
 }
 /** The same hour all week. */
 export const calmWeek = (change?: Weather): Feed => eachHour(hour => calm(hour, change));
+/** A triangle from Elfer, or from a place beside it, in this weather. */
+export async function fly(weather: Weather | Feed = {}, aside = 0) {
+  use('week' in weather ? (weather as Feed) : calmWeek(weather));
+  await open('open:elfer');
+  const [x, y] = S.site!.at;
+  await go('route', setLine([x + aside, y], [x + 40, y + 60], [x + 5, y + 70]));
+  return routeNow()!;
+}

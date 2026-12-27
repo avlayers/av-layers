@@ -1,5 +1,6 @@
 /** The hours of a glide on the time bar: its verdict, and the lift at its start. */
 import { LOADING } from '@av/feed';
+import { latLon } from '@av/pilot';
 import { factsAt } from '../core/assessment.ts';
 import { barOf, NO_BAR, type Bar } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
@@ -24,6 +25,10 @@ const days = flightBars({
 provideBars('glide', {
   bars: days.on,
   name: () => glideStart()?.spot?.name ?? 'Glide',
+  place: () => {
+    const start = glideStart();
+    return start && latLon(start.at);
+  },
   now: () => barOfGlide(glideNow(), S.t),
   has: () => glideStart() !== null
 });

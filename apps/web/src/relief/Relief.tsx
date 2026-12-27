@@ -18,7 +18,9 @@ function Relief() {
     onResize(redraw);
     if (view.works3d) view.show(box.current!);
     else giveUp('3D not supported on this device');
-    const stop = onBeat(redraw);
+    const stop = onBeat(place => {
+      if (place === 'map') redraw();
+    });
     return () => {
       stop();
       view.hide();

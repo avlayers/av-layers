@@ -2,7 +2,8 @@
 import type { Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { define, positionIn, toast, toastError } from '../core/run.ts';
-import { openPlace, S } from '../core/state.ts';
+import { isIn3d, openPlace, S } from '../core/state.ts';
+import { isInView } from '../core/view.ts';
 import { flyTo, inSight, lookAt } from '../map/camera.ts';
 import { offerBelow } from '../map/tools.ts';
 import { paneView } from '../parts/panes.ts';
@@ -45,7 +46,7 @@ define({
     if (!spot) return;
     const isOpen = openPlace(S)?.id === id && !S.full;
     if (!isOpen) openSpot(spot);
-    else if (inSight(spot.at)) leave();
+    else if (isIn3d() ? isInView(spot.at) : inSight(spot.at)) leave();
     else flyTo(spot.at);
   },
   /** Any position on the map. */

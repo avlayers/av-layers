@@ -1,5 +1,5 @@
 /** Where the map looks: at what was opened, until the pilot moves it. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
@@ -8,7 +8,7 @@ import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { openTool } from '../src/map/tools.ts';
-import { changed, feed, find, findAll, go, has, open, resize, settle, use } from './app.ts';
+import { changed, feed, find, findAll, go, has, open, pass, resize, settle, use } from './app.ts';
 
 describe('the map', () => {
   const view = (): readonly number[] => [S.map.x, S.map.y, S.map.k];
@@ -66,6 +66,40 @@ describe('the map', () => {
     await go('route-page:legs');
     expect(S.route.points.filter(at => !inSight(at))).toEqual([]);
   });
+  it('rests below a pane that hides it: it keeps its section and loads nothing', async () => {
+    await open('layer:top', 'open:elfer', 'page:windgram');
+    S.map.x += 60;
+    leaveSections();
+    await settle();
+    const before = view();
+    await go('step');
+    const field = vi.fn(feed.field);
+    use(changed({ field }));
+    S.t++;
+    await settle();
+    expect([view(), field.mock.calls.length]).toEqual([before, 0]);
+    await go('step');
+    expect([view(), field.mock.calls.length > 0]).toEqual([before, true]);
+  });
+  it('stays at a place that was found by its name when its pane closes', async () => {
+    await open('show:search', 'go-town:47.26,11.39,Innsbruck');
+    const there = view();
+    await go('close');
+    expect(view()).toEqual(there);
+  });
+  it('does not return to a place that loads after the pilot has moved on', async () => {
+    await open();
+    use(changed({ spot: () => LOADING }));
+    const { x, y } = S.map;
+    await go(`here:${x + 50},${y + 20}`);
+    expect(S.requested).not.toBeNull();
+    mapStage()!.drag(900, 0);
+    await pass(300);
+    const there = view();
+    use(feed);
+    await settle();
+    expect([S.requested, view()]).toEqual([null, there]);
+  });
   it('has the line of a glide once, as a route when it has become one', async () => {
     await open('open:elfer', 'glide', `tap:${[195_912, 129_480].join()}`, 'glide-at:500');
     const wings = (): number => findAll('[data-id="wing"]').length;
@@ -74,6 +108,13 @@ describe('the map', () => {
     expect(wings()).toBe(0);
     await go('leave');
     expect(wings()).toBe(1);
+  });
+  it('has marks without an action for a pane that is covered, so what is below them can be tapped', async () => {
+    await open('route', 'route-load:stubai');
+    const start = (): string | undefined => find('.map [data-id=turn-0]').dataset['mark'];
+    expect(start()).toBeDefined();
+    await go('open:elfer');
+    expect(start()).toBeUndefined();
   });
   it('stays in place when a turnpoint is dropped', async () => {
     await open('route', 'route-load:stubai');

@@ -1,6 +1,6 @@
 /** The hours of a route on the time bar: the verdict of a start at each hour, and the mean lift along the way. */
 import { LOADING } from '@av/feed';
-import type { Flight } from '@av/pilot';
+import { latLon, type Flight } from '@av/pilot';
 import { factsAt } from '../core/assessment.ts';
 import { barFrom, NO_BAR, offerOf, type Bar } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
@@ -31,6 +31,7 @@ const days = flightBars({
 provideBars('route', {
   bars: days.on,
   name: () => 'Start',
+  place: () => latLon(S.route.points[0]!),
   now: () => barAt(S.t),
   passing: () => placeNow()?.t ?? null,
   has: () => S.route.points.length > 1

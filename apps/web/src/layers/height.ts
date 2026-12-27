@@ -1,6 +1,7 @@
 /** The altitudes of the wind on the map: the surface, steps above the ground or above the sea, and the top of the lift. */
-import type { WindHeight } from '@av/feed';
+import { valueOf, type WindHeight } from '@av/feed';
 import { clamp } from '@av/sky/math';
+import { placeNow } from '../core/bars.ts';
 import { S } from '../core/state.ts';
 
 /** The altitudes of the slider between its two ends, m. With a `power` below 1 the lowest ones have more room. */
@@ -30,13 +31,11 @@ export function setHeight(height: WindHeight): void {
   S.map.height = height;
   S.probe = null;
 }
-/** Height of the ground without an open place, m. */
-const USUAL_GROUND = 1000;
 /** Switches between altitudes above the ground and above the sea. The wind on the map stays the same. */
 export function turnHeights(): void {
   S.above = !S.above;
   const { height } = S.map;
   if (height.kind === 'top' || height.kind === 'surface') return;
-  const ground = S.site?.alt ?? USUAL_GROUND;
+  const ground = valueOf(placeNow())?.alt ?? 0;
   setHeight(heightAbove(height.metres + (S.above ? -ground : ground)));
 }

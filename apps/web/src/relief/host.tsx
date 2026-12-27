@@ -8,14 +8,15 @@ import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, toastError } from '../core/run.ts';
-import { frame, isPaneFull, isWide } from '../core/size.ts';
+import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { isViewDark, setView } from '../core/view.ts';
 import { coversOf } from '../map/covers.ts';
 import { updateLaunches } from '../map/launches.ts';
 import { mapStage } from '../map/MapView.tsx';
+import { tapFor } from '../map/tools.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
-import { barHeight, covered } from '../parts/pane/index.ts';
+import { barHeight, covered, isMapHidden } from '../parts/pane/index.ts';
 import { subjectNow } from './aim.ts';
 import { cloudSheet } from './clouds.ts';
 import { areaOf } from './ground.ts';
@@ -150,7 +151,7 @@ const makeView = (): ReliefView =>
     scene(world) {
       if (S.relief === 'open') takeView(world);
       const scene = sceneNow(world, {
-        isCovered: S.full !== null || isPaneFull(),
+        isCovered: S.full !== null || isMapHidden(),
         redraw,
         drawLabels(context, { marks, weather, open }) {
           const element = labels;
@@ -171,7 +172,7 @@ const makeView = (): ReliefView =>
     flat: () => ({ x: S.map.x - aside(), y: S.map.y, k: S.map.k }),
     relief: readHeights,
     failed: () => giveUp('3D view not loaded'),
-    tap: at => act(`tap:${at.join()}`),
+    tap: at => act(tapFor(`tap:${at.join()}`)),
     stopsFlight() {
       if (!isInFlight(openView())) return false;
       act('play');

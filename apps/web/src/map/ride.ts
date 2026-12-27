@@ -51,12 +51,8 @@ export function rides(pane: Pane, { length, along, under, move, seconds }: Ride)
     if (mapHour() !== hour) render();
   };
   film(pane, {
-    start() {
-      const all = length();
-      if (all === null) return false;
-      fly(along() < all ? along() : 0);
-      return true;
-    },
+    has: () => length() !== null,
+    start: () => fly(along() < length()! ? along() : 0),
     step(dt) {
       const all = length();
       if (all === null || along() !== last) return false;

@@ -17,6 +17,7 @@ import { clamp, polar, towards } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S, shownLayer } from '../core/state.ts';
+import { isFlying } from './camera.ts';
 import { dataKey, heightKey, scalesOf, valueReader, windNow } from './fields.ts';
 import { LAYERS } from './layers.ts';
 import { mapHour } from './tools.ts';
@@ -99,9 +100,17 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
 }
 function findPeaks(stage: Stage, metric: Metric, room: Room): void {
   const { view, size } = stage;
-  const place = [view.x.toFixed(0), view.y.toFixed(0), view.k.toFixed(2), ...edges(size)];
+  const place = [
+    view.x.toFixed(0),
+    view.y.toFixed(0),
+    view.k.toFixed(2),
+    ...edges(size),
+    size.behind?.left,
+    size.behind?.right,
+    size.behind?.down
+  ];
   const key = [metric.key, mapHour(), heightKey(), dataKey(), ...place].join();
-  if (key === found.key || stage.busy || S.scrub) return;
+  if (key === found.key || stage.busy || isFlying() || S.scrub) return;
   const samples = samplesOf(stage, metric, room);
   const apart = APART / view.k;
   found = {

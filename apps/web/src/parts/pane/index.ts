@@ -6,6 +6,7 @@ export {
   dayHeight,
   hasLegend,
   hidesMap,
+  isMapHidden,
   pickerHeight,
   pictureHeight,
   rests,

@@ -21,7 +21,7 @@ interface Seen extends Area {
   has(at: Pos): boolean;
 }
 const seen: { map: Seen | null; relief: Seen | null } = { map: null, relief: null };
-/** Called after every movement. The 3D view sets null when the flat map is visible again. */
+/** The 3D view sets null when the flat map is visible again. */
 export const setView = (which: keyof typeof seen, is: Seen | null): void => {
   seen[which] = is;
 };

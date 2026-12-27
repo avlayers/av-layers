@@ -40,4 +40,4 @@ function barAt(cut: Cut, t: number): Bar {
 function barsOn(day: number): Reading<Bars> {
   return mapReading(cutNow(), cut => dayHours().map(hour => barAt(cut, day * 24 + hour)));
 }
-provideBars('zone', { bars: barsOn, name: () => 'Airspace' });
+provideBars('zone', { bars: barsOn, name: () => 'Airspace', place: () => S.zone && latLon(S.zone.at) });

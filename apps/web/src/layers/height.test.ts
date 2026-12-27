@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { WindHeight } from '@av/feed';
+import { slope } from '../../../../packages/pilot/test/noon.ts';
 import { reset, S } from '../core/state.ts';
 import { heightBeside, turnHeights } from './height.ts';
 
@@ -30,13 +31,13 @@ it('steps from the surface to the top of the lift, and back', () => {
     [ground(3000), TOP]
   ]);
 });
-it('stays at the same wind when the reference changes', () => {
+it('stays at the same wind over the open place when the reference changes', () => {
+  Object.assign(S, { pane: 'launch', site: slope({ alt: 1000 }) });
   const turned = (height: WindHeight): WindHeight => {
     S.map.height = height;
     turnHeights();
     return S.map.height;
   };
-  /* without an open place the ground is at 1,000 m */
   expect([turned(sea(2500)), turned(ground(1500))]).toEqual([ground(1500), sea(2500)]);
   expect([turned(SURFACE), turned(TOP)]).toEqual([SURFACE, TOP]);
 });

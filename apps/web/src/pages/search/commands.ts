@@ -3,7 +3,6 @@ import { valueOf } from '@av/feed';
 import { GROUND_CELL, latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../../core/feed.ts';
-import { showMap } from '../../core/navigation.ts';
 import { act, define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
 import { flyTo } from '../../map/camera.ts';
@@ -52,26 +51,22 @@ define({
   },
   'go-launch'(text) {
     const { lat, lon, at, name } = goalIn(text);
-    showMap();
     requestPlace({ lat, lon }, { name });
     flyTo(at, Math.max(S.map.k, CLOSE.launch));
   },
   'go-spot'(text) {
     const { lat, lon, at } = goalIn(text);
-    showMap();
     requestPlace({ lat, lon });
     flyTo(at, CLOSE.spot);
   },
   'go-town'(text) {
     const { lat, lon, at, name } = goalIn(text);
-    showMap();
     requestPlace({ lat, lon }, { name });
     flyTo(at, CLOSE.town);
   },
   'go-summit'(text) {
     const { at, name } = goalIn(text);
     const top = highestNear(at);
-    showMap();
     requestPlace(latLon(top), { name });
     flyTo(top, CLOSE.summit);
   }

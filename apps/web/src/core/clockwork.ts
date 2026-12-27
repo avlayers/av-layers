@@ -61,8 +61,9 @@ function toward(t: number): void {
 /* ---- playing ---- */
 /** What plays: the hours, or something in the open pane. */
 interface Film {
-  /** Gets ready. False if there is nothing to play. */
-  start(): boolean;
+  /** Whether there is something to play. Without it the hours play. */
+  has?(): boolean;
+  start(): void;
   /** Moves on by this many seconds. False at the end. */
   step(seconds: number): boolean;
 }
@@ -83,7 +84,6 @@ const hours: Film = {
   start() {
     if (S.t >= (DAYS - 1) * 24 + lastHour()) S.t = dayOf(nowT()) * 24 + firstHour();
     shown = S.t;
-    return true;
   },
   step(seconds) {
     const t = nextT(shownT() + seconds * HOURS_PER_SECOND);
@@ -100,7 +100,8 @@ const hours: Film = {
 };
 function filmNow(): Film {
   const pane = usedPane(S);
-  return (pane && films.get(pane)) ?? hours;
+  const own = pane && films.get(pane);
+  return own && (own.has?.() ?? true) ? own : hours;
 }
 /** Number of the current run. An older one stops. */
 let run = 0;
@@ -116,7 +117,7 @@ function roll(is: Film, id: number, before: number): void {
 }
 function startPlay(): void {
   const is = filmNow();
-  if (!is.start()) return;
+  is.start();
   S.play = true;
   run++;
   if (typeof requestAnimationFrame === 'function') roll(is, run, performance.now());

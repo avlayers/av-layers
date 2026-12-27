@@ -5,6 +5,7 @@ import {
   distance,
   isSendable,
   kmh,
+  latLon,
   MAX_LENGTH_M,
   MAX_POINTS,
   metresTo,
@@ -23,7 +24,7 @@ import { assign, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
-import { openAt } from '../places/open.ts';
+import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { placeNow, reliefOf, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
@@ -224,7 +225,7 @@ define({
     const place = placeNow();
     if (!place) return;
     const { at, t, z } = place;
-    openAt(at, { t, page: 'windgram', ...(z === null ? {} : { aloft: z }) });
+    requestPlace(latLon(at), { t, page: 'windgram', ...(z === null ? {} : { aloft: z }) });
     S.probe = z;
   }
 });

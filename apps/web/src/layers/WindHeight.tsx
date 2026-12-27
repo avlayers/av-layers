@@ -1,6 +1,6 @@
 /** The altitude of the wind on the map, as a column of air from the surface to the top of the lift. */
 import type { WindHeight as Height } from '@av/feed';
-import { f } from '@av/sky/math';
+import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -33,7 +33,7 @@ function positionOf(height: Height, h: number): number {
   if (height.kind === 'top') return END / 2;
   if (height.kind === 'surface') return h - END / 2;
   const { from, to, power } = RANGE[height.kind];
-  return END + (1 - ((height.metres - from) / (to - from)) ** power) * (h - 2 * END);
+  return END + (1 - clamp((height.metres - from) / (to - from)) ** power) * (h - 2 * END);
 }
 function heightAt(y: number, h: number): Height {
   if (y < END) return { kind: 'top' };

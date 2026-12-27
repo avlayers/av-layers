@@ -56,13 +56,13 @@ function Launch({ shown, placed, value, isOpen, hasBars, isStop }: LaunchProps) 
     </button>
   );
 }
-function Other({ extra: { id, act, kind, on, name, art, text, label: words }, x, y, label }: PlacedExtra) {
+function Other({ extra: { id, act, kind, on, name, art, text, label: words, isBelow }, x, y, label }: PlacedExtra) {
   const Tag = act === null ? 'span' : 'button';
   return (
     <Tag
       class="mark-pin"
       role={act === null ? 'img' : undefined}
-      data-mark={act ?? ''}
+      data-mark={isBelow ? undefined : (act ?? '')}
       data-id={id}
       data-kind={kind}
       data-side={label?.side}

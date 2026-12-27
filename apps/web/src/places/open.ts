@@ -1,6 +1,6 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
-import { isBare, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { isBare, latLon, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { closeAll, closePane, openPane, type Opening } from '../core/navigation.ts';
 import { launchAt, requestedPlace } from '../core/placeat.ts';
@@ -48,6 +48,8 @@ export function requestPlace({ lat, lon }: LatLon, { name, aloft, ...opening }: 
   openLaunch(opening);
   S.requested = { lat, lon, ...(name ? { name } : {}), ...(aloft === undefined ? {} : { aloft }) };
   S.site = null;
+  const at = xy(lat, lon);
+  if (!inSight(at)) flyTo(at, S.map.k);
   updatePlace();
 }
 /** Opens a position on the map: the launch there, or the place itself. */
@@ -64,7 +66,6 @@ function openRequested(place: RequestedPlace): void {
   const { aloft } = place;
   const name = found.name || nameAround(found.at);
   S.site = register({ ...found, name, ...(aloft === undefined ? {} : { aloft }) });
-  if (!inSight(found.at)) flyTo(found.at, S.map.k);
 }
 /** Replaces an opened position by the launch there once the launches have loaded. */
 function findLaunch(site: Spot): void {

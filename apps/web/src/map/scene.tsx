@@ -23,7 +23,7 @@ import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S, shownLayer, usedPane } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
-import { barHeight } from '../parts/pane/index.ts';
+import { barHeight, isMapHidden } from '../parts/pane/index.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
@@ -85,7 +85,7 @@ function paintSheets(stage: Stage): void {
 const isFlowing = (): boolean => S.map.flow && S.map.wind;
 
 /** A mark of a pane that is not open: it shows where something is, and has no action. */
-const still = (extra: Extra): Extra => ({ ...extra, act: null, on: false });
+const still = (extra: Extra): Extra => ({ ...extra, act: null, on: false, isBelow: true });
 /** Places the marks other than launches. All of them take their room before the first label is placed. */
 function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readonly PlacedExtra[] {
   const { size } = stage;
@@ -143,21 +143,32 @@ function isOn(stage: Stage, at: Pos): boolean {
   const [, floor] = edges(stage.size);
   return x > from - RIM && x < to + RIM && y > 4 && y < floor + RIM;
 }
-export function paint(stage: Stage, parts: Parts): void {
-  const { w, h } = stage.size;
+/** What of the land is on the screen, at any moment. */
+export const publishView = (stage: Stage): void =>
   setView('map', {
-    box: stage.bounds(OUTSIDE),
-    whole: viewBounds(stage.view, { w, h, below: isWide() ? 0 : barHeight() }),
-    step: sampleStep(stage),
-    scale: stage.view.k,
+    get box() {
+      return stage.bounds(OUTSIDE);
+    },
+    get whole() {
+      const { w, h } = stage.size;
+      return viewBounds(stage.view, { w, h, below: isWide() ? 0 : barHeight() });
+    },
+    get step() {
+      return sampleStep(stage);
+    },
+    get scale() {
+      return stage.view.k;
+    },
     north: 0,
     get isMoving() {
       return stage.busy || isFlying();
     },
-    isDark: isDarkMap(),
+    get isDark() {
+      return isDarkMap();
+    },
     has: at => isOn(stage, at)
   });
-  if (isMapCovered()) return;
+function drawAll(stage: Stage, parts: Parts): void {
   const { onLand, onColours } = stylesNow();
   const tool = openTool();
   if (parts === 'all') paintSheets(stage);
@@ -187,6 +198,9 @@ export function paint(stage: Stage, parts: Parts): void {
   });
   drawNumbers(stage, top, onLand, room);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
+}
+export function paint(stage: Stage, parts: Parts): void {
+  if (!isMapCovered() && !isMapHidden()) drawAll(stage, parts);
   /* the 3D view is drawn after the map */
   if (parts === 'all' && !S.relief) endDraw();
 }

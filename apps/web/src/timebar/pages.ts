@@ -6,7 +6,7 @@ import { dayBars, type BarId } from '../core/bars.ts';
 import { nowT } from '../core/clock.ts';
 import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
-import { DAYS } from '../core/time.ts';
+import { dayHours, DAYS } from '../core/time.ts';
 import { isHill } from '../paint/hills.ts';
 import { dayArt, tabArt } from './art.ts';
 
@@ -15,6 +15,8 @@ const NOW_STEPS = 12;
 interface Page {
   readonly day: number;
   readonly bars: Bars;
+  /** Of the day, which are others at another place. */
+  readonly all: readonly number[];
   readonly isBlank: boolean;
   /** Width of the hours, and for today the time it was drawn for. */
   readonly w: number;
@@ -68,10 +70,18 @@ export class Pages {
     const bars = barsOf(reading);
     const isBlank = reading.state === 'blank';
     const now = day === 0 ? Math.floor(nowT() * NOW_STEPS) : 0;
-    if (old?.w === w && old.day === day && old.isBlank === isBlank && old.now === now && same(old.bars, bars))
+    const all = dayHours();
+    if (
+      old?.w === w &&
+      old.day === day &&
+      old.all === all &&
+      old.isBlank === isBlank &&
+      old.now === now &&
+      same(old.bars, bars)
+    )
       return old;
     const blank = isBlank ? `hours-${this.bar}-${i}` : null;
-    return { day, bars, isBlank, w, now, hours: dayArt(bars, w, day, blank), tab: tabArt(bars, tabW, blank) };
+    return { day, bars, all, isBlank, w, now, hours: dayArt(bars, w, day, blank), tab: tabArt(bars, tabW, blank) };
   }
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };

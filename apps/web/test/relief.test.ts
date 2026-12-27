@@ -234,6 +234,15 @@ describe('has', () => {
   });
 });
 
+it('a tap on the land only closes the list of layers', async () => {
+  await open('route', 'route-load:stubai', 'relief', 'layers');
+  const { points } = S.route;
+  find('.relief').getBoundingClientRect = () => new DOMRect(0, 0, 390, 500);
+  finger(find('.relief')).down(200, 300).up();
+  await pass(400);
+  expect([S.pane, S.route.points]).toEqual(['route', points]);
+});
+
 describe('a flight along a route', () => {
   it('goes from launch to landing, in the colours of the line on the map', async () => {
     await open('route', 'route-load:stubai');

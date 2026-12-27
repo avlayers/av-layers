@@ -22,6 +22,8 @@ export interface Extra {
   readonly on?: boolean;
   /** Offset from its place, px. */
   readonly shift?: readonly [number, number];
+  /** Of a pane below the open one: touches go to the map. */
+  readonly isBelow?: true;
   /** Half the size of the area without labels, px. The default is that of a turnpoint. */
   readonly room?: number;
 }
@@ -47,7 +49,6 @@ export const tool = (pane: Pane, is: Tool): void => {
 };
 /** Tools of the panes on the map, from the bottom up. A picker leaves the map to the pane below it, and a route replaces the glide it was made of. */
 function toolsNow(): readonly (Tool | null)[] {
-  if (S.full) return [];
   const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane].filter(pane => !isPicker(pane));
   const seen = panes.filter((pane, i) => pane !== 'glide' || !panes.includes('route', i));
   return seen.map(pane => (pane && tools.get(pane)) ?? null);
@@ -64,6 +65,9 @@ export const offerBelow = (): Tool['offer'] | null => toolsNow().at(-2)?.offer ?
 /** Command of a tap on the mark of a place. */
 export const opening = (at: Pos, otherwise = `here:${at.join()}`): string =>
   openTool()?.tap ? `tap:${at.join()}` : otherwise;
+
+/** What a tap on the map or on a mark does. A picker covers the pane that would show it, so the first tap only closes the picker. */
+export const tapFor = (command: string): string => (isPicker(S.pane) ? 'leave' : command);
 
 const ownTime = (): number | null => openTool()?.time?.() ?? null;
 /** The moment of the map, and the hour of its data. */

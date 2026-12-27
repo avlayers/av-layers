@@ -18,7 +18,7 @@ import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame } from '../core/size.ts';
 import { assign, isPicker, S, shownLayer, type Frame } from '../core/state.ts';
-import { hasLegend, rests } from '../parts/pane/index.ts';
+import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
 
 interface Screen {
@@ -144,6 +144,7 @@ function bringBack(places: readonly Pos[]): void {
 /** Runs after every render: shows the subject of a pane that has opened, and its places again when the pane covers them. */
 export function keepFrame(): void {
   goBack();
+  if (hidesMap()) return;
   const { frame: now, pane, site } = S;
   const points = now && now.points();
   /* they are still loading */

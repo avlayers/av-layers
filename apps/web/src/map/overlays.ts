@@ -4,6 +4,7 @@ import type { IconName } from '@av/tokens/icons';
 import { viewFeed } from '../core/feed.ts';
 import { isIn3d, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
+import { isMapHidden } from '../parts/pane/index.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
 import { launchReadings } from './launches.ts';
 import { mapHour } from './tools.ts';
@@ -55,4 +56,5 @@ const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['meeting', 'pressure']);
 /** The 3D view does not have all overlays. */
 export const canDraw = (id: Overlay): boolean => !(isIn3d() && ONLY_FLAT.has(id));
 /** The overlays in the picture. */
-export const drawnOverlays = (): readonly Overlay[] => OVERLAYS.filter(id => S.map[id] && canDraw(id));
+export const drawnOverlays = (): readonly Overlay[] =>
+  isMapHidden() ? [] : OVERLAYS.filter(id => S.map[id] && canDraw(id));

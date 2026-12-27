@@ -17,6 +17,7 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   if (model !== undefined) S.model = model;
   if (layer) assign(S.map, { layer, hidesLayer: false });
   if (height) S.map.height = height;
+  if (height && 'metres' in height) S.above = height.kind === 'ground';
   assign(S.map, map);
 }
 /** The name of an own route that the route of a link has replaced. */

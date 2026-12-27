@@ -8,6 +8,7 @@ import { launchHour } from '../src/core/launchhours.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
 import { nextHour } from '../src/map/ahead.ts';
+import { mapStage } from '../src/map/MapView.tsx';
 import { requestPlace } from '../src/places/open.ts';
 import { firstLook } from '../src/shell/firstlook.ts';
 import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
@@ -202,6 +203,19 @@ it('a draw asks once for the launches in view, and at once for another model', a
   expect(asked).toEqual([null, 'gfs']);
   /* a launch beside the view is not one without a forecast */
   expect(launchHour({ ...spot, id: 'beside' }, NOON)).toBeUndefined();
+});
+it('a route needs no forecast of the middle of the map', async () => {
+  const places = new Set<string>();
+  const week: Feed['week'] = (place, ...how) => {
+    places.add(`${place.lat},${place.lon}`);
+    return feed.week(place, ...how);
+  };
+  use(changed({ week }));
+  await open('route', 'route-load:stubai');
+  const before = places.size;
+  mapStage()!.drag(25, 10);
+  await pass(300);
+  expect(places.size).toBe(before);
 });
 it('the 3D view needs the forecast of only a few places', async () => {
   const places = new Set<string>();

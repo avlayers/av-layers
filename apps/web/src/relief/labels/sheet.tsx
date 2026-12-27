@@ -5,7 +5,7 @@ import type { FrameContext } from '@av/map/relief';
 import type { Pos, Verdict } from '@av/pilot';
 import { f } from '@av/sky/math';
 import { Svg } from '@av/ui';
-import type { Extra } from '../../map/tools.ts';
+import { tapFor, type Extra } from '../../map/tools.ts';
 
 type Point = readonly [x: number, y: number];
 interface LabelStyle {
@@ -75,7 +75,7 @@ export class LabelSheet {
         class="mark-pin"
         role={act === null ? 'img' : undefined}
         tabIndex={isPassed ? -1 : undefined}
-        data-act={act ?? undefined}
+        data-act={act === null ? undefined : tapFor(act)}
         data-kind={kind}
         data-form={form}
         data-dim={context.isHidden(context.world.toPoint(...at, z)) ? '' : undefined}
