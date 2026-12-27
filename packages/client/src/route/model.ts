@@ -1,4 +1,6 @@
-import { distanceM, lonNear } from '@av/contracts/geometry';
+import { bearingDeg, distanceM, lonNear } from '@av/contracts/geometry';
+
+export { bearingDeg };
 
 /** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
 export interface Turnpoint {
@@ -14,15 +16,6 @@ export const DEFAULT_SPEED_KMH = 20;
 
 /** How the route speed is interpreted: still-air average (wind triangle applied) or achieved ground average. */
 export type SpeedMode = 'air' | 'ground';
-
-const RAD = Math.PI / 180;
-
-/** Initial course from `a` to `b`, degrees clockwise from north. */
-export function bearingDeg(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const y = Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD);
-  const x = Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD);
-  return (Math.atan2(y, x) / RAD + 360) % 360;
-}
 
 /** Distance from the start to each turnpoint, in metres; the last entry is the route length. */
 export function cumulativeM(points: readonly Turnpoint[]): number[] {
@@ -93,6 +86,8 @@ export function planSamples(points: readonly Turnpoint[], options: {
   readonly legSpeedMps?: readonly (number | null)[];
   /** Per-span ground speeds along the route, taking precedence over `legSpeedMps` for intermediate sample ETAs. */
   readonly speedSpans?: readonly SpeedSpan[];
+  /** Stationary thermal climb-out dwell (ms) at launch (`atM = 0`) before Leg 1 cruise begins. */
+  readonly launchDwellMs?: number;
 }): RouteSample[] {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
@@ -113,7 +108,7 @@ export function planSamples(points: readonly Turnpoint[], options: {
     return end - begin >= options.minSpacingM / 2 && !along.some(atM => atM > begin && atM < end) ? [(begin + end) / 2] : [];
   });
   return [...even, ...turnpoints, ...middles].sort((a, b) => a - b).map(atM => {
-    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps, options.speedSpans);
+    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps, options.speedSpans, options.launchDwellMs);
     return sampleAt(points, cumulative, atM, etaMs, nearestFrame(options.frames, etaMs));
   });
 }
@@ -133,10 +128,13 @@ export function flightMs(
   atM: number,
   speedMps: number,
   legSpeedMps?: readonly (number | null)[],
-  speedSpans?: readonly SpeedSpan[]
+  speedSpans?: readonly SpeedSpan[],
+  launchDwellMs = 0
 ): number {
+  if (atM <= 0) return 0;
+  const dwell = launchDwellMs > 0 ? launchDwellMs : 0;
   if (speedSpans?.length) {
-    let ms = 0, covered = 0;
+    let ms = dwell, covered = 0;
     for (const span of speedSpans) {
       if (span.startM >= atM) break;
       if (span.startM > covered) ms += (Math.min(atM, span.startM) - covered) / speedMps * 1000;
@@ -148,8 +146,8 @@ export function flightMs(
     if (atM > covered) ms += (atM - covered) / speedMps * 1000;
     return ms;
   }
-  if (!legSpeedMps) return atM / speedMps * 1000;
-  let ms = 0;
+  if (!legSpeedMps) return dwell + atM / speedMps * 1000;
+  let ms = dwell;
   for (let leg = 0; leg + 1 < cumulative.length && cumulative[leg]! < atM; leg++) {
     const speed = legSpeedMps[leg] === undefined ? speedMps : legSpeedMps[leg];
     if (speed === null) return Infinity;
@@ -164,11 +162,13 @@ export function etaAt(
   atM: number,
   speedSpans?: readonly SpeedSpan[],
   startMs?: number,
-  blockedAtM?: number | null
+  blockedAtM?: number | null,
+  launchDwellMs = 0
 ): number | null {
   if (speedSpans?.length && startMs !== undefined) {
     if (atM < 0 || (blockedAtM != null && atM >= blockedAtM)) return null;
-    let ms = startMs;
+    if (atM === 0) return startMs;
+    let ms = startMs + (launchDwellMs > 0 ? launchDwellMs : 0);
     for (const span of speedSpans) {
       if (span.speedMps === null) return null;
       if (atM <= span.endM) return ms + Math.max(0, atM - span.startM) / span.speedMps * 1000;
@@ -177,11 +177,13 @@ export function etaAt(
     return null;
   }
   if (!samples.length) return null;
+  if (atM <= 0) return Number.isFinite(samples[0]!.etaMs) ? samples[0]!.etaMs : null;
   let i = 0;
   while (i < samples.length - 1 && samples[i + 1]!.atM < atM) i++;
   const a = samples[i]!, b = samples[Math.min(i + 1, samples.length - 1)]!;
+  const aEta = i === 0 && launchDwellMs > 0 ? a.etaMs + launchDwellMs : a.etaMs;
   const t = b.atM > a.atM ? Math.max(0, Math.min(1, (atM - a.atM) / (b.atM - a.atM))) : 0;
-  const ms = t === 0 ? a.etaMs : a.etaMs + (b.etaMs - a.etaMs) * t;
+  const ms = t === 0 ? aEta : aEta + (b.etaMs - aEta) * t;
   return Number.isFinite(ms) ? ms : null;
 }
 
@@ -190,11 +192,14 @@ export function distanceAt(
   samples: readonly RouteSample[],
   ms: number,
   speedSpans?: readonly SpeedSpan[],
-  startMs?: number
+  startMs?: number,
+  launchDwellMs = 0
 ): number | null {
+  const dwell = launchDwellMs > 0 ? launchDwellMs : 0;
   if (speedSpans?.length && startMs !== undefined) {
     if (ms < startMs) return null;
-    let t = startMs;
+    if (ms <= startMs + dwell) return 0;
+    let t = startMs + dwell;
     for (const span of speedSpans) {
       if (span.speedMps === null || !(span.speedMps > 0)) return null;
       const endMs = t + (span.endM - span.startM) / span.speedMps * 1000;
@@ -205,26 +210,36 @@ export function distanceAt(
   }
   const first = samples[0], last = samples.findLast(sample => Number.isFinite(sample.etaMs));
   if (!first || !last || ms < first.etaMs || ms > last.etaMs) return null;
+  if (ms <= first.etaMs + dwell) return 0;
   let i = 0;
   while (i < samples.length - 1 && samples[i + 1]!.etaMs < ms) i++;
   const a = samples[i]!, b = samples[Math.min(i + 1, samples.length - 1)]!;
-  const t = b.etaMs > a.etaMs ? (ms - a.etaMs) / (b.etaMs - a.etaMs) : 0;
+  const aEta = i === 0 ? a.etaMs + dwell : a.etaMs;
+  const t = b.etaMs > aEta ? (ms - aEta) / (b.etaMs - aEta) : 0;
   return a.atM + (b.atM - a.atM) * t;
 }
 
-/** What a profile is read for: the route, start time, cruise speed (m/s), speed mode and build. */
+/** What a profile is read for: the route, start time, cruise speed (m/s), speed mode, optional leg schedule and build. */
 interface RouteRequest {
   readonly points: readonly Turnpoint[];
   readonly startMs: number;
   readonly speedMps: number;
   readonly speedMode?: SpeedMode;
+  readonly scheduledLegSpeedsMps?: readonly number[];
+  readonly launchDwellMs?: number;
   readonly buildId: string;
 }
+
+const sameSchedule = (a?: readonly number[], b?: readonly number[]): boolean =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
 
 /** Whether a read for `read` answers `shown`: until it does, the planner's head fades. */
 export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
   read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps
-  && (read.speedMode ?? 'air') === (shown.speedMode ?? 'air') && read.buildId === shown.buildId;
+  && (read.speedMode ?? 'air') === (shown.speedMode ?? 'air')
+  && sameSchedule(read.scheduledLegSpeedsMps, shown.scheduledLegSpeedsMps)
+  && (read.launchDwellMs ?? 0) === (shown.launchDwellMs ?? 0)
+  && read.buildId === shown.buildId;
 
 const HOUR_MS = 3_600_000;
 
@@ -268,7 +283,7 @@ export function nearestFrame(frames: readonly RouteFrame[], ms: number): string 
 
 /** The component of a wind (blowing from `fromDeg`) along a course: positive is a tailwind. */
 export function alongTrackMps(speedMps: number, fromDeg: number, courseDeg: number): number {
-  return -speedMps * Math.cos((fromDeg - courseDeg) * RAD);
+  return -speedMps * Math.cos(((fromDeg - courseDeg) * Math.PI) / 180);
 }
 
 // Google's encoded polyline (latitude then longitude, 1e5), as route links carry it.

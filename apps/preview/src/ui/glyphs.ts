@@ -20,7 +20,7 @@ const convergence = row(path('M2.5 15h5.5M5.8 12.8 8 15l-2.2 2.2M21.5 15H16m2.2-
 const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07';
 
 /** Map-chrome glyphs the standalone `/launches` bundle never reaches (`vite.config.ts` sets `import.meta.env.LAUNCHES`). */
-const MAP_GLYPHS = {
+const MAP_GLYPHS = import.meta.env.LAUNCHES ? null : ({
   // Two contour lines, one bold.
   'convergence-lines': row(path('M3 16c3-4.5 6-4.5 9-1s6 3.5 9-1', { 'stroke-width': '2.4' }), path('M3 9.5c3-3.5 6-3.5 9-.8s6 2.7 9-.8')),
   'wind-barbs': row(circle('5.5', '17.5', '1.7'), path('M6.8 16.2 17.8 4.8m0 0 3.7 3m-6.8 0 3 2.5')),
@@ -49,6 +49,7 @@ const MAP_GLYPHS = {
   satellite: row(path('m10.5 7.5 6 6-3 3-6-6 3-3ZM5.3 3.7l3.7 3.7-2.6 2.6-3.7-3.7 2.6-2.6Zm11.3 11.3 3.7 3.7-2.6 2.6-3.7-3.7 2.6-2.6ZM4 16a4 4 0 0 0 4 4M4 12.2A7.8 7.8 0 0 0 11.8 20')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
   'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
+  'xc-distance': row(path('M12 4.6 19.8 18.2H4.2Z'), circle('12', '4.6', '1.7', { fill: 'currentColor' }), circle('19.8', '18.2', '1.7', { fill: 'currentColor' }), circle('4.2', '18.2', '1.7', { fill: 'currentColor' })),
   // The touch reticle: ring, north tick and a downwind arrow drawn twice, a dark edge under the barb colour.
   reticle: glyph('0 0 44 44', {}, circle('22', '22', '17'), path('M22 3v6', { class: 'reticle-north' }), {
     tag: 'g', attrs: { class: 'reticle-arrow' },
@@ -60,10 +61,10 @@ const MAP_GLYPHS = {
     path('M5.5 16.2 9.8 10.5l2.7 3.2 2.4-2.5 3.6 5'),
     path('M4.8 16.2h14.4M7 19.5h10')
   )
-} satisfies Record<string, GlyphRecord>;
+} satisfies Record<string, GlyphRecord>);
 
 const GLYPHS = {
-  ...(import.meta.env.LAUNCHES ? {} : MAP_GLYPHS) as typeof MAP_GLYPHS,
+  ...(MAP_GLYPHS ?? {}) as NonNullable<typeof MAP_GLYPHS>,
   // Row: stacked map sheets, the forecast field drawn over the base map.
   field: row(path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')),
   map: row(path('M3.5 6.5 9 4l6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5V6.5Z'), path('M9 4v13.5M15 6.5V20')),

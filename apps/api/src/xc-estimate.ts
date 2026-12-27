@@ -1,0 +1,268 @@
+import type { ForecastSurfaceV5, ManifestV5, StoredModelPointer } from '@av/contracts';
+import { prepareGridGeometry } from '@av/contracts/geometry';
+import { renderedFrames } from '@av/contracts/publication';
+import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
+import { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-file';
+import {
+  MAX_XC_RESPONSE_BYTES, XC_QUERY_MODES,
+  type RouteEstimateResponse, type XcQueryMode
+} from '@av/contracts/xc-route';
+import { solarPosition } from '@av/solar';
+import {
+  buildMapDataXcLattice, resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
+  type ChunkSpan, type MapDataChunkProvider, type XcFrameMeta
+} from '@av/xc';
+import { cached, canonicalRequest, finish, taggedJson } from './http';
+import { fail } from './problem';
+import { readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { windFrame, windSpans } from './wind-data';
+
+const WINDOW_RADIUS_M = 250_000;
+const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
+const MAX_BATCH_GAP_BYTES = 64 * 1024, ESTIMATE_DEADLINE_MS = 12_000;
+const BARE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const STRICT_ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+type Entry = StoredModelPointer['retained'][number];
+
+function numParam(url: URL, key: string, min: number, max: number): number {
+  const raw = url.searchParams.get(key);
+  const val = raw === null || !raw.trim() ? NaN : Number(raw);
+  if (!Number.isFinite(val) || val < min || val > max) {
+    fail(400, 'invalid-parameter', `${raw === null ? 'Missing' : 'Invalid'} ${key}`);
+  }
+  return val;
+}
+
+const cleanCoord = (n: number, digits: number): number => {
+  const rounded = Number(n.toFixed(digits));
+  return Object.is(rounded, -0) ? 0 : rounded;
+};
+
+function sanitizeOriginName(raw: string | null): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = [...raw.trim().replace(/[\u0000-\u001f\u007f]/g, '')].slice(0, 64).join('');
+  return cleaned || undefined;
+}
+
+function attachOriginName(est: RouteEstimateResponse, name: string): RouteEstimateResponse {
+  return {
+    ...est,
+    origin: { ...est.origin, name },
+    routes: est.routes.map(r => {
+      const lastIdx = r.turnpoints.length - 1;
+      return {
+        ...r,
+        turnpoints: r.turnpoints.map((tp, idx) =>
+          (idx === 0 || (r.closed && idx === lastIdx)) ? { ...tp, name } : tp
+        )
+      };
+    })
+  };
+}
+
+/** Returns all eligible solar-day frames plus one trailing interval frame around `(lat, lon)`, or `[]` at night. */
+function selectDaylightKeyframes(dayFrames: readonly XcFrameMeta[], lat: number, lon: number, preferredStartMs: number | null): XcFrameMeta[] {
+  let first = -1, last = -1, ok = false;
+  for (let i = 0; i < dayFrames.length; i++) {
+    const ms = dayFrames[i]!.validMs;
+    if (solarPosition(lat, lon, ms).isDaylight) {
+      if (first < 0) first = i;
+      last = i;
+      if (preferredStartMs === null || ms >= preferredStartMs) ok = true;
+    }
+  }
+  if (!ok || first < 0) return [];
+  const s0 = preferredStartMs !== null ? Math.max(0, dayFrames.findIndex(f => f.validMs >= preferredStartMs)) : first;
+  return dayFrames.slice(Math.min(s0, first), Math.min(dayFrames.length, last + 2));
+}
+
+/** Coalesces ascending same-page `ChunkSpan`s within `MAX_BATCH_GAP_BYTES` and `WIND_SPAN_MAX_BYTES`. */
+function batchPageSpans(spans: readonly ChunkSpan[], chunkBytes: number): ChunkSpan[][] {
+  const batches: ChunkSpan[][] = [];
+  for (const sp of spans) {
+    const page = Math.floor(sp.start / WIND_INDEX_ENTRIES);
+    const cur = batches.at(-1);
+    if (cur) {
+      const first = cur[0]!, prev = cur.at(-1)!;
+      const curPage = Math.floor(first.start / WIND_INDEX_ENTRIES);
+      const gapBytes = (sp.start - (prev.start + prev.count)) * chunkBytes;
+      const combinedSpanBytes = (sp.start + sp.count - first.start) * chunkBytes;
+      if (page === curPage && gapBytes <= MAX_BATCH_GAP_BYTES && combinedSpanBytes <= WIND_SPAN_MAX_BYTES) {
+        cur.push(sp);
+        continue;
+      }
+    }
+    batches.push([sp]);
+  }
+  return batches;
+}
+
+/**
+ * `GET /v1/models/:model/runs/:buildId/route-estimate`: camera-invariant XC task suggestion (`fai`, `flat`, `oar`, `open`)
+ * centered on `(lat, lon)` for the local solar day containing `time`.
+ */
+export async function serveRouteEstimate(
+  req: Request,
+  bucket: R2Bucket,
+  ctx: WaitContext,
+  m: ManifestV5,
+  entry: Entry,
+  url: URL
+): Promise<Response> {
+  const rawLat = numParam(url, 'lat', -90, 90), rawLon = numParam(url, 'lon', -180, 180);
+  const lat = cleanCoord(rawLat, 4);
+  const rawCleanLon = cleanCoord(rawLon, 4);
+  const lon = rawCleanLon === 180 ? -180 : rawCleanLon;
+  const native = m.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'native');
+  const fine = m.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'fine') ?? native;
+  if (!native || !fine) fail(404, 'not-found', 'Build has no sample grid');
+  if (!entry.mapData) fail(409, 'product-unavailable', 'Numeric map data is unavailable for this build');
+
+  const frames: XcFrameMeta[] = renderedFrames(m).map(f => ({ id: f.id, validTime: f.validTime, validMs: Date.parse(f.validTime) }));
+  if (!frames.length) fail(409, 'product-unavailable', 'Build has no mapped frames');
+
+  const polarRaw = url.searchParams.get('polar');
+  const polarId = polarRaw !== null
+    ? ((XC_POLARS as readonly string[]).includes(polarRaw) ? polarRaw as XcPolarId : fail(400, 'invalid-parameter', 'Invalid polar'))
+    : undefined;
+  const speed = url.searchParams.has('speed')
+    ? Math.round(numParam(url, 'speed', 5, 85))
+    : (polarId ? XC_POLAR_SPEEDS_KMH[polarId] : XC_POLAR_SPEEDS_KMH['pg-sport']);
+  const resolvedPolar = resolveXcPolar(polarId, speed);
+
+  const mode = (url.searchParams.get('mode') ?? 'auto') as XcQueryMode;
+  if (!(XC_QUERY_MODES as readonly string[]).includes(mode)) fail(400, 'invalid-parameter', 'Invalid mode');
+  const name = sanitizeOriginName(url.searchParams.get('name'));
+  const ground = url.searchParams.has('ground') ? Math.round(numParam(url, 'ground', -500, 9000)) : undefined;
+
+  const hasTimeParam = url.searchParams.has('time');
+  const rawTimeParam = url.searchParams.get('time');
+  let refMs: number;
+  let preferredStartMs: number | null = null;
+  if (hasTimeParam) {
+    const trimmed = rawTimeParam?.trim() ?? '';
+    if (!trimmed) fail(400, 'invalid-parameter', 'Invalid time');
+    const matchedFrame = frames.find(f => f.id === trimmed);
+    if (matchedFrame) {
+      refMs = matchedFrame.validMs;
+      preferredStartMs = matchedFrame.validMs;
+    } else if (BARE_DATE_RE.test(trimmed)) {
+      const utcMidnight = Date.parse(`${trimmed}T00:00:00.000Z`);
+      if (!Number.isFinite(utcMidnight) || new Date(utcMidnight).toISOString().slice(0, 10) !== trimmed) {
+        fail(400, 'invalid-parameter', 'Invalid time');
+      }
+      refMs = utcMidnight + Math.round((12 - lon / 15) * 3_600_000);
+      preferredStartMs = null;
+    } else if (STRICT_ISO_TIME_RE.test(trimmed)) {
+      const parsed = Date.parse(trimmed);
+      if (!Number.isFinite(parsed)) fail(400, 'invalid-parameter', 'Invalid time');
+      refMs = parsed;
+      preferredStartMs = parsed;
+    } else {
+      fail(400, 'invalid-parameter', 'Invalid time');
+    }
+  } else {
+    refMs = frames[Math.min(frames.length - 1, 12)]!.validMs;
+  }
+
+  const natGeom = prepareGridGeometry(native.grid);
+  const at = natGeom.geographicToGrid(lat, lon) ?? fail(400, 'invalid-parameter', 'Origin outside projection');
+  const gx = native.grid.wrapLongitude ? ((at.x % native.grid.width) + native.grid.width) % native.grid.width : at.x;
+  if ((!native.grid.wrapLongitude && (gx < 0 || gx > native.grid.width - 1)) || at.y < 0 || at.y > native.grid.height - 1) {
+    fail(404, 'outside-domain', 'Origin outside model domain');
+  }
+
+  const { date, frames: dayFrames, outOfHorizon } = selectSolarDayFrames(frames, lon, refMs);
+  if (outOfHorizon || !dayFrames.length) {
+    fail(400, 'invalid-parameter', 'Requested time is outside mapped forecast horizon');
+  }
+
+  const keyframes = selectDaylightKeyframes(dayFrames, lat, lon, preferredStartMs);
+  const canon = canonicalRequest(req, url, {
+    lat: lat.toFixed(4),
+    lon: lon.toFixed(4),
+    date,
+    mode,
+    ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speed: String(speed) }),
+    ...(preferredStartMs !== null ? { startMin: String(Math.ceil(preferredStartMs / 60_000)) } : {}),
+    ...(ground !== undefined ? { ground: String(ground) } : {})
+  });
+  // When `name` is present, compute/cache the canonical unnamed response (preventing `?name=` Cache API busting)
+  // and decorate `name` onto a fresh tagged response for the caller.
+  const baseCacheReq = name ? new Request(canon.url, { signal: req.signal }) : canon;
+
+  const baseRes = await cached(baseCacheReq, m.expiresAt, ctx, async () => {
+    const reqScope = new AbortController();
+    const deadlineTimer = setTimeout(() => {
+      reqScope.abort(new ResourceLimitError('Route estimate deadline exceeded'));
+    }, ESTIMATE_DEADLINE_MS);
+    const execSignal = req.signal ? AbortSignal.any([req.signal, reqScope.signal]) : reqScope.signal;
+
+    const provider: MapDataChunkProvider = {
+      async readFrame(frameId, sig) {
+        return (await windFrame(bucket, m, entry, frameId, ctx, sig ?? execSignal)).descriptor;
+      },
+      async readSpans(frame, kind, _shards, chunkBytes, spans, sig) {
+        const out = new Map<number, Uint8Array>();
+        if (!spans.length) return out;
+        const batches = batchPageSpans(spans, chunkBytes);
+        await runBounded(batches, BATCH_CONCURRENCY, sig ?? execSignal, async (batch, batchSig) => {
+          const joined = await windSpans(bucket, m, entry, frame.frame, kind, batch, ctx, batchSig);
+          let cursor = 0;
+          for (const sp of batch) {
+            for (let i = 0; i < sp.count; i++) {
+              out.set(sp.start + i, joined.subarray(cursor, cursor + chunkBytes));
+              cursor += chunkBytes;
+            }
+          }
+        });
+        return out;
+      }
+    };
+
+    const starMethod = m.descriptors.layers['star-rating']?.methodId;
+    const rawGustParam = starMethod ? m.descriptors.methods[starMethod]?.parameters?.gustHazardKmh : undefined;
+    const gustHazardKmh = typeof rawGustParam === 'number' && Number.isFinite(rawGustParam) ? rawGustParam : undefined;
+    const expectCape = Boolean(m.descriptors.layers['cape-jkg']);
+    let latticeRelease: (() => void) | undefined;
+    try {
+      const lattice = await buildMapDataXcLattice({
+        model: m.model,
+        buildId: m.buildId,
+        localSolarDate: date,
+        nativeGrid: native.grid,
+        fineGrid: fine.grid,
+        frames: keyframes,
+        provider,
+        gustHazardKmh,
+        expectCape,
+        frameConcurrency: FRAME_CONCURRENCY,
+        fieldConcurrency: FIELD_CONCURRENCY,
+        window: { lat, lon, radiusM: WINDOW_RADIUS_M },
+        onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
+        signal: execSignal
+      });
+      execSignal.throwIfAborted();
+      const est = suggestXcRoutes(lattice, { lat, lon, groundM: ground }, {
+        mode,
+        ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speedKmh: speed }),
+        preferredStartMs
+      });
+      execSignal.throwIfAborted();
+      return await taggedJson(est, m.expiresAt);
+    } catch (err) {
+      reqScope.abort(err);
+      throw err;
+    } finally {
+      clearTimeout(deadlineTimer);
+      reqScope.abort();
+      latticeRelease?.();
+    }
+  }, `route-estimate-v4-${m.buildId}`);
+
+  if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
+  const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });
+  const unnamed = JSON.parse(new TextDecoder().decode(rawBytes)) as RouteEstimateResponse;
+  return finish(req, await taggedJson(attachOriginName(unnamed, name), m.expiresAt), m.expiresAt);
+}

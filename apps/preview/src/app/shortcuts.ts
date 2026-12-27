@@ -114,7 +114,12 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'A': {
         const pt = view.point?.value;
         const ribbonWind = Boolean(pt?.open && pt.windOpen && !pt.expanded && !pt.failed && !pt.outside);
-        const off = referenceOff(cur.customLayer, (cur.windVisible && view.wind.value.supported) || ribbonWind, typeof cur.windHeight === 'number');
+        const off = referenceOff(
+          cur.customLayer,
+          (cur.windVisible && view.wind.value.supported) || ribbonWind,
+          typeof cur.windHeight === 'number',
+          cur.ridge || Boolean(cur.xcDistance)
+        );
         if (off === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(off);
         return true;
       }

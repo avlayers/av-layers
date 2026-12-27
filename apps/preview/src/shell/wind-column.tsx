@@ -16,10 +16,11 @@ import { SLOP_PX } from './gesture-tokens';
  * and a tap swaps it, so nothing of it lies over the map where a pan starts. Where neither reads a height it is dimmed and a tap says why.
  */
 function Reference({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const { customLayer, windVisible, numericWind, intentRef, windSupported, ribbonWind, disabled } = useSelect(() => {
+  const { customLayer, nonHeightField, windVisible, numericWind, intentRef, windSupported, ribbonWind, disabled } = useSelect(() => {
     const intent = store.view.intent.value, point = store.view.point.value;
     return {
       customLayer: intent.customLayer,
+      nonHeightField: intent.ridge || Boolean(intent.xcDistance),
       windVisible: intent.windVisible,
       numericWind: typeof intent.windHeight === 'number',
       intentRef: intent.reference,
@@ -28,7 +29,7 @@ function Reference({ store, commands }: { store: PreviewStore; commands: Preview
       disabled: controlsDisabled(store.view.forecast.value)
     };
   });
-  const off = referenceOff(customLayer, (windVisible && windSupported) || ribbonWind, numericWind);
+  const off = referenceOff(customLayer, (windVisible && windSupported) || ribbonWind, numericWind, nonHeightField);
   const reference = off !== null && customLayer === 'surface-lcl-msl' ? 'msl' : intentRef, next = reference === 'agl' ? 'msl' : 'agl';
   const prepareLift = () => {
     const drawn = store.view.overlay.peek().displayed?.layer ?? null;

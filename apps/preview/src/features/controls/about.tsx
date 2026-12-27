@@ -58,9 +58,10 @@ const link = (href: string, text: string) => <a href={href} target="_blank" rel=
 export function About({ view, onClearLocation }: { view: () => ReportView; onClearLocation?: () => void }) {
   const [cleared, setCleared] = useState(false);
   // Set on every way a link opens (click, middle click, long press), so each carries the view.
-  const report = (template: ReportTemplate) => (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
-  const reportLink = (template: ReportTemplate, text: string) =>
-    <a href={REPO} target="_blank" rel="noopener" onPointerDown={report(template)} onFocus={report(template)} onClick={report(template)}>{text}</a>;
+  const reportLink = (template: ReportTemplate, text: string) => {
+    const h = (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
+    return <a href={REPO} target="_blank" rel="noopener" onPointerDown={h} onFocus={h} onClick={h}>{text}</a>;
+  };
   return (
     <div class="about">
       <table class="about-models">

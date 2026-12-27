@@ -9,10 +9,11 @@ import { glyphHtml, type GlyphId } from '../../ui/glyphs';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import { ridgeHtml, type RidgeReading } from '../ridge/ridge-readout';
+import { xcHtml, type XcReading } from '../xc/xc-status';
 import type { NumericReadout } from './lift-map-overlay';
 import type { StarHazards } from '../point/star-hazards';
 
-export type MapReading = NumericReadout | (RidgeReading & Pick<NumericReadout, 'storm'>);
+export type MapReading = NumericReadout | (RidgeReading & Pick<NumericReadout, 'storm'>) | (XcReading & Pick<NumericReadout, 'storm'>);
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
@@ -50,6 +51,7 @@ const STAR = glyphHtml('star', { width: 14, height: 14 });
 export type HazardLookup = (readout: NumericReadout) => readonly GlyphId[] | null;
 const ROW_GLYPH = { width: 15, height: 15, 'stroke-width': '2.2' } as const, READOUT_GLYPH = { ...ROW_GLYPH, class: 'readout-glyph' };
 const RIDGE_GLYPH = glyphHtml(fieldButton('ridge').glyph!, READOUT_GLYPH);
+const XC_GLYPH = glyphHtml(fieldButton('xc-distance').glyph!, READOUT_GLYPH);
 /** The map's hazard hatch as a chip, holding the hazards' glyphs once they are known. */
 const hazardBadge = (glyphs: readonly GlyphId[] | null): string =>
   `<span class="readout-hazard"${glyphs?.length ? '' : ' data-hatch=""'}>${(glyphs ?? []).map(id => glyphHtml(id, ROW_GLYPH)).join('')}</span>`;
@@ -74,7 +76,9 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
 export function readoutHtml(readout: MapReading, units: DisplayUnits, hazards?: HazardLookup): string {
-  const field = readout.layer === 'ridge' ? RIDGE_GLYPH + ridgeHtml(readout, units) : fieldHtml(readout, units, hazards);
+  const field = readout.layer === 'ridge' ? RIDGE_GLYPH + ridgeHtml(readout, units)
+    : readout.layer === 'xc-distance' ? XC_GLYPH + xcHtml(readout, units)
+    : fieldHtml(readout, units, hazards);
   return field + (readout.storm ? stormChip(readout.storm) : '');
 }
 

@@ -7,6 +7,7 @@ import { CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, fieldOf, ROW_FI
 import { fieldNotes, legendModel, spectrumGradientCss, visibilitySwatches } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatusFor } from '../features/ridge/ridge-status';
+import { xcGradient, xcStatusFor, type XcFailureState } from '../features/xc/xc-status';
 import { effectiveMapTheme } from '../features/map/basemap';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
@@ -15,12 +16,12 @@ import { useSelect } from '../stores/use-select';
 import { Glyph } from '../ui/glyphs';
 import { LONG_PRESS_MS } from './gesture-tokens';
 
-type Choice = Field | 'ridge';
+type Choice = Field | 'ridge' | 'xc-distance';
 /** A press this long on a Field names it instead of choosing it. */
 const PRESS_MS = LONG_PRESS_MS;
 
 type RampSnap = Pick<PreviewIntent, 'model' | 'reference' | 'terrainWave' | 'units' | 'theme'> & Pick<PreviewStore['view']['forecast']['value'], 'build' | 'layers'>;
-type ChoiceSnap = RampSnap & Pick<PreviewIntent, 'ridge' | 'requestedLayer'> & { readonly ridgeFar?: boolean; readonly ridgeFailed?: boolean };
+type ChoiceSnap = RampSnap & Pick<PreviewIntent, 'ridge' | 'xcDistance' | 'requestedLayer'> & { readonly ridgeFar?: boolean; readonly ridgeFailed?: boolean; readonly xcFailed?: XcFailureState };
 
 /** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
 function fieldRampFor(snap: RampSnap, field: 'lift' | LayerId): string | null {
@@ -54,14 +55,19 @@ export function useFieldIntent() {
 
 function fieldChoiceFor(snap: ChoiceSnap, commands: PreviewCommands, field: Choice, missing: string) {
   const record = fieldButton(field);
-  const selected = field === (snap.ridge ? 'ridge' : fieldOf(snap.requestedLayer ?? null));
-  const status = field === 'ridge' ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed) : null;
+  const selected = field === (snap.ridge ? 'ridge' : snap.xcDistance ? 'xc-distance' : fieldOf(snap.requestedLayer ?? null));
+  const status = field === 'ridge' ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed)
+    : field === 'xc-distance' ? xcStatusFor(Boolean(snap.xcDistance), snap.xcFailed) : null;
+  const fatalXc = snap.xcFailed === 'not-ready' || snap.xcFailed === 'failed' || snap.xcFailed === 'offline';
   const autoVisibility = field === 'visibility' && snap.model === AUTO_MODEL_ID && !fixture;
-  const has = field === 'ridge' ? !status : autoVisibility || snap.layers.some(option => option.id === field);
-  const fill = field === 'ridge' ? climbGradient : fieldRampFor(snap, field);
+  const has = field === 'ridge' ? !status
+    : field === 'xc-distance' ? Boolean(snap.build) && !fixture && !snap.build?.fromDevice && !fatalXc
+    : autoVisibility || snap.layers.some(option => option.id === field);
+  const fill = field === 'ridge' ? climbGradient : field === 'xc-distance' ? xcGradient : fieldRampFor(snap, field);
   const note = status ?? (selected && !has && missing ? missing : undefined);
-  const prepare = field !== 'ridge' && has ? () => commands.prepareLayer(field) : undefined;
+  const prepare = field !== 'ridge' && field !== 'xc-distance' && has ? () => commands.prepareLayer(field) : undefined;
   const choose = () => {
+    if (field === 'xc-distance') { commands.selectXcDistance(); if (status) commands.hint(status); return; }
     if (field !== 'ridge') return commands.selectLayer(field);
     commands.selectRidge();
     if (status) commands.hint(status);
@@ -74,8 +80,8 @@ export function fieldChoice(store: PreviewStore, commands: PreviewCommands, fiel
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   return fieldChoiceFor({
     model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
-    ridge: intent.ridge, requestedLayer: intent.requestedLayer, build: forecast.build, layers: forecast.layers,
-    ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed
+    ridge: intent.ridge, xcDistance: intent.xcDistance, requestedLayer: intent.requestedLayer, build: forecast.build, layers: forecast.layers,
+    ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed
   }, commands, field, missing);
 }
 
@@ -86,12 +92,12 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
     const cloudNote = store.view.overlay.value.displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
     return {
       model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
-      ridge: intent.ridge, requestedLayer: intent.requestedLayer, liftVisible: intent.liftVisible, peeking: intent.peeking,
-      build: forecast.build, layers: forecast.layers, ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, cloudNote
+      ridge: intent.ridge, xcDistance: intent.xcDistance, requestedLayer: intent.requestedLayer, liftVisible: intent.liftVisible, peeking: intent.peeking,
+      build: forecast.build, layers: forecast.layers, ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed, cloudNote
     };
   });
-  const fill = snap.ridge ? climbGradient : fieldRampFor(snap, snap.requestedLayer ?? 'lift');
-  return <i class="sh-clock-ramp" data-muted={snap.liftVisible && !snap.peeking && !(snap.ridge ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed) : snap.cloudNote) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
+  const fill = snap.ridge ? climbGradient : snap.xcDistance ? xcGradient : fieldRampFor(snap, snap.requestedLayer ?? 'lift');
+  return <i class="sh-clock-ramp" data-muted={snap.liftVisible && !snap.peeking && !(snap.ridge ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed) : snap.xcDistance ? xcStatusFor(Boolean(snap.xcDistance), snap.xcFailed) : snap.cloudNote) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
 /**
@@ -107,16 +113,16 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       build: forecast.build, layers: forecast.layers, expired: forecast.expired, mapFailed: forecast.mapFailed,
       pendingModel: forecast.pendingModel, resolving: forecast.resolving,
       model: intent.model, reference: intent.reference, requestedLayer: intent.requestedLayer, customLayer: intent.customLayer,
-      units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive), liftVisible: intent.liftVisible, ridge: intent.ridge,
+      units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive), liftVisible: intent.liftVisible, ridge: intent.ridge, xcDistance: intent.xcDistance,
       cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, terrainWave: intent.terrainWave, peeking: intent.peeking,
       skyClouds: notices.skyStatus.clouds, skyRain: notices.skyStatus.rain, cloudNote,
-      ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed
+      ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed
     };
   });
   const notes = fieldNotes(snap, snap.build, fixture, snap.resolving), disabled = controlsDisabled(snap);
-  const shown = snap.ridge ? null : fieldOf(snap.requestedLayer ?? null);
+  const shown: Choice | null = snap.ridge ? null : snap.xcDistance ? 'xc-distance' : fieldOf(snap.requestedLayer ?? null);
   const expert = shown && !ROW_FIELDS.some(field => field === shown) ? fieldChoiceFor(snap, commands, shown, notes.field) : null;
-  const why = (expert && snap.cloudNote) || undefined;
+  const why = (expert && (expert.note ?? snap.cloudNote)) || undefined;
   const fields = useFieldIntent();
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);

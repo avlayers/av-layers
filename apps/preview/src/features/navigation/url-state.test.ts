@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createStartup } from '../../app/startup';
 import { MAP_MAX_ZOOM } from './query-model';
 import { previewQuery, previewUrl } from './url-state';
 
@@ -282,5 +283,58 @@ describe('share link contract extensions (#1040)', () => {
   it('writes routeFit=1 when requested for route share links and QR codes', () => {
     const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route: '??????', routeFit: true });
     expect(previewQuery(url.slice(1), false).fitRoute).toBe(true);
+  });
+
+  it('roundtrips XC distance Field, task shape, window, and wing polar in shared links', () => {
+    const url = previewUrl('/', {
+      model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9,
+      xcDistance: true, xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider'
+    });
+    const parsed = previewQuery(url.slice(1), false);
+    expect(parsed.xcDistance).toBe(true);
+    expect(parsed.xcShape).toBe('triangle');
+    expect(parsed.xcWindow).toBe('day');
+    expect(parsed.xcPolar).toBe('hang-glider');
+
+    // Default Open / Hour / Sport PG values are explicitly serialized so a recipient's saved preferences cannot override them
+    const defaultXcUrl = previewUrl('/', {
+      model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9,
+      xcDistance: true, xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport'
+    });
+    const recipientFields = JSON.stringify({ xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider' });
+    const startup = createStartup(
+      defaultXcUrl.slice(1),
+      { getItem: k => (k === 'av.fields.v1' ? recipientFields : null), setItem: () => {} },
+      false
+    );
+    expect(startup.initial.intent.xcShape).toBe('open');
+    expect(startup.initial.intent.xcWindow).toBe('hour');
+    expect(startup.initial.intent.xcPolar).toBe('pg-sport');
+
+    // Per-leg ground schedule (`routeLegs=`) and launch climb dwell (`routeDwell=`) round-trip cleanly
+    const windyRouteUrl = previewUrl('/', {
+      model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9,
+      route: '??????', routeAt: '2026-07-15T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground',
+      routeLegSpeeds: [45.25, 17.8],
+      routeLaunchDwellS: 1800
+    });
+    expect(windyRouteUrl).toContain('routeMode=ground');
+    expect(windyRouteUrl).toContain('routeLegs=45.25%2C17.8');
+    expect(windyRouteUrl).toContain('routeDwell=1800');
+    expect(previewQuery(windyRouteUrl.slice(1), false)).toMatchObject({
+      routeSpeed: 26,
+      routeSpeedMode: 'ground',
+      routeLegSpeeds: [45.25, 17.8],
+      routeLaunchDwellS: 1800
+    });
+    // Out-of-range or non-ground `routeLegs` / `routeDwell` are rejected
+    expect(previewQuery('?route=??????&routeSpeed=26&routeMode=air&routeLegs=45,18&routeDwell=900', false)).toMatchObject({
+      routeLegSpeeds: null,
+      routeLaunchDwellS: null
+    });
+    expect(previewQuery('?route=??????&routeSpeed=26&routeMode=ground&routeLegs=0,999&routeDwell=99999', false)).toMatchObject({
+      routeLegSpeeds: null,
+      routeLaunchDwellS: null
+    });
   });
 });

@@ -266,9 +266,9 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
  * Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it); a
  * flight that stops progressing is searched up to its last known time.
  */
-function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, blockedAtM }: RouteProfile): number | null {
+function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, blockedAtM, launchDwellMs }: RouteProfile): number | null {
   const lit = (atM: number) => {
-    const ms = etaAt(samples, atM, speedSpans, startMs, blockedAtM), at = pointAlong(points, cumulative, atM);
+    const ms = etaAt(samples, atM, speedSpans, startMs, blockedAtM, launchDwellMs), at = pointAlong(points, cumulative, atM);
     return ms !== null && solarPosition(at.lat, at.lon, ms).isDaylight;
   };
   const reachedSpanEnd = speedSpans?.findLast(span => span.speedMps !== null)?.endM;
@@ -304,7 +304,7 @@ export function turnpointEtaMs(profile: RouteProfile, i: number): number {
     if (atM > profile.blockedAtM) return Infinity;
     if (atM === profile.blockedAtM && blockedInclusive(profile)) return Infinity;
   }
-  return profile.startMs + flightMs(profile.cumulative, atM, profile.speedMps, profile.legSpeedMps);
+  return profile.startMs + flightMs(profile.cumulative, atM, profile.speedMps, profile.legSpeedMps, undefined, profile.launchDwellMs);
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */

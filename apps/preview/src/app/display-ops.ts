@@ -77,15 +77,15 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
   };
   return {
-    fieldLeads: () => ctx.intent().liftVisible && !ctx.intent().ridge && !live.glide?.active.peek(),
+    fieldLeads: () => ctx.intent().liftVisible && !ctx.intent().ridge && !ctx.intent().xcDistance && !live.glide?.active.peek(),
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
       const raw = ctx.intent(), intent = raw.satelliteActive ? { ...raw, theme: effectiveMapTheme(raw.theme, true) } : raw;
-      // Ridge draws in the chosen Field's place, so the Field's channels see it hidden; Cloud cover precludes the Clouds overlay.
+      // Ridge and XC distance draw in the chosen Field's place, so the Field's channels see it hidden; Cloud cover precludes the Clouds overlay.
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
         rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false }
-        : intent.ridge ? { ...intent, liftVisible: false }
+        : intent.ridge || intent.xcDistance ? { ...intent, liftVisible: false }
         : cloudsPrecluded(intent) ? { ...intent, cloudsVisible: false } : intent;
       for (const channel of live.channels) channel.update(display);
       // The Field shown or hidden decides which hour leads.
@@ -206,7 +206,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (current && !selected && !numericAvailable()) { ops.showError('Map can\'t draw on this device'); live.armTerrain?.(true); }
       if (!ctx.forecast().mapReady || !current) return;
       if (!frame || !selected || !ctx.forecastSession.ensureLive()) { live.armTerrain?.(true); return; }
-      traceMark('av:requested', { frame, layer: ctx.intent().ridge ? 'ridge' : selected, buildId: current.manifest.buildId });
+      traceMark('av:requested', { frame, layer: ctx.intent().ridge ? 'ridge' : ctx.intent().xcDistance ? 'xc-distance' : selected, buildId: current.manifest.buildId });
       live.armTerrain?.();
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;

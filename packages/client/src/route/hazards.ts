@@ -1,6 +1,9 @@
 import type { PinnedBuild } from '../client-types.ts';
 import type { RouteSampleValues } from '../client-route.ts';
-import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import {
+  clampGridCol, clampGridRow, ddaGridSegment, prepareGridGeometry, startVoronoiCell,
+  type Grid, type GridGeometry
+} from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
 import { STAR_RATING_PARAMETERS, type StarFactor } from '@av/soaring';
 import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './model.ts';
@@ -64,111 +67,7 @@ function nativeGridOf(build: PinnedBuild): Grid | null {
     ?? null;
 }
 
-/** Liang–Barsky clip of `(x0, y0) -> (x1, y1)` against `[minX, maxX] × [minY, maxY]`, returning `[t0, t1]` or null. */
-function clipBox(x0: number, y0: number, x1: number, y1: number, minX: number, maxX: number, minY: number, maxY: number): [number, number] | null {
-  let t0 = 0, t1 = 1;
-  const dx = x1 - x0, dy = y1 - y0;
-  const clip = (p: number, q: number): boolean => {
-    if (p === 0) return q >= 0;
-    const r = q / p;
-    if (p < 0) {
-      if (r > t1) return false;
-      if (r > t0) t0 = r;
-    } else {
-      if (r < t0) return false;
-      if (r < t1) t1 = r;
-    }
-    return true;
-  };
-  if (
-    !clip(-dx, x0 - minX) || !clip(dx, maxX - x0)
-    || !clip(-dy, y0 - minY) || !clip(dy, maxY - y0)
-  ) return null;
-  return [t0, t1];
-}
-
-function clampCol(cx: number, width: number, wrap: boolean): number {
-  return wrap ? ((cx % width) + width) % width : Math.max(0, Math.min(width - 1, cx));
-}
-
-function clampRow(cy: number, height: number): number {
-  return Math.max(0, Math.min(height - 1, cy));
-}
-
-/** Native cell coordinate matching `nearerContributor` tie-breaking (`col ± 0.5` owns `(col - 0.5, col + 0.5]`). */
-function startCell(v: number, dir: number): number {
-  const c = dir > 0 ? Math.floor(v + 0.5) : Math.ceil(v - 0.5);
-  return c === 0 ? 0 : c;
-}
-
-/**
- * Emits `(col, row, startM, endM)` for every `grid` Voronoi cell `[col ± 0.5, row ± 0.5]` crossed by the
- * straight grid-space segment `(x0, y0) -> (x1, y1)` spanning route distances `[segStartM, segEndM]`.
- * Off-grid portions emit `col = -1, row = -1`.
- */
-function ddaSegment(
-  grid: Grid,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  segStartM: number,
-  segEndM: number,
-  emit: (col: number, row: number, startM: number, endM: number) => boolean
-): boolean {
-  const { width, height } = grid, wrap = !!grid.wrapLongitude;
-  const spanM = segEndM - segStartM;
-  let gx0 = x0, gx1 = x1;
-  if (wrap) {
-    gx0 = ((gx0 % width) + width) % width;
-    gx1 = ((gx1 % width) + width) % width;
-    if (gx1 - gx0 > width / 2) gx1 -= width;
-    else if (gx1 - gx0 < -width / 2) gx1 += width;
-  }
-  const clipped = clipBox(
-    gx0, y0, gx1, y1,
-    wrap ? -Infinity : 0, wrap ? Infinity : width - 1,
-    0, height - 1
-  );
-  if (!clipped) return emit(-1, -1, segStartM, segEndM);
-  const [c0, c1] = clipped;
-  if (c0 > EPS && !emit(-1, -1, segStartM, segStartM + spanM * c0)) return false;
-
-  const sx0 = gx0 + (gx1 - gx0) * c0, sy0 = y0 + (y1 - y0) * c0;
-  const sx1 = gx0 + (gx1 - gx0) * c1, sy1 = y0 + (y1 - y0) * c1;
-  const m0 = segStartM + spanM * c0, m1 = segStartM + spanM * c1, subM = m1 - m0;
-  const dx = sx1 - sx0, dy = sy1 - sy0;
-  const stepX = dx > EPS ? 1 : dx < -EPS ? -1 : 0;
-  const stepY = dy > EPS ? 1 : dy < -EPS ? -1 : 0;
-  let cx = startCell(sx0, stepX), cy = startCell(sy0, stepY);
-
-  if (subM <= EPS) {
-    if (!emit(clampCol(cx, width, wrap), clampRow(cy, height), m0, m1)) return false;
-    if (c1 < 1 - EPS && !emit(-1, -1, segStartM + spanM * c1, segEndM)) return false;
-    return true;
-  }
-
-  let tMaxX = stepX > 0 ? (cx + 0.5 - sx0) / dx : stepX < 0 ? (cx - 0.5 - sx0) / dx : Infinity;
-  let tMaxY = stepY > 0 ? (cy + 0.5 - sy0) / dy : stepY < 0 ? (cy - 0.5 - sy0) / dy : Infinity;
-  const tDeltaX = stepX !== 0 ? Math.abs(1 / dx) : Infinity;
-  const tDeltaY = stepY !== 0 ? Math.abs(1 / dy) : Infinity;
-  if (tMaxX < EPS) { cx += stepX; tMaxX += tDeltaX; }
-  if (tMaxY < EPS) { cy += stepY; tMaxY += tDeltaY; }
-
-  let t = 0;
-  while (t < 1 - EPS) {
-    const tNext = Math.min(1, tMaxX, tMaxY);
-    if (!emit(clampCol(cx, width, wrap), clampRow(cy, height), m0 + subM * t, m0 + subM * tNext)) return false;
-    if (tNext >= 1 - EPS) break;
-    const hitX = tMaxX <= tNext + EPS, hitY = tMaxY <= tNext + EPS;
-    if (hitX) { cx += stepX; tMaxX += tDeltaX; }
-    if (hitY) { cy += stepY; tMaxY += tDeltaY; }
-    t = tNext;
-  }
-
-  if (c1 < 1 - EPS && !emit(-1, -1, segStartM + spanM * c1, segEndM)) return false;
-  return true;
-}
+const ddaSegment = ddaGridSegment;
 
 /** Splits `[startM, endM]` (reached over `[eta0, eta1]`) across `intervals`, emitting `(subStartM, subEndM, etaMid, frameId)`. */
 function splitByFrames(
@@ -337,8 +236,8 @@ function samplePointForCell(
   const at = pointAlong(points, cumulative, midM);
   const g = geometry.geographicToGrid(at.lat, at.lon);
   if (g && g.y >= 0 && g.y <= grid.height - 1 && (grid.wrapLongitude || (g.x >= 0 && g.x <= grid.width - 1))) {
-    const atCol = clampCol(startCell(g.x, 0), grid.width, !!grid.wrapLongitude);
-    const atRow = clampRow(startCell(g.y, 0), grid.height);
+    const atCol = clampGridCol(startVoronoiCell(g.x, 0), grid.width, !!grid.wrapLongitude);
+    const atRow = clampGridRow(startVoronoiCell(g.y, 0), grid.height);
     if (atCol === col && atRow === row) return at;
   }
   const center = geometry.gridToGeographic(col, row);
@@ -359,6 +258,7 @@ export function traverseRouteHazardCells(
     readonly frames: readonly RouteFrame[];
     readonly legSpeedMps?: readonly (number | null)[];
     readonly speedSpans?: readonly SpeedSpan[];
+    readonly launchDwellMs?: number;
     readonly blockedAtM?: number | null;
     readonly maxCells?: number;
   },
@@ -410,10 +310,15 @@ export function traverseRouteHazardCells(
     return index;
   };
 
+  const dwellMs = options.launchDwellMs && options.launchDwellMs > 0 ? options.launchDwellMs : 0;
   const recordCellSpan = (col: number, row: number, rawStartM: number, rawEndM: number): boolean => {
     const cellStartM = Math.min(rawStartM, reachedEndM), cellEndM = Math.min(rawEndM, reachedEndM);
-    const eta0 = options.startMs + flightMs(cumulative, cellStartM, options.speedMps, options.legSpeedMps, options.speedSpans);
-    const eta1 = options.startMs + flightMs(cumulative, cellEndM, options.speedMps, options.legSpeedMps, options.speedSpans);
+    const eta0 = cellStartM <= 0 && cellEndM > 0 && dwellMs > 0
+      ? options.startMs
+      : options.startMs + flightMs(cumulative, cellStartM, options.speedMps, options.legSpeedMps, options.speedSpans, dwellMs);
+    const eta1 = cellEndM <= 0 && dwellMs > 0
+      ? options.startMs + dwellMs
+      : options.startMs + flightMs(cumulative, cellEndM, options.speedMps, options.legSpeedMps, options.speedSpans, dwellMs);
     if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return false;
     if (col < 0 || row < 0) {
       spans.push({ startM: cellStartM, endM: cellEndM, sampleIndex: -1 });

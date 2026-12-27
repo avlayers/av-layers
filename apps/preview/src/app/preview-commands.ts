@@ -1,4 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
+import type { XcPolarId } from '@av/contracts/xc-file';
+import type { XcShapeMode, XcWindowMode } from '@av/contracts/xc-route';
 import type { ModelId } from '@av/contracts/publication';
 import type { DisplayUnits, GeoPoint, PointHorizon } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
@@ -35,6 +37,11 @@ export interface PreviewCommands {
   /** Draws Ridge until the pilot selects another Field. */
   selectRidge(): void;
   setRidgeHatches(ridgeHatches: boolean): void;
+  /** Draws XC distance until the pilot selects another Field. */
+  selectXcDistance(): void;
+  setXcShape(shape: XcShapeMode): void;
+  setXcWindow(windowMode: XcWindowMode): void;
+  setXcPolar(polar: XcPolarId): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
   hint(text: string, tone?: 'info' | 'warn'): void;
   /** Shows the map-centre reticle as a pan does, so a wind height change reads there at once; a no-op while a point is open. */

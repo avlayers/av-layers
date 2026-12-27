@@ -85,9 +85,13 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     return {
       // A link carries the chosen Field, and its opacity only while that Field draws.
       model: run && (!outlook || forShare) ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer,
-      opacity: opacityKey(cur.theme, cur.requestedLayer, cur.satelliteActive) === opacityKey(cur.theme, cur.customLayer, cur.satelliteActive) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer, cur.satelliteActive)] : undefined,
+      opacity: (cur.xcDistance || opacityKey(cur.theme, cur.requestedLayer, cur.satelliteActive) === opacityKey(cur.theme, cur.customLayer, cur.satelliteActive))
+        ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer, cur.satelliteActive, Boolean(cur.xcDistance))]
+        : undefined,
       lat: center.lat, lon: center.lng, zoom, validTime, theme: cur.theme, units: cur.linkedUnits ?? null,
-      liftVisible: cur.liftVisible, ridge: cur.ridge, ridgeHatches: cur.ridge ? cur.ridgeHatches : undefined, cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '', satelliteVisible: cur.satelliteActive, satelliteSeason: cur.satelliteSeason,
+      liftVisible: cur.liftVisible, ridge: cur.ridge, ridgeHatches: cur.ridge ? cur.ridgeHatches : undefined,
+      xcDistance: cur.xcDistance, xcShape: cur.xcDistance ? cur.xcShape : undefined, xcWindow: cur.xcDistance ? cur.xcWindow : undefined, xcPolar: cur.xcDistance ? cur.xcPolar : undefined,
+      cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '', satelliteVisible: cur.satelliteActive, satelliteSeason: cur.satelliteSeason,
       windVisible: cur.windVisible,
       // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
       // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
@@ -248,7 +252,9 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
             customLayer: restoredCustomLayer(current, requestedLayer, !sameLiveRoute && Boolean(urlState.model && urlState.model !== cur.model)),
             // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
             opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
-            liftVisible: display.liftVisible, ridge: display.ridge, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
+            liftVisible: display.liftVisible, ridge: display.ridge,
+            xcDistance: display.xcDistance, xcShape: display.xcShape, xcWindow: display.xcWindow, xcPolar: display.xcPolar,
+            cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
           });
           ops.syncChannels();
           live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight, previousReference: cur.reference });

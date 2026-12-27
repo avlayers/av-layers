@@ -1,6 +1,7 @@
 import { formatZoneTime } from '@av/client';
 import type { PreviewStore } from '../../stores/app-store';
 import type { OverlayState } from '../../channels/overlay-state';
+import { xcStatusFor } from '../xc/xc-status';
 
 type View = PreviewStore['view'];
 
@@ -43,14 +44,29 @@ export function overlayNotices(state: OverlayState, ctx: StatusContext): { frame
 
 /** The overlay's status line and tile notice, derived from the store on each read. */
 export function overlayStatus(view: View): { frameStatus: string; tileError: string } {
-  const { pendingModel, resolving, expired, timeZone } = view.forecast.value;
-  return overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible ? 'Field hidden' : view.intent.value.ridge ? 'Ridge' : undefined });
+  const { pendingModel, resolving, expired, timeZone } = view.forecast.value, intent = view.intent.value;
+  const xcFail = intent.xcDistance ? xcStatusFor(true, view.notices.value.xcFailed) : null;
+  const xcLabel = xcFail ?? (intent.xcWindow === 'day' ? 'XC reach · Day peak' : 'XC reach');
+  const base = overlayNotices(view.overlay.value, {
+    pendingModel, resolving, expired, timeZone,
+    fieldHidden: !intent.liftVisible ? 'Field hidden' : intent.ridge ? 'Ridge' : intent.xcDistance ? xcLabel : undefined
+  });
+  if (intent.liftVisible && !intent.ridge && intent.xcDistance && !pendingModel) {
+    const xf = view.notices.value.xcFailed;
+    if (xf && xf !== 'coarse') return { frameStatus: base.frameStatus, tileError: xcStatusFor(true, xf) ?? '' };
+  }
+  return base;
 }
 
 /** The tile notice alone, without formatting `frameStatus` on every scrub. */
 export function overlayTileError(view: View): string {
   const pendingModel = view.forecast.value.pendingModel, intent = view.intent.value;
   if (!intent.liftVisible || intent.ridge) return pendingModel ? `Loading ${pendingModel}…` : '';
+  if (intent.xcDistance) {
+    if (pendingModel) return `Loading ${pendingModel}…`;
+    const xf = view.notices.value.xcFailed;
+    return xf && xf !== 'coarse' ? (xcStatusFor(true, xf) ?? '') : '';
+  }
   const { replacementFailed, incomplete } = view.overlay.value;
   return replacementFailed ? 'Couldn\'t load this time' : incomplete ? 'Some tiles failed to load' : pendingModel ? `Loading ${pendingModel}…` : '';
 }

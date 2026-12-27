@@ -394,6 +394,7 @@ export default defineConfig(({ mode }) => ({
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       { entry: /\/features\/ridge\/ridge-install\.ts$/, label: 'Ridge', limit: 4_800 },
+      { entry: /\/features\/xc\/xc-install\.tsx$/, label: 'XC reach', limit: 9_400 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 7_600, css: 3_500 }
     ],

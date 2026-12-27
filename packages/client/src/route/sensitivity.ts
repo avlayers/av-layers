@@ -49,7 +49,12 @@ export function evaluateSensitivity(
 
   return specs.map(([id, startMs, speedMps]) => {
     if (speedMps < MIN_MPS - 1e-6 || profile.points.length < 2 || length <= 0) return { id, available: false };
-    const plan = planFlight(build, profile.points, frames, startMs, speedMps, speedMode);
+    const legSchedule = profile.scheduledLegSpeedsMps
+      ? (id === 'slower' && profile.speedMps > 0
+        ? profile.scheduledLegSpeedsMps.map(v => Math.max(Math.min(v, MIN_MPS), v * (speedMps / profile.speedMps)))
+        : profile.scheduledLegSpeedsMps)
+      : undefined;
+    const plan = planFlight(build, profile.points, frames, startMs, speedMps, speedMode, legSchedule, profile.launchDwellMs);
     if (!plan.samples.length || !plan.samples[0]?.frame) return { id, available: false };
 
     const flight = integrateRouteSync(profile.points, plan, plan.samples, s => forecast.readIfLoaded(build, s, lost));
@@ -69,10 +74,10 @@ export function evaluateSensitivity(
     const { shown } = flightScore(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
     const least = crux(profile, flight.samples, values);
     const blocked = flight.blockedAtM != null || flight.legSpeedMps.includes(null);
-    const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
+    const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans, profile.launchDwellMs);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
     const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
-    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM);
+    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM, profile.launchDwellMs);
     const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
     const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'

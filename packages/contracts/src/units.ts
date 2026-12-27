@@ -3,7 +3,7 @@ import { CLOUD_SUPPORT_MASK } from './layers.js';
 
 export { KNOTS_PER_MPS };
 export const METRES_PER_FOOT = 0.3048;
-const METRES_PER_MILE = 1609.344;
+export const METRES_PER_MILE = 1609.344;
 export const KPH_PER_MPS = 3.6;
 export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
 export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;

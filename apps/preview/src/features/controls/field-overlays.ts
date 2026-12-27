@@ -1,4 +1,4 @@
-import type { LayerId } from '@av/contracts/layers';
+import { XC_POLARS, type LayerId, type XcPolarId, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
 import type { PreviewIntent } from '../../stores/app-store';
 import type { SatelliteChoice } from '../navigation/url-state';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
@@ -11,7 +11,7 @@ type StartField = (typeof START_FIELDS)[number];
 const FIELDS = [...START_FIELDS, ...EXTRA_LAYERS] as const satisfies readonly ('lift' | LayerId)[];
 export type Field = (typeof FIELDS)[number];
 export const ROW_FIELDS = ['lift', RIDGE_BUILD ? 'ridge' : 'thermal-velocity', ...DOCK_LAYERS] as const;
-export const LAYER_FIELDS = RIDGE_BUILD ? [...ROW_FIELDS, 'thermal-velocity', ...EXTRA_LAYERS] as const : FIELDS;
+export const LAYER_FIELDS = RIDGE_BUILD ? [...ROW_FIELDS, 'xc-distance', 'thermal-velocity', ...EXTRA_LAYERS] as const : [...FIELDS, 'xc-distance'] as const;
 
 /** The row toggles a Field remembers. */
 export interface OverlaySet {
@@ -57,12 +57,13 @@ export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
 /** Why the Clouds overlay stays off while Cloud cover draws as the Field. */
 export const CLOUD_COVER_OVERLAY = 'Hidden over Cloud cover';
-export const cloudsPrecluded = (intent: Pick<PreviewIntent, 'liftVisible' | 'ridge' | 'customLayer'>): boolean =>
-  intent.liftVisible && !intent.ridge && intent.customLayer === 'cloud-cover-total';
+export const cloudsPrecluded = (intent: Pick<PreviewIntent, 'liftVisible' | 'ridge' | 'customLayer'> & { readonly xcDistance?: boolean }): boolean =>
+  intent.liftVisible && !intent.ridge && !intent.xcDistance && intent.customLayer === 'cloud-cover-total';
 const REFERENCE_OFF = 'Lift or wind only';
 /** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift) and wind state, or null where it does. */
-export const referenceOff = (layer: LayerId | null, windActive = false, numericWind = true): string | null =>
-  layer === null ? null : layer === 'surface-lcl-msl' ? (windActive && numericWind ? null : 'MSL only') : windActive ? null : REFERENCE_OFF;
+export const referenceOff = (layer: LayerId | null, windActive = false, numericWind = true, nonHeightField = false): string | null =>
+  nonHeightField ? (windActive ? null : REFERENCE_OFF)
+  : layer === null ? null : layer === 'surface-lcl-msl' ? (windActive && numericWind ? null : 'MSL only') : windActive ? null : REFERENCE_OFF;
 
 /** What `av.fields.v1` holds: each Field's dock toggles, the Layers switches, and the Field shown last. */
 export interface StoredFields {
@@ -70,6 +71,9 @@ export interface StoredFields {
   readonly more: MoreSet;
   readonly last: StartField | null;
   readonly satSeason?: SatelliteChoice;
+  readonly xcShape?: XcShapeMode;
+  readonly xcWindow?: XcWindowMode;
+  readonly xcPolar?: XcPolarId;
 }
 
 const isField = (value: unknown): value is Field => typeof value === 'string' && (FIELDS as readonly string[]).includes(value);
@@ -108,7 +112,10 @@ export function parseStoredFields(text: string | null): StoredFields {
   try {
     const raw: unknown = JSON.parse(text ?? 'null');
     if (!raw || typeof raw !== 'object') return empty;
-    const { sets, more, last, satSeason } = raw as { sets?: unknown; more?: unknown; last?: unknown; satSeason?: unknown };
+    const { sets, more, last, satSeason, xcShape, xcWindow, xcPolar } = raw as {
+      sets?: unknown; more?: unknown; last?: unknown; satSeason?: unknown;
+      xcShape?: unknown; xcWindow?: unknown; xcPolar?: unknown;
+    };
     const parsed: Partial<Record<Field, OverlaySet>> = {};
     for (const field of FIELDS) {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
@@ -119,11 +126,17 @@ export function parseStoredFields(text: string | null): StoredFields {
     }
     const shownLast = asStartField(last);
     const validSeason = satSeason === 'auto' || satSeason === 'q1' || satSeason === 'q2' || satSeason === 'q3' || satSeason === 'q4' ? satSeason : undefined;
+    const validShape = xcShape === 'open' || xcShape === 'triangle' ? xcShape : undefined;
+    const validWindow = xcWindow === 'hour' || xcWindow === 'day' ? xcWindow : undefined;
+    const validPolar = typeof xcPolar === 'string' && (XC_POLARS as readonly string[]).includes(xcPolar) ? xcPolar as XcPolarId : undefined;
     return {
       sets: parsed,
       more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE),
       last: shownLast,
-      ...(validSeason ? { satSeason: validSeason } : {})
+      ...(validSeason ? { satSeason: validSeason } : {}),
+      ...(validShape ? { xcShape: validShape } : {}),
+      ...(validWindow ? { xcWindow: validWindow } : {}),
+      ...(validPolar ? { xcPolar: validPolar } : {})
     };
   } catch { return empty; }
 }

@@ -2,6 +2,8 @@ import * as z from '@av/contracts/zod';
 import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
   profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
 import { transectResponseSchema } from '@av/contracts/transect';
+import { XC_POLARS } from '@av/contracts/xc-file';
+import { routeEstimateResponseSchema } from '@av/contracts/xc-route';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 
@@ -58,6 +60,8 @@ export const ROUTES = {
     ok(binary, 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window, verified and joined as asked. `order=plane` returns each planar chunk with one plane across the window', 'application/octet-stream'), point),
   launches: route('/v1/models/:model/runs/:buildId/launches/:z/:x/:y', z.extend(run, { z: param, x: param, y: param }), none,
     ok(binary, 'Every named launch of a z8 tile inside the model, with its forecast for each frame; layout in `@av/contracts/launch-file`. 404 `launches-not-ready` until the run has its launch file, `no-launches` where the tile has none inside the model', 'application/octet-stream'), point),
+  xc: route('/v1/models/:model/runs/:buildId/xc/:z/:x/:y', z.extend(run, { z: param, x: param, y: param }), none,
+    ok(binary, 'Precomputed 4-polar XC distance tile (`0/0/0` domain overview or `5/{x}/{y}` detail tile) across all daylight frames; layout in `@av/contracts/xc-file`. 404 `xc-not-ready` until the run has its XC file, `no-xc` outside covered tiles', 'application/octet-stream'), point),
   historyRuns: route('/v1/history/:model/runs', z.object({ model: param }), none, ok(z.object({ model: z.string(), from: z.string(), complete: z.boolean(),
     runs: z.array(z.object({ buildId: z.string(), created: z.string() })) }), 'The model\'s kept runs created in the 30 UTC days ending today, oldest first: each production run\'s launch file and manifest outlive the build. Cached to the end of the UTC hour'), point),
   historyRun: route('/v1/history/:model/runs/:buildId', run, none, ok(manifest, 'A kept run\'s build manifest. 404 `not-kept` when the run is not kept or was withdrawn'), point),
@@ -69,6 +73,14 @@ export const ROUTES = {
     ok(binary, 'Route layers for one 16 × 16 block of route grid cells over one local day of frames; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
   routePacks: route('/v1/models/:model/runs/:buildId/route-packs', run, z.object({ blocks: z.string(), day: z.string(), version: z.optional(z.enum(['1', '2'])) }),
     ok(binary, 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
+  routeEstimate: route('/v1/models/:model/runs/:buildId/route-estimate', run,
+    z.object({
+      lat: z.string(), lon: z.string(), time: z.optional(z.string()),
+      mode: z.optional(z.enum(['auto', 'fai', 'flat', 'oar', 'open'])),
+      polar: z.optional(z.enum(XC_POLARS)),
+      speed: z.optional(z.string()), name: z.optional(z.string()), ground: z.optional(z.string())
+    }),
+    ok(routeEstimateResponseSchema.clone().register(z.globalRegistry, { id: 'RouteEstimateResponse' }), 'Estimated achievable XC distances and suggested multi-mode task turnpoints'), point),
   profile: route('/v1/models/:model/runs/:buildId/profile', run, located, ok(profileResponseSchema), numeric),
   transect: route('/v1/models/:model/runs/:buildId/transect', run, z.object({ points: z.string(), frame: z.optional(param), columns: z.optional(z.string()) }), ok(transectResponseSchema), numeric),
   paletteJson: route('/v1/palettes/:id.json', z.object({ id: param }), none, ok(paletteSchema, 'Palette metadata'), model),

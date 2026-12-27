@@ -84,8 +84,26 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
 }
 
 /** The selected profile and every other departure start with the same sample spacing. */
-export function planFlight(build: PinnedBuild, points: readonly Turnpoint[], frames: readonly Frame[], startMs: number, speedMps: number, speedMode: SpeedMode = 'air') {
-  const plan = { startMs, speedMps, speedMode, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
+export function planFlight(
+  build: PinnedBuild,
+  points: readonly Turnpoint[],
+  frames: readonly Frame[],
+  startMs: number,
+  speedMps: number,
+  speedMode: SpeedMode = 'air',
+  legSpeedsMps?: readonly number[],
+  launchDwellMs?: number
+) {
+  const plan = {
+    startMs,
+    speedMps,
+    speedMode,
+    minSpacingM: RouteForecast.minSpacingM(build),
+    perFrame: PER_FRAME,
+    frames,
+    ...(legSpeedsMps ? { legSpeedsMps, legSpeedMps: legSpeedsMps } : {}),
+    ...(launchDwellMs && launchDwellMs > 0 ? { launchDwellMs } : {})
+  };
   return { ...plan, samples: planSamples(points, plan) };
 }
 
@@ -132,6 +150,8 @@ export interface FlownRoute extends GroundLine, Flight {
   readonly startMs: number;
   readonly speedMps: number;
   readonly speedMode?: SpeedMode;
+  readonly scheduledLegSpeedsMps?: readonly number[];
+  readonly launchDwellMs?: number;
 }
 
 /** One verdict and chip for a departure, including crossed hazards, parent warnings and wind blocking progress. */

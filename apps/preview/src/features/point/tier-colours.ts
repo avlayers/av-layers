@@ -12,9 +12,13 @@ export const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard-fill)', ink: '#fffff
 /** Yellow caution fill swatch for cross-threshold launch gusts (`>= 30 km/h`) below the 17.5 kt wind-barb yellow tier. */
 const CAUTION_SWATCH: Swatch = { bg: '#fde047', ink: '#0f172a' };
 
+const lin = (v: number) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+export const rgbInk = (r: number, g: number, b: number): string =>
+  0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) > 0.1985 ? '#0f172a' : '#ffffff';
+
 const ink = (hex: string): string => {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.22 ? '#0f172a' : '#ffffff';
+  const n = parseInt(hex.slice(1), 16);
+  return rgbInk(n >> 16, (n >> 8) & 255, n & 255);
 };
 
 export const windSwatch = (speedMps: number | null): Swatch | null => {

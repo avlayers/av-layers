@@ -307,6 +307,159 @@ export function normalizeLon(lon: number): number {
   return wrapped === -180 && lon > 0 ? 180 : Object.is(wrapped, -0) ? 0 : wrapped;
 }
 
+/** Initial true bearing from `a` to `b` in degrees `[0, 360)`, continuous across `±180°`. */
+export function bearingDeg(a: GeographicPoint, b: GeographicPoint): number {
+  const dLon = (lonNear(b.lon, a.lon) - a.lon) * RAD;
+  const lat1 = a.lat * RAD, lat2 = b.lat * RAD;
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return ((Math.atan2(y, x) / RAD) % 360 + 360) % 360;
+}
+
+/** Destination point on a sphere (`EARTH_RADIUS_M`) from `origin` along `bearingDegrees` for `distanceMeters`. */
+export function destinationPoint(origin: GeographicPoint, bearingDegrees: number, distanceMeters: number): GeographicPoint {
+  const ang = distanceMeters / EARTH_RADIUS_M, brg = bearingDegrees * RAD, lat1 = origin.lat * RAD, lon1 = origin.lon * RAD;
+  const sinLat2 = Math.sin(lat1) * Math.cos(ang) + Math.cos(lat1) * Math.sin(ang) * Math.cos(brg);
+  const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+  const lon2 = lon1 + Math.atan2(Math.sin(brg) * Math.sin(ang) * Math.cos(lat1), Math.cos(ang) - Math.sin(lat1) * Math.sin(lat2));
+  return { lat: lat2 / RAD, lon: normalizeLon(lon2 / RAD) };
+}
+
+const DDA_EPS = 1e-9;
+
+function clipGridBox(
+  x0: number, y0: number, x1: number, y1: number,
+  minX: number, maxX: number, minY: number, maxY: number
+): [number, number] | null {
+  let t0 = 0, t1 = 1;
+  const dx = x1 - x0, dy = y1 - y0;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (!clip(-dx, x0 - minX) || !clip(dx, maxX - x0) || !clip(-dy, y0 - minY) || !clip(dy, maxY - y0)) return null;
+  return [t0, t1];
+}
+
+export function clampGridCol(cx: number, width: number, wrap: boolean): number {
+  return wrap ? ((cx % width) + width) % width : Math.max(0, Math.min(width - 1, cx));
+}
+
+export function clampGridRow(cy: number, height: number): number {
+  return Math.max(0, Math.min(height - 1, cy));
+}
+
+export function startVoronoiCell(v: number, dir: number): number {
+  const c = dir > 0 ? Math.floor(v + 0.5) : Math.ceil(v - 0.5);
+  return c === 0 ? 0 : c;
+}
+
+interface DdaGridSegmentOptions {
+  /** Treat `(x0, x1)` as an already-unwrapped grid displacement on periodic (`wrapLongitude`) grids without `±width/2` folding. */
+  readonly unwrappedX?: boolean;
+  /** Emit zero-length corner-touch checks on both flanking cells before stepping diagonally across a Voronoi corner. */
+  readonly pinchCorners?: boolean;
+}
+
+/**
+ * Emits `(col, row, startM, endM)` for every Voronoi cell `[col ± 0.5, row ± 0.5]` of `grid` crossed by the
+ * straight grid-space segment `(x0, y0) -> (x1, y1)` spanning distances `[segStartM, segEndM]`.
+ * Off-grid portions emit `col = -1, row = -1`. Returning `false` from `emit` halts traversal early.
+ */
+export function ddaGridSegment(
+  grid: { readonly width: number; readonly height: number; readonly wrapLongitude?: boolean },
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  segStartM: number,
+  segEndM: number,
+  emit: (col: number, row: number, startM: number, endM: number) => boolean,
+  options?: DdaGridSegmentOptions
+): boolean {
+  if (![x0, y0, x1, y1, segStartM, segEndM].every(Number.isFinite)) {
+    return emit(-1, -1, segStartM, segEndM);
+  }
+  const { width, height } = grid, wrap = !!grid.wrapLongitude;
+  const pinch = !!options?.pinchCorners;
+  const spanM = segEndM - segStartM;
+  let gx0 = x0, gx1 = x1;
+  if (wrap) {
+    gx0 = ((gx0 % width) + width) % width;
+    if (options?.unwrappedX) {
+      gx1 = gx0 + (x1 - x0);
+    } else {
+      gx1 = ((gx1 % width) + width) % width;
+      if (gx1 - gx0 > width / 2) gx1 -= width;
+      else if (gx1 - gx0 < -width / 2) gx1 += width;
+    }
+  }
+  let c0 = 0, c1 = 1;
+  if (wrap || gx0 < 0 || gx0 > width - 1 || gx1 < 0 || gx1 > width - 1 || y0 < 0 || y0 > height - 1 || y1 < 0 || y1 > height - 1) {
+    const clipped = clipGridBox(
+      gx0, y0, gx1, y1,
+      wrap ? -Infinity : 0, wrap ? Infinity : width - 1,
+      0, height - 1
+    );
+    if (!clipped) return emit(-1, -1, segStartM, segEndM);
+    [c0, c1] = clipped;
+  }
+  if (c0 > DDA_EPS && !emit(-1, -1, segStartM, segStartM + spanM * c0)) return false;
+
+  const sx0 = gx0 + (gx1 - gx0) * c0, sy0 = y0 + (y1 - y0) * c0;
+  const sx1 = gx0 + (gx1 - gx0) * c1, sy1 = y0 + (y1 - y0) * c1;
+  const m0 = segStartM + spanM * c0, m1 = segStartM + spanM * c1, subM = m1 - m0;
+  const dx = sx1 - sx0, dy = sy1 - sy0;
+  const stepX = dx > DDA_EPS ? 1 : dx < -DDA_EPS ? -1 : 0;
+  const stepY = dy > DDA_EPS ? 1 : dy < -DDA_EPS ? -1 : 0;
+  let cx = startVoronoiCell(sx0, stepX), cy = startVoronoiCell(sy0, stepY);
+
+  if (subM <= DDA_EPS) {
+    if (!emit(clampGridCol(cx, width, wrap), clampGridRow(cy, height), m0, m1)) return false;
+    if (c1 < 1 - DDA_EPS && !emit(-1, -1, segStartM + spanM * c1, segEndM)) return false;
+    return true;
+  }
+
+  let tMaxX = stepX > 0 ? (cx + 0.5 - sx0) / dx : stepX < 0 ? (cx - 0.5 - sx0) / dx : Infinity;
+  let tMaxY = stepY > 0 ? (cy + 0.5 - sy0) / dy : stepY < 0 ? (cy - 0.5 - sy0) / dy : Infinity;
+  const tDeltaX = stepX !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tDeltaY = stepY !== 0 ? Math.abs(1 / dy) : Infinity;
+  const initHitX = tMaxX < DDA_EPS, initHitY = tMaxY < DDA_EPS;
+  if (initHitX && initHitY && pinch) {
+    if (!emit(clampGridCol(cx + stepX, width, wrap), clampGridRow(cy, height), m0, m0)) return false;
+    if (!emit(clampGridCol(cx, width, wrap), clampGridRow(cy + stepY, height), m0, m0)) return false;
+  }
+  if (initHitX) { cx += stepX; tMaxX += tDeltaX; }
+  if (initHitY) { cy += stepY; tMaxY += tDeltaY; }
+
+  let t = 0;
+  while (t < 1 - DDA_EPS) {
+    const tNext = Math.min(1, tMaxX, tMaxY);
+    if (!emit(clampGridCol(cx, width, wrap), clampGridRow(cy, height), m0 + subM * t, m0 + subM * tNext)) return false;
+    if (tNext >= 1 - DDA_EPS) break;
+    const hitX = tMaxX <= tNext + DDA_EPS, hitY = tMaxY <= tNext + DDA_EPS;
+    if (hitX && hitY && pinch) {
+      const mCorner = m0 + subM * tNext;
+      if (!emit(clampGridCol(cx + stepX, width, wrap), clampGridRow(cy, height), mCorner, mCorner)) return false;
+      if (!emit(clampGridCol(cx, width, wrap), clampGridRow(cy + stepY, height), mCorner, mCorner)) return false;
+    }
+    if (hitX) { cx += stepX; tMaxX += tDeltaX; }
+    if (hitY) { cy += stepY; tMaxY += tDeltaY; }
+    t = tNext;
+  }
+
+  if (c1 < 1 - DDA_EPS && !emit(-1, -1, segStartM + spanM * c1, segEndM)) return false;
+  return true;
+}
+
 /** Cell-center ring of a non-wrapping grid. A wrapping grid has no drawable edge here. */
 export function gridOutline(grid: Grid): GeographicPoint[][] {
   if (!isValidGridGeometry(grid) || grid.wrapLongitude) return [];

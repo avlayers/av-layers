@@ -117,7 +117,7 @@ covers worker registration and updates.
 - **Map & points**: basemap to z13 (<= 2,500 tiles), Mapterhorn terrain to z10,
   launches, airspace when published, saved point forecasts and up to 240
   route packs per run. Route packs include point forecasts for up to 12 unique
-  turnpoints. Ridge tiles and Wave transects need the network.
+  turnpoints. Ridge tiles, XC reach tiles, route suggestions, and Wave transects need the network.
   [Ridge sizing](research/ridge-pack.md) measures terrain bytes and edge coverage.
 
 [Route terrain](research/route-terrain.md) compares crest heights and bytes at three zooms.
