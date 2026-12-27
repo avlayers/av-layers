@@ -43,6 +43,11 @@ export const whole = <T>(reading: Reading<T>): Reading<T> => lackOf(reading) ?? 
 /** The first of several states that is final, else the first that is loading. */
 export const worstLack = (lacks: readonly (Reading<never> | null)[]): Reading<never> | null =>
   lacks.find(lack => lack?.state === 'blank') ?? lacks.find(lack => lack !== null) ?? null;
+/** Whether something is missing because of a failure, so another request may bring it. */
+export function hasFailed(reading: Reading<unknown>): boolean {
+  const lack = lackOf(reading);
+  return lack?.state === 'blank' && (lack.why === 'failed' || lack.why === 'offline');
+}
 /** The value; null if there is none, undefined while it is loading. */
 export function known<T>(reading: Reading<T>): T | null | undefined {
   if (reading.state === 'ready') return reading.value;

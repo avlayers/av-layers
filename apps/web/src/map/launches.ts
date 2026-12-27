@@ -15,8 +15,8 @@ const isTooWide = (): boolean => viewScale() < LAUNCHES_FROM;
 export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
   isTooWide() ? ready([]) : viewFeed().launches(box);
 /** The launches of the view and their hours, as far as they are shown. */
-export const launchReadings = (): readonly Reading<unknown>[] =>
-  isTooWide() ? [] : [viewFeed().launches(viewBox()), launchHoursReading(mapHour())];
+export const launchReadings = (t: number): readonly Reading<unknown>[] =>
+  isTooWide() ? [] : [viewFeed().launches(viewBox()), launchHoursReading(t)];
 const MAX = 260;
 /** The Tab key stops at this many launches. The list of launches has all of them. */
 export const TAB_STOPS = 12;

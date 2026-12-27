@@ -1,5 +1,5 @@
 /** The trend of a day: better or worse than in the previous model run. Calculated in the background, one day at a time. */
-import { lackOf, type Choice, type Reading } from '@av/feed';
+import { hasFailed, lackOf, type Choice } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
@@ -34,8 +34,6 @@ export const onTrend = (listener: () => void): void => {
 };
 
 const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no: 0, unknown: 0 };
-const isTemporary = (lack: Reading<never> | null): boolean =>
-  lack?.state === 'blank' && (lack.why === 'failed' || lack.why === 'offline');
 /** The change in flyable hours, for hours that both runs have. Null while one of them is loading or has failed, or if another place is open. */
 function changeOn({ spot, day, model }: Job): number | null {
   if (spot.id !== S.site?.id) return null;
@@ -44,7 +42,7 @@ function changeOn({ spot, day, model }: Job): number | null {
   const earlier = { model, before: 1 };
   const now = launchBars(spot, day);
   const before = launchBars(spot, day, earlier);
-  if ([...now, ...before].some(({ soon }) => soon) || isTemporary(lackOf(weekOf(spot, earlier)))) return null;
+  if ([...now, ...before].some(({ soon }) => soon) || hasFailed(weekOf(spot, earlier))) return null;
   return now.reduce((sum, { verdict }, i) => {
     const old = before[i]!.verdict;
     return verdict === 'unknown' || old === 'unknown' ? sum : sum + WEIGHT[verdict] - WEIGHT[old];

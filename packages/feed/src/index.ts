@@ -1,5 +1,6 @@
 export {
   blank,
+  hasFailed,
   known,
   lackOf,
   LOADING,

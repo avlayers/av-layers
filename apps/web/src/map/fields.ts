@@ -79,9 +79,9 @@ export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale
 }
 /** The values of a layer at the current time, or why it has none. */
 export const layerReading = (id: Colour): Reading<Field> => layerAt(id, mapHour());
-export const windReading = (): Reading<WindField> => windField(mapHour());
-export const linesReading = (id: LineId): Reading<Lines> =>
-  viewFeed().lines(id, fullHour(mapHour()), viewBox(), chosen());
+export const windReading = (t = mapHour()): Reading<WindField> => windField(t);
+export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
+  viewFeed().lines(id, fullHour(t), viewBox(), chosen());
 
 /** Smaller shares of an hour count as the full hour. */
 const BARELY = 0.02;

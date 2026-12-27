@@ -165,7 +165,7 @@ export function paint(stage: Stage): void {
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const inView = updateLaunches(at => isOn(stage, at));
-  if (S.map.launches) lookAhead();
+  lookAhead();
   const used = usedPane(S);
   const marked = { open: used === 'launch' ? S.site?.id : undefined, bars: representative()?.id };
   const launches = placeLaunches(stage, room, inView, marked);

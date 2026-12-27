@@ -13,7 +13,8 @@ interface OverlayInfo {
   /** Label of its button. */
   readonly label: string;
   readonly icon: IconName;
-  readonly from: () => readonly Reading<unknown>[];
+  /** Its data at an hour. */
+  readonly from: (t: number) => readonly Reading<unknown>[];
   /** What helps if there are no data for a view of this size. */
   readonly hint?: string;
 }
@@ -24,14 +25,14 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     icon: 'pin',
     from: launchReadings
   },
-  wind: { name: 'Wind', label: 'Wind aloft', icon: 'wind', from: () => [windReading()] },
+  wind: { name: 'Wind', label: 'Wind aloft', icon: 'wind', from: t => [windReading(t)] },
   rain: {
     name: 'Rain',
     label: 'Rain and thunderstorms',
     icon: 'rain',
-    from: () => [fieldAt('rain', mapHour()), fieldAt('storm', mapHour())]
+    from: t => [fieldAt('rain', t), fieldAt('storm', t)]
   },
-  cloud: { name: 'Clouds', label: 'Clouds', icon: 'cloud', from: () => [fieldAt('cover', mapHour())] },
+  cloud: { name: 'Clouds', label: 'Clouds', icon: 'cloud', from: t => [fieldAt('cover', t)] },
   airspace: {
     name: 'Airspace',
     label: 'Airspace',
@@ -43,12 +44,13 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     name: 'Convergence',
     label: 'Convergence lines',
     icon: 'conv',
-    from: () => [linesReading('meeting')]
+    from: t => [linesReading('meeting', t)]
   },
-  pressure: { name: 'Isobars', label: 'Isobars, MSL pressure', icon: 'iso', from: () => [linesReading('pressure')] }
+  pressure: { name: 'Isobars', label: 'Isobars, MSL pressure', icon: 'iso', from: t => [linesReading('pressure', t)] }
 };
 /** Why an overlay is empty or incomplete: loading or not available. Null if it is complete. */
-export const overlayLack = (id: Overlay): Reading<never> | null => worstLack(OVERLAY_INFO[id].from().map(lackOf));
+export const overlayLack = (id: Overlay): Reading<never> | null =>
+  worstLack(OVERLAY_INFO[id].from(mapHour()).map(lackOf));
 const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['meeting', 'pressure']);
 /** The 3D view does not have all overlays. */
 export const canDraw = (id: Overlay): boolean => !(isIn3d() && ONLY_FLAT.has(id));

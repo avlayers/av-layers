@@ -120,11 +120,15 @@ describe('the first look', () => {
 });
 
 describe('the next hour of the map', () => {
-  /** The hours that the map requests at noon, after an earlier one. */
-  async function requested(doors: Partial<Feed> = {}): Promise<ReadonlySet<number>> {
-    const hours = new Set<number>();
+  /** What the map requests for an hour at noon, after an earlier one. */
+  async function requested(doors: Partial<Feed> = {}): Promise<(t: number) => readonly string[]> {
+    const asked = new Map<number, Set<string>>();
+    const ask = (what: string, ms: number): void => {
+      const t = clockNow().t(ms);
+      asked.set(t, (asked.get(t) ?? new Set()).add(what));
+    };
     const source = changed(doors);
-    await open('layer:climb');
+    await open('layer:climb', 'over:wind', 'over:rain', 'over:meeting');
     S.t = NOON - 1;
     await settle();
     S.t = NOON;
@@ -132,8 +136,20 @@ describe('the next hour of the map', () => {
       changed(
         {
           launchHours(view, ms, choice) {
-            hours.add(clockNow().t(ms));
+            ask('launches', ms);
             return source.launchHours(view, ms, choice);
+          },
+          field(id, ms, ...how) {
+            ask(id, ms);
+            return source.field(id, ms, ...how);
+          },
+          wind(height, ms, ...how) {
+            ask('wind', ms);
+            return source.wind(height, ms, ...how);
+          },
+          lines(id, ms, ...how) {
+            ask(id, ms);
+            return source.lines(id, ms, ...how);
           }
         },
         source
@@ -141,7 +157,7 @@ describe('the next hour of the map', () => {
     );
     await settle();
     use(feed);
-    return hours;
+    return t => [...(asked.get(t) ?? [])].toSorted();
   }
   it('is the last one of the day before, or the first one of the day after', async () => {
     await open();
@@ -150,16 +166,18 @@ describe('the next hour of the map', () => {
     expect([nextHour(last, 1), nextHour(24 + first, -1)]).toEqual([24 + first, last]);
   });
   it('is requested once the current one is complete, and not after a failure or with data saver', async () => {
-    expect(await requested()).toEqual(new Set([NOON, NOON + 1]));
+    const all = ['climb', 'launches', 'meeting', 'rain', 'storm', 'wind'];
+    const complete = await requested();
+    expect([complete(NOON), complete(NOON + 1)]).toEqual([expect.arrayContaining(all), all]);
     const lacks: readonly Partial<Feed>[] = [
       { launchHours: () => LOADING },
       { field: () => LOADING },
       { week: () => LOADING },
       { launchHours: () => blank('offline') }
     ];
-    for (const doors of lacks) expect(await requested(doors)).toEqual(new Set([NOON]));
+    for (const doors of lacks) expect((await requested(doors))(NOON + 1)).toEqual([]);
     Object.assign(navigator, { connection: { saveData: true } });
-    expect(await requested()).toEqual(new Set([NOON]));
+    expect((await requested())(NOON + 1)).toEqual([]);
     Reflect.deleteProperty(navigator, 'connection');
   });
 });

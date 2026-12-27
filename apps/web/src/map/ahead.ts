@@ -1,11 +1,12 @@
-/** Loads the hour next to the current one in advance, on the side time was last moved to. */
-import { msOf } from '../core/clock.ts';
-import { chosen, viewFeed } from '../core/feed.ts';
-import { launchHoursReading } from '../core/launchhours.ts';
+/** Loads the next hour of the map in advance, on the side time was last moved to. */
+import { hasFailed } from '@av/feed';
 import { isSavingData } from '../core/net.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { barHour, dayOf, firstHour, lastHour } from '../core/time.ts';
 import { viewBox } from '../core/view.ts';
-import { isScreenLoading } from './loading.ts';
+import { heightKey } from './fields.ts';
+import { isScreenLoading, readMap } from './loading.ts';
+import { drawnOverlays } from './overlays.ts';
 import { mapHour } from './tools.ts';
 
 type Step = 1 | -1;
@@ -18,19 +19,19 @@ export function nextHour(t: number, step: Step): number {
 }
 let before = NaN;
 let step: Step = 1;
-/** The view and the hour that load in advance. */
+/** What loads in advance: the hour of a view with its layer and overlays. */
 let ahead = '';
-/** Runs in every frame of the map. Begins after everything on the screen has loaded, and does not go on after a failure. */
+/** Runs in every frame of the map. Begins after everything on the screen has loaded, and not after a failure. */
 export function lookAhead(): void {
   const t = mapHour();
   if (t !== before) {
     step = t < before ? -1 : 1;
     before = t;
   }
-  if (isSavingData() || launchHoursReading(t).state !== 'ready') return;
-  const next = msOf(nextHour(t, step));
-  const wanted = [...viewBox(), next].join();
-  if (wanted !== ahead && isScreenLoading()) return;
+  if (isSavingData()) return;
+  const next = nextHour(t, step);
+  const wanted = [...viewBox(), next, S.model, shownLayer(), heightKey(), ...drawnOverlays()].join();
+  if (wanted !== ahead && (isScreenLoading() || readMap().some(hasFailed))) return;
   ahead = wanted;
-  viewFeed().launchHours(viewBox(), next, chosen());
+  readMap(next);
 }

@@ -2,46 +2,39 @@
 import { choiceKey, known, type Choice, type Feed, type Reading } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed, viewFeed } from './feed.ts';
 import { beforeDraw } from './run.ts';
-import { S } from './state.ts';
 import { viewBox } from './view.ts';
 
-interface InView {
-  readonly key: string;
-  readonly answer: Reading<ReadonlyMap<string, Hour | null>>;
-}
-let cached: InView | null = null;
+type Hours = ReadonlyMap<string, Hour | null>;
+/** The hour on the map, the next one, which loads in advance, and those before them. */
+const HELD = 4;
+const answers = new Cache<string, Reading<Hours>>(HELD);
 /* the feed is asked again in every draw, so it knows which data are visible */
-beforeDraw(() => {
-  cached = null;
-});
-interface Shown {
-  readonly from: Feed;
-  readonly moment: string;
-  readonly hours: ReadonlyMap<string, Hour | null>;
-}
-/** The last hours on the map, by launch. */
-let shown: Shown | null = null;
+beforeDraw(() => answers.clear());
+/** The last hours that were read, by moment. */
+const last = new Cache<string, { readonly from: Feed; readonly hours: Hours }>(HELD);
 const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choice)}`;
-function inView(t: number): InView['answer'] {
+/** The hours of all launches in view. */
+export function launchHoursReading(t: number): Reading<Hours> {
   const ms = fullHour(t);
-  const key = [...viewBox(), ms, S.model, dataVersion()].join('|');
-  if (cached?.key !== key) cached = { key, answer: viewFeed().launchHours(viewBox(), ms, chosen()) };
-  const hours = known(cached.answer);
-  if (hours) shown = { from: viewFeed(), moment: momentOf(ms, chosen()), hours };
-  return cached.answer;
+  const moment = momentOf(ms, chosen());
+  const answer = answers.of([...viewBox(), moment, dataVersion()].join('|'), () =>
+    viewFeed().launchHours(viewBox(), ms, chosen())
+  );
+  const hours = known(answer);
+  if (hours) last.put(moment, { from: viewFeed(), hours });
+  return answer;
 }
 /** The hour of a launch as it is on the map. Undefined if it is not. Loads nothing. */
 export function hourOnMap(id: string | undefined, ms: number, choice: Choice): Hour | undefined {
-  if (id === undefined || shown?.moment !== momentOf(ms, choice) || shown.from !== feed()) return undefined;
-  return shown.hours.get(id) ?? undefined;
+  const held = id === undefined ? undefined : last.get(momentOf(ms, choice));
+  return held?.from === feed() ? (held.hours.get(id!) ?? undefined) : undefined;
 }
 /** The hour of a launch in view. Null without a forecast, undefined while it is loading. */
 export function launchHour({ id }: Spot, t: number): Hour | null | undefined {
-  const hours = known(inView(t));
+  const hours = known(launchHoursReading(t));
   return hours && hours.get(id);
 }
-/** The state of the hours of all launches in view. */
-export const launchHoursReading = (t: number): Reading<unknown> => inView(t);
