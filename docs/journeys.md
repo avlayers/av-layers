@@ -430,7 +430,7 @@ flowchart LR
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
-| Long press on the map | Map › Launch | Forecast of any place | place 47.090°, 11.190° |
+| Long press or right click on the map | Map › Launch | Forecast of any place | place 47.090°, 11.190° |
 | Glide | Map › Launch › Glide | The range from there |  |
 
 2 taps, 2 taps back: Launch, Map.

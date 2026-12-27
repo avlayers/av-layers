@@ -195,7 +195,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Airspace', 'Airspace on the map and in the side view', /^Route profile/)
     ],
     'Which hill is this, and does it glide out?': [
-      move('Long press on the map', `here:${at(47.09, 11.19)}`, 'Forecast of any place', /: /),
+      move('Long press or right click on the map', `here:${at(47.09, 11.19)}`, 'Forecast of any place', /: /),
       press('Glide', 'The range from there', /^Start altitude$/)
     ],
     'Where are the ridges and the lee?': [

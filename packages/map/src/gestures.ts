@@ -26,7 +26,7 @@ interface GestureHandlers<T> {
   /** A tap on a mark, or Enter. */
   pressMark?(mark: HTMLElement): void;
   doubleTap(at: Point): void;
-  /** A long press outside of marks. */
+  /** A long press outside of marks, or a click with the right mouse button. */
   longPress?(target: T): void;
   /** What a drag from here moves; null moves the picture. */
   startDrag?(mark: HTMLElement | null, target: T): Drag<T> | null;
@@ -122,7 +122,7 @@ export class Gestures<T> {
   /* ---- touch down ---- */
   private down(event: PointerEvent): void {
     const isCarrying = this.touches.size > 0 && this.mode === 'object' && !this.isStill;
-    if ((event.button > 0 && !this.slides(event)) || isCarrying) return;
+    if ((event.button > 0 && event.button !== RIGHT) || isCarrying) return;
     const hasStopped = this.handlers.touchStart();
     const at = this.pointOf(event);
     this.touches.set(event.pointerId, at);
@@ -133,7 +133,7 @@ export class Gestures<T> {
     if (!this.isButton) this.capture(event.pointerId);
   }
   private slides({ button, shiftKey }: PointerEvent): boolean {
-    return this.handlers.slide !== undefined && (button === RIGHT || (button === 0 && shiftKey));
+    return button === RIGHT || (this.handlers.slide !== undefined && button === 0 && shiftKey);
   }
   private capture(id: number): void {
     try {
@@ -162,15 +162,17 @@ export class Gestures<T> {
       return;
     }
     this.mode = 'pan';
-    if (!this.isButton && !this.hasStoppedMotion) this.prepare(at);
+    if (!this.isButton && !this.hasStoppedMotion) this.prepare(at, event);
   }
   /** Starts the drag of an object, or the timer of a long press. */
-  private prepare(at: Point): void {
+  private prepare(at: Point, { pointerType }: PointerEvent): void {
     const { handlers, mark } = this;
     const target = handlers.startDrag || handlers.longPress ? handlers.placeAt(at) : null;
     if (target === null) return;
     this.dragged = handlers.startDrag?.(mark, target) ?? null;
     if (this.dragged) this.mode = 'object';
+    /* the mouse can be down for any time before a drag */
+    if (pointerType === 'mouse') return;
     this.holdTimer = setTimeout(() => {
       this.isHeld = true;
       if (mark || this.dragged || !handlers.longPress) return;
@@ -203,7 +205,7 @@ export class Gestures<T> {
     this.touches.set(event.pointerId, at);
     const [dx, dy] = [at[0] - before[0], at[1] - before[1]];
     if (this.mode === 'pinch') this.movePinch();
-    else if (this.mode === 'slide') this.handlers.slide!(dx, dy);
+    else if (this.mode === 'slide') this.handlers.slide?.(dx, dy);
     else if (this.mode === 'zoom') this.handlers.zoom(Math.exp(dy * DRAG_ZOOM), null);
     else if (this.mode === 'pan') {
       this.handlers.drag(dx, dy);
@@ -252,12 +254,17 @@ export class Gestures<T> {
   /** A touch that did not move. */
   private endTap(at: Point): void {
     const { mode, mark, handlers } = this;
-    if (this.isHeld || this.isButton || mode === 'slide') return;
+    if (this.isHeld || this.isButton) return;
     if (mode === 'zoom') handlers.doubleTap(at);
+    else if (mode === 'slide') this.clickRight(at);
     else if (mark) {
       clearTimeout(this.firstTap?.timer);
       handlers.pressMark?.(mark);
     } else this.tap(at);
+  }
+  private clickRight(at: Point): void {
+    const target = this.handlers.placeAt(at);
+    if (target !== null) this.handlers.longPress?.(target);
   }
   /** Outside of marks a tap waits, because it can become a double tap. */
   private tap(at: Point): void {

@@ -348,6 +348,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     'Map',
     [
       ['tap', 'Tap: forecast for the point. Tap its mark: close', 'Click: forecast for the point'],
+      ['hold', 'Long press: forecast, also over a glide or route', 'Right click: forecast, also over a glide or route'],
       ['move', 'Drag the altitude slider: wind at that altitude'],
       ['swipe', 'Swipe the legend: next layer', 'Drag the legend: next layer']
     ]

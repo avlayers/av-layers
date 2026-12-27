@@ -71,6 +71,26 @@ it('distinguishes a tap, a double tap and a long press', () => {
   say('up', [70, 70]);
   expect(heard.slice(1)).toEqual(['twice 60,60', 'hold 70,70']);
 });
+it('has the right mouse button in place of a long press, so the left one can be down for any time before a drag', () => {
+  const { el, heard } = picture();
+  const send = (type: string, x: number, button = 0): void => {
+    const at = { clientX: x, clientY: 50, bubbles: true };
+    el.dispatchEvent(new PointerEvent(`pointer${type}`, { pointerType: 'mouse', button, ...at }));
+  };
+  send('down', 50);
+  vi.advanceTimersByTime(3 * HOLD_MS);
+  send('move', 90);
+  send('up', 90);
+  expect(heard).toEqual(['drag 40 0', expect.stringMatching(/^release/)]);
+  send('down', 50, 2);
+  send('up', 50, 2);
+  expect(heard.slice(2)).toEqual(['hold 50,50']);
+  send('down', 50);
+  vi.advanceTimersByTime(3 * HOLD_MS);
+  send('up', 50);
+  vi.advanceTimersByTime(300);
+  expect(heard.slice(3)).toEqual(['tap 50,50']);
+});
 it('reports a mark for a tap and for the Enter key', () => {
   const { heard, onMark, mark } = picture();
   onMark('down', [10, 10]);
