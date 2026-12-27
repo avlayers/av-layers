@@ -6,7 +6,7 @@ import { clockNow, dayLabel } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { define } from '../core/run.ts';
-import { dayOf, hourOf } from '../core/time.ts';
+import { dayOf } from '../core/time.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { megabytes, sizeText } from './size.ts';
 import { Thumb } from './Thumb.tsx';
@@ -29,7 +29,7 @@ function Details({ made, days, bytes }: SavedArea) {
     <>
       <span data-old={isOld ? '' : undefined}>
         {isOld && <Icon id="clock" size="xs" />}
-        {dayLabel(dayOf(t)).short} {format().clock(hourOf(t))}
+        {dayLabel(dayOf(t)).short} {format().clock(t)}
       </span>
       {days} d, {sizeText(bytes)}
     </>

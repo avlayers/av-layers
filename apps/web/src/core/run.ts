@@ -61,7 +61,7 @@ export function watch(listener: Watcher): () => void {
   return () => watchers.delete(listener);
 }
 
-/** The command whose part is loading. A newer one replaces it. */
+/** The command whose part is loading. Any later command takes its place. */
 let pending: string | null = null;
 export const isLoadingCommand = (): boolean => pending !== null;
 export function act(text: string): void {
@@ -71,6 +71,7 @@ export function act(text: string): void {
     loadThenAct(name, text);
     return;
   }
+  pending = null;
   command(arg);
   for (const listener of watchers) listener(name, arg);
   render();

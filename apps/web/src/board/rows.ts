@@ -20,10 +20,12 @@ export interface Row {
 }
 /** Most launches of the map in the list. */
 const MAX = 24;
+/** The section of the map with the launches of the list. */
 let section: Box | null = null;
 /** A list that opens has the launches that are on the map then. */
 export function startList(): void {
   section = null;
+  order = null;
 }
 /** The map with what is under a pane, but without what is under this list in the wide layout. */
 function besideList(): Box {
@@ -31,40 +33,34 @@ function besideList(): Box {
   const [x0, y0, x1, y1] = box;
   return isMapCovered() ? box : [x0 + listWidth() / viewScale(), y0, x1, y1];
 }
-/** The section of the list. Beside the map it stays while the app shows something that was opened in it. */
+/** It stays while the map moves, because each new row would load a forecast, and beside the map while the app shows something in it. */
 function sectionNow(): Box {
   const { x, y } = S.map;
-  const stays = isWide() && isOwnSection() && section !== null && isInBox(section, [x, y]);
-  if (!stays) section = besideList();
-  return section!;
+  const stays = (box: Box): boolean => isMapMoving() || (isWide() && isOwnSection() && isInBox(box, [x, y]));
+  if (!section || !stays(section)) section = besideList();
+  return section;
 }
-/** The order of the rows by launch. */
-let order: ReadonlyMap<string, number> = new Map();
+/** The order of the rows by launch; null for a new list. */
+let order: ReadonlyMap<string, number> | null = null;
 /** The best first at the open hour. No row moves while days are dragged or played, while an hour loads, or while a launch is open beside the list. */
 function inOrder(all: readonly Row[]): readonly Row[] {
-  const last = ({ spot }: Row): number => order.get(spot.id) ?? all.length;
+  const last = ({ spot }: Row): number => order?.get(spot.id) ?? all.length;
   const isWaiting = all.some(({ assessment }) => assessment.call.waiting);
-  if (S.scrub || S.play || openPlace(S) || isWaiting) return all.toSorted((a, b) => last(a) - last(b));
+  if (order && (S.scrub || S.play || openPlace(S) || isWaiting)) return all.toSorted((a, b) => last(a) - last(b));
   const sorted = all.toSorted(bestFirst);
-  order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
+  if (!isWaiting) order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
   return sorted;
 }
-/** The part of the map with the launches of the list, where the map last rested. While it moves, each new row would load a forecast. */
-let rested: Box | null = null;
-function boxOfList(): Box {
-  if (!rested || !isMapMoving()) rested = sectionNow();
-  return rested;
-}
 /** What is known of the launches on the map. */
-export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(boxOfList());
+export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(sectionNow());
 const holds = (box: Box, [x0, y0, x1, y1]: Box): boolean => isInBox(box, [x0, y0]) && isInBox(box, [x1, y1]);
 /** They have the hours of their marks. Only those below the list, or in an earlier section, have hours of their own. */
 function assessHere(spots: readonly Spot[], t: number): readonly Assessment[] {
-  const box = boxOfList();
+  const box = sectionNow();
   const hours = known(launchHoursIn(holds(viewBox(), box) ? viewBox() : box, t));
   return spots.map(spot => assessOne(spot, t, hours && hours.get(spot.id)));
 }
-/** Whether the list has the saved launches. Beside the map it starts with those on the map. */
+/** Whether the list has the saved launches. It starts with them if there are any. */
 export const isSavedList = (): boolean => (S.board ?? (S.saved.length ? 'saved' : 'view')) === 'saved';
 export interface Rows {
   readonly shown: readonly Row[];

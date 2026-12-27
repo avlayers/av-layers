@@ -67,6 +67,7 @@ define({
   },
   list(which) {
     S.board = which === 'view' ? 'view' : 'saved';
+    startList();
   },
   /** Seven days or the hours of one day in each row. */
   'list-week'() {

@@ -145,7 +145,7 @@
   }
   .setting {
     display: grid;
-    grid-template-columns: 9rem 1fr;
+    grid-template-columns: minmax(0, 9rem) minmax(min-content, 1fr);
     align-items: center;
     min-height: 50px;
     padding: 0 var(--wm-space-2xl);
@@ -267,6 +267,11 @@
     padding: var(--wm-space-xl) 0;
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-md);
+  }
+  .found-hour {
+    padding: var(--wm-space-xs) var(--wm-space-2xl);
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-sm);
   }
   .shared {
     flex: 1;

@@ -69,11 +69,12 @@ function lastMapDay(at: LatLon): number | null {
   return until === undefined || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
 }
 function mapOver(day: number): Status {
-  const { short, long, number } = dayLabel(day);
+  const { short, number } = dayLabel(day);
+  const from = `No map after ${short} ${number}`;
   return {
     icon: 'layers',
-    from: `No map after ${short} ${number}`,
-    label: `Map data until ${long} ${number}`,
+    from,
+    label: from,
     act: `day:${day}`,
     action: 'Go there'
   };

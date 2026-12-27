@@ -4,9 +4,10 @@ import { isWarning, REASONS, WAITING, xy, type Spot } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Mark } from '@av/ui';
 import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
+import { timeText } from '../../core/clock.ts';
 import { format } from '../../core/format.ts';
 import { launchAt } from '../../core/placeat.ts';
-import { S } from '../../core/state.ts';
+import { positionNow } from '../../core/state.ts';
 import { mapHour } from '../../map/tools.ts';
 import { Climb } from '../../parts/Climb.tsx';
 import type { Result } from './found.ts';
@@ -35,7 +36,7 @@ const Name = ({ item: { name, area } }: { readonly item: Result }) => (
 const Away = ({ item: { away, isSaved } }: { readonly item: Result }) => (
   <>
     {isSaved && <Icon id="star" filled />}
-    {S.me && format().distance(away)}
+    {positionNow() && format().distance(away)}
   </>
 );
 interface LaunchLineProps {
@@ -77,6 +78,7 @@ export function Results({ found }: { readonly found: readonly Result[] }) {
   const assessments = assessAll(spots, mapHour());
   return (
     <>
+      {nearby.length > 0 && <p class="found-hour">{timeText(mapHour())}</p>}
       {found.map(item => {
         const { kind, name, place } = item;
         const key = `${kind}|${name}|${place.lat}|${place.lon}`;

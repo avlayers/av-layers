@@ -12,17 +12,12 @@ import { picture } from '../../paint/picture.ts';
 
 /** Least width for three columns, px. */
 const THIRD_FROM = 1700;
-const COLUMNS: Readonly<Record<2 | 3, readonly (readonly LaunchPage[])[]>> = {
-  2: [
-    ['windgram', 'meteogram'],
-    ['sounding', 'models', 'runs', 'info']
-  ],
-  3: [
-    ['windgram', 'meteogram'],
-    ['sounding', 'models'],
-    ['runs', 'info']
-  ]
-};
+/** The pages of three columns. The last two are one if there are only two. */
+const [LEFT, ...OTHERS]: readonly (readonly LaunchPage[])[] = [
+  ['windgram', 'meteogram'],
+  ['sounding', 'models'],
+  ['runs', 'info']
+];
 const HIGH_PICTURE = 160;
 
 export const WideHead = ({ spot }: { readonly spot: Spot }) => (
@@ -64,13 +59,13 @@ export function Column({ spot, w, pages, children }: ColumnProps) {
   );
 }
 export function Everything({ spot }: { readonly spot: Spot }) {
-  const count = frame.w >= THIRD_FROM ? 3 : 2;
-  const w = Math.floor((frame.w - listWidth()) / count);
+  const columns = [LEFT!, ...(frame.w >= THIRD_FROM ? OTHERS : [OTHERS.flat()])];
+  const w = Math.floor((frame.w - listWidth()) / columns.length);
   return (
     <>
       <WideHead spot={spot} />
       <div class="wide-columns">
-        {COLUMNS[count].map((pages, i) => (
+        {columns.map((pages, i) => (
           <Column key={i} spot={spot} w={w} pages={pages}>
             {i === 2 && <Picture spot={spot} w={w} h={HIGH_PICTURE} />}
           </Column>

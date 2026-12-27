@@ -1,11 +1,11 @@
 /** The root component. It is drawn again after every change of the state. */
 import { useEffect } from 'preact/hooks';
+import { loadWithRetry } from '@av/feed';
 import { land } from '@av/tokens';
 import { Icon, Loading } from '@av/ui';
-import { render } from '../core/frames.ts';
 import { lazy, loaded } from '../core/lazy.ts';
 import { isStill } from '../core/motion.ts';
-import { isLoadingCommand } from '../core/run.ts';
+import { isLoadingCommand, toastNotLoaded } from '../core/run.ts';
 import { BIG, isLandscape, isShort, isWide, listWidth, paneWidth } from '../core/size.ts';
 import { isDarkPage, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
@@ -14,12 +14,11 @@ import { Cover } from './Cover.tsx';
 import { Phone } from './Phone.tsx';
 
 /** The wide layout is loaded only on wide screens. */
-const wide = lazy(async () => (await import('./wide/Wide.tsx')).Wide);
-const RETRY_MS = 3000;
+const loadWide = async () => (await import('./wide/Wide.tsx')).Wide;
+const wide = lazy(() => loadWithRetry(loadWide, toastNotLoaded));
 function WideLayout() {
-  const Wide = loaded(wide, () => {
-    setTimeout(render, RETRY_MS);
-  });
+  /* it is tried again until it is there */
+  const Wide = loaded(wide, () => {});
   return Wide && <Wide />;
 }
 function Toast({ of: { icon, words, undo } }: { readonly of: Message }) {

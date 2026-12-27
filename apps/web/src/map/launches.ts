@@ -1,10 +1,10 @@
 /** Launches in view with their calls for the hour, most important first. */
-import { ready, valueOf, type Reading } from '@av/feed';
+import { known, ready, valueOf, type Reading } from '@av/feed';
 import type { Box, Pos, Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
 import { assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
 import { viewFeed } from '../core/feed.ts';
-import { launchHour, launchHoursReading } from '../core/launchhours.ts';
+import { launchHoursReading } from '../core/launchhours.ts';
 import { S } from '../core/state.ts';
 import { viewBox, viewScale } from '../core/view.ts';
 import { mapHour } from './tools.ts';
@@ -38,7 +38,8 @@ export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   const t = mapHour();
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);
   const spots = (isMissing ? [...all, open] : all).filter(({ at }) => isIn(at));
-  const shown = spots.map((spot): Shown => ({ spot, assessment: assessOne(spot, t, launchHour(spot, t)) }));
+  const hours = known(launchHoursReading(t));
+  const shown = spots.map((spot): Shown => ({ spot, assessment: assessOne(spot, t, hours && hours.get(spot.id)) }));
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
   const byPriority = by<Shown>(

@@ -51,8 +51,7 @@ export class SlideGesture implements Gesture {
       y: (clientY - box.top) / box.height,
       dx: clientX - from.clientX,
       dy: clientY - from.clientY,
-      clientX,
-      clientY
+      clientX
     };
   }
   /** Finds the element again if a draw has replaced it. */

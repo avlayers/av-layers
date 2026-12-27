@@ -21,11 +21,11 @@ it('runs a command after its part has loaded', async () => {
   expect([done, run.isLoadingCommand()]).toEqual([[], true]);
   await settled();
   expect([done, all.mock.calls.length, run.isLoadingCommand()]).toEqual([['near1'], 0, false]);
-  /* without an entry of its own */
+  /* without an entry of its own, and with a later command */
   run.act('far:2');
   run.act('near:3');
   await settled();
-  expect(done).toEqual(['near1', 'near3', 'far2']);
+  expect([done, run.isLoadingCommand()]).toEqual([['near1', 'near3'], false]);
 });
 it('says that a part has not loaded, and tries again', async () => {
   const load = vi.fn(() => Promise.reject(new Error('offline')));

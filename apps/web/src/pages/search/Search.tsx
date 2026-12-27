@@ -1,9 +1,9 @@
 /** The search for launches, towns, summits and coordinates. Without text it lists the saved places and the nearest launches. */
 import { lackOf } from '@av/feed';
-import { Blank, Button, Icon, IconButton } from '@av/ui';
+import { Blank, Button, Icon, IconButton, Loading } from '@av/ui';
 import { feed } from '../../core/feed.ts';
 import { isWide } from '../../core/size.ts';
-import { hasPosition, S } from '../../core/state.ts';
+import { positionNow, S } from '../../core/state.ts';
 import './commands.ts';
 import { placeIn } from './coords.ts';
 import { foundNow, goTo } from './found.ts';
@@ -18,13 +18,13 @@ const Field = () => (
       data-focus
       value={S.query}
       aria-label="Launch, town or coordinates"
-      placeholder="Launch, town, coordinates"
+      placeholder="Launch or town"
       autoComplete="off"
       autoCapitalize="off"
       spellcheck={false}
       enterKeyHint="search"
     />
-    <IconButton act="find-near" icon="near" label="Nearby" pressed={hasPosition()} />
+    <IconButton act="find-near" icon="near" label="Nearby" pressed={positionNow() !== null} />
     {/* the map has them only without a pane */}
     {!isWide() && <IconButton act="show:settings" icon="settings" label="Settings" />}
   </header>
@@ -52,6 +52,7 @@ function Found() {
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
+      {lackOf(found)?.state === 'loading' && <Loading label="Loading" />}
       {lackOf(found)?.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
     </>
   );

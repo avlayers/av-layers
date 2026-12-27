@@ -1,10 +1,12 @@
 /** The settings: limits, units and appearance, links to the other pages, and the version of the app. */
+import type { IconName } from '@av/tokens/icons';
 import { Switch } from '@av/ui';
 import { feed } from '../../core/feed.ts';
 import { define } from '../../core/run.ts';
 import { isWide } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
+import { S, type FullPage } from '../../core/state.ts';
 import { PageHead } from '../../parts/Head.tsx';
+import { nameOfPage } from '../../parts/panes.ts';
 import { linkTo, sendLink } from '../../share/send.ts';
 import { CONTACT, reportLink } from '../contact.ts';
 import { GoLine, LinkLine } from '../Line.tsx';
@@ -12,17 +14,20 @@ import { Appearance, UnitRows } from './appearance.tsx';
 import { LimitRows } from './limits.tsx';
 import { Versions } from './Versions.tsx';
 
+const PageLine = ({ id, icon }: { readonly id: FullPage; readonly icon: IconName }) => (
+  <GoLine act={`show:${id}`} icon={icon} name={nameOfPage(id)!} />
+);
 const Pages = () => (
   <section>
+    <PageLine id="guide" icon="help" />
+    <PageLine id="offline" icon="save" />
     <GoLine act="send-view" icon="share" name="Share this view" />
-    <GoLine act="show:offline" icon="save" name="Offline areas" />
-    <GoLine act="show:guide" icon="help" name="Guide" />
-    <GoLine act="show:sources" icon="models" name="Data sources" />
+    <PageLine id="sources" icon="models" />
     <LinkLine href={reportLink()} icon="message" name="Report a problem" small={CONTACT} />
     {/* the demo cannot be installed */}
-    {!feed().invented && <GoLine act="show:install" icon="phone" name="Install app" />}
-    <GoLine act="show:privacy" icon="lock" name="Privacy" />
-    {isWide() && <GoLine act="show:keys" icon="kbd" name="Keyboard shortcuts" />}
+    {!feed().invented && <PageLine id="install" icon="phone" />}
+    <PageLine id="privacy" icon="lock" />
+    {isWide() && <PageLine id="keys" icon="kbd" />}
   </section>
 );
 export const Settings = () => (
@@ -34,8 +39,8 @@ export const Settings = () => (
       <section>
         <h2>Display</h2>
         <Appearance />
-        <Switch act="words" label="Labels" on={S.words}>
-          Labels
+        <Switch act="words" label="Button labels" on={S.words}>
+          Button labels
         </Switch>
       </section>
       <Pages />

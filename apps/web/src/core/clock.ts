@@ -14,7 +14,10 @@ export const tick = (): void => {
 };
 /** The clock at the last `syncClock`, which `S.t` belongs to. */
 export const clockNow = (): Clock => cached?.clock ?? feed().clock(middle());
-/** Changes to the clock of the place that is open now, with its daylight hours and the same moment. Every draw begins with it. */
+/**
+ * Changes to the clock of the place that is open now, with its daylight hours. Another place keeps the hour; a time zone that has loaded keeps
+ * the moment. Every draw begins with it.
+ */
 export function syncClock(): void {
   const at = middle();
   const key = `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
@@ -85,7 +88,7 @@ function dayText(t: number): string {
   return `${short} ${number}`;
 }
 /** `Thu 13, 13:00` */
-export const timeText = (t: number): string => `${dayText(t)}, ${format().clock(hourOf(t))}`;
+export const timeText = (t: number): string => `${dayText(t)}, ${format().clock(t)}`;
 /** Why the day of a moment is not shown. */
 export function missedText(ms: number): string {
   const t = clockNow().t(ms);
@@ -94,6 +97,6 @@ export function missedText(ms: number): string {
 /** The day of a moment, empty for today, and its time. */
 export function momentParts(ms: number): readonly [day: string, time: string] {
   const t = clockNow().t(ms);
-  return [dayOf(t) === dayOf(nowT()) ? '' : dayLabel(dayOf(t)).short, format().clock(hourOf(t))];
+  return [dayOf(t) === dayOf(nowT()) ? '' : dayLabel(dayOf(t)).short, format().clock(t)];
 }
 export const momentText = (ms: number): string => momentParts(ms).join(' ').trim();

@@ -11,7 +11,6 @@ export interface Touch {
   readonly dx: number;
   readonly dy: number;
   readonly clientX: number;
-  readonly clientY: number;
 }
 export interface Slider {
   /** Without it the start counts as the first move. */

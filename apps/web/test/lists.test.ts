@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, unserved, type Feed, type Found } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
+import { HOUR_MS } from '@av/sky/math';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { act } from '../src/core/run.ts';
@@ -157,10 +158,17 @@ describe('the search', () => {
       return textOf('.page .line > span');
     };
     await go('show:search');
-    expect([await away(null), await away({ at: elfer.at, ms: Date.now() })]).toEqual([
-      '',
-      expect.stringMatching(/km$/)
-    ]);
+    const [now, earlier] = [Date.now(), Date.now() - 3 * HOUR_MS];
+    expect([
+      await away(null),
+      await away({ at: elfer.at, ms: now }),
+      await away({ at: elfer.at, ms: earlier })
+    ]).toEqual(['', expect.stringMatching(/km$/), '']);
+  });
+  it('shows that it is loading', async () => {
+    use(changed({ find: () => LOADING }));
+    await go('show:search', 'search:Seeg');
+    expect(has('.page .loading')).toBe(true);
   });
   it('assesses only launches nearby', async () => {
     const hoursAt = vi.fn(feed.hoursAt);

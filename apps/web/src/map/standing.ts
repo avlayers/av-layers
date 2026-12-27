@@ -3,7 +3,7 @@ import { markSvg } from '@av/ui';
 import { assessNow, markOf } from '../core/assessment.ts';
 import { representative } from '../core/bars.ts';
 import { momentText } from '../core/clock.ts';
-import { hasPosition, openPlace, S } from '../core/state.ts';
+import { positionNow, openPlace, S } from '../core/state.ts';
 import { opening, type Extra } from './tools.ts';
 
 export function standingMarks(): readonly Extra[] {
@@ -11,9 +11,10 @@ export function standingMarks(): readonly Extra[] {
   const { me } = S;
   if (me) {
     const { at, ms } = me;
-    const how = hasPosition()
-      ? ({ kind: 'me', name: 'Current location' } as const)
-      : ({ kind: 'was', name: `Location at ${momentText(ms)}` } as const);
+    const how =
+      positionNow() !== null
+        ? ({ kind: 'me', name: 'Current location' } as const)
+        : ({ kind: 'was', name: `Location at ${momentText(ms)}` } as const);
     marks.push({ id: 'me', at, act: opening(at), ...how });
   }
   const centre = representative();

@@ -2,7 +2,7 @@
 import { lackOf, mapReading, ready, valueOf, type Found, type Reading } from '@av/feed';
 import { distance, latLon, placeId, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { feed } from '../../core/feed.ts';
-import { S } from '../../core/state.ts';
+import { positionNow, S } from '../../core/state.ts';
 
 /** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
 export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
@@ -16,7 +16,7 @@ export interface Result extends Found {
   readonly isSaved: boolean;
 }
 /** The nearest results come first: near the pilot, or else near the centre of the map. */
-const centre = (): Pos => S.me?.at ?? [S.map.x, S.map.y];
+const centre = (): Pos => positionNow() ?? [S.map.x, S.map.y];
 const resultOf = (found: Found): Result => ({
   ...found,
   act: goTo(found.kind, found.place, found.name),

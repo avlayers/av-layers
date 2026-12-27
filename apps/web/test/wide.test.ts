@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { unserved } from '@av/feed';
 import { NO_DATA } from '@av/sky';
+import { rows } from '../src/board/rows.ts';
+import { bestFirst } from '../src/core/assessment.ts';
 import { barsName } from '../src/core/bars.ts';
 import { beat } from '../src/core/frames.ts';
 import { isAnimating } from '../src/core/motion.ts';
@@ -82,7 +84,7 @@ describe('a pane', () => {
     await go('layers');
     expect((await shotNow())!.text).toBe(text);
     await go('show:pickup');
-    expect(textsOf('.pickup .button')).not.toContain('Choose on the map');
+    expect(textsOf('.pickup .button')).not.toContain('Choose a landing');
   });
   it('with all charts covers the map as long as it is on top, and has its buttons in place', async () => {
     await go('open:elfer');
@@ -115,9 +117,9 @@ describe('a pane', () => {
       expect(S.map.x, spot.name).toBeCloseTo(x, 6);
     }
     expect(moves).toEqual([false, true]);
-    const hours = barsName('main');
+    const hours = barsName();
     await go('board');
-    expect([S.map.x, barsName('main')]).toEqual([x, hours]);
+    expect([S.map.x, barsName()]).toEqual([x, hours]);
     await go(`open:${fromWest[2]!.id}`);
     expect([S.map.x < x, inSight(fromWest[2]!.at)]).toEqual([true, true]);
   });
@@ -220,6 +222,11 @@ describe('the list', () => {
     const before = boxes();
     await go('board', 'later:1');
     expect([names().length > 10, before, boxes(), hoursAt.mock.calls.length]).toEqual([true, 1, 1, 0]);
+  });
+  it('has the best one first, also if it opens beside another launch', async () => {
+    await go('open:elfer', 'day:1', 'board');
+    const { shown } = rows(false);
+    expect(shown.map(({ spot }) => spot.name)).toEqual(shown.toSorted(bestFirst).map(({ spot }) => spot.name));
   });
   it('keeps its order while a launch is open, also with a click on another day', async () => {
     await go('board');

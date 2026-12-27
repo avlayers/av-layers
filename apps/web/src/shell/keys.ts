@@ -2,6 +2,7 @@
  * Keyboard shortcuts, loaded after the first draw. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
 import { drawNow, render } from '../core/frames.ts';
+import { unfoldPages } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { inPane, isPaneFull, isWide } from '../core/size.ts';
 import { assign, isIn3d, S } from '../core/state.ts';
@@ -42,7 +43,6 @@ const KEYS: Commands = {
   l: 'layers',
   v: 'last-layer',
   h: 'bare',
-  p: 'bare',
   t: 'layer:climb',
   k: 'layer:stars',
   s: 'layer:vertical',
@@ -71,7 +71,7 @@ define({
   whole() {
     if (S.pane !== 'launch') return;
     assign(S, { tall: !isPaneFull(), isPicking: false });
-    S.page ??= 'windgram';
+    unfoldPages();
   },
   zoom(steps) {
     const by = ZOOM ** Number(steps);
