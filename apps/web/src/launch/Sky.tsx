@@ -40,7 +40,7 @@ function firstShown(): number {
 /** Remaining offset of the picture while other days slide in, in days. */
 let pan = 0;
 let lastShown: number | null = null;
-const isOnDays = (): boolean => S.pane === 'launch' && S.page !== null && !S.play;
+const isOnDays = (): boolean => S.pane === 'launch' && (S.page !== null || isWide()) && !S.play;
 beforeDraw(() => {
   const shown = firstShown();
   const moved = shown - (lastShown ?? shown);

@@ -1,17 +1,17 @@
 /** The sounding of the current hour, on the same scale of heights as the day, with the wind beside it. */
 import type { Spot } from '@av/pilot';
-import { paintColumn, RULES, type Air, type Column } from '@av/sky';
+import { paintColumn, RULES, verdictOf, type Air, type Column } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing, path, placed, rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { iconAt } from '@av/ui';
 import { cursorOver } from '../core/cursor.ts';
 import { format, heightText } from '../core/format.ts';
-import { render } from '../core/frames.ts';
+import { beat } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { windBetween } from '../paint/moment.ts';
-import { airOf, placeOf } from '../paint/place.ts';
+import { airOf, placeOf, strainAt } from '../paint/place.ts';
 import { GUTTER, ring } from '../paint/sheet.ts';
 import { axisButton, emptySky, heightAt, paperOf, windHeights } from '../paint/sky/index.ts';
 import { windChip } from '../paint/windchip.ts';
@@ -65,7 +65,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
   const winds = [...windHeights(paper).filter(isFree), ...(scale.flat ? [] : [spot.alt])].map(z => {
     const at = y(z);
     const wind = windBetween(spot, z === spot.alt ? z + RULES.overLaunch : z, S.t);
-    return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind) : '';
+    return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind, verdictOf(strainAt(spot)(z, wind.speed))) : '';
   });
   const top =
     thermal !== null && air.lift
@@ -88,6 +88,6 @@ slider('column', {
   move({ y, arg }) {
     const h = Number(arg);
     if (S.site) S.probe = heightAt(S.site, clamp(y) * h, h);
-    render();
+    beat();
   }
 });

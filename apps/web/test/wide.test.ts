@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { unserved } from '@av/feed';
 import { NO_DATA } from '@av/sky';
 import { barsName } from '../src/core/bars.ts';
+import { beat } from '../src/core/frames.ts';
+import { isAnimating } from '../src/core/motion.ts';
+import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf } from '../src/core/time.ts';
 import { inSight } from '../src/map/camera.ts';
@@ -99,6 +102,27 @@ describe('a pane', () => {
     expect([S.map.x, barsName('main')]).toEqual([x, hours]);
     await go(`open:${fromWest[2]!.id}`);
     expect([S.map.x < x, inSight(fromWest[2]!.at)]).toEqual([true, true]);
+  });
+});
+
+describe('the charts of a launch', () => {
+  it('slide to another day, also before one of their tabs was selected', async () => {
+    await go('open:elfer');
+    S.still = false;
+    act('day-by:1');
+    await pass(50);
+    expect([S.page, isAnimating('spin')]).toEqual([null, true]);
+    await pass(1000);
+  });
+  it('have one height under the finger', async () => {
+    /* the sounding is beside the windgram */
+    resize({ w: 1800, h: 1000 });
+    await open('open:elfer', 'step', 'step');
+    const heights = (): readonly (string | null)[] => findAll('.cursor').map(ring => ring.getAttribute('cy'));
+    S.probe = 3000;
+    beat();
+    await pass(50);
+    expect([heights().length, new Set(heights()).size]).toEqual([2, 1]);
   });
 });
 

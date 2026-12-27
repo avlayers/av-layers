@@ -6,6 +6,7 @@ import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
 import { findPresent } from '../../core/present.ts';
 import {
+  BIG,
   frame,
   isLandscape,
   isPaneBeside,
@@ -47,7 +48,8 @@ export const findIn = (query: string): HTMLElement | null => page()?.querySelect
 let bar = BAR;
 /** Measures what is beside the pane once per draw: reading a size while the pane moves would force a layout in every frame. */
 export function measure(): void {
-  bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
+  if (isWide()) bar = BIG.days;
+  else bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
 /** What covers the map with the pane at a height, px. */

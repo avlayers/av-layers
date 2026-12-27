@@ -1,10 +1,11 @@
 /** Mountain wave from the side: rising and sinking air, rotors, and lens clouds. */
 import type { AirColumn } from '@av/feed';
-import { pointName } from '@av/pilot';
-import { shapes } from '@av/sky';
+import { pointName, strainOver } from '@av/pilot';
+import { shapes, verdictOf } from '@av/sky';
 import { clamp, f, minBy, mix } from '@av/sky/math';
 import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
+import { limitsNow } from '../../core/limits.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { windChip } from '../../paint/windchip.ts';
 import { lensesIn, rotorsIn, windNear, type Wave } from './cut.ts';
@@ -98,11 +99,14 @@ const calmText = ({ wave: { columns }, wide, y }: Paper): string =>
 /** Heights with a wind, m. */
 const WINDS = [3000, 4000, 5000, 6000];
 /** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
-const windArt = ({ wave: { at }, y }: Paper): string =>
-  WINDS.map(z => {
+function windArt({ wave: { at }, y }: Paper): string {
+  /* far above any launch */
+  const strain = strainOver(limitsNow(), 0);
+  return WINDS.map(z => {
     const wind = windNear(at, z);
-    return wind ? windChip(GUTTER, y(z), 1, wind) : '';
+    return wind ? windChip(GUTTER, y(z), 1, wind, verdictOf(strain(z, wind.speed))) : '';
   }).join('');
+}
 /** The start of the route in the middle of the cut, the directions of its ends, and its length. */
 function placeArt({ wave: { from, columns }, wide, x, y }: Paper): string {
   const length = columns.at(-1)!.metres;

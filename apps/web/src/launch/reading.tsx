@@ -33,7 +33,8 @@ export function AirValues({ day, hour, z, spot, ground, topic }: AirProps) {
   const { wind, gust = null } = ground ?? { wind: aloft };
   const { climb, more } = climbAndMore(day, hour, z, topic);
   const verdictFor = (speed: number) => (spot ? verdictOf(strainAt(spot)(z, speed)) : windVerdict(limitsNow(), speed));
-  const verdict = wind ? verdictFor(wind.speed) : 'ok';
+  const judged = ground && wind ? windVerdict(limitsNow(), wind.speed, gust) : null;
+  const verdict = judged ?? (wind ? verdictFor(wind.speed) : 'ok');
   const { units, degrees } = format();
   return (
     <>

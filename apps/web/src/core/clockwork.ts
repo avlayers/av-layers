@@ -37,9 +37,9 @@ function move(before: number): void {
     const rest = goal - shown;
     const isAtGoal = Math.abs(rest) < REACHED;
     shown = isAtGoal ? goal : shown + rest * (1 - Math.exp(-frameMs(now, before) / EASE_MS));
-    if (isAtGoal && !S.scrub) {
+    if (isAtGoal) {
       isMoving = false;
-      shown = null;
+      if (!S.scrub) shown = null;
     } else move(now);
     beat();
   });

@@ -4,6 +4,7 @@ import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { isLandscape } from '../core/size.ts';
 import { LAUNCH_PAGES, type LaunchPage } from '../core/state.ts';
+import { useBeat } from '../parts/hooks.ts';
 import { dayHeight, isDeep, tallHeight } from '../parts/pane/index.ts';
 import { meteogram } from './meteogram/index.ts';
 import { ModelsPage } from './models.tsx';
@@ -25,6 +26,7 @@ interface PageView {
 }
 const Meteogram = ({ spot, w }: PageProps) => <Svg of={meteogram(spot, w)} />;
 function Sounding({ spot, w }: PageProps) {
+  useBeat();
   const h = isDeep() ? tallHeight() : dayHeight();
   return (
     <>

@@ -19,6 +19,7 @@ import {
   find,
   findAll,
   go,
+  has,
   headMark,
   meteogramRows,
   namesOf,
@@ -110,6 +111,31 @@ describe('the meteogram', () => {
 });
 
 describe('the windgram', () => {
+  it('judges a wind the same in every mark: up to launch by the limits, above it for flying', async () => {
+    /* over the limits, and below what is strong in the air */
+    use(calmWeek({ speed: 34, gust: kmh(34) }));
+    await open('open:elfer', 'page:windgram');
+    const verdicts = (query: string): readonly (string | undefined)[] => [
+      ...new Set(findAll(query).map(({ dataset }) => dataset['verdict']))
+    ];
+    for (const marks of ['.barb:not(.halo)', '.on-plate'])
+      expect(verdicts(`[data-section=windgram] .sky ${marks}`), marks).toEqual(
+        expect.arrayContaining(['no', undefined])
+      );
+  });
+  it('has the values at launch in the colour of the gusts', async () => {
+    use(calmWeek({ speed: 10, gust: kmh(60) }));
+    await open('open:elfer', 'page:windgram');
+    expect(has('.values [data-verdict="no"]')).toBe(true);
+  });
+  it('has the values at launch for another launch, whatever height was touched before', async () => {
+    await open('open:elfer', 'page:windgram');
+    S.probe = 3500;
+    await settle();
+    const touched = textOf('.values');
+    await go(SEEGRUBE);
+    expect([touched, textOf('.values')]).toEqual([expect.stringMatching(/^3500/), expect.not.stringMatching(/^3500/)]);
+  });
   it('has the climb rate of every height as bands of colour', async () => {
     await open('open:elfer', 'page:windgram');
     const colours = new Set(findAll('[data-section=windgram] [data-lift]').map(({ dataset }) => dataset['lift']));

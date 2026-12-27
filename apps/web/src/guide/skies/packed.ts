@@ -27,6 +27,8 @@ interface PackedHour {
   readonly rough: Hour['rough'];
   readonly storm: Hour['storm'];
   readonly clouds: Hour['lift']['clouds'];
+  /** Whether the forecast has sheared lift. */
+  readonly torn?: boolean;
   readonly air: Row;
   readonly cover: Row;
   /** Tops of low and medium cloud, m above the ground. */
@@ -48,6 +50,7 @@ export function packHour(of: Hour): PackedHour {
     rough,
     storm,
     clouds: lift.clouds,
+    ...(lift.torn !== undefined && { torn: lift.torn }),
     air: pack(of, AIR),
     cover: pack(cover, COVER),
     bands: [over(bands.low), over(bands.mid)],
@@ -58,7 +61,7 @@ export function packHour(of: Hour): PackedHour {
 }
 /** `midnight` is that of the day, epoch ms. */
 export function openHour(packed: PackedHour, midnight: number): Hour {
-  const { hour, ground, rough, storm, clouds, air, cover, bands, lift, mixed, levels } = packed;
+  const { hour, ground, rough, storm, clouds, torn, air, cover, bands, lift, mixed, levels } = packed;
   const at = midnight + hour * HOUR_MS;
   return {
     at,
@@ -73,7 +76,12 @@ export function openHour(packed: PackedHour, midnight: number): Hour {
     ...open(air, AIR),
     cover: open(cover, COVER),
     bands: { low: ground + bands[0], mid: ground + bands[1] },
-    lift: { ...open(lift, LIFT), clouds, ...(mixed && { mixed: open(mixed, MIXED) as Mixed }) },
+    lift: {
+      ...open(lift, LIFT),
+      clouds,
+      ...(torn !== undefined && { torn }),
+      ...(mixed && { mixed: open(mixed, MIXED) as Mixed })
+    },
     levels: levels.map(([up, ...values]): Level => ({ z: ground + up, ...open(values, LEVEL) }))
   };
 }

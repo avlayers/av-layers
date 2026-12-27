@@ -1,6 +1,7 @@
 /** The keyboard, the back button, panes over panes, messages, and parts that fail. */
 import { describe, expect, it, vi } from 'vitest';
-import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
+import { endScrub, scrubTo, shownT, startScrub } from '../src/core/clockwork.ts';
+import { onBeat } from '../src/core/frames.ts';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
@@ -266,6 +267,21 @@ describe('a pane', () => {
     expect(await closing('open:elfer', 'route', 'layers', 'glide')).toEqual(['glide', 'route', 'launch']);
     await open('open:elfer', 'glide', 'layers', 'close');
     expect([S.pane, S.paneHistory]).toEqual([null, []]);
+  });
+  it('draws nothing while a finger rests in a drag of the time', async () => {
+    await open('open:elfer');
+    S.still = false;
+    startScrub();
+    scrubTo(0, 14.3);
+    await pass(1000);
+    let beats = 0;
+    const stop = onBeat(() => void beats++);
+    await pass(500);
+    expect([beats, shownT()]).toEqual([0, 14.3]);
+    endScrub();
+    await pass(1000);
+    stop();
+    expect(shownT()).toBe(14);
   });
   it('has a full hour, except for a route', async () => {
     const startAtHalfPast = async (...then: readonly string[]): Promise<number> => {

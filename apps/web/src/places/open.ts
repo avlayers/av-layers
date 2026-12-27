@@ -23,7 +23,7 @@ function openLaunch(opening: Opening): void {
   const tall = S.tall && here.page !== null;
   endNaming();
   openPane('launch', usedPane(S) === 'route' ? { t: mapHour(), ...here } : here);
-  assign(S, { tall, fromLaunch: false });
+  assign(S, { tall, fromLaunch: false, probe: null });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {
   if (isBare(spot)) {
