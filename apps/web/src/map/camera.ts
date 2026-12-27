@@ -39,13 +39,13 @@ export function handOver(): void {
   isOwn = false;
 }
 export const isFlying = (): boolean => isAnimating('camera');
-/** Space for half a mark, px. */
-const SIDE = 42;
-/** What lies over the map: the buttons at the top and at the lower right, the altitude of the wind on the left, and the legend, px. */
+/** Space for half a mark: to its sides, above its place, and below it with its name, px. */
+const MARK = { side: 42, above: 8, below: 36 };
+/** What lies over the map: the buttons at the top and at the lower right, the altitude of the wind on the left, the legend and the scale, px. */
 const insets = (): Insets => ({
   top: belowButtons(),
   right: 34,
-  bottom: shownLayer() && hasLegend() ? 78 : 24,
+  bottom: shownLayer() && hasLegend() ? 92 : 34,
   left: S.map.wind ? 58 : 0
 });
 
@@ -63,7 +63,7 @@ const isFree = (at: Pos, by: Insets): boolean => outside(at, by).every(px => Mat
 /** The room for a mark between what lies over the map. */
 function markRoom(): Insets {
   const { top, bottom, left } = insets();
-  return { top: top + 8, right: SIDE, bottom: Math.max(bottom, SIDE), left: left + SIDE };
+  return { top: top + MARK.above, right: MARK.side, bottom: bottom + MARK.below, left: left + MARK.side };
 }
 export const inSight = (at: Pos): boolean => isFree(at, markRoom());
 
@@ -125,7 +125,7 @@ interface Shown {
   /** What the pane covers, and the size of the screen: another one when either changes. */
   readonly free: string;
   readonly extent: Extent | null;
-  /** The pane, and its launch. */
+  /** The place of a pane, which its launch and the airspace over it have in common, else the pane. */
   readonly of: string;
   readonly isInSight: boolean;
 }
@@ -154,13 +154,14 @@ function bringBack(places: readonly Pos[]): void {
 export function keepInSight(): void {
   goBack();
   if (hidesMap()) return;
-  const { extent, pane, site } = S;
+  const { extent, pane } = S;
   const points = extent && extent.points();
   /* they are still loading */
   if (extent && !points) return;
   const places = kept();
   const isInSight = places.length > 0 && places.every(inSight);
-  const next: Shown = { free: freeNow(), extent, of: `${pane} ${pane === 'launch' ? site?.id : ''}`, isInSight };
+  const of = pane === 'launch' || pane === 'zone' ? places.join() : String(pane);
+  const next: Shown = { free: freeNow(), extent, of, isInSight };
   const before = last;
   last = next;
   if (points && before?.extent !== extent) {

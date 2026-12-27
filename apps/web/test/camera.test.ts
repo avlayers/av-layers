@@ -49,6 +49,21 @@ describe('the map', () => {
       expect([mapStage()!.size.w, inSight(at)]).toEqual([size.w, true]);
     }
   });
+  it('keeps the open launch free when the higher pane of its airspace opens', async () => {
+    await open('open:elfer');
+    const { at } = S.site!;
+    /* at the lower edge of what is in sight */
+    for (let down = 400; !inSight(at); down -= 10) S.map.y = at[1] - down / S.map.k;
+    await settle();
+    const high = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.className === 'safe-top' ? 0 : 420;
+    });
+    await go('zone:');
+    expect(inSight(at)).toBe(true);
+    high.mockRestore();
+  });
   it('does not count a launch behind the buttons as in sight, which are lower on a phone with a notch', async () => {
     await open('open:elfer');
     const { at } = S.site!;

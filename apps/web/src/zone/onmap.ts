@@ -37,6 +37,7 @@ const dragEnd = (middle: Pos): MapDrag => ({
   }
 });
 tool('zone', {
+  keeps: () => (S.zone ? [S.zone.at] : []),
   take: mark => (mark === 'cut-end' && S.zone ? dragEnd(S.zone.at) : null),
   under(stage) {
     if (!S.zone) return;
