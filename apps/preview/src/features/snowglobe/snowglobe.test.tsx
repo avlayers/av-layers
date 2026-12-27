@@ -2284,6 +2284,21 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
     expect(abortedFallbackLoads).toBe(0);
     expect(apiPointSeries).toHaveBeenCalledTimes(1);
+
+    // Hopping `A -> B` until Phase 1 `onProgress` overwrites `fetchedSeries`, then hopping back to `A` before `B` completes, reloads `A` cleanly!
+    await act(async () => {
+      snowglobeGlide.value = { ...glideBase, from: { lat: 45.89, lon: 6.21, name: 'Launch B' }, ratio: 10, frameId: frame1.id };
+    });
+    await new Promise(r => setTimeout(r, 10));
+    await act(async () => {
+      snowglobeGlide.value = { ...glideBase, ratio: 10, frameId: frame1.id };
+    });
+    await vi.waitFor(() => {
+      expect(apiPointSeries).toHaveBeenCalledTimes(3);
+      const txt = host.querySelector('#snowglobe-view')?.textContent ?? '';
+      expect(txt).toContain('2,680 m MSL');
+      expect(txt).toContain('5★');
+    });
     snowglobeGlide.value = null;
   });
 });

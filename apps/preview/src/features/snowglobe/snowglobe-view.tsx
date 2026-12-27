@@ -1,5 +1,5 @@
 import {
-  ApiClient, AUTO_MODEL_ID, baseUnitSystem, formatAltitude, formatClimbRate, lateRun,
+  ApiClient, baseUnitSystem, formatAltitude, formatClimbRate, lateRun,
   pointCardValues, PointSeriesController, type DisplayUnits, type GeoPoint, type PointFrame, type PointSeries
 } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
@@ -258,7 +258,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
 
   const outOfBuildBounds = Boolean(build && selectedAt && !withinGeographicBounds(selectedAt.lat, selectedAt.lon, build.manifest.descriptors.bounds));
   const autoSwitchingDomain = Boolean(
-    (outOfBuildBounds && ((pendingHop && pendingHop.fromBuildId === buildId && intent.model === AUTO_MODEL_ID) || forecast.pendingModel !== null || forecast.resolving)) ||
+    (outOfBuildBounds && ((pendingHop && !point.open && pendingHop.fromBuildId === buildId) || forecast.pendingModel !== null || forecast.resolving)) ||
     (pendingHop && !point.open && (forecast.pendingModel !== null || forecast.resolving))
   );
 
@@ -288,9 +288,11 @@ export function SnowglobeView({ store, commands, services, onClose }: {
       seriesLoadCountRef.current = Math.max(0, seriesLoadCountRef.current - 1);
       if (seriesLoadCountRef.current === 0) setLoadingSeries(false);
     };
-    const apply = (series: PointSeries) => { if (!ac.signal.aborted) { setSeriesFailedKey(''); setFetchedSeries({ key: selectedAtKey, series }); } };
-    void loader.load('day', ac.signal, { frameId: selectedFrameIdRef.current ?? undefined, onProgress: apply })
-      .then(series => { if (!ac.signal.aborted) { completedSeriesKeyRef.current = selectedAtKey; apply(series); } }, () => { if (!ac.signal.aborted) setSeriesFailedKey(selectedAtKey); })
+    const apply = (series: PointSeries, done = false) => {
+      if (!ac.signal.aborted) { completedSeriesKeyRef.current = done ? selectedAtKey : ''; setSeriesFailedKey(''); setFetchedSeries({ key: selectedAtKey, series }); }
+    };
+    void loader.load('day', ac.signal, { frameId: selectedFrameIdRef.current ?? undefined, onProgress: s => apply(s) })
+      .then(series => apply(series, true), () => { if (!ac.signal.aborted) setSeriesFailedKey(selectedAtKey); })
       .finally(finish);
     return () => { ac.abort(); finish(); loader.dispose(); };
   }, [buildId, selectedAtKey, routeTpUnreached, autoSwitchingDomain, pointSessionLoading, validPointSeries, hasLivePointCard, pointMatchesSelected, point.failed, point.outside, api, forecastRetryTick]);
@@ -747,7 +749,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     const retryName = (activeSiteName || (pointMatchesSelected ? point.location : '') || pendingHop?.name) || undefined;
     if (!buildRef.current && !forecast.expired && !forecast.resolving && !forecast.pendingModel) {
       if (selectedAt && !glideState && !routeOpen.peek()) commands.pickPoint?.(selectedAt, retryName);
-      void commands.selectModel(intent.model);
+      void commands.selectModel(intent.model, true);
       return;
     }
     if (point.open && pointMatchesSelected && point.failed && selectedAt) commands.pickPoint?.(selectedAt, retryName);
