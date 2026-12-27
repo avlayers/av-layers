@@ -142,8 +142,8 @@ interface NumberLook {
   readonly verdict?: Failed | undefined;
   readonly anchor?: 'start' | 'middle' | 'end';
   readonly size?: DrawnSize;
-  /** On a surface other than the sky. */
-  readonly on?: 'cloud' | 'ground' | undefined;
+  /** Not on the sky. */
+  readonly on?: 'cloud' | undefined;
   readonly lift?: string;
   /** A smaller number after it. */
   readonly small?: string;

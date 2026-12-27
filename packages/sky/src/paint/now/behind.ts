@@ -1,5 +1,6 @@
 /** Behind the hill: the sky, cirrus, wave, inversions, cumulus and the climbs below them. */
 import { clamp, f } from '../../math.ts';
+import type { ThermalCloud } from '../../read/model.ts';
 import { RULES as R } from '../../rules.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
@@ -67,6 +68,7 @@ const PUFFS = [
   [0.7, 0.55],
   [0.9, 0.6]
 ] as const;
+const puffsOf = ({ cover }: ThermalCloud) => PUFFS.slice(0, Math.round(clamp(cover * 9, 1, 5)));
 /** The base of the cumulus, px, or null if there are none to see. */
 function cumulusBase({ air: { thermalCloud }, storm, geo, launchY, tall }: Scene): number | null {
   if (!thermalCloud || storm) return null;
@@ -81,29 +83,31 @@ export function cumulus(scene: Scene): string {
   if (!thermalCloud || base === null) return '';
   const deep = clamp(base - geo.y(thermalCloud.hi), 0, tall ? 70 : base);
   const grey = thermalCloud.kind !== 'cumulus' && thermalCloud.cover > R.coverGrey;
-  const count = Math.round(clamp(thermalCloud.cover * 9, 1, 5));
-  const puffs = PUFFS.slice(0, count).map(([at, size], seed) =>
+  const puffs = puffsOf(thermalCloud).map(([at, size], seed) =>
     cloud(w * at, base, 52 * size * (tall ? 1.25 : 1), Math.max(24 * size, deep * size), { grey, seed })
   );
   const pull = thermalCloud.cloudSuck && tall ? updraft(w * 0.8, base + 2, air.lift?.climb ?? 2) : '';
   return puffs.join('') + pull;
 }
-/** The base in numbers, where the sky is free: clear of the wind on launch and above the ground, or else on the slope. */
+/** Where the base that failed a check has its number if the ridge hides the clouds: over the valley. Shares of the width. */
+const OVER_VALLEY = [0.5, 0.42] as const;
+/** Least distance of the middle of the number from the windsock, px. */
+const BESIDE_SOCK = 32;
+/** The base in numbers, on a cloud. On the slope below it the number would read as the height of a ridge. */
 export function cumulusNumber(scene: Scene): string {
   const { air, geo, layers, frame } = scene;
   const { thermalCloud } = air;
-  const { w, h } = frame;
   const base = cumulusBase(scene);
   if (!thermalCloud || base === null) return '';
   if (layers.some(({ cover, lo }) => cover > R.coverFew && lo <= thermalCloud.lo)) return '';
-  const y = base + 15;
+  const y = Math.max(15, base - 3);
   const text = frame.height(thermalCloud.lo);
-  const isInAir = (x: number) => [-20, 0, 20].every(aside => geo.ground(Math.min(w, x + aside)) > y + 5);
-  const x = freePlace(scene, [w * 0.8, w * 0.92, w * 0.7].filter(isInAir), y, text);
-  const look = { verdict: cloudVerdict(scene, thermalCloud.lo), anchor: 'middle', size: 'md' } as const;
-  if (x !== undefined) return number(frame, x, y, text, look);
-  const under = Math.max(y, geo.ground(w * 0.86) + 17);
-  return under < h - 5 ? number(frame, w * 0.86, under, text, { ...look, on: 'ground' }) : '';
+  const verdict = cloudVerdict(scene, thermalCloud.lo);
+  const isInAir = (x: number) => [-18, 0, 18].every(aside => geo.ground(Math.min(frame.w, x + aside)) > y);
+  const onClouds = puffsOf(thermalCloud).map(([at]) => Math.max(at * frame.w, geo.launchX + BESIDE_SOCK));
+  const overValley = verdict ? OVER_VALLEY.map(share => share * frame.w) : [];
+  const x = freePlace(scene, [...onClouds, ...overValley].filter(isInAir), y, text);
+  return x === undefined ? '' : number(frame, x, y, text, { verdict, anchor: 'middle', size: 'md' });
 }
 
 interface Climb {
