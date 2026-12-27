@@ -3,7 +3,7 @@ import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDep
 
 /** The air that the sun mixes from the ground up. */
 export interface Mixed {
-  /** m above the sea. */
+  /** The ground of the forecast map at the place, m above the sea. At a launch it is above the valley. */
   readonly foot: number;
   readonly depth: number;
   /** Velocity scale of the updrafts (w*), m/s. */

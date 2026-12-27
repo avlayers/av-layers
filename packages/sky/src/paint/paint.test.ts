@@ -5,6 +5,7 @@ import type { Feature } from '../day/index.ts';
 import { airAt, paintColumn, paintDay, paintField, paintNow, paintWind, read, readDay, type Hour } from '../index.ts';
 import { RULES } from '../rules.ts';
 import type { Frame } from './day/index.ts';
+import { paintLift } from './lift.ts';
 
 const strain = (_: number, speed: number): number => speed / 7;
 const W = 380;
@@ -82,6 +83,13 @@ it('every day can be drawn at every size with valid numbers', () => {
         );
     }
   }
+});
+it('lift has a climb rate only down to the foot of the mixed air, and is pale below it', () => {
+  const columns = [0, 100].map(x => ({ x, mixed: { foot: 1500, depth: 900, velocity: 2 } }));
+  const y = (z: number): number => (2400 - z) / 10;
+  const svg = paintLift(columns, 'M0 40L100 40', { id: 'l', lo: 600, hi: 2400, rows: 10, y });
+  expect(svg).toMatch(/class="climb-band"[^>]* d="M0 40L100 40L100 90L0 90Z"/);
+  expect(svg).toMatch(/class="climb-foot"[^>]* d="M0 40L100 40V180H0Z"/);
 });
 it('a cumulus that can pull a glider in has arrows below it, at its hour', () => {
   const pulled = (hours: readonly number[]) => {

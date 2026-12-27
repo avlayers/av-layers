@@ -60,7 +60,7 @@ function hill(paper: Paper, feature: Feature<'lift'>, id: string): string {
   const rows = ROWS[paper.detail];
   const top = Math.min(paper.hi, Math.max(...hi));
   return (
-    paintLift(columnsOf(paper, feature), outline, '', { id, lo, hi: top + (top - lo) / rows, rows, y }) +
+    paintLift(columnsOf(paper, feature), outline, { id, lo, hi: top + (top - lo) / rows, rows, y }) +
     (small ? '' : path('lift-edge', outline)) +
     beyond(paper, feature)
   );

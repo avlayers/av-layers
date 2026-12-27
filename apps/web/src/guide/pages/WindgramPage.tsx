@@ -31,7 +31,11 @@ const ROWS: Readonly<Record<ChartRow, () => string>> = {
 const Chart = () => (
   <section>
     <h2>Chart</h2>
-    <Line sign={null} title="Colour: climb rate" of={['Core updraft minus sink rate, at each height']} />
+    <Line
+      sign={null}
+      title="Colour: climb rate"
+      of={['Core updraft minus sink rate, at each height', 'Pale: no climb rate']}
+    />
     <Bands />
     {CHART_LINES.map(([name, title, ...entry]) => (
       <Line key={name} sign={<Art w={40} h={14} of={path(name, 'M2 7H38')} />} title={title} of={entry} />

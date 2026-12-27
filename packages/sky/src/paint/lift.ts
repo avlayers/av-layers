@@ -2,7 +2,7 @@
 import { liftStep, scales } from '@av/tokens';
 import { climbIn, type Mixed } from '../climb.ts';
 import { area } from '../contour.ts';
-import { mix } from '../math.ts';
+import { f, mix } from '../math.ts';
 import { clipShape, group, path } from '../svg.ts';
 
 /** The mixed air at a position in the picture, null where nothing climbs. */
@@ -12,7 +12,7 @@ export interface LiftColumn {
 }
 interface LiftFrame {
   readonly id: string;
-  /** Lowest and highest height with lift, m, and the number of rows between them. */
+  /** The ground of the picture and the greatest height with lift, m, and the number of rows between them. */
   readonly lo: number;
   readonly hi: number;
   readonly rows: number;
@@ -40,12 +40,19 @@ function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): 
     })
     .join('');
 }
-/** `tops` is the path of the top of the lift, and `closing` leads from its end back to its start. */
-export function paintLift(columns: readonly LiftColumn[], tops: string, closing: string, frame: LiftFrame): string {
-  const outline = `${tops}${closing}Z`;
+/**
+ * `tops` is the path of the top of the lift, from the first column to the last. The climb rate is known down to the foot of the mixed air. Below
+ * it, as under a launch above a valley, the colour is pale.
+ */
+export function paintLift(columns: readonly LiftColumn[], tops: string, frame: LiftFrame): string {
+  const { id, lo, y } = frame;
+  const foot = columns.map(({ x, mixed }) => `L${f(x)} ${f(y(Math.max(lo, mixed?.foot ?? lo)))}`).reverse();
+  const known = `${tops}${foot.join('')}Z`;
+  const all = `${tops}V${f(y(lo))}H${f(columns[0].x)}Z`;
   return (
-    clipShape(frame.id, path('', outline)) +
-    path('climb-band', outline, { lift: '1' }) +
-    group('', bands(columns, frame), { clip: frame.id })
+    path('climb-foot', all, { lift: '1' }) +
+    clipShape(id, path('', known)) +
+    path('climb-band', known, { lift: '1' }) +
+    group('', bands(columns, frame), { clip: id })
   );
 }

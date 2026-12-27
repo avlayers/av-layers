@@ -145,16 +145,18 @@ function thermalX({ air, frame, x }: Sounding): number | null {
 }
 /** Heights at which the colour of a thermal is read. */
 const BANDS = 40;
-/** The bands of the climb rate from the top of a thermal to its foot, with sharp edges. */
+/** The bands of the climb rate from the top of a thermal to its foot, with sharp edges. Below the mixed air the colour is pale. */
 function bandsOf(lift: Lift, top: number, foot: number): readonly Stop[] {
-  const step = (i: number): string => liftStep(climbAt(lift, mix(top, foot, (i + 0.5) / BANDS)));
+  const height = (i: number): number => mix(top, foot, (i + 0.5) / BANDS);
+  const step = (i: number): string | null => (height(i) < lift.mixed.foot ? null : liftStep(climbAt(lift, height(i))));
   return Array.from({ length: BANDS }, (_, i) => i)
     .filter(i => i === 0 || step(i) !== step(i - 1))
     .flatMap((from, n, all): Stop[] => {
-      const is = { lift: step(from), blend: 0 };
+      const known = step(from);
+      const [name, is] = [known ? 'lift' : 'lift-foot', { lift: known ?? '1', blend: 0 }];
       return [
-        ['lift', from / BANDS, is],
-        ['lift', (all[n + 1] ?? BANDS) / BANDS, is]
+        [name, from / BANDS, is],
+        [name, (all[n + 1] ?? BANDS) / BANDS, is]
       ];
     });
 }

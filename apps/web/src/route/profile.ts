@@ -124,7 +124,7 @@ function liftArt({ flight: { stretches }, w, h, lo, hi, x, y }: Paper, own: stri
   const across = [{ ...columns[0]!, x: 0 }, ...columns, { ...columns.at(-1)!, x: w }];
   return (
     skySheet(`route-sky-${own}`, w, h) +
-    paintLift(across, ridge, `V${h}H0`, { id: `route-lift-${own}`, lo, hi, rows: ROWS, y }) +
+    paintLift(across, ridge, { id: `route-lift-${own}`, lo, hi, rows: ROWS, y }) +
     path('lift-edge', ridge)
   );
 }
