@@ -147,7 +147,7 @@ class DrawnLand implements Ground {
     const cached = this.reliefs.get(look);
     if (cached) return cached;
     const metres = metresPerUnit(corner[1] + this.high / 2) * cell;
-    const made = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, look);
+    const made = landPicture({ cols, rows, metres, heights }, look);
     this.reliefs.set(look, made);
     return made;
   }

@@ -23,11 +23,16 @@ export function dayArt(bars: Bars, w: number, day: number, blank: string | null)
       signs(bars, row, { foot: NUMBERS }) +
       hourNumbers(bars, hour, FLOOR - 4, 'xs');
   const now = nowT();
-  return hours + (day === dayOf(now) ? gone(offsetOf(hourOf(now)) * hour, w) : '');
+  const over = clamp(offsetOf(hourOf(now)) * hour, 0, w);
+  return hours + (day === dayOf(now) ? goneArt({ width: over, height: HIGH }) : '');
 }
-/** Pales the part of today that is over. */
-const gone = (x: number, w: number): string =>
-  rect('gone', { width: clamp(x, 0, w), height: HIGH }) + path('now-tip', `M${f(x - 4.5)} 0h9l-4.5 6z`);
+type Box = Parameters<typeof rect>[1];
+/** Pales the part of today that is over. A small tip marks the current time. */
+export const goneArt = (past: Box, on?: 'card' | 'bar'): string =>
+  rect('gone', past, on && { on }) +
+  path('now-tip', `M${f((past.x ?? 0) + past.width - 4.5)} ${past.y ?? 0}h9l-4.5 6z`);
+/** Changes 12 times in an hour, and today is drawn again then. */
+export const nowStep = (): number => Math.floor(nowT() * 12);
 
 const TAB_EDGE = 3.5;
 export function tabArt(bars: Bars, w: number, blank: string | null): string {

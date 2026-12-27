@@ -15,7 +15,7 @@ import { S } from './core/state.ts';
 import { onTrend } from './core/trend.ts';
 import './layers/commands.ts';
 import { coversOf } from './map/covers.ts';
-import { keepFrame } from './map/camera.ts';
+import { keepInSight } from './map/camera.ts';
 import { mapStage, setGround, syncMap } from './map/MapView.tsx';
 import { setCovers } from './map/scene.tsx';
 import { settle } from './parts/pane/index.ts';
@@ -44,7 +44,7 @@ function drawApp(root: HTMLElement): void {
   fadeOutMissing(root, before);
   /* another layout gives the map another size */
   mapStage()?.measure();
-  keepFrame();
+  keepInSight();
   const map = root.querySelector<HTMLElement>('.map');
   if (map) setCovers(coversOf(map));
   syncMap();

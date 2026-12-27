@@ -1,6 +1,6 @@
 /** What the 3D view shows of the weather and of the airspace: where the map has them, at their height, and moved by the wind. */
 import { render } from 'preact';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, ready, unserved, type Airspace, type Field } from '@av/feed';
 import { World, type FrameContext, type Vec3 } from '@av/map/relief';
 import { facts, isUnder, kmh, type Bound, type Pos } from '@av/pilot';
@@ -247,15 +247,13 @@ describe('the ground', () => {
   });
   it('is hatched where its height is not known', async () => {
     await open();
-    const { land: picture } = mapStage()!;
     /* the land of the live map has no picture */
-    Object.defineProperty(mapStage()!, 'land', { configurable: true, value: null });
+    vi.spyOn(mapStage()!, 'land', 'get').mockReturnValue(null);
     const hatches = (at: (x: number) => number | null): number => {
       const some = new World(elfer.at, { at }, { at });
       return inkOn(landUnder(some, some.box(360), 64)).filter(({ kind }) => kind === 'stroke').length;
     };
     expect([hatches(() => GROUND), hatches(at => (at < x() ? GROUND : null))]).toEqual([0, 1]);
-    Object.defineProperty(mapStage()!, 'land', { configurable: true, writable: true, value: picture });
   });
 });
 const x = (): number => elfer.at[0];

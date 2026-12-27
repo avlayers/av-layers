@@ -5,6 +5,7 @@ import { isStill } from '../core/motion.ts';
 import { S } from '../core/state.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { windNow, windReading } from './fields.ts';
+import { createStay } from './stay.ts';
 
 /** Pixels between two samples of the wind. */
 const CELL = 36;
@@ -40,17 +41,10 @@ function tick(c: CanvasRenderingContext2D, now: number): void {
   }
   frame = requestAnimationFrame(next => tick(c, next));
 }
-/** The trails of another hour or height stay for this long while the wind loads, ms. */
-const STAY_MS = 300;
-let staysUntil = 0;
-function mayStay(stage: Stage): boolean {
-  if (!flow || !isWanted() || windReading().state !== 'loading') return false;
-  if (!staysUntil) {
-    staysUntil = performance.now() + STAY_MS;
-    setTimeout(() => stage.redraw(), STAY_MS);
-  }
-  return performance.now() < staysUntil;
-}
+/** The trails of another hour or height stay for a moment while the wind loads. */
+const stay = createStay();
+const mayStay = (stage: Stage): boolean =>
+  !!flow && isWanted() && windReading().state === 'loading' && stay.mayGoOn(() => stage.redraw());
 function stop(): void {
   cancelAnimationFrame(frame);
   frame = 0;
@@ -122,7 +116,7 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
     flow.setGrid(gridOf(stage, wind));
     if (isStill()) flow.still(c);
   }
-  if (wind) staysUntil = 0;
+  if (wind) stay.end();
   seen = now;
   if (!isStill() && !isCovered() && !frame) frame = requestAnimationFrame(at => tick(c, at));
 }

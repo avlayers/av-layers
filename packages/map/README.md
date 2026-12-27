@@ -7,7 +7,7 @@ import { Stage } from '@av/map';
 import { createLand } from '@av/map/maplibre';
 import { land } from '@av/tokens';
 
-const stage = new Stage(view, hands, paint); // paint(stage) runs once per frame
+const stage = new Stage(view, hands, paint); // paint(stage, parts) runs once per frame
 stage.use(createLand({ look: land.stone, workerUrl }));
 ```
 

@@ -33,7 +33,7 @@ const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
 /** How a pane opens. */
 const NEW = {
   ...{ page: null, tall: false, folded: false, models: false },
-  ...{ frame: null, requested: null, looksAt: null }
+  ...{ extent: null, requested: null, looksAt: null }
 };
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
@@ -84,7 +84,7 @@ export const hasBelow = (): boolean => S.paneHistory.length > (isPicker(S.pane) 
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** The pilot moves the map: it is not in a section of the app any more. */
 export function leaveSections(): void {
-  assign(S, { frame: null, cameFrom: null });
+  assign(S, { extent: null, cameFrom: null });
   S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
 }
 /** A glide and a cut are restored with their own pane only. Below another pane the last ones stay, for when they open again. */

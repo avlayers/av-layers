@@ -141,7 +141,7 @@ export interface RouteStep {
   readonly removed?: SavedRoute;
 }
 /** What the map shows of a pane that opens: points, the space around them, px, and the greatest scale, px per unit. */
-export interface Frame {
+export interface Extent {
   /** Null while they are loading. */
   readonly points: () => readonly Pos[] | null;
   readonly pad: number;
@@ -244,7 +244,7 @@ export interface State {
   /** Heights AGL. Else they are MSL. */
   above: boolean;
   /** Until the pilot moves the map. */
-  frame: Frame | null;
+  extent: Extent | null;
   /** The map moves to this section with the next draw. */
   returnsTo: Section | null;
   /** The section before the first pane opened, until the pilot moves the map. */
@@ -336,7 +336,7 @@ const initial = (): State => ({
   showsNames: false,
   isPeeking: false,
   above: false,
-  frame: null,
+  extent: null,
   returnsTo: null,
   cameFrom: null,
   glide: { ...NEW_GLIDE },

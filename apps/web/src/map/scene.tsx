@@ -168,7 +168,7 @@ export const publishView = (stage: Stage): void =>
     },
     has: at => isOn(stage, at)
   });
-function drawAll(stage: Stage, parts: Parts): void {
+function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const { onLand, onColours } = stylesNow();
   const tool = openTool();
   if (parts === 'all') paintSheets(stage);
@@ -177,8 +177,6 @@ function drawAll(stage: Stage, parts: Parts): void {
   const room = new Room(covers);
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
-  const inView = updateLaunches(at => isOn(stage, at));
-  lookAhead();
   const used = usedPane(S);
   const marked = { open: used === 'launch' ? S.site?.id : undefined, bars: representative()?.id };
   const launches = placeLaunches(stage, room, inView, marked);
@@ -200,7 +198,14 @@ function drawAll(stage: Stage, parts: Parts): void {
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {
-  if (!isMapCovered() && !isMapHidden()) drawAll(stage, parts);
+  if (!isMapCovered() && !isMapHidden()) {
+    drawAll(
+      stage,
+      parts,
+      updateLaunches(at => isOn(stage, at))
+    );
+    lookAhead();
+  }
   /* the 3D view is drawn after the map */
   if (parts === 'all' && !S.relief) endDraw();
 }

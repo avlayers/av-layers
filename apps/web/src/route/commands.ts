@@ -26,7 +26,7 @@ import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { placeNow, reliefOf, wingNow } from './flight.ts';
+import { selectedPlace, reliefOf, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -34,7 +34,7 @@ const AT_GLIDE = 1.5;
 
 /** The map shows the whole line. */
 const showLine = (): void => {
-  S.frame = S.route.points.length ? { points: () => S.route.points, pad: 44, max: 7 } : null;
+  S.extent = S.route.points.length ? { points: () => S.route.points, pad: 44, max: 7 } : null;
 };
 
 /* ---- the line ---- */
@@ -212,7 +212,7 @@ define({
     select(null);
   },
   'route-glide'() {
-    const place = placeNow();
+    const place = selectedPlace();
     if (!place) return;
     const { at, t, z } = place;
     act(`glide-from:${at.join()};${heightAt(at, z)};${t}`);
@@ -222,7 +222,7 @@ define({
   'route-at': metres => moveWing(Number(metres)),
   /** The windgram at the selected place, at the hour and the height of the wing there. */
   'route-here'() {
-    const place = placeNow();
+    const place = selectedPlace();
     if (!place) return;
     const { at, t, z } = place;
     requestPlace(latLon(at), { t, page: 'windgram', ...(z === null ? {} : { aloft: z }) });

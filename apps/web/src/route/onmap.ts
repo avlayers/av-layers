@@ -12,7 +12,7 @@ import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
 import { WING_MARK } from '../paint/wing.ts';
 import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, select, settle } from './commands.ts';
-import { placeNow, reasonAt, routeNow, wingNow } from './flight.ts';
+import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -206,7 +206,7 @@ tool('route', {
     }
   },
   offer: { icon: 'route', label: 'Add turnpoint', take: addPlace },
-  time: () => placeNow()?.t ?? null,
+  time: () => selectedPlace()?.t ?? null,
   keeps: () => S.route.points,
   take(mark, at) {
     if (S.route.drawing) return draw(at);

@@ -188,11 +188,6 @@
   }
   /* small phones, and the panel of the wide layout */
   @container (width < 364px) {
-    .overlay-row {
-      grid-auto-flow: row;
-      grid-template-columns: repeat(4, 1fr);
-      row-gap: var(--wm-space-md);
-    }
     .map-styles {
       flex-wrap: wrap;
       height: auto;

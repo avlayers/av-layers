@@ -1,5 +1,5 @@
 /** The land of the 3D view as a picture. */
-import { landPicture } from '@av/map';
+import { landPicture, sampleGrid } from '@av/map';
 import type { World } from '@av/map/relief';
 import { metresPerUnit, type Box } from '@av/pilot';
 import { land, landUnderLayer, plainLand, type LandTheme } from '@av/tokens';
@@ -22,16 +22,10 @@ function painted(world: World, box: Box, size: number): HTMLCanvasElement {
   const [x0, y0, x1] = box;
   const side = size / 2;
   const cell = (x1 - x0) / side;
-  const heights = Float32Array.from({ length: side * side }, (_, i) =>
-    world.land(x0 + ((i % side) + 0.5) * cell, y0 + (Math.floor(i / side) + 0.5) * cell)
-  );
-  const ground = {
-    cols: side,
-    rows: side,
-    metres: cell * metresPerUnit(y0),
-    at: (i: number, j: number) => heights[j * side + i]!
-  };
-  const drawnLand = landPicture(ground, landHere());
+  const grid = { cols: side, rows: side };
+  const places = { x0: x0 + cell / 2, y0: y0 + cell / 2, step: cell, ...grid };
+  const { v: heights } = sampleGrid((x, y) => world.land(x, y), places);
+  const drawnLand = landPicture({ ...grid, metres: cell * metresPerUnit(y0), heights }, landHere());
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
   pen.drawImage(drawnLand, 0, 0, size, size);

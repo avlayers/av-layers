@@ -110,7 +110,7 @@ interface RoutePlace {
   readonly z: number | null;
 }
 /** The selected turnpoint, or the place that the wing was moved to. */
-export function placeNow(): RoutePlace | null {
+export function selectedPlace(): RoutePlace | null {
   const { points, selected } = S.route;
   if (selected === null) return wingNow();
   const at = points[selected];

@@ -52,7 +52,7 @@ function openGlide({ at, spot, height, t }: Start): void {
   openPane('glide', { t });
   const last = glide.wing ? NEW_GLIDE : glide;
   S.glide = { ...last, from: { at, spot }, startHeight: height, goal, along: null, still: false };
-  S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
+  S.extent = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
 }
 function open(): void {
   const { map, glide } = S;

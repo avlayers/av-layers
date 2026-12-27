@@ -27,11 +27,13 @@ import {
   use
 } from './app.ts';
 
-/** Height of the pane, px. A test has no layout. */
+/** Height of the pane, px. A test has no layout, and this screen has no notch. */
 let high = DESKTOP.h;
 beforeEach(async () => {
   high = DESKTOP.h;
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => high);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.className === 'safe-top' ? 0 : high;
+  });
   resize(DESKTOP);
   await open();
 });
@@ -125,6 +127,17 @@ describe('the list', () => {
     expect(['Telfs', 'Seegrube'].map(name => names().includes(name))).toEqual([false, true]);
     await go('board');
     expect(has('.wide-list')).toBe(false);
+  });
+  it('goes with the map to the own position', async () => {
+    await go('board');
+    const inView = (): readonly string[] => launchesInView().map(({ spot }) => spot.name);
+    const before = inView();
+    const east = Math.max(...launchesInView().map(({ spot }) => spot.at[0]));
+    S.me = { at: [east, S.map.y], ms: Date.now() };
+    await go('near');
+    await pass(300);
+    expect(inView()).not.toEqual(before);
+    expect(names().filter(name => !inView().includes(name))).toEqual([]);
   });
   it('keeps the focus on its button, which moves with it', async () => {
     find('[data-act="board"]').focus();

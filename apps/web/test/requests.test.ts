@@ -11,7 +11,7 @@ import { nextHour } from '../src/map/ahead.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { requestPlace } from '../src/places/open.ts';
 import { firstLook } from '../src/shell/firstlook.ts';
-import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
+import { changed, feed, NOON, open, pass, saveData, settle, use } from './app.ts';
 
 describe('the first look', () => {
   /** Starts to wait. Returns whether the wait is over. */
@@ -160,11 +160,12 @@ describe('the next hour of the map', () => {
     use(feed);
     return t => [...(asked.get(t) ?? [])].toSorted();
   }
-  it('is the last one of the day before, or the first one of the day after', async () => {
+  it('is the last one of the day before, or the first one of the day after, if the time bar has it', async () => {
     await open();
     const [first, last] = [firstHour(), lastHour()];
     expect([nextHour(13, 1), nextHour(10.25, 1)]).toEqual([14, 11]);
     expect([nextHour(last, 1), nextHour(24 + first, -1)]).toEqual([24 + first, last]);
+    expect([nextHour(first, -1), nextHour(6 * 24 + last, 1)]).toEqual([null, null]);
   });
   it('is requested once the current one is complete, and not after a failure or with data saver', async () => {
     const all = ['climb', 'launches', 'meeting', 'rain', 'storm', 'wind'];
@@ -177,9 +178,8 @@ describe('the next hour of the map', () => {
       { launchHours: () => blank('offline') }
     ];
     for (const doors of lacks) expect((await requested(doors))(NOON + 1)).toEqual([]);
-    Object.assign(navigator, { connection: { saveData: true } });
+    saveData();
     expect((await requested())(NOON + 1)).toEqual([]);
-    Reflect.deleteProperty(navigator, 'connection');
   });
 });
 

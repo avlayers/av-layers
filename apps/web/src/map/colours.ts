@@ -11,6 +11,7 @@ import { dayOf } from '../core/time.ts';
 import { viewArea, type Area } from '../core/view.ts';
 import { heightKey, layerAt, scalesOf } from './fields.ts';
 import { toned, type Colour } from './layers.ts';
+import { createStay } from './stay.ts';
 import { mapMoment } from './tools.ts';
 
 /** Painted pixels for each sample, and the margin of the grid around the view, px. */
@@ -18,8 +19,6 @@ const SIZE = 6;
 const MARGIN = 110;
 /** Steps between two hours. */
 const BLENDS = 24;
-/** While an hour loads, the colours of another hour of its day stay for this long, ms. */
-const OUTDATED_MS = 300;
 
 /** The samples on the map. The hour and the view can be older than the requested ones. */
 interface Sampled {
@@ -73,8 +72,7 @@ export function createColours() {
   let picture: HTMLCanvasElement | null = null;
   let samples: Samples | null = null;
   let shown: Sampled | null = null;
-  /** Since when the colours are those of another hour, ms. */
-  let outdatedSince: number | null = null;
+  const stay = createStay();
 
   function samplesOn({ area: { step }, needed, sampled }: Canvas): Samples {
     if (samples?.places.step !== step || !isCovering(samples.places, needed))
@@ -82,16 +80,9 @@ export function createColours() {
     return samples;
   }
   function isOutdated(shownHour: number, hour: number, redraw: () => void): boolean {
-    if (shownHour === hour) {
-      outdatedSince = null;
-      return false;
-    }
-    if (dayOf(shownHour) !== dayOf(hour)) return true;
-    if (outdatedSince === null) {
-      outdatedSince = performance.now();
-      setTimeout(redraw, OUTDATED_MS);
-    }
-    return performance.now() - outdatedSince >= OUTDATED_MS;
+    if (shownHour !== hour) return dayOf(shownHour) !== dayOf(hour) || !stay.mayGoOn(redraw);
+    stay.end();
+    return false;
   }
   function paint(id: Colour, { hour, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
     const { up: scale, down: below } = scalesOf(id);

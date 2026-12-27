@@ -13,14 +13,15 @@ function mixInk(inks: Inks, height: number, out: [number, number, number]): void
   for (let n = 0; n < 3; n++) out[n] = from[n]! + (to[n]! - from[n]!) * u;
 }
 
-/** Heights on a grid whose cells are `metres` wide. */
+/** Heights on a grid whose cells are `metres` wide, row by row from the north. */
 interface LandGrid {
   readonly cols: number;
   readonly rows: number;
   readonly metres: number;
-  at(column: number, row: number): number;
+  readonly heights: ArrayLike<number>;
 }
-export function landPicture({ cols, rows, metres, at }: LandGrid, look: LandTheme): HTMLCanvasElement {
+export function landPicture({ cols, rows, metres, heights }: LandGrid, look: LandTheme): HTMLCanvasElement {
+  const at = (column: number, row: number): number => heights[row * cols + column]!;
   const canvas = Object.assign(document.createElement('canvas'), { width: cols, height: rows });
   const c = canvas.getContext('2d')!;
   const image = c.createImageData(cols, rows);

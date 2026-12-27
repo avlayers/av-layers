@@ -17,7 +17,7 @@ import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { belowButtons, frame } from '../core/size.ts';
-import { assign, isPicker, S, shownLayer, type Frame } from '../core/state.ts';
+import { assign, isPicker, S, shownLayer, type Extent } from '../core/state.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
 
@@ -97,13 +97,14 @@ export function flyTo([x, y]: Pos, k = S.map.k): void {
   const { left, right } = rests().behind;
   move({ x: x + (right - left) / 2 / k, y, k }, durations.fly);
 }
-/** Moves the map to a place that is not open, and the 3D view as well. */
+/** Moves the map to a place that is not open, and the 3D view as well. The list beside it goes there too. */
 export function lookAt(at: Pos, k: number): void {
   if (S.relief) assign(S, { looksAt: at, fromLaunch: false });
   flyTo(at, k);
+  isOwn = false;
 }
 /** Shows all points above the pane at its next height. */
-function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>): void {
+function fitTo(points: readonly Pos[], { pad, max }: Pick<Extent, 'pad' | 'max'>): void {
   if (!points.length) return;
   const to: View = fitView(points, settled(), screen.range, { pad, max, over: insets() });
   const { x, y, k } = S.map;
@@ -121,14 +122,14 @@ function kept(): readonly Pos[] {
 interface Shown {
   /** What the pane covers, and the size of the screen: another one when either changes. */
   readonly free: string;
-  readonly frame: Frame | null;
+  readonly extent: Extent | null;
   /** The pane, and its launch. */
   readonly of: string;
   readonly isInSight: boolean;
 }
 let last: Shown | null = null;
 /** The next render shows the subject of the pane again, also if nothing has changed. */
-export const frameAgain = (): void => {
+export const showAgain = (): void => {
   last = null;
 };
 const freeNow = (): string => {
@@ -142,24 +143,24 @@ function bringBack(places: readonly Pos[]): void {
   else fitTo(places, { pad: PAD, max: S.map.k });
 }
 /** Runs after every render: shows the subject of a pane that has opened, and its places again when the pane covers them. */
-export function keepFrame(): void {
+export function keepInSight(): void {
   goBack();
   if (hidesMap()) return;
-  const { frame: now, pane, site } = S;
-  const points = now && now.points();
+  const { extent, pane, site } = S;
+  const points = extent && extent.points();
   /* they are still loading */
-  if (now && !points) return;
+  if (extent && !points) return;
   const places = kept();
   const isInSight = places.length > 0 && places.every(inSight);
-  const next: Shown = { free: freeNow(), frame: now, of: `${pane} ${pane === 'launch' ? site?.id : ''}`, isInSight };
+  const next: Shown = { free: freeNow(), extent, of: `${pane} ${pane === 'launch' ? site?.id : ''}`, isInSight };
   const before = last;
   last = next;
-  if (points && before?.frame !== now) {
-    fitTo(points, now!);
+  if (points && before?.extent !== extent) {
+    fitTo(points, extent!);
     return;
   }
   if (!places.length || isInSight || !before || before.free === next.free) return;
-  if (points) fitTo(points, now!);
+  if (points) fitTo(points, extent!);
   else if (before.isInSight && before.of === next.of) {
     bringBack(places);
     /* as good as the screen allows, so they come back again with the next one */

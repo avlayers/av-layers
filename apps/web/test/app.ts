@@ -201,10 +201,13 @@ export function clear(): void {
   renderInto(null, root);
   root.replaceChildren();
 }
-/** Puts the feed and the size back. Runs after every test. */
+/** The pilot has switched the data saver on. */
+export const saveData = (): void => void Object.assign(navigator, { connection: { saveData: true } });
+/** Puts the feed, the size and the connection back. Runs after every test. */
 export function restore(): void {
   use(feed);
   Object.assign(frame, PHONE);
+  Reflect.deleteProperty(navigator, 'connection');
 }
 
 /* ---- what is on the screen ---- */

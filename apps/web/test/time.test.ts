@@ -30,6 +30,7 @@ import {
   NOON,
   open,
   pass,
+  saveData,
   settle,
   textOf,
   textsOf,
@@ -293,9 +294,8 @@ describe('the trend of a day', () => {
     const models = week.mock.calls.flatMap(([, { model, before }]) => (before ? [model] : []));
     expect(new Set(models)).toEqual(new Set(['icon-eu', 'gfs']));
     expect((await seen(both)).slice(0, 4)).toEqual(['up', 'up', 'up', 'up']);
-    Object.assign(navigator, { connection: { saveData: true } });
+    saveData();
     expect(await seen(both)).toEqual(NONE);
-    Reflect.deleteProperty(navigator, 'connection');
   });
 });
 

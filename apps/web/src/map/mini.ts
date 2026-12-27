@@ -1,6 +1,6 @@
 /** Small still maps for cards and shared pictures: the land around a place or a line. */
 import { valueOf, whole } from '@av/feed';
-import { landPicture } from '@av/map';
+import { landPicture, sampleGrid } from '@av/map';
 import { boxOf, metresPerUnit, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -36,11 +36,9 @@ function paintLand(view: View): string | null {
   if (!relief || typeof document === 'undefined') return null;
   const cols = Math.ceil(w / CELL_PX);
   const rows = Math.ceil(h / CELL_PX);
-  const heights = Float32Array.from(
-    { length: cols * rows },
-    (_, n) => relief.at(x0 + ((n % cols) + 0.5) * cell, y0 + (Math.floor(n / cols) + 0.5) * cell) ?? 0
-  );
-  const land = landPicture({ cols, rows, metres, at: (i, j) => heights[j * cols + i]! }, lands[plainLand]);
+  const places = { x0: x0 + cell / 2, y0: y0 + cell / 2, step: cell, cols, rows };
+  const { v: heights } = sampleGrid((x, y) => relief.at(x, y), places);
+  const land = landPicture({ cols, rows, metres, heights }, lands[plainLand]);
   return land.toDataURL('image/jpeg', 0.86);
 }
 function landArt(view: View): string {

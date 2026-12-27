@@ -1,5 +1,5 @@
 /** The time bar of a wide screen: all seven days in one row. */
-import { useRef } from 'preact/hooks';
+import { Cache } from '@av/sky/cache';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import { blankAt, hatch, Svg } from '@av/ui';
@@ -24,7 +24,7 @@ import { trendOf, type Trend } from '../core/trend.ts';
 import { groundOf, hillAt, hills, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
-import { markerArt, passingArt } from './art.ts';
+import { goneArt, markerArt, nowStep, passingArt } from './art.ts';
 import { PlayButton } from './PlayButton.tsx';
 
 /** Gap between two days, height of the names, ground line and height of the row, px. */
@@ -74,10 +74,6 @@ const numbersArt = (bars: Bars, x: number, hour: number): string =>
       return words('hour-number', x + offsetOf(at) * hour, FLOOR - 4, String(at), look);
     })
     .join('');
-/** Pales the part of today that is over. */
-const goneArt = (x: number, wide: number, isOpen: boolean): string =>
-  rect('gone', { x, y: TOP - 3, width: wide, height: FLOOR - TOP + 3 }, { on: isOpen ? 'card' : 'bar' }) +
-  path('now-tip', `M${f(x + wide - 5)} ${TOP - 4}h10l-5 7z`);
 
 function daysArt(days: readonly DayView[], w: number, first: number, open: number): string {
   const { day: dayW, hour, left } = measuresOf(w);
@@ -96,40 +92,31 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
       const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
       /* reasons and hours only for the open day */
       const more = isOpen && !isBlank ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour) : '';
-      const gone = day === dayOf(now) ? goneArt(x, over, isOpen) : '';
+      const past = { x, y: TOP - 3, width: over, height: FLOOR - TOP + 3 };
+      const gone = day === dayOf(now) ? goneArt(past, isOpen ? 'card' : 'bar') : '';
       return card + nameArt(x, day, isOpen, turn) + hours + more + gone;
     })
     .join('');
 }
 
-/** The days, redrawn only when one of them changes. While the hour changes mostly the marker moves alone. */
-function useDays(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
-  const drawn = useRef<{ readonly from: readonly unknown[]; readonly art: string } | null>(null);
+/** The days, drawn again only when one of them changes. While the hour changes mostly the marker moves alone. */
+const drawn = new Cache<'week', string>(1);
+function daysNow(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
     const reading = dayBars('main', first + i);
     return { bars: barsOf(reading), isBlank: reading.state === 'blank', turn: trendOf('main', first + i) };
   });
-  const minutes = Math.floor(nowT() * 12);
   const numbers = numbered(measuresOf(w).hour).join();
-  const from = [
-    w,
-    first,
-    open,
-    numbers,
-    minutes,
-    S.units,
-    ...days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn])
-  ];
-  if (!drawn.current || from.some((one, i) => one !== drawn.current!.from[i]))
-    drawn.current = { from, art: daysArt(days, w, first, open) };
-  return { days, art: drawn.current.art };
+  const inputs = [w, first, open, numbers, nowStep(), dayHours()];
+  const shown = days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn]);
+  return { days, art: drawn.of('week', () => daysArt(days, w, first, open), [...inputs, ...shown]) };
 }
 export function WeekLine() {
   useBeat();
   const [ref, w] = useWidth<HTMLDivElement>(1180);
   const open = dayOf(S.t);
   const first = firstBarDay();
-  const { days, art } = useDays(w, first, open);
+  const { days, art } = daysNow(w, first, open);
   const { hour, left } = measuresOf(w);
   const pageOf = (at: number): number => clamp(dayOf(at) - first, 0, DAYS - 1);
   const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;

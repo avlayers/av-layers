@@ -4,7 +4,7 @@ import { render } from '../core/frames.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
 import { assign, isIn3d, S } from '../core/state.ts';
-import { frameAgain } from '../map/camera.ts';
+import { showAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
 import { followNow, loadGround, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
 
@@ -31,7 +31,7 @@ function leave(): void {
   if (view?.isAtStart && section) assign(S.map, section);
   else {
     followNow();
-    frameAgain();
+    showAgain();
   }
   /* its code is still loading */
   if (!view) {

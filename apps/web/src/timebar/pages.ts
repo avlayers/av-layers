@@ -3,15 +3,12 @@ import { mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { barsOf, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
 import { dayBars, type BarId } from '../core/bars.ts';
-import { nowT } from '../core/clock.ts';
 import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { dayHours, DAYS } from '../core/time.ts';
 import { isHill } from '../paint/hills.ts';
-import { dayArt, tabArt } from './art.ts';
+import { dayArt, nowStep, tabArt } from './art.ts';
 
-/** Today is redrawn this many times an hour. */
-const NOW_STEPS = 12;
 interface Page {
   readonly day: number;
   readonly bars: Bars;
@@ -69,7 +66,7 @@ export class Pages {
     const reading = dayBars(this.bar, day);
     const bars = barsOf(reading);
     const isBlank = reading.state === 'blank';
-    const now = day === 0 ? Math.floor(nowT() * NOW_STEPS) : 0;
+    const now = day === 0 ? nowStep() : 0;
     const all = dayHours();
     if (
       old?.w === w &&
