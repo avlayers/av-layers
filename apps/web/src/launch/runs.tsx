@@ -13,7 +13,7 @@ import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf, noonOf } from '../core/time.ts';
-import { chart, rowIcon, windScale } from '../paint/chart.ts';
+import { chart, hourScale, rowIcon, windScale } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { HourRow } from '../parts/HourRow.tsx';
 
@@ -104,6 +104,7 @@ export function RunsPage({ spot, w }: { readonly spot: Spot; readonly w: number 
           );
         })}
       </div>
+      <Svg of={hourScale(w)} />
       <Svg of={windChart(w, told)} />
     </>
   );

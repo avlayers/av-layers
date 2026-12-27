@@ -55,6 +55,10 @@
     box-shadow: var(--wm-shadow);
     transform: translateX(calc(var(--side) - var(--in)));
   }
+  /* a launch has the same height with every page, so nothing jumps under the pointer */
+  .wide-side[data-pane-page='launch'] {
+    align-self: stretch;
+  }
   .wide-list > [data-scroll] {
     flex: 1;
     min-height: 0;
@@ -166,6 +170,7 @@
   }
   .wide-column > [data-scroll] {
     position: relative;
+    flex: 1;
     min-height: 0;
   }
   .wide-column section + section {
