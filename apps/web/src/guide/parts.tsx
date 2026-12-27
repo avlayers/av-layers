@@ -11,7 +11,7 @@ import type { Entry } from './words.ts';
 
 /** A text in the units of the pilot, with each number and its unit on one line. */
 export const written = (text: string): string =>
-  fillQuantities(text, format().units).replace(/(\d) (?=(?:m|ft|km|mi|kt|mph|mm|days|hours)\b)/g, '$1\u00a0');
+  fillQuantities(text, format().units).replace(/(\d) (?=(?:m|ft|km|mi|mph|mm|days|hours)\b)/g, '$1\u00a0');
 interface TextProps {
   readonly of: string;
   /** An explanation in small type. */
@@ -35,7 +35,7 @@ export const Line = ({ sign, of: [text, how], title }: LineProps) => (
     </p>
   </div>
 );
-/** Wind speeds, kt. */
+/** Speeds of barbs, in the knots in which they are defined. */
 const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
 /** Barbs with their speeds in the unit of the pilot. */
 export function Barbs() {

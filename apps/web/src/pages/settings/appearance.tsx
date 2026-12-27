@@ -59,7 +59,7 @@ export const Appearance = () => (
 
 const lastOf: Record<Units['height'], Units> = { m: METRIC, ft: IMPERIAL };
 define({
-  /** `wind,kt` */
+  /** `wind,mph` */
   unit(text) {
     const [key = '', value = ''] = text.split(',');
     const units: readonly string[] = Object.entries(UNITS).find(([name]) => name === key)?.[1] ?? [];

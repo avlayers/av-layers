@@ -91,7 +91,6 @@ describe('a wind is compared as it is displayed', () => {
   it.each([
     ['km/h', METRIC, 25.4, 25.6],
     ['mph', IMPERIAL, 26.4, 26.7],
-    ['kt', { ...METRIC, wind: 'kt' }, 24.9, 25.1],
     ['m/s', { ...METRIC, wind: 'm/s' }, 25.0, 25.2]
   ] as const)('in %s', (_name, units, under, over) => {
     const { step, wind } = formatter(units);

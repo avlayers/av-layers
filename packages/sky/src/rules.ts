@@ -44,7 +44,7 @@ export const RULES = {
   waveUp: 0.6,
   sinkDown: 0.35,
   waveRain: 0.5,
-  /** Least wind for a wave, m/s (12 kt), and greatest lapse rate, °C per km. (av) */
+  /** Least wind for a wave, m/s, and greatest lapse rate, °C per km. (av) */
   waveWind: 6.2,
   waveLapse: -8,
   /** Change of wind with height that tears thermals, m/s per km, and the ratio of buoyancy to shear from the forecast that does. (av) */

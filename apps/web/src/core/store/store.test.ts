@@ -242,10 +242,10 @@ describe('units', () => {
   it('of v2 apply until others are selected in v1', () => {
     const { store, own } = phoneWith(picked);
     open(store);
-    S.units = { ...S.units, wind: 'kt', temp: '°C' };
+    S.units = { ...S.units, wind: 'm/s', temp: '°C' };
     save(store);
     open(store);
-    expect(S.units).toMatchObject({ height: 'ft', climb: 'm/s', wind: 'kt', temp: '°C' });
+    expect(S.units).toMatchObject({ height: 'ft', climb: 'm/s', wind: 'm/s', temp: '°C' });
     own.set('av.windUnit', 'km/h');
     open(store);
     expect(S.units).toMatchObject({ wind: 'km/h', temp: '°F' });

@@ -1,12 +1,12 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
-import { FOOT, KMH, KNOTS } from '@av/sky/math';
+import { FOOT, KMH } from '@av/sky/math';
 
-/** The units to choose from for each quantity. */
+/** The units to choose from for each quantity: those of v1, so no knots. */
 export const UNITS = {
   height: ['m', 'ft'],
   distance: ['km', 'mi'],
-  wind: ['km/h', 'mph', 'kt', 'm/s'],
-  climb: ['m/s', 'ft/min', 'kt'],
+  wind: ['km/h', 'mph', 'm/s'],
+  climb: ['m/s', 'ft/min'],
   temp: ['°C', '°F']
 } as const;
 export type Units = { readonly [Quantity in keyof typeof UNITS]: (typeof UNITS)[Quantity][number] };
@@ -15,15 +15,15 @@ export const IMPERIAL: Units = { height: 'ft', distance: 'mi', wind: 'mph', clim
 
 export const FT = 1 / FOOT;
 export const MILE = 1609.344;
-export const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, kt: KNOTS, 'm/s': 1 };
-export const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60, kt: KNOTS };
+export const PER_MS: Record<Units['wind'], number> = { 'km/h': KMH, mph: 2.236936, 'm/s': 1 };
+export const CLIMB_PER_MS: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': FT * 60 };
 export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly offset: number }> = {
   '°C': { factor: 1, offset: 0 },
   '°F': { factor: 1.8, offset: 32 }
 };
 /** Displayed steps, in the units: of 1 or more, or of 0.1. */
-const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, kt: 1, 'm/s': 0.1 };
-const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10, kt: 0.1 };
+const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, 'm/s': 0.1 };
+const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 };
 /** Distances between round heights on an axis, in the units. */
 const TICKS: Record<Units['height'], readonly number[]> = { m: [500, 1000, 2000], ft: [1000, 2000, 5000] };
 /** Round heights above a tow field, denser near the ground. */

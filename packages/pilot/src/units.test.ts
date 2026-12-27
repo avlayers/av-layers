@@ -21,20 +21,16 @@ describe('numbers in the units of the pilot', () => {
     const difference = (show: (ms: number) => string, step: number): number =>
       Number(show(11 * step)) - Number(show(10 * step));
     const winds = UNITS.wind.map(wind => formatter({ ...METRIC, wind }));
-    expect(winds.map(({ wind, step }) => difference(wind, step))).toEqual([1, 1, 1, expect.closeTo(0.1)]);
+    expect(winds.map(({ wind, step }) => difference(wind, step))).toEqual([1, 1, expect.closeTo(0.1)]);
   });
-  it('support every unit of wind and climb rate', () => {
-    expect([
-      metric.wind(7),
-      imperial.wind(7),
-      formatter({ ...METRIC, wind: 'kt' }).wind(7),
-      formatter({ ...METRIC, wind: 'm/s' }).wind(7)
-    ]).toEqual(['25', '16', '14', '7.0']);
-    expect([
-      metric.climbRate(2.44),
-      imperial.climbRate(2.44),
-      formatter({ ...METRIC, climb: 'kt' }).climb(2.44)
-    ]).toEqual(['2.4 m/s', '480 ft/min', '4.7']);
+  it('support every unit of wind and climb rate, and no knots', () => {
+    expect(Object.values(UNITS).flat()).not.toContain('kt');
+    expect([metric.wind(7), imperial.wind(7), formatter({ ...METRIC, wind: 'm/s' }).wind(7)]).toEqual([
+      '25',
+      '16',
+      '7.0'
+    ]);
+    expect([metric.climbRate(2.44), imperial.climbRate(2.44)]).toEqual(['2.4 m/s', '480 ft/min']);
   });
   it('write the time of day across midnight', () => {
     expect([metric.clock(14.5), metric.clock(38), metric.clock(-1.25), metric.clock(23.999)]).toEqual([
@@ -85,9 +81,8 @@ describe('numbers in the units of the pilot', () => {
     expect([1500, 5000, 8000, 10_000].map(imperial.sight)).toEqual(['0.9', '3', '5', '6']);
   });
   it('have round steps for dials', () => {
-    const knots = formatter({ ...METRIC, wind: 'kt', climb: 'kt' });
-    expect([metric.wind(5 * metric.turns.wind), knots.wind(5 * knots.turns.wind)]).toEqual(['5', '5']);
-    expect([metric, imperial, knots].map(({ climb, turns }) => climb(3 * turns.climb))).toEqual(['0.3', '60', '0.6']);
+    expect([metric, imperial].map(({ wind, turns }) => wind(5 * turns.wind))).toEqual(['5', '5']);
+    expect([metric, imperial].map(({ climb, turns }) => climb(3 * turns.climb))).toEqual(['0.3', '60']);
     expect([metric.up(3 * metric.turns.height), imperial.up(3 * imperial.turns.height)]).toEqual(['150', '300']);
     expect(formatter({ ...METRIC, wind: 'm/s' }).turns.wind).toBe(0.5);
   });
