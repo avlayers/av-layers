@@ -10,6 +10,7 @@ import {
   type SamplePlan
 } from '@av/contracts/sample-reduction';
 import { decodeLift } from '@av/contracts/wind-data';
+import { perObject } from '@av/sky/cache';
 import { geometryOf } from '../cells.ts';
 
 export { fieldValue };
@@ -67,10 +68,9 @@ function cornersIn(grid: Grid, stride: number): CornersAt {
     return last.corners;
   };
 }
-const known = new WeakMap<Grid, Map<number, CornersAt>>();
+const known = perObject((_: Grid) => new Map<number, CornersAt>());
 function cornersOf(grid: Grid, stride: number): CornersAt {
-  const byStride = known.get(grid) ?? new Map<number, CornersAt>();
-  known.set(grid, byStride);
+  const byStride = known(grid);
   const at = byStride.get(stride) ?? cornersIn(grid, stride);
   byStride.set(stride, at);
   return at;

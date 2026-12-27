@@ -25,8 +25,7 @@ describe('terrain from height tiles', () => {
       const metres = (40_075_016 * Math.cos((47 * Math.PI) / 180)) / 2 ** zoom / TILE;
       expect(metres).toBeLessThanOrEqual(cell);
     }
-    const far = tilesFor(around(20_000), 100);
-    expect((far.x1 - far.x0 + 1) * (far.y1 - far.y0 + 1)).toBeLessThanOrEqual(20);
+    expect(tilesFor(around(20_000), 100).tiles.length).toBeLessThanOrEqual(20);
   });
   it('interpolates between pixels and across tiles', async () => {
     const fetchTile = vi.fn(async (url: string | URL | Request) => new Response(String(url)));
@@ -151,7 +150,7 @@ describe('terrain from height tiles', () => {
         return plane(z!, x!);
       },
       async url => {
-        const east = tilesFor(around(800), 150).x1;
+        const [east] = tilesFor(around(800), 150).tiles.at(-1)!;
         return isDown && String(url).split('/')[1] === String(east)
           ? new Response('', { status: 503 })
           : new Response(String(url));

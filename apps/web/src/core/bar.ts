@@ -28,7 +28,7 @@ interface Offer {
   readonly height: number;
   /** 0 clear, 1 cloud, 2 rain, 3 storm. */
   readonly sky: 0 | 1 | 2 | 3;
-  /** From a rough forecast. */
+  /** Several days ahead. */
   readonly isRough: boolean;
 }
 export interface Bar extends Offer {
@@ -83,7 +83,7 @@ export function offerOf(known: Facts, alt: number, lift: Lift = known): Offer {
     climb: isRising ? climb : null,
     height: isGrounded(known) ? 0 : open,
     sky: skyOf(known),
-    isRough: known.hour.rough
+    isRough: known.hour.rough === 'outlook'
   };
 }
 /** `offer` is null without a forecast. */

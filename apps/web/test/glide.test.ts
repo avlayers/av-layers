@@ -246,14 +246,14 @@ describe('the result', () => {
       'goal out of reach'
     ]);
   });
-  it('marks the lowest place if it is less than 250 m above the ground and lower than the goal', async () => {
+  it('marks the lowest place if it is less than 250 m above the ground, with the colour that it gives the glide', async () => {
     await open();
     S.glide.goalHeight = 100;
     const marked = (height: number, more: Partial<Flown> = {}) => {
       const lowest = { height, metres: 900, at: [0, 0] as const };
       return lowPlace({ ok: true, arrivalHeight: 600, lowest, ...more } as Flown)?.verdict;
     };
-    expect([marked(260), marked(240), marked(90)]).toEqual([undefined, null, 'care']);
+    expect([marked(260), marked(240), marked(90), marked(40)]).toEqual([undefined, null, null, 'care']);
     expect([marked(240, { arrivalHeight: 200 }), marked(40, { ok: false })]).toEqual([undefined, 'no']);
     /* the glide is too short, so this place is not the reason */
     expect(marked(20, { ok: false, arrivalHeight: 60 })).toBe('care');

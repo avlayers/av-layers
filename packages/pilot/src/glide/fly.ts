@@ -1,6 +1,6 @@
 /** Flies along the corners of a path in short steps, measures it, and finds what is in the way. */
 import { minBy } from '@av/sky/math';
-import { CLEARANCE, isLeaving, LAUNCH_BELOW, loss, STILL_AIR, type GlideSetup } from './search.ts';
+import { CLEARANCE, clearanceAfter, isLeaving, LAUNCH_BELOW, loss, STILL_AIR, type GlideSetup } from './search.ts';
 
 /** Metres east and north of the start. */
 export type Corner = readonly [east: number, north: number];
@@ -62,7 +62,7 @@ function obstaclesOn(steps: readonly Step[], isFound: boolean): Obstacles {
   const isLaunch = ({ m, ground }: Step): boolean => isLeaving(m, ground, start.ground);
   const over = ({ z, ground }: Step): number => z - ground;
   /* half of the height since the start, or above the goal, is enough if that is less */
-  const least = ({ z }: Step): number => Math.min(CLEARANCE, 0.5 * (start.z - z), 0.5 * (z - goal.ground));
+  const least = ({ z }: Step): number => Math.min(clearanceAfter(start.z - z), clearanceAfter(z - goal.ground));
   const share = isFound ? PATH_SHARE : 1;
   const lowest = minBy(
     steps.filter(step => !isLaunch(step) && step.z - goal.ground >= APPROACH),
@@ -93,6 +93,9 @@ interface Flown extends Obstacles {
   /** The wind is known on the whole path. */
   readonly hasWind: boolean;
 }
+/** The wind on a step is read at least this far above the ground, and this far below the wing, m. */
+const OVER_GROUND = 60;
+const BELOW_WING = 40;
 /** Height loss per metre against a headwind that is stronger than the airspeed. */
 const MAX_LOSS = 2;
 /** Flies along straight legs over ground with this `height`, and measures the path. `isFound`: the path is a result of the search. */
@@ -111,7 +114,7 @@ export function fly(
   let hasWind = true;
   for (const { east, north, dx, dy, length } of stridesOf(path)) {
     const ground = height(east, north);
-    const blows = wind(east, north, Math.max(ground + 60, z - 40));
+    const blows = wind(east, north, Math.max(ground + OVER_GROUND, z - BELOW_WING));
     hasWind &&= blows !== null;
     const [u, v] = blows ?? STILL_AIR;
     const lost = length * Math.min(loss(wing, u, v, dx, dy), MAX_LOSS);

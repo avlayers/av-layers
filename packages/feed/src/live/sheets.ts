@@ -1,4 +1,4 @@
-/** Samples of one hour at many places. Each place is requested once, together with as many others as the server accepts. */
+/** Samples of one hour at many places, as many in a request as the server accepts. A place that has loaded is not requested again. */
 import type { ApiClient, FrameSample } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
@@ -17,8 +17,6 @@ export type Samples = Pair<FrameSample>;
 interface Wanted extends RunAtMoment {
   /** Places by their key. */
   readonly places: ReadonlyMap<string, LatLon>;
-  /** What they are for. A newer request for the same replaces a waiting one. */
-  readonly reader: string;
 }
 type Part = readonly (readonly [key: string, place: LatLon])[];
 interface Sheet<V> {
@@ -77,7 +75,7 @@ export function createSheets<V>({ api, requests, leaveOut, kind, layersFor, make
     return (await Promise.all(parts)).flat();
   }
 
-  return ({ places, reader, ...at }: Wanted): SheetReading<V> => {
+  return ({ places, ...at }: Wanted): SheetReading<V> => {
     const name = nameOf(at);
     const { id, values } = sheets.of(name, () => ({ id: ++made, values: new Map() }));
     const valueAt: SheetReading<V>['at'] = key => values.get(key);
@@ -95,7 +93,7 @@ export function createSheets<V>({ api, requests, leaveOut, kind, layersFor, make
         }
         return 'complete';
       },
-      { max: MAX, wait: { ms: DELAY_MS, for: reader } }
+      { max: MAX, wait: DELAY_MS }
     );
     return { at: answer.state === 'loading' ? valueAt : key => valueAt(key) ?? null, lack: lackOf(answer) };
   };

@@ -17,6 +17,7 @@ import {
 import type { Pos, Spot } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
+import { endDraw } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S, shownLayer, usedPane } from '../core/state.ts';
@@ -186,4 +187,6 @@ export function paint(stage: Stage, parts: Parts): void {
   });
   drawNumbers(stage, top, onLand, room);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
+  /* the 3D view is drawn after the map */
+  if (parts === 'all' && !S.relief) endDraw();
 }

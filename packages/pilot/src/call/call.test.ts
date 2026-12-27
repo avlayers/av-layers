@@ -140,8 +140,8 @@ describe('missing data', () => {
     expect(say(noon(), { at: slope({ guessed: true }) })).toBe('ok? lee-unchecked');
     /* without directions of the launch no wind is a tailwind */
     const listed = bareSpot(slope());
-    expect(say(noon(), { at: listed })).toBe('ok? lee-unchecked');
-    expect(say(noon({ from: 315, speed: 14 }), { at: listed })).toBe('ok? lee-unchecked');
+    expect(say(noon(), { at: listed })).toBe('ok? sector-unlisted');
+    expect(say(noon({ from: 315, speed: 14 }), { at: listed })).toBe('ok? sector-unlisted');
     expect(say(noon({ speed: 60 }), { at: listed })).toMatch(/^no/);
   });
   it('at a tow field include the wind along the line', () => {
@@ -150,9 +150,9 @@ describe('missing data', () => {
     expect(soft).toBe(true);
   });
   it('with only the global model make a call incomplete, unless it is a no', () => {
-    expect(say(noon({ rough: true }))).toBe('ok? rough');
-    expect(say(noon({ rough: true, gust: kmh(35) }))).toBe('care? gust');
-    expect(say(noon({ rough: true, storm: 2 }))).toBe('no storm');
+    expect([say(noon({ rough: 'outlook' })), say(noon({ rough: 'nearby' }))]).toEqual(['ok? outlook', 'ok? nearby']);
+    expect(say(noon({ rough: 'outlook', gust: kmh(35) }))).toBe('care? gust');
+    expect(say(noon({ rough: 'outlook', storm: 2 }))).toBe('no storm');
   });
 });
 

@@ -12,7 +12,7 @@ describe('numbers in the units of the pilot', () => {
       '10,000',
       '-12,345'
     ]);
-    expect([metric.altitude(2134), metric.rise(212), metric.exact(1783.4)]).toEqual(['2130 m', '210 m', '1783 m']);
+    expect([metric.altitude(2134), metric.rise(212)]).toEqual(['2130 m', '210 m']);
   });
   it('have a symbol for an unlimited ceiling', () => {
     expect([metric.height(Infinity), imperial.altitude(Infinity)]).toEqual(['∞', '∞ ft']);
@@ -36,9 +36,6 @@ describe('numbers in the units of the pilot', () => {
       formatter({ ...METRIC, climb: 'kt' }).climb(2.44)
     ]).toEqual(['2.4 m/s', '480 ft/min', '4.7']);
   });
-  it('show very light wind as calm', () => {
-    expect([metric.windFrom(0.3, 90), metric.windFrom(5, 88)]).toEqual(['Calm', 'E 18 km/h']);
-  });
   it('write the time of day across midnight', () => {
     expect([metric.clock(14.5), metric.clock(38), metric.clock(-1.25), metric.clock(23.999)]).toEqual([
       '14:30',
@@ -47,7 +44,7 @@ describe('numbers in the units of the pilot', () => {
       '00:00'
     ]);
   });
-  it('write distances and durations in a short form', () => {
+  it('write distances in a short form', () => {
     expect([metric.distance(420), metric.distance(4230), metric.distance(42_300), imperial.distance(4230)]).toEqual([
       '0.4 km',
       '4.2 km',
@@ -57,7 +54,6 @@ describe('numbers in the units of the pilot', () => {
     /* one decimal below 10 km and 10 miles */
     expect([9940, 9960].map(metric.distance)).toEqual(['9.9 km', '10 km']);
     expect([15_900, 20_000].map(imperial.distance)).toEqual(['9.9 mi', '12 mi']);
-    expect([metric.duration(42), metric.duration(125)]).toEqual(['42 min', '2 h 05']);
   });
   it('write temperatures in both scales, and differences with their sign', () => {
     expect([metric.temp(-3.6), metric.degrees(21.4), imperial.temp(0), imperial.degrees(-40)]).toEqual([

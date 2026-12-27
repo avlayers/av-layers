@@ -1,9 +1,10 @@
 /** The verdict of a glide: its start, its heights, and the airspace and the weather on the way and at the goal. */
+import { windAt } from '@av/sky';
 import { isClosed, isPassed, isRestrictive, type AirZone } from '../airspace.ts';
 import { airChecks, goalChecks } from '../call/checks.ts';
 import { decisive, FINE, MISSING, settle, type Settled } from '../call/judge.ts';
 import { zoneCheck } from '../call/zone.ts';
-import { windOver, type AirAt } from '../facts.ts';
+import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import type { Limits } from '../limits.ts';
 import { heightCheck, type Glide, type GlideStep } from './glide.ts';
@@ -47,7 +48,7 @@ function weatherAt({ z }: GlideStep, over: AirAt | null, limits: Limits): Settle
   if (!over) return settle([MISSING]);
   const { hour } = over.air;
   /* airspace is checked on the whole path */
-  return settle(airChecks({ at: over, z, wind: windOver(hour, z), airspace: null, limits }), hour.rough);
+  return settle(airChecks({ at: over, z, wind: windAt(hour, z), airspace: null, limits }), hour.rough);
 }
 
 interface GlideInput<Z extends AirZone> {

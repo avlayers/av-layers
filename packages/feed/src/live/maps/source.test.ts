@@ -98,6 +98,21 @@ it('shows an answer without a part that failed, and requests it again', async ()
   await vi.advanceTimersByTimeAsync(200);
   expect(read('one', load)).toEqual(ready('winds gusts'));
 });
+it('waits for a part for which the client had no room', async () => {
+  const { read } = openDoor();
+  let isFull = true;
+  const part = async (): Promise<string> => {
+    if (isFull) throw new Error('Forecast request queue is full');
+    return 'gusts';
+  };
+  const load = async (_hold: Hold, optional: Optional) => `winds ${(await optional(part())) ?? '?'}`;
+  read('one', load);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(read('one', load)).toBe(LOADING);
+  isFull = false;
+  await vi.advanceTimersByTimeAsync(300);
+  expect(read('one', load)).toEqual(ready('winds gusts'));
+});
 it('does not clear the memory for another error of its limits', async () => {
   const { read } = openDoor();
   const free = vi.fn();

@@ -26,11 +26,20 @@ function joined(
   return lack && !known.length ? lack : ready(known, lack);
 }
 
-/** The models for a place, finest first and outdated ones last, at the time the list was loaded. A phone can cache the list for hours. */
-const rank = ({ entries, at }: ModelList, { lat, lon }: LatLon): readonly ModelId[] =>
-  rankCatalogModels({ models: entries, lat, lon, nowMs: at })
+/**
+ * The usable models for a place, finest first and outdated ones last, at the time the list was loaded. A phone can cache the list for hours.
+ * Some are missing if they could not be read, if all have expired, or in a list from the phone.
+ */
+function modelsIn({ entries, at, isStored }: ModelList, { lat, lon }: LatLon): Reading<readonly ModelId[]> {
+  const ids = rankCatalogModels({ models: entries, lat, lon, nowMs: at })
     .filter(({ tier }) => tier === 0)
     .map(({ model }) => model.model as ModelId);
+  const others = entries.filter(({ bounds }) => withinGeographicBounds(lat, lon, bounds));
+  if (!ids.length && (isStored || others.length)) return blank('failed');
+  return ready(ids, isStored || others.some(isUnread) ? blank('failed') : null);
+}
+/** Greatest number of places with cached models: the launches of a wide view. */
+const MAX_PLACES = 4000;
 
 /** Least additional time of a run that is added, ms. */
 const MIN_EXTENSION_MS = 6 * HOUR_MS;
@@ -39,17 +48,11 @@ export function createRuns(api: ApiClient, requests: RequestCache, now: () => nu
   const { listed, run } = catalogue;
   const renew = createSuccession(catalogue, api, requests, now);
   const reach = createReach(api, requests);
-  const ranked = new Cache<string, readonly ModelId[]>(1000);
-  /** The usable models for a place. Some are missing if they could not be read, if all have expired, or in a list from the phone. */
+  const known = new Cache<string, Reading<readonly ModelId[]>>(MAX_PLACES);
   const models = (place: LatLon): Reading<readonly ModelId[]> => {
     const list = listed();
     if (list.state !== 'ready') return list;
-    const { entries, isStored } = list.value;
-    const { lat, lon } = place;
-    const ids = ranked.of(`${lat},${lon}`, () => rank(list.value, place), [list.value]);
-    const others = entries.filter(({ bounds }) => withinGeographicBounds(lat, lon, bounds));
-    if (!ids.length && (isStored || others.length)) return blank('failed');
-    return ready(ids, isStored || others.some(isUnread) ? blank('failed') : null);
+    return known.of(`${place.lat},${place.lon}`, () => modelsIn(list.value, place), [list.value]);
   };
   const lists = new Cache<string, readonly LiveRun[]>(100);
   /** All models for a place. */

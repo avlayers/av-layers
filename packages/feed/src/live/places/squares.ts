@@ -5,15 +5,16 @@ import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
 import { isInBox, placeId, WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import { lackOf, ready, worstLack, type Reading } from '../../reading.ts';
+import { blank, lackOf, ready, worstLack, type Reading } from '../../reading.ts';
+import { tilesUnder } from '../block.ts';
 import type { RequestCache } from '../requests.ts';
 
 /** Number of squares in each direction. */
 const SQUARES = 64;
 const SIDE = WORLD / SQUARES;
-/** Greatest number of squares of a view. */
-const MAX = 9;
-const KEPT = 24;
+/** Greatest number of squares of a view: a large screen on which the launches are just shown. */
+const MAX = 24;
+const KEPT = 48;
 /** One bit per square: whether it has launches. */
 const isFilled = (key: number): boolean => (SITE_SQUARES[key >> 5]! & (1 << (key & 31))) !== 0;
 
@@ -64,16 +65,6 @@ export const sitesFrom =
     return (await answer.json()) as T;
   };
 
-/** Squares of a view; null if there are too many. A view can cross the date line. */
-function keysUnder([x0, y0, x1, y1]: Box): number[] | null {
-  const [from, to] = [Math.floor(x0 / SIDE), Math.floor(x1 / SIDE)];
-  const [top, low] = [Math.max(0, Math.floor(y0 / SIDE)), Math.min(SQUARES - 1, Math.floor(y1 / SIDE))];
-  if ((to - from + 1) * (low - top + 1) > MAX) return null;
-  const keys: number[] = [];
-  for (let x = from; x <= to; x++)
-    for (let y = top; y <= low; y++) keys.push((((x % SQUARES) + SQUARES) % SQUARES) * SQUARES + y);
-  return keys;
-}
 const NONE = ready<readonly Row[]>([]);
 export function createSquares(requests: RequestCache, load: LoadSites) {
   const square = (key: number): Reading<readonly Row[]> => {
@@ -99,7 +90,7 @@ export function createSquares(requests: RequestCache, load: LoadSites) {
   const views = new Cache<string, Reading<readonly Row[]>>(8);
   /** The loaded launches in a view: the same list until more are loaded. */
   return (view: Box): Reading<readonly Row[]> => {
-    const answers = keysUnder(view)?.map(square);
-    return answers ? views.of(view.join(), () => inside(answers, view), answers) : NONE;
+    const answers = tilesUnder(view, SIDE, MAX)?.tiles.map(([x, y]) => square(x * SQUARES + y));
+    return answers ? views.of(view.join(), () => inside(answers, view), answers) : blank('outside');
   };
 }

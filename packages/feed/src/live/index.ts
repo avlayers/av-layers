@@ -38,6 +38,8 @@ interface LiveOptions {
   readonly memory?: number;
   /** The launches of a view load their terrain after this. */
   readonly landAfter?: Promise<unknown>;
+  /** Greatest number of cells of the model for which the marks are read like pages. Tests of the tiles set it to 0. */
+  readonly fewCells?: number;
 }
 export interface LiveFeed extends Feed {
   /** Resolves once the time zones have loaded. Until then all places have the time zone of the device. */
@@ -65,7 +67,8 @@ export function createLiveFeed({
   fetch: fetchImpl = globalThis.fetch.bind(globalThis),
   now = Date.now,
   memory = 4,
-  landAfter = Promise.resolve()
+  landAfter = Promise.resolve(),
+  fewCells
 }: LiveOptions): LiveFeed {
   const network = connectNetwork({ fetchImpl, api: base, onChange: () => requests.notify() });
   const load = createStallTimeout()(network.fetch);
@@ -76,8 +79,7 @@ export function createLiveFeed({
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const relief = createGround(requests, ground, readHeights, load);
-  const series = createSeries(api, requests, runs.leaveOut);
-  const weeks = createWeeks(series, runs, clockOf);
+  const weeks = createWeeks(createSeries(api, requests, runs.leaveOut), runs, clockOf);
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
 
@@ -96,12 +98,13 @@ export function createLiveFeed({
     () => requests.notify()
   );
 
-  const single = createPlaceHours({ api, requests, runs, weeks, clockOf });
+  const single = createPlaceHours({ api, requests, runs, weeks, clockOf, few: fewCells });
   const launches = createLaunchHours(places, { maps: () => maps, single });
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
     subscribe: listener => requests.subscribe(listener),
     beginDraw: () => requests.beginDraw(),
+    endDraw: () => requests.endDraw(),
     retry() {
       network.tryAgain();
       requests.retry();
@@ -115,7 +118,7 @@ export function createLiveFeed({
     week: weeks.week,
     along,
     cut: (from, to, ms, choice) =>
-      sectionBetween({ requests, runs, maps, server: server.source }, from, to, ms, choice),
+      sectionBetween({ requests, runs, clockOf, server: server.source }, from, to, ms, choice),
 
     launches: places.launches,
     ...launches,
@@ -134,6 +137,8 @@ export function createLiveFeed({
     zoned,
     renew: renewal.renewIfDue,
     dispose() {
+      renewal.stop();
+      requests.dispose();
       maps?.dispose();
       server.dispose();
     }

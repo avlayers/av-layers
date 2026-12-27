@@ -7,7 +7,7 @@ import { blur, circle, drawing, group, path, placed, rect, words } from '@av/sky
 import { format } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { windChip } from '../../paint/windchip.ts';
-import { lensesIn, rotorsIn, windAt, type Wave } from './cut.ts';
+import { lensesIn, rotorsIn, windNear, type Wave } from './cut.ts';
 
 /** Height of the picture, px. */
 const H = 236;
@@ -100,7 +100,7 @@ const WINDS = [3000, 4000, 5000, 6000];
 /** North is up in their arrows, as on the page of the sky: only one of them blows exactly along the cut. */
 const windArt = ({ wave: { at }, y }: Paper): string =>
   WINDS.map(z => {
-    const wind = windAt(at, z);
+    const wind = windNear(at, z);
     return wind ? windChip(GUTTER, y(z), 1, wind) : '';
   }).join('');
 /** The start of the route in the middle of the cut, the directions of its ends, and its length. */

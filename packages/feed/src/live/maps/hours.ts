@@ -1,6 +1,6 @@
 /**
- * The hour at many places of a view, for the marks of launches and for lists. It is read from the same tiles as the colours of the map, and from
- * the column of the model that the page of a launch shows. The winds are averages, so an hour is rough.
+ * The hour at many launches of a view, for their marks. It is read from the same tiles as the colours of the map, and from the column of the
+ * model that the page of a launch shows. The winds are averages of the cells around it.
  */
 import type { LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
@@ -48,7 +48,7 @@ function windBelow({ low, levels: [first] }: Winds, { alt }: Standing): readonly
   const [u, v] = Math.hypot(...low) > Math.hypot(first.u!, first.v!) ? low : [first.u!, first.v!];
   return [{ ...first, z, u, v }];
 }
-/** Without a column the ground of the model is not known, and the result is rough. @internal */
+/** Without a column the ground of the model is not known. @internal */
 export function hourAt(
   read: Readers,
   when: Pick<Hour, 'at' | 'hour' | 'validAt'>,
@@ -66,7 +66,7 @@ export function hourAt(
   const lift = read.lift(lat, lon);
   return {
     ...when,
-    rough: true,
+    rough: null,
     ground,
     pressure: null,
     temp: null,
@@ -134,7 +134,7 @@ export function createHours(maps: MapSource, columns: Columns) {
   const hours = new Cache<string, Hour>(MAX);
   return ({ box, step, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
     const view = leveled(viewOf(box), step, false);
-    const { at: columnAt, lack } = columns(frame, places, view.key);
+    const { at: columnAt, lack } = columns(frame, places);
     const answer = maps.read<Readers>({
       kind: 'hours',
       frame,

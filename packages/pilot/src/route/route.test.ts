@@ -325,7 +325,7 @@ describe('missing data', () => {
     expect(say(FINE, { hasAllZones: false })).toBe('ok? air-unchecked');
     expect(say(over(noon({ speed: 0, risks: null })))).toBe('ok? storm-unchecked');
     expect(say(over(noon({ speed: 0, gust: null })))).toBe('ok? gust-unchecked');
-    expect(say(over(noon({ speed: 0, rough: true })))).toBe('ok? rough');
+    expect(say(over(noon({ speed: 0, rough: 'outlook' })))).toBe('ok? outlook');
   });
   it('have the same effect on one stretch and on all', () => {
     const unchecked = over(noon({ speed: 0, risks: null }));

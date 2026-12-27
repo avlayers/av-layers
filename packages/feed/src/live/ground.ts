@@ -2,7 +2,8 @@
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix4 } from '@av/sky/math';
-import { blank, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { blank, joined, LOADING, mapReading, valueOf, type Reading } from '../reading.ts';
+import { tilesUnder, type Block } from './block.ts';
 import { isMissedTerrain, NoResponse } from './network.ts';
 import { createPairCache } from './paircache.ts';
 import type { RequestCache } from './requests.ts';
@@ -21,13 +22,8 @@ const NONE = new Int16Array(0);
 const MAX_COARSER = 3;
 const QUARTERS = [{}, {}, {}, {}] as const;
 
-/** A block of tiles, corners included. */
-interface Tiles {
+interface Tiles extends Block {
   readonly zoom: number;
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
 }
 /** The coarsest tiles with pixels of at most `cell` metres, and the ones that a box needs. */
 export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
@@ -35,17 +31,10 @@ export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
   const finest = Math.min(FINEST, Math.ceil(Math.log2((WORLD * metres) / (TILE * cell))));
   for (let zoom = Math.max(COARSEST, finest); ; zoom--) {
     const size = WORLD / 2 ** zoom;
-    const last = 2 ** zoom - 1;
     const pixel = size / TILE;
-    const row = (y: number) => Math.max(0, Math.min(last, Math.floor(y / size)));
-    const tiles = {
-      zoom,
-      x0: Math.floor((x0 - pixel) / size),
-      y0: row(y0 - pixel),
-      x1: Math.floor((x1 + pixel) / size),
-      y1: row(y1 + pixel)
-    };
-    if (zoom <= COARSEST || (tiles.x1 - tiles.x0 + 1) * (tiles.y1 - tiles.y0 + 1) <= MAX_TILES) return tiles;
+    const most = zoom > COARSEST ? MAX_TILES : Infinity;
+    const block = tilesUnder([x0 - pixel, y0 - pixel, x1 + pixel, y1 + pixel], size, most);
+    if (block) return { zoom, ...block };
   }
 }
 
@@ -72,11 +61,9 @@ function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
 /** Heights of a tile; null while it is loading. */
 type Part = Int16Array | null;
 /** Joined tiles, row by row from the north. Missing tiles have no heights. */
-function reliefOf(parts: readonly Part[], { zoom, x0, y0, x1, y1 }: Tiles): Relief {
+function reliefOf(parts: readonly Part[], { zoom, left, top, wide, tiles }: Tiles): Relief {
   const pixel = WORLD / 2 ** zoom / TILE;
-  const wide = x1 - x0 + 1;
-  const cols = wide * TILE;
-  const rows = (y1 - y0 + 1) * TILE;
+  const [cols, rows] = [wide * TILE, (tiles.length / wide) * TILE];
   const height = (i: number, j: number): number | null => {
     if (i < 0 || j < 0 || i >= cols || j >= rows) return null;
     const part = parts[(j >> 9) * wide + (i >> 9)];
@@ -84,8 +71,8 @@ function reliefOf(parts: readonly Part[], { zoom, x0, y0, x1, y1 }: Tiles): Reli
   };
   return {
     at(x, y) {
-      const u = x / pixel - x0 * TILE - 0.5;
-      const v = y / pixel - y0 * TILE - 0.5;
+      const u = x / pixel - left * TILE - 0.5;
+      const v = y / pixel - top * TILE - 0.5;
       const i = Math.floor(u);
       const j = Math.floor(v);
       const p = height(i, j);
@@ -144,19 +131,13 @@ export function createGround(
   /* returns the same relief for the same tiles, so results that depend on it stay valid */
   const reliefs = new Cache<string, Relief>(8);
   const reliefIn = (parts: readonly Part[], tiles: Tiles): Relief =>
-    reliefs.of(Object.values(tiles).join(), () => reliefOf(parts, tiles), parts);
+    reliefs.of([tiles.zoom, tiles.left, tiles.top, tiles.wide].join(), () => reliefOf(parts, tiles), parts);
   /** Heights in a box, once all tiles are loaded or have failed. Failed ones are gaps. */
   return (view: Box, cell: number): Reading<Relief> => {
     const tiles = tilesFor(view, cell);
-    const { zoom, x0, y0, x1, y1 } = tiles;
-    const across = 2 ** zoom;
-    const answers: Reading<Int16Array>[] = [];
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) answers.push(tile(zoom, ((x % across) + across) % across, y));
+    const answers = tiles.tiles.map(([x, y]) => tile(tiles.zoom, x, y));
     if (answers.some(({ state }) => state === 'loading')) return LOADING;
-    const lack = worstLack(answers.map(lackOf));
-    if (lack && !answers.some(({ state }) => state === 'ready')) return lack;
-    return ready(reliefIn(answers.map(valueOf), tiles), lack);
+    return joined(answers, () => reliefIn(answers.map(valueOf), tiles));
   };
 }
 

@@ -19,6 +19,9 @@ export interface Clock {
   day(date: string): number;
 }
 
+/** The midnight at the start of the day of a moment, in hours of the clock. */
+export const midnightOf = (clock: Clock, ms: number): number => Math.floor(clock.t(ms) / 24) * 24;
+
 export function clockAt(zone: string, nowMs: number): Clock {
   /* the local clock time, written as if it were UTC; `first` is the midnight at the start of today */
   const shown = (ms: number): number => ms + aheadOf(ms, zone);

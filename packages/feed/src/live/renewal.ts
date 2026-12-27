@@ -14,6 +14,7 @@ export function createRenewal({ now, renew }: RenewalOptions) {
   let last = now();
   let pause = EVERY_MS;
   let hasFailed = false;
+  let soon: ReturnType<typeof setTimeout> | undefined;
   const end = (after: number): void => {
     isLooking = false;
     last = now();
@@ -29,7 +30,7 @@ export function createRenewal({ now, renew }: RenewalOptions) {
         end(isComplete ? EVERY_MS : AGAIN_MS);
       },
       () => {
-        if (!hasFailed) setTimeout(renewNow, SOON_MS);
+        if (!hasFailed) soon = setTimeout(renewNow, SOON_MS);
         hasFailed = true;
         end(AGAIN_MS);
       }
@@ -42,6 +43,9 @@ export function createRenewal({ now, renew }: RenewalOptions) {
       const waited = now() - last;
       /* a negative age means that the clock of the device was changed, so the age is not known */
       if (waited < 0 || waited >= pause) renewNow();
+    },
+    stop(): void {
+      clearTimeout(soon);
     }
   };
 }

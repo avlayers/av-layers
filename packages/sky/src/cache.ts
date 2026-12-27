@@ -1,3 +1,12 @@
+/** Remembers what was made for an object while the object exists. */
+export function perObject<K extends object, V>(make: (key: K) => V): (key: K) => V {
+  const made = new WeakMap<K, V>();
+  return key => {
+    if (!made.has(key)) made.set(key, make(key));
+    return made.get(key)!;
+  };
+}
+
 type Value = NonNullable<unknown>;
 type Missing = null | undefined;
 interface Entry<V> {

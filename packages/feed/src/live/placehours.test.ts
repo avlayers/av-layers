@@ -71,7 +71,7 @@ function start({ run = RUN, day = vi.fn() }: World = {}) {
   const { areFew, hoursAt } = createPlaceHours({ api: client, requests, runs, weeks: { day }, clockOf: () => VIENNA });
   const asked = (places: readonly LatLon[], ms: number): PlacesAt => ({
     ...{ places, ms, choice: { model: null } },
-    ...{ reader: 'map', repeat() {} }
+    repeat() {}
   });
   const read = (ms: number, ...places: readonly LatLon[]) => hoursAt(asked(places, ms));
   /** The hours once they have loaded. */
@@ -124,15 +124,17 @@ it('is missing if the values of the places cannot be loaded', async () => {
 });
 it('leaves out the last places if they are in too many cells', () => {
   const { read } = start();
-  const states = read(LATER, ...row(130)).map(({ state }) => state);
+  const states = read(LATER, ...row(210)).map(({ state }) => state);
   expect(states.lastIndexOf('loading') + 1).toBe(states.indexOf('blank'));
-  expect(read(LATER, ...row(130)).at(-1)).toEqual(unserved('map-days'));
+  expect(read(LATER, ...row(210)).at(-1)).toEqual(unserved('map-days'));
   expect(profile.mock.calls.length).toBeLessThanOrEqual(states.indexOf('blank'));
 });
 it('is for few cells, however many places are in them, and not for the tiles of a saved area', () => {
   const { areFew } = start();
   const near = Array.from({ length: 200 }, (_, i) => ({ lat: 47, lon: 11 + i / 1000 }));
-  expect([areFew([]), areFew(near), areFew(row(130))]).toEqual([true, true, false]);
+  expect([areFew([]), areFew(near), areFew(row(90))]).toEqual([true, true, true]);
+  /* a movement of the map does not change between cells and tiles again and again */
+  expect([areFew(row(101)), areFew(row(90)), areFew(row(70)), areFew(row(90))]).toEqual([false, false, true, true]);
   expect(start({ run: { ...RUN, isStored: true } }).areFew([PLACE])).toBe(false);
 });
 it('has the forecast of a saved area without a request', () => {

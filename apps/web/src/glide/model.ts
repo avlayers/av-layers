@@ -4,12 +4,12 @@ import {
   arrivalVerdict,
   boxAround,
   glideCall,
+  isLow,
   latLon,
   NO_CALL,
   settle,
   openCall,
   WAITING,
-  windOver,
   type Glide,
   type GlideCall,
   type GlideMap,
@@ -17,7 +17,7 @@ import {
   type Settled,
   type Verdict
 } from '@av/pilot';
-import type { Wind } from '@av/sky';
+import { windAt, type Wind } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { knownZones, type KnownZones } from '../core/airspace.ts';
 import { airCallAt, assess } from '../core/assessment.ts';
@@ -34,12 +34,12 @@ export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => arr
 
 /** The lowest place on the way has a mark if it is lower than this above the ground, m. */
 const LOW_M = 250;
-/** The marked place. It is a no if the glide fails there, and a care if it is lower than the height wanted at the goal. */
-export function lowPlace({ ok, lowest, arrivalHeight }: Glide) {
+/** The marked place, with the verdict if it decides that of the glide. */
+export function lowPlace(glide: Glide) {
+  const { ok, lowest, arrivalHeight } = glide;
   if (!lowest || lowest.height >= Math.min(LOW_M, arrivalHeight)) return null;
-  const { goalHeight } = S.glide;
-  if (!ok && arrivalHeight >= goalHeight) return { ...lowest, verdict: 'no' } as const;
-  return { ...lowest, verdict: lowest.height < goalHeight ? 'care' : null } as const;
+  if (!ok && arrivalHeight >= S.glide.goalHeight) return { ...lowest, verdict: 'no' } as const;
+  return { ...lowest, verdict: isLow(glide) ? 'care' : null } as const;
 }
 
 /** The verdict of the start: of the launch, and of the air if the start is in it. */
@@ -107,7 +107,7 @@ export function windOnPath(
 ): Wind | null {
   const along = goal && !S.glide.still ? valueOf(airTo(start, goal)) : null;
   const hour = along && hourOver(along, step.at, S.t + step.minutes / 60);
-  return hour ? windOver(hour, step.z) : null;
+  return hour ? windAt(hour, step.z) : null;
 }
 
 export interface GlideNow extends Judged, KnownZones {
@@ -125,6 +125,6 @@ export function glideNow(): GlideNow | null {
   const glide = opened.of([glideKey(), S.t, isDragged()].join('|'), () => glideAt(S.t), [dataVersion(), map]);
   if (!start || !map || !glide) return null;
   const hour = hourAt(latLon(start.at), S.t);
-  const wind = S.glide.still ? 0 : ((hour && windOver(hour, start.alt)?.speed) ?? null);
+  const wind = S.glide.still ? 0 : ((hour && windAt(hour, start.alt)?.speed) ?? null);
   return { ...glide, ...zonesAround(start), start, map, wind };
 }

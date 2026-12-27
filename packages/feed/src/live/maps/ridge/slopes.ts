@@ -1,8 +1,9 @@
 /** The slopes of the terrain in a view, from tiles that do not depend on the weather. */
 import { metresPerUnit, type Box } from '@av/pilot';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../../../reading.ts';
+import { tilesUnder } from '../../block.ts';
 import type { RequestCache } from '../../requests.ts';
-import { ACROSS, readIndex, readTile, SIDE, WIDE, ZOOM, type Face, type Tile, type TileIndex } from './tile.ts';
+import { readIndex, readTile, SIDE, WIDE, ZOOM, type Face, type Tile, type TileIndex } from './tile.ts';
 
 /** The files of the batch job, the same as in v1. */
 export const RELEASE = 'ridge-v2-fa356a37-20261219T0000Z';
@@ -63,25 +64,23 @@ export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): Slop
     requests.read('ridge-tile', `${x},${y}`, async signal => readTile(await load(`${ZOOM}/${x}/${y}`, signal), x, y), {
       max: KEPT_TILES
     });
-  return ([west, north, east, south]) => {
+  return box => {
     const catalogue = index();
     if (catalogue.state !== 'ready') return catalogue;
-    const [x0, x1] = [Math.floor(west / WIDE), Math.floor(east / WIDE)];
-    const [y0, y1] = [Math.max(0, Math.floor(north / WIDE)), Math.min(ACROSS - 1, Math.floor(south / WIDE))];
-    const wide = x1 - x0 + 1;
-    if (wide * (y1 - y0 + 1) > MAX_TILES) return blank('outside');
-    const answers: Known<Reading<Tile>>[] = [];
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        const column = ((x % ACROSS) + ACROSS) % ACROSS;
-        const kind = catalogue.value(column, y);
-        if (kind === 'stored') answers.push(tile(column, y));
-        else answers.push(kind === 'flat' ? 'flat' : null);
-      }
+    const block = tilesUnder(box, WIDE, MAX_TILES);
+    if (!block) return blank('outside');
+    const { left, top, wide } = block;
+    const answers = block.tiles.map(([x, y]): Known<Reading<Tile>> => {
+      const kind = catalogue.value(x, y);
+      if (kind === 'stored') return tile(x, y);
+      return kind === 'flat' ? 'flat' : null;
+    });
     const requested = answers.filter(answer => answer !== 'flat' && answer !== null);
     if (requested.some(({ state }) => state === 'loading')) return LOADING;
     const tiles = answers.map(answer => (answer === 'flat' || !answer ? answer : valueOf(answer)));
-    const slopes = slopesOf((x, y) => (x < x0 || x > x1 ? null : (tiles[(y - y0) * wide + x - x0] ?? null)));
+    const slopes = slopesOf((x, y) =>
+      x < left || x >= left + wide ? null : (tiles[(y - top) * wide + x - left] ?? null)
+    );
     return ready(slopes, worstLack(requested.map(lackOf)));
   };
 }

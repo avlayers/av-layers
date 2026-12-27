@@ -1,5 +1,6 @@
 /** Checks for the wind at launch, above it, along a tow line and at the end of a flight. */
-import { RULES, sideOf, type Strain, type Wind } from '@av/sky';
+import { RULES, sideOf, verdictOf, type Strain, type Wind } from '@av/sky';
+import { isBare } from '../bare.ts';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
 import {
@@ -12,7 +13,9 @@ import {
   no,
   overAndFar,
   RANK,
+  shownFrom,
   strain,
+  strainIn,
   unchecked,
   worse,
   type Judgement,
@@ -47,7 +50,12 @@ export const strainOver =
   (z, speed) =>
     z <= launch + AT_LAUNCH
       ? strain(speed, limits.wind, limits, HARD_LIMITS.wind)
-      : strain(speed, ALOFT.care, limits, ALOFT.no);
+      : strainIn(speed, aloftBounds(limits));
+/** The speeds above launch from which the wind is a care, and a no, m/s. */
+const aloftBounds = (limits: Limits): readonly [care: number, no: number] => [
+  shownFrom(ALOFT.care, limits),
+  shownFrom(ALOFT.no, limits)
+];
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit }: Facts): Known {
@@ -98,16 +106,18 @@ export function aloftCheck(
   limits: Limits
 ): Judgement {
   const value = above ?? 0;
-  const own = isFrom(value, ALOFT.care, limits) ? care('aloft') : FINE;
-  const strong = isFrom(value, ALOFT.no, limits) ? no('aloft') : own;
+  const own = verdictOf(strainIn(value, aloftBounds(limits)));
+  const strong = own === 'ok' ? FINE : { verdict: own, reason: 'aloft' as const };
   const warned = WARNED[risks?.wind ?? 0]!;
   if (RANK[warned] > RANK[strong.verdict]) return { verdict: warned, reason: 'aloft' };
   const isUnknown = !aloft || risks?.wind === null;
   return strong.verdict === 'ok' && isUnknown ? unchecked('aloft-unchecked') : { ...strong, value };
 }
 /** The wind above comes from behind the launch and is strong enough for a rotor. */
-export function leeCheck({ aloft, aloftFit }: Facts, { guessed }: Spot): Judgement {
+export function leeCheck({ aloft, aloftFit }: Facts, spot: Spot): Judgement {
+  const { guessed } = spot;
   if (!aloft) return unchecked('aloft-unchecked');
+  if (isBare(spot)) return unchecked('sector-unlisted');
   const { speed: value } = aloft;
   const isLee = aloftFit === 0 && value >= LEE;
   if (!isLee) return guessed ? unchecked('lee-unchecked') : { ...FINE, value };

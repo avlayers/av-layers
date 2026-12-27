@@ -1,5 +1,6 @@
 /** Reads the values of one hour: inversions, clouds, rain, wave and lift. Thresholds are in rules.ts, formulas in air.ts. */
 import { cloudRh } from '../air.ts';
+import { perObject } from '../cache.ts';
 import { mixedFor } from '../climb.ts';
 import type { Hour, Level } from '../hour.ts';
 import { clamp } from '../math.ts';
@@ -152,13 +153,8 @@ function airOf(hour: Hour): Air {
     missing: missingFrom(hour)
   };
 }
-const cache = new WeakMap<Hour, Air>();
-/** Reads an hour. The result is cached, because an hour never changes. */
-export function read(hour: Hour): Air {
-  const air = cache.get(hour) ?? airOf(hour);
-  cache.set(hour, air);
-  return air;
-}
+/** Reads an hour. An hour never changes. */
+export const read = perObject(airOf);
 /** Assumed base of a storm cloud that the forecast does not have, and least height of its top, above the ground, m. */
 const STORM_CLOUD = { base: 1500, top: 6000 };
 /** The cloud of a storm: the one above the thermals, or else the one that it rains from. */

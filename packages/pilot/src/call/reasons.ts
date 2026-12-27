@@ -37,14 +37,16 @@ export const REASONS = {
   'jump-unchecked': { icon: 'shear', name: 'No wind shear data' },
   lee: { icon: 'lee', name: 'Lee side' },
   'lee-maybe': { icon: 'lee', name: 'Lee side possible' },
-  'lee-unchecked': { icon: 'lee', name: 'Estimated sector' },
+  'lee-unchecked': { icon: 'sector', name: 'Estimated sector' },
+  'sector-unlisted': { icon: 'sector', name: 'Sector not listed' },
   'slow-ground': { icon: 'wind', name: 'Low ground speed' },
   headwind: { icon: 'wind', name: 'Headwind' },
   'still-air': { icon: 'wind', name: 'Still air' },
   'no-lift': { icon: 'sink', name: 'No lift' },
   'weak-lift': { icon: 'lift', name: 'Weak lift' },
   'low-top': { icon: 'top', name: 'Low top of lift' },
-  rough: { icon: 'clock', name: 'Outlook' }
+  outlook: { icon: 'clock', name: 'Outlook' },
+  nearby: { icon: 'near', name: 'Nearby forecast' }
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
 export type Reason = keyof typeof REASONS;
 export const nameOf = (reason: Reason | null): string => (reason ? REASONS[reason].name : '');

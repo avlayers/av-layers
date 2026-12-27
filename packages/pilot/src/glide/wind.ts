@@ -1,5 +1,6 @@
 /** The wind over an area, for the search and the flight of a glide. */
 import { windAt, type WindColumn } from '@av/sky';
+import { perObject } from '@av/sky/cache';
 import type { Pos } from '../geo.ts';
 
 /** m/s to the east and to the north. */
@@ -13,13 +14,10 @@ export interface AreaWind {
 /** Height of a level with one wind, m. */
 const LEVEL = 25;
 type Levels = (z: number) => Blow | null;
-const known = new WeakMap<WindColumn, Levels>();
 /** Every level of a column is read once. */
-function levelsOf(column: WindColumn): Levels {
-  const held = known.get(column);
-  if (held) return held;
+const levelsOf = perObject((column: WindColumn): Levels => {
   const levels = new Map<number, Blow | null>();
-  const made: Levels = z => {
+  return z => {
     const level = Math.round(z / LEVEL);
     if (!levels.has(level)) {
       const wind = windAt(column, level * LEVEL);
@@ -27,9 +25,7 @@ function levelsOf(column: WindColumn): Levels {
     }
     return levels.get(level)!;
   };
-  known.set(column, made);
-  return made;
-}
+});
 
 /** Places this far apart have different columns, world units: about 1 km. */
 const APART = 14;

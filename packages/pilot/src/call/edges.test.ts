@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { read, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
-import { blow, field, GROUND, noon, say, slope } from '../../test/noon.ts';
+import { blow, field, GROUND, judge, noon, say, slope } from '../../test/noon.ts';
 import { facts, isDark, isLifting, windOnGround } from '../facts.ts';
+import { checkOf } from './index.ts';
 
 const cloudy = (change: Partial<Hour['cover']>): Hour['cover'] => ({ all: 0, low: 0, mid: 0, high: 0, ...change });
 const cumulus = (base: number): Hour => noon({ lift: { ...noon().lift, base, clouds: 'cumulus' } });
@@ -77,6 +78,9 @@ it('visibility near the ground, m', () => {
     'no sight',
     'no sight'
   ]);
+  /* the check has the value of the forecast, which only its display corrects */
+  const poor = judge(noon({ sight: 4900 }), { at: slope({ alt: GROUND + 200 }) });
+  expect(checkOf(poor, ['sight'])!.value).toBe(4900);
   /* high above it the pilot can see farther, and fog is cloud */
   expect([said(1480, ALT), said(900, GROUND + 100), said(900, ALT), said(null)]).toEqual([
     'care sight',

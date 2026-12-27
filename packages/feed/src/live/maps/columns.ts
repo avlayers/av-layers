@@ -42,8 +42,8 @@ export function createColumns(sources: Sources) {
       return columnFrom(samples, run.build, ground);
     }
   });
-  /** `reader` is what the places are for. Without an answer the marks are shown with a dashed edge. */
-  return ({ run, moment }: MapFrame, places: readonly LatLon[], reader: string): ColumnsAt => {
+  /** Without an answer the marks are shown with a dashed edge. */
+  return ({ run, moment }: MapFrame, places: readonly LatLon[]): ColumnsAt => {
     const grid = nativeGrid(run.build);
     /* the phone does not have them, and the server does not answer */
     if (!grid || !columnLayers(run.build).length || run.isStored) return { at: () => null, lack: null };
@@ -52,7 +52,7 @@ export function createColumns(sources: Sources) {
       const cell = cellAt(grid, place);
       if (cell) cells.set(keyOf(cell), centreOf(grid, cell));
     }
-    const { at, lack } = read({ run, moment, places: cells, reader });
+    const { at, lack } = read({ run, moment, places: cells });
     return {
       at(place) {
         const cell = cellOf(run.build, place);

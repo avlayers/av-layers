@@ -24,7 +24,7 @@ const open = <T extends Scales>(row: Row, scales: T) =>
 interface PackedHour {
   readonly hour: number;
   readonly ground: number;
-  readonly rough: boolean;
+  readonly rough: Hour['rough'];
   readonly storm: Hour['storm'];
   readonly clouds: Hour['lift']['clouds'];
   readonly air: Row;

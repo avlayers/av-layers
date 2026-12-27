@@ -23,6 +23,8 @@ export interface Level {
   readonly up: number | null;
 }
 
+/** What makes a forecast less certain: it is for several days ahead, or a part of it is that of a place nearby. */
+export type Rough = 'outlook' | 'nearby';
 /** 0 none, 1 dry lightning, 2 a storm, 3 a storm with lightning in the model. */
 export type Storm = 0 | 1 | 2 | 3;
 /** Warnings of the forecast that a single column of air does not show. */
@@ -47,8 +49,7 @@ export interface Hour {
   readonly hour: number;
   /** Time of the values, epoch ms: the nearest one of the forecast, so several hours have the same one if it has only every third hour. */
   readonly validAt: number;
-  /** A rough forecast: several days ahead, or with estimated parts. */
-  readonly rough: boolean;
+  readonly rough: Rough | null;
   /** Ground of the model. The real height of the place is in `Place`. */
   readonly ground: number;
   readonly pressure: number | null;

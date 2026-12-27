@@ -41,8 +41,9 @@ export const isHeld = (part: Part): boolean => held.has(part);
 const waiting = waitingFeed();
 /** The feed for the data of the whole map. */
 export const viewFeed = (): Feed => (isHeld('map') ? waiting : feed());
-/** Call it before every draw of the whole page: the feed keeps what the draw reads. */
+/** Call them before and after every draw of the whole screen: the feed keeps what the draw reads. */
 export const beginDraw = (): void => feed().beginDraw();
+export const endDraw = (): void => feed().endDraw();
 /** The selected model. */
 export const chosen = (): Choice => ({ model: S.model });
 /** Whether forecasts can be saved for offline use. */

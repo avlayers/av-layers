@@ -1,6 +1,6 @@
 /** Rain as thin lines from the cloud to the ground, slanted by the wind. */
 import { line, type FrameContext } from '@av/map/relief';
-import { windOver } from '@av/pilot';
+import { windAt } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { objects3d } from '@av/tokens';
 import type { Weather } from '../weather/index.ts';
@@ -15,7 +15,7 @@ const LEAN = 0.07 * KMH;
 export function rain({ flat }: SceneObjects, context: FrameContext, weather: Weather): void {
   const { world } = context;
   const hour = weather.air?.hour;
-  const wind = hour && windOver(hour, hour.ground + LEANS_AT);
+  const wind = hour && windAt(hour, hour.ground + LEANS_AT);
   const [east, north] = wind ? vector(wind) : [0, 0];
   for (const { at, ground, top } of showers(world, weather)) {
     const lean = ((top - ground) / 1000) * LEAN;

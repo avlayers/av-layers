@@ -18,19 +18,26 @@ const runAt = ({ lat }: Standing): string => (lat < 47 ? 'arome' : 'icon-eu');
 /** An hour with the name of its run, in place of values. */
 const hourOf = (run: string): Hour => ({ run }) as unknown as Hour;
 
+type AtPlace = (place: Standing) => Reading<Hour | null | undefined>;
 interface World {
-  /** The response of a run for a group of places. */
+  /** The response of the map of a run. */
   readonly answer?: (run: string) => Reading<(place: Standing) => Hour | null | undefined>;
   readonly frame?: (place: Standing) => Reading<{ readonly name: string }>;
-  /** The hours like on the page of a place. */
-  readonly single?: Partial<PlaceHours>;
+  /** The hour like on the page of a place, and whether the launches in view are few enough for it. */
+  readonly page?: AtPlace;
+  readonly areFew?: boolean;
 }
-const MANY: PlaceHours = { areFew: () => false, hoursAt: ({ places }) => places.map(() => blank('outside')) };
-function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), frame, single }: World = {}) {
+const PAGE: AtPlace = () => ready(hourOf('page'));
+function hoursOver(
+  all: readonly Spot[],
+  { answer = run => ready(() => hourOf(run)), frame, page = PAGE, areFew = false }: World = {}
+) {
   const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
   const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
   const places = { launches: () => ready(all), isLost: ({ id }: Spot) => id === 'lost' } as unknown as Places;
-  return { ...createLaunchHours(places, { maps: () => maps, single: { ...MANY, ...single } }), hours };
+  const hoursAt = vi.fn<PlaceHours['hoursAt']>(asked => asked.places.map(page));
+  const own = createLaunchHours(places, { maps: () => maps, single: { areFew: () => areFew, hoursAt } });
+  return { ...own, hours, pages: hoursAt };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
   reading.state === 'ready' ? Object.fromEntries(reading.value) : reading;
@@ -53,32 +60,30 @@ it('returns loaded launches while another run is loading, and null without a for
   });
   expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('icon-eu'), high: null });
   expect(hoursOver([low], { answer: () => LOADING }).launchHours(VIEW, 7, BEST)).toBe(LOADING);
-  const none = hoursOver([low], { frame: () => unserved('map-days') });
+  const none = hoursOver([low], { frame: () => unserved('map-days'), page: () => blank('outside') });
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
 });
 it('reads the hours after the last map like on the pages, the middle of the map first', () => {
   const frame = (place: Standing) => (place.lat < 47 ? ready({ name: 'arome' }) : unserved('map-days'));
-  const page = vi.fn<PlaceHours['hoursAt']>(({ places }) =>
-    places.map(({ lat }) => ready(lat === high.lat ? null : hourOf('page')))
-  );
-  const { launchHours, hoursAt } = hoursOver([low, high, fine], { frame, single: { hoursAt: page } });
+  const page: AtPlace = ({ lat }) => ready(lat === high.lat ? null : hourOf('page'));
+  const { launchHours, pages } = hoursOver([low, high, fine], { frame, page });
   expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('page'), high: null, fine: hourOf('arome') });
-  expect(hoursAt([high, fine, low], 7, BEST)).toEqual(ready([null, hourOf('arome'), hourOf('page')]));
   const away = ({ at: [x, y] }: Spot): number => Math.hypot(x - 195_500, y - 129_500);
   const nearestFirst = [low, high].toSorted((a, b) => away(a) - away(b));
-  expect(page.mock.calls.map(([{ places }]) => places)).toEqual([nearestFirst, [high, low]]);
+  expect(pages.mock.calls.map(([{ places }]) => places)).toEqual([nearestFirst]);
 });
-it('reads a few launches like their pages, without tiles', () => {
-  const single: PlaceHours = { areFew: () => true, hoursAt: ({ places }) => places.map(() => ready(hourOf('page'))) };
-  const { launchHours, hours } = hoursOver([low, fine], { single });
+it('reads a few launches, and every list, like their pages, without tiles', () => {
+  const { launchHours, hoursAt, hours } = hoursOver([low, fine], { areFew: true });
   expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('page'), fine: hourOf('page') });
+  expect(hoursAt([fine, low], 7, BEST)).toEqual(ready([hourOf('page'), hourOf('page')]));
   expect(hours).not.toHaveBeenCalled();
 });
 it('has the last known hour of a launch until the one for another view has loaded', () => {
   let isLoaded = true;
   const { launchHours, hoursAt } = hoursOver([low], {
-    answer: run => (isLoaded ? ready(() => hourOf(run)) : LOADING)
+    answer: run => (isLoaded ? ready(() => hourOf(run)) : LOADING),
+    page: () => LOADING
   });
   launchHours(VIEW, 7, BEST);
   isLoaded = false;
@@ -88,16 +93,12 @@ it('has the last known hour of a launch until the one for another view has loade
   expect(launchHours(VIEW, 8, BEST)).toBe(LOADING);
 });
 it('has the state of missing hours, but not of places outside of every model', () => {
-  const lackOver = (all: readonly Spot[], world: World) => {
-    const { launchHours, hoursAt } = hoursOver(all, world);
-    return [launchHours(VIEW, 7, BEST), hoursAt(all, 7, BEST)].map(lackOf);
-  };
+  const lackOver = (all: readonly Spot[], world: World) => lackOf(hoursOver(all, world).launchHours(VIEW, 7, BEST));
   const failed = (run: string) => (run === 'arome' ? blank('failed') : LOADING);
-  expect(lackOver([low, fine], { answer: failed })).toEqual([blank('failed'), blank('failed')]);
-  const partly = (run: string) => ready(() => hourOf(run), blank('failed'));
-  expect(lackOver([low], { answer: partly })).toEqual([blank('failed'), blank('failed')]);
+  expect(lackOver([low, fine], { answer: failed })).toEqual(blank('failed'));
+  expect(lackOver([low], { answer: run => ready(() => hourOf(run), blank('failed')) })).toEqual(blank('failed'));
   const frame = (place: Standing) => (place.lat < 47 ? blank('outside') : ready({ name: 'icon-eu' }));
-  expect(lackOver([low, fine], { frame })).toEqual([null, null]);
+  expect(lackOver([low, fine], { frame })).toBeNull();
 });
 it('needs the height of a launch, but not its wind directions', () => {
   const listed = bareSpot(spotAt('listed', 47.3));
@@ -110,22 +111,10 @@ it('needs the height of a launch, but not its wind directions', () => {
   });
   expect(byId(hoursOver([soon, lost]).launchHours(VIEW, 7, BEST))).toEqual({ lost: null });
 });
-it('reads a long list in squares of 75 km, because a wide view has averaged values', () => {
-  const { hoursAt, hours } = hoursOver([]);
-  hoursAt(
-    [12.1, 12.2, 13.1].map(lon => spotAt(`at ${lon}`, 47.1, { lon })),
-    7,
-    BEST
-  );
-  expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([2, 1]);
-});
 it('returns a list in its order, without the places that are still loading', () => {
-  const far = spotAt('far', 47.1, { lon: 30 });
-  const { hoursAt, hours } = hoursOver([], {
-    answer: run => ready(({ lon }) => (lon === 30 ? undefined : hourOf(run)))
-  });
-  expect(hoursAt([fine, far, low], 7, BEST)).toEqual(ready([hourOf('arome'), undefined, hourOf('icon-eu')], LOADING));
-  expect(hours.mock.calls.map(([{ places }]) => places.length)).toEqual([1, 1, 1]);
-  expect(hoursOver([], { frame: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
+  const page: AtPlace = ({ lat }) => (lat === high.lat ? LOADING : ready(hourOf(String(lat))));
+  const { hoursAt } = hoursOver([], { page });
+  expect(hoursAt([fine, high, low], 7, BEST)).toEqual(ready([hourOf('46.4'), undefined, hourOf('47.1')], LOADING));
+  expect(hoursOver([], { page: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
   expect(hoursOver([]).hoursAt([], 7, BEST)).toEqual(ready([]));
 });

@@ -151,7 +151,7 @@ describe('listed launches', () => {
     expect(asked).toEqual([]);
   });
   it('are not loaded for a view that is too large', () => {
-    expect(setUp().places.launches([0, 0, 200_000, 200_000])).toEqual(ready([]));
+    expect(setUp().places.launches([0, 0, 200_000, 200_000])).toEqual(blank('outside'));
   });
   it('have only a name while their terrain is loading or missing', async () => {
     for (const ground of [LOADING, blank('failed')]) {

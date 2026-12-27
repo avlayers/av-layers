@@ -18,9 +18,15 @@ beforeEach(() => {
 });
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const settle = () => pass(20);
-/** The pause before the requests of the map and of a list. */
-const MAP = { wait: { ms: 90, for: 'map' } };
-const LIST = { wait: { ms: 90, for: 'list' } };
+/** The pause before the requests of an hour. */
+const HOUR = { wait: 90 };
+/** A draw of the whole screen. */
+function draw<T>(read: () => T): T {
+  requests.beginDraw();
+  const answer = read();
+  requests.endDraw();
+  return answer;
+}
 /** A request that the test answers. */
 function byHand<T>() {
   const calls: { done(value: T): void; fail(error?: Error): void; readonly signal: AbortSignal }[] = [];
@@ -54,45 +60,24 @@ describe('requests', () => {
     expect(requests.read('a', 'broken', broken)).toEqual(blank('failed'));
   });
   it('are delayed while the time is dragged, and skipped hours are never requested', async () => {
-    const load = vi.fn(async () => 1);
+    const load = vi.fn(async (hour: string) => hour);
+    const read = (hour: string) => requests.read('hours', hour, async () => load(hour), HOUR);
     for (const hour of ['10', '11', '12', '13']) {
-      requests.read('hours', hour, load, MAP);
+      draw(() => read(hour));
       await pass(70);
     }
     await pass(200);
-    expect(load).toHaveBeenCalledTimes(1);
-    expect([requests.read('hours', '13', load, MAP), requests.read('hours', '10', load, MAP)]).toEqual([
-      ready(1),
-      LOADING
-    ]);
+    expect(load.mock.calls).toEqual([['13']]);
+    expect(draw(() => [read('13'), read('10')])).toEqual([ready('13'), LOADING]);
   });
-  it('are not skipped for an older one that is still read, such as the open hour while the next one loads', async () => {
+  it('are sent for everything on the screen, such as the open hour and the next one', async () => {
     const load = vi.fn(async () => 1);
-    requests.read('hours', '10', load, MAP);
-    await pass(200);
-    requests.read('hours', '11', load, MAP);
+    const read = (hour: string) => requests.read('hours', hour, load, HOUR);
+    draw(() => read('10'));
     await pass(80);
-    requests.read('hours', '10', load, MAP);
+    draw(() => [read('10'), read('11')]);
     await pass(200);
     expect(load).toHaveBeenCalledTimes(2);
-  });
-  it('are not skipped for a newer one of another reader', async () => {
-    const load = vi.fn(async () => 1);
-    requests.read('hours', 'the list', load, LIST);
-    await pass(70);
-    requests.read('hours', 'the map', load, MAP);
-    await pass(200);
-    expect(load).toHaveBeenCalledTimes(2);
-  });
-  it('notify the reader if they were skipped, so it can ask again', async () => {
-    const load = vi.fn(async () => 1);
-    requests.read('hours', '10', load, MAP);
-    await pass(70);
-    requests.read('hours', '11', load, MAP);
-    await pass(19);
-    expect([load.mock.calls.length, told.mock.calls.length]).toEqual([0, 0]);
-    await settle();
-    expect(told).toHaveBeenCalledTimes(1);
   });
   it('return a neighbouring answer while the exact one is loading', async () => {
     requests.read('field', 'run|14|a', async () => 'a');
@@ -231,11 +216,6 @@ it('says whether an answer is missing because the app is offline', async () => {
   ]);
 });
 
-/** A draw of the whole page. */
-function draw<T>(read: () => T): T {
-  requests.beginDraw();
-  return read();
-}
 describe('the cache', () => {
   it('removes the oldest answers and releases their memory', async () => {
     const drop = vi.fn();
@@ -263,60 +243,51 @@ describe('the cache', () => {
     requests.read('a', 'new', load, { max: 1 });
     await pass(300);
     expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false, false]);
-    expect(requests.clearHidden(['a'])).toBe(false);
   });
-  it('can be cleared, except for visible answers', async () => {
-    const load = async () => 1;
-    draw(() => requests.read('a', 'old', load));
-    await pass(2000);
-    draw(() => requests.read('a', 'new', load));
+  it('makes room with what is not on the screen, and else with what the running draw has not read yet', async () => {
+    const read = (key: string) => requests.read('a', key, async () => 1);
+    const held = () => requests.held('a').map(([key]) => key);
+    draw(() => read('old'));
     await settle();
-    expect([
-      requests.clearHidden(['a', 'b']),
-      requests.held('a').map(([key]) => key),
-      requests.clearHidden(['a'])
-    ]).toEqual([true, ['new'], false]);
+    draw(() => [read('page'), read('map')]);
+    await settle();
+    /* the page is drawn, and the map is not yet */
+    requests.beginDraw();
+    read('page');
+    await settle();
+    requests.clearHidden(['a', 'b']);
+    const first = held();
+    requests.clearHidden(['a']);
+    expect([first, held()]).toEqual([['map', 'page'], ['page']]);
   });
   it('cancels requests that nobody reads, and releases late answers', async () => {
     const drop = vi.fn();
     const { calls, load } = byHand<string>();
     draw(() => requests.read('a', 'old', load, { release: drop }));
-    for (let i = 0; i < 2; i++) {
-      await settle();
-      draw(() => requests.read('b', 'new', async () => 'now'));
-    }
-    await pass(300);
+    await settle();
+    draw(() => requests.read('b', 'new', async () => 'now'));
     expect(calls[0]!.signal.aborted).toBe(true);
     calls[0]!.done('late');
     await settle();
     expect(drop.mock.calls).toEqual([['late']]);
     expect(requests.read('a', 'old', load)).toBe(LOADING);
   });
-  it('cancels them without another draw as well, once the last one is complete', async () => {
+  it('keeps the requests of a draw until the next one is complete', async () => {
     const { calls, load } = byHand<string>();
-    draw(() => requests.read('a', 'old', load));
+    const isAborted = () => calls.map(({ signal }) => signal.aborted);
+    draw(() => [requests.read('a', 'of the map', load), requests.read('a', 'old', load)]);
     await settle();
-    draw(() => requests.read('a', 'new', load));
-    const isAborted = [];
-    for (let i = 0; i < 2; i++) {
-      await pass(1000);
-      isAborted.push(calls.map(({ signal }) => signal.aborted));
-    }
-    expect(isAborted).toEqual([
-      [false, false],
-      [true, false]
+    requests.beginDraw();
+    requests.read('a', 'of the page', load);
+    /* a slow phone draws the map much later */
+    await pass(3000);
+    const before = isAborted();
+    requests.read('a', 'of the map', load);
+    requests.endDraw();
+    expect([before, isAborted()]).toEqual([
+      [false, false, false],
+      [false, true, false]
     ]);
-  });
-  it('keeps the requests of the next draw after a long pause without draws', async () => {
-    const { calls, load } = byHand<string>();
-    draw(() => requests.read('a', 'old', load));
-    await pass(5000);
-    draw(() => requests.read('a', 'new', load));
-    /* the map is drawn one frame after the page */
-    await pass(40);
-    requests.read('a', 'old', load);
-    await pass(300);
-    expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, false]);
   });
 });
 describe('a series of reads', () => {
@@ -324,9 +295,9 @@ describe('a series of reads', () => {
     let now = 0;
     const slow = new RequestCache(undefined, () => now);
     const load = vi.fn(async () => 1);
-    slow.read('hours', 'the first', load, { ...MAP, max: 1 });
+    slow.read('hours', 'the first', load, { ...HOUR, max: 1 });
     now += 2000;
-    slow.read('hours', 'the last', load, { ...MAP, max: 1 });
+    slow.read('hours', 'the last', load, { ...HOUR, max: 1 });
     await pass(200);
     expect(load).toHaveBeenCalledTimes(2);
   });

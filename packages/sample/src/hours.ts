@@ -29,8 +29,7 @@ interface Moment {
   readonly t: number;
   /** Epoch ms of `t`. */
   readonly at: number;
-  /** A day that only the global model has. */
-  readonly rough: boolean;
+  readonly rough: Hour['rough'];
 }
 type Place = Pick<Moment, 'x' | 'y' | 't'>;
 

@@ -27,7 +27,12 @@ export function createHourOf(): HourOf {
     const key = `${ms}|${clock.zone}`;
     const cached = made.get(key);
     if (cached !== undefined) return cached;
-    const when = { at: ms, hour: hourOfDay(clock, ms), validAt: now.at, rough: !next.shown };
+    const when = {
+      at: ms,
+      hour: hourOfDay(clock, ms),
+      validAt: now.at,
+      rough: next.shown ? null : ('outlook' as const)
+    };
     const hour = hourFrom(frames, build, when);
     made.set(key, hour);
     return hour;
@@ -74,7 +79,8 @@ function weekOf(sources: Sources): LiveWeek {
     run(ms) {
       const answer = find(ms);
       if (answer !== undefined) return answer && answer.run;
-      return [...sources.parts].find(([run, series]) => series.state !== 'blank' && run.end >= ms)?.[0] ?? null;
+      const { parts, clock } = sources;
+      return runsWith([...parts.keys()], ms, clock).find(({ run }) => parts.get(run)!.state !== 'blank')?.run ?? null;
     }
   };
 }

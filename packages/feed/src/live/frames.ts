@@ -2,6 +2,7 @@
 import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
+import { perObject } from '@av/sky/cache';
 import { HOUR_MS } from '@av/sky/math';
 
 interface Frame {
@@ -32,19 +33,13 @@ interface Schedule {
   /** Start of the interval of the first frame. */
   readonly from: number;
 }
-const schedules = new WeakMap<PinnedBuild, Schedule>();
-function scheduleOf(build: PinnedBuild): Schedule {
-  const cached = schedules.get(build);
-  if (cached) return cached;
-  const { manifest } = build;
+const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
   const shown = new Set(renderedFrames(manifest).map(({ id }) => id));
-  const schedule = {
+  return {
     frames: manifest.frames.map(({ id, validTime }) => ({ id, at: Date.parse(validTime), shown: shown.has(id) })),
     from: Date.parse(manifest.frames[0]?.intervalStart ?? '')
   };
-  schedules.set(build, schedule);
-  return schedule;
-}
+});
 /** Index of the first frame at or after a moment. The frames are in ascending order. */
 function firstFrom(frames: readonly Frame[], ms: number): number {
   let low = 0;

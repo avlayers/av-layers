@@ -47,7 +47,7 @@ export function hour(h: number, more: Partial<Hour> & { knots?: readonly Knot[] 
     at,
     hour: h,
     validAt: at,
-    rough: false,
+    rough: null,
     ground,
     pressure: null,
     temp: knots[0][1] + 1,
@@ -247,7 +247,7 @@ export const EDGES = {
       21,
       h =>
         hour(h, {
-          rough: true,
+          rough: 'outlook',
           lift: h < 9 ? NONE : { top: 2100, climb: 1.6, base: 2200, cloudTop: 2500, clouds: 'cumulus' }
         }),
       3

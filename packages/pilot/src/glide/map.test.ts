@@ -4,7 +4,7 @@ import { KREUZJOCH } from '../../test/zones.ts';
 import { distance, metresPerUnit, type Pos } from '../geo.ts';
 import type { Relief } from '../relief.ts';
 import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
-import { bestGlide, flyAlong, glideMap, glideTo, type GlideMap } from './map.ts';
+import { bestGlide, flyAlong, glideMap, glideTo, isInRange, type GlideMap } from './map.ts';
 import { isReached } from './search.ts';
 import type { AreaWind } from './wind.ts';
 
@@ -229,9 +229,10 @@ describe('the best glide in a wind', () => {
     expect(glide!.arrivalHeight).toBeLessThan(glideTo(map, GOAL)!.arrivalHeight - 30);
     expect(best(map, GOAL, null)).toEqual({ glide: glideTo(map, GOAL), searches: 0 });
   });
-  it('needs no search for a goal that is too far on a straight line', () => {
-    const { glide, searches } = best(map, eastOf(130), blowing(-2));
-    expect([said(glide), searches]).toEqual(['no too-low', 0]);
+  it('goes around a headwind that is only in the valley between them', () => {
+    const valley: AreaWind = { at: (_x, up) => (Math.abs(up - y) < 10 ? [-6, 0] : [0, 0]) };
+    expect([isInRange(map, GOAL, valley), said(best(map, GOAL, valley).glide)]).toEqual([false, 'ok']);
+    expect([isInRange(map, GOAL, blowing(-1)), isInRange(map, eastOf(130), blowing(-2))]).toEqual([true, false]);
   });
   it('has a path of its own where the wind leads to another way', () => {
     /* two gaps in a wall between the start and the goal: in a wind from the south the way through the southern one is too low */

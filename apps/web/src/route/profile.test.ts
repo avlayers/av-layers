@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { flyRoute, step, xy, type Pos } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { noon } from '../../../../packages/pilot/test/noon.ts';
 import { country, GROUND, options, over } from '../../../../packages/pilot/test/routes.ts';
 import { metresUnder, routeProfile, routeWing } from './profile.ts';
@@ -39,7 +40,7 @@ it('has the climb rate by height, in the bands of the windgram', () => {
 it('has an outline as the mark of an incomplete stretch', () => {
   const START = xy(47.1, 11.3);
   const points = [START, step(START, 90, 30_000)];
-  const markOf = (rough: boolean): string => {
+  const markOf = (rough: Hour['rough']): string => {
     const weak = noon({ speed: 0, rough, lift: { ...noon().lift, climb: 0.4 } });
     const flown = flyRoute(
       points,
@@ -51,7 +52,7 @@ it('has an outline as the mark of an incomplete stretch', () => {
       routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W)
     )![0];
   };
-  expect([false, true].map(rough => markOf(rough).includes('data-soft'))).toEqual([false, true]);
+  expect(([null, 'outlook'] as const).map(rough => markOf(rough).includes('data-soft'))).toEqual([false, true]);
 });
 it('is hatched where there is no forecast, without the line of a flight', () => {
   const START = xy(47.1, 11.3);

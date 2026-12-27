@@ -1,6 +1,6 @@
 /** One hour of the launches in view, from map data. */
 import { choiceKey, known, type Choice, type Feed, type Reading } from '@av/feed';
-import type { Spot } from '@av/pilot';
+import type { Box, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { fullHour } from './clock.ts';
@@ -17,16 +17,30 @@ beforeDraw(() => answers.clear());
 /** The last hours that were read, by moment. */
 const last = new Cache<string, { readonly from: Feed; readonly hours: Hours }>(HELD);
 const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choice)}`;
-/** The hours of all launches in view. */
-export function launchHoursReading(t: number): Reading<Hours> {
+/** A view in steps of about an eighth of its size, so most frames of a movement have the launches of the one before. */
+function inSteps([x0, y0, x1, y1]: Box): Box {
+  const step = 2 ** Math.floor(Math.log2(Math.max(x1 - x0, y1 - y0) / 8));
+  return [
+    Math.floor(x0 / step) * step,
+    Math.floor(y0 / step) * step,
+    Math.ceil(x1 / step) * step,
+    Math.ceil(y1 / step) * step
+  ];
+}
+/** The hours of all launches in a part of the land, read like those of the map. */
+export function launchHoursIn(exact: Box, t: number): Reading<Hours> {
   const ms = fullHour(t);
-  const moment = momentOf(ms, chosen());
-  const { box, step } = viewArea();
-  const answer = answers.of([...box, step, moment, dataVersion()].join('|'), () =>
+  const { step } = viewArea();
+  const box = inSteps(exact);
+  return answers.of([...box, step, momentOf(ms, chosen()), dataVersion()].join('|'), () =>
     viewFeed().launchHours(box, ms, chosen(), step)
   );
+}
+/** The hours of all launches in view. */
+export function launchHoursReading(t: number): Reading<Hours> {
+  const answer = launchHoursIn(viewArea().box, t);
   const hours = known(answer);
-  if (hours) last.put(moment, { from: viewFeed(), hours });
+  if (hours) last.put(momentOf(fullHour(t), chosen()), { from: viewFeed(), hours });
   return answer;
 }
 /** The hour of a launch as it is on the map. Undefined if it is not. Loads nothing. */

@@ -64,8 +64,8 @@ describe('a week', () => {
     const week = await loaded(weeksOver(api));
     expect([14, 38, 86].map(t => week.at(ms(t))?.gust)).toEqual([6, 6, 9]);
     expect([14, 38, 86, 500].map(t => week.run(ms(t))?.name)).toEqual(['ICON-EU', 'ICON-EU', 'GFS', undefined]);
-    expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: false });
-    expect(week.at(ms(86))?.rough).toBe(true);
+    expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: null });
+    expect(week.at(ms(86))?.rough).toBe('outlook');
   });
   it('has the time of the values of an hour, which is the nearest one of the forecast', async () => {
     const sparse = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE, hours: [3, 6, 9, 12, 100] });

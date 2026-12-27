@@ -83,6 +83,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     subscribe: listener => outside.subscribe(listener),
     /* it has everything */
     beginDraw() {},
+    endDraw() {},
     retry: () => set({ net: 'on' }),
     set,
     get online() {

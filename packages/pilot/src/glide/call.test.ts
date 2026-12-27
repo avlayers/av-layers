@@ -60,7 +60,7 @@ describe('the weather', () => {
     ['no gust-far', { gust: kmh(60) }],
     ['ok? gust-unchecked', { gust: null }],
     ['ok? storm-unchecked', { risks: null }],
-    ['ok? rough', { rough: true }],
+    ['ok? outlook', { rough: 'outlook' }],
     ['unknown missing', { rain: null }]
   ])('at the goal counts as at the start: %s', (words, change) => {
     expect(say({ over: onlyThere({ ...CALM, ...change }) })).toBe(words);

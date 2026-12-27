@@ -3,7 +3,7 @@ import type { FrameSample, PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { Hour } from '@av/sky';
 import { boltonLclHeightMetersAgl } from '@av/thermodynamics';
-import { shareOf } from '../air.ts';
+import { shareOf, valueIn } from '../air.ts';
 import type { Pair } from '../frames.ts';
 import { checksIn } from '../risks.ts';
 
@@ -24,10 +24,6 @@ export function columnLayers({ manifest: { layers } }: PinnedBuild): readonly La
   const rating = layers.includes('star-rating-reason') ? RATING : [];
   return [...rating, ...OTHERS].filter(layer => layers.includes(layer));
 }
-const valueIn = ({ layers }: Pick<FrameSample, 'layers'>, layer: LayerId): number | null => {
-  const cell = layers[layer];
-  return cell?.status === 'valid' ? cell.value : null;
-};
 
 const [LCL, TEMP, DEW] = ['surface-lcl-msl', 'sfc-temp-c', 'sfc-dewpoint-c'] as const;
 /** The layers that tell the ground. No layer has it directly. */

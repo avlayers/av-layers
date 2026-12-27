@@ -5,7 +5,7 @@
  */
 import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
 import { Limiter } from './limiter.ts';
-import { isNoResponse } from './network.ts';
+import { isNoResponse, isUnsent } from './network.ts';
 
 /**
  * Returns a value, or a blank with the reason. `publish` publishes a partial result while the rest is loading. `before` is the partial
@@ -19,14 +19,12 @@ interface ReadOptions<T> {
   readonly atOnce?: number;
   /** Releases the resources of an answer when it is removed. */
   readonly release?: (value: T) => void;
-  /** Delay before the request, and what it is for. A newer request for the same replaces a waiting one, so scrubbing loads only the last hour. */
-  readonly wait?: { readonly ms: number; readonly for: string };
+  /** Delay before the request, ms. It is not sent if nobody needs it any more, so scrubbing loads only the last hour. */
+  readonly wait?: number;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
 }
 interface Entry {
-  /** Number of the entry, in the order of the first reads. */
-  readonly made: number;
   /** The latest version of the request. */
   load: Load<unknown>;
   options: ReadOptions<unknown>;
@@ -40,8 +38,7 @@ interface Entry {
   failures: number;
   retryAt: number;
 }
-const unread = (made: number): Omit<Entry, 'load' | 'options' | 'lastRead'> => ({
-  made,
+const unread = (): Omit<Entry, 'load' | 'options' | 'lastRead'> => ({
   controller: new AbortController(),
   reading: LOADING,
   running: null,
@@ -57,13 +54,7 @@ interface Kind {
 
 /** Delay before a request while the time is dragged, for `wait`, ms. */
 export const DELAY_MS = 90;
-/** A waiting request this much older than the newest one for the same was skipped, ms. */
-const SKIPPED_MS = 60;
 const MAX = 40;
-/** The map is drawn after the page, within this time also on a slow phone, ms. */
-const DRAWN_MS = 1500;
-/** Pause before answers without a reader are removed, ms. */
-const TRIM_MS = 250;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 /** Pause before a request for which the client had no room, ms. */
@@ -76,16 +67,13 @@ const pause = (ms: number): Promise<void> =>
   new Promise(done => {
     setTimeout(done, ms);
   });
-/** The client refuses requests beyond its queue. A wide view of a fine model and a list need more than it takes at once. */
-const isQueueFull = (error: unknown): boolean =>
-  error instanceof Error && (/queue is full/.test(error.message) || isQueueFull(error.cause));
-/** Tries until the queue has room, so a request that has not been sent does not count as failed. */
+/** Tries until the client has room, so a request that has not been sent does not count as failed. */
 async function onceSent<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T> {
   for (;;) {
     try {
       return await load();
     } catch (error) {
-      if (signal.aborted || !isQueueFull(error)) throw error;
+      if (signal.aborted || !isUnsent(error)) throw error;
       await pause(FULL_MS);
       signal.throwIfAborted();
     }
@@ -98,13 +86,11 @@ export class RequestCache {
   private readonly isOnline: () => boolean;
   private readonly clock: () => number;
   private isNotifying = false;
-  private made = 0;
   /** Start of the current series of reads. All of them have this time, however long it takes. Null between two of them. */
   private seriesStart: number | null = null;
-  /** Start of the last draw of the whole page, and of the one before it, ms. */
+  /** Start of the last draw, and of the last one that has ended, ms. */
   private drawnAt = 0;
-  private drawnBefore = 0;
-  private trimTimer: ReturnType<typeof setTimeout> | undefined;
+  private completeAt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
@@ -131,22 +117,27 @@ export class RequestCache {
     });
   }
 
-  /** Starts a draw of the whole page. Reads of single parts, timers and calculations between two draws do not make the others invisible. */
+  /** Starts a draw of the whole screen. Reads of single parts, timers and calculations between two draws do not count as one. */
   beginDraw(): void {
     this.seriesStart = null;
-    this.drawnBefore = this.drawnAt;
     this.drawnAt = this.readTime();
+  }
+  /** Ends it, once everything on the screen has been read. What it has not read is no longer needed. */
+  endDraw(): void {
+    this.completeAt = this.drawnAt;
+    for (const kind of this.kinds.values()) this.trim(kind);
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
     const now = this.readTime();
     const kind = this.kindOf(name, options);
     const { entries } = kind;
     const held = entries.get(key);
-    if (!held) this.trimLater();
+    /* all launches of a wide view read the same runs in one draw */
+    if (held?.lastRead === now && !held.failures && !this.prefetched) return held.reading as Reading<T>;
     /* the reads of `prefetch` do not count, because its answers are not visible */
     const lastRead = this.prefetched ? (held?.lastRead ?? -Infinity) : now;
     const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
-    const entry: Entry = Object.assign(held ?? unread(++this.made), last);
+    const entry: Entry = Object.assign(held ?? unread(), last);
     entries.delete(key);
     entries.set(key, entry);
     this.prefetched?.add(entry);
@@ -180,18 +171,15 @@ export class RequestCache {
     this.remove(entries, key);
     this.notify();
   }
-  /** Removes all answers of some kinds that the last draw has not read. Returns whether there were any. */
-  clearHidden(names: readonly string[]): boolean {
-    let isAny = false;
-    for (const name of names) {
+  /** Makes room: removes the answers of some kinds that nobody needs, or if all are needed, those that the running draw has not read yet. */
+  clearHidden(names: readonly string[]): void {
+    const all = names.flatMap(name => {
       const entries = this.entriesOf(name);
-      for (const [key, entry] of [...entries]) {
-        if (this.pinned.has(entry) || entry.lastRead >= this.drawnAt) continue;
-        this.remove(entries, key);
-        isAny = true;
-      }
-    }
-    return isAny;
+      return [...entries].map(([key, entry]) => ({ entries, key, entry }));
+    });
+    const hidden = all.filter(({ entry }) => !this.isNeeded(entry));
+    const later = all.filter(({ entry }) => !this.pinned.has(entry) && entry.lastRead < this.drawnAt);
+    for (const { entries, key } of hidden.length ? hidden : later) this.remove(entries, key);
   }
   /** Repeats all failed requests at their next read. */
   retry(): void {
@@ -216,13 +204,19 @@ export class RequestCache {
         const running = repeated.flatMap(({ entries }) => entries).flatMap(({ running: load }) => load ?? []);
         if (!running.length)
           return repeated.every(
-            ({ hasFailed, entries }) => hasFailed || entries.every(entry => !entry.failures || this.isVisible(entry))
+            ({ hasFailed, entries }) => hasFailed || entries.every(entry => !entry.failures || this.isRead(entry))
           );
         await Promise.all(running);
       }
     } finally {
       this.pinned.clear();
     }
+  }
+
+  /** Ends all requests. */
+  dispose(): void {
+    clearTimeout(this.retryTimer);
+    for (const { controller } of this.allEntries()) controller.abort();
   }
 
   private allEntries(): readonly Entry[] {
@@ -239,7 +233,7 @@ export class RequestCache {
   }
   /** The visible requests that can be repeated. Their answers stay until `prefetch` ends. */
   private visibleEntries(): readonly Entry[] {
-    const shown = this.allEntries().filter(entry => entry.options.repeat && this.isVisible(entry));
+    const shown = this.allEntries().filter(entry => entry.options.repeat && this.isRead(entry));
     for (const entry of shown) this.pinned.add(entry);
     return shown;
   }
@@ -265,22 +259,14 @@ export class RequestCache {
     this.kinds.set(name, kind);
     return kind;
   }
-  /** The last draw has read it. As long as that may not be complete, the one before counts as well. */
-  private isVisible({ lastRead }: Entry): boolean {
-    return lastRead >= (this.clock() - this.drawnAt > DRAWN_MS ? this.drawnAt : this.drawnBefore);
+  /** The last complete draw has read it, or something has since. */
+  private isRead({ lastRead }: Entry): boolean {
+    return lastRead >= this.completeAt;
   }
   private isNeeded(entry: Entry): boolean {
-    return this.pinned.has(entry) || this.isVisible(entry);
+    return this.pinned.has(entry) || this.isRead(entry);
   }
-  private trimLater(): void {
-    this.trimTimer ??= setTimeout(() => {
-      this.trimTimer = undefined;
-      for (const kind of this.kinds.values()) this.trim(kind);
-      /* those that the last draw did not read: whether the map still needs them is known after it is drawn */
-      if (this.allEntries().some(({ running, lastRead }) => running && lastRead < this.drawnAt)) this.trimLater();
-    }, TRIM_MS);
-  }
-  /** Cancels requests without a reader, so that they do not slow down the others, and removes the oldest answers. */
+  /** Cancels the requests that nobody needs, so that they do not slow down the others, and removes the oldest answers. */
   private trim({ entries, max }: Kind): void {
     for (const [key, entry] of [...entries])
       if (!this.isNeeded(entry) && (entry.running || entries.size > max)) this.remove(entries, key);
@@ -303,12 +289,10 @@ export class RequestCache {
     let releaseSlot: (() => void) | undefined;
     try {
       if (options.wait) {
-        await pause(options.wait.ms);
+        await pause(options.wait);
         if (signal.aborted) return;
-        if (this.isSkipped(kind, entry)) {
+        if (!this.isNeeded(entry)) {
           this.remove(kind.entries, key);
-          /* a reader that still needs it asks again */
-          this.notify();
           return;
         }
       }
@@ -329,12 +313,6 @@ export class RequestCache {
     } finally {
       releaseSlot?.();
     }
-  }
-  private isSkipped({ entries }: Kind, entry: Entry): boolean {
-    const isNewer = ({ made, options }: Entry): boolean =>
-      made > entry.made && options.wait?.for === entry.options.wait?.for;
-    const newest = Math.max(...[...entries.values()].filter(isNewer).map(({ lastRead }) => lastRead));
-    return !this.pinned.has(entry) && newest - entry.lastRead > SKIPPED_MS;
   }
   /** A late answer is released at once. */
   private update(entry: Entry, reading: Reading<unknown>): void {

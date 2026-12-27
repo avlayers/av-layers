@@ -1,5 +1,6 @@
 /** Airspace: which zones restrict a pilot, their limits over the ground, and whether a place is below one. */
 import type { Zone } from '@av/sky';
+import { perObject } from '@av/sky/cache';
 import { boxOf, doMeet, inRing, type Box, type Pos } from './geo.ts';
 
 /** A published limit, m above the sea or above the ground. */
@@ -18,12 +19,10 @@ export interface AirZone {
   readonly rings: readonly (readonly Pos[])[];
 }
 
-const boxes = new WeakMap<readonly Pos[], Box>();
+const boxFor = perObject<readonly Pos[], Box>(boxOf);
 /** A bounding box for a quick first test. */
 function isNear(ring: readonly Pos[], from: Pos, to: Pos): boolean {
-  const box = boxes.get(ring) ?? boxOf(ring);
-  boxes.set(ring, box);
-  const [left, top, right, bottom] = box;
+  const [left, top, right, bottom] = boxFor(ring);
   const isBeside = (from[0] < left && to[0] < left) || (from[0] > right && to[0] > right);
   return !isBeside && !(from[1] < top && to[1] < top) && !(from[1] > bottom && to[1] > bottom);
 }

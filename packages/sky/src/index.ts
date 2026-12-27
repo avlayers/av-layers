@@ -10,6 +10,7 @@ export {
   type Level,
   type Place,
   type Risks,
+  type Rough,
   type Storm,
   type Zone
 } from './hour.ts';

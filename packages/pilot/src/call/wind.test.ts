@@ -74,6 +74,13 @@ describe('a wind that is not at launch', () => {
       'no'
     ]);
   });
+  it('has the colour of its check above launch', () => {
+    const colour = (speed: number) => verdictOf(strainOver(DEFAULT_LIMITS, slope().alt)(2450, kmh(speed)));
+    const check = (speed: number) => say(noon({ aloft: speed })).split(' ')[0];
+    const speeds = [34.4, 34.6, 47, 49.4, 49.6];
+    expect(speeds.map(colour)).toEqual(['ok', 'care', 'care', 'care', 'no']);
+    expect(speeds.map(check)).toEqual(speeds.map(colour));
+  });
   it('is compared with the limit of the pilot up to launch, and with fixed speeds above', () => {
     const launch = 1780;
     const verdicts = (speed: number) =>
@@ -99,15 +106,17 @@ describe('a wind is compared as it is displayed', () => {
     expect(Number(wind(kmh(under)))).toBeLessThanOrEqual(Number(wind(limits.wind)));
     expect(Number(wind(kmh(over)))).toBeGreaterThan(Number(wind(limits.wind)));
     expect([windVerdict(limits, kmh(under)), windVerdict(limits, kmh(over))]).toEqual(['ok', 'care']);
+    /* the same speed on the screen is never a care here and a no there */
+    const byText = new Map<string, Set<string>>();
+    for (let speed = kmh(20); speed < kmh(50); speed += kmh(0.1)) {
+      const text = wind(speed);
+      byText.set(text, (byText.get(text) ?? new Set()).add(windVerdict(limits, speed)));
+    }
+    expect([...byText].filter(([, verdicts]) => verdicts.size > 1)).toEqual([]);
   });
 });
 
 describe('wind above launch', () => {
-  it('is a care from 35 km/h and a no from 50 km/h, with and without a warning of the forecast', () => {
-    expect(say(windFrom(2400, 45, 34))).toBe('ok');
-    expect(say(windFrom(2400, 45, 36))).toBe('care aloft');
-    expect(say(windFrom(2400, 45, 52))).toBe('no aloft');
-  });
   it('is the strongest one up to 750 m above it', () => {
     const jet = (height: number): string => {
       const calm = noon();

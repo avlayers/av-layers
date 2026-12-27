@@ -1,7 +1,7 @@
 /** A cut through the air along the wind over the start of the route, with its rotors and lens clouds. */
 import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
-import { bearing, latLon, step, windOver, type Pos } from '@av/pilot';
-import type { Wind } from '@av/sky';
+import { bearing, latLon, step, type Pos } from '@av/pilot';
+import { windAt, type Wind } from '@av/sky';
 import { fullHour } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
 import { hourAt, weekOf } from '../../core/forecast.ts';
@@ -17,14 +17,14 @@ export interface Wave {
 const LENGTH = 26_000;
 const STEER = 3200;
 /** Wind at the current hour. */
-export function windAt(at: Pos, z: number): Wind | null {
+export function windNear(at: Pos, z: number): Wind | null {
   const hour = hourAt(latLon(at), S.t);
-  return hour ? windOver(hour, z) : null;
+  return hour ? windAt(hour, z) : null;
 }
 export function waveThrough(at: Pos): Reading<Wave> {
   const week = weekOf(latLon(at));
   if (week.state !== 'ready') return week;
-  const wind = windAt(at, STEER);
+  const wind = windNear(at, STEER);
   if (!wind) return blank('outside');
   const start = step(at, wind.from, LENGTH / 2);
   const end = step(at, wind.from + 180, LENGTH / 2);

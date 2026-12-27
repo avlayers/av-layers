@@ -1,7 +1,5 @@
 /** Numbers in the units of the pilot. Every quantity has its own unit. */
-import { isCalm } from '@av/sky';
 import { FOOT, KMH, KNOTS } from '@av/sky/math';
-import { pointName } from './geo.ts';
 
 /** The units to choose from for each quantity. */
 export const UNITS = {
@@ -33,6 +31,8 @@ const LOW_HEIGHTS: Record<Units['height'], readonly number[]> = {
 };
 /** A visibility without the error of its encoding in the tiles, up to one percent too little, m. */
 export const seen = (sight: number): number => 1.01 * sight;
+/** A rate of rain as displayed, with one decimal, mm/h. */
+export const shownRain = (rate: number): number => Math.round(rate * 10) / 10;
 /** Displayed steps of a visibility below a distance, km or miles. */
 const SIGHT_STEPS = [
   { below: 2, step: 0.1 },
@@ -103,7 +103,6 @@ export function formatter(units: Units) {
     /** Difference in height in finer steps, without and with its unit. */
     up,
     rise: (m: number): string => `${up(m)} ${units.height}`,
-    exact: (m: number): string => `${whole(feet ? m * FT : m)} ${units.height}`,
     /** Short label for a narrow axis. */
     axis: (m: number): string => (feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m))),
     /** Round heights between `low` and `high` for an axis: every 1,000 m or 3,000 ft, or every 500 m or 1,000 ft. */
@@ -117,8 +116,6 @@ export function formatter(units: Units) {
     /** Heights above a tow field for an axis, m. */
     lowTicks: LOW_HEIGHTS[units.height].map(value => (feet ? value / FT : value)),
     wind,
-    windFrom: (ms: number, from: number | null): string =>
-      isCalm(ms) || from === null ? 'Calm' : `${pointName(from)} ${wind(ms)} ${units.wind}`,
     climb,
     climbRate: (ms: number): string => `${climb(ms)} ${units.climb}`,
     /** The mean motion of the air over a wide area: one digit below 1 m/s, and steps of 1 below 20 ft/min. */
@@ -132,7 +129,7 @@ export function formatter(units: Units) {
       return `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
     /** Rain in mm/h, in every country. */
-    rain: (rate: number): string => rate.toFixed(1),
+    rain: (rate: number): string => shownRain(rate).toFixed(1),
     /** A visibility, without its unit: rounded down. */
     sight: (m: number): string => {
       const far = seen(m) / (units.distance === 'mi' ? MILE : 1000);
@@ -152,11 +149,7 @@ export function formatter(units: Units) {
       const gain = c * perDegree;
       return `+${gain.toFixed(gain < 3 ? 1 : 0)}°`;
     },
-    clock,
-    duration: (minutes: number): string =>
-      minutes < 59.5
-        ? `${Math.round(minutes)} min`
-        : `${Math.floor(Math.round(minutes) / 60)} h ${String(Math.round(minutes) % 60).padStart(2, '0')}`
+    clock
   };
 }
 export type Format = ReturnType<typeof formatter>;

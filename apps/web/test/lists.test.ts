@@ -1,13 +1,28 @@
 /** Lists of launches, of saved routes and of search results: their order, and which forecasts they load. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { blank, ready, unserved, type Feed, type Found } from '@av/feed';
+import { blank, LOADING, ready, unserved, type Feed, type Found } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
-import { changed, feed, find, findAll, go, has, open, settle, tap, textOf, textsOf, use, withHours } from './app.ts';
+import {
+  changed,
+  feed,
+  find,
+  findAll,
+  go,
+  has,
+  NOON,
+  open,
+  settle,
+  tap,
+  textOf,
+  textsOf,
+  use,
+  withHours
+} from './app.ts';
 
 let elfer: Spot;
 beforeEach(async () => {
@@ -28,7 +43,6 @@ async function scrollTo(list: HTMLElement, top: number): Promise<void> {
 }
 
 describe('the launches', () => {
-  const PEAK = 14;
   /** Another climb rate for the first copy than for the others. */
   const climbing = (
     climbs: (t: number) => readonly [first: number, others: number],
@@ -41,19 +55,22 @@ describe('the launches', () => {
       return hour && { ...noon({ lift: { ...lift, climb } }), ...(isFirst && change), at: hour.at, hour: hour.hour };
     });
   const order = (): readonly string[] => rows(true).shown.map(({ spot }) => spot.id);
-  it('are listed by the peak of the day, and stay in place while the hour changes or days are dragged', async () => {
-    /* at the peak of the first day the last one is better, on the next day the first one, at other hours the other way round */
-    use(climbing(t => (t >= 24 === (t % 24 === PEAK) ? [3, 1] : [1, 3])));
+  it('are listed by the open hour, and stay in place while hours are dragged or load', async () => {
+    let isLoading = false;
+    const best = climbing(t => (t > NOON ? [3, 1] : [1, 3]));
+    use(changed({ hoursAt: (...how) => (isLoading ? LOADING : best.hoursAt(...how)) }, best));
     S.saved = copies(2);
     await go('board', 'list:saved');
     const first = ['copy-1', 'copy-0'];
     expect(order()).toEqual(first);
-    await go('later:2');
-    expect(order()).toEqual(first);
-    Object.assign(S, { t: S.t + 24, scrub: true });
+    Object.assign(S, { t: S.t + 2, scrub: true });
     await settle();
     expect(order()).toEqual(first);
+    isLoading = true;
     S.scrub = false;
+    await settle();
+    expect(order()).toEqual(first);
+    isLoading = false;
     await settle();
     expect(order()).toEqual(first.toReversed());
   });

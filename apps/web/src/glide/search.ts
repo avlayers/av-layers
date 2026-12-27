@@ -5,6 +5,7 @@ import {
   boxAround,
   distance,
   glideMap,
+  isInRange,
   latLon,
   windFromColumns,
   type AreaWind,
@@ -85,7 +86,9 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
   const isRough = calm.isRough || S.scrub;
   const make = (): Glide | null => {
     const wind = S.glide.still ? null : windFromColumns(at => hourOver(air, at, t));
-    return bestGlide(calm, goal, wind, () => glideMap({ ...calm, wind, isRough }));
+    /* this wind is that on the straight line, so no way around it is better */
+    const isWorthwhile = (): boolean => wind !== null && isInRange(calm, goal, wind);
+    return bestGlide(calm, goal, wind, () => (isWorthwhile() ? glideMap({ ...calm, wind, isRough }) : null));
   };
   return paths.of([keyOf(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
 }

@@ -49,7 +49,7 @@ const rain = (inRun: (t: number, isBefore: boolean) => number | null): Feed =>
 describe('the hours of all launches in view', () => {
   const KINDS = {
     ok: CALM,
-    rough: { ...CALM, rough: true },
+    rough: { ...CALM, rough: 'outlook' },
     care: { ...CALM, rain: 0.25 },
     no: { ...CALM, storm: 2 },
     none: null

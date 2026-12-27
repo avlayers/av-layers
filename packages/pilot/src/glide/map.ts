@@ -1,5 +1,5 @@
 /** Glides on the map: the range from a start, and the best path to a goal. */
-import { Cache } from '@av/sky/cache';
+import { Cache, perObject } from '@av/sky/cache';
 import { RANK } from '../call/judge.ts';
 import { metresPerUnit, type Pos } from '../geo.ts';
 import type { Relief } from '../relief.ts';
@@ -161,12 +161,7 @@ function pathIn(map: GlideMap, goal: Pos): Glide | null {
 }
 /** Additional height over the ground in a second search, m. */
 const MORE_ROOM = 60;
-const roomier = new WeakMap<GlideMap, GlideMap | null>();
-function withMoreRoom(map: GlideMap): GlideMap | null {
-  const made = roomier.get(map) ?? glideMap({ ...map, room: MORE_ROOM });
-  roomier.set(map, made);
-  return made;
-}
+const withMoreRoom = perObject((map: GlideMap) => glideMap({ ...map, room: MORE_ROOM }));
 /** The searches of a map, those with small cells first. */
 function searchesOf(map: GlideMap | null): readonly GlideMap[] {
   return map ? [...searchesOf(map.finer), map] : [];
@@ -199,7 +194,7 @@ export function glideTo(map: GlideMap, goal: Pos): Glide | null {
 }
 /**
  * The best path to a goal in a wind. The one in still air is enough if it keeps its height in the wind, so one search serves many hours.
- * Otherwise the better one counts: that path, or one of a search `inWind`. There is none if even a straight line is too low at the goal.
+ * Otherwise the better one counts: that path, or one of a search `inWind`.
  */
 export function bestGlide(
   calm: GlideMap,
@@ -207,13 +202,13 @@ export function bestGlide(
   wind: AreaWind | null,
   inWind: () => GlideMap | null
 ): Glide | null {
-  const { at, goalHeight } = calm;
   const near = glideTo(calm, goal);
   if (!wind) return near;
-  const start = { ...calm, wind };
-  const own = near && flyAlong(start, near.path, near.isFound);
-  if (arrivalVerdict(own, goalHeight) === 'ok' || flyAlong(start, [at, goal], false).arrivalHeight < goalHeight)
-    return own;
+  const own = near && flyAlong({ ...calm, wind }, near.path, near.isFound);
+  if (arrivalVerdict(own, calm.goalHeight) === 'ok') return own;
   const map = inWind();
-  return better(own, map && glideTo(map, goal), goalHeight);
+  return better(own, map && glideTo(map, goal), calm.goalHeight);
 }
+/** Whether the straight line to a goal ends high enough in a wind, over any ground. If not, a way around is worth a search only in another wind. */
+export const isInRange = (calm: GlideMap, goal: Pos, wind: AreaWind): boolean =>
+  flyAlong({ ...calm, wind }, [calm.at, goal], false).arrivalHeight >= calm.goalHeight;

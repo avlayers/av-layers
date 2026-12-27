@@ -12,7 +12,7 @@ export const GAPS = {
   'airspace-hours': 'Activation times of airspace. The build drops them',
   layer:
     'A map layer that neither the finest model nor one with cells up to twice as large has. Visibility can be from any model',
-  wave: 'Mountain wave where no model with a grid of 3.5 km or finer runs. In the Alps the finest is ICON-EU with 7 km',
+  wave: 'Mountain wave where no model with a grid of 3.5 km or finer runs',
   meeting: 'Convergence lines from grids wider than 12 km, such as GFS',
   areas: 'Offline areas. The code is in `features/packs` of v1 and has to move into a package first',
   archive: 'Forecasts older than the stored runs'

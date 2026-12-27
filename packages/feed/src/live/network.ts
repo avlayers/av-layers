@@ -2,11 +2,18 @@
 
 /** No response. A separate class, because a programming error is also a `TypeError`. */
 export class NoResponse extends TypeError {}
+/** The code of an `ApiError` of @av/client after its timeout. */
+const LATE = 'deadline-exceeded';
 /** No response, or a timeout. */
 export const isNoResponse = (error: unknown): boolean =>
   error instanceof NoResponse ||
   (error instanceof Error &&
-    (error.name === 'TimeoutError' || /deadline/i.test(error.message) || isNoResponse(error.cause)));
+    (error.name === 'TimeoutError' || ('code' in error && error.code === LATE) || isNoResponse(error.cause)));
+
+/** The client had no room for a request in its queue, or gave its place to another one. It can be sent again. */
+export const isUnsent = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.name === 'AbortError' || /queue is full/.test(error.message) || isUnsent(error.cause));
 
 /** Set by the service worker (apps/preview/src/platform/discovery.ts): the phone has the answer, or neither the phone nor the server. */
 const STORED_HEADER = 'x-av-device';

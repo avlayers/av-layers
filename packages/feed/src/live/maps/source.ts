@@ -18,7 +18,7 @@ import {
   type Reading
 } from '../../reading.ts';
 import type { Moment } from '../frames.ts';
-import { NoResponse } from '../network.ts';
+import { isUnsent, NoResponse } from '../network.ts';
 import { DELAY_MS, type Load, type RequestCache } from '../requests.ts';
 import { nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
@@ -107,7 +107,7 @@ async function loadAnswer<T>(
     try {
       return await part;
     } catch (error) {
-      if (signal.aborted || isFull(error)) throw error;
+      if (signal.aborted || isFull(error) || isUnsent(error)) throw error;
       failure ??= error;
       return null;
     }
@@ -169,7 +169,7 @@ export function createMapSource(options: MapSourceOptions) {
       const loadOwn: Load<Retained<T>> = (...how) => loadAnswer(options, request, ...how);
       const own = requests.read(kind, `${key}|${view.key}`, loadOwn, {
         max,
-        wait: { ms: DELAY_MS, for: `${what}|${view.key}` },
+        wait: DELAY_MS,
         repeat,
         release: ({ release }) => release()
       });

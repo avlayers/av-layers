@@ -157,8 +157,9 @@ export interface Feed {
   readonly invented?: true;
   /** Calls back after every change of an answer. Returns a function that stops it. */
   subscribe(listener: () => void): () => void;
-  /** Call it before every draw of the whole page. What was not read since shortly before the last draw is no longer needed. */
+  /** Call them before and after every draw of the whole screen. A request that a complete draw has not read is cancelled. */
   beginDraw(): void;
+  endDraw(): void;
   /** Forgets failed requests, so they are sent again. */
   retry(): void;
   /** Whether the last request got an answer. */
@@ -175,9 +176,12 @@ export interface Feed {
   cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;
 
   launches(view: Box): Reading<readonly Spot[]>;
-  /** The air at the launches in view, by id. A launch that is not in the map is still loading. Many of them have that of a map with this `step`. */
+  /**
+   * The air at the launches in view, by id. Those without an entry are still loading. Many launches have the values of the map, which is read at
+   * places `step` world units apart.
+   */
   launchHours(view: Box, ms: number, choice: Choice, step: number): Reading<ReadonlyMap<string, Hour | null>>;
-  /** The same for a list of places anywhere, in their order. */
+  /** The air at places anywhere, in their order, as in the week of each. */
   hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
   /** Any place on the map, with its terrain. */
   spot(place: LatLon, name?: string): Reading<Spot>;

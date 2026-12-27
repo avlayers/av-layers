@@ -45,7 +45,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
           y,
           t: slot,
           at: clock.ms(slot),
-          rough: isOutlook(day)
+          rough: isOutlook(day) ? 'outlook' : null
         });
         hours.set(slot, hour);
         return hour;

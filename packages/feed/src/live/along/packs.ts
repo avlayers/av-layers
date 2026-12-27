@@ -18,6 +18,7 @@ import {
   type RoutePack
 } from '@av/contracts/route-pack';
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
+import { perObject } from '@av/sky/cache';
 import { lackOf, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { Frames } from '../air.ts';
 import { cellAt, nativeGrid, type Cell } from '../cells.ts';
@@ -43,20 +44,15 @@ interface Layout {
   readonly isNative: boolean;
   readonly slots: ReadonlyMap<string, Slot>;
 }
-const layouts = new WeakMap<PinnedBuild, Layout | null>();
-function layoutOf(build: PinnedBuild): Layout | null {
-  const held = layouts.get(build);
-  if (held !== undefined) return held;
+const layoutOf = perObject((build: PinnedBuild): Layout | null => {
   const surface = routePackSurface(build.manifest.surfaces);
   const frames = renderedFrames(build.manifest);
   const slots = new Map<string, Slot>();
   if (surface)
     for (const [day, [first, count]] of routePackDays(frames, surface.grid).entries())
       for (let frame = 0; frame < count; frame++) slots.set(frames[first + frame]!.id, { day, frame });
-  const layout = surface ? { grid: surface.grid, isNative: surface.kind === 'native', slots } : null;
-  layouts.set(build, layout);
-  return layout;
-}
+  return surface ? { grid: surface.grid, isNative: surface.kind === 'native', slots } : null;
+});
 
 /** Blocks along a line, sampled every half cell. */
 function blocksUnder(points: readonly Pos[], grid: Grid): readonly Block[] {

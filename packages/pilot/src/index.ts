@@ -1,4 +1,7 @@
-/** Decisions of a pilot as pure functions, in SI units: calls, glides, routes, airspace and limits. */
+/**
+ * Decisions of a pilot as pure functions: calls, glides, routes, airspace and limits. Values are in SI units, moments in ms, the time of a
+ * glide in minutes, and that of a route in hours of the day.
+ */
 export {
   bearing,
   between,
@@ -55,7 +58,7 @@ export {
   type Limits,
   type ValueRange
 } from './limits.ts';
-export { airOver, facts, isDark, isLifting, standAt, windOver, type Facts, type Spot } from './facts.ts';
+export { airOver, facts, isDark, isLifting, standAt, type Facts, type Spot } from './facts.ts';
 export { bareSpot, isBare, isOnlyNamed, placeId } from './bare.ts';
 export { isTowField, spotOn, spotReach, type Listed } from './spot.ts';
 export {
@@ -105,6 +108,8 @@ export {
   glideMap,
   glidingAt,
   heightCheck,
+  isInRange,
+  isLow,
   isReached,
   reach,
   windFromColumns,

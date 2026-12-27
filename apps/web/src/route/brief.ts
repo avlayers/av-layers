@@ -54,7 +54,7 @@ function judge(points: readonly Pos[]): Settled {
     airAt(at) {
       const { hour } = nearest(at);
       /* the weather between the points is not known, so only a no is certain */
-      return hour ? airOver({ ...hour, rough: true }, latLon(at)) : null;
+      return hour ? airOver({ ...hour, rough: 'nearby' }, latLon(at)) : null;
     }
   };
   const start = launch ? assessHour(launch, stops[0]!.hour).call : openCall('start-unchecked');

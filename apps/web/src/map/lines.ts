@@ -2,6 +2,7 @@
 import { bordersOf, valueOf, type Airspace, type LineId } from '@av/feed';
 import { edges, strokeOn, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
+import { perObject } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { drawn, mapStyle, type MapStyle } from '@av/tokens';
 import { viewFeed } from '../core/feed.ts';
@@ -14,20 +15,16 @@ interface Shape {
   readonly area: Path2D;
   readonly border: Path2D;
 }
-const shapes = new WeakMap<Airspace, Shape>();
 function pathOf(lines: readonly (readonly Pos[])[]): Path2D {
   const path = new Path2D();
   for (const line of lines) trace(path, line);
   return path;
 }
 /** The area and the border of an airspace in world units. */
-export function shapeOf(zone: Airspace): Shape {
-  const cached = shapes.get(zone);
-  if (cached) return cached;
-  const shape = { area: pathOf(zone.rings), border: pathOf(bordersOf(zone)) };
-  shapes.set(zone, shape);
-  return shape;
-}
+export const shapeOf = perObject((zone: Airspace): Shape => ({
+  area: pathOf(zone.rings),
+  border: pathOf(bordersOf(zone))
+}));
 /** The colours of airspace on the land, or on the coloured layer over it. */
 export const airspaceInks = (): MapStyle['airspace'] =>
   (isDarkMap() && !shownLayer() ? mapStyle.dark : mapStyle.light).airspace;

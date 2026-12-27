@@ -149,6 +149,15 @@ describe('the list', () => {
     expect(days.length).toBeGreaterThan(50);
     expect(days.filter(day => day!.endsWith(NO_DATA))).toEqual([]);
   });
+  it('has the hours of the marks, without a request of its own', async () => {
+    const [launchHours, hoursAt] = [vi.fn(feed.launchHours), vi.fn(feed.hoursAt)];
+    use(changed({ launchHours, hoursAt }));
+    await settle();
+    const boxes = (): number => new Set(launchHours.mock.calls.map(([box]) => box.join())).size;
+    const before = boxes();
+    await go('board', 'later:1');
+    expect([names().length > 10, before, boxes(), hoursAt.mock.calls.length]).toEqual([true, 1, 1, 0]);
+  });
   it('keeps its order while a launch is open, also with a click on another day', async () => {
     await go('board');
     const all = names();

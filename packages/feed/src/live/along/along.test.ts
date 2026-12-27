@@ -128,9 +128,9 @@ it('reads rain, storms, cloud and lift from the cell of every point', async () =
         : {}
   });
   const { at } = valueOf(await settled(along))!;
-  expect(at(pointAt(11.38), NOON)).toMatchObject({ rain: 4, storm: 2, lift: { climb: 0 }, rough: false });
-  expect(at(pointAt(11.38), NOON + HOUR)).toMatchObject({ rain: 0, storm: 0, rough: false });
-  expect(at(pointAt(11.5), NOON)).toMatchObject({ rain: 0, storm: 0, risks: { storm: 0 }, rough: false });
+  expect(at(pointAt(11.38), NOON)).toMatchObject({ rain: 4, storm: 2, lift: { climb: 0 }, rough: null });
+  expect(at(pointAt(11.38), NOON + HOUR)).toMatchObject({ rain: 0, storm: 0, rough: null });
+  expect(at(pointAt(11.5), NOON)).toMatchObject({ rain: 0, storm: 0, risks: { storm: 0 }, rough: null });
   /* the profile is still that of the nearest stop */
   expect(at(pointAt(11.38), NOON)!.levels).toHaveLength(3);
 });
@@ -139,10 +139,10 @@ it('loads the cells of the current day only and marks other days as not checked'
   const { at } = valueOf(await settled(along))!;
   const daysOf = () => new Set(routePack.mock.calls.map(([, , day]) => day)).size;
   expect(daysOf()).toBe(1);
-  expect(at(pointAt(11.38), NOON + 24 * HOUR)!.rough).toBe(true);
+  expect(at(pointAt(11.38), NOON + 24 * HOUR)!.rough).toBe('nearby');
   /* a stop has its own profile on any day */
-  expect(at(LINE[0]!, NOON + 24 * HOUR)!.rough).toBe(false);
-  expect(valueOf(await settled(along, NOON + 24 * HOUR))!.at(pointAt(11.38), NOON + 24 * HOUR)!.rough).toBe(false);
+  expect(at(LINE[0]!, NOON + 24 * HOUR)!.rough).toBeNull();
+  expect(valueOf(await settled(along, NOON + 24 * HOUR))!.at(pointAt(11.38), NOON + 24 * HOUR)!.rough).toBeNull();
   expect(daysOf()).toBe(2);
 });
 it('reports a missing pack and keeps the profiles', async () => {
@@ -153,7 +153,7 @@ it('reports a missing pack and keeps the profiles', async () => {
   });
   const answer = await settled(along);
   expect(lackOf(answer)).toEqual(blank('failed'));
-  expect(valueOf(answer)!.at(pointAt(11.38), NOON)).toMatchObject({ rough: true, gust: 6 });
+  expect(valueOf(answer)!.at(pointAt(11.38), NOON)).toMatchObject({ rough: 'nearby', gust: 6 });
 });
 it('uses hazard categories of native cells only, because version 1 packs resample them', async () => {
   const surfaces = [

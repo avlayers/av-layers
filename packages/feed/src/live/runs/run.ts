@@ -2,7 +2,7 @@
 import { lateRun, type PinnedBuild } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import type { Clock } from '../../clock.ts';
+import { midnightOf, type Clock } from '../../clock.ts';
 import type { Run } from '../../feed.ts';
 import { momentIn, type Moment } from '../frames.ts';
 
@@ -50,8 +50,7 @@ export const nameOf = ({ run: { build, isStored }, moment: { now, next } }: RunA
   [build.manifest.buildId, isStored ? 'stored' : '', now.id, next.id].join('|');
 /** The runs that have a moment. Those with the whole day come before those that end within it. */
 export function runsWith(chain: readonly LiveRun[], ms: number, clock: Clock): readonly RunAtMoment[] {
-  const midnight = Math.floor(clock.t(ms) / 24) * 24;
-  const afternoon = clock.ms(midnight + AFTERNOON);
+  const afternoon = clock.ms(midnightOf(clock, ms) + AFTERNOON);
   const isWhole = ({ end }: LiveRun): boolean => end >= afternoon;
   return [...chain.filter(isWhole), ...chain.filter(run => !isWhole(run))].flatMap(run => {
     const moment = momentIn(run.build, ms);

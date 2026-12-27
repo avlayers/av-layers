@@ -1,5 +1,5 @@
 /** The verdict of a check, and of several checks together. */
-import { verdictOf } from '@av/sky';
+import { verdictOf, type Rough } from '@av/sky';
 import { KMH, minBy } from '@av/sky/math';
 import type { Limits } from '../limits.ts';
 import { REASONS, type Reason } from './reasons.ts';
@@ -48,15 +48,15 @@ export function decisive<P extends Part>(parts: readonly P[]): P | null {
   return first(has('no')) ?? first(isMissing) ?? first(has('care')) ?? first(isOpen);
 }
 /** The verdict of several parts. */
-export function settle(parts: readonly Part[], isRough = false): Settled {
+export function settle(parts: readonly Part[], rough: Rough | null = null): Settled {
   const one = decisive(parts);
-  const reason = one?.reason ?? (isRough ? 'rough' : null);
+  const reason = one?.reason ?? rough;
   if (one?.verdict === 'no') return { verdict: 'no', reason, soft: false };
   const isDecided = one !== null && (one.verdict === 'care' || isMissing(one));
   return {
     verdict: isDecided ? one.verdict : 'ok',
     reason,
-    soft: isRough || parts.some(isOpen),
+    soft: rough !== null || parts.some(isOpen),
     ...(one?.waiting && { waiting: true })
   };
 }
@@ -72,6 +72,8 @@ export const isOver = (speed: number, limit: number, limits: Limits): boolean =>
   inSteps(speed, limits) > inSteps(limit, limits);
 export const isFrom = (speed: number, least: number, limits: Limits): boolean =>
   inSteps(speed, limits) >= inSteps(least, limits);
+/** The least speed that is shown as `speed`, m/s. */
+export const shownFrom = (speed: number, { step = STEP }: Limits): number => (Math.round(speed / step) - 0.5) * step;
 /** Multiple of the limit from which a wind is a no. */
 export const FAR_OVER = 1.35;
 /** The speed from which a wind is over its limit, both rounded as on the screen, and the one from which it is a no. Any speed over the limit that is over `max` is one. */
@@ -80,12 +82,15 @@ export function overAndFar(
   { step = STEP }: Limits,
   max = Infinity
 ): readonly [over: number, far: number] {
-  const over = (Math.round(limit / step) + 0.5) * step;
-  return [over, Math.max(over, Math.min(limit * FAR_OVER, max))];
+  const above = (speed: number): number => (Math.round(speed / step) + 0.5) * step;
+  return [above(limit), above(Math.max(limit, Math.min(limit * FAR_OVER, max)))];
 }
 /** A speed relative to its limit: from 1 it is over the limit, from 2 it is a no. */
 export function strain(speed: number, limit: number, limits: Limits, max?: number): number {
-  const [over, far] = overAndFar(limit, limits, max);
+  return strainIn(speed, overAndFar(limit, limits, max));
+}
+/** The same for two bounds. */
+export function strainIn(speed: number, [over, far]: readonly [over: number, far: number]): number {
   if (speed < over) return speed / over;
   return far === over ? 2 : 1 + (speed - over) / (far - over);
 }

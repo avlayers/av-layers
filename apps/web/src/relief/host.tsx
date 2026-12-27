@@ -3,7 +3,7 @@ import { render as renderInto } from 'preact';
 import type { Covers } from '@av/map';
 import { groundAround, ReliefView, type PictureSize, type Sight, type World } from '@av/map/relief';
 import type { Box, Pos, Relief } from '@av/pilot';
-import { feed } from '../core/feed.ts';
+import { endDraw, feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { closeRelief } from '../core/navigation.ts';
@@ -154,10 +154,12 @@ const makeView = (): ReliefView =>
         redraw,
         drawLabels(context, { marks, weather, open }) {
           const element = labels;
-          if (!element) return;
-          const props = { context, marks, open, weather, covers: covers() };
-          element.dataset['look'] = isViewDark() ? 'dark' : 'light';
-          keepFocus(() => renderInto(<Labels {...props} />, element));
+          if (element) {
+            const props = { context, marks, open, weather, covers: covers() };
+            element.dataset['look'] = isViewDark() ? 'dark' : 'light';
+            keepFocus(() => renderInto(<Labels {...props} />, element));
+          }
+          endDraw();
         }
       });
       setSun(scene.conditions.sun.height);

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@av/client';
 import { connectNetwork, isNoResponse, NoResponse } from './network.ts';
 
 const API = 'https://api.test';
@@ -40,7 +41,7 @@ it('distinguishes a missing response from other errors', async () => {
   /* the client wraps the error of its last attempt */
   expect(isNoResponse(new Error('three tries', { cause: silence }))).toBe(true);
   expect(isNoResponse(new DOMException('No more bytes came', 'TimeoutError'))).toBe(true);
-  expect(isNoResponse(new Error('Request deadline exceeded'))).toBe(true);
+  expect(isNoResponse(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded'))).toBe(true);
   const others = [new TypeError("Cannot read properties of undefined (reading 'length')"), new Error('503'), 'cut'];
   expect(others.map(isNoResponse)).toEqual([false, false, false]);
 });

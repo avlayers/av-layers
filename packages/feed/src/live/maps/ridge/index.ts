@@ -7,7 +7,7 @@ import {
   STABLE_STRONG,
   STABLE_UNKNOWN
 } from '@av/contracts/wind-data';
-import { HARD_LIMITS, isDark, latLon, metresPerUnit, type Box } from '@av/pilot';
+import { isDark, kmh, latLon, metresPerUnit, type Box } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
@@ -22,6 +22,8 @@ import type { Face } from './tile.ts';
 /** The wind above a slope is interpolated on a logarithmic scale between 10 m and 100 m. */
 const UPPER_M = 100;
 const SHARE = Math.log(RIDGE.above / 10) / Math.log(UPPER_M / 10);
+/** Wind and gusts from which the air at a slope is too turbulent for ridge lift, as in v1, m/s. */
+const ROUGH = { wind: kmh(32), gust: kmh(42) };
 /** Least height of a hill with ridge lift, m. */
 const MIN_RELIEF = 30;
 /** Updraft per m/s of wind above which the flow separates and the lift is not known. */
@@ -65,9 +67,9 @@ export function climbAt(slopes: Slopes, x: number, y: number, { wind, gust, stab
   if (!face) return null;
   if (face === 'flat') return 0;
   const speed = Math.hypot(...wind);
-  if (face.relief < MIN_RELIEF || speed >= HARD_LIMITS.wind) return 0;
+  if (face.relief < MIN_RELIEF || speed >= ROUGH.wind) return 0;
   if (gust === null) return null;
-  if (gust >= HARD_LIMITS.gust || speed <= BLOCKED_UP_TO[stability ?? STABLE_NONE]!) return 0;
+  if (gust >= ROUGH.gust || speed <= BLOCKED_UP_TO[stability ?? STABLE_NONE]!) return 0;
   const own = updraft(face, wind);
   /* the mean is less than twice as much */
   if (2 * own <= RIDGE.sink) return 0;

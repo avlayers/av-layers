@@ -1,14 +1,14 @@
 /** The launches of a list, best first, and their hours. */
-import { valueOf, type Reading } from '@av/feed';
+import { known, valueOf, type Reading } from '@av/feed';
 import { isInBox, type Box, type Spot } from '@av/pilot';
-import { assessAll, bestFirst, type Assessment } from '../core/assessment.ts';
+import { assessAll, assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { weekOf } from '../core/forecast.ts';
+import { launchHoursIn } from '../core/launchhours.ts';
 import { isWide, listWidth } from '../core/size.ts';
 import { openPlace, S } from '../core/state.ts';
-import { dayOf } from '../core/time.ts';
-import { isMapCovered, isMapMoving, viewScale, wholeBox } from '../core/view.ts';
+import { isMapCovered, isMapMoving, viewBox, viewScale, wholeBox } from '../core/view.ts';
 import { isOwnSection } from '../map/camera.ts';
 import { readLaunches } from '../map/launches.ts';
 import { mapHour } from '../map/tools.ts';
@@ -40,27 +40,29 @@ function sectionNow(): Box {
 }
 /** The order of the rows by launch. */
 let order: ReadonlyMap<string, number> = new Map();
-/** The hour that stands for a day: the middle of the lift. */
-const PEAK = 14;
-/**
- * The best first at the peak of the open day, so no row moves when the hour changes, and none while days are dragged or played, or while a launch
- * is open beside the list.
- */
+/** The best first at the open hour. No row moves while days are dragged or played, while an hour loads, or while a launch is open beside the list. */
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order.get(spot.id) ?? all.length;
-  if (S.scrub || S.play || openPlace(S)) return all.toSorted((a, b) => last(a) - last(b));
-  const spots = all.map(({ spot }) => spot);
-  const atPeak = assessAll(spots, dayOf(S.t) * 24 + PEAK).map((assessment, i) => ({ assessment, row: all[i]! }));
-  const sorted = atPeak.toSorted(bestFirst).map(({ row }) => row);
+  const isWaiting = all.some(({ assessment }) => assessment.call.waiting);
+  if (S.scrub || S.play || openPlace(S) || isWaiting) return all.toSorted((a, b) => last(a) - last(b));
+  const sorted = all.toSorted(bestFirst);
   order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
   return sorted;
 }
-/** The launches where the map last rested. While it moves, each new row would load a forecast. */
-let rested: Reading<readonly Spot[]> | null = null;
-/** What is known of the launches on the map. */
-export function launchesHere(): Reading<readonly Spot[]> {
-  if (!rested || !isMapMoving()) rested = readLaunches(sectionNow());
+/** The part of the map with the launches of the list, where the map last rested. While it moves, each new row would load a forecast. */
+let rested: Box | null = null;
+function boxOfList(): Box {
+  if (!rested || !isMapMoving()) rested = sectionNow();
   return rested;
+}
+/** What is known of the launches on the map. */
+export const launchesHere = (): Reading<readonly Spot[]> => readLaunches(boxOfList());
+const holds = (box: Box, [x0, y0, x1, y1]: Box): boolean => isInBox(box, [x0, y0]) && isInBox(box, [x1, y1]);
+/** They have the hours of their marks. Only those below the list, or in an earlier section, have hours of their own. */
+function assessHere(spots: readonly Spot[], t: number): readonly Assessment[] {
+  const box = boxOfList();
+  const hours = known(launchHoursIn(holds(viewBox(), box) ? viewBox() : box, t));
+  return spots.map(spot => assessOne(spot, t, hours && hours.get(spot.id)));
 }
 /** Whether the list has the saved launches. Beside the map it starts with those on the map. */
 export const isSavedList = (): boolean => (S.board ?? (S.saved.length ? 'saved' : 'view')) === 'saved';
@@ -72,7 +74,7 @@ export interface Rows {
 /** `isSaved`: saved launches, else those on the map. At the hour of the map, which on a route is that of the wing. */
 export function rows(isSaved: boolean): Rows {
   const spots = isSaved ? S.saved : (valueOf(launchesHere()) ?? []);
-  const assessments = assessAll(spots, mapHour());
+  const assessments = (isSaved ? assessAll : assessHere)(spots, mapHour());
   const all = spots.map((spot, i) => ({ spot, assessment: assessments[i]! }));
   const shown = inOrder(all).slice(0, isSaved ? undefined : MAX);
   for (const { spot } of shown) register(spot);

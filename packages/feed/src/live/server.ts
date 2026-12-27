@@ -8,10 +8,6 @@ import {
 } from '@av/client';
 
 const MB = 1024 * 1024;
-const MAX_REQUESTS = 24;
-/** Requests and memory reserved for visible data. */
-const FREE_REQUESTS = 4;
-const FREE_BYTES = 24 * MB;
 /** Timeout of a request, including its time in the queue, ms. One that gets no bytes ends earlier (timeout.ts). */
 const LONGEST_MS = 120_000;
 interface Room {
@@ -34,15 +30,8 @@ interface ServerOptions {
 }
 export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: ServerOptions) {
   const room = roomFor(memory);
-  const budget = createPreparationBudget(room.all, { foregroundReserveBytes: FREE_BYTES });
-  const requests = createForecastRequestScheduler({
-    fetchImpl: outside,
-    budget,
-    maxActive: MAX_REQUESTS,
-    maxInFlightBytes: MAX_REQUESTS * MB,
-    maxBackgroundActive: MAX_REQUESTS - FREE_REQUESTS,
-    maxBackgroundBytes: (MAX_REQUESTS - FREE_REQUESTS) * MB
-  });
+  const budget = createPreparationBudget(room.all);
+  const requests = createForecastRequestScheduler({ fetchImpl: outside, budget });
   const { fetch: fetchImpl } = requests;
   const cache = new WindDataCache(room.tiles, undefined, budget);
   return {
@@ -55,7 +44,8 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
       cache,
       budget,
       fetchImpl,
-      request: (spec: ForecastRequestSpec) => requests.request(spec),
+      /* the client asks for the ground of the winds in the background, but the marks wait for it */
+      request: (spec: ForecastRequestSpec) => requests.request({ ...spec, priority: 'foreground' }),
       coalesceSpans: true
     },
     dispose() {

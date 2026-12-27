@@ -7,7 +7,7 @@ import { eachHour } from './app.ts';
 
 /** What makes an hour dry and clear, with all of its checks made. */
 const DRY = {
-  ...{ rain: 0, storm: 0, risks: QUIET, rough: false },
+  ...{ rain: 0, storm: 0, risks: QUIET, rough: null },
   cover: { all: 0, low: 0, mid: 0, high: 0 }
 } satisfies Partial<Hour>;
 export const STORM = { storm: 3, rain: 8 } as const;

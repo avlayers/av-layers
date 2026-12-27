@@ -28,7 +28,7 @@ import { mapStage } from '../src/map/MapView.tsx';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, routeNow, verdictAlong, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';
-import { waveThrough, windAt } from '../src/route/wave/cut.ts';
+import { waveThrough, windNear } from '../src/route/wave/cut.ts';
 import { wavePicture } from '../src/route/wave/picture.ts';
 import {
   barNow,
@@ -186,7 +186,7 @@ describe('the pages', () => {
     const turned = [...svg.matchAll(/rotate\(([\d.-]+)\)[^>]*><path class="wind-arrow/g)].map(([, turn]) =>
       Number(turn)
     );
-    expect(turned).toEqual([3000, 4000, 5000, 6000].map(z => expect.closeTo(windAt(wave.at, z)!.from + 180, 0)));
+    expect(turned).toEqual([3000, 4000, 5000, 6000].map(z => expect.closeTo(windNear(wave.at, z)!.from + 180, 0)));
     const still = { ...wave, columns: wave.columns.map(column => ({ ...column, rise: column.rise.map(() => 0.05) })) };
     expect([svg, wavePicture(still, 360)].map(one => one.includes('No wave'))).toEqual([false, true]);
   });

@@ -1,5 +1,5 @@
 /** Converts an hour from the API to an `Hour` of @av/sky. */
-import { pointMapLift, type PinnedBuild, type PointFrame } from '@av/client';
+import { pointMapLift, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
 import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { air, mixedUpTo, type Hour, type Level } from '@av/sky';
@@ -44,15 +44,17 @@ export const shareOf = (percent: number): number => clamp(percent / 100);
 const share = (percent: number | null): number | null => percent && shareOf(percent);
 
 export type Frames = Pair<PointFrame>;
-/** `rough` is a time beyond the range of the maps. */
 type When = Pick<Hour, 'at' | 'hour' | 'validAt' | 'rough'>;
+/** The value of a layer in a frame; null if it is not valid there. */
+export function valueIn({ layers }: Pick<FrameSample, 'layers'>, layer: LayerId): number | null {
+  const cell = layers[layer];
+  return cell?.status === 'valid' ? cell.value : null;
+}
 type ReadLayer = (layer: LayerId) => number | null;
 const readerOf =
   (frames: Frames, build: PinnedBuild): ReadLayer =>
-  layer => {
-    const cell = sideOf(layer, frames, build).layers[layer];
-    return cell?.status === 'valid' ? cell.value : null;
-  };
+  layer =>
+    valueIn(sideOf(layer, frames, build), layer);
 
 /** Thermals as the API serves them. */
 interface Thermals {

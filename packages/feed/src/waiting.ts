@@ -7,6 +7,7 @@ const wait = () => LOADING;
 export const waitingFeed = (): Feed => ({
   subscribe: () => () => {},
   beginDraw() {},
+  endDraw() {},
   retry() {},
   online: true,
   clock: () => deviceClock(Date.now(), LOADING),

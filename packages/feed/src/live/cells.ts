@@ -2,6 +2,7 @@
 import type { PinnedBuild } from '@av/client';
 import { locateSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import type { LatLon } from '@av/pilot';
+import { perObject } from '@av/sky/cache';
 
 const gridOf = ({ manifest }: PinnedBuild, kind: 'native' | 'fine'): Grid | undefined =>
   manifest.surfaces.find(surface => surface.kind === kind)?.grid;
@@ -10,12 +11,7 @@ export const nativeGrid = (build: PinnedBuild): Grid | undefined => gridOf(build
 /** The finer grid of the terrain, on which lift is calculated. */
 export const fineGrid = (build: PinnedBuild): Grid | undefined => gridOf(build, 'fine');
 
-const geometries = new WeakMap<Grid, GridGeometry>();
-export function geometryOf(grid: Grid): GridGeometry {
-  const made = geometries.get(grid) ?? prepareGridGeometry(grid);
-  geometries.set(grid, made);
-  return made;
-}
+export const geometryOf = perObject<Grid, GridGeometry>(prepareGridGeometry);
 
 export interface Cell {
   readonly column: number;

@@ -3,7 +3,7 @@ import { distance, latLon, lengthOf, stopsOn, type LatLon, type Pos } from '@av/
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
-import type { Clock } from '../../clock.ts';
+import { midnightOf, type Clock } from '../../clock.ts';
 import type { Along, Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
 import { groundIn, surfaceFrom } from '../air.ts';
@@ -14,8 +14,6 @@ import type { Cells, Packs } from './packs.ts';
 
 /** Profiles are loaded one grid cell apart, up to this number. */
 const MAX_STOPS = 10;
-/** Assumed grid spacing of a model that does not tell it, km. */
-const USUAL_KM = 7;
 /** Local hours of a flight. */
 const FLYING_HOURS = [5, 22] as const;
 
@@ -33,7 +31,7 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
     if (!hour || !run) return hour;
     if (cellOf(run.build, place) === cellOf(run.build, latLon(stop.at))) return hour;
     const cell = cells.get(run)?.at(place, ms);
-    if (!cell) return { ...hour, rough: true };
+    if (!cell) return { ...hour, rough: hour.rough ?? 'nearby' };
     const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
@@ -58,9 +56,8 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
   const results = new Cache<string, Reading<Along>>(8);
   const hoursOn = (place: LatLon, ms: number): readonly number[] => {
     const clock = clockOf(place);
-    const midnight = Math.floor(clock.t(ms) / 24) * 24;
     const [first, last] = FLYING_HOURS;
-    return Array.from({ length: last - first + 1 }, (_, i) => clock.ms(midnight + first + i));
+    return Array.from({ length: last - first + 1 }, (_, i) => clock.ms(midnightOf(clock, ms) + first + i));
   };
   /**
    * `first` is the current moment. Its day is loaded first, from one run. Cells between the profiles are loaded only for this day; on other
@@ -71,7 +68,7 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const start = latLon(points[0]!);
     const chain = runs.chain(start, choice);
     if (chain.state !== 'ready') return chain;
-    const cell = (chain.value[0]?.gridKm ?? USUAL_KM) * 1000;
+    const cell = chain.value[0]!.gridKm * 1000;
     const stops = stopsOn(points, Math.max(cell, lengthOf(points) / (MAX_STOPS - 1), 1));
     const hours = hoursOn(start, first);
     const today = stops.map(at => weeks.day(latLon(at), choice, first));

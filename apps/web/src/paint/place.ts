@@ -55,7 +55,7 @@ const noHour = (at: number, hour: number, ground: number): Hour => ({
   hour,
   validAt: at,
   ground,
-  rough: false,
+  rough: null,
   pressure: null,
   temp: null,
   dew: null,

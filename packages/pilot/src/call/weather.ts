@@ -1,7 +1,7 @@
 /** Checks for the launch itself, daylight, storms, rain and visibility. */
 import { isWet, RULES, type Hour } from '@av/sky';
 import type { Spot } from '../facts.ts';
-import { seen } from '../units.ts';
+import { seen, shownRain } from '../units.ts';
 import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
 
 /** Null for an open launch. */
@@ -11,9 +11,8 @@ export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
 }
 export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
 
-/** Rain is a no from this rate on, mm/h. Both are compared with one decimal, as on the screen. */
+/** Rain is a no from this rate on, as displayed, mm/h. */
 const RAIN = 1;
-const tenths = (rate: number): number => Math.round(rate * 10);
 /** Storms here and nearby. */
 export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
   if (storm) return no('storm');
@@ -26,7 +25,7 @@ export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Jud
 export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {
   if (risks?.showers === 2) return no('showers');
   if (rain === null) return MISSING;
-  if (tenths(rain) >= tenths(RAIN)) return no('rain');
+  if (shownRain(rain) >= RAIN) return no('rain');
   return isWet(rain) || risks?.showers ? care('light-rain') : FINE;
 }
 /** Least visibility for flying by sight: in most airspace, and in all of it, m. */
@@ -36,9 +35,9 @@ const NEAR_GROUND = 300;
 /** Fog is checked as cloud. Most models have no visibility, which is no reason for a mark. */
 export function sightCheck({ sight, ground }: Pick<Hour, 'sight' | 'ground'>, z: number): Judgement {
   if (sight === null) return FINE;
-  const value = seen(sight);
-  if (sight < RULES.fogSight || value >= SIGHT.care) return { ...FINE, value };
-  return { ...(value < SIGHT.no && z <= ground + NEAR_GROUND ? no('sight') : care('sight')), value };
+  const far = seen(sight);
+  if (sight < RULES.fogSight || far >= SIGHT.care) return { ...FINE, value: sight };
+  return { ...(far < SIGHT.no && z <= ground + NEAR_GROUND ? no('sight') : care('sight')), value: sight };
 }
 /** Storms and rain alone, for a driver on the ground. */
 export const rainCall = (hour: Pick<Hour, 'rain' | 'storm' | 'risks' | 'rough'>): Settled =>

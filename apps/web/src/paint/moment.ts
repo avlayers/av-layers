@@ -1,6 +1,6 @@
 /** The air between two hours, interpolated, for smooth scrubbing. Pictures of weather only show full hours. */
-import { facts, windOver, type Spot } from '@av/pilot';
-import { RULES, type Storm, type Wind } from '@av/sky';
+import { facts, type Spot } from '@av/pilot';
+import { RULES, windAt, type Storm, type Wind } from '@av/sky';
 import { mix, polar, vector } from '@av/sky/math';
 import { hourAt } from '../core/forecast.ts';
 
@@ -39,7 +39,7 @@ function blend<T>({ before, after, share, nearest }: Between<T | null>, valueOf:
 export function windBetween(spot: Spot, z: number, t: number): Wind | null {
   const { before, after, share, nearest } = between(t, hour => {
     const air = hourAt(spot, hour);
-    return air ? windOver(air, z) : null;
+    return air ? windAt(air, z) : null;
   });
   if (!before || !after) return nearest;
   const [east, north] = vector(before);

@@ -4,6 +4,7 @@ import { CONVERGENCE_LINE_MAX_SPACING_M, CONVERGENCE_SWATCH_TOP, convergenceTopM
 import { distance, latLon, xy, type Box, type Pos } from '@av/pilot';
 import type { Choice, LineId, Lines } from '../../feed.ts';
 import { blank, unserved, type Reading } from '../../reading.ts';
+import { valueIn } from '../air.ts';
 import { geometryOf, nativeGrid } from '../cells.ts';
 import { crests, isolines, smoothed, type Dot, type Lattice } from '../trace.ts';
 import type { MapSource, MapView } from './source.ts';
@@ -34,10 +35,7 @@ async function pressures(
     layers: [PRESSURE],
     signal
   });
-  const v = answer.points.map(({ sample }) => {
-    const cell = sample.frames[0]?.layers[PRESSURE];
-    return cell?.status === 'valid' ? (cell.value ?? NaN) : NaN;
-  });
+  const v = answer.points.map(({ sample: { frames } }) => (frames[0] ? valueIn(frames[0], PRESSURE) : null) ?? NaN);
   return { cols: POINTS, rows: POINTS, v };
 }
 function isobars(lattice: Lattice, at: (dot: Dot) => Pos): Lines['lines'] {

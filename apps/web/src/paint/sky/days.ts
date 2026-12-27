@@ -55,7 +55,7 @@ function night({ h }: Paper, { night: wide, zoom }: Camera, left: number): strin
   const dark = rect('night', sheet) + circle('moon', left - wide / 2, 26, 6);
   return rect('day-break', sheet) + (zoom < ZOOM.days ? group('shown', dark, { shown: ZOOM.days - zoom }) : '');
 }
-const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough ?? false;
+const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough === 'outlook';
 /** Days with a rough forecast are paler, more so the farther ahead they are. */
 const pale = ({ h }: Paper, day: number, left: number, right: number): string =>
   rect('far-ahead', { x: left, width: right - left, height: h }, { ahead: day - 1 });

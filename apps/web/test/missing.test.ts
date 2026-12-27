@@ -320,7 +320,7 @@ describe('an hour that is not known', () => {
     };
     const [day] = await said({});
     expect(day).toMatch(/^In limits \d+–\d+$/);
-    expect(await said({ rough: true })).toEqual([`${day}: Outlook`, 'In limits, Outlook']);
+    expect(await said({ rough: 'outlook' })).toEqual([`${day}: Outlook`, 'In limits, Outlook']);
     expect(await said({ storm: null, risks: null })).toEqual([`${day}: No storm data`, 'In limits, No storm data']);
     /* for some hours only */
     use(eachHour((hour, t) => calm(hour, t % 24 === 15 ? { gust: null } : {})));
@@ -337,7 +337,7 @@ describe('the page for the driver', () => {
   };
   it('reports a dry day only if every hour was checked', async () => {
     expect(await note({})).toBe('No rain or storms');
-    for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: true }] as const)
+    for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: 'outlook' }] as const)
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
   });
   it('reports showers and storms from the start of the first wet hour', async () => {

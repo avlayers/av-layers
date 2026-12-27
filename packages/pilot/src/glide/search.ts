@@ -35,7 +35,7 @@ export interface GlideSetup {
 const NO_PROGRESS = Infinity;
 /** Least height over ridges, m. Shortly after the start half of the height lost since then is enough. */
 export const CLEARANCE = 50;
-const clearanceAfter = (lost: number, max: number): number => Math.min(max, 0.5 * lost);
+export const clearanceAfter = (lost: number, max = CLEARANCE): number => Math.min(max, 0.5 * lost);
 /**
  * A launch can be a few metres beside its position, and the grid can be too high or too low there. This close to the start a path may run
  * below the ground by this much, m, but only over ground that is not higher than the launch by more than `LAUNCH_ABOVE`.
@@ -118,7 +118,10 @@ const SAME_M = 0.02;
 const BETTER_M = 0.5;
 /** A path continues straight from its last corner up to this many cells away, where the wind is similar. */
 const STRAIGHT = 12;
-/** Heights at which the wind of a cell is read: above its ground, or below the arrival, m. */
+/**
+ * Where the wind of a cell is read: at least this far above its ground, and this far below the arrival, m. It counts for a leg of up to
+ * `STRAIGHT` cells, on which the wing loses about twice as much.
+ */
 const OVER_GROUND = 80;
 const BELOW_WING = 120;
 

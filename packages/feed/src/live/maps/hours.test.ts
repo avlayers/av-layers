@@ -38,7 +38,7 @@ describe('an hour from the tiles', () => {
   it('has the values of the tiles and of the column, and null for values that they do not have', () => {
     expect(read()).toEqual({
       ...when,
-      ...{ rough: true, ground: 1200, pressure: null, temp: null, dew: null, u: 2, v: 0 },
+      ...{ rough: null, ground: 1200, pressure: null, temp: null, dew: null, u: 2, v: 0 },
       ...{ gust: 7, rain: 0.2, storm: 1, risks: null, cape: null, stars: 3, sight: 9000 },
       cover: { all: 0.4, low: 0.3, mid: 0.6, high: null },
       bands: { low: 3200, mid: 7200 },
@@ -177,12 +177,13 @@ const columnOf = ({ ground, sight, cover, risks, stars }: Hour): Column => ({
 });
 describe('a mark on the map', () => {
   const callOf = (hour: Hour, spot: Spot): Call => call(facts(hour, spot), spot, LOOSE, CLEAR);
-  it('has the same verdict as the page of the launch, and is not certain', () => {
+  it('has the same verdict as the page of the launch, and is not complete without the column of the model', () => {
     const [hour, spot] = [noon(), slope()];
-    const mark = callOf(hourAt(tilesOf(hour), hour, spot, columnOf(hour))!, spot);
-    expect([mark, callOf(hour, spot)]).toMatchObject([
-      { verdict: 'ok', soft: true },
-      { verdict: 'ok', soft: false }
+    const mark = (column: Column | null) => callOf(hourAt(tilesOf(hour), hour, spot, column)!, spot);
+    expect([mark(columnOf(hour)), callOf(hour, spot), mark(null)]).toMatchObject([
+      { verdict: 'ok', soft: false },
+      { verdict: 'ok', soft: false },
+      { verdict: 'ok', soft: true }
     ]);
   });
 });

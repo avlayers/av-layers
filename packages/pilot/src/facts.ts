@@ -96,9 +96,7 @@ const closedDeck = ({ decks }: Air): Deck | null =>
 export const isLifting = <F extends Pick<Facts, 'climb' | 'storm'>>(air: F): air is F & { readonly climb: number } =>
   rises(air.climb) && !isStormy(air.storm);
 
-/** Wind at a height above the sea, m/s. */
-export const windOver = (hour: Hour, z: number): Wind | null => windAt(hour, z);
-export const windOnGround = (hour: Hour, ground: number): Wind | null => windOver(hour, ground + RULES.overGround);
+export const windOnGround = (hour: Hour, ground: number): Wind | null => windAt(hour, ground + RULES.overGround);
 
 /** The part of a launch that the values depend on. */
 type Stand = Pick<Spot, 'lat' | 'lon' | 'alt' | 'sectors' | 'flat'>;
