@@ -465,9 +465,6 @@
     fill: var(--lift);
     fill-opacity: 0.72;
   }
-  .lift-hill {
-    fill-opacity: 0.93;
-  }
   .lift-end {
     stroke: var(--lift-text);
     stroke-width: 2.6;

@@ -1,13 +1,12 @@
-/** Lift: the climb rate by height in bands of colour, the top of the lift as a line with a dot for each hour, and arrows. */
-import { liftStep, scales } from '@av/tokens';
-import { climbIn, dryTopOf, type Mixed } from '../../climb.ts';
-import { area } from '../../contour.ts';
+/** Lift through a day: its bands, its top as a line with a dot for each hour, and arrows. */
+import { dryTopOf, type Mixed } from '../../climb.ts';
 import type { Feature } from '../../day/index.ts';
 import { f, mix, smoothstep } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
 import { drawnShare } from '../../rules.ts';
 import { climbArrows, through, type Pt } from '../../shapes/index.ts';
-import { circle, clipShape, group, path } from '../../svg.ts';
+import { circle, path } from '../../svg.ts';
+import { paintLift, type LiftColumn } from '../lift.ts';
 import type { Paper } from './paper.ts';
 
 /** Columns between two hours, and rows, of the grid that finds the bands. */
@@ -26,14 +25,10 @@ function mixedBetween(a: Mixed, b: Mixed, share: number): Mixed {
 }
 /** Air at the start and the end of the lift, in which nothing climbs yet. */
 const still = (mixed: Mixed): Mixed => ({ ...mixed, velocity: 0 });
-interface Column {
-  readonly x: number;
-  readonly mixed: Mixed;
-}
 /** The mixed air from the start of a feature to its end. */
-function columnsOf({ start, end, at, detail }: Paper, feature: Feature<'lift'>): readonly Column[] {
+function columnsOf({ start, end, at, detail }: Paper, feature: Feature<'lift'>): readonly LiftColumn[] {
   const { hours, layers } = feature;
-  const known = hours.map((hour, i): Column => ({ x: at(hour), mixed: layers[i].mixed }));
+  const known = hours.map((hour, i) => ({ x: at(hour), mixed: layers[i].mixed }));
   const knots = [
     { x: start(feature), mixed: still(known[0].mixed) },
     ...known,
@@ -49,29 +44,6 @@ function columnsOf({ start, end, at, detail }: Paper, feature: Feature<'lift'>):
     }));
   });
 }
-/** The areas with at least the climb rate of each step above the first one. */
-function bands(paper: Paper, feature: Feature<'lift'>): string {
-  const { lo, hi, y, detail } = paper;
-  const columns = columnsOf(paper, feature);
-  const rows = ROWS[detail];
-  const top = Math.min(hi, Math.max(...feature.hi));
-  const height = (row: number): number => mix(lo, top + (top - lo) / rows, row / (rows - 1));
-  const climb = (column: number, row: number): number => climbIn(columns[column].mixed, height(row));
-  return scales.climb.steps
-    .slice(1)
-    .map(from => {
-      const d = area(
-        climb,
-        columns.length,
-        rows,
-        column => columns[column].x,
-        row => y(height(row)),
-        from
-      );
-      return d && path('climb-band', d, { lift: liftStep(from) });
-    })
-    .join('');
-}
 
 /** The top of the lift through the hours. It is lower where little rises, so the line has no steps. */
 const topsOf = ({ y, at }: Paper, feature: Feature): readonly Pt[] =>
@@ -82,13 +54,13 @@ function beyond({ at, hi, big }: Paper, feature: Feature): string {
   return big && feature.hi[peak] > hi ? path('beyond', `M${f(at(feature.hours[peak]) - 7)} 12l7 -7 7 7`) : '';
 }
 function hill(paper: Paper, feature: Feature<'lift'>, id: string): string {
-  const { start, end, y, small } = paper;
-  const { lo } = feature;
-  const outline = through([[start(feature), y(lo[0])], ...topsOf(paper, feature), [end(feature), y(lo.at(-1)!)]]);
+  const { start, end, y, lo, small } = paper;
+  const { lo: foot, hi } = feature;
+  const outline = through([[start(feature), y(foot[0])], ...topsOf(paper, feature), [end(feature), y(foot.at(-1)!)]]);
+  const rows = ROWS[paper.detail];
+  const top = Math.min(paper.hi, Math.max(...hi));
   return (
-    clipShape(id, path('', `${outline}Z`)) +
-    path('climb-band', `${outline}Z`, { lift: '1' }) +
-    group('', bands(paper, feature), { clip: id }) +
+    paintLift(columnsOf(paper, feature), outline, '', { id, lo, hi: top + (top - lo) / rows, rows, y }) +
     (small ? '' : path('lift-edge', outline)) +
     beyond(paper, feature)
   );

@@ -16,7 +16,7 @@ import { hasSelection, select } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
-import { routeProfile } from './profile.ts';
+import { routeProfile, routeWing } from './profile.ts';
 import { Saved } from './Saved.tsx';
 import { Send } from './Send.tsx';
 import { Tools } from './Tools.tsx';
@@ -85,15 +85,16 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
 function Picture({ flown, w }: PageProps) {
   useBeat();
   const { points } = S.route;
-  const along = metresNow();
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <Nothing of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
+  const h = isWide() ? WIDE_H : undefined;
   return (
     <>
       <RouteValues flown={flown} />
       <div data-slide={`route:${w}`} class="route-side" {...asWing(flown)}>
-        <Svg of={routeProfile(flown, land, w, { h: isWide() ? WIDE_H : undefined, along })} />
+        <Svg of={routeProfile(flown, land, w, h)} />
+        <Svg of={routeWing(flown, land, metresNow(), w, h)} />
       </div>
     </>
   );

@@ -246,7 +246,13 @@
     font-weight: var(--wm-weight-strong);
   }
   .route-side {
+    position: relative;
     line-height: 0;
+  }
+  .wing-over {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
   .wave-blank {
     display: grid;

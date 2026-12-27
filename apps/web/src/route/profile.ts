@@ -1,12 +1,13 @@
 /** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
 import { distance, isWarning, passingAt, SAME, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
-import { shapes } from '@av/sky';
+import { paintLift, shapes, type LiftColumn } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { clamp, f, mix } from '@av/sky/math';
-import { circle, drawing, gradient, path, placed, rect, words, type Stop } from '@av/sky/svg';
-import { liftBlend } from '@av/tokens';
+import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
+import { format } from '../core/format.ts';
 import { heightLines } from '../paint/heights.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
@@ -105,8 +106,10 @@ const known = (paper: Paper): readonly Group<boolean>[] => groupsOf(paper, ({ ai
 const stretchAt = ({ flight, w }: Paper, x: number): Stretch =>
   passingAt(flight, metresUnder(x, w, flight.metres)).stretch;
 
-/** The top of the lift along the line. `own` makes ids unique: a picture to share can be on the page twice. */
-function liftArt({ flight: { stretches }, w, h, hi, x, y }: Paper, own: string): string {
+/** Rows of the grid that finds the bands of the climb rate. */
+const ROWS = 24;
+/** The lift along the line. `own` makes ids unique: a picture to share can be on the page twice. */
+function liftArt({ flight: { stretches }, w, h, lo, hi, x, y }: Paper, own: string): string {
   /* below the picture where there is none */
   const topOf = ({ ground, top }: Stretch): number =>
     ground === null || top === null ? h + 10 : y(clamp(top, ground, hi - 40));
@@ -116,11 +119,12 @@ function liftArt({ flight: { stretches }, w, h, hi, x, y }: Paper, own: string):
     [w, topOf(stretches.at(-1)!)]
   ];
   const ridge = shapes.through(points);
-  const stops = stretches.map((one): Stop => ['lift', x(middleOf(one)) / w, liftBlend(one.air?.hour.lift.climb ?? 0)]);
+  const columns = stretches.map((one): LiftColumn => ({ x: x(middleOf(one)), mixed: one.air?.lift?.mixed ?? null }));
+  /* the first and the last stretch reach to the edges */
+  const across = [{ ...columns[0]!, x: 0 }, ...columns, { ...columns.at(-1)!, x: w }];
   return (
     skySheet(`route-sky-${own}`, w, h) +
-    gradient(`route-lift-${own}`, stops, { x2: w }) +
-    path('lift-hill', `${ridge}V${h}H0Z`, { fill: `route-lift-${own}` }) +
+    paintLift(across, ridge, `V${h}H0`, { id: `route-lift-${own}`, lo, hi, rows: ROWS, y }) +
     path('lift-edge', ridge)
   );
 }
@@ -227,22 +231,12 @@ interface Land {
   readonly relief: Relief;
   readonly zones: readonly Airspace[];
 }
-interface Look {
-  readonly h?: number | undefined;
-  /** The place that the wing was moved to, m from the start. */
-  readonly along?: number | null;
-}
-export function routeProfile(
-  flight: Flight,
-  { points, relief, zones }: Land,
-  w: number,
-  { h = 132, along = null }: Look = {}
-): string {
-  const paper = paperOf(flight, points, relief, w, h);
-  const { under, x, y } = paper;
+/** Everything but the wing. */
+function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
+  const { under, w, h, x, y } = paper;
   const own = `${Math.round(w)}-${Math.round(h)}`;
   const { areas, names } = airspaceAlong(under, zones, { x, y, h });
-  const parts = [
+  return [
     liftArt(paper, own),
     blanks(paper, own),
     areas,
@@ -256,10 +250,29 @@ export function routeProfile(
     ...ways(paper).map(way => lineArt(way, paper)),
     turnpoints(paper),
     endsArt(paper),
-    wingArt(paper, along),
     heightLines(paper),
     ...names.map(({ art }) => art),
     worstMark(paper, names)
-  ];
-  return drawing('', { width: w, height: h, label: 'Route profile' }, parts.join(''));
+  ].join('');
 }
+interface Scene {
+  readonly paper: Paper;
+  readonly art: string;
+}
+/** The last views. They stay the same while the wing moves. One on the page and one to share have different sizes. */
+const scenes = new Cache<string, Scene>(2);
+const sceneOf = (flight: Flight, { points, relief, zones }: Land, w: number, h: number): Scene =>
+  scenes.of(
+    `${w}|${h}`,
+    () => {
+      const paper = paperOf(flight, points, relief, w, h);
+      return { paper, art: sceneArt(paper, zones) };
+    },
+    [flight, points, relief, zones, format()]
+  );
+const HIGH = 132;
+export const routeProfile = (flight: Flight, land: Land, w: number, h = HIGH): string =>
+  drawing('', { width: w, height: h, label: 'Route profile' }, sceneOf(flight, land, w, h).art);
+/** The wing for the same picture: at the start, or `along` m from it. */
+export const routeWing = (flight: Flight, land: Land, along: number | null, w: number, h = HIGH): string =>
+  drawing('wing-over', { width: w, height: h }, wingArt(sceneOf(flight, land, w, h).paper, along));
