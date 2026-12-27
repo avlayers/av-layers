@@ -182,8 +182,9 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     const windows = new Set(item.ask.frames.map(frame => Math.floor(series!.frames.indexOf(frame) / spec.window)).filter(window => window >= 0));
     for (const window of windows) for (const slot of item.slots) runs.push({ plan: item, window, slot, frames: series.frames.slice(window * spec.window, (window + 1) * spec.window) });
   }
-  // A fixed order, so the same ask names the same packs and the API's cache serves the second caller.
-  runs.sort((a, b) => a.plan.kind.localeCompare(b.plan.kind) || a.window - b.window || a.slot - b.slot);
+  // A fixed order, so the same ask names the same packs and the API's cache serves the second caller; windows first, so a
+  // read cut by `limit` loses the late hours of every field together.
+  runs.sort((a, b) => a.window - b.window || a.plan.kind.localeCompare(b.plan.kind) || a.slot - b.slot);
   const packs: Run[][] = [];
   for (const run of runs) {
     const last = packs.at(-1);
