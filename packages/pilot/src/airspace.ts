@@ -53,6 +53,23 @@ const meets = (zone: Pick<AirZone, 'floor' | 'ceiling'>, ground: number, [from, 
   const [low, high] = limitsOver(zone, ground);
   return low <= to && high > from;
 };
+/** A straight piece of a way: its ends, the lowest and the highest ground below it, and the heights of the wing. */
+interface WayPiece {
+  readonly from: Pos;
+  readonly to: Pos;
+  readonly ground: Heights;
+  readonly heights: Heights;
+}
+/** The limits of a zone on a piece. One above the ground is a height that changes along the way: the lowest floor and the highest ceiling count. */
+export const limitsOn = (zone: Pick<AirZone, 'floor' | 'ceiling'>, [lowest, highest]: Heights): Heights => [
+  limitsOver(zone, lowest)[0],
+  limitsOver(zone, highest)[1]
+];
+/** Whether a wing passes a zone on a piece of its way. */
+export function isPassed(zone: AirZone, { from, to, ground, heights: [low, high] }: WayPiece): boolean {
+  const [floor, ceiling] = limitsOn(zone, ground);
+  return floor < high && ceiling > low && isCrossed(zone, from, to);
+}
 /** A zone that starts at most this high above the ground affects launch and landing, m. */
 const AT_GROUND = 150;
 const nearGround = (ground: number): Heights => [ground, ground + AT_GROUND];

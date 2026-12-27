@@ -1,7 +1,7 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
 import { windAt, type Air, type Wind } from '@av/sky';
 import { clamp } from '@av/sky/math';
-import { isRestrictive, worstZone, zoneOnGround, type AirZone } from '../airspace.ts';
+import { isCrossed, isPassed, isRestrictive, worstZone, zoneOnGround, zoneOver, type AirZone } from '../airspace.ts';
 import { decisive, MISSING, settle, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';
 import { SLOWEST, speedOver } from '../drift.ts';
@@ -9,20 +9,22 @@ import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { loss, type Wing } from '../glide/search.ts';
 import type { Limits } from '../limits.ts';
-import { avoid } from './avoid.ts';
+import { avoid, NO_LIMITS } from './avoid.ts';
 import {
   AT_START,
   climbTo,
-  flownWay,
   flyingHeights,
   heightOn,
   heightsNeeded,
   meanHeight,
+  passagesOn,
+  wayOf,
   type FlyingHeights,
+  type Passage,
   type Way
 } from './heights.ts';
 import { judge } from './judge.ts';
-import { between, groundsOn, piecesAlong, type Piece } from './pieces.ts';
+import { between, extentOf, groundsOn, piecesAlong, type Piece } from './pieces.ts';
 
 export { LOW, meanHeight, SAME, type Way } from './heights.ts';
 export { isHeadwind } from './judge.ts';
@@ -51,8 +53,9 @@ interface Flown extends Omit<Piece, 'east' | 'north'> {
   readonly top: number | null;
   /** The heights of the wing; null while the ground is not known. */
   readonly heights: FlyingHeights | null;
-  /** The greatest height below airspace, m above the sea; Infinity without any. */
+  /** The greatest height below airspace and the least height above it, m above the sea; infinite without any. */
   readonly lid: number;
+  readonly base: number;
   /** Height that the wing loses without a climb, m. */
   readonly sinks: number;
   /** Wind at flying height, and its component along the route, m/s. */
@@ -106,8 +109,6 @@ interface InFlight extends Flown {
 }
 /** The state of the wing between two pieces. */
 type State = Pick<InFlight, 't' | 'metres' | 'arriving'>;
-/** Over ground that is not known. */
-const NO_HEIGHTS = { heights: null, lid: Infinity, zone: null };
 function flyPiece(
   piece: Piece,
   { t, metres, arriving: before }: State,
@@ -116,21 +117,22 @@ function flyPiece(
 ): InFlight {
   const { from, to, middle, leg, length, east, north } = piece;
   const grounds = groundsOn(piece, groundAt);
-  const ground = grounds && Math.max(...grounds);
+  const extent = grounds && extentOf(grounds);
+  const ground = extent && extent[1];
   const over = airAt(middle, t);
   const air = over?.air ?? null;
   const top = air?.lift?.top ?? null;
-  const { heights, lid, zone } = grounds
-    ? avoid(piece, grounds, flyingHeights(ground!, top, before, length / wing.ratio), zones)
-    : NO_HEIGHTS;
+  const { heights, ...airspace } = extent
+    ? avoid(piece, extent, flyingHeights(extent[1], top, before, length / wing.ratio), zones)
+    : { ...NO_LIMITS, heights: null };
   const wind = air && heights && windAt(air.hour, meanHeight(heights));
   const [u, v] = wind ? [wind.u, wind.v] : [0, 0];
   const made = overGround ? speed : speedOver(speed, u, v, east, north);
   return {
     ...{ from, to, middle, leg, length, metres, t, speed: made || SLOWEST },
-    ...{ air, ground, top, heights, lid, wind, tailwind: u * east + v * north },
+    ...{ air, ground, top, heights, ...airspace, wind, tailwind: u * east + v * north },
     sinks: length * loss(wing, u, v, east, north),
-    ...{ over, grounds, zone, arriving: Math.min(before, lid), isStuck: made === 0 }
+    ...{ over, grounds, arriving: Math.min(before, airspace.lid), isStuck: made === 0 }
   };
 }
 /** The time at a share of a piece. */
@@ -151,43 +153,56 @@ function flyPieces(pieces: readonly Piece[], start: State, country: Country, opt
   return { flown, landing: state };
 }
 
-/** Whether a piece begins at the start, and ends at the landing. */
-interface Ends {
-  readonly first: boolean;
-  readonly last: boolean;
+/** The place of a piece in the route. */
+interface Place extends Passage {
+  /** It begins at the start, and ends at the landing. */
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+  /** The least height at its beginning from which the landing is in reach. */
+  readonly needs: number;
 }
-/** The worst zone at the start, on the way or at the landing. */
+/** The worst zone at the start and the landing, in a climb and on a glide, or the one that leaves too little height. */
 function zoneOn(
   { from, to, zone }: Pick<InFlight, 'from' | 'to' | 'zone'>,
   grounds: readonly number[],
-  is: Ends,
+  { isFirst, isLast, comes, climbs, ends }: Place,
   zones: readonly AirZone[]
 ): AirZone | null {
+  const glide = { from, to, ground: extentOf(grounds), heights: [Math.min(climbs, ends), climbs] } as const;
   const met = [
-    is.first ? zoneOnGround(from, grounds[0]!, zones) : null,
-    is.last ? zoneOnGround(to, grounds.at(-1)!, zones) : null,
-    zone
+    zone,
+    isFirst ? zoneOnGround(from, grounds[0]!, zones) : null,
+    isLast ? zoneOnGround(to, grounds.at(-1)!, zones) : null,
+    climbs > comes ? zoneOver(from, grounds[0]!, [comes, climbs], zones) : null,
+    ...zones.filter(one => isPassed(one, glide))
   ];
   return worstZone(met.filter(one => one !== null));
 }
 const NOTHING = { air: null, top: null, wind: null, tailwind: 0, zone: null, ...MISSING, soft: true };
-/** The verdict of a piece. `needs` is the least height at its beginning from which the landing is in reach. */
+/** The verdict of a piece. */
 function judged(
   { over, grounds, zone, arriving, isStuck, ...flown }: InFlight,
-  needs: number,
-  is: Ends,
+  place: Place,
   { zones, hasAllZones, limits }: Pick<RouteOptions, 'zones' | 'hasAllZones' | 'limits'>
 ): Stretch {
   const { heights, ground, top, wind, tailwind } = flown;
   if (!over || !grounds || !heights || ground === null) return { ...flown, ...NOTHING };
-  const met = zoneOn({ ...flown, zone }, grounds, is, zones);
+  const met = zoneOn({ ...flown, zone }, grounds, place, zones);
   const input = {
     ...{ over, ground, floor: heights.floor, top, wind, tailwind, isStuck },
     airspace: met ?? (hasAllZones ? null : undefined),
-    isLastGlide: arriving >= needs,
-    goal: is.last ? grounds.at(-1)! : null
+    isLastGlide: arriving >= place.needs,
+    goal: place.isLast ? grounds.at(-1)! : null
   };
   return { ...flown, zone: met, ...judge(input, limits) };
+}
+
+/** The least height for the landing, piece by piece. Airspace over the landing itself cannot be passed above. */
+function needsOf(flown: readonly InFlight[], landing: number | null, zones: readonly AirZone[]): readonly number[] {
+  const zone = landing === null ? null : zoneOnGround(flown.at(-1)!.to, landing, zones);
+  const before = zone ? flown.findLastIndex(({ from, to }) => !isCrossed(zone, from, to)) : flown.length;
+  const pieces = flown.map((one, i) => (i <= before ? one : { ...one, base: -Infinity }));
+  return heightsNeeded(pieces, landing);
 }
 
 export function flyRoute(points: readonly Pos[], start: number, options: RouteOptions, country: Country): Flight {
@@ -195,10 +210,15 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
   const first = { t: start, metres: 0, arriving: (ends[0] ?? 0) + AT_START };
   const own = { ...options, zones: options.zones.filter(isRestrictive) };
   const { flown, landing } = flyPieces(piecesAlong(points), first, country, own);
-  const needs = heightsNeeded(flown, ends[1]);
-  const stretches = flown.map((one, i) =>
-    judged(one, needs[i]!, { first: i === 0, last: i === flown.length - 1 }, own)
+  const needs = needsOf(flown, ends[1], own.zones);
+  const passages = passagesOn(
+    flown.map((one, i) => ({ ...one, needs: needs[i]! })),
+    ends
   );
+  const stretches = flown.map((one, i) => {
+    const place = { ...passages[i]!, isFirst: i === 0, isLast: i === flown.length - 1, needs: needs[i]! };
+    return judged(one, place, own);
+  });
   const places = [{ ...options.launch, middle: points[0]!, metres: 0, length: 0, zone: null }, ...stretches];
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);
@@ -208,11 +228,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     times: [...turns.map(({ t }) => t), landing.t],
     metres: landing.metres,
     ends,
-    way: flownWay(
-      flown.map((one, i) => ({ ...one, needs: needs[i]! })),
-      landing.metres,
-      ends
-    ),
+    way: wayOf(flown, passages),
     worst,
     verdict,
     reason: worst?.reason ?? null,

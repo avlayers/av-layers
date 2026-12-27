@@ -8,7 +8,7 @@ import { ground, KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.
 import type { AirZone } from '../airspace.ts';
 import { wayReason } from '../call/index.ts';
 import type { Country } from '../country.ts';
-import type { Pos } from '../geo.ts';
+import { distance, type Pos } from '../geo.ts';
 import { heightOn } from './heights.ts';
 import { flyRoute, type Flight } from './index.ts';
 
@@ -33,10 +33,11 @@ describe('airspace along the route', () => {
     expect(new Set(along.map(east => past(east, 0.5)))).toEqual(new Set(['airspace']));
     expect(new Set(along.map(east => past(east, 1.5)))).toEqual(new Set([null]));
   });
-  it('counts from the ground up at the launch and the landing', () => {
+  it('counts from the ground up at the launch and the landing, and in the climb', () => {
     expect(through(KREUZJOCH, { kind: 'nogo', ceiling: ground(300) })).toBe('no airspace');
     expect(through(KREUZJOCH, { kind: 'nogo', floor: ground(100), ceiling: ground(300) })).toBe('no airspace');
-    expect(through(KREUZJOCH, { kind: 'nogo', floor: ground(200), ceiling: ground(300) })).toBe('ok');
+    expect(through(KREUZJOCH, { kind: 'nogo', floor: ground(400), ceiling: ground(600) })).toBe('no airspace');
+    expect(through(KREUZJOCH, { kind: 'nogo', floor: ground(1700), ceiling: ground(2000) })).toBe('ok');
   });
   it('is met by a pilot on the ground at the start, at its own height', () => {
     const [x, y] = KREUZJOCH;
@@ -44,19 +45,20 @@ describe('airspace along the route', () => {
     const groundAt: Country['groundAt'] = ([at]) => (at - x < 1 ? 1500 : GROUND);
     const zones = [zoneOn(square(KREUZJOCH, 1), { floor: sea(1450), ceiling: sea(1600), kind: 'nogo' })];
     const { worst } = flyRoute([KREUZJOCH, [x + 60, y]], 11, { ...options, zones }, country(FINE, groundAt));
-    expect(wayReason(worst!)).toBe('Through CTR');
+    expect(wayReason(worst!)).toBe('CTR');
   });
   describe('that leaves enough height', () => {
     const [x, y] = KREUZJOCH;
     /** 3 km wide, on a way of 13 km to the east. */
     const [WEST, EAST] = [70, 112];
-    const past = (change: Partial<AirZone>, air: Weather = FINE) => {
+    const past = (change: Partial<AirZone>, air: Weather = FINE, to = 180, ratio = options.wing.ratio) => {
       const zones = [zoneOn(square([x + (WEST + EAST) / 2, y], (EAST - WEST) / 2), { kind: 'nogo', ...change })];
-      return flyRoute([KREUZJOCH, [x + 180, y]], 11, { ...options, zones }, country(air));
+      const wing = { ...options.wing, ratio };
+      return flyRoute([KREUZJOCH, [x + to, y]], 11, { ...options, wing, zones }, country(air));
     };
     /** The heights that are drawn inside the zone. */
-    const inside = ({ way, metres }: Flight): readonly number[] =>
-      Array.from({ length: 200 }, (_, i) => mix(WEST, EAST, i / 199)).map(at => heightOn(way, (at / 180) * metres));
+    const inside = ({ way, metres }: Flight, to = 180): readonly number[] =>
+      Array.from({ length: 200 }, (_, i) => mix(WEST, EAST, i / 199)).map(at => heightOn(way, (at / to) * metres));
     it('is passed below it, 100 m away', () => {
       const flown = past({ floor: sea(2000), ceiling: sea(5000) });
       expect(flown.verdict).toBe('ok');
@@ -67,6 +69,21 @@ describe('airspace along the route', () => {
       const flown = past({ ceiling: sea(2000) });
       expect(flown.verdict).toBe('ok');
       expect(Math.min(...inside(flown))).toBeGreaterThanOrEqual(2000);
+    });
+    it('is passed above it on the last glide too', () => {
+      for (const ratio of [8, 10, 13]) {
+        const flown = past({ ceiling: sea(2000) }, FINE, 125, ratio);
+        expect(flown.verdict).toBe('ok');
+        expect(Math.min(...inside(flown, 125))).toBeGreaterThanOrEqual(2000);
+      }
+    });
+    it('is met from where the wing glides into it', () => {
+      const { worst, way } = past({ ceiling: sea(2000) }, FINE, 110);
+      expect(worst).toMatchObject({ verdict: 'no', reason: 'airspace' });
+      const { metres, length } = worst!;
+      expect(metres).toBeLessThan(distance([x, y], [x + 105, y]));
+      expect(heightOn(way, metres)).toBeGreaterThan(2000);
+      expect(heightOn(way, metres + length)).toBeLessThan(2000);
     });
     it('ends the last glide earlier', () => {
       /* lift only before the zone: from 2,800 m the landing is in reach, from below the zone it is not */

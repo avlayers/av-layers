@@ -109,6 +109,7 @@ export {
   windFromColumns,
   type AreaWind,
   type Glide,
+  type GlideCall,
   type GlideMap,
   type GlideStart,
   type Ground,

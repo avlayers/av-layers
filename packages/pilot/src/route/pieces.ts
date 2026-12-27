@@ -1,5 +1,6 @@
 /** A route cut into short equal pieces, and the ground below them. */
 import { mix } from '@av/sky/math';
+import type { Heights } from '../airspace.ts';
 import type { Country } from '../country.ts';
 import { distance, type Pos } from '../geo.ts';
 
@@ -41,6 +42,8 @@ function piecesOf(from: Pos, to: Pos, leg: number): readonly Piece[] {
 export const piecesAlong = (points: readonly Pos[]): readonly Piece[] =>
   points.slice(1).flatMap((to, i) => piecesOf(points[i]!, to, i + 1));
 
+/** The lowest and the highest ground. */
+export const extentOf = (grounds: readonly number[]): Heights => [Math.min(...grounds), Math.max(...grounds)];
 /** Heights of the ground from the beginning to the end of a piece; null if a part of it is not known. */
 export function groundsOn({ from, to, length }: Piece, groundAt: Country['groundAt']): readonly number[] | null {
   const steps = Math.max(1, Math.ceil(length / GROUND_M));

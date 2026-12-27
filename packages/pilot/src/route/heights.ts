@@ -43,27 +43,24 @@ export const meanHeight = ({ low, high }: FlyingHeights): number => (low + high)
 interface Sinking {
   /** Heights of the ground at equal distances from its beginning to its end; null if they are not known. */
   readonly grounds: readonly number[] | null;
+  /** The least height above airspace; -Infinity without any. */
+  readonly base: number;
   readonly sinks: number;
 }
-/** The least height at the beginning of every stretch from which the wing glides to the landing, over all ridges on the way. */
+/** The least height at the beginning of every stretch from which the wing glides to the landing, over all ridges and all airspace on the way. */
 export function heightsNeeded(stretches: readonly Sinking[], landing: number | null): readonly number[] {
   let next = landing === null ? Infinity : landing + CLEARANCE;
   return stretches
     .toReversed()
-    .map(({ grounds, sinks }) => {
+    .map(({ grounds, base, sinks }) => {
       const over = grounds?.map((ground, i) => ground + CLEARANCE + (sinks * i) / (grounds.length - 1)) ?? [Infinity];
-      next = Math.max(next + sinks, ...over);
+      next = Math.max(Math.max(next, base) + sinks, ...over);
       return next;
     })
     .toReversed();
 }
 
-/** Metres along the route, and height above the sea. */
-export type Way = readonly (readonly [metres: number, z: number])[];
 interface Climbing {
-  /** Distance of its beginning from the start, and its length, m. */
-  readonly metres: number;
-  readonly length: number;
   readonly heights: FlyingHeights | null;
   /** The greatest height below airspace; Infinity without any. */
   readonly lid: number;
@@ -82,30 +79,45 @@ function heightsAllowed(stretches: readonly Climbing[]): readonly number[] {
     })
     .toReversed();
 }
-/** The heights that are drawn: a climb where the wing gets low, then a glide, and the last glide from where the landing is in reach. */
-export function flownWay(
+/** The heights of the wing on a stretch: as it comes, after a climb there, and at the end. */
+export interface Passage {
+  readonly comes: number;
+  readonly climbs: number;
+  readonly ends: number;
+}
+/** A climb where the wing gets low, then a glide, and the last glide from where the landing is in reach. */
+export function passagesOn(
   stretches: readonly Climbing[],
-  metres: number,
   [from, to]: readonly [start: number | null, end: number | null]
-): Way {
+): readonly Passage[] {
   let z = (from ?? 0) + AT_START;
   let isClimbing = true;
-  const way: [metres: number, z: number][] = [[0, z]];
   const allowed = heightsAllowed(stretches);
-  for (const [i, { metres: at, length, heights, sinks, needs }] of stretches.entries()) {
+  return stretches.map(({ heights, sinks, needs }, i) => {
     const { floor, low, high } = heights ?? UNKNOWN;
+    const comes = z;
     const isLastGlide = z >= needs;
-    if (!isLastGlide && (isClimbing || z < low)) {
-      z = Math.min(high, allowed[i]!);
-      way.push([at, z]);
-    }
-    z -= sinks;
-    isClimbing = z < low;
-    way.push([at + length, isLastGlide ? z : Math.max(z, floor)]);
-  }
-  way[way.length - 1] = [metres, (to ?? 0) + AT_END];
-  return way;
+    if (!isLastGlide && (isClimbing || z < low || z - sinks < floor)) z = Math.min(high, allowed[i]!);
+    const climbs = z;
+    isClimbing = z - sinks < low;
+    z = isLastGlide ? z - sinks : Math.max(z - sinks, floor);
+    return { comes, climbs, ends: i === stretches.length - 1 ? (to ?? 0) + AT_END : z };
+  });
 }
+/** Metres along the route, and height above the sea. */
+export type Way = readonly (readonly [metres: number, z: number])[];
+/** The heights that are drawn. */
+export const wayOf = (
+  stretches: readonly { readonly metres: number; readonly length: number }[],
+  passages: readonly Passage[]
+): Way => [
+  [0, passages[0]!.comes],
+  ...stretches.flatMap(({ metres, length }, i): Way => {
+    const { comes, climbs, ends } = passages[i]!;
+    const end = [metres + length, ends] as const;
+    return climbs === comes ? [end] : [[metres, climbs], end];
+  })
+];
 /** Sums of the same lengths in another order differ by less than this, m. */
 export const SAME = 1;
 /** Height at a distance from the start; after a climb there. */

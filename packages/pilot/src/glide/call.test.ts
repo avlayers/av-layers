@@ -117,7 +117,7 @@ describe('the airspace', () => {
   it('is met on the path at its height', () => {
     const zone = zoneOn(square(eastOf(30), 8));
     const met = (change: Partial<AirZone> = {}) => zoneOnWay(line, [{ ...zone, ...change }]);
-    expect(met()).toEqual(zone);
+    expect(met()).toMatchObject({ zone });
     expect(met({ floor: sea(2500) })).toBeNull();
     expect(met({ kind: 'notice' })).toBeNull();
     /* the wing passes 1,000 to 700 m above the plain at 600 m */
@@ -129,6 +129,14 @@ describe('the airspace', () => {
     const along = Array.from({ length: 100 }, (_, i) => 5 + i / 2);
     expect(along.every(east => past(east, 0.1) !== null)).toBe(true);
     expect(along.every(east => past(east, 2) === null)).toBe(true);
+  });
+  it('has the place where the wing enters it, and other weather the place where it is', () => {
+    const start = eastOf(0);
+    const entered = callOf({ zones: [zoneOn(square(eastOf(30), 8))] }).metres!;
+    expect(Math.abs(entered - distance(start, eastOf(22)))).toBeLessThan(150);
+    const wet = callOf({ over: ([at]) => air(at < X + 40 ? CALM : { ...CALM, rain: 3 }) }).metres!;
+    expect(wet).toBeGreaterThan(distance(start, eastOf(40)));
+    expect(callOf().metres).toBeNull();
   });
   it('includes what is between the goal and the ground, whatever height is wanted there', () => {
     const under = zoneOn(square(GOAL, 1), { ceiling: ground(Math.round(line.arrivalHeight) - 100), kind: 'nogo' });
@@ -144,7 +152,7 @@ describe('the airspace', () => {
     const open = zoneOn(square(eastOf(15), 4));
     const closed = zoneOn(square(eastOf(40), 4), { name: 'R', kind: 'nogo' });
     expect(callOf({ zones: [open, closed] })).toMatchObject({ verdict: 'no', zone: closed });
-    expect(callOf({ zones: [open] })).toEqual({ verdict: 'care', reason: 'airspace', soft: false, zone: open });
+    expect(callOf({ zones: [open] })).toMatchObject({ verdict: 'care', reason: 'airspace', soft: false, zone: open });
     expect(say({ hasAllZones: false })).toBe('ok? air-unchecked');
   });
 });

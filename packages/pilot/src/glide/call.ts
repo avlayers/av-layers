@@ -1,27 +1,30 @@
 /** The verdict of a glide: its start, its heights, and the airspace and the weather on the way and at the goal. */
-import { isClosed, isCrossed, isRestrictive, limitsOver, type AirZone } from '../airspace.ts';
+import { isClosed, isPassed, isRestrictive, type AirZone } from '../airspace.ts';
 import { airChecks, goalChecks } from '../call/checks.ts';
-import { FINE, MISSING, settle, type Settled } from '../call/judge.ts';
+import { decisive, FINE, MISSING, settle, type Settled } from '../call/judge.ts';
 import { zoneCheck } from '../call/zone.ts';
 import { windOver, type AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import type { Limits } from '../limits.ts';
 import { heightCheck, type Glide, type GlideStep } from './glide.ts';
 
+/** An airspace, and where the wing is first inside of it, m from the start. */
+interface Entered<Z> {
+  readonly zone: Z;
+  readonly metres: number;
+}
 /** The airspace on the path and below the goal: the first closed zone, or else the first zone that restricts a pilot. */
-export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z[]): Z | null {
-  const pieces = steps.slice(1).map((step, i) => {
+export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z[]): Entered<Z> | null {
+  const pieces = steps.slice(1).map(({ at, z, ground, metres }, i) => {
     const before = steps[i]!;
     const isLast = i === steps.length - 2;
-    return { from: before.at, to: step.at, ground: step.ground, low: isLast ? step.ground : step.z, high: before.z };
+    const heights = [isLast ? ground : z, before.z] as const;
+    return { from: before.at, to: at, ground: [ground, ground] as const, heights, metres };
   });
-  const first = (some: readonly Z[]): Z | null => {
-    for (const { from, to, ground, low, high } of pieces) {
-      const met = some.find(zone => {
-        const [bottom, top] = limitsOver(zone, ground);
-        return bottom <= high && top > low && isCrossed(zone, from, to);
-      });
-      if (met) return met;
+  const first = (some: readonly Z[]): Entered<Z> | null => {
+    for (const piece of pieces) {
+      const zone = some.find(one => isPassed(one, piece));
+      if (zone) return { zone, metres: piece.metres };
     }
     return null;
   };
@@ -57,24 +60,29 @@ interface GlideInput<Z extends AirZone> {
   /** The verdict of the start. */
   readonly start: Settled;
 }
-/** The verdict of a glide, and the airspace on its path. Without a path the goal is out of reach. */
+export interface GlideCall<Z> extends Settled {
+  /** The airspace on the path. */
+  readonly zone: Z | null;
+  /** Where the reason is, m from the start. Null at the start itself, and if it is not at one place. */
+  readonly metres: number | null;
+}
+/** The verdict of a glide. Without a path the goal is out of reach. */
 export function glideCall<Z extends AirZone>(
   glide: Glide | null,
   { airAt, goalHeight, zones, hasAllZones, start }: GlideInput<Z>,
   limits: Limits
-): Settled & { readonly zone: Z | null } {
+): GlideCall<Z> {
   const heights = heightCheck(glide, goalHeight);
-  if (!glide || heights.verdict === 'no') return { ...settle([start, heights]), zone: null };
+  if (!glide || heights.verdict === 'no') return { ...settle([start, heights]), zone: null, metres: null };
   const stops = stopsOn(glide).map(step => ({ step, over: airAt(step.at, step.minutes) }));
   const { step: goal, over: air } = stops.at(-1)!;
-  const zone = zoneOnWay(glide, zones);
+  const met = zoneOnWay(glide, zones);
+  const wherever = [start, heights, glide.hasWind ? FINE : MISSING];
   const parts = [
-    start,
-    heights,
-    zoneCheck(zone ?? (hasAllZones ? null : undefined)),
-    glide.hasWind ? FINE : MISSING,
-    ...stops.map(({ step, over }) => weatherAt(step, over, limits)),
-    ...(air ? goalChecks(air, goal.ground, limits) : [])
+    ...wherever.map(part => ({ ...part, metres: null })),
+    { ...zoneCheck(met?.zone ?? (hasAllZones ? null : undefined)), metres: met?.metres ?? null },
+    ...stops.map(({ step, over }) => ({ ...weatherAt(step, over, limits), metres: step.metres })),
+    ...(air ? goalChecks(air, goal.ground, limits) : []).map(part => ({ ...part, metres: goal.metres }))
   ];
-  return { ...settle(parts), zone };
+  return { ...settle(parts), zone: met?.zone ?? null, metres: decisive(parts)?.metres ?? null };
 }

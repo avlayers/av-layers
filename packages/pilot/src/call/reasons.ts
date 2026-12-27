@@ -55,4 +55,4 @@ interface OnTheWay {
 }
 /** The reason against a glide or a route, with the name of the airspace if that is the reason. */
 export const wayReason = ({ reason, zone }: OnTheWay): string =>
-  reason === 'airspace' && zone ? `Through ${zone.name}` : nameOf(reason);
+  reason === 'airspace' && zone ? zone.name : nameOf(reason);
