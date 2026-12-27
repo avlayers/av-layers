@@ -1,7 +1,7 @@
 /**
  * `pnpm speed:web [--url <site>] [--device <name>]… [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow
  * connection and on a desktop, as tables. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the
- * site was built for. `--requests` lists what v2 has received before the first forecast, and for a launch and the 3D view after their taps.
+ * site was built for. `--requests` lists what v2 has received before the first forecast, and in every step after it, with the work of the server.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -81,6 +81,8 @@ interface Received {
   readonly start: number;
   readonly end: number;
   readonly bytes: number;
+  /** What the forecast API tells of its work: whether it had the answer, its time, ms, and the parts of files that it has read. */
+  readonly server: string;
 }
 interface Visit {
   /** First paint and first forecast, ms after the start. */
@@ -90,6 +92,11 @@ interface Visit {
   readonly received: readonly Received[];
   /** Until now. */
   readonly all: readonly Received[];
+}
+function workOf(headers: Readonly<Record<string, string>>): string {
+  const of = new Map(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+  const ms = /worker;dur=([\d.]+)/.exec(of.get('server-timing') ?? '')?.[1];
+  return ms ? `${of.get('x-av-response-cache')}, ${Math.round(Number(ms))} ms, ${of.get('x-av-r2-reads')} reads` : '';
 }
 /** Opens an address for the first time. */
 async function visit(
@@ -103,14 +110,19 @@ async function visit(
   const tools = await context.newCDPSession(page);
   const sent = new Map<string, { readonly url: string; readonly at: number }>();
   let first = 0;
+  const work = new Map<string, string>();
   const received: Received[] = [];
   tools.on('Network.requestWillBeSent', ({ requestId, request, timestamp }) => {
     first ||= timestamp;
     sent.set(requestId, { url: request.url, at: timestamp });
   });
-  tools.on('Network.loadingFinished', ({ requestId, timestamp, encodedDataLength }) => {
+  tools.on('Network.responseReceivedExtraInfo', ({ requestId, headers }) => {
+    work.set(requestId, workOf(headers));
+  });
+  tools.on('Network.loadingFinished', ({ requestId, timestamp, encodedDataLength: bytes }) => {
     const own = sent.get(requestId);
-    if (own) received.push({ url: own.url, start: own.at - first, end: timestamp - first, bytes: encodedDataLength });
+    const server = work.get(requestId) ?? '';
+    if (own) received.push({ url: own.url, start: own.at - first, end: timestamp - first, bytes, server });
   });
   await tools.send('Network.enable');
   await tools.send('Network.emulateNetworkConditions', {
@@ -205,10 +217,14 @@ const { values: options } = parseArgs({
 function printRequests(what: string, received: readonly Received[]): void {
   const lines = received
     .toSorted((a, b) => a.start - b.start)
-    .map(({ url, start, end, bytes }) =>
-      [start.toFixed(2), end.toFixed(2), Math.round(bytes / 1000), url.slice(0, 150)].join('\t')
-    );
-  console.log([`${what}: from, to (s), kB`, ...lines].join('\n'));
+    .map(({ url, start, end, bytes, server }) => {
+      const short = decodeURIComponent(url)
+        .replace(/\/runs\/[^/]+\//, '/…/')
+        .replace('https://', '')
+        .slice(0, 150);
+      return [start.toFixed(2), end.toFixed(2), Math.round(bytes / 1000), server, short].join('\t');
+    });
+  console.log([`${what}: from, to (s), kB, server`, ...lines].join('\n'));
 }
 
 /** What a visit needs. */
@@ -242,20 +258,20 @@ async function visitRows({ browser, device, apps }: Test, place: string, query: 
 async function handRows({ browser, device, apps }: Test, query: string): Promise<readonly Row[]> {
   const slow = await visit(browser, device, `${apps.v2}?${query}`);
   const { page } = slow;
-  /** The time of a tap, and with `--requests` what it has loaded. */
-  const tap = async (what: string, control: string, result: string): Promise<number> => {
+  /** The time of a step, and with `--requests` what it has loaded. */
+  const timed = async (what: string, step: () => Promise<number>): Promise<number> => {
     const before = slow.all.length;
-    const ms = await click(page, control, result);
+    const ms = await step();
     if (options.requests) printRequests(what, slow.all.slice(before));
     return ms;
   };
   /* what an earlier step still loads is not part of the next one */
   await page.waitForTimeout(8000);
-  const nextHour = await change(page, 'ArrowRight');
+  const nextHour = await timed('Next hour', () => change(page, 'ArrowRight'));
   await page.waitForTimeout(5000);
-  const nextDay = await change(page, 'PageDown');
+  const nextDay = await timed('Next day', () => change(page, 'PageDown'));
   await page.waitForTimeout(5000);
-  const launch = await tap(device.opens, LAUNCH, '[data-pane-page="launch"] .sky svg');
+  const launch = await timed(device.opens, () => click(page, LAUNCH, '[data-pane-page="launch"] .sky svg'));
   await page.waitForTimeout(3000);
   const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
   await click(page, '[data-act="layers"]', '[data-act="layer:climb"]');
@@ -264,7 +280,9 @@ async function handRows({ browser, device, apps }: Test, query: string): Promise
     layers.push(await click(page, `[data-act="layer:${layer}"]`, `[data-act="layer:${layer}"][aria-pressed="true"]`));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(5000);
-  const relief = await tap('Open the 3D view', '[data-act="relief"]', '.relief[data-live]:not([data-waits])');
+  const relief = await timed('Open the 3D view', () =>
+    click(page, '[data-act="relief"]', '.relief[data-live]:not([data-waits])')
+  );
   await slow.close();
   return [
     ['Next hour on the map', { v2: millis(nextHour) }],
