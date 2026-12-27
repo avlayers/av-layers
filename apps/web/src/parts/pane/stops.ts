@@ -46,10 +46,16 @@ const page = (): HTMLElement | null => body && findPresent(body, '[data-pane-pag
 export const findIn = (query: string): HTMLElement | null => page()?.querySelector<HTMLElement>(query) ?? null;
 
 let bar = BAR;
-/** Measures what is beside the pane once per draw: reading a size while the pane moves would force a layout in every frame. */
+/** Height of the open page, px. Rows of a list are added up, because the list itself scrolls. */
+let content = 0;
+/** Measures the time bar and the page once per draw: reading a size while the pane moves would force a layout in every frame. */
 export function measure(): void {
   if (isWide()) bar = BIG.days;
   else bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
+  const parts = [...(page()?.children ?? [])].flatMap(child =>
+    child instanceof HTMLElement && 'list' in child.dataset ? [...child.children] : [child]
+  );
+  content = Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
@@ -73,17 +79,9 @@ export const tallHeight = (): number => clamp(fullHeight() - HEAD - TABS - VALUE
 /** Height of the picture of an hour. */
 export const pictureHeight = (): number => (isLandscape() ? Math.max(MIN_PICTURE, fullHeight() - HEAD) : PICTURE_H);
 
-/** Height of the open page. Rows of a list are added up, because the list itself scrolls. */
-function contentHeight(): number {
-  const parts = [...(page()?.children ?? [])].flatMap(child =>
-    child instanceof HTMLElement && 'list' in child.dataset ? [...child.children] : [child]
-  );
-  return Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
-}
-
 /** After every draw: lets a page that is higher than the screen scroll, unless a part of it scrolls. */
 export function scrollIfTall(): void {
-  const scrolls = !paneView(S.pane)?.scrolls && contentHeight() > fullHeight() + 1;
+  const scrolls = !paneView(S.pane)?.scrolls && content > fullHeight() + 1;
   page()?.toggleAttribute('data-scroll', scrolls);
 }
 
@@ -100,7 +98,6 @@ export function stops(): readonly number[] {
   if (isPaneBeside()) return (isWide() ? usedPane(S) : S.pane) ? [0, paneWidth()] : [0];
   if (!S.pane) return [0];
   if (unrolls()) return launchStops();
-  const content = contentHeight();
   const max = Math.min(content, fullHeight());
   const { half, folds } = paneView(S.pane) ?? {};
   if (folds && content > HEAD + 40) return [0, HEAD, max];
