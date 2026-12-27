@@ -79,12 +79,13 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('catalog', {
     title: 'Models, runs and words',
-    description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run) and, given a place, which cover it and which one Auto uses there now. words explains any field or verdict the tools return; model lists that model\'s runs still readable, for point\'s and column\'s run.',
+    description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run) and, given a place, which cover it and which one Auto uses there now. words explains just the fields and verdicts asked; model lists that model\'s runs still readable, for point\'s and column\'s run.',
     inputSchema: strictArgs({
       lat: LAT.optional(), lon: LON.optional(),
-      words: z.array(z.string().trim().min(1).max(64)).min(1).max(12).optional().describe('Field or verdict names to explain, such as cross_hours or storm-risk'),
+      words: z.array(z.string().trim().min(1).max(64)).min(1).max(12).optional().describe('Field or verdict names as the answers give them, such as cross_hours, storm-risk or cross'),
       model: z.enum(PRODUCTS.map(product => product.modelId)).optional().describe('A model whose kept runs to list')
-    }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together'),
+    }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together')
+      .refine(args => args.lat === undefined || !args.words, 'lat and lon go with the models, not with words: make two calls'),
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => catalogAnswer(api, { place: args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, words: args.words, model: args.model }, { now: deps.now, signal: ctx.mcpReq.signal })));
@@ -97,8 +98,8 @@ export function createServer(deps: ToolDeps): McpServer {
       lat: LAT.optional(), lon: LON.optional(),
       radius_km: z.number().min(1).max(50).optional().describe('With lat and lon: how far to look for launches, 1-50 km; default 10'),
       country: COUNTRY.optional().describe('ISO 3166-1 two-letter country code')
-    }).refine(args => (args.name === undefined) === (args.lat !== undefined && args.lon !== undefined) && (args.lat === undefined) === (args.lon === undefined)
-      && (args.radius_km === undefined || args.lat !== undefined), 'give name, or lat and lon'),
+    }).refine(args => (args.name === undefined) === (args.lat !== undefined && args.lon !== undefined) && (args.lat === undefined) === (args.lon === undefined), 'give name, or lat and lon')
+      .refine(args => args.radius_km === undefined || args.lat !== undefined, 'radius_km goes with lat and lon'),
     outputSchema: z.looseObject({
       candidates: z.array(z.looseObject({ kind: z.enum(['launch', 'town']), name: z.string(), lat: LAT, lon: LON, country: z.string().optional(), region: z.string().optional() })),
       truncated: z.boolean(), attribution: z.string()

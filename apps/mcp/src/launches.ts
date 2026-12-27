@@ -48,15 +48,20 @@ export const windDirections = ({ wind = 0, windEstimated }: Pick<Site, 'wind' | 
 };
 
 /**
- * Each launch's wind sectors by `spotOf`, from the site tiles they are in; a tile that fails or is cut off by `signal`
- * leaves its launches out of `read`. Never throws.
+ * Each launch's wind sectors by `spotOf`, from the site tiles they are in, four tiles at a time; a tile that fails or is
+ * cut off by `signal` leaves its launches out of `read`. Never throws: the caller checks its own abort.
  */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
   const keys = [...new Set(sites.map(keyOf))], read = new Set<number>(), winds = new Map<string, Pick<Site, 'wind' | 'windEstimated'>>();
-  await Promise.allSettled(keys.map(async key => {
-    const tile = await sectors(appOrigin, key, signal);
-    read.add(key);
-    for (const site of sites) if (keyOf(site) === key) { const wind = tile.get(spotOf(site)); if (wind) winds.set(spotOf(site), wind); }
+  // Four at a time, as find reads them: a full tile takes megabytes to unpack.
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let key = keys.shift(); key !== undefined; key = keys.shift()) {
+      try {
+        const tile = await sectors(appOrigin, key, signal);
+        read.add(key);
+        for (const site of sites) if (keyOf(site) === key) { const wind = tile.get(spotOf(site)); if (wind) winds.set(spotOf(site), wind); }
+      } catch { /* its launches answer not_read */ }
+    }
   }));
   return { winds, read: (site: Site) => read.has(keyOf(site)) };
 }

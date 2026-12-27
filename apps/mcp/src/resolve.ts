@@ -71,6 +71,7 @@ export async function resolveName(appOrigin: string, args: { name: string; count
     }
   }
   const winds = await launchWinds(appOrigin, picked.filter(p => p.kind === 'launch').map(p => p.site), AbortSignal.any([signal, AbortSignal.timeout(TILE_DEADLINE_MS)]));
+  signal.throwIfAborted();
   const count = matches?.ranked.reduce((sum, group) => sum + group.length, matches.towns.length) ?? 0;
   return {
     candidates: picked.map(({ kind, site }) => kind === 'town' ? town(site) : launch(site, facing(site, winds))),
@@ -81,10 +82,12 @@ export async function resolveName(appOrigin: string, args: { name: string; count
 /** Named launches within `radius_km` of a point, nearest first, with height and wind directions; the nearest beyond it when none. */
 export async function resolveNear(appOrigin: string, args: { lat: number; lon: number; radius_km?: number | undefined; country?: string | undefined }, signal: AbortSignal) {
   const radius = args.radius_km ?? 10;
+  // The index under the caller's signal, as a name lookup reads it: the deadline is for the tiles.
+  await index(appOrigin, signal);
   const { launches, nearest } = await nearbyLaunches(appOrigin, args, radius, args.country?.toUpperCase(), AbortSignal.any([signal, AbortSignal.timeout(TILE_DEADLINE_MS)]));
   const shown = (site: NearLaunch) => ({ ...launch(site, site.wind ? windDirections(site) : 'not_available'), distance_km: Math.round(site.distanceKm * 10) / 10 });
   return {
-    radius_km: radius, candidates: launches.slice(0, MAX_NEAR).map(shown), truncated: launches.length > MAX_NEAR,
+    radius_km: radius, launches_in_radius: launches.length, candidates: launches.slice(0, MAX_NEAR).map(shown), truncated: launches.length > MAX_NEAR,
     ...(nearest ? { nearest_launch: shown(nearest) } : {}), attribution: ATTRIBUTION
   };
 }

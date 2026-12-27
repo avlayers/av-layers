@@ -284,6 +284,17 @@ describe('catalog', () => {
     expect(JSON.stringify(answer).length).toBeLessThan(4096);
   });
 
+  it('explains single-word verdicts, keeps a long list of words under 4 kB and ignores object internals', async () => {
+    const verdicts = await catalogAnswer(client(), { place: null, words: ['cross', 'storm', 'Calm'] }, options);
+    expect(Object.keys(verdicts.glossary!).sort()).toEqual(['hazards', 'launch_fit']);
+    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'window', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
+    expect(JSON.stringify(many).length).toBeLessThan(4096);
+    expect(many.ask_again!.length).toBeGreaterThan(0);
+    const internals = await catalogAnswer(client(), { place: null, words: ['constructor', '__proto__'] }, options);
+    expect(internals).toMatchObject({ glossary: {}, unknown_words: ['constructor', '__proto__'] });
+    expect(Object.getPrototypeOf(internals.glossary)).toBe(Object.prototype);
+  });
+
   it('lists a model\'s runs still readable, newest first, without rolled-back or nearly expired ones', async () => {
     const run = retainedProfileBuild(), m = run.manifest, hour = 3_600_000, at = (ms: number) => new Date(ms).toISOString();
     const cycle = Date.parse(m.cycle), entry = (id: string, cycleMs: number, expiresMs: number) => ({ buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: at(cycleMs), expiresAt: at(expiresMs) });
@@ -303,6 +314,7 @@ describe('catalog', () => {
     expect(answer.runs).toHaveLength(12);
     expect(answer.truncated).toBe(true);
     expect(answer.runs![1]!.run).toBe(`${m.buildId}-old00`);
+    expect(await catalogAnswer(client(), { place: null, model: 'icon' }, options)).toMatchObject({ models: [{ model: 'icon', available: false }], runs: [], truncated: false });
     expect(JSON.stringify(answer).length).toBeLessThan(4096);
   });
 });
@@ -406,6 +418,7 @@ describe('server', () => {
         expect(result.isError, JSON.stringify(args)).toBe(true);
       }
       expect((await read(await handler().fetch(lookup({ lat: 46 })))).result.content[0].text).toContain('give name, or lat and lon');
+      expect((await read(await handler().fetch(lookup({ name: 'Sion', radius_km: 5 })))).result.content[0].text).toContain('radius_km goes with lat and lon');
       const { result } = await read(await handler(true).fetch(lookup({ name: 'Sion' })));
       expect(result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
       expect(get).not.toHaveBeenCalled();
@@ -437,22 +450,25 @@ describe('server', () => {
       const failed = await resolveName('https://tile-fail.test', { name: 'Niesen' }, new AbortController().signal);
       expect(failed.candidates.map(launch => launch.kind === 'launch' && launch.wind_directions)).toEqual(['not_read', 'not_read', 'not_read']);
       expect(failed.candidates[0]).toMatchObject({ altitude_msl_m: 2250 });
-      vi.useFakeTimers();
-      try {
-        vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => tile(url)
-          ? new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
-          : files(url)));
-        const pending = resolveName('https://tile-late.test', { name: 'Niesen' }, new AbortController().signal);
-        await vi.advanceTimersByTimeAsync(1500);
-        expect((await pending).candidates[0]).toMatchObject({ wind_directions: 'not_read' });
-      } finally { vi.useRealTimers(); }
+      vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => tile(url)
+        ? new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
+        : files(url)));
+      const started = Date.now(), late = await resolveName('https://tile-late.test', { name: 'Niesen' }, new AbortController().signal);
+      expect(late.candidates[0]).toMatchObject({ wind_directions: 'not_read' });
+      // The 1.5 s deadline, not the tile's own 5 s timeout.
+      expect(Date.now() - started).toBeLessThan(2500);
+      const caller = new AbortController();
+      const cut = resolveName('https://tile-late.test', { name: 'Niesen' }, caller.signal);
+      setTimeout(() => caller.abort(), 50);
+      await expect(cut).rejects.toThrow();
     });
 
     it('lists the launches near a point, nearest first, and the nearest one beyond an empty radius', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
       const { result } = await read(await handler().fetch(lookup({ lat: 46.65, lon: 7.65, radius_km: 50 })));
       const near = result.structuredContent;
-      expect(near).toMatchObject({ radius_km: 50, truncated: true, candidates: expect.any(Array) });
+      expect(near).toMatchObject({ radius_km: 50, launches_in_radius: expect.any(Number), truncated: true, candidates: expect.any(Array) });
+      expect(near.launches_in_radius).toBeGreaterThan(8);
       expect(near.candidates).toHaveLength(8);
       expect(near.candidates[0]).toMatchObject({ kind: 'launch', name: 'Startplatz Niesen SO-SW', altitude_msl_m: 2270, distance_km: 0.7, wind_directions: { good: ['SE', 'S', 'SW'] } });
       const distances = near.candidates.map((launch: { distance_km: number }) => launch.distance_km);
@@ -461,6 +477,15 @@ describe('server', () => {
       const sea = await resolveNear(options.appOrigin, { lat: 0, lon: -30 }, new AbortController().signal);
       expect(sea).toMatchObject({ radius_km: 10, candidates: [], truncated: false, nearest_launch: { name: 'Natal', country: 'BR' } });
       expect((await resolveNear(options.appOrigin, { lat: 46.65, lon: 7.65, country: 'it' }, new AbortController().signal)).candidates).toEqual([]);
+    });
+
+    it('gives a cold site index the caller\'s time in near mode, not the tiles\' deadline', async () => {
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (url.endsWith('/index.json')) await new Promise(done => setTimeout(done, 1700));
+        return files(url);
+      }));
+      const near = await resolveNear('https://cold-index.test', { lat: 46.65, lon: 7.65 }, new AbortController().signal);
+      expect(near.candidates[0]).toMatchObject({ name: 'Startplatz Niesen SO-SW', wind_directions: { good: ['SE', 'S', 'SW'] } });
     });
 
     it('keeps 8 named candidates with heights and directions small', async () => {
