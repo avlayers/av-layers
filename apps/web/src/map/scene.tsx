@@ -31,15 +31,13 @@ import { coversNow } from './covers.ts';
 import { fieldAt, sampleStep, textReader } from './fields.ts';
 import { drawFlow } from './flow.ts';
 import { updateLaunches, type Shown } from './launches.ts';
-import { drawAirspace, drawConvergence, drawPressure } from './lines.ts';
+import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type LaunchMark, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
-import { loadTexts } from './texts.ts';
 import { drawClouds, drawRain } from './weather.ts';
-import { drawBarbs } from './windmarks.ts';
 
 /** Pixels per unit: up to the first one marks are dots, from the second one on saved launches have names, from the third one on all. */
 const DOTS_TO = 0.5;
@@ -53,8 +51,8 @@ const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-const texts = lazyUntilLoaded(loadTexts);
-const textsNow = () => loaded(texts);
+const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
+const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
@@ -77,10 +75,11 @@ function paintSheets(stage: Stage): void {
   if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
   if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
-  if (!isFlowing()) drawBarbs(stage, 'lines', onColours);
+  drawingsIf(hasBarbs() && !isFlowing())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }
 /** Barbs are drawn above the trails, and without trails below everything else. */
+const hasBarbs = (): boolean => S.map.marks && S.map.wind;
 const isFlowing = (): boolean => S.map.flow && S.map.wind;
 
 /** A mark of a pane that is not open: it shows where something is, and has no action. */
@@ -185,16 +184,16 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
 
   stage.clear('top');
   const top = stage.sheet('top');
-  if (isFlowing()) drawBarbs(stage, 'top', onColours);
-  drawPressure(stage, top, onLand, room);
-  if (S.map.airspace) textsNow()?.drawZoneNames(stage, top, onLand, room);
-  if (S.map.peaks) textsNow()?.drawPeaks(stage, top, room);
+  drawingsIf(hasBarbs() && isFlowing())?.drawBarbs(stage, 'top', onColours);
+  drawingsIf(S.map.pressure)?.drawPressure(stage, top, onLand, room);
+  drawingsIf(S.map.airspace)?.drawZoneNames(stage, top, onLand, room);
+  drawingsIf(S.map.peaks)?.drawPeaks(stage, top, room);
   writeNames(top, stage.land?.names() ?? [], stage, room, {
     style: onLand.names,
     wordy: S.words,
     height: metres => format().height(metres)
   });
-  if (S.map.numbers) textsNow()?.drawNumbers(stage, top, onLand, room);
+  drawingsIf(S.map.numbers)?.drawNumbers(stage, top, onLand, room);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {

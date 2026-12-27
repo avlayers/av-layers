@@ -1,0 +1,7 @@
+/** What is off on the map at first, in one bundle: barbs, isobars, the numbers of a layer, its highs and lows, and the limits of the airspace. */
+import { drawPressure } from './isobars.ts';
+import { drawNumbers, drawPeaks } from './numbers.ts';
+import { drawBarbs } from './windmarks.ts';
+import { drawZoneNames } from './zonenames.ts';
+
+export const ON_DEMAND = { drawBarbs, drawNumbers, drawPeaks, drawPressure, drawZoneNames };

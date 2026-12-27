@@ -1,6 +1,5 @@
 /** The parts that load on first use, each from its own bundle. */
 import { defineLazy, defineRest } from './core/run.ts';
-import { loadTexts } from './map/texts.ts';
 import type { MorePage } from './pages/more/index.ts';
 import { registerRelief } from './parts/doors.tsx';
 import { fillAll, registerPages, registerPanes } from './parts/panes.ts';
@@ -14,6 +13,7 @@ const zone = () => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane);
 const frame = () => import('./offline/Frame.tsx').then(({ framePane }) => framePane);
 const relief = () => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts);
 const keys = () => import('./shell/keys.ts');
+const onDemand = () => import('./map/ondemand.ts');
 const settings = () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings);
 const guide = () => import('./guide/Guide.tsx').then(({ Guide }) => Guide);
 /** Rarely used pages, in one bundle. */
@@ -51,5 +51,5 @@ defineRest(() => Promise.all([fillAll(), relief()]));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   await fillAll();
-  for (const load of [relief, loadTexts]) await load().catch(() => {});
+  for (const load of [relief, onDemand]) await load().catch(() => {});
 }
