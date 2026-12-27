@@ -85,14 +85,17 @@ function fieldOf(id: FieldId, from: Weather, t: number): Omit<Field, 'from'> {
 }
 
 export function createMaps(outside: Outside, runs: Runs, weather: (version: Version) => Weather) {
-  /** The weather of an hour: for every day, or only as far as the map data of the servers reach. */
-  const over = (t: number, choice: Choice): Reading<Weather> => {
-    const shut = outside.shut();
+  /** The weather of an hour. */
+  const at = (t: number, choice: Choice): Reading<Weather> => {
     const day = dayOf(t);
     const id = modelOn(day, choice);
-    if (shut) return shut;
-    if (!id) return blank('outside');
-    return outside.gaps && day > LAST_MAP ? unserved('map-days') : ready(weather(versionOf(id, day, choice)));
+    return outside.shut() ?? (id ? ready(weather(versionOf(id, day, choice))) : blank('outside'));
+  };
+  /** The same for map layers. Those of the servers end before the forecasts of launches. */
+  const over = (t: number, choice: Choice): Reading<Weather> => {
+    const own = at(t, choice);
+    const isOver = outside.gaps && dayOf(t) > LAST_MAP;
+    return isOver && own.state === 'ready' ? unserved('map-days') : own;
   };
   /** Answers by layer, hour and run. Every one is the same object until the next change of the weather. */
   const fields = new Cache<string, Field>(MAX_FIELDS);
@@ -102,6 +105,7 @@ export function createMaps(outside: Outside, runs: Runs, weather: (version: Vers
   const keyOf = (name: string, t: number, choice: Choice) => [name, t, choiceKey(choice)].join('|');
 
   return {
+    at,
     over,
     field(id: FieldId, t: number, choice: Choice): Reading<Field> {
       const isSubstitute = outside.gaps && id === 'sight' && modelOn(dayOf(t), choice) === 'icon-eu';

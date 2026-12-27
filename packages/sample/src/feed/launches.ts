@@ -31,13 +31,13 @@ export function createLaunchHours({ outside, maps, places, weeks }: Sources): Do
   };
   return {
     launchHours: (view, ms, choice) =>
-      mapReading(maps.over(clock.t(ms), choice), () => {
+      mapReading(maps.at(clock.t(ms), choice), () => {
         const { spots, ids } = launchesIn(view);
         const key = [ms, choiceKey(choice), ids].join('|');
         return inView.of(key, () => new Map(spots.map(spot => [spot.id, hourAt(spot, ms, choice)])));
       }),
     hoursAt: (list, ms, choice) =>
-      mapReading(maps.over(clock.t(ms), choice), () => {
+      mapReading(maps.at(clock.t(ms), choice), () => {
         const key = [ms, choiceKey(choice), ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
         return ofList.of(key, () => list.map(place => hourAt(place, ms, choice)));
       }),
