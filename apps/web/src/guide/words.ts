@@ -363,7 +363,11 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
         'Touch the windgram: altitude, wind, temperature, humidity, climb rate',
         'Press the windgram: altitude, wind, temperature, humidity, climb rate'
       ],
-      ['hold', 'Tap a sign or long press a button: its name', 'Rest on a sign or a button: its name']
+      [
+        'hold',
+        'Hold a sign, a button, an hour or a day: what it says. Nothing changes',
+        'Rest on a sign, a button, an hour or a day: what it says'
+      ]
     ]
   ],
   [
