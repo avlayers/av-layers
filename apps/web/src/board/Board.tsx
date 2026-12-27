@@ -17,10 +17,12 @@ import { WeekRow } from './WeekRow.tsx';
 
 /** Least height of a row, px. */
 const ROW_H = 52;
+/** Where the list was when something opened over it. */
+const kept = { top: 0 };
 function Board({ w }: { readonly w: number }) {
   const isSaved = isSavedList();
   const day = dayOf(S.t);
-  const { list, isLoaded } = useLoadedRows(ROW_H);
+  const { list, isLoaded } = useLoadedRows(ROW_H, kept);
   const all = rows(isSaved);
   const { shown } = all;
   const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one) : soonBars());
@@ -59,6 +61,7 @@ define({
       return;
     }
     startList();
+    kept.top = 0;
     if (isWide()) S.hasList = !S.hasList;
     else openPane('board');
   },

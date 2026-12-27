@@ -5,8 +5,9 @@ import { bareSpot, xy, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
+import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
-import { changed, feed, find, findAll, go, has, open, settle, textOf, textsOf, use, withHours } from './app.ts';
+import { changed, feed, find, findAll, go, has, open, settle, tap, textOf, textsOf, use, withHours } from './app.ts';
 
 let elfer: Spot;
 beforeEach(async () => {
@@ -75,6 +76,25 @@ describe('the launches', () => {
     expect([findAll('.board-row').length, first > 10, first < 25]).toEqual([40, true, true]);
     await scrollTo(find('.board-list'), 520);
     expect(loaded()).toBe(first + 10);
+  });
+  it('are scrolled as they were when one of them closes, and a new list starts at its top', async () => {
+    S.saved = copies(40);
+    await go('board', 'list:saved');
+    await scrollTo(find('.board-list'), 520);
+    await tap('.board-row:nth-child(12)');
+    expect(S.pane).toBe('launch');
+    await go('leave');
+    expect(find('.board-list').scrollTop).toBe(520);
+    await go('leave', 'board');
+    expect(find('.board-list').scrollTop).toBe(0);
+  });
+  it('on the map are those of before while the map returns from one of them', async () => {
+    const inView = (): readonly string[] => rows(false).shown.map(({ spot }) => spot.id);
+    await go('list:view', 'board');
+    const before = inView();
+    await go(`here:${xy(47.9651, 11.7713).join()}`);
+    act('leave');
+    expect(inView()).toEqual(before);
   });
   it('have a forecast on days without map data', async () => {
     use(changed({ hoursAt: () => unserved('map-days'), launchWeeks: () => unserved('launch-weeks') }));

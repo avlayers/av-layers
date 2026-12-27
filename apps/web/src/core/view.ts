@@ -28,7 +28,8 @@ export const setView = (which: keyof typeof seen, is: Seen | null): void => {
 const now = (): Seen | null => seen.relief ?? seen.map;
 export const isMapCovered = (): boolean => seen.relief !== null;
 
-export const isMapMoving = (): boolean => now()?.isMoving ?? false;
+/** Also when it is about to return to an earlier section. */
+export const isMapMoving = (): boolean => S.returnsTo !== null || (now()?.isMoving ?? false);
 export const viewScale = (): number => now()?.scale ?? S.map.k;
 export const isViewDark = (): boolean => now()?.isDark ?? isDarkMap();
 export const viewNorth = (): number => now()?.north ?? 0;
