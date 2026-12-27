@@ -1,15 +1,18 @@
 import { expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
+import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
+import { PRODUCTS } from '@av/contracts/models';
 import { appLink, autoPicker, basis, covers, dayFrames, NOT_ASSESSED, today, weekday, type Api, type Options, type Place } from './forecast.ts';
 import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
+import { back, daysWithRuns, keptList, pastDays } from './history.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 import type { LaunchClient } from './upstream.ts';
 
-type FindApi = Api & Pick<LaunchClient, 'launchTile'>;
+type FindApi = Api & Pick<LaunchClient, 'launchTile' | 'keptRuns' | 'keptRun'>;
 interface FindRequest extends Place {
   readonly radius_km?: number;
   readonly date?: string;
@@ -18,8 +21,19 @@ interface FindRequest extends Place {
   readonly limits?: Rules['limits'];
   readonly between?: Rules['between'];
   readonly country?: string;
+  readonly issued_days_before?: number;
 }
 
+/** A request the tool cannot answer as asked; its message says how to ask. */
+export class AskError extends Error {}
+
+/** Past days a call may reach back, and read at once. */
+export const PAST_DAYS = 14;
+const PAST_REACH_DAYS = 21;
+/** Radii a past call without one tries, largest first, until its tiles fit `TILE_BUDGET`. */
+const PAST_RADII = [200, 100, 50];
+/** A day row lists this many launches when the call asks for more days than this; `top_launches` then ranks them across days. */
+const FULL_DAYS = 3, TOP = 10;
 /** Launches listed a day; tiles one call may read, nearest first, which leaves the rest of its requests for runs and retries; and how many it unpacks at once. */
 const LISTED = 5, TILE_BUDGET = 130, TILE_READS = 4;
 /** Launches this close share their weather: the best one is listed. */
@@ -31,9 +45,9 @@ const READ_MS = 25_000;
 const FIND_NOT_ASSESSED = [...NOT_ASSESSED.filter(item => item !== 'launch-fit'), 'sheared-climb', 'ridge-lift'];
 
 /** Runs `work` over `items`, `TILE_READS` at a time: a full tile takes megabytes to unpack. */
-async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>, at = TILE_READS): Promise<void> {
   const queue = [...items];
-  await Promise.all(Array.from({ length: TILE_READS }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
+  await Promise.all(Array.from({ length: at }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
 }
 
 function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
@@ -122,12 +136,12 @@ function tally(ids: readonly string[]): Record<string, number> {
 const byWindow = (judged: readonly Judged[]) => judged.filter(item => item.windows.length).sort((a, b) => b.windows[0]!.score - a.windows[0]!.score || b.windows[0]!.hours - a.windows[0]!.hours || a.launch.distanceKm - b.launch.distanceKm);
 
 /** One run's launches on one day, best first. */
-function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, rules: Rules, appOrigin: string) {
+function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, rules: Rules, appOrigin: string, most = LISTED) {
   const usable = byWindow(judged);
   const listed: { item: Judged; also: NearLaunch[] }[] = [];
   for (const item of usable) {
     const near = listed.find(other => distanceKm(other.item.launch, item.launch) <= SAME_PLACE_KM);
-    if (near) near.also.push(item.launch); else if (listed.length < LISTED) listed.push({ item, also: [] });
+    if (near) near.also.push(item.launch); else if (listed.length < most) listed.push({ item, also: [] });
   }
   const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), last = lastFrame(day), short = !outlook && light.daylight(last + 3_600_000), lit = [...day.frames.values()].filter(light.daylight).length;
   // Nothing usable anywhere: the hour nearest to it says how bad the day is.
@@ -140,24 +154,77 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
       ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good, ...(launch.windEstimated ? { estimated_from_terrain: true } : {}) })),
       ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown), ...(item.more ? { more_windows: item.more } : {}), ...(item.windows[0]!.xc ? { xc: item.windows[0]!.xc } : {}) }),
       hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, low_visibility_hours: item.lowVisibilityHours, unchecked_hours: item.uncheckedHours,
-      ...appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
+      ...'kept' in build ? {} : appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
     })),
     ...(closest && hour ? { closest_hour: { ...launchFacts(closest, timeZone, light.start), local_time: hour.local_time, kept_out: closest.nearest!.out, stars: hour.stars, climb_mps: hour.climb_mps, wind_10m: hour.wind_10m, wind_750m_above_model_ground: hour.wind_750m_above_model_ground,
       hazards: hour.hazards, cautions: hour.cautions ?? [], advisories: hour.advisories, ...(hour.low_cloud ? { low_cloud: true } : {}), missing_checks: hour.missing_checks } } : {})
   };
 }
 
+/** Drops what is empty: an answer of many days says only what each holds. */
+const prune = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined && !(Array.isArray(value) ? !value.length : value !== null && typeof value === 'object' && !Object.keys(value).length)));
+
+/** A day of a long past range: its flags and counts, and its best launch's first window with every hazard, caution, advisory and unchecked hour. */
+function compact({ run: _run, model: _model, kind: _kind, kept_out: _out, launches_with_hazard_hours: _hazards, launches, closest_hour: closest, ...day }: ReturnType<typeof group>) {
+  const best = launches[0] as (typeof launches)[number] & { windows?: Record<string, unknown>[]; early_look?: unknown; more_windows?: number };
+  const window = best?.windows?.[0];
+  return prune({ ...day,
+    best_launch: best && prune({ name: best.name, distance_km: best.distance_km, ...best.launch_wind_uncertain ? { launch_wind_uncertain: true } : {},
+      window: window && prune({ from: window.from, to: window.to, hours: window.hours, stars: window.stars, launch_fit: window.launch_fit, max_gust_mps: (window.wind_10m as { max_gust_mps?: number } | undefined)?.max_gust_mps,
+        max_lift_above_launch_m: window.max_lift_above_launch_m, cautions: window.cautions, advisories: window.advisories, xc: window.xc }),
+      early_look: best.early_look, other_windows: (best.windows?.length ?? 1) - 1 + (best.more_windows ?? 0) || undefined,
+      hazard_hours: best.hazard_hours, caution_hours: best.caution_hours, advisory_hours: best.advisory_hours, low_cloud_hours: best.low_cloud_hours, low_visibility_hours: best.low_visibility_hours, unchecked_hours: best.unchecked_hours }),
+    closest_hour: closest && prune({ name: closest.name, local_time: closest.local_time, kept_out: closest.kept_out, stars: closest.stars, hazards: closest.hazards, cautions: closest.cautions, advisories: closest.advisories,
+      ...'low_cloud' in closest ? { low_cloud: true } : {}, missing_checks: closest.missing_checks }) });
+}
+
+/** Across days, the launches the forecast gave a window on most days, a 3 km cluster once: days with a window of days read, the median of each day's best stars, and the hours of window in all. */
+function topLaunches(reads: readonly DayRead[]) {
+  const byLaunch = new Map<NearLaunch, { item: Judged; days: number; partial: number; withWindow: number; stars: number[]; hours: number }>();
+  for (const { judged, past } of reads) for (const item of judged) {
+    let row = byLaunch.get(item.launch);
+    if (!row) byLaunch.set(item.launch, row = { item, days: 0, partial: 0, withWindow: 0, stars: [], hours: 0 });
+    row.days++;
+    if (past?.hourlyFrom !== undefined) row.partial++;
+    if (!item.windows.length) continue;
+    row.withWindow++; row.hours += item.windows.reduce((sum, window) => sum + window.hours, 0);
+    const stars = (item.windows[0]!.shown as { stars?: number | null }).stars;
+    if (stars !== null && stars !== undefined) row.stars.push(stars);
+  }
+  const median = (list: readonly number[]) => { const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1; return sorted.length ? sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2 : null; };
+  const ranked = [...byLaunch.values()].filter(row => row.withWindow).sort((a, b) => b.withWindow - a.withWindow || (median(b.stars) ?? 0) - (median(a.stars) ?? 0) || b.hours - a.hours || a.item.launch.distanceKm - b.item.launch.distanceKm);
+  const listed: typeof ranked = [];
+  for (const row of ranked) if (listed.length < TOP && !listed.some(other => distanceKm(other.item.launch, row.item.launch) <= SAME_PLACE_KM)) listed.push(row);
+  return listed.map(({ item: { launch }, days, partial, withWindow, stars, hours }) => ({
+    name: launch.name, lat: launch.lat, lon: launch.lon, distance_km: Math.round(launch.distanceKm), altitude_msl_m: launch.altitude ?? null,
+    days_with_window: withWindow, days_read: days, ...partial ? { days_partial: partial } : {}, median_best_stars: median(stars), window_hours: hours
+  }));
+}
+
 /** One day to read from a run: all launches asked for, or `only` those another model has no forecast for. */
-interface DayRead { readonly build: PinnedBuild; readonly date: string; readonly day: DayFrames; readonly only?: ReadonlySet<NearLaunch>; readonly judged: Judged[]; readonly missing: Set<NearLaunch> }
+interface DayRead { readonly build: PinnedBuild; readonly date: string; readonly day: DayFrames; readonly only?: ReadonlySet<NearLaunch>; readonly judged: Judged[]; readonly missing: Set<NearLaunch>; readonly past?: PastRead }
+/** A past day's read: its clock is local midnight, so every hour of it is judged; launches outside the model or absent from an older catalogue's file are counted apart. */
+interface PastRead { readonly now: number; readonly hourlyFrom?: number; readonly notCovered: Set<NearLaunch>; readonly notKept: Set<NearLaunch> }
 
 /** The `find` tool: the named launches around a place, ranked for each asked day by the window the forecast gives them. */
 export async function findLaunches(api: FindApi, request: FindRequest, { appOrigin, now: clock, signal }: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = clock(), zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
   const radius = request.radius_km ?? 200, rules = rulesOf(request), dates = [request.date ?? localToday];
-  while (dates.length < (request.days ?? 3)) dates.push(nextDay(dates.at(-1)!));
+  // A past date without days stops at yesterday: "how was it yesterday" is one day.
+  const wanted = request.days ?? (dates[0]! < localToday ? Math.min(3, Math.round((Date.parse(localToday) - Date.parse(dates[0]!)) / 86_400_000)) : 3);
+  while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
+  const past = dates[0]! < localToday;
+  if (past && dates.at(-1)! >= localToday) {
+    const before = dates.filter(date => date < localToday).length;
+    throw new AskError(`Past and coming days take two calls: date ${dates[0]}, days ${before}, then date ${localToday}, days ${Math.min(dates.length - before, 7)}`);
+  }
+  if (!past && (request.days ?? 0) > 7) throw new AskError('Up to 7 coming days: days over 7 reach only past days');
+  if (!past && request.issued_days_before !== undefined) throw new AskError('issued_days_before reads past days: give a date before today there');
+  if (past && dates[0]! < back(localToday, PAST_REACH_DAYS)) throw new AskError(`Past days reach back ${PAST_REACH_DAYS} days there, to ${back(localToday, PAST_REACH_DAYS)}`);
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
-  const known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD)), first = tilesOf(known)[0];
+  let known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD));
+  const first = tilesOf(known)[0];
   const head = {
     now_utc: new Date(now).toISOString(),
     place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
@@ -206,11 +273,13 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     }
   };
   /** Judges every day of one run, reading each tile once. A launch without a forecast, or whose tile failed, is `missing`. */
-  const readRun = async (days: readonly DayRead[]) => {
+  const readRun = async (days: readonly DayRead[], reads = TILE_READS) => {
     const { build } = days[0]!, wanted = known.filter(launch => days.some(({ only }) => !only || only.has(launch)));
-    const miss = (launches: readonly NearLaunch[]) => { for (const { only, missing } of days) for (const launch of launches) if (!only || only.has(launch)) missing.add(launch); };
+    const miss = (launches: readonly NearLaunch[], kind: 'missing' | 'notCovered' | 'notKept' = 'missing') => {
+      for (const row of days) for (const launch of launches) if (!row.only || row.only.has(launch)) (kind !== 'missing' && row.past ? row.past[kind] : row.missing).add(launch);
+    };
     const inside = wanted.filter(launch => covers(build.manifest.model, launch)), members = groupBy(inside, tileOf), tiles = tilesOf(inside);
-    miss(wanted.filter(launch => !covers(build.manifest.model, launch)));
+    miss(wanted.filter(launch => !covers(build.manifest.model, launch)), 'notCovered');
     for (const [x, y] of tiles.splice(budget)) miss(members.get(`${x}/${y}`)!);
     budget -= tiles.length;
     await eachOf(tiles, async ([x, y]) => {
@@ -225,25 +294,91 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
         return;
       }
       read++;
-      if (typeof tile === 'string') { miss(here); return; }
+      // A kept run's file without the tile holds none of these launches: from an older catalogue, or a run kept before them.
+      if (typeof tile === 'string') { miss(here, 'kept' in build ? 'notKept' : 'missing'); return; }
       const rows = new Map(Array.from({ length: tile.latE5.length }, (_, i) => [spot(tile.latE5[i]!, tile.lonE5[i]!), i]));
       for (const launch of here) {
         const row = rows.get(spotOf(launch));
-        if (row === undefined) { miss([launch]); continue; }
-        for (const { date, day, only, judged, missing } of days) {
+        // A past run's file from an older catalogue lacks the launches added since: not kept, not outside the model.
+        if (row === undefined) { miss([launch], tile.sites === SITE_TILES.version ? 'missing' : 'notKept'); continue; }
+        for (const { date, day, only, judged, missing, past: kept } of days) {
           if (only && !only.has(launch)) continue;
-          const item = judge(launch, tile, row, build, day, timeZone, daylight(date, launch), rules, now);
+          const item = judge(launch, tile, row, build, day, timeZone, daylight(date, launch), rules, kept?.now ?? now);
           // Another model knows no more about a launch whose height is not known.
           if (item.unread && build.manifest.model !== DEFAULT_MODEL && !(launch.altitude === undefined && rules.limits?.min_lift_above_launch_m !== undefined)) missing.add(launch); else judged.push(item);
         }
       }
-    });
+    }, reads);
   };
 
+  if (past) {
+    // One model for every day: the finest covering the place that has a run each day asked, else the one with the most days.
+    const models = PRODUCTS.filter(product => covers(product.modelId, place)).sort((a, b) => a.nominalDxMeters - b.nominalDxMeters);
+    const issued = request.issued_days_before ?? 0;
+    const lists = await Promise.all(models.map(async product => {
+      const list = await keptList(api, product.modelId, signal);
+      return { model: product.modelId, list, days: daysWithRuns(list, dates, timeZone, Math.max(...product.frameHours), issued), covered: known.filter(launch => covers(product.modelId, launch)).length };
+    }));
+    // A model whose list could not be read is chosen only when none could: its days are then unread. A small domain that
+    // leaves out a tenth of the launches a wider model has would answer "where" for part of the circle only.
+    const listed = lists.filter(row => row.list), widest = Math.max(...lists.map(row => row.covered)), from = (listed.length ? listed : lists).filter(row => row.covered >= 0.9 * widest);
+    const chosen = from.find(row => row.days === dates.length) ?? from.reduce<(typeof lists)[number] | undefined>((best, row) => !best || row.days > best.days ? row : best, undefined);
+    if (!chosen) throw new AskError('No forecast model covers this place');
+    const modelReason = !listed.length ? 'history_unread' : chosen.days === dates.length ? 'finest_with_every_day' : 'most_days';
+    // Each past day has its own run, so a call reads its tiles once a day.
+    const inModel = (radiusKm: number) => known.filter(launch => launch.distanceKm <= radiusKm && covers(chosen.model, launch));
+    const tiles = (radiusKm: number) => tilesOf(inModel(radiusKm)).length, tried = request.radius_km !== undefined ? [radius] : PAST_RADII;
+    // A radius with no launch in it is no answer: a wider one is refused with how many days fit there instead.
+    const radiusKm = tried.find(km => tiles(km) > 0 && tiles(km) * Math.max(chosen.days, 1) <= TILE_BUDGET);
+    if (radiusKm === undefined && !tiles(tried[0]!)) throw new AskError(`The kept forecast model here (${chosen.model}) covers none of the launches within ${tried[0]} km`);
+    if (radiusKm === undefined) {
+      const at = tried.filter(km => tiles(km) > 0).at(-1) ?? tried[0]!, fit = Math.floor(TILE_BUDGET / Math.max(tiles(at), 1));
+      throw new AskError(fit ? `Too many launches over ${dates.length} past days: ask fewer days or a smaller radius_km (${fit} days fit at ${at} km)` : `Too many launches at ${at} km: ask a smaller radius_km`);
+    }
+    const within = near.filter(launch => launch.distanceKm <= radiusKm);
+    known = known.filter(launch => launch.distanceKm <= radiusKm);
+    const { keptSince, days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, signal, issued);
+    const rows = pastRows.map(row => row.kind !== 'kept' ? { row } : { row, read: {
+      build: row.build, date: row.date, day: dayFrames(row.build, row.date, timeZone)!, judged: [], missing: new Set<NearLaunch>(),
+      past: { now: row.hourlyFrom ?? localMs(row.date, 0, timeZone), ...row.hourlyFrom === undefined ? {} : { hourlyFrom: row.hourlyFrom }, notCovered: new Set<NearLaunch>(), notKept: new Set<NearLaunch>() }
+    } satisfies DayRead });
+    const reads = rows.flatMap(({ read }) => read && read.day ? [read] : []);
+    // Two runs at a time, TILE_READS tiles at once in all; the tile budget is taken before any read.
+    const queue = [...groupBy(reads, ({ build }) => build.manifest.buildId).values()];
+    await Promise.all([0, 1].map(async () => { for (let next = queue.shift(); next; next = queue.shift()) await readRun(next, TILE_READS / 2); }));
+    if (!read && failed) throw failed;
+    const most = dates.length > FULL_DAYS ? 1 : LISTED;
+    const days = rows.map(({ row, read: kept }) => {
+      const base = { date: row.date, weekday: weekday(row.date) };
+      if (!kept?.day) return { ...base, kind: kept ? 'no_run' : row.kind };
+      const { build, judged, missing, past: facts } = kept, created = new Date(Date.parse(build.manifest.createdAt)).toISOString();
+      const counts = { ...missing.size ? { launches_unread: missing.size } : {}, ...facts!.notKept.size ? { launches_not_kept: facts!.notKept.size } : {}, ...facts!.notCovered.size ? { launches_not_covered: facts!.notCovered.size } : {} };
+      const runFacts = { basis: 'forecast_not_observed', run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, lead_hours: Math.round((localMs(row.date, 13 * 60, timeZone) - Date.parse(build.manifest.cycle)) / 3_600_000),
+        ...facts!.hourlyFrom === undefined ? {} : { partial_day: true, hourly_from: localTime(facts!.hourlyFrom, timeZone) } };
+      // Nothing judged: unread when a read failed or ran out of time or budget, else the run's file kept none of them.
+      if (!judged.length) return { ...base, kind: missing.size ? 'unread' : 'not_kept', ...missing.size ? { unread_reason: late() || failed === undefined ? 'budget' : 'read_failed' } : {}, ...runFacts, ...counts };
+      const ranked = group(build, row.date, kept.day, judged, place, timeZone, rules, appOrigin, most);
+      return { ...base, kind: kept.day.kind === 'map' ? 'map' : 'early_look', ...runFacts, ...counts, ...dates.length > FULL_DAYS ? compact(ranked) : { groups: [ranked] } };
+    });
+    const runIds = new Map(reads.map(({ build }) => [build.manifest.buildId, build]));
+    return {
+      ...head, radius_km: radiusKm, launches_in_radius: within.length, launches_without_direction: within.length - known.length,
+      ...request.radius_km === undefined && radiusKm !== radius ? { radius_reason: `${radius} km would read ${tiles(radius) * chosen.days} tiles over ${chosen.days} days` } : {},
+      ...issued ? { issued_days_before: issued } : {},
+      basis: 'forecast_not_observed', model: chosen.model, model_reason: modelReason,
+      kept_since: keptSince,
+      runs: Object.fromEntries([...runIds].map(([id, build]) => [id, { model: build.manifest.model, cycle: build.manifest.cycle, created: build.manifest.createdAt, basis: 'forecast_not_observed' }])),
+      not_assessed: FIND_NOT_ASSESSED,
+      days,
+      ...rules.xc ? daysRanked(reads.flatMap(({ date, build, judged, day }) => judged.length && day.kind === 'map' ? [{ date, model: build.manifest.model, xc: byWindow(judged)[0]?.windows[0]!.xc }] : [])) : {},
+      ...dates.length > FULL_DAYS ? { top_launches: topLaunches(reads) } : {}
+    };
+  }
+
   // Asked for together, since each day waits on the same few reads; a failure is that day's to report.
-  const picks = new Map((late() ? [] : dates).filter(date => date >= localToday).map(date => [date, pick(date, timeZone)] as const));
+  const picks = new Map((late() ? [] : dates).map(date => [date, pick(date, timeZone)] as const));
   for (const pending of picks.values()) pending.catch(() => {});
-  const plans: { date: string; state: 'past' | 'out_of_horizon' | 'not_ready' | 'unread' | 'read'; own?: DayRead; rest?: DayRead }[] = [];
+  const plans: { date: string; state: 'out_of_horizon' | 'not_ready' | 'unread' | 'read'; own?: DayRead; rest?: DayRead }[] = [];
   for (const date of dates) {
     let latest: PinnedBuild | null = null;
     try {
@@ -260,7 +395,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     let own: DayRead | 'not_ready' | 'unread' | null = latest && await plan(latest, date);
     // A regional model without a launch file must not leave its whole domain without an answer.
     if (own === 'not_ready' && latest!.manifest.model !== DEFAULT_MODEL) own = await planGlobal(date) ?? own;
-    plans.push(own && typeof own !== 'string' ? { date, state: 'read', own } : { date, state: date < localToday ? 'past' : own === 'not_ready' && lostRun ? 'unread' : own ?? 'out_of_horizon' });
+    plans.push(own && typeof own !== 'string' ? { date, state: 'read', own } : { date, state: own === 'not_ready' && lostRun ? 'unread' : own ?? 'out_of_horizon' });
   }
   const isGlobal = ({ build }: DayRead) => build.manifest.model === DEFAULT_MODEL, own = plans.flatMap(row => row.own ?? []);
   for (const days of groupBy(own.filter(row => !isGlobal(row)), ({ build }) => build.manifest.buildId).values()) await readRun(days);

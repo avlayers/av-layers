@@ -5,7 +5,7 @@ import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { AREA_PARTS, AreaBusyError, areaForecast } from './area.ts';
-import { findLaunches } from './find.ts';
+import { AskError, findLaunches, PAST_DAYS } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { pointPlaces } from './places.ts';
 import { resolveName, resolveNear, SiteIndexUnavailable } from './resolve.ts';
@@ -101,7 +101,7 @@ const failure = (text: string) => ({ content: [{ type: 'text' as const, text }],
 function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
   if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
-  if (error instanceof UpstreamLimitError || error instanceof AreaBusyError) return error.message;
+  if (error instanceof UpstreamLimitError || error instanceof AreaBusyError || error instanceof AskError) return error.message;
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
   if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
@@ -184,11 +184,12 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('find', {
     title: 'Where to fly',
-    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here", with the pilot\'s own limits and hours when they give them; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run, its date, days 1) before advising. Pass on every hazard, caution, advisory and unchecked hour; never say "safe". A day of kind not_ready or unread has no ranking: use point.',
+    description: 'Ranks the named launches around a place for 1-7 coming local days, or up to 14 past ones: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here", with the pilot\'s own limits and hours when they give them; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run, its date, days 1) before advising. Pass on every hazard, caution, advisory and unchecked hour; never say "safe". A coming day of kind not_ready or unread has no ranking: use point. Past days (a date before today, up to 21 days back, up to 14 days a call) answer "how was it last week" and "the best day of the last two weeks" with what the forecast gave that morning (basis forecast_not_observed): say "the forecast gave", never "it was"; over 3 days each day lists its best_launch and top_launches counts the days each launch had a window. A past day of kind not_kept or no_run had no kept run (kept_since says from when runs are kept); unread with unread_reason budget: ask fewer days or a smaller radius_km. point does not read kept runs: answer a past day from find alone, never with today\'s forecast.',
     inputSchema: strictArgs({
       lat: LAT.describe('Latitude, decimal degrees, of where the pilot starts from'), lon: LON.describe('Longitude, decimal degrees, of where the pilot starts from'),
-      radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200. An hour\'s drive is roughly 50-70 km'),
-      date: DATE.optional(), days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3. For a weekend: date its Saturday, days 2'),
+      radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200 (past days: the widest of 200, 100 or 50 that fits). An hour\'s drive is roughly 50-70 km'),
+      date: DATE.optional(), days: z.number().int().min(1).max(PAST_DAYS).optional().describe(`How many days, 1-7 ahead or 1-${PAST_DAYS} past; default 3. For a weekend: date its Saturday, days 2. For the last two weeks: date 14 days ago, days 14`),
+      issued_days_before: z.number().int().min(1).max(7).optional().describe('Past days only: read the forecast as issued this many days before each day, to see how far ahead it held'),
       ...RULES,
       country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
     }).refine(...GOAL_FITS),

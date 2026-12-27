@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
@@ -12,7 +12,7 @@ import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~t
 import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
-import { launchAt, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
+import { distanceKm, launchAt, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
 import { catalogue } from '../src/resolve.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
@@ -35,12 +35,17 @@ const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
-function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
+function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
   const calls: string[] = [];
   const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input)), [, , , model, , id] = url.pathname.split('/'), run = runs.find(item => item.manifest.model === model && (!id || item.manifest.buildId === id))!;
     calls.push(url.pathname);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if (url.pathname.startsWith('/v1/history/')) {
+      if (!runs.some(item => item.manifest.model === model) || kept === undefined) return json({ type: 'urn:windy-av:not-found', title: 'not-found', status: 404 }, 404);
+      if (url.pathname.endsWith('/runs')) return json({ from: '2026-10-01', complete: true, runs: kept.filter(item => item.manifest.model === model).map(({ manifest: { buildId, createdAt } }) => ({ buildId, created: createdAt })) });
+      if (!kept.includes(run)) return json({ type: 'urn:windy-av:not-kept', title: 'not-kept', status: 404 }, 404);
+    }
     if (url.pathname.endsWith('/catalog')) return json({ models: [...new Set(runs.map(item => item.manifest.model))].map(name => ({ model: name, available: true, cycle: runs.find(item => item.manifest.model === name)!.manifest.cycle })) });
     if (url.pathname.endsWith('/latest')) {
       if (failLatest === model) return json({ title: 'broken' }, 500);
@@ -237,10 +242,11 @@ it('counts launches without a direction, closed ones among them, and suggests no
   expect(none.calls).toEqual([]);
 });
 
-it('reads past days as past and outlook days as an early look without a window', async () => {
-  const { answer } = await find(good, { date: '2026-10-29', days: 4 });
-  expect(answer.days.map(day => day.kind)).toEqual(['past', 'map', 'early_look', 'early_look']);
-  const [launch] = (answer.days[2] as { groups: { launches: object[] }[] }).groups[0]!.launches;
+it('reads outlook days as an early look without a window, and asks past and coming days apart', async () => {
+  await expect(find(good, { date: '2026-10-29', days: 4 })).rejects.toThrow('Past and coming days take two calls: date 2026-10-29, days 1, then date 2026-10-30, days 3');
+  const { answer } = await find(good, { date: '2026-10-30', days: 3 });
+  expect(answer.days.map(day => day.kind)).toEqual(['map', 'early_look', 'early_look']);
+  const [launch] = (answer.days[1] as { groups: { launches: object[] }[] }).groups[0]!.launches;
   expect(launch).toMatchObject({ early_look: { stars: 3, launch_fit: 'on', wind_10m: { mps: 5 } } });
   expect(launch).not.toHaveProperty('windows');
   // What fired, and what could not be read, stays on the day.
@@ -692,4 +698,78 @@ it('answers without the site catalogue', async () => {
   // Another release of the app, so nothing is held from an earlier call.
   const answer = await pointForecast(api(good).client, { lat: 46.2, lon: 10.35, model: 'gfs', date: near.date, days: 1 }, { ...options, appOrigin: 'https://other.test' });
   expect(answer).toMatchObject({ launch: { lookup_failed: true }, launch_wind_direction: 'not_checked', days: [{ launch_height: 'not_checked', launch_wind_uncertain: true, windows: [{ launch_fit: 'not_checked' }] }] });
+});
+
+describe('past days', () => {
+  // Two days on: the run of Oct 30 is kept, not live.
+  const later = now + 2 * 86_400_000;
+  const names = (day: unknown) => (day as { groups: { launches: { name: string; windows: unknown }[] }[] }).groups[0]!.launches.map(({ name, windows }) => ({ name, windows }));
+
+  it('answers a past day from the run kept for it, as that run gave it', async () => {
+    const { answer, calls } = await find(good, {}, { kept: [build] }, later), live = await find(good);
+    expect(answer).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', radius_km: 13, kept_since: '2026-10-30',
+      runs: { [build.manifest.buildId]: { model: 'gfs', cycle: build.manifest.cycle, basis: 'forecast_not_observed' } } });
+    expect(answer.days[0]).toMatchObject({ date: '2026-10-30', kind: 'map', basis: 'forecast_not_observed', run: build.manifest.buildId, lead_hours: 12 });
+    // The same judgement as on the day, without a map link to a run the app no longer opens.
+    expect(names(answer.days[0])).toEqual(names(live.day));
+    expect(JSON.stringify(answer)).not.toContain('windmark.app/?');
+    expect(calls.filter(path => path.includes('/launches/'))).toEqual([expect.stringMatching(/^\/v1\/history\/gfs\/runs\/.+\/launches\/8\/135\/90$/)]);
+    expect(calls.some(path => path.endsWith('/latest'))).toBe(false);
+  });
+
+  it('over more than 3 days lists each day\'s best launch and the launches with a window most days', async () => {
+    const { answer } = await find(good, { date: '2026-10-28', days: 4 }, { kept: [build] }, later);
+    expect(answer.days.map(day => day.kind)).toEqual(['not_kept', 'not_kept', 'map', 'no_run']);
+    expect(answer).toMatchObject({ model_reason: 'most_days' });
+    const best = (answer.days[2] as unknown as { best_launch: { name: string; window: object } }).best_launch;
+    expect(answer.days[2]).not.toHaveProperty('groups');
+    expect(best).toMatchObject({ name: 'Alp Languard-2550', window: { from: '07:00', to: '17:00', hours: 11, stars: 3 } });
+    // Nothing empty is listed.
+    expect(best).not.toHaveProperty('hazard_hours');
+    expect(JSON.stringify(answer.days).length).toBeLessThan(1600);
+    const top = (answer as unknown as { top_launches: Record<string, unknown>[] }).top_launches;
+    expect(top[0]).toMatchObject({ name: best.name, days_with_window: 1, days_read: 1, median_best_stars: 3, window_hours: 11 });
+    expect(top[0]).not.toHaveProperty('sunset');
+    // One of each 3 km cluster.
+    for (const [i, a] of top.entries()) for (const b of top.slice(i + 1)) expect(distanceKm(a as { lat: number; lon: number }, b as { lat: number; lon: number })).toBeGreaterThan(3);
+  });
+
+  it('keeps a long range short, and a past date alone reads up to yesterday', async () => {
+    const daily = Array.from({ length: 14 }, (_, i) => { const at = new Date(Date.parse('2026-10-17T04:00:00Z') + i * 86_400_000).toISOString(); return copy({ buildId: `${at.slice(0, 10).replaceAll('-', '')}T040000Z-00000000-0000-4000-8000-000000000000`, createdAt: at }); });
+    const runs = [build, ...daily.reverse()], { answer } = await find(good, { date: '2026-10-18', days: 14, radius_km: 20 }, { runs, kept: runs }, later);
+    expect(answer.days).toHaveLength(14);
+    expect(JSON.stringify(answer).length).toBeLessThan(7000);
+    expect((await find(good, { date: '2026-10-31', days: undefined }, { kept: [build] }, later)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
+  });
+
+  it('judges a run made during the day only from its first hour', async () => {
+    const noon = copy({ buildId: '20261030T110000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T11:00:00.000Z' });
+    const { answer } = await find(good, {}, { runs: [noon], kept: [noon] }, later);
+    expect(answer.days[0]).toMatchObject({ kind: 'map', partial_day: true, hourly_from: '12:00' });
+    for (const { windows } of names(answer.days[0])) for (const window of windows as { from: string }[]) expect(window.from >= '12:00').toBe(true);
+  });
+
+  it('says what a launch missing from an older catalogue\'s file is, and keeps it out of the counts', async () => {
+    const { answer } = await find(good, {}, { kept: [build], leaveOut: (_run, launch) => launch.name === 'Muottas Muragl' }, later);
+    expect(answer.days[0]).toMatchObject({ launches_not_kept: 1 });
+    expect(answer.days[0]).not.toHaveProperty('launches_unread');
+  });
+
+  it('takes the widest radius whose tiles fit, and refuses what no radius fits', async () => {
+    const wide = await find(good, { radius_km: undefined }, { kept: [build] }, later);
+    expect(wide.answer).toMatchObject({ radius_km: 200 });
+    // A run kept each of 14 days.
+    const daily = Array.from({ length: 14 }, (_, i) => { const at = new Date(Date.parse('2026-10-18T04:00:00Z') + i * 86_400_000).toISOString(); return copy({ buildId: `${at.slice(0, 10).replaceAll('-', '')}T040000Z-00000000-0000-4000-8000-000000000000`, createdAt: at }); });
+    const runs = [build, ...daily.reverse()];
+    await expect(find(good, { radius_km: 300, days: 14, date: '2026-10-18' }, { runs, kept: runs }, later)).rejects.toThrow(/ask fewer days or a smaller radius_km \(\d+ days fit at 300 km\)/);
+  });
+
+  it('says how to ask what it cannot answer', async () => {
+    await expect(find(good, { date: '2026-10-10' }, { kept: [build] }, later)).rejects.toThrow('Past days reach back 21 days there, to 2026-10-11');
+    await expect(find(good, { days: 8 })).rejects.toThrow('Up to 7 coming days');
+    await expect(find(good, { issued_days_before: 2 })).rejects.toThrow('issued_days_before reads past days');
+    // No run kept yet, and an API without the history routes.
+    expect((await find(good, {}, { kept: [] }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'not_kept' })]);
+    expect((await find(good, {}, { kept: undefined }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'unread' })]);
+  });
 });
