@@ -184,6 +184,8 @@ export interface State {
   visited: readonly Spot[];
   /** The launch whose hours the time bar has while none is open, for as long as it is on the map: the one that was open last, or was in the middle. */
   lastSite: Spot | null;
+  /** The launch that has them while that one is not on the map. It stays as long as it is there itself. */
+  standIn: Spot | null;
   /** The open pane, and the ones it was opened from. */
   pane: Pane | null;
   paneHistory: readonly Opener[];
@@ -311,6 +313,7 @@ const initial = (): State => ({
   requested: null,
   visited: [],
   lastSite: null,
+  standIn: null,
   pane: null,
   paneHistory: [],
   page: null,

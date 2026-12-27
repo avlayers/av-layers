@@ -1,7 +1,7 @@
 /** The sky of a launch: an hour, the day by height, or three days. It zooms with the height of the pane. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
-import { NO_DATA, nowGeo, WORDS, type Air } from '@av/sky';
+import { NO_DATA, nowGeo, type Air } from '@av/sky';
 import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { IconButton, Svg, Toggle } from '@av/ui';
@@ -15,12 +15,12 @@ import { S } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
 import { explain, slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
-import { airOf, airOfDay, placeOf } from '../paint/place.ts';
+import { airOf, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { cameraAt, heightAt, sky, touchedAt, type Change, type Shown, type Strip } from '../paint/sky/index.ts';
 import { useBeat, type Within } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
-import { findingAt } from './finding.ts';
+import { explainedAt } from './finding.ts';
 import { partAt, partText } from './parts.ts';
 import { ValuesAt, type Moment } from './reading.tsx';
 
@@ -167,8 +167,5 @@ explain('sky', (clientX, clientY, el) => {
   const [x, y, h] = [(clientX - box.left) / scale, (clientY - box.top) / scale, box.height / scale];
   const { day, hour } = isHour ? { day: dayOf(now), hour: hourOf(now) } : whenAt(x, w);
   const z = isHour ? heightInPicture(spot, airOf(spot, now), y, h) : heightAt(spot, y, h);
-  const finding = findingAt(airOfDay(spot, day), hour, z);
-  if (!finding) return '';
-  const { name, means } = WORDS[finding.topic];
-  return `${name}${finding.amount ? ` ${finding.amount}` : ''}. ${means}`;
+  return explainedAt(spot, day, hour, z);
 });

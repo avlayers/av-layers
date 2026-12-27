@@ -35,7 +35,7 @@ function Sounding({ spot, w }: PageProps) {
       <ValuesAt spot={spot} chart={chart} read={({ y }) => ({ t: S.t, z: heightIn(spot, y, h) })}>
         <IconButton act="guide:symbols,Sounding" icon="help" label="Symbols" word="" />
       </ValuesAt>
-      <div data-slide={`column:${h}`} ref={chart}>
+      <div data-slide={`column:${h}`} data-explain="column" ref={chart}>
         <Svg of={sounding(spot, w, h)} />
       </div>
     </>

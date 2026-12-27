@@ -1,6 +1,8 @@
 /** What is in the air at a position, and how strong it is. */
-import { climbAt, featuresAt, topicOf, type Day, type Found, type Topic } from '@av/sky';
+import type { Spot } from '@av/pilot';
+import { climbAt, featuresAt, topicOf, WORDS, type Day, type Found, type Topic } from '@av/sky';
 import { format } from '../core/format.ts';
+import { airOfDay } from '../paint/place.ts';
 
 export interface Finding {
   readonly topic: Topic;
@@ -47,4 +49,11 @@ export function climbAndMore(day: Day, hour: number, z: number, wanted?: Topic) 
     climb: lift ? amountOf(lift, z) : null,
     more: more ? { topic: topicOf(more), amount: more === lift ? '' : amountOf(more, z) } : null
   };
+}
+/** What is in the air over a place at an hour and a height, in words: its name, how strong it is and what it means. Empty if there is nothing. */
+export function explainedAt(spot: Spot, day: number, hour: number, z: number): string {
+  const finding = findingAt(airOfDay(spot, day), hour, z);
+  if (!finding) return '';
+  const { name, means } = WORDS[finding.topic];
+  return `${name}${finding.amount ? ` ${finding.amount}` : ''}. ${means}`;
 }

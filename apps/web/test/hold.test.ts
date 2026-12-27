@@ -51,6 +51,15 @@ describe('a name', () => {
     await pass(5000);
     expect(isTipShown()).toBe(false);
   });
+  it('on the sounding is of what is at that height, and the height of the values stays', async () => {
+    await open('open:elfer', 'page:sounding');
+    const hand = finger(find('[data-slide^=column]')).down(200, 500);
+    await pass(1.2 * HOLD_MS);
+    hand.up();
+    expect(S.probe).toBeNull();
+    finger(find('[data-slide^=column]')).down(200, 500).up();
+    expect(S.probe).not.toBeNull();
+  });
   it('of a sign goes with it', async () => {
     await open('open:elfer');
     find('.head [data-hold]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));

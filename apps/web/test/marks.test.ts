@@ -37,3 +37,14 @@ it('keeps the rows of the layer picker in place, whatever is on the map', async 
   expect(options().slice(2, 4)).toEqual(['Values off', 'Min/max off']);
   expect(options().length).toBe(all.length);
 });
+it('gives the ring back to the launch of the pilot when it is on the map again, and a small pan moves no ring', async () => {
+  await open('open:elfer', 'close');
+  const { x } = S.map;
+  const ringAt = async (east: number): Promise<string | null> => {
+    S.map.x = x + east;
+    await settle();
+    return document.querySelector('.mark-pin[data-bars]')?.getAttribute('data-id') ?? null;
+  };
+  const away = await ringAt(6000);
+  expect([away === 'elfer', await ringAt(6040), await ringAt(0)]).toEqual([false, away, 'elfer']);
+});

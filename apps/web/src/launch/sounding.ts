@@ -7,13 +7,16 @@ import { iconAt } from '@av/ui';
 import { cursorOver } from '../core/cursor.ts';
 import { format, heightText } from '../core/format.ts';
 import { beat } from '../core/frames.ts';
+import { splitCommand } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { dayOf, hourOf, wholeHour } from '../core/time.ts';
+import { explain, slider } from '../core/touch.ts';
 import { momentOf } from '../paint/moment.ts';
 import { airOf, placeOf } from '../paint/place.ts';
 import { GUTTER, ring } from '../paint/sheet.ts';
 import { axisButton, emptySky, paperOf, touchedAt, winds } from '../paint/sky/index.ts';
 import { wing } from '../paint/wing.ts';
+import { explainedAt } from './finding.ts';
 
 /** Width of the column of winds, and the space above and below it, px. */
 const WINDS = 62;
@@ -78,6 +81,15 @@ export function sounding(spot: Spot, w: number, h: number): string {
 /** The height at a position in the picture, 0 to 1. */
 export const heightIn = (spot: Spot, y: number, h: number): number => touchedAt(spot, clamp(y) * h, h);
 /* a drag up or down moves the height of the values above the picture */
+/** What is at the height under a finger that is held, which moves nothing. */
+explain('column', (_, clientY, el) => {
+  const spot = S.site;
+  const { top, height } = el.getBoundingClientRect();
+  const [, h] = splitCommand(el.dataset['slide']!);
+  if (!spot) return '';
+  const t = wholeHour(S.t);
+  return explainedAt(spot, dayOf(t), hourOf(t), heightIn(spot, (clientY - top) / height, Number(h)));
+});
 slider('column', {
   move({ y, arg }) {
     if (S.site) S.probe = heightIn(S.site, y, Number(arg));

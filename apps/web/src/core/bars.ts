@@ -27,8 +27,9 @@ const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0]
 /** On the map, or under a pane of a phone. */
 const isStillThere = ({ at }: Spot): boolean => isInView(at) || (!isWide() && isInBox(wholeBox(), at));
 /**
- * The place that stands for the view: the launch nearest to the start of a new route, else the one that was open last, else the one nearest to
- * the centre of the map. Without launches it is the start or the centre itself. A launch stands for the view as long as it is there.
+ * The place that stands for the view: the launch nearest to the start of a new route, else the one that the pilot had open last, else the one
+ * nearest to the centre of the map. Without launches it is the start or the centre itself. A launch stands for the view as long as it is there,
+ * and the one of the pilot again when it is back.
  */
 function nearest(): Reading<Spot> {
   const start = startOnly();
@@ -37,14 +38,19 @@ function nearest(): Reading<Spot> {
     if (!near || valueOf(near) !== lastSite) near = ready(lastSite);
     return near;
   }
-  /* or every place on the way would load */
+  /* while the map moves every place on the way would load */
   if (near && isMapMoving()) return near;
+  const { standIn } = S;
+  if (!start && standIn && isStillThere(standIn)) {
+    if (!near || valueOf(near) !== standIn) near = ready(standIn);
+    return near;
+  }
   const [x, y] = start ?? [S.map.x, S.map.y];
   const launches = viewFeed().launches(wholeBox());
   const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
   near = launch ? ready(launch) : centre();
-  if (launch && !start) S.lastSite = launch;
+  S.standIn = launch ?? null;
   return near;
 }
 /** The bars of a launch, or why they are missing. */
