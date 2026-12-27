@@ -1,10 +1,10 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
-import { isLifting, windVerdict, type Spot, type Verdict } from '@av/pilot';
-import { isCalm, isLight, verdictOf, type Wind } from '@av/sky';
+import { isLifting, type Spot, type Verdict } from '@av/pilot';
+import { isCalm, isLight, type Wind } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
-import { limitsNow, strainNow } from '../../core/limits.ts';
+import { verdictAloft, verdictAtLaunch } from '../../core/limits.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
 import { inked, windInk, type SceneObjects } from './shared.ts';
@@ -54,11 +54,10 @@ export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: nu
   for (const ink of [INK.halo, INK.line]) line(flat, put(foot), put(top), ink, context);
   const [lowest, ...others] = heightsOf(foot, top);
   const { wind: own, gust } = moment;
-  if (own)
-    blow(out, context, put(lowest!), { z: lowest!, wind: own, verdict: windVerdict(limitsNow(), own.speed, gust) });
+  if (own) blow(out, context, put(lowest!), { z: lowest!, wind: own, verdict: verdictAtLaunch(own.speed, gust) });
   for (const z of others) {
     const wind = windBetween(spot, z, t);
-    if (wind) blow(out, context, put(z), { z, wind, verdict: verdictOf(strainNow()(wind.speed)) });
+    if (wind) blow(out, context, put(z), { z, wind, verdict: verdictAloft(wind.speed) });
   }
   if (lifts) {
     marks.push({ kind: 'top', at: put(liftTop), z: liftTop });
@@ -83,7 +82,7 @@ export function launchWind({ free, marks }: SceneObjects, context: FrameContext,
   const [backEast, , backSouth] = axes.z;
   const level = Math.hypot(backEast, backSouth) || 1;
   const at: Vec3 = [eye[0] - (backEast / level) * AHEAD, eye[1] - UNDER, eye[2] - (backSouth / level) * AHEAD];
-  const verdict = windVerdict(limitsNow(), speed, gust);
+  const verdict = verdictAtLaunch(speed, gust);
   if (!isLight(speed)) {
     const [east, north] = vector({ ...wind, speed: 1 });
     const long = LAUNCH_ARROW.min + LAUNCH_ARROW.perKmh * Math.min(speed * KMH, LAUNCH_ARROW.max);

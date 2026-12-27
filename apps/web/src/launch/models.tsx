@@ -1,6 +1,6 @@
 /** Comparison of the forecast models: their hours, and their lift and gusts in one chart each. */
 import type { Run } from '@av/feed';
-import { isLifting, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { isLifting, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN } from '@av/sky';
 import { f } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
@@ -11,7 +11,7 @@ import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { format, heightText } from '../core/format.ts';
-import { limitsNow } from '../core/limits.ts';
+import { limitsNow, verdictAtLaunch } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, noonOf } from '../core/time.ts';
 import { NOTHING } from '../map/layers.ts';
@@ -155,7 +155,7 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
   const answerOf = (assessment: Assessment): Answer => {
     const gust = gustOf(assessment);
     if (gust === null) return { value: undefined, text: UNKNOWN };
-    return { value: gust, text: format().wind(gust), verdict: windVerdict(limitsNow(), 0, gust) };
+    return { value: gust, text: format().wind(gust), verdict: verdictAtLaunch(0, gust) };
   };
   return chart(w, GUSTS_H, draw, { label, over: numbers(told, w, 15, answerOf) });
 }

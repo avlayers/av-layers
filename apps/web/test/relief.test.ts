@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { World } from '@av/map/relief';
-import { distance, xy, type Pos } from '@av/pilot';
+import { distance, kmh, xy, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { representative } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
@@ -17,6 +17,7 @@ import { routeNow } from '../src/route/flight.ts';
 import { changed, feed, find, findAll, FROM, go, has, NOON, open, pass, press, said, settle, use } from './app.ts';
 import { finger } from './hand.ts';
 import { inkOn } from './pens.ts';
+import { calmWeek } from './weather.ts';
 
 const INNSBRUCK = xy(47.26, 11.39);
 const middle = (): Pos => [S.map.x, S.map.y];
@@ -230,6 +231,12 @@ describe('has', () => {
     }
     /* back from the glide it is there again, but not after the 3D view was closed */
     expect(seen).toEqual([false, true, false, false, false]);
+  });
+  it('the winds in their colours: at launch with its gusts, and above it like in the air', async () => {
+    use(calmWeek({ speed: 30, gust: kmh(60) }));
+    await open('open:elfer', 'relief');
+    const [atLaunch, ...above] = findAll('.relief [data-kind=wind]').map(({ dataset }) => dataset['verdict']);
+    expect([atLaunch, new Set(above)]).toEqual(['no', new Set([undefined])]);
   });
   it('the colours of the layer with the reach of a glide', async () => {
     const level = { at: () => 1000 };

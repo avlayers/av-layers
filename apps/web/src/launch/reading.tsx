@@ -1,13 +1,13 @@
 /** The values at a position of the sky: height, wind, temperature, dew point, and what is there. */
 import type { ComponentChildren, RefObject } from 'preact';
-import { windVerdict, type Facts, type Spot } from '@av/pilot';
-import { probe, verdictOf, WORDS, type Day, type Topic, type Wind } from '@av/sky';
+import type { Facts, Spot } from '@av/pilot';
+import { probe, WORDS, type Day, type Topic, type Wind } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { Icon } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { cursorOver } from '../core/cursor.ts';
 import { format, heightText } from '../core/format.ts';
-import { limitsNow, strainNow } from '../core/limits.ts';
+import { verdictAloft, verdictAtLaunch } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf, wholeHour } from '../core/time.ts';
 import { airOfDay } from '../paint/place.ts';
@@ -32,8 +32,7 @@ export function AirValues({ day, hour, z, spot, ground, topic }: AirProps) {
   const { temp, dew, wind: aloft } = probe(air, z);
   const { wind, gust } = ground ?? { wind: aloft, gust: undefined };
   const { climb, more } = climbAndMore(day, hour, z, topic);
-  const verdictOn = ({ speed }: Wind) =>
-    ground ? windVerdict(limitsNow(), speed, ground.gust) : verdictOf(strainNow()(speed));
+  const verdictOn = ({ speed }: Wind) => (ground ? verdictAtLaunch(speed, ground.gust) : verdictAloft(speed));
   const verdict = wind ? verdictOn(wind) : 'ok';
   const { units, degrees } = format();
   return (

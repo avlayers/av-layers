@@ -1,10 +1,10 @@
 /** The wind by height as a column of chips, and beside the time line also the top of the lift. */
-import { isLifting, windVerdict } from '@av/pilot';
-import { verdictOf, type Wind } from '@av/sky';
+import { isLifting } from '@av/pilot';
+import type { Wind } from '@av/sky';
 import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../../core/format.ts';
-import { limitsNow, strainNow } from '../../core/limits.ts';
+import { verdictAloft, verdictAtLaunch } from '../../core/limits.ts';
 import { windBetween, type Moment } from '../moment.ts';
 import { windChip } from '../windchip.ts';
 import { wing } from '../wing.ts';
@@ -28,11 +28,10 @@ const ROWS: Margin = { top: 38, bottom: 24 };
 const FROM_LAUNCH = 23;
 export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): string {
   const { spot, scale, h, y } = paper;
-  const strain = strainNow();
   const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
     const at = y(z);
     if (!wind || at < margin.top || at > h - margin.bottom) return '';
-    const judged = gust === undefined ? verdictOf(strain(wind.speed)) : windVerdict(limitsNow(), wind.speed, gust);
+    const judged = gust === undefined ? verdictAloft(wind.speed) : verdictAtLaunch(wind.speed, gust);
     return windChip(x, at, side, wind, judged, gust);
   };
   const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;

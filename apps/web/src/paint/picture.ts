@@ -1,12 +1,12 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
-import { callText, isDirection, isWarning, limitsOver, signed, windVerdict, type CheckId, type Spot } from '@av/pilot';
+import { callText, isDirection, isWarning, limitsOver, signed, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
 import { airspaceAt } from '../core/airspace.ts';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
-import { limitsNow, strainNow } from '../core/limits.ts';
+import { strainNow, verdictAtLaunch } from '../core/limits.ts';
 import { airOf, placeOf } from './place.ts';
 import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';
@@ -45,7 +45,7 @@ function marksOf({ call: { checks }, facts }: Assessment): Marks {
     isWarning(verdict) && MARKED.some(name => name === id) ? [[id, { verdict, value }] as const] : []
   );
   /* at launch the number is about the speed, and the arrow about the direction */
-  const speed = facts?.wind ? windVerdict(limitsNow(), facts.wind.speed, facts.gust) : 'ok';
+  const speed = facts?.wind ? verdictAtLaunch(facts.wind.speed, facts.gust) : 'ok';
   const direction = checks.find(({ reason }) => isDirection(reason))?.verdict;
   return {
     ...(Object.fromEntries(failed) as Marks),

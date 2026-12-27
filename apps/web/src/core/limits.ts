@@ -1,6 +1,6 @@
 /** The limits in use, for values as they are displayed. */
-import { strainAloft, strictest, type Limits } from '@av/pilot';
-import type { Strain } from '@av/sky';
+import { strainAloft, strictest, windVerdict, type Limits, type Verdict } from '@av/pilot';
+import { verdictOf, type Strain } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { format } from './format.ts';
 import { S, type State } from './state.ts';
@@ -20,8 +20,11 @@ export function limitsNow(): Limits {
   const { sent, senderLimits, hasLimits, limits } = S;
   return cache.of('limits', () => ({ ...limitsOf(S), step }), [sent, senderLimits, hasLimits, limits, step]);
 }
-/** For the wind in the air. The one at launch has the limits themselves. */
+/** For the wind in the air. */
 export const strainNow = (): Strain => strainAloft(limitsNow());
+export const verdictAloft = (speed: number): Verdict => verdictOf(strainNow()(speed));
+/** For the wind at launch, which has the limits themselves. Unknown gusts are null. */
+export const verdictAtLaunch = (speed: number, gust: number | null): Verdict => windVerdict(limitsNow(), speed, gust);
 /** The limits as part of a cache key. */
 export const limitsKey = (): string => {
   const { wind, gust, step } = limitsNow();
