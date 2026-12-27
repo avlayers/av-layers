@@ -20,12 +20,13 @@ export function firstPlace(
   [S.map.x, S.map.y] = home ? xy(home.lat, home.lon) : xy(25, -behind / 4);
   S.map.k = scaleOfZoom(home ? ZOOM.home : ZOOM.world);
 }
-/** The current hour; noon on a first visit in the morning; noon of the next day in the evening. */
+/** The current hour, or noon of the day ahead while it is dark. A first visit in the morning also starts at noon. */
 export function startHour(first: boolean): number {
   const now = nowT();
   const { lat, lon } = middle();
+  const isLight = (t: number): boolean => solarPosition(lat, lon, msOf(t)).isDaylight;
   const noon = noonOf(dayOf(now));
-  if (now > noon && !solarPosition(lat, lon, msOf(now + LIGHT_LEFT[first ? 'first' : 'later'])).isDaylight)
-    return noon + 24;
-  return first && now < noon ? noon : dayOf(now) * 24 + heldToDay(Math.floor(hourOf(now)));
+  if (now > noon && !isLight(now + LIGHT_LEFT[first ? 'first' : 'later'])) return noon + 24;
+  if (now < noon && (first || !isLight(now))) return noon;
+  return dayOf(now) * 24 + heldToDay(Math.floor(hourOf(now)));
 }

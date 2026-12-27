@@ -26,7 +26,10 @@ it('starts at the home region of the time zone, or at its longitude', () => {
   expect([latLon([S.map.x, S.map.y]).lon, S.map.k < 0.02]).toEqual([expect.closeTo(45, 6), true]);
 });
 it('starts at the current hour', () => {
-  expect([at('2026-08-13T08:20Z'), at('2026-08-13T15:59Z'), at('2026-08-13T01:00Z')]).toEqual([10, 17, 5]);
+  expect([at('2026-08-13T08:20Z'), at('2026-08-13T15:59Z')]).toEqual([10, 17]);
+});
+it('starts at noon before sunrise', () => {
+  expect([at('2026-08-13T01:00Z'), at('2026-12-24T05:30Z')]).toEqual([13, 13]);
 });
 it('starts tomorrow after dark', () => {
   expect([at('2026-08-13T19:00Z'), at('2026-12-24T15:40Z'), at('2026-12-24T14:20Z')]).toEqual([37, 37, 15]);
