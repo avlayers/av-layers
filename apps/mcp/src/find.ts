@@ -355,7 +355,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   };
 
   // Asked for together, since each day waits on the same few reads; a failure is that day's to report.
-  const picks = new Map(dates.filter(date => date >= localToday).map(date => [date, pick(date, timeZone)] as const));
+  const picks = new Map((late() ? [] : dates).filter(date => date >= localToday).map(date => [date, pick(date, timeZone)] as const));
   for (const pending of picks.values()) pending.catch(() => {});
   const plans: { date: string; state: 'past' | 'out_of_horizon' | 'not_ready' | 'unread' | 'read'; own?: DayRead; rest?: DayRead }[] = [];
   for (const date of dates) {

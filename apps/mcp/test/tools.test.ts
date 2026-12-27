@@ -198,7 +198,9 @@ describe('point', () => {
   });
 
   it('reads Auto\'s days past the hourly map from the global model\'s outlook', async () => {
-    const answer = await pointForecast(client(), { ...place, date: '2026-10-30', days: 7 }, options);
+    const calls: string[] = [], answer = await pointForecast(client(calls), { ...place, date: '2026-10-30', days: 7 }, options);
+    // The days are picked together, from one catalogue and one read of the run.
+    for (const path of ['/catalog', '/latest']) expect(calls.filter(call => call.endsWith(path)), path).toHaveLength(1);
     expect(answer.days[0]).toMatchObject({ kind: 'map' });
     expect(answer.days.some(day => day.kind === 'outlook')).toBe(true);
   });
@@ -229,11 +231,14 @@ describe('point', () => {
   });
 
   it('marks dark hours, never calls one clear in the summary, and lists the night when asked', async () => {
-    const calm = ({ layers }: PointFrame) => {
+    const stormyNight = ({ layers, validTime }: PointFrame) => {
       if (layers['sfc-temp-c']) layers['sfc-temp-c'].value = 3.46;
+      if (new Date(validTime).getUTCHours() !== 22 || !layers['star-rating']) return;
+      Object.assign(layers['star-rating'], { status: 'hazard', value: null });
+      layers['star-rating-reason']!.value = reasonCode('storms', 0);
     };
     const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 1 };
-    const [day, night] = await Promise.all([request, { ...request, include_night: true }].map(async asked => (await pointForecast(client([], build, calm), asked, options)).days[0]!));
+    const [day, night] = await Promise.all([request, { ...request, include_night: true }].map(async asked => (await pointForecast(client([], build, stormyNight), asked, options)).days[0]!));
     if (day?.kind !== 'map' || night?.kind !== 'map') throw new Error('no map day');
     expect(day).toMatchObject({ sunrise: expect.stringMatching(/^0[67]:/), sunset: expect.stringMatching(/^17:/) });
     const lit = (time: string | null) => time! >= day.sunrise! && time! <= day.sunset!;
@@ -245,7 +250,11 @@ describe('point', () => {
     expect(day.hours!.some(hour => hour.dark && hour.checked === 'clear')).toBe(true);
     expect(day.summary.clear_hours.length).toBeGreaterThan(0);
     expect(day.summary.clear_hours.every(lit)).toBe(true);
+    expect(day.summary.max_temp_c).toBe(3.5);
     expect(night.summary).toEqual(day.summary);
+    // The summary is the day's: the night's own warnings stand beside it.
+    expect(night.night_warning_hours).toEqual(['23:00']);
+    expect(day).not.toHaveProperty('night_warning_hours');
   });
 });
 
