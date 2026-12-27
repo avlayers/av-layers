@@ -5,7 +5,7 @@ import { asSlider, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
-import { frame, isLandscape } from '../core/size.ts';
+import { belowButtons, frame, isLandscape } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { windReading } from '../map/fields.ts';
@@ -20,12 +20,12 @@ const SHORT = 150;
 const END = 44;
 /** A number is under the line of the slider up to this distance, px. */
 const UNDER = 9;
-/** The button above it, and the button and the scale below it, px. */
-const AROUND = 64 + 88;
+/** The space above it, and the button and the scale below it, px. */
+const AROUND = 90;
 /** As high as there is room on the map; null if there is none. */
 function columnHeight(): number | null {
   if (isLandscape()) return SHORT;
-  const room = frame.h - rests().below - AROUND;
+  const room = frame.h - rests().below - belowButtons() - AROUND;
   return [HIGH, SHORT].find(h => h <= room) ?? null;
 }
 /** The position of an altitude, px, and the altitude at a position. */

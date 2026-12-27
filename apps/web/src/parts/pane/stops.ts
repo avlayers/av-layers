@@ -13,7 +13,8 @@ import {
   isShort,
   isWide,
   listWidth,
-  paneWidth
+  paneWidth,
+  safeTop
 } from '../../core/size.ts';
 import { S, usedPane } from '../../core/state.ts';
 import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
@@ -43,16 +44,6 @@ const page = (): HTMLElement | null => body && findPresent(body, '[data-pane-pag
 /** An element of the open page. */
 export const findIn = (query: string): HTMLElement | null => page()?.querySelector<HTMLElement>(query) ?? null;
 
-/** Height of the notch, px. It does not change while the app is open. */
-let notch: number | null = null;
-function safeTop(): number {
-  if (notch !== null) return notch;
-  const probe = Object.assign(document.createElement('div'), { className: 'safe-top' });
-  document.body.append(probe);
-  notch = probe.offsetHeight;
-  probe.remove();
-  return notch;
-}
 let bar = BAR;
 /** Measures what is beside the pane once per draw: reading a size while the pane moves would force a layout in every frame. */
 export function measure(): void {

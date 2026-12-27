@@ -1,4 +1,6 @@
 /** The size of the app, and the layout that follows from it. */
+import { Cache } from '@av/sky/cache';
+import { heights } from '@av/tokens';
 import { render } from './frames.ts';
 import { S, usedPane } from './state.ts';
 
@@ -31,6 +33,19 @@ export const listWidth = (): number => (isWide() && S.hasList ? BIG.list : 0);
 export const isPaneFull = (): boolean => S.tall && (!isWide() || usedPane(S) === 'launch');
 /** On short screens panes are lower. */
 export const isShort = (): boolean => frame.h < 740;
+
+/** Height of the notch by the size of the screen: a phone on its side has none at the top. */
+const notches = new Cache<string, number>(2);
+export const safeTop = (): number =>
+  notches.of(`${frame.w}|${frame.h}`, () => {
+    const probe = Object.assign(document.createElement('div'), { className: 'safe-top' });
+    document.body.append(probe);
+    const { offsetHeight } = probe;
+    probe.remove();
+    return offsetHeight;
+  });
+/** Where the map begins below its first row of buttons, px. */
+export const belowButtons = (): number => Math.max(10, safeTop()) + heights.hit + 8;
 
 /** Size of the texts of pages, set on the device, relative to the usual one. */
 let texts = 1;

@@ -47,6 +47,19 @@ describe('the map', () => {
       expect([mapStage()!.size.w, inSight(at)]).toEqual([size.w, true]);
     }
   });
+  it('does not count a launch behind the buttons as in sight, which are lower on a phone with a notch', async () => {
+    await open('open:elfer');
+    const { at } = S.site!;
+    S.map.y -= (90 - mapStage()!.at(...at)[1]) / S.map.k;
+    const isSeenBelow = (notch: number): boolean => {
+      resize({ w: 390, h: 801 + notch });
+      const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(notch);
+      const isSeen = inSight(at);
+      height.mockRestore();
+      return isSeen;
+    };
+    expect([isSeenBelow(0), isSeenBelow(59)]).toEqual([true, false]);
+  });
   it('stays on the way back where the pilot has moved it, as long as the places of the pane are in sight', async () => {
     const back = async (east: number): Promise<readonly [boolean, boolean]> => {
       await open('route', 'route-load:stubai', 'open:elfer');

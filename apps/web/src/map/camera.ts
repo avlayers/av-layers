@@ -16,7 +16,7 @@ import { clamp, easeInOut, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
-import { frame } from '../core/size.ts';
+import { belowButtons, frame } from '../core/size.ts';
 import { assign, isPicker, S, shownLayer, type Frame } from '../core/state.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
@@ -43,7 +43,7 @@ export const isFlying = (): boolean => isAnimating('camera');
 const SIDE = 42;
 /** What lies over the map: the buttons at the top and at the lower right, the altitude of the wind on the left, and the legend, px. */
 const insets = (): Insets => ({
-  top: 62,
+  top: belowButtons(),
   right: 26,
   bottom: shownLayer() && hasLegend() ? 78 : 24,
   left: S.map.wind ? 58 : 0
