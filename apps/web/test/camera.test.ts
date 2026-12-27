@@ -3,16 +3,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
+import { heights } from '@av/tokens';
 import { leaveSections } from '../src/core/navigation.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { openTool } from '../src/map/tools.ts';
-import { changed, feed, find, findAll, go, has, open, pass, resize, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, find, findAll, go, has, open, pass, resize, settle, use } from './app.ts';
 
 describe('the map', () => {
   const view = (): readonly number[] => [S.map.x, S.map.y, S.map.k];
+  /** Panes have the height that this returns, px. The page has no notch. */
+  const panesAre = (height: () => number) =>
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.className === 'safe-top' ? 0 : height();
+    });
   it('shows the range of a glide once the terrain has loaded, unless the pilot has gone on', async () => {
     const isMoved = async (move: () => void): Promise<boolean> => {
       await open('open:elfer');
@@ -55,14 +61,55 @@ describe('the map', () => {
     /* at the lower edge of what is in sight */
     for (let down = 400; !inSight(at); down -= 10) S.map.y = at[1] - down / S.map.k;
     await settle();
-    const high = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-      this: HTMLElement
-    ) {
-      return this.className === 'safe-top' ? 0 : 420;
-    });
+    panesAre(() => 420);
     await go('zone:');
     expect(inSight(at)).toBe(true);
-    high.mockRestore();
+  });
+  it('is where it was once a page is closed that had pushed it away, unless the pilot has moved it', async () => {
+    const PAGES = [
+      [['route', 'route-load:stubai'], 'route-page:legs', 'route-page:', 420],
+      [['open:elfer'], 'page:windgram', 'lower', 330]
+    ] as const;
+    for (const [acts, page, end, height] of PAGES)
+      for (const isMoved of [false, true]) {
+        panesAre(() => (S.page ? height : 200));
+        await open(...acts);
+        if (S.site) S.map.y = S.site.at[1] + 60 / S.map.k;
+        await settle();
+        const before = view();
+        await go(page);
+        const pushed = view();
+        expect(pushed, page).not.toEqual(before);
+        if (isMoved) act('zoom:1');
+        await settle();
+        const own = view();
+        await go(end);
+        const isBack = view().every((value, i) => Math.abs(value - before[i]!) < 1e-6);
+        expect([S.page, isBack, own.join() === pushed.join()], page).toEqual([null, !isMoved, !isMoved]);
+      }
+  });
+  it('does not go back under another pane of the same height', async () => {
+    resize(DESKTOP);
+    panesAre(() => (S.page === 'legs' ? 700 : 200));
+    await open('route', 'route-load:stubai');
+    /* its end is just below the pane */
+    const [x, y] = S.route.points.at(-1)!;
+    Object.assign(S.map, { x: x - 480 / S.map.k, y: y + 60 / S.map.k });
+    await settle();
+    const before = view();
+    await go('route-page:legs');
+    const pushed = view();
+    await go('open:elfer');
+    expect([pushed.join() === before.join(), view().join() === before.join()]).toEqual([false, false]);
+  });
+  it('keeps a new turnpoint free of the buttons beside it', async () => {
+    panesAre(() => (S.route.points.length > 1 ? 320 : 80));
+    await open('route');
+    const stage = mapStage()!;
+    const spot = (x: number, y: number): string => stage.toWorld(x, y).join();
+    await go(`tap:${spot(180, 300)}`, `tap:${spot(340, 330)}`);
+    const [x] = stage.at(...S.route.points[1]!);
+    expect(stage.size.w - x).toBeGreaterThanOrEqual(heights.rim + heights.hit + 16);
   });
   it('does not count a launch behind the buttons as in sight, which are lower on a phone with a notch', async () => {
     await open('open:elfer');

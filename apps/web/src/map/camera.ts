@@ -13,10 +13,10 @@ import {
 } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/sky/math';
-import { durations } from '@av/tokens';
+import { durations, heights } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
-import { belowButtons, frame } from '../core/size.ts';
+import { belowButtons, frame, isLandscape, isWide } from '../core/size.ts';
 import { assign, S, shownLayer, type Extent } from '../core/state.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
@@ -33,18 +33,25 @@ export const setScreen = (is: Screen): void => {
 /** Whether the map has its section from the app, which shows what was opened. */
 let isOwn = false;
 export const isOwnSection = (): boolean => isOwn;
+/** Where the map was before its places moved out from under a pane that has grown, and what was free of it then. */
+let pushed: { readonly free: string; readonly from: View } | null = null;
 /** The pilot moves the map. */
 export function handOver(): void {
   stopAnimation('camera');
   isOwn = false;
+  pushed = null;
 }
 export const isFlying = (): boolean => isAnimating('camera');
 /** Space for half a mark: to its sides, above its place, and below it with its name, px. */
 const MARK = { side: 42, above: 8, below: 36 };
-/** What lies over the map: the buttons at the top and at the lower right, the altitude of the wind on the left, the legend and the scale, px. */
+/** Half a turnpoint, px. */
+const TURN = 16;
+/** The buttons on the right: a column on a phone that is held upright, else a row at the top, px. */
+const onRight = (): number => (isWide() || isLandscape() ? 34 : heights.rim + heights.hit);
+/** What lies over the map: the buttons at the top and on the right, the altitude of the wind on the left, the legend and the scale, px. */
 const insets = (): Insets => ({
   top: belowButtons(),
-  right: 34,
+  right: onRight(),
   bottom: shownLayer() && hasLegend() ? 92 : 34,
   left: S.map.wind ? 58 : 0
 });
@@ -62,13 +69,19 @@ function outside([x, y]: Pos, { top, right, bottom, left }: Insets): Pos {
 const isFree = (at: Pos, by: Insets): boolean => outside(at, by).every(px => Math.abs(px) < 0.5);
 /** The room for a mark between what lies over the map. */
 function markRoom(): Insets {
-  const { top, bottom, left } = insets();
-  return { top: top + MARK.above, right: MARK.side, bottom: bottom + MARK.below, left: left + MARK.side };
+  const { top, right, bottom, left } = insets();
+  return {
+    top: top + MARK.above,
+    right: Math.max(MARK.side, right + TURN),
+    bottom: bottom + MARK.below,
+    left: left + MARK.side
+  };
 }
 export const inSight = (at: Pos): boolean => isFree(at, markRoom());
 
 function move({ x, y, k }: View, ms: number): void {
   isOwn = true;
+  pushed = null;
   const view = S.map;
   const from = { x: view.x, y: view.y, k: view.k };
   /* the 3D view covers the map and has a camera of its own */
@@ -99,9 +112,9 @@ export function flyTo([x, y]: Pos, k = S.map.k): void {
   const { left, right } = rests().behind;
   move({ x: x + (right - left) / 2 / k, y, k }, durations.fly);
 }
-/** Moves the map to a place that is not open, and the 3D view as well. The list beside it goes there too. */
+/** Moves the map to a place that is not open, and the 3D view as well. The list beside it and the time bar go there too. */
 export function lookAt(at: Pos, k: number): void {
-  if (S.relief) assign(S, { looksAt: at, fromLaunch: false });
+  assign(S, { lastSite: null, ...(S.relief && { looksAt: at, fromLaunch: false }) });
   flyTo(at, k);
   isOwn = false;
 }
@@ -168,13 +181,24 @@ export function keepInSight(): void {
     fitTo(points, extent!);
     return;
   }
-  if (!places.length || isInSight || !before || before.free === next.free) return;
+  if (!before || before.free === next.free) return;
+  if (before.of !== of) pushed = null;
+  if (pushed?.free === next.free) move(pushed.from, durations.fit);
+  else if (places.length && !isInSight) makeRoom(next, before, places);
+}
+/** The pane covers its places: they move out from under it. */
+function makeRoom(now: Shown, before: Shown, places: readonly Pos[]): void {
+  const { extent } = now;
+  const points = extent?.points();
+  const { x, y, k } = S.map;
+  const back = pushed ?? { free: before.free, from: { x, y, k } };
   if (points) fitTo(points, extent!);
-  else if (before.isInSight && before.of === next.of) {
+  else if (before.isInSight && before.of === now.of) {
     bringBack(places);
     /* as good as the screen allows, so they come back again with the next one */
-    last = { ...next, isInSight: true };
-  }
+    last = { ...now, isInSight: true };
+  } else return;
+  pushed = back;
 }
 /** Back to the section of a pane that is open again, or to the one from before all panes. */
 function goBack(): void {

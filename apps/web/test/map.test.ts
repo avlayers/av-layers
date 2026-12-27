@@ -22,7 +22,7 @@ import { invalidate } from '../src/core/feed.ts';
 import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
-import { windNow } from '../src/map/fields.ts';
+import { valueReader, windNow } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -153,6 +153,16 @@ describe('the wind', () => {
       return windNow()!(S.map.x, S.map.y);
     };
     expect([13.4, 13.6, 14.4, 14.6].map(at)).toEqual([[4, 0], null, null, [4, 0]]);
+  });
+  it('and the values of a layer between two hours are between theirs, as the colours are', async () => {
+    await open();
+    const gusts = new Map([10, 20, null].map((gust, i) => [clockNow().ms(13 + i), gust]));
+    use(changed({ field: (_, ms) => ready({ at: () => gusts.get(ms), from: FROM }) }));
+    const at = (t: number) => {
+      S.t = t;
+      return valueReader('gust')!(S.map.x, S.map.y);
+    };
+    expect([13, 13.4, 14.4, 14.6].map(at)).toEqual([10, 14, 20, null]);
   });
 });
 
@@ -406,4 +416,9 @@ it('marks the launch whose hours the time bar has, while none is open', async ()
   leaveSections();
   await settle();
   expect([ofRoute, barsName()]).toEqual([other.name, named.spot.name]);
+  /* the button for the position moves it too */
+  await go('open:elfer', 'close');
+  S.me = { at: other.at, ms: Date.now() };
+  await go('near');
+  expect(barsName()).toBe(other.name);
 });
