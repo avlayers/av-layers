@@ -98,12 +98,14 @@ function paperOf(line: Glide, start: Start, relief: Relief, w: number, h: number
     y
   };
 }
-/** The sky, with cumulus if the launch has them. */
-function skyArt({ start: { spot }, w, h }: Paper): string {
+/** Where the cumulus are, as shares of the width. */
+const CUMULUS = [0.14, 0.38, 0.62, 0.86];
+/** The sky, with the cumulus of the launch if their base is in the picture. */
+function skyArt({ start: { spot }, w, h, hi, y }: Paper): string {
   const facts = spot && assess(spot, S.t).facts;
-  const isFair = facts?.air.thermalCloud && !isStormy(facts.storm) && !facts.deck;
-  const clouds = shapes.cloud(w * 0.12, 26, 31, 13, { seed: 2 }) + shapes.cloud(w * 0.3, 19, 21, 9, { seed: 5 });
-  return skySheet(`glide-sky-${Math.round(w)}-${Math.round(h)}`, w, h) + (isFair ? clouds : '');
+  const base = facts && !isStormy(facts.storm) && !facts.deck ? facts.air.thermalCloud?.lo : undefined;
+  const clouds = base === undefined || base > hi ? [] : CUMULUS.map(at => shapes.cloud(w * at, y(base), 27, 12));
+  return skySheet(`glide-sky-${Math.round(w)}-${Math.round(h)}`, w, h) + clouds.join('');
 }
 /** The straight line to the goal. */
 const directArt = ({ line, first, end, x, y }: Paper): string =>
