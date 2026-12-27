@@ -34,6 +34,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   [`series`](src/client-wind-series.ts) (wind series warming),
   [`rollback`](src/client-rollback.ts) (withdrawn and restored runs),
   [`retry`](src/client-retry.ts) (`Retry-After` delay),
+  [`launch-fit`](src/client-launch-fit.ts) (a launch's facing against the wind),
   [`pack-plan`](src/client-pack-plan.ts) (offline pack tiles and spans), and
   [`transect`](src/client-transect.ts) (atmospheric transect reader).
 

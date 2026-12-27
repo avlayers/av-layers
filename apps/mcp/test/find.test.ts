@@ -322,6 +322,20 @@ it('names a storm past the end of the hourly map', async () => {
   expect(day.groups[0]).toMatchObject({ kind: 'map', partial_day: true, hourly_until: '13:00', launches_with_hazard_hours: { storm: day.groups[0]!.launches_read } });
 });
 
+it('passes over an earlier run that stops before the afternoon, and marks daylight the hourly map misses', async () => {
+  const mapTo = (hours: number, changes: Partial<PinnedBuild['manifest']>, tail = [27, 30]) => {
+    const short = fixtureProfileBuild({ frameHours: [...Array.from({ length: hours }, (_, i) => i + 1), ...tail.filter(hour => hour > hours)], mapFrameCount: hours });
+    short.manifest.mapData = build.manifest.mapData;
+    return changes.buildId ? { ...short, manifest: { ...JSON.parse(JSON.stringify(short.manifest).replaceAll(short.manifest.buildId, changes.buildId)) as typeof short.manifest } } : short;
+  };
+  // The newest run has no launch file; the one before it ends at 07:00 local.
+  const older = mapTo(6, { buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000000' });
+  expect((await find(good, {}, { runs: [build, older], without: [build] })).answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
+  // The map ends at 15:00 local, and the next point comes after sunset.
+  const evening = (await find(good, {}, { runs: [mapTo(14, {}, [17])] })).day.groups[0]!;
+  expect(evening).toMatchObject({ partial_day: true, hourly_until: '15:00', launches: expect.arrayContaining([expect.objectContaining({ windows: [expect.objectContaining({ to: '15:00', hour_after: 'hourly-forecast-ends' })] })]) });
+});
+
 it('answers with what it has when time or requests run out', async () => {
   const wide = { radius_km: 20 }, all = (await find(good, wide)).day.groups[0]!.launches_read;
   const { client } = api(good), read = client.launchTile.bind(client);

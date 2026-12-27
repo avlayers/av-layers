@@ -1,4 +1,4 @@
-import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, nextDay, pointCardValues, siteDay, timeZoneOffsetMinutesAt, wholeStars, type PinnedBuild } from '@av/client';
+import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, pointCardValues, siteDay, timeZoneOffsetMinutesAt, wholeStars, type PinnedBuild } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_OFF, FIT_ON, GUST_CROSS_KMH, sectorLevel } from '@av/client/launch-fit';
 import { paraglidingExcludedName } from '@av/client/sites';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -96,6 +96,7 @@ function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
   return day.kind === 'map' ? { kind: day.kind, frames: timed(day.map), tail: timed(day.tail) } : { kind: day.kind, frames: timed([...day.map, ...day.tail]), tail: timed([]) };
 }
 type DayFrames = NonNullable<ReturnType<typeof dayFrames>>;
+const lastFrame = (day: DayFrames) => Math.max(...day.frames.values());
 
 /** One launch hour: `point`'s hour, the launch fit, and why the hour is out (null: it counts towards a window). */
 function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof launchTileHours>[number], build: PinnedBuild, timeZone: string, mapped: boolean, mellow: boolean, uncertain: boolean, now: number) {
@@ -171,10 +172,10 @@ function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, 
 }
 
 /** What kept a launch out: the cause of most of its hours from 11:00 to 17:00, or of those left. */
-function cause(hours: readonly LaunchHour[]): string {
+function cause(hours: readonly LaunchHour[], over: boolean): string {
   const midday = hours.filter(({ hour }) => (hour.local_time ?? '') >= '11:00' && (hour.local_time ?? '') <= '17:00'), counts = new Map<string, number>();
   for (const { out } of midday.length ? midday : hours) if (out) counts.set(out, (counts.get(out) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'no-daylight-left';
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (over ? 'no-daylight-left' : 'unchecked');
 }
 
 /** How far an hour is past the mellow limits: its worst share of one. */
@@ -185,7 +186,7 @@ const nearness = (a: LaunchHour, b: LaunchHour, mellow: boolean) => Number(a.hou
 
 /** One launch on one day, cut down to what an answer may show: a large radius judges thousands. */
 function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, mellow: boolean, now: number) {
-  const mapped = day.kind === 'map', lastMapped = Math.max(...day.frames.values()), dark = light.sun !== null && light.sun.sunset <= now;
+  const mapped = day.kind === 'map', lastMapped = lastFrame(day), dark = light.sun !== null && light.sun.sunset <= now;
   const groundM = Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]!;
   const uncertain = groundM === null || launch.altitude === undefined || Math.abs(groundM - launch.altitude) > GROUND_GAP_M;
   const hours = launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && !dark && light.daylight(ms) && ms + 3_600_000 > now; })
@@ -207,7 +208,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
   return {
     launch, groundM: round(groundM), uncertain, sunset: light.sun && localTime(light.sun.sunset, timeZone),
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
-    unread: hours.length > 0 && hours.every(({ out }) => out === 'unchecked'), windows: windows.sort((a, b) => b.score - a.score || b.hours - a.hours).slice(0, 2), keptOut: windows.length ? null : cause(hours),
+    unread: hours.length > 0 && hours.every(({ out }) => out === 'unchecked'), windows: windows.sort((a, b) => b.score - a.score || b.hours - a.hours).slice(0, 2), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
@@ -243,11 +244,11 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
     const near = listed.find(other => distanceKm(other.item.launch, item.launch) <= SAME_PLACE_KM);
     if (near) near.also.push(item.launch); else if (listed.length < LISTED) listed.push({ item, also: [] });
   }
-  const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), lit = [...day.frames.values()].filter(light.daylight).length;
+  const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), last = lastFrame(day), short = !outlook && light.daylight(last + 3_600_000), lit = [...day.frames.values()].filter(light.daylight).length;
   // Nothing usable anywhere: the hour nearest to it says how bad the day is.
   const closest = usable.length ? undefined : judged.reduce<Judged | undefined>((best, item) => item.nearest && (!best || nearness(item.nearest, best.nearest!, mellow) < 0) ? item : best, undefined), hour = closest?.nearest?.hour;
   return {
-    run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(lit < expectedDaylight(light, build) ? { partial_day: true, ...(outlook ? {} : { hourly_until: localTime(Math.max(...day.frames.values()), timeZone) }) } : {}), ...(judged.some(item => item.visibilityRead === false) && !judged.some(item => item.visibilityRead) ? { visibility_unread: true } : {}),
+    run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(short || lit < expectedDaylight(light, build) ? { partial_day: true } : {}), ...(short ? { hourly_until: localTime(last, timeZone) } : {}), ...(judged.some(item => item.visibilityRead === false) && !judged.some(item => item.visibilityRead) ? { visibility_unread: true } : {}),
     launches_read: judged.length, launches_with_window: usable.length,
     kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
     launches: listed.map(({ item, also }) => ({
@@ -295,9 +296,12 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const pick = autoPicker(api, place, signal, clock), tried = new Map<string, PinnedBuild | null>(), runs = new Map<string, { build: PinnedBuild; superseded: boolean }>();
   /** `date` from `latest`, or from the newest run before it with a launch file; null when the run does not reach the day. */
   const plan = async (latest: PinnedBuild, date: string, only?: ReadonlySet<NearLaunch>): Promise<DayRead | 'not_ready' | null> => {
-    const kind = dayFrames(latest, date, timeZone)?.kind;
-    if (!kind) return null;
-    const build = await runWithLaunches(api, latest, first, candidate => dayFrames(candidate, date, timeZone)?.kind === kind, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
+    const wanted = dayFrames(latest, date, timeZone);
+    if (!wanted) return null;
+    // An earlier run may stop short of the day's flying hours: one that has no afternoon cannot stand for the latest.
+    const until = Math.min(lastFrame(wanted), localMs(date, 13 * 60, timeZone));
+    const reaches = (candidate: PinnedBuild) => { const day = dayFrames(candidate, date, timeZone); return day !== null && (day.kind === 'outlook' || lastFrame(day) >= until); };
+    const build = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
     if (!build) return 'not_ready';
     runs.set(build.manifest.buildId, { build, superseded: build.manifest.buildId !== latest.manifest.buildId });
     return { build, date, day: dayFrames(build, date, timeZone)!, ...(only ? { only } : {}), judged: [], missing: new Set() };
