@@ -5,7 +5,7 @@ import { S, shownLayer } from '../core/state.ts';
 import { useBeat, useMouse } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { valueReader, windNow } from './fields.ts';
-import { LAYERS, NOTHING } from './layers.ts';
+import { LAYERS, withUnit } from './layers.ts';
 import { mapStage } from './MapView.tsx';
 
 /** The value of the layer with its unit. Null without one, and for the wind, which is beside it anyway. */
@@ -13,9 +13,8 @@ function layerText(at: Pos): string | null {
   const id = shownLayer();
   const value = id && id !== 'speed' ? valueReader(id)?.(...at) : null;
   if (!id || value == null) return null;
-  const { step, format = step, unit, hasUnit } = LAYERS[id];
-  const text = format(value);
-  return hasUnit || text === NOTHING ? text : `${text} ${unit()}`;
+  const { step, format = step } = LAYERS[id];
+  return withUnit(id, format(value));
 }
 /** Closer to the upper edge than this the values are below the mouse, px. */
 const ROOM = 60;

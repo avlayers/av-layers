@@ -183,3 +183,8 @@ export const MAIN = [
 /** Those with colours and a legend. */
 export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
+/** A value with its unit, for a place without the legend. */
+export function withUnit(id: Colour, text: string): string {
+  const { unit, hasUnit } = LAYERS[id];
+  return hasUnit || text === NOTHING ? text : `${text} ${unit()}`;
+}

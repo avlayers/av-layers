@@ -4,7 +4,9 @@ import type { LabelPlace, PlacedMark } from '@av/map';
 import { callText } from '@av/pilot';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
+import { shownLayer } from '../core/state.ts';
 import { TAB_STOPS, type Shown } from './launches.ts';
+import { LAYERS, withUnit } from './layers.ts';
 import { opening, type Extra } from './tools.ts';
 
 export interface LaunchMark {
@@ -35,6 +37,8 @@ function Launch({ shown, placed, value, isOpen, hasBars, isStop }: LaunchProps) 
   const { spot, assessment } = shown;
   const { form, label } = placed;
   const { call } = assessment;
+  const layer = shownLayer();
+  const spokenValue = layer && value ? `${LAYERS[layer].name} ${withUnit(layer, value)}` : '';
   return (
     <button
       class="mark-pin"
@@ -45,7 +49,7 @@ function Launch({ shown, placed, value, isOpen, hasBars, isStop }: LaunchProps) 
       tabIndex={isStop ? undefined : -1}
       data-bars={hasBars ? '' : undefined}
       aria-current={isOpen ? 'true' : undefined}
-      aria-label={`${spot.name}, ${callText(call)}${value ? `, ${value}` : ''}`}
+      aria-label={[spot.name, callText(call), spokenValue].filter(Boolean).join(', ')}
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
     >
       <i>

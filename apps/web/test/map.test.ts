@@ -36,6 +36,7 @@ import {
   FROM,
   fullFeed,
   go,
+  nameOf,
   NOON,
   open,
   pass,
@@ -369,6 +370,11 @@ it('is shaded without a signal, except for the saved areas that reach the hour',
 
 describe('the launches', () => {
   const names = (): readonly string[] => launchesInView().map(({ spot }) => spot.id);
+  it('have a name with the verdict, and with the value of the layer and its unit', async () => {
+    await open('layer:top');
+    const spoken = nameOf('.mark-pin[data-id=elfer]');
+    expect(spoken).toMatch(/^Elfer, In limits, Top of lift \d+ m MSL$/);
+  });
   it('are in the order: open, saved, then the best day', async () => {
     await open();
     await go(`open:${names()[1]}`);
