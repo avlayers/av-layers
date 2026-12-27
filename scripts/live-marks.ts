@@ -73,6 +73,8 @@ let sent = 0;
 const feed = createLiveFeed({
   api: process.env['AV_API_BASE'] ?? '',
   files: site.url,
+  /* Node has no reader for WebP: marks and pages both go without the ground */
+  readHeights: () => Promise.resolve(null),
   fetch(...how) {
     sent++;
     return fetch(...how);
