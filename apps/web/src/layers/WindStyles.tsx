@@ -8,29 +8,34 @@ interface OptionProps {
   readonly isOn: boolean;
   readonly label: string;
   readonly text: string;
+  /** There is something on the map that it draws. */
+  readonly has: boolean;
 }
 /** The 3D view has none of them. */
-const Option = ({ id, isOn, label, text }: OptionProps) => (
-  <Toggle act={`drawn:${id}`} label={label} on={isOn} disabled={isIn3d()}>
+const Option = ({ id, isOn, label, text, has }: OptionProps) => (
+  <Toggle act={`drawn:${id}`} label={label} on={isOn && has} disabled={!has || isIn3d()}>
     {text}
   </Toggle>
 );
+/** All four are always there, so no row of the picker moves when the wind or the layer is switched. */
 export function WindStyles() {
   const { wind, flow, marks, numbers, peaks } = S.map;
-  if (!wind && !shownLayer()) return null;
+  const any = wind || shownLayer() !== null;
   const { wind: speed, units, halfFeather } = format();
   const [half, full] = [halfFeather, 2 * halfFeather].map(speed);
   return (
     <div class="layer-options">
-      {wind && (
-        <>
-          <Option id="flow" isOn={flow} label="Trails: moving lines" text="Trails" />
-          <Option id="marks" isOn={marks} label={`Barbs: half ${half}, full ${full} ${units.wind}`} text="Barbs" />
-        </>
-      )}
+      <Option id="flow" isOn={flow} has={wind} label="Trails: moving lines" text="Trails" />
+      <Option
+        id="marks"
+        isOn={marks}
+        has={wind}
+        label={`Barbs: half ${half}, full ${full} ${units.wind}`}
+        text="Barbs"
+      />
       <span />
-      <Option id="numbers" isOn={numbers} label="Values on the map" text="Values" />
-      <Option id="peaks" isOn={peaks} label="Min/max in view" text="Min/max" />
+      <Option id="numbers" isOn={numbers} has={any} label="Values on the map" text="Values" />
+      <Option id="peaks" isOn={peaks} has={any} label="Min/max in view" text="Min/max" />
     </div>
   );
 }

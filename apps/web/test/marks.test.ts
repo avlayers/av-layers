@@ -1,4 +1,4 @@
-/** The marks of the launches on the map. */
+/** The marks of the launches on the map, and the picker of what else is on it. */
 import { expect, it } from 'vitest';
 import { S } from '../src/core/state.ts';
 import { go, open, settle, textOf, textsOf } from './app.ts';
@@ -18,4 +18,22 @@ it('of launches are signs, except for the chosen one, which has its name and its
   S.map.numbers = true;
   await settle();
   expect(labels().filter(text => /^\d{4}$/.test(text ?? '')).length).toBeGreaterThan(5);
+});
+it('keeps the rows of the layer picker in place, whatever is on the map', async () => {
+  const options = (): readonly string[] =>
+    [...document.querySelectorAll('.layers .layer-options button')].map(
+      button => `${button.textContent}${(button as HTMLButtonElement).disabled ? ' off' : ''}`
+    );
+  await open('layers');
+  S.map.wind = true;
+  await settle();
+  const all = options();
+  await go('over:wind');
+  expect([all.slice(0, 2), options().slice(0, 2)]).toEqual([
+    ['Trails', 'Barbs'],
+    ['Trails off', 'Barbs off']
+  ]);
+  await go('layer:call');
+  expect(options().slice(2, 4)).toEqual(['Values off', 'Min/max off']);
+  expect(options().length).toBe(all.length);
 });
