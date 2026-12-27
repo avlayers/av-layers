@@ -59,6 +59,8 @@ function create(): Stage {
     },
     paint
   );
+  made.el.setAttribute('role', 'region');
+  made.el.setAttribute('aria-label', 'Map');
   setScreen({
     get size() {
       return made.size;

@@ -106,6 +106,8 @@ class Land implements Ground {
         style: landStyle(this.ground, this.heights, this.photo),
         interactive: false,
         attributionControl: false,
+        /* the name of the whole map is on the stage */
+        locale: { 'Map.Title': '' },
         trackResize: false,
         fadeDuration: 0,
         pixelRatio: density,

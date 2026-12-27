@@ -295,6 +295,7 @@ describe('a name', () => {
     await open('open:elfer', 'page:windgram');
     expect(await restOn(find('[data-act="show:share"]'))).toBe('Share');
     expect(await restOn(find('.days > [role=tab]'))).toBeNull();
+    expect(await restOn(find('[aria-label="Map"]'))).toBeNull();
     const sky = find('.sky');
     expect([await restOn(sky), await restOn(sky, 4 * HOLD_MS)]).toEqual([null, expect.stringMatching(/^Thermals/)]);
     pointer(sky, 'pointerdown', 230, 450, MOUSE);
