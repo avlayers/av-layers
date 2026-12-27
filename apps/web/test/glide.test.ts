@@ -237,6 +237,9 @@ it('starts at the launch that was open last, at one near the middle of the map, 
   const middle = await launchInMiddle();
   await go('open:elfer', 'close');
   expect(await startNow()).toBe('elfer');
+  /* from another place than the open launch */
+  await go('open:elfer', `glide-from:${GOAL.join()}`);
+  expect(S.glide.from).toEqual({ at: GOAL, spot: null });
   /* the map has returned from the launch of this route */
   await open('route', 'route-load:rofan', 'close');
   expect(await startNow()).toBe(middle.id);

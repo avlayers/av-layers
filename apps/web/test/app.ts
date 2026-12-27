@@ -29,7 +29,7 @@ import { warmUp } from '../src/register.ts';
 import { furnish } from './pens.ts';
 
 export const NOON = 13;
-const PHONE = { w: 390, h: 844 };
+export const PHONE = { w: 390, h: 844 };
 export const DESKTOP = { w: 1280, h: 800 };
 export const assets = sampleAssets();
 /** Saved routes. */

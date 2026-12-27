@@ -4,6 +4,7 @@ import { blank, clockAt, LOADING, ready, unserved, valueOf, type Feed, type Laun
 import { isInBox, type Spot } from '@av/pilot';
 import { createSampleFeed } from '@av/sample';
 import type { Hour } from '@av/sky';
+import { icons, type IconName } from '@av/tokens/icons';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { barsFor } from '../src/board/rows.ts';
 import { assess } from '../src/core/assessment.ts';
@@ -22,6 +23,7 @@ import {
   barNow,
   barsNow,
   changed,
+  DESKTOP,
   feed,
   find,
   findAll,
@@ -32,6 +34,8 @@ import {
   NOON,
   open,
   pass,
+  PHONE,
+  resize,
   saveData,
   settle,
   textOf,
@@ -115,10 +119,22 @@ it('has the place of the pictures of the layers, and of the strips of the models
   expect(here()!.spot.name).toBe(barsName());
   expect(barsName()).not.toBe('Bergeralm');
 });
-it('has no hours where there is no forecast', async () => {
-  use(changed({ week: () => blank('outside') }));
+it.each([
+  ['.pages', PHONE],
+  ['.weekline', DESKTOP]
+])('has the sign for why it has no hours, also once that changes: %s', async (bar, screen) => {
+  const shows = (icon: IconName): boolean => find(bar).innerHTML.includes(/d="[^"]+"/.exec(icons[icon])![0]);
+  const signs = async (why: 'outside' | 'offline'): Promise<readonly boolean[]> => {
+    use(changed({ week: () => blank(why) }));
+    await settle();
+    return [shows('help'), shows('nosignal')];
+  };
+  resize(screen);
   await open('open:elfer');
-  expect(dayBars(0).state).toBe('blank');
+  expect([await signs('outside'), await signs('offline')]).toEqual([
+    [true, false],
+    [false, true]
+  ]);
 });
 it('has the hours of the chosen model in every pane', async () => {
   use(withHours((hour, { choice }) => hour && { ...CALM, at: hour.at, hour: hour.hour, rain: choice.model ? 6 : 0 }));
