@@ -138,6 +138,21 @@ it('keeps the hills while those of a route are calculated, and has no verdict un
   expect(valueOf(dayBars('main', 1))!.some(({ soon }) => soon)).toBe(false);
 });
 
+it('keeps the hills while the forecast along a flight loads, without a verdict', async () => {
+  const hills = () => valueOf(dayBars('main', 1))!.map(({ height, soon }) => [height, soon]);
+  for (const [opens, sets] of [
+    ['glide', 'tap:195912,129480'],
+    ['route', 'route-load:stubai']
+  ] as const) {
+    use(feed);
+    await open('open:elfer', opens);
+    const before = hills();
+    use(changed({ along: () => LOADING }));
+    await go(sets);
+    expect(hills(), opens).toEqual(before.map(([height]) => [height, true]));
+  }
+});
+
 it('names whose hours they are during a drag', async () => {
   const nameAfter = async (...acts: readonly string[]): Promise<string | undefined> => {
     await open(...acts);

@@ -16,7 +16,7 @@ import { bareSpot, kmh, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
-import { dayVerdictText } from '../src/core/bar.ts';
+import { barsOf, dayVerdictText } from '../src/core/bar.ts';
 import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
@@ -215,12 +215,12 @@ describe('while data are loading', () => {
     use(changed({ ...weeks, launches: () => LOADING }));
     await open();
     expect(viewBars(0)).toBe(LOADING);
-    const barsWith = async (along: Feed['along']): Promise<string> => {
+    const dayWith = async (along: Feed['along']): Promise<string> => {
       use(changed({ along }));
       await open('route', 'route-load:stubai');
-      return dayBars('main', 0).state;
+      return dayVerdictText(barsOf(dayBars('main', 0)));
     };
-    expect([await barsWith(() => LOADING), await barsWith(() => blank('outside'))]).toEqual(['loading', 'blank']);
+    expect([await dayWith(() => LOADING), await dayWith(() => blank('outside'))]).toEqual(['Loading', 'No data']);
   });
   it('pictures and links wait, and nothing is called missing', async () => {
     const LINK = '?site=47.09860,11.32430&sent=2026-08-12T18:00Z';

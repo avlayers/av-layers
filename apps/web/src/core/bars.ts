@@ -91,7 +91,7 @@ export function dayBars(id: BarId, day: number): Reading<Bars> {
 }
 /** The last known bars of each day. */
 const last = new Map<number, Bars>();
-/** The hills that were shown before. They stay while those of a flight are calculated. */
+/** The hills that were shown before. They stay while the data of a flight load, and while it is calculated. */
 export function hillsBefore(day: number): Bars {
   const bars = last.get(day);
   return bars ? hillsOf(bars) : soonBars();

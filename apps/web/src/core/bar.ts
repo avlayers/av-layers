@@ -37,7 +37,7 @@ export interface Bar extends Offer {
   /** Icon and name of the reason. */
   readonly sign: IconName | null;
   readonly name: string;
-  /** Loading. Shown without a verdict; an hour without data is dotted. */
+  /** Loading. Shown without a verdict, but with its hill if that is known; an hour without data is dotted. */
   readonly soon?: true;
 }
 export type Bars = readonly Bar[];
@@ -88,7 +88,7 @@ export function offerOf(known: Facts, alt: number, lift: Lift = known): Offer {
 }
 /** `offer` is null without a forecast. */
 export function barFrom({ verdict, soft, reason, waiting }: Settled, offer: Offer | null): Bar {
-  if (waiting) return SOON_BAR;
+  if (waiting) return { ...SOON_BAR, ...offer };
   const name = nameOf(reason);
   if (!offer) return { ...NO_BAR, name: name || NO_BAR.name };
   const isKnown = verdict !== 'unknown';

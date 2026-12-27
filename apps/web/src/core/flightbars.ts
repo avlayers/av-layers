@@ -87,7 +87,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
   return {
     on(day: number): Reading<Bars> {
       const lack = awaited();
-      if (lack) return lack;
+      if (lack) return lack.state === 'loading' ? ready(hillsBefore(day)) : lack;
       const known = days.get(`${keyNow(day)}|${dataVersion()}`);
       if (known) return ready(known);
       if (!isDragged()) calculateSoon(day);

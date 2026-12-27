@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { clockAt, LOADING, valueOf, type Feed, type Reading } from '@av/feed';
+import { blank, clockAt, LOADING, valueOf, type Feed, type Reading } from '@av/feed';
 import { NO_BAR, type Bar } from './bar.ts';
 import { clockNow } from './clock.ts';
 import { connect, invalidate } from './feed.ts';
@@ -56,8 +56,11 @@ it('are not calculated while something is dragged, or while data are missing', a
   const { on } = make();
   isDragged = true;
   expect(firstBar(on(2))?.soon).toBe(true);
+  isDragged = false;
   lack = LOADING;
-  expect(on(2)).toBe(LOADING);
+  expect(firstBar(on(2))?.soon).toBe(true);
+  lack = blank('outside');
+  expect(on(2)).toBe(lack);
   await idle();
   expect(barAt).not.toHaveBeenCalled();
 });
