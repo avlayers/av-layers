@@ -4,7 +4,7 @@ import { minBy } from '@av/sky/math';
 import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { airChecks, launchChecks, type Around, type Check, type CheckId, type InAir } from './checks.ts';
-import { settle, type Settled, type Verdict } from './judge.ts';
+import { isWarning, settle, type Settled, type Verdict } from './judge.ts';
 import { nameOf } from './reasons.ts';
 
 export { isGrounded, type Around, type CheckId } from './checks.ts';
@@ -52,8 +52,11 @@ export const verdictText = (verdict: Verdict, why = ''): string => {
   if (!why) return VERDICTS[verdict];
   return verdict === 'unknown' ? why : `${VERDICTS[verdict]}, ${why}`;
 };
-export const callText = ({ verdict, reason, waiting }: Omit<Settled, 'soft'>, why = nameOf(reason)): string =>
-  waiting ? 'Loading' : verdictText(verdict, why);
+/** An incomplete warning says so. Without a warning the reason is what is missing. */
+export function callText({ verdict, reason, waiting, soft }: Settled, why = nameOf(reason)): string {
+  if (waiting) return 'Loading';
+  return verdictText(verdict, why) + (soft && isWarning(verdict) ? ', incomplete' : '');
+}
 
 /** The reason of a verdict. */
 export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string => nameOf(reason) || 'No warnings';
