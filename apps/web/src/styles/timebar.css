@@ -142,8 +142,8 @@
     color: var(--wm-ink);
     font-weight: var(--wm-weight-heavy);
     text-shadow:
-      0 0 2px var(--wm-paper),
-      0 0 3px var(--wm-paper);
+      0 0 2px var(--wm-raised),
+      0 0 3px var(--wm-raised);
   }
   .days > .open {
     position: absolute;
@@ -152,7 +152,7 @@
     width: var(--w);
     height: 38px;
     border-radius: 0 0 var(--wm-radius-md) var(--wm-radius-md);
-    background: var(--wm-paper);
+    background: var(--wm-raised);
     box-shadow: var(--wm-shadow-mark);
     clip-path: inset(1px -6px -6px);
     transform: translate3d(var(--x), 0, 0);

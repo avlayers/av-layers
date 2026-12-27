@@ -19,6 +19,8 @@ const surface = {
   line: ['#d3dbe4', '#2c425b'],
   tile: ['#e9eff5', '#1f344d'],
   paper: [WHITE, NIGHT],
+  /** The chosen one of several on a tile: lighter than the others in both looks. */
+  raised: [WHITE, '#3a5876'],
   /** Text and outlines on fills that are bright, and on fills that are strong, in both looks. */
   outline: both(NAVY),
   'on-strong': both(WHITE),

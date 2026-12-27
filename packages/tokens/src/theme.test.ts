@@ -25,6 +25,7 @@ it('has a contrast of at least 4.5 for text on its surfaces, in both looks', () 
   const pairs: [text: ColorName, surface: ColorName][] = [
     ['ink', 'paper'],
     ['ink', 'tile'],
+    ['ink', 'raised'],
     ['ink-soft', 'paper'],
     ['ink-soft', 'tile'],
     ['ok-text', 'paper'],

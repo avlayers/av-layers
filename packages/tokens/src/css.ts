@@ -34,6 +34,7 @@ const verdict = (name: 'ok' | 'care' | 'no'): string =>
       /* on white, in both looks */
       'verdict-mark': wm(name === 'care' ? 'care-edge' : name),
       'verdict-line': wm(name === 'care' ? 'care-line' : `${name}-text`),
+      'verdict-bar': wm(name === 'care' ? 'care' : `${name}-text`),
       'verdict-text': wm(`${name}-text`)
     },
     '--'

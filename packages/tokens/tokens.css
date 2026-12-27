@@ -6,6 +6,7 @@
   --wm-line: #d3dbe4;
   --wm-tile: #e9eff5;
   --wm-paper: #ffffff;
+  --wm-raised: #ffffff;
   --wm-outline: #15304f;
   --wm-on-strong: #ffffff;
   --wm-strap: #15304f;
@@ -164,6 +165,7 @@
   --wm-line: #d3dbe4;
   --wm-tile: #e9eff5;
   --wm-paper: #ffffff;
+  --wm-raised: #ffffff;
   --wm-strap: #15304f;
   --wm-veil: rgb(21 48 79 / 0.38);
   --wm-halo: rgb(255 255 255 / 0.94);
@@ -205,6 +207,7 @@
   --wm-line: #2c425b;
   --wm-tile: #1f344d;
   --wm-paper: #101e30;
+  --wm-raised: #3a5876;
   --wm-strap: #2c4866;
   --wm-veil: rgb(0 0 0 / 0.5);
   --wm-halo: rgb(16 30 48 / 0.9);
@@ -246,6 +249,7 @@
   --verdict-edge: var(--wm-ok-edge);
   --verdict-mark: var(--wm-ok);
   --verdict-line: var(--wm-ok-text);
+  --verdict-bar: var(--wm-ok-text);
   --verdict-text: var(--wm-ok-text);
 }
 [data-verdict='care'] {
@@ -254,6 +258,7 @@
   --verdict-edge: var(--wm-care-edge);
   --verdict-mark: var(--wm-care-edge);
   --verdict-line: var(--wm-care-line);
+  --verdict-bar: var(--wm-care);
   --verdict-text: var(--wm-care-text);
 }
 [data-verdict='no'] {
@@ -262,6 +267,7 @@
   --verdict-edge: var(--wm-no-edge);
   --verdict-mark: var(--wm-no);
   --verdict-line: var(--wm-no-text);
+  --verdict-bar: var(--wm-no-text);
   --verdict-text: var(--wm-no-text);
 }
 [data-verdict='unknown'] {

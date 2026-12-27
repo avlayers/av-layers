@@ -192,7 +192,7 @@
     white-space: nowrap;
   }
   .segments [aria-checked='true'] {
-    background: var(--wm-paper);
+    background: var(--wm-raised);
     color: var(--wm-ink);
     box-shadow: var(--wm-shadow);
   }

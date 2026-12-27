@@ -128,7 +128,7 @@
     stroke-width: 1.4;
   }
   .verdict-line {
-    stroke: var(--verdict);
+    stroke: var(--verdict-bar);
     stroke-linecap: butt;
     stroke-width: 3;
   }
@@ -180,7 +180,7 @@
     fill: var(--wm-time);
   }
   .day-card {
-    fill: var(--wm-paper);
+    fill: var(--wm-raised);
   }
   .day-turn {
     fill: var(--wm-ink);
