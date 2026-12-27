@@ -1,9 +1,11 @@
 import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, nextDay, pointCardValues, siteDay, wholeStars, type PinnedBuild } from '@av/client';
-import { assessLaunchFit, FIT_CROSS, FIT_OFF, FIT_ON, paraglidingExcludedName, sectorLevel } from '@av/client/launch-fit';
+import { assessLaunchFit, FIT_CROSS, FIT_OFF, FIT_ON, sectorLevel } from '@av/client/launch-fit';
+import { paraglidingExcludedName } from '@av/client/sites';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-weeks';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
+import { cloudBaseM } from '@av/contracts/units';
 import { appLink, autoPicker, basis, covers, hourOf, NOT_ASSESSED, round, today, weekday, type Api, type Options, type Place } from './forecast.ts';
 import { distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
@@ -97,20 +99,21 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
     : (reason === 'calm' || reason === 'any-direction') && aloft ? reason : null;
   const liftAboveM = launch.altitude === undefined || card.liftMslM === null ? null : card.liftMslM - launch.altitude;
   const offWind = fit === FIT_OFF || reason === 'light-tailwind' ? reason : reason === 'estimated' ? 'tailwind' as const : 'unchecked' as const;
-  const belowLaunch = liftAboveM === null || liftAboveM > 0 ? null : card.cloudBase ? 'cloudbase-below-launch' as const : 'lift-below-launch' as const;
+  // Weak air has no usable lift, yet cumulus can still stand on the hill: its base is read apart from the lift.
+  const { 'surface-lcl-msl': lcl, 'thermal-velocity': thermal } = frame.layers, baseM = cloudBaseM(lcl?.status === 'valid' ? lcl.value : null, thermal?.support ?? 0);
+  const inCloud = launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude;
   /** No lift is a reading; a lift that was not read is not. */
-  const liftUnread = mapped && !card.noLift && (card.liftMslM === null || frame.layers['thermal-velocity']?.status !== 'valid');
+  const liftUnread = mapped && !card.noLift && (card.liftMslM === null || thermal?.status !== 'valid');
   /** Mellow air is under every limit, and where the launch stands clear of the model's ground so is the wind 750 m up. */
   const mellowOut = () => {
     const warned = hour.advisories.find(id => id === 'storm-risk') ?? hour.cautions?.[0];
     if (warned) return warned;
-    if (belowLaunch === 'cloudbase-below-launch') return belowLaunch;
     return card.windMps! * 3.6 < MELLOW.windKmh && (card.gustMps ?? card.windMps!) * 3.6 < MELLOW.gustKmh && (card.climbMps ?? 0) < MELLOW.climbMps
       && !(uncertain && aloft!.mps * 3.6 >= MELLOW.windKmh) ? null : 'above-mellow-limits';
   };
   const out = hour.checked === 'warning' ? hour.hazards[0] ?? 'warning'
-    : suits === null ? offWind : mapped && hour.checked === 'unknown' || liftUnread ? 'unchecked' : mellow ? mellowOut()
-      : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : belowLaunch;
+    : suits === null ? offWind : mapped && hour.checked === 'unknown' || liftUnread ? 'unchecked' : inCloud ? 'cloudbase-below-launch' : mellow ? mellowOut()
+      : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : liftAboveM !== null && liftAboveM <= 0 ? 'lift-below-launch' : null;
   return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS, out, liftAboveM };
 }
 type LaunchHour = ReturnType<typeof launchHour>;

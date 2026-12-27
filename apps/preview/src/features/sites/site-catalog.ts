@@ -1,6 +1,5 @@
 import type { GeoPoint } from '@av/client';
-import { decodeIndex, eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
-import { paraglidingExcludedName } from '@av/client/launch-fit';
+import { decodeIndex, eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILE_MASK, SITE_TILES } from './site-tiles';
 import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';

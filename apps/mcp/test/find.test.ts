@@ -173,9 +173,16 @@ it('names storm-risk after a mellow window, and reads missing lift as unchecked'
   expect(stormy.day.groups[0]!.launches[0]).toMatchObject({ windows: [{ to: '12:00', hour_after: 'storm-risk' }], advisory_hours: { 'storm-risk': expect.arrayContaining(['13:00']) } });
   expect(stormy.day.groups[0]!.launches_with_hazard_hours).toEqual({ 'storm-risk': 11 });
   // Cloud base at 1800 m is under every launch here above it: they stand in cloud, however calm.
-  const cloudy = (await find((frame, at) => { calm(frame, at); if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'].value = 1800; if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].support |= SUPPORT_CUMULUS; }, { goal: 'mellow' })).day.groups[0]!;
-  expect(cloudy.kept_out).toHaveProperty('cloudbase-below-launch');
-  expect(cloudy.launches.every(launch => launch.altitude_msl_m! < 1800)).toBe(true);
+  for (const lifting of [true, false]) {
+    const [cloudy] = (await find((frame, at) => {
+      calm(frame, at);
+      if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'].value = 1800;
+      if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].support |= SUPPORT_CUMULUS;
+      if (!lifting) for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) if (frame.layers[layer]) Object.assign(frame.layers[layer], { value: layer === 'usable-lift-agl' ? 0 : null, status: 'no-usable-lift' });
+    }, { goal: 'mellow' })).day.groups;
+    expect(cloudy!.kept_out).toHaveProperty('cloudbase-below-launch');
+    expect(cloudy!.launches.every(launch => launch.altitude_msl_m! < 1800)).toBe(true);
+  }
   const deck = (await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 13 && frame.layers['star-rating-reason'] && frame.layers['star-rating']) { frame.layers['star-rating'].value = 0; frame.layers['star-rating-reason'].value = reasonCode('low-cloud', 0, STAR_CHECK_LOW_CLOUD); } })).day.groups[0]!;
   expect(deck.launches[0]).toMatchObject({ windows: [{ to: '13:00' }], low_cloud_hours: expect.arrayContaining(['14:00']) });
   const noLift: Edit = (frame, at) => { calm(frame, at); for (const layer of ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] as const) if (frame.layers[layer]) Object.assign(frame.layers[layer], { value: null, status: 'unavailable' }); };

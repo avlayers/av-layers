@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import { paraglidingExcludedName } from '@av/client/launch-fit';
+import { paraglidingExcludedName } from '@av/client/sites';
 import { decodeIndex, TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { createSiteSlugIndex, slugShards } from '../apps/preview/src/features/sites/site-slug';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';

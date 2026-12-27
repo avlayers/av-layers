@@ -1,15 +1,11 @@
 import { STAR_GUST_ANCHORS } from '@av/soaring';
-import type { Site } from './client-sites.ts';
+import { paraglidingExcludedName, type Site } from './client-sites.ts';
 
 /** How a launch suits the wind at the hour on screen; `plain` gives no verdict. */
 export const FIT_PLAIN = 0, FIT_ON = 1, FIT_CROSS = 2, FIT_OFF = 3;
 export type LaunchFit = typeof FIT_PLAIN | typeof FIT_ON | typeof FIT_CROSS | typeof FIT_OFF;
 /** Why: `calm`, `light-tailwind` and `any-direction` give no verdict against the sectors, `unread` lacks the wind aloft or the gust. */
 type FitReason = 'on' | 'cross' | 'estimated' | 'gusty' | 'strong-wind' | 'gusts' | 'wind-aloft' | 'lee' | 'tailwind' | 'calm' | 'light-tailwind' | 'any-direction' | 'unread' | 'direction-unknown';
-
-const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
-/** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
-export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
 
 /** Below `CALM` no verdict; a tailwind below `TAIL` is valley flow, no verdict; ground wind from `STRONG` or wind aloft from `ROUGH` is off. */
 const CALM_MPS = 6 / 3.6, TAIL_MPS = 10 / 3.6;

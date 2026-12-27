@@ -1,6 +1,5 @@
 import { readBoundedBody } from '@av/client';
-import { paraglidingExcludedName } from '@av/client/launch-fit';
-import { eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { launchTileAt } from '@av/contracts/launch-weeks';
 import { catalogue, SiteIndexUnavailable } from './resolve.ts';
