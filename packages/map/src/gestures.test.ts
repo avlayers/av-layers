@@ -154,6 +154,17 @@ it('takes no slow drag for a long press while the page is busy', () => {
   vi.advanceTimersByTime(HOLD_MS);
   expect(heard).toEqual(['drag 40 0']);
 });
+it('takes no long press for a tap if the page was too busy for its timer', () => {
+  const { el, heard } = picture();
+  const send = (type: string, timeStamp: number): void => {
+    const event = new PointerEvent(`pointer${type}`, { clientX: 50, clientY: 50, bubbles: true });
+    el.dispatchEvent(Object.defineProperty(event, 'timeStamp', { value: timeStamp }));
+  };
+  send('down', 1000);
+  send('up', 1000 + HOLD_MS);
+  vi.advanceTimersByTime(2 * HOLD_MS);
+  expect(heard).toEqual(['hold 50,50']);
+});
 it('does not report a mark after a long press', () => {
   for (const takes of [false, true]) {
     const { heard, onMark } = picture({ takes });

@@ -91,8 +91,8 @@ export class Gestures<T> {
   /** After a long press the release is no tap. */
   private isHeld = false;
   private dragged: Drag<T> | null = null;
-  /** The touch that can still become a long press. */
-  private holding: object | null = null;
+  /** The touch that can still become a long press: its start, and what it does then. */
+  private holding: { readonly since: number; press(): void } | null = null;
   /** A tap that waits for a second one. */
   private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout> }) | null = null;
 
@@ -166,7 +166,7 @@ export class Gestures<T> {
     if (!this.isButton && !this.hasStoppedMotion) this.prepare(at, event);
   }
   /** Starts the drag of an object, or the timer of a long press. */
-  private prepare(at: Point, { pointerType }: PointerEvent): void {
+  private prepare(at: Point, { pointerType, timeStamp }: PointerEvent): void {
     const { handlers, mark } = this;
     const target = handlers.startDrag || handlers.longPress ? handlers.placeAt(at) : null;
     if (target === null) return;
@@ -174,17 +174,20 @@ export class Gestures<T> {
     if (this.dragged) this.mode = 'object';
     /* the mouse can be down for any time before a drag */
     if (pointerType === 'mouse') return;
-    const own = {};
-    this.holding = own;
-    const hold = (): void => {
-      if (this.holding !== own) return;
-      this.isHeld = true;
-      if (mark || this.dragged || !handlers.longPress) return;
-      this.mode = 'held';
-      handlers.longPress(target);
+    const own = {
+      since: timeStamp,
+      press: (): void => {
+        if (this.holding !== own) return;
+        this.holding = null;
+        this.isHeld = true;
+        if (mark || this.dragged || !handlers.longPress) return;
+        this.mode = 'held';
+        handlers.longPress(target);
+      }
     };
+    this.holding = own;
     /* a busy page gets the movements so far with its next frame, and before them this timer */
-    setTimeout(() => requestAnimationFrame(hold), HOLD_MS);
+    setTimeout(() => requestAnimationFrame(own.press), HOLD_MS);
   }
   /** A second finger starts a pinch. */
   private pinch(): void {
@@ -244,6 +247,8 @@ export class Gestures<T> {
     const at = this.touches.get(event.pointerId);
     if (!at) return;
     this.touches.delete(event.pointerId);
+    /* on a busy page the end of a long press can come before its timer */
+    if (this.holding && event.timeStamp - this.holding.since >= HOLD_MS) this.holding.press();
     this.holding = null;
     const others = this.touches.size;
     if (others > 1) this.pinch();
