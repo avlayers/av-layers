@@ -162,16 +162,15 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
 ### Launch file
 
 The same workflow writes `launches/v1/{model}/{buildId}.bin`
-([launch-file.ts](../packages/contracts/src/launch-file.ts)): the
-stars, wind, lift and hazard inputs of every named launch for the whole run, served one zoom 8 tile at a
-time by `GET .../launches/8/{x}/{y}`. The job skips a build that has its file
-and removes files of builds the pointer no longer retains. Until the file lands
-the route answers 404 `launches-not-ready`. The job summary gives its size,
-reads, time and memory. A job that fails or runs past 90 minutes leaves the run
-without a file; both dispatch commands above write it. A retired model's last
-files stay until deleted; the storage report counts them. To withdraw a
-file, delete it and purge its `/launches/` paths from
-[Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
+([launch-file.ts](../packages/contracts/src/launch-file.ts)): the stars, wind,
+lift and hazard inputs of every named launch for the whole run, served one zoom
+8 tile at a time by `GET .../launches/8/{x}/{y}`. The job skips a build that has
+its file and removes files of builds the pointer no longer retains. Until the
+file lands the route answers 404 `launches-not-ready`. The job summary gives its
+size, reads, time and memory. A job that fails, runs past 90 minutes or is
+displaced by newer runs leaves its run without a file; the second dispatch above
+writes it. To withdraw a file, delete it; cached tiles last up to a day. Before
+retiring a model, delete its `launches/v1/{model}/` files.
 
 ### Lift map delivery
 

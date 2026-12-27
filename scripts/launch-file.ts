@@ -29,8 +29,8 @@ export async function siteLaunches() {
 }
 
 /**
- * Writes the launch file (`@av/contracts/launch-file`) of `options.buildId` when the pointer retains it, otherwise of the
- * model's latest build, unless it is there, then removes the files of builds the pointer no longer retains.
+ * Writes the launch file (`@av/contracts/launch-file`) of `options.buildId`, or of the model's latest build without one,
+ * unless it is there, then removes the files of builds the pointer no longer retains. Throws for a build it does not retain.
  */
 export async function writeLaunchFile(store: ObjectStorage, model: ModelId, options: { buildId?: string; signal?: AbortSignal } = {}): Promise<LaunchFileOutcome> {
   const { signal } = options, { pointer } = await readPointer(store, model, signal);
