@@ -69,17 +69,23 @@ const { values: options } = parseArgs({
   options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
 });
 const site = await openSite(options.url);
-let sent = 0;
+/** Duration of the requests for the current hour, ms. */
+let took: number[] = [];
 const feed = createLiveFeed({
   api: process.env['AV_API_BASE'] ?? '',
   files: site.url,
   /* Node has no reader for WebP: marks and pages both go without the ground */
   readHeights: () => Promise.resolve(null),
-  fetch(...how) {
-    sent++;
-    return fetch(...how);
+  async fetch(...how) {
+    const start = performance.now();
+    try {
+      return await fetch(...how);
+    } finally {
+      took.push(performance.now() - start);
+    }
   }
 });
+const middleOf = (values: readonly number[]): number => values.toSorted(by(value => value))[values.length >> 1] ?? 0;
 const lines: string[] = [];
 const say = (line: string): void => {
   lines.push(line);
@@ -92,16 +98,14 @@ async function compare(name: string): Promise<void> {
   const [x, y] = xy(place.lat, place.lon);
   const listed = ((await complete(() => feed.launches(view))) ?? []).filter(spot => !isOnlyNamed(spot));
   const spots = listed.toSorted(by(({ at }) => Math.hypot(at[0] - x, at[1] - y))).slice(0, MOST);
-  const requests: number[] = [];
-  const times: number[] = [];
+  const times: string[] = [];
   const count = { exact: 0, averaged: 0 };
   const wrong = { exact: [] as string[], averaged: [] as string[] };
   for (const ms of hoursOf(place)) {
     const start = performance.now();
-    sent = 0;
+    took = [];
     const hours = await complete(() => feed.launchHours(view, ms, BEST));
-    requests.push(sent);
-    times.push(Math.round(performance.now() - start));
+    times.push(`${Math.round(performance.now() - start)} ms, ${took.length} requests of ${Math.round(middleOf(took))} ms`);
     for (const spot of spots) {
       const page = (await complete(() => feed.week(spot, BEST, ms)))?.at(ms);
       const hour = hours?.get(spot.id);
@@ -112,9 +116,7 @@ async function compare(name: string): Promise<void> {
     }
   }
   const counted = (['exact', 'averaged'] as const).map(kind => `${wrong[kind].length} of ${count[kind]} ${kind}`);
-  say(
-    `${name}: ${listed.length} launches; differ from the page: ${counted.join(', ')}; requests for an hour ${requests.join(' ')}, ms ${times.join(' ')}`
-  );
+  say(`${name}: ${listed.length} launches; differ from the page: ${counted.join(', ')}; an hour: ${times.join('; ')}`);
   for (const one of [...wrong.exact, ...wrong.averaged].slice(0, LINES)) say(`  ${one}`);
   faults += wrong.exact.length;
 }
