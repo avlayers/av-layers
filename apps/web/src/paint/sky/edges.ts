@@ -43,13 +43,11 @@ export function coverRow({ airs, x }: Hours): string {
     })
     .join('');
 }
-/** `h` is the height of the drawing, px. */
+/** A number on the ground of a drawing `h` px high. */
+export const groundNumber = (x: number, h: number, text: string): string =>
+  words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
 export function warmthRow(h: number, { airs, x }: Hours): string {
   const texts = airs.map(({ hour: { temp } }) => (temp === null ? null : format().degrees(temp)));
   const shown = spread(texts, x(1) - x(0));
-  return airs
-    .map(({ hour }, i) =>
-      shown[i] ? words('ground-number', x(hour.hour), h - 4, texts[i]!, { size: 'xs', anchor: 'middle' }) : ''
-    )
-    .join('');
+  return airs.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
 }

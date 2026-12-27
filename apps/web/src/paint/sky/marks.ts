@@ -1,6 +1,6 @@
 /**
  * Marks on the weather. On a day: wind, airspace and the values of the current hour. On three days, for each of them: the greatest climb rate,
- * the highest top of the lift, and the wind at midday.
+ * the highest top of the lift, the wind at midday, and a few hours on the ground.
  */
 import { compact, isFlyable, type Spot } from '@av/pilot';
 import { paintWind, rises, shapes } from '@av/sky';
@@ -17,7 +17,7 @@ import { airOfDay, placeOf } from '../place.ts';
 import { timeLine } from '../sheet.ts';
 import type { Camera } from './camera.ts';
 import { edgesOf, frameOf } from './days.ts';
-import { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
+import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
 import { ladder } from './ladder.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
 import { roofs } from './roofs.ts';
@@ -75,16 +75,20 @@ interface Best {
   /** The greatest climb rate. */
   readonly climb: number;
 }
-/** The best values of a day in the hours that can be flown. */
+/** The best lift of a day in the hours that can be flown, or on a day without such an hour in all of them. */
 function bestOf(spot: Spot, day: number): Best | null {
-  const lifts = dayHours().flatMap((hour): Best[] => {
+  const lifts = dayHours().flatMap(hour => {
     const { call, facts } = assess(spot, day * 24 + hour);
     const { top = null, climb = null } = facts ?? {};
-    return isFlyable(call.verdict) && top !== null && rises(climb) ? [{ hour, top, climb }] : [];
+    return top !== null && rises(climb) ? [{ hour, top, climb, isUsable: isFlyable(call.verdict) }] : [];
   });
-  const highest = minBy(lifts, ({ top }) => -top);
-  return highest && { ...highest, climb: Math.max(...lifts.map(({ climb }) => climb)) };
+  const usable = lifts.filter(({ isUsable }) => isUsable);
+  const own = usable.length ? usable : lifts;
+  const highest = minBy(own, ({ top }) => -top);
+  return highest && { ...highest, climb: Math.max(...own.map(({ climb }) => climb)) };
 }
+/** The hours with a number on three days. */
+const HOURS = [9, 12, 15, 18];
 /** The hour of the wind on three days, and the least distance of its marks from the number, px. */
 const MIDDAY = 13;
 const WIND_BESIDE = 16;
@@ -112,10 +116,11 @@ function dayBeside(paper: Paper, camera: Camera, id: string, day: number): strin
     heights: windHeights(paper).filter(isFree)
   });
   const name = words('day-name', left + NAME.beside, NAME.y, `${short} ${number}`, { size: 'sm' });
-  if (!best) return winds + name;
+  const hours = HOURS.map(hour => groundNumber(x(hour), paper.h, String(hour))).join('');
+  if (!best) return winds + name + hours;
   const climb = format().climb(best.climb);
   const chip = climbChip(right - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, right - left);
-  return winds + name + chip + topNumber(paper, x, best);
+  return winds + name + hours + chip + topNumber(paper, x, best);
 }
 /** Days of which the middle is on the sheet. */
 const daysOn = ({ w }: Paper, { first, xOf }: Camera): readonly number[] =>

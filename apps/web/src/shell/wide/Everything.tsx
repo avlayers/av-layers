@@ -47,8 +47,9 @@ interface ColumnProps {
   /** Above the first page. */
   readonly children?: ComponentChildren;
 }
-/** Pages with a time axis. */
+/** Pages with the hours of the open day from left to right. Three days have numbers of their own. */
 const HOURLY: readonly LaunchPage[] = ['windgram', 'meteogram', 'models'];
+const isHourly = (page: LaunchPage): boolean => HOURLY.includes(page) && !(page === 'windgram' && S.span > 1);
 /** Pages above a common scale of hours. */
 export function Column({ spot, w, pages, children }: ColumnProps) {
   return (
@@ -59,7 +60,7 @@ export function Column({ spot, w, pages, children }: ColumnProps) {
           <Page key={id} id={id} spot={spot} w={w} />
         ))}
       </div>
-      {pages.some(id => HOURLY.includes(id)) && <Svg of={hourScale(w)} />}
+      {pages.some(isHourly) && <Svg of={hourScale(w)} />}
     </div>
   );
 }
