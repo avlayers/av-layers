@@ -1,6 +1,7 @@
 /** Decisions of a pilot as pure functions, in SI units: calls, glides, routes, airspace and limits. */
 export {
   bearing,
+  between,
   boxAround,
   boxOf,
   distance,
@@ -56,7 +57,7 @@ export {
 } from './limits.ts';
 export { airOver, facts, isDark, isLifting, standAt, windOver, type Facts, type Spot } from './facts.ts';
 export { bareSpot, isBare, isOnlyNamed, placeId } from './bare.ts';
-export { spotOn, spotReach, type Listed } from './spot.ts';
+export { isTowField, spotOn, spotReach, type Listed } from './spot.ts';
 export {
   ALOFT,
   FAR_OVER,
@@ -118,6 +119,15 @@ export {
 export { sunlight } from './sunlight.ts';
 export type { Country } from './country.ts';
 export { flyRoute, isHeadwind, LOW, meanHeight, passingAt, SAME, type Flight, type Way } from './route/index.ts';
-export { MAX_LENGTH_M, MAX_POINTS, metresTo, withoutRepeats, isSendable, simplified, stopsOn } from './line.ts';
+export {
+  MAX_LENGTH_M,
+  MAX_POINTS,
+  metresTo,
+  placeOn,
+  withoutRepeats,
+  isSendable,
+  simplified,
+  stopsOn
+} from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

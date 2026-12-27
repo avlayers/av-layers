@@ -1,4 +1,4 @@
-/** The call: whether a pilot can launch at a place in an hour. Map, pages, lists and shared pictures all use it. */
+/** The call: whether a pilot can launch at a place in an hour, or fly over it. Map, pages, lists and shared pictures all use it. */
 import { NO_DATA } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { windOver, type AirAt, type Facts, type Spot } from '../facts.ts';
@@ -20,7 +20,11 @@ export interface Call extends Settled {
   readonly isRough: boolean;
 }
 export function call(facts: Facts, spot: Spot, limits: Limits, around: Around = {}): Call {
-  const checks = launchChecks({ facts, spot, limits, around });
+  const { aloft } = spot;
+  const checks =
+    aloft === undefined
+      ? launchChecks({ facts, spot, limits, around })
+      : airChecks({ at: facts, z: aloft, wind: windOver(facts.hour, aloft), airspace: around.airspace, limits });
   const isRough = facts.hour.rough;
   return { ...settle(checks, isRough), checks, isRough };
 }

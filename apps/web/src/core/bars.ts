@@ -1,6 +1,6 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
-import { latLon, type LatLon, type Spot } from '@av/pilot';
+import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, barText, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
@@ -26,13 +26,15 @@ export const localBars = (spot: Spot, day: number): Bars =>
   );
 
 let near: Reading<Spot> | null = null;
+/** The centre of the map, or the start of a route that has no goal yet. */
+const anchor = (): Pos => (usedPane(S) === 'route' && S.route.points[0]) || [S.map.x, S.map.y];
 /**
- * The place that stands for the view: the launch nearest to the centre of the map, or the centre itself if there are no launches. It stays the
- * same while the map moves, or every place on the way would load.
+ * The place that stands for the view: the launch nearest to its anchor, or the anchor itself if there are no launches. It stays the same while
+ * the map moves, or every place on the way would load.
  */
 function nearest(): Reading<Spot> {
   if (near && isMapMoving()) return near;
-  const { x, y } = S.map;
+  const [x, y] = anchor();
   const launches = viewFeed().launches(wholeBox());
   const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));

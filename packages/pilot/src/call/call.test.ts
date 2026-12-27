@@ -69,6 +69,12 @@ describe('the call', () => {
       { verdict: 'ok', reason: 'air-unchecked', soft: true }
     ]);
   });
+  it('for a wing over a place is that of the air, not of a launch there', () => {
+    const behind = noon({ from: 225, speed: 15 });
+    const wing = slope({ aloft: 2300 });
+    expect([say(behind), say(behind, { at: wing })]).toEqual(['no behind', 'ok']);
+    expect(say(behind, { at: wing, around: { airspace: { kind: 'ctl' } } })).toBe('care airspace');
+  });
   it('is a no for a closed launch, and that of the weather, incomplete, if this is not known', () => {
     expect(say(noon(), { at: slope({ closed: true }) })).toBe('no closed');
     expect(say(noon(), { at: slope({ closed: null }) })).toBe('ok? unlisted');

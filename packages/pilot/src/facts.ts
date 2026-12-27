@@ -34,6 +34,8 @@ export interface Spot {
   readonly guessed: boolean;
   /** Flat ground, such as a tow field: every wind direction is possible. */
   readonly flat: boolean;
+  /** A wing over the place, m above the sea: the place is judged for a pilot in the air there. */
+  readonly aloft?: number;
   /** The direction the slope faces, degrees; null on flat ground. */
   readonly faces: number | null;
   /** A listed launch, or any other place. */

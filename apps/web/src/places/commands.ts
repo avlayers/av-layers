@@ -22,7 +22,8 @@ function save(spot: Spot): void {
     S.saved = S.saved.filter(({ id }) => id !== spot.id);
     return;
   }
-  S.saved = [spot, ...S.saved];
+  const { aloft: _aloft, ...place } = spot;
+  S.saved = [place, ...S.saved];
   if (spot.kind === 'pin') startNaming();
   else toast('star', 'Saved');
 }

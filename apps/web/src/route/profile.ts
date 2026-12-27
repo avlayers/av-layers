@@ -13,7 +13,7 @@ import { skySheet } from '../paint/sheet.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
-import { middleOf } from './flight.ts';
+import { middleOf, reasonAt } from './flight.ts';
 import { flownPath } from './way.ts';
 
 type Stretch = Flight['stretches'][number];
@@ -217,10 +217,11 @@ function wingArt({ flight, h, lo, x, y }: Paper, along: number | null): string {
 /** Middle of the mark from the top, and half its size with the space around it, px. */
 const MARK_Y = 21;
 const MARK_R = 13;
-/** Above the stretch that decides the verdict, clear of the names of airspace. */
-function worstMark({ flight: { worst }, w, x }: Paper, names: readonly ZoneName[]): string {
+/** Above the place that decides the verdict, clear of the names of airspace. */
+function worstMark({ flight, w, x }: Paper, names: readonly ZoneName[]): string {
+  const { worst } = flight;
   if (!worst || worst.verdict === 'ok') return '';
-  const at = clamp(x(middleOf(worst)), 16, w - 16);
+  const at = clamp(x(reasonAt(flight, worst)), 16, w - 16);
   const covered = names.filter(
     ({ left, right, top }) => left < at + MARK_R && right > at - MARK_R && top < MARK_Y + MARK_R
   );

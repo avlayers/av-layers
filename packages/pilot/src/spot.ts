@@ -27,6 +27,8 @@ export interface Listed extends LatLon {
 const FLAT_GRADE = 0.07;
 const FLAT_RISE = 130;
 
+/** Heights at a tow field count from the field. */
+export const isTowField = ({ flat, kind }: Pick<Spot, 'flat' | 'kind'>): boolean => flat && kind === 'launch';
 /** Mean direction of the good sectors; null if they cancel each other out. */
 export function facing(sectors: readonly Fit[]): number | null {
   let east = 0;

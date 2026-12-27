@@ -50,20 +50,24 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 );
 
 const assessments = new Cache<string, Assessment>(4000);
+const idOf = ({ id, aloft }: Spot): string => (aloft === undefined ? id : `${id}|${aloft}`);
+/** At the launch, or around the wing over a place. */
+const airspaceOf = (spot: Spot) =>
+  spot.aloft === undefined ? airspaceAt(spot) : airspaceBetween(spot.at, spot.alt, [spot.aloft, spot.aloft]);
 function assessmentOf(spot: Spot, hour: Hour): Assessment {
   const values = facts(hour, spot);
-  return { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceAt(spot) }) };
+  return { facts: values, call: call(values, spot, limitsNow(), { airspace: airspaceOf(spot) }) };
 }
 /** The assessment without an hour. While the hour is loading, the airspace of the launch loads too, not after it. */
 function withoutHour(spot: Spot, hour: null | undefined): Assessment {
   if (hour === null) return NO_DATA;
-  airspaceAt(spot);
+  airspaceOf(spot);
   return IS_LOADING;
 }
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
   if (isOnlyNamed(spot)) return NO_LAUNCH;
-  const key = [spot.id, ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
+  const key = [idOf(spot), ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
   const cached = assessments.get(key);
   if (cached) return cached;
   const hour = hourAtMs(spot, ms, choice);
@@ -76,7 +80,7 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (isOnlyNamed(spot)) return NO_LAUNCH;
   if (!hour) return withoutHour(spot, hour);
-  const key = ['map', spot.id, hour.at, limitsKey()].join('|');
+  const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
 }
 /** The assessment of a launch in view from map data. */

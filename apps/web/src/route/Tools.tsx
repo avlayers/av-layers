@@ -5,6 +5,7 @@ import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { hasSelection } from './commands.ts';
+import { speedName } from './flight.ts';
 
 interface ToolProps {
   readonly act: string;
@@ -17,7 +18,7 @@ interface ToolProps {
   readonly disabled?: boolean;
 }
 const Tool = ({ act, icon, label, beside, word = beside ? '' : label, disabled }: ToolProps) => (
-  <button data-act={act} aria-label={spoken(word, label)} disabled={disabled}>
+  <button class={beside && 'worded'} data-act={act} aria-label={spoken(word, label)} disabled={disabled}>
     <Icon id={icon} />
     {beside}
     <Word is={word} />
@@ -27,13 +28,13 @@ function SpeedButton() {
   const { speed, overGround } = S.route;
   const { wind, units } = format();
   const value = wind(speed);
-  const label = overGround ? `Mean ground speed ${value}. Tap: airspeed` : `Mean airspeed ${value}. Tap: ground speed`;
+  const label = `${speedName()} ${value}. Tap: ${overGround ? 'in still air' : 'over ground'}`;
   return (
     <button class="speed" data-act="route-ground" aria-label={label}>
       {value}
       <span>
         <small>{units.wind}</small>
-        <small>{overGround ? 'ground' : 'air'}</small>
+        <small>{overGround ? 'avg GS' : 'avg'}</small>
       </span>
     </button>
   );
@@ -43,6 +44,7 @@ const PlaceTools = () => (
     <Tool act="route-glide" icon="slope" label="Glide from here" beside="Glide" />
     <Tool act="route-here" icon="lift" label="Forecast here" beside="Forecast" />
     {S.route.selected !== null && <Tool act="route-drop" icon="trash" label="Delete turnpoint" word="Delete" />}
+    {S.route.along !== null && S.route.history.length > 0 && <Tool act="route-undo" icon="undo" label="Undo" />}
     <Tool act="route-pick:" icon="check" label="Done" />
   </div>
 );

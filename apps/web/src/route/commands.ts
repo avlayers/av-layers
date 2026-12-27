@@ -1,7 +1,19 @@
 /** Commands of the route pane. */
 import { valueOf } from '@av/feed';
-import { distance, isSendable, kmh, MAX_LENGTH_M, MAX_POINTS, ROUTE_SPEEDS, withoutRepeats, type Pos } from '@av/pilot';
-import { clamp, minBy, mix } from '@av/sky/math';
+import {
+  between,
+  distance,
+  isSendable,
+  kmh,
+  MAX_LENGTH_M,
+  MAX_POINTS,
+  metresTo,
+  placeOn,
+  ROUTE_SPEEDS,
+  withoutRepeats,
+  type Pos
+} from '@av/pilot';
+import { clamp, minBy } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
 import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
@@ -25,21 +37,26 @@ const showLine = (): void => {
 };
 
 /* ---- the line ---- */
-/** A new line has another length, so the wing goes back to its place at rest. */
-const lay = (points: readonly Pos[], name: string): void => assign(S.route, { points, name, along: null });
+/** Replaces the line `from`. The wing goes to the nearest place on the new one. */
+function lay(points: readonly Pos[], name: string, from: Pick<RouteStep, 'points' | 'along'>): void {
+  const { along } = from;
+  const hasWing = along !== null && points.length > 1;
+  const wing = hasWing ? metresTo(points, placeOn(from.points, along), { metres: along, within: 0 }) : null;
+  assign(S.route, { points, name, along: wing });
+}
 const MAX_UNDO = 30;
 /** Stores the current route for undo. */
 export function remember(removed?: SavedRoute): void {
-  const { points, name, history } = S.route;
-  S.route.history = [...history, { points, name, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
+  const { points, name, along, history } = S.route;
+  S.route.history = [...history, { points, name, along, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
 }
 /** Takes the last step back. */
 function restore(): RouteStep | undefined {
   const { history } = S.route;
   const before = history.at(-1);
   if (before) {
-    lay(before.points, before.name);
-    assign(S.route, { history: history.slice(0, -1), selected: null });
+    const { points, name, along } = before;
+    assign(S.route, { points, name, along, history: history.slice(0, -1), selected: null });
   }
   return before;
 }
@@ -57,16 +74,15 @@ function change(points: readonly Pos[], name = ''): void {
   }
   if (isSameLine(line, S.route.points)) return;
   remember();
-  lay(line, name);
+  lay(line, name, S.route);
 }
-/** Shows a line while it is dragged. */
-export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), '');
+/** Shows a line while it is dragged, which began with `remember`. */
+export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), '', S.route.history.at(-1)!);
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
   restore();
   change(points);
 }
-export const halfway = (from: Pos, to: Pos): Pos => [mix(from[0], to[0], 0.5), mix(from[1], to[1], 0.5)];
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
 function snapped(at: Pos): Pos {
@@ -128,7 +144,6 @@ define({
   route: openRoute,
   'route-page'(id) {
     S.page = !id || S.page === id ? null : named(ROUTE_PAGES, id);
-    if (id) select(null);
   },
   'route-set': line => setRoute(pointsIn(line)),
   'route-load'(id) {
@@ -186,7 +201,7 @@ define({
     const next = Number(leg) + 1;
     const [from, to] = [points[next - 1], points[next]];
     if (!from || !to) return;
-    change([...points.slice(0, next), halfway(from, to), ...points.slice(next)]);
+    change([...points.slice(0, next), between(from, to, 0.5), ...points.slice(next)]);
     select(next);
   },
   'route-drop'() {
@@ -208,7 +223,8 @@ define({
   'route-here'() {
     const place = placeNow();
     if (!place) return;
-    openAt(place.at, { t: place.t, page: 'windgram' });
-    S.probe = place.z;
+    const { at, t, z } = place;
+    openAt(at, { t, page: 'windgram', ...(z === null ? {} : { aloft: z }) });
+    S.probe = z;
   }
 });

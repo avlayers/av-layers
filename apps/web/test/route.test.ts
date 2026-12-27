@@ -10,9 +10,12 @@ import {
   passingAt,
   pointName,
   WAITING,
+  wayReason,
+  xy,
   type Pos,
   type Settled
 } from '@av/pilot';
+import { climbAt } from '@av/sky';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { rows, type Row } from '../src/board/rows.ts';
 import { assessNow } from '../src/core/assessment.ts';
@@ -41,6 +44,7 @@ import {
   NOON,
   open,
   pass,
+  setLine,
   settle,
   textOf,
   use,
@@ -50,7 +54,6 @@ import { finger } from './hand.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
 const line = (): readonly Pos[] => S.route.points;
-const setLine = (...points: readonly Pos[]): string => `route-set:${points.map(at => at.join()).join(';')}`;
 /** A triangle from Elfer, or from a place beside it, in this weather. */
 async function fly(weather: Weather | Feed = {}, aside = 0) {
   use('week' in weather ? (weather as Feed) : calmWeek(weather));
@@ -254,7 +257,7 @@ describe('the wing', () => {
     const { clock, height, climb } = format();
     const time = clock(hourOf(t));
     const values = textOf('.values');
-    expect(values).toMatch(new RegExp(`^${time}.*${height(z!)}.*${climb(stretch.air!.hour.lift.climb!)}`));
+    expect(values).toMatch(new RegExp(`^${time}.*${height(z!)}.*${climb(climbAt(stretch.air!.lift, z!))}`));
     hand.up();
     await settle();
     expect([textOf('.values'), textOf('[data-id=wing] span')]).toEqual([values, time]);
@@ -262,6 +265,40 @@ describe('the wing', () => {
     expect([S.pane, S.t, distance(S.site!.at, at) < 1]).toEqual(['launch', Math.round(t), true]);
     await go('back', 'route-pick:');
     expect([S.route.along, has('[data-id=wing]'), S.t]).toEqual([null, false, NOON]);
+  });
+  it('has the verdict of the air at its height in the forecast there, not that of a launch', async () => {
+    const { metres } = await fly({ from: 90, speed: 20 });
+    const verdicts = [];
+    for (const share of [0.3, 0.7]) {
+      await go(`route-at:${share * metres}`);
+      const { at, z } = wingNow()!;
+      await go('route-here');
+      const { call } = assessNow(S.site!);
+      expect(S.site!.aloft).toBe(z);
+      await go('back', `here:${at.join()}`);
+      verdicts.push([call.verdict, assessNow(S.site!).call.verdict]);
+      await go('back', 'route-pick:');
+    }
+    expect(verdicts.map(([air]) => air)).toEqual(['ok', 'ok']);
+    expect(verdicts.map(([, launch]) => launch)).toEqual(['care', 'care']);
+  });
+  it('goes to the place of a tap on the profile', async () => {
+    await fly();
+    finger(profile()).down(middle, 562).up();
+    await settle();
+    expect(S.route.along! / routeNow()!.metres).toBeCloseTo(0.5, 2);
+  });
+  it('is as high as it gets in the airspace that the route is warned of', async () => {
+    use(calmWeek());
+    const [TELFS, KREUZJOCH] = [xy(47.333, 11.1024), xy(47.1451, 11.3078)];
+    await open('route', setLine(TELFS, KREUZJOCH));
+    const { worst } = routeNow()!;
+    await go(find('.values button').dataset['act']!);
+    const { stretch, z } = wingNow()!;
+    expect([worst!.reason, stretch.metres]).toEqual(['airspace', worst!.metres]);
+    const heights = [0.1, 0.5, 0.9].map(share => passingAt(routeNow()!, stretch.metres + share * stretch.length).z!);
+    expect(z).toBeGreaterThanOrEqual(Math.max(...heights));
+    expect(find('.values em').dataset['verdict']).toBe('care');
   });
   it('moves with the arrow keys, and along the line on the map', async () => {
     await fly();
@@ -338,12 +375,32 @@ describe('the wing', () => {
       [null, null, null]
     ]);
   });
-  it('is at rest on another line, and when a turnpoint is selected', async () => {
+  it('stays at its place on another line, also after undo, and leaves with the selection of a turnpoint', async () => {
     await fly();
-    for (const act of ['route-turn', 'route-pick:1']) {
-      S.route.along = 1000;
-      await go(act);
-      expect(S.route.along, act).toBeNull();
-    }
+    const { metres } = routeNow()!;
+    await go('route-at:1000');
+    const { at } = wingNow()!;
+    await go('route-turn');
+    expect([S.route.along! + 1000, distance(wingNow()!.at, at)]).toEqual([
+      expect.closeTo(metres, -1),
+      expect.closeTo(0, -1)
+    ]);
+    await go('route-undo', 'route-page:legs');
+    expect(S.route.along).toBe(1000);
+    await go('route-pick:1');
+    expect(S.route.along).toBeNull();
+  });
+  it('goes to the warning with a tap on its leg, and names it', async () => {
+    await open('route', 'route-load:stubai', 'route-page:legs');
+    const [start] = line();
+    use(withHours((hour, { at }) => hour && calm(hour, distance(at, start!) > 5000 ? STORM : {})));
+    await settle();
+    const stormy = [...document.querySelectorAll<HTMLElement>('.leg')].find(leg =>
+      leg.querySelector('[data-verdict=no]')
+    )!;
+    await go(stormy.dataset['act']!);
+    const { stretch } = wingNow()!;
+    expect(stretch.verdict).toBe('no');
+    expect(textOf('.values')).toContain(wayReason(stretch));
   });
 });

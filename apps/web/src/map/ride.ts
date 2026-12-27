@@ -1,10 +1,10 @@
-/** A wing on a line: a drag on the side view moves it, the arrow keys do so in steps, and it flies to the end while the pane plays. */
+/** A wing on a line: a tap or a drag on the side view moves it, the arrow keys do so in steps, and it flies to the end while the pane plays. */
 import type { Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { film, stopPlay } from '../core/clockwork.ts';
 import { beat, render } from '../core/frames.ts';
 import { isIn3d, type Pane } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { slider, type Touch } from '../core/touch.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, isFlying } from './camera.ts';
 import { mapHour } from './tools.ts';
@@ -24,14 +24,18 @@ interface Ride {
 const STEP = 1 / 40;
 /** `pane:w` is the slider of a picture `w` px wide. */
 export function rides(pane: Pane, { length, along, under, move, seconds }: Ride): void {
+  const place = ({ x, arg }: Touch): void => {
+    const all = length();
+    const w = Number(arg);
+    if (all !== null) move(under(x * w, w, all));
+  };
   slider(pane, {
     sideways: true,
-    start: stopPlay,
-    move({ x, arg }) {
-      const all = length();
-      const w = Number(arg);
-      if (all !== null) move(under(x * w, w, all));
+    start(touch) {
+      stopPlay();
+      place(touch);
     },
+    move: place,
     end: render,
     step(by) {
       const all = length();

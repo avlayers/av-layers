@@ -5,7 +5,7 @@ import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { hourOf } from '../core/time.ts';
 import { Climb, Push } from './cells.tsx';
-import { metresNow } from './flight.ts';
+import { metresNow, reasonAt } from './flight.ts';
 
 /** Mean of the known values; null without any. */
 function mean(values: readonly (number | null)[]): number | null {
@@ -25,6 +25,8 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
   const push = mean(own.map(one => (one.wind ? one.tailwind : null)));
   const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
   const { verdict, reason, soft } = settle(own);
+  const warning = isWarning(verdict) && own.find(one => one.verdict === verdict && one.reason === reason);
+  const end = lengthOf(points.slice(0, i + 1));
   const metres = far(distance(points[i - 1]!, points[i]!));
   const arrive = clock(hourOf(flown.times[i]!));
   const words = [
@@ -37,7 +39,7 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
   return (
     <button
       class="leg"
-      data-act={`route-at:${Math.round(lengthOf(points.slice(0, i + 1)))}`}
+      data-act={`route-at:${Math.round(warning ? reasonAt(flown, warning) : end)}`}
       aria-label={words.join(', ')}
       aria-current={isOpen ? 'step' : undefined}
     >
@@ -57,7 +59,7 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
     </button>
   );
 }
-/** A tap moves the wing to the end of a leg. The leg with the wing is marked. */
+/** A tap moves the wing to the warning on a leg, or to its end. The leg with the wing is marked. */
 export function Legs({ flown }: { readonly flown: Flight }) {
   const metres = metresNow();
   const open = metres === null ? null : passingAt(flown, metres).stretch.leg;

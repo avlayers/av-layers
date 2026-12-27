@@ -186,6 +186,8 @@ export async function open(...acts: readonly string[]): Promise<void> {
   await settle();
   await go(...acts);
 }
+/** The command that opens a route along a line. */
+export const setLine = (...points: readonly Pos[]): string => `route-set:${points.map(at => at.join()).join(';')}`;
 /** Gives the page another size, for the next draw. */
 export const resize = (size: { readonly w: number; readonly h: number }): void => void Object.assign(frame, size);
 /** Connects a feed. The app then calculates everything again, so it does nothing if this is the current one. */

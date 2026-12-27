@@ -69,6 +69,7 @@ export type Overlay = (typeof OVERLAYS)[number];
 /** A requested place that is still loading. */
 export interface RequestedPlace extends LatLon {
   readonly name?: string;
+  readonly aloft?: number;
 }
 
 /** The moment of an opened link, and the time and the time zone in which it is shown. */
@@ -116,7 +117,7 @@ interface GlideState {
 interface RouteState {
   points: readonly Pos[];
   name: string;
-  /** Mean speed, m/s: airspeed, or ground speed if `overGround`. */
+  /** Average speed with the climbs, m/s: in still air, or over the ground with `overGround`. */
   speed: number;
   overGround: boolean;
   /** The speed of the pilot, while the route of a link is open. */
@@ -135,6 +136,7 @@ interface RouteState {
 export interface RouteStep {
   readonly points: readonly Pos[];
   readonly name: string;
+  readonly along: number | null;
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }

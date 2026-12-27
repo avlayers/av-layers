@@ -40,16 +40,18 @@ export function openSpot(spot: Spot, opening: Opening = {}): void {
 }
 interface Request extends Opening {
   readonly name?: string | undefined;
+  /** A wing over the place, m above the sea. */
+  readonly aloft?: number;
 }
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
-export function requestPlace({ lat, lon }: LatLon, { name, ...opening }: Request = {}): void {
+export function requestPlace({ lat, lon }: LatLon, { name, aloft, ...opening }: Request = {}): void {
   openLaunch(opening);
-  S.requested = { lat, lon, ...(name ? { name } : {}) };
+  S.requested = { lat, lon, ...(name ? { name } : {}), ...(aloft === undefined ? {} : { aloft }) };
   S.site = null;
   updatePlace();
 }
 /** Opens a position on the map: the launch there, or the place itself. */
-export function openAt(at: Pos, opening?: Opening): void {
+export function openAt(at: Pos, opening?: Request): void {
   const launch = launchNear(at);
   if (launch) openSpot(launch, opening);
   else requestPlace(latLon(at), opening);
@@ -59,7 +61,9 @@ function openRequested(place: RequestedPlace): void {
   const found = valueOf(requestedPlace(place));
   if (!found) return;
   S.requested = null;
-  S.site = register(found.name ? found : { ...found, name: nameAround(found.at) });
+  const { aloft } = place;
+  const name = found.name || nameAround(found.at);
+  S.site = register({ ...found, name, ...(aloft === undefined ? {} : { aloft }) });
   if (!inSight(found.at)) flyTo(found.at, S.map.k);
 }
 /** Replaces an opened position by the launch there once the launches have loaded. */

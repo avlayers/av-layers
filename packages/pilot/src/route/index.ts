@@ -6,7 +6,7 @@ import { decisive, MISSING, settle, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';
 import { SLOWEST, speedOver } from '../drift.ts';
 import type { AirAt } from '../facts.ts';
-import type { Pos } from '../geo.ts';
+import { between, type Pos } from '../geo.ts';
 import { loss, type Wing } from '../glide/search.ts';
 import type { Limits } from '../limits.ts';
 import { avoid, NO_LIMITS } from './avoid.ts';
@@ -24,7 +24,7 @@ import {
   type Way
 } from './heights.ts';
 import { judge } from './judge.ts';
-import { between, extentOf, groundsOn, piecesAlong, type Piece } from './pieces.ts';
+import { extentOf, groundsOn, piecesAlong, type Piece } from './pieces.ts';
 
 export { LOW, meanHeight, SAME, type Way } from './heights.ts';
 export { isHeadwind } from './judge.ts';

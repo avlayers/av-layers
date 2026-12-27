@@ -109,20 +109,22 @@
     }
   }
   .route-tools {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
+    display: flex;
     gap: var(--wm-space-sm);
     padding: var(--wm-space-md) var(--wm-space-md) var(--wm-space-2xs);
   }
   .route-tools > button {
     display: flex;
+    flex: 1 1 0;
     align-items: center;
     justify-content: center;
     gap: var(--wm-space-2xs);
     height: 46px;
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
+  }
+  .route-tools > .worded {
+    flex-grow: 2;
   }
   .route-tools > .speed {
     background: none;

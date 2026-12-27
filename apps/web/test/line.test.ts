@@ -4,11 +4,26 @@ import { blank, type Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import { nameAround } from '../src/map/near.ts';
-import { changed, DESKTOP, find, go, has, open, pass, press, resize, said, settle, tap, textsOf, use } from './app.ts';
+import {
+  changed,
+  DESKTOP,
+  find,
+  go,
+  has,
+  open,
+  pass,
+  press,
+  resize,
+  said,
+  setLine,
+  settle,
+  tap,
+  textsOf,
+  use
+} from './app.ts';
 import { finger } from './hand.ts';
 
 const line = (): readonly Pos[] => S.route.points;
-const setLine = (...points: readonly Pos[]): string => `route-set:${points.map(at => at.join()).join(';')}`;
 describe('the line', () => {
   const [A, B, C]: readonly [Pos, Pos, Pos] = [
     [195_900, 128_900],
@@ -107,7 +122,7 @@ describe('the line', () => {
     ];
     await go('route', setLine([x, y], far!), 'route-keep', setLine([x, y], near!, far!, [x, y]), 'route-keep');
     const [back, there] = S.routes;
-    expect([there!.name, back!.name]).toEqual([`Elfer – ${nameAround(far!)}`, there!.name]);
+    expect([there!.name, back!.name]).toEqual([`Elfer – ${nameAround(far!)}`, `${there!.name} and back`]);
     await go('route-load:stubai');
     expect(textsOf('.named > *')).toEqual(['Stubai and back', '25 km']);
   });

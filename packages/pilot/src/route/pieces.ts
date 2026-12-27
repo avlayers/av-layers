@@ -1,8 +1,7 @@
 /** A route cut into short equal pieces, and the ground below them. */
-import { mix } from '@av/sky/math';
 import type { Heights } from '../airspace.ts';
 import type { Country } from '../country.ts';
-import { distance, type Pos } from '../geo.ts';
+import { between, distance, type Pos } from '../geo.ts';
 
 const LONGEST_M = 900;
 /** Distance between two samples of the ground, m. */
@@ -20,10 +19,6 @@ export interface Piece {
   readonly east: number;
   readonly north: number;
 }
-export const between = (from: Pos, to: Pos, share: number): Pos => [
-  mix(from[0], to[0], share),
-  mix(from[1], to[1], share)
-];
 function piecesOf(from: Pos, to: Pos, leg: number): readonly Piece[] {
   const metres = distance(from, to);
   const count = Math.max(2, Math.ceil(metres / LONGEST_M));

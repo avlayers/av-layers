@@ -1,6 +1,6 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { metresTo, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
+import { between, metresTo, passingAt, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
@@ -11,8 +11,8 @@ import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
 import { WING_MARK } from '../paint/wing.ts';
-import { addPlace, addPoint, fromLaunch, halfway, hasSelection, pull, remember, select, settle } from './commands.ts';
-import { middleOf, placeNow, routeNow, wingNow } from './flight.ts';
+import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, select, settle } from './commands.ts';
+import { placeNow, reasonAt, routeNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Distance on the screen, px. */
@@ -150,13 +150,17 @@ function middleMarks(): readonly Extra[] {
     const from = points[i]!;
     if (pixels(from, to) <= LONG) return [];
     const act = `route-bend:${i}`;
-    return [{ id: `middle-${i}`, at: halfway(from, to), kind: 'middle', room: MIDDLE, act, name: 'Add turnpoint' }];
+    return [
+      { id: `middle-${i}`, at: between(from, to, 0.5), kind: 'middle', room: MIDDLE, act, name: 'Add turnpoint' }
+    ];
   });
 }
-/** At the stretch that decides the verdict. A tap moves the wing there. */
-function worstMark({ worst }: Flight): readonly Extra[] {
+/** At the place that decides the verdict. A tap moves the wing there. */
+function worstMark(flown: Flight): readonly Extra[] {
+  const { worst } = flown;
   if (!worst || worst.verdict === 'ok') return [];
-  const at = worst.middle;
+  const metres = reasonAt(flown, worst);
+  const { at } = passingAt(flown, metres);
   const under = S.route.points.find(point => pixels(point, at) < BESIDE);
   const shift = under && ([-BESIDE - (at[0] - under[0]) * S.map.k, -(at[1] - under[1]) * S.map.k] as const);
   return [
@@ -166,7 +170,7 @@ function worstMark({ worst }: Flight): readonly Extra[] {
       kind: 'note',
       ...(shift ? { shift } : {}),
       art: markSvg(worst.verdict, 'md', { soft: worst.soft }),
-      act: `route-at:${Math.round(middleOf(worst))}`,
+      act: `route-at:${Math.round(metres)}`,
       name: wayReason(worst)
     }
   ];

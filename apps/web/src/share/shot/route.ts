@@ -9,7 +9,7 @@ import { S } from '../../core/state.ts';
 import { hourOf } from '../../core/time.ts';
 import { miniLine } from '../../map/mini.ts';
 import { nameOfLine } from '../../map/near.ts';
-import { landsAt, reliefOf, routeNow, zonesOf } from '../../route/flight.ts';
+import { landsAt, reliefOf, routeNow, speedName, zonesOf } from '../../route/flight.ts';
 import { routeProfile } from '../../route/profile.ts';
 import { limitsText } from '../limits.ts';
 import { shot, SHOT_W, type Shot } from './card.ts';
@@ -18,7 +18,7 @@ const MAP_H = 214;
 const SIDE_H = 104;
 /** Null while the ground or the forecast is loading. */
 export function routeShot(): Shot | null {
-  const { points, name, speed, overGround } = S.route;
+  const { points, name, speed } = S.route;
   const flown = routeNow();
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return null;
@@ -32,7 +32,7 @@ export function routeShot(): Shot | null {
       [drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H)), MAP_H],
       [routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H), SIDE_H]
     ],
-    facts: [`Mean ${overGround ? 'ground speed' : 'airspeed'} ${wind(speed)} ${units.wind}`, `Limits: ${limitsText()}`],
+    facts: [`${speedName()} ${wind(speed)} ${units.wind}`, `Limits: ${limitsText()}`],
     run: runAt(latLon(points[0]!), S.t)
   });
 }

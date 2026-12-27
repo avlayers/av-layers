@@ -11,10 +11,12 @@ interface ZoneAtProps {
   readonly z: number;
   readonly ground: number;
   readonly zones: readonly Airspace[];
+  /** It is what the place is warned of. */
+  readonly isWarning?: boolean;
 }
 /** A zone this far above or below the wing is named, m. */
 const NEAR = 300;
-export function ZoneAt({ at, z, ground, zones }: ZoneAtProps) {
+export function ZoneAt({ at, z, ground, zones, isWarning = false }: ZoneAtProps) {
   const near = zones
     .filter(zone => isRestrictive(zone) && isUnder(zone, at))
     .map(zone => {
@@ -27,7 +29,7 @@ export function ZoneAt({ at, z, ground, zones }: ZoneAtProps) {
   const { zone, limits, inside } = nearest;
   const side = z < limits[0] ? 'below' : 'above';
   return (
-    <em data-verdict={inside > 0 ? 'care' : undefined}>
+    <em data-verdict={isWarning || inside > 0 ? 'care' : undefined}>
       <button data-act={`zone:${zone.id};${at.join()}`} data-hold={zone.name}>
         {zoneWords(zone, limits, limits[0] <= ground)}, {format().rise(Math.abs(inside))} {inside > 0 ? 'inside' : side}
       </button>

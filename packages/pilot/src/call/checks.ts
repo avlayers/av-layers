@@ -11,7 +11,7 @@ import { zoneCheck } from './zone.ts';
 
 type Zone = Pick<AirZone, 'kind'>;
 export interface Around {
-  /** Airspace that starts at the ground at the launch; undefined if it is not known. */
+  /** Airspace that starts at the ground at the launch, or around the wing; undefined if it is not known. */
   readonly airspace?: Zone | null;
 }
 interface AtLaunch {

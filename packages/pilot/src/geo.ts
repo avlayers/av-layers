@@ -2,7 +2,7 @@
  * Positions, distances and directions. Positions are in world units: 1/1024 of a degree of longitude on a Web Mercator map, x to the east,
  * y to the south. One unit is about 73 m at 47° north, and one pixel at zoom 9.5.
  */
-import { clamp, compass, octant, RAD, towards } from '@av/sky/math';
+import { clamp, compass, mix, octant, RAD, towards } from '@av/sky/math';
 
 export type Pos = readonly [x: number, y: number];
 export interface LatLon {
@@ -36,6 +36,12 @@ export const metresPerUnit = (y: number): number =>
 /** Metres between two positions up to a few hundred kilometres apart. */
 export const distance = (a: Pos, b: Pos): number =>
   Math.hypot(b[0] - a[0], b[1] - a[1]) * metresPerUnit((a[1] + b[1]) / 2);
+
+/** The place at a share of the way from one position to another. */
+export const between = (from: Pos, to: Pos, share: number): Pos => [
+  mix(from[0], to[0], share),
+  mix(from[1], to[1], share)
+];
 
 /** Direction from `a` to `b`, degrees clockwise from north. */
 export const bearing = (a: Pos, b: Pos): number => compass(b[0] - a[0], a[1] - b[1]);

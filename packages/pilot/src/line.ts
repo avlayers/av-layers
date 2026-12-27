@@ -1,6 +1,6 @@
 /** Lines on the map: the limits of a route, and simplification of lines drawn by hand. */
 import { minBy } from '@av/sky/math';
-import { distance, lengthOf, nearestOn, type Pos } from './geo.ts';
+import { between, distance, lengthOf, nearestOn, type Pos } from './geo.ts';
 
 /** The greatest number of points and length of a link, the same as in v1. */
 export const MAX_POINTS = 30;
@@ -28,8 +28,7 @@ export function stopsOn(points: readonly Pos[], every: number): readonly Pos[] {
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1]!, points[i]!];
     const metres = distance(a, b);
-    for (; left < metres; left += every)
-      stops.push([a[0] + ((b[0] - a[0]) * left) / metres, a[1] + ((b[1] - a[1]) * left) / metres]);
+    for (; left < metres; left += every) stops.push(between(a, b, left / metres));
     left -= metres;
   }
   return [...stops, points.at(-1)!];
@@ -40,6 +39,17 @@ interface From {
   readonly metres: number;
   /** Places on the line are equally near if their distances from `at` differ by less, units. */
   readonly within: number;
+}
+/** The place at a distance from the start of a line, m. */
+export function placeOn(points: readonly Pos[], metres: number): Pos {
+  let left = metres;
+  for (const [i, to] of points.slice(1).entries()) {
+    const from = points[i]!;
+    const length = distance(from, to);
+    if (left <= length) return between(from, to, left / length);
+    left -= length;
+  }
+  return points.at(-1)!;
 }
 /** Distance from the start to the place on a line nearest to `at`, m. Of equally near ones, as on the way back, the next one to `from`. */
 export function metresTo(points: readonly Pos[], at: Pos, from: From): number {

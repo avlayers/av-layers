@@ -33,10 +33,12 @@ export function nameAround(at: Pos): string {
 const nameOfTurn = (at: Pos): string => valueOf(launchOfTurnpoint(at))?.name || nameAround(at);
 /** A line that ends this close to its start comes back, m. */
 const BACK_M = 1500;
-/** A line by its start and its end, or by its farthest turnpoint if it comes back. */
+/** `Elfer – Serles`, or for a line that comes back its farthest turnpoint: `Elfer – Serles and back`. */
 export function nameOfLine(points: readonly Pos[]): string {
   const [start, end] = [points[0]!, points.at(-1)!];
   const away = (at: Pos): number => distance(start, at);
-  const goal = away(end) < BACK_M ? minBy(points, at => -away(at))! : end;
-  return [...new Set([start, goal].map(nameOfTurn))].join(' – ');
+  const isBack = points.length > 2 && away(end) < BACK_M;
+  const goal = isBack ? minBy(points, at => -away(at))! : end;
+  const names = [...new Set([start, goal].map(nameOfTurn))];
+  return names.join(' – ') + (isBack && names.length > 1 ? ' and back' : '');
 }

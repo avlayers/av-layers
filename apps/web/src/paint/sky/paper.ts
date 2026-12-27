@@ -1,5 +1,5 @@
 /** The scale of heights of a sky. It is the same for the whole week, so days can be compared. */
-import type { Spot } from '@av/pilot';
+import { isTowField, type Spot } from '@av/pilot';
 import { valleyOf } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { hourAt } from '../../core/forecast.ts';
@@ -17,6 +17,7 @@ const MIDDAY = [12, 14, 16] as const;
 interface Scale {
   readonly lo: number;
   readonly hi: number;
+  /** Heights above a tow field. */
   readonly flat: boolean;
 }
 export interface Paper {
@@ -34,7 +35,7 @@ export function scaleOf(spot: Spot): Scale {
   const days = Array.from({ length: DAYS }, (_, day) => day * 24);
   const tops = days.flatMap(midnight => MIDDAY.map(hour => hourAt(spot, midnight + hour)?.lift.top ?? 0));
   const hi = Math.max(spot.alt + 1250, Math.max(spot.alt, ...tops) + 420, lo + 2300);
-  return { lo, hi: Math.ceil(hi / 100) * 100, flat: spot.flat };
+  return { lo, hi: Math.ceil(hi / 100) * 100, flat: isTowField(spot) };
 }
 export function paperOf(spot: Spot, w: number, h: number): Paper {
   const scale = scaleOf(spot);

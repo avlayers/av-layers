@@ -12,10 +12,12 @@ import {
   WAITING,
   type Flight,
   type Pos,
+  type Reason,
   type Relief,
   type Settled
 } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
+import { minBy } from '@av/sky/math';
 import { knownZones } from '../core/airspace.ts';
 import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
@@ -116,8 +118,23 @@ export function placeNow(): RoutePlace | null {
   if (!at) return null;
   return { t: startNow(), z: null, ...(flown && passingAt(flown, metresNow()!)), at };
 }
-/** Distance of the middle of a part of the route from the start, m. */
-export const middleOf = ({ metres, length }: { readonly metres: number; readonly length: number }): number =>
-  metres + length / 2;
+/** A part of the route. */
+interface Part {
+  readonly metres: number;
+  readonly length: number;
+  readonly reason: Reason | null;
+}
+/** Distance of the middle of a part from the start, m. */
+export const middleOf = ({ metres, length }: Pick<Part, 'metres' | 'length'>): number => metres + length / 2;
+/** Where a part shows its reason, m from the start: airspace where the wing is highest, anything else in its middle. */
+export function reasonAt(flown: Flight, part: Part): number {
+  if (part.reason !== 'airspace') return middleOf(part);
+  /* a metre inside, because its ends belong to its neighbours too */
+  const ends = [part.metres + 1, part.metres + part.length - 1] as const;
+  const corners = flown.way.map(([metres]) => metres).filter(metres => metres > ends[0] && metres < ends[1]);
+  return minBy([...ends, ...corners], metres => -(passingAt(flown, metres).z ?? 0))!;
+}
+/** The name of the speed that is set. */
+export const speedName = (): string => (S.route.overGround ? 'Average ground speed' : 'Average speed');
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;
