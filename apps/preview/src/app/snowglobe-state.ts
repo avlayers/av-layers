@@ -24,7 +24,7 @@ export interface SnowglobeGlideState {
   readonly frameId?: string | null;
   readonly pending?: boolean;
   readonly pick?: (at: GeoPoint | null) => unknown;
-  readonly moveLaunch?: (at: GeoPoint) => void;
+  readonly moveLaunch?: (at: GeoPoint & { readonly name?: string }) => void;
   readonly setRatio?: (ratio: number) => void;
 }
 
@@ -272,7 +272,8 @@ interface GlideHitLike {
 
 type Glide3DPayload = readonly [
   at: GeoPoint & { readonly name?: string }, ground: number | null, cfg: GlideSettings, mode: 'Forecast' | 'Still air',
-  to: GeoPoint | null, hit: GlideHitLike | null, pick: (pt: GeoPoint | null) => unknown, moveLaunch: (pt: GeoPoint) => void,
+  to: GeoPoint | null, hit: GlideHitLike | null, pick: (pt: GeoPoint | null) => unknown,
+  moveLaunch: (pt: GeoPoint & { readonly name?: string }) => void,
   setRatio: (ratio: number) => void, frameId?: string | null, pending?: boolean
 ];
 

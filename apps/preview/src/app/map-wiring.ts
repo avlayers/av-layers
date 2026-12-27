@@ -80,9 +80,10 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
-  let turning = false;
+  let turning = false, latestAuto: object | null = null;
   function cancelAuto() {
     turning = false;
+    latestAuto = null;
     history.cancelRestore();
     ctx.forecastSession.cancelAuto();
   }
@@ -129,7 +130,12 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     turning = false;
     if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotSettled)) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
-    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) void ctx.forecastSession.loadAuto();
+    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) {
+      const run = (latestAuto = {});
+      void Promise.resolve(ctx.forecastSession.loadAuto()).finally(() => {
+        if (latestAuto === run && state.pendingSite && ctx.build() && !ctx.forecast().pendingModel) void ops.openPendingSite();
+      });
+    }
     // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.
     if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     ops.refreshSeam();

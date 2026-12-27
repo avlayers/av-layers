@@ -331,7 +331,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         const push = !again && nextPush;
         nextPush = true;
         const hadCard = view.point.value.open;
-        if (!again && !samePoint(coords, point)) session++;
+        const changedPoint = !again && !samePoint(coords, point);
+        if (changedPoint) session++;
         ease = again ? null : { point, settled: false };
         coords = point;
         writer.point({ parent: api ? { api, point } : null });
@@ -341,7 +342,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (again?.comparing) comparing = true; else stopComparing();
         if (!again) wanted = null;
         held = null;
-        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
+        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false } : {}) });
         pinClock();
         const pushed = Boolean(options.viewChanged?.(push ? 'push' : 'replace'));
         if (!again) {

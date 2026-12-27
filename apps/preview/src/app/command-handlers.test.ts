@@ -600,6 +600,49 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     center = { lat: -45.03, lng: 168.66 }; zoom = 11;
     emit('moveend', { spotCamera: true });
     expect(test.ops.updateWind).toHaveBeenCalledTimes(1);
+
+    // 3D `pickPoint` inside the current build's geographic bounds under Auto tags `jumpTo` with `{ pointCamera: true }`
+    // so `map-wiring` skips a redundant `loadAuto()` catalog/probe cycle and opens the new point directly without aborting it.
+    loadAuto.mockClear();
+    const openSpy = vi.fn(async () => {});
+    (point as { open?: unknown }).open = openSpy;
+    test.store.writer.intent({ model: 'auto' });
+    test.commands.pickPoint?.({ lat: 46.1, lon: 7.2 }, 'Verbier');
+    expect(loadAuto).not.toHaveBeenCalled();
+    expect(openSpy).toHaveBeenCalledTimes(1);
+
+    // Out-of-bounds `pickPoint` under Auto closes the prior open point, omits `pointCamera` so `map-wiring` triggers `loadAuto()`, and defers open via `pendingSite`.
+    openSpy.mockClear();
+    test.pointClose.mockClear();
+    const baseBuild = test.ctx.build()!;
+    test.ctx.build = () => ({
+      ...baseBuild,
+      manifest: { ...baseBuild.manifest, descriptors: { ...baseBuild.manifest.descriptors, bounds: [5, 45, 11, 48] } }
+    });
+    test.commands.pickPoint?.({ lat: 37.5, lon: -122.25 });
+    expect(test.pointClose).toHaveBeenCalledTimes(1);
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(test.ctx.state.pendingSite).toEqual({ lat: 37.5, lon: -122.25 });
+
+    // In-bounds `pickPoint` while Auto is still resolving (`resolving: true`) or while a model switch is pending (`pendingModel !== null`) defers via `pendingSite`.
+    loadAuto.mockClear();
+    openSpy.mockClear();
+    test.pointClose.mockClear();
+    test.store.writer.forecast({ resolving: true });
+    test.commands.pickPoint?.({ lat: 46.2, lon: 7.5 }, 'Sion');
+    expect(test.pointClose).toHaveBeenCalledTimes(1);
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(test.ctx.state.pendingSite).toEqual({ lat: 46.2, lon: 7.5, name: 'Sion' });
+
+    test.store.writer.intent({ model: 'gfs' });
+    test.store.writer.forecast({ resolving: false, pendingModel: 'gfs' });
+    test.pointClose.mockClear();
+    test.commands.pickPoint?.({ lat: 46.25, lon: 7.5 }, 'Sierre');
+    expect(test.pointClose).toHaveBeenCalledTimes(1);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(test.ctx.state.pendingSite).toEqual({ lat: 46.25, lon: 7.5, name: 'Sierre' });
   } finally {
     lifecycle.abort();
   }
