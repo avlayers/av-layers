@@ -26,11 +26,13 @@ export interface Follow<K extends Kind> {
   readonly layers: (air: Air) => readonly Layers[K][];
   /** Two layers are the same feature if they overlap or are at most this far apart, m. */
   readonly reach?: number;
+  /** Decides in place of their distance. */
+  readonly areOne?: (before: Layers[K], layer: Layers[K]) => boolean;
 }
 export function follow<K extends Kind>(
   airs: readonly Air[],
   kind: K,
-  { layers, reach = 250 }: Follow<K>
+  { layers, reach = 250, areOne }: Follow<K>
 ): Feature<K>[] {
   const done: OpenFeature<K>[] = [];
   let open: readonly OpenFeature<K>[] = [];
@@ -39,11 +41,12 @@ export function follow<K extends Kind>(
     const before = i > 0 && hour - airs[i - 1].hour.hour > MAX_GAP_H ? [] : open;
     const taken = new Set<OpenFeature<K>>();
     for (const layer of layers(air)) {
-      let fit = -reach;
+      let fit = areOne ? -Infinity : -reach;
       let feature: OpenFeature<K> = { hours: [], layers: [] };
       for (const one of before) {
-        const common = overlap(layer, one.layers.at(-1)!);
-        if (taken.has(one) || common <= fit) continue;
+        const last = one.layers.at(-1)!;
+        const common = overlap(layer, last);
+        if (taken.has(one) || common <= fit || areOne?.(last, layer) === false) continue;
         fit = common;
         feature = one;
       }

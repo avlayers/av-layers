@@ -63,7 +63,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
   },
   spread: {
     name: 'Spreading cumulus',
-    see: 'Cumulus merging into stratocumulus',
+    see: 'Grey cumulus merging into a layer',
     means: 'Shaded ground, thermals weakening',
     how: 'Deep moist layer below an inversion'
   },

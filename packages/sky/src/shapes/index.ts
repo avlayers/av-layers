@@ -1,4 +1,5 @@
 /** The signs every drawing is made of, as SVG. Their look is in sky.css. */
+export { cloudBody, type CloudLook, type Slice } from './cloudbody.ts';
 export { cirrus, cloud, flock, layer, lens } from './cloud.ts';
 export { BOLT, bolt, stormCeiling, tower } from './tower.ts';
 export { fall, flake, strengthOf } from './fall.ts';

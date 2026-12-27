@@ -1,5 +1,13 @@
 export const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+/** The value of a list at ascending positions, interpolated. Outside of them the first and the last one continue. */
+export function between(positions: readonly number[], values: readonly number[], at: number): number {
+  let i = 0;
+  while (i < positions.length - 1 && positions[i + 1]! < at) i++;
+  const next = Math.min(positions.length - 1, i + 1);
+  const share = clamp((at - positions[i]!) / (positions[next]! - positions[i]! || 1));
+  return mix(values[i]!, values[next]!, share);
+}
 /** Between the four corners of a square: a and b above, c and d below; `right` and `down` from 0 to 1. */
 export const mix4 = (a: number, b: number, c: number, d: number, right: number, down: number): number =>
   mix(mix(a, b, right), mix(c, d, right), down);

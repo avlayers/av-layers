@@ -242,6 +242,42 @@
     stroke: var(--wm-overcast-edge);
     stroke-width: 1;
   }
+  /* a cloud over several hours */
+  .cloud-hour {
+    stop-color: var(--wm-cloud);
+  }
+  .cloud-hour[data-look='few'] {
+    stop-opacity: 0.55;
+  }
+  .cloud-hour[data-look='broken'] {
+    stop-color: var(--wm-fog);
+    stop-opacity: 0.85;
+  }
+  .cloud-hour[data-look='grey'] {
+    stop-color: var(--wm-overcast);
+  }
+  .cloud-hour[data-look='dark'] {
+    stop-color: var(--wm-storm-top);
+  }
+  .cloud-body {
+    stroke: var(--wm-cloud-edge);
+    stroke-width: 1.2;
+  }
+  .cloud-body:is([data-look='grey'], [data-look='dark']) {
+    stroke: var(--wm-overcast-edge);
+  }
+  .cloud-under {
+    fill: var(--wm-overcast-edge);
+    fill-opacity: 0.13;
+  }
+  .cloud-under:is([data-look='grey'], [data-look='dark']) {
+    fill-opacity: 0.3;
+  }
+  .cloud-folds {
+    stroke: var(--wm-overcast-edge);
+    stroke-opacity: 0.4;
+    stroke-width: 1.1;
+  }
   .cirrus {
     stroke: var(--wm-cloud);
     stroke-opacity: calc(0.6 + 0.35 * var(--cover));

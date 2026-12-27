@@ -1,7 +1,7 @@
 /** The sheet of one day. The host sets the frame, which maps hours and heights to px. */
 import { featureOf, type Day, type Feature, type Kind } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
-import { clamp, mix } from '../../math.ts';
+import { clamp } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
 import type { Pt } from '../../shapes/index.ts';
 import type { Strain } from '../../strain.ts';
@@ -95,12 +95,4 @@ export function runsOf<K extends Kind>(
   const looks = hours.map((hour, i) => lookOf(layers[i], hour));
   const starts = looks.flatMap((look, i) => (i > 0 && look === looks[i - 1] ? [] : [i]));
   return starts.map((from, n) => featureOf(kind, hours.slice(from, starts[n + 1]), layers.slice(from, starts[n + 1])));
-}
-/** The value of a list at ascending positions, interpolated. */
-export function between(positions: readonly number[], values: readonly number[], at: number): number {
-  let i = 0;
-  while (i < positions.length - 1 && positions[i + 1] < at) i++;
-  const next = Math.min(positions.length - 1, i + 1);
-  const share = clamp((at - positions[i]) / (positions[next] - positions[i] || 1));
-  return mix(values[i], values[next], share);
 }

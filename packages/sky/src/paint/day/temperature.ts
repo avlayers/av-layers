@@ -57,20 +57,27 @@ function heightOf({ airs, lo, hi }: Paper, level: number): number | null {
   }
   return null;
 }
-export function isotherms(paper: Paper): string {
-  const { big, isotherms: lines = [], airs, left, right, place, y } = paper;
-  if (!big || airs.length < 2) return '';
+const hasLines = ({ big, airs }: Paper): boolean => big && airs.length > 1;
+export const isotherms = (paper: Paper): string =>
+  hasLines(paper)
+    ? (paper.isotherms ?? [])
+        .map(({ level }) => reaching(paper, 'temp', level))
+        .map(d => d && path('isotherm', d))
+        .join('')
+    : '';
+/** The temperatures of the lines. No cloud covers them. */
+export function degrees(paper: Paper): string {
+  const { isotherms: lines = [], left, right, place, y } = paper;
+  if (!hasLines(paper) || right - left < LABEL.sheet) return '';
   const used: number[] = [];
   return lines
     .map(({ level, text }) => {
-      const d = reaching(paper, 'temp', level);
-      const height = d && right - left >= LABEL.sheet ? heightOf(paper, level) : null;
-      if (height === null || height < place.launch) return d && path('isotherm', d);
+      const height = heightOf(paper, level);
+      if (height === null || height < place.launch) return '';
       const at = y(height) + 4;
-      const isFree = used.every(other => Math.abs(other - at) >= LABEL.apart);
-      if (isFree) used.push(at);
-      const label = isFree ? words('axis-number', left + LABEL.left, at, text, { size: 'xs', anchor: 'middle' }) : '';
-      return path('isotherm', d) + label;
+      if (used.some(other => Math.abs(other - at) < LABEL.apart)) return '';
+      used.push(at);
+      return words('axis-number', left + LABEL.left, at, text, { size: 'xs', anchor: 'middle' });
     })
     .join('');
 }

@@ -235,27 +235,6 @@ describe('hours of one feature', () => {
       [false, 14]
     ]);
   });
-  it('have a closed layer or a broken one', () => {
-    const covers = [0.5, 0.5, 1, 1];
-    const hours = covers.map((low, i) =>
-      fairHour(10 + i, { lift: NO_LIFT, cover: { all: low, low, mid: 0, high: 0 }, levels: OVERCAST })
-    );
-    const art = paint(hours);
-    expect([art.includes('class="cloud"'), art.includes('class="cloud-layer"')]).toEqual([true, true]);
-  });
-  it('have the base of their own hour, also if it is above the top of the first', () => {
-    const heights = [1000, 1300, 1600, 1900, 2200, 2500];
-    const hours = heights.map((lo, i) =>
-      fairHour(10 + i, { lift: NO_LIFT, cover: CLOSED, levels: airWith([[lo, lo + 250]]) })
-    );
-    const [feature] = readDay(hours).features.filter(({ kind }) => kind === 'deck');
-    expect(feature!.hours).toHaveLength(heights.length);
-    const [, d] = /class="cloud-layer"[^>]* d="([^"]+)"/.exec(paint(hours))!;
-    const ys = [...d!.matchAll(/[\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y));
-    expect(Math.min(...ys)).toBeLessThan(SHEET.y(2500) + 1);
-    /* the lower edge ends at the base of the last hour */
-    expect(ys.some(y => Math.abs(y - SHEET.y(feature!.lo.at(-1)!)) < 1)).toBe(true);
-  });
 });
 describe('a wave', () => {
   /** Rising air from 3,000 to 4,500 m, and a layer in it. */

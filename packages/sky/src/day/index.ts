@@ -1,6 +1,6 @@
 /** Joins hours into features with a duration: an inversion from 6 to 11, a front at 14. Pictures and texts use them. */
 import type { Hour } from '../hour.ts';
-import { read, stormCloud, type Air } from '../read/index.ts';
+import { areOneCloud, read, stormCloud, type Air } from '../read/index.ts';
 import { RULES } from '../rules.ts';
 import { arrivals } from './arrivals.ts';
 import { follow, type Follow } from './follow.ts';
@@ -24,11 +24,6 @@ const falling = (kind: 'rain' | 'sleet' | 'snow' | 'freezing-rain'): Rule =>
       return [{ lo: hour.ground, hi: from, value: rate, melts }];
     },
     reach: ANY_DISTANCE
-  });
-const cumulus = (isTower: boolean, reach: number): Rule =>
-  rule('cumulus', {
-    layers: ({ thermalCloud: cloud }) => (cloud && (cloud.kind === 'tower') === isTower ? [cloud] : []),
-    reach
   });
 /** An inversion that lifts off the ground leaves no cold air there, so it is another one from then on. */
 const inversion = (isOnGround: boolean): Rule =>
@@ -58,8 +53,7 @@ const FOLLOWED: readonly Rule[] = [
   rule('shear', { layers: ({ shear }) => shear }),
   deck(false),
   deck(true),
-  cumulus(false, 600),
-  cumulus(true, ANY_DISTANCE),
+  rule('cumulus', { layers: ({ thermalCloud }) => (thermalCloud ? [thermalCloud] : []), areOne: areOneCloud }),
   rule('icing', { layers: ({ icing }) => icing }),
   falling('rain'),
   falling('sleet'),

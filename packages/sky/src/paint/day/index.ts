@@ -4,14 +4,15 @@ import type { Place } from '../../hour.ts';
 import { clipShape, group, rect } from '../../svg.ts';
 import { highCloud, sink, wave } from './aloft.ts';
 import { arrivals } from './arrivals.ts';
-import { cumulus, decks, storms, towers } from './clouds.ts';
+import { clouds, pulls } from './clouds.ts';
 import { gaps } from './gaps.ts';
 import { modelGround } from './ground.ts';
 import { haze, inversions } from './inversions.ts';
 import { guides, lift, tops, torn } from './lift.ts';
 import { light } from './light.ts';
 import { paperOf, type Frame, type Paper } from './paper.ts';
-import { humid, isotherms } from './temperature.ts';
+import { storms, towers } from './storms.ts';
+import { degrees, humid, isotherms } from './temperature.ts';
 import { falling, fogs, freezing, icing } from './water.ts';
 
 export type { Frame } from './paper.ts';
@@ -31,9 +32,9 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   inversions,
   torn,
   guides,
-  decks,
   falling,
-  cumulus,
+  clouds,
+  pulls,
   towers,
   storms,
   arrivals,
@@ -41,10 +42,11 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   freezing,
   icing,
   tops,
-  gaps
+  gaps,
+  degrees
 ];
 /** What tells days apart that are side by side: the lift, the clouds and what falls from them. */
-const FEW: readonly ((paper: Paper) => string)[] = [lift, decks, falling, cumulus, towers, storms, gaps];
+const FEW: readonly ((paper: Paper) => string)[] = [lift, falling, clouds, towers, storms, gaps];
 export function paintDay(day: Day, place: Place, frame: Frame): string {
   if (!day.airs.length) return '';
   const paper = paperOf(day, place, frame);
