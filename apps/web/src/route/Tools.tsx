@@ -55,7 +55,7 @@ export function Tools() {
       <SpeedButton />
       <Tool act="route-speed:1" icon="plus" label="Faster" />
       <Tool act="route-undo" icon="undo" label="Undo" disabled={!S.route.history.length} />
-      <Tool act="route-loop" icon="loop" label="Return to start" word="Close" disabled={S.route.points.length < 3} />
+      <Tool act="route-loop" icon="loop" label="Return to start" word="Return" disabled={S.route.points.length < 3} />
       <Tool act="route-turn" icon="swap" label="Reverse" />
       <Tool act="route-clear" icon="trash" label="Clear" />
     </div>
