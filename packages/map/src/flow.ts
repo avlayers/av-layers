@@ -55,6 +55,12 @@ const PACE = 8;
 const LIFE = { min: 0.8, more: 1.6 };
 /** What is left of the trails after a second. */
 const FADE = 0.03;
+/** Light wind has thinner trails: `share` of the full width above `over` and up to `most`, m/s. */
+const WIDTHS = [
+  { over: 0, most: 1.6, share: 0.5 },
+  { over: 1.6, most: 3.5, share: 0.75 },
+  { over: 3.5, most: Infinity, share: 1 }
+] as const;
 /** Frames in a still picture, and the length of one, ms. */
 const STILL = { frames: 46, ms: 1000 / 60 };
 
@@ -63,6 +69,10 @@ interface Trail {
   y: number;
   age: number;
   life: number;
+  /** The last step, px to the right and down, and its wind, m/s. All 0 without one. */
+  right: number;
+  down: number;
+  speed: number;
 }
 export class Flow {
   private readonly w: number;
@@ -88,7 +98,7 @@ export class Flow {
   }
   private newTrail(): Trail {
     const [x, y] = [this.random() * this.w, this.random() * this.h];
-    return { x, y, age: 0, life: LIFE.min + this.random() * LIFE.more };
+    return { x, y, age: 0, life: LIFE.min + this.random() * LIFE.more, right: 0, down: 0, speed: 0 };
   }
   /** After a move of the map. */
   shift(dx: number, dy: number): void {
@@ -97,44 +107,59 @@ export class Flow {
       trail.y += dy;
     }
   }
-  /** Moves a trail on and draws the step. */
-  private advance(c: FlowPen, grid: WindGrid, trail: Trail, seconds: number): void {
-    const { x, y } = trail;
-    const wind = trail.age > trail.life ? null : windIn(grid, x, y);
+  private advance(grid: WindGrid, trail: Trail, seconds: number): void {
+    const wind = trail.age > trail.life ? null : windIn(grid, trail.x, trail.y);
     trail.age += seconds;
     if (!wind) {
       Object.assign(trail, this.newTrail());
       return;
     }
-    if (isCalm(Math.hypot(...wind))) return;
-    trail.x += wind[0] * PACE * seconds;
-    trail.y += wind[1] * PACE * seconds;
-    c.moveTo(x, y);
-    c.lineTo(trail.x, trail.y);
+    const speed = Math.hypot(...wind);
+    const pace = isCalm(speed) ? 0 : PACE * seconds;
+    trail.speed = pace && speed;
+    trail.right = wind[0] * pace;
+    trail.down = wind[1] * pace;
+    trail.x += trail.right;
+    trail.y += trail.down;
   }
-  /** `ms`: time since the last step, so the speed does not depend on the frame rate. */
-  step(c: FlowPen, ms: number): void {
-    const { grid, look } = this;
-    const seconds = ms / 1000;
+  private fade(c: FlowPen, seconds: number): void {
     c.globalCompositeOperation = 'destination-in';
     c.globalAlpha = FADE ** seconds;
     c.fillStyle = 'black';
     c.fillRect(0, 0, this.w, this.h);
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
-    if (!grid) return;
-    c.lineCap = 'round';
+  }
+  /** Draws the last step of the trails with one width. */
+  private draw(c: FlowPen, { over, most, share }: (typeof WIDTHS)[number]): void {
+    const { look } = this;
+    let isEmpty = true;
     c.beginPath();
-    for (const trail of this.trails) this.advance(c, grid, trail, seconds);
+    for (const { x, y, right, down, speed } of this.trails) {
+      if (speed <= over || speed > most) continue;
+      isEmpty = false;
+      c.moveTo(x - right, y - down);
+      c.lineTo(x, y);
+    }
+    if (isEmpty) return;
     /* below what is there already, or the edge of each step would cut the trail into beads */
     c.globalCompositeOperation = 'destination-over';
     c.strokeStyle = look.edge;
-    c.lineWidth = look.edgeWidth;
+    c.lineWidth = look.edgeWidth * share;
     c.stroke();
     c.globalCompositeOperation = 'source-over';
     c.strokeStyle = look.color;
-    c.lineWidth = look.width;
+    c.lineWidth = look.width * share;
     c.stroke();
+  }
+  /** `ms`: time since the last step, so the speed does not depend on the frame rate. */
+  step(c: FlowPen, ms: number): void {
+    const { grid } = this;
+    this.fade(c, ms / 1000);
+    if (!grid) return;
+    for (const trail of this.trails) this.advance(grid, trail, ms / 1000);
+    c.lineCap = 'round';
+    for (const width of WIDTHS) this.draw(c, width);
   }
   /** One picture, for reduced motion. */
   still(c: FlowPen): void {

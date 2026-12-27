@@ -1,12 +1,14 @@
 import { expect, it } from 'vitest';
 import { Flow, type FlowPen } from './flow.ts';
 
-/** A canvas that logs the ends of lines. */
+/** A canvas that logs the ends of lines, and the widths they are drawn with. */
 function pen() {
   const lines: number[][] = [];
+  const widths = new Set<number>();
   let from: readonly [number, number] = [0, 0];
   const nothing = (): void => {};
   const c = {
+    lineWidth: 0,
     moveTo: (x: number, y: number) => {
       from = [x, y];
     },
@@ -14,9 +16,9 @@ function pen() {
     fillRect: nothing,
     clearRect: nothing,
     beginPath: nothing,
-    stroke: nothing
+    stroke: () => widths.add(c.lineWidth)
   };
-  return { c: c as unknown as FlowPen, lines };
+  return { c: c as unknown as FlowPen, lines, widths };
 }
 const LOOK = { color: 'line', edge: 'edge', width: 1, edgeWidth: 2 };
 const SIDE = 11;
@@ -25,13 +27,14 @@ const grid = (right: number, down: number, from = 0) => {
   const fill = (value: number) => Float32Array.from({ length: SIDE * SIDE }, (_, i) => (i % SIDE < from ? NaN : value));
   return { nx: SIDE, ny: SIDE, gap: 30, u: fill(right), v: fill(down) };
 };
-const linesIn = (wind: ReturnType<typeof grid>, ms = 20): readonly number[][] => {
+const drawn = (wind: ReturnType<typeof grid>, ms = 20) => {
   const flow = new Flow(300, 300, LOOK);
-  const { c, lines } = pen();
+  const { c, ...log } = pen();
   flow.setGrid(wind);
   flow.step(c, ms);
-  return lines;
+  return log;
 };
+const linesIn = (wind: ReturnType<typeof grid>, ms?: number): readonly number[][] => drawn(wind, ms).lines;
 
 it('moves trails with the wind, five times as fast for five times the wind, and not in calm air', () => {
   const mean = (lines: readonly number[][]): readonly number[] =>
@@ -41,6 +44,12 @@ it('moves trails with the wind, five times as fast for five times the wind, and 
   expect(strong).toEqual([expect.closeTo(0, 5), expect.closeTo(1.6, 5)]);
   expect(mean(linesIn(grid(2, 0), 10))[0]).toBeCloseTo(light[0]! / 2, 5);
   expect(linesIn(grid(0.1, 0.1))).toHaveLength(0);
+});
+it('has thinner trails in light wind', () => {
+  const widest = (speed: number): number => Math.max(...drawn(grid(speed, 0)).widths);
+  expect(widest(1)).toBeLessThan(widest(2.5));
+  expect(widest(2.5)).toBeLessThan(widest(5));
+  expect(widest(5)).toBe(LOOK.edgeWidth);
 });
 it('draws nothing without wind data', () => {
   const lines = linesIn(grid(4, 0, 5));
