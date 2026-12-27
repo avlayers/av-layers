@@ -32,14 +32,15 @@ function columnHeight(): number | null {
 function positionOf(height: Height, h: number): number {
   if (height.kind === 'top') return END / 2;
   if (height.kind === 'surface') return h - END / 2;
-  const { from, to } = RANGE[height.kind];
-  return END + ((to - height.metres) / (to - from)) * (h - 2 * END);
+  const { from, to, power } = RANGE[height.kind];
+  return END + (1 - ((height.metres - from) / (to - from)) ** power) * (h - 2 * END);
 }
 function heightAt(y: number, h: number): Height {
   if (y < END) return { kind: 'top' };
   if (y > h - END) return { kind: 'surface' };
-  const { from, to } = RANGE[reference()];
-  return heightAbove(to - ((y - END) / (h - 2 * END)) * (to - from));
+  const { from, to, power } = RANGE[reference()];
+  const share = 1 - (y - END) / (h - 2 * END);
+  return heightAbove(from + share ** (1 / power) * (to - from));
 }
 slider('height', {
   move({ y, el }) {

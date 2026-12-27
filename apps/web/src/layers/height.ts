@@ -3,10 +3,10 @@ import type { WindHeight } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { S } from '../core/state.ts';
 
-/** The altitudes of the slider between its two ends, m. */
+/** The altitudes of the slider between its two ends, m. With a `power` below 1 the lowest ones have more room. */
 export const RANGE = {
-  ground: { from: 50, to: 3000, step: 50 },
-  sea: { from: 800, to: 3800, step: 100 }
+  ground: { from: 50, to: 3000, step: 50, power: 0.55 },
+  sea: { from: 800, to: 3800, step: 100, power: 1 }
 } as const;
 /** What the pilot measures altitudes from. */
 export const reference = (): keyof typeof RANGE => (S.above ? 'ground' : 'sea');
