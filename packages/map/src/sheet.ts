@@ -91,9 +91,6 @@ class DrawnLand implements Ground {
   names(): readonly Name[] {
     return this.data.names;
   }
-  destroy(): void {
-    this.el.remove();
-  }
   draw(view: View, size: Size): void {
     this.paint(this.pen, view, size, this.density);
   }

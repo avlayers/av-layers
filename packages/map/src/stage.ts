@@ -1,6 +1,6 @@
 /**
- * The map on the screen: land, transparent canvases over it, a camera, and touch and mouse input. It draws at most once per frame, and only
- * after a change. The host draws on the canvases.
+ * The map on the screen: land, transparent canvases over it, a camera, and touch and mouse input. A change requests a frame, and the host
+ * draws on the canvases.
  */
 import type { Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
@@ -45,9 +45,8 @@ export interface Ground {
   picture?(box: readonly [number, number, number, number], size: number): HTMLCanvasElement;
   /** Towns and summits near the view. */
   names(): readonly Name[];
-  /** Calls back when tiles arrive. */
+  /** Calls back when tiles have changed it. */
   onChange?(listener: () => void): void;
-  destroy(): void;
 }
 
 /** Canvases from the bottom up. Names and numbers are above the wind trails. */
@@ -102,6 +101,8 @@ export class Stage {
   private density = 0;
   private readonly densities = {} as Record<Sheet, number>;
   private ground: Ground | null = null;
+  /** The land has changed since its last drawing. */
+  private hasNewLand = false;
   private frame = 0;
   /** What the next frame has to draw. */
   private parts: Parts = 'labels';
@@ -152,11 +153,14 @@ export class Stage {
     }).observe(this.el);
   }
 
+  /** Called once: the land takes a while to load. */
   use(ground: Ground): void {
-    this.ground?.destroy();
     this.ground = ground;
     this.el.prepend(ground.el);
-    ground.onChange?.(() => this.redraw());
+    ground.onChange?.(() => {
+      this.hasNewLand = true;
+      this.request('labels');
+    });
     this.size = { ...this.size, w: 0, h: 0 };
     this.measure();
   }
@@ -251,7 +255,8 @@ export class Stage {
     if (!this.size.w || !this.el.isConnected) return;
     this.parts = 'labels';
     const parts = this.clamp() ? 'all' : asked;
-    if (parts === 'all') this.ground?.draw(this.view, this.size);
+    if (parts === 'all' || this.hasNewLand) this.ground?.draw(this.view, this.size);
+    this.hasNewLand = false;
     this.paint(this, parts);
     for (const name of SHEETS) this.sheets[name].canvas.hidden = this.blank.has(name);
   }
@@ -273,8 +278,8 @@ export class Stage {
       duration: durations.fade,
       easing: 'ease-in-out',
       fill: 'forwards'
-    }).onfinish = () => copy.remove();
-    setTimeout(() => copy.remove(), durations.fade + 200);
+    });
+    setTimeout(() => copy.remove(), durations.fade);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
     this.takeOver();
@@ -286,12 +291,6 @@ export class Stage {
   drag(dx: number, dy: number): void {
     this.pan(dx, dy);
     this.rest();
-  }
-  destroy(): void {
-    this.ground?.destroy();
-    this.stop();
-    cancelAnimationFrame(this.frame);
-    this.el.remove();
   }
 
   /* ---- movement ---- */

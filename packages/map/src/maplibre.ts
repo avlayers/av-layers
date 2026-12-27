@@ -1,8 +1,8 @@
 /** The land drawn by MapLibre. The stage has the camera and the input. */
 import { Map as LibreMap, setWorkerUrl } from 'maplibre-gl';
-import { latLon, xy } from '@av/pilot';
+import { latLon, WORLD, xy } from '@av/pilot';
 import type { LandTheme } from '@av/tokens';
-import { WHOLE_WORLD, zoomOf, type Size, type View } from './camera.ts';
+import { viewBounds, WHOLE_WORLD, zoomOf, type Size, type View } from './camera.ts';
 import type { Name } from './names.ts';
 import type { Credit, Ground, Photo } from './stage.ts';
 import { landStyle } from './style.ts';
@@ -38,12 +38,14 @@ const KINDS: Readonly<Record<string, (own: Properties) => Kind | null>> = {
     return { rank: Number(own['rank'] ?? 9) > SMALL_PEAK ? 5 : 4, height: Number(own['ele'] ?? 0) };
   }
 };
+/** The source of the tiles with the names. */
+const NAMES = 'land';
 /** Tiles overlap. The same name twice within this many units is one, with the higher rank. */
 const SAME = 8;
 function namesIn(map: LibreMap): readonly Name[] {
   const found = new Map<string, Name>();
   for (const [sourceLayer, kindOf] of Object.entries(KINDS))
-    for (const { geometry, properties } of map.querySourceFeatures('land', { sourceLayer })) {
+    for (const { geometry, properties } of map.querySourceFeatures(NAMES, { sourceLayer })) {
       const text = String(properties['name:latin'] ?? properties['name'] ?? '');
       const kind = text && geometry.type === 'Point' ? kindOf(properties) : null;
       if (!kind || geometry.type !== 'Point') continue;
@@ -54,6 +56,12 @@ function namesIn(map: LibreMap): readonly Name[] {
       if (!other || kind.rank < other.rank) found.set(key, { text, at, ...kind });
     }
   return [...found.values()];
+}
+/** The tiles in view. */
+function tilesIn(view: View, size: Size): string {
+  const zoom = Math.floor(zoomOf(view.k));
+  const side = WORLD / 2 ** zoom;
+  return [zoom, ...viewBounds(view, size).map(edge => Math.floor(edge / side))].join();
 }
 const CREDITS: readonly Credit[] = [
   { name: 'OpenStreetMap', what: 'Map, © contributors', url: 'https://www.openstreetmap.org/copyright' },
@@ -78,14 +86,15 @@ class Land implements Ground {
   readonly credits = CREDITS;
   private readonly heights: string;
   private photo: Photo | null = null;
-  private readonly listeners = new Set<() => void>();
+  private listener: () => void = () => {};
   private ground: LandTheme;
   /** Null until the size is known, and without WebGL. */
   private map: LibreMap | null = null;
   private isBroken = false;
   private known: readonly Name[] = [];
-  /** Tiles arrived since the names were read. */
+  /** The names in view can be others: a tile has arrived, or others are in view, which may come from memory without an event. */
   private isStale = true;
+  private tiles = '';
   /** Versions of the picture: the latest one, and the one on the screen. */
   private version = 0;
   private shown = '';
@@ -114,11 +123,11 @@ class Land implements Ground {
         maxTileCacheZoomLevels: 3,
         refreshExpiredTiles: false
       });
-      map.on('data', ({ dataType }) => {
-        if (dataType !== 'source') return;
-        this.isStale = true;
+      map.on('data', event => {
+        if (event.dataType !== 'source') return;
+        if (event.sourceId === NAMES) this.isStale = true;
         this.version++;
-        for (const listener of this.listeners) listener();
+        this.listener();
       });
       map.on('error', event => this.lose((event as { readonly sourceId?: string }).sourceId));
       map.on('idle', () => {
@@ -153,12 +162,17 @@ class Land implements Ground {
       this.map.resize();
     } else this.map = this.start(density);
   }
-  draw({ x, y, k }: View, { below, beside = 0 }: Size): void {
+  draw(view: View, size: Size): void {
     if (!this.map) return;
+    const { x, y, k } = view;
+    const { below, beside = 0 } = size;
     const { lat, lon } = latLon([x + beside / 2 / k, y + below / 2 / k]);
-    const view = [lat, lon, k, this.version].join();
-    if (view === this.shown) return;
-    this.shown = view;
+    const now = [lat, lon, k, this.version].join();
+    if (now === this.shown) return;
+    this.shown = now;
+    const tiles = tilesIn(view, size);
+    this.isStale ||= tiles !== this.tiles;
+    this.tiles = tiles;
     this.map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
     this.map.redraw();
   }
@@ -170,21 +184,14 @@ class Land implements Ground {
     this.map?.setStyle(landStyle(next, this.heights, this.photo), { diff: true });
   }
   names(): readonly Name[] {
-    if (this.isStale && this.map?.getSource('land')) {
+    if (this.isStale && this.map?.getSource(NAMES)) {
       this.isStale = false;
       this.known = namesIn(this.map);
     }
     return this.known;
   }
   onChange(listener: () => void): void {
-    this.listeners.add(listener);
-  }
-  destroy(): void {
-    removeEventListener('online', this.again);
-    clearTimeout(this.waiting);
-    this.map?.remove();
-    this.el.remove();
-    this.listeners.clear();
+    this.listener = listener;
   }
 }
 export function createLand({ workerUrl, ...options }: LandOptions): Ground {
