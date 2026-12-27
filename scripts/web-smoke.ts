@@ -5,9 +5,9 @@
 import { cp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type BrowserContext, type ConsoleMessage, type Page } from 'playwright';
+import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
 import { buildWorker } from '../apps/preview/vite.config.js';
-import { LAUNCH } from './built-site.js';
+import { LAUNCH, openBrowser } from './built-site.js';
 import { startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
@@ -248,7 +248,7 @@ async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown
   await context.close();
 }
 
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
+const browser = await openBrowser();
 try {
   await buildWeb();
   await cp(site, plain, { recursive: true });

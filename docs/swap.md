@@ -20,7 +20,9 @@ appears in the settings of all of them. The choice is not stored: `/` opens
 
 While v1 is in front, the tests, budgets and build of v2 cannot stop a deploy or
 a publication. They run in [web.yml](../.github/workflows/web.yml), for pull
-requests only. If the build of v2 fails, the site deploys without v2 and
+requests only. [web-live.yml](../.github/workflows/web-live.yml) compares both
+apps with the forecasts of production, and nothing ever waits for it. If the
+build of v2 fails, the site deploys without v2 and
 [deploy.yml](../.github/workflows/deploy.yml) opens an issue. Lint, type checks
 and knip cover the whole repository, so their errors in v2 stop a deploy.
 
@@ -72,10 +74,12 @@ site asks a local one.
   no launches. v1 always shows the centre.
 - Hours: a day of v2 has the hours with light, a day of v1 all 24.
 - Launches without a listed height or direction get them from the terrain. Until
-  that is loaded, and in views wider than about 50 km, they have no verdict.
+  that is loaded, and in views wider than about 50 km, those without a height
+  have no verdict, and the others one without the wind direction.
 - Wind at a launch: v2 reads it at the height of the launch, v1 at 10 m above
   the ground of the model.
-- Heights at a tow field: v2 counts from the field, v1 from the sea.
+- Heights at a tow field: v2 counts from the field, v1 from the sea. The launch
+  files do not name tow fields yet.
 - Ridge lift: v2 has no colour where v1 has hatching (lee side, stable air, wind
   above 32 km/h), and no finer tiles at high zoom.
 - Layout: v2 has the list beside the map from 1,180 px, closed at first. v1 has
@@ -116,7 +120,9 @@ site asks a local one.
 - [ ] Choose the name of the installed app and of link previews. The manifest and
       the preview image say `AV Layers`, v2 says `Windmark`.
 - [ ] Run `pnpm sites:build` once, so the launch files have closed launches and
-      the last heights.
+      the last heights. First let it write which launches are tow fields:
+      `scripts/sites.ts` reads `towing` and drops it. v2 then judges the wind
+      along the line there, and no lee side.
 
 ## The swap
 

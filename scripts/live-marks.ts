@@ -1,7 +1,7 @@
 /**
  * `pnpm live:marks [--url <site>] [--place <name>]…`: compares the launches of the map with their pages, with the forecasts of the API in
- * `AV_API_BASE`. A mark has the verdict and the wind of the page. Marks of a wide view are read from averages, have a dashed edge and are only
- * counted. Fails if another one differs.
+ * `AV_API_BASE`. A mark has the verdict and the wind of the page. The marks of a wide view are read from averages: another verdict is only
+ * counted. Fails if another mark differs, and for a mark, a page or a place without data.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -10,7 +10,7 @@ import { createLiveFeed } from '@av/feed/live';
 import { call, DEFAULT_LIMITS, facts, isOnlyNamed, WORLD, xy, type Box, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { by, KMH } from '@av/sky/math';
-import { openSite } from './built-site.js';
+import { openSite, sunTime } from './built-site.js';
 
 interface Place {
   readonly lat: number;
@@ -30,7 +30,6 @@ const PLACES: Readonly<Record<string, Place>> = {
 /** Half of a phone, and the distance of two samples of the map on it, px. */
 const HALF = { across: 195, down: 422 };
 const SAMPLES = 12;
-const HOUR_MS = 3_600_000;
 /** Hours of tomorrow, in the time of the sun. */
 const HOURS = [9, 12, 15];
 /** Greatest number of launches at a place, and of lines about it. */
@@ -55,17 +54,17 @@ function boxOf(place: Place): Box {
   const [across, down] = [HALF.across * perPixel(place), HALF.down * perPixel(place)];
   return [x - across, y - down, x + across, y + down];
 }
-function hoursOf({ lon }: Place): readonly number[] {
-  const ahead = Math.round(lon / 15);
-  const tomorrow = Math.floor((Date.now() / HOUR_MS + ahead) / 24 + 1) * 24;
-  return HOURS.map(hour => (tomorrow + hour - ahead) * HOUR_MS);
-}
+const NO_DATA = 'no data';
 /** What a mark shows, and the wind at the launch, km/h. */
-function shownIn(hour: Hour, spot: Spot): string {
+function shownIn(hour: Hour | null | undefined, spot: Spot): string {
+  if (!hour) return NO_DATA;
   const values = facts(hour, spot);
   const { verdict, reason } = call(values, spot, DEFAULT_LIMITS, { airspace: null });
   return `${verdict} ${reason ?? ''} ${((values.wind?.speed ?? NaN) * KMH).toFixed(1)}`;
 }
+const verdictIn = (shown: string): string => shown.split(' ')[0]!;
+/** Whether an hour is from the tiles of the map, which have no temperature. */
+const isAveraged = (hour: Hour | null | undefined): boolean => hour?.temp === null;
 
 const { values: options } = parseArgs({
   options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
@@ -103,7 +102,8 @@ async function compare(name: string): Promise<void> {
   const times: string[] = [];
   const count = { exact: 0, averaged: 0 };
   const wrong = { exact: [] as string[], averaged: [] as string[] };
-  for (const ms of hoursOf(place)) {
+  if (!spots.length) wrong.exact.push('no launches');
+  for (const ms of HOURS.map(hour => sunTime(place.lon, 1, hour))) {
     const start = performance.now();
     took = [];
     const hours = await complete(() => feed.launchHours(view, ms, BEST, SAMPLES * perPixel(place)));
@@ -111,10 +111,11 @@ async function compare(name: string): Promise<void> {
     for (const spot of spots) {
       const page = (await complete(() => feed.week(spot, BEST, ms)))?.at(ms);
       const hour = hours?.get(spot.id);
-      const kind = hour?.rough ? 'averaged' : 'exact';
-      const [mark, own] = [hour, page].map(one => (one ? shownIn(one, spot) : 'no data')) as [string, string];
+      const [mark, own] = [shownIn(hour, spot), shownIn(page, spot)];
+      const kind = isAveraged(hour) && own !== NO_DATA ? 'averaged' : 'exact';
       count[kind]++;
-      if (mark !== own) wrong[kind].push(`${new Date(ms).toISOString().slice(5, 16)} ${spot.name}: ${mark}, page ${own}`);
+      const isSame = kind === 'averaged' ? verdictIn(mark) === verdictIn(own) : mark === own && own !== NO_DATA;
+      if (!isSame) wrong[kind].push(`${new Date(ms).toISOString().slice(5, 16)} ${spot.name}: ${mark}, page ${own}`);
     }
   }
   const counted = (['exact', 'averaged'] as const).map(kind => `${wrong[kind].length} of ${count[kind]} ${kind}`);

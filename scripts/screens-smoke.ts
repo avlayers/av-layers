@@ -4,9 +4,10 @@
  * part of a page from which it cannot be scrolled, or a chart that is not drawn at its own size.
  */
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { createServer } from 'vite';
 import { SCREENS } from '../apps/web/test/screens.js';
+import { openBrowser } from './built-site.js';
 
 const SIZES = [
   { width: 320, height: 568 },
@@ -172,7 +173,7 @@ const server = await createServer({
   logLevel: 'warn'
 });
 await server.listen();
-const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
+const browser = await openBrowser();
 try {
   const problems: string[] = [];
   for (const size of SIZES)

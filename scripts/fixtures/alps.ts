@@ -168,7 +168,7 @@ function provider(cycleMs: number, tOf: (ms: number) => number, grid: Grid, chan
       const cell = cellOf(index, t);
       const [x, y] = near(cell.lat, cell.lon);
       const place = { x: x - ORIGIN[0], y: y - ORIGIN[1] };
-      const hour = sampleHour(weather, { ...place, t, at, rough: false });
+      const hour = sampleHour(weather, { ...place, t, at, rough: null });
       const air = changes.hour?.(hour, cell) ?? hour;
       return { cell, air, column: columnOf(air), sea: pressureAt(t) * 100 + place.y * 0.12 };
     });

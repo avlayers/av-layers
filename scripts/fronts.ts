@@ -102,9 +102,9 @@ async function checkSite(site: string): Promise<void> {
 /** Adds v2 to the built site of v1. With v1 in front an error in v2 leaves v2 out, and the result is false. */
 export async function joinFronts({
   buildWeb = build,
-  buildWorker = workerFor(SITE),
   front = FRONT,
   site = SITE,
+  buildWorker = workerFor(site),
   web = WEB
 }: Joining): Promise<boolean> {
   await checkSite(site);

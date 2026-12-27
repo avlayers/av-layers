@@ -19,7 +19,7 @@ const whenOf = (validTime: string) => ({
   at: Date.parse(validTime),
   hour: 12,
   validAt: Date.parse(validTime),
-  rough: false
+  rough: null
 });
 beforeAll(async () => {
   alps = await openAlps();
@@ -87,7 +87,7 @@ it('has the values of a point forecast along a route', async () => {
   const places = [0.13, 0.36, 0.62, 0.87].map(on);
   const { at } = await whole(
     () => feed.along([from, to], CHOICE, noon()),
-    along => places.every(place => along.at(place, noon())?.rough === false)
+    along => places.every(place => along.at(place, noon())?.rough === null)
   );
   for (const place of places) {
     const own = (await alps.weekAt(latLon(place))).at(noon())!;
@@ -98,7 +98,7 @@ it('has the values of a point forecast along a route', async () => {
     expect(Math.abs((cell.lift.top ?? 0) - (own.lift.top ?? 0))).toBeLessThan(400);
   }
   const last = Date.parse(alps.build.manifest.frames.at(-1)!.validTime);
-  expect(at(places[0]!, last)?.rough).toBe(true);
+  expect(at(places[0]!, last)?.rough).toBe('outlook');
 });
 
 describe('the map', () => {
@@ -136,17 +136,21 @@ describe('the map', () => {
     }
     expect(different.size, [...different].join()).toBeLessThanOrEqual(list.length / 8);
   });
-  it('has the hours of the launch pages after its last one', async () => {
+  it('has the hours of the launch pages for a few launches, and for all of them after its last hour', async () => {
     const last = Date.parse(alps.build.manifest.frames.at(-1)!.validTime);
     expect(await settled(() => feed.field('top', last, VIEW, CHOICE, 0))).toMatchObject({ gap: 'map-days' });
     const list = await alps.launches();
-    const marks = await alps.marksOf(list, last);
+    const few = await whole(
+      () => feed.launchHours(VIEW, noon(), CHOICE, 0),
+      all => list.every(({ id }) => all.get(id))
+    );
+    const later = await alps.marksOf(list, last);
     for (const [i, spot] of list.entries()) {
       const week = await whole(
         () => feed.week(spot, CHOICE),
-        ({ at }) => !!at(last)
+        ({ at }) => !!at(last) && !!at(noon())
       );
-      expect(marks[i], spot.name).toEqual(week.at(last));
+      expect([few.get(spot.id), later[i]], spot.name).toEqual([week.at(noon()), week.at(last)]);
     }
   });
   it('has the values of the launch page in its layers', async () => {

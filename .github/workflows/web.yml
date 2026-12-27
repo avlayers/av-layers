@@ -28,26 +28,3 @@ jobs:
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
       - name: Verify v2 and the swap
         run: pnpm verify:web
-  # Both apps against the production API, as a table in the summary.
-  speed:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Ensure browser
-        run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
-      # The files that deploy.yml serves. Sets VITE_AIRSPACE.
-      - name: Fetch airspace
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace
-      - run: pnpm build:site
-      - run: pnpm live:web
-      - run: pnpm live:marks
-        if: always()
-      - run: pnpm speed:web --requests
-        if: always()

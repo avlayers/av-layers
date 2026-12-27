@@ -6,7 +6,8 @@
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { Browser, BrowserContextOptions, CDPSession, Page } from 'playwright';
-import { LAUNCH, openBrowser, openSite } from './built-site.js';
+import { VERSIONS_FILE, type AppVersion } from '../packages/versions/src/index.js';
+import { LAUNCH, openBrowser, openSite, SOFTWARE_3D } from './built-site.js';
 
 interface Device {
   readonly title: string;
@@ -45,7 +46,6 @@ const VISITS = 3;
 const TIMEOUT_MS = 90_000;
 
 type AppId = 'v1' | 'v2';
-const PATHS: Readonly<Record<AppId, string>> = { v1: '/', v2: '/v2/' };
 /** Runs in the page. Stores when the first forecast was on the map: in v1 its layer, in v2 the layer and the verdict of every launch in view. */
 function watchForecast(): void {
   const page = globalThis as { shownAt?: number };
@@ -57,6 +57,16 @@ function watchForecast(): void {
     const areReady = marks.length && marks.every(mark => mark.getAttribute('data-verdict') !== 'wait');
     if (areReady && document.querySelector('[data-sheet="colours"]:not([hidden])')) page.shownAt ??= performance.now();
   }).observe(document, { subtree: true, childList: true, attributeFilter: ['data-verdict', 'hidden'] });
+}
+
+/** Runs in the page. What the map of v2 still waits for. */
+function missingNow(): string {
+  const names = [...document.querySelectorAll('.mark-pin')].map(
+    pin =>
+      `${pin.getAttribute('aria-label') ?? pin.textContent}: ${pin.querySelector('.mark')?.getAttribute('data-verdict')}`
+  );
+  const colours = document.querySelector('[data-sheet="colours"]:not([hidden])') ? 'colours' : 'no colours';
+  return [colours, `${names.length} marks`, ...names.filter(name => !/: (ok|care|no|unknown)$/.test(name))].join('; ');
 }
 
 /* ---- one page ---- */
@@ -111,10 +121,14 @@ async function visit(
   });
   await tools.send('Emulation.setCPUThrottlingRate', { rate: slowdown });
   await page.goto(url, { waitUntil: 'commit' });
-  const shown = await page.waitForFunction(() => (globalThis as { shownAt?: number }).shownAt, undefined, {
-    polling: 100,
-    timeout: TIMEOUT_MS
-  });
+  const shown = await page
+    .waitForFunction(() => (globalThis as { shownAt?: number }).shownAt, undefined, {
+      polling: 100,
+      timeout: TIMEOUT_MS
+    })
+    .catch(async () => {
+      throw new Error(`No forecast on ${url}: ${await page.evaluate(missingNow)}`);
+    });
   const untilShown = [...received];
   const painted = await page.evaluate(
     () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN
@@ -201,13 +215,14 @@ function printRequests(what: string, received: readonly Received[]): void {
 interface Test {
   readonly browser: Browser;
   readonly device: Device;
-  readonly site: string;
+  /** The address of each app. */
+  readonly apps: Readonly<Record<AppId, string>>;
 }
-async function visitRows({ browser, device, site }: Test, place: string, query: string): Promise<readonly Row[]> {
+async function visitRows({ browser, device, apps }: Test, place: string, query: string): Promise<readonly Row[]> {
   const told = async (id: AppId): Promise<readonly string[]> => {
     const all: Visit[] = [];
     for (let i = 0; i < VISITS; i++) {
-      const slow = await visit(browser, device, `${site}${PATHS[id]}?${query}`);
+      const slow = await visit(browser, device, `${apps[id]}?${query}`);
       all.push(slow);
       await slow.close();
     }
@@ -224,8 +239,8 @@ async function visitRows({ browser, device, site }: Test, place: string, query: 
   return names.map((what, i) => [`${place}: ${what}`, { v1: v1[i]!, v2: v2[i]! }]);
 }
 /** What a tap or a key takes in v2. */
-async function handRows({ browser, device, site }: Test, query: string): Promise<readonly Row[]> {
-  const slow = await visit(browser, device, `${site}${PATHS.v2}?${query}`);
+async function handRows({ browser, device, apps }: Test, query: string): Promise<readonly Row[]> {
+  const slow = await visit(browser, device, `${apps.v2}?${query}`);
   const { page } = slow;
   /** The time of a tap, and with `--requests` what it has loaded. */
   const tap = async (what: string, control: string, result: string): Promise<number> => {
@@ -269,11 +284,14 @@ function print({ title }: Device, rows: readonly Row[]): void {
 }
 
 const { url: site, close } = await openSite(options.url);
-const browser = await openBrowser();
+const browser = await openBrowser(SOFTWARE_3D);
 try {
+  const versions = (await (await fetch(`${site}/${VERSIONS_FILE}`)).json()) as readonly AppVersion[];
+  const addressOf = (id: AppId): string => site + versions.find(({ name }) => name === id)!.path;
+  const apps = { v1: addressOf('v1'), v2: addressOf('v2') };
   for (const [name, device] of Object.entries(DEVICES)) {
     if (!options.device.includes(name)) continue;
-    const test: Test = { browser, device, site };
+    const test: Test = { browser, device, apps };
     const rows: Row[] = [];
     for (const [place, query] of Object.entries(PLACES))
       if (options.place.includes(place)) rows.push(...(await visitRows(test, place, query)));

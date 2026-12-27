@@ -5,8 +5,9 @@ import { expect, vi } from 'vitest';
 import { startFixtureWorker } from '~tests/scripts-wrangler.js';
 import { ApiClient, type PointFrame } from '@av/client';
 import { valueOf, type Reading, type Week } from '@av/feed';
-import { createLiveFeed } from '@av/feed/live';
+import { createLiveFeed, type LiveFeed } from '@av/feed/live';
 import { isBare, xy, type Box, type LatLon, type Spot } from '@av/pilot';
+import type { Hour } from '@av/sky';
 import { heightsOf } from '../../packages/feed/src/live/ground.ts';
 import { AIRSPACE_RELEASE, landAnswer } from './alps-land.js';
 import { prepareAlpsData, type Changes } from './alps.js';
@@ -57,15 +58,20 @@ export async function openAlps(changes?: Changes) {
   const data = await prepareAlpsData(changes);
   const worker = await startFixtureWorker(data.worker, data.persistTo);
   const origin = `http://${worker.address}:${worker.port}`;
-  const feed = createLiveFeed({
-    api: origin,
-    files: FILES,
-    airspace: AIRSPACE_RELEASE,
-    readHeights: async blob => heightsOf(PNG.sync.read(Buffer.from(await blob.arrayBuffer())).data),
-    fetch: outside as typeof fetch,
-    now: () => data.now
-  });
-  await feed.zoned;
+  const open = (more: Partial<Parameters<typeof createLiveFeed>[0]> = {}): LiveFeed =>
+    createLiveFeed({
+      api: origin,
+      files: FILES,
+      airspace: AIRSPACE_RELEASE,
+      readHeights: async blob => heightsOf(PNG.sync.read(Buffer.from(await blob.arrayBuffer())).data),
+      fetch: outside as typeof fetch,
+      now: () => data.now,
+      ...more
+    });
+  const feed = open();
+  /** Reads every mark from the tiles of the map, as in a wide view. */
+  const wide = open({ fewCells: 0 });
+  await Promise.all([feed.zoned, wide.zoned]);
   const api = new ApiClient({ baseUrl: origin });
   const [entry] = await api.catalog();
   const build = await api.latest(entry!.model);
@@ -85,13 +91,13 @@ export async function openAlps(changes?: Changes) {
         () => feed.launches(VIEW),
         list => list.length > 8 && !list.some(isBare)
       ),
-    /** The hours of a place on the map. */
-    marksOf: async (spots: readonly Spot[], at: number) => {
+    /** The hours of launches from the tiles of the map. */
+    marksOf: async (spots: readonly Spot[], at: number): Promise<readonly Hour[]> => {
       const hours = await whole(
-        () => feed.hoursAt(spots, at, CHOICE),
-        list => list.every(Boolean)
+        () => wide.launchHours(VIEW, at, CHOICE, 0),
+        all => spots.every(({ id }) => all.get(id))
       );
-      return hours.map(hour => hour!);
+      return spots.map(({ id }) => hours.get(id)!);
     },
     /** The frames of a place as v1 loads them. */
     framesAt: async (place: LatLon): Promise<readonly PointFrame[]> => {
@@ -102,6 +108,7 @@ export async function openAlps(changes?: Changes) {
     },
     async close(): Promise<void> {
       feed.dispose();
+      wide.dispose();
       await worker.stop();
       await data.dispose();
     }

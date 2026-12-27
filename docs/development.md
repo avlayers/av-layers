@@ -116,6 +116,8 @@ pnpm verify
   server, `--place` for one region).
 - `pnpm live:marks`: compares launches on the map of v2 with their pages, with
   the forecast of the API in `AV_API_BASE`. Fails if verdict or wind differ.
+  [web-live.yml](../.github/workflows/web-live.yml) runs both and `speed:web`
+  for pull requests.
 - `pnpm smoke:screens`: opens every screen of v2 with the sample week on four
   screen sizes. It fails on an error or a button that is out of reach.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail

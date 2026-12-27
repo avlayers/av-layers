@@ -1,4 +1,4 @@
-/** The built site for the checks of v2, and the browser that opens it. */
+/** The built site for the checks of v2, the browser that opens it, and the days of the places that they look at. */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
@@ -19,8 +19,21 @@ export async function openSite(address?: string): Promise<Site> {
   const server = await preview({ root: ROOT, configFile: false, appType: 'mpa', preview: { host: '127.0.0.1' } });
   return { url: server.resolvedUrls!.local[0]!.replace(/\/$/, ''), close: () => server.close() };
 }
-/** With 3D, drawn by software. */
-export function openBrowser(): Promise<Browser> {
-  const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-  return chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
+/** 3D without a graphics card. */
+export const SOFTWARE_3D = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+/** The browser of Playwright, or else the installed one. */
+export const openBrowser = (args: string[] = []): Promise<Browser> =>
+  chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
+
+const HOUR_MS = 3_600_000;
+/** Hours the sun of a place is ahead of UTC. */
+const aheadAt = (lon: number): number => Math.round(lon / 15);
+/** An hour of a day at a place, in the time of the sun, ms. `day` 0 is today. */
+export function sunTime(lon: number, day: number, hour: number): number {
+  const ahead = aheadAt(lon);
+  const today = Math.floor((Date.now() / HOUR_MS + ahead) / 24);
+  return ((today + day) * 24 + hour - ahead) * HOUR_MS;
 }
+/** `Saturday` */
+export const todayAt = (lon: number): string =>
+  new Date(Date.now() + aheadAt(lon) * HOUR_MS).toLocaleDateString('en', { weekday: 'long', timeZone: 'UTC' });

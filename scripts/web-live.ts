@@ -1,13 +1,13 @@
 /**
  * `pnpm live:web [--url <site>] [--place <name>]…`: opens v2 with the forecasts of the API that the site was built for, and lists what has no
- * data: launches on the map on seven days, the weeks of the list, and the pages of a launch. Fails for a launch without a verdict, for a
- * week without data, and for a page without data. One place for each model.
+ * data: launches on the map on seven days, the weeks of the list, and the pages of a launch. Fails for a map without launches, for a launch
+ * without a verdict, and for a week or a page without data. One place for each model.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { REASONS } from '@av/pilot';
 import type { Browser, Page } from 'playwright';
-import { LAUNCH, openBrowser, openSite } from './built-site.js';
+import { LAUNCH, openBrowser, openSite, SOFTWARE_3D, sunTime, todayAt } from './built-site.js';
 
 interface Place {
   readonly lat: number;
@@ -26,22 +26,13 @@ const PLACES: Readonly<Record<string, Place>> = {
   Gudauri: { lat: 42.4, lon: 44.5, z: 9 },
   Valle: { lat: 19.1, lon: -100.1, z: 9 }
 };
-const HOUR_MS = 3_600_000;
 /** The best hour for flying, in the time of the sun. */
 const HOUR = 13;
-/** Hours the sun of a place is ahead of UTC. */
-const aheadAt = ({ lon }: Place): number => Math.round(lon / 15);
 /** The link to a place at this hour today. */
-function linkTo(place: Place): string {
-  const { lat, lon, z } = place;
-  const ahead = aheadAt(place);
-  const today = Math.floor((Date.now() / HOUR_MS + ahead) / 24) * 24;
-  const t = new Date((today + HOUR - ahead) * HOUR_MS).toISOString().replace('.000Z', 'Z');
+function linkTo({ lat, lon, z }: Place): string {
+  const t = new Date(sunTime(lon, 0, HOUR)).toISOString().replace('.000Z', 'Z');
   return `/v2/?lat=${lat}&lon=${lon}&z=${z}&t=${t}`;
 }
-/** `Saturday` */
-const todayAt = (place: Place): string =>
-  new Date(Date.now() + aheadAt(place) * HOUR_MS).toLocaleDateString('en', { weekday: 'long', timeZone: 'UTC' });
 const SCREENS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
@@ -183,12 +174,13 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
     if (day) await page.keyboard.press('PageDown');
     await settle(page);
     const [marks, isOver] = [await marksOn(page), await isMapOver(page)];
+    const isEmpty = !Object.keys(marks).length;
     const blank = [...(marks['unknown'] ?? []), ...(marks['point'] ?? [])];
     const status = await statusOn(page);
     const why = blank.length ? ` (${status}: ${blank.slice(0, NAMED).join('; ')})` : '';
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
-      !isTooEarly(status) && !blank.every(label => isOver && label.startsWith(NOT_SERVED))
+      isEmpty || (!isTooEarly(status) && !blank.every(label => isOver && label.startsWith(NOT_SERVED)))
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
@@ -208,12 +200,12 @@ const { values: options } = parseArgs({
   options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
 });
 const { url, close } = await openSite(options.url);
-const browser = await openBrowser();
+const browser = await openBrowser(SOFTWARE_3D);
 try {
   for (const [name, place] of Object.entries(PLACES))
     if (options.place.includes(name))
       for (const screen of ['desktop', 'phone'] as const)
-        await look(browser, { address: url + linkTo(place), name, today: todayAt(place) }, screen);
+        await look(browser, { address: url + linkTo(place), name, today: todayAt(place.lon) }, screen);
 } finally {
   await browser.close();
   await close();
