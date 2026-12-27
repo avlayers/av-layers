@@ -8,7 +8,7 @@ import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, ST
 import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
 import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
@@ -298,6 +298,28 @@ it('ranks fog behind clear air, and marks a guessed facing', async () => {
   const alone = await find(good, {}, { leaveOut: (_, launch) => !launch.windEstimated });
   expect(alone.day.groups[0]!.launches.length).toBeGreaterThan(0);
   for (const launch of alone.day.groups[0]!.launches) expect(launch).toMatchObject({ wind_directions: { estimated_from_terrain: true }, windows: [{ launch_fit: 'estimated', cross_hours: [] }] });
+});
+
+it('ranks fog all day last for mellow', async () => {
+  const { day } = await find((frame, at) => {
+    calm(frame, at);
+    const foggy = at.lat < 46.49, speed = foggy ? 0.5 : 1.2;
+    if (foggy && frame.layers.visibility) frame.layers.visibility.value = 200;
+    for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]) frame.layers[layer].value! *= speed;
+  }, { goal: 'mellow' }), foggy = day.groups[0]!.launches.map(({ lat }) => lat < 46.49);
+  expect(foggy).toContain(true);
+  expect(foggy).toContain(false);
+  expect(foggy.indexOf(true)).toBeGreaterThan(foggy.lastIndexOf(false));
+});
+
+it('names a storm past the end of the hourly map', async () => {
+  // The map ends at 13:00 local; the day's later points stay in the run without it.
+  const short = fixtureProfileBuild({ frameHours: [...Array.from({ length: 24 }, (_, i) => i + 1), 27, 30], mapFrameCount: 12 });
+  short.manifest.mapData = build.manifest.mapData;
+  const { day } = await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 15 && frame.layers['storm-level']) Object.assign(frame.layers['storm-level'], { value: 2, status: 'valid' }); }, {}, { runs: [short] });
+  const [launch] = day.groups[0]!.launches;
+  expect(launch).toMatchObject({ windows: [{ to: '13:00', hour_after: 'unchecked' }], hazard_hours: { storm: expect.arrayContaining(['16:00']) }, unchecked_hours: expect.arrayContaining(['14:00']) });
+  expect(day.groups[0]).toMatchObject({ kind: 'map', launches_with_hazard_hours: { storm: day.groups[0]!.launches_read } });
 });
 
 it('answers with what it has when time or requests run out', async () => {

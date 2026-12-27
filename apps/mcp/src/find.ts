@@ -86,11 +86,13 @@ async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, re
   return null;
 }
 
-/** The frames of `date` a run maps hourly or has as outlook points, as the `point` tool sorts them, with their times. */
+/** The frames of `date` a run maps hourly or has as outlook points, as the `point` tool sorts them, with their times; `tail` holds a map day's three-hourly points past the hourly map. */
 function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
   const mapped = new Set(renderedFrames(manifest).map(frame => frame.id));
   const day = classifyForecastDays(manifest.frames, index => mapped.has(manifest.frames[index]!.id), timeZone).find(row => row.day === date);
-  return day && day.kind !== 'dropped' ? { kind: day.kind, frames: new Map((day.kind === 'map' ? day.map : [...day.map, ...day.tail]).map(at => [at, Date.parse(manifest.frames[at]!.validTime)])) } : null;
+  const timed = (list: readonly number[]) => new Map(list.map(at => [at, Date.parse(manifest.frames[at]!.validTime)]));
+  if (!day || day.kind === 'dropped') return null;
+  return day.kind === 'map' ? { kind: day.kind, frames: timed(day.map), tail: timed(day.tail) } : { kind: day.kind, frames: timed([...day.map, ...day.tail]), tail: timed([]) };
 }
 type DayFrames = NonNullable<ReturnType<typeof dayFrames>>;
 
@@ -102,6 +104,7 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
   const { fit, reason } = assessLaunchFit(launch, ground, aloft, mapped ? card.launchGustKmh : 0);
   // The check calls an estimated facing cross whatever the wind: only a wind off the good sectors comes from the side.
   const fromSide = fit === FIT_CROSS && sectorLevel(launch.wind!, Math.round(ground!.fromDeg / 45) % 8) !== 2;
+  const gusty = mapped && (card.launchGustKmh ?? 0) >= GUST_CROSS_KMH;
   // Calm air still needs the wind aloft read.
   const suits = fromSide ? 'cross' as const : fit === FIT_ON || fit === FIT_CROSS ? reason
     : (reason === 'calm' || reason === 'any-direction') && aloft ? reason : null;
@@ -122,7 +125,7 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
   const out = hour.checked === 'warning' ? hour.hazards[0] ?? 'warning'
     : suits === null ? offWind : mapped && hour.checked === 'unknown' || liftUnread ? 'unchecked' : inCloud ? 'cloudbase-below-launch' : mellow ? mellowOut()
       : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : liftAboveM !== null && liftAboveM <= 0 ? 'lift-below-launch' : null;
-  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS, fromSide, gusty: mapped && (card.launchGustKmh ?? 0) >= GUST_CROSS_KMH, out, liftAboveM,
+  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS || gusty, fromSide, gusty, out, liftAboveM,
     baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: visibility?.status === 'valid' ? visibility.value : null,
     /** An outlook hour counts without its climb and top of lift, so it says when they were not read. */
     unread: mapped || card.noLift ? [] : [...thermal?.status !== 'valid' && thermal?.status !== 'no-usable-lift' ? ['climb'] : [], ...card.liftMslM === null ? ['lift-top'] : []] };
@@ -148,7 +151,7 @@ function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, 
     // Calm air needs no lift, but room under the cloud.
     (mellow ? baseAboveM : liftAboveM) !== null && (mellow ? baseAboveM : liftAboveM)! < LOW_LIFT_M].filter(Boolean).length / 2;
   return {
-    score: (mellow ? Math.min(ranked.length, 4) / 2 + 1 - (wind ?? 0) * 3.6 / MELLOW.windKmh : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
+    score: (mellow ? Math.min(seeing.length, 4) / 2 + 1 - (wind ?? 0) * 3.6 / MELLOW.windKmh : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
     ms: best.ms, validTime: best.validTime, hours: hours.length,
     shown: mapped ? {
       from: facts[0]!.local_time, to: facts.at(-1)!.local_time, hours: hours.length, best_hour: best.hour.local_time, stars: rated ? stars[0]! : null, launch_fit: best.suits, cross_hours: at(hour => hour.fromSide), gusty_hours: at(hour => hour.gusty),
@@ -181,11 +184,15 @@ const nearness = (a: LaunchHour, b: LaunchHour, mellow: boolean) => Number(a.hou
 
 /** One launch on one day, cut down to what an answer may show: a large radius judges thousands. */
 function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, mellow: boolean, now: number) {
-  const mapped = day.kind === 'map', dark = light.sun !== null && light.sun.sunset <= now;
+  const mapped = day.kind === 'map', lastMapped = Math.max(...day.frames.values()), dark = light.sun !== null && light.sun.sunset <= now;
   const groundM = Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]!;
   const uncertain = groundM === null || launch.altitude === undefined || Math.abs(groundM - launch.altitude) > GROUND_GAP_M;
-  const hours = launchTileHours(tile, index, build, at => { const ms = day.frames.get(at); return ms !== undefined && !dark && light.daylight(ms) && ms + 3_600_000 > now; })
-    .map(hour => launchHour(launch, hour, build, timeZone, mapped, mellow, uncertain, now));
+  const hours = launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && !dark && light.daylight(ms) && ms + 3_600_000 > now; })
+    .map(hour => {
+      const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = launchHour(launch, hour, build, timeZone, mapped && !tail, mellow, uncertain, now);
+      // A point past the hourly map opens no window, yet its storm is the pilot's to know.
+      return tail ? { ...judged, out: judged.out ?? 'unchecked' } : judged;
+    });
   const windows: ReturnType<typeof windowOf>[] = [];
   for (let from = 0, to = 0; from < hours.length; from = to + 1) {
     to = from;
@@ -201,7 +208,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
     unread: hours.length > 0 && hours.every(({ out }) => out === 'unchecked'), windows: windows.sort((a, b) => b.score - a.score || b.hours - a.hours).slice(0, 2), keptOut: windows.length ? null : cause(hours),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
-    lowVisibilityHours: times(lowVisibility), visibilityRead: hours.some(({ visibilityM }) => visibilityM !== null),
+    lowVisibilityHours: times(lowVisibility), visibilityRead: !hours.length || hours.some(({ visibilityM }) => visibilityM !== null),
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
     nearest: windows.length ? undefined : [...hours].sort((a, b) => nearness(a, b, mellow))[0]
   };
