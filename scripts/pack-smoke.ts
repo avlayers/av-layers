@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { groundPixels } from '../apps/preview/src/features/route/route-ground.js';
-import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
+import { encodeRoute } from '@av/client/route/model';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 import { checkLaunchLargeText, checkLaunches, touchDrag } from './launch-smoke.js';
 

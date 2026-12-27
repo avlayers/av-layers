@@ -2,7 +2,7 @@ import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
 import { decodeTerrarium } from '../map/dem-decode';
 import { lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
-import { pointAlong } from './route-model';
+import { pointAlong } from '@av/client/route/model';
 
 /** Decoded tiles kept between edits; each is 512 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 8;

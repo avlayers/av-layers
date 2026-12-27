@@ -1,5 +1,4 @@
-export { distanceText } from '../../ui/distance';
-import { distanceM, lonNear } from '../map/mercator';
+import { distanceM, lonNear } from '@av/contracts/geometry';
 
 /** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
 export interface Turnpoint {

@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { frameStepMs } from '@av/client';
-import { clockText } from './route-profile';
+import { frameStepMs } from '../client-time.ts';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, frameIntervals, nearestFrame,
+  pathBetween, planSamples, pointAlong, simplify, withRecent, frameIntervals, nearestFrame,
   answers, distanceAt, etaAt, flightMs
-} from './route-model';
-import { distanceM } from '../map/mercator';
+} from './model.ts';
+import { distanceM } from '@av/contracts/geometry';
 
 const HOUR = 3_600_000;
 const frames = [0, 1, 2, 3, 4].map(h => ({ id: `f${h}`, validMs: h * HOUR }));
@@ -151,12 +150,7 @@ describe('withRecent', () => {
   });
 });
 
-describe('distanceText and nearestFrame', () => {
-  it('shows one decimal under 100 and whole above, in the chosen units', () => {
-    expect(distanceText(54_800, 'metric')).toBe('54.8 km');
-    expect(distanceText(154_800, 'metric')).toBe('155 km');
-    expect(distanceText(16_093.44, 'imperial')).toBe('10.0 mi');
-  });
+describe('nearestFrame', () => {
   it('picks the frame nearest a time, or none past the run', () => {
     const frames = [{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3_600_000 }];
     expect(nearestFrame(frames, 2_000_000)).toBe('b');
@@ -237,16 +231,6 @@ describe('answers', () => {
     expect(answers(read, { ...read, speedMps: 25 / 3.6 })).toBe(false);
     expect(answers(read, { ...read, buildId: 'b2' })).toBe(false);
   });
-});
-
-it('leads an arrival on a later local day with its weekday and rounds to the nearest minute', () => {
-  // 1 Jan 1970 was a Thursday; Auckland is 12 h ahead of UTC then.
-  const start = 3 * 3_600_000, next = start + 22 * 3_600_000;
-  expect([clockText(start + 3_600_000, 'UTC', start), clockText(next, 'UTC', start), clockText(next, 'Pacific/Auckland', start), clockText(Infinity, 'UTC', start)])
-    .toEqual(['04:00', 'Fri 01:00', 'Fri 13:00', '—']);
-  // Nearest-minute rounding matches Glide's duration (e.g. 2.7 km at 36 km/h = 4m30s -> +5 min).
-  expect(clockText(start + 270_000, 'UTC', start)).toBe('03:05');
-  expect(clockText(start + 269_000, 'UTC', start)).toBe('03:04');
 });
 
 it('leaves interior gaps and pre-run arrivals without weather', () => {

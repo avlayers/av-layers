@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { routeSampleValues, type RouteSampleValues } from '@av/client';
+import { routeSampleValues, type RouteSampleValues } from '../client-route.ts';
 import { STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_WET } from '@av/soaring';
 import { starHour } from '~tests/hour-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { RouteForecast } from './route-forecast';
-import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
-import { flightScore, planFlight, readFlight } from './route-hours';
-import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict, type GroundLine } from './route-reading';
+import { RouteForecast } from './forecast.ts';
+import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './hazards.ts';
+import { flightScore, planFlight, readFlight } from './hours.ts';
+import { cumulativeM, planSamples, type RouteFrame } from './model.ts';
+import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict, type GroundLine } from './reading.ts';
 
 const HOUR = 3_600_000;
 const DEG_LAT_M = 111_194.92664455873;

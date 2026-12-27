@@ -8,7 +8,7 @@ import { assessHour, ApiClient, type PinnedBuild } from '@av/client';
 import { starHour } from '~tests/hour-fixture';
 import { compareParent } from './parent-badge';
 import { ParentCheck } from './parent-check';
-import { readParent } from '../route/route-parents';
+import { readParent } from '@av/client/route/parent';
 import { Verdict } from './point-widgets';
 
 const raw = { 'wind-gust-10m': 37 / 3.6, 'precip-rate': 0, 'storm-level': 0, 'cape-jkg': 150 };

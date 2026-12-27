@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { groundAlong, groundEnvelope, groundPixels, releaseGround } from './route-ground';
-import { cumulativeM, pointAlong } from './route-model';
+import { cumulativeM, pointAlong } from '@av/client/route/model';
 import { DEM_PACK_ZOOM } from '../map/dem';
 
 /** Terrarium tiles flat at `fallbackM` except the pixels `spikes` names (`z/x/y px py` → m). */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airspace';
-import { cumulativeM } from '../route/route-model';
+import { cumulativeM } from '@av/client/route/model';
 import { airspaceAlong, airspaceAt, nearbyAirspaceDistanceM } from './airspace-query';
 import { airspaceSlice } from './airspace-slice';
 

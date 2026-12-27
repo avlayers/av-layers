@@ -1,8 +1,9 @@
-import type { PinnedBuild, RouteSampleValues } from '@av/client';
+import type { PinnedBuild } from '../client-types.ts';
+import type { RouteSampleValues } from '../client-route.ts';
 import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
 import { STAR_RATING_PARAMETERS, type StarFactor } from '@av/soaring';
-import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './model.ts';
 
 /** Per-departure unique `(nativeCell, frame)` cap: covers `MAX_ROUTE_M` (500 km) diagonally on a 1 km grid plus frame transitions. */
 export const MAX_HAZARD_CELLS = 1024;

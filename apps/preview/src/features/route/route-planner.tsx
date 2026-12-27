@@ -5,18 +5,19 @@ import { renderedFrames } from '@av/contracts/publication';
 import { solarPosition } from '@av/solar';
 import type { Map } from 'maplibre-gl';
 import { barbImage, RouteEditor, windMarkPlacement } from './route-editor';
-import { RouteForecast } from './route-forecast';
+import { RouteForecast } from '@av/client/route/forecast';
+import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from '@av/client/route/model';
+import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from '@av/client/route/hours';
+import { evaluateSensitivity } from '@av/client/route/sensitivity';
+import { applyHazardSpans } from '@av/client/route/hazards';
+import { condition, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, warnedParentByFrame } from '@av/client/route/reading';
+import { CONDITION_COLOUR, segmentColour } from './route-colour';
 import { RouteWinds } from './route-winds';
 import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_KEY } from './route-key';
-import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from './route-model';
-import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from './route-hours';
-import { evaluateSensitivity } from './route-sensitivity';
-import { applyHazardSpans } from './route-hazards';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour, warnedParentByFrame } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
 import { arrivalCoverage, loadSection, type RouteProfile } from './route-profile';
@@ -521,14 +522,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   }
 
   async function readWarnings(made: RouteProfile, build: PinnedBuild, signal: AbortSignal) {
-    const { readParent } = await import('./route-parents');
+    const { readParent } = await import('@av/client/route/parent');
     const times = new globalThis.Map(build.manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
     const points = made.samples.map(({ lat, lon, frame, etaMs }) =>
       ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? times.get(frame) ?? NaN : NaN }));
     const parent = await readParent(host.api, build, points, signal, remaining => {
       showParents(made, remaining, signal);
       void readWarnings(made, build, signal).catch(() => {});
-    });
+    }, (...held) => import('../packs/held-parent').then(m => m.fromPack(...held)));
     showParents(made, parent, signal);
   }
 

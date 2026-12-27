@@ -5,7 +5,7 @@ import { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '../../pla
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, LIFT, type AltitudeReference } from '../../layers/lift';
-import type { SpeedMode } from '../route/route-model';
+import type { SpeedMode } from '@av/client/route/model';
 
 export type SatelliteTileMode = 'base' | 'q1' | 'q2' | 'q3' | 'q4';
 export type SatelliteChoice = SatelliteTileMode | 'auto';
@@ -147,7 +147,7 @@ export function previewQuery(search: string, offline: boolean) {
     ribbon,
     /** The Glide planner state, when open. */
     glide,
-    /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
+    /** The route planner's encoded turnpoints (`@av/client/route`), validated when the planner decodes it. */
     route,
     routeAt: route && departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
     routeSpeed: route ? routeSpeed : null,
