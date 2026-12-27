@@ -14,6 +14,8 @@ const pointerCache = new WeakMap<R2Bucket, ByteCache<ModelId, PointerEntry>>();
 const pointerReads = new WeakMap<R2Bucket, MaterializedReads<ModelPointer>>();
 const pointerStates = new WeakMap<ModelPointer | Problem, { until: number; identity: string }>();
 const manifestCache = new WeakMap<R2Bucket, ByteCache<string, ManifestV5>>();
+/** Parsed build manifests, live and kept (`history:` keys), under one budget. */
+export const manifestEntries = (bucket: R2Bucket) => perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
 interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array } }
 const manifestReads = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
 
@@ -115,7 +117,7 @@ export async function manifest(
   waiterSignal?: AbortSignal, probeDigest?: string
 ): Promise<ManifestV5> {
   waiterSignal?.throwIfAborted();
-  const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
+  const entries = manifestEntries(bucket);
   const cacheKey = `${model}/${build}`;
   let m = entries.get(cacheKey);
   if (m) countCacheHit(ctx);
