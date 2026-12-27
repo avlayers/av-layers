@@ -152,7 +152,7 @@ describe('point', () => {
     const full = await pointForecast(client(calls, build, edit), request, later);
     const daily = await pointForecast(client(dayCalls, build, edit), { ...request, detail: 'day' }, later);
     expect(calls.toSorted()).toEqual(dayCalls.toSorted());
-    expect(calls.map(path => path.split('/').at(-1)).sort()).toEqual(['latest', 'profile', 'profile', 'profile', 'sample', 'sample']);
+    expect(calls.map(path => path.split('/').at(-1)).sort()).toEqual(['latest', 'profile', 'profile', 'sample', 'sample']);
     const first = full.days[0];
     if (first?.kind !== 'map') throw new Error('missing map day');
     const [past, od, cu] = first.hours!;
