@@ -1,5 +1,5 @@
 /** Hatching on the ground of the 3D view where something is not known. */
-import { cellsWith, hatch, placesOver, sampleGrid, type Rect } from '@av/map';
+import { cellsWhere, hatch, placesOver, sampleGrid, type Rect } from '@av/map';
 import type { Box } from '@av/pilot';
 import { drawn } from '@av/tokens';
 
@@ -8,7 +8,10 @@ const STEP = 1 / 45;
 /** The parts of a square of the ground where something is not known. */
 export function lostParts(box: Box, isLost: (x: number, y: number) => boolean): readonly Rect[] {
   const places = placesOver(box, (box[2] - box[0]) * STEP);
-  return cellsWith(sampleGrid((x, y) => (isLost(x, y) ? 1 : null), places));
+  return cellsWhere(
+    sampleGrid((x, y) => (isLost(x, y) ? 1 : null), places),
+    value => value === 1
+  );
 }
 /** `pen` draws a square picture of the ground in `box`, `size` px wide. */
 export function hatchLost(pen: CanvasRenderingContext2D, [x0, y0, x1]: Box, size: number, lost: readonly Rect[]): void {

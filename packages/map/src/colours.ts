@@ -68,7 +68,7 @@ function valuesOf(v: Float32Array, next: Paint['next']): Float32Array {
     return Number.isNaN(then) ? now : now + (then - now) * next.share;
   });
 }
-/** RGBA pixels, `size` for each cell of the grid. */
+/** RGBA pixels, `size` for each cell of the grid, an even number. */
 export function paintGrid(
   { cols, rows, v }: ValueGrid,
   size: number,
@@ -86,10 +86,18 @@ export function paintGrid(
     while (value < limits[last - 1]!) last--;
     return last;
   };
-  /** A cell with one colour; `first` is its first pixel. */
-  const fillCell = (first: number, ink: number): void => {
-    for (let row = 0; row < size; row++)
-      for (let column = 0; column < size; column++) pixels[first + row * w + column] = ink;
+  /** A square with one colour; `first` is its first pixel. */
+  const fill = (first: number, ink: number, side = size): void => {
+    if (!ink) return;
+    for (let row = 0; row < side; row++)
+      for (let column = 0; column < side; column++) pixels[first + row * w + column] = ink;
+  };
+  /** A cell with a missing sample. Each of the others has the quarter around it, so the colour ends in the middle between the two. */
+  const fillQuarters = (first: number, corners: readonly number[]): void => {
+    const half = size / 2;
+    corners.forEach((value, n) => {
+      if (!Number.isNaN(value)) fill(first + (n % 2) * half + Math.floor(n / 2) * half * w, inks[bandOf(value)]!, half);
+    });
   };
   /** A cell with several, between its four samples. */
   const blendCell = (first: number, a: number, b: number, c: number, d: number): void => {
@@ -105,13 +113,15 @@ export function paintGrid(
     for (let i = 0; i < cols - 1; i++) {
       const n = j * cols + i;
       const [a, b, c, d] = [values[n]!, values[n + 1]!, values[n + cols]!, values[n + cols + 1]!];
-      const lowest = Math.min(a, b, c, d);
-      /* a sample is missing */
-      if (Number.isNaN(lowest)) continue;
       const first = (j * w + i) * size;
+      const lowest = Math.min(a, b, c, d);
+      if (Number.isNaN(lowest)) {
+        fillQuarters(first, [a, b, c, d]);
+        continue;
+      }
       const band = bandOf(lowest);
-      if (bandOf(Math.max(a, b, c, d)) !== band) blendCell(first, a, b, c, d);
-      else if (inks[band]) fillCell(first, inks[band]!);
+      if (bandOf(Math.max(a, b, c, d)) === band) fill(first, inks[band]!);
+      else blendCell(first, a, b, c, d);
     }
   return { w, h, pixels: new Uint8ClampedArray(pixels.buffer) };
 }

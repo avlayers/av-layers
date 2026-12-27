@@ -233,18 +233,21 @@ describe('values of a layer', () => {
 
 describe('a coloured picture', () => {
   const scale = { steps: [1, 2, 3], colors: ['#102030', '#405060', '#708090'] } as never;
-  it('is transparent below the first step and without data', () => {
+  it('is transparent below the first step and nearer to a place without data', () => {
     const grid = sampleGrid(x => (x > 200 ? null : x / 50), placesOver([0, 0, 300, 100], 32));
     const { w, pixels } = paintGrid(grid, 8, { scale });
     const ink = (x: number) => {
       const at = Math.floor(((x - grid.x0) / grid.step) * 8) * 4 + w * 4 * 4;
       return [...pixels.slice(at, at + 4)];
     };
-    expect([ink(20), ink(70), ink(120), ink(170), ink(290)]).toEqual([
+    /* the last value is at 192 */
+    expect([ink(20), ink(70), ink(120), ink(170), ink(204), ink(212), ink(290)]).toEqual([
       [0, 0, 0, 0],
       [16, 32, 48, 204],
       [64, 80, 96, 204],
       [112, 128, 144, 204],
+      [112, 128, 144, 204],
+      [0, 0, 0, 0],
       [0, 0, 0, 0]
     ]);
   });

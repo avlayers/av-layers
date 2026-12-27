@@ -1,13 +1,14 @@
 /** Hatching where the layer or an overlay on the map has no value, for example outside of the model. */
 import { valueOf, type Field } from '@av/feed';
 import {
-  cellsWith,
+  cellsWhere,
   gridStep,
   hatch,
   isCovering,
   placesOver,
   sampleGrid,
   type Places,
+  type Rect,
   type Stage,
   type ValueGrid
 } from '@av/map';
@@ -15,6 +16,7 @@ import { Cache } from '@av/sky/cache';
 import { drawn } from '@av/tokens';
 import { S, shownLayer } from '../core/state.ts';
 import { viewArea, type Area } from '../core/view.ts';
+import { drawnColours } from './colours.ts';
 import { layerAt, type Values } from './fields.ts';
 import { mapHour } from './tools.ts';
 
@@ -40,8 +42,8 @@ interface Lost {
   /** Whether one of them has no value at a place. */
   at(x: number, y: number): boolean;
 }
-export function lostIn(area: Area): Lost {
-  const shown = readValues().map(id => ({ id, field: valueOf(layerAt(id, mapHour(), area)) }));
+export function lostIn(area: Area, read = readValues()): Lost {
+  const shown = read.map(id => ({ id, field: valueOf(layerAt(id, mapHour(), area)) }));
   return {
     fields: shown.map(({ field }) => field),
     at: (x, y) => shown.some(({ id, field }) => field !== null && isLost(id, field.at(x, y)))
@@ -53,10 +55,19 @@ function gridOf(stage: Stage): ValueGrid {
   const step = gridStep(stage.view.k, GAP);
   if (places?.step !== step || !isCovering(places, stage.bounds())) places = placesOver(stage.bounds(MARGIN), step);
   const over = places;
-  const lost = lostIn(viewArea());
+  const lost = lostIn(
+    viewArea(),
+    readValues().filter(id => id !== 'speed')
+  );
   return grids.of('last', () => sampleGrid((x, y) => (lost.at(x, y) ? 1 : null), over), [over, ...lost.fields]);
 }
+/** Mountains above the altitude of the wind are small gaps: exactly the places without its colour. */
+function summits(): readonly Rect[] {
+  const wind = shownLayer() === 'speed' ? drawnColours() : null;
+  return wind ? cellsWhere(wind.grid, Number.isNaN) : [];
+}
 export function drawNoData(stage: Stage): void {
-  const areas = cellsWith(gridOf(stage)).map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
+  const cells = [...cellsWhere(gridOf(stage), value => value === 1), ...summits()];
+  const areas = cells.map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
   if (areas.length) hatch(stage.sheet('lines'), areas, drawn.noData);
 }

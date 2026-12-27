@@ -3,13 +3,16 @@ import type { Hatching } from '@av/tokens';
 import type { ValueGrid } from './colours.ts';
 import type { Rect } from './room.ts';
 
-/** The squares around the samples of a grid that have a value, joined within a row, in units of the grid. */
-export function cellsWith({ x0, y0, step, cols, rows, v }: ValueGrid): readonly Rect[] {
+/** The squares around some samples of a grid, joined within a row, in units of the grid. */
+export function cellsWhere(
+  { x0, y0, step, cols, rows, v }: ValueGrid,
+  isIn: (value: number) => boolean
+): readonly Rect[] {
   const cells: Rect[] = [];
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const from = i;
-      while (i < cols && !Number.isNaN(v[j * cols + i]!)) i++;
+      while (i < cols && isIn(v[j * cols + i]!)) i++;
       if (i > from)
         cells.push([x0 + (from - 0.5) * step, y0 + (j - 0.5) * step, x0 + (i - 0.5) * step, y0 + (j + 0.5) * step]);
     }

@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest';
 import { recordingCanvas } from '../test/canvas.ts';
 import { placesOver, sampleGrid } from './colours.ts';
-import { cellsWith, hatch } from './hatch.ts';
+import { cellsWhere, hatch } from './hatch.ts';
 
 const LOOK = { color: 'grey', width: 1, gap: 10 };
 
 it('joins the cells of a row', () => {
   /* samples 10 apart, with a value on the right of the diagonal and none in the first row */
   const grid = sampleGrid((x, y) => (y > 0 && x > y ? 1 : null), placesOver([0, 0, 39, 19], 8));
-  expect(cellsWith(grid)).toEqual([
+  expect(cellsWhere(grid, value => value === 1)).toEqual([
     [12, 4, 44, 12],
     [20, 12, 44, 20],
     [28, 20, 44, 28]

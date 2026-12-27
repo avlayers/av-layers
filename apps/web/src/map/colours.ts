@@ -29,8 +29,9 @@ interface Sampled {
 }
 /** A picture and the area of the map it covers. Each picture is another object. */
 interface Drawn {
-  /** The moment that it shows. */
+  /** The moment that it shows, and the samples of its hour. */
   readonly at: number;
+  readonly grid: ValueGrid;
   readonly picture: HTMLCanvasElement;
   readonly x: number;
   readonly y: number;
@@ -96,7 +97,7 @@ export function createColours() {
       if (picture.width !== w || picture.height !== h) Object.assign(picture, { width: w, height: h });
       picture.getContext('2d')!.putImageData(new ImageData(pixels, w, h), 0, 0);
       const pixel = grid.step / SIZE;
-      return { at: next ? hour + share : hour, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
+      return { at: next ? hour + share : hour, grid, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
     };
     return drawings.of('last', make, [grid, next, next && share, scale.steps.join()]);
   }
@@ -120,7 +121,6 @@ export function createColours() {
 }
 const coloursOfMap = createColours();
 let last: Drawn | null = null;
-/** @internal */
 export const drawnColours = (): Drawn | null => last;
 export function drawColours(stage: Stage, id: Colour): void {
   const [needed, sampled] = [stage.bounds(), stage.bounds(MARGIN)];
