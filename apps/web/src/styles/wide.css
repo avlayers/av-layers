@@ -5,6 +5,8 @@
     --in: var(--beside, 0px);
     --rim: 12px;
     --second: calc(var(--rim) + var(--wm-hit) + var(--wm-space-md));
+    /* the legend with the space above and below it */
+    --legend: 78px;
 
     position: absolute;
     inset: 0;
@@ -117,7 +119,7 @@
     right: calc(var(--rim) + var(--in));
     z-index: var(--wm-z-buttons);
     width: var(--layers);
-    max-height: calc(100% - var(--second) - var(--rim));
+    max-height: calc(100% - var(--second) - var(--legend));
     overflow: hidden auto;
     border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
