@@ -7,7 +7,7 @@ import type { Bars } from '../core/bar.ts';
 import { dayLabel } from '../core/clock.ts';
 import { DAYS, weekDays } from '../core/time.ts';
 import { dayStrip } from '../paint/strip.ts';
-import type { Row } from './rows.ts';
+import { chosenRow, type Row } from './rows.ts';
 
 const HIGH = 27;
 const STYLE = { left: 3, right: 3, bottom: 2.5, top: 6 };
@@ -44,7 +44,7 @@ export function WeekRow({ spot, assessment, w, open, bars }: WeekRowProps) {
   const { id, name } = spot;
   const { call } = assessment;
   return (
-    <div class="board-week">
+    <div class="board-week" data-open={id === chosenRow() ? '' : undefined}>
       <button data-act={`open:${id}`} aria-label={`${name}, ${callText(call)}`}>
         <Mark kind={markOf(call)} size="sm" soft={call.soft} />
         <b>{name}</b>

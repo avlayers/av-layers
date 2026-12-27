@@ -14,7 +14,6 @@ const ROW_H = 58;
 export const ListButton = () => <Fab act="board" icon="list" label="Launches" word="Launches" on={S.hasList} />;
 export function Launches() {
   const day = dayOf(S.t);
-  const { site } = S;
   const { list, isSaved, all, barsAt } = useList(ROW_H);
   return (
     <>
@@ -25,11 +24,15 @@ export function Launches() {
       <DayNames />
       <div data-scroll ref={list}>
         {all.shown.map(({ spot, assessment }, i) => {
-          const isOpen = spot.id === site?.id && S.pane === 'launch';
           return (
-            <div key={spot.id} data-open={isOpen ? '' : undefined}>
-              <WeekRow spot={spot} assessment={assessment} w={WEEK_W} open={day} bars={one => barsAt(i, one)} />
-            </div>
+            <WeekRow
+              key={spot.id}
+              spot={spot}
+              assessment={assessment}
+              w={WEEK_W}
+              open={day}
+              bars={one => barsAt(i, one)}
+            />
           );
         })}
         <Foot isSaved={isSaved} of={all} />

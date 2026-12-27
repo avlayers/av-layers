@@ -232,3 +232,12 @@ describe('the search', () => {
     expect([S.site?.id, S.full]).toEqual([elfer.id, null]);
   });
 });
+it('marks the row of the launch that was open last, and keeps the order when it closes', async () => {
+  await go('list:view', 'board');
+  const names = (): readonly (string | null)[] => textsOf('.board-row b');
+  const before = names();
+  await tap('.board-row:nth-child(3)');
+  await go('leave');
+  expect([names(), findAll('.board-row[data-open]').length]).toEqual([before, 1]);
+  expect(find('.board-row[data-open]')).toBe(find('.board-row:nth-child(3)'));
+});

@@ -9,7 +9,7 @@ import { chosen, feed } from '../core/feed.ts';
 import { weekOf } from '../core/forecast.ts';
 import { launchHoursIn } from '../core/launchhours.ts';
 import { isWide, listWidth } from '../core/size.ts';
-import { openPlace, S } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { isMapCovered, isMapMoving, viewBox, viewScale, wholeBox } from '../core/view.ts';
 import { isOwnSection } from '../map/camera.ts';
 import { readLaunches } from '../map/launches.ts';
@@ -42,19 +42,25 @@ function sectionNow(): Box {
   if (!section || !stays(section)) section = besideList();
   return section;
 }
+/** The launch with the ring on the map: the open one, or the one that was open last. Its row is marked. */
+export const chosenRow = (): string | undefined => (S.pane === 'launch' ? S.site : S.lastSite)?.id;
 /** The place of each launch in the list, and the hour that it is for; null for a new list. */
 let order: { readonly places: ReadonlyMap<string, number>; readonly t: number } | null = null;
 /** For an hour that opens with a tap in the list, where no row may move. */
 export function keepOrder(t: number): void {
   if (order) order = { ...order, t };
 }
-/** The best first at the open hour. No row moves while an hour loads, while days are dragged or played, or when a launch opens beside the list. */
+/**
+ * The best first at the open hour. No row moves while an hour loads or while days are dragged or played, and none moves at the same hour: the order
+ * is new for another hour and for other launches.
+ */
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order?.places.get(spot.id) ?? all.length;
   const t = mapHour();
   const isWaiting = all.some(({ assessment }) => assessment.call.waiting);
-  const isHeld = order !== null && (S.scrub || S.play || (openPlace(S) !== null && order.t === t));
-  if (isWaiting || isHeld) return all.toSorted((a, b) => last(a) - last(b));
+  const isSame = order?.t === t && all.every(({ spot }) => order!.places.has(spot.id));
+  if (order && (isWaiting || S.scrub || S.play || isSame)) return all.toSorted((a, b) => last(a) - last(b));
+  if (isWaiting) return all;
   const sorted = all.toSorted(bestFirst);
   order = { places: new Map(sorted.map(({ spot }, i) => [spot.id, i])), t };
   return sorted;

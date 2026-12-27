@@ -98,6 +98,9 @@
     color: var(--wm-ink);
     font-weight: var(--wm-weight-heavy);
   }
+  :is(.board-week, .board-row)[data-open] {
+    background: var(--wm-tile);
+  }
   .board-week {
     border-top: 1px solid var(--wm-line);
   }

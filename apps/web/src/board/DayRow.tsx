@@ -12,7 +12,7 @@ import { S } from '../core/state.ts';
 import { dayHours } from '../core/time.ts';
 import { dayStrip } from '../paint/strip.ts';
 import { Climb } from '../parts/Climb.tsx';
-import type { Row } from './rows.ts';
+import { chosenRow, type Row } from './rows.ts';
 
 /** Width of the mark and of the lift, px. */
 const MARK = 52;
@@ -43,7 +43,12 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   });
   const share = shareOf(spot, day);
   return (
-    <button class="board-row" data-act={`open:${id}`} aria-label={`${name}, ${callText(call)}`}>
+    <button
+      class="board-row"
+      data-open={id === chosenRow() ? '' : undefined}
+      data-act={`open:${id}`}
+      aria-label={`${name}, ${callText(call)}`}
+    >
       <Mark kind={markOf(call)} soft={call.soft} />
       <span class="board-hours" style={{ '--at': `${((share ?? 0) * 100).toFixed(2)}%` }}>
         <b>

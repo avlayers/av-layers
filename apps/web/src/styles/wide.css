@@ -103,9 +103,6 @@
   .wide-top > .board-names {
     flex: 1;
   }
-  .wide-list [data-open] {
-    background: var(--wm-tile);
-  }
 
   .wide-tools {
     position: absolute;
