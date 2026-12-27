@@ -7,7 +7,7 @@ import { S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { LayersButton, ReliefButton, ReliefTools, Starts, WayOut } from '../parts/doors.tsx';
-import { attachPane, buttonRows } from '../parts/pane/index.ts';
+import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
@@ -20,7 +20,7 @@ type View = PaneView | null;
  * The buttons are at the same places in every pane: the way out and the search at the top, the 3D view and the layers above the pane. On a map
  * without room for all of them the layers come first, then the search and the 3D view.
  */
-const ROWS = { search: 2, legend: 2, relief: 3, own: 4 };
+const ROWS = { search: 2, relief: 3, own: 4 };
 const Corners = ({ view }: { readonly view: View }) => {
   const rows = buttonRows();
   return (
@@ -56,7 +56,7 @@ function Floats({ view }: { readonly view: View }) {
         )}
         <LayersButton />
       </div>
-      {rows >= ROWS.legend && <Key />}
+      {hasLegend() && <Key />}
       {(!pane || feed().invented) && <Credit />}
     </div>
   );

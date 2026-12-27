@@ -18,7 +18,7 @@ import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame } from '../core/size.ts';
 import { assign, isPicker, S, shownLayer, type Frame } from '../core/state.ts';
-import { rests } from '../parts/pane/index.ts';
+import { hasLegend, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
 
 interface Screen {
@@ -45,7 +45,7 @@ const SIDE = 42;
 const insets = (): Insets => ({
   top: 62,
   right: 26,
-  bottom: shownLayer() ? 78 : 24,
+  bottom: shownLayer() && hasLegend() ? 78 : 24,
   left: S.map.wind ? 58 : 0
 });
 

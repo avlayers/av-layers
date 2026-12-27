@@ -50,14 +50,8 @@ export function measure(): void {
   bar = body?.parentElement?.querySelector<HTMLElement>('.timebar')?.offsetHeight ?? bar;
 }
 export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
-/** Height of the legend with its edges, and the map above a pane that is too low for a place in its middle and the legend, px. */
-const LEGEND = 68;
-const LOW_MAP = 210;
-/** What covers the map with the pane at a height, px. Above a high pane also the legend, so the open launch is not below it. */
-export function coverOf(height: number): number {
-  const below = Math.round(height) + barHeight();
-  return below + clamp(LOW_MAP - (frame.h - below), 0, LEGEND);
-}
+/** What covers the map with the pane at a height, px. */
+export const coverOf = (height: number): number => Math.round(height) + barHeight();
 function fullHeight(): number {
   const above = isLandscape() ? 0 : safeTop() + (isShort() ? 8 : 14);
   return frame.h - barHeight() - above;
@@ -141,3 +135,6 @@ export const buttonRows = (): number =>
 /** Greatest height of a picker, so that its effect on the map can be seen. */
 export const pickerHeight = (): number =>
   isPaneBeside() ? fullHeight() : frame.h - barHeight() - AROUND - PICKER_ROWS * BUTTON;
+/** The legend takes the room of its open launch or route on a lower map, in buttons. */
+const LEGEND_ROWS = 5;
+export const hasLegend = (): boolean => buttonRows() >= LEGEND_ROWS;

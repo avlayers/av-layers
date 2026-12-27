@@ -118,7 +118,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
     <>
       <ValuesAt spot={spot}>
         <Segments act="span:" value={String(S.span)} options={SPAN_OPTIONS} label="Days" />
-        <IconButton act="guide:windgram" icon="help" label="Symbols" />
+        <IconButton act="guide:windgram" icon="help" label="Symbols" word="" />
       </ValuesAt>
       <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(isDay, w)}>
         <Svg of={art} />

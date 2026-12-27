@@ -31,7 +31,7 @@ function Sounding({ spot, w }: PageProps) {
   return (
     <>
       <ValuesAt spot={spot}>
-        <IconButton act="guide:symbols,Sounding" icon="help" label="Symbols" />
+        <IconButton act="guide:symbols,Sounding" icon="help" label="Symbols" word="" />
       </ValuesAt>
       <div data-slide={`column:${h}`}>
         <Svg of={sounding(spot, w, h)} />
