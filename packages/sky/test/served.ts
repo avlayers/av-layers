@@ -104,6 +104,19 @@ const isCloudy = (h: ServedHour, base: number): boolean =>
   !!h.cloudCapped ||
   Math.max(num(h.thermalTopM) ?? -Infinity, usableTop(h) ?? -Infinity) >= base - 25;
 const usableTop = (h: ServedHour): number | null => num(h.mapLift.mslM) ?? num(h.nativeUsableLiftTopM);
+/** The mixed air, the top of its thermals, and whether the wind tears them, as far as they are known. */
+function insideOf(h: ServedHour, ground: number, star: number, climb: number): Partial<Hour['lift']> {
+  const top = usableTop(h);
+  const foot = top === null || !isNum(h.mapLift.aglM) ? ground : top - h.mapLift.aglM;
+  const mixed = top === null || star <= 0 ? null : mixedUpTo(top, foot, star);
+  const thermals = star > 0 ? num(h.thermalTopM) : null;
+  const ratio = num(h.buoyancyShearRatio);
+  return {
+    ...(mixed && { mixed }),
+    ...(thermals !== null && { thermals }),
+    ...(ratio !== null && { torn: shearedLift(climb, ratio, h.surface.precipitationMmHr) })
+  };
+}
 /** Thermals and their clouds, with the cloud base of the forecast. */
 function liftOf(h: ServedHour, ground: number): Hour['lift'] {
   const star = num(h.thermalVelocityMps);
@@ -112,13 +125,7 @@ function liftOf(h: ServedHour, ground: number): Hour['lift'] {
   const base = lcl !== null && lcl > ground ? lcl : null;
   if (star === null) return { top, climb: null, base, cloudTop: null, clouds: null };
   const climb = Math.max(0, star * BEST - SINK);
-  const foot = top === null || !isNum(h.mapLift.aglM) ? ground : top - h.mapLift.aglM;
-  const mixed = top === null || star <= 0 ? null : mixedUpTo(top, foot, star);
-  const ratio = num(h.buoyancyShearRatio);
-  const inside = {
-    ...(mixed && { mixed }),
-    ...(ratio !== null && { torn: shearedLift(climb, ratio, h.surface.precipitationMmHr) })
-  };
+  const inside = insideOf(h, ground, star, climb);
   if (star <= 0 || lcl === null || !isCloudy(h, lcl))
     return { top, climb, base, cloudTop: null, clouds: 'none', ...inside };
   const depth = isNum(h.cuPotentialM) ? Math.max(0, h.cuPotentialM) : 0;

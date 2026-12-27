@@ -32,7 +32,7 @@ const KELVIN = 273.15;
 const GAS = 287.05;
 const GRAVITY = 9.80665;
 const CP = 1005;
-/** Age of the run, h. */
+/** Age of the run, h. The newest one of a server is about as old. */
 const AGE = 9;
 
 /** A cell of the grid at an hour, counted from the start of today. */
@@ -262,12 +262,13 @@ async function domain(out: string) {
   return { fine, terrain };
 }
 
-export async function prepareAlpsData(changes: Changes = {}) {
+/** `start` is the hour at which the run begins, counted from the start of today. Without it the age of the run is the same at any time. */
+export async function prepareAlpsData(changes: Changes = {}, start?: number) {
   const root = await mkdtemp(join(tmpdir(), 'av-alps-'));
   const out = join(root, 'output');
   const now = Date.now();
-  const cycleMs = (Math.floor(now / HOUR_MS) - AGE) * HOUR_MS;
   const clock = clockAt('Europe/Vienna', now);
+  const cycleMs = start === undefined ? (Math.floor(now / HOUR_MS) - AGE) * HOUR_MS : clock.ms(start);
   const manifestPath = await buildForecast({
     out,
     product: ALPS_PRODUCT,

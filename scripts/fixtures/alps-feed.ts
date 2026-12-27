@@ -54,8 +54,10 @@ export const whole = <T>(ask: () => Reading<T>, isComplete: (value: T) => boolea
     return value;
   }, PATIENCE);
 
+/** The run ends 65 hours later: in the afternoon of the day after tomorrow, because the app does not load the hours of the night. */
+const START = -2;
 export async function openAlps(changes?: Changes) {
-  const data = await prepareAlpsData(changes);
+  const data = await prepareAlpsData(changes, START);
   const worker = await startFixtureWorker(data.worker, data.persistTo);
   const origin = `http://${worker.address}:${worker.port}`;
   const open = (more: Partial<Parameters<typeof createLiveFeed>[0]> = {}): LiveFeed =>
