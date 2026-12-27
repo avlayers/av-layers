@@ -114,7 +114,7 @@ describe('the windgram', () => {
       })
     );
     await open('open:elfer', 'span:3');
-    const tops = textsOf('.story .number[data-lift]');
+    const tops = textsOf('.sky-names .number');
     expect([tops, textsOf('.story .climb-number')]).toEqual([
       ['3600', '3600', '2900'],
       ['3.4', '3.4', '4.0']
@@ -152,7 +152,7 @@ describe('the windgram', () => {
     const numbers = (el: Element, ...names: readonly string[]): readonly number[] =>
       names.map(name => Number(el.getAttribute(name)));
     /* 11 px high, and here 24 px of its width */
-    const tops = story('.sky-names .number[data-lift]').map(top => {
+    const tops = story('.sky-names .number').map(top => {
       const [x, y] = numbers(top, 'x', 'y') as [number, number];
       const at = x + Number(/\(([\d.-]+)/.exec(top.parentElement!.getAttribute('transform')!)![1]);
       return [at - 12, y - 11, at + 12, y] as const;

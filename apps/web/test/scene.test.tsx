@@ -167,7 +167,7 @@ describe('the wind', () => {
       head: [-0.6, z / 1000, 0]
     });
     const marks: readonly HeightMark[] = [
-      { kind: 'top', at: place(2600), z: 2600, climb: 2 },
+      { kind: 'top', at: place(2600), z: 2600 },
       { kind: 'base', at: place(2600), z: 2600 },
       ...[8, 34, 15, 9, 11].map((speed, i) => wind(2000 + i * 50, speed))
     ];

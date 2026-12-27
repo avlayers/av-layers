@@ -2,7 +2,7 @@
 import { limitsOver, pointName, type Bound } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/sky/math';
-import { circle, control, drawing, path, placed, words, type Data } from '@av/sky/svg';
+import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -80,8 +80,8 @@ interface Written {
   readonly side: 1 | -1;
 }
 const SIZE = 'md';
-const written = ({ text, x, y, side }: Written, data: Data = {}): string =>
-  words('number', x, y, text, { ...data, size: SIZE, anchor: side > 0 ? undefined : 'end' });
+const written = ({ text, x, y, side }: Written): string =>
+  words('number', x, y, text, { size: SIZE, anchor: side > 0 ? undefined : 'end' });
 /** Least distance of two numbers above each other, px. */
 const APART = 18;
 function isOver(a: Written, b: Written): boolean {
@@ -117,10 +117,9 @@ function topArt(paper: Paper, limits: readonly Written[]): string {
   const { top, climb } = lift;
   if (top === null || top <= cut.middle.ground + LOW_LIFT) return '';
   const at = y(top);
-  const is = { lift: liftStep(climb) };
   const on = (side: 1 | -1): Written => ({ text: format().height(top), x: w / 2 + side * 20, y: at + 5, side });
   const number = limits.some(limit => isOver(limit, on(1))) ? on(-1) : on(1);
-  return path('lift-end', `M${w / 2 - 15} ${f(at)}h30`, is) + written(number, is);
+  return path('lift-end', `M${w / 2 - 15} ${f(at)}h30`, { lift: liftStep(climb) }) + written(number);
 }
 /** Length of the needle, px. */
 const NEEDLE = 19;
@@ -152,7 +151,7 @@ export function cutPicture(cut: Cut, w: number, h: number): string {
   const limits = limitsOf(paper);
   const parts = [
     skyArt(paper) + zonesArt(paper) + groundArt(paper),
-    ...limits.map(limit => written(limit)),
+    ...limits.map(written),
     topArt(paper, limits) + compassArt(paper)
   ];
   return drawing('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join(''));

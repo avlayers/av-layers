@@ -48,16 +48,18 @@ export function roofsOver(paper: Paper, ends: readonly number[], texts: readonly
     return [{ zone, limits, isOnGround, top, foot, text, chip }];
   });
 }
-function roofArt({ scale: { hi }, w }: Paper, { zone, limits, isOnGround, top, foot, text, chip }: Roof): string {
-  const [left, up, right] = chip;
-  const is = { zone: zone.kind };
+function areaArt({ scale: { hi }, w }: Paper, { zone, limits, isOnGround, top, foot }: Roof): string {
   const limit = isOnGround ? 'top' : 'foot';
   const edge = isOnGround && limits[1] >= hi ? null : limit;
-  const name =
-    rect('zone-plate', { x: left, y: up, width: right - left, height: CHIP.high, round: 6 }, is) +
-    words('on-zone', (left + right) / 2, up + CHIP.base, text, { size: 'sm', anchor: 'middle' });
-  const box = { x: GUTTER, width: w - GUTTER, top, foot, edge } as const;
-  return shapes.zoneArt(zone.kind, box) + zoneChip(zone, limits, isOnGround, name);
+  return shapes.zoneArt(zone.kind, { x: GUTTER, width: w - GUTTER, top, foot, edge });
 }
-export const roofsArt = (paper: Paper, roofs: readonly Roof[]): string =>
-  roofs.map(roof => roofArt(paper, roof)).join('');
+function chipArt({ zone, limits, isOnGround, text, chip: [left, top, right] }: Roof): string {
+  const plate = { x: left, y: top, width: right - left, height: CHIP.high, round: 6 };
+  const art =
+    rect('zone-plate', plate, { zone: zone.kind }) +
+    words('on-zone', (left + right) / 2, top + CHIP.base, text, { size: 'sm', anchor: 'middle' });
+  return zoneChip(zone, limits, isOnGround, art);
+}
+/** `marks` are on the areas and below the chips. */
+export const roofsArt = (paper: Paper, roofs: readonly Roof[], marks = ''): string =>
+  roofs.map(roof => areaArt(paper, roof)).join('') + marks + roofs.map(chipArt).join('');

@@ -6,7 +6,6 @@ import type { Spot } from '@av/pilot';
 import { paintWind, rises, shapes } from '@av/sky';
 import { by, clamp, minBy } from '@av/sky/math';
 import { placed, words } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
 import { dayText } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
@@ -17,16 +16,16 @@ import { momentOf } from '../moment.ts';
 import { airOfDay, placeOf } from '../place.ts';
 import { ring, timeLine } from '../sheet.ts';
 import type { Camera, Shot } from './camera.ts';
-import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
+import { climbChip, climbRow, coverRow, GROUND_ROW, groundNumber, warmthRow } from './edges.ts';
 import { isInLift } from './ladder.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
 import type { Area } from './roofs.ts';
 
-/** The line of the current time, with a gap at every text that it crosses. */
+/** The line of the current time down to the numbers on the ground, with a gap at every text that it crosses. */
 export function lineAt({ h }: Paper, x: number, texts: readonly Area[]): string {
   const crossed = texts.filter(([left, , right]) => x > left && x < right).toSorted(by(([, top]) => top));
   const starts = [0, ...crossed.map(([, , , bottom]) => bottom)];
-  return starts.map((from, i) => timeLine(x, crossed[i]?.[1] ?? h, from)).join('');
+  return starts.map((from, i) => timeLine(x, crossed[i]?.[1] ?? h - GROUND_ROW, from)).join('');
 }
 /** The place of the values above the chart: the current time, and the height of the last touch or of the launch. */
 export const cursor = ({ spot, y }: Paper, x: number): string => ring(x, y(cursorOver(spot)));
@@ -140,8 +139,7 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
   const climb = format().climb(best.climb);
   const chip = climbChip(wide - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, wide);
   const { text, x, y: base } = topOf(paper, camera, best);
-  const look = { size: 'sm', anchor: 'middle', lift: liftStep(best.climb) } as const;
-  return winds + name + hours + chip + words('number', x, base, text, look);
+  return winds + name + hours + chip + words('number', x, base, text, { size: 'sm', anchor: 'middle' });
 }
 export const marksOn = (paper: Paper, camera: Camera, days: readonly number[]): string =>
   days.map(day => placed({ x: camera.leftOf(day) }, dayBeside(paper, camera, day))).join('');

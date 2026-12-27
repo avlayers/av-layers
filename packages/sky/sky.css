@@ -54,7 +54,9 @@
     fill: var(--wm-on-strong);
     stroke: var(--wm-storm-top);
   }
-  .number[data-lift] {
+  /* a climb rate, also after a height: red would be a warning there */
+  .number[data-lift]:not(:has(tspan)),
+  .number[data-lift] > tspan {
     fill: var(--lift-text);
   }
   .number[data-second] {

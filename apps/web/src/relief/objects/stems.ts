@@ -19,6 +19,6 @@ export function stems({ flat, marks }: SceneObjects, context: FrameContext, open
     const cap = world.toPoint(...spot.at, top);
     line(flat, foot, cap, HALO, context);
     line(flat, foot, cap, inked({ ...look.line, color: liftColor(climb) }), context);
-    marks.push({ kind: 'cap', at: cap, z: top, climb, id: spot.id });
+    marks.push({ kind: 'cap', at: cap, z: top, id: spot.id });
   }
 }

@@ -73,12 +73,12 @@ function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
   const hasBase = base !== null && y(top) - y(base) > OWN_BASE && base < scale.hi - 60;
   return (
     placed({ x, y: at - 5 }, wing(1.25)) +
-    words('number', x - side * BESIDE, at - 1, heightText(top, spot), {
+    words('number', x - side * BESIDE, at - 1, heightText(top, spot), { ...anchor, size: 'base' }) +
+    words('number', x - side * BESIDE, at + 14, format().climb(climb), {
       ...anchor,
-      size: 'base',
+      size: 'sm',
       lift: liftStep(climb)
     }) +
-    words('number', x - side * BESIDE, at + 14, format().climb(climb), { ...anchor, size: 'sm' }) +
     (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(base, spot), { ...anchor, size: 'sm' }) : '')
   );
 }

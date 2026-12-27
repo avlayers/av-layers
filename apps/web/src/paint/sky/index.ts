@@ -102,13 +102,11 @@ function marks(scene: Scene): string {
   const { roofs } = textsIn(scene);
   const { open, shown } = shot;
   const ofDay = (): string => (before ? '' : dayWinds(paper, camera, shot));
+  const onDays = shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days));
   return (
     faded([
       [smoothstep(0.35, 0.95, open), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-      [
-        openedAt(open),
-        (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days))) + roofsArt(paper, roofs)
-      ]
+      [openedAt(open), roofsArt(paper, roofs, onDays)]
     ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
   );
 }

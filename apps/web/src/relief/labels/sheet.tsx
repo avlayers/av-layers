@@ -10,8 +10,6 @@ import { tapFor, type Extra } from '../../map/tools.ts';
 type Point = readonly [x: number, y: number];
 interface LabelStyle {
   readonly verdict?: Verdict | undefined;
-  /** Step of a climb rate, for its colour. */
-  readonly lift?: string;
   /** Centred on its place, not right of it. */
   readonly isMiddle?: boolean;
 }
@@ -42,7 +40,7 @@ export class LabelSheet {
   }
   /** Not for screen readers: the open pane has the same values with their names. */
   label(id: string, [x, y]: Point, kind: string, content: ComponentChildren, style: LabelStyle = {}): void {
-    const { verdict, lift, isMiddle } = style;
+    const { verdict, isMiddle } = style;
     this.children.push(
       <span
         key={id}
@@ -50,7 +48,6 @@ export class LabelSheet {
         aria-hidden="true"
         data-kind={kind}
         data-verdict={verdict === 'ok' || verdict === 'unknown' ? undefined : verdict}
-        data-lift={lift}
         data-middle={isMiddle ? '' : undefined}
         style={{ '--x': `${f(x)}px`, '--y': `${f(y)}px` }}
       >

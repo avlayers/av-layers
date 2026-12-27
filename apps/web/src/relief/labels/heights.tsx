@@ -4,7 +4,6 @@ import type { FrameContext } from '@av/map/relief';
 import { shapes } from '@av/sky';
 import { by } from '@av/sky/math';
 import { circle, drawing, widthOf } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
 import { Svg } from '@av/ui';
 import { format, heightText } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
@@ -30,11 +29,11 @@ function launchWind(sheet: LabelSheet, { speed = 0, gust = null, verdict }: Heig
   sheet.label('launch', [x, y + 6], 'launch', content, { verdict, isMiddle: true });
 }
 /** The top of the lift over a launch. */
-function cap(sheet: LabelSheet, { id, z, climb = 0 }: HeightMark, [x, y]: Point): void {
+function cap(sheet: LabelSheet, { id, z }: HeightMark, [x, y]: Point): void {
   const text = format().height(z);
   const half = widthOf(text, 'sm') / 2;
   if (!sheet.room.claim([x - half, y - 20, x + half, y - 4])) return;
-  sheet.label(`cap${id}`, [x, y - 21], 'cap', text, { lift: liftStep(climb), isMiddle: true });
+  sheet.label(`cap${id}`, [x, y - 21], 'cap', text, { isMiddle: true });
 }
 /** Takes the space of a label `gap` px beside the mast, on the first side that is free. Returns its left edge, or null. */
 function claimBeside(
@@ -80,7 +79,7 @@ function sign(sheet: LabelSheet, mark: HeightMark, kind: keyof typeof SIGNS, at:
   if (isOnMast) sheet.room.take(onMast);
   const left = isOnMast ? edge : edge + SIGN;
   sheet.label(`sign${kind}`, [isOnMast ? x - 17 : edge, y - 14], 'sign', <Svg of={SIGNS[kind]} />);
-  sheet.label(kind, [left, y - 11], kind, text, kind === 'top' ? { lift: liftStep(mark.climb ?? 0) } : {});
+  sheet.label(kind, [left, y - 11], kind, text);
 }
 
 /** The side of the mast for the numbers: the one to which less wind blows. */

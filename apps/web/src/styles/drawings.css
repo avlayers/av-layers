@@ -132,6 +132,10 @@
     stroke-linecap: butt;
     stroke-width: 3;
   }
+  /* thin, so it differs from the good hours without colour too */
+  .verdict-line[data-verdict='no'] {
+    stroke-width: 1.2;
+  }
   .verdict-line[data-soft] {
     stroke-dasharray: 5 2.5;
   }

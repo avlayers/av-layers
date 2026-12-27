@@ -3,7 +3,6 @@ import type { Spot } from '@av/pilot';
 import { paintColumn, type Air, type Column } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing, path, placed, rect, words } from '@av/sky/svg';
-import { liftStep } from '@av/tokens';
 import { iconAt } from '@av/ui';
 import { cursorOver } from '../core/cursor.ts';
 import { format, heightText } from '../core/format.ts';
@@ -21,8 +20,8 @@ const WINDS = 62;
 const AROUND = { top: 10, bottom: 14 };
 
 /** The top of the lift, with its height on the side that has room. */
-function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
-  const look = { size: 'base', lift: liftStep(climb), anchor: isRight ? 'end' : undefined } as const;
+function topArt(spot: Spot, { top }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
+  const look = { size: 'base', anchor: isRight ? 'end' : undefined } as const;
   return (
     placed({ x, y: y - 6 }, wing(1.25)) + words('number', x + (isRight ? -22 : 22), y + 2, heightText(top, spot), look)
   );

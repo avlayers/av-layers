@@ -43,6 +43,8 @@ export function coverRow({ airs, x }: Hours): string {
     })
     .join('');
 }
+/** Height of the numbers on the ground, px. */
+export const GROUND_ROW = 15;
 /** A number on the ground of a drawing `h` px high. */
 export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });

@@ -61,7 +61,7 @@ export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: nu
     if (wind) blow(out, context, put(z), { z, wind, verdict: verdictOf(strainNow()(wind.speed)) });
   }
   if (lifts) {
-    marks.push({ kind: 'top', at: put(liftTop), z: liftTop, climb });
+    marks.push({ kind: 'top', at: put(liftTop), z: liftTop });
     line(flat, put(foot), put(liftTop), inked({ ...look.lift, color: liftColor(climb) }), context);
   }
   if (base !== null && base > foot && base < top + 700) marks.push({ kind: 'base', at: put(base), z: base });

@@ -157,7 +157,7 @@ export const WARNINGS: readonly Reason[] = [
 ];
 export const BAR = {
   hill: ['Height: top of lift AGL. Colour: climb rate', 'Flat: night, rain or storm'],
-  line: ['In limits, marginal, no-go', 'Dashed: some data missing. Dotted: no data'],
+  line: ['In limits, marginal. Thin: no-go', 'Dashed: some data missing. Dotted: no data'],
   turned: ['Change since the previous run', `From ${MIN_CHANGE} flyable hours. Marginal hours count half`]
 } as const satisfies Record<string, Entry>;
 

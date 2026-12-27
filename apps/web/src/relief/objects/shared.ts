@@ -14,8 +14,6 @@ export interface HeightMark {
   readonly gust?: number | null;
   readonly verdict?: Verdict;
   readonly head?: Vec3;
-  /** Of a lift: its climb rate, m/s. */
-  readonly climb?: number;
   /** Of a launch. */
   readonly id?: string;
 }
