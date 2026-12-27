@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { ApiError, isGoneRun } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
-import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
+import { catalogAnswer, pointForecast } from './forecast.ts';
+import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { resolveName, SiteIndexUnavailable } from './resolve.ts';
@@ -24,16 +25,40 @@ const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, 
 const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, or a key of runs) to read that exact run; give its model too');
 const DATE = z.iso.date().refine(date => date < '9000', 'not a forecast date').describe('First local day at the place, YYYY-MM-DD; today there by default');
 const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/, 'two letters, ISO 3166-1, such as CH');
-/** A tool's arguments. An unknown one is refused by name: dropped, the answer would read as if it had been applied. */
-const strictArgs = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape, {
-  error: issue => issue.code === 'unrecognized_keys' ? `Unknown argument ${issue.keys.join(', ')}: this tool takes ${Object.keys(shape).join(', ')}` : undefined
+/** A tool's arguments, or those of one of its objects. An unknown one is refused by name: dropped, the answer would read as if it had been applied. */
+const strictArgs = <T extends z.ZodRawShape>(shape: T, owner = 'this tool') => z.strictObject(shape, {
+  error: issue => issue.code === 'unrecognized_keys' ? `Unknown argument ${issue.keys.join(', ')}: ${owner} takes ${Object.keys(shape).join(', ')}` : undefined
 });
+const DEGREES = z.number().min(0).max(360), CLOCK = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'HH:MM, such as 09:00', abort: true });
+/** How point and find decide which hours count: one rule, one shape. */
+const RULES = {
+  goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default): hours with thermal stars and lift above launch. mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s'),
+  limits: strictArgs({
+    max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most. The launch check still keeps out wind from 28 km/h'),
+    max_gust_kmh: z.number().min(0).max(150).optional().describe('Gust, at most. The launch check still keeps out gusts from 36 km/h'),
+    max_climb_mps: z.number().min(0).max(10).optional().describe('Peak climb in the core, at most, for someone who wants gentle air'),
+    min_lift_above_launch_m: z.number().min(0).max(5000).optional().describe('Top of lift this far above launch, at least'),
+    wind_from_deg: DEGREES.optional().describe('Wind direction from here, clockwise to wind_to_deg. West: 225 to 315. North: 315 to 45'),
+    wind_to_deg: DEGREES.optional().describe('The clockwise end of that sector')
+  }, 'limits').refine(given => Object.keys(given).length > 0, 'give at least one limit or leave limits out')
+    .refine(given => (given.wind_from_deg === undefined) === (given.wind_to_deg === undefined), 'give wind_from_deg and wind_to_deg together')
+    .refine(given => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector')
+    .optional().describe('The pilot\'s own numbers. With goal mellow, a number here replaces mellow\'s. An hour whose value was not read never passes'),
+  between: strictArgs({ from: CLOCK, to: CLOCK }, 'between').refine(({ from, to }) => from < to, 'from must be before to on the same day').optional()
+    .describe('Only hours that start in this local span count, such as {"from":"17:00","to":"21:00"} for after work. Hazards of the rest of the day are still listed. Days past the hourly map have a point every three hours: ask a wider span there')
+};
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
 const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
 const FIND_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), launches_in_radius: z.number(), attribution: z.string(), days: z.array(z.looseObject({ date: z.string(), kind: z.string() })).optional() });
-const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean() });
+const ROW = z.array(z.number().nullable()).nullable(), NONE = z.literal(0);
+const COLUMN_HOUR = { profile_status: z.string().optional(), wind: z.array(ROW).optional(), inversions: z.union([z.array(z.array(z.number())), NONE]).optional(),
+  freezing_msl_m: z.array(z.number()).optional(), no_freezing_crossing: z.boolean().optional(), thermal_top_msl_m: z.number().optional() };
+const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean(), kind: z.string().optional(), ...COLUMN_HOUR,
+  inversion_breaks: z.union([z.array(z.tuple([z.number(), z.number(), z.string(), z.string().nullable(), z.string()])), NONE]).optional(),
+  hours: z.array(z.looseObject({ local_time: z.string(), ...COLUMN_HOUR })).optional() });
+const HOUR = z.number().int().min(0).max(23);
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
 /** A run belongs to one model: `run` needs `model`. */
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
@@ -94,13 +119,15 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('point', {
     title: 'Forecast at a place',
-    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), sunrise and sunset, the run it came from and a link for mapped hours; per hour (one day, detail hours or include_night) stars, temperature, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day at X" and "when is the window". Several days come as summaries, to choose the day: they have no wind direction and no wind by hour, so before you name a window or advise on a launch, ask for that day alone (date, days 1). To choose among launches or for "where", use find; to compare a few named places, call it for each with detail day.',
+    description: 'The flying forecast at one place for 1-7 local days: per day its stars, the flying windows (hours with every check clear that meet the goal and the pilot\'s limits, and suit the launch\'s facing when it is a catalogued launch) or what kept the day out, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), sunrise and sunset, the run it came from and a link for mapped hours; per hour (one day, detail hours or include_night) stars, temperature, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day at X", "when is the window" and "is it within my limits". Several days come as summaries, to choose the day: before you advise on one, ask for that day alone (date, days 1) and read its hours. To choose among launches or for "where", use find; to compare a few named places, call it for each with detail day.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
       date: DATE.optional(),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3, or 2 with include_night'),
       detail: z.enum(['hours', 'day']).optional().describe('hours lists each daytime hour (default for one day); day gives the summaries only (default for more)'),
       include_night: z.boolean().optional().describe('true lists every hour the run has for each date, for a camp, a dawn start or a pick-up after dark. A night runs into the next date: give the evening\'s date and days 2. The summary still covers the day only: night_warning_hours and night_unchecked_hours name the hours of the night with a warning or not checked; an hour not listed is not in that day\'s run: a model that reaches further (catalog) may have it'),
+      ...RULES,
+      launch_altitude_msl_m: z.number().min(-450).max(8900).optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: lift and cloudbase are compared with it'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED).refine(given => !(given.include_night && given.detail === 'day'), { message: 'include_night lists hours: leave out detail', path: ['include_night'] }),
     outputSchema: POINT_OUT,
@@ -109,12 +136,12 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('find', {
     title: 'Where to fly',
-    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here"; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run, its date, days 1) before advising. Pass on every hazard, caution, advisory and unchecked hour; never say "safe". A day of kind not_ready or unread has no ranking: use point.',
+    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here", with the pilot\'s own limits and hours when they give them; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run, its date, days 1) before advising. Pass on every hazard, caution, advisory and unchecked hour; never say "safe". A day of kind not_ready or unread has no ranking: use point.',
     inputSchema: strictArgs({
       lat: LAT.describe('Latitude, decimal degrees, of where the pilot starts from'), lon: LON.describe('Longitude, decimal degrees, of where the pilot starts from'),
       radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200. An hour\'s drive is roughly 50-70 km'),
       date: DATE.optional(), days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3. For a weekend: date its Saturday, days 2'),
-      goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default) ranks by thermal stars; mellow keeps only hours with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s, for students, tandems and calm air; an early_look day names in missing_checks what it could not check'),
+      ...RULES,
       country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
     }),
     outputSchema: FIND_OUT,
@@ -122,16 +149,30 @@ export function createServer(deps: ToolDeps): McpServer {
   }, (args, ctx) => run(api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('column', {
-    title: 'Sounding at a place',
-    description: 'The air column above one place at one hour: temperature, dew point and wind by height, and the model ground height. Use it for inversions, wind shear with height, cloudbase detail or an expert who asks for the sounding; top of lift and climb come from point.',
+    title: 'Air above a place',
+    description: 'The air above one place through a day (date) or at one hour (time): wind and free-air temperature at heights above the model\'s ground and at a launch, summit or camp elevation (launch_msl_m); inversions and, through a day, when each strong one goes; every freezing-level crossing; wind shear between two heights (give shear_agl_m). Use it for inversions, freezing level, shear, summit or launch-height wind, and an expert\'s sounding (levels with time). Not for launch wind, gusts aloft, stars or flying windows (point), icing, or a tow verdict. A day defaults to sunrise to sunset; night or evening hours: set from_local_hour and to_local_hour, at most 18 hours; overnight takes two calls. To explain a point day or hour, pass its run and model.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
       time: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
         .refine(time => !Number.isNaN(Date.parse(`${time.slice(0, 10)}T00:00:00Z`)) && new Date(`${time.slice(0, 10)}T00:00:00Z`).toISOString().startsWith(time.slice(0, 10)), 'not a calendar date')
         .refine(time => !/[+-]\d{2}:\d{2}$/.test(time) || !Number.isNaN(Date.parse(time)), 'not a valid offset')
-        .describe('The hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. To explain a point hour, pass that day\'s run and its model too'),
+        .optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Give time or date'),
+      date: DATE.optional().describe('A local day at the place, YYYY-MM-DD, for its hours from one run. Give time or date'),
+      from_local_hour: HOUR.optional().describe('First local hour of the day, 0-23; default the sunrise hour'),
+      to_local_hour: HOUR.optional().describe('Last local hour of the day, 0-23; default the sunset hour'),
+      heights_agl_m: z.array(z.number().min(50).max(6000)).min(1).max(6).optional().describe('Up to 6 heights above the model\'s ground (not the launch) for wind and temperature; default 500, 1000, 1500, 2000'),
+      launch_msl_m: z.number().min(-500).max(9000).optional().describe('Real elevation above sea level of a launch, summit or camp: adds its free-air wind and temperature'),
+      shear_agl_m: z.tuple([z.number().min(10).max(3000), z.number().min(10).max(3000)]).refine(([low, high]) => low < high, 'low below high')
+        .optional().describe('[low, high] above the model\'s ground for wind shear; 10 is the model\'s 10 m wind'),
+      levels: z.boolean().optional().describe('true returns the raw levels; with time only'),
       model: MODEL.optional(), run: RUN.optional()
-    }).refine(pinned, PINNED),
+    }).refine(pinned, PINNED)
+      .refine(args => args.time !== undefined || args.date !== undefined, { message: 'give time for one hour or date for a day', path: ['date'] })
+      .refine(args => args.time === undefined || args.date === undefined, { message: 'give time or date, not both', path: ['date'] })
+      .refine(args => !args.levels || args.time !== undefined, { message: 'levels need time: call once per hour with time', path: ['levels'] })
+      .refine(args => args.time === undefined || (args.from_local_hour === undefined && args.to_local_hour === undefined), { message: 'hours go with date', path: ['from_local_hour'] })
+      .refine(args => args.from_local_hour === undefined || args.to_local_hour === undefined || (args.to_local_hour >= args.from_local_hour && args.to_local_hour - args.from_local_hour < MAX_SPAN_HOURS),
+        { message: `to_local_hour must be at or after from_local_hour, at most ${MAX_SPAN_HOURS} hours: split longer spans`, path: ['to_local_hour'] }),
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));

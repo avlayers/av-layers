@@ -1,7 +1,9 @@
-import { routePackReads, routePackValues, type ApiClient, type PinnedBuild, type RoutePackKey, type RouteSampleValues } from '@av/client';
+import { routePackReads, routePackValues, type RoutePackKey, type RouteSampleValues } from '../client-route.ts';
+import type { ApiClient } from '../client-api.ts';
+import type { PinnedBuild } from '../client-types.ts';
 import { gridSpacingM } from '@av/contracts/geometry';
 import type { RoutePack } from '@av/contracts/route-pack';
-import type { RouteSample } from './route-model';
+import type { RouteSample } from './model.ts';
 
 /** Settled packs kept between edits and hours, beyond those a read in flight needs; each is about 260 KB decoded. */
 const CACHE_SIZE = 48;

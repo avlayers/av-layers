@@ -34,6 +34,8 @@ and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/cl
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
 
+The [question set](eval/README.md) scores answers given with these tools.
+
 Ask the pilot to choose among matches or confirm a similar spelling. A
 `truncated` list needs a narrower name or country. Empty `candidates` means no
 match. Keep the attribution. Use launch coordinates for launch forecasts.
@@ -54,9 +56,13 @@ spend cap does not count.
 The tools read heights above sea level or model ground. `point` defaults to
 three local days of summaries; one day, or `detail: "hours"`, lists hours, and
 `include_night: true` lists every hour the run has (two days by default). An
-argument a tool does not take is refused by name. Auto tries 18:00 then 13:00
-local for each day, then the GFS outlook. Three-hourly outlook points lack the
-launch gust check and can only return `warning` or `unknown`.
+argument a tool does not take is refused by name. `point` and `find` share one
+rule for the hours that count ([hours.ts](src/hours.ts)): `goal`, the pilot's
+own `limits` and the local hours `between`. `point` reads a launch's height and
+facing from the site catalogue within 100 m; `launch_altitude_msl_m` gives a
+height. Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
+Three-hourly outlook points lack the launch gust check and can only return
+`warning` or `unknown`.
 
 A forecast day's `run` identifies its entry in `runs`, including the model,
 data age, next cycle and model ground height. Pass both `model` and `run` to

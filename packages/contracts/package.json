@@ -18,6 +18,7 @@
     "./wind-data": "./src/wind-data.ts",
     "./wind-series": "./src/wind-series.ts",
     "./launch-file": "./src/launch-file.ts",
+    "./history": "./src/history.ts",
     "./point-products": "./src/point-products.ts",
     "./transect": "./src/transect.ts",
     "./route-pack": "./src/route-pack.ts",

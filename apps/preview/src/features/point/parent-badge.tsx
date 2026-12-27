@@ -2,7 +2,8 @@ import type { DisplayUnits, PointCardStars } from '@av/client';
 import { displayedGustSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { Glyph } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
-import { parentLookup, type ParentReading, type ParentRequest } from './parent-forecast';
+import { parentLookup, type ParentReading } from '@av/client/route/parent';
+import type { ParentRequest } from './parent-check';
 
 export async function compareParent({ api, child, point, validMs, cold, withdrawn }: ParentRequest, signal: AbortSignal, onClear?: (clear: boolean) => void, invalidate?: () => void) {
   const parent = await parentLookup(api, child, signal, withdrawn);

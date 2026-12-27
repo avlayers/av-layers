@@ -18,7 +18,8 @@
     "./pack-plan": "./src/client-pack-plan.ts",
     "./transect": "./src/client-transect.ts",
     "./contours": "./src/client-contours.ts",
-    "./convergence-lines": "./src/client-convergence-lines.ts"
+    "./convergence-lines": "./src/client-convergence-lines.ts",
+    "./route/*": "./src/route/*.ts"
   },
   "dependencies": {
     "@av/contracts": "workspace:*",

@@ -11,10 +11,12 @@
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
     "@av/soaring": "workspace:*",
+    "@av/solar": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@cloudflare/workers-types": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

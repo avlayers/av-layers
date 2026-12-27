@@ -1,6 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { EARTH_RADIUS_M } from '@av/contracts/geometry';
 
+// The distance helpers' owner is contracts' geometry; this map module keeps its importers' path.
 export { distanceM, EARTH_RADIUS_M, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
 
 /** Web Mercator's latitude limit: `atan(sinh(π))` in degrees. */

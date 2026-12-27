@@ -83,12 +83,12 @@ pnpm --filter @av/preview build
 - **Route planner** (`X` or card `⋯ → Route`): drag turnpoints/midpoints,
   long-press/right-click to append, double-click/Delete to remove, draw in one
   stroke, and undo (`Ctrl+Z`/`Cmd+Z`). XC samples the forecast at arrival.
-  Air applies the [wind triangle](src/features/route/route-reading.ts). When
+  Air applies the [wind triangle](../../packages/client/src/route/reading.ts). When
   the planner predicts no forward progress, later turnpoints show **—** for
   arrival. Ground uses the entered ground average.
   A turnpoint’s **Forecast here** opens the nearest available arrival hour or
   shows **Map time** when arrival is unknown. [Wave](src/features/route/wave-transect.tsx)
-  uses one map hour across the route. [Scenarios](src/features/route/route-sensitivity.ts)
+  uses one map hour across the route. [Scenarios](../../packages/client/src/route/sensitivity.ts)
   preview later starts or slower flight. **Copy link** and the route QR code
   keep the planned start and fit the task on the receiving map. Export
   `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.

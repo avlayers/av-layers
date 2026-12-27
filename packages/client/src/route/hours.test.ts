@@ -3,16 +3,16 @@ import { STATUS_NO_LIFT } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
-import { frameStepMs, routePackReads, routeSampleValues } from '@av/client';
+import { frameStepMs } from '../client-time.ts';
+import { routePackReads, routeSampleValues } from '../client-route.ts';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { previewQuery, previewUrl } from '../navigation/url-state';
-import { RouteForecast, PER_FRAME } from './route-forecast';
-import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './route-hazards';
-import { departure, frameHalfStepMs, flightScore, hourCondition, planFlight, readFlight, ownHour, profileStart, startFrame, startHours } from './route-hours';
-import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict as routeVerdict, type GroundLine } from './route-reading';
+import { RouteForecast, PER_FRAME } from './forecast.ts';
+import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './hazards.ts';
+import { departure, frameHalfStepMs, flightScore, hourCondition, planFlight, readFlight, ownHour, profileStart, startFrame, startHours } from './hours.ts';
+import { cumulativeM, planSamples, type RouteFrame } from './model.ts';
+import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict as routeVerdict, type GroundLine } from './reading.ts';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -440,13 +440,9 @@ describe('route start hours', () => {
       covered: false, askedMs: Date.parse('2026-10-23T09:15:00Z'), suggested: { frame: 'h10', ms: Date.parse('2026-10-26T10:15:00Z') }
     });
 
-    // URL reload round-trip preserves custom 3h-tail, confirmed, and outage-gap routeAt timestamps.
+    // A reloaded custom 3h-tail, confirmed or outage-gap start (its routeAt) resolves to the same instant.
     for (const [list, ms] of [[gfs, atLead(73.5)], [gfs, atLead(73.75)], [noF075, atLead(75)], [jul13, Date.parse('2026-07-13T10:30:00Z')]] as const) {
-      const iso = new Date(ms).toISOString();
-      const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 46, lon: 7, zoom: 8, route: '??????', routeAt: iso });
-      const parsed = previewQuery(url.slice(1), false);
-      expect(parsed.routeAt).toBe(iso);
-      const resolved = departure(list, Date.parse(parsed.routeAt!));
+      const resolved = departure(list, ms);
       expect(resolved?.covered ? resolved.ms : null).toBe(ms);
     }
   });
