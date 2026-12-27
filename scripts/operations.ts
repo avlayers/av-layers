@@ -610,7 +610,7 @@ export async function runOperation(command: string): Promise<void> {
     } else if (command === 'launch-file') {
       const { writeLaunchFile } = await import('./launch-file.js');
       const { SERIES_BUILD_ID: buildId } = parseWorkflowEnv(['SERIES_BUILD_ID']), started = performance.now();
-      const outcome = { ...await writeLaunchFile(store, model, buildId ? { buildId } : {}), seconds: Math.round((performance.now() - started) / 1000), peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
+      const outcome = { ...await writeLaunchFile(store, model, { ...buildId && { buildId }, history: config.targetEnv === 'production' }), seconds: Math.round((performance.now() - started) / 1000), peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
       console.log(JSON.stringify(outcome));
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Launch file: \`${JSON.stringify(outcome)}\`\n`);
     } else {

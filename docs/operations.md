@@ -172,6 +172,16 @@ displaced by newer runs leaves its run without a file; the second dispatch above
 writes it. To withdraw a file, delete it; cached tiles can last until the build
 expires. After a retired model's last run, delete its `launches/v1/{model}/` files.
 
+In production the job also copies each retained build's launch file, with its
+gzipped manifest, to `history/v1/{model}/` before it removes any, so a past
+day's forecast can be read after its build expires. The
+[archive](#forecast-archive) keeps the same launches for studies, in parts too
+large to read per question and without the 750 m wind. Nothing reads or prunes
+`history/` yet; it grows by about 0.2 GB a day (estimated). A run whose launch
+file was never written has no history: dispatch it before its build expires. To
+withdraw one, delete its launch file, then the history `.json.gz`, then the
+`.bin`.
+
 ### Lift map delivery
 
 Lift uses numeric `map-data` on the GPU. On a shader failure
