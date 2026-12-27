@@ -228,6 +228,17 @@ describe('a slider', () => {
       { kind: 'top' }
     ]);
   });
+  it('changes the speed of a route, whose tap changes what it is relative to', async () => {
+    await open('route', 'route-load:stubai');
+    const speed = (): HTMLElement => find('[data-slide=route-speed]');
+    const before = textOf('.route-tools .speed');
+    finger(speed()).down(260, 720).to(290, 722).to(365, 722).up();
+    await settle();
+    expect([before, textOf('.route-tools .speed'), S.route.overGround]).toEqual(['20km/havg', '30km/havg', false]);
+    finger(speed()).down(260, 720).up();
+    await settle();
+    expect(textOf('.route-tools .speed')).toBe('30km/havg GS');
+  });
   it('turns with a drag that starts on one of its buttons', async () => {
     await open('open:elfer', 'glide');
     const { ratio } = S.wing;

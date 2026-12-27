@@ -188,7 +188,8 @@ tool('route', {
   },
   offer: { icon: 'route', label: 'Add turnpoint', take: addPlace },
   time: () => selectedPlace()?.t ?? null,
-  keeps: () => S.route.points,
+  /* while a route is laid the map stays where the pilot has put it */
+  keeps: () => (S.page ? S.route.points : S.route.points.slice(-1)),
   take(mark, at) {
     if (S.route.drawing) return draw(at);
     if (mark === 'wing') return dragWing(S.route.points, ride);

@@ -1,15 +1,17 @@
 /** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
-import { distance, isWarning, passingAt, SAME, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
-import { paintClouds, paintLift, shapes, type LiftColumn } from '@av/sky';
+import { distance, isWarning, latLon, passingAt, SAME, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
+import { paintClouds, paintLift, paintWinds, shapes, type LiftColumn } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import { clamp, f, mix } from '@av/sky/math';
+import { clamp, f, minBy, mix } from '@av/sky/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
 import { format } from '../core/format.ts';
+import { strainNow } from '../core/limits.ts';
 import { heightLines } from '../paint/heights.ts';
 import { skySheet } from '../paint/sheet.ts';
+import { ticksOn } from '../paint/ticks.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { airspaceAlong, type Along, type ZoneName } from '../paint/zones.ts';
@@ -148,6 +150,24 @@ function cloudArt(paper: Paper, own: string): string {
   });
   return paintClouds(columns, frame) + weather(wet, LEFT, cell, 0, h - 10);
 }
+/** Only a high picture has wind marks, this far apart, px. */
+const WINDS = { high: 180, apart: 44 };
+/** The wind on the lines of the heights, above the ground. */
+function windArt({ flight: { stretches }, points, under, w, h, lo, hi, x, y }: Paper): string {
+  if (h < WINDS.high) return '';
+  const count = Math.floor(lineIn(w) / WINDS.apart);
+  const columns = Array.from({ length: count }, (_, i) => {
+    const { metres, length, air } = stretches[Math.floor(((i + 0.5) * stretches.length) / count)]!;
+    return { x: x(metres + length / 2), air };
+  });
+  const groundAt = (at: number): number => minBy(under, ({ metres }) => Math.abs(x(metres) - at))!.ground;
+  return paintWinds(
+    columns,
+    { y, strain: strainNow() },
+    { heights: ticksOn(lo, y, lo, hi), hasRoom: (at, down) => down < y(groundAt(at)) - MARK_R },
+    latLon(points[0]!).lat < 0
+  );
+}
 /** Stretches with a warning. */
 const warnings = (paper: Paper): string =>
   groupsOf(paper, ({ verdict }) => verdict)
@@ -242,6 +262,7 @@ function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
     blanks(paper, own),
     areas,
     cloudArt(paper, own),
+    windArt(paper),
     warnings(paper),
     shapes.ground(
       under.map(({ metres, ground }): shapes.Pt => [x(metres), y(ground)]),

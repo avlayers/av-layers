@@ -3,7 +3,8 @@ import { isStill } from '../core/motion.ts';
 import { findPresent } from '../core/present.ts';
 import { isPaneBeside } from '../core/size.ts';
 
-const listsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-scroll]')];
+/** What can be scrolled in a part. Some parts scroll themselves. */
+const listsOf = (el: HTMLElement) => [el, ...el.querySelectorAll<HTMLElement>('[data-scroll]')];
 interface Part {
   readonly el: HTMLElement;
   /** How far its lists are scrolled, px. They forget it when a draw removes them. */

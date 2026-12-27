@@ -23,7 +23,7 @@ describe('a name', () => {
       await open('open:elfer', 'page:windgram');
       S.t = openHour;
       await settle();
-      const hand = finger(find('.sky')).down(x, 450);
+      const hand = finger(find('.sky')).down(x, 545);
       await pass(1.2 * HOLD_MS);
       const text = document.querySelector('.tip')!.textContent;
       hand.up();
@@ -35,7 +35,7 @@ describe('a name', () => {
     expect(await textAt(330, 14)).not.toBe(text);
   });
   it('with the mouse is only that of a sign or a drawing, and not where it was pressed', async () => {
-    const restOn = async (el: Element, ms = 2 * HOLD_MS, y = 450): Promise<string | null> => {
+    const restOn = async (el: Element, ms = 2 * HOLD_MS, y = 545): Promise<string | null> => {
       pointer(el, 'pointerover', 230, y, MOUSE);
       await pass(ms);
       return isTipShown() ? document.querySelector('.tip')!.textContent : null;
@@ -46,9 +46,9 @@ describe('a name', () => {
     expect(await restOn(find('[aria-label="Map"]'))).toBeNull();
     const sky = find('.sky');
     expect([await restOn(sky), await restOn(sky, 4 * HOLD_MS)]).toEqual([null, expect.stringMatching(/^Thermals/)]);
-    pointer(sky, 'pointerdown', 230, 450, MOUSE);
-    pointer(sky, 'pointerup', 230, 450, MOUSE);
-    expect([await restOn(sky, 4 * HOLD_MS, 480), await restOn(find('[data-act="show:share"]'))]).toEqual([null, null]);
+    pointer(sky, 'pointerdown', 230, 545, MOUSE);
+    pointer(sky, 'pointerup', 230, 545, MOUSE);
+    expect([await restOn(sky, 4 * HOLD_MS, 575), await restOn(find('[data-act="show:share"]'))]).toEqual([null, null]);
     expect(await restOn(find('[data-act="show:share"]'), 2 * HOLD_MS, 80)).toBe('Share');
     expect(await restOn(sky, 4 * HOLD_MS)).toMatch(/^Thermals/);
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { country, fly, GROUND, HIGHEST, options, over, routeEast } from '../../test/routes.ts';
+import { country, fly, GROUND, HIGHEST, lift, options, over, routeEast } from '../../test/routes.ts';
 import { distance, lengthOf } from '../geo.ts';
 import { flyRoute, passingAt } from './index.ts';
 
@@ -33,6 +33,21 @@ describe('the heights that are drawn', () => {
     const [metres] = way.findLast(([, z]) => z === HIGHEST)!;
     expect(HIGHEST - (way.at(-1)![0] - metres) / ratio).toBeGreaterThan(GROUND + 50);
     expect(way.at(-1)![1]).toBe(GROUND + 20);
+  });
+  it('have climbs only where there is lift, and are above the ground everywhere', () => {
+    const { points } = routeEast([40]);
+    const still = points[0]![0] + 100;
+    const { way, stretches } = flyRoute(
+      points,
+      13,
+      options,
+      country(([x]) => over(x < still ? undefined : lift(null, 0)))
+    );
+    const climbs = way.filter(([metres, z], i) => way[i - 1]?.[0] === metres && z > way[i - 1]![1]);
+    const inLift = stretches.filter(({ top }) => top !== null).map(({ metres }) => metres);
+    expect([inLift.length > 1, inLift.length < stretches.length - 5]).toEqual([true, true]);
+    expect(climbs.filter(([metres]) => !inLift.includes(metres))).toEqual([]);
+    expect(Math.min(...way.map(([, z]) => z))).toBeGreaterThan(GROUND);
   });
 });
 describe('a place on the way', () => {

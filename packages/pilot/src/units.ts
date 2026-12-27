@@ -127,9 +127,10 @@ export function formatter(units: Units) {
       if (units.climb === 'ft/min') return String(to(value, Math.abs(value) < 20 ? 1 : 10));
       return String(Number(Math.abs(value) < 1 ? value.toPrecision(1) : value.toFixed(1)));
     },
+    /** With a decimal below 100. */
     distance: (m: number): string => {
-      if (units.distance === 'mi') return `${m / MILE < 10 ? (m / MILE).toFixed(1) : Math.round(m / MILE)} mi`;
-      return `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
+      const far = m / (units.distance === 'mi' ? MILE : 1000);
+      return `${far.toFixed(far < 99.95 ? 1 : 0)} ${units.distance}`;
     },
     /** Rain in mm/h, in every country. */
     rain: (rate: number): string => shownRain(rate).toFixed(1),

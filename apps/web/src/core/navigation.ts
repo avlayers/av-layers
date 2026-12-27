@@ -99,7 +99,7 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   show(pane, under(pane, opening), opening.t ?? S.t);
   assign(S, { page: opening.page ?? null, isOverRelief: isIn3d() });
 }
-/** The pane of a launch shows only the picture of the hour, and with `unfoldPages` the page from before again. */
+/** Closes the page of the pane. A launch then shows the picture of the hour only, and with `unfoldPages` its page again. */
 export const foldPages = (): void => assign(S, { lastPage: launchPage(S) ?? S.lastPage, page: null, tall: false });
 export function unfoldPages(): void {
   S.page ??= S.lastPage;

@@ -136,6 +136,9 @@ function setRoute(points: readonly Pos[]): void {
   forgetDays();
   openRoute();
 }
+export function changeSpeed(steps: number): void {
+  S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
+}
 /** The line in a command: `x,y;x,y`. */
 const pointsIn = (line: string): readonly Pos[] =>
   line
@@ -188,9 +191,7 @@ define({
   'route-ground'() {
     S.route.overGround = !S.route.overGround;
   },
-  'route-speed'(by) {
-    S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, Number(by)), ...ROUTE_SPEEDS);
-  },
+  'route-speed': by => changeSpeed(Number(by)),
   'route-pick'(index) {
     const isSame = index === '' || S.route.selected === Number(index);
     select(isSame ? null : Number(index));

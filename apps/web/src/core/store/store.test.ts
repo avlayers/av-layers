@@ -70,7 +70,7 @@ describe('stored data', () => {
     save(store);
     expect([own.get('av.route.speed'), own.get('av.route.speedMode')]).toEqual(['27', 'ground']);
     open(phoneWith({ 'av.route.speed': '900' }).store);
-    expect([S.route.speed, S.route.overGround]).toEqual([kmh(24), false]);
+    expect([S.route.speed, S.route.overGround]).toEqual([kmh(20), false]);
   });
   it('are not written without a change', () => {
     const places = JSON.stringify([

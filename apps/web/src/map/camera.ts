@@ -51,19 +51,21 @@ const insets = (): Insets => ({
 
 /** The size of the map once the pane has its next one. */
 const settled = (): Size => ({ ...screen.size, ...rests() });
-/** Whether a place is on the free part of the map, this far from its edges. */
-function isFree([x, y]: Pos, { top, right, bottom, left }: Insets): boolean {
+/** How far a place is outside of the free part of the map, across and down, px. The free part ends this far from its edges. */
+function outside([x, y]: Pos, { top, right, bottom, left }: Insets): Pos {
   const size = settled();
   const [px, py] = toScreen(S.map, size, x, y);
   const [from, to] = freeAt(size, py - right);
   const [, floor] = edges(size);
-  return px > from + left && px < to - right && py > top && py < floor - bottom;
+  return [px - clamp(px, from + left, to - right), py - clamp(py, top, floor - bottom)];
 }
-/** Whether the mark of a place has room between what lies over the map. */
-export function inSight(at: Pos): boolean {
+const isFree = (at: Pos, by: Insets): boolean => outside(at, by).every(px => Math.abs(px) < 0.5);
+/** The room for a mark between what lies over the map. */
+function markRoom(): Insets {
   const { top, bottom, left } = insets();
-  return isFree(at, { top: top + 8, right: SIDE, bottom: Math.max(bottom, SIDE), left: left + SIDE });
+  return { top: top + 8, right: SIDE, bottom: Math.max(bottom, SIDE), left: left + SIDE };
 }
+export const inSight = (at: Pos): boolean => isFree(at, markRoom());
 
 function move({ x, y, k }: View, ms: number): void {
   isOwn = true;
@@ -138,9 +140,15 @@ const freeNow = (): string => {
 };
 /** Space around the places that come into sight again, px. */
 const PAD = 44;
+/** One place comes back by the shortest way, so that the map moves as little as possible. */
 function bringBack(places: readonly Pos[]): void {
-  if (places.length === 1) flyTo(places[0]!);
-  else fitTo(places, { pad: PAD, max: S.map.k });
+  if (places.length > 1) {
+    fitTo(places, { pad: PAD, max: S.map.k });
+    return;
+  }
+  const { x, y, k } = S.map;
+  const [across, down] = outside(places[0]!, markRoom());
+  move({ x: x + across / k, y: y + down / k, k }, durations.fit);
 }
 /** Runs after every render: shows the subject of a pane that has opened, and its places again when the pane covers them. */
 export function keepInSight(): void {

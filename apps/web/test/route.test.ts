@@ -165,7 +165,7 @@ describe('the pages', () => {
     const wave = valueOf(waveThrough(line()[0]!))!;
     const svg = wavePicture(wave, 360);
     const texts = [...svg.matchAll(/<text class="number"[^>]*>([^<]+)</g)].map(([, text]) => text);
-    expect(texts).toEqual([pointName(wave.from), '26 km', pointName(wave.from + 180)]);
+    expect(texts).toEqual([pointName(wave.from), '26.0 km', pointName(wave.from + 180)]);
     const turned = [...svg.matchAll(/rotate\(([\d.-]+)\)[^>]*><path class="wind-arrow/g)].map(([, turn]) =>
       Number(turn)
     );

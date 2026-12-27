@@ -2,9 +2,11 @@
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { format } from '../core/format.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
+import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
-import { hasSelection } from './commands.ts';
+import { changeSpeed, hasSelection } from './commands.ts';
 import { speedName } from './flight.ts';
 
 interface ToolProps {
@@ -24,12 +26,21 @@ const Tool = ({ act, icon, label, beside, word = beside ? '' : label, disabled }
     <Word is={word} />
   </button>
 );
+/** A tap changes the kind of the speed, a drag sideways the speed. */
+slider('route-speed', {
+  sideways: true,
+  pullOnly: true,
+  ...inSteps(DIAL_PX, steps => {
+    changeSpeed(steps);
+    render();
+  })
+});
 function SpeedButton() {
   const { speed, overGround } = S.route;
   const { wind, units } = format();
   const label = `${speedName()} ${wind(speed)} ${units.wind}. Tap: ${overGround ? 'in still air' : 'over ground'}`;
   return (
-    <button class="speed" data-act="route-ground" aria-label={label}>
+    <button class="speed" data-act="route-ground" data-slide="route-speed" aria-label={label}>
       {wind(speed)}
       <span>
         <small>{units.wind}</small>

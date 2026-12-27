@@ -8,24 +8,16 @@ import { Icon } from '@av/ui';
 import { runText } from '../core/forecast.ts';
 import { act } from '../core/run.ts';
 import { S, shownLayer } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { inSteps, slider } from '../core/touch.ts';
 import { layerReading, scalesOf } from '../map/fields.ts';
 import { LAYERS, type Colour } from '../map/layers.ts';
 
 /** Length of a swipe to the next layer, px. */
 const SWIPE = 52;
-let turned = 0;
-slider('key', {
-  start() {
-    turned = 0;
-  },
-  move({ dx }) {
-    const steps = Math.trunc(dx / SWIPE);
-    if (steps === turned) return;
-    act(`next-layer:${steps > turned ? -1 : 1}`);
-    turned = steps;
-  }
-});
+slider(
+  'key',
+  inSteps(SWIPE, steps => act(`next-layer:${-Math.sign(steps)}`))
+);
 interface Cell {
   /** Null for values around zero, which have no colour. */
   readonly color: string | null;

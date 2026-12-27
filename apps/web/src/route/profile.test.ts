@@ -91,3 +91,25 @@ it('has the wing where it was moved to, on the ground without a forecast', () =>
   expect([aloft, below].map(([x]) => metresUnder(x!, W, 1))).toEqual([expect.closeTo(0.2, 2), expect.closeTo(0.8, 2)]);
   expect(below[1]! - aloft[1]!).toBeGreaterThan(20);
 });
+it('has the wind at several heights above the ground if the picture is high', () => {
+  const START = xy(47.1, 11.3);
+  const points = [START, step(START, 90, 30_000)];
+  /* it grows with the height, and there is none beyond the middle */
+  const middle = (points[0]![0] + points[1]![0]) / 2;
+  const flown = flyRoute(
+    points,
+    13,
+    options,
+    country(([east]) => (east < middle ? over(noon({ speed: 20 })) : null))
+  );
+  const feet = (h?: number): readonly (readonly number[])[] => {
+    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W, h);
+    return [...svg.matchAll(/translate\(([\d.]+) ([\d.]+)\) rotate\([\d.-]+\)"><path class="barb halo"/g)].map(
+      ([, x, y]) => [Number(x), Number(y)]
+    );
+  };
+  const drawn = feet(220);
+  expect(new Set(drawn.map(([, y]) => y)).size).toBeGreaterThan(2);
+  expect(Math.max(...drawn.map(([x]) => metresUnder(x!, W, 1)))).toBeLessThan(0.5);
+  expect(feet()).toEqual([]);
+});

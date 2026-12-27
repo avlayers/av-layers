@@ -7,7 +7,7 @@ import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
 import { glideWing, S, type GlideSettings } from '../core/state.ts';
-import { slider } from '../core/touch.ts';
+import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
 import { glideStart } from './start.ts';
 
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
@@ -140,24 +140,14 @@ export const Dials = () => (
   </>
 );
 
-/** Distance of a drag for one step, px. */
-const STEP_PX = 10;
-/** Steps since the start of the drag. */
-let turned = 0;
 slider('dial', {
   sideways: true,
   pullOnly: true,
   step: (by, id) => DIALS[named(DIAL_IDS, id)].turn(by),
-  start() {
-    turned = 0;
-  },
-  move({ dx, arg }) {
-    const steps = Math.trunc(dx / STEP_PX);
-    if (steps === turned) return;
-    DIALS[named(DIAL_IDS, arg)].turn(steps - turned);
-    turned = steps;
+  ...inSteps(DIAL_PX, (steps, id) => {
+    DIALS[named(DIAL_IDS, id)].turn(steps);
     render();
-  }
+  })
 });
 /** The height moves faster than the finger by this factor. */
 const PULL = 1.5;

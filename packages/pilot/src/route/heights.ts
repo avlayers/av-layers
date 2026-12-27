@@ -62,6 +62,8 @@ export function heightsNeeded(stretches: readonly Sinking[], landing: number | n
 
 interface Climbing {
   readonly heights: FlyingHeights | null;
+  /** Top of the lift; null without any. */
+  readonly top: number | null;
   /** The greatest height below airspace; Infinity without any. */
   readonly lid: number;
   readonly sinks: number;
@@ -85,7 +87,10 @@ export interface Passage {
   readonly climbs: number;
   readonly ends: number;
 }
-/** A climb where the wing gets low, then a glide, and the last glide from where the landing is in reach. */
+/**
+ * A climb where the wing gets low, then a glide, and the last glide from where the landing is in reach. Without lift there is no climb: the
+ * way then only stays above the ground.
+ */
 export function passagesOn(
   stretches: readonly Climbing[],
   [from, to]: readonly [start: number | null, end: number | null]
@@ -93,12 +98,12 @@ export function passagesOn(
   let z = (from ?? 0) + AT_START;
   let isClimbing = true;
   const allowed = heightsAllowed(stretches);
-  return stretches.map(({ heights, sinks, needs }, i) => {
+  return stretches.map(({ heights, top, sinks, needs }, i) => {
     const { floor, low, high } = heights ?? UNKNOWN;
     const comes = z;
     const isLastGlide = z >= needs;
     if (!isLastGlide && (isClimbing || z < low || z - sinks < floor)) z = Math.min(high, allowed[i]!);
-    const climbs = z;
+    const climbs = top === null ? Math.min(comes, z) : z;
     isClimbing = z - sinks < low;
     z = isLastGlide ? z - sinks : Math.max(z - sinks, floor);
     return { comes, climbs, ends: i === stretches.length - 1 ? (to ?? 0) + AT_END : z };

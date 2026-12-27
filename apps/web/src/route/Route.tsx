@@ -37,8 +37,8 @@ const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: 
   saved: { name: 'Saved', Body: Saved }
 };
 const TABS = ROUTE_PAGES.map(id => ({ id, name: PAGES[id].name }));
-/** Height of the picture in the wide layout, px. */
-const WIDE_H = 220;
+/** Height of the picture where it has room: beside the map, and above a page, px. */
+const HIGH = 220;
 
 function hintNow(): string {
   const { drawing, points } = S.route;
@@ -96,7 +96,7 @@ function Picture({ flown, w }: PageProps) {
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <NoPicture of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
-  const h = isWide() ? WIDE_H : undefined;
+  const h = isWide() || S.page ? HIGH : undefined;
   return (
     <>
       <RouteValues flown={flown} />

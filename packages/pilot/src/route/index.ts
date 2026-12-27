@@ -168,7 +168,12 @@ function zoneOn(
   { isFirst, isLast, comes, climbs, ends }: Place,
   zones: readonly AirZone[]
 ): AirZone | null {
-  const glide = { from, to, ground: extentOf(grounds), heights: [Math.min(climbs, ends), climbs] } as const;
+  const glide = {
+    from,
+    to,
+    ground: extentOf(grounds),
+    heights: [Math.min(climbs, ends), Math.max(climbs, ends)]
+  } as const;
   const met = [
     zone,
     isFirst ? zoneOnGround(from, grounds[0]!, zones) : null,

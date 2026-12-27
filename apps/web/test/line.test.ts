@@ -137,7 +137,7 @@ describe('the line', () => {
     const [back, there] = S.routes;
     expect([there!.name, back!.name]).toEqual([`Elfer – ${nameAround(far!)}`, `${there!.name} and back`]);
     await go('route-load:stubai');
-    expect(textsOf('.named > *')).toEqual(['Stubai and back', '25 km']);
+    expect(textsOf('.named > *')).toEqual(['Stubai and back', '24.6 km']);
   });
   it('is opened from the list, which stays open on a wide screen', async () => {
     const load = async (): Promise<unknown> => {

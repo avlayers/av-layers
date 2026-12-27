@@ -338,7 +338,7 @@ const initial = (): State => ({
   glide: { ...NEW_GLIDE },
   route: {
     points: [],
-    speed: kmh(24),
+    speed: kmh(20),
     overGround: false,
     own: null,
     selected: null,

@@ -75,11 +75,35 @@ describe('the map', () => {
     expect(await back(1)).toEqual([true, false]);
     expect(await back(900)).toEqual([false, true]);
   });
-  it('has the whole route in sight when its pane grows, also after the pilot has moved the map', async () => {
-    await open('route', 'route-load:stubai');
-    leaveSections();
-    await go('route-page:legs');
-    expect(S.route.points.filter(at => !inSight(at))).toEqual([]);
+  it('stays while a route is laid, also if its pane covers an earlier point, and shows all of it with a page', async () => {
+    const laid = async (downs: readonly number[], ...acts: readonly string[]): Promise<boolean> => {
+      resize({ w: 390, h: 844 });
+      await open('route');
+      /* away from the southern edge of the terrain */
+      S.map.y -= 400 / S.map.k;
+      const { x, y, k } = S.map;
+      for (const down of downs) await go(`tap:${x},${y + down / k}`);
+      await go(...acts);
+      const before = view();
+      /* less room on a phone that is turned, as above a higher pane */
+      resize({ w: 844, h: 390 });
+      await settle();
+      expect(inSight(S.route.points.at(-1)!)).toBe(true);
+      return view().join() === before.join();
+    };
+    const [covered, free] = [280, -100];
+    expect(await laid([covered, free])).toBe(true);
+    expect(await laid([free, covered])).toBe(false);
+    expect(await laid([covered, free], 'route-page:legs')).toBe(false);
+  });
+  it('moves by the least way to a place that is covered', async () => {
+    await open('open:elfer');
+    const [, y] = S.site!.at;
+    S.map.y = y - 200 / S.map.k;
+    await settle();
+    await go('page:windgram');
+    S.map.y -= 2 / S.map.k;
+    expect(inSight(S.site!.at)).toBe(false);
   });
   it('rests below a pane that hides it: it keeps its section and loads nothing', async () => {
     await open('layer:top', 'open:elfer', 'page:windgram');

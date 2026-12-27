@@ -1,32 +1,47 @@
-/** Wind barbs at chosen hours and heights, in the colours of their verdicts. */
+/** Wind barbs at chosen hours or places, and heights, in the colours of their verdicts. */
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { barb } from '../../shapes/index.ts';
 import { verdictOf } from '../../strain.ts';
-import type { Frame } from './paper.ts';
+import type { Column, Frame } from './paper.ts';
 
-interface WindMarks {
-  readonly hours: readonly number[];
+interface Rows {
   readonly heights: readonly number[];
   /** Whether nothing else is at a place of the picture, px. */
   readonly hasRoom?: (x: number, y: number) => boolean;
 }
-type Scales = Pick<Frame, 'x' | 'y' | 'strain'>;
-export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Scales, marks: WindMarks): string {
-  const { hours, heights, hasRoom = () => true } = marks;
-  const mark = ({ hour }: Air, t: number, z: number): string => {
-    const wind = windAt(hour, z);
-    if (!wind || z < hour.ground - 50 || !hasRoom(x(t), y(z))) return '';
+type Scale = Pick<Frame, 'y' | 'strain'>;
+/** The wind over places in a row, on the southern half of the world with the feathers on the other side. */
+export function paintWinds(
+  columns: readonly Column[],
+  { y, strain }: Scale,
+  { heights, hasRoom = () => true }: Rows,
+  south = false
+): string {
+  const mark = (x: number, air: Air, z: number): string => {
+    const wind = windAt(air.hour, z);
+    if (!wind || z < air.hour.ground - 50 || !hasRoom(x, y(z))) return '';
     const verdict = verdictOf(strain(wind.speed));
-    return barb(x(t), y(z), wind, { halo: true, verdict: verdict !== 'ok' && verdict, south: place.lat < 0 });
+    return barb(x, y(z), wind, { halo: true, verdict: verdict !== 'ok' && verdict, south });
   };
+  return columns.map(({ x, air }) => (air ? heights.map(z => mark(x, air, z)).join('') : '')).join('');
+}
+
+interface WindMarks extends Rows {
+  readonly hours: readonly number[];
+}
+export function paintWind(
+  { airs }: Day,
+  { lat }: Place,
+  { x, ...scale }: Scale & Pick<Frame, 'x'>,
+  { hours, ...rows }: WindMarks
+): string {
   if (!airs.length) return '';
   const away = (air: Air, t: number) => Math.abs(air.hour.hour - t);
-  return hours
-    .map(t => {
-      const air = airs.reduce((best, one) => (away(one, t) < away(best, t) ? one : best));
-      return heights.map(z => mark(air, t, z)).join('');
-    })
-    .join('');
+  const columns = hours.map((t): Column => {
+    const air = airs.reduce((best, one) => (away(one, t) < away(best, t) ? one : best));
+    return { x: x(t), air };
+  });
+  return paintWinds(columns, scale, rows, lat < 0);
 }

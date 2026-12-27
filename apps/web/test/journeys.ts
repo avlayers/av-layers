@@ -180,7 +180,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'Which of my routes works today?': [
       press('Route planner'),
-      press('Saved routes', 'Every saved route with its length and its verdict', /^Stubai and back, 25 km/),
+      press('Saved routes', 'Every saved route with its length and its verdict', /^Stubai and back, 24\.6 km/),
       press('Stubai and back')
     ],
     'Is there wave above the route?': [

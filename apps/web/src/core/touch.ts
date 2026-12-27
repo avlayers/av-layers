@@ -25,6 +25,22 @@ export interface Slider {
   /** Taps are ignored. */
   readonly pullOnly?: boolean;
 }
+/** Distance of a drag for one step of a value, px. */
+export const DIAL_PX = 10;
+/** A drag sideways that counts in steps of `px`. `turn` gets the steps since its last call, to the right as positive ones. */
+export function inSteps(px: number, turn: (steps: number, arg: string) => void): Pick<Slider, 'start' | 'move'> {
+  let turned = 0;
+  return {
+    start() {
+      turned = 0;
+    },
+    move({ dx, arg }) {
+      const steps = Math.trunc(dx / px);
+      if (steps !== turned) turn(steps - turned, arg);
+      turned = steps;
+    }
+  };
+}
 const sliders = new Map<string, Slider>();
 /** Defines the slider for `data-slide="name:argument"`. */
 export function slider(name: string, is: Slider): void {

@@ -288,7 +288,7 @@ describe('a shared picture', () => {
     expect(glideShot()!.text).toMatch(/^Elfer, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/);
     await open('route', 'route-load:stubai');
     expect(routeShot()!.text).toMatch(
-      /^Stubai and back, \d+ km, Thu 13, 13:00–\d\d:\d\d: No-go, Thunderstorm\. Average speed 24 km\/h\. Limits: wind/
+      /^Stubai and back, 24\.6 km, Thu 13, 13:00–\d\d:\d\d: No-go, Thunderstorm\. Average speed 20 km\/h\. Limits: wind/
     );
   });
   it('has units and no handles, and no height without a wind', async () => {

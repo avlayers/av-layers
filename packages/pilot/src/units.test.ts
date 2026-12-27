@@ -44,16 +44,11 @@ describe('numbers in the units of the pilot', () => {
       '00:00'
     ]);
   });
-  it('write distances in a short form', () => {
-    expect([metric.distance(420), metric.distance(4230), metric.distance(42_300), imperial.distance(4230)]).toEqual([
-      '0.4 km',
-      '4.2 km',
-      '42 km',
-      '2.6 mi'
+  it('write distances with a decimal below 100', () => {
+    expect([420, 42_300, 99_940, 99_960, 134_000].map(metric.distance)).toEqual([
+      ...['0.4 km', '42.3 km', '99.9 km', '100 km', '134 km']
     ]);
-    /* one decimal below 10 km and 10 miles */
-    expect([9940, 9960].map(metric.distance)).toEqual(['9.9 km', '10 km']);
-    expect([15_900, 20_000].map(imperial.distance)).toEqual(['9.9 mi', '12 mi']);
+    expect([4230, 161_000].map(imperial.distance)).toEqual(['2.6 mi', '100 mi']);
   });
   it('write temperatures in both scales, and differences with their sign', () => {
     expect([metric.temp(-3.6), metric.degrees(21.4), imperial.temp(0), imperial.degrees(-40)]).toEqual([

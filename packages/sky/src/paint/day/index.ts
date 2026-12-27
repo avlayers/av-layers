@@ -12,13 +12,13 @@ import { modelGround } from './ground.ts';
 import { haze, inversions } from './inversions.ts';
 import { guides, lift, tops, torn } from './lift.ts';
 import { light } from './light.ts';
-import { paperOf, sheetOf, type Frame, type Paper } from './paper.ts';
+import { paperOf, sheetOf, type Column, type Frame, type Paper } from './paper.ts';
 import { storms, towers } from './storms.ts';
 import { degrees, humid, isotherms } from './temperature.ts';
 import { falling, fogs, freezing, icing } from './water.ts';
 
 export type { Frame } from './paper.ts';
-export { paintWind } from './wind.ts';
+export { paintWind, paintWinds } from './wind.ts';
 
 /** From the back to the front. */
 const LAYERS: readonly ((paper: Paper) => string)[] = [
@@ -58,11 +58,6 @@ export function paintDay(day: Day, place: Place, frame: Frame): string {
   return clipShape(`${id}z`, sheet) + group('day-art', art, { clip: `${id}z` });
 }
 
-/** The air over a place in a row of places, and its position, px. Null without a forecast. */
-interface Column {
-  readonly x: number;
-  readonly air: Air | null;
-}
 interface Row extends Pick<Frame, 'id' | 'y' | 'lo' | 'hi' | 'floor' | 'detail'> {
   readonly left: number;
   readonly right: number;

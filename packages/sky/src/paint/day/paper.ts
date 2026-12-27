@@ -21,6 +21,11 @@ export interface Frame {
   /** Lines of equal temperature, °C, with their labels. */
   readonly isotherms?: readonly { readonly level: number; readonly text: string }[];
 }
+/** The air over a place in a row of places, and its position, px. Null without a forecast. */
+export interface Column {
+  readonly x: number;
+  readonly air: Air | null;
+}
 /** What a sheet of clouds needs of a frame. */
 type Scale = Omit<Frame, 'strain' | 'isotherms'>;
 export interface Sheet extends Scale {

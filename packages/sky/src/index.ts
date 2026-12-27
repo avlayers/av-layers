@@ -28,7 +28,7 @@ export {
   type WindColumn
 } from './read/index.ts';
 export { readDay, type Day, type Feature, type Kind } from './day/index.ts';
-export { paintClouds, paintDay, paintWind, type Frame } from './paint/day/index.ts';
+export { paintClouds, paintDay, paintWind, paintWinds, type Frame } from './paint/day/index.ts';
 export { nowGeo, paintNow, rose, type NowFrame, type NowGeo, type PartName } from './paint/now/index.ts';
 export { paintField } from './paint/field.ts';
 export { paintLift, type LiftColumn } from './paint/lift.ts';
