@@ -12,6 +12,9 @@ import { sha256Hex } from './storage.js';
 /** Height above the model's ground of the wind a launch is judged by, as the point card reads it. */
 const ALOFT_AGL_M = 750;
 
+/** The launches lie scattered through every shard, and a read costs money where its bytes don't: far fewer, larger reads. */
+const JOINING = { gap: 4 * 1024 * 1024, span: 8 * 1024 * 1024 };
+
 interface Launch { readonly latE5: number; readonly lonE5: number }
 interface PlacedLaunch extends Launch { readonly osm: boolean; readonly tile: number; readonly donor: SamplePlan['contributors'][number] | null }
 
@@ -70,7 +73,7 @@ export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, l
         if (items) items.push(item); else byShard.set(packed.shard, [item]);
       }
       for (const [shard, items] of byShard) await readShard(store, group.shards[shard]!, items, 'range',
-        ({ launch, plan, packed }, bytes) => fill(launch, plan, packedChannelCellsFromRange(packed, bytes)), signal);
+        ({ launch, plan, packed }, bytes) => fill(launch, plan, packedChannelCellsFromRange(packed, bytes)), signal, JOINING);
     }
   }
 
@@ -99,7 +102,7 @@ export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, l
           aloftMps[hour] = aloft.mps; aloftFromDeg[hour] = aloft.fromDeg;
         }
       }
-    }, signal);
+    }, signal, JOINING);
   }
 
   const identity = { model: manifest.model, buildId: manifest.buildId, frames: manifest.frames.map(frame => frame.id) }, tiles = [];

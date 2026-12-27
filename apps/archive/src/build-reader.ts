@@ -7,8 +7,9 @@ import {
 import { planSample, samplingCovered, type SamplePlan } from '@av/forecast';
 import { sha256Hex, type ArchiveReadStore } from './storage.js';
 
-const RANGE_COALESCE_GAP_BYTES = 65_536;
-const RANGE_MAX_SPAN_BYTES = 4 * 1024 * 1024;
+/** Ranges at most `gap` bytes apart are one read of at most `span` bytes. */
+interface Joining { readonly gap: number; readonly span: number }
+const JOINING: Joining = { gap: 65_536, span: 4 * 1024 * 1024 };
 const RANGE_CONCURRENCY = 16;
 
 /** What reading a published build needs of its store. */
@@ -58,7 +59,7 @@ export function sampleGroups(surface: ForecastSurfaceV5) {
 
 /** Joins byte ranges at most `maxGapBytes` apart into spans of at most `maxSpanBytes`. */
 export function coalesceByteRanges<T extends { readonly byteRange: ByteRange }>(
-  items: readonly T[], maxGapBytes = RANGE_COALESCE_GAP_BYTES, maxSpanBytes = RANGE_MAX_SPAN_BYTES
+  items: readonly T[], maxGapBytes = JOINING.gap, maxSpanBytes = JOINING.span
 ): { readonly offset: number; readonly length: number; readonly items: readonly T[] }[] {
   const sorted = [...items].sort((a, b) => a.byteRange.offset - b.byteRange.offset || a.byteRange.length - b.byteRange.length);
   const spans: { offset: number; end: number; items: T[] }[] = [];
@@ -74,7 +75,7 @@ export function coalesceByteRanges<T extends { readonly byteRange: ByteRange }>(
 
 /** Hands each item its bytes of the shard: from the whole object checked by its hash, or from joined ranges pinned to one ETag. */
 export async function readShard<T extends { readonly byteRange: ByteRange }>(
-  store: BuildStore, shard: Shard, items: readonly T[], mode: 'whole' | 'range', apply: (item: T, bytes: Uint8Array) => void, signal?: AbortSignal
+  store: BuildStore, shard: Shard, items: readonly T[], mode: 'whole' | 'range', apply: (item: T, bytes: Uint8Array) => void, signal?: AbortSignal, joining = JOINING
 ): Promise<void> {
   for (const { byteRange: { offset, length } } of items) {
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0 || offset + length > shard.bytes) {
@@ -91,7 +92,7 @@ export async function readShard<T extends { readonly byteRange: ByteRange }>(
   if (!head || head.size !== shard.bytes || !head.etag || (head.metadata?.sha256 !== undefined && head.metadata.sha256 !== shard.sha256)) {
     throw new Error(`Shard header missing or mismatch: ${shard.key}`);
   }
-  await pMap(coalesceByteRanges(items), async span => {
+  await pMap(coalesceByteRanges(items, joining.gap, joining.span), async span => {
     const object = await store.get(shard.key, { offset: span.offset, length: span.length }, span.length, signal);
     if (!object || object.bytes.byteLength !== span.length || object.etag !== head.etag) throw new Error(`Shard range missing, truncated or ETag changed: ${shard.key}`);
     for (const item of span.items) {

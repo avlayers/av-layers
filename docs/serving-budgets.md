@@ -8,7 +8,7 @@ apply across all grids touched by a request.
 
 | Cache / pool | Capacity | Concurrency / TTL | Notes |
 | --- | --- | --- | --- |
-| Front cache (Workers Cache) | Edge-managed | Up to 1 day, capped by build expiry (`must-revalidate`) | [Front-cache hits](../apps/api/src/http.ts) for legacy tiles, map data, series, route packs and ridge assets skip Worker execution |
+| Front cache (Workers Cache) | Edge-managed | Up to 1 day, capped by build expiry (`must-revalidate`) | [Front-cache hits](../apps/api/src/http.ts) for legacy tiles, map data, series, launches, route packs and ridge assets skip Worker execution |
 | Pointer cache | 32 entries, 512 KiB | 15 s positive / 5 s unavailable | Shared via Cache API; build-ID miss coalesces refresh at 1 req/s |
 | Discovery response cache | Shared response pool | Remaining pointer/build TTL | Catalog, latest, and retained-run lists; ETags with browser revalidation |
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |

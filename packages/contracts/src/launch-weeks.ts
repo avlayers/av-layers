@@ -59,7 +59,7 @@ export interface LaunchTile {
   /** Degrees × 1e5, as the site index stores them. */
   readonly latE5: Int32Array;
   readonly lonE5: Int32Array;
-  /** The model's ground at the launch; NaN outside the model. */
+  /** The model's ground at the launch; NaN where its column has none. */
   readonly groundM: Float32Array;
   /** Wind 750 m above the model's ground, and the bearing it blows from; NaN where the column has none. */
   readonly aloftMps: Float32Array;

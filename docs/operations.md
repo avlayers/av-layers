@@ -167,7 +167,9 @@ forecast of every named launch for the whole run, served one zoom 8 tile at a
 time by `GET .../launches/8/{x}/{y}`. The job skips a build that has its file
 and removes files of builds the pointer no longer retains. Until the file lands
 the route answers 404 `launches-not-ready`. The job summary gives its size,
-reads, time and memory. Both dispatch commands above also write it.
+reads, time and memory. Both dispatch commands above also write it. To withdraw a
+file, delete it and purge its `/launches/` paths from
+[Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
 
 ### Lift map delivery
 

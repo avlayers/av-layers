@@ -25,7 +25,9 @@ it('writes each retained build once and removes the files of the others', async 
   expect(await writeLaunchFile(store, 'gfs')).toMatchObject({ status: 'written', buildId: latest, launches: 3, bytes: 2, deleted: 1 });
   expect(await writeLaunchFile(store, 'gfs', { buildId: older })).toMatchObject({ status: 'written', buildId: older, deleted: 0 });
   expect(files(store)).toEqual([other, launchFileKey('gfs', older), launchFileKey('gfs', latest)].sort());
-  expect(await writeLaunchFile(store, 'gfs')).toEqual({ status: 'present', buildId: latest });
+  // A run that failed after its write still cleans up when it is run again.
+  store.set(launchFileKey('gfs', gone), Uint8Array.of(0));
+  expect(await writeLaunchFile(store, 'gfs')).toEqual({ status: 'present', buildId: latest, deleted: 1 });
   expect(buildLaunchFile).toHaveBeenCalledTimes(2);
 });
 

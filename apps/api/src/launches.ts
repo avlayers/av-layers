@@ -15,17 +15,15 @@ const notReady = (): never => fail(404, 'launches-not-ready', 'This run has no l
 export async function launchTile(bucket: R2Bucket, m: ManifestV5, { z, x, y }: { z: string; x: string; y: string }, ctx: WaitContext, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; sha256: string }> {
   if (z !== String(LAUNCH_ZOOM) || ![x, y].every(v => /^(0|[1-9]\d{0,2})$/.test(v) && Number(v) < 2 ** LAUNCH_ZOOM)) fail(400, 'invalid-tile', 'Invalid launch tile address');
   const file = launchFileKey(m.model, m.buildId), cache = perBucket(indexes, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.launchIndexes));
-  const range = (offset: number, length: number, exact: boolean) => binaryRead(bucket, JSON.stringify(['launches', file, offset, length]), async owner => {
+  const range = (offset: number, length: number) => binaryRead(bucket, JSON.stringify(['launches', file, offset, length]), async owner => {
     const object = await getR2Object(bucket, file, ctx, { range: { offset, length } });
     if (!object || !('body' in object)) return new Uint8Array(0);
-    const bytes = await readObjectBytes(object, length, true, ctx, owner);
-    if (exact && bytes.length !== length) fail(503, 'publication-invalid', 'Launch file is cut short');
-    return bytes;
+    return readObjectBytes(object, length, true, ctx, owner);
   }, ctx, signal);
   let index = cache.get(file);
   if (index) countCacheHit(ctx);
   else {
-    const head = await range(0, LAUNCH_HEAD_BYTES, false);
+    const head = await range(0, LAUNCH_HEAD_BYTES);
     if (!head.length) cache.set(file, index = 'absent', 64, Date.now() + ABSENT_MS);
     else {
       try { index = parseLaunchFile(head); } catch { return fail(503, 'publication-invalid', 'Invalid launch file'); }
@@ -39,10 +37,11 @@ export async function launchTile(bucket: R2Bucket, m: ManifestV5, { z, x, y }: {
   if (index === 'absent') return notReady();
   const tile = index.tile(Number(x), Number(y));
   if (!tile) return fail(404, 'no-launches', 'No launches in this tile');
-  const bytes = await range(tile.offset, tile.bytes, true);
+  const bytes = await range(tile.offset, tile.bytes);
   // The file was withdrawn after its index was read.
   if (!bytes.length) { cache.delete(file); return notReady(); }
-  if (await sha256Hex(bytes) !== tile.sha256) return fail(503, 'publication-invalid', 'Launch tile digest mismatch');
+  // The file was written anew, or is damaged: the next request reads its index again.
+  if (await sha256Hex(bytes) !== tile.sha256) { cache.delete(file); return fail(503, 'publication-invalid', 'Launch tile digest mismatch'); }
   ensureLive(m.expiresAt);
   signal.throwIfAborted();
   return { bytes: bytes as Uint8Array<ArrayBuffer>, sha256: tile.sha256 };

@@ -37,19 +37,22 @@ export async function writeLaunchFile(store: ObjectStorage, model: ModelId, opti
   if (!pointer) return { status: 'unavailable' };
   const buildId = options.buildId ?? pointer.latestBuildId;
   if (!pointer.retained.some(item => item.buildId === buildId)) throw new Error(`Launch file build is not retained: ${buildId}`);
-  const key = launchFileKey(model, buildId);
-  if (await store.head(key, signal)) return { status: 'present', buildId };
-  const { manifest } = await readBuildManifest(store, model, buildId, signal);
-  let reads = 0, readBytes = 0;
-  const { bytes, ...outcome } = await buildLaunchFile({ head: (...args) => store.head(...args), async get(...args) {
-    const read = await store.get(...args);
-    reads++; readBytes += read?.bytes.byteLength ?? 0;
-    return read;
-  } }, manifest, await siteLaunches(), signal);
-  await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
+  const key = launchFileKey(model, buildId), written = await store.head(key, signal) ? null : await write();
   // Read again: a build published since is retained too, and only this job, one at a time a model, writes these files.
   const kept = (await readPointer(store, model, signal)).pointer?.retained.map(item => launchFileKey(model, item.buildId));
-  const old = kept ? (await store.list(launchFileKey(model, '').replace(/\.bin$/, ''), signal)).map(object => object.key).filter(item => item !== key && !kept.includes(item)) : [];
+  const old = kept ? (await store.list(`launches/v1/${model}/`, signal)).map(object => object.key).filter(item => item !== key && !kept.includes(item)) : [];
   if (old.length) await store.delete(old, signal);
-  return { status: 'written', buildId, ...outcome, deleted: old.length, bytes: bytes.length, reads, readBytes };
+  return { status: written ? 'written' : 'present', buildId, ...written, deleted: old.length };
+
+  async function write() {
+    const { manifest } = await readBuildManifest(store, model, buildId, signal);
+    let reads = 0, readBytes = 0;
+    const { bytes, ...outcome } = await buildLaunchFile({ head: (...args) => store.head(...args), async get(...args) {
+      const read = await store.get(...args);
+      reads++; readBytes += read?.bytes.byteLength ?? 0;
+      return read;
+    } }, manifest, await siteLaunches(), signal);
+    await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
+    return { ...outcome, bytes: bytes.length, reads, readBytes };
+  }
 }

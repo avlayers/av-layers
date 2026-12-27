@@ -105,7 +105,7 @@ jobs:
       group: launch-weeks-${{ matrix.environment }}-${{ matrix.model }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     environment: ${{ matrix.environment }}
