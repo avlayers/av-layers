@@ -108,6 +108,20 @@ const click = (page: Page, control: string, result: string): Promise<number> =>
     },
     [control, result, TIMEOUT_MS] as const
   );
+/** Presses a key for another hour. Returns the time until the map has its layer and the verdict of every launch, ms. */
+const change = (page: Page, key: string): Promise<number> =>
+  page.evaluate(
+    async ([pressed, limit]) => {
+      const start = performance.now();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true }));
+      do {
+        if (performance.now() - start > limit) throw new Error(`No forecast after ${pressed}`);
+        await new Promise(requestAnimationFrame);
+      } while (document.querySelector('.key[data-wait], .mark-pin [data-verdict="wait"]'));
+      return performance.now() - start;
+    },
+    [key, TIMEOUT_MS] as const
+  );
 /** Main-thread time of one press of a key, ms. */
 async function perPress({ page, tools }: Slow, key: string, times: number): Promise<number> {
   const busy = async (): Promise<number> => {
@@ -179,6 +193,10 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
   };
   /* what an earlier step still loads is not part of the next one */
   await page.waitForTimeout(8000);
+  const nextHour = await change(page, 'ArrowRight');
+  await page.waitForTimeout(5000);
+  const nextDay = await change(page, 'PageDown');
+  await page.waitForTimeout(5000);
   const launch = await tap('Open a launch', LAUNCH, '[data-pane-page="launch"] .sky svg');
   await page.waitForTimeout(3000);
   const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
@@ -191,6 +209,8 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
   const relief = await tap('Open the 3D view', '[data-act="relief"]', '.relief[data-live]:not([data-waits])');
   await slow.close();
   return [
+    ['Next hour on the map', { v2: millis(nextHour) }],
+    ['Next day on the map', { v2: millis(nextDay) }],
     ['Open a launch', { v2: millis(launch) }],
     ['Next hour, main thread', { v2: millis(hour) }],
     ['Next day, main thread', { v2: millis(day) }],
