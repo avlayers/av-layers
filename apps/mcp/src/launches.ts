@@ -30,7 +30,7 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   // ParaglidingEarth last: its surveyed sectors win over an OpenStreetMap launch at the same spot.
   for (const section of sections) eachRow(section, (i, lat, lon) => {
     const wind = section.wind?.[i];
-    if (wind) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
+    if (wind && !paraglidingExcludedName(section.name[i]!)) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
   });
   if (tiles.size >= MAX_TILES) tiles.delete(tiles.keys().next().value!);
   tiles.set(url, winds);
@@ -54,7 +54,7 @@ export async function nearbyLaunches(appOrigin: string, place: { lat: number; lo
       const known = winds.get(key) ?? await sectors(appOrigin, key, signal);
       winds.set(key, known);
       const wind = known.get(spotOf(site));
-      if (wind && !paraglidingExcludedName(site.name)) return { nearest: { ...site, ...wind }, launches: [] };
+      if (wind) return { nearest: { ...site, ...wind }, launches: [] };
     }
     return { nearest: null, launches: [] };
   } catch (error) {
@@ -69,7 +69,7 @@ export const directions = ({ wind = 0, windEstimated }: Pick<Site, 'wind' | 'win
   return { good: level(2), possible: level(1), ...(windEstimated ? { estimated_from_terrain: true } : {}) };
 };
 
-/** Coordinates this near a catalogued launch are that launch: point, find and the tools built on them read its height and facing alike. */
+/** Coordinates this near a catalogued launch are that launch: `point` and the tools built on it read its height and facing. */
 const SAME_LAUNCH_KM = 0.1;
 export interface LaunchAt {
   /** The launch at the place: the one with these very coordinates, or the nearest. */

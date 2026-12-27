@@ -13,6 +13,7 @@ import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
 import { launchAt, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
+import { catalogue } from '../src/resolve.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 
@@ -475,6 +476,8 @@ it('tests the wind 750 m up where the launch stands clear of the model\'s ground
   const day = (await pointAt(good, { limits: { max_wind_kmh: 20 } })), aloft = day.day.hours!.find(hour => hour.local_time === '12:00')!.wind_750m_above_model_ground!.mps! * 3.6;
   expect(day.day).toMatchObject({ launch_wind_uncertain: true });
   expect(reasonsOf(day).includes('wind-aloft-over-your-wind')).toBe(aloft > 20);
+  // No gust is below the mean wind.
+  expect(reasonsOf(await pointAt(good, { limits: { max_gust_kmh: 25 } })).includes('wind-aloft-over-your-gust')).toBe(aloft > 25);
   // On the model's ground the 10 m wind is the launch's, and a limit it just meets is kept.
   const level = await pointAt(good, { limits: { max_wind_kmh: 18.1 }, launch_altitude_msl_m: 1500 });
   expect(reasonsOf(level)).not.toContain('wind-aloft-over-your-wind');
@@ -486,7 +489,9 @@ it('keeps to the asked hours, and still says what comes after them', async () =>
   expect(await pointAt(storm, { between: { from: '10:00', to: '13:00' } })).toMatchObject({ day: { windows: [{ from: '10:00', to: '12:00', hour_before: 'outside-your-hours', hour_after: 'outside-your-hours' }] } });
   const late = await pointAt(storm, { between: { from: '14:00', to: '16:00' } });
   expect(late.day).toMatchObject({ windows: [{ from: '14:00', to: '15:00', hour_after: 'gusts' }], summary: { hazard_hours: { gusts: ['16:00'] } } });
-  expect((await pointAt(storm, { between: { from: '03:00', to: '05:00' } })).day).toMatchObject({ windows: [], kept_out: 'none-of-your-hours-left' });
+  expect((await pointAt(storm, { between: { from: '03:00', to: '05:00' } })).day).toMatchObject({ windows: [], kept_out: 'no-forecast-in-your-hours' });
+  // Between an outlook day's points: 13:00 and 16:00.
+  expect((await pointAt(good, { date: '2026-11-01', between: { from: '14:00', to: '16:00' } })).day).toMatchObject({ kind: 'outlook', kept_out: 'no-forecast-in-your-hours' });
 });
 
 it('replaces one mellow number with the pilot\'s', async () => {
@@ -545,12 +550,19 @@ it('says when a launch has no direction, could not be read, or is only guessed',
   const { lat, lon } = await languard(), ask = async (request = {}) => pointForecast(api(good).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, appOrigin: release() });
   vi.stubGlobal('fetch', siteFiles(section => { delete section.wind; delete section.est; }));
   expect(await ask()).toMatchObject({ launch: { name: 'Alp Languard-2550', no_direction: true }, launch_wind_direction: 'not_checked', not_assessed: expect.arrayContaining(['launch-fit']) });
+  // The catalogue has sectors for this one, yet its name says no paragliding.
+  vi.stubGlobal('fetch', siteFiles(() => {}));
+  const funston = (await catalogue(options.appOrigin, signal)).sites.find(site => site.name.startsWith('Fort Funston'))!;
+  expect(await launchAt(release(), funston, signal)).toMatchObject({ launch: { name: funston.name }, facingUnread: false });
+  expect((await launchAt(release(), funston, signal)).launch).not.toHaveProperty('wind');
   // Its tile lost, the launch keeps its name and height.
   vi.stubGlobal('fetch', siteFiles(() => {}, true));
   expect(await ask()).toMatchObject({ launch: { name: 'Alp Languard-2550', altitude_msl_m: 2550, direction_unread: true }, days: [{ launch_height: 'catalogue' }] });
   // A facing guessed as north-east: the pilot's own directions outrank it.
   vi.stubGlobal('fetch', siteFiles(section => { const { wind } = section as { wind?: number[] }; if (wind) { section.wind = wind.map(() => 2 << 2); section.est = wind.map(() => 1); } }));
   expect(await ask()).toMatchObject({ launch_wind_direction: 'estimated_from_terrain', days: [{ windows: [] }] });
+  // Over find's many launches they only filter: the guess still counts.
+  expect((await findLaunches(api(good).client, { ...near, days: 1, limits: { wind_from_deg: 180, wind_to_deg: 270 } }, { ...options, appOrigin: release() })).days[0]).toMatchObject({ groups: [{ launches_with_window: 0 }] });
   expect(await ask({ limits: { wind_from_deg: 180, wind_to_deg: 270 } })).toMatchObject({ launch_wind_direction: 'your_directions', days: [{ windows: [{ launch_fit: 'not_checked' }] }] });
 });
 

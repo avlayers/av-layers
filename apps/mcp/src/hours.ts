@@ -30,11 +30,9 @@ interface Limits {
 }
 /** What an hour must meet to count: the goal, the pilot's limits, and the local hours that start at `from` or later and before `to`. */
 export interface Rules { readonly goal: 'soaring' | 'mellow'; readonly limits?: Limits | undefined; readonly between?: { readonly from: string; readonly to: string } | undefined }
-type About = 'wind' | 'gust' | 'climb' | 'lift' | 'cloud' | 'weather' | 'time';
-/** Why an hour does not count. Answers show `id`; `kind` and `about` let a caller set a kind aside, such as the launch fit once a pilot is in the air. */
-interface Reason { readonly id: string; readonly kind: 'hazard' | 'launch_fit' | 'unchecked' | 'height' | 'goal' | 'limit'; readonly about: About }
+/** Why an hour does not count. Answers show `id`; `kind` lets a caller set some aside, such as the launch fit once a pilot is in the air. */
+interface Reason { readonly id: string; readonly kind: 'hazard' | 'launch_fit' | 'unchecked' | 'height' | 'goal' | 'limit' }
 
-const aboutOf = (id: string): About => id.startsWith('wind') ? 'wind' : id === 'gusts' ? 'gust' : 'weather';
 /** The most wind, gust and climb an hour may have: the pilot's own number, or mellow's, which an hour must stay under. */
 const ceilings = ({ goal, limits }: Rules) => (['wind', 'gust', 'climb'] as const).flatMap(about => {
   const own = about === 'climb' ? limits?.max_climb_mps : limits?.[`max_${about}_kmh`], max = own ?? (goal === 'mellow' ? MELLOW[about] : undefined);
@@ -154,39 +152,39 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   const climb = card.climbMps ?? (climbRead && (card.noLift || card.liftMslM !== null) ? 0 : null);
   const readings = { wind: kmh(card.windMps), gust: kmh(card.gustMps), climb };
 
-  const reasons: Reason[] = [], out = (id: string, kind: Reason['kind'], about: About) => { reasons.push({ id, kind, about }); }, unread = (about: About) => { out('unchecked', 'unchecked', about); };
-  if (hour.checked === 'warning') { if (hour.hazards.length) for (const id of hour.hazards) out(id, 'hazard', aboutOf(id)); else out('warning', 'hazard', 'weather'); }
-  if (suits === null) { if (offWind === 'unchecked') unread('wind'); else out(offWind, 'launch_fit', offWind.startsWith('gusts') ? 'gust' : 'wind'); }
-  if (mapped && hour.checked === 'unknown') unread('weather');
-  if (liftUnread) unread('lift');
-  if (launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude) out('cloudbase-below-launch', 'height', 'cloud');
-  if (rules.goal === 'mellow') for (const id of [...hour.advisories.filter(id => id === 'storm-risk' || id === 'wet'), ...hour.cautions ?? []]) out(id, 'goal', aboutOf(id));
+  const reasons: Reason[] = [], out = (id: string, kind: Reason['kind']) => { reasons.push({ id, kind }); }, unread = () => { out('unchecked', 'unchecked'); };
+  if (hour.checked === 'warning') { if (hour.hazards.length) for (const id of hour.hazards) out(id, 'hazard'); else out('warning', 'hazard'); }
+  if (suits === null) { if (offWind === 'unchecked') unread(); else out(offWind, 'launch_fit'); }
+  if (mapped && hour.checked === 'unknown') unread();
+  if (liftUnread) unread();
+  if (launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude) out('cloudbase-below-launch', 'height');
+  if (rules.goal === 'mellow') for (const id of [...hour.advisories.filter(id => id === 'storm-risk' || id === 'wet'), ...hour.cautions ?? []]) out(id, 'goal');
   else {
-    if (hour.stars === null) unread('lift');
-    else if (!hour.stars || mapped && card.noLift) out('no-soarable-lift', 'goal', 'lift');
-    if (liftAboveM !== null && liftAboveM <= 0) out('lift-below-launch', 'height', 'lift');
+    if (hour.stars === null) unread();
+    else if (!hour.stars || mapped && card.noLift) out('no-soarable-lift', 'goal');
+    if (liftAboveM !== null && liftAboveM <= 0) out('lift-below-launch', 'height');
   }
-  const { limits, between } = rules, over = (about: 'wind' | 'gust' | 'climb', own: boolean) => { if (own) out(`over-your-${about}`, 'limit', about); else out('above-mellow-limits', 'goal', about); };
+  const { limits, between } = rules, over = (about: 'wind' | 'gust' | 'climb', own: boolean) => { if (own) out(`over-your-${about}`, 'limit'); else out('above-mellow-limits', 'goal'); };
   for (const limit of ceilings(rules)) {
     // Mellow takes the mean wind where no gust was read; a pilot's own number takes nothing it did not read.
     const read = readings[limit.about] ?? (limit.own ? null : limit.about === 'gust' ? readings.wind : limit.about === 'climb' ? 0 : null);
-    if (read === null) { unread(limit.about); continue; }
+    if (read === null) { unread(); continue; }
     if (limit.over(read)) over(limit.about, limit.own);
-    // Where the launch stands clear of the model's ground, the wind 750 m up may be the launch's.
-    if (limit.about === 'wind' && uncertain) { if (!aloft) unread('wind'); else if (limit.over(aloft.mps * 3.6)) { if (limit.own) out('wind-aloft-over-your-wind', 'limit', 'wind'); else over('wind', false); } }
+    // Where the launch stands clear of the model's ground, the wind 750 m up may be the launch's, and no gust is below the mean wind.
+    if (uncertain && (limit.about === 'wind' || limit.about === 'gust' && limit.own)) { if (!aloft) unread(); else if (limit.over(aloft.mps * 3.6)) { if (limit.own) out(`wind-aloft-over-your-${limit.about}`, 'limit'); else over('wind', false); } }
   }
   if (limits?.min_lift_above_launch_m !== undefined) {
-    if (card.noLift) out('lift-under-your-minimum', 'limit', 'lift');
-    else if (liftAboveM === null) unread('lift');
-    else if (liftAboveM < limits.min_lift_above_launch_m) out('lift-under-your-minimum', 'limit', 'lift');
+    if (card.noLift) out('lift-under-your-minimum', 'limit');
+    else if (liftAboveM === null) unread();
+    else if (liftAboveM < limits.min_lift_above_launch_m) out('lift-under-your-minimum', 'limit');
   }
   if (limits?.wind_from_deg !== undefined && limits.wind_to_deg !== undefined) {
-    if (!ground) unread('wind');
+    if (!ground) unread();
     // Calm air has no direction to speak of.
-    else if (ground.mps >= CALM_MPS && turn(limits.wind_from_deg, ground.fromDeg) > turn(limits.wind_from_deg, limits.wind_to_deg)) out('wind-outside-your-directions', 'limit', 'wind');
+    else if (ground.mps >= CALM_MPS && turn(limits.wind_from_deg, ground.fromDeg) > turn(limits.wind_from_deg, limits.wind_to_deg)) out('wind-outside-your-directions', 'limit');
   }
   const inHours = !between || hour.local_time !== null && hour.local_time >= between.from && hour.local_time < between.to;
-  if (!inHours) out('outside-your-hours', 'limit', 'time');
+  if (!inHours) out('outside-your-hours', 'limit');
   return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, launchFit: faced || suits === null ? suits : 'not_checked' as const, crossing: fit === FIT_CROSS || gusty, fromSide, gusty, reasons, out: reasons[0]?.id ?? null, inHours, readings, liftAboveM,
     baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: visibility?.status === 'valid' ? visibility.value : null,
     /** An outlook hour counts without its climb and top of lift, so it says when they were not read. */
@@ -265,7 +263,7 @@ export const dayWindows = (hours: readonly JudgedHour[], options: WindowOptions)
 /** What kept a launch out: the cause of most of the asked hours from 11:00 to 17:00, or of those left. */
 export function cause(all: readonly JudgedHour[], over: boolean): string {
   const hours = all.filter(hour => hour.inHours);
-  if (all.length && !hours.length) return 'none-of-your-hours-left';
+  if (all.length && !hours.length) return 'no-forecast-in-your-hours';
   const midday = hours.filter(({ hour }) => (hour.local_time ?? '') >= '11:00' && (hour.local_time ?? '') <= '17:00'), counts = new Map<string, number>();
   for (const { out } of midday.length ? midday : hours) if (out) counts.set(out, (counts.get(out) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (over ? 'no-daylight-left' : 'unchecked');

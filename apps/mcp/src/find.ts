@@ -1,5 +1,4 @@
 import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
-import { paraglidingExcludedName } from '@av/client/sites';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
@@ -94,7 +93,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
     .map(hour => {
       const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = judgeHour(hour, build, { timeZone, now, mapped: mapped && !tail, rules, launch, uncertain });
       // A point past the hourly map opens no window, yet its storm is the pilot's to know.
-      return tail ? withReason(judged, { id: 'unchecked', kind: 'unchecked', about: 'time' }) : judged;
+      return tail ? withReason(judged, { id: 'unchecked', kind: 'unchecked' }) : judged;
     });
   const windows = dayWindows(hours, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + 3_600_000) ? lastMapped : null });
   const times = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []);
@@ -163,7 +162,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   while (dates.length < (request.days ?? 3)) dates.push(nextDay(dates.at(-1)!));
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested.
-  const known = near.filter(launch => launch.wind && !paraglidingExcludedName(launch.name)), first = tilesOf(known)[0];
+  const known = near.filter(launch => launch.wind), first = tilesOf(known)[0];
   const head = {
     now_utc: new Date(now).toISOString(),
     place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
@@ -239,7 +238,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
         for (const { date, day, only, judged, missing } of days) {
           if (only && !only.has(launch)) continue;
           const item = judge(launch, tile, row, build, day, timeZone, daylight(date, launch), rules, now);
-          if (item.unread && build.manifest.model !== DEFAULT_MODEL) missing.add(launch); else judged.push(item);
+          // Another model knows no more about a launch whose height is not known.
+          if (item.unread && build.manifest.model !== DEFAULT_MODEL && !(launch.altitude === undefined && rules.limits?.min_lift_above_launch_m !== undefined)) missing.add(launch); else judged.push(item);
         }
       }
     });
