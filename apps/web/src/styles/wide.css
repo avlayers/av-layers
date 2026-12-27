@@ -173,10 +173,10 @@
     padding-top: var(--wm-space-sm);
     border-top: 1px solid var(--wm-line);
   }
+  /* a border would shrink the drawing, and its hours would not be those of the charts above */
   .wide-column > .chart {
     flex: none;
-    border-top: 1px solid var(--wm-line);
-    background: var(--wm-paper);
+    background: linear-gradient(var(--wm-line) 1px, var(--wm-paper) 1px);
     cursor: ew-resize;
     touch-action: none;
   }
@@ -187,6 +187,10 @@
   }
   .wide-column + .wide-column {
     border-left: 1px solid var(--wm-line);
+  }
+  /* the values of the first column are those of the others too */
+  .wide-column + .wide-column .values > div {
+    visibility: hidden;
   }
   .wide[data-big] > main {
     visibility: hidden;

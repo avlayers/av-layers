@@ -1,7 +1,7 @@
 /**
  * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
- * command without effect, a button that is out of reach, below something else or without a click, or a part of a page from which it cannot be
- * scrolled.
+ * command without effect, a button that is out of reach, below something else or without a click, a part of a page from which it cannot be
+ * scrolled, or a chart that is not drawn at its own size.
  */
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -74,6 +74,13 @@ function stuck(): string[] {
     })
     .map(box => `${box.className} does not let the page scroll`);
 }
+/** Charts that a style has resized, so their hours are not where a touch picks them. Runs in the page. */
+function resized(): string[] {
+  return [...document.querySelectorAll<SVGSVGElement>('svg.chart')].flatMap(chart => {
+    const scale = chart.getScreenCTM()?.a ?? 1;
+    return Math.abs(scale - 1) < 0.004 ? [] : [`${chart.getAttribute('aria-label')} is drawn at ${scale.toFixed(3)}`];
+  });
+}
 /** Clicks the buttons on sliders with the mouse. A slider that keeps the pointer gets their clicks. */
 async function clickOnSliders(page: Page): Promise<string[]> {
   const problems: string[] = [];
@@ -124,7 +131,8 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
       const message = await demo.evaluate(app => app.S.message);
       if (message && !message.done) add(message.words);
     }
-    for (const check of [cutOff, covered, stuck]) for (const problem of await page.evaluate(check)) add(problem);
+    for (const check of [cutOff, covered, stuck, resized])
+      for (const problem of await page.evaluate(check)) add(problem);
     if (!isPhone) for (const problem of await clickOnSliders(page)) add(problem);
   }
   await page.close();
