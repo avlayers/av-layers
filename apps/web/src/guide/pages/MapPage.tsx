@@ -18,7 +18,8 @@ function Layers() {
       <h2>Layers</h2>
       {COLOURS.map(id => {
         const thumb = <i class="guide-thumb">{now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}</i>;
-        return <Line key={id} sign={thumb} title={LAYERS[id].name} of={LAYER[id]} />;
+        const { name, isBeta } = LAYERS[id];
+        return <Line key={id} sign={thumb} title={isBeta ? `${name}, beta` : name} of={LAYER[id]} />;
       })}
       <Line sign={<Art {...HATCH} of={hatch('guide-hatch', { width: HATCH.w, height: HATCH.h })} />} of={HATCHED} />
     </>
@@ -31,7 +32,7 @@ const Winds = () => (
     <Barbs />
     <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
     <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
-    <Line sign={<ColorLine color={drawn.convergence.color} />} title="Convergence" of={MEETING} />
+    <Line sign={<ColorLine color={drawn.convergence.color} />} title="Convergence, beta" of={MEETING} />
   </>
 );
 function Airspace() {

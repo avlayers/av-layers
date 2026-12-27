@@ -45,7 +45,7 @@ export function Key() {
   const source = useRef<string | null>(null);
   const id = shownLayer();
   if (!id) return null;
-  const { name, short = name, unit } = LAYERS[id];
+  const { name, short = name, unit, isBeta } = LAYERS[id];
   const cells = cellsOf(id);
   const reading = layerReading(id);
   const lack = lackOf(reading);
@@ -53,7 +53,10 @@ export function Key() {
   const from = valueOf(reading)?.from;
   if (from) source.current = runText(from);
   if (missing) source.current = null;
-  const about = [name, missing?.toLowerCase() ?? unit(), source.current].filter(Boolean).join(', ');
+  const note = isBeta ? 'Beta' : null;
+  const about = [name, note?.toLowerCase(), missing?.toLowerCase() ?? unit(), source.current]
+    .filter(Boolean)
+    .join(', ');
   return (
     <div class="key" data-slide="key" data-wait={lack?.state === 'loading' ? '' : undefined}>
       <button data-act="next-layer:-1" aria-label="Previous layer">
@@ -62,6 +65,7 @@ export function Key() {
       <button data-act="layers" aria-label={`${about}. Tap: all layers`}>
         <b>
           {short}
+          {note && <small>{note}</small>}
           <small>{missing ?? unit()}</small>
         </b>
         <span class="key-colours" style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}>

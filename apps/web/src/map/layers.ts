@@ -11,6 +11,8 @@ export interface LayerInfo {
   readonly name: string;
   /** For the picker and the legend, where `name` does not fit. A part of it. */
   readonly short?: string;
+  /** Its method is not calibrated yet. */
+  readonly isBeta?: true;
   /** `strongest` is that of the field on the map. */
   readonly scale: (strongest: number) => Scale;
   /** For values below zero. */
@@ -87,6 +89,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   },
   ridge: {
     name: 'Ridge lift',
+    isBeta: true,
     lows: false,
     scale: () => scales.ridge,
     unit: () => format().units.climb,
@@ -96,6 +99,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   vertical: {
     name: 'Vertical velocity',
     short: 'Vertical',
+    isBeta: true,
     lows: true,
     scale: strongest => upTo(strongest, scales.rising),
     below: strongest => upTo(strongest, scales.sinking),
@@ -136,6 +140,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   },
   sight: {
     name: 'Visibility',
+    isBeta: true,
     lows: false,
     tone: v => RULES.haze - v,
     scale: () => scales.haze,
