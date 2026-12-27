@@ -47,6 +47,12 @@ it('returns to the first section of the map when everything is closed, unless th
   closeAll();
   expect(S.returnsTo).toBeNull();
 });
+it('leaves the map at a place found by its name', () => {
+  openPage('search');
+  openPane('launch');
+  closeAll();
+  expect(S.returnsTo).toBeNull();
+});
 it('gives a pane its own time, and the pane below keeps the one it had', () => {
   openPane('route');
   S.t = 13.4;

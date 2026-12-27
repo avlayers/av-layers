@@ -82,7 +82,9 @@ export interface Opening {
 }
 /** Opens a pane over the open one. */
 export function openPane(pane: Pane, opening: Opening = {}): void {
-  if (!S.pane) S.cameFrom = section();
+  /* the pilot goes to a found place, and so does the map */
+  if (S.full === 'search') S.cameFrom = null;
+  else if (!S.pane) S.cameFrom = section();
   show(pane, under(pane, opening), opening.t ?? S.t);
   S.page = opening.page ?? null;
 }

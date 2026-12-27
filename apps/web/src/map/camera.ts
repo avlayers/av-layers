@@ -135,18 +135,12 @@ export function keepFrame(): void {
   framed = { ...free, frame: now };
   if (!isShown || !(now.keep?.() ?? points).every(inSight)) fitTo(points, now);
 }
-/** Whether the middle of the map is in another section too. */
-function isStillIn(to: View): boolean {
-  const { size } = screen;
-  const [px, py] = toScreen(to, size, S.map.x, S.map.y);
-  return px > 0 && px < size.w && py > 0 && py < size.h;
-}
-/** Back to the section of a pane that is open again. Without a pane the map stays at a place that was not in the section, such as a found one. */
+/** Back to the section of a pane that is open again, or to the one from before all panes. */
 function goBack(): void {
-  const { returnsTo: to, pane } = S;
+  const { returnsTo: to } = S;
   if (!to) return;
   S.returnsTo = null;
-  if (pane || isStillIn(to)) move(to, durations.fit);
+  move(to, durations.fit);
 }
 function keepLaunch(free: Free): void {
   const { site, pane } = S;
