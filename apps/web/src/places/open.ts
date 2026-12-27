@@ -22,10 +22,12 @@ const FAR = 0.6;
 function openLaunch({ page = launchPage(S), t }: Opening): void {
   const isOverRoute = S.pane === 'route';
   const tall = S.tall && page !== null;
+  /* the next launch is read at the height that was touched in the charts of this one */
+  const probe = S.pane === 'launch' ? S.probe : null;
   endNaming();
   if (t !== undefined && !isOverRoute) S.t = t;
   openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
-  assign(S, { tall, probe: null });
+  assign(S, { tall, probe });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {
   if (isBare(spot)) {

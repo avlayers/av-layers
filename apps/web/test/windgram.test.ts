@@ -11,6 +11,14 @@ import { SEEGRUBE, TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, type Weather } from './weather.ts';
 
 describe('the windgram', () => {
+  it('of the next launch has its values at the height that was touched in this one, and a launch opened from the map does not', async () => {
+    await open('open:elfer', 'page:windgram');
+    S.probe = 2600;
+    await go('open:seegrube');
+    const next = [S.site?.id, S.probe, /^2600/.test(textOf('.values') ?? '')];
+    await go('close', 'close', 'open:elfer');
+    expect([next, S.probe]).toEqual([['seegrube', 2600, true], null]);
+  });
   it('has one colour for one speed at every height, and the wind at launch in that of the limits', async () => {
     /* over the limits for a launch, and below what is strong in the air */
     use(calmWeek({ speed: 34, gust: kmh(34) }));
@@ -34,14 +42,6 @@ describe('the windgram', () => {
       colours.set(S.site!.sectors[from / 45]!, find('.sky .needle').dataset['verdict']);
     }
     expect(Object.fromEntries(colours)).toEqual({ 0: 'no', 1: 'care', 2: undefined });
-  });
-  it('has the values at launch for another launch, whatever height was touched before', async () => {
-    await open('open:elfer', 'page:windgram');
-    S.probe = 3500;
-    await settle();
-    const touched = textOf('.values');
-    await go(SEEGRUBE);
-    expect([touched, textOf('.values')]).toEqual([expect.stringMatching(/^3500/), expect.not.stringMatching(/^3500/)]);
   });
   it('names what is at the touched height, with its depth or its rate', async () => {
     const valuesAt = async (z: number, weather: Weather): Promise<string | undefined> => {
