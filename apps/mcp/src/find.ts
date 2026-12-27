@@ -62,13 +62,14 @@ const tileOf = ({ lat, lon }: Place) => { const { x, y } = launchTileAt(lat, lon
 const tilesOf = (launches: readonly NearLaunch[]): Tile[] =>
   [...new Map(launches.map(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return [tileOf(launch), [x, y] as const]; })).values()];
 
-/** The newest run of `latest`'s model that has its launch file and still reaches the day, or null. `tried` keeps each run it opened, null for one without a file, no longer kept, or (told to `lost`) unreadable. */
-async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, signal: AbortSignal): Promise<PinnedBuild | null> {
+/** The newest run of `latest`'s model that has its launch file and still reaches the day, or null. `tried` keeps each run it opened, null for one without a file, no longer kept, or (told to `lost`) unreadable. `stop` says that time is up. */
+async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, stop: () => boolean, signal: AbortSignal): Promise<PinnedBuild | null> {
   const { model, buildId } = latest.manifest;
   const older = (latest.retained ?? []).map(row => row.buildId).filter(id => id < buildId).sort().reverse().slice(0, RUNS_TRIED - 1);
   for (const id of [buildId, ...older]) {
     let build = tried.get(id);
     if (build === undefined) {
+      if (stop()) return null;
       let opened: PinnedBuild | null = null;
       try {
         opened = id === buildId ? latest : await api.run(model, id, { signal });
@@ -138,7 +139,7 @@ const lowVisibility = ({ visibilityM }: LaunchHour) => visibilityM !== null && v
 const union = <T>(hours: readonly LaunchHour[], pick: (hour: LaunchHour['hour']) => readonly T[] | undefined) => [...new Set(hours.flatMap(({ hour }) => pick(hour) ?? []))];
 
 /** A run of usable hours, as one fact each, and its place in the ranking. */
-function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, after: LaunchHour | undefined, uncertain: boolean, mellow: boolean, mapped: boolean) {
+function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, after: LaunchHour | undefined, uncertain: boolean, mellow: boolean, mapped: boolean, cut: boolean) {
   const facts = hours.map(({ hour }) => hour), seeing = hours.filter(({ visibilityM }) => visibilityM === null || visibilityM >= FOG_M), ranked = seeing.length ? seeing : hours;
   const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a), calmness = ({ hour }: LaunchHour) => hour.wind_10m.gust_mps ?? hour.wind_10m.mps ?? Infinity;
   const best = ranked.reduce((a, b) => (mellow ? calmness(b) < calmness(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
@@ -160,7 +161,7 @@ function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, 
       max_climb_mps: most(facts.map(hour => hour.climb_mps)),
       max_lift_top_msl_m: most(facts.map(hour => hour.lift_top_msl_m)), max_lift_above_launch_m: round(liftAboveM), min_cloudbase_above_launch_m: round(baseAboveM),
       cautions, advisories, ...(lowCloud ? { low_cloud: true } : {}), ...seen,
-      ...(before?.out ? { hour_before: before.out } : {}), ...(after?.out ? { hour_after: after.out } : {})
+      ...(before?.out ? { hour_before: before.out } : {}), ...(cut ? { hour_after: 'hourly-forecast-ends' } : after?.out ? { hour_after: after.out } : {})
     } : {
       // Three-hourly outlook points make no window: the best one stands for the day.
       local_time: best.hour.local_time, stars: rated ? wholeStars(stars[0]!) : null, launch_fit: best.suits, wind_10m: { from_deg: best.hour.wind_10m.from_deg, mps: best.hour.wind_10m.mps },
@@ -198,7 +199,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
     to = from;
     if (hours[from]!.out !== null) continue;
     while (mapped && hours[to + 1]?.out === null && hours[to + 1]!.ms - hours[to]!.ms <= 3_600_000) to++;
-    windows.push(windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], uncertain, mellow, mapped));
+    windows.push(windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], uncertain, mellow, mapped, hours[to]!.ms === lastMapped && light.daylight(lastMapped + 3_600_000)));
   }
   const times = (keep: (hour: LaunchHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []);
   // The whole day's, in a window or not: what stands an hour past the window is still the pilot's to know.
@@ -208,7 +209,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
     unread: hours.length > 0 && hours.every(({ out }) => out === 'unchecked'), windows: windows.sort((a, b) => b.score - a.score || b.hours - a.hours).slice(0, 2), keptOut: windows.length ? null : cause(hours),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
-    lowVisibilityHours: times(lowVisibility), visibilityRead: !hours.length || hours.some(({ visibilityM }) => visibilityM !== null),
+    lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
     nearest: windows.length ? undefined : [...hours].sort((a, b) => nearness(a, b, mellow))[0]
   };
@@ -246,7 +247,7 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
   // Nothing usable anywhere: the hour nearest to it says how bad the day is.
   const closest = usable.length ? undefined : judged.reduce<Judged | undefined>((best, item) => item.nearest && (!best || nearness(item.nearest, best.nearest!, mellow) < 0) ? item : best, undefined), hour = closest?.nearest?.hour;
   return {
-    run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(lit < expectedDaylight(light, build) ? { partial_day: true } : {}), ...(judged.some(item => item.visibilityRead) ? {} : { visibility_unread: true }),
+    run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(lit < expectedDaylight(light, build) ? { partial_day: true, ...(outlook ? {} : { hourly_until: localTime(Math.max(...day.frames.values()), timeZone) }) } : {}), ...(judged.some(item => item.visibilityRead === false) && !judged.some(item => item.visibilityRead) ? { visibility_unread: true } : {}),
     launches_read: judged.length, launches_with_window: usable.length,
     kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
     launches: listed.map(({ item, also }) => ({
@@ -296,7 +297,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const plan = async (latest: PinnedBuild, date: string, only?: ReadonlySet<NearLaunch>): Promise<DayRead | 'not_ready' | null> => {
     const kind = dayFrames(latest, date, timeZone)?.kind;
     if (!kind) return null;
-    const build = await runWithLaunches(api, latest, first, candidate => dayFrames(candidate, date, timeZone)?.kind === kind, tried, error => { failed = error; lostRun = true; }, signal);
+    const build = await runWithLaunches(api, latest, first, candidate => dayFrames(candidate, date, timeZone)?.kind === kind, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
     if (!build) return 'not_ready';
     runs.set(build.manifest.buildId, { build, superseded: build.manifest.buildId !== latest.manifest.buildId });
     return { build, date, day: dayFrames(build, date, timeZone)!, ...(only ? { only } : {}), judged: [], missing: new Set() };

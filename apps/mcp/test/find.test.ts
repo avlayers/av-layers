@@ -318,8 +318,8 @@ it('names a storm past the end of the hourly map', async () => {
   short.manifest.mapData = build.manifest.mapData;
   const { day } = await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 15 && frame.layers['storm-level']) Object.assign(frame.layers['storm-level'], { value: 2, status: 'valid' }); }, {}, { runs: [short] });
   const [launch] = day.groups[0]!.launches;
-  expect(launch).toMatchObject({ windows: [{ to: '13:00', hour_after: 'unchecked' }], hazard_hours: { storm: expect.arrayContaining(['16:00']) }, unchecked_hours: expect.arrayContaining(['14:00']) });
-  expect(day.groups[0]).toMatchObject({ kind: 'map', launches_with_hazard_hours: { storm: day.groups[0]!.launches_read } });
+  expect(launch).toMatchObject({ windows: [{ to: '13:00', hour_after: 'hourly-forecast-ends' }], hazard_hours: { storm: expect.arrayContaining(['16:00']) }, unchecked_hours: expect.arrayContaining(['14:00']) });
+  expect(day.groups[0]).toMatchObject({ kind: 'map', partial_day: true, hourly_until: '13:00', launches_with_hazard_hours: { storm: day.groups[0]!.launches_read } });
 });
 
 it('answers with what it has when time or requests run out', async () => {
@@ -331,6 +331,11 @@ it('answers with what it has when time or requests run out', async () => {
   const spent = (await findLaunches(client, { ...near, ...wide, days: 1 }, options)).days[0] as { launches_unread?: number; groups: { launches_read: number }[] };
   expect(spent.groups[0]!.launches_read + spent.launches_unread!).toBe(all);
   expect(spent.launches_unread).toBeGreaterThan(0);
+  // Nor is an older run opened after it.
+  const older = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000000' }), none = api(good, { runs: [build, older], without: [build] });
+  const late = await findLaunches(none.client, { ...near, days: 1 }, { ...options, now: () => none.calls.some(path => path.includes('/launches/')) ? now + 26_000 : now });
+  expect(late.days.map(day => day.kind)).toEqual(['unread']);
+  expect(none.calls.some(path => path.includes(older.manifest.buildId))).toBe(false);
   // The clock passes the deadline once the run is open: no tile is asked for after it.
   const slow = api(good);
   const answer = await findLaunches(slow.client, { ...near, ...wide, days: 1 }, { ...options, now: () => slow.calls.some(path => path.includes('/launches/')) ? now + 26_000 : now });
