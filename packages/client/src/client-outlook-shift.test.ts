@@ -162,6 +162,12 @@ describe('previousRun', () => {
     expect(previousRun(current([entry('2026-12-08T18:00:00Z', 'e', '2026-12-10T22:06:35Z')]), at)).toBeNull();
     expect(previousRun(current(), at)).toBeNull();
   });
+
+  it('walks a chain from an earlier cycle with a least gap', () => {
+    const retained = [entry('2026-12-10T06:00:00Z', 'a'), entry('2026-12-10T00:00:00Z', 'b'), entry('2026-12-09T18:00:00Z', 'c'), entry('2026-12-09T12:00:00Z', 'd')];
+    expect(previousRun(current(retained), at, { minGapMs: 6 * 3_600_000 })?.buildId).toBe('a');
+    expect(previousRun(current(retained), at, { before: '2026-12-10T06:00:00Z', minGapMs: 12 * 3_600_000, maxGapMs: 42 * 3_600_000 })?.buildId).toBe('c');
+  });
 });
 
 describe('shift words', () => {

@@ -567,7 +567,7 @@ describe('MCP deployment', () => {
   const fake = (point: object, deploymentId = 'rev', lookup: object = town, find: object = { content: [] }) => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId });
     const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: { name: string } };
-    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }, { name: 'find' }, { name: 'resolve' }] }
+    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }, { name: 'find' }, { name: 'compare' }, { name: 'resolve' }] }
       : params.name === 'resolve' ? lookup : params.name === 'find' ? find : point;
     return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
   });

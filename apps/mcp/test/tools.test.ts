@@ -368,7 +368,7 @@ describe('server', () => {
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
-    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'find', 'point', 'resolve']);
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'resolve']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
   });
 
@@ -542,6 +542,9 @@ describe('server', () => {
       const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: args } })));
       expect(result.isError).toBe(true);
     }
+    // compare weighs thermal and calm-air days only.
+    const wind = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'compare', arguments: { ...place, goal: 'wind', limits: { min_wind_kmh: 20 } } } })));
+    expect(wind.result.isError).toBe(true);
   });
 
   it('refuses an argument a tool does not take by name, with the ones it does', async () => {
