@@ -298,9 +298,9 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const plan = async (latest: PinnedBuild, date: string, only?: ReadonlySet<NearLaunch>): Promise<DayRead | 'not_ready' | null> => {
     const wanted = dayFrames(latest, date, timeZone);
     if (!wanted) return null;
-    // An earlier run may stop short of the day's flying hours: one that has no afternoon cannot stand for the latest.
-    const until = Math.min(lastFrame(wanted), localMs(date, 13 * 60, timeZone));
-    const reaches = (candidate: PinnedBuild) => { const day = dayFrames(candidate, date, timeZone); return day !== null && (day.kind === 'outlook' || lastFrame(day) >= until); };
+    // An earlier run may stop short of the day's flying hours: one that has no afternoon, or is over by now, cannot stand for the latest.
+    const until = Math.min(lastFrame(wanted), Math.max(localMs(date, 13 * 60, timeZone), date === localToday ? now : 0));
+    const reaches = (candidate: PinnedBuild) => { const day = dayFrames(candidate, date, timeZone); return day !== null && (day.kind === 'outlook' ? wanted.kind === 'outlook' || latest.manifest.model === DEFAULT_MODEL : lastFrame(day) >= until); };
     const build = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
     if (!build) return 'not_ready';
     runs.set(build.manifest.buildId, { build, superseded: build.manifest.buildId !== latest.manifest.buildId });
