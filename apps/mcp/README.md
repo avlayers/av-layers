@@ -45,8 +45,11 @@ The next lookup retries. A cold or warm lookup costs one unit.
 
 [`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
 one zoom 8 tile at a time, and falls back to the newest earlier run that has
-one. It costs about one unit a tile and run: 10-20 for
-200 km, at most 130 ranked tiles a call.
+one, then to the global model. It costs about one unit a tile and run: 10-20
+for 200 km, at most 130 ranked tiles a call, none asked for after 25 seconds.
+What it could not read is counted in the answer. The worst search in the Alps
+(300 km, 1,972 launches, 7 days) takes about 2 s of CPU in Node, which the
+spend cap does not count.
 
 The tools read heights above sea level or model ground. `point` defaults to
 three local days with hours. Ask for `detail: "day"` for summaries alone.

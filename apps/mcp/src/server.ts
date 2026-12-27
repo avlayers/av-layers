@@ -23,7 +23,7 @@ const LAT = z.number().min(-90).max(90).describe('Latitude, decimal degrees, of 
 const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, of the launch or place itself');
 const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, or a key of runs) to read that exact run; give its model too');
 const DATE = z.iso.date().refine(date => date < '9000', 'not a forecast date').describe('First local day at the place, YYYY-MM-DD; today there by default');
-const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/);
+const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/, 'two letters, ISO 3166-1, such as CH');
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
@@ -104,12 +104,12 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('find', {
     title: 'Where to fly',
-    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here"; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run) before advising. One forecast, so not a sure thing.',
+    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here"; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run) before advising. A day of kind not_ready or unread has no ranking yet: use point.',
     inputSchema: z.strictObject({
       lat: LAT.describe('Latitude, decimal degrees, of where the pilot starts from'), lon: LON.describe('Longitude, decimal degrees, of where the pilot starts from'),
       radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200. An hour\'s drive is roughly 50-70 km'),
-      date: DATE.optional(), days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3'),
-      goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default) ranks by thermal stars; mellow keeps only hours with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s, for students, tandems and calm air'),
+      date: DATE.optional(), days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3. For a weekend: date its Saturday, days 2'),
+      goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default) ranks by thermal stars; mellow keeps only hours with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s, for students, tandems and calm air; an early_look day names in missing_checks what it could not check'),
       country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
     }),
     outputSchema: FIND_OUT,

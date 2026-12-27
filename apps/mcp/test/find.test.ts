@@ -6,7 +6,7 @@ import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, typ
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
 import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
-import { STAR_CHECK_LOW_CLOUD } from '@av/soaring';
+import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { reasonCode } from '~tests/hour-fixture';
@@ -28,13 +28,13 @@ type Edit = (frame: PointFrame, launch: { lat: number; lon: number }) => void;
 const good: Edit = ({ layers }) => {
   const set = (layer: string, value: number) => { const cell = (layers as Record<string, { value: number | null }>)[layer]; if (cell && cell.value !== null) cell.value = value; };
   set('star-rating', 3); set('star-rating-reason', reasonCode('climb', 0)); set('storm-level', 0); set('cape-jkg', 100); set('precip-rate', 0);
-  set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000); set('surface-lcl-msl', 4000);
+  set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000); set('surface-lcl-msl', 4000); set('visibility', 20_000);
 };
 const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit(frame, launch); };
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
-function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = () => false, failTile = () => false }: { runs?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
+function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
   const calls: string[] = [];
   const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input)), [, , , model, , id] = url.pathname.split('/'), run = runs.find(item => item.manifest.model === model && (!id || item.manifest.buildId === id))!;
@@ -42,6 +42,7 @@ function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = (
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname.endsWith('/catalog')) return json({ models: [...new Set(runs.map(item => item.manifest.model))].map(name => ({ model: name, available: true, cycle: runs.find(item => item.manifest.model === name)!.manifest.cycle })) });
     if (url.pathname.endsWith('/latest')) {
+      if (failLatest === model) return json({ title: 'broken' }, 500);
       const latest = fixtureLatest(run.manifest) as { pointer: { retained: object[] } }, [row] = latest.pointer.retained;
       latest.pointer.retained = runs.filter(item => item.manifest.model === model).map(({ manifest: { buildId, cycle, expiresAt } }) => ({ ...row, buildId, cycle, expiresAt, manifestKey: `builds/${model}/${buildId}/manifest.json` }));
       return json(latest);
@@ -64,7 +65,11 @@ function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = (
   } });
   const series = async (run: PinnedBuild, launch: { lat: number; lon: number }) => (await client.pointSeries(run, launch, { terrain: false, visibility: true }).load('forecast', signal)).frames;
   async function tileOf(run: PinnedBuild, launches: readonly NearLaunch[]): Promise<Uint8Array> {
-    const frames = await Promise.all(launches.map(launch => series(run, launch))), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, 750));
+    const frames = await Promise.all(launches.map(async launch => {
+      const read = structuredClone(await series(run, launch)) as PointFrame[];
+      if (unrated(run, launch)) for (const { layers } of read) if (layers['star-rating']) Object.assign(layers['star-rating'], { value: null, status: 'outside-domain' });
+      return read;
+    })), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, 750));
     const cells = layers.map(layer => flat.map(frame => frame.layers[layer]));
     return deflateRawSync(encodeLaunchTile({ model: run.manifest.model, buildId: run.manifest.buildId, sites: 'a1', frames: run.manifest.frames.map(frame => frame.id), layers, pge: launches.length, osm: 0,
       latE5: Int32Array.from(launches, launch => Math.round(launch.lat * 1e5)), lonE5: Int32Array.from(launches, launch => Math.round(launch.lon * 1e5)),
@@ -85,8 +90,8 @@ function copy(changes: Partial<PinnedBuild['manifest']>): PinnedBuild {
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url))))); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-const find = async (edit: Edit, request: Partial<Parameters<typeof findLaunches>[1]> = {}, setup?: Parameters<typeof api>[1]) => {
-  const { client, calls } = api(edit, setup), answer = await findLaunches(client, { ...near, days: 1, ...request }, options);
+const find = async (edit: Edit, request: Partial<Parameters<typeof findLaunches>[1]> = {}, setup?: Parameters<typeof api>[1], at = now) => {
+  const { client, calls } = api(edit, setup), answer = await findLaunches(client, { ...near, days: 1, ...request }, { ...options, now: () => at });
   return { answer, calls, day: answer.days[0] as Extract<(typeof answer.days)[number], { groups: unknown }>, client };
 };
 
@@ -105,7 +110,7 @@ it('ranks launches facing the wind, and each window is the point forecast\'s own
     wind_directions: { good: ['SW'], possible: ['S', 'W'] }, windows: [{ to: '14:00', best_hour: '11:00', stars: 4.5, launch_fit: 'on', hour_after: 'gusts', max_lift_above_launch_m: 150, wind_10m: { from_deg: 217, max_mps: 5, max_gust_mps: 6 } }] });
   expect(best.hazard_hours.gusts).toContain('15:00');
   // The lift stops below these, though the wind suits them: Munt Pers at 3120 m.
-  expect(kept_out).toMatchObject({ 'lift-below-launch': expect.any(Number), lee: expect.any(Number) });
+  expect(kept_out).toMatchObject({ 'lift-below-launch': expect.any(Number), 'wind-aloft-from-behind': expect.any(Number) });
   expect(launches.every(launch => launch.altitude_msl_m! < 2700)).toBe(true);
 
   // Every listed launch: the same hours, from the point tool and the app's own launch check.
@@ -168,6 +173,21 @@ const calm: Edit = and((frame) => {
   if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 4;
   if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].value = 0.5;
   for (const level of frame.profile?.levels ?? []) { level.uWindMps! *= 0.5; level.vWindMps! *= 0.5; }
+});
+
+it('keeps rain out of mellow windows, and room under the cloud in the ranking', async () => {
+  const wet = await find((frame, at) => { calm(frame, at); if (frame.layers['star-rating-reason']) frame.layers['star-rating-reason'].value = reasonCode('climb', STAR_FLAG_WET); }, { goal: 'mellow' });
+  expect(wet.day.groups[0]).toMatchObject({ launches: [], kept_out: { wet: expect.any(Number) } });
+  // Cumulus 50 m above Alp Languard at 2550 m: a launch over 300 m under it comes first.
+  const { day } = await find((frame, at) => { calm(frame, at); if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'].value = 2600; if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].support |= SUPPORT_CUMULUS; }, { goal: 'mellow' });
+  expect(day.groups[0]!.launches[0]!.altitude_msl_m).toBe(2280);
+});
+
+it('shows the gentlest hour when none is mellow, and what an early look did not read', async () => {
+  const { day } = await find((frame, at) => { calm(frame, at); if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = utcHour(frame) === 12 ? 9.5 : 5.8; if (frame.layers['star-rating']) frame.layers['star-rating'].value = utcHour(frame) === 12 ? 4 : 2; }, { goal: 'mellow' });
+  expect(day.groups[0]!.closest_hour).toMatchObject({ kept_out: 'above-mellow-limits', wind_10m: { gust_mps: 5.8 } });
+  const early = (await find((frame, at) => { calm(frame, at); for (const layer of ['thermal-velocity', 'star-rating'] as const) if (frame.layers[layer]) Object.assign(frame.layers[layer], { value: null, status: 'unavailable' }); }, { goal: 'mellow', date: '2026-11-01' })).day.groups[0]!.launches[0];
+  expect(early).toMatchObject({ early_look: { stars: null, missing_checks: expect.arrayContaining(['climb', 'rating', 'launch-gust']) }, unchecked_hours: expect.arrayContaining(['13:00']) });
 });
 
 it('names storm-risk after a mellow window', async () => {
@@ -243,6 +263,37 @@ it('ranks launches past a regional model\'s edge on their own, from the global m
   expect(Object.values(answer.runs).map(run => run.model).sort()).toEqual(['gfs', 'icon-eu']);
   expect(Object.values(answer.runs).some(run => 'newer_run_available' in run)).toBe(false);
   expect(day).not.toHaveProperty('launches_unread');
+});
+
+it('reads the global model where the regional run has no launch file, or cannot rate the launch', async () => {
+  const regional = copy({ model: 'icon-eu', buildId: build.manifest.buildId.replace(/.$/, '1') }), runs = [regional, build];
+  expect((await find(good, {}, { runs, without: [regional] })).day.groups.map(group => group.model)).toEqual(['gfs']);
+  const edge = await find(good, {}, { runs, unrated: (run, launch) => run === regional && launch.lat > 46.525 });
+  expect(edge.day.groups.map(group => group.model)).toEqual(['icon-eu', 'gfs']);
+  expect(edge.day.groups[0]!.kept_out).not.toHaveProperty('unchecked');
+  // The global model failing costs only its own launches.
+  const alone = await find(good, {}, { runs, leaveOut: (run, launch) => run === regional && launch.lat > 46.525, failLatest: 'gfs' });
+  expect(alone.day).toMatchObject({ launches_unread: expect.any(Number), groups: [{ model: 'icon-eu' }] });
+});
+
+it('offers nothing after sunset', async () => {
+  // Sunset is 17:08 local: at 16:50 the 16:00 hour still stands, at 17:20 the 17:00 one does not.
+  const [before] = (await find(good, {}, undefined, Date.parse('2026-10-30T15:50:00Z'))).day.groups, [after] = (await find(good, {}, undefined, Date.parse('2026-10-30T16:20:00Z'))).day.groups;
+  expect(before!.launches[0]).toMatchObject({ sunset: '17:08' });
+  expect(after).toMatchObject({ launches: [], kept_out: { 'no-daylight-left': after!.launches_read } });
+});
+
+it('names the hours a window turns cross, and low visibility', async () => {
+  // The wind veers from south-west to west at 13:00 local.
+  const { day } = await find(and(({ layers, validTime }) => {
+    if (new Date(validTime).getUTCHours() < 12) return;
+    if (layers['wind-10m-u']) layers['wind-10m-u'].value = 5;
+    if (layers['wind-10m-v']) layers['wind-10m-v'].value = 0;
+    if (layers.visibility) Object.assign(layers.visibility, { value: 900, status: 'valid' });
+  }));
+  const [launch] = day.groups[0]!.launches.filter(({ wind_directions }) => wind_directions.good.join() === 'SW' && wind_directions.possible.includes('W'));
+  expect(launch).toMatchObject({ windows: [{ cross_hours: expect.arrayContaining(['13:00', '14:00']) }] });
+  expect((launch as unknown as { windows: { cross_hours: string[] }[] }).windows[0]!.cross_hours).not.toContain('12:00');
 });
 
 it('counts the launches it could not read, and one failed tile does not cost the answer', async () => {
