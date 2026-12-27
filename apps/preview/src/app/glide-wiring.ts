@@ -13,7 +13,7 @@ import type { PreviewContext } from './context';
 import { glideOpen } from './exclusive-panels';
 import { routeOpen } from './route-wiring';
 import { apiBaseUrl } from './services';
-import { glide3D } from './snowglobe-state';
+import { snowglobe3D } from './snowglobe-state';
 
 /** Keep a bend only where the straight leg breaks terrain clearance, within the planner's turnpoint budget. */
 export function glideRoute(
@@ -93,7 +93,7 @@ export function createGlideWiring(
       root.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
     },
     changed() { writeUrl?.('replace'); },
-    on3D: glide3D,
+    on3D: snowglobe3D,
     share: onShare,
     plan: live.route ? (flight, routeSpeed, current, height, minArrival) =>
       live.route?.restore(encodeRoute(glideRoute(flight, height, minArrival)), true, { routeSpeed, routeSpeedMode: 'air' }, current) : undefined

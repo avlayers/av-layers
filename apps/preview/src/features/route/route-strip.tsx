@@ -2,7 +2,8 @@ import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type Di
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
-import { snowglobeGlide, snowglobeOpen } from '../../app/snowglobe-state';
+import { openRouteSnowglobe } from '../../app/snowglobe-state';
+import { offlineFixture } from '../../app/services';
 import { cardHour } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
 import { online } from '../../platform/network';
@@ -309,7 +310,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          <button type="button" class="route-tool" aria-label="3D view" title="3D view" disabled={props.points.length < 2} onClick={() => { snowglobeGlide.value = null; snowglobeOpen.value = true; }}><Glyph id="snowglobe" width={19} height={19} /></button>
+          {!offlineFixture && <button type="button" class="route-tool" aria-label="3D view" title="3D view" disabled={props.points.length < 2} onClick={() => openRouteSnowglobe({ points: props.points, cumulative: fresh?.cumulative, startMs: fresh?.startMs, speedMps: fresh?.speedMps ?? props.speedKmh / 3.6, legSpeedMps: fresh?.legSpeedMps, speedSpans: fresh?.speedSpans, scrub: actions.scrub })}><Glyph id="snowglobe" width={19} height={19} /></button>}
           <Download start={start && `${start} ${tzAbbr}`} distance={length !== null ? distanceText(length, units) : ''} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>

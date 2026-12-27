@@ -520,7 +520,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       moveToSpot(map, { lat: at.lat, lon: at.lon, zoom: site.place ? SITE_ZOOM : Math.max(currentZoom, SITE_ZOOM) });
       if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
-    pickPoint(at) {
+    pickPoint(at, siteName) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
       state.pendingSite = null;
@@ -528,7 +528,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       state.pendingGlide = null;
       state.arriving = false;
       const pt = normalizePoint(at.lat, at.lon);
-      void live.point.open(live.sites?.launchAt(pt) ?? pt, undefined, undefined, { push: false });
+      ops.syncTimeZone(pt);
+      live.map.jumpTo({ center: [pt.lon, pt.lat] });
+      const named = live.sites?.launchAt(pt) ?? (siteName ? { ...pt, name: siteName } : pt);
+      if (commands.autoAfterJump(pt)) {
+        state.pendingSite = named;
+        return;
+      }
+      void live.point.open(named, undefined, undefined, { push: false });
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }

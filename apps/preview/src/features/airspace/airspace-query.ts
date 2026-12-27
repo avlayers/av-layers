@@ -10,7 +10,7 @@ import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { pathBetween, pointAlong, type Turnpoint } from '../route/route-model';
 
 export { flightLevelM, limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
-export { ceilingHighM, floorLowM, isSurface, limitMetres, tagText } from './airspace-format';
+export { ceilingHighM, floorLowM, isSurface, limitMetres, tagText, TILE_EXTENT } from './airspace-format';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
 interface Part {

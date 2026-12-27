@@ -1,6 +1,8 @@
 import type { ForecastRequestSpec, GeoPoint } from '@av/client';
-import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
+import { eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { constrainedNetwork } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
+import { online } from '../../platform/network';
 import {
   ensureSatelliteMeta,
   resolveSatelliteMode,
@@ -22,21 +24,23 @@ import {
   RIDGE_ZOOM,
   type RidgeDetail
 } from '../ridge/ridge-tile';
-import { paraglidingExcludedName, tilesFor } from '../sites/site-catalog';
+import { paraglidingExcludedName, tilesFor, type SiteCatalog } from '../sites/site-catalog';
 import { SITE_TILES } from '../sites/site-tiles';
 
 /** Radius of the circular 3D terrain basin in metres (30.0 km diameter). */
 export const SNOWGLOBE_RADIUS_M = 15_000;
-/** Vertical relief exaggeration shared across terrain, lift mesh, clouds, transect, and wind vectors. */
+/** Vertical relief exaggeration shared across terrain, lift, clouds, and wind vectors. */
 export const SNOWGLOBE_EXAG = 1.24;
-/** Terrain DEM sampling grid dimension (`TERRAIN_GRID x TERRAIN_GRID`, ~170 m vertex spacing across 30 km). */
+/** Terrain DEM sampling grid dimension (`177 x 177`, ~170 m vertex spacing across 30 km). */
 export const TERRAIN_GRID = 177;
-/** Upsampled lift-mesh / DEM lookup texture side (`64 x 64`). */
+/** Upsampled lift/DEM lookup texture side (`64 x 64`). */
 export const FIELD_TEX_SIDE = 64;
 
 const METRES_PER_LAT = 111_320;
 const DEG_TO_RAD = Math.PI / 180;
 const MAX_CACHED_DEM_TILES = 48;
+const MAX_CACHED_SITE_TILES = 16;
+const SATELLITE_CONCURRENCY = 8;
 
 export interface TileRequestSource {
   readonly baseUrl: string;
@@ -93,7 +97,7 @@ function fetchDemTile(z: number, x: number, y: number): Promise<Int16Array | nul
     return hit;
   }
   const url = DEM_TILES[0]!.replace('{z}', String(z)).replace('{x}', String(wx)).replace('{y}', String(y));
-  const req = fetch(url, { mode: 'cors' })
+  const req = fetch(url, { mode: 'cors', signal: AbortSignal.timeout(10_000) })
     .then(res => (res.ok ? res.blob() : null))
     .then(blob => (blob ? decodeTerrarium(blob) : null))
     .then(decoded => {
@@ -108,14 +112,18 @@ function fetchDemTile(z: number, x: number, y: number): Promise<Int16Array | nul
   return req;
 }
 
-/** Loads Terrarium `z12` (with `z11` fallback) DEM via `DEM_TILES` over the `12 km` snowglobe disc. */
-export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal): Promise<SnowglobeTerrain> {
+/**
+ * Loads Terrarium `z11` (with `z10` fallback, or `z10` directly offline where packs store `DEM_PACK_ZOOM = 10`)
+ * over the 30 km basin. Returns `null` when DEM tiles are unavailable so missing terrain never renders as `0 m MSL`.
+ */
+export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal): Promise<SnowglobeTerrain | null> {
   const metresPerLon = lonScale(center.lat);
   const pad = SNOWGLOBE_RADIUS_M + 240;
   const sw = localToLatLon(center, metresPerLon, -pad, -pad);
   const ne = localToLatLon(center, metresPerLon, pad, pad);
 
   const loadAtZoom = async (zoom: number): Promise<Map<string, Int16Array> | null> => {
+    if (signal.aborted) return null;
     const n = 2 ** zoom;
     const [u0, v1] = latLonToMercatorNorm(sw.lat, sw.lon);
     const [u1, v0] = latLonToMercatorNorm(ne.lat, ne.lon);
@@ -133,6 +141,7 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
     }
     const map = new Map<string, Int16Array>();
     const settled = await Promise.all(entries.map(async ([k, p]) => [k, await p] as const));
+    if (signal.aborted) return null;
     for (const [k, data] of settled) {
       if (!data) return null;
       map.set(k, data);
@@ -140,16 +149,18 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
     return map;
   };
 
-  let zoom = 11;
-  let tiles = await loadAtZoom(11);
-  if (!tiles && !signal.aborted) {
+  const tryZ11 = online.peek() !== false;
+  let zoom = tryZ11 ? 11 : 10;
+  let tiles = await loadAtZoom(zoom);
+  if (!tiles && tryZ11 && !signal.aborted) {
     zoom = 10;
     tiles = await loadAtZoom(10);
   }
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (!tiles) return null;
 
+  const loadedTiles = tiles;
   const sampleMercator = (lat: number, lon: number): number => {
-    if (!tiles) return 0;
     const n = 2 ** zoom;
     const [u, v] = latLonToMercatorNorm(lat, lon);
     const gx = u * n * DEM_TILE_SIZE - 0.5;
@@ -160,7 +171,7 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
       const cpy = Math.max(0, Math.min(totalPx - 1, py));
       const tx = Math.floor(wpx / DEM_TILE_SIZE);
       const ty = Math.floor(cpy / DEM_TILE_SIZE);
-      const tile = tiles.get(`${tx}/${ty}`);
+      const tile = loadedTiles.get(`${tx}/${ty}`);
       if (!tile) return 0;
       const lx = wpx - tx * DEM_TILE_SIZE;
       const ly = cpy - ty * DEM_TILE_SIZE;
@@ -189,7 +200,7 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
       }
     }
   }
-  if (!Number.isFinite(minElevM)) { minElevM = 0; maxElevM = 500; }
+  if (!Number.isFinite(minElevM)) return null;
 
   const elevAt = (eastM: number, northM: number): number => {
     const u = Math.max(0, Math.min(1, (eastM / SNOWGLOBE_RADIUS_M + 1) * 0.5)) * (TERRAIN_GRID - 1);
@@ -217,8 +228,9 @@ export async function loadSnowglobeTerrain(center: GeoPoint, signal: AbortSignal
 
 /**
  * Progressive multi-resolution satellite drape via `basemap.ts` (`SATELLITE_TILES`):
- * 1) Fast `z12` panorama across the full `30 km` mountain basin,
- * 2) Radial-feathered `z13`/`z14` high-detail launch core over the inner `7.5 km` radius.
+ * 1) `z11`/`z12` panorama across the 30 km mountain basin,
+ * 2) Radial-feathered `z13` launch core over the inner 7.5 km radius, throttled to 8 concurrent fetches
+ *    and skipped when offline or on constrained (`Save-Data` / `2G`) networks.
  */
 export async function loadSnowglobeSatellite(
   terrain: SnowglobeTerrain,
@@ -228,26 +240,48 @@ export async function loadSnowglobeSatellite(
   signal: AbortSignal,
   onUpdate: (canvas: HTMLCanvasElement, credits: readonly string[]) => void
 ): Promise<void> {
-  if (!SATELLITE_TILES) return;
-  ensureSatelliteMeta();
-  const mode = resolveSatelliteMode(satelliteChoice, validTime);
-  const template = satelliteTileUrl(SATELLITE_TILES, mode);
+  if (!SATELLITE_TILES || online.peek() === false || constrainedNetwork()) return;
   const sw = localToLatLon(terrain.center, terrain.metresPerLon, -SNOWGLOBE_RADIUS_M, -SNOWGLOBE_RADIUS_M);
   const ne = localToLatLon(terrain.center, terrain.metresPerLon, SNOWGLOBE_RADIUS_M, SNOWGLOBE_RADIUS_M);
   const bounds: readonly [number, number, number, number] = [sw.lon, sw.lat, ne.lon, ne.lat];
+
+  let activeZoom = isMobile ? 11 : 12;
+  let canvasReady = false;
+  const size = isMobile ? 1280 : 1792;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  await Promise.race([
+    new Promise<void>(resolve => {
+      let settled = false;
+      const finish = () => { if (!settled) { settled = true; resolve(); } };
+      ensureSatelliteMeta(() => {
+        finish();
+        if (canvasReady && !signal.aborted) {
+          const refreshedMode = resolveSatelliteMode(satelliteChoice, validTime);
+          const refreshed = satelliteCreditsForView(bounds, activeZoom, refreshedMode);
+          onUpdate(canvas, refreshed.length ? refreshed : [SATELLITE_CREDIT]);
+        }
+      });
+      // `ensureSatelliteMeta` returns synchronously when already cached.
+      queueMicrotask(() => { if (!SATELLITE_TILES.includes('/v1/satellite')) finish(); });
+      setTimeout(finish, 450);
+    }),
+    new Promise<void>(resolve => { signal.addEventListener('abort', () => resolve(), { once: true }); })
+  ]);
+  if (signal.aborted) return;
+
+  const mode = resolveSatelliteMode(satelliteChoice, validTime);
+  const template = satelliteTileUrl(SATELLITE_TILES, mode);
 
   const [uWest, vSouth] = latLonToMercatorNorm(sw.lat, sw.lon);
   const [rawEast, vNorth] = latLonToMercatorNorm(ne.lat, ne.lon);
   const uEast = rawEast < uWest ? rawEast + 1 : rawEast;
   const uSpan = Math.max(1e-6, uEast - uWest);
   const vSpan = Math.max(1e-6, vSouth - vNorth);
-
-  const size = isMobile ? 1280 : 2048;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
 
   const paintRegion = async (
     targetCtx: CanvasRenderingContext2D,
@@ -266,45 +300,53 @@ export async function loadSnowglobeSatellite(
     const ty1 = Math.min(n - 1, Math.floor(regSouth * n));
     const rUSpan = Math.max(1e-6, regEast - regWest);
     const rVSpan = Math.max(1e-6, regSouth - regNorth);
-    const jobs: Array<Promise<boolean>> = [];
+    const coords: Array<readonly [number, number, number]> = [];
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
-        const wx = ((tx % n) + n) % n;
+        coords.push([tx, ty, ((tx % n) + n) % n]);
+      }
+    }
+    let painted = false;
+    let cursor = 0;
+    const lane = async () => {
+      while (cursor < coords.length && !signal.aborted) {
+        const [tx, ty, wx] = coords[cursor++]!;
         const url = template
           .replaceAll('{z}', String(zoom))
           .replaceAll('{x}', String(wx))
           .replaceAll('{y}', String(ty));
-        jobs.push(
-          fetch(url, { signal })
-            .then(res => (res.ok ? res.blob() : null))
-            .then(blob => (blob ? createImageBitmap(blob) : null))
-            .then(bmp => {
-              if (!bmp || signal.aborted) { bmp?.close(); return false; }
-              const x0 = ((tx / n - regWest) / rUSpan) * outW;
-              const x1 = (((tx + 1) / n - regWest) / rUSpan) * outW;
-              const y0 = ((ty / n - regNorth) / rVSpan) * outH;
-              const y1 = (((ty + 1) / n - regNorth) / rVSpan) * outH;
-              targetCtx.drawImage(bmp, x0, y0, x1 - x0 + 0.6, y1 - y0 + 0.6);
-              bmp.close();
-              return true;
-            })
-            .catch(() => false)
-        );
+        const ok = await fetch(url, { signal })
+          .then(res => (res.ok ? res.blob() : null))
+          .then(blob => (blob ? createImageBitmap(blob) : null))
+          .then(bmp => {
+            if (!bmp || signal.aborted) { bmp?.close(); return false; }
+            const x0 = ((tx / n - regWest) / rUSpan) * outW;
+            const x1 = (((tx + 1) / n - regWest) / rUSpan) * outW;
+            const y0 = ((ty / n - regNorth) / rVSpan) * outH;
+            const y1 = (((ty + 1) / n - regNorth) / rVSpan) * outH;
+            targetCtx.drawImage(bmp, x0, y0, x1 - x0 + 0.6, y1 - y0 + 0.6);
+            bmp.close();
+            return true;
+          })
+          .catch(() => false);
+        if (ok) painted = true;
       }
-    }
-    const results = await Promise.all(jobs);
-    return results.some(Boolean);
+    };
+    await Promise.all(Array.from({ length: Math.min(SATELLITE_CONCURRENCY, coords.length) }, lane));
+    return painted;
   };
 
   const wideZoom = isMobile ? 11 : 12;
   const wideOk = await paintRegion(ctx, wideZoom, uWest, uEast, vNorth, vSouth, size, size);
   if (signal.aborted) return;
   if (wideOk) {
-    onUpdate(canvas, satelliteCreditsForView(bounds, wideZoom, mode));
+    canvasReady = true;
+    activeZoom = wideZoom;
+    const credits = satelliteCreditsForView(bounds, wideZoom, mode);
+    onUpdate(canvas, credits.length ? credits : [SATELLITE_CREDIT]);
   }
 
-  // Sharp inner 7.5 km launch core with radial feather so there is zero square zoom boundary
-  const innerR = 7500;
+  const innerR = 7_500;
   const innerSw = localToLatLon(terrain.center, terrain.metresPerLon, -innerR, -innerR);
   const innerNe = localToLatLon(terrain.center, terrain.metresPerLon, innerR, innerR);
   const [iuW, ivS] = latLonToMercatorNorm(innerSw.lat, innerSw.lon);
@@ -315,7 +357,7 @@ export async function loadSnowglobeSatellite(
   innerCanvas.width = innerSize;
   innerCanvas.height = innerSize;
   const innerCtx = innerCanvas.getContext('2d');
-  const coreZoom = mode === 'base' && !isMobile ? 14 : 13;
+  const coreZoom = 13;
   if (innerCtx) {
     const coreOk = await paintRegion(innerCtx, coreZoom, iuW, iuE, ivN, ivS, innerSize, innerSize);
     if (!signal.aborted && coreOk) {
@@ -332,14 +374,11 @@ export async function loadSnowglobeSatellite(
       const dw = ((iuE - iuW) / uSpan) * size;
       const dh = ((ivS - ivN) / vSpan) * size;
       ctx.drawImage(innerCanvas, dx, dy, dw, dh);
+      canvasReady = true;
+      activeZoom = coreZoom;
       const credits = satelliteCreditsForView(bounds, coreZoom, mode);
       onUpdate(canvas, credits.length ? credits : [SATELLITE_CREDIT]);
-      return;
     }
-  }
-  if (!signal.aborted && wideOk) {
-    const credits = satelliteCreditsForView(bounds, wideZoom, mode);
-    onUpdate(canvas, credits.length ? credits : [SATELLITE_CREDIT]);
   }
 }
 
@@ -374,20 +413,23 @@ let ridgeManifestCache: {
   }>;
 } | null = null;
 
-function getRidgeManifests(tileSource: TileRequestSource | undefined, baseUrl: string, signal: AbortSignal) {
+function getRidgeManifests(tileSource: TileRequestSource | undefined, baseUrl: string) {
   const key = `${baseUrl}|${RIDGE_BUILD}|${RIDGE_DETAIL_BUILD}`;
   if (ridgeManifestCache?.key === key) return ridgeManifestCache.promise;
+  const timeoutSignal = AbortSignal.timeout(10_000);
   const promise = (async () => {
     if (!RIDGE_BUILD) return { base: null, detail: null };
     const [baseBytes, detailBytes] = await Promise.all([
-      requestRidgeBytes(tileSource, baseUrl, RIDGE_BUILD, 'manifest', signal),
-      RIDGE_DETAIL_BUILD ? requestRidgeBytes(tileSource, baseUrl, RIDGE_DETAIL_BUILD, 'manifest', signal) : Promise.resolve(null)
+      requestRidgeBytes(tileSource, baseUrl, RIDGE_BUILD, 'manifest', timeoutSignal),
+      RIDGE_DETAIL_BUILD ? requestRidgeBytes(tileSource, baseUrl, RIDGE_DETAIL_BUILD, 'manifest', timeoutSignal) : Promise.resolve(null)
     ]);
     const [base, detail] = await Promise.all([
       baseBytes ? readRidgeManifest(baseBytes, false).catch(() => null) : Promise.resolve(null),
       detailBytes ? readRidgeManifest(detailBytes, true).catch(() => null) : Promise.resolve(null)
     ]);
-    if (!base) ridgeManifestCache = null;
+    if (!base || (Boolean(RIDGE_DETAIL_BUILD) && !detail)) {
+      if (ridgeManifestCache?.key === key) ridgeManifestCache = null;
+    }
     return { base, detail };
   })();
   ridgeManifestCache = { key, promise };
@@ -402,7 +444,7 @@ export async function loadSnowglobeRidge(
   signal: AbortSignal
 ): Promise<{ readonly side: number; readonly rgba: Uint8Array } | null> {
   if (!RIDGE_BUILD) return null;
-  const manifests = await getRidgeManifests(tileSource, baseUrl, signal);
+  const manifests = await getRidgeManifests(tileSource, baseUrl);
   if (signal.aborted || !manifests.base) return null;
 
   const sw = localToLatLon(terrain.center, terrain.metresPerLon, -SNOWGLOBE_RADIUS_M, -SNOWGLOBE_RADIUS_M);
@@ -492,6 +534,13 @@ export interface SnowglobeLaunchPoi {
   readonly elevM: number;
   readonly wind?: number;
   readonly windEstimated?: boolean;
+  readonly own?: boolean;
+}
+
+export interface SnowglobeAirspaceRing {
+  readonly points: ReadonlyArray<readonly [number, number]>;
+  /** `clipEdge[i]` is true when segment `i -> i + 1` lies on an artificial `z7` tile clip boundary. */
+  readonly clipEdge: ReadonlyArray<boolean>;
 }
 
 export interface SnowglobeAirspaceVolume {
@@ -501,11 +550,16 @@ export interface SnowglobeAirspaceVolume {
   readonly label: string;
   readonly floorM: number;
   readonly ceilingM: number;
+  /** Non-null when `floor` is measured `AGL` (`GND` datum); added to local `terrain.elevAt(e, n)`. */
+  readonly floorAglM: number | null;
+  /** Non-null when `ceiling` is measured `AGL` (`GND` datum); added to local `terrain.elevAt(e, n)`. */
+  readonly ceilingAglM: number | null;
   readonly surfaceFloor: boolean;
-  readonly rings: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+  /** Per-tile parts kept separate so buffered `z7` tile-seam overlaps never cancel under even-odd containment. */
+  readonly parts: ReadonlyArray<ReadonlyArray<SnowglobeAirspaceRing>>;
 }
 
-const rawSiteTileCache = new Map<number, Promise<ReadonlyArray<{ readonly name: string; readonly lat: number; readonly lon: number; readonly wind: number; readonly est: boolean }>>>();
+const rawSiteTileCache = new Map<number, Promise<readonly Site[]>>();
 
 function shortenLaunchName(name: string): string {
   const dash = name.lastIndexOf(' - ');
@@ -513,70 +567,100 @@ function shortenLaunchName(name: string): string {
   return name.trim();
 }
 
-/** Loads catalogued paragliding/hang-gliding launch POIs inside the 30 km 3D basin from published `z6` site tiles. */
+/** Loads catalogued and saved launch POIs inside the 30 km 3D basin via `SiteCatalog` (with bounded `z6` fallback). */
 export async function loadSnowglobeLaunchPois(
   terrain: SnowglobeTerrain,
-  signal: AbortSignal
+  signal: AbortSignal,
+  siteCatalog?: SiteCatalog | null
 ): Promise<readonly SnowglobeLaunchPoi[]> {
   const sw = localToLatLon(terrain.center, terrain.metresPerLon, -SNOWGLOBE_RADIUS_M, -SNOWGLOBE_RADIUS_M);
   const ne = localToLatLon(terrain.center, terrain.metresPerLon, SNOWGLOBE_RADIUS_M, SNOWGLOBE_RADIUS_M);
   const keys = tilesFor({ west: sw.lon, south: sw.lat, east: ne.lon, north: ne.lat }, terrain.center).slice(0, 4);
-  if (!keys.length) return [];
 
-  const loadKey = (key: number) => {
-    const cached = rawSiteTileCache.get(key);
-    if (cached) return cached;
-    const job = fetch(`/sites/${SITE_TILES.version}/${key}.json`)
-      .then(res => (res.ok ? (res.json() as Promise<Pick<SiteIndex, 'pge' | 'osm'>>) : null))
-      .then(body => {
-        if (!body) return [];
-        const rows: Array<{ readonly name: string; readonly lat: number; readonly lon: number; readonly wind: number; readonly est: boolean }> = [];
-        for (const section of [body.pge, body.osm].filter(validSection)) {
-          eachRow(section, (i, lat, lon) => {
-            const rawName = section.name[i]?.trim() ?? '';
-            if (!rawName || paraglidingExcludedName(rawName)) return;
-            rows.push({
-              name: rawName,
-              lat,
-              lon,
-              wind: section.wind?.[i] ?? 0,
-              est: Boolean(section.est?.[i])
+  let sourceSites: readonly Site[] = [];
+  if (siteCatalog) {
+    if (keys.length) {
+      await Promise.race([
+        new Promise<void>(resolve => {
+          let pending = 0;
+          for (const k of keys) {
+            pending++;
+            siteCatalog.want([k], () => {
+              if (--pending <= 0) resolve();
             });
-          });
-        }
-        return rows;
-      })
-      .catch(() => {
-        rawSiteTileCache.delete(key);
-        return [];
-      });
-    rawSiteTileCache.set(key, job);
-    return job;
-  };
-
-  const lists = await Promise.all(keys.map(loadKey));
-  if (signal.aborted) return [];
+          }
+          // `want` is synchronous-noop for already-loaded tiles; settle on microtask if none queued.
+          setTimeout(resolve, 350);
+        }),
+        new Promise<void>(resolve => { signal.addEventListener('abort', () => resolve(), { once: true }); })
+      ]);
+    }
+    if (signal.aborted) return [];
+    sourceSites = siteCatalog.named();
+  } else if (keys.length) {
+    const loadKey = (key: number) => {
+      const cached = rawSiteTileCache.get(key);
+      if (cached) {
+        lruSet(rawSiteTileCache, key, cached, MAX_CACHED_SITE_TILES);
+        return cached;
+      }
+      const job = fetch(`/sites/${SITE_TILES.version}/${key}.json`, { signal: AbortSignal.timeout(8_000) })
+        .then(res => (res.ok ? (res.json() as Promise<Pick<SiteIndex, 'pge' | 'osm'>>) : null))
+        .then(body => {
+          if (!body) {
+            if (rawSiteTileCache.get(key) === job) rawSiteTileCache.delete(key);
+            return [] as Site[];
+          }
+          const rows: Site[] = [];
+          for (const section of [body.pge, body.osm].filter(validSection)) {
+            eachRow(section, (i, lat, lon) => {
+              const rawName = section.name[i]?.trim() ?? '';
+              if (!rawName || paraglidingExcludedName(rawName)) return;
+              const wind = section.wind?.[i] ?? 0;
+              rows.push({
+                name: rawName,
+                lat,
+                lon,
+                ...(wind ? { wind } : {}),
+                ...(wind && section.est?.[i] ? { windEstimated: true as const } : {})
+              });
+            });
+          }
+          return rows;
+        })
+        .catch(() => {
+          if (rawSiteTileCache.get(key) === job) rawSiteTileCache.delete(key);
+          return [] as Site[];
+        });
+      lruSet(rawSiteTileCache, key, job, MAX_CACHED_SITE_TILES);
+      return job;
+    };
+    const lists = await Promise.all(keys.map(loadKey));
+    if (signal.aborted) return [];
+    sourceSites = lists.flat();
+  }
 
   const maxR = SNOWGLOBE_RADIUS_M * 0.88;
   const candidates: Array<SnowglobeLaunchPoi & { readonly distM: number }> = [];
-  for (const list of lists) {
-    for (const s of list) {
-      const [eastM, northM] = latLonToLocal(terrain.center, terrain.metresPerLon, s);
-      const distM = Math.hypot(eastM, northM);
-      if (distM > maxR) continue;
-      candidates.push({
-        name: s.name,
-        shortName: shortenLaunchName(s.name),
-        lat: s.lat,
-        lon: s.lon,
-        eastM,
-        northM,
-        elevM: terrain.elevAt(eastM, northM),
-        ...(s.wind ? { wind: s.wind } : {}),
-        ...(s.wind && s.est ? { windEstimated: true } : {}),
-        distM
-      });
-    }
+  for (const s of sourceSites) {
+    const rawName = s.name?.trim() ?? '';
+    if (!rawName || paraglidingExcludedName(rawName)) continue;
+    const [eastM, northM] = latLonToLocal(terrain.center, terrain.metresPerLon, s);
+    const distM = Math.hypot(eastM, northM);
+    if (distM > maxR) continue;
+    candidates.push({
+      name: rawName,
+      shortName: shortenLaunchName(rawName),
+      lat: s.lat,
+      lon: s.lon,
+      eastM,
+      northM,
+      elevM: terrain.elevAt(eastM, northM),
+      ...(s.wind ? { wind: s.wind } : {}),
+      ...(s.wind && s.windEstimated ? { windEstimated: true } : {}),
+      ...(s.own ? { own: true } : {}),
+      distM
+    });
   }
   candidates.sort((a, b) => a.distM - b.distM);
 
@@ -593,42 +677,61 @@ export async function loadSnowglobeLaunchPois(
       northM: c.northM,
       elevM: c.elevM,
       ...(c.wind ? { wind: c.wind } : {}),
-      ...(c.windEstimated ? { windEstimated: true } : {})
+      ...(c.windEstimated ? { windEstimated: true } : {}),
+      ...(c.own ? { own: true } : {})
     });
   }
   return kept;
 }
 
 /**
- * Loads 3D OpenAIP airspace volumes (`ctl`, `nogo`, `danger`, and `TMZ`/`RMZ`) overlapping the 30 km 3D basin
- * via Windmark's lazy `airspace-query` module, resolving floors & ceilings in metres MSL.
+ * Loads 3D OpenAIP airspace volumes overlapping the 30 km basin via `airspace-query`,
+ * preserving per-tile `Part` parity, `GND`/`AGL` local terrain offsets, and `unknown` tile-failure reporting.
  */
 export async function loadSnowglobeAirspace3D(
   terrain: SnowglobeTerrain,
   levels: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[] | undefined,
   signal: AbortSignal
-): Promise<readonly SnowglobeAirspaceVolume[]> {
+): Promise<{ readonly volumes: readonly SnowglobeAirspaceVolume[]; readonly unknown: boolean }> {
   const aq = await import('../airspace/airspace-query').catch(() => null);
-  if (!aq || signal.aborted) return [];
+  if (!aq || signal.aborted) return { volumes: [], unknown: true };
   const mPerUnit = aq.metresPerTileUnit(terrain.center.lat);
-  if (!(mPerUnit > 0)) return [];
+  if (!(mPerUnit > 0)) return { volumes: [], unknown: false };
   const rM = SNOWGLOBE_RADIUS_M * 0.96;
   const rUnits = rM / mPerUnit;
-  const around = await aq.tilesAround(terrain.center.lat, terrain.center.lon, rM).catch(() => []);
-  if (signal.aborted || !around.length) return [];
+  let loadFailed = false;
+  const around = await aq.tilesAround(terrain.center.lat, terrain.center.lon, rM).catch(() => {
+    loadFailed = true;
+    return [];
+  });
+  if (signal.aborted) return { volumes: [], unknown: false };
+  if (loadFailed || !around.length) return { volumes: [], unknown: loadFailed };
 
+  const extent = aq.TILE_EXTENT;
+  const isTileBorder = (ax: number, ay: number, bx: number, by: number): boolean =>
+    (ax <= 2 && bx <= 2) ||
+    (ax >= extent - 2 && bx >= extent - 2) ||
+    (ay <= 2 && by <= 2) ||
+    (ay >= extent - 2 && by >= extent - 2);
+
+  let unknown = false;
   const byId = new Map<string, {
     kind: 'ctl' | 'nogo' | 'danger' | 'radio';
     cls: string;
     label: string;
     floorM: number;
     ceilingM: number;
+    floorAglM: number | null;
+    ceilingAglM: number | null;
     surfaceFloor: boolean;
-    rings: Array<Array<readonly [number, number]>>;
+    parts: Array<Array<SnowglobeAirspaceRing>>;
   }>();
 
   for (const { cx, cy, parts } of around) {
-    if (!parts) continue;
+    if (!parts) {
+      unknown = true;
+      continue;
+    }
     for (const part of parts) {
       const { props, box, rings } = part;
       const k = props.k;
@@ -641,26 +744,31 @@ export async function loadSnowglobeAirspace3D(
         const { floor, ceiling } = aq.limits(props);
         if (!hasEquip && !aq.limitsFlight(k, props.c, ceiling.u === 'UNL')) continue;
         const surfaceFloor = aq.isSurface(floor);
-        // Sample representative ground elevation under the part's bounding box inside the basin for GND/AGL shelves
-        const midE = Math.max(-rM, Math.min(rM, (((box[0] + box[2]) * 0.5) - cx) * mPerUnit));
-        const midN = Math.max(-rM, Math.min(rM, (cy - ((box[1] + box[3]) * 0.5)) * mPerUnit));
-        const refGnd = terrain.elevAt(midE, midN);
+        const floorAglM = !surfaceFloor && floor.u !== 'UNL' && floor.u !== 'FL' && floor.d === 'GND'
+          ? aq.limitMetres(floor)
+          : null;
+        const ceilingAglM = ceiling.u !== 'UNL' && ceiling.u !== 'FL' && ceiling.d === 'GND'
+          ? aq.limitMetres(ceiling)
+          : null;
 
-        const resolveAlt = (lim: typeof floor, isCeil: boolean): number => {
+        const resolveAlt = (lim: typeof floor, isCeil: boolean, aglM: number | null): number => {
           if (lim.u === 'UNL') return terrain.maxElevM + 6_500;
           if (!isCeil && surfaceFloor) return 0;
           if (lim.u === 'FL') {
             return (levels?.length ? aq.flightLevelM(levels, lim.v) : null)
               ?? (isCeil ? aq.ceilingHighM(lim, 0) : aq.floorLowM(lim));
           }
-          if (lim.d === 'GND') return aq.limitMetres(lim) + refGnd;
+          if (aglM !== null) return terrain.centerElevM + aglM;
           return aq.limitMetres(lim);
         };
 
-        const floorM = resolveAlt(floor, false);
-        const ceilingM = Math.max(floorM + 120, resolveAlt(ceiling, true));
-        const equipPrefix = props.e === 5 ? 'TMZ ' : props.e === 6 ? 'RMZ ' : '';
-        const label = `${equipPrefix}${aq.tagText(props.s || props.n, props.c, floor, ceiling)}`.trim();
+        const floorM = resolveAlt(floor, false, floorAglM);
+        const ceilingM = Math.max(floorM + 120, resolveAlt(ceiling, true, ceilingAglM));
+        const rawTag = aq.tagText(props.s || props.n, props.c, floor, ceiling).trim();
+        const equipWord = props.e === 5 ? 'TMZ' : props.e === 6 ? 'RMZ' : '';
+        const label = equipWord && !rawTag.toUpperCase().startsWith(equipWord)
+          ? `${equipWord} ${rawTag}`.trim()
+          : rawTag;
 
         entry = {
           kind: k,
@@ -668,38 +776,56 @@ export async function loadSnowglobeAirspace3D(
           label,
           floorM,
           ceilingM,
+          floorAglM,
+          ceilingAglM,
           surfaceFloor,
-          rings: []
+          parts: []
         };
         byId.set(props.id, entry);
       }
 
+      const partRings: SnowglobeAirspaceRing[] = [];
       for (const ring of rings) {
-        const localRing: Array<readonly [number, number]> = [];
+        const rawPts: Array<{ readonly e: number; readonly n: number; readonly tx: number; readonly ty: number }> = [];
+        const decimateSq = ring.length > 10 ? 110 * 110 : 4 * 4;
         let lastE = Infinity, lastN = Infinity;
-        for (const pt of ring) {
+        for (let idx = 0; idx < ring.length; idx++) {
+          const pt = ring[idx]!;
           const eM = (pt.x - cx) * mPerUnit;
           const nM = (cy - pt.y) * mPerUnit;
-          if (!localRing.length || (eM - lastE) ** 2 + (nM - lastN) ** 2 >= 140 * 140) {
-            localRing.push([eM, nM]);
+          const isEndpoint = idx === 0 || idx === ring.length - 1;
+          if (isEndpoint || (eM - lastE) ** 2 + (nM - lastN) ** 2 >= decimateSq) {
+            rawPts.push({ e: eM, n: nM, tx: pt.x, ty: pt.y });
             lastE = eM;
             lastN = nM;
           }
         }
-        if (localRing.length >= 3) {
-          // Ensure closed ring
-          const first = localRing[0]!, last = localRing[localRing.length - 1]!;
-          if ((first[0] - last[0]) ** 2 + (first[1] - last[1]) ** 2 > 25) {
-            localRing.push(first);
+        if (rawPts.length >= 3) {
+          const first = rawPts[0]!, last = rawPts[rawPts.length - 1]!;
+          if ((first.e - last.e) ** 2 + (first.n - last.n) ** 2 > 9) {
+            rawPts.push(first);
           }
-          entry.rings.push(localRing);
+          if (rawPts.length >= 4) {
+            const points: Array<readonly [number, number]> = rawPts.map(p => [p.e, p.n]);
+            const clipEdge: boolean[] = [];
+            for (let i = 0; i + 1 < rawPts.length; i++) {
+              const a = rawPts[i]!, b = rawPts[i + 1]!;
+              clipEdge.push(isTileBorder(a.tx, a.ty, b.tx, b.ty));
+            }
+            partRings.push({ points, clipEdge });
+          }
         }
+      }
+      if (partRings.length > 0) {
+        entry.parts.push(partRings);
       }
     }
   }
 
-  return [...byId.entries()]
-    .filter(([, v]) => v.rings.length > 0)
+  const volumes = [...byId.entries()]
+    .filter(([, v]) => v.parts.length > 0)
     .map(([id, v]) => ({ id, ...v }))
     .sort((a, b) => a.floorM - b.floorM);
+
+  return { volumes, unknown };
 }

@@ -91,7 +91,7 @@ export interface PreviewCommands {
   /** Moves the map to `site` and opens its forecast, or frames the map only for a broad place (`place: true`). */
   openSite(site: Site & { readonly place?: true }): void;
   /** Selects `at` in place without closing the open point or triggering a 2D search fly-to. */
-  pickPoint?(at: GeoPoint): void;
+  pickPoint?(at: GeoPoint, siteName?: string): void;
   /** Saves the open point, or drops it from saved places. */
   toggleSaved(): void;
   /** Renames the open saved point; empty restores its coordinate name. */

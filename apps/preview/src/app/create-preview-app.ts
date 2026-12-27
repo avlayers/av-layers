@@ -58,7 +58,7 @@ import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from 
 import { COARSE_MEDIA } from '../platform/layout';
 import type { GlideUrlMode, GlideUrlSettings } from '../features/navigation/url-state';
 import { createPointWiring } from './point-wiring';
-import { snowglobeOpen } from './snowglobe-state';
+import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
@@ -80,7 +80,7 @@ export interface PreviewApp {
   readonly Example?: FirstVisitArea['Example'];
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
-  readonly services?: Pick<Services, 'api' | 'mapSource'>;
+  readonly services?: Pick<Services, 'api' | 'mapSource'> & { readonly sites?: () => SiteCatalog | null };
   start(root: HTMLElement): void;
   dispose(): void;
 }
@@ -805,7 +805,7 @@ export function createPreviewApp(options: {
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
     state.pendingSite = startup.query.site ?? (
-      snowglobeOpen.peek() && !startup.query.glide && startup.camera
+      snowglobeOpen.peek() && !startup.query.glide && !startup.query.route && startup.camera
         ? { lat: startup.camera.center[1], lon: startup.camera.center[0] }
         : null
     );
@@ -822,5 +822,13 @@ export function createPreviewApp(options: {
     void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 
-  return { store, commands, services, Example: startup.Example, start, dispose: page.disposePermanently };
+  const snowglobeServices = { api: services.api, mapSource: services.mapSource, sites: () => live.sites };
+  return {
+    store,
+    commands,
+    services: snowglobeServices,
+    Example: startup.Example,
+    start,
+    dispose: () => { resetSnowglobeState(); page.disposePermanently(); }
+  };
 }

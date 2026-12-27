@@ -5,6 +5,7 @@ import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { closeSnowglobe, snowglobeOpen, snowglobeZoom } from './snowglobe-state';
 import { SATELLITE_TILES } from '../features/map/basemap';
 import { online } from '../platform/network';
 
@@ -138,7 +139,9 @@ export function installShortcuts(options: ShortcutOptions): void {
     const key = event.key;
     if (key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
-      if (popovers.closeTop(event.target) || route?.escape()) event.preventDefault();
+      if (popovers.closeTop(event.target)) { event.preventDefault(); return; }
+      if (snowglobeOpen.peek()) { closeSnowglobe(); event.preventDefault(); return; }
+      if (route?.escape()) event.preventDefault();
       // A full-screen Windgram steps back from inside its chart too.
       else if (point.isOpen() && (!insidePointBody(event.target) || point.isFull?.())) {
         point.back();
@@ -148,6 +151,23 @@ export function installShortcuts(options: ShortcutOptions): void {
           pointOpener = null;
         }
       }
+    }
+    if (snowglobeOpen.peek()) {
+      const target = event.target as HTMLElement | null;
+      if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey || isTyping(target)) return;
+      if ((key === 'ArrowLeft' || key === 'ArrowRight') && !event.shiftKey && target?.tagName !== 'CANVAS') {
+        if (stepX(key)) event.preventDefault();
+        return;
+      }
+      if (key === 'PageUp' || key === 'PageDown') {
+        if (stepDay?.(key === 'PageDown' ? 1 : -1)) event.preventDefault();
+        return;
+      }
+      if (key === '+' || key === '=' || key === '-') {
+        const zoomFn = snowglobeZoom.peek();
+        if (zoomFn) { zoomFn(key === '-' ? 1.18 : 0.85); event.preventDefault(); }
+      }
+      return;
     }
     if (!event.defaultPrevented && route?.key(event)) { event.preventDefault(); return; }
     const target = event.target as HTMLElement | null;

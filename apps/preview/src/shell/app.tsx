@@ -5,7 +5,8 @@ import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { FirstVisitArea } from '../app/first-visit';
 import type { PreviewCommands } from '../app/preview-commands';
 import { offlineFixture, type Services } from '../app/services';
-import { snowglobeGlide, snowglobeOpen } from '../app/snowglobe-state';
+import { closeSnowglobe, openSnowglobe, snowglobeOpen } from '../app/snowglobe-state';
+import type { SiteCatalog } from '../features/sites/site-catalog';
 import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
 import { DayViewSwitch } from '../features/point/day-view-switch';
@@ -339,19 +340,16 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
 export function App({ store, commands, services, Example }: {
   store: PreviewStore;
   commands: PreviewCommands;
-  services?: Pick<Services, 'api' | 'mapSource'>;
+  services?: Pick<Services, 'api' | 'mapSource'> & { readonly sites?: () => SiteCatalog | null };
   Example?: FirstVisitArea['Example'];
 }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const snowglobe = useComputed(() => snowglobeOpen.value).value;
   const close = useCallback(() => setSheet(null), []);
-  const closeSnowglobe = useCallback(() => { snowglobeOpen.value = false; }, []);
-  const openPointSnowglobe = useCallback(() => {
-    snowglobeGlide.value = null;
-    snowglobeOpen.value = true;
-  }, []);
+  const handleCloseSnowglobe = useCallback(() => { closeSnowglobe(); }, []);
+  const openPointSnowglobe = useCallback(() => { openSnowglobe(); }, []);
   const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
-  const failSnowglobe = useCallback(() => { closeSnowglobe(); commands.hint("Couldn't load: try again"); }, [closeSnowglobe, commands]);
+  const failSnowglobe = useCallback(() => { handleCloseSnowglobe(); commands.hint("Couldn't load: try again"); }, [handleCloseSnowglobe, commands]);
   const sheets = useSheets(store, sheet !== null, fail);
   const Snowglobe = useSnowglobe(snowglobe, failSnowglobe);
   const loading = sheets ? null : sheet;
@@ -363,7 +361,7 @@ export function App({ store, commands, services, Example }: {
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div><RouteButton store={store} commands={commands} /></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
-      {snowglobe && Snowglobe ? <Snowglobe store={store} commands={commands} services={services} onClose={closeSnowglobe} /> : null}
+      {snowglobe && Snowglobe ? <Snowglobe store={store} commands={commands} services={services} onClose={handleCloseSnowglobe} /> : null}
       <Bottom store={store}>
         <div class="sh-float">
           <MapTools store={store} commands={commands} />

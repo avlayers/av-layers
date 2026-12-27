@@ -1,6 +1,9 @@
 import { effect, signal } from '@preact/signals';
 import type { GeoPoint } from '@av/client';
+import type { Settings as GlideSettings } from '../features/glide/glide-model';
+import type { SpeedSpan, Turnpoint } from '../features/route/route-model';
 import { glideOpen } from './exclusive-panels';
+import { offlineFixture } from './services';
 
 interface SnowglobeGlideSample {
   readonly lon: number;
@@ -12,14 +15,28 @@ interface SnowglobeGlideSample {
 
 export interface SnowglobeGlideState {
   readonly from: GeoPoint & { readonly name?: string };
+  readonly groundM: number | null;
   readonly startM: number | null;
   readonly ratio: number;
+  readonly settings: GlideSettings;
+  readonly mode: 'Forecast' | 'Still air';
   readonly to: GeoPoint | null;
   readonly arrivalM: number | null;
   readonly distanceM: number | null;
   readonly missing: string | null;
   readonly path: readonly SnowglobeGlideSample[];
   readonly pick?: (at: GeoPoint) => unknown;
+  readonly moveLaunch?: (at: GeoPoint) => void;
+}
+
+interface SnowglobeRouteState {
+  readonly points: readonly Turnpoint[];
+  readonly cumulative?: readonly number[];
+  readonly startMs?: number;
+  readonly speedMps: number;
+  readonly legSpeedMps?: readonly (number | null)[];
+  readonly speedSpans?: readonly SpeedSpan[];
+  readonly scrub?: (atM: number | null) => void;
 }
 
 interface SnowglobeUrlConfig {
@@ -35,28 +52,38 @@ interface SnowglobeUrlConfig {
 
 const PARAM_KEYS = ['3d', '3da', '3de', '3dg', '3dtol', '3dt', '3dr', '3das'] as const;
 
+function finiteNum(raw: string | null): number | null {
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseLatLon(raw: string | null): GeoPoint | null {
+  if (!raw) return null;
+  const parts = raw.split(',');
+  if (parts.length !== 2) return null;
+  const lat = finiteNum(parts[0] ?? null);
+  const lon = finiteNum(parts[1] ?? null);
+  if (lat === null || lon === null || Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
 export function parseSnowglobeSearch(search: string): SnowglobeUrlConfig | null {
   if (!search) return null;
   const p = new URLSearchParams(search);
   if (p.get('3d') !== '1') return null;
-  const az = Number(p.get('3da'));
-  const el = Number(p.get('3de'));
-  const gr = Number(p.get('3dg'));
-  const rawTo = p.get('3dt');
-  let glideTo: GeoPoint | null = null;
-  if (rawTo) {
-    const [latS, lonS] = rawTo.split(',');
-    const lat = Number(latS), lon = Number(lonS);
-    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-      glideTo = { lat, lon };
-    }
-  }
-  const hasGlide = p.has('3dg') || p.get('3dtol') === '1' || glideTo !== null;
+  const az = finiteNum(p.get('3da'));
+  const el = finiteNum(p.get('3de'));
+  const gr = finiteNum(p.get('3dg'));
+  const glideTo = parseLatLon(p.get('3dt'));
+  const hasGlide = gr !== null || p.get('3dtol') === '1' || glideTo !== null;
   return {
-    ...(p.has('3da') && Number.isFinite(az) ? { azimuthDeg: az } : {}),
-    ...(p.has('3de') && Number.isFinite(el) ? { elevDeg: el } : {}),
+    ...(az !== null ? { azimuthDeg: ((az % 360) + 360) % 360 } : {}),
+    ...(el !== null ? { elevDeg: Math.max(3, Math.min(68, el)) } : {}),
     ...(hasGlide ? { glide: true } : {}),
-    ...(p.has('3dg') && Number.isFinite(gr) && gr >= 3 && gr <= 18 ? { glideRatio: gr } : {}),
+    ...(gr !== null && gr >= 3 && gr <= 18 ? { glideRatio: gr } : {}),
     ...(p.get('3dtol') === '1' ? { glideFromTol: true } : {}),
     ...(glideTo ? { glideTo } : {}),
     ...(p.get('3dr') === '1' ? { ridge: true } : {}),
@@ -64,13 +91,108 @@ export function parseSnowglobeSearch(search: string): SnowglobeUrlConfig | null 
   };
 }
 
-const initialUrlCfg = typeof window !== 'undefined' ? parseSnowglobeSearch(window.location.search) : null;
+/** Strips `3d*` parameters so `HistoryController`'s URL equality check matches `previewUrl`. */
+export function withoutSnowglobeSearch(search: string): string {
+  if (!search || !/[?&]3d(?:[aegtr]|tol|as)?=/.test(search)) return search;
+  const p = new URLSearchParams(search);
+  for (const k of PARAM_KEYS) p.delete(k);
+  const next = p.toString();
+  return next ? `?${next}` : '';
+}
+
+const initialUrlCfg = typeof window !== 'undefined' && !offlineFixture ? parseSnowglobeSearch(window.location.search) : null;
 
 export const snowglobeOpen = signal(initialUrlCfg !== null);
 export const snowglobeGlide = signal<SnowglobeGlideState | null>(null);
+export const snowglobeRoute = signal<SnowglobeRouteState | null>(null);
 export const snowglobeUrlConfig = signal<SnowglobeUrlConfig | null>(initialUrlCfg);
+export const snowglobeZoom = signal<((factor: number) => void) | null>(null);
 
 let liveUrlCfg: SnowglobeUrlConfig | null = initialUrlCfg;
+let latestGlideSnapshot: SnowglobeGlideState | null = null;
+let openerElement: HTMLElement | null = null;
+let historyPushedOnOpen = false;
+
+function rememberOpener(): void {
+  if (typeof document === 'undefined') return;
+  const active = document.activeElement;
+  openerElement = active instanceof HTMLElement && active !== document.body ? active : null;
+}
+
+export function openSnowglobe(): void {
+  if (offlineFixture) return;
+  rememberOpener();
+  snowglobeGlide.value = null;
+  openWithHistoryPush();
+}
+
+export function openRouteSnowglobe(route: SnowglobeRouteState): void {
+  if (offlineFixture) return;
+  rememberOpener();
+  snowglobeGlide.value = null;
+  snowglobeRoute.value = route;
+  openWithHistoryPush();
+}
+
+export function closeSnowglobe(fromPopState = false): void {
+  if (!snowglobeOpen.peek()) return;
+  const route = snowglobeRoute.peek();
+  route?.scrub?.(null);
+  snowglobeRoute.value = null;
+  snowglobeOpen.value = false;
+  liveUrlCfg = null;
+  if (!fromPopState && historyPushedOnOpen && typeof window !== 'undefined' && typeof window.history?.back === 'function') {
+    historyPushedOnOpen = false;
+    syncSnowglobeBrowserUrl();
+  } else {
+    historyPushedOnOpen = false;
+    syncSnowglobeBrowserUrl();
+  }
+  const target = openerElement;
+  openerElement = null;
+  if (target) {
+    queueMicrotask(() => {
+      if (target.isConnected) target.focus({ preventScroll: true });
+    });
+  }
+}
+
+export function resetSnowglobeState(): void {
+  liveUrlCfg = null;
+  latestGlideSnapshot = null;
+  openerElement = null;
+  historyPushedOnOpen = false;
+  snowglobeZoom.value = null;
+  snowglobeRoute.value = null;
+  snowglobeGlide.value = null;
+  snowglobeUrlConfig.value = null;
+  snowglobeOpen.value = false;
+}
+
+let suppressUrlEffect = false;
+
+function openWithHistoryPush(): void {
+  const alreadyOpen = snowglobeOpen.peek();
+  const prevUrl = typeof window !== 'undefined'
+    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+    : '';
+  suppressUrlEffect = true;
+  snowglobeOpen.value = true;
+  suppressUrlEffect = false;
+  if (!alreadyOpen && typeof window !== 'undefined' && typeof window.history?.pushState === 'function') {
+    const next = withSnowglobeUrl(prevUrl);
+    if (next !== prevUrl) {
+      try {
+        window.history.pushState(window.history.state, '', next);
+        historyPushedOnOpen = true;
+        return;
+      } catch {
+        /* Safari rate-limit */
+      }
+    }
+  }
+  syncSnowglobeBrowserUrl();
+}
 
 export function setSnowglobeLiveUrlConfig(cfg: SnowglobeUrlConfig | null): void {
   liveUrlCfg = cfg;
@@ -92,7 +214,7 @@ export function withSnowglobeUrl(urlOrPath: string): string {
         u.searchParams.set('3da', String(((Math.round(c.azimuthDeg) % 360) + 360) % 360));
       }
       if (c.elevDeg !== undefined && Number.isFinite(c.elevDeg)) {
-        u.searchParams.set('3de', String(Math.round(c.elevDeg)));
+        u.searchParams.set('3de', String(Math.round(Math.max(3, Math.min(68, c.elevDeg)))));
       }
       if (c.glide) {
         u.searchParams.set('3dg', String(c.glideRatio ?? 8));
@@ -108,24 +230,27 @@ export function withSnowglobeUrl(urlOrPath: string): string {
   return hasOrigin ? u.href : `${u.pathname}${u.search}${u.hash}`;
 }
 
-export function syncSnowglobeBrowserUrl(): void {
+function syncSnowglobeBrowserUrl(): void {
   if (typeof window === 'undefined' || typeof window.history?.replaceState !== 'function') return;
   const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const next = withSnowglobeUrl(cur);
   if (next !== cur) {
-    window.history.replaceState(window.history.state, '', next);
+    try {
+      window.history.replaceState(window.history.state, '', next);
+    } catch {
+      /* Safari rate-limit */
+    }
   }
 }
 
 export function syncSnowglobeFromSearch(search: string): void {
-  const parsed = parseSnowglobeSearch(search);
+  const parsed = offlineFixture ? null : parseSnowglobeSearch(search);
   if (parsed) {
     liveUrlCfg = parsed;
     snowglobeUrlConfig.value = parsed;
     snowglobeOpen.value = true;
   } else if (snowglobeOpen.peek()) {
-    liveUrlCfg = null;
-    snowglobeOpen.value = false;
+    closeSnowglobe(true);
   }
 }
 
@@ -133,11 +258,16 @@ effect(() => {
   if (!snowglobeOpen.value) {
     liveUrlCfg = null;
   }
-  syncSnowglobeBrowserUrl();
+  if (!suppressUrlEffect) {
+    syncSnowglobeBrowserUrl();
+  }
 });
 
 effect(() => {
-  if (!glideOpen.value) snowglobeGlide.value = null;
+  if (!glideOpen.value) {
+    latestGlideSnapshot = null;
+    snowglobeGlide.value = null;
+  }
 });
 
 interface GlideHitLike {
@@ -149,29 +279,35 @@ interface GlideHitLike {
   } | null;
 }
 
-export function glide3D(
-  at?: (GeoPoint & { readonly name?: string }) | Event | null,
-  ground?: number | null,
-  cfg?: { readonly extraM: number; readonly ratio: number },
-  to?: GeoPoint | null,
-  hit?: GlideHitLike | null,
-  pick?: (pt: GeoPoint) => unknown
-): void {
-  if (at === undefined || (at !== null && !('lat' in at))) {
-    snowglobeOpen.value = true;
+type Glide3DPayload = readonly [
+  at: GeoPoint & { readonly name?: string },
+  ground: number | null,
+  cfg: GlideSettings,
+  mode: 'Forecast' | 'Still air',
+  to: GeoPoint | null,
+  hit: GlideHitLike | null,
+  pick: (pt: GeoPoint) => unknown,
+  moveLaunch: (pt: GeoPoint) => void
+];
+
+function handleGlide3D(payload?: Glide3DPayload | null): void {
+  if (offlineFixture) return;
+  if (!payload) {
+    rememberOpener();
+    if (latestGlideSnapshot) snowglobeGlide.value = latestGlideSnapshot;
+    openWithHistoryPush();
     return;
   }
-  if (!at) {
-    snowglobeGlide.value = null;
-    return;
-  }
-  const extraM = cfg?.extraM ?? 0;
-  const ratio = cfg?.ratio ?? 8;
+  const [at, ground, cfg, mode, to, hit, pick, moveLaunch] = payload;
   const flight = hit?.flight ?? null;
-  snowglobeGlide.value = {
+  const validGround = ground !== null && Number.isFinite(ground) ? ground : null;
+  const snap: SnowglobeGlideState = {
     from: { lat: at.lat, lon: at.lon, ...(at.name ? { name: at.name } : {}) },
-    startM: ground !== null && ground !== undefined && Number.isFinite(ground) ? ground + extraM : null,
-    ratio,
+    groundM: validGround,
+    startM: validGround !== null ? validGround + cfg.extraM : null,
+    ratio: cfg.ratio,
+    settings: cfg,
+    mode,
     to: to ?? null,
     arrivalM: flight ? flight.arrival : null,
     distanceM: flight ? flight.distance : null,
@@ -185,6 +321,13 @@ export function glide3D(
         distance: p.distance
       }))
       : [],
-    pick
+    pick,
+    moveLaunch
   };
+  latestGlideSnapshot = snap;
+  if (snowglobeOpen.peek()) {
+    snowglobeGlide.value = snap;
+  }
 }
+
+export const snowglobe3D: ((payload?: Glide3DPayload | null) => void) | undefined = offlineFixture ? undefined : handleGlide3D;
