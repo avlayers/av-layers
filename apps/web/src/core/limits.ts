@@ -2,7 +2,6 @@
 import { formatter, strainAloft, strictest, windVerdict, type Limits, type Units, type Verdict } from '@av/pilot';
 import { verdictOf, type Strain } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import { format } from './format.ts';
 import { S, type State } from './state.ts';
 
 /**
@@ -22,14 +21,13 @@ const cache = new Cache<string, Limits>(1);
 export function limitsNow(): Limits {
   const wind = limitUnit(S);
   const { sent, senderLimits, hasLimits, limits, units } = S;
-  return cache.of(
-    'limits',
-    () => {
-      const { step } = wind === units.wind ? format() : formatter({ ...units, wind });
-      return { ...limitsOf(S), step };
-    },
-    [sent, senderLimits, hasLimits, limits, wind]
-  );
+  return cache.of('limits', () => ({ ...limitsOf(S), step: formatter({ ...units, wind }).step }), [
+    sent,
+    senderLimits,
+    hasLimits,
+    limits,
+    wind
+  ]);
 }
 /** For the wind in the air. */
 export const strainNow = (): Strain => strainAloft(limitsNow());

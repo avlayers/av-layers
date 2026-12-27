@@ -113,6 +113,7 @@ export function fly(
   let tailwindSum = 0;
   let hasWind = true;
   let stoppedAt: number | null = null;
+  let obstacles: Obstacles | undefined;
   for (const { east, north, dx, dy, length } of stridesOf(path)) {
     const ground = height(east, north);
     const blows = wind(east, north, Math.max(ground + OVER_GROUND, z - BELOW_WING));
@@ -121,8 +122,10 @@ export function fly(
     /* Keep sampling the terrain for the profile even where the wing cannot fly. */
     if (stoppedAt === null) {
       const lost = length * loss(wing, u, v, dx, dy);
-      if (!Number.isFinite(lost)) stoppedAt = m;
-      else {
+      if (!Number.isFinite(lost)) {
+        stoppedAt = m;
+        obstacles = obstaclesOn(steps, isFound);
+      } else {
         z -= lost;
         minutes += lost / (wing.speed / wing.ratio + wing.sink || 1) / 60;
       }
@@ -134,10 +137,7 @@ export function fly(
   const end = steps.at(-1)!;
   const drop = alt - end.ground - goalHeight;
   return {
-    ...obstaclesOn(
-      steps.filter(step => step.m <= (stoppedAt ?? m)),
-      isFound
-    ),
+    ...(obstacles ?? obstaclesOn(steps, isFound)),
     steps,
     stoppedAt,
     arrivalHeight: stoppedAt === null ? end.z - end.ground : -Infinity,
