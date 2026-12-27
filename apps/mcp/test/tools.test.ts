@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { ApiClient, ApiError, ExpiredBuildError } from '@av/client';
+import { ApiError, ExpiredBuildError } from '@av/client';
 import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
@@ -13,7 +13,7 @@ import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts
 import { resolveName, SiteIndexUnavailable } from '../src/resolve.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { createServer } from '../src/server.ts';
-import { UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
+import { LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
 
 // The Alps, UTC+1 in late October after the clock change.
 const place = { lat: 46.5, lon: 10 };
@@ -21,7 +21,7 @@ const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt)
 build.manifest.mapData = fixtureManifestV5().mapData;
 
 function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void) {
-  return new ApiClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+  return new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input));
     calls.push(url.pathname);
     const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: run.manifest.cycle }] }
@@ -278,7 +278,7 @@ describe('server', () => {
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
-    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['catalog', 'column', 'point', 'resolve']);
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['catalog', 'column', 'find', 'point', 'resolve']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
   });
 

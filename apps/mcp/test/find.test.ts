@@ -1,0 +1,195 @@
+import { readFileSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
+import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
+import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-weeks';
+import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
+import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
+import { reasonCode } from '~tests/hour-fixture';
+import { findLaunches } from '../src/find.ts';
+import { pointForecast } from '../src/forecast.ts';
+import { nearbyLaunches, type NearLaunch } from '../src/launches.ts';
+import { createServer } from '../src/server.ts';
+import { LaunchClient } from '../src/upstream.ts';
+
+/** The Engadin: 16 launches within 13 km, UTC+1. The fixture's wind is 5 m/s from the south-west, its model ground 1500 m. */
+const place = { lat: 46.5, lon: 10 }, near = { ...place, radius_km: 13, date: '2026-10-30' };
+const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
+build.manifest.mapData = fixtureManifestV5().mapData;
+const signal = new AbortController().signal, options = { appOrigin: 'https://windmark.app', now: () => now, signal };
+
+const STATUS: Record<string, number> = { valid: STATUS_VALID, unavailable: STATUS_UNAVAILABLE, 'outside-domain': STATUS_OUTSIDE };
+type Edit = (frame: PointFrame, launch: { lat: number; lon: number }) => void;
+/** A good soaring hour with every check read: 3 stars, a 22 km/h gust, lift to 3500 m. */
+const good: Edit = ({ layers }) => {
+  const set = (layer: string, value: number) => { const cell = (layers as Record<string, { value: number | null }>)[layer]; if (cell && cell.value !== null) cell.value = value; };
+  set('star-rating', 3); set('star-rating-reason', reasonCode('climb', 0)); set('storm-level', 0); set('cape-jkg', 100); set('precip-rate', 0);
+  set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000); set('surface-lcl-msl', 4000);
+};
+const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit(frame, launch); };
+const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
+
+/** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
+function api(edit: Edit, { runs = [build], without = [], leaveOut = () => false }: { runs?: PinnedBuild[]; without?: PinnedBuild[]; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
+  const calls: string[] = [];
+  const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+    const url = new URL(String(input)), [, , , model, , id] = url.pathname.split('/'), run = runs.find(item => item.manifest.model === model && (!id || item.manifest.buildId === id))!;
+    calls.push(url.pathname);
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if (url.pathname.endsWith('/catalog')) return json({ models: [...new Set(runs.map(item => item.manifest.model))].map(name => ({ model: name, available: true, cycle: runs.find(item => item.manifest.model === name)!.manifest.cycle })) });
+    if (url.pathname.endsWith('/latest')) {
+      const latest = fixtureLatest(run.manifest) as { pointer: { retained: object[] } }, [row] = latest.pointer.retained;
+      latest.pointer.retained = runs.filter(item => item.manifest.model === model).map(({ manifest: { buildId, cycle, expiresAt } }) => ({ ...row, buildId, cycle, expiresAt, manifestKey: `builds/${model}/${buildId}/manifest.json` }));
+      return json(latest);
+    }
+    const tile = /\/launches\/8\/(\d+)\/(\d+)$/.exec(url.pathname);
+    if (tile) {
+      if (without.includes(run)) return json({ title: 'launches-not-ready' }, 404);
+      const { launches } = await nearbyLaunches(options.appOrigin, place, 13, undefined, signal);
+      const members = launches.filter(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return x === Number(tile[1]) && y === Number(tile[2]) && !leaveOut(run, launch); });
+      return members.length ? new Response(await tileOf(run, members) as Uint8Array<ArrayBuffer>) : json({ title: 'no-launches' }, 404);
+    }
+    if (/\/(sample|profile)$/.test(url.pathname)) {
+      const body = fixturePointFetch(run, url.href) as { frames: PointFrame[] }, at = { lat: Number(url.searchParams.get('lat')), lon: Number(url.searchParams.get('lon')) };
+      body.frames.forEach(frame => { edit(frame, at); });
+      return json(body);
+    }
+    return json(run.manifest);
+  } });
+  const series = async (run: PinnedBuild, launch: { lat: number; lon: number }) => (await client.pointSeries(run, launch, { terrain: false, visibility: true }).load('forecast', signal)).frames;
+  async function tileOf(run: PinnedBuild, launches: readonly NearLaunch[]): Promise<Uint8Array> {
+    const frames = await Promise.all(launches.map(launch => series(run, launch))), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, 750));
+    const cells = layers.map(layer => flat.map(frame => frame.layers[layer]));
+    return deflateRawSync(encodeLaunchTile({ model: run.manifest.model, buildId: run.manifest.buildId, frames: run.manifest.frames.map(frame => frame.id), layers, pge: launches.length, osm: 0,
+      latE5: Int32Array.from(launches, launch => Math.round(launch.lat * 1e5)), lonE5: Int32Array.from(launches, launch => Math.round(launch.lon * 1e5)),
+      groundM: Float32Array.from(frames, ([frame]) => frame!.profile?.modelTerrainM ?? NaN),
+      aloftMps: Float32Array.from(winds, wind => wind?.mps ?? NaN), aloftFromDeg: Float32Array.from(winds, wind => wind?.fromDeg ?? NaN),
+      values: cells.map(row => Float32Array.from(row, cell => cell?.value ?? NaN)),
+      states: cells.map(row => Uint8Array.from(row, cell => cell ? (STATUS[cell.status] ?? STATUS_NO_LIFT) | cell.support : 0)),
+      marks: cells.map(row => Uint8Array.from(row, cell => cell ? LAUNCH_READ | (cell.interpolated ? LAUNCH_INTERPOLATED : 0) : 0)) }));
+  }
+  return { client, calls, series };
+}
+/** `build` of another model or age. */
+function copy(changes: Partial<PinnedBuild['manifest']>): PinnedBuild {
+  const manifest = structuredClone(build.manifest), text = JSON.stringify(manifest).replaceAll(`builds/${manifest.model}/${manifest.buildId}`, `builds/${changes.model ?? manifest.model}/${changes.buildId ?? manifest.buildId}`);
+  return { ...build, manifest: { ...JSON.parse(text) as typeof manifest, ...changes } };
+}
+
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url))))); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const find = async (edit: Edit, request: Partial<Parameters<typeof findLaunches>[1]> = {}, setup?: Parameters<typeof api>[1]) => {
+  const { client, calls } = api(edit, setup), answer = await findLaunches(client, { ...near, days: 1, ...request }, options);
+  return { answer, calls, day: answer.days[0] as Extract<(typeof answer.days)[number], { groups: unknown }>, client };
+};
+
+it('ranks launches facing the wind, and each window is the point forecast\'s own hours', async () => {
+  // A gust hazard from 15:00 local, more stars around noon at Alp Languard, lift short of the highest launches.
+  const { answer, day, client } = await find(and((frame, { lat }) => {
+    if (utcHour(frame) >= 14 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16;
+    if (lat > 46.489 && lat < 46.49 && frame.layers['star-rating']) frame.layers['star-rating'].value = utcHour(frame) === 10 ? 4.5 : 4;
+    if (frame.layers['usable-lift-msl']) frame.layers['usable-lift-msl'].value = 2700;
+  }));
+  expect(day.kind).toBe('map');
+  const { launches, kept_out, run, launches_read } = day.groups[0]!, best = launches[0]!;
+  expect(answer.runs).toMatchObject({ [run]: { model: 'gfs', late: false } });
+  expect(launches_read).toBe(answer.launches_in_radius - answer.launches_without_direction);
+  expect(best).toMatchObject({ name: 'Alp Languard-2550', country: 'CH', altitude_msl_m: 2550, model_ground_m: 1500, launch_wind_uncertain: true, also_within_3_km: expect.any(Number),
+    wind_directions: { good: ['SW'], possible: ['S', 'W'] }, windows: [{ to: '14:00', best_hour: '11:00', stars: 4.5, launch_fit: 'on', hour_after: 'gusts', max_lift_above_launch_m: 150, wind_10m: { from_deg: 217, max_mps: 5, max_gust_mps: 6 } }] });
+  expect(best.hazard_hours).toContain('15:00');
+  // The lift stops below these, though the wind suits them: Munt Pers at 3120 m.
+  expect(kept_out).toMatchObject({ 'lift-below-launch': expect.any(Number), lee: expect.any(Number) });
+  expect(launches.every(launch => launch.altitude_msl_m! < 2700)).toBe(true);
+
+  // Every listed launch: the same hours, from the point tool and the app's own launch check.
+  for (const launch of launches) {
+    const point = await pointForecast(client, { lat: launch.lat, lon: launch.lon, model: 'gfs', date: near.date, days: 1 }, options), series = await client.pointSeries(build, launch, { terrain: false }).load('forecast', signal);
+    const forecast = point.days[0]!, site = (await nearbyLaunches(options.appOrigin, launch, 5, undefined, signal)).launches[0]!;
+    const usable = (forecast.kind === 'map' ? forecast.hours! : []).filter(hour => {
+      const frame = series.frames.find(row => row.validTime === hour.valid_utc)!, card = pointCardValues(frame, build);
+      const { fit, reason } = assessLaunchFit(site, { mps: card.windMps!, fromDeg: card.windFromDeg! }, card.aloft ?? null, launchGustKmh(frame.layers['wind-gust-10m']!.value!));
+      return hour.checked === 'clear' && (fit === FIT_ON || fit === FIT_CROSS || reason === 'calm') && hour.stars! > 0 && hour.lift_top_msl_m! > site.altitude!;
+    });
+    const [window] = 'windows' in launch ? launch.windows! : [];
+    // `point` lists 06:00-21:00; a window stays inside the launch's own daylight.
+    const inside = usable.filter(hour => hour.local_time! >= window!.from! && hour.local_time! <= window!.to!);
+    expect(inside).toHaveLength(window!.hours);
+    expect(usable.filter(hour => hour.local_time! > window!.to!)).toEqual([]);
+    expect(Math.max(...inside.map(hour => hour.stars!))).toBe(window!.stars);
+  }
+});
+
+it('says what kept every launch out and shows the closest hour', async () => {
+  const { day } = await find(and(({ layers }) => { if (layers['wind-gust-10m']) layers['wind-gust-10m'].value = 16; }));
+  const [group] = day.groups;
+  expect(group).toMatchObject({ launches_with_window: 0, launches: [], kept_out: { gusts: group!.launches_read }, closest_hour: { kept_out: 'gusts', hazards: ['gusts'] } });
+});
+
+it('never opens a window on an unchecked hour, and calls it unchecked', async () => {
+  const { day } = await find(and(({ layers }) => { if (layers['wind-gust-10m']) Object.assign(layers['wind-gust-10m'], { value: null, status: 'unavailable' }); }));
+  expect(day.groups[0]).toMatchObject({ launches: [], launches_with_window: 0 });
+  expect(Object.keys(day.groups[0]!.kept_out!)).toContain('unread');
+});
+
+it('keeps only mellow hours for mellow, and prefers the lighter wind', async () => {
+  expect((await find(good, { goal: 'mellow' })).day.groups[0]).toMatchObject({ launches: [], kept_out: { 'above-mellow-limits': expect.any(Number) } });
+  const { day } = await find(and((frame, { lat }) => {
+    const light = lat > 46.5 ? 0.5 : 0.7;
+    for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]) frame.layers[layer].value! *= light;
+    if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 4;
+    if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].value = 0.5;
+  }), { goal: 'mellow' });
+  const { launches } = day.groups[0]!;
+  expect(launches[0]).toMatchObject({ name: expect.stringContaining('Muottas Muragl'), windows: [{ wind_10m: { max_mps: 2.5 } }] });
+});
+
+it('counts launches without a direction, closed ones among them, and suggests none', async () => {
+  // Around Llangorse, "Mynydd Llangorse [closed]" is on record with no direction.
+  const wales = await nearbyLaunches(options.appOrigin, { lat: 51.93, lon: -3.24 }, 15, undefined, signal), closed = wales.launches.find(({ name }) => name.includes('closed'))!;
+  expect(closed.wind).toBeUndefined();
+  const { answer, calls } = await find(good, { lat: closed.lat, lon: closed.lon, radius_km: 5, date: '2026-10-29' }, { leaveOut: () => true });
+  expect(answer.launches_without_direction).toBeGreaterThan(0);
+  expect(JSON.stringify(answer)).not.toContain('closed');
+  expect(calls).toEqual([]);
+  const none = await find(good, { lat: 0, lon: -30, radius_km: 50 });
+  expect(none.answer).toMatchObject({ reason: 'no_launches_in_radius', launches_in_radius: 0, nearest_launch: { name: expect.any(String), distance_km: expect.any(Number) }, days: [] });
+  expect(none.calls).toEqual([]);
+});
+
+it('reads past days as past and outlook days as an early look without a window', async () => {
+  const { answer } = await find(good, { date: '2026-10-29', days: 4 });
+  expect(answer.days.map(day => day.kind)).toEqual(['past', 'map', 'early_look', 'early_look']);
+  const [launch] = (answer.days[2] as { groups: { launches: object[] }[] }).groups[0]!.launches;
+  expect(launch).toMatchObject({ early_look: { stars: 3, launch_fit: 'on', wind_10m: { mps: 5 } } });
+  expect(launch).not.toHaveProperty('windows');
+});
+
+it('reads the newest run that has its launch file, and says so when none has', async () => {
+  const older = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000000' });
+  const { answer, day } = await find(good, {}, { runs: [build, older], without: [build] });
+  expect(day.groups[0]!.run).toBe(older.manifest.buildId);
+  expect(answer.runs).toMatchObject({ [older.manifest.buildId]: { newer_run_available: true } });
+  expect((await find(good, {}, { without: [build] })).answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
+});
+
+it('ranks launches past a regional model\'s edge on their own, from the global model', async () => {
+  const regional = copy({ model: 'icon-eu', buildId: build.manifest.buildId.replace(/.$/, '1') });
+  const { answer, day } = await find(good, {}, { runs: [regional, build], leaveOut: (run, launch) => run === regional && launch.lat > 46.525 });
+  expect(day.groups.map(group => group.model)).toEqual(['icon-eu', 'gfs']);
+  expect(day.groups[1]!.launches.every(launch => launch.lat > 46.525)).toBe(true);
+  expect(Object.values(answer.runs).map(run => run.model).sort()).toEqual(['gfs', 'icon-eu']);
+});
+
+it('answers through the server, small and without nulls', async () => {
+  const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+  const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find', arguments: { ...near, days: 3 } } }) }));
+  const text = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: { isError?: boolean; content: { text: string }[] } };
+  expect(result.isError, result.content[0]!.text).toBeFalsy();
+  expect(result.content[0]!.text).not.toContain('null');
+  expect(result.content[0]!.text.length).toBeLessThan(12_000);
+});

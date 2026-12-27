@@ -12,17 +12,17 @@ import { windFromComponents } from '@av/soaring';
 
 /** What the app shows as its Lift field: Auto ranks models by these, so a tool picks the model the app would. */
 const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
-/** Never assessed at a point. Launch fit, model agreement and run change arrive with later tools. */
-const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
+/** Never assessed at a point. Launch fit is `find`'s; model agreement and run change arrive with later tools. */
+export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const PRODUCT = new Map(PRODUCTS.map(product => [product.modelId, product]));
 
-type Api = Pick<ApiClient, 'catalog' | 'latest' | 'run' | 'sample' | 'pointSeries' | 'profile'>;
-interface Place { readonly lat: number; readonly lon: number }
-interface Options { readonly appOrigin: string; readonly now: () => number; readonly signal: AbortSignal }
+export type Api = Pick<ApiClient, 'catalog' | 'latest' | 'run' | 'sample' | 'pointSeries' | 'profile'>;
+export interface Place { readonly lat: number; readonly lon: number }
+export interface Options { readonly appOrigin: string; readonly now: () => number; readonly signal: AbortSignal }
 
 /** Which run an answer read, how old its data is, when the next one starts, and the model's ground height at the place. */
-function basis(build: PinnedBuild, now: number, groundM: number | null = null) {
+export function basis(build: PinnedBuild, now: number, groundM: number | null = null) {
   const { manifest } = build, product = PRODUCT.get(manifest.model);
   // A nested model's data is as old as its forcing run (`runCycle`); lateness counts from its own cycle, as the app does.
   const dataMs = Date.parse(runCycle(manifest)), cycleMs = Date.parse(manifest.cycle), hours = product?.forecast.cycleHoursUtc ?? [];
@@ -46,7 +46,7 @@ function basis(build: PinnedBuild, now: number, groundM: number | null = null) {
 }
 
 /** A pinned map link only when the app can land on the exact hour. */
-function appLink(origin: string, build: PinnedBuild, place: Place, validTime: string) {
+export function appLink(origin: string, build: PinnedBuild, place: Place, validTime: string) {
   const { model, buildId: run } = build.manifest;
   if (!renderedFrames(build.manifest).some(frame => frame.validTime === validTime)) return {};
   const params = new URLSearchParams({ model, ref: 'agl', lat: place.lat.toFixed(4), lon: place.lon.toFixed(4), z: '10', run, t: validTime,
@@ -58,7 +58,7 @@ const value = (frame: PointFrame, layer: LayerId): number | null => {
   const cell = frame.layers[layer];
   return cell?.status === 'valid' && typeof cell.value === 'number' && Number.isFinite(cell.value) ? cell.value : null;
 };
-const round = (n: number | null | undefined, digits = 0): number | null => n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** digits) / 10 ** digits;
+export const round = (n: number | null | undefined, digits = 0): number | null => n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** digits) / 10 ** digits;
 const reading = <K extends string>(key: K, n: number | null): Partial<Record<K, number>> =>
   n === null ? {} : { [key]: n } as Record<K, number>;
 const degrees = (deg: number | null | undefined): number | null => deg == null ? null : Math.round(deg) % 360;
@@ -67,8 +67,8 @@ const degrees = (deg: number | null | undefined): number | null => deg == null ?
  * One hour as the point card reads it (`pointCardValues`, without the map's 750 m override), plus the app's hour verdict.
  * An outlook hour skips the launch gust check, so it reads clear only as unknown.
  */
-function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number) {
-  const card = pointCardValues(frame, build), stars = card.stars, cloud = nativeCloud(frame);
+export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build)) {
+  const stars = card.stars, cloud = nativeCloud(frame);
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
   const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
@@ -161,8 +161,8 @@ function localTime(ms: number, timeZone: string): string | null {
   return clock ? `${String(Math.floor(clock.minute / 60)).padStart(2, '0')}:${String(clock.minute % 60).padStart(2, '0')}` : null;
 }
 
-const today = (now: number, timeZone: string) => zoneClock(now, timeZone)?.day ?? new Date(now).toISOString().slice(0, 10);
-const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]!;
+export const today = (now: number, timeZone: string) => zoneClock(now, timeZone)?.day ?? new Date(now).toISOString().slice(0, 10);
+export const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]!;
 
 /** The build `model` names, at `run` when given. */
 const pinnedBuild = (api: Api, model: ModelId, run: string | undefined, signal: AbortSignal) =>
@@ -175,7 +175,7 @@ const covers = (model: ModelId, place: Place) => { const product = PRODUCT.get(m
  * Auto's pick for one local day, the way the app picks for a time: at 18:00, else 13:00 when no model's map reaches 18:00.
  * Past every hourly map, the global model's outlook points reaching 13:00. Reads are shared across days.
  */
-function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () => number) {
+export function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () => number) {
   let catalog: Promise<CatalogModelEntry[]> | null = null;
   const latest = new Map<string, Promise<PinnedBuild>>(), samples = new Map<string, ReturnType<Api['sample']>>();
   const cached: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
@@ -356,8 +356,14 @@ const GLOSSARY = {
   sheared: 'Thermals are weak for the wind shear in the lifting layer and get torn up (present only when true).',
   runs: 'Each run\'s model, grid, cycle_utc and age_hours (for a nested regional model, of the global run feeding it), late (older than the model usually is, counted from its own cycle), next_run_cycle_utc (the next run appears hours later, a day later for nested regional runs) and model_ground_m.',
   kinds: 'map: hourly map day. not_covered: the asked model\'s domain does not hold the place. outlook: past every hourly map, 3-hourly global-model points with no launch gust check. dropped: too few daytime hours to rate. past: before today at the place. out_of_horizon: past the run\'s last hour.',
+  find: 'Each day\'s groups rank named launches of one run (a second group: launches past the regional model\'s edge, on the coarser global model; never compare ranks across groups). A window is consecutive daylight hours with checked clear, wind that suits the launch and, for soaring, stars above 0 and lift reaching above launch (mellow: wind under 15 km/h, gusts under 20 km/h, climb under 1.2 m/s). Ranked by the window\'s best two hours of stars (mellow: length, then lighter wind), half a star less each for only crossing wind, an uncertain launch wind, and a caution or storm-risk. hour_before and hour_after say why the window starts and stops there. launches_without_direction are not ranked: closed sites are among them. partial: only launches within radius_read_km were read.',
+  launch_fit: 'The wind against the launch\'s facing, as the app\'s map marks it: on; cross (from the side, a gust from 30 km/h, a caution, or a facing estimated from terrain); calm (under 6 km/h); any-direction. wind_directions lists where the wind may blow from.',
+  kept_out: 'Launches without a window, by what ruled out most of their midday hours: a hazard, the wind at launch (lee: wind over the crest from behind), unchecked or unread (a check could not be made), or lift. closest_hour: the least bad hour when no launch has a window.',
+  launch_wind_uncertain: 'The model\'s ground is over 300 m from the launch\'s height, or a height is unknown, so wind_10m may not be the launch\'s wind: read column at the launch\'s height.',
+  early_look: 'A find day past the hourly map: its best three-hourly point, in whole stars. Gusts and top of lift are unchecked.',
+  not_ready: 'The run\'s launch file is not published yet: try later, or use point.',
   column: 'requested_utc is the time asked; valid_utc and local_time the model hour answered, up to 3 hours earlier. levels are pressure levels with height_msl_m: read the one at the launch\'s elevation, not the first. Levels start above the model\'s ground, so a launch below basis.model_ground_m has none: say its wind is uncertain. profile_status other than valid means some levels are missing.',
-  not_assessed: 'Never part of any check. launch-fit: the wind against the launch\'s facing. model-agreement and run-change: other models and earlier runs. true-terrain: real launch and ridge heights (the model\'s ground is smoothed). foehn, lee, wave, valley-wind: local terrain-driven flows. wind-shear-aloft: shear above the lifting layer. airspace: airspace limits.',
+  not_assessed: 'Never part of any check. launch-fit: the wind against the launch\'s facing (find checks it). sheared-climb: whether wind shear tears the climb up (point shows sheared). ridge-lift: soaring in wind blowing up the slope. model-agreement and run-change: other models and earlier runs. true-terrain: real launch and ridge heights (the model\'s ground is smoothed). foehn, lee, wave, valley-wind: local terrain-driven flows. wind-shear-aloft: shear above the lifting layer. airspace: airspace limits.',
   partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.'
 };
 

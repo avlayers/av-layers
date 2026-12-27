@@ -31,6 +31,7 @@ and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/cl
 | `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
 | `resolve` | A launch or town `name`, optionally filtered by two-letter `country`, to candidates with coordinates, available region and country, and attribution |
 | `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, app link for mapped hours |
+| `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
 
 Ask the pilot to choose among matches or confirm a similar spelling. A
@@ -39,8 +40,12 @@ match. Keep the attribution. Use launch coordinates for launch forecasts.
 
 Each isolate reads the [versioned site index](../preview/src/features/sites/README.md)
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or
-mismatched releases during deploy or rollback make only `resolve` unavailable.
+mismatched releases during deploy or rollback make only `resolve` and `find` unavailable.
 The next lookup retries. A cold or warm lookup costs one unit.
+
+[`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
+one zoom 8 tile at a time, and falls back to the newest earlier run that has
+one. It costs about one unit a tile: 10-20 for 200 km, at most 60 a model.
 
 The tools read heights above sea level or model ground. `point` defaults to
 three local days with hours. Ask for `detail: "day"` for summaries alone.

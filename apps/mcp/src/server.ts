@@ -1,19 +1,20 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import { ApiError, isGoneRun, type ApiClient } from '@av/client';
+import { ApiError, isGoneRun } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
+import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { resolveName, SiteIndexUnavailable } from './resolve.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import { UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
+import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
   readonly appOrigin: string;
   readonly now: () => number;
   /** Runs `work` with a fresh metered client when the budget allows and charges what it spent; returns the refusal text otherwise. */
-  readonly gate: <T>(work: (api: ApiClient) => Promise<T>) => Promise<{ value: T } | { refused: string }>;
+  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>) => Promise<{ value: T } | { refused: string }>;
 }
 
 const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
@@ -21,10 +22,13 @@ const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
 const LAT = z.number().min(-90).max(90).describe('Latitude, decimal degrees, of the launch or place itself');
 const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, of the launch or place itself');
 const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, or a key of runs) to read that exact run; give its model too');
+const DATE = z.iso.date().refine(date => date < '9000', 'not a forecast date').describe('First local day at the place, YYYY-MM-DD; today there by default');
+const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/);
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
 const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
+const FIND_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), launches_in_radius: z.number(), attribution: z.string(), days: z.array(z.looseObject({ date: z.string(), kind: z.string() })).optional() });
 const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean() });
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
 /** A run belongs to one model: `run` needs `model`. */
@@ -53,7 +57,7 @@ function explain(error: unknown, pinnedRun: boolean): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (work: (api: ApiClient) => Promise<object>, pinnedRun = false) => {
+  const run = async (work: (api: LaunchClient) => Promise<object>, pinnedRun = false) => {
     try {
       const outcome = await deps.gate(work);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
@@ -75,7 +79,7 @@ export function createServer(deps: ToolDeps): McpServer {
     description: 'Find named launches and towns near flying sites. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
     inputSchema: z.strictObject({
       name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name'),
-      country: z.string().regex(/^[A-Za-z]{2}$/).optional().describe('ISO 3166-1 two-letter country code')
+      country: COUNTRY.optional().describe('ISO 3166-1 two-letter country code')
     }),
     outputSchema: z.looseObject({
       candidates: z.array(z.looseObject({ kind: z.enum(['launch', 'town']), name: z.string(), lat: LAT, lon: LON, country: z.string().optional(), region: z.string().optional() })),
@@ -89,7 +93,7 @@ export function createServer(deps: ToolDeps): McpServer {
     description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), the run it came from and a link for mapped hours; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
     inputSchema: z.object({
       lat: LAT, lon: LON,
-      date: z.iso.date().refine(date => date < '9000', 'not a forecast date').optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
+      date: DATE.optional(),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3'),
       detail: z.enum(['hours', 'day']).optional().describe('hours (default) lists each daytime hour; day gives the summaries only'),
       model: MODEL.optional(), run: RUN.optional()
@@ -97,6 +101,20 @@ export function createServer(deps: ToolDeps): McpServer {
     outputSchema: POINT_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => pointForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
+
+  server.registerTool('find', {
+    title: 'Where to fly',
+    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here"; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run) before advising. One forecast, so not a sure thing.',
+    inputSchema: z.strictObject({
+      lat: LAT.describe('Latitude, decimal degrees, of where the pilot starts from'), lon: LON.describe('Longitude, decimal degrees, of where the pilot starts from'),
+      radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200. An hour\'s drive is roughly 50-70 km'),
+      date: DATE.optional(), days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3'),
+      goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default) ranks by thermal stars; mellow keeps only hours with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s, for students, tandems and calm air'),
+      country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
+    }),
+    outputSchema: FIND_OUT,
+    annotations: READ_ONLY
+  }, (args, ctx) => run(api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('column', {
     title: 'Sounding at a place',

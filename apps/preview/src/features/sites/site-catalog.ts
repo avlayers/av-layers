@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@av/client';
 import { decodeIndex, eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { paraglidingExcludedName } from '@av/client/launch-fit';
 import { SITE_TILE_MASK, SITE_TILES } from './site-tiles';
 import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
@@ -18,10 +19,6 @@ interface SiteTile {
 
 /** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
 export const TILE_ZOOM = 6;
-const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
-
-/** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
-export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
 const N = 2 ** TILE_ZOOM;
 export const hasSiteTile = (key: number): boolean =>
   Number.isInteger(key) && key >= 0 && key < N * N && (SITE_TILE_MASK[key >> 5]! & (1 << (key & 31))) !== 0;
