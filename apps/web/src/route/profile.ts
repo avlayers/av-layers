@@ -28,11 +28,13 @@ interface Paper {
   x(metres: number): number;
   y(z: number): number;
 }
-/** Free space at both ends of the line, px. */
-const EDGE = 15;
+/** Free space left of the start, with the numbers of the heights, and right of the goal, px. */
+const LEFT = 46;
+const RIGHT = 15;
+/** Width of the line in a picture `w` px wide. */
+const lineIn = (w: number): number => w - LEFT - RIGHT;
 /** The place at a position in a picture `w` px wide, for a route of `metres`. */
-export const metresUnder = (x: number, w: number, metres: number): number =>
-  clamp((x - EDGE) / (w - EDGE * 2)) * metres;
+export const metresUnder = (x: number, w: number, metres: number): number => clamp((x - LEFT) / lineIn(w)) * metres;
 /** Samples of the ground along the line, and at least on each leg. */
 const STEPS = 150;
 const LEG_STEPS = 4;
@@ -63,7 +65,7 @@ function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: numb
   const tops = stretches.map(({ top }) => Math.min((top ?? 0) + CEILING.over, CEILING.max));
   const hi = Math.max(CEILING.min, ...tops);
   const lo = Math.min(...under.map(({ ground }) => ground)) - CELLAR;
-  const wide = w - EDGE * 2;
+  const wide = lineIn(w);
   return {
     flight,
     points,
@@ -72,7 +74,7 @@ function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: numb
     h,
     lo,
     hi,
-    x: at => EDGE + (at / metres) * wide,
+    x: at => LEFT + (at / metres) * wide,
     y: z => h - 5 - ((z - lo) / (hi - lo)) * (h - 10)
   };
 }
@@ -140,13 +142,13 @@ function cloudArt(paper: Paper): string {
     if (!air?.cumulus || air.cumulus >= hi - 60 || wetOf(air.hour)) return '';
     return shapes.cloud(x, y(air.cumulus), 27, 12, { grey: !!air.hour.storm, seed: x });
   });
-  const cells = Math.round((w - 2 * EDGE) / WET_CELL);
-  const cell = (w - 2 * EDGE) / cells;
+  const cells = Math.round(lineIn(w) / WET_CELL);
+  const cell = lineIn(w) / cells;
   const wet = Array.from({ length: cells }, (_, i) => {
-    const { air } = stretchAt(paper, EDGE + (i + 0.5) * cell);
+    const { air } = stretchAt(paper, LEFT + (i + 0.5) * cell);
     return { ...NO_BAR, sky: wetOf(air?.hour ?? null) };
   });
-  return clouds.join('') + weather(wet, EDGE, cell, 0, h - 10);
+  return clouds.join('') + weather(wet, LEFT, cell, 0, h - 10);
 }
 /** Stretches with a warning. */
 const warnings = (paper: Paper): string =>
@@ -191,9 +193,9 @@ function endsArt({ flight: { stretches }, under, w, y }: Paper): string {
   const start = y(under[0]!.ground);
   const { wind } = stretches[0]!;
   return (
-    shapes.windsock(EDGE, start, wind && { speed: wind.speed, side: 'front' }, { scale: SOCK }) +
-    shapes.launchDot(EDGE, start, 4.2) +
-    placed({ x: w - EDGE, y: y(under.at(-1)!.ground), side: -1 }, shapes.flag(0, 0))
+    shapes.windsock(LEFT, start, wind && { speed: wind.speed, side: 'front' }, { scale: SOCK }) +
+    shapes.launchDot(LEFT, start, 4.2) +
+    placed({ x: w - RIGHT, y: y(under.at(-1)!.ground), side: -1 }, shapes.flag(0, 0))
   );
 }
 /** The parts of the flight with a forecast. The heights of the others are not known. */

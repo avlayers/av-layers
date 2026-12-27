@@ -24,6 +24,7 @@ import { drawnColours } from '../src/map/colours.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, routeNow, verdictAlong, wingNow } from '../src/route/flight.ts';
+import { metresUnder } from '../src/route/profile.ts';
 import { waveThrough, windAt } from '../src/route/wave/cut.ts';
 import { wavePicture } from '../src/route/wave/picture.ts';
 import {
@@ -239,12 +240,14 @@ describe('the wing', () => {
     picture.getBoundingClientRect = () => new DOMRect(0, 500, 390, 132);
     return picture;
   };
+  /** The middle of the line in the profile. */
+  const middle = Array.from({ length: 390 }, (_, x) => x).find(x => metresUnder(x, 390, 1) >= 0.5)!;
   const wingMark = (): HTMLElement => find('[data-id=wing]');
   it('moves along the route with a drag on the profile, and not the time', async () => {
     await fly();
     const { metres } = routeNow()!;
     expect(has('[data-id=wing]')).toBe(false);
-    const hand = finger(profile()).down(100, 560).to(140, 562).to(195, 562);
+    const hand = finger(profile()).down(100, 560).to(140, 562).to(middle, 562);
     await settle();
     expect([S.route.along! / metres, S.t]).toEqual([expect.closeTo(0.5, 2), NOON]);
     const { t, z, at, stretch } = wingNow()!;
@@ -292,7 +295,7 @@ describe('the wing', () => {
     expect(textOf('[data-id=wing] span')).toBe(format().clock(hourOf(landsAt(routeNow()!))));
     await go('play');
     expect([S.play, S.route.along < metres / 10]).toEqual([true, true]);
-    finger(profile()).down(100, 560).to(140, 562).to(195, 562).up();
+    finger(profile()).down(100, 560).to(140, 562).to(middle, 562).up();
     await settle();
     expect([S.play, S.route.along / metres]).toEqual([false, expect.closeTo(0.5, 2)]);
   });

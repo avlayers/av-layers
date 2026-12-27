@@ -2,11 +2,9 @@ import { expect, it } from 'vitest';
 import { flyRoute, step, xy, type Pos } from '@av/pilot';
 import { noon } from '../../../../packages/pilot/test/noon.ts';
 import { country, GROUND, options, over } from '../../../../packages/pilot/test/routes.ts';
-import { routeProfile, routeWing } from './profile.ts';
+import { metresUnder, routeProfile, routeWing } from './profile.ts';
 
 const W = 390;
-/** Free space at both ends, px. */
-const EDGE = 15;
 it('has the weather at its place, also between legs of different lengths', () => {
   const START = xy(47.1, 11.3);
   const points = [0, 1000, 2000, 3000, 20_000].map((metres): Pos => step(START, 90, metres));
@@ -20,9 +18,8 @@ it('has the weather at its place, also between legs of different lengths', () =>
     country(([x]) => (x < rainEnds ? wet : dry))
   );
   const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W);
-  const end = EDGE + (3000 / flown.metres) * (W - 2 * EDGE);
   const [, left, width] = /class="warning" data-verdict="no" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/.exec(svg)!;
-  expect(Number(left) + Number(width)).toBeCloseTo(end, 0);
+  expect(metresUnder(Number(left) + Number(width), W, flown.metres) / 1000).toBeCloseTo(3, 1);
 });
 it('has the climb rate by height, in the bands of the windgram', () => {
   const START = xy(47.1, 11.3);
@@ -90,6 +87,6 @@ it('has the wing where it was moved to, on the ground without a forecast', () =>
     return [Number(x), Number(y)];
   };
   const [aloft, below] = [wingAt(0.2 * flown.metres), wingAt(0.8 * flown.metres)];
-  expect([aloft[0], below[0]]).toEqual([0.2, 0.8].map(share => expect.closeTo(EDGE + share * (W - 2 * EDGE), 0)));
+  expect([aloft, below].map(([x]) => metresUnder(x!, W, 1))).toEqual([expect.closeTo(0.2, 2), expect.closeTo(0.8, 2)]);
   expect(below[1]! - aloft[1]!).toBeGreaterThan(20);
 });
