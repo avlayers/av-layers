@@ -35,6 +35,9 @@ it. On an iPhone each icon has its own storage and does not share saved places.
 
 ## Comparing
 
+The [review of both versions](https://github.com/avlayers/av-layers/tree/30eb8fc09b0fb61b99c671893cbfe76885850a1d/docs/research/web-1542)
+shows the same links on a phone and desktop and counts the steps for each pilot question.
+
 ```sh
 pnpm build:site       # both apps in one site
 pnpm build:site v2    # with v2 in front
