@@ -83,9 +83,9 @@ function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = (
   return { client, calls, series };
 }
 /** `build` of another model or age. */
-function copy(changes: Partial<PinnedBuild['manifest']>): PinnedBuild {
-  const manifest = structuredClone(build.manifest), text = JSON.stringify(manifest).replaceAll(`builds/${manifest.model}/${manifest.buildId}`, `builds/${changes.model ?? manifest.model}/${changes.buildId ?? manifest.buildId}`);
-  return { ...build, manifest: { ...JSON.parse(text) as typeof manifest, ...changes } };
+function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuild {
+  const manifest = structuredClone(of.manifest), text = JSON.stringify(manifest).replaceAll(`builds/${manifest.model}/${manifest.buildId}`, `builds/${changes.model ?? manifest.model}/${changes.buildId ?? manifest.buildId}`);
+  return { ...of, manifest: { ...JSON.parse(text) as typeof manifest, ...changes } };
 }
 
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url))))); });
@@ -315,11 +315,14 @@ it('ranks fog all day last for mellow', async () => {
   expect(foggy.indexOf(true)).toBeGreaterThan(foggy.lastIndexOf(false));
 });
 
+/** A run whose map ends at 13:00 local; the day's later points stay in it without the map. */
+const short = () => {
+  const run = fixtureProfileBuild({ frameHours: [...Array.from({ length: 24 }, (_, i) => i + 1), 27, 30], mapFrameCount: 12 });
+  run.manifest.mapData = build.manifest.mapData;
+  return run;
+};
 it('names a storm past the end of the hourly map', async () => {
-  // The map ends at 13:00 local; the day's later points stay in the run without it.
-  const short = fixtureProfileBuild({ frameHours: [...Array.from({ length: 24 }, (_, i) => i + 1), 27, 30], mapFrameCount: 12 });
-  short.manifest.mapData = build.manifest.mapData;
-  const { day } = await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 15 && frame.layers['storm-level']) Object.assign(frame.layers['storm-level'], { value: 2, status: 'valid' }); }, {}, { runs: [short] });
+  const { day } = await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 15 && frame.layers['storm-level']) Object.assign(frame.layers['storm-level'], { value: 2, status: 'valid' }); }, {}, { runs: [short()] });
   const [launch] = day.groups[0]!.launches;
   expect(launch).toMatchObject({ windows: [{ to: '13:00', hour_after: 'hourly-forecast-ends' }], hazard_hours: { storm: expect.arrayContaining(['16:00']) }, unchecked_hours: expect.arrayContaining(['14:00']) });
   expect(day.groups[0]).toMatchObject({ kind: 'map', partial_day: true, hourly_until: '13:00', launches_with_hazard_hours: { storm: day.groups[0]!.launches_read } });
@@ -529,6 +532,26 @@ it('ranks cross-country days and launches by how long and how strong the lift st
   const gusty = late(({ layers }) => { if (layers['wind-gust-10m']) layers['wind-gust-10m'].value = 8; });
   expect((await xc(gusty)).xc).toMatchObject({ end });
   expect((await xc(gusty, { limits: { max_gust_kmh: 25 } })).xc).toMatchObject({ end: '12:00', ended_by: 'over-your-gust' });
+  // Every other reason that only keeps a pilot from taking off, as the window names it.
+  const wind = (u: number, v: number, aloft = 1) => late(({ layers, profile }) => {
+    if (layers['wind-10m-u']) layers['wind-10m-u'].value = u; if (layers['wind-10m-v']) layers['wind-10m-v'].value = v;
+    for (const level of profile?.levels ?? []) if (level.uWindMps !== null && level.vWindMps !== null) { level.uWindMps *= aloft; level.vWindMps *= aloft; }
+  });
+  for (const [reason, edit, request] of [
+    ['light-tailwind', wind(-1.5, -1.5)], ['wind-aloft-from-behind', wind(3, 4, -1)], ['wind-aloft-over-launch-limit', wind(3, 4, 1.7)],
+    ['under-your-wind', wind(1, 1), { limits: { min_wind_kmh: 10 } }], ['wind-outside-your-directions', wind(0, 5), { limits: { wind_from_deg: 200, wind_to_deg: 270 } }]
+  ] as [string, Edit, object?][]) expect(await xc(edit, request), reason).toMatchObject({ windows: [{ to: '12:00', hour_after: reason }], xc: { end, ended_by: 'daylight' } });
+  // Good hours belong to the flight that gets to them: from the last launch or the hour after it, over one weak hour, not two, and not in fog.
+  const flight = async (closes: number, at: (hour: number) => number, more: Edit = () => {}) => (await xc((frame, spot) => {
+    stars(at)(frame, spot); more(frame, spot);
+    if (utcHour(frame) >= closes) for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]?.value) frame.layers[layer].value *= -1;
+  })).xc;
+  const missed = await flight(8, hour => hour < 9 ? 0.5 : 4);
+  expect(missed).toMatchObject({ score: 0, end });
+  expect(missed).not.toHaveProperty('good');
+  expect(await flight(9, hour => hour < 9 ? 1 : 4)).toMatchObject({ good: { from: '10:00' } });
+  expect(await flight(10, hour => hour === 10 || hour === 12 || hour === 13 ? 1 : 4)).toMatchObject({ good: { to: '12:00' }, end });
+  expect(await flight(24, () => 4, frame => { if (utcHour(frame) < 9 && frame.layers.visibility) frame.layers.visibility.value = 500; })).toMatchObject({ start: '07:00', good: { from: '10:00' } });
   // Two windows: the one with the better hours after it, though the other has the best hour.
   const split = await xc(stars(hour => hour === 7 ? 5 : hour > 9 && hour < 13 ? 4 : 0));
   expect(split).toMatchObject({ windows: [{ from: '08:00' }, { from: '11:00' }], xc: { score: 9, start: '11:00' } });
@@ -537,6 +560,17 @@ it('ranks cross-country days and launches by how long and how strong the lift st
   const [best] = (await find(spread, { goal: 'xc' })).day.groups[0]!.launches as unknown as ({ name: string; lat: number; lon: number } & Xc)[];
   expect(best!.name).toBe('Alp Languard-2550');
   expect((await find(spread)).day.groups[0]!.launches[0]!.name).not.toBe('Alp Languard-2550');
+  // Early looks from the global model neither rank nor outvote the day the regional one maps.
+  const mapped = fixtureProfileBuild({ frameHours: Array.from({ length: 42 }, (_, i) => i + 1), mapFrameCount: 42 });
+  mapped.manifest.mapData = build.manifest.mapData;
+  const regional = copy({ model: 'icon-eu', buildId: build.manifest.buildId.replace(/.$/, '1') }, mapped), better = and((frame) => { if (frame.layers['star-rating'] && frame.validTime > '2026-10-31') frame.layers['star-rating'].value = 4; });
+  const week = await find(better, { goal: 'xc', days: 7 }, { runs: [regional, build] });
+  expect(week.answer.days.slice(0, 5).map(day => day.kind)).toEqual(['map', 'map', 'early_look', 'early_look', 'early_look']);
+  expect(week.answer).toMatchObject({ goal: 'xc', days_ranked: ['2026-10-31', '2026-10-30'] });
+  // Cut off by the end of the hourly map, a day is not ranked.
+  const cut = await pointForecast(api(good, { runs: [short()] }).client, { lat: best!.lat, lon: best!.lon, model: 'gfs', date: near.date, days: 2, goal: 'xc' }, options);
+  expect(cut.days[0]).toMatchObject({ xc: { end: '13:00', ended_by: 'hourly-forecast-ends', score: expect.any(Number) } });
+  expect(cut).not.toHaveProperty('days_ranked');
   expect((await pointAt(spread, { lat: best!.lat, lon: best!.lon, goal: 'xc' })).day).toMatchObject({ windows: best!.windows, xc: best!.xc });
 });
 

@@ -21,6 +21,10 @@ it('reads days to compare from one model, which a day cut off by the end of the 
   auto.mockImplementation(ms => [fine, wide, newer].find(build => reaches(build)(ms)));
   const dates = ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04'];
   expect(await picks(dates, [])).toEqual(['ch1', 'ch2', 'ch2', 'gfs']);
+  expect(await picks(dates)).toEqual(['ch2', 'ch2', 'ch2', 'gfs']);
+  // A last day it maps into the afternoon is its own; one of night hours alone is not.
+  const longer = run('ch2', '01T00:00', '04T13:00');
+  auto.mockImplementation(ms => [fine, longer, newer].find(build => reaches(build)(ms)));
   expect(await picks(dates)).toEqual(['ch2', 'ch2', 'ch2', 'ch2']);
   // One day alone is read in the finest.
   expect(await picks(dates.slice(0, 1))).toEqual(['ch1']);

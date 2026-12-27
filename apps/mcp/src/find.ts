@@ -285,7 +285,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     ...head,
     runs: Object.fromEntries([...runs].map(([id, { build, superseded }]) => [id, { ...basis(build, now), ...(superseded ? { newer_run_available: true } : {}) }])),
     not_assessed: FIND_NOT_ASSESSED,
-    ...(rules.xc ? daysRanked(plans.flatMap(({ date, own }) => own?.judged.length ? [{ date, model: own.build.manifest.model, xc: byWindow(own.judged)[0]?.windows[0]!.xc }] : [])) : {}),
+    ...(rules.xc ? daysRanked(plans.flatMap(({ date, own }) => own?.judged.length && own.day.kind === 'map' ? [{ date, model: own.build.manifest.model, xc: byWindow(own.judged)[0]?.windows[0]!.xc }] : [])) : {}),
     days
   };
 }

@@ -120,7 +120,7 @@ export function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: str
 /**
  * Auto's pick for one local day, the way the app picks for a time: at 18:00, else 13:00 when no model's map reaches 18:00.
  * Past every hourly map, the global model's outlook points reaching 13:00. Reads are shared across days.
- * Days `together` are to be compared, so one model gives them all: the pick for the last of them that is mapped to 18:00, for each it maps.
+ * Days `together` are to be compared, so one model gives them all: the pick for the last of them that is mapped to 18:00, for each it maps to 13:00.
  */
 export function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () => number, together: readonly string[] = []) {
   let catalog: Promise<CatalogModelEntry[]> | null = null;
@@ -147,7 +147,8 @@ export function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () 
   };
   return async (day: string, timeZone: string): Promise<PinnedBuild | null> => {
     const one = together.length > 1 ? await (shared ??= forAll(timeZone)) : null;
-    if (one && dayFrames(one, day, timeZone)?.kind === 'map') return one;
+    const held = one && dayFrames(one, day, timeZone);
+    if (held?.kind === 'map' && Math.max(...held.frames.values()) >= localMs(day, 13 * 60, timeZone)) return one;
     for (const minute of [18 * 60, 13 * 60]) {
       const build = await at(day, minute, timeZone);
       if (build) return build;
@@ -315,7 +316,7 @@ function launchHead(found: LaunchAt | null) {
 
 /** What every field and verdict of the answers means; the instructions point here. */
 const GLOSSARY = {
-  xc: 'Goal xc: the hours a flight could stay up, from a listed window on. The window says when to launch; good (hours above 1 star) is the time to go far in; start and end also hold the weak hours. The run goes on when only the wind at launch turns, and ended_by says what ends it: daylight, a hazard, a limit, no lift, or hourly-forecast-ends (the data stops: the score is then a lower bound). score: the stars above 1, summed over the run, to compare days and launches; not a distance, and 0 is soarable but no day to go far. median_climb_mps is over the good hours. od_hours: hours of the run in which cumulus overdevelop. days_ranked: the best cross-country day first, on one model; today by what is left of it; days that score 0, are cut off, on an early look or on another model are left out: say why. It is for the air at one place, not along the way.',
+  xc: 'Goal xc: the hours a flight could stay up, from a listed window on. The window says when to launch; good is the time to go far in: hours above 1 star that a flight from the window gets to, so weak air of two hours or more ends it; start and end also hold the weak hours. The run goes on when only the wind at launch turns, and ended_by says what ends it: daylight, a hazard, a limit, no lift, or hourly-forecast-ends (the data stops: the score is then a lower bound). score: the stars above 1, summed over the run, to compare days and launches; not a distance, and 0 is soarable but no day to go far. median_climb_mps is over the good hours. od_hours: hours of the run in which cumulus overdevelop. days_ranked: the best cross-country day first, on one model; today by what is left of it; days that score 0, are cut off, on an early look or on another model are left out: say why. A day cut off that already scores more than the first ranked is the better one so far: name it, and that its end is not read. It is for the air at one place, not along the way.',
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: summary.stars_by_hour shows the window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',

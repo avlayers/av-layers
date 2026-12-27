@@ -12,6 +12,7 @@ const LOW_LIFT_M = 300;
 const LOW_VISIBILITY_M = 5_000;
 /** Below this fog, or heavy rain or snow, hides the ground: such an hour never speaks for a window that has a clearer one. */
 const FOG_M = 1_500;
+const HOUR_MS = 3_600_000;
 /** What "mellow" means here: under the limits students, tandem pilots and calm-air pilots often fly by. */
 const MELLOW = { wind: 15, gust: 20, climb: 1.2 };
 /** What ends a window or a run where the hourly data stops and the daylight goes on. */
@@ -209,6 +210,7 @@ export const withReason = (hour: JudgedHour, reason: Reason): JudgedHour => ({ .
 
 const most = (values: readonly (number | null | undefined)[]) => values.reduce<number | null>((best, value) => value != null && (best === null || value > best) ? value : best, null);
 const least = (values: readonly (number | null)[]) => { const read = values.filter(value => value !== null); return read.length ? Math.min(...read) : null; };
+const foggy = ({ visibilityM }: JudgedHour) => visibilityM !== null && visibilityM < FOG_M;
 export const lowVisibility = ({ visibilityM }: JudgedHour) => visibilityM !== null && visibilityM < LOW_VISIBILITY_M;
 export const union = <T>(hours: readonly JudgedHour[], pick: (hour: JudgedHour['hour']) => readonly T[] | undefined) => [...new Set(hours.flatMap(({ hour }) => pick(hour) ?? []))];
 
@@ -224,7 +226,7 @@ interface WindowOptions {
 /** A run of usable hours, as one fact each, and its place in the ranking. */
 function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, after: JudgedHour | undefined, { uncertain, rules, mapped }: WindowOptions, cut: boolean) {
   const mellow = rules.goal === 'mellow', soaring = rules.goal === 'soaring', mostWind = Math.max(rules.limits?.max_wind_kmh ?? MELLOW.wind, 0.1);
-  const facts = hours.map(({ hour }) => hour), seeing = hours.filter(({ visibilityM }) => visibilityM === null || visibilityM >= FOG_M), ranked = seeing.length ? seeing : hours;
+  const facts = hours.map(({ hour }) => hour), seeing = hours.filter(hour => !foggy(hour)), ranked = seeing.length ? seeing : hours;
   const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a);
   // Mellow wants the least gust, wind the steadiest air; an hour whose gust was not read comes last.
   const unrest = ({ hour: { wind_10m: { mps, gust_mps: gust } } }: JudgedHour) => mellow ? gust ?? mps ?? Infinity : gust === null || mps === null ? Infinity : (gust - mps) / Math.max(mps, 0.1);
@@ -272,11 +274,16 @@ function runsOf(hours: readonly JudgedHour[], hourly = true): (readonly [first: 
 const GROUNDING: ReadonlySet<string> = new Set(['tailwind', 'light-tailwind', 'wind-aloft-from-behind', 'wind-aloft-over-launch-limit', 'under-your-wind', 'wind-outside-your-directions']);
 const ending = ({ reasons }: JudgedHour) => reasons.find(({ id }) => !GROUNDING.has(id))?.id;
 
-/** The hours a flight that starts at `from` could stay up, whatever the wind does at launch meanwhile. At 1 star a climb only matches the sink: a day scores by what is above that. */
-function xcRun(hours: readonly JudgedHour[], from: number, cutMs: number | null | undefined) {
+/**
+ * The hours a flight from the window `from`-`until` could stay up, whatever the wind does at launch meanwhile. At 1 star a climb only matches the sink: a day scores by what is above that.
+ * Good hours count once the pilot can reach them: from the window or the hour after it, then over one weak hour at a time.
+ */
+function xcRun(hours: readonly JudgedHour[], from: number, until: number, cutMs: number | null | undefined) {
   let to = from;
-  while (hours[to + 1] && hours[to + 1]!.ms - hours[to]!.ms <= 3_600_000 && ending(hours[to + 1]!) === undefined) to++;
-  const run = hours.slice(from, to + 1), next = hours[to + 1], good = run.filter(({ hour }) => (hour.stars ?? 0) > 1);
+  while (hours[to + 1] && hours[to + 1]!.ms - hours[to]!.ms <= HOUR_MS && ending(hours[to + 1]!) === undefined) to++;
+  const run = hours.slice(from, to + 1), next = hours[to + 1], good: JudgedHour[] = [];
+  let reach = hours[until]!.ms + HOUR_MS;
+  for (const hour of run) if ((hour.hour.stars ?? 0) > 1 && !foggy(hour) && hour.ms <= reach) { good.push(hour); reach = Math.max(reach, hour.ms + 2 * HOUR_MS); }
   const climbs = (good.length ? good : run).flatMap(({ hour }) => hour.climb_mps ?? []).sort((a, b) => a - b), aloft = ({ hour }: JudgedHour) => hour.wind_750m_above_model_ground?.mps ?? -1;
   const windiest = run.reduce((a, b) => aloft(b) > aloft(a) ? b : a), spread = run.flatMap(({ hour }) => hour.cloud_regime === 'OD' ? hour.local_time ?? [] : []);
   return {
@@ -302,7 +309,7 @@ export function daysRanked(days: readonly { readonly date: string; readonly mode
 /** The windows of one day, best first. `hours` are the day's daylight hours not yet over, in order. */
 export const dayWindows = (hours: readonly JudgedHour[], options: WindowOptions) =>
   runsOf(hours, options.mapped).map(([from, to]) => {
-    const window = windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], options, hours[to]!.ms === options.cutMs), xc = options.rules.xc && options.mapped ? xcRun(hours, from, options.cutMs) : undefined;
+    const window = windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], options, hours[to]!.ms === options.cutMs), xc = options.rules.xc && options.mapped ? xcRun(hours, from, to, options.cutMs) : undefined;
     return { ...window, ...(xc ? { score: xc.score, hours: xc.good?.hours ?? 0 } : {}), xc };
   })
     .sort((a, b) => b.score - a.score || b.hours - a.hours);
