@@ -38,6 +38,8 @@ const LINE = 2;
 const FEW = [9, 15];
 const MANY = [6, 9, 12, 15, 18, 21];
 const WIDE_HOUR = 8.5;
+/** The number of the open hour covers the others up to this distance, px. */
+const COVERED = 21;
 const tall: Tall = height => (height < GLIDE_DOWN ? 12 : 15 + liftIn(height) * 30);
 
 /** Width of a day and of an hour, and the left edge of a day, px. */
@@ -60,8 +62,11 @@ function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
   const name = words('day-name', x + 2, TOP - 7, text, { size: 'sm', open: isOpen, weekend: isWeekend });
   return turn ? name + turnArt(x + 11 + widthOf(text, 'sm'), turn) : name;
 }
+/** The hours with a number beside the open one. */
+const numbered = (hour: number): readonly number[] =>
+  (hour < WIDE_HOUR ? FEW : MANY).filter(at => Math.abs(at - hourOf(S.t)) * hour > COVERED);
 const numbersArt = (bars: Bars, x: number, hour: number): string =>
-  (hour < WIDE_HOUR ? FEW : MANY)
+  numbered(hour)
     .flatMap(at => {
       const bar = bars[dayHours().indexOf(at)];
       if (!bar) return [];
@@ -97,7 +102,7 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
     .join('');
 }
 
-/** The days, redrawn only when one of them changes. While the hour changes only the marker moves. */
+/** The days, redrawn only when one of them changes. While the hour changes mostly the marker moves alone. */
 function useDays(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const drawn = useRef<{ readonly from: readonly unknown[]; readonly art: string } | null>(null);
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
@@ -105,7 +110,16 @@ function useDays(w: number, first: number, open: number): { readonly days: reado
     return { bars: barsOf(reading), isBlank: reading.state === 'blank', turn: trendOf('main', first + i) };
   });
   const minutes = Math.floor(nowT() * 12);
-  const from = [w, first, open, minutes, S.units, ...days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn])];
+  const numbers = numbered(measuresOf(w).hour).join();
+  const from = [
+    w,
+    first,
+    open,
+    numbers,
+    minutes,
+    S.units,
+    ...days.flatMap(({ bars, isBlank, turn }) => [bars, isBlank, turn])
+  ];
   if (!drawn.current || from.some((one, i) => one !== drawn.current!.from[i]))
     drawn.current = { from, art: daysArt(days, w, first, open) };
   return { days, art: drawn.current.art };
