@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ready, valueOf, type Extent } from '@av/feed';
 import type { Box } from '@av/pilot';
+import { WIPE_KEY } from '@av/versions';
 import { S } from '../src/core/state.ts';
 import type { Store } from '../src/core/store/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
@@ -146,6 +147,17 @@ describe('deleting all data', () => {
     await tap(buttons);
     expect(textsOf(buttons)).toEqual(['Delete all data']);
   });
+  it('prevents a pagehide before the storage event from restoring private data', async () => {
+    await go('open:elfer', 'save', 'close');
+    await pass(REST_MS);
+    expect(places()).toContain('47.0986');
+    await go('open:kreuzjoch', 'save');
+    localStorage.clear();
+    localStorage.setItem(WIPE_KEY, 'wipe');
+    localStorage.setItem(PLACES, '[]');
+    dispatchEvent(new Event('pagehide'));
+    expect([localStorage.length, places()]).toEqual([2, '[]']);
+  });
   it('discards pending saves when another window clears the device', async () => {
     const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
     await go('open:elfer', 'save');
@@ -157,7 +169,7 @@ describe('deleting all data', () => {
     expect([S.saved, places()]).toEqual([[], '']);
     expect(reopen).toHaveBeenCalledWith(location.pathname);
   });
-  it('leaves only an empty list for older tabs, and stores nothing until the app is loaded again', async () => {
+  it('leaves only the wipe marker and an empty list for older tabs', async () => {
     for (const { databases, expected } of [
       { databases: async () => [{ name: 'packs' }], expected: 'packs' },
       /* a browser that cannot list its databases */
@@ -180,7 +192,8 @@ describe('deleting all data', () => {
       await pass(REST_MS);
       dispatchEvent(new Event('pagehide'));
       expect(reopen).toHaveBeenCalledWith(location.pathname);
-      expect([localStorage.length, places()]).toEqual([1, '[]']);
+      expect([localStorage.length, places()]).toEqual([2, '[]']);
+      expect(localStorage.getItem(WIPE_KEY)).toBeTruthy();
       expect([deleted, unregister.mock.calls.length]).toEqual([['av-forecast', expected], 1]);
     }
   });

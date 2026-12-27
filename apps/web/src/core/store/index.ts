@@ -5,6 +5,7 @@
 import { zoomOf } from '@av/map';
 import { latLon, validPosition, xy } from '@av/pilot';
 import { DAY_MS, MINUTE_MS } from '@av/sky/math';
+import { WIPE_KEY } from '@av/versions';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
 import { borrow } from './borrowed.ts';
@@ -61,8 +62,10 @@ interface Device {
   readonly zone: string;
   readonly now: number;
 }
+let wipe: string | null = null;
 /** Reads all entries into the state. Values that are not valid are left out. */
 export function restore(store: Store | null, { language, zone, now }: Device): void {
+  wipe = read(store, WIPE_KEY);
   useDefaultUnits(defaultUnits(language, zone));
   const texts = ENTRIES.map(({ key }) => read(store, key));
   const formerText = ({ formerKey }: Entry): string | null => (formerKey === undefined ? null : read(store, formerKey));
@@ -78,7 +81,7 @@ export const borrowSettings = (change: () => void): void =>
 let isStopped = false;
 /** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
 export function save(store: Store | null): boolean {
-  if (isStopped) return true;
+  if (isStopped || read(store, WIPE_KEY) !== wipe) return true;
   let isSafe = true;
   for (const entry of ENTRIES.filter(isChanged)) {
     const { key, isUserData } = entry;

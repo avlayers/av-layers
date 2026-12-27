@@ -1,4 +1,5 @@
 import type { GeoPoint } from '@av/client';
+import { WIPE_KEY } from '@av/versions';
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { lonNear } from '../map/mercator';
 import type { StorageLike } from '../navigation/stored-view';
@@ -100,6 +101,7 @@ function safeSet(storage: StorageLike | null, key: string, value: string): boole
 
 /** Reads `av.places.v1`, migrating `preview-favorite-sites` once if present. */
 export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
+  let wipe = safeGet(storage, WIPE_KEY);
   let durable = (() => {
     const current = safeGet(storage, SAVED_PLACES_KEY);
     if (current !== null) return parseList(current);
@@ -128,6 +130,11 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
 
   function current(): SavedPlace[] {
     try {
+      const marker = storage?.getItem(WIPE_KEY) ?? null;
+      if (marker !== wipe) {
+        forget();
+        wipe = marker;
+      }
       const raw = storage?.getItem(SAVED_PLACES_KEY);
       if (raw != null) durable = parseList(raw);
       // A write can beat the storage event. Keep a failed migration until the legacy copy goes too.
@@ -176,10 +183,10 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
       // remove a place that tab saved while this star still showed unsaved.
       const wantSaved = !list.peek().some(other => sameSavedSpot(other, normalized));
       const key = spotKey(normalized);
-      const remembered = heldWind.get(key);
-      const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
       let saved = false;
       mutate(normalized, 'pilot', current => {
+        const remembered = heldWind.get(key);
+        const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
         const has = current.find(other => sameSavedSpot(other, normalized));
         saved = wantSaved;
         if (!wantSaved) return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
@@ -217,7 +224,7 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     },
     reload(event) {
       if (event?.key === null) forget();
-      else if (event && event.key !== SAVED_PLACES_KEY) return;
+      else if (event && event.key !== SAVED_PLACES_KEY && event.key !== WIPE_KEY) return;
       list.value = current();
     }
   };

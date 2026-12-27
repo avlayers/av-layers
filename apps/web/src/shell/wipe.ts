@@ -1,4 +1,5 @@
 /** Deletes all data of v1 and v2 on this device and reloads. */
+import { WIPE_KEY } from '@av/versions';
 import { define } from '../core/run.ts';
 import { stopSaving } from '../core/store/index.ts';
 import { PLACES } from '../core/store/places.ts';
@@ -15,6 +16,7 @@ async function databases(): Promise<readonly string[]> {
 async function wipe(): Promise<void> {
   stopSaving();
   localStorage.clear();
+  write(localStorage, WIPE_KEY, String(Math.random()));
   /* Older v1 tabs reuse their previous list on a missing key. */
   write(localStorage, PLACES.key, '[]');
   /* before the caches, because a running worker would fill them again */

@@ -1,4 +1,5 @@
 /** Writes the view to the address and to the storage once it rests, and reads what other windows have stored. */
+import { WIPE_KEY } from '@av/versions';
 import { clockNow } from '../core/clock.ts';
 import { invalidate } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
@@ -31,7 +32,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   };
   watch(soon);
   addEventListener('storage', event => {
-    if (event.key !== null) return follow();
+    if (event.key !== null && event.key !== WIPE_KEY) return follow();
     /* A wipe in another window takes precedence over queued changes, including in a hidden tab. */
     clearTimeout(waiting);
     waiting = undefined;
