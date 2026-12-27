@@ -4,6 +4,7 @@ import { IMPERIAL, kmh, METRIC } from '@av/pilot';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour, setDayHours } from '../src/core/time.ts';
+import { axis } from '../src/paint/sky/axis.ts';
 import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
 import { sky } from '../src/paint/sky/index.ts';
 import { eachHour, find, findAll, go, has, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
@@ -78,6 +79,13 @@ describe('the windgram', () => {
       }
     }
     expect(covered).toEqual([]);
+  });
+  it('leaves room for the windsock just below a round height', async () => {
+    await open('open:elfer', 'page:windgram');
+    const scale = { lo: 1200, hi: 3700, flat: false };
+    const labels = axis({ spot: S.site!, w: 390, h: 370, scale, y: z => (scale.hi - z) * 0.13 }, 42);
+    expect(labels).toContain('>2500<');
+    expect(labels).not.toContain('>2000<');
   });
   it('has round heights AGL, in metres and in feet', async () => {
     const numbersIn = async (units: typeof S.units): Promise<readonly string[]> => {

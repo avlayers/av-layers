@@ -5,7 +5,7 @@
 import { cp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
+import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from 'playwright';
 import { buildWorker } from '../apps/preview/vite.config.js';
 import { LAUNCH, openBrowser } from './built-site.js';
 import { startFixtureStack } from './fixture-stack.js';
@@ -63,7 +63,7 @@ async function deploy(front: 'v1' | 'v2'): Promise<void> {
   if (!isJoined) throw new Error('The site has no v2');
 }
 
-/* ---- phones ---- */
+/* ---- devices ---- */
 /** Tiles of the land and airspace. The files of the fixture replace them. */
 const LAND = ['https://tiles.openfreemap.org/', 'https://tiles.mapterhorn.com/'] as const;
 const AIRSPACE = `${baseUrl}/airspace/${AIRSPACE_RELEASE}/`;
@@ -90,8 +90,8 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
   await page.locator(ready).first().waitFor();
   return { page, errors };
 }
-async function newPhone(): Promise<BrowserContext> {
-  const context = await browser.newContext(PHONE);
+async function newDevice(options: BrowserContextOptions = PHONE): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
   for (const address of [...LAND, AIRSPACE])
     await context.route(`${address}**`, async route => {
       const answer = landAnswer(route.request().url());
@@ -137,6 +137,20 @@ async function checkOffline(context: BrowserContext, page: Page): Promise<void> 
 }
 
 /* ---- checks ---- */
+/** The linked route is fitted before the map mounts. The side pane must leave room for the line. */
+async function checkWideRoute(): Promise<void> {
+  const context = await newDevice({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const path = `/v2/?${PLACE}&route=%7B_w%7EGwp_dAzmO%7EzJ%7BmO_%7BJkz%40_fH&routeSpeed=20`;
+  const { page } = await openTab(context, path, '[data-id="turn-1"]');
+  const distance = await page.evaluate(() => {
+    const a = document.querySelector('[data-id="turn-1"]')!.getBoundingClientRect();
+    const b = document.querySelector('[data-id="turn-2"]')!.getBoundingClientRect();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  });
+  check(distance > 100, 'a desktop route link opens with separate turnpoints');
+  await context.close();
+}
+
 async function checkInstall(context: BrowserContext, page: Page): Promise<void> {
   const tools = await context.newCDPSession(page);
   const { manifest } = await tools.send('Page.getAppManifest');
@@ -233,7 +247,7 @@ async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
 }
 /** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
 async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown>): Promise<void> {
-  const context = await newPhone();
+  const context = await newDevice();
   /* v1 sets this on phones that store forecasts */
   await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
   await deploy('v2');
@@ -254,7 +268,8 @@ try {
   await buildWeb();
   await cp(site, plain, { recursive: true });
   await deploy('v1');
-  const context = await newPhone();
+  await checkWideRoute();
+  const context = await newDevice();
   await checkSwap(context, await checkSideBySide(context));
   await context.close();
   await checkWayBack('a pause', leaveAndReturn);

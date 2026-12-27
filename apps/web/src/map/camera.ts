@@ -26,7 +26,14 @@ interface Screen {
   readonly range: Range;
   redraw(): void;
 }
-let screen: Screen = { size: { w: frame.w, h: frame.h, below: 0 }, range: WHOLE_WORLD, redraw() {} };
+/* A linked route can open after watchSize measures the page but before the map mounts. */
+let screen: Screen = {
+  get size() {
+    return { ...frame, below: 0 };
+  },
+  range: WHOLE_WORLD,
+  redraw() {}
+};
 export const setScreen = (is: Screen): void => {
   screen = is;
 };

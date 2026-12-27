@@ -22,8 +22,8 @@ function ticksOf({ spot: { alt }, scale: { lo, hi, flat }, y }: Paper): readonly
 export function axis(paper: Paper, from: number): string {
   const { spot, scale, w, y } = paper;
   const launch = y(spot.alt);
-  /* the number of the launch is just above its line */
-  const isFree = (at: number): boolean => scale.flat || at - launch > 14 || launch - at > 25;
+  /* The windsock and the launch height share the gutter above the line. */
+  const isFree = (at: number): boolean => scale.flat || at - launch > 14 || launch - at > 37;
   const ticks = ticksOf(paper)
     .filter(({ z }) => z > scale.lo + 60 && z < scale.hi - 40)
     .map(({ z, text }) => ({ at: y(z), text }));
