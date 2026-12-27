@@ -12,9 +12,10 @@ import {
   type FieldId
 } from '@av/feed';
 import { Stage } from '@av/map';
-import { kmh, xy } from '@av/pilot';
+import { IMPERIAL, kmh, METRIC, xy } from '@av/pilot';
 import { perObject } from '@av/sky/cache';
 import { compass, polar } from '@av/sky/math';
+import { widthOf } from '@av/sky/svg';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { barsName } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
@@ -257,13 +258,22 @@ describe('the colours', () => {
     }
     look.mockRestore();
   });
-  it('have a legend for every layer', async () => {
+  it('have a legend for every layer, whose numbers do not touch', async () => {
+    /* the colours on a phone, px */
+    const LONG = 166;
     await open();
-    for (const id of COLOURS) {
-      S.map.layer = id;
-      await settle();
-      expect(textOf('.key b'), id).toMatch(/[a-z]/);
-    }
+    for (const units of [METRIC, IMPERIAL])
+      for (const id of COLOURS) {
+        S.units = units;
+        S.map.layer = id;
+        await settle();
+        expect(textOf('.key b'), id).toMatch(/[a-z]/);
+        const steps = textsOf('.key-steps > u');
+        const numbered = steps.flatMap((text, i) => (text ? [i] : []));
+        const isTouching = (i: number, n: number): boolean =>
+          widthOf(steps[i]!, 'xs') + 2 > (((numbered[n + 1] ?? steps.length + 1) - i) * LONG) / steps.length;
+        expect(numbered.filter(isTouching), `${id}, ${units.wind}`).toEqual([]);
+      }
   });
   it('are hatched where the layer or the rain has no value, but not where there is no lift', async () => {
     const isHatched = async (

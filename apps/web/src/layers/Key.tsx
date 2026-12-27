@@ -1,7 +1,7 @@
 /** The legend of the layer on the map, with the run that it is from. A tap opens the layer picker, an arrow or a swipe the next layer. */
 import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
-import { compact } from '@av/pilot';
+import { emsOf } from '@av/sky/svg';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { runText } from '../core/forecast.ts';
@@ -27,18 +27,26 @@ interface Cell {
 const MANY = 6;
 /** Eight steps have no room for the zero of `0.3`. */
 const bare = (text: string): string => text.replace(/^0(?=\.)/, '');
+/** Width of the colours on the narrowest phone, in em of the numbers. */
+const EMS = 12;
+/** Every second number, down from the last one, if two of them would touch. */
+function withRoom(cells: readonly Cell[]): readonly Cell[] {
+  const { length } = cells;
+  const isTight = cells.some(({ text }) => emsOf(text) > EMS / length);
+  return isTight ? cells.map((cell, i) => ((length - i) % 2 ? cell : { ...cell, text: '' })) : cells;
+}
 /** The steps of a scale in ascending order, with sinking air before rising air. */
 function cellsOf(id: Colour): readonly Cell[] {
   const { up, down } = scalesOf(id);
-  const { step } = LAYERS[id];
+  const { step, tick = step } = LAYERS[id];
   const cells = (scale: Scale, text: (value: number) => string): Cell[] =>
     scale.steps.map((value, i, { length }) => {
       const isNumbered = scale.numbered?.includes(value) ?? (length <= MANY || i % 2 === 1);
       return { color: colorAt(scale, i), text: isNumbered ? text(value) : '' };
     });
-  if (!down) return cells(up, value => compact(step(value)));
+  if (!down) return cells(up, tick);
   const below = cells(down, value => `−${bare(step(value))}`).reverse();
-  return [...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))];
+  return withRoom([...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))]);
 }
 export function Key() {
   /** The run of the values. It stays while another hour loads. */

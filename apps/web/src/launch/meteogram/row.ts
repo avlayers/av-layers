@@ -80,15 +80,17 @@ export function hourNumbers(
   texts: readonly (string | null)[],
   { value, ids = [], isSecond = false }: NumbersStyle
 ): string {
-  const { hours, now } = day;
+  const { hours, now, w } = day;
   const shown = spread(texts, hours.wide, worstHour(day, ids));
+  /* the last one stays in the picture */
+  const at = (text: string, i: number): number => Math.min(hours.nth(i), w - shapes.widthOf(text, 'xs') / 2 - 2);
   const half = value ? valueWidth(value) / 2 + BESIDE : 0;
   const isBeside = (text: string, i: number): boolean =>
     Math.abs(i - now) * hours.wide >= half + shapes.widthOf(text, 'xs') / 2;
   return texts
     .map((text, i) =>
       text && shown[i] && isBeside(text, i)
-        ? words('number', hours.nth(i), y, text, { size: 'xs', anchor: 'middle', second: isSecond })
+        ? words('number', at(text, i), y, text, { size: 'xs', anchor: 'middle', second: isSecond })
         : ''
     )
     .join('');

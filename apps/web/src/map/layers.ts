@@ -20,6 +20,8 @@ export interface LayerInfo {
   readonly unit: () => string;
   /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
+  /** The threshold in the key, where `step` is too long. */
+  readonly tick?: (v: number) => string;
   readonly format?: (v: number) => string;
   /** `format` writes the unit too. */
   readonly hasUnit?: true;
@@ -71,6 +73,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: () => (S.above ? rise : top)(),
     unit: () => `${format().units.height} ${S.above ? 'AGL' : 'MSL'}`,
     step: v => format().height(v),
+    tick: v => format().axis(v),
     at: ({ facts }, spot) => {
       if (!facts || facts.climb === null) return null;
       return rises(facts.climb) ? textOrNull(facts.top, v => heightText(v, spot)) : NOTHING;
@@ -83,6 +86,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     /* no server has it above the ground */
     unit: () => `${format().units.height} MSL`,
     step: v => format().height(v),
+    tick: v => format().axis(v),
     at: ({ facts }) => {
       if (!facts) return null;
       if (facts.air.cumulus !== null) return format().height(facts.air.cumulus);
