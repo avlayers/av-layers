@@ -15,11 +15,15 @@ function launchWithin(metres: number, at: Pos): Reading<Spot | null> {
   return nearest && away(nearest) < metres ? ready(nearest) : mapReading(whole(around), () => null);
 }
 /** The precision of positions in links, m. A launch a few metres away is another one, with other wind directions. */
-const SAME_M = 2;
-export const launchAt = (at: Pos): Reading<Spot | null> => launchWithin(SAME_M, at);
+const LINK_M = 2;
+export const launchAt = (at: Pos): Reading<Spot | null> => launchWithin(LINK_M, at);
 /** A turnpoint this close to a launch is that launch, m. */
 const TURNPOINT_M = 80;
 export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin(TURNPOINT_M, at);
+
+/** Two positions this close together are the same place for the app, m. */
+const SAME_M = 20;
+export const isSamePlace = (one: Pos, other: Pos): boolean => distance(one, other) < SAME_M;
 
 /** The launch at a requested place, or the place itself. A launch without its ground has the state of that. */
 export function requestedPlace(place: RequestedPlace): Reading<Spot> {

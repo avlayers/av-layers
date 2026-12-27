@@ -1,13 +1,15 @@
 /** A wing on a line: a tap or a drag on the side view moves it, the arrow keys do so in steps, and it flies to the end while the pane plays. */
-import type { Pos } from '@av/pilot';
+import type { MapDrag } from '@av/map';
+import { metresTo, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { film, stopPlay } from '../core/clockwork.ts';
 import { beat, render } from '../core/frames.ts';
-import { isIn3d, type Pane } from '../core/state.ts';
+import { isIn3d, S, type Pane } from '../core/state.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { isInView } from '../core/view.ts';
+import { WING_MARK } from '../paint/wing.ts';
 import { flyTo, isFlying } from './camera.ts';
-import { mapHour } from './tools.ts';
+import { mapHour, type Extra } from './tools.ts';
 
 interface Ride {
   /** Length of the line, m; null while there is none. */
@@ -23,7 +25,8 @@ interface Ride {
 /** Step of an arrow key as a share of the line. */
 const STEP = 1 / 40;
 /** `pane:w` is the slider of a picture `w` px wide. */
-export function rides(pane: Pane, { length, along, under, move, seconds }: Ride): void {
+export function rides(pane: Pane, ride: Ride): Ride {
+  const { length, along, under, move, seconds } = ride;
   const place = ({ x, arg }: Touch): void => {
     const all = length();
     const w = Number(arg);
@@ -60,7 +63,23 @@ export function rides(pane: Pane, { length, along, under, move, seconds }: Ride)
       return last < all;
     }
   });
+  return ride;
 }
+/** Places on a line that are this close together are equally near to a finger, px. */
+const EQUAL = 16;
+/** Moves the wing along its line on the map. */
+export const dragWing = (path: readonly Pos[], { along, move }: Pick<Ride, 'along' | 'move'>): MapDrag => ({
+  move: to => move(metresTo(path, to, { metres: along(), within: EQUAL / S.map.k })),
+  end: render
+});
+/** The mark of a wing that was moved from the start. */
+export const wingMark = (mark: Pick<Extra, 'at' | 'label' | 'act'>, name: string): Extra => ({
+  ...mark,
+  id: 'wing',
+  kind: 'wing',
+  art: WING_MARK,
+  name: `Position, ${name}`
+});
 /** The map follows the wing to a place that is not on the screen. */
 export function followWing(at: Pos | undefined): void {
   if (at && !isIn3d() && !isInView(at) && !isFlying()) flyTo(at);

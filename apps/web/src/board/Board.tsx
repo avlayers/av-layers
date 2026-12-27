@@ -1,18 +1,16 @@
 /** The list of launches, saved ones or those on the map, best first, with the hours of the open day or with seven days. */
 import { Fab } from '@av/ui';
-import { soonBars } from '../core/bar.ts';
 import { moveList, openPane } from '../core/navigation.ts';
 import { act, beforeDraw, define } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { useLoadedRows } from '../parts/loadedRows.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { DayRow } from './DayRow.tsx';
-import { Foot, Names } from './parts.tsx';
-import { barsFor, isSavedList, rows, startList } from './rows.ts';
+import { Foot, Names, useList } from './parts.tsx';
+import { startList } from './rows.ts';
 import { WeekRow } from './WeekRow.tsx';
 
 /** Least height of a row, px. */
@@ -20,17 +18,13 @@ const ROW_H = 52;
 /** Where the list was when something opened over it. */
 const kept = { top: 0 };
 function Board({ w }: { readonly w: number }) {
-  const isSaved = isSavedList();
   const day = dayOf(S.t);
-  const { list, isLoaded } = useLoadedRows(ROW_H, kept);
-  const all = rows(isSaved);
-  const { shown } = all;
-  const barsAt = (i: number, one: number) => (isLoaded(i) ? barsFor(shown[i]!.spot, one) : soonBars());
+  const { list, isSaved, all, barsAt } = useList(ROW_H, kept);
   return (
     <>
       <Names isSaved={isSaved} />
       <div class="board-list" data-list data-scroll ref={list}>
-        {shown.map(({ spot, assessment }, i) =>
+        {all.shown.map(({ spot, assessment }, i) =>
           S.week ? (
             <WeekRow key={spot.id} spot={spot} assessment={assessment} w={w} open={day} bars={one => barsAt(i, one)} />
           ) : (

@@ -26,7 +26,7 @@ export function asWing(line: Glide) {
   const text = `${distance(here.metres)}, ${rise(heightOf(here))} AGL`;
   return asSlider({ label: 'Position on the glide', now: Math.round(here.metres), range, text });
 }
-rides('glide', {
+export const ride = rides('glide', {
   length: () => lineNow()?.metres ?? null,
   along: () => S.glide.along ?? 0,
   under: metresUnder,

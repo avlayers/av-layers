@@ -22,7 +22,7 @@ export function asWing(flown: Flight) {
   const range = [0, Math.round(flown.metres)] as const;
   return asSlider({ label: 'Position', now: Math.round(metres), range, text: `${distance(metres)}, ${time}` });
 }
-rides('route', {
+export const ride = rides('route', {
   length: () => routeNow()?.metres ?? null,
   along: alongNow,
   under: metresUnder,

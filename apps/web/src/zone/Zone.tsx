@@ -1,8 +1,8 @@
 /** The airspace page: one zone from the side, with the ground and the lift of the hour. */
 import type { ComponentChildren } from 'preact';
 import type { Airspace } from '@av/feed';
-import { distance } from '@av/pilot';
 import { Icon, IconButton, Svg } from '@av/ui';
+import { isSamePlace } from '../core/placeat.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { nameAround } from '../map/near.ts';
@@ -15,8 +15,6 @@ import { cutNow, zoneIn } from './cut.ts';
 import './onmap.ts';
 import { cutPicture } from './picture.ts';
 
-/** Two positions this close together are the same place, m. */
-const SAME_M = 20;
 /** Height of the picture, px. */
 const HIGH = 196;
 const WIDE_HIGH = 320;
@@ -53,7 +51,7 @@ const Others = () => (
 function nameNow(): string {
   const { site, zone } = S;
   if (!zone) return '';
-  return site && distance(site.at, zone.at) < SAME_M ? site.name : nameAround(zone.at);
+  return site && isSamePlace(site.at, zone.at) ? site.name : nameAround(zone.at);
 }
 function Zone({ w }: { readonly w: number }) {
   const reading = cutNow();

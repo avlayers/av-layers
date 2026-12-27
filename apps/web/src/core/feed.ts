@@ -6,7 +6,7 @@ import { S } from './state.ts';
 let connected: Feed | null = null;
 let disconnect = (): void => {};
 let version = 0;
-/** Changes with the data and with the limits. A cached result is valid for one version. */
+/** Changes with the data, with the clock of the place and with the settings of another window. A cached result is valid for one version. */
 export const dataVersion = (): number => version;
 export function invalidate(): void {
   version++;

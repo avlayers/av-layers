@@ -1,12 +1,22 @@
-/** Above and below the rows of a list of launches, on the pane of a phone and beside the map. */
+/** What the list of launches has on the pane of a phone and beside the map: its rows, and what is above and below them. */
 import { Button, Toggle } from '@av/ui';
+import { soonBars } from '../core/bar.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { DAYS } from '../core/time.ts';
+import { useLoadedRows } from '../parts/loadedRows.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { Tabs } from '../parts/Tabs.tsx';
-import { launchesHere, type Rows } from './rows.ts';
+import { barsFor, isSavedList, launchesHere, rows, type Rows } from './rows.ts';
 
+/** The rows of the open list. Each loads its hours when it comes into view. */
+export function useList(...how: Parameters<typeof useLoadedRows>) {
+  const isSaved = isSavedList();
+  const { list, isLoaded } = useLoadedRows(...how);
+  const all = rows(isSaved);
+  const barsAt = (row: number, day: number) => (isLoaded(row) ? barsFor(all.shown[row]!.spot, day) : soonBars());
+  return { list, isSaved, all, barsAt };
+}
 const LISTS = [
   { id: 'view', name: 'In view' },
   { id: 'saved', name: 'Saved' }

@@ -1,18 +1,18 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { between, metresTo, passingAt, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
+import { between, passingAt, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
+import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { WING_MARK } from '../paint/wing.ts';
 import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, select, settle } from './commands.ts';
 import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
-import { moveWing } from './wing.ts';
+import { ride } from './wing.ts';
 
 /** Distance on the screen, px. */
 const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) * S.map.k;
@@ -21,7 +21,7 @@ const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) 
 /** Of a line drawn by hand: least distance of two points, and smaller bumps are straightened, px. */
 const APART = 6;
 const BUMP = 14;
-/** A drag that changes the line. The route is worked out at its end. */
+/** A drag that changes the line, as one step for undo. */
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   return {
     move(to) {
@@ -58,17 +58,6 @@ const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
     to => [...before, to, ...after],
     () => (before.length ? S.route.points : fromLaunch(S.route.points))
   );
-
-/** Places on the line that are this close together are equally near to a finger, px. */
-const EQUAL = 16;
-/** Moves the wing along the line. */
-const dragWing: MapDrag = {
-  move(to) {
-    const { points, along } = S.route;
-    moveWing(metresTo(points, to, { metres: along ?? 0, within: EQUAL / S.map.k }));
-  },
-  end: render
-};
 
 /* ---- the line ---- */
 interface Look {
@@ -179,22 +168,11 @@ function worstMark(flown: Flight): readonly Extra[] {
   ];
 }
 
-/** Where the wing was moved to. */
-function wingMark(): readonly Extra[] {
+function wingMarks(): readonly Extra[] {
   const place = wingNow();
   if (!place) return [];
-  const clock = format().clock(place.t);
-  return [
-    {
-      id: 'wing',
-      at: place.at,
-      kind: 'wing',
-      art: WING_MARK,
-      label: clock,
-      act: 'route-pick:',
-      name: `Position, ${clock}`
-    }
-  ];
+  const label = format().clock(place.t);
+  return [wingMark({ at: place.at, label, act: 'route-pick:' }, label)];
 }
 
 tool('route', {
@@ -213,7 +191,7 @@ tool('route', {
   keeps: () => S.route.points,
   take(mark, at) {
     if (S.route.drawing) return draw(at);
-    if (mark === 'wing') return dragWing;
+    if (mark === 'wing') return dragWing(S.route.points, ride);
     const [, kind, number] = /^(turn|middle)-(\d+)$/.exec(mark ?? '') ?? [];
     if (!kind) return null;
     const { points } = S.route;
@@ -227,6 +205,6 @@ tool('route', {
   },
   marks() {
     const flown = routeNow();
-    return [...turnMarks(flown), ...middleMarks(), ...(flown ? worstMark(flown) : []), ...wingMark()];
+    return [...turnMarks(flown), ...middleMarks(), ...(flown ? worstMark(flown) : []), ...wingMarks()];
   }
 });

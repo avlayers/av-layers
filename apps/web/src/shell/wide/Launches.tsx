@@ -1,16 +1,14 @@
 /** The left column of the wide layout: launches with their week. */
 import { Fab, Icon } from '@av/ui';
-import { Foot, Names } from '../../board/parts.tsx';
-import { barsFor, isSavedList, rows } from '../../board/rows.ts';
+import { Foot, Names, useList } from '../../board/parts.tsx';
 import { SevenDays, WeekRow } from '../../board/WeekRow.tsx';
-import { barsOf, soonBars, type Bars } from '../../core/bar.ts';
+import { barsOf, type Bars } from '../../core/bar.ts';
 import { hasRegion } from '../../core/bars.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
-import { useLoadedRows } from '../../parts/loadedRows.ts';
 
 /** Width of a week in the list, px. */
 const WEEK_W = BIG.list - 8;
@@ -45,9 +43,7 @@ export const ListButton = () => <Fab act="board" icon="list" label="Launches" wo
 export function Launches() {
   const day = dayOf(S.t);
   const { site } = S;
-  const isSaved = isSavedList();
-  const { list, isLoaded } = useLoadedRows(ROW_H);
-  const all = rows(isSaved);
+  const { list, isSaved, all, barsAt } = useList(ROW_H);
   return (
     <>
       <div class="wide-top">
@@ -59,10 +55,9 @@ export function Launches() {
         {!isSaved && hasRegion() && <MapWeek day={day} />}
         {all.shown.map(({ spot, assessment }, i) => {
           const isOpen = spot.id === site?.id && S.pane === 'launch';
-          const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>
-              <WeekRow spot={spot} assessment={assessment} w={WEEK_W} open={day} bars={bars} />
+              <WeekRow spot={spot} assessment={assessment} w={WEEK_W} open={day} bars={one => barsAt(i, one)} />
             </div>
           );
         })}

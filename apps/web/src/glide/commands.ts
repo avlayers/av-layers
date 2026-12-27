@@ -1,7 +1,8 @@
 /** Commands of the glide pane. */
-import { distance, isBare, isReached, latLon, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { isBare, isReached, latLon, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { openPane } from '../core/navigation.ts';
+import { isSamePlace } from '../core/placeat.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { NEW_GLIDE, OFF_SLOPE, openPlace, S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
@@ -38,12 +39,10 @@ interface Start {
   /** The time there, if it is not the open one. */
   readonly t?: number;
 }
-/** Two starts this close together are the same, m. */
-const SAME_M = 20;
 /** Whether the last glide was from this start. The settings of a link end with its glide. */
 function isAgain(at: Pos): boolean {
   const { from, wing } = S.glide;
-  return from !== null && !wing && distance(from.at, at) < SAME_M;
+  return from !== null && !wing && isSamePlace(from.at, at);
 }
 /** Opens the range from a start, with the goal of the last glide from there. The pane below keeps its own glide. */
 function openGlide({ at, spot, height, t }: Start): void {
