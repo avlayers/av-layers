@@ -14,9 +14,8 @@ let from: PointerEvent | null = null;
 /** Until the text is shown, and after the release until it is hidden. */
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isShown = false;
-/** The drawing that the mouse was used on. It is not explained until the mouse has left it. */
-let used: Element | null = null;
-const drawingAt = (at: Element): HTMLElement | null => at.closest<HTMLElement>('[data-explain]');
+/** The last press of the mouse, and the button or drawing there. There is no text until the mouse has left both: the press can show another button there. */
+let press: { readonly at: PointerEvent; readonly on: Element | null } | null = null;
 /** The visible text of a control. Its word is hidden, unless labels are on. */
 const ownText = (el: Element): string =>
   el.textContent!.replace(el.querySelector('.word')?.textContent ?? '', '').trim();
@@ -34,12 +33,14 @@ function show(element: HTMLElement, drawing: HTMLElement | null, x: number, y: n
   showTip(text, explain ? { x, y: y - OVER_TOUCH } : element);
 }
 const isMouse = ({ pointerType }: PointerEvent): boolean => pointerType === 'mouse';
+const isSteady = (a: PointerEvent, b: PointerEvent): boolean =>
+  Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) < TAP_PX;
 function start(event: PointerEvent): void {
   cancelHold();
   const at = event.target as Element;
   const element = at.closest<HTMLElement>('[data-hold],[aria-label],[data-explain]');
   if (!element || element.matches('[data-map]') || (isMouse(event) && !isSign(element))) return;
-  const drawing = drawingAt(at);
+  const drawing = at.closest<HTMLElement>('[data-explain]');
   from = event;
   const wait = isMouse(event) && drawing ? REST_MS : HOLD_MS;
   timer = setTimeout(() => show(element, drawing, event.clientX, event.clientY), wait);
@@ -50,13 +51,13 @@ export function startHold(event: PointerEvent): void {
     start(event);
     return;
   }
-  used = drawingAt(event.target as Element);
+  press = { at: event, on: (event.target as Element).closest('button,[data-explain]') };
   cancelHold();
 }
 export function hover(event: PointerEvent): void {
   if (!isMouse(event) || event.buttons) return;
-  if (used && drawingAt(event.target as Element) === used) return;
-  used = null;
+  if (press && (isSteady(press.at, event) || press.on?.contains(event.target as Element))) return;
+  press = null;
   start(event);
 }
 export const endHold = (): void => clearTimeout(timer);
@@ -73,7 +74,7 @@ export function leaveHold(event: PointerEvent): void {
 /** A movement cancels the hold of a finger, unless the text is already visible. The mouse has to rest again. */
 export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;
-  if (Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) < TAP_PX) return;
+  if (isSteady(from, event)) return;
   if (isMouse(event)) hover(event);
   else if (!isShown) cancelHold();
 }
