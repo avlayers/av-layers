@@ -15,11 +15,13 @@ const offer = (data: ShareData): Promise<boolean> =>
     (error: unknown) => error instanceof Error && error.name === 'AbortError'
   );
 const TITLE = 'Windmark';
+/** Without a share sheet the link can only be copied. */
+export const hasShareSheet = (): boolean => 'share' in navigator;
 /** The text goes with the link in a message. */
 export async function sendLink(url: string, textOf: () => Promise<string | undefined>): Promise<void> {
   /* a link without its text is better than none */
   const text = async (): Promise<string> => (await textOf().catch(() => undefined)) ?? TITLE;
-  const isSent = 'share' in navigator && (await offer({ title: TITLE, text: await text(), url }));
+  const isSent = hasShareSheet() && (await offer({ title: TITLE, text: await text(), url }));
   if (!isSent) act(`copy-link:${url}`);
 }
 export async function sendPicture(picture: Blob): Promise<void> {

@@ -66,7 +66,9 @@ it('is hatched where there is no forecast, without the line of a flight', () => 
       country(([east]) => (isKnown(east) ? over() : null))
     );
     const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W);
-    return ['class="route-line"', 'fill="url(#route-blank', 'No data'].map(part => svg.split(part).length - 1);
+    return ['class="route-line"', 'fill="url(#route-blank', 'data-hold="No data"'].map(
+      part => svg.split(part).length - 1
+    );
   };
   expect(partsOf(() => true)).toEqual([1, 0, 0]);
   expect(partsOf(east => east < middle)).toEqual([1, 1, 1]);

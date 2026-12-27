@@ -18,6 +18,17 @@ describe('a name', () => {
     day.up();
     expect([S.pane, S.t]).toEqual([null, NOON]);
   });
+  it('of a sign is shown by a tap, which runs no command around it', async () => {
+    await open('open:elfer');
+    S.t = 8;
+    await settle();
+    const sign = find('.head [data-act] .sign');
+    sign.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect([isTipShown(), document.querySelector('.tip')!.textContent]).toEqual([true, sign.dataset['hold']]);
+    expect([S.pane, S.page]).toEqual(['launch', null]);
+    await pass(5000);
+    expect(isTipShown()).toBe(false);
+  });
   it('in the windgram is of the hour under the finger, whichever hour is open', async () => {
     const textAt = async (x: number, openHour: number): Promise<string> => {
       await open('open:elfer', 'page:windgram');

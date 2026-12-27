@@ -29,7 +29,6 @@ import {
   open,
   settle,
   textOf,
-  textsOf,
   use,
   withHours
 } from './app.ts';
@@ -158,13 +157,13 @@ describe('an hour that is not known', () => {
     );
     expect([passed!.length, unknown!.length]).toEqual([0, dayHours().length]);
   });
-  it('has a label in the windgram once the forecast has loaded', async () => {
+  it('has a sign in the windgram once the forecast has loaded', async () => {
     use(changed({ week: () => LOADING }));
     await open('open:elfer', 'page:windgram');
-    expect(has('.sky .blank-label')).toBe(false);
+    expect(has('.sky [data-hold="No data"]')).toBe(false);
     use(withHours(() => null));
     await settle();
-    expect(textsOf('.sky .blank-label')).toContain('No data');
+    expect(has('.sky [data-hold="No data"]')).toBe(true);
   });
   it('is not between two known ones in the minutes around it', async () => {
     use(withHours((hour, { t }) => (t % 24 === 14 ? null : hour && calm(hour))));

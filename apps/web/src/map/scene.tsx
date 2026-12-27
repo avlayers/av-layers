@@ -37,6 +37,7 @@ import { drawNoData } from './nodata.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
+import { loadTexts } from './texts.ts';
 import { drawClouds, drawRain } from './weather.ts';
 import { drawBarbs } from './windmarks.ts';
 
@@ -52,14 +53,7 @@ const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-/** Texts that are off at first: the numbers of a layer, and the names of the airspace. */
-const texts = lazyUntilLoaded(async () => {
-  const [{ drawNumbers, drawPeaks }, { drawZoneNames }] = await Promise.all([
-    import('./numbers.ts'),
-    import('./zonenames.ts')
-  ]);
-  return { drawNumbers, drawPeaks, drawZoneNames };
-});
+const texts = lazyUntilLoaded(loadTexts);
 const textsNow = () => loaded(texts);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */

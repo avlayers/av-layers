@@ -213,7 +213,7 @@
     align-content: center;
     place-items: center;
     gap: var(--wm-space-xs);
-    min-height: 62px;
+    min-height: 50px;
     overflow: hidden;
     border-radius: var(--wm-radius-lg);
     background: var(--wm-tile);

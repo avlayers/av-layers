@@ -76,9 +76,4 @@
     stroke: currentcolor;
     stroke-width: 3;
   }
-
-  .blank-label {
-    fill: var(--wm-ink-soft);
-    font-weight: var(--wm-weight-text);
-  }
 }

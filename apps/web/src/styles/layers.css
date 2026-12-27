@@ -46,15 +46,11 @@
     place-items: center;
     font-style: normal;
   }
-  .layers > h2 {
-    margin: var(--wm-space-lg) 0 var(--wm-space-sm);
-    font-size: var(--wm-text-sm);
-    font-weight: var(--wm-weight-heavy);
-  }
   .overlay-row {
     container-type: inline-size;
     display: flex;
     justify-content: space-between;
+    margin-top: var(--wm-space-xl);
   }
   .overlay-row button {
     display: grid;

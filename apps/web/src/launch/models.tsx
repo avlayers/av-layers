@@ -175,8 +175,8 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
       <div class="tiles">
-        <Tile icon="globe" label="Windy" name="Open in Windy" href={windy(spot, used ?? null, msOf(S.t), Date.now())} />
-        <Tile icon="globe" label="Meteoblue" name="Open in Meteoblue" href={meteoblue(spot)} />
+        <Tile label="Windy" name="Open in Windy" href={windy(spot, used ?? null, msOf(S.t), Date.now())} />
+        <Tile label="Meteoblue" name="Open in Meteoblue" href={meteoblue(spot)} />
       </div>
     </>
   );

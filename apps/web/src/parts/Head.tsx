@@ -1,10 +1,10 @@
 /** The head of a pane with the verdict, the name and the actions, and the head of a full page. */
 import type { ComponentChildren } from 'preact';
-import { callText, isWarning, nameOf, REASONS, VERDICTS, type Settled, type Verdict } from '@av/pilot';
+import { callText, isWarning, nameOf, REASONS, VERDICTS, type Settled } from '@av/pilot';
 import { emsOf } from '@av/sky/svg';
-import type { IconName } from '@av/tokens/icons';
-import { Icon, IconButton, Mark, type MarkKind } from '@av/ui';
+import { Icon, IconButton, Mark, Sign, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
+import { reasonWithValue } from '../core/reasons.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { nameOfPage } from './panes.ts';
@@ -17,8 +17,8 @@ interface HeadProps {
   readonly title?: string;
   /** In place of the title: a field or buttons. */
   readonly tools?: ComponentChildren;
-  /** The line below the title. The reason of a verdict takes its place. */
-  readonly sub?: string | undefined;
+  /** The line below the title, after the sign for the reason of the verdict. */
+  readonly sub?: ComponentChildren;
   readonly why?: Why | null;
   /** The verdict in words, if the mark does not say all of it. */
   readonly text?: string | undefined;
@@ -27,27 +27,23 @@ interface HeadProps {
   readonly name?: string;
   readonly children?: ComponentChildren;
 }
-/** The reason of a verdict. */
-interface Why {
-  readonly icon: IconName;
-  readonly name: string;
-  /** Of a warning. */
-  readonly verdict: Verdict | undefined;
-}
+/** The reason of a verdict, as a sign. */
+type Why = Parameters<typeof Sign>[0];
 /** A verdict with its reason, which can have another name than usual. */
-export const judged = (
-  call: Settled,
-  name = nameOf(call.reason)
-): Pick<HeadProps, 'mark' | 'soft' | 'text' | 'why'> => ({
-  mark: markOf(call),
-  soft: call.soft,
-  text: callText(call, name),
-  why: call.reason && {
-    icon: REASONS[call.reason].icon,
-    name,
-    verdict: isWarning(call.verdict) ? call.verdict : undefined
-  }
-});
+export const judged = (call: Settled, own?: string): Pick<HeadProps, 'mark' | 'soft' | 'text' | 'why'> => {
+  const name = own ?? nameOf(call.reason);
+  return {
+    mark: markOf(call),
+    soft: call.soft,
+    text: callText(call, name),
+    why: call.reason && {
+      icon: REASONS[call.reason].icon,
+      name,
+      more: own ?? reasonWithValue(call),
+      verdict: isWarning(call.verdict) ? call.verdict : undefined
+    }
+  };
+};
 
 /** Width of the longest word, em. The stylesheet chooses the size of a name by it and by the width of the whole. */
 const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).map(emsOf));
@@ -55,12 +51,6 @@ const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).ma
 /** Marks in words. */
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, wait: 'Loading' };
 
-const Reason = ({ icon, name, verdict }: Why) => (
-  <small class="why" data-verdict={verdict} style={{ '--ems': emsOf(name) }}>
-    <Icon id={icon} size="xs" />
-    {name}
-  </small>
-);
 export function Head({ mark, soft = false, title, tools, sub, why, children, ...rest }: HeadProps) {
   const { act, name = title } = rest;
   const verdictLabel = mark && (rest.text ?? MARKS[mark]);
@@ -70,7 +60,12 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
       {title && (
         <div class="named">
           <h1 style={{ '--ems': emsOf(title), '--longest': longestIn(title) }}>{title}</h1>
-          {why ? <Reason {...why} /> : sub && <small>{sub}</small>}
+          {(why || sub) && (
+            <small>
+              {why && <Sign {...why} />}
+              {sub && <span>{sub}</span>}
+            </small>
+          )}
         </div>
       )}
     </>

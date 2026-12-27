@@ -384,26 +384,26 @@ describe('the launches', () => {
   });
 });
 
-it('marks the launch whose hours and name the time bar has, while none is open', async () => {
+it('marks the launch whose hours the time bar has, while none is open', async () => {
   const marked = (): readonly (string | null)[] => findAll('.mark-pin[data-bars]').map(({ dataset }) => dataset['id']!);
   await open();
-  const named = launchesInView().find(({ spot }) => spot.name === textOf('.whose'))!;
-  expect([marked(), barsName()]).toEqual([[named.spot.id], named.spot.name]);
+  const named = launchesInView().find(({ spot }) => spot.name === barsName())!;
+  expect(marked()).toEqual([named.spot.id]);
   await go('open:elfer');
-  expect([marked(), textOf('.whose')]).toEqual([[], undefined]);
+  expect(marked()).toEqual([]);
   /* the launch that was open last, but for a new route the one at its start */
   const other = launchesInView().find(({ spot }) => spot.id !== 'elfer' && spot.id !== named.spot.id)!.spot;
   await go('close');
-  const last = textOf('.whose');
+  const last = barsName();
   await go('route', `tap:${other.at.join()}`);
-  expect([last, S.route.points.length, textOf('.whose')]).toEqual(['Elfer', 1, other.name]);
+  expect([last, S.route.points.length, barsName()]).toEqual(['Elfer', 1, other.name]);
   /* it stays the one of the closed route, also if the map was moved for it, until the pilot moves the map again */
   const [x, y] = other.at;
   await go(`tap:${x + 60},${y}`);
   leaveSections();
   await go('close');
-  const ofRoute = textOf('.whose');
+  const ofRoute = barsName();
   leaveSections();
   await settle();
-  expect([ofRoute, textOf('.whose')]).toEqual([other.name, named.spot.name]);
+  expect([ofRoute, barsName()]).toEqual([other.name, named.spot.name]);
 });

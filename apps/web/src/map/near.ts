@@ -30,7 +30,8 @@ export function nameAround(at: Pos): string {
   );
 }
 
-const nameOfTurn = (at: Pos): string => valueOf(launchOfTurnpoint(at))?.name || nameAround(at);
+/** The launch at a turnpoint or a goal, else what is around it. */
+export const nameOfTurn = (at: Pos): string => valueOf(launchOfTurnpoint(at))?.name || nameAround(at);
 /** A line that ends this close to its start comes back, m. */
 const BACK_M = 1500;
 /** `Elfer – Serles`, or for a line that comes back its farthest turnpoint: `Elfer – Serles and back`. */

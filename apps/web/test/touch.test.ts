@@ -9,7 +9,7 @@ import { slider } from '../src/core/touch.ts';
 import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
-import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle, tap, textOf } from './app.ts';
+import { DESKTOP, find, findAll, go, nameOf, NOON, open, pass, resize, root, settle, tap, textOf } from './app.ts';
 
 fillScreen();
 /** A second tap after this long is not the second one of a double tap, ms. */
@@ -238,10 +238,13 @@ describe('a slider', () => {
     const before = textOf('.route-tools .speed');
     finger(speed()).down(260, 720).to(290, 722).to(365, 722).up();
     await settle();
-    expect([before, textOf('.route-tools .speed'), S.route.overGround]).toEqual(['20km/havg', '30km/havg', false]);
+    expect([before, textOf('.route-tools .speed'), S.route.overGround]).toEqual(['20km/h', '30km/h', false]);
     finger(speed()).down(260, 720).up();
     await settle();
-    expect(textOf('.route-tools .speed')).toBe('30km/havg GS');
+    expect([S.route.overGround, nameOf('.route-tools .speed')]).toEqual([
+      true,
+      expect.stringMatching(/^Average speed 30 km\/h, wind included/)
+    ]);
   });
   it('turns with a drag that starts on one of its buttons', async () => {
     await open('open:elfer', 'glide');

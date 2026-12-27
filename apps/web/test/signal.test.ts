@@ -79,7 +79,7 @@ describe('the status chip', () => {
       const runs: Feed['runs'] = place => mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil })));
       use(changed({ runs }));
       await open('day:3');
-      expect([textOf('.signal'), chip()]).toEqual(['No map after Fri 14', 'No map after Fri 14. Go there']);
+      expect([textOf('.signal'), chip()]).toEqual(['–Fri 14', 'No map after Fri 14. Go there']);
       await tap('.signal button');
       expect(S.t).toBe(24 + NOON);
     }
@@ -100,7 +100,7 @@ describe('the status chip', () => {
     await open();
     const [YESTERDAY, TODAY] = [Date.UTC(2026, 7, 12, 12), Date.UTC(2026, 7, 13, 6)];
     await change(runIs({ late: true, cycle: YESTERDAY }));
-    expect([textOf('.signal'), chip()]).toEqual(['Run 20 h old', 'New forecast late. Showing Wed 14:00. Retry']);
+    expect([textOf('.signal'), chip()]).toEqual(['20 h', 'New forecast late. Showing Wed 14:00. Retry']);
     await tap('.signal button');
     expect(textOf('.toast')).toBe('New forecast late. Showing Wed 14:00');
     await change({ ...runIs({ cycle: TODAY }), online: false });
@@ -122,7 +122,7 @@ describe('the status chip', () => {
       runs: place => mapReading(feed.runs(place), runs => runs.map(run => ({ ...run, start: first }))),
       week: (...how) => mapReading(feed.week(...how), ({ at, run }) => ({ at: from(at), run: from(run) }))
     });
-    expect([textOf('.signal'), chip()]).toEqual(['From 08:00', 'Forecast starts 08:00. Now']);
+    expect([textOf('.signal'), chip()]).toEqual(['08:00–', 'Forecast starts 08:00. Now']);
     await tap('.signal button');
     expect(chip()).toBeNull();
   });
@@ -159,7 +159,7 @@ it('is a missing signal in the same words everywhere, and no missing forecast', 
   const saved = launchesInView().slice(0, 3);
   use(changed({ online: false, ...lost }));
   await look('open:elfer', 'page:windgram');
-  expect([textOf('.signal'), textOf('.key small')]).toEqual(['Run 2 h old', 'No signal']);
+  expect([textOf('.signal'), nameOf('.key [data-act=layers]')]).toEqual(['2 h', expect.stringContaining('no signal')]);
   for (const acts of [['layers'], ['route', 'route-load:stubai'], ['route', 'route-page:saved'], ['glide', GOAL]])
     await look(...acts);
   for (const size of [undefined, DESKTOP]) {

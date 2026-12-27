@@ -9,6 +9,7 @@ import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
+import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import './commands.ts';
 import './days.ts';
 import { Dials, Face } from './dials.tsx';
@@ -36,7 +37,7 @@ function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, label } = windText(now);
   return (
     <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={label}>
-      <Face name="Wind" value={value} unit={format().units.wind} />
+      <Face icon="wind" name="Wind" value={value} unit={format().units.wind} />
     </button>
   );
 }
@@ -69,7 +70,6 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
 }
 /** The glide starts at a place on the route below it. */
 const hasRoute = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route');
-const HINT = 'Tap the map: goal';
 /** While the start or its ground is loading. The goal and the wing can be set already. */
 function Waiting() {
   const { from, goal } = S.glide;
@@ -83,7 +83,7 @@ function Waiting() {
         <NoPicture of={ground} />
       ) : (
         <p class="glide-hint">
-          {HINT}
+          <TapHint {...GOAL_HINT} />
           <Loading label="Loading" />
         </p>
       )}
@@ -107,7 +107,11 @@ function Glide({ w }: { readonly w: number }) {
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
-      {!goal && <p class="glide-hint">{HINT}</p>}
+      {!goal && (
+        <p class="glide-hint">
+          <TapHint {...GOAL_HINT} />
+        </p>
+      )}
       <div class="dials">
         <Dials />
         <WindButton now={now} />

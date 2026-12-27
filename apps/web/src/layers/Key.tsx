@@ -54,7 +54,7 @@ export function Key() {
   if (from) source.current = runText(from);
   if (missing) source.current = null;
   const note = isBeta ? 'Beta' : null;
-  const about = [name, note?.toLowerCase(), missing?.toLowerCase() ?? unit(), source.current]
+  const about = [name, note?.toLowerCase(), missing?.name.toLowerCase() ?? unit(), source.current]
     .filter(Boolean)
     .join(', ');
   return (
@@ -66,7 +66,7 @@ export function Key() {
         <b>
           {short}
           {note && <small>{note}</small>}
-          <small>{missing ?? unit()}</small>
+          <small>{missing ? <Icon id={missing.icon} size="xs" /> : unit()}</small>
         </b>
         <span class="key-colours" style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}>
           {cells.map(({ color }, i) => (

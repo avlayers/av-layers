@@ -35,6 +35,22 @@ export const Word = ({ is }: { readonly is: string }) =>
     </em>
   ) : null;
 
+interface SignProps {
+  readonly icon: IconName;
+  /** The word that it stands for. */
+  readonly name: string;
+  /** The word with its details, for example a number. */
+  readonly more?: string;
+  readonly verdict?: string | undefined;
+}
+/** An icon in place of a word. A tap, a long press or the mouse shows the word. With labels on it is beside the icon. */
+export const Sign = ({ icon, name, more = name, verdict }: SignProps) => (
+  <span class="sign" role="img" aria-label={more} data-hold={more} data-verdict={verdict}>
+    <Icon id={icon} size="sm" />
+    <Word is={name} />
+  </span>
+);
+
 /** A button on the map. */
 export function Fab({
   act,

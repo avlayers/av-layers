@@ -131,11 +131,8 @@ const hoursText = (bars: Bars, test: (bar: Bar) => boolean): string =>
   )
     .map(fromTo)
     .join(', ');
-/** The hours of a day within the limits: `In limits 10–13, 15–19`. Undefined without any. */
-export function goodHoursText(bars: Bars): string | undefined {
-  const hours = hoursText(bars, ({ verdict }) => verdict === 'ok');
-  return hours ? `${VERDICTS.ok} ${hours}` : undefined;
-}
+/** The hours of a day within the limits: `10–13, 15–19`. Empty without any. */
+export const goodHours = (bars: Bars): string => hoursText(bars, ({ verdict }) => verdict === 'ok');
 /**
  * A day in words, with all its flyable hours and what limits most of them: `Marginal 10–13, 16: Crosswind`, or with its hours if it is not
  * for all of them: `In limits 10–16. 16: No gust data`.

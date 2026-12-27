@@ -355,6 +355,9 @@
     box-shadow: var(--wm-shadow-mark);
     transform: translateY(-50%);
   }
+  .wind-height:not(:active) > em[data-end] {
+    display: none;
+  }
 }
 /* The 3D view, over the map. */
 @layer app {

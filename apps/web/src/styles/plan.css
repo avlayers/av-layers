@@ -18,9 +18,15 @@
   }
   .glide-hint {
     position: relative;
+    display: grid;
+    justify-items: center;
     padding: var(--wm-space-lg) var(--wm-space-lg) var(--wm-space-sm);
     color: var(--wm-ink-soft);
-    text-align: center;
+  }
+  .tap-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--wm-space-sm);
   }
   .grip {
     cursor: grab;
@@ -88,8 +94,10 @@
   }
   .dial i {
     color: var(--wm-ink-soft);
-    font-size: var(--wm-text-2xs);
-    font-weight: var(--wm-weight-text);
+    line-height: 1;
+  }
+  [data-words] .dial i > .icon {
+    display: none;
   }
   .dial[role='switch'] {
     justify-content: center;
@@ -124,9 +132,6 @@
     border-radius: var(--wm-radius-md);
     background: var(--wm-tile);
   }
-  .route-tools > .worded {
-    flex-grow: 2;
-  }
   .route-tools > .speed {
     background: none;
     font-size: var(--wm-text-xl);
@@ -140,8 +145,12 @@
   }
   .route-tools > .speed > span {
     display: grid;
-    line-height: 1.1;
+    gap: var(--wm-space-2xs);
+    line-height: 1;
     text-align: left;
+  }
+  .route-tools > .speed i[data-off] {
+    opacity: 0.3;
   }
   /* the pages of a route have the same height, so their tabs stay in place */
   [data-pane-page='route'] > .over {
@@ -306,12 +315,5 @@
     border-radius: var(--wm-radius-sm);
     font-size: var(--wm-text-base);
     line-height: 1.35;
-  }
-  .zone-hours {
-    display: flex;
-    align-items: center;
-    gap: var(--wm-space-xs);
-    font-size: var(--wm-text-md);
-    font-weight: var(--wm-weight-strong);
   }
 }

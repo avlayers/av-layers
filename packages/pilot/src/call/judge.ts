@@ -16,7 +16,7 @@ export const worse = (a: Known, b: Known): Known => (RANK[a] > RANK[b] ? a : b);
 export interface Judgement {
   readonly verdict: Verdict;
   readonly reason: Reason | null;
-  /** What decides, if it is known: the height of a cloud, m above the sea, or a wind, m/s. */
+  /** What decides, if it is known: the height of a cloud, m above the sea, a visibility, m, or a wind, m/s. */
   readonly value?: number;
   /** A part of the check was not possible. */
   readonly soft?: boolean;

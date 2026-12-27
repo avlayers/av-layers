@@ -84,7 +84,6 @@ export {
   REASONS,
   verdictText,
   callText,
-  reasonText,
   settle,
   SIGHT,
   strainAloft,
@@ -97,6 +96,7 @@ export {
   isWarning,
   windVerdict,
   type Call,
+  type Check,
   type CheckId,
   type Reason,
   type Settled,
@@ -127,7 +127,17 @@ export {
 } from './glide/index.ts';
 export { sunlight } from './sunlight.ts';
 export type { Country } from './country.ts';
-export { flyRoute, isHeadwind, LOW, meanHeight, passingAt, SAME, type Flight, type Way } from './route/index.ts';
+export {
+  flyRoute,
+  isHeadwind,
+  LOW,
+  meanHeight,
+  passingAt,
+  SAME,
+  type Flight,
+  type RoutePart,
+  type Way
+} from './route/index.ts';
 export {
   MAX_LENGTH_M,
   MAX_POINTS,

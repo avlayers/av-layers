@@ -66,23 +66,6 @@
     height: var(--wm-hit);
     background: radial-gradient(circle at 50% 30%, var(--wm-moon) 0 3.5px, transparent 4px), var(--wm-night);
   }
-  .whose {
-    position: absolute;
-    top: var(--y);
-    left: var(--x);
-    max-width: var(--w);
-    overflow: hidden;
-    color: var(--wm-ink-soft);
-    font-size: var(--wm-text-2xs);
-    font-weight: var(--wm-weight-strong);
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    text-shadow:
-      0 0 2px var(--wm-paper),
-      0 0 3px var(--wm-paper);
-    white-space: nowrap;
-    pointer-events: none;
-  }
   .marker {
     position: absolute;
     top: 0;

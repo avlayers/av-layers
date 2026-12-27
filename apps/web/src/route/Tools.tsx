@@ -7,22 +7,18 @@ import { S } from '../core/state.ts';
 import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { changeSpeed, hasSelection } from './commands.ts';
-import { speedName } from './flight.ts';
 
 interface ToolProps {
   readonly act: string;
   readonly icon: IconName;
   readonly label: string;
-  /** Always beside the icon. */
-  readonly beside?: string;
   /** Below the icon with labels on. The default is the label. */
   readonly word?: string;
   readonly disabled?: boolean;
 }
-const Tool = ({ act, icon, label, beside, word = beside ? '' : label, disabled }: ToolProps) => (
-  <button class={beside && 'worded'} data-act={act} aria-label={spoken(word, label)} disabled={disabled}>
+const Tool = ({ act, icon, label, word = label, disabled }: ToolProps) => (
+  <button data-act={act} aria-label={spoken(word, label)} disabled={disabled}>
     <Icon id={icon} />
-    {beside}
     <Word is={word} />
   </button>
 );
@@ -38,21 +34,24 @@ slider('route-speed', {
 function SpeedButton() {
   const { speed, overGround } = S.route;
   const { wind, units } = format();
-  const label = `${speedName()} ${wind(speed)} ${units.wind}. Tap: ${overGround ? 'in still air' : 'over ground'}`;
+  const [now, other] = overGround ? ['wind included', 'in still air'] : ['plus forecast wind', 'over ground'];
+  const label = `Average speed ${wind(speed)} ${units.wind}, ${now}. Tap: ${other}`;
   return (
     <button class="speed" data-act="route-ground" data-slide="route-speed" aria-label={label}>
       {wind(speed)}
       <span>
         <small>{units.wind}</small>
-        <small>{overGround ? 'avg GS' : 'avg'}</small>
+        <i data-off={overGround ? '' : undefined}>
+          <Icon id="wind" size="xs" />
+        </i>
       </span>
     </button>
   );
 }
 const PlaceTools = () => (
   <div class="route-tools">
-    <Tool act="route-glide" icon="slope" label="Glide from here" beside="Glide" />
-    <Tool act="route-here" icon="lift" label="Forecast here" beside="Forecast" />
+    <Tool act="route-glide" icon="slope" label="Glide from here" word="Glide" />
+    <Tool act="route-here" icon="lift" label="Forecast here" word="Forecast" />
     {S.route.selected !== null && <Tool act="route-drop" icon="trash" label="Delete turnpoint" word="Delete" />}
     {S.route.along !== null && S.route.history.length > 0 && <Tool act="route-undo" icon="undo" label="Undo" />}
     <Tool act="route-pick:" icon="check" label="Done" />

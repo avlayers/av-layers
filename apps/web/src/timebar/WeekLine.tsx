@@ -2,6 +2,7 @@
 import { Cache } from '@av/sky/cache';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
+import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText, passingT } from '../core/bars.ts';
@@ -17,7 +18,7 @@ import {
   startScrub,
   stopPlay
 } from '../core/clockwork.ts';
-import { whyMissing } from '../core/lack.ts';
+import { whyMissing, type Lack } from '../core/lack.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
@@ -27,7 +28,6 @@ import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { goneArt, markerArt, nowStep, passingArt } from './art.ts';
 import { PlayButton } from './PlayButton.tsx';
-import { Whose } from './Whose.tsx';
 
 /** Gap between two days, height of the names, ground line and height of the row, px. */
 const GAP = 20;
@@ -53,7 +53,7 @@ const measuresOf = (w: number) => {
 interface DayView {
   readonly bars: Bars;
   /** Why it has no data; null if it has. */
-  readonly why: string | null;
+  readonly why: Lack | null;
   readonly turn: Trend;
 }
 /** An arrow after the name of a day that got better or worse. */
@@ -87,9 +87,9 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
       const row = { x0: x, w: hour, floor: FLOOR, tall };
       const card = isOpen ? rect('day-card', { x: x - 3, y: -4, width: dayW + 6, height: HIGH + 8, round: 9 }) : '';
       const box = { x, y: TOP + 1, width: dayW, height: 28 };
-      const empty = (text: string): string => (isOpen ? blankAt(`week-${i}`, box, text) : hatch(`week-${i}`, box));
+      const empty = (icon: IconName): string => (isOpen ? blankAt(`week-${i}`, box, icon) : hatch(`week-${i}`, box));
       const hours = why
-        ? empty(why)
+        ? empty(why.icon)
         : weather(bars, x, hour, TOP - 2, FLOOR) + hills(bars, row) + verdicts(bars, row, LINE);
       const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
       /* all reasons and the hours only for the open day */
@@ -122,8 +122,7 @@ export function WeekLine() {
   const open = dayOf(S.t);
   const first = firstBarDay();
   const { days, art } = daysNow(w, first, open);
-  const { day: dayW, hour, left } = measuresOf(w);
-  const nameW = widthOf(dayText(open), 'sm') + 10;
+  const { hour, left } = measuresOf(w);
   const pageOf = (at: number): number => clamp(dayOf(at) - first, 0, DAYS - 1);
   const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;
   const t = shownT();
@@ -149,7 +148,6 @@ export function WeekLine() {
         style={{ '--marker': f(x) }}
       >
         <Svg of={drawing('strip', { width: w, height: HIGH }, art + markers)} />
-        <Whose x={left(open - first) + nameW} y={4} width={dayW - nameW} />
       </div>
     </div>
   );

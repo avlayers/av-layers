@@ -3,6 +3,7 @@ import type { Reading } from '@av/feed';
 import { clamp, mix } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
+import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import { barsOf, dayVerdictText, liftIn, soonBars, type Bars } from '../core/bar.ts';
 import { whyMissing } from '../core/lack.ts';
@@ -27,7 +28,7 @@ interface StripStyle {
 }
 /** A day is empty while some of its hours are loading: the others would read as the only good ones. */
 const wholeDay = (bars: Bars): Bars => (bars.some(({ soon, height }) => soon && !height) ? soonBars() : bars);
-export function strip(day: Bars, w: number, h: number, style: StripStyle = {}): string {
+function strip(day: Bars, w: number, h: number, style: StripStyle = {}): string {
   const bars = wholeDay(day);
   const { left = 0, right = 0, top = 4, bottom = 0.5, sky = 0.5 } = style;
   const hour = (w - left - right) / bars.length;
@@ -65,12 +66,12 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
 }
 interface BlankStyle {
   readonly top?: number;
-  /** In a column of strips without data only one has a label. */
-  readonly isLabelled?: boolean;
+  /** In a column of strips without data only one has a sign. */
+  readonly hasSign?: boolean;
 }
-function blankStrip(id: string, w: number, h: number, why: string, { top = 1, isLabelled = true }: BlankStyle): string {
+function blankStrip(id: string, w: number, h: number, icon: IconName, { top = 1, hasSign = true }: BlankStyle): string {
   const box = { x: 0, y: top, width: w, height: h - top - 1 };
-  return drawing('strip', { width: w, height: h }, isLabelled ? blankAt(id, box, why) : hatch(id, box));
+  return drawing('strip', { width: w, height: h }, hasSign ? blankAt(id, box, icon) : hatch(id, box));
 }
 interface DayStyle extends StripStyle {
   /** Without data. */
@@ -85,7 +86,7 @@ export function dayStrip(
   { blank = {}, ...style }: DayStyle = {}
 ): { readonly art: string; readonly words: string } {
   const why = whyMissing(day);
-  if (why) return { art: blankStrip(id, w, h, why, blank), words: why };
+  if (why) return { art: blankStrip(id, w, h, why.icon, blank), words: why.name };
   const bars = barsOf(day);
   return { art: strip(bars, w, h, style), words: dayVerdictText(bars) };
 }

@@ -1,6 +1,5 @@
 /** Icons, marks and areas without data as SVG text, for drawings and for `Svg`. Their look is in styles/signs.css. */
-import { NO_DATA } from '@av/sky';
-import { drawing, hatching, path, rect, widthOf, words, type Box, type Data } from '@av/sky/svg';
+import { circle, drawing, group, hatching, path, rect, type Box, type Data } from '@av/sky/svg';
 import { iconSizes, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconName } from '@av/tokens/icons';
 
@@ -70,16 +69,17 @@ export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'm
 
 /** The hatching of an area without data. */
 export const hatch = (id: string, box: Box): string => hatching(id, 7) + rect('', { ...box, round: 6 }, { fill: id });
-/** Height of the plate below the words of `noDataAt`, px. */
-const PLATE = 18;
-/** Words over an area without data, centred on a point. Nothing if they are wider than `room`. */
-export function noDataAt(x: number, y: number, room: number, label = NO_DATA): string {
-  const wide = widthOf(label, 'sm') + PLATE;
-  if (wide > room) return '';
-  const plate = { x: x - wide / 2, y: y - PLATE / 2, width: wide, height: PLATE, round: PLATE / 2 };
-  return rect('plate', plate) + words('blank-label', x, y + 4, label, { size: 'sm', anchor: 'middle' });
+/** Radius of the plate below the sign of `noDataAt`, px. */
+const PLATE = 11;
+/** What stands over an area without data. */
+interface NoData {
+  readonly icon?: IconName | undefined;
+  /** The word that a tap on the sign shows, if a tap on the area does not show it. */
+  readonly hold?: string;
 }
-/** An area without data in a drawing. It has a label if that fits. */
-export function blankAt(id: string, box: Required<Omit<Box, 'round'>>, label = NO_DATA): string {
-  return hatch(id, box) + noDataAt(box.x + box.width / 2, box.y + box.height / 2, box.width, label);
-}
+/** The sign over an area without data, centred on a point. */
+export const noDataAt = (x: number, y: number, { icon = 'help', ...data }: NoData = {}): string =>
+  group('', circle('plate', x, y, PLATE) + iconAt(icon, x, y, 'xs'), data);
+/** An area without data in a drawing. */
+export const blankAt = (id: string, box: Required<Omit<Box, 'round'>>, icon?: IconName): string =>
+  hatch(id, box) + noDataAt(box.x + box.width / 2, box.y + box.height / 2, { icon });

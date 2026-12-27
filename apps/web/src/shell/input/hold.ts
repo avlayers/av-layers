@@ -3,8 +3,9 @@ import { HOLD_MS, TAP_PX } from '@av/map';
 import { explanationOf } from '../../core/touch.ts';
 import { hideTip, showTip } from './tip.ts';
 
-/** Time until the text is hidden after the release, ms. */
+/** Time until the text is hidden after the release, and after a tap, ms. */
 const HIDE_MS = 900;
+const READ_MS = 4000;
 /** The mouse rests this long on a drawing before it is explained, ms: the explanation covers a part of it. */
 const REST_MS = 1500;
 /** Distance of an explanation above the touch, px. */
@@ -44,6 +45,11 @@ function start(event: PointerEvent): void {
   from = event;
   const wait = isMouse(event) && drawing ? REST_MS : HOLD_MS;
   timer = setTimeout(() => show(element, drawing, event.clientX, event.clientY), wait);
+}
+/** A tap on something with a name and without a command. The name stays until the next touch, or for some seconds. */
+export function showName(el: HTMLElement): void {
+  showTip(el.dataset['hold']!, el);
+  timer = setTimeout(hideTip, READ_MS);
 }
 /** The mouse button is for clicks only. */
 export function startHold(event: PointerEvent): void {

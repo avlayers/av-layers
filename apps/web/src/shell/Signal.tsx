@@ -22,18 +22,18 @@ interface Status {
   readonly act?: string;
   readonly action?: string;
 }
-/** `Run 22 h old`. A time would read as that of the map. */
-const ageText = ({ cycle }: Run): string => `Run ${Math.round((msOf(nowT()) - cycle) / HOUR_MS)} h old`;
+/** The age of a run: `22 h`. A time would read as that of the map. */
+const ageText = ({ cycle }: Run): string => `${Math.round((msOf(nowT()) - cycle) / HOUR_MS)} h`;
 function offline(run: Run | null | undefined): Status {
   const { icon, name } = REASONS.offline;
   return run
     ? { icon, from: ageText(run), label: `${name}. Forecast from ${momentText(run.cycle)}` }
-    : { icon, from: name, label: name };
+    : { icon, from: '', label: name };
 }
 /** The time is before the first hour of the forecasts, or after their last one. */
 const outOf = (what: 'starts' | 'ends', ms: number): Status => ({
   icon: 'clock',
-  from: `${what === 'ends' ? 'Ends' : 'From'} ${momentText(ms)}`,
+  from: what === 'ends' ? `–${momentText(ms)}` : `${momentText(ms)}–`,
   label: `Forecast ${what} ${momentText(ms)}`,
   act: 'now',
   action: 'Now'
@@ -64,8 +64,8 @@ function doubt(run: Run, lack: Reading<never> | null): Status | null {
   return run.late ? { icon: 'clock', from, label: `New forecast late. Showing ${made}` } : null;
 }
 const WRONG_TIMES: Status = {
-  icon: 'clock',
-  from: 'Device time',
+  icon: 'phone',
+  from: '',
   label: 'Time zone not loaded. Times in the time zone of the device'
 };
 /** After the last hour with map data: the last day that has it at the open hour. Null before that. */
@@ -74,11 +74,10 @@ function lastMapDay(at: LatLon): number | null {
   return until === undefined || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
 }
 function mapOver(day: number): Status {
-  const from = `No map after ${dayText(day)}`;
   return {
     icon: 'layers',
-    from,
-    label: from,
+    from: `–${dayText(day)}`,
+    label: `No map after ${dayText(day)}`,
     act: `day:${day}`,
     action: 'Go there'
   };

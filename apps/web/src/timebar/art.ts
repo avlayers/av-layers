@@ -1,6 +1,7 @@
 /** Drawings of the time bar: the hours of a day, a day as a tab, and the marker of the current time. */
 import { clamp, f } from '@av/sky/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
 import type { Bars } from '../core/bar.ts';
 import { nowT } from '../core/clock.ts';
@@ -11,22 +12,22 @@ import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { FLOOR, HIGH, LINE, small, TAB_FLOOR, TAB_H, tall } from './measures.ts';
 
-/** A day without data: an id for its hatching, and why. */
+/** A day without data: an id for its hatching, and the sign for why. */
 interface Missing {
   readonly id: string;
-  readonly why: string;
+  readonly icon: IconName;
 }
-/** The hours of one day. A name covers the first `label` px of its sky. */
-export function dayArt(bars: Bars, w: number, day: number, label: number, missing: Missing | null): string {
+/** The hours of one day. */
+export function dayArt(bars: Bars, w: number, day: number, missing: Missing | null): string {
   const hour = w / bars.length;
   const row: Row = { x0: 0, w: hour, floor: FLOOR, tall };
   const hours = missing
-    ? blankAt(missing.id, { x: 0, y: 2, width: w, height: 24 }, missing.why) +
+    ? blankAt(missing.id, { x: 0, y: 2, width: w, height: 24 }, missing.icon) +
       barNumbers(bars, hour, { y: FLOOR - 2, size: 'xs' })
     : weather(bars, 0, hour, 0, FLOOR) +
       hills(bars, row) +
       verdicts(bars, row, LINE) +
-      signs(bars, row, { foot: NUMBERS, label }) +
+      signs(bars, row, { foot: NUMBERS }) +
       barNumbers(bars, hour, { y: FLOOR - 4, size: 'xs' });
   const now = nowT();
   const over = clamp(offsetOf(hourOf(now)) * hour, 0, w);

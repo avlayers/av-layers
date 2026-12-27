@@ -7,7 +7,7 @@ import { airChecks, launchChecks, type Around, type Check, type CheckId, type In
 import { isWarning, settle, type Settled, type Verdict } from './judge.ts';
 import { nameOf } from './reasons.ts';
 
-export { isGrounded, type Around, type CheckId } from './checks.ts';
+export { isGrounded, type Around, type Check, type CheckId } from './checks.ts';
 export {
   FAR_OVER,
   isFlyable,
@@ -78,9 +78,6 @@ export function callText({ verdict, reason, waiting, soft }: Settled, why = name
   if (waiting) return 'Loading';
   return verdictText(verdict, why) + (soft && isWarning(verdict) ? ', incomplete' : '');
 }
-
-/** The reason of a verdict. */
-export const reasonText = ({ reason }: Pick<Settled, 'reason'>): string => nameOf(reason) || 'No warnings';
 
 export type Span = readonly [first: number, last: number];
 type Hours = readonly (readonly [hour: number, call: Pick<Settled, 'verdict'>])[];

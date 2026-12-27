@@ -9,6 +9,7 @@ export {
   Loading,
   Mark,
   Segments,
+  Sign,
   Slider,
   spoken,
   Switch,

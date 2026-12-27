@@ -1,11 +1,11 @@
 /** The head of an open place: the call, the name, and the buttons. */
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
-import type { Pos, Spot } from '@av/pilot';
-import { IconButton } from '@av/ui';
+import { VERDICTS, type Pos, type Spot } from '@av/pilot';
+import { Icon, IconButton } from '@av/ui';
 import { zonesOver } from '../core/airspace.ts';
 import { assessNow } from '../core/assessment.ts';
-import { goodHoursText } from '../core/bar.ts';
+import { goodHours } from '../core/bar.ts';
 import { launchBars } from '../core/bars.ts';
 import { canSaveAreas } from '../core/feed.ts';
 import { S } from '../core/state.ts';
@@ -65,10 +65,24 @@ const Zones = ({ over }: { readonly over: Pos }) => (
     ))}
   </>
 );
-/** The good hours of a day in words; undefined while some are loading. */
-function hoursOf(spot: Spot, day: number): string | undefined {
-  const bars = launchBars(spot, day);
-  return bars.some(({ soon }) => soon) ? undefined : goodHoursText(bars);
+/** The verdict and the hours of the day within the limits, which have a sign beside another verdict. */
+function judgedDay(spot: Spot): Partial<Parameters<typeof Head>[0]> {
+  const { call } = assessNow(spot);
+  const now = judged(call);
+  const bars = launchBars(spot, dayOf(S.t));
+  const hours = bars.some(({ soon }) => soon) ? '' : goodHours(bars);
+  if (!hours) return now;
+  const isOk = call.verdict === 'ok';
+  return {
+    ...now,
+    text: isOk ? `${now.text} ${hours}` : `${now.text}. ${VERDICTS.ok} ${hours}`,
+    sub: (
+      <>
+        {!isOk && <Icon id="check" size="xs" bold />}
+        {hours}
+      </>
+    )
+  };
 }
 interface LaunchHeadProps {
   readonly spot: Spot;
@@ -79,12 +93,10 @@ interface LaunchHeadProps {
 }
 export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
   if (S.naming) return <Naming spot={spot} />;
-  const { name } = spot;
-  const { call } = assessNow(spot);
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
-      <Head {...judged(call)} title={name} sub={hoursOf(spot, dayOf(S.t))} act={command}>
+      <Head {...judgedDay(spot)} title={spot.name} act={command}>
         {children}
       </Head>
       <Zones over={spot.at} />

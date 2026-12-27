@@ -30,7 +30,7 @@ export { LOW, meanHeight, SAME, type Way } from './heights.ts';
 export { isHeadwind } from './judge.ts';
 
 /** A part of the route that can decide the result: a stretch, or the start with a length of 0. */
-interface RoutePart extends Settled {
+export interface RoutePart extends Settled {
   readonly middle: Pos;
   /** Distance of its beginning from the start, and its length, m. The stretches of a leg are equal, those of two legs are not. */
   readonly metres: number;

@@ -4,7 +4,7 @@ import { durations } from '@av/tokens';
 import { barsOf, dayVerdictText, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
 import { dayBars } from '../core/bars.ts';
 import { beat } from '../core/frames.ts';
-import { whyMissing } from '../core/lack.ts';
+import { whyMissing, type Lack } from '../core/lack.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { dayHours, DAYS } from '../core/time.ts';
 import { isHill } from '../paint/hills.ts';
@@ -16,10 +16,9 @@ interface Page {
   /** Of the day, which are others at another place. */
   readonly all: readonly number[];
   /** Why it has no data; null if it has. */
-  readonly why: string | null;
-  /** Width of the hours, and of the name over them, and for today the time it was drawn for. */
+  readonly why: Lack | null;
+  /** Width of the hours, and for today the time it was drawn for. */
   readonly w: number;
-  readonly label: number;
   readonly now: number;
   readonly hours: string;
   readonly tab: string;
@@ -44,19 +43,17 @@ export class Pages {
   private open = 0;
   private first = 0;
   private w = 0;
-  private label = 0;
   private growth: { readonly from: Bars; readonly to: Bars; share: number } | null = null;
   /** `name` is that of the time bar. */
   constructor(name: string) {
     this.name = name;
   }
 
-  /** Draws what changed. `first` is the day of the first page, `w` the width of a day, `tabW` that of a tab, `label` that of the name over a day. */
-  update(first: number, open: number, { w, tabW, label }: Readonly<Record<'w' | 'tabW' | 'label', number>>): void {
+  /** Draws what changed. `first` is the day of the first page, `w` the width of a day, `tabW` that of a tab. */
+  update(first: number, open: number, { w, tabW }: Readonly<Record<'w' | 'tabW', number>>): void {
     this.first = first;
     this.open = open;
     this.w = w;
-    this.label = label;
     for (let i = 0; i < DAYS; i++) {
       const old = this.pages[i];
       const page = this.pageFor(i, old, tabW);
@@ -68,7 +65,7 @@ export class Pages {
     }
   }
   private pageFor(i: number, old: Page | undefined, tabW: number): Page {
-    const { w, label } = this;
+    const { w } = this;
     const day = this.first + i;
     const reading = dayBars(day);
     const bars = barsOf(reading);
@@ -77,7 +74,6 @@ export class Pages {
     const all = dayHours();
     if (
       old?.w === w &&
-      old.label === label &&
       old.day === day &&
       old.all === all &&
       old.why === why &&
@@ -85,9 +81,9 @@ export class Pages {
       same(old.bars, bars)
     )
       return old;
-    const missing = why === null ? null : { id: `hours-${this.name}-${i}`, why };
-    const hours = dayArt(bars, w, day, label, missing);
-    return { day, bars, all, why, w, label, now, hours, tab: tabArt(bars, tabW, missing) };
+    const missing = why && { id: `hours-${this.name}-${i}`, icon: why.icon };
+    const hours = dayArt(bars, w, day, missing);
+    return { day, bars, all, why, w, now, hours, tab: tabArt(bars, tabW, missing) };
   }
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };
@@ -103,7 +99,7 @@ export class Pages {
     return this.pages[i]?.bars ?? noBars();
   }
   words(i: number): string {
-    return this.pages[i]?.why ?? dayVerdictText(this.bars(i));
+    return this.pages[i]?.why?.name ?? dayVerdictText(this.bars(i));
   }
   /** The bars of a page, also during an animation. */
   shape(i: number): Bars {
@@ -119,7 +115,7 @@ export class Pages {
   hours(i: number): string {
     const isGrowing = this.growth !== null && i === this.open;
     if (!isGrowing) return this.pages[i]?.hours ?? '';
-    return dayArt(this.shape(i), this.w, this.first + i, this.label, null);
+    return dayArt(this.shape(i), this.w, this.first + i, null);
   }
   tab(i: number): string {
     return this.pages[i]?.tab ?? '';

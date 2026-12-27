@@ -99,7 +99,8 @@ export function WindHeight() {
         style={{ '--h': `${h}px`, '--y': `${f(line)}px` }}
       >
         <Svg of={drawing('', { width: WIDE, height: h }, column(h, line))} />
-        <em>{nameOf(height)}</em>
+        {/* the ends are drawn, so they have a name during a drag only */}
+        <em data-end={'metres' in height ? undefined : ''}>{nameOf(height)}</em>
       </div>
       <button data-act="above" aria-label={`${REFERENCE[reference()]}, altitude reference`}>
         {REFERENCE[reference()]}

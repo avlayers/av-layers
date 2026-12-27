@@ -1,12 +1,11 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
-import { UNKNOWN } from '@av/sky';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
-import { whyMissing } from '../core/lack.ts';
+import { whyMissing, type Lack } from '../core/lack.ts';
 import { middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
@@ -24,8 +23,8 @@ import { overlayThumb } from './thumbs/overlays.ts';
 import { WindStyles } from './WindStyles.tsx';
 
 /** For screen readers: a layer, and why it is not on the map. */
-const withLack = (name: string, missing: string | null): string =>
-  missing ? `${name}, ${missing.toLowerCase()}` : name;
+const withLack = (name: string, missing: Lack | null): string =>
+  missing ? `${name}, ${missing.name.toLowerCase()}` : name;
 
 /* ---- the coloured layer ---- */
 interface LayerProps {
@@ -47,7 +46,11 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
     >
       <i>
         {now && <Svg of={layerThumb(id, now.assessment, now.spot)} />}
-        {missing && <em>{missing}</em>}
+        {missing && (
+          <em>
+            <Icon id={missing.icon} size="xs" />
+          </em>
+        )}
       </i>
       <span>{short}</span>
     </button>
@@ -79,7 +82,11 @@ function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here |
     >
       <i>
         {now && <Svg of={overlayThumb(id, now.assessment)} />}
-        {(missing || isOn) && <em>{missing ? UNKNOWN : <Icon id="check" size="xs" bold />}</em>}
+        {(missing || isOn) && (
+          <em>
+            <Icon id={missing?.icon ?? 'check'} size="xs" bold />
+          </em>
+        )}
       </i>
       <span>{name}</span>
     </button>
@@ -146,8 +153,7 @@ function Layers({ w }: { readonly w: number }) {
           <LayerButton key={id} id={id} isOpen={open === id} now={now} />
         ))}
       </div>
-      <h2>Overlays</h2>
-      <div class="overlay-row">
+      <div class="overlay-row" role="group" aria-label="Overlays">
         {OVERLAYS.map(id => (
           <OverlayButton key={id} id={id} now={now} />
         ))}

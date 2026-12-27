@@ -1,12 +1,12 @@
 /** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
-import { Icon, Svg } from '@av/ui';
+import { Icon, spoken, Svg, Word } from '@av/ui';
 import { dataVersion } from '../core/feed.ts';
 import { act, define, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
-import { linkTo, sendLink, sendPicture } from './send.ts';
+import { hasShareSheet, linkTo, sendLink, sendPicture } from './send.ts';
 import { pngOf, shotNow, type Shot } from './shot/index.ts';
 
 function useShot(): Shot | null {
@@ -26,13 +26,14 @@ function useShot(): Shot | null {
 interface OptionProps {
   readonly act: string;
   readonly icon: IconName;
+  readonly word: string;
   readonly label: string;
   readonly isMain?: boolean;
 }
-const Option = ({ act: name, icon, label, isMain }: OptionProps) => (
-  <button class="button" data-act={name} data-tone={isMain ? 'strong' : undefined}>
+const Option = ({ act: name, icon, word, label, isMain }: OptionProps) => (
+  <button class="button" data-act={name} aria-label={spoken(word, label)} data-tone={isMain ? 'strong' : undefined}>
     <Icon id={icon} size="lg" />
-    {label}
+    <Word is={word} />
   </button>
 );
 export function Share() {
@@ -45,10 +46,10 @@ export function Share() {
           {shot && <Svg of={shot.svg} />}
         </div>
         <div class="share-options">
-          <Option act="send" icon="message" label="Send" isMain />
-          <Option act="send-link" icon="link" label="Link" />
-          <Option act="send-picture" icon="camera" label="Image" />
-          <Option act="show:pickup" icon="car" label="Pickup" />
+          {hasShareSheet() && <Option act="send" icon="message" word="Send" label="Send link and forecast" isMain />}
+          <Option act="send-link" icon="link" word="Link" label="Copy link" isMain={!hasShareSheet()} />
+          <Option act="send-picture" icon="camera" word="Image" label="Send image" />
+          <Option act="show:pickup" icon="car" word="Pickup" label="Pickup: place and time" />
         </div>
       </div>
     </>

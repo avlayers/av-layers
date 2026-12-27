@@ -1,6 +1,17 @@
 /** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
-import { distance, isWarning, latLon, passingAt, SAME, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
+import {
+  distance,
+  isWarning,
+  latLon,
+  passingAt,
+  SAME,
+  VERDICTS,
+  type Flight,
+  type Pos,
+  type Relief,
+  type Way
+} from '@av/pilot';
 import { paintClouds, paintLift, paintWinds, shapes, type LiftColumn } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { clamp, f, minBy, mix } from '@av/sky/math';
@@ -177,7 +188,7 @@ const warnings = (paper: Paper): string =>
       return rect('warning', { ...box, height: paper.h }, data) + rect('warning-bar', { ...box, height: 5 }, data);
     })
     .join('');
-/** Height of the words over stretches without a forecast, px. */
+/** Height of the sign over stretches without a forecast, px. */
 const BLANK_Y = 44;
 const blanks = (paper: Paper, own: string): string =>
   known(paper)
@@ -186,7 +197,7 @@ const blanks = (paper: Paper, own: string): string =>
       const box = boxOf(paper, group);
       return (
         hatch(`route-blank-${own}-${i}`, { ...box, y: 0, height: paper.h }) +
-        noDataAt(box.x + box.width / 2, BLANK_Y, box.width)
+        noDataAt(box.x + box.width / 2, BLANK_Y, { hold: VERDICTS.unknown })
       );
     })
     .join('');

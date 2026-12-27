@@ -2,7 +2,8 @@
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import { asSlider } from '@av/sky/svg';
-import { Icon } from '@av/ui';
+import type { IconName } from '@av/tokens/icons';
+import { Icon, Word } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
@@ -13,7 +14,8 @@ import { glideStart } from './start.ts';
 const DIAL_IDS = ['ratio', 'speed', 'sink', 'startHeight', 'goalHeight'] as const;
 type DialId = (typeof DIAL_IDS)[number];
 interface Dial {
-  /** On the dial, and in full for screen readers. */
+  /** On the dial. A long press shows the name, and labels the short one. */
+  readonly icon: IconName;
   readonly short: string;
   readonly name: string;
   readonly range: ValueRange;
@@ -49,6 +51,7 @@ function climbSteps(steps: number): void {
 }
 const DIALS: Readonly<Record<DialId, Dial>> = {
   ratio: {
+    icon: 'slope',
     short: 'Ratio',
     name: 'Glide ratio',
     range: WING_RANGES.ratio,
@@ -57,6 +60,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     say: () => [`${glideWing(S).ratio}:1`, '']
   },
   speed: {
+    icon: 'gauge',
     short: 'Speed',
     name: 'Airspeed',
     range: WING_RANGES.speed,
@@ -66,6 +70,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     say: () => [format().wind(glideWing(S).speed), format().units.wind]
   },
   sink: {
+    icon: 'sink',
     short: 'Sink',
     name: 'Sinking air',
     range: WING_RANGES.sink,
@@ -74,6 +79,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     say: () => [glideWing(S).sink ? `+${format().climb(glideWing(S).sink)}` : '0', format().units.climb]
   },
   startHeight: {
+    icon: 'glide',
     short: 'Start',
     name: 'Start altitude',
     range: GLIDE_RANGES.start,
@@ -87,6 +93,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     }
   },
   goalHeight: {
+    icon: 'flag',
     short: 'Arrival',
     name: 'Minimum arrival height',
     range: GLIDE_RANGES.goal,
@@ -101,23 +108,27 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
 };
 
 interface FaceProps {
+  readonly icon: IconName;
   readonly name: string;
   readonly value: string;
   readonly unit: string;
 }
 /** A longer unit does not fit beside the value. It is read aloud. */
 const FITS = 4;
-export const Face = ({ name, value, unit }: FaceProps) => (
+export const Face = ({ icon, name, value, unit }: FaceProps) => (
   <span>
     <b>
       {value}
       {unit.length <= FITS && <small>{unit}</small>}
     </b>
-    <i>{name}</i>
+    <i>
+      <Icon id={icon} size="xs" />
+      <Word is={name} />
+    </i>
   </span>
 );
 function DialView({ id }: { readonly id: DialId }) {
-  const { short, name, range, value, say } = DIALS[id];
+  const { icon, short, name, range, value, say } = DIALS[id];
   const [words, unit] = say();
   return (
     <div
@@ -125,11 +136,11 @@ function DialView({ id }: { readonly id: DialId }) {
       data-slide={`dial:${id}`}
       {...asSlider({ label: name, now: Math.round(value() * 10) / 10, range, text: `${words} ${unit}` })}
     >
-      <button data-act={`dial:${id},-1`} data-hold="" aria-label={`${name}: less`} tabIndex={-1}>
+      <button data-act={`dial:${id},-1`} data-hold={name} aria-label={`${name}: less`} tabIndex={-1}>
         <Icon id="prev" size="xs" />
       </button>
-      <Face name={short} value={words} unit={unit} />
-      <button data-act={`dial:${id},1`} data-hold="" aria-label={`${name}: more`} tabIndex={-1}>
+      <Face icon={icon} name={short} value={words} unit={unit} />
+      <button data-act={`dial:${id},1`} data-hold={name} aria-label={`${name}: more`} tabIndex={-1}>
         <Icon id="next" size="xs" />
       </button>
     </div>

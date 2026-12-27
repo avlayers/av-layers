@@ -10,7 +10,10 @@ import {
   settle,
   openCall,
   WAITING,
+  isWarning,
+  wayReason,
   type Flight,
+  type RoutePart,
   type Pos,
   type Reason,
   type Relief,
@@ -138,6 +141,12 @@ export function reasonAt(flown: Flight, part: Part): number {
   const ends = [part.metres + 1, part.metres + part.length - 1] as const;
   const corners = flown.way.map(([metres]) => metres).filter(metres => metres > ends[0] && metres < ends[1]);
   return minBy([...ends, ...corners], metres => -(passingAt(flown, metres).z ?? 0))!;
+}
+/** The parts of a route with a warning, one for each reason and each airspace: first the one that decides the verdict, then along the way. */
+export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
+  const parts = [...(worst ? [worst] : []), ...stretches.filter(({ verdict }) => isWarning(verdict))];
+  const all = parts.filter(({ reason }) => reason !== null);
+  return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
 /** The name of the speed that is set. */
 export const speedName = (): string => (S.route.overGround ? 'Average ground speed' : 'Average speed');

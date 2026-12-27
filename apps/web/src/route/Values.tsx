@@ -2,14 +2,14 @@
 import { valueOf } from '@av/feed';
 import { isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
 import { climbAt } from '@av/sky';
-import { Icon } from '@av/ui';
+import { Sign } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
 import { Climb } from './cells.tsx';
-import { metresNow, reasonAt, reliefOf, zonesOf } from './flight.ts';
+import { metresNow, reasonAt, reliefOf, warningsOn, zonesOf } from './flight.ts';
 
 type Place = ReturnType<typeof passingAt>;
 interface PlaceProps {
@@ -25,7 +25,9 @@ function Reason({ place: { at, stretch, z }, ground }: PlaceProps) {
   return (
     <>
       {z !== null && <ZoneAt at={at} z={z} ground={ground ?? 0} zones={zones} isWarning={isZone} />}
-      {reason && !isZone && <em data-verdict={isWarning(verdict) ? verdict : undefined}>{nameOf(reason)}</em>}
+      {reason && !isZone && (
+        <Sign icon={REASONS[reason].icon} name={nameOf(reason)} verdict={isWarning(verdict) ? verdict : undefined} />
+      )}
     </>
   );
 }
@@ -58,30 +60,35 @@ function AtPlace({ place, metres }: { readonly place: Place; readonly metres: nu
     </>
   );
 }
-/** The reason of the verdict, with its time and place. A tap moves the wing there. */
-function Worst({ flown }: { readonly flown: Flight }) {
-  const { worst } = flown;
-  if (!worst?.reason) return <AtPlace place={passingAt(flown, 0)} metres={0} />;
-  const { verdict } = worst;
-  const metres = reasonAt(flown, worst);
+/** The warnings, each with its time. A tap moves the wing there. */
+function Warnings({ flown, of }: { readonly flown: Flight; readonly of: ReturnType<typeof warningsOn> }) {
   const { clock, distance } = format();
-  return (
-    <button data-act={`route-at:${Math.round(metres)}`}>
-      <em data-verdict={isWarning(verdict) ? verdict : undefined}>
-        <Icon id={REASONS[worst.reason].icon} size="xs" /> {wayReason(worst)}
-      </em>
-      <span>{clock(passingAt(flown, metres).t)}</span>
-      <span>{distance(metres)}</span>
-    </button>
-  );
+  return of.map(part => {
+    const { reason, verdict } = part;
+    const metres = reasonAt(flown, part);
+    const name = wayReason(part);
+    const time = clock(passingAt(flown, metres).t);
+    const act = `route-at:${Math.round(metres)}`;
+    return (
+      <button key={name} data-act={act} aria-label={`${name}, ${time}, ${distance(metres)}`}>
+        <Sign icon={REASONS[reason!].icon} name={name} verdict={isWarning(verdict) ? verdict : undefined} />
+        <span>{time}</span>
+      </button>
+    );
+  });
 }
 export function RouteValues({ flown }: { readonly flown: Flight }) {
   useBeat();
   const metres = metresNow();
+  const warnings = metres === null ? warningsOn(flown) : [];
   return (
     <div class="values" role="group" aria-label="Values on the route">
       <div>
-        {metres === null ? <Worst flown={flown} /> : <AtPlace place={passingAt(flown, metres)} metres={metres} />}
+        {warnings.length ? (
+          <Warnings flown={flown} of={warnings} />
+        ) : (
+          <AtPlace place={passingAt(flown, metres ?? 0)} metres={metres ?? 0} />
+        )}
       </div>
     </div>
   );

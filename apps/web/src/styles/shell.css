@@ -63,7 +63,9 @@
     bottom: 12px;
     left: 62px;
     padding: var(--wm-space-xs);
-    color: var(--wm-ink-soft);
+    border-radius: var(--wm-radius-sm);
+    background: color-mix(in srgb, var(--wm-halo) 45%, transparent);
+    color: var(--wm-ink);
     font-size: var(--wm-text-xs);
     font-weight: var(--wm-weight-body);
     text-shadow:
@@ -378,26 +380,29 @@
     );
   }
   .named small {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
     margin-top: var(--wm-space-2xs);
-    overflow: hidden;
     font-size: var(--wm-text-sm);
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* beside its icon */
-  .why {
-    --room: calc(100cqi - 22px);
-    font-size: clamp(var(--wm-drawn-xs), calc(var(--room) / var(--ems)), var(--wm-text-sm));
+  .named small > span:not(.sign) {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .why > svg {
+  /* what has no room beside a word is left out */
+  [data-words] .named small {
+    flex-wrap: wrap;
+    height: 1.5em;
+    overflow: hidden;
+  }
+  /* before the hours within the limits */
+  .named small > span:not(.sign) > svg {
     display: inline-block;
-    margin-right: var(--wm-space-xs);
+    margin-right: var(--wm-space-2xs);
+    color: var(--wm-ok-text);
     vertical-align: -2px;
-  }
-  .why[data-verdict] {
-    color: var(--verdict-text);
-    font-weight: var(--wm-weight-strong);
   }
   .title:has(.sizer) {
     justify-content: center;
@@ -563,8 +568,7 @@
     letter-spacing: var(--wm-tracking);
     white-space: nowrap;
   }
-  .values > div:first-child,
-  .values > div > button {
+  .values > div:first-child {
     display: flex;
     flex: 1;
     flex-wrap: wrap;
@@ -572,6 +576,13 @@
     height: 100%;
     overflow: hidden;
     line-height: var(--wm-values);
+  }
+  /* the warnings of a route */
+  .values > div > button {
+    display: flex;
+    gap: var(--wm-space-xs);
+    height: 100%;
+    margin-right: var(--wm-space-md);
   }
   /* it stays while its chart scrolls */
   [data-scroll] .values {
@@ -582,7 +593,7 @@
   .values b {
     font-weight: var(--wm-weight-heavy);
   }
-  .values :is(span, em) {
+  .values :is(span, em:not(.word)) {
     display: inline-flex;
     align-items: center;
     gap: var(--wm-space-2xs);
@@ -596,7 +607,7 @@
     color: var(--wm-rain);
     font-style: normal;
   }
-  .values em {
+  .values em:not(.word) {
     color: var(--wm-ink-soft);
     font-style: normal;
   }

@@ -28,7 +28,7 @@ interface DayRowProps extends Row {
   readonly bars: Reading<Bars>;
   readonly w: number;
   readonly day: number;
-  /** Without data only the first row has a label. */
+  /** Without data only the first row has a sign. */
   readonly isFirst: boolean;
 }
 export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps) {
@@ -39,7 +39,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
   const { art } = dayStrip(`board-${id.replace(/\W/g, '')}`, bars, wide, HIGH, {
     ...{ top: 17, sky: 17, signs: true, tail: LIFT },
     label: widthOf(name + why, 'md') * textScale(),
-    blank: { top: 18, isLabelled: isFirst }
+    blank: { top: 18, hasSign: isFirst }
   });
   const share = shareOf(spot, day);
   return (

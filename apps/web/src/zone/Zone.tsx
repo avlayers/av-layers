@@ -1,7 +1,7 @@
 /** The airspace page: one zone from the side, with the ground and the lift of the hour. */
 import type { ComponentChildren } from 'preact';
 import type { Airspace } from '@av/feed';
-import { Icon, IconButton, Svg } from '@av/ui';
+import { IconButton, Sign, Svg } from '@av/ui';
 import { isSamePlace } from '../core/placeat.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
@@ -42,10 +42,12 @@ function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
         </b>
       )}
       <h2>{name}</h2>
-      <span class="zone-hours" data-hold={active ? `Active ${active}` : 'Activation times: NOTAM'}>
-        <Icon id="clock" size="sm" />
-        {active ?? 'NOTAM'}
-      </span>
+      <Sign
+        icon="clock"
+        name={active ? 'Active' : 'NOTAM'}
+        more={active ? `Active ${active}` : 'Activation times: NOTAM'}
+      />
+      {active}
       {children}
     </div>
   );

@@ -1,6 +1,7 @@
 /**
  * Touch and mouse input. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
- * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field.
+ * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field. A tap on
+ * `data-hold` without a command shows the name at once.
  */
 import { drawNow, render } from '../../core/frames.ts';
 import { act, beforeDraw, isLoadingCommand } from '../../core/run.ts';
@@ -9,7 +10,7 @@ import { sliderOf } from '../../core/touch.ts';
 import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
-import { endHold, hideSoon, hover, leaveHold, moveHold, startHold, wasHold } from './hold.ts';
+import { endHold, hideSoon, hover, leaveHold, moveHold, showName, startHold, wasHold } from './hold.ts';
 import { PaneGesture, scrollerOf } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 
@@ -92,9 +93,12 @@ function click(event: MouseEvent): void {
     event.preventDefault();
     return;
   }
-  const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act]');
+  const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act],[data-hold]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
-  if (!text) return;
+  if (!text) {
+    if (el?.dataset['hold']) showName(el);
+    return;
+  }
   if (isFinger) rememberTap(event);
   act(text);
   if (isLoadingCommand(text)) setBusy(el);

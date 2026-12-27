@@ -277,13 +277,14 @@ describe('the driver', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void copied.push(text) } });
     await open('route', 'route-load:stubai', 'show:pickup');
     const own = textOf('.pickup');
-    expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 .*Landing, with forecast wind$/);
+    expect(own).toMatch(/^FulpmesThu 13, \d\d:\d0 \d\d:\d0–\d\d:\d0/);
+    expect(find('.pickup-when').dataset['hold']).toBe('Landing, with forecast wind');
     await go('send-driver');
     await open(new URL(copied[0]!).search);
     expect([S.full, S.pane, textOf('.pickup')]).toEqual(['pickup', 'route', own]);
     use(withHours(() => null));
     await settle();
-    expect(textOf('.pickup .quiet')).toBe('Landing, without wind');
+    expect(find('.pickup-when').dataset['hold']).toBe('Landing, without wind');
   });
 });
 
@@ -305,7 +306,7 @@ describe('a shared picture', () => {
     expect(glideShot()!.text).toMatch(/^Elfer, Thu 13, 13:00: No-go, Thunderstorm\. [\d.]+ km, arrival/);
     await open('route', 'route-load:stubai');
     expect(routeShot()!.text).toMatch(
-      /^Stubai and back, 24\.6 km, Thu 13, 13:00–\d\d:\d\d: No-go, Thunderstorm\. Average speed 20 km\/h\. Limits: wind/
+      /^Stubai and back, Thu 13, 13:00–\d\d:\d\d, 24\.6 km: No-go, Thunderstorm\. Average speed 20 km\/h\. Limits: wind/
     );
   });
   it('has units and no handles, and no height without a wind', async () => {

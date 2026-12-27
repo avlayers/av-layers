@@ -1,7 +1,7 @@
 /** The wing on a route: where it is, what the app shows for its place and time, and how it moves. */
 import { describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
-import { distance, passingAt, wayReason, xy, type Pos } from '@av/pilot';
+import { distance, kmh, passingAt, wayReason, xy, type Pos } from '@av/pilot';
 import { climbAt } from '@av/sky';
 import { rows, type Row } from '../src/board/rows.ts';
 import { assessNow } from '../src/core/assessment.ts';
@@ -21,9 +21,11 @@ import {
   changed,
   eachHour,
   find,
+  findAll,
   fullFeed,
   go,
   has,
+  namesOf,
   NOON,
   open,
   pass,
@@ -90,10 +92,22 @@ describe('the wing', () => {
     await settle();
     expect(S.route.along! / routeNow()!.metres).toBeCloseTo(0.5, 2);
   });
+  /** A line below the airspace of Innsbruck. */
+  const BELOW_AIRSPACE = setLine(xy(47.333, 11.1024), xy(47.1451, 11.3078));
+  it('goes to every kind of warning, the one of the verdict first', async () => {
+    use(calmWeek({ gust: kmh(37) }));
+    await open('route', BELOW_AIRSPACE);
+    const { worst } = routeNow()!;
+    expect(namesOf('.values button')).toEqual([
+      expect.stringContaining(`${wayReason(worst!)}, `),
+      expect.stringMatching(/^Gusts over limit, \d\d:\d\d, \d/)
+    ]);
+    await go(findAll('.values button')[1]!.dataset['act']!);
+    expect([worst!.reason, wingNow()!.stretch.reason]).toEqual(['airspace', 'gust']);
+  });
   it('is as high as it gets in the airspace that the route is warned of', async () => {
     use(calmWeek());
-    const [TELFS, KREUZJOCH] = [xy(47.333, 11.1024), xy(47.1451, 11.3078)];
-    await open('route', setLine(TELFS, KREUZJOCH));
+    await open('route', BELOW_AIRSPACE);
     const { worst } = routeNow()!;
     await go(find('.values button').dataset['act']!);
     const { stretch, z } = wingNow()!;

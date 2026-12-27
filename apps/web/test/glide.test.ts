@@ -26,6 +26,7 @@ import {
   go,
   has,
   headText,
+  nameOf,
   open,
   settle,
   tap,
@@ -325,14 +326,14 @@ describe('the result', () => {
 it('has a title and the reason without a listed launch at its start', async () => {
   await open('here:196000,129000', 'glide', 'tap:195980,129040');
   await open(writeLink(S, clockNow()));
-  expect([textOf('.head h1'), textOf('.head .why')]).toEqual(['Glide', 'Goal out of reach']);
+  expect([textOf('.head h1'), nameOf('.head .sign')]).toEqual(['Glide', 'Goal out of reach']);
 });
 it('has its start, its settings and the distance of the goal before the terrain has loaded', async () => {
   use(changed({ relief: () => LOADING }));
   await open('open:elfer');
   const length = format().distance(distance(S.site!.at, GOAL));
   await go('glide');
-  expect([textOf('.head h1'), textOf('.glide-hint')]).toEqual(['Elfer', 'Tap the map: goal']);
+  expect([textOf('.head h1'), nameOf('.tap-hint .sign')]).toEqual(['Elfer', 'Tap the map: goal']);
   await tap('[aria-label="Glide ratio: more"]');
   expect(S.wing.ratio).toBe(8.5);
   await go(`tap:${GOAL.join()}`);

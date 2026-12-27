@@ -1,5 +1,5 @@
 /** The weather of the days in view, and the nights between them. */
-import type { Spot } from '@av/pilot';
+import { VERDICTS, type Spot } from '@av/pilot';
 import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
@@ -74,7 +74,7 @@ export function weatherOn(paper: Paper, camera: Camera, days: readonly number[],
       const parts = [
         day > firstBarDay() ? nightBefore(paper, camera, span) : '',
         weatherOf(spot, day, frame, isStill),
-        isEmpty(spot, day) ? noDataAt(wide / 2, h / 2, wide) : '',
+        isEmpty(spot, day) ? noDataAt(wide / 2, h / 2, { hold: VERDICTS.unknown }) : '',
         isRough(spot, day) ? pale : ''
       ];
       return placed({ x: leftOf(day) }, parts.join(''));

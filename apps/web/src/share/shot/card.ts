@@ -1,6 +1,6 @@
 /** A shared picture: a head with the verdict, the drawings, and a foot with the limits and the forecast. */
 import type { Run } from '@av/feed';
-import { reasonText, VERDICTS, verdictText, type Settled, type Verdict } from '@av/pilot';
+import { nameOf, VERDICTS, verdictText, type Settled, type Verdict } from '@av/pilot';
 import { clipShape, drawing, group, placed, rect, widthOf, words } from '@av/sky/svg';
 import type { DrawnSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
@@ -23,7 +23,7 @@ interface HeadText {
   readonly verdict: Verdict;
   /** A check was not possible. */
   readonly soft: boolean;
-  /** The reason of the verdict. */
+  /** The reason of the verdict, '' without one. */
   readonly why: string;
 }
 const HEAD_H = 66;
@@ -107,7 +107,7 @@ interface ShotContent {
 export function shot(content: ShotContent): Shot {
   const { call, place, time, art, facts } = content;
   const { verdict, soft } = call;
-  const why = content.why || reasonText(call);
+  const why = content.why || nameOf(call.reason);
   const text = { place, time, verdict, soft, why };
   let y = headHeight(text);
   let inside = head(text);
@@ -124,6 +124,6 @@ export function shot(content: ShotContent): Shot {
   const clipped =
     clipShape('shot-clip', rect('', { ...sheet, round: 14 })) +
     group('', rect('plate', sheet) + inside, { clip: 'shot-clip' });
-  const said = [`${place}, ${time}: ${verdictText(verdict, call.reason ? why : '')}`, ...facts].join('. ');
+  const said = [`${place}, ${time}: ${verdictText(verdict, why)}`, ...facts].join('. ');
   return { svg: drawing('', { ...sheet, label: said }, clipped, { look: 'light' }), text: `${said}.` };
 }

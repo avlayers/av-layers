@@ -203,9 +203,7 @@
     display: grid;
     justify-items: center;
     gap: var(--wm-space-xs);
-    min-height: 66px;
-    padding: var(--wm-space-lg) 0;
-    font-size: var(--wm-text-md);
+    padding: var(--wm-space-md) 0;
   }
   .pickup,
   .shared {
@@ -262,11 +260,6 @@
   }
   .pickup-doors > .button:first-child {
     flex-grow: 3;
-  }
-  .quiet {
-    padding: var(--wm-space-xl) 0;
-    color: var(--wm-ink-soft);
-    font-size: var(--wm-text-md);
   }
   .found-hour {
     padding: var(--wm-space-xs) var(--wm-space-2xl);

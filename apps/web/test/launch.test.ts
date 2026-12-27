@@ -20,6 +20,7 @@ import {
   findAll,
   go,
   headMark,
+  headText,
   meteogramRows,
   namesOf,
   NOON,
@@ -67,7 +68,13 @@ it('has its good hours in the head once the whole day is known', async () => {
   const early = textOf('.head small');
   use(calmWeek());
   await settle();
-  expect([early, textOf('.head small')]).toEqual([undefined, expect.stringMatching(/^In limits \d+–\d+$/)]);
+  const hours = textOf('.head small')!;
+  expect([early, hours]).toEqual([undefined, expect.stringMatching(/^\d+–\d+$/)]);
+  expect(headText()).toBe(`Elfer, In limits ${hours}`);
+  /* beside another verdict they follow its reason */
+  use(withHours((hour, { t }) => hour && calm(hour, t % 24 === NOON ? { gust: kmh(37) } : {})));
+  await settle();
+  expect(headText()).toMatch(/^Elfer, Marginal, Gusts over limit\. In limits \d+–12, 14–\d+$/);
 });
 
 describe('the meteogram', () => {
@@ -258,7 +265,8 @@ it('has the time of the run, with its day if it is not from today, and the groun
     )
   );
   await go('page:info');
-  expect(textOf('[data-hold="Forecast model"] small')).toMatch(/^7 km, Wed 06:00, terrain 1230\sm$/);
+  const facts = ['Forecast model, grid and run', 'Terrain of the model'].map(name => textOf(`[data-hold="${name}"]`));
+  expect(facts).toEqual(['ICON-EU7 km, Wed 06:00', expect.stringMatching(/^1230\sm$/)]);
 });
 it('has values between those of two hours at half past', async () => {
   await open('open:elfer');

@@ -103,6 +103,27 @@
     width: 50px;
   }
 
+  /* a sign is small, so it takes touches from around it */
+  .sign {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--wm-space-xs);
+  }
+  .sign::after {
+    position: absolute;
+    inset: calc(-1 * var(--wm-space-lg));
+    content: '';
+  }
+  .sign[data-verdict] {
+    color: var(--verdict-text);
+  }
+  [data-words] .sign > .word {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
   .button {
     display: inline-flex;
     align-items: center;

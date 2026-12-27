@@ -37,8 +37,9 @@ export function GlideValues({ now, line }: { readonly now: GlideNow; readonly li
           +{rise(heightOf(here))} <small>AGL</small>
         </span>
         <WindValue wind={windOnPath(now, here)} />
-        <span>
-          {wind(speed)} <small>{units.wind} GS</small>
+        <span data-hold="Ground speed">
+          <Icon id="gauge" size="xs" />
+          {wind(speed)} <small>{units.wind}</small>
         </span>
         <ZoneAt at={at} z={z} ground={ground} zones={now.zones} />
       </div>

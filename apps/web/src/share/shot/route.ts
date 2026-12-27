@@ -26,8 +26,8 @@ export function routeShot(): Shot | null {
   return shot({
     call: flown,
     why: flown.worst ? wayReason(flown.worst) : '',
-    place: `${keptRoute(points)?.name ?? nameOfLine(points)}, ${distance(flown.metres)}`,
-    time: `${timeText(S.t)}–${clock(landsAt(flown))}`,
+    place: keptRoute(points)?.name ?? nameOfLine(points),
+    time: `${timeText(S.t)}–${clock(landsAt(flown))}, ${distance(flown.metres)}`,
     art: [
       [drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H)), MAP_H],
       [routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H), SIDE_H]

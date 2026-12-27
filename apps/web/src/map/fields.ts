@@ -69,7 +69,7 @@ const valuesOf = perObject(
 );
 const speedField = perObject(({ at, from }: WindField): Field => ({ at: speedOf(at), from }));
 /** A field of the feed, or the wind speed. */
-export type Values = 'speed' | FieldId;
+type Values = 'speed' | FieldId;
 /** Values at a full hour. The top of the lift is above the ground while altitudes are AGL. */
 export function layerAt(id: Values, t: number, area = viewArea()): Reading<Field> {
   if (id === 'speed') return mapReading(windField(t, area), speedField);

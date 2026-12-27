@@ -2,7 +2,7 @@
 import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos, type Settled } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
-import { Button, Icon, Svg } from '@av/ui';
+import { Button, Icon, Sign, Svg } from '@av/ui';
 import { timeText } from '../core/clock.ts';
 import { hourAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
@@ -13,11 +13,11 @@ import { dayHours, dayOf } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';
 import { miniMap } from '../map/mini.ts';
+import { nameOfTurn } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
 import { landsAt, routeNow } from '../route/flight.ts';
-import { endName } from './names.ts';
 import { linkTo, sendLink } from './send.ts';
 
 interface End {
@@ -49,6 +49,8 @@ const endNow = (): End | null => routeEnd() ?? glideEnd();
 interface Note {
   readonly icon: IconName;
   readonly text: string;
+  /** No rain and no storm: the icon is enough. */
+  readonly isDry?: true;
 }
 /** Weather counts from this long before the landing. Until this long after it, it may end the flight early, h. */
 const BEFORE = 3;
@@ -83,7 +85,7 @@ function weatherNote(at: Pos, t: number): Note | null {
     return { icon, text: `${name}${from}, early or other landing possible` };
   }
   const [next] = wet;
-  if (!next) return isKnown ? { icon: 'sun', text: 'No rain or storms' } : null;
+  if (!next) return isKnown ? { icon: 'sun', text: 'No rain or storms', isDry: true } : null;
   const { icon, name } = REASONS[next.reason!];
   const from = clock(startOf(next));
   return { icon, text: isKnown ? `Dry until ${from}` : `${name} from ${from}` };
@@ -94,15 +96,27 @@ const EARLY = 0.35;
 const LATE = 0.5;
 /** A time in steps of ten minutes. */
 const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
-const When = ({ t }: { readonly t: number }) => {
+const When = ({ t, source }: End) => {
   const { clock } = format();
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
-    <p class="pickup-when">
-      <b>{timeText(inTens(t))}</b> {clock(from)} to {clock(to)}
+    <p class="pickup-when" data-hold={source}>
+      <b>{timeText(inTens(t))}</b> {clock(from)}–{clock(to)}
     </p>
   );
 };
+const NoteLine = ({ icon, text, isDry }: Note) => (
+  <p class="pickup-note">
+    {isDry ? (
+      <Sign icon={icon} name={text} />
+    ) : (
+      <>
+        <Icon id={icon} />
+        {text}
+      </>
+    )}
+  </p>
+);
 function NoEnd() {
   /* the glide has a goal, but its ground is still loading or could not be loaded */
   if (S.pane === 'glide' && S.glide.goal && !glideNow()) return <Nothing of={glideGround()} />;
@@ -114,21 +128,17 @@ function NoEnd() {
   );
 }
 const MAP = { width: 358, height: 250 };
-function Meeting({ at, t, source }: End) {
+function Meeting(end: End) {
+  const { at, t } = end;
   const note = weatherNote(at, t);
   return (
     <>
-      <h2>{endName(at)}</h2>
-      <When t={t} />
+      <h2>{nameOfTurn(at)}</h2>
+      <When {...end} />
       <div class="pickup-map">
         <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
       </div>
-      {note && (
-        <p class="pickup-note">
-          <Icon id={note.icon} />
-          {note.text}
-        </p>
-      )}
+      {note && <NoteLine {...note} />}
       <div class="pickup-doors">
         <a class="button" data-tone="plan" href={directions(at)} target="_blank" rel="noreferrer">
           <Icon id="car" size="lg" />
@@ -139,7 +149,6 @@ function Meeting({ at, t, source }: End) {
           Send
         </Button>
       </div>
-      <p class="quiet">{source}</p>
     </>
   );
 }
@@ -172,6 +181,6 @@ define({
   'send-driver': () =>
     sendLink(linkTo({ toDriver: true }), async () => {
       const end = endNow();
-      return end ? `Pickup at ${endName(end.at)}, ${timeText(inTens(end.t))}` : undefined;
+      return end ? `Pickup at ${nameOfTurn(end.at)}, ${timeText(inTens(end.t))}` : undefined;
     })
 });

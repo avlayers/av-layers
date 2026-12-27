@@ -2,7 +2,7 @@
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
-import { Fab, IconButton, Svg } from '@av/ui';
+import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { keptRoute } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
@@ -12,6 +12,7 @@ import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
+import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import { hasSelection, select } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
@@ -40,17 +41,17 @@ const TABS = ROUTE_PAGES.map(id => ({ id, name: PAGES[id].name }));
 /** Height of the picture where it has room: beside the map, and above a page, px. */
 const HIGH = 220;
 
-function hintNow(): string {
+function Hint() {
   const { drawing, points } = S.route;
-  if (drawing) return 'Draw the line on the map';
-  return points.length ? 'Tap the map: goal' : 'Tap the map: start';
+  if (drawing) return <Sign icon="edit" name="Draw the line on the map" />;
+  return <TapHint {...(points.length ? GOAL_HINT : { icon: 'glide', name: 'Tap the map: start' })} />;
 }
 /** Before there is a route: draw one, or open a saved one. */
 function NoLine() {
   const isOpen = S.page === 'saved';
   return (
     <>
-      <Head title="Route" sub={hintNow()}>
+      <Head title="Route" sub={<Hint />}>
         <IconButton act="route-page:saved" icon="star" label="Saved routes" word="Saved" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}

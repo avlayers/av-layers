@@ -61,6 +61,12 @@ Stylesheets in [styles/](src/styles/index.css) and `@av/sky/sky.css` set colours
 fonts from [`@av/tokens`](../../packages/tokens/README.md). Canvases read the same
 tokens in TypeScript. Text from users, links or servers goes through `escapeText`.
 
+An icon has no word beside it. `Sign`, `IconButton` and `Fab` of
+[`@av/ui`](../../packages/ui/README.md) take the word for a tap or a long press,
+the mouse and screen readers; the setting "Icon labels" shows it beside the icon.
+Words that stay are names, units, whole pages of text, and what people without
+the app read: the shared picture and the pickup page.
+
 ## Tests
 
 Calculations are tested beside their code. Everything that needs the app is in
