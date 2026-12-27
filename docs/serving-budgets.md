@@ -89,13 +89,13 @@ checks a small working set. Production coverage sizing remains in #401.
 `pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
 or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 860,000 B minified `dist/index.js`,
-our own budget (the MCP SDK brings classic zod). Main with six tools is
-752,728 B; `route` brings it to 823,963 B (+71.2 kB). By esbuild metafile:
+our own budget (the MCP SDK brings classic zod). Main is 763,741 B;
+`route` brings it to 835,026 B (+71.3 kB). By esbuild metafile:
 `src/route.ts` 15.3 kB, and of the app's route method `reading` 10.7,
 `hazards` 9.8, `client-route` 5.6, `parent` 3.8, `model` 3.7,
 `sample-reduction` 3.0, `hours` 2.6, `forecast` 2.3, `route-pack` 2.0 and
-`stop` 0.9 kB. The 36.0 kB left is for `compare`, `reach`, `area`'s lift
-part and past dates. Worker startup, `wrangler check startup` sampled time:
+`stop` 0.9 kB. The 25.0 kB left is for `compare`, `reach` and `area`'s
+lift part. Worker startup, `wrangler check startup` sampled time:
 83-86 ms with `route`, 78-83 ms without.
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
 [apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
