@@ -1,0 +1,435 @@
+/** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
+import type { FieldId, WindHeight } from '@av/feed';
+import type { View } from '@av/map';
+import {
+  DEFAULT_LIMITS,
+  DEFAULT_WING,
+  kmh,
+  latLon,
+  METRIC,
+  type LatLon,
+  type Limits,
+  type Pos,
+  type Spot,
+  type Units,
+  type ValueRange,
+  type Wing
+} from '@av/pilot';
+import { MINUTE_MS } from '@av/sky/math';
+import { land, landUnderLayer, plainLand, type LandName, type LandTheme } from '@av/tokens';
+import type { IconName } from '@av/tokens/icons';
+
+export type Pane = 'launch' | 'board' | 'glide' | 'route' | 'zone' | 'frame';
+/** Pages of a launch, in the order of its tabs. */
+export const LAUNCH_PAGES = ['windgram', 'meteogram', 'sounding', 'models', 'runs', 'info'] as const;
+export type LaunchPage = (typeof LAUNCH_PAGES)[number];
+export const ROUTE_PAGES = ['legs', 'wave', 'send', 'saved'] as const;
+export type RoutePage = (typeof ROUTE_PAGES)[number];
+/** Pages that cover the whole screen. */
+export const FULL_PAGES = [
+  'search',
+  'settings',
+  'share',
+  'pickup',
+  'shared',
+  'offline',
+  'guide',
+  'keys',
+  'sources',
+  'privacy',
+  'install'
+] as const;
+export type FullPage = (typeof FULL_PAGES)[number];
+export const GUIDE_PAGES = ['symbols', 'windgram', 'map', 'examples', 'controls', 'accuracy'] as const;
+export type GuidePage = (typeof GUIDE_PAGES)[number];
+/** Rain, storms and low cloud are drawn as signs, not in colours. */
+export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'rise' | 'storm' | 'low-cloud'>;
+/** Overlays of the map, in the order of their buttons. */
+export const OVERLAYS = ['launches', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
+export type Overlay = (typeof OVERLAYS)[number];
+
+/** A requested place that is still loading. */
+export interface RequestedPlace extends LatLon {
+  readonly name?: string;
+  readonly aloft?: number;
+}
+
+export interface SenderLimits extends Limits {
+  /** Wind unit used for the sender's verdict. */
+  readonly unit: Units['wind'];
+}
+
+/** The moment of an opened link, and the time and the time zone in which it is shown. */
+export interface LinkedMoment {
+  /** Epoch ms. */
+  readonly ms: number;
+  readonly place: LatLon;
+  /** Not only the nearest full hour. */
+  readonly isExact: boolean;
+  readonly t: number;
+  readonly zone: string;
+}
+
+/** Range of the opacity of the colours. */
+export const OPACITY: ValueRange = [0.15, 1];
+export interface MapState extends Record<Overlay, boolean>, View {
+  layer: LayerId;
+  /** Shows the calls while `layer` keeps the selection. */
+  hidesLayer: boolean;
+  /** Opacity of the colours. */
+  opacity: number;
+  height: WindHeight;
+  /** Styles of the wind: moving lines, marks and numbers. */
+  flow: boolean;
+  marks: boolean;
+  numbers: boolean;
+  peaks: boolean;
+}
+
+/** What a pilot sets once for all glides: the wing, and the least height at a goal, m above the ground. */
+export interface GlideSettings extends Wing {
+  readonly goalHeight: number;
+}
+interface GlideState {
+  /** The start, and its launch if it is one that was open. Null before the first glide. */
+  from: { readonly at: Pos; readonly spot: Spot | null } | null;
+  goal: Pos | null;
+  /** m above the ground. */
+  startHeight: number;
+  /** Distance of the wing from the start, m; null until it is moved. */
+  along: number | null;
+  still: boolean;
+  /** The dials are open beside a goal. Without a goal they always are. */
+  tuned: boolean;
+  /** The settings of a link; null for those of the pilot. */
+  wing: GlideSettings | null;
+}
+
+/** The open route. Distances and times are calculated from it (route/flight.ts). */
+interface RouteState {
+  points: readonly Pos[];
+  /** Average speed with the climbs, m/s: in still air, or over the ground with `overGround`. */
+  speed: number;
+  overGround: boolean;
+  /** The speed of the pilot, while the route of a link is open. */
+  own: Pick<RouteState, 'speed' | 'overGround'> | null;
+  /** Index of the selected turnpoint. */
+  selected: number | null;
+  /** Distance of the wing from the start, m; null until it is moved. */
+  along: number | null;
+  /** Drawing by hand is on. */
+  drawing: boolean;
+  /** The line or a turnpoint is being dragged. */
+  isDragged: boolean;
+  /** Earlier versions for undo, newest last. */
+  history: readonly RouteStep[];
+}
+export interface RouteStep {
+  readonly points: readonly Pos[];
+  readonly along: number | null;
+  /** The saved route that this step deleted. */
+  readonly removed?: SavedRoute;
+}
+/** What the map shows of a pane that opens: points, the space around them, px, and the greatest scale, px per unit. */
+export interface Extent {
+  /** Null while they are loading. */
+  readonly points: () => readonly Pos[] | null;
+  readonly pad: number;
+  readonly max: number;
+}
+export interface SavedRoute {
+  readonly id: string;
+  readonly name: string;
+  readonly points: readonly Pos[];
+}
+
+/** Numbers of days that the windgram can have. */
+export const SPANS = [1, 3] as const;
+export type Span = (typeof SPANS)[number];
+
+/** What a pane shows, and returns to. */
+const SHOWN = [
+  ...(['page', 'tall', 'folded', 'span', 'probe', 'site', 'requested', 'glide', 'zone'] as const),
+  ...(['fromLaunch', 'isOverRelief'] as const)
+] as const;
+type Shown = Pick<State, (typeof SHOWN)[number]>;
+export const shownNow = (): Shown => Object.fromEntries(SHOWN.map(key => [key, S[key]])) as Shown;
+/** A section of the map to return to. */
+interface Section extends Readonly<View> {
+  /** The pilot has moved the map since: it stays, unless the pane that opens again has a place out of sight. */
+  readonly isLeft?: boolean;
+}
+/** A pane under the open one, and how it was left. */
+export interface Opener {
+  readonly pane: Pane;
+  readonly shown: Shown;
+  /** The section of the map. */
+  readonly view: Section;
+  /** Its time, if the open pane started with another one. */
+  readonly t: number | null;
+}
+/** A toast: an icon and, for screen readers, words. */
+export interface Message {
+  readonly icon: IconName;
+  readonly words: string;
+  /** Command that undoes the change. */
+  readonly undo?: string | undefined;
+}
+
+export interface State {
+  /** The current time in hours of the app's clock (core/time.ts). */
+  t: number;
+  /** The time is being dragged. */
+  scrub: boolean;
+  play: boolean;
+
+  site: Spot | null;
+  requested: RequestedPlace | null;
+  /** The launches that have been open, the last one first. */
+  visited: readonly Spot[];
+  /** The launch whose hours the time bar has while none is open, for as long as it is on the map: the one that was open last, or was in the middle. */
+  lastSite: Spot | null;
+  /** The launch that has them while that one is not on the map. It stays as long as it is there itself. */
+  standIn: Spot | null;
+  /** The open pane, and the ones it was opened from. */
+  pane: Pane | null;
+  paneHistory: readonly Opener[];
+  page: LaunchPage | RoutePage | null;
+  /** The page of a launch before its pane was lowered to the picture of the hour. It opens again with it. */
+  lastPage: LaunchPage;
+  /** The pane has its full height. In the wide layout a launch has all its charts, over the whole map. */
+  tall: boolean;
+  /** Only the head of the pane shows. */
+  folded: boolean;
+  /** The rows of the list have seven days. Else they have the hours of the open day. */
+  week: boolean;
+  /** Days in the windgram. */
+  span: Span;
+  /** The height of the values above the charts of a launch, m; null at the altitude of the wind on the map. */
+  probe: number | null;
+  /** The open full page, and the ones it was opened from. */
+  full: FullPage | null;
+  fullHistory: readonly FullPage[];
+  linked: LinkedMoment | null;
+  /** The shared forecast that is open: when it was sent, epoch ms. */
+  sent: { readonly ms: number } | null;
+  guide: {
+    readonly page: GuidePage;
+    /** The heading at which the page opens. */
+    readonly part: string | null;
+    readonly topic: string | null;
+    readonly probe: { readonly id: string; readonly u: number; readonly v: number } | null;
+  };
+  /** Side of the square to save for offline use, px. */
+  areaSize: number;
+  /** The 3D view. While it closes it tilts back to the map. */
+  relief: 'open' | 'closing' | null;
+  /** The open pane was opened in the 3D view. A step back closes what was opened last. */
+  isOverRelief: boolean;
+  /** The 3D view is the view from launch. */
+  fromLaunch: boolean;
+  /** Where a command has moved the 3D view, away from what is open. */
+  looksAt: Pos | null;
+  naming: boolean;
+  /** The open list; null until the pilot selects one. */
+  board: 'saved' | 'view' | null;
+  /** Wide layout: the list of launches is open beside the map. */
+  hasList: boolean;
+  /** The layer picker is open: over the pane on a phone, beside it in the wide layout. The pane stays as it is, and keeps the map. */
+  isPicking: boolean;
+  /** The part of the picker that is unfolded. */
+  more: 'models' | 'land' | null;
+  /** The cut through the airspace: its place, its direction, degrees, and the selected zone. */
+  zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
+  query: string;
+  message: Message | null;
+  showsNames: boolean;
+  /** The colours of the map are hidden while a key is held. */
+  isPeeking: boolean;
+  /** Heights AGL. Else they are MSL. */
+  above: boolean;
+  /** Until the pilot moves the map. */
+  extent: Extent | null;
+  /** The map moves to this section with the next draw. */
+  returnsTo: Section | null;
+  /** The section before the first pane opened, until the pilot moves the map. */
+  cameFrom: Section | null;
+  glide: GlideState;
+  route: RouteState;
+  routes: readonly SavedRoute[];
+
+  /** The pilot has changed a limit. */
+  hasLimits: boolean;
+  /** The limits of the pilot. Those in use can be others: `limitsNow` in limits.ts. */
+  limits: Limits;
+  /** The limits in the opened link. */
+  senderLimits: SenderLimits | null;
+  wing: GlideSettings;
+  units: Units;
+  words: boolean;
+  hasNoLetterKeys: boolean;
+  still: boolean;
+  theme: LandName;
+  /** Null selects the best model for the place. */
+  model: string | null;
+  saved: readonly Spot[];
+  /** The position of the pilot and its time, epoch ms. */
+  me: { readonly at: Pos; readonly ms: number } | null;
+  map: MapState;
+}
+
+/** Height above the ground of a start from a slope, m. */
+export const OFF_SLOPE = 10;
+export const NEW_GLIDE: GlideState = {
+  from: null,
+  goal: null,
+  startHeight: OFF_SLOPE,
+  along: null,
+  still: false,
+  tuned: false,
+  wing: null
+};
+/** The first view: how high the lift goes, and the wind. */
+export const NEW_MAP: State['map'] = {
+  x: 195_960,
+  y: 129_300,
+  k: 0.92,
+  layer: 'top',
+  hidesLayer: false,
+  opacity: 1,
+  wind: true,
+  height: { kind: 'surface' },
+  flow: true,
+  marks: false,
+  numbers: false,
+  peaks: false,
+  launches: true,
+  airspace: false,
+  rain: true,
+  cloud: false,
+  meeting: true,
+  pressure: false
+};
+const initial = (): State => ({
+  t: 12,
+  scrub: false,
+  play: false,
+  site: null,
+  requested: null,
+  visited: [],
+  lastSite: null,
+  standIn: null,
+  pane: null,
+  paneHistory: [],
+  page: null,
+  lastPage: 'windgram',
+  tall: false,
+  folded: false,
+  week: false,
+  span: 1,
+  probe: null,
+  full: null,
+  fullHistory: [],
+  linked: null,
+  sent: null,
+  guide: { page: 'symbols', part: null, topic: null, probe: null },
+  areaSize: 0,
+  relief: null,
+  isOverRelief: false,
+  fromLaunch: false,
+  looksAt: null,
+  naming: false,
+  board: null,
+  hasList: false,
+  isPicking: false,
+  more: null,
+  zone: null,
+  query: '',
+  message: null,
+  showsNames: false,
+  isPeeking: false,
+  above: false,
+  extent: null,
+  returnsTo: null,
+  cameFrom: null,
+  glide: { ...NEW_GLIDE },
+  route: {
+    points: [],
+    speed: kmh(20),
+    overGround: false,
+    own: null,
+    selected: null,
+    along: null,
+    drawing: false,
+    isDragged: false,
+    history: []
+  },
+  routes: [],
+  hasLimits: false,
+  limits: DEFAULT_LIMITS,
+  senderLimits: null,
+  wing: { ...DEFAULT_WING, goalHeight: 50 },
+  units: METRIC,
+  words: false,
+  hasNoLetterKeys: false,
+  still: false,
+  theme: plainLand,
+  model: null,
+  saved: [],
+  me: null,
+  map: { ...NEW_MAP }
+});
+
+export const S: State = initial();
+/** `Object.assign` with a type check, for changes to several fields. */
+export const assign = <T extends object>(target: T, values: Partial<T>): void => {
+  Object.assign(target, values);
+};
+/** Remembers the state. The returned function puts it back, after a touch that the system has cancelled. */
+export function remembered(): () => void {
+  const { map, glide, route } = S;
+  const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route } };
+  return () => {
+    /* the film has stopped, and a message may be over by now */
+    const { play, message } = S;
+    assign(S, { ...before.all, play, message });
+    /* these are changed in place */
+    assign(S.map, before.map);
+    assign(S.glide, before.glide);
+    assign(S.route, before.route);
+  };
+}
+/** Puts everything back to how a first visit starts, then applies `change`. @internal */
+export function reset(change: Partial<State> = {}): void {
+  /* the map on the page reads this object, so it is not replaced */
+  const { map } = S;
+  assign(map, { ...NEW_MAP, ...change.map });
+  assign(S, { ...initial(), ...change, map });
+}
+/** The layer on the map, or null. */
+export const shownLayer = (): Exclude<LayerId, 'call'> | null =>
+  S.map.hidesLayer || S.map.layer === 'call' ? null : S.map.layer;
+export const landNow = (): LandTheme => (shownLayer() ? landUnderLayer : land)[S.theme];
+/** Whether the pages of the app are dark, and whether the land on the map is. */
+export const isDarkPage = (): boolean => land[S.theme].pages === 'dark';
+export const isDarkMap = (): boolean => landNow().isDark;
+/** The place with an open pane. */
+export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
+/** The open page of the launch, null while its first one or another pane is open. */
+export const launchPage = ({ pane, page }: State): LaunchPage | null =>
+  (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
+
+/** The speed of the pilot for routes. The route of a link can have another one. */
+export const ownSpeed = ({ route }: State): Pick<RouteState, 'speed' | 'overGround'> => {
+  const { speed, overGround } = route.own ?? route;
+  return { speed, overGround };
+};
+/** The settings of the open glide. */
+export const glideWing = ({ glide, wing }: State): GlideSettings => glide.wing ?? wing;
+
+/** The open place, also while it is loading, or else the centre of the map. */
+export const middle = (): LatLon => S.requested ?? S.site ?? latLon([S.map.x, S.map.y]);
+/** Greatest age of a position of the device, ms. */
+const POSITION_MS = 10 * MINUTE_MS;
+export const positionNow = (): Pos | null => (S.me && Date.now() - S.me.ms < POSITION_MS ? S.me.at : null);
+export const isIn3d = (): boolean => S.relief === 'open';

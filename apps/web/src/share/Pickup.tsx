@@ -1,0 +1,186 @@
+/** The page for the driver: where and when to pick up the pilot. */
+import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos, type Settled } from '@av/pilot';
+import { drawing } from '@av/sky/svg';
+import type { IconName } from '@av/tokens/icons';
+import { Button, Icon, Sign, Svg } from '@av/ui';
+import { timeText } from '../core/clock.ts';
+import { hourAt } from '../core/forecast.ts';
+import { format } from '../core/format.ts';
+import { openPage } from '../core/navigation.ts';
+import { act, beforeDraw, define } from '../core/run.ts';
+import { S } from '../core/state.ts';
+import { dayHours, dayOf } from '../core/time.ts';
+import { glideNow } from '../glide/model.ts';
+import { glideGround } from '../glide/start.ts';
+import { miniMap } from '../map/mini.ts';
+import { nameOfTurn } from '../map/near.ts';
+import { PageHead } from '../parts/Head.tsx';
+import { Nothing } from '../parts/Nothing.tsx';
+import { directions } from '../places/elsewhere.ts';
+import { landsAt, routeNow } from '../route/flight.ts';
+import { linkTo, sendLink } from './send.ts';
+
+interface End {
+  readonly at: Pos;
+  readonly t: number;
+  /** Where the time is from. */
+  readonly source: string;
+}
+const FORECAST = 'Landing, with forecast wind';
+const NO_WIND = 'Landing, without wind';
+/** The end of a route. Without a forecast its time is from the mean speed. */
+function routeEnd(): End | null {
+  const { points, speed } = S.route;
+  if (S.pane !== 'route' || points.length < 2) return null;
+  const at = points.at(-1)!;
+  const flown = routeNow();
+  if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
+  return { at, t: landsAt(flown), source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
+}
+/** Only for a goal that the glide reaches. */
+function glideEnd(): End | null {
+  const now = S.pane === 'glide' ? glideNow() : null;
+  if (!now?.goal || !now.line?.ok) return null;
+  const hasWind = !S.glide.still && now.wind !== null;
+  return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
+}
+const endNow = (): End | null => routeEnd() ?? glideEnd();
+
+interface Note {
+  readonly icon: IconName;
+  readonly text: string;
+  /** No rain and no storm: the icon is enough. */
+  readonly isDry?: true;
+}
+/** Weather counts from this long before the landing. Until this long after it, it may end the flight early, h. */
+const BEFORE = 3;
+const AFTER = 1.5;
+interface HourOfRain extends Settled {
+  readonly hour: number;
+}
+function hoursAt(at: Pos, midnight: number): readonly HourOfRain[] {
+  return dayHours().map(hour => {
+    const air = hourAt(latLon(at), midnight + hour);
+    return { hour, ...(air ? rainCall(air) : NO_CALL) };
+  });
+}
+const isWet = ({ verdict }: HourOfRain): boolean => isWarning(verdict);
+/** Rain or storms at the landing on that day; null if the forecast is incomplete. */
+function weatherNote(at: Pos, t: number): Note | null {
+  const midnight = dayOf(t) * 24;
+  const day = hoursAt(at, midnight);
+  const left = day.filter(({ hour }) => midnight + hour >= t - BEFORE);
+  const isKnown = left.length > 0 && left.every(({ soft }) => !soft);
+  /* the rain of an hour falls before it */
+  const startOf = ({ hour }: HourOfRain): number => hour - 1;
+  const isNear = (one: HourOfRain): boolean => midnight + startOf(one) < t + AFTER;
+  const wet = left.filter(isWet);
+  const near = wet.filter(isNear);
+  const worst = near.find(({ verdict }) => verdict === 'no') ?? near[0];
+  const { clock } = format();
+  if (worst) {
+    const { icon, name } = REASONS[worst.reason!];
+    const before = day.findLast(({ hour, reason }) => hour < worst.hour && reason !== worst.reason);
+    const from = before ? ` from ${clock(before.hour)}` : '';
+    return { icon, text: `${name}${from}, early or other landing possible` };
+  }
+  const [next] = wet;
+  if (!next) return isKnown ? { icon: 'sun', text: 'No rain or storms', isDry: true } : null;
+  const { icon, name } = REASONS[next.reason!];
+  const from = clock(startOf(next));
+  return { icon, text: isKnown ? `Dry until ${from}` : `${name} from ${from}` };
+}
+
+/** The driver arrives this much before the landing and waits this much after it, h. */
+const EARLY = 0.35;
+const LATE = 0.5;
+/** A time in steps of ten minutes. */
+const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
+const When = ({ t, source }: End) => {
+  const { clock } = format();
+  const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
+  return (
+    <p class="pickup-when" data-hold={source}>
+      <b>{timeText(inTens(t))}</b> {clock(from)}–{clock(to)}
+    </p>
+  );
+};
+const NoteLine = ({ icon, text, isDry }: Note) => (
+  <p class="pickup-note">
+    {isDry ? (
+      <Sign icon={icon} name={text} />
+    ) : (
+      <>
+        <Icon id={icon} />
+        {text}
+      </>
+    )}
+  </p>
+);
+function NoEnd() {
+  /* the glide has a goal, but its ground is still loading or could not be loaded */
+  if (S.pane === 'glide' && S.glide.goal && !glideNow()) return <Nothing of={glideGround()} />;
+  return (
+    <Button act="choose-landing" label="Choose a landing" tone="strong" wide>
+      <Icon id="flag" size="lg" />
+      Choose a landing
+    </Button>
+  );
+}
+const MAP = { width: 358, height: 250 };
+function Meeting(end: End) {
+  const { at, t } = end;
+  const note = weatherNote(at, t);
+  return (
+    <>
+      <h2>{nameOfTurn(at)}</h2>
+      <When {...end} />
+      <div class="pickup-map">
+        <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
+      </div>
+      {note && <NoteLine {...note} />}
+      <div class="pickup-doors">
+        <a class="button" data-tone="plan" href={directions(at)} target="_blank" rel="noreferrer">
+          <Icon id="car" size="lg" />
+          Directions
+        </a>
+        <Button act="send-driver" label="Send this page to the driver">
+          <Icon id="message" size="lg" />
+          Send
+        </Button>
+      </div>
+    </>
+  );
+}
+export function Pickup() {
+  const end = endNow();
+  return (
+    <>
+      <PageHead />
+      <div class="pickup" data-scroll>
+        {end ? <Meeting {...end} /> : <NoEnd />}
+      </div>
+    </>
+  );
+}
+/** The landing for this page is chosen in the glide: its code is loading, or it is open. */
+let choosing: 'soon' | 'now' | null = null;
+/* the page opens again with the landing */
+beforeDraw(() => {
+  if (S.pane === 'glide' && choosing) choosing = 'now';
+  if (choosing !== 'now') return;
+  const isChosen = glideEnd() !== null;
+  if (S.pane !== 'glide' || isChosen) choosing = null;
+  if (isChosen) openPage('pickup');
+});
+define({
+  'choose-landing'() {
+    choosing = 'soon';
+    act('glide');
+  },
+  'send-driver': () =>
+    sendLink(linkTo({ toDriver: true }), async () => {
+      const end = endNow();
+      return end ? `Pickup at ${nameOfTurn(end.at)}, ${timeText(inTens(end.t))}` : undefined;
+    })
+});

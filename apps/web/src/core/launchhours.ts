@@ -1,0 +1,55 @@
+/** One hour of the launches in view, from map data. */
+import { choiceKey, known, type Choice, type Feed, type Reading } from '@av/feed';
+import type { Box, Spot } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
+import { fullHour } from './clock.ts';
+import { chosen, dataVersion, feed, viewFeed } from './feed.ts';
+import { beforeDraw } from './run.ts';
+import { viewArea } from './view.ts';
+
+type Hours = ReadonlyMap<string, Hour | null>;
+/** The hour on the map, the next one, which loads in advance, and those before them. */
+const HELD = 4;
+const answers = new Cache<string, Reading<Hours>>(HELD);
+/* the feed is asked again in every draw, so it knows which data are visible */
+beforeDraw(() => answers.clear());
+/** The last hours that were read, by moment. */
+const last = new Cache<string, { readonly from: Feed; readonly hours: Hours }>(HELD);
+const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choice)}`;
+/** A view in steps of about an eighth of its size, so most frames of a movement have the launches of the one before. */
+function inSteps([x0, y0, x1, y1]: Box): Box {
+  const step = 2 ** Math.floor(Math.log2(Math.max(x1 - x0, y1 - y0) / 8));
+  return [
+    Math.floor(x0 / step) * step,
+    Math.floor(y0 / step) * step,
+    Math.ceil(x1 / step) * step,
+    Math.ceil(y1 / step) * step
+  ];
+}
+/** The hours of all launches in a part of the land, read like those of the map. */
+export function launchHoursIn(exact: Box, t: number): Reading<Hours> {
+  const ms = fullHour(t);
+  const { step } = viewArea();
+  const box = inSteps(exact);
+  return answers.of([...box, step, momentOf(ms, chosen()), dataVersion()].join('|'), () =>
+    viewFeed().launchHours(box, ms, chosen(), step)
+  );
+}
+/** The hours of all launches in view. */
+export function launchHoursReading(t: number): Reading<Hours> {
+  const answer = launchHoursIn(viewArea().box, t);
+  const hours = known(answer);
+  if (hours) last.put(momentOf(fullHour(t), chosen()), { from: viewFeed(), hours });
+  return answer;
+}
+/** The hour of a launch as it is on the map. Undefined if it is not. Loads nothing. */
+export function hourOnMap(id: string | undefined, ms: number, choice: Choice): Hour | undefined {
+  const held = id === undefined ? undefined : last.get(momentOf(ms, choice));
+  return held?.from === feed() ? (held.hours.get(id!) ?? undefined) : undefined;
+}
+/** The hour of a launch in view. Null without a forecast, undefined while it is loading. */
+export function launchHour({ id }: Spot, t: number): Hour | null | undefined {
+  const hours = known(launchHoursReading(t));
+  return hours && hours.get(id);
+}

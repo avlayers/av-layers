@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { GeoPoint } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import type { PreviewStore } from '../../stores/app-store';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
 import { AirspaceCredit } from '../airspace/airspace-credit';
 
@@ -14,6 +15,16 @@ export interface ReportView {
   readonly run: string | null;
   readonly time: string | null;
   readonly point?: GeoPoint | null;
+}
+
+export function reportView({ forecast, point }: Pick<PreviewStore['view'], 'forecast' | 'point'>): ReportView {
+  const { build, selectedFrame } = forecast.value;
+  return {
+    model: build?.manifest.model ?? null,
+    run: build?.manifest.buildId ?? null,
+    point: point.value.open ? point.value.at : null,
+    time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null
+  };
 }
 
 type ReportTemplate = 'bug.yml' | 'forecast.yml';

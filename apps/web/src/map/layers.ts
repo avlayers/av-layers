@@ -1,0 +1,192 @@
+/** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
+import { aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
+import { UNKNOWN, rises, RULES, verdictOf } from '@av/sky';
+import { overLimit, scales, type Scale } from '@av/tokens';
+import type { Assessment } from '../core/assessment.ts';
+import { format, heightText } from '../core/format.ts';
+import { limitsNow } from '../core/limits.ts';
+import { S, type LayerId } from '../core/state.ts';
+
+export interface LayerInfo {
+  readonly name: string;
+  /** For the picker and the legend, where `name` does not fit. A part of it. */
+  readonly short?: string;
+  /** Its method is not calibrated yet. */
+  readonly isBeta?: true;
+  /** `strongest` is that of the field on the map. */
+  readonly scale: (strongest: number) => Scale;
+  /** For values below zero. */
+  readonly below?: (strongest: number) => Scale;
+  readonly unit: () => string;
+  /** Text of a threshold in the key, and of a value on the map if it differs. */
+  readonly step: (v: number) => string;
+  /** The threshold in the key, where `step` is too long. */
+  readonly tick?: (v: number) => string;
+  readonly format?: (v: number) => string;
+  /** `format` writes the unit too. */
+  readonly hasUnit?: true;
+  /** The value at a launch from its own forecast. Without this it is read from the map. */
+  readonly at?: (assessment: Assessment, spot: Spot) => string | null;
+  /** Also tag the lowest places in view. */
+  readonly lows: boolean;
+  /** From the served value to the one of the colour scale. */
+  readonly tone?: (v: number) => number;
+}
+export type Colour = Exclude<LayerId, 'call'>;
+/** The text where a layer has no lift or no cloud. */
+export const NOTHING = '–';
+
+/** A scale in shares of a value, for this value. */
+const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
+/** The speeds from which a wind on the map is a care, and a no: at launch for the surface, else in the air. */
+function boundsOf(what: 'wind' | 'gust'): readonly [care: number, no: number] {
+  const isAloft = what === 'wind' && S.map.height.kind !== 'surface';
+  return isAloft ? aloftBounds(limitsNow()) : launchBounds(limitsNow(), what);
+}
+/** The verdict of a wind on the map. */
+export const verdictOnMap = (speed: number): Verdict => verdictOf(strainIn(speed, boundsOf('wind')));
+/** A scale of wind: blue up to a care, then the colours of a care and of a no. */
+function windColours(what: 'wind' | 'gust'): Scale {
+  const [care, no] = boundsOf(what);
+  const { steps, colors } = upTo(care, scales[what]);
+  return { steps: [...steps, care, no], colors: [...colors, overLimit.care, overLimit.no] };
+}
+/** A scale in round numbers of the unit in use. */
+const byHeight = (metres: Scale, feet: Scale) => (): Scale => (format().units.height === 'ft' ? feet : metres);
+const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): string | null =>
+  v == null ? null : textOf(v);
+
+const top = byHeight(scales.topMetres, scales.topFeet);
+const rise = byHeight(scales.riseMetres, scales.riseFeet);
+export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
+  climb: {
+    name: 'Thermals',
+    lows: false,
+    scale: () => scales.climb,
+    unit: () => format().units.climb,
+    step: v => format().climb(v),
+    at: ({ facts }) => textOrNull(facts?.climb, v => format().climb(v))
+  },
+  top: {
+    name: 'Top of lift',
+    lows: true,
+    scale: () => (S.above ? rise : top)(),
+    unit: () => `${format().units.height} ${S.above ? 'AGL' : 'MSL'}`,
+    step: v => format().height(v),
+    tick: v => format().axis(v),
+    at: ({ facts }, spot) => {
+      if (!facts || facts.climb === null) return null;
+      return rises(facts.climb) ? textOrNull(facts.top, v => heightText(v, spot)) : NOTHING;
+    }
+  },
+  base: {
+    name: 'Cloud base',
+    lows: true,
+    scale: byHeight(scales.baseMetres, scales.baseFeet),
+    /* no server has it above the ground */
+    unit: () => `${format().units.height} MSL`,
+    step: v => format().height(v),
+    tick: v => format().axis(v),
+    at: ({ facts }) => {
+      if (!facts) return null;
+      if (facts.air.cumulus !== null) return format().height(facts.air.cumulus);
+      return facts.hour.lift.clouds === null ? UNKNOWN : NOTHING;
+    }
+  },
+  stars: {
+    name: 'Star rating',
+    lows: false,
+    scale: () => scales.stars,
+    unit: () => 'stars',
+    step: String,
+    format: v => `${(Math.floor(v * 2) / 2).toFixed(1).replace('.0', '')}★`,
+    hasUnit: true
+  },
+  ridge: {
+    name: 'Ridge lift',
+    isBeta: true,
+    lows: false,
+    scale: () => scales.ridge,
+    unit: () => format().units.climb,
+    step: v => format().climb(v),
+    format: v => (v > 0 ? format().climb(v) : NOTHING)
+  },
+  vertical: {
+    name: 'Vertical velocity',
+    short: 'Vertical',
+    isBeta: true,
+    lows: true,
+    scale: strongest => upTo(strongest, scales.rising),
+    below: strongest => upTo(strongest, scales.sinking),
+    unit: () => format().units.climb,
+    step: v => format().drift(v),
+    format: v => signed(v, format().drift)
+  },
+  speed: {
+    name: 'Wind speed',
+    lows: true,
+    scale: () => windColours('wind'),
+    unit: () => format().units.wind,
+    step: v => format().wind(v)
+  },
+  gust: {
+    name: 'Gusts',
+    lows: true,
+    scale: () => windColours('gust'),
+    unit: () => format().units.wind,
+    step: v => format().wind(v),
+    at: ({ facts }) => textOrNull(facts?.gust, v => format().wind(v))
+  },
+  cape: {
+    name: 'CAPE',
+    lows: false,
+    scale: () => scales.cape,
+    unit: () => 'J/kg',
+    step: v => String(Math.round(v)),
+    format: v => String(Math.round(v / 10) * 10)
+  },
+  cover: {
+    name: 'Cloud cover',
+    lows: false,
+    scale: () => scales.cover,
+    unit: () => '%',
+    step: v => String(Math.round(v * 100)),
+    format: v => `${Math.round(v * 20) * 5}%`,
+    hasUnit: true
+  },
+  sight: {
+    name: 'Visibility',
+    isBeta: true,
+    lows: false,
+    tone: v => RULES.haze - v,
+    scale: () => scales.haze,
+    unit: () => format().units.distance,
+    step: v => `<${format().sight(RULES.haze - v)}`,
+    format: v => format().sight(v)
+  }
+};
+/** Order in the picker. */
+export const MAIN = [
+  'top',
+  'climb',
+  'stars',
+  'base',
+  'ridge',
+  'vertical',
+  'speed',
+  'gust',
+  'cape',
+  'cover',
+  'sight',
+  'call'
+] as const satisfies readonly LayerId[];
+/** Those with colours and a legend. */
+export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');
+export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
+/** A value with its unit, for a place without the legend. */
+export function withUnit(id: Colour, text: string): string {
+  const { unit, hasUnit } = LAYERS[id];
+  return hasUnit || text === NOTHING ? text : `${text} ${unit()}`;
+}
+/** The same on the map, where a height has its reference only if it is not the selected one. */
+export const noteOf = (id: Colour, text: string): string => withUnit(id, text).replace(S.above ? ' AGL' : ' MSL', '');

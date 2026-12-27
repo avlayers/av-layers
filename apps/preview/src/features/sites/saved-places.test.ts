@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WIPE_KEY } from '@av/versions';
 import { createSavedPlaces, defaultName, sameSavedSpot, SAVED_PLACES_KEY } from './saved-places';
 
 function memoryStorage(entries: Record<string, string> = {}) {
@@ -105,6 +106,46 @@ describe('saved-places', () => {
     local.rename(second, 'East');
     expect(local.sessionOnly).toBe(false);
     expect(createSavedPlaces(storage).list.value).toEqual([{ ...second, name: 'East' }, { ...first, name: 'West', wind: 0 }]);
+  });
+
+  it.each(['event', 'before event', 'missing key'])('forgets a cleared list before the next write (%s)', when => {
+    const storage = memoryStorage();
+    const saved = createSavedPlaces(storage);
+    const write = storage.setItem;
+    const first = { name: 'Private', lat: 45, lon: 6 };
+    saved.toggle(first);
+    storage.setItem = () => { throw new Error('quota'); };
+    saved.rename(first, 'Private renamed');
+    saved.toggle({ name: 'Pending', lat: 45, lon: 7 });
+    storage.setItem = write;
+    storage.map.clear();
+    if (when !== 'missing key') {
+      storage.setItem(WIPE_KEY, 'wipe');
+      storage.setItem(SAVED_PLACES_KEY, '[]');
+    }
+    if (when === 'event') {
+      saved.reload({ key: null });
+      expect(saved.sessionOnly).toBe(false);
+      expect(saved.list.value).toEqual([]);
+    }
+    const next = { name: 'New', lat: 46, lon: 7 };
+    saved.toggle(next);
+    if (when === 'before event') saved.reload({ key: null });
+    expect(saved.list.value).toEqual([next]);
+    expect(createSavedPlaces(storage).list.value).toEqual([next]);
+  });
+
+  it('drops pending edits even when the list is empty both before and after a wipe', () => {
+    const storage = memoryStorage({ [SAVED_PLACES_KEY]: '[]', [WIPE_KEY]: 'previous' });
+    const saved = createSavedPlaces(storage);
+    const write = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    saved.toggle({ name: 'Pending', lat: 45, lon: 7 });
+    storage.setItem = write;
+    storage.setItem(WIPE_KEY, 'next');
+    const next = { name: 'New', lat: 46, lon: 7 };
+    saved.toggle(next);
+    expect(createSavedPlaces(storage).list.value).toEqual([next]);
   });
 
   it('signals tab-only edits with no storage', () => {

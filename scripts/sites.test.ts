@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { FIT_OFF, leeSide, tailWind, launchFit } from '../apps/preview/src/features/sites/launch-fit';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
-import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
+import { launchWind, oDirection, regionFinder, repaired, siteIndex, siteTiles, writtenSectors } from './sites';
 
 const temp = useTempDirs();
 
@@ -30,12 +30,12 @@ it('groups launches by tile and source, drops coarse rows and delta-codes sorted
   ] });
   const sum = (values: number[]) => values.map((_, i) => values.slice(0, i + 1).reduce((a, b) => a + b, 0) / 1e5);
   expect([...tiles.keys()]).toEqual([tileKey(46, -120.5), tileKey(46, 7)]);
-  expect(tiles.get(tileKey(46, -120.5))).toEqual({ pge: { name: ['towing 46.12301'], lat: [4612301], lon: [-12050000] } });
+  expect(tiles.get(tileKey(46, -120.5))).toEqual({ pge: { name: ['towing 46.12301'], lat: [4612301], lon: [-12050000], shut: [] } });
   const alps = tiles.get(tileKey(46, 7))!;
   expect(alps.pge!.name).toEqual(['toplanding 46.0001', '', 'takeoff 46.123', 'takeoff 46.12345']);
   expect(sum(alps.pge!.lat)).toEqual([46.0001, 46.5555, 46.123, 46.12345]);
   expect(sum(alps.pge!.lon)).toEqual([6.0001, 6.0001, 7.12, 7.5]);
-  expect(alps.osm).toEqual({ name: ['takeoff 46.0006'], lat: [4600060], lon: [600010] });
+  expect(alps.osm).toEqual({ name: ['takeoff 46.0006'], lat: [4600060], lon: [600010], shut: [] });
 });
 
 it('gives tiles wind directions and source ids as columns only where a row has one', () => {
@@ -46,7 +46,7 @@ it('gives tiles wind directions and source ids as columns only where a row has o
   ] }).get(tileKey(46, 7))!;
   // NE is explicitly possible, so N good keeps NW excluded (Option B).
   expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2, 0], ref: [123, 0] });
-  expect(tiles.osm).toEqual({ name: ['takeoff 46.34567'], lat: [4634567], lon: [770000] });
+  expect(tiles.osm).toEqual({ name: ['takeoff 46.34567'], lat: [4634567], lon: [770000], shut: [] });
 });
 
 it('indexes the named launches with region, altitude and English name, and the towns near them', () => {
@@ -121,6 +121,15 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors(null)).toBe(0);
 });
 
+it('repairs names that were decoded as Windows-1252, and keeps all others', () => {
+  expect(repaired('EdelweiÃŸspitze')).toBe('Edelweißspitze');
+  expect(repaired('HohenpÃƒÆ’Ã‚Â¶lz')).toBe('Hohenpölz');
+  expect(repaired('BartÃ„â€¦Ã…Â¼ek')).toBe('Bartążek');
+  expect(repaired('DuonnavÃ\u00a0rri')).toBe('Duonnavàrri');
+  for (const name of ['Görlitz', 'Edelweißspitze', 'Dune de HapriÃ', 'Мала Планина', '高尾山', 'Elfer', ''])
+    expect(repaired(name)).toBe(name);
+});
+
 it('retains the name, point and source id of a closed launch without a wind mark', () => {
   const name = 'Lower Ripley - CLOSED DO NOT FLY';
   const collection = { schema_version: '2', generated_utc: '', sites: [
@@ -128,7 +137,7 @@ it('retains the name, point and source id of a closed launch without a wind mark
   ] };
   const tile = siteTiles(collection, () => ({ altitudeM: 700, wind: 2 })).get(tileKey(46, 7));
   const point = { name: [name], lat: [4612345], lon: [712345] };
-  expect(tile?.pge).toEqual({ ...point, ref: [123] });
+  expect(tile?.pge).toEqual({ ...point, ref: [123], alt: [700], shut: [0] });
   expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
 });
 
@@ -172,7 +181,7 @@ it('withholds sourced and terrain sectors for paragliding-excluded titles and ta
   ] };
   const tile = siteTiles(collection, () => ({ altitudeM: 2190, wind: 2 })).get(tileKey(37.7308, -119.5736));
   const point = { name: [name], lat: [3773080], lon: [-11957360] };
-  expect(tile?.pge).toEqual({ ...point, ref: [18706] });
+  expect(tile?.pge).toEqual({ ...point, ref: [18706], alt: [2190], shut: [0] });
   expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
 });
 
@@ -200,7 +209,7 @@ it('keeps structured landing metadata out of launch decisions', () => {
   ] };
   const terrain = () => ({ altitudeM: 1234, wind: 2 << 8 });
   expect(siteTiles(collection, terrain).get(tileKey(46, 7))!.pge).toMatchObject({
-    wind: [1, 1 << 6 | 2 << 8 | 1 << 10, 0, 0], est: [0, 1, 0, 0]
+    wind: [1, 1 << 6 | 2 << 8 | 1 << 10, 0, 0], est: [0, 1, 0, 0], shut: [2, 3]
   });
   expect(siteIndex(collection, () => null, [], 40, terrain).pge!.alt).toEqual([1230, 1230, 1230, 1230]);
   expect(launchWind({ tags: { ...tags, sport: 'hang_gliding' } }, terrain()).code).toBe(0);

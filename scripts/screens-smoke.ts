@@ -1,0 +1,211 @@
+/**
+ * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
+ * command without effect, a button that is out of reach, below something else or without a click, a name of a button below something else, a
+ * part of a page from which it cannot be scrolled, or a chart that is not drawn at its own size.
+ */
+import { fileURLToPath } from 'node:url';
+import type { Browser, Page } from 'playwright';
+import { createServer } from 'vite';
+import { SCREENS } from '../apps/web/test/screens.js';
+import { openBrowser } from './built-site.js';
+
+const SIZES = [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+  { width: 1280, height: 800 }
+] as const;
+/** The objects that `demo.html` provides to scripts. */
+interface Demo {
+  readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
+  act(text: string): void;
+  isCommand(text: string): boolean;
+  follow(search: string): void;
+  reset(change: Start): void;
+  render(): void;
+}
+interface Start {
+  readonly still: boolean;
+  readonly routes: unknown;
+  readonly showsNames: boolean;
+}
+
+/** Buttons that are cut off, without a way to scroll to them. Runs in the page. */
+function cutOff(): string[] {
+  /* parts of a low pane that appear when it is pulled up, and marks at the edge of the map */
+  const EXCEPT = '[inert], .map-marks, .credit, .grab, [data-later], .story:not([data-scroll])';
+  const TOLERANCE = 3;
+  const CUTS = new Set(['hidden', 'clip']);
+  return [...document.querySelectorAll<HTMLElement>('.app :is(button, a, input)')].flatMap(button => {
+    const at = button.getBoundingClientRect();
+    if (!at.width || !at.height || button.closest(EXCEPT)) return [];
+    /* what a box can scroll in one direction, no box around it cuts off in this direction */
+    let [canScrollX, canScrollY] = [false, false];
+    for (let box = button.parentElement; box; box = box.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(box);
+      const edge = box.getBoundingClientRect();
+      canScrollX ||= overflowX === 'auto';
+      canScrollY ||= overflowY === 'auto';
+      const isTall = CUTS.has(overflowY) && (at.bottom > edge.bottom + TOLERANCE || at.top < edge.top - TOLERANCE);
+      const isWide = CUTS.has(overflowX) && (at.right > edge.right + TOLERANCE || at.left < edge.left - TOLERANCE);
+      if ((isTall && !canScrollY) || (isWide && !canScrollX))
+        return [`${button.outerHTML.slice(0, 80)} is cut off by ${box.className}`];
+    }
+    return [];
+  });
+}
+/** Buttons below something else, which gets their clicks. Runs in the page. */
+function covered(): string[] {
+  /* some buttons are only for keyboards and screen readers */
+  const EXCEPT = '[inert], .map-marks, .sr-only, .story:not([data-scroll])';
+  const root = document.querySelector('.page') ?? document;
+  return [...root.querySelectorAll<HTMLElement>('.app :is(button, a, input)')].flatMap(button => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    if (!width || !height || button.closest(EXCEPT)) return [];
+    const [x, y] = [left + width / 2, top + height / 2];
+    /* scrolled out of its list, or not on the screen */
+    for (let box = button.parentElement; box; box = box.parentElement) {
+      const edge = box.getBoundingClientRect();
+      const isIn = x > edge.left && x < edge.right && y > edge.top && y < edge.bottom;
+      if (!isIn && (box === document.documentElement || getComputedStyle(box).overflowY !== 'visible')) return [];
+    }
+    const hit = document.elementFromPoint(x, y);
+    return button.contains(hit) ? [] : [`${button.outerHTML.slice(0, 80)} is below ${hit?.outerHTML.slice(0, 80)}`];
+  });
+}
+/** Names of buttons below something else. Runs in the page. */
+async function coveredNames(): Promise<string[]> {
+  const opening = document.getAnimations().filter(one => one instanceof CSSTransition);
+  await Promise.allSettled(opening.map(({ finished }) => finished));
+  return [...document.querySelectorAll<HTMLElement>('.fab .word')].flatMap(name => {
+    const { left, right, top, bottom } = name.getBoundingClientRect();
+    const isFree = [left + 3, right - 3].every(x => name.contains(document.elementFromPoint(x, (top + bottom) / 2)));
+    return isFree || left === right ? [] : [`The name ${name.textContent} is below something else`];
+  });
+}
+/** Boxes without anything to scroll that keep the page below them from scrolling. Runs in the page. */
+function stuck(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('[data-scroll] *')]
+    .filter(box => {
+      const { overflowY, overscrollBehaviorY } = getComputedStyle(box);
+      return overflowY === 'auto' && overscrollBehaviorY !== 'auto' && box.scrollHeight <= box.clientHeight;
+    })
+    .map(box => `${box.className} does not let the page scroll`);
+}
+/** Charts that a style has resized, so their hours are not where a touch picks them. Runs in the page. */
+function resized(): string[] {
+  return [...document.querySelectorAll<SVGSVGElement>('svg.chart')].flatMap(chart => {
+    const scale = chart.getScreenCTM()?.a ?? 1;
+    return Math.abs(scale - 1) < 0.004 ? [] : [`${chart.getAttribute('aria-label')} is drawn at ${scale.toFixed(3)}`];
+  });
+}
+/** Clicks the buttons on sliders with the mouse. A slider that keeps the pointer gets their clicks. */
+async function clickOnSliders(page: Page): Promise<string[]> {
+  const problems: string[] = [];
+  for (const button of await page.$$('.app [data-slide] button[data-act]')) {
+    const box = await button.boundingBox();
+    if (!box) continue;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const isOnTop = await button.evaluate((el, at) => el.contains(document.elementFromPoint(at[0]!, at[1]!)), [x, y]);
+    if (!isOnTop) continue;
+    await button.evaluate(el => el.addEventListener('click', () => (el.dataset['clicked'] = ''), { once: true }));
+    await page.mouse.click(x, y);
+    if (!(await button.evaluate(el => 'clicked' in el.dataset)))
+      problems.push(`${await button.getAttribute('data-act')} gets no click`);
+  }
+  return problems;
+}
+/** The driver opens the Stubai pickup link before Route has loaded. */
+async function checkPickup(browser: Browser, url: string): Promise<void> {
+  const page = await browser.newPage({ viewport: SIZES[0], hasTouch: true, isMobile: true });
+  /* Data Saver disables the idle preload. */
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+  await page.goto(url);
+  await page.waitForSelector('[data-shell="ready"] .timebar');
+  await page.evaluate(() => {
+    const { windmark } = globalThis as unknown as { windmark: Demo };
+    if (windmark.isCommand('route')) throw new Error('Route already loaded');
+    windmark.follow(
+      '?route=%7B_w%7EGwp_dAzmO%7EzJ%7BmO_%7BJkz%40_fH&routeAt=2026-08-13T08:00:00Z&routeSpeed=20&driver=1'
+    );
+  });
+  await page.waitForSelector('.pickup');
+  const landing = await page.locator('.pickup h2').textContent();
+  const when = await page.locator('.pickup-when b').textContent();
+  const directions = await page.locator('.pickup a').getAttribute('href');
+  if (landing !== 'Fulpmes' || when !== 'Thu 13, 11:20' || !directions?.includes('destination='))
+    throw new Error(`Wrong pickup: ${landing} ${when} ${directions}`);
+  await page.close();
+}
+
+const TRIES = 20;
+const stateOf = ({ S }: Demo): string => JSON.stringify(S);
+/** A draw can request another one. After a few of them the screen is complete. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i++) await new Promise(done => requestAnimationFrame(() => setTimeout(done, 10)));
+}
+async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: string): Promise<string[]> {
+  const isPhone = size.width < 1000;
+  const page = await browser.newPage({ viewport: size, hasTouch: isPhone, isMobile: isPhone });
+  const problems: string[] = [];
+  let screen = 'start';
+  const add = (problem: string): void => {
+    problems.push(`${size.width}×${size.height} ${screen}: ${problem.slice(0, 300)}`);
+  };
+  page.on('pageerror', error => add(String(error)));
+  page.on('console', message => message.type() === 'error' && add(message.text()));
+  await page.goto(url);
+  await page.waitForSelector('[data-shell="ready"] :is(.timebar, .weekline)');
+  const demo = await page.evaluateHandle(() => (globalThis as unknown as { windmark: Demo }).windmark);
+  const routes = await demo.evaluate(app => app.S.routes);
+  const start = async (showsNames: boolean): Promise<void> => {
+    await demo.evaluate(
+      (app, change) => {
+        app.reset(change);
+        app.render();
+      },
+      { still: true, routes, showsNames }
+    );
+    await page.evaluate(settle);
+  };
+  await start(true);
+  for (const problem of await page.evaluate(coveredNames)) add(problem);
+  for (const [name, acts] of Object.entries(SCREENS)) {
+    screen = name;
+    await start(false);
+    for (const act of acts) {
+      const before = await demo.evaluate(stateOf);
+      await demo.evaluate((app, text) => (text.startsWith('?') ? app.follow(text) : app.act(text)), act);
+      /* the first time its code loads */
+      for (let i = 0; i < TRIES && (await demo.evaluate(stateOf)) === before; i++) await page.evaluate(settle);
+      await page.evaluate(settle);
+      if ((await demo.evaluate(stateOf)) === before) add(`${act} does nothing`);
+      const message = await demo.evaluate(app => app.S.message);
+      if (message && !message.done) add(message.words);
+    }
+    for (const check of [cutOff, covered, stuck, resized])
+      for (const problem of await page.evaluate(check)) add(problem);
+    if (!isPhone) for (const problem of await clickOnSliders(page)) add(problem);
+  }
+  await page.close();
+  return problems;
+}
+
+const server = await createServer({
+  root: fileURLToPath(new URL('../apps/web', import.meta.url)),
+  server: { port: 0 },
+  logLevel: 'warn'
+});
+await server.listen();
+const browser = await openBrowser();
+try {
+  const problems: string[] = [];
+  const url = `${server.resolvedUrls!.local[0]}demo.html`;
+  await checkPickup(browser, url);
+  for (const size of SIZES) problems.push(...(await checkOn(size, browser, url)));
+  if (problems.length) throw new Error(`Problems on the screens of v2:\n${problems.join('\n')}`);
+  console.log(`SCREENS ok ${Object.keys(SCREENS).length} on ${SIZES.length} sizes`);
+} finally {
+  await browser.close();
+  await server.close();
+}

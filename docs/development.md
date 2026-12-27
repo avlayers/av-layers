@@ -93,10 +93,13 @@ pnpm test:integration
 pnpm smoke:resume --wind
 pnpm smoke:lift-map
 pnpm smoke:packs
+pnpm smoke:web
+pnpm smoke:screens
 pnpm verify
 ```
 
-- `pnpm test`: unit tests (accepts path filters).
+- `pnpm test`: unit tests (accepts path filters). `pnpm test:web` runs those of
+  v2 only.
 - `pnpm test:integration`: local `workerd` and slow build scenarios.
 - `pnpm smoke:wind --fixture`: headless Chromium checks across trails, barbs,
   heights, units, time changes, and mobile/desktop viewports (`--url
@@ -105,6 +108,18 @@ pnpm verify
 - `pnpm smoke:packs`: builds preview against the fixture and verifies offline
   packs, offline rendering, worker updates and the `/sw-off.json` kill switch.
   It reports warm reload times.
+- `pnpm smoke:web`: builds [both web apps](swap.md) into one site with an
+  invented Alpine forecast, opens the same link in both, then checks the swap
+  and the way back on a phone that has the app installed.
+- `pnpm live:web`: opens v2 with the forecast of production in several regions and
+  fails if launches, layers or a forecast are missing (`--url` for a running
+  server, `--place` for one region).
+- `pnpm live:marks`: compares launches on the map of v2 with their pages, with
+  the forecast of the API in `AV_API_BASE`. Fails if verdict or wind differ.
+  [web-live.yml](../.github/workflows/web-live.yml) runs both and `speed:web`
+  for pull requests.
+- `pnpm smoke:screens`: opens every screen of v2 with the sample week on four
+  screen sizes. It fails on an error or a button that is out of reach.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail
   offline shows as unavailable, then loads once the browser is back online.
   CI adds `--wind` to reuse the browser and fixture across both checks.
@@ -112,10 +127,14 @@ pnpm verify
   and estimates full-run bytes per model. See [pack sizes](preview-performance.md#offline-packs).
 - `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
   generates a Windgram example SVG.
+- `pnpm format`: formats v2 and its packages with Prettier
+  ([.prettierignore](../.prettierignore) lists the files). `pnpm lint` checks it.
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
   `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs
   unit and integration tests in one Vitest invocation alongside the static checks and builds.
+- `pnpm verify:web`: builds and tests v2, then runs `smoke:screens` and
+  `smoke:web`. [web.yml](../.github/workflows/web.yml) runs it for pull requests.
 - [CI](../.github/workflows/ci.yml) runs integration tests, browser smokes,
   the scrub benchmark, airspace release checks and Python tests for masks,
   terrain and Ridge in addition to `pnpm verify:ci`.

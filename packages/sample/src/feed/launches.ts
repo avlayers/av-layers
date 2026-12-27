@@ -1,0 +1,47 @@
+/** The hours of the launches in view, and of a list of places. */
+import { choiceKey, mapReading, type Choice, type Feed } from '@av/feed';
+import type { Box, LatLon } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
+import type { Maps } from './maps.ts';
+import { isInside, type Outside } from './outside.ts';
+import type { Places } from './places.ts';
+import type { Weeks } from './weeks.ts';
+
+/** Greatest number of cached answers of each kind. */
+const MAX = 80;
+type Doors = Pick<Feed, 'launchHours' | 'hoursAt'>;
+interface Sources {
+  readonly outside: Outside;
+  readonly maps: Maps;
+  readonly places: Places;
+  readonly weeks: Weeks;
+}
+
+export function createLaunchHours({ outside, maps, places, weeks }: Sources): Doors & { clear(): void } {
+  const inView = new Cache<string, ReadonlyMap<string, Hour | null>>(MAX);
+  const ofList = new Cache<string, readonly (Hour | null)[]>(MAX);
+  const hourAt = (place: LatLon, ms: number, choice: Choice): Hour | null =>
+    isInside(place) ? (weeks.at(place, choice).at(ms) ?? null) : null;
+  const { clock } = outside;
+  const launchesIn = (view: Box) => {
+    const spots = places.inView(view);
+    return { spots, ids: spots.map(({ id }) => id).join() };
+  };
+  return {
+    launchHours: (view, ms, choice) =>
+      mapReading(maps.at(clock.t(ms), choice), () => {
+        const { spots, ids } = launchesIn(view);
+        const key = [ms, choiceKey(choice), ids].join('|');
+        return inView.of(key, () => new Map(spots.map(spot => [spot.id, hourAt(spot, ms, choice)])));
+      }),
+    hoursAt: (list, ms, choice) =>
+      mapReading(maps.at(clock.t(ms), choice), () => {
+        const key = [ms, choiceKey(choice), ...list.map(({ lat, lon }) => `${lat},${lon}`)].join('|');
+        return ofList.of(key, () => list.map(place => hourAt(place, ms, choice)));
+      }),
+    clear() {
+      for (const kept of [inView, ofList]) kept.clear();
+    }
+  };
+}

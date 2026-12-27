@@ -1,0 +1,49 @@
+import { beforeEach, expect, it } from 'vitest';
+import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { verdictOf } from '@av/sky';
+import { overLimit, stepOf } from '@av/tokens';
+import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
+import type { Assessment } from '../core/assessment.ts';
+import { limitsNow, strainNow } from '../core/limits.ts';
+import { reset, S } from '../core/state.ts';
+import { LAYERS } from './layers.ts';
+
+beforeEach(() => {
+  reset();
+});
+
+const PEOPLE = [STRICT, DEFAULT_LIMITS, LOOSE, { ...LOOSE, wind: kmh(36), gust: kmh(44) }];
+const SPEEDS = Array.from({ length: 1700 }, (_, i) => 2 + i * 0.013);
+/** The verdict that the colour of a speed stands for. */
+function shown(what: 'speed' | 'gust', speed: number): Verdict {
+  const scale = LAYERS[what].scale(1);
+  const colour = scale.colors[stepOf(scale, speed) - 1];
+  if (colour === overLimit.no) return 'no';
+  return colour === overLimit.care ? 'care' : 'ok';
+}
+
+it('has the cloud base above the sea in both modes, on the map and in the legend', () => {
+  const { at, unit } = LAYERS.base;
+  const facts = { air: { cumulus: 2600 } } as Assessment['facts'];
+  const said = [false, true].map(above => {
+    S.above = above;
+    return [at!({ facts } as Assessment, { alt: 1800 } as Spot), unit()];
+  });
+  expect(said).toEqual([
+    ['2600', 'm MSL'],
+    ['2600', 'm MSL']
+  ]);
+});
+it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch, %o', units => {
+  for (const limits of PEOPLE) {
+    Object.assign(S, { units, limits });
+    expect(SPEEDS.filter(speed => shown('speed', speed) !== windVerdict(limitsNow(), speed, null))).toEqual([]);
+    expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
+  }
+});
+it('colours the wind at an altitude like the winds of a windgram, and the gusts still like those at launch', () => {
+  Object.assign(S, { limits: STRICT });
+  S.map.height = { kind: 'sea', metres: 2500 };
+  expect(SPEEDS.filter(speed => shown('speed', speed) !== verdictOf(strainNow()(speed)))).toEqual([]);
+  expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
+});

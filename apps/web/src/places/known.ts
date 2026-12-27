@@ -1,0 +1,30 @@
+/** Finds places by id, or by a touch on the map. */
+import type { Pos, Spot } from '@av/pilot';
+import { minBy } from '@av/sky/math';
+import { S } from '../core/state.ts';
+import { viewScale } from '../core/view.ts';
+import { launchesInView } from '../map/launches.ts';
+
+/** Places that were opened, for commands with an id. */
+const opened = new Map<string, Spot>();
+export function register(spot: Spot): Spot {
+  opened.set(spot.id, spot);
+  return spot;
+}
+export const spotById = (id: string): Spot | null =>
+  [S.site, ...S.saved, ...launchesInView().map(({ spot }) => spot)].find(spot => spot?.id === id) ??
+  opened.get(id) ??
+  null;
+
+export const isSaved = ({ id }: Spot): boolean => S.saved.some(one => one.id === id);
+
+/** A touch this close to a launch selects it, px. */
+const TOUCH_PX = 23;
+export function launchNear([x, y]: Pos): Spot | null {
+  const away = ({ at }: Spot): number => Math.hypot(at[0] - x, at[1] - y);
+  const nearest = minBy(
+    launchesInView().map(({ spot }) => spot),
+    away
+  );
+  return nearest && away(nearest) < TOUCH_PX / viewScale() ? nearest : null;
+}

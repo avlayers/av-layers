@@ -9,7 +9,7 @@ The [NZ launch replay](launch-terrain.md) checks full slope windows and pin shif
 ## Coverage
 
 [Mapterhorn z14 polygons](https://mapterhorn.com/coverage/) over
-[catalogue 29e9e0ade4be](../../apps/preview/public/sites/29e9e0ade4be/index.json)
+[catalogue 29e9e0ade4be](../../apps/preview/public/sites/720f36c91a89/index.json)
 matched the [16 December baseline](https://github.com/avlayers/av-layers/issues/530#issuecomment-7755445084).
 Of 38 ParaglidingEarth points strictly inside 44–45.4°S and 168–169.8°E,
 nine had NZ and GLO-30, including Coronet Peak and Skyline Gondola. The
@@ -106,7 +106,7 @@ def heights(x,y):
     tile = f'Copernicus_DSM_COG_10_S{math.ceil(-y)}_00_E{int(x)}_00_DEM'
     print('GLO-30',window(f'https://copernicus-dem-30m.s3.amazonaws.com/{tile}/{tile}.tif',x,y))
 
-d = json.load(open('apps/preview/public/sites/29e9e0ade4be/index.json'))['pge']
+d = json.load(open('apps/preview/public/sites/720f36c91a89/index.json'))['pge']
 points = [(s,y/1e5,x/1e5) for s,y,x in zip(d['name'],itertools.accumulate(d['lat']),itertools.accumulate(d['lon']))
     if -4540000<y<-4400000 and 16800000<x<16980000 or s in ('Red Bluff','Mt Dandenong','Donna Buang')]
 points += [('west',-45.0493,168.611),('east',-45.0493,168.612),('HW',-44.60929,169.281807)]

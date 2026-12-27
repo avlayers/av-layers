@@ -22,6 +22,8 @@ interface FixtureData {
   readonly frames: readonly { readonly id: string; readonly validTime: string }[];
   /** Epoch ms the fixture's cycle was generated from. */
   readonly now: number;
+  /** Entry point with the product of the fixture, relative to `apps/api/test`; `fixture-worker.ts` by default. */
+  readonly worker?: string;
   dispose(): Promise<void>;
 }
 
@@ -99,11 +101,12 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
     clearTimeout(force);
   };
   try {
-    const [apiPort, webPort] = await Promise.all([freePort(), freePort()]);
+    const apiPort = await freePort();
     const apiDir = join(repoRoot, 'apps', 'api'), previewDir = join(repoRoot, 'apps', 'preview');
     const wranglerJs = join(repoRoot, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
     children.push(spawn(process.execPath, [
-      wranglerJs, 'dev', join(apiDir, 'test', 'fixture-worker.ts'), '--local', '--var', 'AV_LOCAL_DEVELOPMENT:true',
+      wranglerJs, 'dev', join(apiDir, 'test', data.worker ?? 'fixture-worker.ts'), '--config', join(apiDir, 'wrangler.json'),
+      '--local', '--var', 'AV_LOCAL_DEVELOPMENT:true',
       '--ip', '127.0.0.1', '--port', String(apiPort), '--persist-to', data.persistTo, '--log-level', 'error', '--show-interactive-dev-session=false'
     ], { cwd: apiDir, stdio: 'inherit', detached: process.platform !== 'win32' }));
     const viteJs = join(previewDir, 'node_modules', 'vite', 'bin', 'vite.js'), outDir = join(data.root, 'preview-dist');
@@ -113,6 +116,8 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
       const exit = await new Promise<number | null>(done => spawn(process.execPath, [viteJs, 'build', '--outDir', outDir, '--logLevel', 'error'], vite).once('close', done));
       if (exit !== 0) throw new Error(`Preview build failed with exit code ${exit}`);
     }
+    /* chosen after the build: by then another program can use an earlier one */
+    const webPort = await freePort();
     children.push(spawn(process.execPath, [viteJs, ...(built ? ['preview', '--outDir', outDir] : []), '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], vite));
     const deadline = Date.now() + 30_000;
     await Promise.all([

@@ -1,3 +1,4 @@
+import { loadVersions, type AppVersion } from '@av/versions';
 import type { ComponentChildren } from 'preact';
 import { effect, useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -344,6 +345,7 @@ export function App({ store, commands, services, Example }: {
   Example?: FirstVisitArea['Example'];
 }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
+  const [versions, setVersions] = useState<readonly AppVersion[]>([]);
   const snowglobe = useComputed(() => snowglobeOpen.value).value;
   const close = useCallback(() => setSheet(null), []);
   const handleCloseSnowglobe = useCallback(() => { closeSnowglobe(); }, []);
@@ -360,7 +362,7 @@ export function App({ store, commands, services, Example }: {
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div><RouteButton store={store} commands={commands} /></header>
-      <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
+      <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => { setSheet('settings'); void loadVersions().then(setVersions); }} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
       {snowglobe && Snowglobe ? <Snowglobe store={store} commands={commands} services={services} onClose={handleCloseSnowglobe} /> : null}
       <Bottom store={store}>
         <div class="sh-float">
@@ -377,7 +379,7 @@ export function App({ store, commands, services, Example }: {
       </Bottom>
       {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
       {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onClose={close} /> : null}
-      {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
+      {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} versions={versions} onClose={close} onHelp={() => setSheet('help')} /> : null}
       {sheets && sheet === 'help' ? <sheets.HelpSheet onClose={close} /> : null}
       <Toasts store={store} commands={commands}>{Example && <Example store={store} />}</Toasts>
       <Freshness store={store} />

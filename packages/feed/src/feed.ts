@@ -1,0 +1,210 @@
+/**
+ * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
+ * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
+ */
+import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { DAY_MS } from '@av/sky/math';
+import type { Areas } from './areas.ts';
+import type { Clock } from './clock.ts';
+import type { Reading } from './reading.ts';
+
+export interface Run {
+  readonly model: string;
+  /** Display name, such as `ICON-EU`. */
+  readonly name: string;
+  /** Size of a grid cell as displayed. */
+  readonly gridKm: number;
+  /** Epoch ms: start of the run, and its first and last hour. */
+  readonly cycle: number;
+  readonly start: number;
+  readonly end: number;
+  /** Epoch ms: the last hour with map data. Places have data to the end. */
+  readonly mapUntil: number;
+  /** A newer run is overdue. */
+  readonly late: boolean;
+  /** From the storage of the phone, because the server did not answer. It can have a newer one. */
+  readonly isStored?: boolean;
+  /** The server has a newer run, but parts of it did not load. */
+  readonly isBehind?: boolean;
+}
+
+/** The days that a run covers, at least one. */
+export const daysOf = ({ cycle, end }: Pick<Run, 'cycle' | 'end'>): number =>
+  Math.max(1, Math.round((end - cycle) / DAY_MS));
+
+/** The days of a forecast: today and the next ones. */
+export const DAYS = 7;
+/** The forecast of a place. All times in the feed are epoch ms. */
+export interface Week {
+  /** The air at a moment: null if no run has it, undefined while it is loading. */
+  at(ms: number): Hour | null | undefined;
+  /** The run of a moment: the finest one that has it. */
+  run(ms: number): Run | null;
+}
+
+/**
+ * The selected forecast: the best one for each place and hour, or one model, with the best ones after its last hour. With `before` it is a
+ * single run of a model and nothing else: 0 is the newest one, 1 the one before it.
+ */
+export type Choice =
+  { readonly model: string | null; readonly before?: undefined } | { readonly model: string; readonly before: number };
+/** For keys of cached answers. */
+export const choiceKey = ({ model, before }: Choice): string => `${model ?? 'best'}/${before ?? 'all'}`;
+
+/** Fields for the colours of the map. */
+export type FieldId =
+  | 'climb'
+  | 'top'
+  | 'rise'
+  | 'stars'
+  | 'ridge'
+  | 'vertical'
+  | 'cape'
+  | 'sight'
+  | 'gust'
+  | 'rain'
+  | 'storm'
+  | 'base'
+  | 'cover'
+  | 'low-cloud';
+/** Ridge lift: the wind this far above the ground, m, minus the sink rate of a glider in straight flight close to its least sink, m/s. */
+export const RIDGE = { above: 50, sink: 1 } as const;
+/** The run that an answer over a view is from: that of the finest model here that has these values. */
+interface FromRun {
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle'>;
+}
+/** Values over a view, in SI units. */
+export interface Field extends FromRun {
+  /** Null where there is nothing, such as the top of the lift without lift. Undefined where the model has no value. */
+  at(x: number, y: number): number | null | undefined;
+  /** The strongest value that the grid of the model can show, if it depends on the grid: for `vertical`. */
+  readonly strongest?: number | undefined;
+}
+/** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
+export type WindHeight =
+  | { readonly kind: 'surface' }
+  | { readonly kind: 'top' }
+  | { readonly kind: 'sea' | 'ground'; readonly metres: number };
+/** Height of the wind at the surface above the ground, m. */
+export const SURFACE_M = 10;
+/** Greatest height with wind over the whole map, m. */
+const WIND_TOP = { sea: 5500, ground: 4000 };
+/** A height in metres above the sea or the ground; null out of range. */
+export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
+  metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;
+export interface WindField extends FromRun {
+  /** m/s to the east and to the north. Null below the ground or without lift, undefined where the model has no value. */
+  at(x: number, y: number): readonly [number, number] | null | undefined;
+}
+export interface Airspace extends AirZone {
+  /** Unique, also for zones with the same name. */
+  readonly id: string;
+  /** ICAO class, or the code of another area: `P`, `R`, `Q` for danger, `TMZ`. Empty if there is none. */
+  readonly cls: string;
+  /** The borders to draw. The rings also follow the edges of map tiles. */
+  readonly edges?: readonly (readonly Pos[])[];
+  /** Active hours, if a server supplies them. */
+  readonly hours: Reading<string>;
+}
+
+/** The borders of an airspace as lines. */
+export const bordersOf = ({ edges, rings }: Airspace): readonly (readonly Pos[])[] =>
+  edges ?? rings.map(ring => [...ring, ring[0]!]);
+
+export interface Found {
+  readonly kind: 'launch' | 'town' | 'summit' | 'spot';
+  readonly name: string;
+  readonly area: string;
+  readonly place: LatLon;
+}
+/** Isobars, or convergence lines. */
+export type LineId = 'pressure' | 'meeting';
+/** Polylines of positions, each with a value. */
+export interface Lines {
+  readonly lines: readonly { readonly value: number | null; readonly points: readonly Pos[] }[];
+}
+
+/** Forecast along a route. */
+export interface Along {
+  /**
+   * The air at a point of the route; null without a forecast, undefined while it is loading. `rough` while the surface weather of its grid
+   * cell is not loaded.
+   */
+  at(place: Pos, ms: number): Hour | null | undefined;
+}
+/** Vertical section of the air along a straight line. */
+export interface AirColumn {
+  /** Distance from the start of the line, m. */
+  readonly metres: number;
+  readonly ground: number | null;
+  /** Ascending heights above the sea, and at each height the vertical wind and the wind along the line, m/s, and the relative humidity, 0 to 100. */
+  readonly z: readonly number[];
+  readonly rise: readonly (number | null)[];
+  readonly along: readonly (number | null)[];
+  readonly humidity: readonly (number | null)[];
+}
+
+/** A place with its height, if known. A launch is assessed at its own height. */
+export type Standing = LatLon & Partial<Pick<Spot, 'alt'>>;
+
+export interface Feed {
+  /** Whether the data are invented. Views and exported pictures are then marked as a sample. */
+  readonly invented?: true;
+  /**
+   * Calls back after every change of an answer. Until then the same question has the same object as its answer, so what is made from it can stay.
+   * Returns a function that stops it.
+   */
+  subscribe(listener: () => void): () => void;
+  /** Call them before and after every draw of the whole screen. A request that a complete draw has not read is cancelled. */
+  beginDraw(): void;
+  endDraw(): void;
+  /** Forgets failed requests, so they are sent again. */
+  retry(): void;
+  /** Whether the last request got an answer. */
+  readonly online: boolean;
+
+  clock(place: LatLon): Clock;
+  /** Runs for a place, finest grid first. */
+  runs(place: LatLon): Reading<readonly Run[]>;
+  /** All days, or from an earlier day on if `first` is before today. The day of `first` loads first. */
+  week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
+  /** Only the day of a moment. */
+  day(place: LatLon, choice: Choice, ms: number): Reading<Week>;
+  /** `first` is the current moment. The answer is ready with its day; the others follow. */
+  along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
+  /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave. */
+  cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;
+
+  launches(view: Box): Reading<readonly Spot[]>;
+  /**
+   * The air at the launches in view, by id. Those without an entry are still loading. Many launches have the values of their files, or those of
+   * the map, which is read at places `step` world units apart.
+   */
+  launchHours(view: Box, ms: number, choice: Choice, step: number): Reading<ReadonlyMap<string, Hour | null>>;
+  /**
+   * The week of a launch in a list `among` others. Launches that are close together have it from one file, with the wind above them at one height
+   * only. `first` is the moment whose day loads first.
+   */
+  launchWeek(launch: LatLon, among: readonly LatLon[], choice: Choice, first?: number): Reading<Week>;
+  /** The air at places anywhere, in their order, as in the week of each. */
+  hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
+  /** Any place on the map, with its terrain. */
+  spot(place: LatLon, name?: string): Reading<Spot>;
+  find(text: string, near: LatLon): Reading<readonly Found[]>;
+  /** Search by name. */
+  readonly finds: readonly Found['kind'][];
+
+  /** Heights in a box, about `cell` metres apart. */
+  relief(view: Box, cell: number): Reading<Relief>;
+  /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
+  field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
+  /** The same. For places farther apart than the cells of the model it can be the mean of some cells. */
+  wind(height: WindHeight, ms: number, view: Box, choice: Choice, step: number): Reading<WindField>;
+  winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
+  lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
+  airspace(view: Box): Reading<readonly Airspace[]>;
+
+  /** Areas saved for offline use. */
+  areas(): Reading<Areas>;
+}

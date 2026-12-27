@@ -4,13 +4,13 @@ import './features/launches/launches.css';
 import { createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory, type DirectoryReturn } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute } from './features/launches/launch-route';
 import { hasPacks } from './features/packs/pack-flag';
-import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
+import { createSavedPlaces } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/site-slug';
 import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
@@ -50,7 +50,7 @@ const fetchJson = async (url: string): Promise<unknown> => {
 };
 
 function LaunchesApp({ root }: { readonly root: HTMLElement }) {
-  const [route, setRoute] = useState<LaunchRoute>(() => readRoute());
+  const [route, setRoute] = useState<LaunchRoute>(readRoute);
   const [theme, setThemeState] = useState<MapTheme>(() => resolveRouteTheme(route.theme));
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
   const [units, setUnitsState] = useState<UnitPreferences>(() => resolveRouteUnits(route.units));
@@ -99,15 +99,12 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     return () => { active = false; };
   }, [LaunchPageComp, chunkAttempt, route.kind]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dark = themeChrome(theme).darkChrome;
     if (dark) root.setAttribute('data-chrome', 'dark');
     else root.removeAttribute('data-chrome');
-  }, [root, theme]);
-
-  useEffect(() => {
     root.setAttribute('data-wg-theme', wgTheme);
-  }, [root, wgTheme]);
+  }, [root, theme, wgTheme]);
 
   const listingId = useRef(0);
   const origin = useRef<{ listing: DirectoryReturn; directory?: string; page?: string | null } | null>(null);
@@ -138,7 +135,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       setWgThemeState(resolveRouteWgTheme(next.wgTheme));
       setUnitsState(resolveRouteUnits(next.units));
     };
-    const onStorage = () => savedPlaces.reload();
+    const onStorage = savedPlaces.reload;
     window.addEventListener('popstate', onPop);
     window.addEventListener('storage', onStorage);
     return () => {
@@ -190,10 +187,6 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     navigate(url, { fromDirectory: directoryId });
   }, [navigate]);
 
-  const toggleSaved = useCallback((place: SavedPlace) => {
-    savedPlaces.toggle(place);
-  }, [savedPlaces]);
-
   const isSaved = useCallback((point: { lat: number; lon: number }) => savedPlaces.at(point) !== null, [savedPlaces]);
 
   if (route.kind === 'launch') {
@@ -232,7 +225,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         savedList={savedList}
         sessionOnly={savedPlaces.sessionOnly}
         saved={isSaved}
-        onToggleSaved={toggleSaved}
+        onToggleSaved={savedPlaces.toggle}
         theme={theme}
         wgTheme={wgTheme}
         units={units}
@@ -268,9 +261,5 @@ const root = document.getElementById('app');
 if (root) {
   if (typeof navigator === 'object' && navigator.language) setNumberLanguage(navigator.language);
   root.classList.add('launches-shell');
-  const initialRoute = readRoute();
-  const initialTheme = resolveRouteTheme(initialRoute.theme);
-  if (themeChrome(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
-  root.setAttribute('data-wg-theme', resolveRouteWgTheme(initialRoute.wgTheme));
   render(<LaunchesApp root={root} />, root);
 }

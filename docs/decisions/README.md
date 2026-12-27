@@ -20,3 +20,4 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0011](0011-satellite-tile-proxy.md) | Route satellite imagery through a separate tile Worker |
 | [0012](0012-point-reads-trust-immutable-keys.md) | Point reads trust immutable keys and stored SHA-256, not R2 ETags |
 | [0013](0013-standalone-webgl2-snowglobe.md) | Render the 30 km 3D launch, glide, and route basin in a lazy standalone WebGL2 canvas |
+| [0014](0014-two-front-ends.md) | Build the redesign as a second web app and deploy both until the swap |

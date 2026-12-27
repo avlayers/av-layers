@@ -101,7 +101,7 @@ describe('About', () => {
   it('reads the active forecast at the press, including after the point closes', async () => {
     window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470&site=Home&route=abcd');
     const store = createPreviewStore(createStartup('', null, false).initial);
-    render(<SettingsSheet store={store} commands={{} as PreviewCommands} onClose={() => undefined} onHelp={() => undefined} />, host);
+    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={[]} onClose={() => undefined} onHelp={() => undefined} />, host);
     host.querySelector<HTMLDetailsElement>('.more-about')!.open = true;
     const report = await vi.waitFor(() => {
       const anchor = host.querySelector<HTMLAnchorElement>('.about-links a');
@@ -116,6 +116,18 @@ describe('About', () => {
     expect(read()).toEqual({ lat: '45.8479', lon: '6.2456' });
     store.writer.point({ open: false });
     expect(read()).toEqual({ lat: '45.8140', lon: '6.2470' });
+  });
+
+  it('lists the versions of the deploy, and opens this view in another one', () => {
+    window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470');
+    const versions = [{ name: 'v1', path: '/' }, { name: 'v2', path: '/v2/' }];
+    const assign = vi.spyOn(location, 'assign').mockImplementation(() => {});
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    render(<SettingsSheet store={store} commands={{} as PreviewCommands} versions={versions} onClose={() => undefined} onHelp={() => undefined} />, host);
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Version"] button')];
+    expect(buttons.map(button => [button.textContent, button.getAttribute('aria-pressed')])).toEqual([['v1', 'true'], ['v2', 'false']]);
+    buttons[1]!.click();
+    expect(assign).toHaveBeenCalledWith('/v2/?lat=45.8140&lon=6.2470');
   });
 
   it('keeps the map centre without an open point and omits site, route, and non-allowlisted params', () => {

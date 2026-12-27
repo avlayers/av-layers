@@ -1,0 +1,50 @@
+/** The connected feed, and the version of its data. */
+import { waitingFeed, type Choice, type Feed } from '@av/feed';
+import { render } from './frames.ts';
+import { S } from './state.ts';
+
+let connected: Feed | null = null;
+let disconnect = (): void => {};
+let version = 0;
+/** Changes with the data, with the clock of the place and with the settings of another window. A cached result is valid for one version. */
+export const dataVersion = (): number => version;
+export function invalidate(): void {
+  version++;
+}
+/** Connects a feed and draws whenever its data change. */
+export function connect(next: Feed): void {
+  disconnect();
+  connected = next;
+  const redraw = (): void => {
+    invalidate();
+    render();
+  };
+  disconnect = next.subscribe(redraw);
+  redraw();
+}
+export function feed(): Feed {
+  if (!connected) throw new Error('No feed is connected');
+  return connected;
+}
+/** The whole map, and the hours of the view in the time bar. */
+type Part = 'map' | 'bars';
+const held = new Set<Part>();
+/** Holds back the data of a part, which keeps the connection free for the rest. */
+export function hold(part: Part, is: boolean): void {
+  if (is === held.has(part)) return;
+  if (is) held.add(part);
+  else held.delete(part);
+  invalidate();
+  render();
+}
+export const isHeld = (part: Part): boolean => held.has(part);
+const waiting = waitingFeed();
+/** The feed for the data of the whole map. */
+export const viewFeed = (): Feed => (isHeld('map') ? waiting : feed());
+/** Call them before and after every draw of the whole screen: the feed keeps what the draw reads. */
+export const beginDraw = (): void => feed().beginDraw();
+export const endDraw = (): void => feed().endDraw();
+/** The selected model. */
+export const chosen = (): Choice => ({ model: S.model });
+/** Whether forecasts can be saved for offline use. */
+export const canSaveAreas = (): boolean => feed().areas().state !== 'blank';

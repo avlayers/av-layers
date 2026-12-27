@@ -1,0 +1,665 @@
+@layer app {
+  /* colours carry the verdicts and the scales, so they stay in a contrast theme of the system */
+  .app-root {
+    height: 100%;
+    forced-color-adjust: none;
+  }
+  .app {
+    position: relative;
+    height: 100%;
+    isolation: isolate;
+    overflow: clip;
+    background: var(--wm-paper);
+    color: var(--wm-ink);
+    font-size: var(--wm-text-base);
+    line-height: 1.3;
+  }
+  .corner {
+    position: absolute;
+    top: var(--wm-rim-top);
+    z-index: var(--wm-z-buttons);
+    display: grid;
+    gap: var(--wm-space-md);
+  }
+  .corner[data-side='left'] {
+    left: calc(var(--wm-rim) + env(safe-area-inset-left));
+  }
+  .corner[data-side='right'] {
+    right: calc(var(--wm-rim) + env(safe-area-inset-right));
+  }
+
+  /* the lower part: buttons, the pane and the time bar */
+  .low {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--wm-z-pane);
+    pointer-events: none;
+  }
+  .floats {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 var(--wm-space-lg) var(--wm-space-lg);
+  }
+  .floats > div {
+    display: grid;
+    gap: var(--wm-space-md);
+    pointer-events: auto;
+  }
+  .floats > div:empty {
+    display: block;
+  }
+  .floats > div:nth-child(2) {
+    margin-left: auto;
+  }
+  .credit {
+    position: absolute;
+    bottom: 12px;
+    left: 62px;
+    padding: var(--wm-space-xs);
+    border-radius: var(--wm-radius-sm);
+    background: color-mix(in srgb, var(--wm-halo) 45%, transparent);
+    color: var(--wm-ink);
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-body);
+    text-shadow:
+      0 0 3px var(--wm-halo),
+      0 0 4px var(--wm-halo);
+    pointer-events: auto;
+  }
+  .floats > [data-side='left']:empty ~ .credit {
+    left: var(--wm-rim);
+  }
+  .floats > .key ~ .credit {
+    bottom: 70px;
+    left: var(--wm-rim);
+  }
+  .scale {
+    position: absolute;
+    bottom: calc(100% + var(--wm-space-sm));
+    left: var(--wm-space-xs);
+    box-sizing: border-box;
+    width: var(--w);
+    border: solid currentcolor;
+    border-width: 0 1.5px 1.5px;
+    font-style: normal;
+    line-height: 1.15;
+    text-align: center;
+    white-space: nowrap;
+    animation: scale calc(3 * var(--wm-motion-loop)) ease-in forwards;
+  }
+  @keyframes scale {
+    80% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  .credit > b {
+    margin-left: var(--wm-space-sm);
+    padding: var(--wm-space-2xs) var(--wm-space-sm);
+    border-radius: var(--wm-radius-sm);
+    background: var(--wm-care);
+    color: var(--wm-outline);
+    font-weight: var(--wm-weight-strong);
+    text-shadow: none;
+  }
+  /* the names of the buttons beside them need the room */
+  [data-hello] .floats > :is(.credit, .key) {
+    display: none;
+  }
+  .direction {
+    transform: rotate(var(--turn));
+  }
+  .panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--wm-paper);
+    box-shadow: var(--wm-shadow-up);
+    pointer-events: auto;
+  }
+  .grab {
+    position: absolute;
+    top: -15px;
+    left: 50%;
+    z-index: 2;
+    width: 92px;
+    height: 25px;
+    cursor: grab;
+    touch-action: none;
+    transform: translateX(-50%);
+  }
+  .grab > i {
+    position: absolute;
+    top: 17px;
+    left: 50%;
+    width: 38px;
+    height: 4px;
+    border-radius: var(--wm-radius-xs);
+    background: var(--wm-ink-soft);
+    opacity: 0.62;
+    transform: translateX(-50%);
+  }
+  .pane-body {
+    position: relative;
+    height: var(--h, 0);
+    /* `hidden` would let the browser scroll to a control that gets the focus */
+    overflow: clip;
+    background: var(--wm-paper);
+    touch-action: none;
+  }
+  .pane-page {
+    position: relative;
+  }
+  :where(.pane-page) > * {
+    flex: none;
+  }
+  .pane-page[data-scroll] {
+    height: 100%;
+  }
+  .pane-page[data-pane-page='launch'],
+  .pane-page[data-pane-page='board'] {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  /* removed elements that fade out (shell/leaving.ts) */
+  .pane-page[data-leaving] {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 3;
+    background: var(--wm-paper);
+    pointer-events: none;
+  }
+  [data-leaving] {
+    animation: fade-out var(--wm-motion-move) ease-out forwards;
+  }
+  .page[data-leaving] {
+    animation-name: page-out;
+  }
+  [data-scroll] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    touch-action: pan-y;
+  }
+  /* a list on a page that scrolls passes the movement on at its ends */
+  [data-scroll] [data-scroll] {
+    overscroll-behavior: auto;
+  }
+
+  /* landscape on a phone: the pane slides in beside the map. `--beside` is its visible width, `--beside-share` the same from 0 to 1 (parts/pane) */
+  .app[data-landscape] {
+    --in: var(--beside, 0px);
+  }
+  .app[data-landscape] > .low {
+    top: 0;
+    right: env(safe-area-inset-right);
+    left: env(safe-area-inset-left);
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) var(--side);
+  }
+  .app[data-landscape] .panel {
+    display: contents;
+  }
+  .app[data-landscape] .pane-body {
+    grid-area: 1 / 2;
+    height: auto;
+    pointer-events: auto;
+    /* the first shadow fills the area beside the notch */
+    box-shadow:
+      env(safe-area-inset-right) 0 0 var(--wm-paper),
+      var(--wm-shadow);
+    transform: translateX(calc(var(--side) - var(--in) + (1 - var(--beside-share, 0)) * env(safe-area-inset-right)));
+  }
+  .app[data-landscape] .pane-page {
+    height: 100%;
+  }
+  .app[data-landscape] .timebar {
+    grid-area: 2 / 1 / 3 / 3;
+    pointer-events: auto;
+    box-shadow:
+      calc(-1 * env(safe-area-inset-left)) 0 0 var(--wm-paper),
+      env(safe-area-inset-right) 0 0 var(--wm-paper);
+  }
+  .app[data-landscape] .floats {
+    position: relative;
+    bottom: auto;
+    grid-area: 1 / 1 / 2 / 3;
+    align-self: end;
+    padding-right: calc(var(--wm-space-lg) + var(--in));
+    container: floats / inline-size;
+  }
+  .app[data-landscape] .floats > div {
+    display: flex;
+  }
+  /* the legend is beside the altitude of the wind */
+  .app[data-landscape] .floats > [data-side='left'] {
+    min-width: var(--wm-hit);
+  }
+  /* between the buttons, which are a row here, and as wide as they allow */
+  .app[data-landscape] .floats > .key {
+    position: relative;
+    left: auto;
+    flex: 0 1 186px;
+    order: 1;
+    min-width: 140px;
+    transform: none;
+  }
+  /* beside as many buttons as the 3D view has there is no room for it */
+  @container floats (max-width: 390px) {
+    .app[data-landscape] .floats > div:has(> :nth-child(4)) ~ .key {
+      display: none;
+    }
+  }
+  @container floats (max-width: 600px) {
+    .app[data-landscape] .floats > div:has(> :nth-child(6)) ~ .key {
+      display: none;
+    }
+  }
+  @container floats (max-width: 300px) {
+    .app[data-landscape] .key {
+      display: none;
+    }
+  }
+  .app[data-landscape] .floats > div:nth-child(2) {
+    order: 2;
+    margin-left: 0;
+  }
+  .app[data-landscape] .floats > .key ~ .credit {
+    right: calc(var(--wm-space-lg) + var(--in));
+    left: auto;
+  }
+  .app[data-landscape] > .corner[data-side='right'] {
+    right: calc(var(--wm-rim) + env(safe-area-inset-right) + var(--in));
+    display: flex;
+    flex-direction: row-reverse;
+  }
+  .app[data-landscape] > .signal {
+    left: calc((100% - var(--in)) / 2);
+  }
+  .app[data-landscape] .grab {
+    top: calc(50% - 76px);
+    left: auto;
+    right: calc(var(--in) - 4px);
+    width: 26px;
+    height: 64px;
+    border-radius: var(--wm-radius-lg) 0 0 var(--wm-radius-lg);
+    background: var(--wm-paper);
+    cursor: pointer;
+    box-shadow: var(--wm-shadow);
+    pointer-events: auto;
+    transform: none;
+  }
+  .app[data-landscape] .grab > i {
+    top: 26px;
+    left: 6px;
+    width: 11px;
+    height: 11px;
+    border: solid var(--wm-ink-soft);
+    border-width: 3px 3px 0 0;
+    border-radius: 0;
+    background: none;
+    transform: rotate(45deg);
+  }
+  .app[data-landscape] > .page {
+    padding-right: env(safe-area-inset-right);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--wm-space-lg);
+    min-height: var(--wm-head);
+    /* below the grip */
+    padding: var(--wm-space-xs) var(--wm-space-xs) 0 var(--wm-space-xl);
+  }
+  /* this pane has no time bar below it */
+  [data-pane-page='frame'] > .head {
+    min-height: calc(var(--wm-head) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .title {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--wm-space-sm);
+    min-width: 0;
+    min-height: var(--wm-hit);
+    text-align: left;
+    container-type: inline-size;
+  }
+  /*
+   * The largest size at which the name fits into one line, or else into two smaller ones. `--ems` and `--longest` are the widths of the
+   * name and of its longest word (parts/Head.tsx).
+   */
+  .named {
+    min-width: 0;
+  }
+  .title h1 {
+    --ems: 6;
+    --longest: 6;
+    --room: calc(100cqi - 30px);
+    --one-line: calc(var(--room) / var(--ems));
+    --two-lines: calc(var(--room) / max(var(--longest), 0.6 * var(--ems)));
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: clamp(
+      var(--wm-drawn-xs),
+      max(var(--one-line), min(var(--two-lines), var(--wm-text-lg))),
+      var(--wm-text-xl)
+    );
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  /* two lines are smaller above another one */
+  .title h1:has(+ small) {
+    font-size: clamp(
+      var(--wm-drawn-xs),
+      max(var(--one-line), min(var(--two-lines), var(--wm-text-sm))),
+      var(--wm-text-xl)
+    );
+  }
+  .named small {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    margin-top: var(--wm-space-2xs);
+    font-size: var(--wm-text-sm);
+    white-space: nowrap;
+  }
+  .named small > span:not(.sign) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* what has no room beside a word is left out */
+  [data-words] .named small {
+    flex-wrap: wrap;
+    height: 1.5em;
+    overflow: hidden;
+  }
+  /* before the hours within the limits */
+  .named small > span:not(.sign) > svg {
+    display: inline-block;
+    margin-right: var(--wm-space-2xs);
+    color: var(--wm-ok-text);
+    vertical-align: -2px;
+  }
+  .title:has(.sizer) {
+    justify-content: center;
+  }
+  .head:has(.sizer) {
+    min-height: 66px;
+    padding-right: var(--wm-space-xl);
+  }
+
+  .title input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    padding: 0 var(--wm-space-xl);
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-tile);
+    font-size: var(--wm-text-lg);
+    font-weight: var(--wm-weight-strong);
+  }
+  .head .icon-button + .icon-button {
+    margin-left: calc(-1 * var(--wm-space-md));
+  }
+
+  /* the lift of an hour */
+  .climb-tag {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-sm);
+    font-size: var(--wm-text-sm);
+    letter-spacing: var(--wm-tracking-tight);
+  }
+  .climb-rate {
+    min-width: 28px;
+    padding: 0 var(--wm-space-xs);
+    border-radius: var(--wm-radius-sm);
+    background: var(--lift);
+    color: var(--on-lift);
+    font-weight: var(--wm-weight-strong);
+    line-height: 1.35;
+    text-align: center;
+  }
+
+  /* the touch target is at least 44 px, also for smaller buttons */
+  :is(.icon-button, .segments button, .toggle) {
+    position: relative;
+  }
+  :is(.icon-button, .segments button, .toggle)::before {
+    position: absolute;
+    inset: min(0px, 50% - var(--wm-hit) / 2);
+    content: '';
+  }
+
+  /* full pages */
+  .page {
+    position: absolute;
+    inset: 0;
+    z-index: var(--wm-z-page);
+    display: flex;
+    flex-direction: column;
+    padding-top: env(safe-area-inset-top);
+    background: var(--wm-paper);
+    /* numbers of one width have a wide hyphen, which a text does not need */
+    font-feature-settings: 'cv05';
+    animation: page-in var(--wm-motion-move) var(--wm-motion-ease);
+  }
+  /* `--foot` is the free space at the end of a page */
+  .page > [data-scroll] {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: calc(var(--foot, var(--wm-space-2xl)) + env(safe-area-inset-bottom));
+  }
+  .page-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--wm-space-sm);
+    min-height: 54px;
+    padding: var(--wm-space-xs) var(--wm-space-sm) var(--wm-space-xs) var(--wm-space-md);
+  }
+  /* everything after the button to go back is at the other end */
+  .page-head > [data-act='shut'] {
+    margin-right: auto;
+  }
+  .page-head h1 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding-left: var(--wm-space-md);
+    font-size: var(--wm-text-2xl);
+    font-weight: var(--wm-weight-heavy);
+    letter-spacing: var(--wm-tracking-tight);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .signal {
+    position: absolute;
+    top: var(--wm-rim-top);
+    left: 50%;
+    z-index: var(--wm-z-buttons);
+    transform: translateX(-50%);
+  }
+  .signal > button {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    min-width: var(--wm-hit);
+    height: var(--wm-hit);
+    /* the transparent border makes the touch target higher than the visible chip */
+    border: solid transparent;
+    border-width: 6px 0;
+    padding: 0 var(--wm-space-xl);
+    border-radius: var(--wm-radius-2xl);
+    background: var(--wm-strap) padding-box;
+    color: var(--wm-on-strong);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-strong);
+    white-space: nowrap;
+  }
+  .signal[data-late] > button {
+    background-color: var(--wm-care);
+    color: var(--wm-outline);
+  }
+
+  /* text above a finger: --x and --y are the middle of its lower edge, unless it would leave the screen */
+  .callout {
+    --edge: var(--wm-space-sm);
+
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: var(--wm-z-tip);
+    background: var(--wm-strap);
+    color: var(--wm-on-strong);
+    font-size: var(--wm-text-base);
+    pointer-events: none;
+    transform: translate(
+      clamp(var(--edge), var(--x) - 50%, 100vw - 100% - var(--edge)),
+      max(var(--edge), var(--y) - 100%)
+    );
+    box-shadow: var(--wm-shadow);
+  }
+  .callout[data-below] {
+    transform: translate(clamp(var(--edge), var(--x) - 50%, 100vw - 100% - var(--edge)), var(--y));
+  }
+  .tip {
+    max-width: 260px;
+    padding: var(--wm-space-md) var(--wm-space-xl);
+    border-radius: var(--wm-radius-md);
+    font-weight: var(--wm-weight-text);
+    line-height: 1.3;
+  }
+
+  /* the line above a chart, with the values at its cursor: what has no room is left out */
+  .values {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--wm-space-xs);
+    height: var(--wm-values);
+    padding: 0 var(--wm-space-xs) 0 var(--wm-space-xl);
+    background: var(--wm-paper);
+    font-size: var(--wm-text-md);
+    font-weight: var(--wm-weight-strong);
+    letter-spacing: var(--wm-tracking);
+    white-space: nowrap;
+  }
+  .values > div:first-child {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 var(--wm-space-md);
+    height: 100%;
+    overflow: hidden;
+    line-height: var(--wm-values);
+  }
+  /* the warnings of a route */
+  .values > div > button {
+    display: flex;
+    gap: var(--wm-space-xs);
+    height: 100%;
+    margin-right: var(--wm-space-md);
+  }
+  /* it stays while its chart scrolls */
+  [data-scroll] .values {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .values b {
+    font-weight: var(--wm-weight-heavy);
+  }
+  .values :is(span, em:not(.word)) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--wm-space-2xs);
+  }
+  .values small {
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-text);
+  }
+  .values i {
+    color: var(--wm-rain);
+    font-style: normal;
+  }
+  .values em:not(.word) {
+    color: var(--wm-ink-soft);
+    font-style: normal;
+  }
+  .values :is([data-verdict='care'], [data-verdict='no']) {
+    color: var(--verdict-text);
+  }
+  .ratios {
+    flex: none;
+    padding-right: var(--wm-space-md);
+  }
+  .ratios > b + svg {
+    margin-left: var(--wm-space-sm);
+  }
+  .values .toggle {
+    flex: none;
+    height: 24px;
+    padding: 0 var(--wm-space-md);
+    border-radius: var(--wm-radius-sm);
+    font-size: var(--wm-text-xs);
+  }
+  .values .icon-button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .story[data-fades] > .over {
+    animation: fade-in var(--wm-motion-move) ease-out;
+  }
+  .app[data-still] :is(.page, .over, .key-colours, .loading > i) {
+    animation: none;
+  }
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(26px);
+    }
+  }
+  @keyframes page-out {
+    to {
+      opacity: 0;
+      transform: translateY(26px);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+}

@@ -1,0 +1,45 @@
+/** Checks for the launch itself, daylight, storms, rain and visibility. */
+import { isWet, type Hour } from '@av/sky';
+import type { Spot } from '../facts.ts';
+import { seen, shownRain } from '../units.ts';
+import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
+
+/** Null for an open launch. */
+export function siteCheck({ closed }: Pick<Spot, 'closed'>): Judgement | null {
+  if (closed === null) return unchecked('unlisted');
+  return closed ? no('closed') : null;
+}
+export const lightCheck = (dark: boolean): Judgement => (dark ? no('dark') : FINE);
+
+/** Rain is a no from this rate on, as displayed, mm/h. */
+const RAIN = 1;
+/** Storms here and nearby. */
+export function stormCheck({ storm, risks }: Pick<Hour, 'storm' | 'risks'>): Judgement {
+  if (storm) return no('storm');
+  if (risks?.storm === 2) return no('storm-near');
+  if (risks?.storm) return care('storm-near');
+  if (risks?.grows) return care('storm-grow');
+  return storm === null || (risks?.storm ?? null) === null ? unchecked('storm-unchecked') : FINE;
+}
+/** Rain here or close by, and showers from unstable air nearby. */
+export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgement {
+  if (risks?.showers === 2) return no('showers');
+  if (rain === null) return MISSING;
+  if (shownRain(rain) >= RAIN) return no('rain');
+  return isWet(rain) || risks?.showers ? care('light-rain') : FINE;
+}
+/**
+ * Least visibility for flying by sight: in most airspace, and in all of it, m. The visibility of the forecast is the one at its ground, so up to
+ * `near` above it a pilot has it too.
+ */
+export const SIGHT = { care: 5000, no: 1500, near: 300 };
+/** Check visibility even just above the modelled fog. Most models have no visibility, which is no reason for a mark. */
+export function sightCheck({ sight, ground }: Pick<Hour, 'sight' | 'ground'>, z: number): Judgement {
+  if (sight === null) return FINE;
+  const far = seen(sight);
+  if (far >= SIGHT.care) return { ...FINE, value: sight };
+  return { ...(far < SIGHT.no && z <= ground + SIGHT.near ? no('sight') : care('sight')), value: sight };
+}
+/** Storms and rain alone, for a driver on the ground. */
+export const rainCall = (hour: Pick<Hour, 'rain' | 'storm' | 'risks' | 'rough'>): Settled =>
+  settle([stormCheck(hour), rainCheck(hour)], hour.rough);

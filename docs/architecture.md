@@ -32,6 +32,8 @@ flowchart LR
   and Workers Cache.
 - [apps/preview](../apps/preview/README.md): standalone MapLibre GL map and
   `/launches` pages.
+- [apps/web](../apps/web/README.md): the redesigned web app (v2), deployed with
+  `apps/preview` until [the swap](swap.md).
 - [packages/contracts](../packages/contracts/README.md): wire schemas, model and
   layer definitions, grids, and palettes.
 - [packages/client](../packages/client/README.md): pinned API requests, map
@@ -46,6 +48,23 @@ flowchart LR
   velocity, convergence, and star ratings.
 - [packages/windgram](../packages/windgram/README.md): Windgram, Sounding,
   Meteogram, and route profile charts.
+- [packages/versions](../packages/versions/README.md): the list of deployed
+  versions of the web app.
+
+Packages of `apps/web`. Each imports only from those above it:
+
+- [packages/tokens](../packages/tokens/README.md): colours, sizes, fonts, colour
+  scales and icons.
+- [packages/sky](../packages/sky/README.md): lift, clouds and wind of a forecast
+  hour, and their drawings.
+- [packages/pilot](../packages/pilot/README.md): verdicts against the limits of a
+  pilot, glides and routes.
+- [packages/feed](../packages/feed/README.md): forecasts, map layers, launches,
+  terrain and airspace behind one interface.
+- [packages/map](../packages/map/README.md): map, gestures and 3D view.
+- [packages/ui](../packages/ui/README.md): buttons, sliders, marks and panes.
+- [packages/sample](../packages/sample/README.md): an invented week for tests and
+  the demo.
 
 ## Configuration and calculations
 

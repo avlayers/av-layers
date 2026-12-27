@@ -1,0 +1,33 @@
+/** The feed until the live one has loaded: every answer is "loading", and the clock is the one of the device. */
+import { deviceClock } from './clock.ts';
+import type { Feed } from './feed.ts';
+import { LOADING } from './reading.ts';
+
+const wait = () => LOADING;
+export const waitingFeed = (): Feed => ({
+  subscribe: () => () => {},
+  beginDraw() {},
+  endDraw() {},
+  retry() {},
+  online: true,
+  clock: () => deviceClock(Date.now(), LOADING),
+  runs: wait,
+  week: wait,
+  day: wait,
+  along: wait,
+  cut: wait,
+  launches: wait,
+  launchHours: wait,
+  launchWeek: wait,
+  hoursAt: wait,
+  spot: wait,
+  find: wait,
+  finds: ['launch'],
+  relief: wait,
+  field: wait,
+  wind: wait,
+  winds: wait,
+  lines: wait,
+  airspace: wait,
+  areas: wait
+});

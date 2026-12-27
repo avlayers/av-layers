@@ -1,0 +1,86 @@
+/**
+ * The wide layout: the map with a few buttons, and seven days below. A pane opens beside it on the right, the list of launches on the left. Both
+ * are closed at first.
+ */
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { Fab } from '@av/ui';
+import { BIG, isPaneFull } from '../../core/size.ts';
+import { S } from '../../core/state.ts';
+import { Key } from '../../layers/Key.tsx';
+import { layersPane } from '../../layers/Layers.tsx';
+import { WindHeight } from '../../layers/WindHeight.tsx';
+import { Pointer } from '../../map/Pointer.tsx';
+import { LayersButton, ReliefButton, ReliefTools, Starts } from '../../parts/doors.tsx';
+import { attachPane } from '../../parts/pane/index.ts';
+import { paneView, type PaneView } from '../../parts/panes.ts';
+import { Safe } from '../../parts/Safe.tsx';
+import { WeekLine } from '../../timebar/WeekLine.tsx';
+import { Credit } from '../Credit.tsx';
+import { SettingsButton } from '../SettingsButton.tsx';
+import { Signal } from '../Signal.tsx';
+import { Launches, ListButton } from './Launches.tsx';
+import { Side } from './Side.tsx';
+
+/** Every button stays in place whatever is open: those of one pane are before the others, those of the 3D view below them. */
+const Tools = ({ view }: { readonly view: PaneView | null }) => (
+  <div class="wide-tools">
+    <div>
+      {view?.Corner && <view.Corner />}
+      <Starts />
+      <ReliefButton />
+      <LayersButton />
+    </div>
+    <div>
+      <ReliefTools />
+    </div>
+  </div>
+);
+const Corner = () => (
+  <div class="corner" data-side="left">
+    {!S.hasList && <ListButton />}
+    <SettingsButton word="Settings" />
+    <Fab act="show:search" icon="search" label="Search" word="Search" />
+  </div>
+);
+export function Wide() {
+  const { pane, hasList, isPicking } = S;
+  const view = paneView(pane);
+  const side = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    attachPane(side.current);
+    return () => attachPane(null);
+  }, []);
+  return (
+    <div class="wide" data-big={isPaneFull() ? '' : undefined}>
+      <Pointer />
+      {hasList && (
+        <aside class="wide-list">
+          <Safe>
+            <Launches />
+          </Safe>
+        </aside>
+      )}
+      <main>
+        <Signal />
+        <Corner />
+        {!view?.isAlone && <Tools view={view} />}
+        {isPicking && (
+          <div class="wide-layers" data-pane-page="layers">
+            <layersPane.Body w={BIG.layers} />
+          </div>
+        )}
+        <WindHeight />
+        <div class="wide-key">
+          <Key />
+        </div>
+        <Credit />
+      </main>
+      <aside class="wide-side" data-pane-page={pane ?? 'none'} ref={side}>
+        <Safe>
+          <Side />
+        </Safe>
+      </aside>
+      <WeekLine />
+    </div>
+  );
+}

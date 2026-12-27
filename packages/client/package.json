@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./launch-fit": "./src/client-launch-fit.ts",
     "./sites": "./src/client-sites.ts",
+    "./site-squares": "./src/site-squares.ts",
     "./site-version": "./src/site-version.ts",
     "./timezone": "./src/client-timezone.ts",
     "./wind": "./src/client-wind.ts",

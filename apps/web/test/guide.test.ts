@@ -1,0 +1,62 @@
+/** The guide: its examples, and all quantities in the units of the pilot. */
+import { expect, it, vi } from 'vitest';
+import { IMPERIAL, METRIC, type Units } from '@av/pilot';
+import { WORDS, type Topic } from '@av/sky';
+import { S } from '../src/core/state.ts';
+import { written } from '../src/guide/parts.tsx';
+import { SKY_TOPICS } from '../src/guide/words.ts';
+import { DESKTOP, find, go, open, resize, settle, textOf, textsOf } from './app.ts';
+
+const cards = (): readonly string[] => textsOf('.guide-card b');
+it('has days with weather as examples, and no forecasts with gaps', async () => {
+  await open('guide:examples');
+  expect(cards().length).toBeGreaterThan(30);
+  expect(cards()).toEqual(expect.arrayContaining(['Annecy, France', 'Cold front', 'Freezing rain']));
+  expect(cards().filter(name => /data|Day 4/.test(name))).toEqual([]);
+});
+it('requests its examples once, and again only after a failure and a retry', async () => {
+  const fetch = vi.fn(async () => new Response('<html>'));
+  vi.stubGlobal('fetch', fetch);
+  const library = '../src/guide/skies/library.ts?copy';
+  const { skies } = (await import(/* @vite-ignore */ library)) as typeof import('../src/guide/skies/library.ts');
+  const states = [skies().state];
+  await settle();
+  states.push(skies().state, skies().state);
+  expect([states, fetch.mock.calls.length]).toEqual([['loading', 'blank', 'blank'], 1]);
+  await go('retry');
+  skies();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+it('opens every example of the sky at its topic', async () => {
+  /* these are not layers of the air, and high cloud is above the heights of the picture */
+  const ELSEWHERE: ReadonlySet<Topic> = new Set(['high-cloud', 'freeze', 'limit', 'missing', 'outlook']);
+  const topics = SKY_TOPICS.flatMap(([, own]) => own.map(([topic]) => topic)).filter(topic => !ELSEWHERE.has(topic));
+  expect(topics.length).toBeGreaterThan(20);
+  await open('guide:windgram');
+  for (const topic of topics) {
+    await go(`guide-topic:${topic}`);
+    expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(WORDS[topic].name);
+  }
+});
+it('has all quantities in the units of the pilot', async () => {
+  const read = async (units: Units): Promise<string> => {
+    let all = '';
+    for (const page of ['symbols', 'map', 'accuracy', 'controls']) {
+      await open(`guide:${page}`);
+      S.units = units;
+      await settle();
+      all += find('.guide').textContent;
+    }
+    for (const { how } of Object.values(WORDS)) all += written(how);
+    return all.replaceAll('\u00a0', ' ');
+  };
+  const [metric, imperial] = [await read(METRIC), await read(IMPERIAL)];
+  expect(metric + imperial).not.toMatch(/[{}]|undefined|NaN/);
+  expect([metric, imperial].map(text => /.{12}\d (?:km\/h|m\/s|m|°C)\b/.test(text))).toEqual([true, false]);
+});
+it('lists the gestures of a mouse in the wide layout', async () => {
+  resize(DESKTOP);
+  await open('guide:controls');
+  expect(textOf('.guide')).toContain('Click the map');
+  expect(textOf('.guide')).not.toMatch(/Tap|Swipe|Pull|Touch|finger/);
+});

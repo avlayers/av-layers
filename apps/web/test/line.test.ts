@@ -1,0 +1,172 @@
+/** The line of a route: drawing it, changing it, and undo. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { blank, type Feed } from '@av/feed';
+import { HOLD_MS } from '@av/map';
+import { encodePoints, type Pos } from '@av/pilot';
+import { S } from '../src/core/state.ts';
+import { nameAround } from '../src/map/near.ts';
+import {
+  changed,
+  DESKTOP,
+  find,
+  go,
+  has,
+  open,
+  pass,
+  press,
+  resize,
+  said,
+  setLine,
+  settle,
+  tap,
+  textOf,
+  textsOf,
+  use
+} from './app.ts';
+import { finger } from './hand.ts';
+
+const line = (): readonly Pos[] => S.route.points;
+describe('the line', () => {
+  const [A, B, C]: readonly [Pos, Pos, Pos] = [
+    [195_900, 128_900],
+    [195_960, 128_840],
+    [196_040, 128_930]
+  ];
+  const DRAWN = ['route', ...[A, B, C].map(at => `tap:${at.join()}`)];
+  const mark = (id: string): HTMLElement => find(`[data-id="${id}"]`);
+  /* the weather on the way does not matter here */
+  beforeEach(() => use(changed({ along: () => blank('outside') })));
+  it('can undo every change, one at a time, and stores no step without a change', async () => {
+    await open(...DRAWN);
+    expect(line()).toEqual([A, B, C]);
+    await go('route-loop', 'route-loop', 'route-turn', 'route-bend:0');
+    expect(line()).toHaveLength(5);
+    /* redo in other apps */
+    await press('z', { metaKey: true, shiftKey: true });
+    expect(line()).toHaveLength(5);
+    const kept = S.routes.length;
+    await go('route-clear', 'route-load:stubai', 'route-forget:stubai');
+    expect(S.routes).toHaveLength(kept - 1);
+    await go('route-undo');
+    expect(S.routes).toHaveLength(kept);
+    await go(...Array<string>(5).fill('route-undo'));
+    expect(line()).toEqual([A, B, C]);
+    await go(...Array<string>(4).fill('route-undo'));
+    expect(line()).toEqual([]);
+  });
+  it('has the name of a turnpoint that is held, until it is dragged', async () => {
+    await open(...DRAWN);
+    const hand = finger(mark('turn-1')).down(100, 200);
+    await pass(1.2 * HOLD_MS);
+    const tip = document.querySelector<HTMLElement>('.tip')!;
+    const before = [tip.hidden, tip.textContent];
+    hand.to(140, 200);
+    expect([before, tip.hidden]).toEqual([[false, 'Turnpoint 1'], true]);
+    hand.up();
+  });
+  it('has the name of the saved route with the same turnpoints, however it was opened', async () => {
+    const title = (): string | undefined => textOf('.head h1');
+    await open('route', 'route-load:stubai');
+    const [{ points }, name] = [S.route, title()];
+    await go('route-turn');
+    expect(title()).not.toBe(name);
+    await go(`?route=${encodePoints(points)}`);
+    expect(title()).toBe(name);
+  });
+  it('grows with every tap on the map, also from the saved routes, except beside a page on a phone', async () => {
+    const [first, second] = [A, B].map(at => `tap:${at.join()}`) as [string, string];
+    await open('route', 'route-page:saved', first, second);
+    expect([line(), S.page]).toEqual([[A, B], null]);
+    const last = `tap:${C.join()}`;
+    await go('route-page:legs', last);
+    expect([line(), S.page]).toEqual([[A, B], null]);
+    await resize(DESKTOP);
+    await go('route-page:wave', last);
+    expect([line(), S.page]).toEqual([[A, B, C], 'wave']);
+  });
+  it('has at most 30 turnpoints, and says so', async () => {
+    const at = (i: number): Pos => [195_800 + (i % 6) * 40, 128_700 + Math.floor(i / 6) * 40];
+    await open(setLine(...Array.from({ length: 30 }, (_, i) => at(i))));
+    expect(said).toEqual([]);
+    await go(`tap:${at(30).join()}`);
+    expect([line().length, said]).toEqual([
+      30,
+      [expect.objectContaining({ icon: 'route', words: expect.stringMatching(/^At most 30/) })]
+    ]);
+  });
+  it('starts at the exact position of a launch, by touch and with the keyboard', async () => {
+    await open('open:elfer');
+    const { at } = S.site!;
+    const ways = [
+      (pin: HTMLElement): void => finger(pin).down(3, 5).up(),
+      (pin: HTMLElement): void => void pin.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    ];
+    for (const pick of ways) {
+      await open('route');
+      pick(mark('elfer'));
+      await settle();
+      expect([S.pane, line()]).toEqual(['route', [at]]);
+    }
+  });
+  it('follows a dragged turnpoint, and requests its forecast only at the end', async () => {
+    const along = vi.fn<Feed['along']>(() => blank('outside'));
+    use(changed({ along }));
+    await open(...DRAWN);
+    const requested = (): readonly string[] => [...new Set(along.mock.calls.map(([points]) => points.join(';')))];
+    along.mockClear();
+    const hand = finger(mark('turn-1')).down(100, 100).to(130, 140);
+    await settle();
+    hand.to(160, 150);
+    await settle();
+    expect(requested()).toEqual([[A, B, C].join(';')]);
+    hand.up();
+    await settle();
+    expect([line()[0], line()[1]!.join() === B.join(), line()[2]]).toEqual([A, false, C]);
+    expect(requested().at(-1)).toBe(line().join(';'));
+    await go('route-undo');
+    expect(line()).toEqual([A, B, C]);
+  });
+  it('is drawn by hand, and a tap ends drawing', async () => {
+    await open('route', 'route-draw');
+    finger(find('[data-map]')).down(60, 200).to(90, 200).to(200, 200).to(200, 300).to(202, 400).up();
+    await settle();
+    expect([line().length, S.route.drawing]).toEqual([3, false]);
+    await go('route-draw');
+    finger(find('[data-map]')).down(80, 420).up();
+    /* it could still become a double tap */
+    await pass(400);
+    expect([line().length, S.route.drawing]).toEqual([4, false]);
+  });
+  it('is saved under the names of its start and of its end, or of its farthest turnpoint if it comes back', async () => {
+    await open('open:elfer');
+    const [x, y] = S.site!.at;
+    const [far, near]: readonly Pos[] = [
+      [x + 90, y + 90],
+      [x + 40, y - 30]
+    ];
+    await go('route', setLine([x, y], far!), 'route-keep', setLine([x, y], near!, far!, [x, y]), 'route-keep');
+    const [back, there] = S.routes;
+    expect([there!.name, back!.name]).toEqual([`Elfer – ${nameAround(far!)}`, `${there!.name} and back`]);
+    await go('route-load:stubai');
+    expect(textsOf('.named > *')).toEqual(['Stubai and back', '24.6 km']);
+  });
+  it('is opened from the list, which stays open on a wide screen', async () => {
+    const load = async (): Promise<unknown> => {
+      await open('route', 'route-page:saved', 'route-load:stubai');
+      return S.page;
+    };
+    const onPhone = await load();
+    resize(DESKTOP);
+    expect([onPhone, await load()]).toEqual([null, 'saved']);
+  });
+  it('is saved and removed with the same star, in its head and in the list', async () => {
+    await open('route', setLine(A, B), 'route-page:saved');
+    const kept = S.routes.length;
+    for (const star of ['.route-row[data-here] [aria-pressed]', '.head [aria-pressed]']) {
+      await tap(star);
+      expect([has(`${star}[aria-pressed=true]`), S.routes.length]).toEqual([true, kept + 1]);
+      await tap(star);
+      expect([has(`${star}[aria-pressed=false]`), S.routes.length]).toEqual([true, kept]);
+    }
+  });
+});

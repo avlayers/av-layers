@@ -1,0 +1,154 @@
+/** The feed with live data: the forecast API, the files of the site, and the height tiles. */
+import type { Feed } from '../feed.ts';
+import { LOADING, unserved } from '../reading.ts';
+import { loadWithRetry } from '../retry.ts';
+import { HEIGHT_TILES } from '../terrain.ts';
+import { createAlong } from './along/index.ts';
+import { createPacks } from './along/packs.ts';
+import { Clocks } from './clocks.ts';
+import { sectionBetween } from './cut.ts';
+import { createDays } from './days.ts';
+import { createGround, readPicture, type ReadHeights } from './ground.ts';
+import { createLaunchFiles } from './launchfiles.ts';
+import { createLaunchHours } from './launches.ts';
+import { connectNetwork } from './network.ts';
+import { createPlaceHours } from './placehours.ts';
+import { createPlaces } from './places/index.ts';
+import { createRenewal } from './renewal.ts';
+import { RequestCache } from './requests.ts';
+import { createRuns } from './runs/index.ts';
+import { connectServer } from './server.ts';
+import type { createTileReaders, TileReaders } from './tilereaders.ts';
+import { createStallTimeout } from './timeout.ts';
+import { createWeeks } from './weeks.ts';
+
+interface LiveOptions {
+  /** Address of the forecast API. */
+  readonly api: string;
+  /** Address of the files of the site: launches and airspace. Empty for the address of the page. */
+  readonly files?: string;
+  /** The airspace release of this build; empty for none. */
+  readonly airspace?: string;
+  /** Address of a height tile. */
+  readonly ground?: (z: number, x: number, y: number) => string;
+  readonly readHeights?: ReadHeights;
+  readonly fetch?: typeof fetch;
+  readonly now?: () => number;
+  /** Memory of the device, GB. */
+  readonly memory?: number;
+  /** The launches of a view load their terrain after this. */
+  readonly landAfter?: Promise<unknown>;
+  /** Greatest number of cells of the model for which the marks are read like pages. Tests of the tiles set it to 0. */
+  readonly fewCells?: number;
+}
+export interface LiveFeed extends Feed {
+  /** Resolves once the time zones have loaded. Until then all places have the time zone of the device. */
+  readonly zoned: Promise<void>;
+  /** Called once a minute and when the device wakes up. Looks for newer runs at intervals. */
+  renew(): void;
+  dispose(): void;
+}
+
+const heightTile = (z: number, x: number, y: number): string =>
+  HEIGHT_TILES.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+
+/** Data that no server supplies yet. A new server replaces its row here. */
+const UNSERVED = {
+  areas: () => unserved('areas')
+} satisfies Partial<Feed>;
+
+/** The code for map tiles, which the first draw does not need. */
+function laterReaders(options: Parameters<typeof createTileReaders>[0], onLoad: () => void): () => TileReaders | null {
+  let readers: TileReaders | null = null;
+  void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
+    readers = create(options);
+    onLoad();
+  });
+  return () => readers;
+}
+
+export function createLiveFeed({
+  api: base,
+  files = '',
+  airspace: release = '',
+  ground = heightTile,
+  readHeights = readPicture,
+  fetch: fetchImpl = globalThis.fetch.bind(globalThis),
+  now = Date.now,
+  memory = 4,
+  landAfter = Promise.resolve(),
+  fewCells
+}: LiveOptions): LiveFeed {
+  const network = connectNetwork({ fetchImpl, api: base, onChange: () => requests.notify() });
+  const load = createStallTimeout()(network.fetch);
+  const server = connectServer({ baseUrl: base, fetchImpl: load, now, memory });
+  const { api } = server;
+  const requests = new RequestCache(network.isOnline);
+  const runs = createRuns(api, requests, now, network);
+  const clocks = new Clocks(now);
+  const clockOf = clocks.at.bind(clocks);
+  const relief = createGround(requests, ground, readHeights, load);
+  const wholeDay = createDays(api, requests, runs.leaveOut);
+  const weeks = createWeeks({ requests, runs, dayOf: wholeDay, clockOf });
+  const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
+  const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
+
+  const readers = laterReaders(
+    {
+      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles: network.missedTiles, fetchFile: load },
+      airspace: { requests, base: files, release, fetchImpl: load }
+    },
+    () => requests.notify()
+  );
+  const zoned = clocks.load(
+    async () => (await import('@av/client/timezone')).mapClockTimeZone,
+    () => requests.notify()
+  );
+
+  const single = createPlaceHours({ api, requests, runs, weeks, clockOf, few: fewCells });
+  const inFiles = createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay });
+  const launches = createLaunchHours(places, { maps: () => readers()?.maps ?? null, files: inFiles, single });
+  const renewal = createRenewal({ now, renew: runs.renew });
+  return {
+    subscribe: listener => requests.subscribe(listener),
+    beginDraw: () => requests.beginDraw(),
+    endDraw: () => requests.endDraw(),
+    retry() {
+      network.tryAgain();
+      requests.retry();
+      renewal.renewNow();
+    },
+    get online() {
+      return network.isOnline();
+    },
+    clock: clockOf,
+    runs: runs.over,
+    ...weeks,
+    along,
+    cut: (from, to, ms, choice) =>
+      sectionBetween({ requests, runs, clockOf, server: server.source }, from, to, ms, choice),
+
+    launches: places.launches,
+    ...launches,
+    spot: places.spot,
+    find: places.find,
+    finds: ['launch', 'town'],
+
+    relief,
+    field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
+    wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
+    winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
+    lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
+    airspace: view => readers()?.airspaceOver(view) ?? LOADING,
+
+    ...UNSERVED,
+    zoned,
+    renew: renewal.renewIfDue,
+    dispose() {
+      renewal.stop();
+      requests.dispose();
+      readers()?.maps.dispose();
+      server.dispose();
+    }
+  };
+}

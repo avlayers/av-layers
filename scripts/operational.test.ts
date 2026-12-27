@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { DEFAULT_MODEL } from '@av/contracts/models';
+import { FRONT } from './fronts.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 const temp = useTempDirs();
@@ -77,6 +78,17 @@ describe('declarative workflows', () => {
     }
   });
 
+  it('tests v2 as it ships, and with v1 in front no other workflow waits for it (docs/swap.md)', () => {
+    const envOf = (file: string, job: string, command: string) => {
+      const { env, jobs } = workflow(file);
+      const step = steps(record(jobs)[job]).find(({ run }) => run === command);
+      return { ...record(env ?? {}), ...record(step?.env ?? {}) };
+    };
+    expect(envOf('web.yml', 'web', 'pnpm verify:web')).toEqual(envOf('ci.yml', 'verify', 'pnpm verify:ci'));
+    const callers = files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === './.github/workflows/web.yml'));
+    expect(callers).toEqual(FRONT === 'v1' ? [] : ['ci.yml']);
+  });
+
   it('closes the deploy-failure issue only on a run that released and passed its /healthz check', () => {
     const jobs = record(workflow('deploy.yml').jobs), deploy = record(jobs.deploy), alert = record(jobs.alert);
     const release = steps(deploy).find(step => step.run === 'pnpm operations deploy')!;
@@ -88,6 +100,7 @@ describe('declarative workflows', () => {
       LINZ_API_KEY: '${{ secrets.LINZ_API_KEY }}'
     });
     expect(record(deploy.outputs).deployed).toBe('${{ steps.release.outputs.deployed }}');
+    expect(record(deploy.outputs).v2_missing).toBe('${{ steps.release.outputs.v2_missing }}');
     expect(record(alert.env).SUCCEEDED).toBe("${{ needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' }}");
   });
 

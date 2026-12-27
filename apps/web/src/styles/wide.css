@@ -1,0 +1,289 @@
+/* The wide layout: the map with seven days below. The list and the pane lie over its sides. */
+@layer app {
+  .wide {
+    /* visible width of the pane (parts/pane), distance of the buttons from the edges, and the space below them */
+    --in: var(--beside, 0px);
+    --second: calc(var(--wm-rim) + var(--wm-hit) + var(--wm-space-md));
+    /* the legend with the space above and below it */
+    --legend: 78px;
+
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / var(--list) minmax(0, 1fr);
+    pointer-events: none;
+  }
+  .wide > * {
+    pointer-events: auto;
+  }
+  /* the values below the mouse */
+  .wide > .pointed {
+    position: absolute;
+    top: var(--y);
+    left: var(--x);
+    z-index: var(--wm-z-buttons);
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+    padding: var(--wm-space-xs) var(--wm-space-md);
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-paper);
+    color: var(--wm-ink);
+    font-size: var(--wm-text-xs);
+    font-weight: var(--wm-weight-strong);
+    line-height: 1.2;
+    box-shadow: var(--wm-shadow-mark);
+    pointer-events: none;
+    white-space: nowrap;
+    transform: translate(-50%, calc(-100% - 14px));
+  }
+  .pointed[data-side='below'] {
+    transform: translate(-50%, 24px);
+  }
+  .pointed > span {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-2xs);
+  }
+  .wide > main {
+    position: relative;
+    grid-area: 1 / 2;
+    pointer-events: none;
+  }
+  .wide > main > * {
+    pointer-events: auto;
+  }
+  .app[data-wide] > .map,
+  .app[data-wide] > .relief {
+    right: 0;
+    bottom: var(--days);
+    left: 0;
+    width: auto;
+    height: auto;
+  }
+  .wide-list,
+  .wide-side {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--wm-paper);
+    box-shadow: 0 0 0 1px var(--wm-line);
+  }
+  /* as high as its content, so the map is visible below it */
+  .wide-side {
+    grid-area: 1 / 2;
+    align-self: start;
+    justify-self: end;
+    width: var(--side);
+    max-height: 100%;
+    overflow: hidden;
+    border-bottom-left-radius: var(--wm-radius-xl);
+    box-shadow: var(--wm-shadow);
+    transform: translateX(calc(var(--side) - var(--in)));
+  }
+  /* a launch has the same height with every page, so nothing jumps under the pointer */
+  .wide-side[data-pane-page='launch'] {
+    align-self: stretch;
+  }
+  .wide-list > [data-scroll] {
+    flex: 1;
+    min-height: 0;
+  }
+  .wide-tool {
+    min-height: 0;
+    padding-bottom: var(--wm-space-md);
+  }
+  .wide-top {
+    display: flex;
+    gap: var(--wm-space-md);
+    margin: var(--wm-space-xl) var(--wm-space-xl) var(--wm-space-sm);
+  }
+  .wide-top > .board-names {
+    flex: 1;
+  }
+
+  .wide-tools {
+    position: absolute;
+    top: var(--wm-rim);
+    right: calc(var(--wm-rim) + var(--in));
+    z-index: var(--wm-z-buttons);
+    display: grid;
+    justify-items: end;
+    gap: var(--wm-space-md);
+  }
+  .wide-tools > div {
+    display: flex;
+    gap: var(--wm-space-md);
+  }
+  .wide-layers {
+    position: absolute;
+    top: var(--second);
+    right: calc(var(--wm-rim) + var(--in));
+    z-index: var(--wm-z-buttons);
+    width: var(--layers);
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100% - var(--second) - var(--legend));
+    overflow: clip;
+    border-radius: var(--wm-radius-lg);
+    background: var(--wm-paper);
+    box-shadow: var(--wm-shadow);
+  }
+  .wide-layers > .layers {
+    min-height: 0;
+    max-height: none;
+  }
+  .wide-key {
+    position: absolute;
+    right: calc(var(--wm-rim) + var(--in));
+    bottom: var(--wm-rim);
+    z-index: var(--wm-z-buttons);
+  }
+  .wide main > .corner {
+    top: var(--wm-rim);
+    left: var(--wm-rim);
+    display: flex;
+    gap: var(--wm-space-md);
+  }
+  /* in a row the name of a button, on the first visits, is a part of it */
+  .app:not([data-words]) .wide .fab:has(.word) {
+    display: flex;
+    justify-content: center;
+    width: auto;
+    min-width: var(--wm-hit);
+    padding: 0 var(--wm-space-lg);
+    border-radius: var(--wm-radius-lg);
+  }
+  .app:not([data-words]) .wide .fab .word {
+    position: static;
+    flex-direction: row;
+    height: auto;
+    background: none;
+    color: inherit;
+  }
+  /* below the buttons, which have no room between them on a narrow map */
+  .wide main > :is(.wind-altitude, .signal) {
+    top: var(--second);
+  }
+  .wide main > .wind-altitude {
+    left: var(--wm-rim);
+  }
+  .wide main > .signal {
+    left: calc((100% - var(--in)) / 2);
+  }
+  .wide main > .credit {
+    left: var(--wm-rim);
+    bottom: 8px;
+    z-index: var(--wm-z-buttons);
+  }
+
+  .wide-side > .head {
+    flex: none;
+  }
+  .wide-column {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .wide-column > [data-scroll] {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .wide-column section + section {
+    margin-top: var(--wm-space-sm);
+    padding-top: var(--wm-space-sm);
+    border-top: 1px solid var(--wm-line);
+  }
+  /* a border would shrink the drawing, and its hours would not be those of the charts above */
+  .wide-column > .chart {
+    flex: none;
+    background: linear-gradient(var(--wm-line) 1px, var(--wm-paper) 1px);
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .wide-columns {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .wide-column + .wide-column {
+    border-left: 1px solid var(--wm-line);
+  }
+  /* the values of the first column are those of the others too */
+  .wide-column + .wide-column .values > div {
+    visibility: hidden;
+  }
+  .wide[data-big] > main {
+    visibility: hidden;
+  }
+  .wide[data-big] > .wide-side {
+    align-self: stretch;
+    width: 100%;
+    border-radius: 0;
+    transform: none;
+  }
+
+  /* full pages are a narrow column over the map */
+  .page-veil {
+    position: absolute;
+    inset: 0;
+    z-index: var(--wm-z-page);
+    background: var(--wm-veil);
+  }
+  .app[data-wide] > .page {
+    inset: 5% auto auto 50%;
+    width: var(--page-w);
+    max-height: 90%;
+    margin-left: calc(var(--page-w) / -2);
+    overflow: hidden;
+    border-radius: var(--wm-radius-xl);
+    box-shadow: var(--wm-shadow);
+    --page-w: 460px;
+  }
+  .app[data-wide] > .page[data-page='search'],
+  .app[data-wide] > .page[data-page='guide'] {
+    height: 90%;
+  }
+  .app[data-wide] > .page[data-page='keys'] {
+    --page-w: 860px;
+  }
+
+  .weekline {
+    position: relative;
+    z-index: 3;
+    grid-column: 1 / -1;
+    height: var(--days);
+    background: var(--wm-tile);
+    box-shadow:
+      0 -1px 0 var(--wm-line),
+      var(--wm-shadow-up);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .weekline > .play {
+    position: absolute;
+    top: 22px;
+    left: 4px;
+    display: grid;
+    place-items: center;
+    width: var(--wm-hit);
+    height: 52px;
+  }
+  .weekline-days {
+    position: absolute;
+    top: 5px;
+    right: 14px;
+    bottom: 4px;
+    left: 52px;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .weekline svg {
+    overflow: visible;
+  }
+}

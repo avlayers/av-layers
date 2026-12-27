@@ -85,6 +85,8 @@ for the full list and browser checks.
 
 - [Pilot workflows](docs/pilots.md): target roles, decision gates, constraints,
   and UX review seams.
+- [Journeys](docs/journeys.md): the taps from each question of a pilot to its
+  answer in v2.
 - [Review lenses](docs/review.md): reviewer lenses, routing, and review stages.
 - [Architecture](docs/architecture.md): workspace map, pipeline, and storage.
 - [Reference](docs/reference.md): generated CLI options, configured models,

@@ -1,0 +1,219 @@
+/** Commands of the route pane. */
+import { valueOf } from '@av/feed';
+import {
+  between,
+  distance,
+  isSendable,
+  latLon,
+  MAX_LENGTH_M,
+  MAX_POINTS,
+  metresTo,
+  placeOn,
+  ROUTE_SPEEDS,
+  withoutRepeats,
+  type Pos
+} from '@av/pilot';
+import { clamp, minBy, stepped } from '@av/sky/math';
+import { format } from '../core/format.ts';
+import { closeRelief } from '../core/navigation.ts';
+import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
+import { act, define, named, positionIn, toast } from '../core/run.ts';
+import { isWide } from '../core/size.ts';
+import { assign, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
+import { flyTo, inSight } from '../map/camera.ts';
+import { launchesInView } from '../map/launches.ts';
+import { nameOfLine } from '../map/near.ts';
+import { requestPlace } from '../places/open.ts';
+import { forgetDays } from './days.ts';
+import { selectedPlace, reliefOf, wingNow } from './flight.ts';
+import { moveWing } from './wing.ts';
+
+/** Scale of the map at the start of a glide, px per unit. */
+const AT_GLIDE = 1.5;
+
+/* ---- the line ---- */
+/** Replaces the line `from`. The wing goes to the nearest place on the new one. */
+function lay(points: readonly Pos[], from: Pick<RouteStep, 'points' | 'along'>): void {
+  const { along } = from;
+  const hasWing = along !== null && points.length > 1;
+  const wing = hasWing ? metresTo(points, placeOn(from.points, along), { metres: along, within: 0 }) : null;
+  assign(S.route, { points, along: wing });
+}
+const MAX_UNDO = 30;
+/** The undo of a message about a route. */
+const UNDO = 'route-undo';
+/** Stores the current route for undo. A message that offers to undo the step before it goes. */
+export function remember(removed?: SavedRoute): void {
+  if (S.message?.undo === UNDO) S.message = null;
+  const { points, along, history } = S.route;
+  S.route.history = [...history, { points, along, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
+}
+/** Takes the last step back. */
+function restore(): RouteStep | undefined {
+  const { history } = S.route;
+  const before = history.at(-1);
+  if (before) {
+    const { points, along } = before;
+    assign(S.route, { points, along, history: history.slice(0, -1), selected: null });
+  }
+  return before;
+}
+function undo(): void {
+  const { removed } = restore() ?? {};
+  if (removed) S.routes = [removed, ...S.routes];
+  else if (!S.route.points.every(inSight)) showLine();
+}
+/** Replaces the line, unless the new one is too long to be saved and sent. */
+function change(points: readonly Pos[]): void {
+  const line = withoutRepeats(points);
+  if (!isSendable(line)) {
+    toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
+    return;
+  }
+  if (isSameLine(line, S.route.points)) return;
+  remember();
+  lay(line, S.route);
+}
+/** Shows a line while it is dragged, which began with `remember`. */
+export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), S.route.history.at(-1)!);
+/** Ends a drag that began with `remember`: one step for undo. */
+export function settle(points: readonly Pos[]): void {
+  restore();
+  change(points);
+}
+/** A tap this close to a launch selects the launch, m; less on a closer map. */
+const SNAP_M = 700;
+function snapped(at: Pos): Pos {
+  const nearest = minBy(launchesInView(), ({ spot }) => distance(spot.at, at))?.spot.at;
+  return nearest && distance(nearest, at) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
+}
+/** Moves the start of a line that was drawn or dragged to the launch it is meant for. */
+export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
+  start ? [snapped(start), ...rest] : [];
+export function addPoint(at: Pos): void {
+  change([...S.route.points, snapped(at)]);
+  S.route.drawing = false;
+}
+/** Makes a place a turnpoint: on the leg of the wing, or else at the end. */
+export function addPlace(at: Pos): void {
+  const { points } = S.route;
+  const leg = wingNow()?.stretch.leg ?? points.length;
+  change([...points.slice(0, leg), at, ...points.slice(leg)]);
+}
+
+/* ---- the selected place ---- */
+export const hasSelection = (): boolean => S.route.selected !== null || S.route.along !== null;
+/** Height of a glide from a place where the height of the wing or of the ground is not known, m above the ground. */
+const UNKNOWN_HEIGHT = 400;
+function heightAt(at: Pos, z: number | null): number {
+  const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
+  return z === null || ground === null ? UNKNOWN_HEIGHT : Math.max(0, Math.round(z - ground));
+}
+
+/* ---- the pane ---- */
+/** The speed of a link ends with its route. */
+function endLinked(): void {
+  assign(S.route, { ...ownSpeed(S), own: null });
+}
+function setRoute(points: readonly Pos[]): void {
+  const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(points, S.route.points);
+  endLinked();
+  change(points);
+  if (isLost) toast('route', 'Route replaced', UNDO);
+  S.route.drawing = false;
+  forgetDays();
+  openRoute();
+}
+export function changeSpeed(steps: number): void {
+  S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
+}
+/** The line in a command: `x,y;x,y`. */
+const pointsIn = (line: string): readonly Pos[] =>
+  line
+    .split(';')
+    .map(positionIn)
+    .filter(at => at !== null);
+
+define({
+  route: openRoute,
+  'route-page'(id) {
+    S.page = !id || S.page === id ? null : named(ROUTE_PAGES, id);
+  },
+  'route-set': line => setRoute(pointsIn(line)),
+  'route-load'(id) {
+    const route = S.routes.find(one => one.id === id);
+    if (!route) return;
+    const { page } = S;
+    setRoute(route.points);
+    /* the wide layout has room for the list too, so the next one is a click away */
+    if (isWide()) S.page = page;
+  },
+  'route-keep'() {
+    const { points } = S.route;
+    if (points.length > 1) keepRoute(points, nameOfLine(points));
+  },
+  'route-forget'(id) {
+    const route = S.routes.find(one => one.id === id);
+    if (!route) return;
+    remember(route);
+    S.routes = S.routes.filter(one => one !== route);
+    toast('trash', 'Route removed', UNDO);
+  },
+  /** The pencil needs the flat map. */
+  'route-draw'() {
+    S.route.drawing = !S.route.drawing;
+    if (S.route.drawing) closeRelief();
+  },
+  'route-undo': undo,
+  'route-loop'() {
+    const { points } = S.route;
+    if (points.length > 2) change([...points, points[0]!]);
+  },
+  'route-turn': () => change([...S.route.points].reverse()),
+  'route-clear'() {
+    endLinked();
+    change([]);
+    selectTurn(null);
+    S.page = null;
+  },
+  'route-ground'() {
+    S.route.overGround = !S.route.overGround;
+  },
+  'route-speed': by => changeSpeed(Number(by)),
+  'route-pick'(index) {
+    const isSame = index === '' || S.route.selected === Number(index);
+    selectTurn(isSame ? null : Number(index));
+    if (!isSame) S.page = null;
+  },
+  /** Adds a turnpoint in the middle of a leg. */
+  'route-bend'(leg) {
+    const { points } = S.route;
+    const next = Number(leg) + 1;
+    const [from, to] = [points[next - 1], points[next]];
+    if (!from || !to) return;
+    change([...points.slice(0, next), between(from, to, 0.5), ...points.slice(next)]);
+    selectTurn(next);
+  },
+  'route-drop'() {
+    const { points, selected } = S.route;
+    if (selected === null) return;
+    change(points.filter((_, i) => i !== selected));
+    selectTurn(null);
+  },
+  'route-glide'() {
+    const place = selectedPlace();
+    if (!place) return;
+    const { at, t, z } = place;
+    act(`glide-from:${at.join()};${heightAt(at, z)};${t}`);
+    flyTo(at, AT_GLIDE);
+  },
+  /** Moves the wing to a distance from the start, m. */
+  'route-at': metres => moveWing(Number(metres)),
+  /** The windgram at the selected place, at the hour and the height of the wing there. */
+  'route-here'() {
+    const place = selectedPlace();
+    if (!place) return;
+    const { at, t, z } = place;
+    requestPlace(latLon(at), { t, page: 'windgram', ...(z === null ? {} : { aloft: z }) });
+  }
+});

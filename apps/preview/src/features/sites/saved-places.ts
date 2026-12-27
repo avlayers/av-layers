@@ -1,4 +1,5 @@
 import type { GeoPoint } from '@av/client';
+import { WIPE_KEY } from '@av/versions';
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { lonNear } from '../map/mercator';
 import type { StorageLike } from '../navigation/stored-view';
@@ -39,7 +40,7 @@ interface SavedPlaces {
   /** Replaces an own placeholder with the catalog launch at the same spot. The launch's name replaces a coordinate name. */
   adoptLaunch(point: GeoPoint, name: string): void;
   /** Adopts other tabs' changes while retaining edits this tab could not write. */
-  reload(): void;
+  reload(event?: Pick<StorageEvent, 'key'>): void;
 }
 
 const round5 = (value: number): number => Math.round(value * 1e5) / 1e5;
@@ -100,6 +101,7 @@ function safeSet(storage: StorageLike | null, key: string, value: string): boole
 
 /** Reads `av.places.v1`, migrating `preview-favorite-sites` once if present. */
 export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
+  let wipe = safeGet(storage, WIPE_KEY);
   let durable = (() => {
     const current = safeGet(storage, SAVED_PLACES_KEY);
     if (current !== null) return parseList(current);
@@ -120,9 +122,24 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
   // A pilot's edit owns its spot. Automatic updates apply only while the stored place still matches.
   const pending = new Map<string, SavedPlace | null>();
 
+  function forget(): void {
+    durable = [];
+    pending.clear();
+    heldWind.clear();
+  }
+
   function current(): SavedPlace[] {
-    const raw = safeGet(storage, SAVED_PLACES_KEY);
-    if (raw !== null) durable = parseList(raw);
+    try {
+      const marker = storage?.getItem(WIPE_KEY) ?? null;
+      if (marker !== wipe) {
+        forget();
+        wipe = marker;
+      }
+      const raw = storage?.getItem(SAVED_PLACES_KEY);
+      if (raw != null) durable = parseList(raw);
+      // A write can beat the storage event. Keep a failed migration until the legacy copy goes too.
+      else if (durable.length && storage?.getItem(LEGACY_KEY) === null) forget();
+    } catch { /* a blocked read keeps the last readable list */ }
     if (!pending.size) return durable;
     const stored = new Map(durable.map(place => [spotKey(place), place]));
     for (const [key, prior] of pending) {
@@ -166,10 +183,10 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
       // remove a place that tab saved while this star still showed unsaved.
       const wantSaved = !list.peek().some(other => sameSavedSpot(other, normalized));
       const key = spotKey(normalized);
-      const remembered = heldWind.get(key);
-      const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
       let saved = false;
       mutate(normalized, 'pilot', current => {
+        const remembered = heldWind.get(key);
+        const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
         const has = current.find(other => sameSavedSpot(other, normalized));
         saved = wantSaved;
         if (!wantSaved) return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
@@ -205,6 +222,10 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
       if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
       heldWind.set(spotKey(point), wind);
     },
-    reload() { list.value = current(); }
+    reload(event) {
+      if (event?.key === null) forget();
+      else if (event && event.key !== SAVED_PLACES_KEY && event.key !== WIPE_KEY) return;
+      list.value = current();
+    }
   };
 }

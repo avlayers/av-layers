@@ -1,0 +1,102 @@
+/** Commands of the glide pane. */
+import { valueOf } from '@av/feed';
+import { isReached, latLon, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { openPane } from '../core/navigation.ts';
+import { completeAt, isSamePlace, launchAt } from '../core/placeat.ts';
+import { act, define, positionIn } from '../core/run.ts';
+import { NEW_GLIDE, OFF_SLOPE, openPlace, S } from '../core/state.ts';
+import { requestPlace } from '../places/open.ts';
+import { glideGoal, reachNow } from './search.ts';
+import { glideStart } from './start.ts';
+import { moveWing } from './wing.ts';
+
+/** Heights above the ground at the start, m: after a winch launch, and over a place that is no launch. */
+const OFF_WINCH = 400;
+const OVER_GROUND = 300;
+function heightAt(spot: Spot | null): number {
+  if (!spot) return OVER_GROUND;
+  return spot.flat ? OFF_WINCH : OFF_SLOPE;
+}
+interface Start {
+  readonly at: Pos;
+  /** Its launch, if it is one. */
+  readonly spot: Spot | null;
+  /** m above the ground. */
+  readonly height: number;
+  /** The time there, if it is not the open one. */
+  readonly t?: number;
+}
+/** Whether the last glide was from this start. The settings of a link end with its glide. */
+function isAgain(at: Pos): boolean {
+  const { from, wing } = S.glide;
+  return from !== null && !wing && isSamePlace(from.at, at);
+}
+/** Opens the range from a start, with the goal of the last glide from there. The pane below keeps its own glide. */
+function openGlide({ at, spot, height, t }: Start): void {
+  const { glide } = S;
+  const goal = isAgain(at) ? glide.goal : null;
+  openPane('glide', { t });
+  const last = glide.wing ? NEW_GLIDE : glide;
+  S.glide = { ...last, from: { at, spot }, startHeight: height, goal, along: null, still: false };
+  S.extent = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
+}
+/** From the open place, a launch, or a position over any other place. */
+function openAt(at: Pos): void {
+  const { glide } = S;
+  const site = openPlace(S);
+  const spot = site && isSamePlace(site.at, at) ? site : completeAt(at);
+  const isSame = isAgain(at);
+  /* also from a launch whose ground is still loading */
+  openGlide({ at, spot, height: heightAt(spot ?? valueOf(launchAt(at))) });
+  /* also with its height, but always with the wind of the forecast */
+  if (isSame) S.glide = { ...glide, still: false };
+}
+
+/** Every so many cells of the reach are enough for its extent. */
+const EVERY = 7;
+function edgeOf(map: GlideMap | null): readonly Pos[] | null {
+  if (!map) return null;
+  const { at, side, cell, reach } = map;
+  const { height, ground } = reach;
+  const { n } = ground;
+  const seen: Pos[] = [];
+  for (let k = 0; k < height.length; k += EVERY)
+    if (isReached(height[k]!)) seen.push([at[0] + ((k % n) - side) * cell, at[1] + (Math.floor(k / n) - side) * cell]);
+  return seen;
+}
+
+/** Length of a new route without a goal, world units to the north. */
+const NORTH = 40;
+define({
+  /** `x,y`: from a launch or a place. `x,y;height;t`: from a place on the open route, m above the ground, at the time there. */
+  'glide-from'(text) {
+    const [place = '', height, t] = text.split(';');
+    const at = positionIn(place);
+    if (!at) return;
+    if (height === undefined) openAt(at);
+    else openGlide({ at, spot: null, height: Number(height), t: Number(t) });
+  },
+  /** The forecast at the goal itself, also with a launch close to it. */
+  'glide-goal'() {
+    const { goal } = S.glide;
+    if (goal) requestPlace(latLon(goal));
+  },
+  'glide-tune'() {
+    S.glide.tuned = !S.glide.tuned;
+  },
+  'glide-wind'() {
+    S.glide.still = !S.glide.still;
+  },
+  /** Puts the wing at a distance from the start, m. */
+  'glide-at': metres => moveWing(Number(metres)),
+  /** Puts the wing back to the start. */
+  'glide-rest'() {
+    S.glide.along = null;
+  },
+  'glide-route'() {
+    const start = glideStart();
+    if (!start) return;
+    const goal: Pos = glideGoal() ?? [start.at[0], start.at[1] - NORTH];
+    act(`route-set:${start.at.join()};${goal.join()}`);
+  }
+});

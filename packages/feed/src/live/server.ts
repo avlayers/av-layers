@@ -1,0 +1,78 @@
+/** The connection to the forecast API: the number of simultaneous requests, and the memory for map data. */
+import {
+  ApiClient,
+  ApiError,
+  createForecastRequestScheduler,
+  createPreparationBudget,
+  readBoundedBody,
+  WindDataCache,
+  type ForecastRequestSpec,
+  type PinnedBuild
+} from '@av/client';
+import { decodeLaunchTile, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-file';
+
+const MB = 1024 * 1024;
+/** Simultaneous requests, as many as the client allows. The first look at a map has about 50 small ones. */
+const AT_ONCE = 32;
+/** Timeout of a request, including its time in the queue, ms. One that gets no bytes ends earlier (timeout.ts). */
+const LONGEST_MS = 120_000;
+interface Room {
+  readonly all: number;
+  /** The part of it for tiles. An hour of a wide view with two models takes 4 MB in 400 tiles. */
+  readonly tiles: number;
+}
+/** Memory for map data, by the memory of the device in GB. */
+function roomFor(memory: number): Room {
+  if (memory <= 2) return { all: 64 * MB, tiles: 24 * MB };
+  return { all: memory <= 4 ? 112 * MB : 160 * MB, tiles: 48 * MB };
+}
+
+/** The client of the forecast API, with the launch files. */
+export class ForecastClient extends ApiClient {
+  /** All launches of a tile with all hours of a run. Null if the run has no file, which is written some minutes after it, or no launch there. */
+  async launchTile({ manifest }: PinnedBuild, x: number, y: number, signal: AbortSignal): Promise<LaunchTile | null> {
+    const path = `/v1/models/${manifest.model}/runs/${encodeURIComponent(manifest.buildId)}/launches/${LAUNCH_ZOOM}/${x}/${y}`;
+    const read = async (response: Response, aborted: AbortSignal): Promise<LaunchTile> =>
+      decodeLaunchTile((await readBoundedBody(response, LAUNCH_TILE_BYTES, aborted)).bytes);
+    try {
+      return await this.get('launches', path, signal, 'application/octet-stream', read, 'foreground');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+}
+
+interface ServerOptions {
+  readonly baseUrl: string;
+  readonly fetchImpl: typeof fetch;
+  readonly now: () => number;
+  /** GB. */
+  readonly memory: number;
+}
+export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: ServerOptions) {
+  const room = roomFor(memory);
+  const budget = createPreparationBudget(room.all);
+  const requests = createForecastRequestScheduler({ fetchImpl: outside, budget, maxActive: AT_ONCE });
+  const { fetch: fetchImpl } = requests;
+  const cache = new WindDataCache(room.tiles, undefined, budget);
+  return {
+    api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: LONGEST_MS }),
+    /** For single requests. */
+    source: { baseUrl, fetchImpl, now },
+    /** For map tiles. */
+    tiles: {
+      baseUrl,
+      cache,
+      budget,
+      fetchImpl,
+      /* the client asks for the ground of the winds in the background, but the marks wait for it */
+      request: (spec: ForecastRequestSpec) => requests.request({ ...spec, priority: 'foreground' }),
+      coalesceSpans: true
+    },
+    dispose() {
+      requests.dispose();
+      cache.clear();
+    }
+  };
+}

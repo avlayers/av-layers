@@ -1,0 +1,163 @@
+/**
+ * Opens and closes full pages and panes. A pane opens over the one that is open, and closing it returns to that one as it was left: its page,
+ * height, place, time and section of the map.
+ */
+import { valueOf } from '@av/feed';
+import { isBare, type Spot } from '@av/pilot';
+import { completeAt, launchOfTurnpoint } from './placeat.ts';
+import { isWide } from './size.ts';
+import {
+  assign,
+  isIn3d,
+  launchPage,
+  S,
+  shownNow,
+  type FullPage,
+  type LaunchPage,
+  type Opener,
+  type Pane
+} from './state.ts';
+import { wholeHour } from './time.ts';
+
+export function openPage(page: FullPage): void {
+  if (S.full === page) return;
+  S.fullHistory = S.full ? [...S.fullHistory, S.full] : [];
+  S.full = page;
+}
+export function closePage(): void {
+  const before = S.fullHistory.at(-1);
+  if (!before) {
+    showMap();
+    return;
+  }
+  S.full = before;
+  S.fullHistory = S.fullHistory.slice(0, -1);
+}
+/** Closes all pages. */
+export function showMap(): void {
+  S.full = null;
+  S.fullHistory = [];
+  S.sent = null;
+}
+
+/** Only a route can start between two full hours. */
+const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
+  pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
+/** How a pane opens. */
+const NEW = {
+  ...{ page: null, tall: false, folded: false, isPicking: false },
+  ...{ extent: null, requested: null, looksAt: null, fromLaunch: false }
+};
+/** The launch of the open pane: the open one, or the one where its route or its glide starts. */
+function ownLaunch(): Spot | null {
+  const { pane, site, route, glide } = S;
+  if (pane === 'glide') return glide.from && completeAt(glide.from.at);
+  const [start] = pane === 'route' ? route.points : [];
+  const launch = start ? valueOf(launchOfTurnpoint(start)) : site;
+  return launch?.kind === 'launch' && !isBare(launch) ? launch : null;
+}
+/** Greatest number of launches that keep their own forecasts on the map. */
+const MAX_VISITED = 20;
+function remember(launch: Spot): void {
+  const others = S.visited.filter(({ id }) => id !== launch.id);
+  assign(S, { visited: [launch, ...others].slice(0, MAX_VISITED), lastSite: launch });
+}
+/** Shows a pane in its initial state, or none. */
+function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
+  showMap();
+  const launch = ownLaunch();
+  if (launch) remember(launch);
+  /* the frame is drawn on the flat map */
+  if (pane === 'frame') closeRelief();
+  assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });
+  if (!pane) S.site = null;
+}
+/** For the 3D view that opens now: it is over the open panes. */
+export function putOverPanes(): void {
+  const isOverRelief = false;
+  const paneHistory = S.paneHistory.map(opener => ({ ...opener, shown: { ...opener.shown, isOverRelief } }));
+  assign(S, { isOverRelief, paneHistory });
+}
+/** Whether a step back closes the 3D view: no pane has opened in it. */
+export const isReliefLast = (): boolean => isIn3d() && !(S.pane && S.isOverRelief);
+/** Closes the 3D view at once. */
+export const closeRelief = (): void => {
+  assign(S, { relief: null, fromLaunch: false, looksAt: null });
+};
+
+const section = (): Opener['view'] => {
+  const { x, y, k } = S.map;
+  return { x, y, k };
+};
+/** How the open pane is left. `t` is its time if it keeps it. */
+function openerOf(pane: Pane, t: number | null): Opener {
+  return { pane, shown: shownNow(), view: section(), t };
+}
+/** There is one list and one route, so opening them again returns to the open one. */
+const SINGLE: readonly Pane[] = ['board', 'route'];
+/** The panes that stay below a new one. */
+function under(pane: Pane, { t }: Opening): readonly Opener[] {
+  const { pane: open, paneHistory } = S;
+  const all = open ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
+  const same = SINGLE.includes(pane) ? all.findIndex(opener => opener.pane === pane) : -1;
+  if (same >= 0) return all.slice(0, same);
+  /* a pane replaces its like, so one step leads from the last of many launches to the map */
+  return all.slice(0, all.findLastIndex(opener => opener.pane !== pane) + 1);
+}
+export interface Opening {
+  readonly page?: LaunchPage | null;
+  /** Its time. The pane below keeps its own. */
+  readonly t?: number | undefined;
+}
+/** Opens a pane over the open one. */
+export function openPane(pane: Pane, opening: Opening = {}): void {
+  /* the pilot goes to a found place, and so does the map */
+  if (S.full === 'search') S.cameFrom = null;
+  else if (!S.pane) S.cameFrom = section();
+  show(pane, under(pane, opening), opening.t ?? S.t);
+  assign(S, { page: opening.page ?? null, isOverRelief: isIn3d() });
+}
+/** Closes the page of the pane. A launch then shows the picture of the hour only, and with `unfoldPages` its page again. */
+export const foldPages = (): void => assign(S, { lastPage: launchPage(S) ?? S.lastPage, page: null, tall: false });
+export function unfoldPages(): void {
+  S.page ??= S.lastPage;
+}
+/** The time of a pane, also while another one with its own time is open over it. */
+export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
+/** The pilot moves the map: it is not in a section of the app any more. */
+export function leaveSections(): void {
+  assign(S, { extent: null, cameFrom: null });
+  S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
+}
+/** A glide and a cut are restored with their own pane only. Below another pane the last ones stay, for when they open again. */
+function restore({ pane, shown: { glide, zone, ...shown } }: Opener): void {
+  assign(S, shown);
+  S.fromLaunch &&= isIn3d();
+  if (pane === 'glide') S.glide = glide;
+  if (pane === 'zone') S.zone = zone;
+}
+/** Closes the pane and returns to the one below. */
+export function closePane(): void {
+  const { paneHistory } = S;
+  const opener = paneHistory.at(-1);
+  if (!opener) {
+    closeAll();
+    return;
+  }
+  show(opener.pane, paneHistory.slice(0, -1), opener.t ?? S.t);
+  restore(opener);
+  S.returnsTo = opener.view;
+}
+/** In the wide layout the list is beside the map, so its pane closes. */
+export function moveList(): void {
+  const isList = ({ pane }: Pick<Opener, 'pane'>): boolean => pane === 'board';
+  if (!isWide() || !(S.pane === 'board' || S.paneHistory.some(isList))) return;
+  if (S.pane === 'board') closePane();
+  assign(S, { hasList: true, paneHistory: S.paneHistory.filter(opener => !isList(opener)) });
+}
+/** Closes all panes. The map returns to its section from before them. */
+export function closeAll(): void {
+  const { cameFrom } = S;
+  show(null, [], S.t);
+  assign(S, { returnsTo: cameFrom, cameFrom: null });
+}
