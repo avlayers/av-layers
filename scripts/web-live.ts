@@ -29,13 +29,19 @@ const PLACES: Readonly<Record<string, Place>> = {
 const HOUR_MS = 3_600_000;
 /** The best hour for flying, in the time of the sun. */
 const HOUR = 13;
+/** Hours the sun of a place is ahead of UTC. */
+const aheadAt = ({ lon }: Place): number => Math.round(lon / 15);
 /** The link to a place at this hour today. */
-function linkTo({ lat, lon, z }: Place): string {
-  const ahead = Math.round(lon / 15);
+function linkTo(place: Place): string {
+  const { lat, lon, z } = place;
+  const ahead = aheadAt(place);
   const today = Math.floor((Date.now() / HOUR_MS + ahead) / 24) * 24;
   const t = new Date((today + HOUR - ahead) * HOUR_MS).toISOString().replace('.000Z', 'Z');
   return `/v2/?lat=${lat}&lon=${lon}&z=${z}&t=${t}`;
 }
+/** `Saturday` */
+const todayAt = (place: Place): string =>
+  new Date(Date.now() + aheadAt(place) * HOUR_MS).toLocaleDateString('en', { weekday: 'long', timeZone: 'UTC' });
 const SCREENS = {
   desktop: { viewport: { width: 1440, height: 900 } },
   phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
@@ -139,7 +145,14 @@ function watchModels(page: Page, say: (what: string) => void): void {
     if (lost.length) say(`models not available: ${lost.join(', ')}`);
   });
 }
-async function look(browser: Browser, address: string, name: string, screen: keyof typeof SCREENS): Promise<void> {
+/** Whether the hour is before the first one of the newest run. */
+const isTooEarly = (status: string): boolean => status.startsWith('Forecast starts');
+interface Visit {
+  readonly address: string;
+  readonly name: string;
+  readonly today: string;
+}
+async function look(browser: Browser, { address, name, today }: Visit, screen: keyof typeof SCREENS): Promise<void> {
   const context = await browser.newContext(SCREENS[screen]);
   const page = await context.newPage();
   const say = (what: string, isFault = false): void => {
@@ -157,10 +170,10 @@ async function look(browser: Browser, address: string, name: string, screen: key
   if (screen === 'desktop') {
     await page.locator('[data-act="board"]').click();
     await settle(page);
-    const [weeks, blank] = [
-      page.locator('.wide-list .seven button:not([aria-label$="Loading"])'),
-      await blanksOn(page, '.wide-list .seven')
-    ];
+    const weeks = page.locator('.wide-list .seven button:not([aria-label$="Loading"])');
+    /* in the evening today is over, and the newest run starts later */
+    const isOver = isTooEarly(await statusOn(page));
+    const blank = (await blanksOn(page, '.wide-list .seven')).filter(label => !isOver || !label.includes(`, ${today}`));
     say(
       `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
       !blank.every(label => label.startsWith(NOT_SERVED))
@@ -175,8 +188,7 @@ async function look(browser: Browser, address: string, name: string, screen: key
     const why = blank.length ? ` (${status}: ${blank.slice(0, NAMED).join('; ')})` : '';
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
-      /* the hour can be before the first one of the newest run */
-      !status.startsWith('Forecast starts') && !blank.every(label => isOver && label.startsWith(NOT_SERVED))
+      !isTooEarly(status) && !blank.every(label => isOver && label.startsWith(NOT_SERVED))
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
@@ -200,7 +212,8 @@ const browser = await openBrowser();
 try {
   for (const [name, place] of Object.entries(PLACES))
     if (options.place.includes(name))
-      for (const screen of ['desktop', 'phone'] as const) await look(browser, url + linkTo(place), name, screen);
+      for (const screen of ['desktop', 'phone'] as const)
+        await look(browser, { address: url + linkTo(place), name, today: todayAt(place) }, screen);
 } finally {
   await browser.close();
   await close();
