@@ -192,11 +192,18 @@ describe('while data are loading', () => {
       before
     ]);
   });
-  it('a launch is assessed from map data, and its current hour is shown at once', async () => {
+  it('a launch has its current hour from the map, and its page waits for the day', async () => {
     const isWaiting = (): boolean => has('.picture-wait');
     use(changed({ week: () => LOADING }));
     await open('open:elfer');
-    expect([headMark(), isWaiting()]).toEqual(['ok', true]);
+    expect([headMark(), isWaiting(), textOf('.sky')]).toEqual(['ok', false, expect.stringMatching(/\d{4}/)]);
+    await go('page:windgram');
+    expect(isWaiting()).toBe(true);
+    /* without data for the map */
+    await go('page:');
+    use(changed({ week: () => LOADING, launchHours: () => LOADING }));
+    await settle();
+    expect(isWaiting()).toBe(true);
     use(withHours((hour, { t }) => (t === NOON ? hour : undefined)));
     await settle();
     expect(isWaiting()).toBe(false);
@@ -217,14 +224,15 @@ describe('while data are loading', () => {
   });
   it('pictures and links wait, and nothing is called missing', async () => {
     const LINK = '?site=47.09860,11.32430&sent=2026-08-12T18:00Z';
+    const isWaiting = (): boolean => has(':is(.picture-wait, .shot[data-wait])');
     for (const acts of [['open:elfer', 'show:share'], [LINK]]) {
       use(changed({ week: () => LOADING }));
       await open(...acts);
       const words = document.body.textContent;
-      expect([has('.picture-wait'), /No data|No forecast|Not known/.test(words)], acts.join()).toEqual([true, false]);
+      expect([isWaiting(), /No data|No forecast|Not known/.test(words)], acts.join()).toEqual([true, false]);
       use(feed);
       await settle();
-      expect(has('.picture-wait')).toBe(false);
+      expect(isWaiting()).toBe(false);
     }
   });
   it('the list of launches is not empty', async () => {

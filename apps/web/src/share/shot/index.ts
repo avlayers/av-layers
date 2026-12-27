@@ -1,5 +1,5 @@
 /** Pictures to share. The recipient may not know the symbols, so they have the verdict, the reason, the place and the time in words. */
-import { assess } from '../../core/assessment.ts';
+import { stillLoading } from '../../core/assessment.ts';
 import { S } from '../../core/state.ts';
 import type { Shot } from './card.ts';
 import { launchShot } from './launch.ts';
@@ -13,5 +13,6 @@ export async function shotNow(): Promise<Shot | null> {
   if (S.pane === 'route' && S.route.points.length > 1) return (await import('./route.ts')).routeShot();
   if (S.pane === 'glide') return (await import('./glide.ts')).glideShot();
   const { site, t } = S;
-  return site && !assess(site, t).call.waiting ? launchShot(site, t) : null;
+  /* it has the hours of the day below */
+  return site && stillLoading(site, true)?.state !== 'loading' ? launchShot(site, t) : null;
 }

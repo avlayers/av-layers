@@ -21,11 +21,11 @@ function LaunchSide() {
   return (
     <>
       <WideHead spot={spot} />
+      {!stillLoading(spot, false) && <Picture spot={spot} w={w} h={PICTURE_H} />}
       {wait ? (
         <Nothing of={wait} />
       ) : (
         <>
-          <Picture spot={spot} w={w} h={PICTURE_H} />
           <Tabs of={pageTabs} open={page} act="page" />
           <Column key={page} spot={spot} w={w} pages={[page]} />
         </>

@@ -116,7 +116,7 @@ export function airCallAt(at: Pos, ground: number, heights: Heights, t: number):
 /** The data that a picture of the current hour, or of the whole day, still waits for. */
 export function stillLoading(spot: Spot, wholeDay: boolean): Reading<Week> | null {
   const week = weekOf(spot);
-  if (week.state !== 'ready') return week;
+  if (week.state === 'blank') return week;
   const midnight = dayOf(S.t) * 24;
   const hours = wholeDay ? dayHours().map(hour => midnight + hour) : [S.t];
   return hours.some(t => hourAt(spot, t) === undefined) ? LOADING : null;

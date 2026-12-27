@@ -4,6 +4,7 @@ import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour, momentText, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
+import { hourOnMap } from './launchhours.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
 
@@ -35,11 +36,15 @@ export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapU
     mapUntil: Math.max(...runs.map(({ mapUntil }) => mapUntil))
   };
 }
-export function hourAtMs(place: LatLon, ms: number, choice: Choice): Hour | null | undefined {
+/** A place, or a launch by its id. */
+type Place = LatLon & { readonly id?: string };
+/** While its own forecast is loading, a launch has the hour that the map shows. */
+export function hourAtMs(place: Place, ms: number, choice: Choice): Hour | null | undefined {
   const week = known(weekOf(place, choice));
-  return week && week.at(ms);
+  const hour = week && week.at(ms);
+  return hour === undefined ? hourOnMap(place.id, ms, choice) : hour;
 }
-export const hourAt = (place: LatLon, t: number, choice: Choice = chosen()): Hour | null | undefined =>
+export const hourAt = (place: Place, t: number, choice: Choice = chosen()): Hour | null | undefined =>
   hourAtMs(place, fullHour(t), choice);
 /** The model run of an hour. */
 export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run | null =>
