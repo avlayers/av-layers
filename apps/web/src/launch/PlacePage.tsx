@@ -1,5 +1,5 @@
 /** Facts about a launch that do not change with the weather: directions, height, access. */
-import { signed, type Spot } from '@av/pilot';
+import type { Spot } from '@av/pilot';
 import { NO_DATA, rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetInRange } from '@av/solar';
@@ -56,20 +56,6 @@ const Fact = ({ icon, name, value, more }: FactProps) => (
   </>
 );
 /* ---- the page ---- */
-/** The ground of the model at launch. If it is far from the real one, the forecast wind is less reliable. */
-function GroundFact({ spot }: { readonly spot: Spot }) {
-  const { altitude, height } = format();
-  const ground = hourAt(spot, S.t)?.ground ?? null;
-  const model = runAt(spot, S.t)?.name ?? 'the model';
-  return (
-    <Fact
-      icon="pyramid"
-      name={`Model terrain in ${model}, difference to the launch`}
-      value={ground === null ? null : altitude(ground)}
-      more={ground === null ? '' : signed(ground - spot.alt, height)}
-    />
-  );
-}
 function SunFact({ spot }: { readonly spot: Spot }) {
   const clock = clockNow();
   const midnight = dayOf(S.t) * 24;
@@ -77,10 +63,15 @@ function SunFact({ spot }: { readonly spot: Spot }) {
   const at = (ms: number): string => format().clock(clock.t(ms));
   return <Fact icon="sun" name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
 }
+/** With the ground of the model. If it is far from the launch, the forecast wind is less reliable. */
 function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
-  const more = run ? `${run.gridKm} km, ${momentText(run.cycle)}` : '';
-  return <Fact icon="models" name="Forecast model" value={run?.name ?? null} more={more} />;
+  const ground = hourAt(spot, S.t)?.ground;
+  const more = [
+    ...(run ? [`${run.gridKm} km`, momentText(run.cycle)] : []),
+    ...(ground === undefined ? [] : [`terrain ${format().altitude(ground)}`])
+  ];
+  return <Fact icon="models" name="Forecast model" value={run?.name ?? null} more={more.join(', ')} />;
 }
 
 /** Decimals of copied coordinates. */
@@ -93,7 +84,6 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <Svg of={compass(spot)} data-hold={guessed ? 'Launch sector estimated from the terrain' : 'Launch sectors'} />
         <dl>
           <Fact icon="sock" name="Launch altitude" value={format().altitude(spot.alt)} />
-          <GroundFact spot={spot} />
           <SunFact spot={spot} />
           <SourceFact spot={spot} />
         </dl>
