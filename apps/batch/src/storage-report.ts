@@ -1,4 +1,5 @@
 import { RETENTION_DAYS, type ModelId } from '@av/contracts';
+import { historyPrefix } from '@av/contracts/history';
 import { cleanupEligible, readPointer, safeId } from './publication.js';
 import type { ObjectStorage } from './storage.js';
 import { seriesKept } from './wind-series.js';
@@ -18,6 +19,8 @@ export interface StorageReport {
   series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number }; unreferenced?: Bytes & { builds: number; unindexed: number }; unknownSizes: number };
   /** `launches/v1/{model}/`: a file a run; the launch job removes those of builds the pointer no longer retains. */
   launches: Bytes & { unknownSizes: number };
+  /** `history/v1/{model}/`: the launch files of kept runs and their manifests, kept for past days; nothing removes them yet. */
+  history: Bytes & { runs: number; unknownSizes: number };
 }
 
 const empty = (): Bytes => ({ objects: 0, bytes: 0 });
@@ -78,20 +81,22 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   }
   const launches = { ...empty(), unknownSizes: 0 };
   for (const { size } of await store.list(`launches/v1/${model}/`, signal)) { add(launches, size); if (size === undefined) launches.unknownSizes++; }
+  const history = { ...empty(), runs: 0, unknownSizes: 0 };
+  for (const { key, size } of await store.list(historyPrefix(model), signal)) { add(history, size); if (key.endsWith('.bin')) history.runs++; if (size === undefined) history.unknownSizes++; }
   return {
     model, observedAt: new Date(now).toISOString(), latestBuildId: pointer?.latestBuildId ?? null, builds, ...cleanupBlocked && { cleanupBlocked },
     series: {
       kept: [...copies].filter(([id]) => kept.has(id)).map(([buildId, copy]) => ({ buildId, ...copy })),
       removable, ...unreferenced.builds && { unreferenced }, unknownSizes: seriesUnknownSizes
     },
-    launches
+    launches, history
   };
 }
 
 /** The report as a Markdown table for a job summary, in GiB. */
 export function storageSummary(report: StorageReport): string {
-  const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2), { builds, series, launches } = report;
-  const unknownSizes = builds.unknownSizes + series.unknownSizes + launches.unknownSizes;
+  const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2), { builds, series, launches, history } = report;
+  const unknownSizes = builds.unknownSizes + series.unknownSizes + launches.unknownSizes + history.unknownSizes;
   const rows: [string, number, number][] = [
     ...Object.entries(builds.retained.parts).sort().map(([part, bytes]) => [`Retained builds: ${part}`, NaN, bytes] as [string, number, number]),
     ['Retained builds', builds.retained.objects, builds.retained.bytes],
@@ -101,7 +106,8 @@ export function storageSummary(report: StorageReport): string {
     ...series.kept.map(copy => [`Series copy kept (${copy.buildId}${copy.indexed ? '' : ', unfinished'})`, copy.objects, copy.bytes] as [string, number, number]),
     ...series.unreferenced ? [[`Unreferenced series copies (${series.unreferenced.builds} copies, ${series.unreferenced.unindexed} unfinished)`, series.unreferenced.objects, series.unreferenced.bytes] as [string, number, number]] : [],
     [`Series run would delete (${series.removable.builds} copies, ${series.removable.unindexed} unfinished)`, series.removable.objects, series.removable.bytes],
-    ['Launch files', launches.objects, launches.bytes]
+    ['Launch files', launches.objects, launches.bytes],
+    [`Launch history (${history.runs} runs kept)`, history.objects, history.bytes]
   ];
   return [`### Storage, ${report.model}, ${report.observedAt}`, '', ...report.cleanupBlocked ? [`Cleanup deletes nothing: ${report.cleanupBlocked}.`, ''] : [],
     ...unknownSizes ? [`${unknownSizes} objects listed without a size count as 0 B.`, ''] : [], '| | Objects | GiB |', '| --- | ---: | ---: |',

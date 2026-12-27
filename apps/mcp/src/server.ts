@@ -189,7 +189,7 @@ export function createServer(deps: ToolDeps): McpServer {
       lat: LAT.describe('Latitude, decimal degrees, of where the pilot starts from'), lon: LON.describe('Longitude, decimal degrees, of where the pilot starts from'),
       radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200 (past days: the widest of 200, 100 or 50 that fits). An hour\'s drive is roughly 50-70 km'),
       date: DATE.optional(), days: z.number().int().min(1).max(PAST_DAYS).optional().describe(`How many days, 1-7 ahead or 1-${PAST_DAYS} past; default 3. For a weekend: date its Saturday, days 2. For the last two weeks: date 14 days ago, days 14`),
-      issued_days_before: z.number().int().min(1).max(7).optional().describe('Read the forecast as issued this many days before each day (made by 08:00 then), to see how far ahead it held; past or coming days'),
+      issued_days_before: z.number().int().min(1).max(6).optional().describe('Read the forecast as issued this many days before each day (made by 08:00 then), to see how far ahead it held; past or coming days'),
       ...RULES,
       country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
     }).refine(...GOAL_FITS),

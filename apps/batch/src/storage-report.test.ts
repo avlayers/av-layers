@@ -24,6 +24,7 @@ it('measures builds by part and both sweeps without deleting', async () => {
     [`builds/gfs/${PREVIOUS}/manifest.json`, 1], [`builds/gfs/${PREVIOUS}/surfaces/native/samples/g0-b0.bin`, 30],
     [`builds/gfs/${PREVIOUS}/surfaces/native/samples/src-g0-b0.bin`, 20], [`builds/gfs/${PREVIOUS}/surfaces/native/profiles/g0-b0.bin`, 8], [`builds/gfs/${OLD}/manifest.json`, 5], [`builds/gfs/${OLD}/map-data/f1.json`, 7],
     [`series/v1/gfs/${LATEST}/index.json`, 2], [`series/v1/gfs/${LATEST}/fine/0.bin`, 40], [`series/v1/gfs/${PREVIOUS}/index.json`, 2],
+    [`history/v1/gfs/${PREVIOUS}.bin`, 6], [`history/v1/gfs/${PREVIOUS}.json.gz`, 3],
     [`series/v1/gfs/${OLD}/index.json`, 2], [`series/v1/gfs/${OLD}/fine/0.bin`, 40], [`series/v1/gfs/${STALLED}/fine/0.bin`, 9]
   ] as const) store.set(key, bytes(size));
   for (const key of store.objects.keys()) if (key.includes(OLD)) store.modified.set(key, new Date('2026-12-01T01:00:00Z'));
@@ -42,7 +43,9 @@ it('measures builds by part and both sweeps without deleting', async () => {
     removable: { builds: 2, objects: 3, bytes: 51, unindexed: 1 },
     unknownSizes: 0
   });
+  expect(report.history).toEqual({ objects: 2, bytes: 9, runs: 1, unknownSizes: 0 });
   const summary = storageSummary(report);
+  expect(summary).toContain('| Launch history (1 runs kept) | 2 | 0.00 |');
   expect(summary).toContain(`| Series copy kept (${LATEST}) | 2 | 0.00 |`);
   expect(summary).toContain(`| Series copy kept (${PREVIOUS}) | 1 | 0.00 |`);
 });
@@ -141,7 +144,7 @@ it('reports an empty bucket cleanly with no unreferenced series bucket', async (
     model: 'gfs', observedAt: new Date(NOW).toISOString(), latestBuildId: null, cleanupBlocked: 'no pointer',
     builds: { retained: { objects: 0, bytes: 0, parts: {} }, unreferenced: { objects: 0, bytes: 0, parts: {} }, cleanupEligible: { objects: 0, bytes: 0 }, unknownSizes: 0 },
     series: { kept: [], removable: { builds: 0, objects: 0, bytes: 0, unindexed: 0 }, unknownSizes: 0 },
-    launches: { objects: 0, bytes: 0, unknownSizes: 0 }
+    launches: { objects: 0, bytes: 0, unknownSizes: 0 }, history: { objects: 0, bytes: 0, runs: 0, unknownSizes: 0 }
   });
   expect(storageSummary(report)).not.toContain('Unreferenced series copies');
 });
@@ -152,6 +155,7 @@ it('matches seriesKept parity when latestBuildId is rolled back to an older reta
   const pointer = { version: 1 as const, model: 'gfs' as const, latestBuildId: OLD, retained: [LATEST, PREVIOUS, OLD].map(entry) };
   store.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify(pointer)));
   for (const [key, size] of [
+    [`history/v1/gfs/${PREVIOUS}.bin`, 6], [`history/v1/gfs/${PREVIOUS}.json.gz`, 3],
     [`series/v1/gfs/${OLD}/index.json`, 2], [`series/v1/gfs/${OLD}/fine/0.bin`, 10],
     [`series/v1/gfs/${LATEST}/index.json`, 2],
     [`series/v1/gfs/${PREVIOUS}/index.json`, 2], [`series/v1/gfs/${STALLED}/fine/0.bin`, 5]

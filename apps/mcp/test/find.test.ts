@@ -749,6 +749,8 @@ describe('past days', () => {
     const tomorrow = now + 86_400_000, { answer } = await find(good, { date: '2026-10-31', issued_days_before: 1 }, { kept: [build] }, tomorrow);
     expect(answer).toMatchObject({ issued_days_before: 1, days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
     await expect(find(good, { date: '2026-11-01', issued_days_before: 1 }, { kept: [build] }, tomorrow)).rejects.toThrow('is not made yet: end the days by 2026-10-31');
+    // Asked without days, the range stops at the last day that run can speak for.
+    expect((await find(good, { date: '2026-10-31', issued_days_before: 1, days: undefined }, { kept: [build] }, tomorrow)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
   });
 
   it('judges a run made during the day only from its first hour', async () => {

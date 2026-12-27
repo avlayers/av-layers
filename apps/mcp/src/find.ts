@@ -210,11 +210,12 @@ interface PastRead { readonly now: number; readonly hourlyFrom?: number; readonl
 export async function findLaunches(api: FindApi, request: FindRequest, { appOrigin, now: clock, signal }: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = clock(), zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
   const radius = request.radius_km ?? 200, rules = rulesOf(request), dates = [request.date ?? localToday];
-  // A past date without days stops at yesterday: "how was it yesterday" is one day.
-  const wanted = request.days ?? (dates[0]! < localToday ? Math.min(3, Math.round((Date.parse(localToday) - Date.parse(dates[0]!)) / 86_400_000)) : 3);
+  // Without days, a past date stops at yesterday, and one asked as issued N days before at the last day that run can be made for.
+  const issuedBy = request.issued_days_before, endBefore = issuedBy === undefined ? localToday : back(localToday, -issuedBy);
+  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(3, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / 86_400_000)) : 3);
   while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
   // As issued days before, a coming day too reads the kept run that gave it, once that run was made.
-  const issuedBy = request.issued_days_before, past = issuedBy !== undefined || dates[0]! < localToday;
+  const past = issuedBy !== undefined || dates[0]! < localToday;
   if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {
     throw new AskError(`The run issued ${issuedBy} days before ${dates.at(-1)} is not made yet: end the days by ${back(localToday, 1 - issuedBy)}, or ask a larger issued_days_before`);
   }
