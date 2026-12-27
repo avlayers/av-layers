@@ -40,6 +40,8 @@ function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): vo
   showMap();
   if (drawsOnMap(pane)) closeRelief();
   assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });
+  /* on the map alone, the hours are those of its centre */
+  if (!pane) S.site = null;
 }
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
@@ -54,31 +56,19 @@ function openerOf(pane: Pane, t: number | null): Opener {
 }
 /** There is one list and one route, so opening them again returns to the open one. */
 const SINGLE: readonly Pane[] = ['board', 'route'];
-/** Most places that stay below the open one. */
-const MAX_PLACES = 8;
-/** The places below a new one, which is not among them. In the wide layout, where all marks stay visible, a launch replaces the last one. */
-function placesBelow(all: readonly Opener[], id: string | undefined): readonly Opener[] {
-  const start = all.findLastIndex(({ pane }) => pane !== 'launch') + 1;
-  if (isWide()) return all.slice(0, start);
-  const others = all.slice(start).filter(({ shown: { site } }) => site !== null && site.id !== id);
-  return [...all.slice(0, start), ...others.slice(-MAX_PLACES)];
-}
 /** The panes that stay below a new one. */
-function under(pane: Pane, { id, t }: Opening): readonly Opener[] {
+function under(pane: Pane, { t }: Opening): readonly Opener[] {
   const { pane: open, paneHistory } = S;
-  /* a picker does not stay, and of all panes only a launch opens over its like */
-  const stays = open !== null && !isPicker(open) && (open !== pane || pane === 'launch');
-  const all = stays ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
-  if (pane === 'launch') return placesBelow(all, id);
+  const all = open && !isPicker(open) ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
   const same = SINGLE.includes(pane) ? all.findIndex(opener => opener.pane === pane) : -1;
-  return same < 0 ? all : all.slice(0, same);
+  if (same >= 0) return all.slice(0, same);
+  /* a pane replaces its like, so one step leads from the last of many launches to the map */
+  return all.slice(0, all.findLastIndex(opener => opener.pane !== pane) + 1);
 }
 export interface Opening {
   readonly page?: LaunchPage | null;
   /** Its time. The pane below keeps its own. */
   readonly t?: number | undefined;
-  /** The place of a launch. */
-  readonly id?: string;
 }
 /** Opens a pane over the open one. */
 export function openPane(pane: Pane, opening: Opening = {}): void {
@@ -97,7 +87,7 @@ export function leaveSections(): void {
   assign(S, { frame: null, cameFrom: null });
   S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
 }
-/** Closes the pane and returns to the one below, or to the place that was open before. */
+/** Closes the pane and returns to the one below. */
 export function closePane(): void {
   const { pane, paneHistory } = S;
   const opener = paneHistory.at(-1);
@@ -109,12 +99,6 @@ export function closePane(): void {
   assign(S, opener.shown);
   /* a picker works on the map as it is */
   if (!isPicker(pane)) S.returnsTo = opener.view;
-}
-/** Closes the pane with all places that were open in it. */
-export function dismissPane(): void {
-  const { pane, paneHistory } = S;
-  S.paneHistory = paneHistory.slice(0, paneHistory.findLastIndex(opener => opener.pane !== pane) + 1);
-  closePane();
 }
 /** In the wide layout the list is beside the map, so its pane closes. */
 export function moveList(): void {

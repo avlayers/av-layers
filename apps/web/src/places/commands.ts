@@ -9,7 +9,7 @@ import { paneView } from '../parts/panes.ts';
 import { isSaved, spotById } from './known.ts';
 import { locate } from './locate.ts';
 import { endNaming, rename, startNaming } from './naming.ts';
-import { close, dismiss, leave, openAt, openSpot } from './open.ts';
+import { close, leave, openAt, openSpot } from './open.ts';
 
 /** Least scale of the map at the position of the device, px per unit. */
 const POSITION_SCALE = 1.6;
@@ -44,7 +44,7 @@ define({
     if (!spot) return;
     const isOpen = openPlace(S)?.id === id && !S.full;
     if (!isOpen) openSpot(spot);
-    else if (inSight(spot.at)) dismiss();
+    else if (inSight(spot.at)) leave();
     else flyTo(spot.at);
   },
   /** Any position on the map. */
@@ -54,7 +54,6 @@ define({
   },
   close,
   leave,
-  dismiss,
   /** Returns to the pane below, which takes the open place. */
   offer() {
     const { site } = S;
@@ -67,7 +66,7 @@ define({
     if (S.tall) S.tall = false;
     else if (S.pane === 'launch' && S.page) S.page = null;
     else if (paneView(S.pane)?.folds) S.folded = !S.folded;
-    else dismiss();
+    else leave();
   },
   /** One step larger, and from the full screen back. */
   step() {

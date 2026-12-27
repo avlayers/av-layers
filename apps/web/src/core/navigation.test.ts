@@ -74,6 +74,21 @@ it('leaves the map where a picker was used, and the picker does not stay below a
   openPane('launch');
   expect(S.paneHistory.map(({ pane }) => pane)).toEqual(['route']);
 });
+it('replaces a launch by the next one, and has no open place on the map alone', () => {
+  openPane('route');
+  for (const id of ['first', 'second', 'third']) {
+    openPane('launch');
+    S.site = launch(id);
+    openPane('layers');
+  }
+  expect(S.paneHistory.map(({ pane }) => pane)).toEqual(['route', 'launch']);
+  closePane();
+  expect(S.site?.id).toBe('third');
+  closePane();
+  expect(S.pane).toBe('route');
+  closePane();
+  expect([S.pane, S.site]).toEqual([null, null]);
+});
 it('has one route: opening it again drops what was over it', () => {
   openPane('route');
   openPane('launch');

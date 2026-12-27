@@ -21,6 +21,8 @@ pnpm vitest run --project web-app journeys -u
   and closes on the left, and loads nothing while it is closed.
 - A pane opens over the one below it. ‹ goes back one step, X to the map. The
   back gesture of the phone, Escape and dragging the pane down go back too.
+  Another launch replaces the open one, so X leads from the last of many to the
+  map.
 - A pane comes back as it was left: page, height, place, time and section of the
   map.
 - Layers, altitude, hour, day and search work in every pane. The line of a route,
@@ -38,10 +40,10 @@ pnpm vitest run --project web-app journeys -u
 |---|---|---|---|
 | Choosing a day | Seven days at many launches, but the map shows one hour | Curves of seven days in the time bar for one place, and in the list for every launch | |
 | The day at one launch | The windgram has the whole day, the map one hour | The windgram opens over the map, up to the full screen, with one or three days. A drag on it moves the hour of the map. The values at the finger stay above it | |
-| Comparing launches | One pane has one launch | The list has all of them at the same hour, the best first. ‹ returns to the launch before | No two windgrams side by side |
+| Comparing launches | One pane has one launch | The list has all of them at the same hour, the best first. A tap on another mark changes the launch and keeps page and hour | No two windgrams side by side |
 | Flying a route | Every point has its own time, the map has one | The map has the time of the wing. A drag on the side view moves both | |
 | Another layer during a glide or a route | Layers and map need the same space | The legend stays on the map with every pane that leaves room for it, and its arrows change the layer. Layers keeps the range and the line on the map and gives the pane back as it was. Dragged down, a pane keeps only its head | |
-| Launch and landing | Two places at the same hour | The landing opens over the launch, ‹ goes back | Not side by side |
+| Launch and landing | Two places at the same hour | A tap on the landing, and one on the mark of the launch, keep the hour | Not side by side |
 | Models and runs | Curves of several models, but the map shows one | Both have a page. The model chosen there is the one of the map | |
 | The forecast of yesterday | Two forecasts of the same day | The time bar marks days that are better or worse than in the last run | |
 
@@ -79,7 +81,7 @@ pnpm vitest run --project web-app journeys -u
 | Which hill is this, and does it glide out? | Glide | 2 | 2 |
 | Where are the ridges and the lee? | Launch | 3 | 2 |
 | How does the group get it? | Share | 2 | 2 |
-| What does somebody see who gets my link? | Launch | 2 | 2 |
+| What does somebody see who gets my link? | Launch | 2 | 1 |
 | What works without signal? | Offline area | 3 | 1 |
 | How does the task get on my instrument? | Route: Export | 5 | 1 |
 | Where does the driver meet me? | Pickup | 6 | 3 |
@@ -305,8 +307,8 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
-| Landing field on the map | Map › Launch › Launch | Wind and gusts at the landing | place Neder-Gemoch |
-| Back | Map › Launch | The launch as it was | place Elfer |
+| Landing field on the map | Map › Launch | Wind and gusts at the landing | place Neder-Gemoch |
+| Elfer on the map | Map › Launch | The launch at the same hour | place Elfer |
 
 3 taps, 1 tap back: Map.
 
@@ -461,9 +463,9 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Link in a chat | Shared | Verdict, picture, hours and limits, before the map loads | place Elfer, layer call |
-| Open the map | Map › Launch › Launch | The launch on the map |  |
+| Open the map | Map › Launch | The launch on the map |  |
 
-2 taps, 2 taps back: Launch, Map.
+2 taps, 1 tap back: Map.
 
 ### What works without signal?
 

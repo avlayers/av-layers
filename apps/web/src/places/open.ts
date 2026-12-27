@@ -1,8 +1,8 @@
 /** Opens and closes places. */
 import { valueOf } from '@av/feed';
-import { isBare, latLon, placeId, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { isBare, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { closeAll, closePane, dismissPane, openPane, type Opening } from '../core/navigation.ts';
+import { closeAll, closePane, openPane, type Opening } from '../core/navigation.ts';
 import { launchAt, requestedPlace } from '../core/placeat.ts';
 import { act } from '../core/run.ts';
 import { assign, isIn3d, launchPage, S, usedPane, type RequestedPlace } from '../core/state.ts';
@@ -18,8 +18,8 @@ export const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
 /** Opens the pane of a place on the open page. Over a route it has the hour of the map, and the route keeps its start. */
-function openLaunch(id: string, opening: Opening): void {
-  const here: Opening = { id, page: launchPage(S), ...opening };
+function openLaunch(opening: Opening): void {
+  const here: Opening = { page: launchPage(S), ...opening };
   const tall = S.tall && here.page !== null;
   endNaming();
   openPane('launch', usedPane(S) === 'route' ? { t: mapHour(), ...here } : here);
@@ -32,7 +32,7 @@ export function openSpot(spot: Spot, opening: Opening = {}): void {
   }
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
   const isAside = isIn3d() && !isInView(spot.at);
-  openLaunch(spot.id, opening);
+  openLaunch(opening);
   S.site = register(spot);
   if (isAside) act('relief-aim');
   if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
@@ -43,7 +43,7 @@ interface Request extends Opening {
 }
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
 export function requestPlace({ lat, lon }: LatLon, { name, ...opening }: Request = {}): void {
-  openLaunch(placeId({ lat, lon }), opening);
+  openLaunch(opening);
   S.requested = { lat, lon, ...(name ? { name } : {}) };
   S.site = null;
   updatePlace();
@@ -93,13 +93,8 @@ export function close(): void {
   endNaming();
   closeAll();
 }
-/** One step back: to the place that was open before, to the pane below, or to the map. */
+/** One step back: to the pane below, or to the map. */
 export function leave(): void {
   endNaming();
   closePane();
-}
-/** Back to the pane below the open place, or to the map. */
-export function dismiss(): void {
-  endNaming();
-  dismissPane();
 }

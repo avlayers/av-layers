@@ -193,7 +193,7 @@ export function drop(): void {
   const to = rest(height, speed, all);
   held = null;
   const at = all.indexOf(to);
-  if (at === 0) act('dismiss');
+  if (at === 0) act('leave');
   else restAt(at);
   go(to, speed, at ? bouncy : soft);
   render();

@@ -55,7 +55,7 @@ define({
   /** Opens and closes the list: a pane on a phone, and beside the map in the wide layout. */
   board() {
     if (S.pane === 'board') {
-      act('dismiss');
+      act('leave');
       return;
     }
     startList();

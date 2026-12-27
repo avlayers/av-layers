@@ -24,7 +24,7 @@ export function standingMarks(): readonly Extra[] {
   if (open.kind === 'pin') {
     const { call } = assessNow(open);
     const art = markSvg(markOf(call), 'lg', { soft: call.soft });
-    marks.push({ id: 'pin', at: open.at, kind: 'place', art, name: open.name, act: 'dismiss' });
+    marks.push({ id: 'pin', at: open.at, kind: 'place', art, name: open.name, act: 'leave' });
   }
   return marks;
 }

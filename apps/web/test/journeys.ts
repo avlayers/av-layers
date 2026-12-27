@@ -124,7 +124,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Launch and landing at the same hour?': [
       ELFER,
       move('Landing field on the map', `here:${LANDING}`, 'Wind and gusts at the landing', /^Neder-Gemoch: /),
-      press('Back', 'The launch as it was', /^Elfer: In limits/)
+      move('Elfer on the map', 'pin:elfer', 'The launch at the same hour', /^Elfer: In limits/)
     ],
     'Where is that launch, and how do I get there?': [
       press('Search', 'The nearest launches, and all others by name', /^Launch, town or coordinates$/),
