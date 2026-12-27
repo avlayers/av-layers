@@ -32,7 +32,7 @@ export function fieldValue(mosaic: Pick<FieldMosaic, 'values' | 'flags' | 'scale
  * prepared geometry of the native `grid` (`prepareGridGeometry`); a wrapped grid's texels repeat
  * one level width apart.
  */
-export function mosaicTexelAt(mosaic: MosaicBox, grid: Grid, geometry: GridGeometry, lat: number, lon: number): number {
+export function mosaicTexelAt(mosaic: Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>, grid: Grid, geometry: GridGeometry, lat: number, lon: number): number {
   const point = geometry.geographicToGrid(lat, lon);
   if (!point) return -1;
   const { stride } = mosaic, node = (value: number) => Math.round(stride === 1 ? value : (value - (stride - 1) / 2) / stride);
@@ -81,7 +81,7 @@ export function sampleFieldMosaic(mosaic: FieldMosaic, grid: Grid, geometry: Gri
 }
 
 /** A field chunk: 64×64 three-byte cells whose flags carry a status and support bits. */
-function validateFieldChunk(bytes: Uint8Array): DataView {
+export function validateFieldChunk(bytes: Uint8Array): DataView {
   if (bytes.length !== FIELD_CHUNK_BYTES) throw new Error('Invalid field chunk size');
   interleaveBytePlanesInPlace(bytes, FIELD_CELL_BYTES);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

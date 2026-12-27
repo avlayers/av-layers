@@ -318,7 +318,7 @@ describe('server', () => {
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
-    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['catalog', 'column', 'find', 'point', 'resolve']);
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'find', 'point', 'resolve']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
   });
 

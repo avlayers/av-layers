@@ -4,6 +4,7 @@ import { ApiError, isGoneRun } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
+import { AREA_PARTS, AreaBusyError, areaForecast } from './area.ts';
 import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { resolveName, SiteIndexUnavailable } from './resolve.ts';
@@ -52,6 +53,7 @@ const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: fal
 /** Output schemas: loose, so new facts can land without breaking clients. */
 const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
 const FIND_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), launches_in_radius: z.number(), attribution: z.string(), days: z.array(z.looseObject({ date: z.string(), kind: z.string() })).optional() });
+const AREA_OUT = z.looseObject({ now_utc: z.string(), kind: z.enum(['ok', 'past', 'not_covered', 'not_mapped']), date: z.string(), storms: z.looseObject({ storm_bolts: z.enum(['none', 'some', 'not_known', 'no_hours_left']) }).optional() });
 const ROW = z.array(z.number().nullable()).nullable(), NONE = z.literal(0);
 const COLUMN_HOUR = { profile_status: z.string().optional(), wind: z.array(ROW).optional(), inversions: z.union([z.array(z.array(z.number())), NONE]).optional(),
   freezing_msl_m: z.array(z.number()).optional(), no_freezing_crossing: z.boolean().optional(), thermal_top_msl_m: z.number().optional() };
@@ -75,7 +77,7 @@ const failure = (text: string) => ({ content: [{ type: 'text' as const, text }],
 function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
   if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
-  if (error instanceof UpstreamLimitError) return error.message;
+  if (error instanceof UpstreamLimitError || error instanceof AreaBusyError) return error.message;
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
   if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
@@ -147,6 +149,22 @@ export function createServer(deps: ToolDeps): McpServer {
     outputSchema: FIND_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
+
+  server.registerTool('area', {
+    title: 'Storms, rain and lines around a place',
+    description: 'The sky around a place on one day, from the forecast map, with no launches: storm bolts and rain by distance and direction from the place, and Convergence lines on fine grids, today and coming days only. Use for "storms near me this afternoon", "where is it raining", "any convergence lines tomorrow"; for tonight at a camp pass include_night. Not for the weather at one place (point) or choosing launches (find). Report every storm hour and every not_known or not_evaluated part; when storm_bolts is none say "no storm bolts in the model", never "no storms" or "storm-free", and never call a storm approaching.',
+    inputSchema: strictArgs({
+      lat: LAT, lon: LON,
+      radius_km: z.number().min(10).max(150).optional().describe('Straight-line radius, 10-150 km; default 50'),
+      date: z.iso.date().refine(date => date < '9000', 'not a forecast date').optional().describe('Local day at the place, YYYY-MM-DD; today there by default'),
+      include_night: z.boolean().optional().describe('Read on to the next sunrise (storms and rain only)'),
+      detail: z.enum(['summary', 'hours']).optional().describe('summary (default) or hours, which adds each hour\'s rows'),
+      parts: z.array(z.enum(AREA_PARTS)).min(1).max(3).optional().describe('Any of storms, rain, convergence; default all three. Leaving out convergence reads less'),
+      model: MODEL.optional(), run: RUN.optional()
+    }).refine(pinned, PINNED),
+    outputSchema: AREA_OUT,
+    annotations: READ_ONLY
+  }, (args, ctx) => run(api => areaForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
 
   server.registerTool('column', {
     title: 'Air above a place',

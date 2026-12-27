@@ -56,7 +56,7 @@ export function halve(values: ArrayLike<number>, valid: Uint8Array, width: numbe
 }
 
 /** A drawn contour spans at least this far, in metres and in mosaic texels: a speck or a single small cell is not a line, and a piece of a line between showers still is. */
-const LINE_MIN_EXTENT_M = 6000, LINE_MIN_CELLS = 3;
+export const LINE_MIN_EXTENT_M = 6000, LINE_MIN_CELLS = 3;
 
 /** The least and greatest x, then y, of `line`. */
 function bounds(line: [number, number][]): [number, number, number, number] {
@@ -66,7 +66,7 @@ function bounds(line: [number, number][]): [number, number, number, number] {
 }
 
 /** Metres across the diagonal of the bounds of `line` (lon/lat), so a contour cut by the edge of the view never spans more than the whole one. */
-function extentM(line: [number, number][]): number {
+export function extentM(line: [number, number][]): number {
   const [west, east, south, north] = bounds(line);
   return Math.hypot((east - west) * METRES_PER_DEGREE * Math.cos((south + north) * Math.PI / 360), (north - south) * METRES_PER_DEGREE);
 }
