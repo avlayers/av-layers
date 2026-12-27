@@ -47,13 +47,14 @@ function tileOf({ build: { manifest } }: LiveRun): LaunchTile {
     ...{ model: manifest.model, buildId: manifest.buildId, sites: 'test', frames, layers },
     ...{ pge: LAUNCHES.length, osm: 0, latE5: degrees(({ lat }) => lat), lonE5: degrees(({ lon }) => lon) },
     ...{ groundM: new Float32Array(LAUNCHES.length).fill(GROUND), aloftMps: each(5), aloftFromDeg: each(270) },
-    values: layers.map(layer => each(VALUES[layer] ?? 0)),
+    values: layers.map(layer => each(layer === 'cloud-cover-low' ? lowCloud : (VALUES[layer] ?? 0))),
     states: layers.map(() => new Uint8Array(hours)),
     marks: layers.map(() => new Uint8Array(hours).fill(LAUNCH_READ))
   };
 }
-/** Runs without a file. */
+/** Runs without a file, and the cover of low cloud in all others, %. */
 let late: readonly LiveRun[] = [];
+let lowCloud = 0;
 const launchTile = vi.fn(async (build: LiveRun['build']) => {
   const run = [FINE, COARSE].find(one => one.build === build)!;
   return late.includes(run) ? null : tileOf(run);
@@ -63,6 +64,7 @@ const whole = vi.fn(() => LOADING);
 const wholeDay = vi.fn<DayOf>(() => LOADING);
 beforeEach(() => {
   late = [];
+  lowCloud = 0;
   for (const calls of [launchTile, whole, wholeDay]) calls.mockClear();
 });
 function start() {
@@ -123,6 +125,23 @@ describe('a list', () => {
   });
 });
 
+it('has no height of a closed layer, so a list has the whole forecast of its days, but a map with many launches does not', async () => {
+  const asked = async (cover: number): Promise<readonly [list: boolean, map: boolean]> => {
+    lowCloud = cover;
+    wholeDay.mockClear();
+    const files = start();
+    await until(() =>
+      expect(valueOf(files.hoursAt({ places: LAUNCHES, ms: NOON, choice: BEST, repeat() {} })[0]!)).toBeTruthy()
+    );
+    const byMap = wholeDay.mock.calls.length > 0;
+    files.week(LAUNCH, LAUNCHES, BEST, NOON);
+    return [wholeDay.mock.calls.length > 0, byMap];
+  };
+  expect([await asked(40), await asked(60)]).toEqual([
+    [false, false],
+    [true, false]
+  ]);
+});
 describe('the map', () => {
   const asked = (places: readonly LatLon[]) => ({ places, ms: NOON, choice: BEST, repeat() {} });
   it('has the hour of its launches from the file of their run, and none for a launch that is not in it', async () => {

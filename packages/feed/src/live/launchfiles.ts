@@ -1,16 +1,18 @@
 /**
  * Forecasts of launches from the launch files. One answer has the values at all launches of a zoom 8 tile, with all hours of a run, but of the air
- * above them only the wind at one height. That is enough for a mark and for a row of a list, and too little for the page of a launch.
+ * above them only the wind at one height. That is enough for a mark, and for a row of a list on a day without low cloud, but not for the page of a
+ * launch.
  */
 import { launchTileHours, type PointFrame } from '@av/client';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import { isCeiling, type Hour } from '@av/sky';
 import { perObject } from '@av/sky/cache';
 import { vector } from '@av/sky/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
 import { mapReading, ready, type Reading } from '../reading.ts';
+import { shareOf, valueIn } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
 import type { PlacesAt } from './placehours.ts';
 import type { RequestCache } from './requests.ts';
@@ -51,6 +53,12 @@ function withAir({ frame, aloft }: LaunchHour, ground: number): PointFrame {
   return { ...frame, profile } as PointFrame;
 }
 
+/** A closed layer of low cloud. Its height decides the verdict of a launch, and the file does not have it. */
+function hasLowCloud(frame: PointFrame | undefined): boolean {
+  const cover = frame ? valueIn(frame, 'cloud-cover-low') : null;
+  return cover !== null && isCeiling(shareOf(cover));
+}
+
 type HourThere = Reading<Hour | null | undefined>;
 interface Sources {
   readonly api: Pick<ForecastClient, 'launchTile'>;
@@ -89,14 +97,19 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
     const i = tile ? indexIn(tile, place) : undefined;
     return i === undefined ? null : framesOf(tile!, i, run);
   };
-  /** From the whole forecast if the run has no file yet, or if that does not have the launch. */
-  const dayOf: DayOf = (run, place, ids, repeat) => {
-    const tile = tileFor(run, place, repeat);
-    if (tile.state !== 'ready') return tile;
-    const frames = framesIn(tile.value, run, place);
-    return frames ? ready(frames) : wholeDay(run, place, ids, repeat);
-  };
-  const brief = createWeeks({ requests, runs, dayOf, clockOf });
+  /** From the whole forecast if the run has no file yet, or if that does not have the launch, or not enough for the day. */
+  const daysWith =
+    (isEnough: (frames: DayFrames, ids: readonly string[]) => boolean): DayOf =>
+    (run, place, ids, repeat) => {
+      const tile = tileFor(run, place, repeat);
+      if (tile.state !== 'ready') return tile;
+      const frames = framesIn(tile.value, run, place);
+      return frames && isEnough(frames, ids) ? ready(frames) : wholeDay(run, place, ids, repeat);
+    };
+  const weeksWith = (dayOf: DayOf): Weeks => createWeeks({ requests, runs, dayOf, clockOf });
+  /* a wide map has too many launches for whole forecasts */
+  const forMarks = weeksWith(daysWith(() => true));
+  const forLists = weeksWith(daysWith((frames, ids) => !ids.some(id => hasLowCloud(frames.get(id)))));
   return {
     /** One hour at many launches; null for those that are not in the file of their run, and for all of them if they are in many tiles. */
     hoursAt({ places, ms, choice, repeat }: PlacesAt): readonly (HourThere | null)[] {
@@ -107,14 +120,14 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         const [first] = runsWith(chain.value, ms, clockOf(place));
         const tile = first && tileFor(first.run, place, repeat);
         if (!tile || (tile.state === 'ready' && !framesIn(tile.value, first.run, place))) return null;
-        return mapReading(brief.day(place, choice, ms), week => week.at(ms));
+        return mapReading(forMarks.day(place, choice, ms), week => week.at(ms));
       });
     },
     /** The week of a launch in a list with others: its whole forecast if few of them are in the same tile. */
     week(place: LatLon, among: readonly LatLon[], choice: Choice, first?: number): Reading<Week> {
       const own = tileAt(place);
       const isWorth = among.filter(other => tileAt(other) === own).length >= LEAST_LAUNCHES;
-      return (isWorth ? brief : weeks).week(place, choice, first);
+      return (isWorth ? forLists : weeks).week(place, choice, first);
     }
   };
 }
