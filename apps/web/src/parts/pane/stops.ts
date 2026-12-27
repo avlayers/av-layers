@@ -63,6 +63,11 @@ export function dayHeight(): number {
   if (isWide()) return clamp(room - PICTURE_H - SCALE_H, WIDE_DAY.min, WIDE_DAY.max);
   return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
 }
+/** Greatest height of the picture of a day, and of the start of the next chart below it, px. */
+const TALLEST = 560;
+const NEXT = 72;
+/** Height of the picture of a day on the full screen of a phone. */
+export const tallHeight = (): number => clamp(fullHeight() - HEAD - TABS - VALUES - NEXT, dayHeight(), TALLEST);
 /** Height of the picture of an hour. */
 export const pictureHeight = (): number => (isLandscape() ? Math.max(MIN_PICTURE, fullHeight() - HEAD) : PICTURE_H);
 

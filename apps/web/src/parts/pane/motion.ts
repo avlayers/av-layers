@@ -5,7 +5,7 @@ import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { animate, isStill } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
-import { frame, isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
+import { isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
 import { S, type Span } from '../../core/state.ts';
 import { ZOOM } from '../../paint/sky/zoom.ts';
 import { cover, NOTHING } from './cover.ts';
@@ -21,14 +21,13 @@ import {
   scrollIfTall,
   setBody,
   stops,
+  tallHeight,
   unrolls
 } from './stops.ts';
 
 /** A pane that was dragged overshoots a little; one that opens by a tap does not. */
 const bouncy = new Spring(0);
 const soft = new Spring(0, 1, 420);
-/** Greatest height of the picture of a day: as a share of the screen, and px. */
-const TALLEST = { share: 0.46, px: 400 };
 /** The pane rests when it is closer to its goal, px, and slower, px/s, than this. */
 const THERE = 0.5;
 const STILL = 5;
@@ -63,8 +62,7 @@ export function unrolled(): { readonly zoom: number; readonly h: number } {
   const [, picture, middle, all] = launchStops();
   const open = clamp((height - picture) / (middle - picture));
   const above = clamp((height - middle) / Math.max(1, all - middle));
-  const max = Math.min(frame.h * TALLEST.share, TALLEST.px);
-  return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, max, above)) };
+  return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, tallHeight(), above)) };
 }
 
 /** Writes the height to the page. */

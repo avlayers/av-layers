@@ -4,7 +4,7 @@ import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { isLandscape } from '../core/size.ts';
 import { LAUNCH_PAGES, type LaunchPage } from '../core/state.ts';
-import { dayHeight, isDeep } from '../parts/pane/index.ts';
+import { dayHeight, isDeep, tallHeight } from '../parts/pane/index.ts';
 import { meteogram } from './meteogram/index.ts';
 import { ModelsPage } from './models.tsx';
 import { PlacePage } from './PlacePage.tsx';
@@ -24,10 +24,8 @@ interface PageView {
   readonly Body: ComponentType<PageProps>;
 }
 const Meteogram = ({ spot, w }: PageProps) => <Svg of={meteogram(spot, w)} />;
-/** How much higher the sounding is on the full screen of a phone, px. */
-const DEEP = 100;
 function Sounding({ spot, w }: PageProps) {
-  const h = dayHeight() + (isDeep() ? DEEP : 0);
+  const h = isDeep() ? tallHeight() : dayHeight();
   return (
     <>
       <ValuesAt spot={spot}>
