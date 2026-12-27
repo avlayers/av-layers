@@ -8,6 +8,8 @@ import {
 } from '@av/client';
 
 const MB = 1024 * 1024;
+/** Simultaneous requests, as many as the client allows. The first look at a map has about 50 small ones. */
+const AT_ONCE = 32;
 /** Timeout of a request, including its time in the queue, ms. One that gets no bytes ends earlier (timeout.ts). */
 const LONGEST_MS = 120_000;
 interface Room {
@@ -31,7 +33,7 @@ interface ServerOptions {
 export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: ServerOptions) {
   const room = roomFor(memory);
   const budget = createPreparationBudget(room.all);
-  const requests = createForecastRequestScheduler({ fetchImpl: outside, budget });
+  const requests = createForecastRequestScheduler({ fetchImpl: outside, budget, maxActive: AT_ONCE });
   const { fetch: fetchImpl } = requests;
   const cache = new WindDataCache(room.tiles, undefined, budget);
   return {

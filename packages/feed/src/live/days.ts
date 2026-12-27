@@ -12,7 +12,7 @@ import type { LiveRun } from './runs/run.ts';
 export type DayFrames = ReadonlyMap<string, PointFrame>;
 /** Greatest number of cached days. The time bar has seven days of a place. */
 export const MAX_DAYS = 300;
-/** Simultaneous days. The client sends 24 requests at once. */
+/** Simultaneous days, so that the open one does not share the connection with all others. */
 const AT_ONCE = 4;
 /** Frames in a request, at most. The server reads the files of this many at once, and needs longer for more. */
 const FRAMES = 8;

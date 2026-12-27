@@ -20,8 +20,8 @@ interface ReadOptions<T> {
   /** Releases the resources of an answer when it is removed. */
   readonly release?: (value: T) => void;
   /**
-   * Delay before the request, ms, if an earlier draw has asked for something else less than this ago. It is not sent if nobody needs it any
-   * more, so scrubbing loads only the first and the last hour.
+   * Delay before the request, ms, if an earlier draw has asked for another answer of this kind less than this ago. It is not sent if nobody
+   * needs it any more, so scrubbing loads only the first and the last hour.
    */
   readonly wait?: number;
   /** Reads the same data from a newer run, which has another key. */
@@ -53,6 +53,8 @@ interface Kind {
   readonly entries: Map<string, Entry>;
   readonly max: number;
   readonly limiter: Limiter | null;
+  /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
+  lastAsked: { readonly at: number; readonly isSoon: boolean };
 }
 
 /** Delay before a request while the time is dragged, for `wait`, ms. */
@@ -96,8 +98,6 @@ export class RequestCache {
   /** Start of the last draw, and of the last one that has ended, ms. */
   private drawnAt = 0;
   private completeAt = 0;
-  /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
-  private lastAsked = { at: -Infinity, isSoon: false };
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
@@ -284,7 +284,10 @@ export class RequestCache {
   private kindOf(name: string, { max = MAX, atOnce }: Pick<ReadOptions<never>, 'max' | 'atOnce'>): Kind {
     const held = this.kinds.get(name);
     if (held) return held;
-    const kind = { entries: new Map<string, Entry>(), max, limiter: atOnce ? new Limiter(atOnce) : null };
+    const kind = {
+      ...{ entries: new Map<string, Entry>(), max, limiter: atOnce ? new Limiter(atOnce) : null },
+      lastAsked: { at: -Infinity, isSoon: false }
+    };
     this.kinds.set(name, kind);
     return kind;
   }
@@ -313,17 +316,17 @@ export class RequestCache {
     });
   }
   /** Whether requests that can wait do so in the running draw. */
-  private isScrubbed(wait: number): boolean {
+  private isScrubbed(kind: Kind, wait: number): boolean {
     const at = this.readTime();
-    if (at !== this.lastAsked.at) this.lastAsked = { at, isSoon: at - this.lastAsked.at < wait };
-    return this.lastAsked.isSoon;
+    if (at !== kind.lastAsked.at) kind.lastAsked = { at, isSoon: at - kind.lastAsked.at < wait };
+    return kind.lastAsked.isSoon;
   }
   private async load(kind: Kind, key: string, entry: Entry): Promise<void> {
     const { signal } = entry.controller;
     const { options } = entry;
     let releaseSlot: (() => void) | undefined;
     try {
-      if (options.wait && this.isScrubbed(options.wait)) {
+      if (options.wait && this.isScrubbed(kind, options.wait)) {
         await pause(options.wait);
         if (signal.aborted) return;
         if (!this.isNeeded(entry)) {

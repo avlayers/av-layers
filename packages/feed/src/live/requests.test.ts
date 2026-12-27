@@ -62,7 +62,12 @@ describe('requests', () => {
   it('are sent at once, and while the time is dragged only for the hour where it stops', async () => {
     const load = vi.fn(async (hour: string) => hour);
     const read = (hour: string) => requests.read('hours', hour, async () => load(hour), HOUR);
-    for (const hour of ['10', '11', '12', '13']) {
+    draw(() => requests.read('lines', '10', async () => 1, HOUR));
+    await pass(40);
+    draw(() => read('10'));
+    await settle();
+    expect(load.mock.calls).toEqual([['10']]);
+    for (const hour of ['11', '12', '13']) {
       draw(() => read(hour));
       await pass(70);
     }
