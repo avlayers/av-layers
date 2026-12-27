@@ -2,14 +2,15 @@
 import { f } from '../math.ts';
 import { gradient, path, placed } from '../svg.ts';
 
-/** Both sides of the trunk as billows that get smaller on the way up, different on the left and on the right. */
-function billows(count: number, rise: number, pinch: number): { readonly right: string; readonly left: string } {
+/** Both sides of the trunk as billows that get smaller on the way up, different on the left and on the right, and at most `out` px wide. */
+function billows(count: number, rise: number, pinch: number, out: number) {
   const share = Array.from({ length: count }, (_, i) => 1.35 - (0.7 * i) / Math.max(1, count - 1));
   const sum = share.reduce((a, b) => a + b, 0);
   const up = share.map(part => (part / sum) * rise);
   const down = [...up].reverse().map((part, i) => ((part + up[count - 1 - i]) / 2) * (i % 2 ? 1.12 : 0.9));
   const fit = rise / down.reduce((a, b) => a + b, 0);
-  const arc = (height: number, dy: number) => `a${f(height * 0.56)} ${f(height * 0.54)} 0 0 0 ${f(-pinch)} ${f(dy)}`;
+  const arc = (height: number, dy: number) =>
+    `a${f(Math.min(out, height * 0.56))} ${f(height * 0.54)} 0 0 0 ${f(-pinch)} ${f(dy)}`;
   return {
     right: up.map(height => arc(height, -height)).join(''),
     left: down.map(part => arc(part * fit, part * fit)).join('')
@@ -35,7 +36,7 @@ export function tower(x0: number, x1: number, base: number, top: number, isFroze
   const pinch = Math.min(w * 0.055, 5);
   const xr = x1 - pinch * count;
   const xl = x0 + pinch * count;
-  const { right, left } = billows(count, rise, pinch);
+  const { right, left } = billows(count, rise, pinch, w * 0.24);
   const anvil = (): string => {
     const out = Math.max(w * 0.46, 13);
     return (
