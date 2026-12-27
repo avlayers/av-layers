@@ -34,6 +34,8 @@ and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/cl
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
 
+The [question set](eval/README.md) scores answers given with these tools.
+
 Ask the pilot to choose among matches or confirm a similar spelling. A
 `truncated` list needs a narrower name or country. Empty `candidates` means no
 match. Keep the attribution. Use launch coordinates for launch forecasts.
