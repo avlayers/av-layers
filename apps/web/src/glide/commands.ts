@@ -81,6 +81,9 @@ define({
     const { goal } = S.glide;
     if (goal) requestPlace(latLon(goal));
   },
+  'glide-tune'() {
+    S.glide.tuned = !S.glide.tuned;
+  },
   'glide-wind'() {
     S.glide.still = !S.glide.still;
   },

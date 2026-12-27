@@ -103,6 +103,7 @@ function Glide({ w }: { readonly w: number }) {
     <>
       <Head {...judged(now, glideReason(now))} title={start.spot?.name || 'Glide'} act={act}>
         {goal && <Numbers now={now} />}
+        {goal && <IconButton act="glide-tune" icon="settings" label="Wing and wind" pressed={S.glide.tuned} />}
         {!hasRoute() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
@@ -112,10 +113,13 @@ function Glide({ w }: { readonly w: number }) {
           <TapHint {...GOAL_HINT} />
         </p>
       )}
-      <div class="dials">
-        <Dials />
-        <WindButton now={now} />
-      </div>
+      {/* with a goal the answer is in the picture, and the dials would repeat its values */}
+      {(!goal || S.glide.tuned) && (
+        <div class="dials">
+          <Dials />
+          <WindButton now={now} />
+        </div>
+      )}
     </>
   );
 }

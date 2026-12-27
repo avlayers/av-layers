@@ -99,6 +99,7 @@ describe('a link', () => {
         startHeight: 40,
         along: null,
         still: true,
+        tuned: false,
         wing: null
       }
     });

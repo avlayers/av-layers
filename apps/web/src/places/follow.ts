@@ -48,6 +48,7 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
     startHeight: polar?.startHeight ?? S.glide.startHeight,
     along: null,
     still,
+    tuned: false,
     wing: wing && !isOwnWing(wing) ? wing : null
   };
   openPane('glide');

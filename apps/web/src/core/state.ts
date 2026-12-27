@@ -94,6 +94,8 @@ interface GlideState {
   /** Distance of the wing from the start, m; null until it is moved. */
   along: number | null;
   still: boolean;
+  /** The dials are open beside a goal. Without a goal they always are. */
+  tuned: boolean;
   /** The settings of a link; null for those of the pilot. */
   wing: GlideSettings | null;
 }
@@ -277,6 +279,7 @@ export const NEW_GLIDE: GlideState = {
   startHeight: OFF_SLOPE,
   along: null,
   still: false,
+  tuned: false,
   wing: null
 };
 /** The first view: how high the lift goes, and the wind. */

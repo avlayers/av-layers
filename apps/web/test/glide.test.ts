@@ -351,10 +351,19 @@ it('has its start, its settings and the distance of the goal before the terrain 
   await go(`tap:${GOAL.join()}`);
   expect([textOf('.head .numbers'), has('.picture-wait')]).toEqual([length, true]);
 });
+it('has its dials open until it has a goal, and then behind one button', async () => {
+  await glideIn({});
+  const dials = (): boolean => has('.dials');
+  const before = dials();
+  await go(`tap:${GOAL.join()}`);
+  const folded = dials();
+  await go('glide-tune');
+  expect([before, folded, dials()]).toEqual([true, false, true]);
+});
 it('names the wind along the way', async () => {
   const [x, y] = await glideIn({ from: 270, speed: 12, gust: kmh(14) });
   const windTo = async (goal: Pos): Promise<string> => {
-    S.glide.goal = goal;
+    Object.assign(S.glide, { goal, tuned: true });
     await settle();
     return find('[data-act=glide-wind]').getAttribute('aria-label')!;
   };
