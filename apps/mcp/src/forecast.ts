@@ -19,7 +19,7 @@ import { UpstreamLimitError, type KeptBuild, type LaunchClient } from './upstrea
 
 /** What the app shows as its Lift field: Auto ranks models by these, so a tool picks the model the app would. */
 export const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
-/** Never assessed. `launch-fit` leaves the list where the launch's facing is known; model agreement and run change arrive with later tools. */
+/** Never assessed. `launch-fit` leaves the list where the launch's facing is known; `compare` assesses model agreement and run change. */
 export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const PRODUCT = new Map(PRODUCTS.map(product => [product.modelId, product]));
@@ -184,12 +184,12 @@ export interface PointRequest extends Place {
 /** From 18:00, the evening before a flying day. */
 const EVENING_MS = 6 * 3_600_000;
 /** The site catalogue is static and usually warm: once the forecast is in hand, an answer waits this long for it. */
-const LOOKUP_MS = 1_500;
+export const LOOKUP_MS = 1_500;
 /** What several days show of a window. */
 const BRIEF = ['from', 'to', 'best_hour', 'stars', 'launch_fit', 'wind_10m', 'max_lift_above_launch_m', 'cross_hours', 'gusty_hours', 'cautions', 'advisories', 'low_cloud', 'min_visibility_m', 'hour_after'];
 
 /** The launch check's facts at a place: a catalogued launch, or the place itself on the model's ground. */
-function siteAt(found: LaunchAt | null, { launch_altitude_msl_m: given, limits }: PointRequest, groundM: number | null) {
+export function siteAt(found: LaunchAt | null, { launch_altitude_msl_m: given, limits }: Pick<PointRequest, 'launch_altitude_msl_m' | 'limits'>, groundM: number | null) {
   const launch = found?.launch ?? null, altitude = given ?? (launch ? launch.altitude : found ? groundM ?? undefined : undefined);
   // Asked about one launch, the pilot's own directions outrank its facing guessed from the terrain, or none at all where it takes any wind. Over find's many launches they are only a filter.
   const wind = (launch?.windEstimated || launch?.wind === ALL_GOOD) && limits?.wind_from_deg !== undefined ? undefined : launch?.wind;
@@ -441,7 +441,8 @@ const GLOSSARY = {
   not_ready: 'No run has a launch file for the day yet: try later, or use point.',
   unread: 'The day\'s launches could not be read: try again, or use point.',
   column: 'Rows by wind_fields per wind_heights_agl_m (above the model\'s ground; null above the top or across a gap; from the 10 m wind below lowest_level_agl_m). inversions by inversion_fields: at most the 2 lowest and the lowest strong, 0 none; rises of 0.3 °C or more between levels; strong: 1 °C at 0.2 °C/100 m. On pressure levels (basis.vertical) they are coarse and flicker: read the trend. Layers thinner than level_spacing_m are unseen. inversion_breaks: up to 2 layers strong 2 valid hours running and topping 200 m or more above ground, by break_fields; 0: none held; first_hour_gone null: still there. Free-air wind and temp_c: no slope flow, lee or 2 m cold; no gusts aloft, tow verdict, icing. no_thermals: no dry reach. A lowest freezing crossing can jump in near-0 °C air. shear_mps absent: a height unread. not_in_run: hours the run lacks.',
-  not_assessed: 'Never part of any check. launch-fit: the wind against the launch\'s facing (not where a facing is known). sheared-climb: whether wind shear tears the climb up (point shows sheared). ridge-lift: soaring in wind blowing up the slope. model-agreement and run-change: other models and earlier runs. true-terrain: real launch and ridge heights (the model\'s ground is smoothed). foehn, lee, wave, valley-wind: local terrain-driven flows. wind-shear-aloft: shear above the lifting layer is part of no check; column gives the number. airspace: airspace limits.',
+  compare: 'agreement counts independent model families (ICON: icon, icon-eu, icon-ch1, icon-ch2 and the WRFs they force; FV3: gfs, rrfs, wrf-va-1km; GEM: hrdps), where the app\'s Models view counts forcing models. agree_window: on its agreed_hours two families or more have a window by point\'s rule, checked, with wind checked at the launch height, stars within 1.5, clear of any hazard or storm-risk; one no model holding its hours lacks, from the first model window to 3 h after the last, is in shared_hazards (its hours and the families that show it); agreeing_cores names the families that voted. agree_no_window: no window in any model, every hour checked. models[]: each model\'s windows and hazard_hours; a wind-unchecked model\'s windows leave wind out. A late (stale) model never makes agreement, and its hazard stops one. split: differ names what (window, hazard, stars, gust, wind_direction at 10m or bl, lift_top). one_core and not_judged (reason) are not agreement. A model whose ground is over 300 m from the launch height (reference_height_m) has wind unchecked: its wind never votes. unread_models: not read, or hours missing; a finer one stops its family voting. trend: the reference model\'s runs at least 6 h apart, kept 48 h, judged as point judges them; steady (consistent runs, not accuracy), better, worse (a new hazard, a lost or shrunk window, fewer stars; stars count for soaring and xc only), shifting, or not_compared (reason); changes lists what moved (window spans was and now, hazard hours was_hours and hours, no_window_reason, stars, gust, wind_direction; unmarked: oldest to newest run; from_run and to_run mark a step through the middle run).',
+  not_assessed: 'Never part of any check. launch-fit: the wind against the launch\'s facing (not where a facing is known). sheared-climb: whether wind shear tears the climb up (point shows sheared). ridge-lift: soaring in wind blowing up the slope. model-agreement and run-change: other models and earlier runs (compare reads them). true-terrain: real launch and ridge heights (the model\'s ground is smoothed). foehn, lee, wave, valley-wind: local terrain-driven flows. wind-shear-aloft: shear above the lifting layer is part of no check; column gives the number. airspace: airspace limits.',
   partial: 'The run covers fewer daylight hours of the day than usual, so its stars cover part of it.'
 };
 

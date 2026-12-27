@@ -18,14 +18,15 @@ const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS
  * The run `build`'s outlook is compared with: the newest retained build of an older cycle (the later build of a cycle
  * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run
  * opened by id, which has no `retained`, and after a longer gap. Recheck before each read of the previous run: it may
- * expire in between.
+ * expire in between. `before` (a cycle, default the build's own) walks a chain: the pick is at least `minGapMs` and at
+ * most `maxGapMs` older than it.
  */
-export function previousRun(build: PinnedBuild, nowMs: number): ModelPointer['retained'][number] | null {
-  const cycle = Date.parse(build.manifest.cycle);
+export function previousRun(build: PinnedBuild, nowMs: number, { before = build.manifest.cycle, minGapMs = 1, maxGapMs = MAX_GAP_MS }: { before?: string; minGapMs?: number; maxGapMs?: number } = {}): ModelPointer['retained'][number] | null {
+  const cycle = Date.parse(before);
   let best: ModelPointer['retained'][number] | null = null;
   for (const entry of build.retained ?? []) {
     const at = Date.parse(entry.cycle);
-    if (at >= cycle || cycle - at > MAX_GAP_MS || Date.parse(entry.expiresAt) - EXPIRY_MARGIN_MS <= nowMs) continue;
+    if (cycle - at < minGapMs || cycle - at > maxGapMs || Date.parse(entry.expiresAt) - EXPIRY_MARGIN_MS <= nowMs) continue;
     const bestAt = best ? Date.parse(best.cycle) : -Infinity, later = best ? Date.parse(entry.expiresAt) - Date.parse(best.expiresAt) : 0;
     if (at > bestAt || (at === bestAt && (later > 0 || (later === 0 && entry.buildId > best!.buildId)))) best = entry;
   }
