@@ -12,7 +12,7 @@ it('has days with weather as examples, and no forecasts with gaps', async () => 
   await open('guide:examples');
   expect(cards().length).toBeGreaterThan(30);
   expect(cards()).toEqual(expect.arrayContaining(['Annecy, France', 'Cold front', 'Freezing rain']));
-  expect(cards().filter(name => /data|Outlook/.test(name))).toEqual([]);
+  expect(cards().filter(name => /data|Day 4/.test(name))).toEqual([]);
 });
 it('requests its examples once, and again only after a failure and a retry', async () => {
   const fetch = vi.fn(async () => new Response('<html>'));
@@ -32,7 +32,7 @@ it('opens every example of the sky at its topic', async () => {
   const ELSEWHERE: ReadonlySet<Topic> = new Set(['high-cloud', 'freeze', 'limit', 'missing', 'outlook']);
   const topics = SKY_TOPICS.flatMap(([, own]) => own.map(([topic]) => topic)).filter(topic => !ELSEWHERE.has(topic));
   expect(topics.length).toBeGreaterThan(20);
-  await open('show:guide');
+  await open('guide:windgram');
   for (const topic of topics) {
     await go(`guide-topic:${topic}`);
     expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(WORDS[topic].name);

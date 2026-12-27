@@ -6,8 +6,16 @@ import { iconAt } from '@av/ui';
 import { format } from '../../core/format.ts';
 import { climbChip } from '../../paint/sky/index.ts';
 import { Example } from '../Example.tsx';
-import { Art, Line, Text } from '../parts.tsx';
-import { CHART_CLOUDS, CHART_LINES, CHART_ROWS, SKY_TOPICS, type ChartRow, type SkyTopic } from '../words.ts';
+import { Art, Barbs, Line, Text } from '../parts.tsx';
+import {
+  CHART_CLOUDS,
+  CHART_COLOUR,
+  CHART_LINES,
+  CHART_ROWS,
+  SKY_TOPICS,
+  type ChartRow,
+  type SkyTopic
+} from '../words.ts';
 
 const Bands = () => (
   <div class="guide-bands">
@@ -36,34 +44,32 @@ const Clouds = () => (
     })}
   </div>
 );
-const WIND = { speed: 9, from: 250 };
+const STRONG = { speed: 9, from: 250 };
 const ROWS: Readonly<Record<ChartRow, () => string>> = {
   climb: () => climbChip(20, format().climb(2.6), 2.6, 40),
-  torn: () => shapes.climbArrows(10, 6, 20, 1.2, true) + iconAt('shear', 31, 10, 'sm'),
+  torn: () => shapes.climbArrows(10, 10, 20, 1.2, true) + iconAt('shear', 31, 10, 'sm'),
   suck: () => shapes.updraft(20, 0, 2.6),
   cover: () => rect('cover', { y: 8, width: 40, height: 4 }, { share: 0.9 }),
   ground: () =>
     rect('thumb-ground', { y: 2, width: 40, height: 16 }) +
     words('ground-number', 20, 14, format().degrees(18), { size: 'xs', anchor: 'middle' }),
   humid: () => dots('guide-humid', 5) + rect('', { width: 40, height: 20 }, { fill: 'guide-humid' }),
-  barb: () => shapes.barb(28, 14, WIND)
+  barb: () => shapes.barb(28, 7, STRONG)
 };
 const Chart = () => (
   <section>
     <h2>Chart</h2>
-    <Line
-      sign={null}
-      title="Colour: climb rate"
-      of={['Core updraft minus sink rate, at each height', 'Pale: no climb rate']}
-    />
+    <Line sign={null} title="Colour: climb rate" of={CHART_COLOUR} />
     <Bands />
     <Clouds />
-    {CHART_LINES.map(([name, title, ...entry]) => (
-      <Line key={name} sign={<Art w={40} h={14} of={path(name, 'M2 7H38')} />} title={title} of={entry} />
-    ))}
+    {CHART_LINES.map(([name, title, ...entry]) => {
+      const line = path(name, 'M2 7H38', name === 'inversion' ? { strength: 1 } : {});
+      return <Line key={name} sign={<Art w={40} h={14} of={line} />} title={title} of={entry} />;
+    })}
     {CHART_ROWS.map(([id, title, ...entry]) => (
       <Line key={id} sign={<Art w={40} h={20} of={ROWS[id]()} />} title={title} of={entry} />
     ))}
+    <Barbs />
   </section>
 );
 function TopicCard({ of: [topic, sky, view] }: { readonly of: SkyTopic }) {

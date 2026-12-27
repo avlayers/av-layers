@@ -1,6 +1,7 @@
 /** Gestures. */
 import { circle, path, placed } from '@av/sky/svg';
 import { isWide } from '../../core/size.ts';
+import { nameOfPage } from '../../parts/panes.ts';
 import { Art, Line, Sign } from '../parts.tsx';
 import { CONTROLS, type ControlRow, type Gesture } from '../words.ts';
 
@@ -28,7 +29,7 @@ const KeysButton = () => (
     <span>
       <Sign id="kbd" />
     </span>
-    <b>Keyboard shortcuts</b>
+    <b>{nameOfPage('keys')}</b>
   </button>
 );
 export const ControlsPage = () => (

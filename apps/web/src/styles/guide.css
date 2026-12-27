@@ -81,6 +81,12 @@
     grid-column: 1 / -1;
     padding-bottom: var(--wm-space-xl);
   }
+  .guide-card > .guide-line {
+    padding-inline: var(--wm-space-xl);
+  }
+  .guide-card > .guide-line:last-child {
+    border-bottom: 0;
+  }
   .guide-card > p {
     padding: var(--wm-space-sm) var(--wm-space-xl);
     font-size: var(--wm-text-lg);
@@ -176,6 +182,19 @@
     display: grid;
     justify-items: center;
     margin: 0;
+  }
+  .guide-signs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: var(--wm-space-md) var(--wm-space-xl);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .guide-signs > li {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-lg);
   }
   .guide-thumb {
     display: block;

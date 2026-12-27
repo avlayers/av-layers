@@ -1,15 +1,12 @@
 /** The layers, the wind, the airspace and the 3D view. */
-import { shapes } from '@av/sky';
-import { KNOTS } from '@av/sky/math';
 import { path, rect } from '@av/sky/svg';
 import { drawn } from '@av/tokens';
 import { hatch, Svg } from '@av/ui';
-import { format } from '../../core/format.ts';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, COLOURS } from '../../map/layers.ts';
 import { zoneWords } from '../../paint/zones.ts';
-import { Art, ColorLine, Line, Sign, Text } from '../parts.tsx';
+import { Art, Barbs, ColorLine, Line, Sign, Text } from '../parts.tsx';
 import { HATCHED, LAYER, MEETING, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
 
 const HATCH = { w: 52, h: 26 };
@@ -28,26 +25,10 @@ function Layers() {
   );
 }
 const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
-/** Wind speeds, kt. */
-const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
 const Winds = () => (
   <>
     <h2>Wind</h2>
-    <Text of={WIND.barbs} />
-    {format().units.wind !== 'kt' && <Text of={WIND.knots} isHow />}
-    <div class="guide-row">
-      {SPEEDS.map(speed => (
-        <span key={speed}>
-          <Art
-            w={44}
-            h={44}
-            from={[-22, -22]}
-            of={shapes.barb(11, 8, { from: 300, speed: speed / KNOTS }, { size: 27 })}
-          />
-          <b>{speed || '<5'}</b>
-        </span>
-      ))}
-    </div>
+    <Barbs />
     <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
     <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
     <Line sign={<ColorLine color={drawn.convergence.color} />} title="Convergence" of={MEETING} />

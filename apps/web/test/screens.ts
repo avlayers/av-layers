@@ -44,7 +44,7 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   shared: ['?site=47.09860,11.32430&sent=2026-08-13T06:00:00Z'],
   offline: ['show:offline'],
   guide: ['show:guide'],
-  'guide topic': ['show:guide', 'guide-topic:inversion'],
+  'guide topic': ['guide:windgram', 'guide-topic:inversion'],
   'guide examples': ['guide:examples'],
   'guide example': ['guide:examples', 'guide-topic:day-annecy'],
   'guide symbols': ['guide:symbols'],

@@ -1,16 +1,16 @@
 /** The verdicts, the time bar, and every number of the app with its calculation. */
 import type { ComponentType } from 'preact';
-import { VERDICTS } from '@av/pilot';
+import { REASONS, VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
-import { markSvg, Svg, type MarkKind } from '@av/ui';
+import { Icon, markSvg, Svg, type MarkKind } from '@av/ui';
 import { hasRegion } from '../../core/bars.ts';
 import { format } from '../../core/format.ts';
 import { wing } from '../../paint/wing.ts';
 import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
 import { Art, Line, Sign, Text } from '../parts.tsx';
-import { BAR, CALLS, NUMBERS, ON_MAP, type NumberId } from '../words.ts';
+import { BAR, CALLS, NUMBERS, ON_MAP, WARNINGS, type NumberId } from '../words.ts';
 
 const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
   <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
@@ -23,7 +23,19 @@ const Calls = () => (
     ))}
     <Line sign={<Call kind="ok" isSoft />} title="Incomplete" of={CALLS.soft} />
     <Line sign={<Call kind="unknown" />} title={VERDICTS.unknown} of={CALLS.unknown} />
+    <h2>Limiting factors</h2>
+    <Warnings />
   </>
+);
+const Warnings = () => (
+  <ul class="guide-signs">
+    {WARNINGS.map(reason => (
+      <li key={reason}>
+        <Icon id={REASONS[reason].icon} />
+        {REASONS[reason].name}
+      </li>
+    ))}
+  </ul>
 );
 const HILLS =
   path('hill', 'M2 27V23C12 22 18 10 28 8V27Z', { lift: '2' }) +

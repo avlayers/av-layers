@@ -1,6 +1,8 @@
 /** Parts of the pages of the guide. */
 import type { ComponentChildren } from 'preact';
 import { fillQuantities } from '@av/pilot';
+import { shapes } from '@av/sky';
+import { KNOTS } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
@@ -33,6 +35,29 @@ export const Line = ({ sign, of: [text, how], title }: LineProps) => (
     </p>
   </div>
 );
+/** Wind speeds, kt. */
+const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
+/** Barbs with their speeds in the unit of the pilot. */
+export function Barbs() {
+  const { wind, units } = format();
+  return (
+    <>
+      <Text of={`Shaft: into the wind. Barbs: speed, ${units.wind}`} />
+      <div class="guide-row">
+        {SPEEDS.map(knots => {
+          const speed = knots / KNOTS;
+          const barb = shapes.barb(11, 8, { from: 300, speed }, { size: 27 });
+          return (
+            <span key={knots}>
+              <Art w={44} h={44} from={[-22, -22]} of={barb} />
+              <b>{knots ? wind(speed) : `<${wind(SPEEDS[1] / KNOTS)}`}</b>
+            </span>
+          );
+        })}
+      </div>
+    </>
+  );
+}
 export const Sign = ({ id }: { readonly id: IconName }) => <Icon id={id} size="xl" />;
 export const ColorLine = ({ color }: { readonly color: string }) => <i class="guide-color" style={{ '--c': color }} />;
 interface ArtProps {

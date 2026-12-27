@@ -3,17 +3,20 @@
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
-import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Limits } from '@av/pilot';
-import { CHECKED, RULES as R, type shapes, type Topic } from '@av/sky';
+import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Limits, type Reason } from '@av/pilot';
+import { BASE_ERROR, CHECKED, RULES as R, WORDS, type shapes, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
-import { KNOTS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { FLYABLE } from '../core/region.ts';
 import { MIN_CHANGE } from '../core/trend.ts';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
 
-const BASE_ERROR = `Error: 50% within {height ${CHECKED.base.half}}, 40% above {height ${CHECKED.base.far}}`;
+/** What a sign means, and details in small type. */
+export type Entry = readonly [text: string, how?: string];
+/** What is said on several pages. */
+const CLIMB_RATE = `As on the vario in the core: updraft minus {climb ${R.sink}} sink rate`;
+const TOP_OF_LIFT = 'Vario at zero, or cloud base';
 
 /* ---- sky: every topic with an example ---- */
 const WINDY: Partial<Limits> = { wind: 7, gust: 11 };
@@ -79,23 +82,30 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
 ];
 
 /* ---- the chart ---- */
+export const CHART_COLOUR: Entry = [CLIMB_RATE, 'Pale: no climb rate'];
 /** The lines of the windgram, by their class in sky.css. */
 export const CHART_LINES: readonly (readonly [name: string, title: string, ...entry: Entry])[] = [
-  ['lift-edge', 'Top of lift', 'Net climb zero, or cloud base'],
+  ['lift-edge', 'Top of lift', TOP_OF_LIFT],
   ['dry-top', 'Top of lift without cloud', 'Only where cloud base is lower'],
-  ['mixed-top', 'Top of thermals', 'Climb weaker than the sink rate'],
+  ['mixed-top', 'Top of thermals', 'Above the top of lift: too weak to climb'],
+  ['inversion', WORDS.inversion.name, 'Warmer air above. Thickness: strength'],
   ['condensation', 'Condensation level', 'Cumulus where thermals reach it'],
-  ['freezing-level', 'Freezing level', '{temperature 0}'],
-  ['isotherm', 'Isotherms', 'Label: temperature']
+  ['freezing-level', WORDS.freeze.name, '{temperature 0}'],
+  ['isotherm', 'Isotherms', 'Equal temperature']
 ];
 export type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'humid' | 'barb';
 export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
   ['climb', 'Strongest climb', 'For each hour'],
-  ['torn', 'Sheared thermals', 'In the lift, and beside the values'],
-  ['suck', 'Cloud suck', `Cumulus from {height ${R.suckDepth}} depth, climb from {climb ${R.suckClimb}}`],
+  ['torn', WORDS.shear.name, WORDS.shear.means],
+  [
+    'suck',
+    'Cloud suck',
+    'Strong lift below the base and in the cloud',
+    `Cumulus from {height ${R.suckDepth}} depth, climb from {climb ${R.suckClimb}}`
+  ],
   ['cover', 'Cloud cover', 'Dark: overcast'],
   ['ground', 'Ground temperature', '{height 2} above the ground'],
-  ['humid', 'Humid air', 'Relative humidity from 80%'],
+  ['humid', 'Humid air', `Relative humidity from ${R.humid * 100}%`],
   ['barb', 'Wind', 'Amber or red: strong wind']
 ];
 
@@ -111,8 +121,8 @@ export const CHART_CLOUDS: readonly CloudSample[] = [
   { look: 'white', name: 'Cumulus', cover: 0.5, isLayer: false },
   { look: 'grey', name: 'Spreading', cover: 0.85, isLayer: false },
   { look: 'dark', name: 'Storm', cover: 1, isLayer: false },
-  { look: 'few', name: `Cover to ${R.coverBroken * 100}%`, cover: 0.3, isLayer: true },
-  { look: 'broken', name: `Cover to ${R.coverFull * 100}%`, cover: 0.65, isLayer: true },
+  { look: 'few', name: `Cloud to ${R.coverBroken * 100}%`, cover: 0.3, isLayer: true },
+  { look: 'broken', name: `Cloud to ${R.coverFull * 100}%`, cover: 0.65, isLayer: true },
   { look: 'grey', name: 'Overcast', cover: 1, isLayer: true }
 ];
 
@@ -128,8 +138,6 @@ export const TALL: Readonly<Record<string, number>> = {
 };
 
 /* ---- signs ---- */
-/** What a sign means, and details in small type. */
-export type Entry = readonly [text: string, how?: string];
 export const CALLS = {
   ok: ['Wind, gusts and weather within limits'],
   care: [
@@ -143,6 +151,11 @@ export const CALLS = {
   soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
   unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
 } as const satisfies Record<string, Entry>;
+/** The warnings of a launch, whose signs are also above the hours. */
+export const WARNINGS: readonly Reason[] = [
+  ...(['wind', 'gust', 'behind', 'across', 'sector-edge', 'aloft', 'lee', 'jump'] as const),
+  ...(['storm', 'rain', 'in-cloud', 'sight', 'airspace', 'dark'] as const)
+];
 export const BAR = {
   hill: ['Height: top of lift AGL. Colour: climb rate', 'Flat: night, rain or storm'],
   line: ['In limits, marginal, no-go', 'Dashed: some data missing. Dotted: no data'],
@@ -183,13 +196,13 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         'wind',
         'Wind',
         'Mean and gusts at launch height',
-        'Amber: marginal. Red: no-go. Underestimated where model terrain is far below launch'
+        'Amber: marginal. Red: no-go. Question mark: no gust data. Underestimated where model terrain is far below launch'
       ],
       [
         'from',
         'Wind direction',
-        `Arrow: downwind, from {wind ${OFF_SECTOR.care}}. Green: launch sectors`,
-        `Other directions: amber from {wind ${OFF_SECTOR.care}}, red from {wind ${OFF_SECTOR.no}}. Dashed: sectors estimated from slope aspect`
+        `Arrow: downwind, from {wind ${OFF_SECTOR.care}}. Dark green: good sectors. Pale green: possible sectors`,
+        `Possible sectors: amber from {wind ${OFF_SECTOR.no}}. Other directions: amber from {wind ${OFF_SECTOR.care}}, red from {wind ${OFF_SECTOR.no}}. Dashed: estimated from slope aspect`
       ],
       [
         'aloft',
@@ -197,14 +210,14 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         `Maximum up to {height ${R.aloft}} AGL`,
         `Marginal from {wind ${ALOFT.care}}, no-go from {wind ${ALOFT.no}}`
       ],
-      ['top', 'Top of lift', 'Height of zero net climb, MSL', 'Tap the scale: heights AGL'],
+      ['top', 'Top of lift', `${TOP_OF_LIFT}. MSL`, 'Tap the scale: heights AGL'],
       [
         'jump',
         'Wind shear on tow',
         `Between {height ${R.towLow}} and {height ${R.towHigh}} AGL`,
         `Marginal from {wind ${R.towJump}}`
       ],
-      ['climb', 'Climb rate', `Core updraft minus {climb ${R.sink}} sink rate`, 'Colours as in the windgram'],
+      ['climb', 'Climb rate', CLIMB_RATE, 'Colours as in the windgram'],
       ['base', 'Cloud base', 'Cumulus base, MSL', BASE_ERROR],
       ['freeze', 'Freezing level', 'Highest {temperature 0} crossing, MSL']
     ]
@@ -213,12 +226,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
     'Glide',
     [
       ['get', 'Achievable glide ratio', 'Polar, wind and sinking air'],
-      [
-        'need',
-        'Required glide ratio',
-        'Distance ÷ usable height',
-        'Minimum arrival height included. Flag left of the wing: within reach, terrain permitting'
-      ],
+      ['need', 'Required glide ratio', 'Distance ÷ usable height', 'Minimum arrival height included'],
       [
         'tight',
         'Terrain clearance',
@@ -233,8 +241,8 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
       [
         'flown',
         'Flight profile',
-        'Climb to near the top of lift, glide at set airspeed',
-        'Times: ETA at the turnpoints'
+        'Climbs to near the top of lift, and glides between them',
+        'Times: ETA at the turnpoints, at the set average speed'
       ],
       ['along', 'Wind component', '+ tailwind, − headwind', 'At flight altitude, included in the ETA']
     ]
@@ -243,7 +251,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
     'Model comparison',
     [
       ['models', 'Models', 'Name and grid spacing. Pale: not active', 'Large spread: low confidence'],
-      ['runs', 'Runs', 'Previous runs by age in hours', 'Large change between runs: low confidence']
+      ['runs', 'Runs', 'Start times of the last runs', 'Large change between runs: low confidence']
     ]
   ],
   [
@@ -263,9 +271,9 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
 
 /* ---- map ---- */
 export const LAYER: Readonly<Record<Colour, Entry>> = {
-  climb: ['Average thermal core', `{climb ${R.sink}} sink rate subtracted. Strongest cores: higher`],
-  top: ['Usable thermal height, MSL', 'Capped at cloud base'],
-  base: ['Cumulus base, MSL. No colour: no cumulus', `Mean error +{height ${CHECKED.base.tooHigh}}`],
+  climb: [CLIMB_RATE, 'Average core. Strongest cores: higher'],
+  top: [`${TOP_OF_LIFT}. MSL`],
+  base: ['Cumulus base, MSL. No colour: no cumulus', BASE_ERROR],
   stars: ['Climb rate, top of lift and wind, 0 to 5', 'For comparing regions'],
   ridge: [
     'Dynamic lift on windward slopes',
@@ -281,14 +289,12 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   cover: ['Low, medium and high cloud combined'],
   sight: [
     `No colour: above {distance ${R.haze}}`,
-    `Marginal below {distance ${SIGHT.care}}, no-go below {distance ${SIGHT.no}}. GFS and RRFS only`
+    `Marginal below {distance ${SIGHT.care}}. No-go below {distance ${SIGHT.no}}, up to {height ${SIGHT.near}} AGL. GFS and RRFS only`
   ]
 };
 export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {
-  barbs: 'Shaft: into the wind. Half barb 5 kt, full barb 10 kt, pennant 50 kt',
-  knots: `10 kt = {wind ${10 / KNOTS}}`,
   numbers: 'Value at that point',
   peaks: 'Maximum and minimum in view'
 } as const;
@@ -318,7 +324,7 @@ export const ACCURACY = {
   grid: 'A 7 km cell covers an entire side valley. Single slopes not resolved',
   clouds: 'Cumulus observed at airports, by forecast:',
   against: `GFS, July, ${CHECKED.airports} US airports. Other models not validated`,
-  base: `Mean error +{height ${CHECKED.base.tooHigh}}. ${BASE_ERROR}`,
+  base: `${BASE_ERROR}. 40% off by more than {height ${CHECKED.base.far}}`,
   storms: CHECKED.storms,
   last: 'Observed weather takes precedence'
 } as const;
