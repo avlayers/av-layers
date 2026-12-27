@@ -191,9 +191,11 @@ describe('point', () => {
     }
   });
 
-  it('marks days before today past and days after the run out of horizon', async () => {
-    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-29', days: 1 }, options);
-    expect(answer.days).toEqual([{ date: '2026-10-29', weekday: 'Thursday', kind: 'past' }]);
+  it('reads no live run for days before today, and marks days after the run out of horizon', async () => {
+    const calls: string[] = [], answer = await pointForecast(client(calls), { ...place, model: 'gfs', date: '2026-10-29', days: 1 }, options);
+    // Past days come from kept runs at a named launch; the site lookup is not served here.
+    expect(answer).toMatchObject({ basis: 'forecast_not_observed', reason: 'launch_lookup_failed', days: [{ date: '2026-10-29', weekday: 'Thursday', kind: 'unread' }] });
+    expect(calls).toEqual([]);
     const later = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-11-20', days: 1 }, options);
     expect(later.days).toEqual([expect.objectContaining({ date: '2026-11-20', kind: 'out_of_horizon' })]);
   });

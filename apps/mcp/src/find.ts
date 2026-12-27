@@ -1,13 +1,12 @@
-import { expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
-import { PRODUCTS } from '@av/contracts/models';
 import { appLink, autoPicker, basis, covers, dayFrames, NOT_ASSESSED, today, weekday, type Api, type Options, type Place } from './forecast.ts';
 import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
-import { back, daysWithRuns, keptList, pastDays } from './history.ts';
+import { AskError, askedDates, pastDays, pastModel } from './history.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
@@ -24,12 +23,7 @@ interface FindRequest extends Place {
   readonly issued_days_before?: number;
 }
 
-/** A request the tool cannot answer as asked; its message says how to ask. */
-export class AskError extends Error {}
 
-/** Past days a call may reach back, and read at once. */
-export const PAST_DAYS = 14;
-const PAST_REACH_DAYS = 21;
 /** Radii a past call without one tries, largest first, until its tiles fit `TILE_BUDGET`. */
 const PAST_RADII = [200, 100, 50];
 /** A day row lists this many launches when the call asks for more days than this; `top_launches` then ranks them across days. */
@@ -209,22 +203,7 @@ interface PastRead { readonly now: number; readonly hourlyFrom?: number; readonl
 /** The `find` tool: the named launches around a place, ranked for each asked day by the window the forecast gives them. */
 export async function findLaunches(api: FindApi, request: FindRequest, { appOrigin, now: clock, signal }: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = clock(), zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
-  const radius = request.radius_km ?? 200, rules = rulesOf(request), dates = [request.date ?? localToday];
-  // Without days, a past date stops at yesterday, and one asked as issued N days before at the last day that run can be made for.
-  const issuedBy = request.issued_days_before, endBefore = issuedBy === undefined ? localToday : back(localToday, -issuedBy);
-  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(3, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / 86_400_000)) : 3);
-  while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
-  // As issued days before, a coming day too reads the kept run that gave it, once that run was made.
-  const past = issuedBy !== undefined || dates[0]! < localToday;
-  if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {
-    throw new AskError(`The run issued ${issuedBy} days before ${dates.at(-1)} is not kept yet: ask dates up to ${back(localToday, 1 - issuedBy)}, or without issued_days_before for the latest forecast`);
-  }
-  if (issuedBy === undefined && past && dates.at(-1)! >= localToday) {
-    const before = dates.filter(date => date < localToday).length;
-    throw new AskError(`Past and coming days take two calls: date ${dates[0]}, days ${before}, then date ${localToday}, days ${Math.min(dates.length - before, 7)}`);
-  }
-  if (!past && (request.days ?? 0) > 7) throw new AskError('Up to 7 coming days: days over 7 reach only past days');
-  if (past && dates[0]! < back(localToday, PAST_REACH_DAYS)) throw new AskError(`Past days reach back ${PAST_REACH_DAYS} days there, to ${back(localToday, PAST_REACH_DAYS)}`);
+  const radius = request.radius_km ?? 200, rules = rulesOf(request), { dates, past } = askedDates(request, localToday, 3);
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
   let known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD));
@@ -316,19 +295,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   };
 
   if (past) {
-    // One model for every day: the finest covering the place that has a run each day asked, else the one with the most days.
-    const models = PRODUCTS.filter(product => covers(product.modelId, place)).sort((a, b) => a.nominalDxMeters - b.nominalDxMeters);
-    const issued = request.issued_days_before ?? 0;
-    const lists = await Promise.all(models.map(async product => {
-      const list = await keptList(api, product.modelId, signal);
-      return { model: product.modelId, list, days: daysWithRuns(list, dates, timeZone, Math.max(...product.frameHours), issued), covered: known.filter(launch => covers(product.modelId, launch)).length };
-    }));
-    // A model whose list could not be read is chosen only when none could: its days are then unread. A small domain that
-    // leaves out a tenth of the launches a wider model has would answer "where" for part of the circle only.
-    const listed = lists.filter(row => row.list), widest = Math.max(...lists.map(row => row.covered)), from = (listed.length ? listed : lists).filter(row => row.covered >= 0.9 * widest);
-    const chosen = from.find(row => row.days === dates.length) ?? from.reduce<(typeof lists)[number] | undefined>((best, row) => !best || row.days > best.days ? row : best, undefined);
-    if (!chosen) throw new AskError('No forecast model covers this place');
-    const modelReason = !listed.length ? 'history_unread' : chosen.days === dates.length ? 'finest_with_every_day' : 'most_days';
+    const issued = request.issued_days_before ?? 0, chosen = await pastModel(api, place, known, dates, timeZone, issued, signal), modelReason = chosen.reason;
     // Each past day has its own run, so a call reads its tiles once a day.
     const inModel = (radiusKm: number) => known.filter(launch => launch.distanceKm <= radiusKm && covers(chosen.model, launch));
     const tiles = (radiusKm: number) => tilesOf(inModel(radiusKm)).length, tried = request.radius_km !== undefined ? [radius] : PAST_RADII;
