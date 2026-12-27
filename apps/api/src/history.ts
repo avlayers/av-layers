@@ -36,7 +36,7 @@ export async function keptRuns(bucket: R2Bucket, model: ModelId, ctx: WaitContex
       .catch((error: unknown) => { throw storageFailure(error); });
     for (const { key } of listed.objects) {
       const name = key.slice(prefix.length), id = name.slice(0, name.indexOf('.')), suffix = name.slice(id.length);
-      if (!safeId(id)) continue;
+      if (!safeId(id) || !Number.isFinite(Date.parse(`${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}`))) continue;
       if (suffix === '.json.gz') manifested.add(id); else if (suffix === '.withdrawn') withdrawn.add(id);
     }
     if (listed.truncated) cursor = listed.cursor; else complete = true;
@@ -45,15 +45,16 @@ export async function keptRuns(bucket: R2Bucket, model: ModelId, ctx: WaitContex
   return { model, from, runs, complete };
 }
 
-/** A kept run's build manifest, as stored beside its launch file: `not-kept` when absent or withdrawn. Held until the end of the UTC hour. */
-export async function keptManifest(bucket: R2Bucket, model: ModelId, buildId: string, ctx: WaitContext, signal: AbortSignal): Promise<ManifestV5> {
+/** A kept run's build manifest, as stored beside its launch file: `not-kept` when absent or withdrawn. Held in the isolate until `until`. */
+export async function keptManifest(bucket: R2Bucket, model: ModelId, buildId: string, until: number, ctx: WaitContext, signal: AbortSignal): Promise<ManifestV5> {
   if (!safeId(buildId)) fail(400, 'invalid-parameter', 'Invalid build ID');
   const cache = manifestEntries(bucket), cacheKey = `history:${model}/${buildId}`, hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
   const keys = historyKeys(model, buildId);
   if (ctx.metrics) ctx.metrics.r2Reads++;
-  const [tomb, object] = await Promise.all([bucket.head(keys.withdrawn).catch((error: unknown) => { throw storageFailure(error); }), getR2Object(bucket, keys.manifest, ctx)]);
-  if (tomb || !object) { void object?.body.cancel().catch(() => {}); return notKept(); }
+  if (await bucket.head(keys.withdrawn).catch((error: unknown) => { throw storageFailure(error); })) return notKept();
+  const object = await getR2Object(bucket, keys.manifest, ctx);
+  if (!object) return notKept();
   if (object.size > MAX_MANIFEST_BYTES) { void object.body.cancel().catch(() => {}); return invalid('Stored manifest exceeds its byte budget'); }
   let bytes: Uint8Array;
   try { bytes = await readBoundedStream(object.body.pipeThrough(new DecompressionStream('gzip')), MAX_MANIFEST_BYTES, ctx, { signal }); }
@@ -62,6 +63,6 @@ export async function keptManifest(bucket: R2Bucket, model: ModelId, buildId: st
   try { m = manifestV5Schema.parse(parseBoundedJson(bytes, MAX_MANIFEST_JSON_TOKENS)); }
   catch { return invalid('Invalid stored manifest'); }
   if (m.model !== model || m.buildId !== buildId) return invalid('Stored manifest identity mismatch');
-  cache.set(cacheKey, m, bytes.length, historyUntil());
+  cache.set(cacheKey, m, bytes.length, until);
   return m;
 }

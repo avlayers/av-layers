@@ -226,6 +226,21 @@ describe('the launch history', () => {
     expect((await (await request(f, tile.replace(/\d+\/\d+$/, '0/0'))).json() as { title: string }).title).toBe('no-launches');
   });
 
+  it('reads a kept run once for all its tiles, and limits its requests', async () => {
+    const { f, tile, base, answer } = await keptRun(), other = tilePath(f, pge[2]!).replace(/^.*\/launches\//, `${base}/${f.buildId}/launches/`);
+    expect(other).not.toBe(tile);
+    reads.offsets = [];
+    expect((await answer(tile)).status).toBe(200);
+    const second = await request(f, other);
+    expect(second.status).toBe(200);
+    expect(reads.offsets.filter(offset => offset === 0)).toHaveLength(1);
+    expect(second.headers.get('x-av-r2-reads')).toBe('1');
+    for (const path of [base, `${base}/${f.buildId}`, tile]) {
+      const refused = await fetchApi(f.app, path, workerEnv({}, { NUMERIC_RATE_LIMITER: limiter(false) }));
+      expect([refused.status, (await refused.json() as { title: string }).title]).toEqual([429, 'rate-limit-exceeded']);
+    }
+  });
+
   it('leaves out a withdrawn run and one without its manifest, and answers not-kept for it', async () => {
     const { f, keys, base, tile, answer } = await keptRun();
     const withdrawn = new Map(f.objects).set(keys.withdrawn, new Uint8Array(0)), bare = new Map(f.objects);

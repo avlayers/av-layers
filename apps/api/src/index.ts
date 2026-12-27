@@ -428,21 +428,23 @@ get(ROUTES.launches, async c => {
  * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.
  * Answers are cached to the end of the UTC hour, keyed by deployment, so a withdrawn run is served for an hour at most.
  */
-const kept = (c: Context<Env>, build: () => Promise<Response>) =>
-  cached(c.req.raw, undefined, c.executionCtx, build, `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${historyUntil()}`, historyUntil());
+const kept = (c: Context<Env>, build: (until: number) => Promise<Response>) => {
+  const until = historyUntil();
+  return cached(c.req.raw, undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
+};
 get(ROUTES.historyRuns, async c => {
   const model = modelId(c);
   return edgeRevalidate(await kept(c, async () => taggedJson(await keptRuns(c.env.BUCKET, model, c.executionCtx, c.req.raw.signal))));
 });
 get(ROUTES.historyRun, async c => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId');
-  return edgeRevalidate(await kept(c, async () => json(await keptManifest(c.env.BUCKET, model, buildId, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
+  return edgeRevalidate(await kept(c, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
 });
 get(ROUTES.historyLaunches, async c => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId'), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
-  return edgeRevalidate(await kept(c, async () => {
-    const m = await keptManifest(c.env.BUCKET, model, buildId, c.executionCtx, c.req.raw.signal);
-    const { bytes, sha256 } = await historyTile(c.env.BUCKET, m, historyUntil(), tile, c.executionCtx, c.req.raw.signal);
+  return edgeRevalidate(await kept(c, async until => {
+    const m = await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal);
+    const { bytes, sha256 } = await historyTile(c.env.BUCKET, m, until, tile, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/octet-stream', undefined, sha256);
   }));
 });

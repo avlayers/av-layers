@@ -181,8 +181,9 @@ large to read per question and without the 750 m wind. The API serves the last
 ([history.ts](../apps/api/src/history.ts)); nothing prunes it; it grows by about
 0.2 GB a day (estimated). A run whose launch file was never written has no
 history: dispatch it before its build expires. To withdraw one, write an empty
-`history/v1/{model}/{buildId}.withdrawn`, which the job never copies past and
-the API never serves, then delete the history `.json.gz` and `.bin`. History
+`history/v1/{model}/{buildId}.withdrawn`, after which the job never copies the
+run and the API never serves it, then delete the history `.json.gz` and, after
+the next job run, the `.bin`. History
 answers are cached to the end of the UTC hour, so a withdrawn run stops being
 served within the hour.
 
