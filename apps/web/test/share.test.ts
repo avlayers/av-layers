@@ -12,7 +12,7 @@ import { linkTo } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
-import { changed, eachHour, feed, find, go, has, open, said, settle, textOf, use, withHours } from './app.ts';
+import { changed, eachHour, feed, find, go, has, open, said, settle, tap, textOf, use, withHours } from './app.ts';
 import { STORM } from './weather.ts';
 
 const ELFER = '?site=47.09860,11.32430';
@@ -231,6 +231,18 @@ describe('the driver', () => {
     expect(way()).toBe(`https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`);
     await go('shut', `tap:${x - 700},${y}`, 'show:pickup');
     expect(way()).toBeNull();
+  });
+  it('is sent to a field that is chosen on the map from the page of a launch', async () => {
+    await open('open:elfer', 'show:pickup');
+    const [x, y] = S.site!.at;
+    await tap('.pickup .button');
+    expect([S.pane, S.full]).toEqual(['glide', null]);
+    await go(`tap:${x - 700},${y}`);
+    expect(S.full).toBeNull();
+    await go(`tap:${x + 8},${y - 8}`);
+    expect([S.full, way() !== null]).toEqual(['pickup', true]);
+    await go('shut', `tap:${x + 9},${y - 9}`);
+    expect([S.pane, S.full]).toEqual(['glide', null]);
   });
   it('sees the end of a route in the link', async () => {
     const copied: string[] = [];

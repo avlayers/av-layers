@@ -6,7 +6,8 @@ import { Button, Icon, Svg } from '@av/ui';
 import { timeText } from '../core/clock.ts';
 import { hourAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
-import { define } from '../core/run.ts';
+import { openPage } from '../core/navigation.ts';
+import { act, beforeDraw, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, hourOf } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
@@ -106,7 +107,7 @@ const NoEnd = () => (
       <Icon id="flag" />
       Choose a landing
     </p>
-    <Button act="glide" label="Choose the landing on the map" tone="strong" wide>
+    <Button act="choose-landing" label="Choose the landing on the map" tone="strong" wide>
       Choose on the map
     </Button>
   </>
@@ -152,7 +153,21 @@ export function Pickup() {
     </>
   );
 }
+/** The landing for this page is chosen in the glide: its code is loading, or it is open. */
+let choosing: 'soon' | 'now' | null = null;
+/* the page opens again with the landing */
+beforeDraw(() => {
+  if (S.pane === 'glide' && choosing) choosing = 'now';
+  if (choosing !== 'now') return;
+  const isChosen = glideEnd() !== null;
+  if (S.pane !== 'glide' || isChosen) choosing = null;
+  if (isChosen) openPage('pickup');
+});
 define({
+  'choose-landing'() {
+    choosing = 'soon';
+    act('glide');
+  },
   'send-driver': () =>
     sendLink(linkTo({ toDriver: true }), async () => {
       const end = endNow();
