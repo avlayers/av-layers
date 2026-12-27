@@ -88,7 +88,7 @@ checks a small working set. Production coverage sizing remains in #401.
 `pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
 or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 760,000 B minified `dist/index.js`
-(the MCP SDK brings classic zod; about 679,000 B with five tools; planned:
+(the MCP SDK brings classic zod; about 680,000 B with five tools; planned:
 `route` about 31 kB, `area` 12-15 kB, `compare` about 8 kB, the rest for
 smaller changes to the five).
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
