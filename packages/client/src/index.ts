@@ -22,7 +22,9 @@ export { WIND_FIELD_SAMPLER_BYTES, WindDataCache } from './client-wind-cache.ts'
 export { prefetchWindFrame } from './client-wind-descriptor.ts';
 export { WIND_PREPARED_GRID_BYTES } from './client-wind-preparation.ts';
 export { LiftMapSource, type LiftLayer, type LiftMosaic } from './client-lift-map.ts';
-export { FieldMapSource, fieldValue, mosaicTexelAt, sampleFieldMosaic, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
+export { FieldMapSource, fieldValue, mosaicTexelAt, sampleFieldMosaic, validateFieldChunk, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
+export { placeTiles } from './client-numeric-mosaic.ts';
+export { tileCellsForBounds } from './client-wind-sampling.ts';
 export { sampleFieldAt } from './client-field-sample.ts';
 export type { MosaicBox, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 export { siteDay, comparisonInstant, expectedDaylight } from './site-day.ts';

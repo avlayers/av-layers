@@ -92,7 +92,7 @@ export function selectLiftStride(strides: readonly number[], fineMetres: number,
  * between tile columns, and tiles before that gap move one level width (not one tile count)
  * east, so node `levelWidth` follows node `levelWidth − 1` without the last tile's padding.
  */
-function placeTiles(cells: Array<{ logical: number; slot: number }>, size: number, levelWidth: number, levelHeight: number, wrap: boolean) {
+export function placeTiles(cells: Array<{ logical: number; slot: number }>, size: number, levelWidth: number, levelHeight: number, wrap: boolean) {
   const across = Math.ceil(levelWidth / size);
   let start = 0;
   if (wrap && cells.length) {
