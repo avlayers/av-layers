@@ -6,7 +6,7 @@ import { Cache } from '@av/sky/cache';
 import { fullHour } from './clock.ts';
 import { chosen, dataVersion, feed, viewFeed } from './feed.ts';
 import { beforeDraw } from './run.ts';
-import { viewBox } from './view.ts';
+import { viewArea } from './view.ts';
 
 type Hours = ReadonlyMap<string, Hour | null>;
 /** The hour on the map, the next one, which loads in advance, and those before them. */
@@ -21,8 +21,9 @@ const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choi
 export function launchHoursReading(t: number): Reading<Hours> {
   const ms = fullHour(t);
   const moment = momentOf(ms, chosen());
-  const answer = answers.of([...viewBox(), moment, dataVersion()].join('|'), () =>
-    viewFeed().launchHours(viewBox(), ms, chosen())
+  const { box, step } = viewArea();
+  const answer = answers.of([...box, step, moment, dataVersion()].join('|'), () =>
+    viewFeed().launchHours(box, ms, chosen(), step)
   );
   const hours = known(answer);
   if (hours) last.put(moment, { from: viewFeed(), hours });

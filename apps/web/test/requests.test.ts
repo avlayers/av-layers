@@ -135,9 +135,9 @@ describe('the next hour of the map', () => {
     use(
       changed(
         {
-          launchHours(view, ms, choice) {
+          launchHours(view, ms, ...how) {
             ask('launches', ms);
-            return source.launchHours(view, ms, choice);
+            return source.launchHours(view, ms, ...how);
           },
           field(id, ms, ...how) {
             ask(id, ms);
@@ -188,9 +188,9 @@ it('a draw asks once for the launches in view, and at once for another model', a
   const asked: (string | null)[] = [];
   use(
     changed({
-      launchHours(view, ms, choice) {
+      launchHours(view, ms, choice, step) {
         if (ms === msOf(NOON)) asked.push(choice.model);
-        return feed.launchHours(view, ms, choice);
+        return feed.launchHours(view, ms, choice, step);
       }
     })
   );

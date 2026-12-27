@@ -8,6 +8,7 @@ import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsour
 import type { Standing } from '../../feed.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { climbOf } from '../air.ts';
+import { nativeGrid } from '../cells.ts';
 import type { Column } from './column.ts';
 import type { Columns } from './columns.ts';
 import { createHours, hourAt, type Readers } from './hours.ts';
@@ -98,7 +99,7 @@ describe('the hours of a view', () => {
     });
     const hours = createHours(maps, () => columns);
     const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
-    return answerOf(() => hours({ box, frame, places: [], repeat() {} }));
+    return answerOf(() => hours({ box, step: 0, frame, places: [], repeat() {} }));
   };
   it('are read from the tiles', async () => {
     const hour = valueOf(await answered())!(PLACE)!;
@@ -107,6 +108,22 @@ describe('the hours of a view', () => {
     expect(hour.lift.climb).toBeCloseTo(climbOf(2), 0);
     const heights = [1220, 1300, 1450, 1700, 2200, 2700, 3200, 4200];
     expect(hour.levels.map(({ z, u }) => [z, u])).toEqual(heights.map(z => [z, 9]));
+  });
+  it('of a wide map are read from its coarse tiles', async () => {
+    const { maps } = mapSourceWith({ layers: LAYERS, lift: evenLift(2600, 1400) });
+    const { frame } = valueOf(maps.viewAt(box, 0, { model: null }))!;
+    const resolutionAt = async (step: number): Promise<number> => {
+      const seen: number[] = [];
+      const layer: MapSource['layer'] = (id, at, ...how) => {
+        seen.push(at.view.metresPerPixel(nativeGrid(frame.run.build)!));
+        return maps.layer(id, at, ...how);
+      };
+      const hours = createHours({ ...maps, layer }, () => NO_COLUMNS);
+      await answerOf(() => hours({ box, step, frame, places: [], repeat() {} }));
+      return seen[0]!;
+    };
+    const [fine, coarse] = [await resolutionAt(0), await resolutionAt(4000)];
+    expect(coarse / fine).toBeGreaterThanOrEqual(2);
   });
   it('do not know the values of a layer that failed, and request it again', async () => {
     const failed = { ...LAYERS, 'precip-rate': new Error('503'), 'surface-lcl-msl': new Error('503') };
@@ -125,7 +142,7 @@ describe('the hours of a view', () => {
     const at = (rest: Reading<never>) => {
       const read = (() => ready({ winds: () => null }, rest)) as unknown as MapSource['read'];
       const hours = createHours({ ...maps, read, hourOf: () => 13 }, () => NO_COLUMNS);
-      return valueOf(hours({ box, frame, places: [], repeat() {} }))!(PLACE);
+      return valueOf(hours({ box, step: 0, frame, places: [], repeat() {} }))!(PLACE);
     };
     expect([at(LOADING), at(blank('failed'))]).toEqual([undefined, null]);
   });

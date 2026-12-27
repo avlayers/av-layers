@@ -13,6 +13,7 @@ import { bandsFrom, baseOver, shareOf } from '../air.ts';
 import { viewOf } from '../view.ts';
 import type { Column } from './column.ts';
 import type { Columns } from './columns.ts';
+import { leveled } from './level.ts';
 import type { Hold } from './retained.ts';
 import type { MapFrame, MapSource, MapView, Optional } from './source.ts';
 import { loadLift, type LiftAt } from './thermals.ts';
@@ -121,6 +122,8 @@ const MAX = 4000;
 /** A request for the hour at `places` in a box, from one run. */
 interface HoursRequest {
   readonly box: Box;
+  /** Of the map, for the level of its tiles. */
+  readonly step: number;
   readonly frame: MapFrame;
   readonly places: readonly Standing[];
   /** Reads the same data from a newer run, which has another key. */
@@ -129,8 +132,8 @@ interface HoursRequest {
 export function createHours(maps: MapSource, columns: Columns) {
   /* returns the same hour for the same tiles and column, so its assessment stays cached */
   const hours = new Cache<string, Hour>(MAX);
-  return ({ box, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
-    const view = viewOf(box);
+  return ({ box, step, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
+    const view = leveled(viewOf(box), step, false);
     const { at: columnAt, lack } = columns(frame, places, view.key);
     const answer = maps.read<Readers>({
       kind: 'hours',

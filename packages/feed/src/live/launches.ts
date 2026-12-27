@@ -32,8 +32,9 @@ interface Sources {
 }
 interface Request extends PlacesAt {
   readonly places: readonly Standing[];
-  /** The tiles that are loaded around a place. */
+  /** The tiles that are loaded around a place, for a map that is read at places `step` world units apart. */
   readonly boxOf: (place: Standing) => Box;
+  readonly step: number;
 }
 type HourThere = Hour | null | undefined;
 
@@ -41,7 +42,7 @@ type HourThere = Hour | null | undefined;
 const isUnmapped = (answer: Reading<unknown>): boolean => answer.state === 'blank' && answer.gap === 'map-days';
 /** From the tiles of the map, and after its last hour like on the page of each place. Places in the same box with the same run share a request. */
 function hoursFromTiles(maps: Maps, single: PlaceHours, request: Request): readonly Reading<HourThere>[] {
-  const { places, ms, choice, boxOf, repeat } = request;
+  const { places, ms, choice, boxOf, step, repeat } = request;
   const groups = new Map<string, Group>();
   const own = places.map(place =>
     mapReading(maps.frameAt(place, ms, choice), (frame): Group => {
@@ -53,7 +54,7 @@ function hoursFromTiles(maps: Maps, single: PlaceHours, request: Request): reado
       return group;
     })
   );
-  const read = new Map([...groups.values()].map(group => [group, maps.hours({ ...group, repeat })]));
+  const read = new Map([...groups.values()].map(group => [group, maps.hours({ ...group, step, repeat })]));
   const later = places.filter((_, i) => isUnmapped(own[i]!));
   const after = new Map(single.hoursAt({ ...request, places: later }).map((hour, i) => [later[i]!, hour]));
   return own.map((group, i) => {
@@ -103,15 +104,15 @@ export function createLaunchHours(places: Places, sources: Sources) {
     return hoursOf(sources, request).map((reading, i) => orLast(reading, all[i]!, moment));
   };
   /** Launches with an hour, or with null if there is none. Launches that are missing here are still loading. */
-  function launchHours(view: Box, ms: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>> {
+  function launchHours(view: Box, ms: number, choice: Choice, step = 0): Reading<ReadonlyMap<string, Hour | null>> {
     const all = places.launches(view);
     if (all.state !== 'ready') return all;
     const [x, y] = [mix(view[0], view[2], 0.5), mix(view[1], view[3], 0.5)];
     const spots = all.value
       .filter(spot => !isOnlyNamed(spot))
       .toSorted(by(({ at }) => Math.hypot(at[0] - x, at[1] - y)));
-    const repeat = (): unknown => launchHours(view, ms, choice);
-    const answers = read({ places: spots, ms, choice, reader: 'map', boxOf: () => view, repeat });
+    const repeat = (): unknown => launchHours(view, ms, choice, step);
+    const answers = read({ places: spots, ms, choice, reader: 'map', boxOf: () => view, step, repeat });
     if (isEvery(answers, 'loading')) return LOADING;
     const lost = all.value
       .filter(spot => isOnlyNamed(spot) && places.isLost(spot))
@@ -127,7 +128,7 @@ export function createLaunchHours(places: Places, sources: Sources) {
     choice: Choice
   ): Reading<readonly (Hour | null | undefined)[]> {
     const repeat = (): unknown => hoursAt(all, ms, choice);
-    const answers = read({ places: all, ms, choice, reader: 'list', boxOf: squareAt, repeat });
+    const answers = read({ places: all, ms, choice, reader: 'list', boxOf: squareAt, step: 0, repeat });
     if (isEvery(answers, 'blank')) return answers[0] as Reading<never>;
     /* loaded places are shown at once, and do not wait for places far away */
     if (isEvery(answers, 'loading')) return LOADING;

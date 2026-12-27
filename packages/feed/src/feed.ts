@@ -175,8 +175,8 @@ export interface Feed {
   cut(from: Pos, to: Pos, ms: number, choice: Choice): Reading<readonly AirColumn[]>;
 
   launches(view: Box): Reading<readonly Spot[]>;
-  /** The air at the launches in view from map data, by id. A launch that is not in the map is still loading. */
-  launchHours(view: Box, ms: number, choice: Choice): Reading<ReadonlyMap<string, Hour | null>>;
+  /** The air at the launches in view, by id. A launch that is not in the map is still loading. Many of them have that of a map with this `step`. */
+  launchHours(view: Box, ms: number, choice: Choice, step: number): Reading<ReadonlyMap<string, Hour | null>>;
   /** The same for a list of places anywhere, in their order. */
   hoursAt(places: readonly Standing[], ms: number, choice: Choice): Reading<readonly (Hour | null | undefined)[]>;
   /** Any place on the map, with its terrain. */

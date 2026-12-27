@@ -92,8 +92,8 @@ export function withHours(change: (hour: Known, when: When) => Known): Feed {
       mapReading(feed.hoursAt(places, ms, choice), hours =>
         hours.map((hour, i) => change(hour, whenAt(places[i]!, ms, choice)))
       ),
-    launchHours: (view, ms, choice) =>
-      mapReading(feed.launchHours(view, ms, choice), hours => {
+    launchHours: (view, ms, choice, step) =>
+      mapReading(feed.launchHours(view, ms, choice, step), hours => {
         const launches = valueOf(feed.launches(view)) ?? [];
         return new Map(launches.map(spot => [spot.id, change(hours.get(spot.id), whenAt(spot, ms, choice)) ?? null]));
       })
