@@ -73,16 +73,16 @@ describe('the status chip', () => {
     await tap('.signal button');
     expect(S.map.k).toBeGreaterThan(k * 2);
   });
-  it('says where the map data end, and a tap goes there', async () => {
+  it('says where the map data end, and a tap keeps the day', async () => {
     /* in the evening of the second day, and in the night after it */
     for (const end of [20, 25]) {
       const mapUntil = feed.clock({ lat: 47, lon: 11 }).ms(24 + end);
       const runs: Feed['runs'] = place => mapReading(feed.runs(place), all => all.map(run => ({ ...run, mapUntil })));
       use(changed({ runs }));
       await open('day:3');
-      expect([textOf('.signal'), chip()]).toEqual(['–Fri 14', 'No map after Fri 14. Go there']);
+      expect([textOf('.signal'), chip()]).toEqual(['–Fri 14', 'No map after Fri 14. Retry']);
       await tap('.signal button');
-      expect(S.t).toBe(24 + NOON);
+      expect(S.t).toBe(3 * 24 + NOON);
     }
   });
   it('names only airspace after that', async () => {
@@ -90,7 +90,7 @@ describe('the status chip', () => {
     const field: Feed['field'] = () => blank('outside');
     use(changed({ runs, field, airspace: () => blank('failed') }));
     await open('over:rain', 'over:airspace');
-    expect(chip()).toMatch(/^No map after .*\. Missing on the map: airspace\. Go there$/);
+    expect(chip()).toMatch(/^No map after .*\. Missing on the map: airspace\. Retry$/);
   });
   it('is a loading line on the map and in the legend while a layer loads', async () => {
     await open('layer:climb');

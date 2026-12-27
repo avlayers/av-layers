@@ -73,15 +73,12 @@ function lastMapDay(at: LatLon): number | null {
   const until = extentAt(at)?.mapUntil;
   return until === undefined || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
 }
-function mapOver(day: number): Status {
-  return {
-    icon: 'layers',
-    from: `–${dayText(day)}`,
-    label: `No map after ${dayText(day)}`,
-    act: `day:${day}`,
-    action: 'Go there'
-  };
-}
+/** It only says so: a tap that changed the day would take the pilot from the day that was asked for. */
+const mapOver = (day: number): Status => ({
+  icon: 'layers',
+  from: `–${dayText(day)}`,
+  label: `No map after ${dayText(day)}`
+});
 
 /** What is wrong with the forecast of the place; null if nothing is. */
 function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<never> | null): Status | null {
