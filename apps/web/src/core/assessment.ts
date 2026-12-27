@@ -5,7 +5,6 @@ import {
   airOver,
   call,
   facts,
-  isFlyable,
   isOnlyNamed,
   latLon,
   NO_CALL,
@@ -41,14 +40,9 @@ const NO_DATA: Assessment = { call: NO_CALL, facts: null };
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
-/**
- * Order of launches for a flight across country: flyable ones first, then by the star rating of the forecast in halves, the verdict, a complete
- * one first, the climb rate and the top of the lift. Launches without a forecast are last.
- */
+/** Order of launches by what their marks show: the verdict, a complete one first, the climb rate, the top of the lift. Those without a forecast are last. */
 export const bestFirst = by<{ readonly assessment: Assessment }>(
   ({ assessment }) => Number(assessment.facts === null),
-  ({ assessment }) => Number(!isFlyable(assessment.call.verdict)),
-  ({ assessment }) => -Math.round(2 * (assessment.facts?.hour.stars ?? 0)),
   ({ assessment }) => RANK[assessment.call.verdict],
   ({ assessment }) => Number(assessment.call.soft),
   ({ assessment }) => -(assessment.facts?.climb ?? 0),

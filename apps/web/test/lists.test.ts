@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, ready, unserved, type Feed, type Found } from '@av/feed';
 import { bareSpot, xy, type Spot } from '@av/pilot';
-import { NO_DATA } from '@av/sky';
+import { NO_DATA, type Hour } from '@av/sky';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { rows } from '../src/board/rows.ts';
 import { S } from '../src/core/state.ts';
@@ -25,7 +25,6 @@ import {
   use,
   withHours
 } from './app.ts';
-import { calm } from './weather.ts';
 
 let elfer: Spot;
 beforeEach(async () => {
@@ -47,16 +46,21 @@ async function scrollTo(list: HTMLElement, top: number): Promise<void> {
 
 describe('the launches', () => {
   const PEAK = 14;
-  /** At the peak of the first day the last copy is better, on the next day the first one. At other hours it is the other way round. */
-  const turning = (): Feed =>
+  /** Another climb rate for the first copy than for the others. */
+  const climbing = (
+    climbs: (t: number) => readonly [first: number, others: number],
+    change: Partial<Hour> = {}
+  ): Feed =>
     withHours((hour, { t, at }) => {
       const isFirst = at[1] === copies(1)[0]!.at[1];
-      const isTurned = t >= 24 !== (t % 24 !== PEAK);
-      return hour && { ...noon({ stars: isFirst === isTurned ? 4 : 1 }), at: hour.at, hour: hour.hour };
+      const climb = climbs(t)[isFirst ? 0 : 1];
+      const { lift } = noon();
+      return hour && { ...noon({ lift: { ...lift, climb } }), ...(isFirst && change), at: hour.at, hour: hour.hour };
     });
   const order = (): readonly string[] => rows(true).shown.map(({ spot }) => spot.id);
   it('are listed by the peak of the day, and stay in place while the hour changes or days are dragged', async () => {
-    use(turning());
+    /* at the peak of the first day the last one is better, on the next day the first one, at other hours the other way round */
+    use(climbing(t => (t >= 24 === (t % 24 === PEAK) ? [3, 1] : [1, 3])));
     S.saved = copies(2);
     await go('board', 'list:saved');
     const first = ['copy-1', 'copy-0'];
@@ -70,8 +74,8 @@ describe('the launches', () => {
     await settle();
     expect(order()).toEqual(first.toReversed());
   });
-  it('are last if they cannot be flown then, whatever their stars', async () => {
-    use(withHours((hour, { at }) => hour && calm(hour, at[1] === copies(1)[0]!.at[1] ? { speed: 90, stars: 5 } : {})));
+  it('with a warning are below those without, whatever their climb rate', async () => {
+    use(climbing(() => [3, 1], { rain: 1 }));
     S.saved = copies(2);
     await go('board', 'list:saved');
     expect(order()).toEqual(['copy-1', 'copy-0']);
