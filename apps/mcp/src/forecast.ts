@@ -339,7 +339,7 @@ const VERDICTS: Record<string, keyof typeof GLOSSARY> = {
   on: 'launch_fit', cross: 'launch_fit', gusty: 'launch_fit', estimated: 'launch_fit', calm: 'launch_fit', any_direction: 'launch_fit',
   clear: 'checked', warning: 'checked', unknown: 'checked', hazard: 'hazards', storm: 'hazards', showers: 'hazards', rain: 'hazards', gusts: 'hazards',
   unstable: 'advisories', wet: 'advisories', tailwind: 'kept_out', cu: 'cloud_regime', od: 'cloud_regime', cloudbase: 'lift_top_msl_m', ceiling: 'lift_top_msl_m',
-  outlook: 'kinds', map: 'kinds', dropped: 'kinds', night: 'limit', climb: 'climb_mps', height: 'limit'
+  window: 'windows', outlook: 'kinds', map: 'kinds', dropped: 'kinds', night: 'limit', climb: 'climb_mps', height: 'limit'
 };
 /** Each glossary entry by the names its text gives (snake_case or hyphenated), so `words` finds an inner name such as cross_hours or storm-risk. */
 const GLOSSARY_BY_NAME = (() => {

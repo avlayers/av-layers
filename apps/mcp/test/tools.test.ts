@@ -286,6 +286,7 @@ describe('catalog', () => {
 
   it('explains single-word verdicts, keeps a long list of words under 4 kB and ignores object internals', async () => {
     const verdicts = await catalogAnswer(client(), { place: null, words: ['cross', 'storm', 'Calm'] }, options);
+    expect(Object.keys((await catalogAnswer(client(), { place: null, words: ['window'] }, options)).glossary!)).toEqual(['windows']);
     expect(Object.keys(verdicts.glossary!).sort()).toEqual(['hazards', 'launch_fit']);
     const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
     expect(JSON.stringify(many).length).toBeLessThan(4096);
