@@ -6,11 +6,9 @@ import { skies } from '../skies/library.ts';
 import type { Sky } from '../skies/packed.ts';
 import { TALL } from '../words.ts';
 
-/** Height of the picture of most days, m above the ground. */
-const UP = 3400;
 function DayCard({ of: { id, name: title } }: { readonly of: Sky }) {
   const [name = '', model] = title.split(' · ');
-  const view = { up: TALL[id] ?? UP, key: `day${id}` };
+  const view = { up: TALL[id], key: `day${id}` };
   return (
     <Example id={`day-${id}`} name={name} sky={id} view={view} limits={limitsNow()}>
       {model && <p class="how">{model}</p>}

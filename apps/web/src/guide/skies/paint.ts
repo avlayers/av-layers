@@ -7,7 +7,7 @@ import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { limitsKey, limitsNow } from '../../core/limits.ts';
 import { skySheet } from '../../paint/sheet.ts';
-import { climbRow, coverRow, warmthRow } from '../../paint/sky/index.ts';
+import { climbRow, coverRow, peakOf, warmthRow } from '../../paint/sky/index.ts';
 import { dayOf, groundOf, placeOf } from './library.ts';
 
 /** The visible part of a day. */
@@ -15,7 +15,7 @@ export interface View {
   /** First and last hour, and height, m above the ground. */
   readonly from?: number;
   readonly to?: number;
-  readonly up?: number;
+  readonly up?: number | undefined;
   /** Limits to compare the wind with, in place of those of the pilot. Without any the wind is not judged. */
   readonly limits?: Partial<Limits>;
   /** Paler, like days far ahead. */
@@ -37,11 +37,15 @@ const SPACE = {
   card: { head: 6, foot: 9 },
   days: { head: 6, foot: 9 }
 } as const;
-/** First and last hour of a whole day, and the usual height, m above the ground. */
+/** First and last hour of a whole day. */
 export const WHOLE = { from: 5.5, to: 20.5 };
-const UP = 3400;
+/** Least height of a picture, and how much of its height the lift and the cumulus fill, m above the ground and as a share. */
+const LEAST = 1800;
+const FILLED = 0.84;
+const usualHeight = (id: string): number =>
+  Math.max(LEAST, ...dayOf(id).airs.map(({ hour }) => (peakOf(hour) - hour.ground) / FILLED));
 export function frameOf(id: string, paper: Paper): Frame {
-  const { w, h, detail, from = WHOLE.from, to = WHOLE.to, up = UP, limits, key = id } = paper;
+  const { w, h, detail, from = WHOLE.from, to = WHOLE.to, up = usualHeight(id), limits, key = id } = paper;
   const lo = groundOf(id);
   const { launch } = placeOf(id);
   const { head, foot } = SPACE[detail];

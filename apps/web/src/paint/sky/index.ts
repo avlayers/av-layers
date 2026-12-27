@@ -26,7 +26,7 @@ import { roofs } from './roofs.ts';
 import { ZOOM } from './zoom.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
-export { heightAt, paperOf, scaleOf, windHeights } from './paper.ts';
+export { heightAt, paperOf, peakOf, scaleOf, windHeights } from './paper.ts';
 export { axisButton } from './axis.ts';
 export { cameraAt } from './camera.ts';
 

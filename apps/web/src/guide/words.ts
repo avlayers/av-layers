@@ -98,16 +98,14 @@ export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...ent
 ];
 
 /* ---- days ---- */
-/** Height of the picture for days with high clouds, m above the ground. */
+/** Height of the picture for days with something to see far above the lift, m above the ground. */
 export const TALL: Readonly<Record<string, number>> = {
   'mountain-wave': 6200,
-  overdevelopment: 6000,
-  'humid-popcorn': 5200,
-  'loaded-gun': 6000,
-  'inverted-v': 4600,
-  'high-desert': 4600,
-  'cu-under-deck': 5200,
-  'dry-lightning': 4600
+  overdevelopment: 4600,
+  'loaded-gun': 4600,
+  'dry-lightning': 4600,
+  'high-cloud': 3400,
+  'high-pressure': 3400
 };
 
 /* ---- signs ---- */

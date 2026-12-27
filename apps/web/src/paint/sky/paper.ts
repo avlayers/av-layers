@@ -1,6 +1,6 @@
 /** The scale of heights of a sky. It is the same for the whole week, so days can be compared. */
 import { isTowField, type Spot } from '@av/pilot';
-import { valleyOf } from '@av/sky';
+import { read, valleyOf, type Hour } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { hourAt } from '../../core/forecast.ts';
 import { DAYS } from '../../core/time.ts';
@@ -13,6 +13,14 @@ const HEAD = 30;
 const FLAT_POWER = 0.56;
 /** Hours that decide how high the lift of a day goes. */
 const MIDDAY = [12, 14, 16] as const;
+/** Free space above the lift and above a cumulus, of which this much is in the picture, m. */
+const OVER = { lift: 420, cloud: 100 };
+const CLOUD = 700;
+/** The height that a picture of an hour has to reach. */
+export function peakOf(hour: Hour): number {
+  const cloud = read(hour).thermalCloud;
+  return Math.max((hour.lift.top ?? 0) + OVER.lift, cloud ? Math.min(cloud.hi, cloud.lo + CLOUD) + OVER.cloud : 0);
+}
 
 interface Scale {
   readonly lo: number;
@@ -33,8 +41,8 @@ export function scaleOf(spot: Spot): Scale {
   const place = placeOf(spot);
   const lo = spot.flat ? spot.alt : Math.min(valleyOf(place), spot.alt - 150);
   const days = Array.from({ length: DAYS }, (_, day) => day * 24);
-  const tops = days.flatMap(midnight => MIDDAY.map(hour => hourAt(spot, midnight + hour)?.lift.top ?? 0));
-  const hi = Math.max(spot.alt + 1250, Math.max(spot.alt, ...tops) + 420, lo + 2300);
+  const hours = days.flatMap(midnight => MIDDAY.flatMap(hour => hourAt(spot, midnight + hour) ?? []));
+  const hi = Math.max(spot.alt + 1250, lo + 2300, ...hours.map(peakOf));
   return { lo, hi: Math.ceil(hi / 100) * 100, flat: isTowField(spot) };
 }
 export function paperOf(spot: Spot, w: number, h: number): Paper {

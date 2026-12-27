@@ -304,7 +304,7 @@ describe('a name', () => {
     const text = await textAt(230, 10);
     expect(text).toMatch(/^Thermals \d/);
     expect(await textAt(230, 14)).toBe(text);
-    expect(await textAt(170, 14)).not.toBe(text);
+    expect(await textAt(330, 14)).not.toBe(text);
   });
   it('with the mouse is only that of a sign or a drawing, and not where it was pressed', async () => {
     const restOn = async (el: Element, ms = 2 * HOLD_MS, y = 450): Promise<string | null> => {
