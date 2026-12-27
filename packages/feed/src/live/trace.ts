@@ -69,8 +69,11 @@ export function isolines({ cols, rows, v }: Lattice, level: number): Dot[][] {
   return join(pieces);
 }
 
-/** A curve from `b` to `c` with the slopes of its neighbours, limited to the range between the two. */
-function rounded(a: number, b: number, c: number, d: number, share: number): number {
+/** A curve from `b` to `c` with the slopes of its neighbours, limited to the range between the two. At the edge of the values it ends level. */
+function rounded(before: number, b: number, c: number, after: number, share: number): number {
+  if (!share) return b;
+  const a = Number.isNaN(before) ? b : before;
+  const d = Number.isNaN(after) ? c : after;
   const curve =
     0.5 *
     (2 * b + (c - a) * share + (2 * a - 5 * b + 4 * c - d) * share * share + (3 * b - a - 3 * c + d) * share ** 3);
