@@ -7,7 +7,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { clockNow, momentText } from '../core/clock.ts';
-import { hourAt, runAt } from '../core/forecast.ts';
+import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
@@ -46,7 +46,7 @@ interface FactProps {
 }
 const Fact = ({ icon, name, value, more }: FactProps) => (
   <>
-    <dt aria-label={name}>
+    <dt aria-label={name} data-hold={name}>
       <Icon id={icon} />
     </dt>
     <dd data-hold={name}>
@@ -63,17 +63,10 @@ function SunFact({ spot }: { readonly spot: Spot }) {
   const at = (ms: number): string => format().clock(clock.t(ms));
   return <Fact icon="sun" name="Sunrise and sunset" value={sun && `${at(sun.sunrise)}–${at(sun.sunset)}`} />;
 }
-/** The model, and its ground. If that is far from the launch, the forecast wind is less reliable. */
-function SourceFacts({ spot }: { readonly spot: Spot }) {
+function SourceFact({ spot }: { readonly spot: Spot }) {
   const run = runAt(spot, S.t);
-  const ground = hourAt(spot, S.t)?.ground;
   const more = run ? `${run.gridKm} km, ${momentText(run.cycle)}` : '';
-  return (
-    <>
-      <Fact icon="models" name="Forecast model, grid and run" value={run?.name ?? null} more={more} />
-      {ground !== undefined && <Fact icon="pyramid" name="Terrain of the model" value={format().altitude(ground)} />}
-    </>
-  );
+  return <Fact icon="models" name="Forecast model, grid and run" value={run?.name ?? null} more={more} />;
 }
 
 /** Decimals of copied coordinates. */
@@ -87,7 +80,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         <dl>
           <Fact icon="sock" name="Launch altitude" value={format().altitude(spot.alt)} />
           <SunFact spot={spot} />
-          <SourceFacts spot={spot} />
+          <SourceFact spot={spot} />
         </dl>
       </div>
       <div class="tiles">

@@ -56,7 +56,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
         'Seven curves: height of the lift, colour of the climb, red line for wind over the limit',
         /^Saturday 15: In limits/
       ),
-      press('Saturday 15', 'The map and the launches at the same hour of that day', /^Thaurer Alm, /)
+      press('Saturday 15', 'The map and the launches at the same hour of that day', /^Seegrube, In limits, /)
     ],
     'Which launch on which day?': [
       press('Launches', 'Launches in view, the best first', /^Seegrube, In limits/),
@@ -69,7 +69,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'Where is the lift, and how strong is it?': [
       look('Top of the lift in colour, with convergence lines and wind', /^Top of lift, /),
-      press('Next layer', 'Climb rate in colour', /^Thermals, /)
+      move('Swipe over the legend', 'next-layer:1', 'Climb rate in colour', /^Thermals, /)
     ],
     'Which of three days is better here?': [
       ELFER,
@@ -153,7 +153,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Thermals over the range?': [
       ELFER,
       press('Glide'),
-      press('Next layer', 'The range over the next layer, and its scale', /^Thermals, /)
+      move('Swipe over the legend', 'next-layer:1', 'The range over the next layer, and its scale', /^Thermals, /)
     ],
     'Cloud base over the range?': [
       ELFER,

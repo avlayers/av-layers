@@ -103,22 +103,6 @@
   .wide-top > .board-names {
     flex: 1;
   }
-  .wide-days {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    padding: 0 var(--wm-space-xs);
-    border-bottom: 1px solid var(--wm-line);
-  }
-  .wide-days button {
-    padding: var(--wm-space-xs) 0 var(--wm-space-sm);
-    color: var(--wm-ink-soft);
-    font-size: var(--wm-text-sm);
-    font-weight: var(--wm-weight-text);
-  }
-  .wide-days [aria-current] {
-    color: var(--wm-ink);
-    font-weight: var(--wm-weight-heavy);
-  }
   .wide-list [data-open] {
     background: var(--wm-tile);
   }

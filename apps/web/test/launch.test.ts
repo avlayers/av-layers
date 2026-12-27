@@ -79,7 +79,8 @@ it('has its good hours in the head once the whole day is known', async () => {
 });
 
 describe('the meteogram', () => {
-  const [LAUNCH, ALOFT, RAIN] = ['Wind at launch', 'Wind aloft or lee', 'Rain and thunderstorms'] as const;
+  const [LAUNCH, ALOFT] = ['Wind at launch, km/h', 'Strongest wind up to 750 m AGL'] as const;
+  const RAIN = 'Rain and thunderstorms';
   it('has the gusts of every hour, the ones of the open hour on the time line', async () => {
     await open('open:elfer', 'page:meteogram');
     const gusts = assessDay(S.site!, 0).filter(({ facts }) => facts?.gust != null);
@@ -118,8 +119,10 @@ describe('the meteogram', () => {
     });
     expect(await rowsIn(windy)).toMatchObject({ [ALOFT]: '40, no-go' });
   });
-  it('has rows for poor visibility, darkness and a closed launch only then', async () => {
+  it('has rows for rain, the freezing level, poor visibility, darkness and a closed launch only then', async () => {
     const SIGHT = 'Surface visibility, km';
+    const warm = ({ levels }: Hour): Weather => ({ levels: levels.map(level => ({ ...level, temp: 25 })) });
+    for (const row of [RAIN, 'Freezing level, m']) expect(await rowsIn(warm)).not.toHaveProperty(row);
     expect(await rowsIn({ sight: 12_000 })).not.toHaveProperty(SIGHT);
     expect(await rowsIn({ sight: 3200 })).toMatchObject({ [SIGHT]: '3, marginal' });
     expect(await rowsIn(({ at }) => ({ at: at + 9 * 3_600_000 }))).toMatchObject({ Daylight: 'night, no-go' });
@@ -140,7 +143,7 @@ describe('the sounding', () => {
     const rows = await rowsIn(({ levels }) => ({
       levels: levels.map(level => ({ ...level, ...blow(45, (level.z - 1500) / 10) }))
     }));
-    const [own] = /^\d+/.exec(rows['Wind at launch']!)!;
+    const [own] = /^\d+/.exec(rows['Wind at launch, km/h']!)!;
     await go('page:sounding');
     /* the wind at launch has its gusts beside it */
     const speeds = textsOf('[aria-label^="Sounding"] .on-plate').map(text => parseInt(text, 10));
@@ -152,7 +155,8 @@ describe('the sounding', () => {
       eachHour((hour, t) => ({
         ...hour,
         ...{ pressure: 900, ground: 980 },
-        levels: hour.levels.map(level => ({ ...level, temp: 25 + (t % 24) - level.z / 130 }))
+        /* above launch, and below the top of the lift */
+        levels: hour.levels.map(level => ({ ...level, temp: 14 + (t % 24) / 5 - level.z / 130 }))
       }))
     );
     await open('open:elfer', 'page:meteogram');
@@ -261,22 +265,18 @@ describe('the comparison', () => {
     expect(hillsIn()[2]).toBe(false);
   });
 });
-it('has the time of the run, with its day if it is not from today, and the ground of the model', async () => {
+it('has the time of the run, with its day if it is not from today', async () => {
   await open('open:elfer');
   const cycle = feed.clock(S.site!).ms(-24 + 6);
-  const source = eachHour(hour => ({ ...hour, ground: 1230 }));
   use(
-    changed(
-      {
-        week: (...how) =>
-          mapReading(source.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle }) }))
-      },
-      source
-    )
+    changed({
+      week: (...how) => mapReading(feed.week(...how), week => ({ ...week, run: ms => ({ ...week.run(ms)!, cycle }) }))
+    })
   );
   await go('page:info');
-  const facts = ['Forecast model, grid and run', 'Terrain of the model'].map(name => textOf(`[data-hold="${name}"]`));
-  expect(facts).toEqual(['ICON-EU7 km, Wed 06:00', expect.stringMatching(/^1230\sm$/)]);
+  expect(find('[data-hold="Forecast model, grid and run"]').parentElement!.textContent).toContain(
+    'ICON-EU7 km, Wed 06:00'
+  );
 });
 it('has values between those of two hours at half past', async () => {
   await open('open:elfer');

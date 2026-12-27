@@ -20,6 +20,7 @@ interface Line {
 interface Lines {
   readonly icon: IconName;
   readonly name: string;
+  readonly unit?: string;
   readonly high: number;
   /** The scale covers at least this range. */
   readonly least: number;
@@ -27,7 +28,7 @@ interface Lines {
   readonly textOf: (value: number) => string;
   readonly value: (here: readonly (number | null)[]) => Value;
 }
-function linesRow(day: Day, { icon, name, high, least, lines, textOf, value }: Lines) {
+function linesRow(day: Day, { icon, name, unit, high, least, lines, textOf, value }: Lines) {
   const { hours, now } = day;
   const known = lines.flatMap(({ values }) => values).filter(one => one !== null);
   if (!known.length) return blankRow(day, icon, name);
@@ -35,6 +36,7 @@ function linesRow(day: Day, { icon, name, high, least, lines, textOf, value }: L
   const shown = value(lines.map(({ values }) => values[now] ?? null));
   const base = high - 2;
   return {
+    ...(unit && { unit }),
     high,
     icon,
     name,
@@ -76,12 +78,18 @@ export const temperatureRow: MakeRow = day => {
     ]
   });
 };
+/** Only for a day on which the lift, or the launch, is above it. */
 export const freezingRow: MakeRow = day => {
-  const textOf = (z: number): string => heightText(z, day.spot);
-  const values = hoursOf(day, (t, spot) => (hourAt(spot, t) ? airOf(spot, t).freezingLevel : null));
+  const { spot, assessments } = day;
+  const textOf = (z: number): string => heightText(z, spot);
+  const values = hoursOf(day, (t, at) => (hourAt(at, t) ? airOf(at, t).freezingLevel : null));
+  const isReached = (level: number | null, i: number): boolean =>
+    level !== null && level <= Math.max(spot.alt, assessments[i]!.facts?.top ?? 0);
+  if (!values.some(isReached)) return null;
   return linesRow(day, {
     icon: 'snow',
     name: 'Freezing level',
+    unit: format().units.height,
     high: 36,
     least: 500,
     textOf,
@@ -97,7 +105,8 @@ export const pressureRow: MakeRow = day => {
   });
   return linesRow(day, {
     icon: 'iso',
-    name: 'QNH, hPa',
+    name: 'QNH',
+    unit: 'hPa',
     high: 36,
     least: 4,
     textOf,

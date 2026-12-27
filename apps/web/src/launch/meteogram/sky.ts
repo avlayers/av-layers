@@ -60,6 +60,7 @@ export const cloudRow: MakeRow = (day, ids) => {
     high: high + LINE,
     icon: 'cloud',
     name: isTop ? 'Cloud top' : 'Cloud base',
+    unit: format().units.height,
     value: shown,
     base,
     draw(y) {
@@ -87,7 +88,8 @@ export const sightRow: MakeRow = (day, ids) => {
   const { value } = checkOf(day.here.call, ids) ?? {};
   return failedRow(day, ids, {
     icon: 'haze',
-    name: `Surface visibility, ${units.distance}`,
+    name: 'Surface visibility',
+    unit: units.distance,
     value: value === undefined ? NOT_KNOWN : { text: sight(value) }
   });
 };
@@ -103,6 +105,7 @@ function rainValue(assessment: Assessment, ids: readonly CheckId[]): Value {
   if (isWarning(verdict)) return { icon: 'rain', said: 'rain' };
   return verdict === 'ok' ? PASSED : NOT_KNOWN;
 }
+/** Only for a day with rain or storms, or without the data for them. */
 export const rainRow: MakeRow = (day, ids) => {
   const { assessments, here, hours } = day;
   const high = 22;
@@ -110,6 +113,9 @@ export const rainRow: MakeRow = (day, ids) => {
     const sky = skyOf(facts);
     return { ...NO_BAR, sky: sky >= 2 ? sky : 0 };
   });
+  const isDry = (assessment: Assessment, i: number): boolean =>
+    !wet[i]!.sky && !hasStorm(assessment) && isChecked(assessment, ids);
+  if (assessments.every(isDry)) return null;
   const hour = (assessment: Assessment, i: number, y: number): string => {
     const x = hours.nth(i);
     const { verdict, reason } = checkOf(assessment.call, ['storm']) ?? {};

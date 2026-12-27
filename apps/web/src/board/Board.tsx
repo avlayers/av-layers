@@ -9,8 +9,8 @@ import type { PaneView } from '../parts/panes.ts';
 import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { DayRow } from './DayRow.tsx';
-import { Foot, Names, useList } from './parts.tsx';
-import { startList } from './rows.ts';
+import { DayNames, Foot, Names, useList } from './parts.tsx';
+import { keepOrder, startList } from './rows.ts';
 import { WeekRow } from './WeekRow.tsx';
 
 /** Least height of a row, px. */
@@ -23,6 +23,7 @@ function Board({ w }: { readonly w: number }) {
   return (
     <>
       <Names isSaved={isSaved} />
+      {S.week && <DayNames />}
       <div class="board-list" data-list data-scroll ref={list}>
         {all.shown.map(({ spot, assessment }, i) =>
           S.week ? (
@@ -71,7 +72,9 @@ define({
   cell(text) {
     const at = text.lastIndexOf(',');
     const spot = spotById(text.slice(0, at));
-    if (spot) openSpot(spot, { t: Number(text.slice(at + 1)) * 24 + hourOf(S.t) });
+    const t = Number(text.slice(at + 1)) * 24 + hourOf(S.t);
+    keepOrder(t);
+    if (spot) openSpot(spot, { t });
   }
 });
 export const boardPane: PaneView = { Body: Board, Left, scrolls: true, half: true };

@@ -1,10 +1,9 @@
 /** Wind as bars beside a limit. Gusts are the lighter upper part. */
-import type { CheckId } from '@av/pilot';
+import { isWarning, type Verdict } from '@av/pilot';
 import { rect } from '@av/sky/svg';
 import type { Assessment } from '../../core/assessment.ts';
-import { dayHours } from '../../core/time.ts';
 import { limitLine, windScale } from '../../paint/chart.ts';
-import { middleOf, unknownHours, verdictAt, type Day, type Row } from './row.ts';
+import { middleOf, unknownHours, type Day, type Row } from './row.ts';
 import type { Value } from './value.ts';
 
 interface Blow {
@@ -12,21 +11,21 @@ interface Blow {
   /** The same as the mean without gusts. */
   readonly gust: number;
 }
-interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'name' | 'legend'> {
-  /** The checks that decide the colour. */
-  readonly ids: readonly CheckId[];
+interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'name' | 'legend' | 'unit'> {
   readonly limit: number;
-  /** The wind of an hour, m/s; null if it is not known. */
-  readonly windOf: (assessment: Assessment, hour: number) => Blow | null;
+  /** The wind of an hour, m/s, and its verdict; null if it is not known. */
+  readonly windOf: (assessment: Assessment) => Blow | null;
+  readonly verdictOf: (blow: Blow, i: number) => Verdict | null | undefined;
   readonly textOf: (blow: Blow | null) => Value;
   /** Space above the bars for the direction of every hour, and below them for the speed, px. */
   readonly head?: number;
   readonly foot?: number;
 }
-export function barsRow(day: Day, { limit, windOf, textOf, ids, head = 0, foot: below = 0, ...row }: BarsStyle): Row {
+export function barsRow(day: Day, style: BarsStyle): Row {
+  const { limit, windOf, verdictOf, textOf, head = 0, foot: below = 0, ...row } = style;
   const { assessments, now, w, hours } = day;
   const { high } = row;
-  const winds = assessments.map((assessment, i) => windOf(assessment, dayHours()[i]!));
+  const winds = assessments.map(windOf);
   const max = windScale(
     limit,
     winds.map(wind => wind?.gust ?? null)
@@ -41,7 +40,8 @@ export function barsRow(day: Day, { limit, windOf, textOf, ids, head = 0, foot: 
       const foot = y + high - below;
       const bars = winds.map((wind, i) => {
         if (!wind) return '';
-        const verdict = verdictAt(day, i, ids);
+        const own = verdictOf(wind, i) ?? undefined;
+        const verdict = isWarning(own) ? own : null;
         const bar = (name: string, speed: number): string => {
           const box = {
             x: hours.nth(i) - width / 2,

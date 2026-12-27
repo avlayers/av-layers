@@ -235,12 +235,13 @@ describe('the list', () => {
     const { shown } = rows(false);
     expect(shown.map(({ spot }) => spot.name)).toEqual(shown.toSorted(bestFirst).map(({ spot }) => spot.name));
   });
-  it('keeps its order while a launch is open, also with a click on another day', async () => {
+  it('keeps its order after a click on another day of a launch, and has a new one for another hour', async () => {
     await go('board');
     const all = names();
     await go(findAll('.wide-list .seven')[2]!.children[1]!.getAttribute('data-act')!);
     expect([dayOf(S.t), S.site?.name, names()]).toEqual([1, all[2], all]);
-    await go('close');
+    await go('later:1');
+    expect([S.pane, names().toSorted()]).toEqual(['launch', all.toSorted()]);
     expect(names()).not.toEqual(all);
   });
   it('keeps its rows when the app moves the map, and while the pilot does', async () => {

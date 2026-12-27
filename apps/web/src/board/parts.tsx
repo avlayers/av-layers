@@ -1,9 +1,10 @@
 /** What the list of launches has on the pane of a phone and beside the map: its rows, and what is above and below them. */
 import { LOADING } from '@av/feed';
 import { Button, Toggle } from '@av/ui';
+import { dayLabel } from '../core/clock.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { DAYS } from '../core/time.ts';
+import { dayOf, DAYS, weekDays } from '../core/time.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { Nothing } from '../parts/Nothing.tsx';
 import { Tabs } from '../parts/Tabs.tsx';
@@ -33,6 +34,19 @@ export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
     )}
   </div>
 );
+/** Above rows with seven days. */
+export function DayNames() {
+  const open = dayOf(S.t);
+  return (
+    <div class="board-days">
+      {weekDays(open).map(day => (
+        <button key={day} data-act={`day:${day}`} aria-current={day === open ? 'true' : undefined}>
+          {dayLabel(day).short}
+        </button>
+      ))}
+    </div>
+  );
+}
 function Empty({ isSaved }: { readonly isSaved: boolean }) {
   const here = launchesHere();
   if (!isSaved && here.state !== 'ready') return <Nothing of={here} />;

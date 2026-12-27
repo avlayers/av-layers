@@ -1,5 +1,5 @@
 /** The rows of the meteogram. */
-import type { CheckId, Spot } from '@av/pilot';
+import type { CheckId, Spot, Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { circle, rect, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
@@ -29,7 +29,11 @@ export interface Row {
   readonly name: string;
   /** What lines and colours mean, for a long press on the icon. */
   readonly legend?: string;
+  /** Below the icon. */
+  readonly unit?: string;
   readonly value: Value | null;
+  /** The verdict of the value, if it is not that of all checks of the row. */
+  readonly verdict?: Verdict | undefined;
   /** The baseline of the value, px from the upper edge. */
   readonly base: number;
   /** Draws the hours, with the upper edge at `y`. */
@@ -119,7 +123,11 @@ function worstHour(day: Day, ids: readonly CheckId[]): number {
 /** Height of a row without a scale, px. */
 export const HIGH = 23;
 /** The row of a check only for a day on which it fails: a box for every hour that does. */
-export function failedRow(day: Day, ids: readonly CheckId[], row: Pick<Row, 'icon' | 'name' | 'value'>): Row | null {
+export function failedRow(
+  day: Day,
+  ids: readonly CheckId[],
+  row: Pick<Row, 'icon' | 'name' | 'unit' | 'value'>
+): Row | null {
   const { assessments, hours } = day;
   const fails = assessments.map((_, i) => verdictAt(day, i, ids) !== null);
   if (!fails.includes(true)) return null;

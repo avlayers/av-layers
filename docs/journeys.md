@@ -183,7 +183,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | – | Map | Top of the lift in colour, with convergence lines and wind |  |
-| Next layer | Map | Climb rate in colour | layer climb |
+| Swipe over the legend | Map | Climb rate in colour | layer climb |
 
 1 tap, 0 taps back.
 
@@ -341,7 +341,7 @@ flowchart LR
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
 | Glide | Map › Launch › Glide |  |  |
-| Next layer | Map › Launch › Glide | The range over the next layer, and its scale | layer climb |
+| Swipe over the legend | Map › Launch › Glide | The range over the next layer, and its scale | layer climb |
 
 3 taps, 2 taps back: Launch, Map.
 

@@ -1,11 +1,11 @@
 /** Wind on launch and above, and its change along a tow line. */
-import { checkOf, isWarning, quantity, type CheckId } from '@av/pilot';
+import { checkOf, directionCheck, isWarning, quantity, type CheckId } from '@av/pilot';
 import { RULES, shapes, UNKNOWN } from '@av/sky';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
-import { limitsNow } from '../../core/limits.ts';
+import { limitsNow, verdictAtLaunch } from '../../core/limits.ts';
 import { barsRow } from './bars.ts';
-import { hourBoxes, hourNumbers, middleOf, type Day, type MakeRow } from './row.ts';
+import { hourBoxes, hourNumbers, middleOf, verdictAt, type Day, type MakeRow } from './row.ts';
 import { LINE, NOT_KNOWN, signOf, type Value } from './value.ts';
 
 const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
@@ -19,7 +19,7 @@ const withGusts = (text: string, below: string): Value => ({ text, below, said: 
 /** Height of the arrows above the bars, px. */
 const ARROWS = 16;
 const ARROW_SCALE = 0.62;
-/** Mean wind and gusts as bars, with the direction above and both speeds below every hour. */
+/** Mean wind and gusts as bars in the colour of the speeds, with the direction in its own colour above and both speeds below every hour. */
 export const windRow: MakeRow = (day, ids) => {
   const { assessments, hours } = day;
   const winds = assessments.map(({ facts }) => facts?.wind ?? null);
@@ -28,24 +28,31 @@ export const windRow: MakeRow = (day, ids) => {
     head: ARROWS,
     foot: 2 * LINE,
     icon: 'sock',
-    ids,
     name: 'Wind at launch',
     legend: 'Light: gusts. Dotted: gust limit',
+    unit: format().units.wind,
     limit: limitsNow().gust,
     windOf: ({ facts }) =>
       facts?.wind ? { mean: facts.wind.speed, gust: Math.max(facts.gust ?? 0, facts.wind.speed) } : null,
+    verdictOf: ({ mean, gust }) => verdictAtLaunch(mean, gust),
     textOf: wind => warningOf(day, ids) ?? withGusts(speed(wind?.mean), speed(day.here.facts?.gust))
   });
-  const arrows = (y: number): string =>
-    winds.map((wind, i) => (wind ? shapes.arrow(hours.nth(i), y + ARROWS / 2, wind, ARROW_SCALE) : '')).join('');
+  const arrow = (i: number, y: number): string => {
+    const wind = winds[i];
+    const verdict = directionCheck(assessments[i]!.call)?.verdict;
+    return wind ? shapes.arrow(hours.nth(i), y + ARROWS / 2, wind, ARROW_SCALE, { verdict }) : '';
+  };
+  const arrows = (y: number): string => winds.map((_, i) => arrow(i, y)).join('');
   const base = bars.high - LINE - 2;
   const means = winds.map(wind => wind && speed(wind.speed));
   const gusts = assessments.map(({ facts }) => (facts?.gust == null ? null : speed(facts.gust)));
   const { value } = bars;
+  const { wind = null, gust = null } = day.here.facts ?? {};
   const numbers = (y: number): string =>
     hourNumbers(day, y + base, means, { value, ids }) +
     hourNumbers(day, y + base + LINE, gusts, { value, ids, isSecond: true });
-  return { ...bars, base, draw: y => arrows(y) + bars.draw(y) + numbers(y) };
+  const verdict = wind ? verdictAtLaunch(wind.speed, gust) : 'unknown';
+  return { ...bars, base, verdict, draw: y => arrows(y) + bars.draw(y) + numbers(y) };
 };
 /** Only over flat ground, for a tow line through the lowest air. */
 export const shearRow: MakeRow = (day, ids) =>
@@ -53,17 +60,17 @@ export const shearRow: MakeRow = (day, ids) =>
     ? barsRow(day, {
         high: 38,
         icon: 'shear',
-        ids,
         name: `Wind shear, ${heightOf(RULES.towLow)} to ${heightOf(RULES.towHigh)}`,
         legend: 'Dotted: tow limit',
         limit: RULES.towJump,
         windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),
+        verdictOf: (_, i) => verdictAt(day, i, ids),
         textOf: jump => ({ text: speed(jump?.mean) })
       })
     : null;
 /** The greatest wind above launch of every hour: filled where it is too strong or comes over the ridge from behind, dashed where it is not known. */
 export const aboveRow: MakeRow = (day, ids) => {
-  const { spot, assessments, here, hours } = day;
+  const { assessments, here, hours } = day;
   const high = 22;
   const values = assessments.map(({ facts }) => facts?.above ?? null);
   const unknown = (i: number, y: number): string => {
@@ -76,8 +83,8 @@ export const aboveRow: MakeRow = (day, ids) => {
   const shown = warningOf(day, ids) ?? (known == null ? NOT_KNOWN : { text: speed(known) });
   return {
     high,
-    ...(spot.flat ? { icon: 'aloft', name: 'Wind aloft' } : { icon: 'lee', name: 'Wind aloft or lee' }),
-    legend: `Maximum up to ${heightOf(RULES.aloft)} AGL`,
+    icon: 'aloft',
+    name: `Strongest wind up to ${heightOf(RULES.aloft)} AGL`,
     value: shown,
     base: middleOf(high),
     draw: y =>

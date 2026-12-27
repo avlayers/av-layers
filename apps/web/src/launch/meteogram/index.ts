@@ -44,13 +44,14 @@ const MAKERS = [...new Set(Object.values(ROWS)), temperatureRow, freezingRow, pr
 type OwnRow = Row & { readonly ids: readonly CheckId[] };
 
 const said = (value: Value): string => value.said ?? ('icon' in value ? '' : value.text);
-/** A row for screen readers: `Wind on launch: 12, gusts 18, care`. */
-function rowText({ call }: Day['here'], { name, ids, value }: OwnRow): string {
+/** A row for screen readers: `Wind at launch, km/h: 12, gusts 18, marginal`. */
+function rowText({ call }: Day['here'], { name, unit, ids, value }: OwnRow): string {
+  const title = unit ? `${name}, ${unit}` : name;
   const verdict = checkOf(call, ids)?.verdict;
   /* the name of a row without data says why */
   const isBlank = !value && verdict === 'unknown';
   const words = [value && said(value), verdict && !isBlank && VERDICTS[verdict].toLowerCase()].filter(Boolean);
-  return words.length ? `${name}: ${words.join(', ')}` : name;
+  return words.length ? `${title}: ${words.join(', ')}` : title;
 }
 export function meteogram(spot: Spot, w: number): string {
   const day = dayOf(S.t);
@@ -64,15 +65,15 @@ export function meteogram(spot: Spot, w: number): string {
   });
   let y = TOP;
   const drawn = rows.map(row => {
-    const { high, icon, name, legend, ids, value, base } = row;
+    const { high, icon, name, legend, unit, ids, value, base } = row;
     const top = y;
     y += high + GAP;
     const verdict = failed(here.call, ids);
     const art =
-      rowIcon(icon, top, high, { name: legend ? `${name}. ${legend}` : name, verdict }) +
+      rowIcon(icon, top, high, { name: legend ? `${name}. ${legend}` : name, verdict, under: unit ? [unit] : [] }) +
       row.draw(top) +
       path('row-line', `M${GUTTER} ${f(top + high + TO_LINE)}H${w - EDGE}`);
-    const style = { verdict: checkOf(here.call, ids)?.verdict, w };
+    const style = { verdict: 'verdict' in row ? row.verdict : checkOf(here.call, ids)?.verdict, w };
     return { art, number: value ? valueAt(x, top + base, value, style) : '' };
   });
   return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {

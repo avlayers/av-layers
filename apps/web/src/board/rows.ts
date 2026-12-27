@@ -42,16 +42,21 @@ function sectionNow(): Box {
   if (!section || !stays(section)) section = besideList();
   return section;
 }
-/** The order of the rows by launch; null for a new list. */
-let order: ReadonlyMap<string, number> | null = null;
-/** The best first at the open hour. No row moves while an hour loads, while days are dragged or played, or while a launch is open beside the list. */
+/** The place of each launch in the list, and the hour that it is for; null for a new list. */
+let order: { readonly places: ReadonlyMap<string, number>; readonly t: number } | null = null;
+/** For an hour that opens with a tap in the list, where no row may move. */
+export function keepOrder(t: number): void {
+  if (order) order = { ...order, t };
+}
+/** The best first at the open hour. No row moves while an hour loads, while days are dragged or played, or when a launch opens beside the list. */
 function inOrder(all: readonly Row[]): readonly Row[] {
-  const last = ({ spot }: Row): number => order?.get(spot.id) ?? all.length;
+  const last = ({ spot }: Row): number => order?.places.get(spot.id) ?? all.length;
+  const t = mapHour();
   const isWaiting = all.some(({ assessment }) => assessment.call.waiting);
-  const isHeld = order !== null && (S.scrub || S.play || openPlace(S) !== null);
+  const isHeld = order !== null && (S.scrub || S.play || (openPlace(S) !== null && order.t === t));
   if (isWaiting || isHeld) return all.toSorted((a, b) => last(a) - last(b));
   const sorted = all.toSorted(bestFirst);
-  order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
+  order = { places: new Map(sorted.map(({ spot }, i) => [spot.id, i])), t };
   return sorted;
 }
 /** What is known of the launches on the map. */
