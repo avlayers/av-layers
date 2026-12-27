@@ -1,4 +1,5 @@
 import { readBoundedBody } from '@av/client';
+import { paraglidingExcludedName } from '@av/client/launch-fit';
 import { eachRow, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { launchTileAt } from '@av/contracts/launch-weeks';
@@ -27,8 +28,10 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   const signal = AbortSignal.any([caller, AbortSignal.timeout(5000)]), response = await fetch(url, { signal, redirect: 'manual' });
   if (response.status !== 200) { await response.body?.cancel(); throw new Error('Site tile unavailable'); }
   const body = JSON.parse(new TextDecoder().decode((await readBoundedBody(response, 1024 * 1024, signal)).bytes)) as SiteIndex, winds = new Map<string, Pick<Site, 'wind' | 'windEstimated'>>();
+  const sections = [body.osm, body.pge].filter(validSection);
+  if (!sections.length) throw new Error('Site tile invalid');
   // ParaglidingEarth last: its surveyed sectors win over an OpenStreetMap launch at the same spot.
-  for (const section of [body.osm, body.pge].filter(validSection)) eachRow(section, (i, lat, lon) => {
+  for (const section of sections) eachRow(section, (i, lat, lon) => {
     const wind = section.wind?.[i];
     if (wind) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
   });
@@ -37,21 +40,26 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   return winds;
 }
 
-/** Named launches within `radiusKm`, nearest first, and the nearest one of all. */
+/** The z6 site tile a launch is in: every launch of the index is in the one its place falls in. */
+const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
+/** Site tiles opened to name the nearest launch when the radius holds none. */
+const NEAREST_TILES = 3;
+
+/** Named launches within `radiusKm`, nearest first; when there are none, the nearest with a known direction (a closed launch has none). */
 export async function nearbyLaunches(appOrigin: string, place: { lat: number; lon: number }, radiusKm: number, country: string | undefined, signal: AbortSignal): Promise<{ launches: NearLaunch[]; nearest: NearLaunch | null }> {
   try {
-    const { sites } = await catalogue(appOrigin, signal), near: NearLaunch[] = [];
-    let nearest: NearLaunch | null = null;
+    const sites = (await catalogue(appOrigin, signal)).sites.filter(site => !country || site.country === country).map(site => ({ ...site, distanceKm: distanceKm(place, site) })).sort((a, b) => a.distanceKm - b.distanceKm);
+    const near = sites.filter(site => site.distanceKm <= radiusKm), winds = new Map(await Promise.all([...new Set(near.map(keyOf))].map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
+    if (near.length) return { nearest: null, launches: near.map(site => ({ ...site, ...winds.get(keyOf(site))!.get(spotOf(site)) })) };
     for (const site of sites) {
-      if (country && site.country !== country) continue;
-      const away = distanceKm(place, site);
-      if (away <= radiusKm) near.push({ ...site, distanceKm: away });
-      if (!nearest || away < nearest.distanceKm) nearest = { ...site, distanceKm: away };
+      const key = keyOf(site);
+      if (!winds.has(key) && winds.size === NEAREST_TILES) break;
+      const known = winds.get(key) ?? await sectors(appOrigin, key, signal);
+      winds.set(key, known);
+      const wind = known.get(spotOf(site));
+      if (wind && !paraglidingExcludedName(site.name)) return { nearest: { ...site, ...wind }, launches: [] };
     }
-    // Every launch of the index is in the z6 tile its place falls in.
-    const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
-    const winds = new Map(await Promise.all([...new Set(near.map(keyOf))].map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
-    return { nearest, launches: near.map(site => ({ ...site, ...winds.get(keyOf(site))!.get(spotOf(site)) })).sort((a, b) => a.distanceKm - b.distanceKm) };
+    return { nearest: null, launches: [] };
   } catch (error) {
     throw new SiteIndexUnavailable('Site catalogue unavailable', { cause: error });
   }

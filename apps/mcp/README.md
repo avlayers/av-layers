@@ -45,7 +45,8 @@ The next lookup retries. A cold or warm lookup costs one unit.
 
 [`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
 one zoom 8 tile at a time, and falls back to the newest earlier run that has
-one. It costs about one unit a tile: 10-20 for 200 km, at most 60 a model.
+one. It costs about one unit a tile and run: 10-20 for
+200 km, at most 130 a call.
 
 The tools read heights above sea level or model ground. `point` defaults to
 three local days with hours. Ask for `detail: "day"` for summaries alone.

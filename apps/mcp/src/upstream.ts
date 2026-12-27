@@ -1,7 +1,7 @@
 import { ApiClient, ApiError, readBoundedBody, type PinnedBuild } from '@av/client';
 import { decodeLaunchTile, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-weeks';
 
-/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest. */
+/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; `find` keeps its own tile budget under it. */
 export const MAX_UPSTREAM_REQUESTS = 200;
 
 export class UpstreamLimitError extends Error {
