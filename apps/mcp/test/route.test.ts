@@ -89,7 +89,8 @@ describe('route verdict', () => {
     const judged = judge(points, modelGround(points, samples, values), { samples, values, legs: legWinds(points, samples, values), legSpeedMps: [null],
       speedSpans: [{ startM: 0, endM: length, speedMps: null }], blockedAtM: 0, hazardSpans: [] }, start, speed, 'air', frames, 'Europe/Zurich');
     expect(judged.verdict.verdict.kind).toBe('headwind');
-    expect(judged.end).toMatchObject({ stop: { why: 'wind_blocks', km: 0, local_time: '12:00' } });
+    // The wind that blocks, named at the stop, since a worse verdict can hide it.
+    expect(judged.end).toMatchObject({ stop: { why: 'wind_blocks', km: 0, local_time: '12:00', tailwind_kmh: -43, crosswind_kmh: 0 } });
     expect(judged.verdict.covered_km).toBe(0);
   });
 

@@ -159,7 +159,7 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
     const read = await readFlight(forecast, build, points, plan, cut, lost);
     // The forcing model's check reads each flight's own arrivals; one past the budget, or failed, reads unknown everywhere, so rule (a) holds.
     const forcing = async (flown: Flight) => {
-      if (!parentReads) return undefined;
+      if (!build.manifest.source?.forcingModel) return undefined;
       const unread = flown.samples.map(() => undefined), hours = litHours(flown.samples);
       if (!hours || meter.units + PARENT_BASE_READS + hours > MAX_ROUTE_READS) return unread;
       const lit = daylit(flown.samples), valid = new Map(frames.map(frame => [frame.id, frame.validMs]));
@@ -232,7 +232,7 @@ const STRETCH: Record<Exclude<Kind, 'past'>, string> = {
 type Kind = Condition | 'unchecked' | 'past';
 
 const km = (m: number) => Math.round(m / 1000);
-const kmh = (mps: number | null | undefined) => mps == null ? null : Math.round(mps * 3.6);
+const kmh = (mps: number | null | undefined) => mps == null ? null : Math.round(mps * 3.6) || 0;
 const localDay = (ms: number, timeZone: string) => zoneClock(ms, timeZone)?.day ?? new Date(ms).toISOString().slice(0, 10);
 
 /**
@@ -283,8 +283,8 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
   const named = (verdict: Verdict) => verdict.kind === 'hazard' || verdict.kind === 'parent-hazard';
   const beyond = gap && named(whole) && !named(shown);
   if (beyond) { shown = whole; extra.beyond_stop = true; }
-  // After dark the forcing model is not read (read or not, the pack's): rule (c) already holds those arrivals.
-  const parentGap = (i: number) => !!flight.parent && !darkAt(flight.samples[i]!) && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
+  // The forcing model is not read after dark (rule (c) holds those arrivals) or past the run (the stop is partial).
+  const parentGap = (i: number) => !!flight.parent && !darkAt(flight.samples[i]!) && !!flight.samples[i]!.frame && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
   const sampleIncomplete = (i: number) => !!(values[i]?.hazardChecksIncomplete || values[i]?.boundaryIncomplete || values[i]?.trailingChecksIncomplete);
   const steps = new Map(frames.map(frame => [frame.id, frame.stepMs ?? HOUR_MS]));
   const sampleCoarse = (i: number) => (steps.get(flight.samples[i]!.frame ?? '') ?? HOUR_MS) > HOUR_MS;
@@ -317,7 +317,7 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
   return {
     stop, conditions, values, reached, unchecked, gap, nightM,
     verdict: { verdict: { kind: KINDS[shown.kind], ...verdictFacts(shown, line, beyond ? lit : scored, at, time, stop), ...extra }, covered_km: km(coveredM), unforecast_km: km(unforecastM(flight.samples, flight.values, stop?.atM ?? length)) },
-    end: stop ? { stop: stopFacts(stop, points, line, at, time) } : { goal: { local_time: time(at(length)) } },
+    end: stop ? { stop: stopFacts(stop, points, line, at, time, flight.legs) } : { goal: { local_time: time(at(length)) } },
     checks_incomplete: incomplete, parent_unread: parentUnread
   };
 }
@@ -341,9 +341,13 @@ function clock(ms: number, startMs: number, timeZone: string): string | null {
   return text && localDay(at, timeZone) !== localDay(startMs, timeZone) ? `${localDay(at, timeZone)} ${text}` : text;
 }
 
-function stopFacts(stop: Stop, points: readonly Turnpoint[], line: GroundLine, at: (m: number) => number | null, time: (ms: number | null) => string | null) {
+function stopFacts(stop: Stop, points: readonly Turnpoint[], line: GroundLine, at: (m: number) => number | null, time: (ms: number | null) => string | null, legs: Flown['legs']) {
   const place = pointAlong(points, line.cumulative, stop.atM);
-  return { lat: round(place.lat, 4), lon: round(place.lon, 4), km: km(stop.atM), local_time: time(at(stop.atM)), why: stop.why };
+  // A leg's mean can be light where the wind that blocks is strong: name the wind at the block.
+  const part = stop.why === 'wind_blocks' ? legs.flatMap(leg => (leg.parts ?? []).map((wind, i) => ({ wind, bounds: leg.partBounds?.[i] })))
+    .find(({ bounds }) => bounds && bounds[0] <= stop.atM && stop.atM <= bounds[1])?.wind : undefined;
+  return { lat: round(place.lat, 4), lon: round(place.lon, 4), km: km(stop.atM), local_time: time(at(stop.atM)), why: stop.why,
+    ...(part ? { tailwind_kmh: kmh(part[0]), crosswind_kmh: kmh(part[1]) } : {}) };
 }
 
 function verdictFacts(shown: Verdict, line: GroundLine, flight: Flown, at: (m: number) => number | null, time: (ms: number | null) => string | null, stop: Stop | null) {

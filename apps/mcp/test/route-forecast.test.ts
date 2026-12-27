@@ -10,10 +10,11 @@ import type { LaunchClient } from '../src/upstream.ts';
 
 // 22 km north over Armenia on the WRF grid, from 10:00 local (06:00Z) on hourly frames f005-f026.
 const HOUR = 3_600_000, cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
-const frames = Array.from({ length: 22 }, (_, i) => {
-  const validTime = new Date(cycleMs + (i + 5) * HOUR).toISOString();
-  return { id: `f${String(i + 5).padStart(3, '0')}`, validTime, intervalStart: new Date(cycleMs + (i + 4) * HOUR).toISOString(), intervalEnd: validTime };
+const hourly = (from: number, length: number) => Array.from({ length }, (_, i) => {
+  const validTime = new Date(cycleMs + (i + from) * HOUR).toISOString();
+  return { id: `f${String(i + from).padStart(3, '0')}`, validTime, intervalStart: new Date(cycleMs + (i + from - 1) * HOUR).toISOString(), intervalEnd: validTime };
 });
+const frames = hourly(5, 22);
 const NATIVE = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'cape-jkg', 'precip-rate', 'storm-level'] as const;
 const layers = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', ...NATIVE] as const;
 // A real daytime rating, so every weather check reads as made.
@@ -48,7 +49,7 @@ function pack(build: PinnedBuild, block: readonly [number, number], day: number,
   }));
 }
 
-function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
+function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; now?: number; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
   const meter = { units: options.units ?? 0, closed: false, limit: 50 };
   let first = true;
   const routePack = vi.fn(async (pinned: PinnedBuild, block: readonly [number, number], day: number) => {
@@ -61,7 +62,7 @@ function call(build: PinnedBuild, options: { units?: number; lose?: boolean; sta
     points: asked.map((_, index) => ({ index, sample: { frames: [{ ...(options.gusty?.has(frame!) ? starHour('hazard', gusts, 0, WEATHER) : starHour(rating.stars!, starReasonCode(rating)!, 0, WEATHER)), id: frame! }] } }))
   }));
   const api = { latest, routePack, samples, meter } as unknown as LaunchClient;
-  const answer = routeForecast(api, { ...request, ...(options.start ? { start: options.start } : {}), ...(options.speed ? { speed_kmh: options.speed } : {}) }, { appOrigin: 'https://windmark.app', now: () => cycleMs + 5 * HOUR, signal: new AbortController().signal });
+  const answer = routeForecast(api, { ...request, ...(options.start ? { start: options.start } : {}), ...(options.speed ? { speed_kmh: options.speed } : {}) }, { appOrigin: 'https://windmark.app', now: () => options.now ?? cycleMs + 5 * HOUR, signal: new AbortController().signal });
   return { answer: answer as Promise<Awaited<typeof answer> & { stretches: { kind: string }[] }>, routePack, samples };
 }
 
@@ -121,6 +122,13 @@ describe('route through the tool', () => {
     expect(result.verdict).toMatchObject({ kind: 'parent_hazard', factor: 'gusts' });
     expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'ceiling' } });
     expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame)).toEqual(expect.arrayContaining(['f006', 'f007']));
+  });
+
+  it('checks the forcing model for alternatives in daylight after a start in the dark', async () => {
+    const nested = fixtureBuild({ model: 'av-wrf', frames: hourly(1, 26), layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
+    const result = await call(nested, { start: '2026-10-30T06:30', speed: 60, now: cycleMs }).answer as Awaited<ReturnType<typeof call>['answer']> & { alternatives: Record<string, object> };
+    expect(result).toMatchObject({ stop: { why: 'night' } });
+    expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
   });
 
   it('lists storm risk on course whatever the verdict', async () => {
