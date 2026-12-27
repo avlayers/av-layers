@@ -164,6 +164,19 @@
     padding-left: var(--wm-space-md);
     color: var(--wm-ink-soft);
   }
+  .guide-clouds {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--wm-space-md);
+    padding-block: var(--wm-space-md);
+    font-size: var(--wm-text-sm);
+    text-align: center;
+  }
+  .guide-clouds figure {
+    display: grid;
+    justify-items: center;
+    margin: 0;
+  }
   .guide-thumb {
     display: block;
     width: 78px;

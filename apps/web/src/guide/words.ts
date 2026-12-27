@@ -4,7 +4,7 @@
  */
 import { RIDGE } from '@av/feed';
 import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Limits } from '@av/pilot';
-import { CHECKED, RULES as R, type Topic } from '@av/sky';
+import { CHECKED, RULES as R, type shapes, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import { KNOTS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
@@ -88,13 +88,32 @@ export const CHART_LINES: readonly (readonly [name: string, title: string, ...en
   ['freezing-level', 'Freezing level', '{temperature 0}'],
   ['isotherm', 'Isotherms', 'Label: temperature']
 ];
-export type ChartRow = 'climb' | 'cover' | 'ground' | 'humid' | 'barb';
+export type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'humid' | 'barb';
 export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
   ['climb', 'Strongest climb', 'For each hour'],
+  ['torn', 'Sheared thermals', 'In the lift, and beside the values'],
+  ['suck', 'Cloud suck', `Cumulus from {height ${R.suckDepth}} depth, climb from {climb ${R.suckClimb}}`],
   ['cover', 'Cloud cover', 'Dark: overcast'],
   ['ground', 'Ground temperature', '{height 2} above the ground'],
   ['humid', 'Humid air', 'Relative humidity from 80%'],
   ['barb', 'Wind', 'Amber or red: strong wind']
+];
+
+/** The looks of the clouds, from hour to hour. */
+interface CloudSample {
+  readonly look: shapes.CloudLook;
+  readonly name: string;
+  /** 0 to 1. */
+  readonly cover: number;
+  readonly isLayer: boolean;
+}
+export const CHART_CLOUDS: readonly CloudSample[] = [
+  { look: 'white', name: 'Cumulus', cover: 0.5, isLayer: false },
+  { look: 'grey', name: 'Spreading', cover: 0.85, isLayer: false },
+  { look: 'dark', name: 'Storm', cover: 1, isLayer: false },
+  { look: 'few', name: `Cover to ${R.coverBroken * 100}%`, cover: 0.3, isLayer: true },
+  { look: 'broken', name: `Cover to ${R.coverFull * 100}%`, cover: 0.65, isLayer: true },
+  { look: 'grey', name: 'Overcast', cover: 1, isLayer: true }
 ];
 
 /* ---- days ---- */
