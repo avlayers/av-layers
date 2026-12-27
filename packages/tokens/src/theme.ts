@@ -22,7 +22,7 @@ const surface = {
   /** Text and outlines on fills that are bright, and on fills that are strong, in both looks. */
   outline: both(NAVY),
   'on-strong': both(WHITE),
-  /** Toasts and other notes above the page, and warnings on them. */
+  /** Notes above the page, and warnings on them. */
   strap: [NAVY, '#2c4866'],
   'strap-care': both('#ffda80'),
   'strap-no': both('#ff9a90'),

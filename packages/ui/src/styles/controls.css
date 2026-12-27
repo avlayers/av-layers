@@ -319,8 +319,8 @@
     height: var(--wm-hit);
     padding: 0 var(--wm-space-2xl);
     border-radius: var(--wm-radius-2xl);
-    background: var(--wm-ink);
-    color: var(--wm-paper);
+    background: var(--wm-strap);
+    color: var(--wm-on-strong);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
     white-space: nowrap;

@@ -3,7 +3,7 @@ import { UNKNOWN } from '../../hour.ts';
 import { clamp } from '../../math.ts';
 import { isCalm } from '../../rules.ts';
 import { plateWidth, type Pt } from '../../shapes/index.ts';
-import { hidesLift, isLee, type Mark, type Scene } from './scene.ts';
+import { hidesLift, isLee, liftWidth, type Mark, type Scene } from './scene.ts';
 
 interface WindPlace {
   /** 1 behind the launch, -1 in front of it. */
@@ -20,12 +20,13 @@ const CLOTH = 20;
 const FROM_ARROW = 3;
 /** Least length of an arrow, px. */
 const SHORT = 13;
-/** Right edge of the number of the climbs, px. */
+/** The climbs are this far in front of the launch, px. */
+export const climbsAt = ({ geo, tall }: Scene): number => geo.launchX - (tall ? 118 : 122);
+/** Right edge of their number, px. */
 function climbsEnd(scene: Scene): number {
-  const { air, storm, geo, frame } = scene;
+  const { air, storm, frame } = scene;
   const { lift } = air;
-  if (!lift || storm || hidesLift(scene)) return 6;
-  return geo.launchX - 122 + frame.height(lift.top).length * 4.3 + 7;
+  return !lift || storm || hidesLift(scene) ? 6 : climbsAt(scene) + liftWidth(frame, lift) / 2;
 }
 /**
  * Beside the windsock, or above the ground behind it. Calm air, a wind across the picture, and one from behind below the arrow of a lee have no

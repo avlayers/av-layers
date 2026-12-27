@@ -150,10 +150,7 @@
   .app[data-short] [data-pane-page='route'] > .over {
     height: 170px;
   }
-  .rows[data-scroll] {
-    max-height: 236px;
-  }
-  [data-pane-page='route'] .rows[data-scroll] {
+  .rows {
     max-height: 100%;
   }
   .app[data-wide] .rows {

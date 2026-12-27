@@ -3,7 +3,7 @@ import { solarPosition } from '@av/solar';
 import { liftStep, type DrawnSize } from '@av/tokens';
 import { UNKNOWN, type Place } from '../../hour.ts';
 import { by, clamp, type Wind } from '../../math.ts';
-import { windAt, type Air } from '../../read/index.ts';
+import { windAt, type Air, type Lift } from '../../read/index.ts';
 import { isCeiling, isStormy, RULES } from '../../rules.ts';
 import { plate, plateWidth, ROOM } from '../../shapes/index.ts';
 import { sideOf, type Side } from '../../slope.ts';
@@ -148,22 +148,23 @@ interface NumberLook {
   /** A smaller number after it. */
   readonly small?: string;
 }
+/** Width of a number and the smaller one after it, px. */
+const numberWidth = (text: string, size: DrawnSize, small = ''): number =>
+  widthOf(text, size) + (small ? widthOf(small, 'sm') + 3 : 0);
 /** A number, moved sideways where it would leave the picture. That of a failed check is on a plate. */
 export function number({ w }: NowFrame, at: number, y: number, text: string, look: NumberLook = {}): string {
   const { verdict, anchor = 'start', size = 'lg', on, lift, small } = look;
-  const wide = verdict ? plateWidth(text, { size }) : widthOf(text, size) + (small ? widthOf(small, 'sm') + 3 : 0);
+  const wide = verdict ? plateWidth(text, { size }) : numberWidth(text, size, small);
   const left = at - { start: 0, middle: wide / 2, end: wide }[anchor];
   const x = clamp(left, 4, Math.max(4, w - 4 - wide));
   if (verdict) return plate(x, y, text, { verdict, size });
   return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' }, small);
 }
-/** The top of the lift, with the climb rate beside it. */
-export const liftNumber = (
-  frame: NowFrame,
-  x: number,
-  y: number,
-  { climb, top }: { climb: number; top: number }
-): string =>
+type Climbs = Pick<Lift, 'climb' | 'top'>;
+export const liftWidth = (frame: NowFrame, { climb, top }: Climbs): number =>
+  numberWidth(frame.height(top), 'md', frame.climb(climb));
+/** The top of the lift, with the climb rate beside it, around `x`. */
+export const liftNumber = (frame: NowFrame, x: number, y: number, { climb, top }: Climbs): string =>
   number(frame, x, y, frame.height(top), {
     anchor: 'middle',
     size: 'md',

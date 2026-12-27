@@ -148,7 +148,7 @@
   .pane-page {
     position: relative;
   }
-  .pane-page > * {
+  :where(.pane-page) > * {
     flex: none;
   }
   .pane-page[data-scroll] {
@@ -600,11 +600,8 @@
     color: var(--wm-ink-soft);
     font-style: normal;
   }
-  .values [data-verdict='care'] {
-    color: var(--wm-care-text);
-  }
-  .values [data-verdict='no'] {
-    color: var(--wm-no-text);
+  .values :is([data-verdict='care'], [data-verdict='no']) {
+    color: var(--verdict-text);
   }
   .ratios {
     flex: none;

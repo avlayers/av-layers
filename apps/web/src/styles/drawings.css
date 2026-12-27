@@ -539,7 +539,6 @@
     stroke-width: 3;
   }
 
-  /* ---- measured wind ---- */
   .wind-sign {
     --wind: currentcolor;
   }

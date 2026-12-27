@@ -123,10 +123,10 @@
       0 0 0 2px var(--wm-time),
       var(--wm-shadow-mark);
   }
-  .mark-pin[aria-current] {
+  .mark-pin:is([aria-current], [data-kind='place']) {
     z-index: 3;
   }
-  .mark-pin[aria-current] > i {
+  .mark-pin:is([aria-current], [data-kind='place']) > i {
     inset: 2px;
     box-shadow:
       0 0 0 4px var(--wm-time),
@@ -136,15 +136,6 @@
     inset: auto;
     top: 50%;
     left: 50%;
-  }
-  .mark-pin[data-kind='place'] {
-    z-index: 3;
-  }
-  .mark-pin[data-kind='place'] > i {
-    inset: 2px;
-    box-shadow:
-      0 0 0 4px var(--wm-time),
-      var(--wm-shadow-mark);
   }
   /* a cross without a ground */
   .mark-pin[data-kind='centre'] > i {

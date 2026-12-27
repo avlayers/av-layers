@@ -15,7 +15,7 @@ export interface Inversion extends Band {
   readonly onGround: boolean;
 }
 export interface Deck extends Band {
-  /** Cover, 0 to 1 (= k). */
+  /** Cover, 0 to 1. */
   readonly cover: number;
   readonly ice: boolean;
   readonly level: 'low' | 'mid' | 'high';

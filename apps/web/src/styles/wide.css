@@ -122,12 +122,17 @@
     right: calc(var(--wm-rim) + var(--in));
     z-index: var(--wm-z-buttons);
     width: var(--layers);
+    display: flex;
+    flex-direction: column;
     max-height: calc(100% - var(--second) - var(--legend));
-    overflow: hidden auto;
+    overflow: clip;
     border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     box-shadow: var(--wm-shadow);
-    scrollbar-width: none;
+  }
+  .wide-layers > .layers {
+    min-height: 0;
+    max-height: none;
   }
   .wide-key {
     position: absolute;

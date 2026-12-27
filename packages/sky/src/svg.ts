@@ -84,7 +84,7 @@ export const emsOf = (text: string): number => [...text].reduce((sum, letter) =>
 /** Width of a text in a drawing, px. */
 export const widthOf = (text: string, size: DrawnSize): number => emsOf(text) * drawnScale[size];
 
-interface Place {
+interface Shift {
   readonly x?: number;
   readonly y?: number;
   /** Degrees clockwise. */
@@ -120,7 +120,7 @@ export function control(name: string, content: string, value: SliderValue, data:
   return `<g${attributes(name, data)}${slider.join('')}>${content}</g>`;
 }
 /** Moves, turns and scales a drawing. */
-export function placed({ x = 0, y = 0, turn = 0, scale = 1, side = 1 }: Place, content: string): string {
+export function placed({ x = 0, y = 0, turn = 0, scale = 1, side = 1 }: Shift, content: string): string {
   const parts = [
     `translate(${f(x)} ${f(y)})`,
     ...(scale === 1 && side === 1 ? [] : [`scale(${rounded(scale * side)} ${rounded(scale)})`]),
