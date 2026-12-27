@@ -1,7 +1,7 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
 import { isLifting, windVerdict, type Spot } from '@av/pilot';
-import { isCalm, type Wind } from '@av/sky';
+import { isCalm, isLight, type Wind } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
 import { limitsNow } from '../../core/limits.ts';
@@ -75,7 +75,7 @@ export function launchWind({ free, marks }: SceneObjects, context: FrameContext,
   const level = Math.hypot(backEast, backSouth) || 1;
   const at: Vec3 = [eye[0] - (backEast / level) * AHEAD, eye[1] - UNDER, eye[2] - (backSouth / level) * AHEAD];
   const verdict = windVerdict(limitsNow(), speed, gust);
-  if (!isCalm(speed)) {
+  if (!isLight(speed)) {
     const [east, north] = vector({ ...wind, speed: 1 });
     const long = LAUNCH_ARROW.min + LAUNCH_ARROW.perKmh * Math.min(speed * KMH, LAUNCH_ARROW.max);
     const from: Vec3 = [at[0] - (east * long) / 2, at[1], at[2] + (north * long) / 2];

@@ -1,5 +1,5 @@
 /** Checks for the wind at launch, above it, along a tow line and at the end of a flight. */
-import { RULES, sideOf, verdictOf, type Strain, type Wind } from '@av/sky';
+import { isLight, LIGHT, RULES, sideOf, verdictOf, type Strain, type Wind } from '@av/sky';
 import { isBare } from '../bare.ts';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
@@ -25,7 +25,7 @@ import {
 /** Wind and gusts from which any speed over the limit of the pilot is a no. */
 export const HARD_LIMITS = { wind: kmh(32), gust: kmh(42) };
 /** Wind from outside the launch sectors. A weaker one has no direction at launch, and from the second speed on it is a no. */
-export const OFF_SECTOR = { care: kmh(5), no: kmh(10) };
+export const OFF_SECTOR = { care: LIGHT, no: kmh(10) };
 /** Wind above a launch that is a care, close to the speed of a paraglider, and that is a no. */
 export const ALOFT = { care: kmh(35), no: kmh(50) };
 /** Wind above launch from which the lee of a ridge can be turbulent. */
@@ -59,7 +59,7 @@ const aloftBounds = (limits: Limits): readonly [care: number, no: number] => [
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit }: Facts): Known {
-  if (!wind || fit === null || fit === 2 || wind.speed < OFF_SECTOR.care) return 'ok';
+  if (!wind || fit === null || fit === 2 || isLight(wind.speed)) return 'ok';
   const isStrong = wind.speed >= OFF_SECTOR.no;
   if (fit === 1) return isStrong ? 'care' : 'ok';
   return isStrong ? 'no' : 'care';

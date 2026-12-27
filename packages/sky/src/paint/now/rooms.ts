@@ -1,7 +1,7 @@
 /** The places of the wind on launch and of the wind over the ridge. The other numbers keep clear of them. */
 import { UNKNOWN } from '../../hour.ts';
 import { clamp } from '../../math.ts';
-import { isCalm } from '../../rules.ts';
+import { isLight } from '../../rules.ts';
 import { plateWidth, type Pt } from '../../shapes/index.ts';
 import { hidesLift, isLee, liftWidth, type Mark, type Scene } from './scene.ts';
 
@@ -29,7 +29,7 @@ function climbsEnd(scene: Scene): number {
   return !lift || storm || hidesLift(scene) ? 6 : climbsAt(scene) + liftWidth(frame, lift) / 2;
 }
 /**
- * Beside the windsock, or above the ground behind it. Calm air, a wind across the picture, and one from behind below the arrow of a lee have no
+ * Beside the windsock, or above the ground behind it. A light wind, one across the picture, and one from behind below the arrow of a lee have no
  * arrow.
  */
 export function windPlace(scene: Scene): WindPlace {
@@ -37,7 +37,7 @@ export function windPlace(scene: Scene): WindPlace {
   const { launchX } = geo;
   const y = launchY - 17;
   const beside = { way: -1, arrow: null, left: launchX - FROM_SOCK + 2 - wind.width, y } as const;
-  if (isCalm(wind.speed) || wind.side === 'side') return beside;
+  if (isLight(wind.speed) || wind.side === 'side') return beside;
   if (wind.side === 'behind' && isLee(scene)) return { ...beside, left: beside.left - CLOTH };
   if (wind.side === 'front') {
     const room = launchX - 20 - wind.width - climbsEnd(scene);

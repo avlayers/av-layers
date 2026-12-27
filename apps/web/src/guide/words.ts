@@ -188,7 +188,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
       [
         'from',
         'Wind direction',
-        'Arrow: downwind. Green: launch sectors',
+        `Arrow: downwind, from {wind ${OFF_SECTOR.care}}. Green: launch sectors`,
         `Other directions: amber from {wind ${OFF_SECTOR.care}}, red from {wind ${OFF_SECTOR.no}}. Dashed: sectors estimated from slope aspect`
       ],
       [

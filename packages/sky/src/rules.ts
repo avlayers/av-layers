@@ -93,9 +93,11 @@ export const RULES = {
   hazeMin: 0.25
 } as const;
 
-/** Weaker wind has no direction, m/s (2 km/h). */
+/** Weaker wind has no direction, m/s (2 km/h), and at launch below 5 km/h: it changes there, and the verdict ignores it. */
 const CALM = 0.55;
+export const LIGHT = 5 / 3.6;
 export const isCalm = (speed: number): boolean => speed < CALM;
+export const isLight = (speed: number): boolean => speed < LIGHT;
 /** Whether cloud with this cover closes the sky: more than half of it. */
 export const isCeiling = (cover: number): boolean => cover > RULES.coverBroken;
 /** Whether lift is strong enough to climb. */

@@ -1,6 +1,6 @@
 /** The numbers in the picture of an hour as sentences, for a long press. */
 import { pointName, type Spot } from '@av/pilot';
-import { isCalm, RULES, sideOf, type PartName } from '@av/sky';
+import { isLight, RULES, sideOf, type PartName } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { assess } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
@@ -17,7 +17,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
     const { wind: speed, units } = format();
     const gusts = gust == null ? '' : `, gusts ${speed(gust)}`;
     const side = spot.flat ? `from ${pointName(wind.from)}` : SIDES[sideOf(wind.from, spot)];
-    return `Wind at launch ${speed(wind.speed)}${gusts} ${units.wind}${isCalm(wind.speed) ? '' : `, ${side}`}`;
+    return `Wind at launch ${speed(wind.speed)}${gusts} ${units.wind}${isLight(wind.speed) ? '' : `, ${side}`}`;
   },
   aloft(spot, t) {
     const { above } = assess(spot, t).facts ?? {};
@@ -40,7 +40,7 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
   },
   compass(spot, t) {
     const { wind } = assess(spot, t).facts ?? {};
-    return `${wind && !isCalm(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green: launch sectors`;
+    return `${wind && !isLight(wind.speed) ? `Wind from ${pointName(wind.from)}. ` : ''}Green: launch sectors`;
   }
 };
 
